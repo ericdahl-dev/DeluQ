@@ -31,7 +31,13 @@ constexpr unsigned kInChannels = NUM_MONO_INPUT_CHANNELS;                  // th
 constexpr unsigned kCardChannels = 4;                                      // the EVO 4's: outputs 1-2, loopback 3-4
 constexpr snd_pcm_uframes_t kPeriod = 32;                                  // what the "DMA" takes at a time
 
-alignas(64) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
+// The TX ring is aligned to its own size. The engine profile (RenderSpike) doesn't run AudioEngine::init(), so the
+// engine's ring position stays 0, and the audio routine finds as many samples to render as the ring's address is into
+// its own size: none when aligned. At 64 it rendered or not by where the linker put the ring: adding the host time
+// module moved it, and an audio routine reached while RenderSpike sets up its instruments rendered and wrote through
+// the null position.
+constexpr size_t kTxRingBytes = SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels * sizeof(int32_t);
+alignas(kTxRingBytes) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
 alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
 std::atomic<uint32_t> txFrame{0}; // the DMA's position in each ring, in frames
 std::atomic<uint32_t> rxFrame{0};
