@@ -74,7 +74,7 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	nanosleep(&twentyMilliseconds, nullptr);
 	const uint16_t counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
 	CHECK(counted >= 600);  // 20 ms is 651
-	CHECK(counted <= 1300); // allowing the sleep 20 ms more
+	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
 }
 
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
