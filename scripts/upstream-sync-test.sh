@@ -108,4 +108,14 @@ sync
 check tests-both-edited-merges '[ $rc = 0 ] && [ "$(tr "\n" " " < "$T/here/deluge/tests/m.cpp")" = "1 here 2 3 4 5 6 7 upstream " ] &&
 	! grep -q "^conflict" "$T/out"'
 
+# tests: the same line edited here and upstream is a conflict: markers left in the file, the file reported, exit 1.
+fresh
+put "$T/here/deluge/tests/c.cpp" "c, edited here"
+here_commit
+put "$T/up/tests/c.cpp" "c, edited upstream"
+up_commit
+sync
+check tests-conflict-reported '[ $rc = 1 ] && grep -q "^<<<<<<< harness" "$T/here/deluge/tests/c.cpp" &&
+	grep -q "^conflict: deluge/tests/c.cpp$" "$T/out" && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ]'
+
 exit $failed

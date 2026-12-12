@@ -46,6 +46,12 @@ git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW"
 		# Edited both here and upstream: a three-way merge, upstream's OLD as the base.
 		git -C "$UP" cat-file blob "$base" > "$T/base"
 		git -C "$UP" cat-file blob "$theirs" > "$T/theirs"
-		git merge-file -L harness -L "upstream $OLD" -L "upstream $NEW" "$f" "$T/base" "$T/theirs" || true
+		git merge-file -L harness -L "upstream $OLD" -L "upstream $NEW" "$f" "$T/base" "$T/theirs" ||
+			echo "$f" >> "$T/conflicts"
 	fi
 done
+
+# A conflict leaves markers in the file; each is named, and the exit status is 1.
+[ -s "$T/conflicts" ] || exit 0
+sed 's/^/conflict: /' "$T/conflicts"
+exit 1
