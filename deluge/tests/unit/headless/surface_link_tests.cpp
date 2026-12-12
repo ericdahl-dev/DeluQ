@@ -41,6 +41,17 @@ struct RecordedPush : surface::Push2Io {
 	void sendDisplayFrame(std::span<uint8_t const> frame) override { frames.emplace_back(frame.begin(), frame.end()); }
 };
 
+/// The Push 2 as a timed run sees it: how many messages and display frames the adapter sent, none of them kept (a
+/// display frame is 327,680 bytes, too much to copy on the surface thread while the firmware's timing is measured).
+struct CountedPush : surface::Push2Io {
+	size_t messages = 0;
+	size_t sysex = 0;
+	size_t frames = 0;
+	void send(surface::MidiMessage /*message*/) override { messages++; }
+	void sendSysex(std::span<uint8_t const> /*message*/) override { sysex++; }
+	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override { frames++; }
+};
+
 /// Calls its function when it goes out of scope, a failing check's exit included.
 template <typename Function>
 struct AtScopeExit {
@@ -230,8 +241,8 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	enum class Ask { nothing, press, release, stop };
 	std::atomic<Ask> ask{Ask::nothing};
 	std::atomic<std::thread::id> pumpedOn{};
-	std::thread surfaceThread([&ask, &pumpedOn, padNote] {
-		RecordedPush push;
+	CountedPush push; // The surface thread's only, until it's joined
+	std::thread surfaceThread([&ask, &pumpedOn, &push, padNote] {
 		surface::Link link(push);
 		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
 		for (;;) {
@@ -290,6 +301,8 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	printf("audio routine from the press: %llu calls, %.1f %% of real time, worst call %.0f us; link pumped on the "
 	       "surface thread, not the firmware's\n",
 	       (unsigned long long)timing.calls, 100 * timing.seconds / pressSeconds, timing.worstSeconds * 1e6);
+	printf("the link sent the Push 2 %zu messages, %zu sysex and %zu display frames\n", push.messages, push.sysex,
+	       push.frames);
 	CHECK(pumpedOn.load() != std::thread::id{});
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
 	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
