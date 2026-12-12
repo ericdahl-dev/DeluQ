@@ -157,4 +157,14 @@ sync
 check dirty-tree-refused '[ $rc = 2 ] && [ "$(cat "$T/here/UPSTREAM")" = "$OLD" ] && [ "$(cat "$T/here/deluge/src/a.cpp")" = a ] &&
 	[ "$(cat "$T/here/deluge/tests/c.cpp")" = "c, uncommitted" ]'
 
+# An UPSTREAM commit the clone doesn't have (upstream rewritten, or a shallow clone): nothing is touched, exit 3.
+fresh
+echo 0123456789012345678901234567890123456789 > "$T/here/UPSTREAM"
+here_commit
+put "$T/up/src/a.cpp" "a, changed upstream"
+up_commit
+sync
+check old-sha-missing-refused '[ $rc = 3 ] && grep -q "0123456789012345678901234567890123456789 is not a commit in" "$T/out" &&
+	[ "$(cat "$T/here/deluge/src/a.cpp")" = a ] && [ -z "$(git -C "$T/here" status --porcelain)" ]'
+
 exit $failed

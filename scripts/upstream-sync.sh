@@ -8,14 +8,18 @@
 #   deluge/ committed. The clone may be blobless (git fetches the blobs it reads).
 # Prints "upstream: unchanged at <SHA>" or "upstream: <OLD> -> <NEW>", then one "conflict: <file>[ (why)]" line per
 # conflict. Exit status: 0 synced cleanly or unchanged, 1 synced with conflicts, anything else an error (2: usage, or
-# uncommitted changes).
+# uncommitted changes), 3 the old or new commit isn't in the clone.
 # Checked by scripts/upstream-sync-test.sh.
 set -eu
 [ $# = 2 ] || { echo "usage: $0 <upstream clone> <upstream commit>" >&2; exit 2; }
 UP=$(cd "$1" && pwd) || exit 2
 cd "$(git rev-parse --show-toplevel)"
 OLD=$(cat UPSTREAM) || exit 2
-NEW=$(git -C "$UP" rev-parse --verify "$2^{commit}")
+# Both ends must be commits in the clone: an UPSTREAM commit it lacks means upstream was rewritten (or the clone is
+# shallow), and the tests changes OLD..NEW can't be worked out.
+NEW=$(git -C "$UP" rev-parse -q --verify "$2^{commit}") || { echo "$2 is not a commit in $UP" >&2; exit 3; }
+git -C "$UP" rev-parse -q --verify "$OLD^{commit}" > /dev/null ||
+	{ echo "UPSTREAM's $OLD is not a commit in $UP: was upstream rewritten?" >&2; exit 3; }
 if [ "$OLD" = "$NEW" ]; then
 	echo "upstream: unchanged at $OLD"
 	exit 0
@@ -53,7 +57,8 @@ take() {
 # tests: the harness's own code lives here too, so only upstream's own changes OLD..NEW come over, file by file. A file
 # the harness hasn't changed (the same as upstream's at OLD, or absent from both) takes upstream's at NEW; a file changed
 # on both sides is merged.
-git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW" -- tests | while IFS= read -r p; do
+git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW" -- tests > "$T/changed"
+while IFS= read -r p; do
 	f=deluge/$p
 	here=""; [ -f "$f" ] && here=$(git hash-object --no-filters "$f")
 	base=$(blob "$OLD" "$p"); theirs=$(blob "$NEW" "$p")
@@ -67,7 +72,7 @@ git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW"
 		git merge-file -L harness -L "upstream $OLD" -L "upstream $NEW" "$f" "$T/base" "$T/theirs" ||
 			echo "$f" >> "$T/conflicts"
 	fi
-done
+done < "$T/changed"
 
 # Each conflict is named, and the exit status is 1. A merge conflict leaves markers in the file; a file deleted on one
 # side and changed on the other is left as the harness has it.
