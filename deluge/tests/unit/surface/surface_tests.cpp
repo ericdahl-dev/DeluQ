@@ -189,6 +189,17 @@ TEST(SurfaceButtons, ALitPlayLedIsGreenAndUnlitIsOff) {
 	CHECK((core.fromFirmware(Bytes{187}).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
 }
 
+// Push 2 doc, MIDI Mapping figure: record (CC 86), automate (CC 89) and the track buttons below the display (CC 20-27)
+// have RGB LEDs; Default Color Palettes: 127 is red, 122 white. Deluge (definitions_cxx.hpp, indicator_leds.h
+// fromCartesian, x + 9 * y): RECORD (8, 2) is LED 26, SET_LED_ON 188 + 26 = 214; LEARN (7, 0), on automate, is LED 7,
+// 195; SYNTH (5, 0), on track 3 below the display (CC 22), is LED 5, 193.
+TEST(SurfaceButtons, ALitRecordLedIsRedAndOtherRgbButtonsAreWhite) {
+	Core core;
+	CHECK((core.fromFirmware(Bytes{214}).toPush == std::vector<MidiMessage>{{0xB0, 86, 127}}));
+	CHECK((core.fromFirmware(Bytes{195}).toPush == std::vector<MidiMessage>{{0xB0, 89, 122}}));
+	CHECK((core.fromFirmware(Bytes{193}).toPush == std::vector<MidiMessage>{{0xB0, 22, 122}}));
+}
+
 TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents

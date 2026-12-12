@@ -44,8 +44,13 @@ struct LitColor {
 	uint8_t cc;    ///< A Push 2 button with an RGB LED (Push 2 doc, MIDI Mapping figure)
 	uint8_t index; ///< Its lit color, a stock RGB entry the doc lists as kept (Default Color Palettes)
 };
+/// The RGB buttons in kButtons; the rest of kButtons are white buttons.
 constexpr LitColor kLitColors[] = {
     {85, 126}, // play: green
+    {86, 127}, // record: red
+    {89, 122}, // automate: white
+    {20, 122}, // track 1-8 below display: white
+    {21, 122}, {22, 122}, {23, 122}, {24, 122}, {25, 122}, {26, 122}, {27, 122},
 };
 
 struct EncoderPair {
