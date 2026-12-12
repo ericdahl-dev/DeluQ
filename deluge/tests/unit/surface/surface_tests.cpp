@@ -132,6 +132,19 @@ TEST(SurfaceWindow, TheLitArrowShowsWhichWayThereIsMoreGrid) {
 	CHECK(sent(left.toPush, {0xB0, 45, 127}));
 }
 
+TEST_GROUP(SurfaceSidebar){};
+
+// Push 2 doc, MIDI Implementation Chart: CC 43 is "scene 1 button" (top) down to CC 36 "scene 8 button"; CC 102-109
+// are "track 1-8 button above display". Scene 3 (CC 41) is the third row from the top, y 5; track 3's upper button
+// (CC 104) is the same row of the mute column. Deluge: x 16 is the mute (clip status) column, x 17 the audition
+// (section) column (session_view.cpp; deluge.cpp padUsesVelocity). Pad::toChar() (pad.cpp): (17, 5) is
+// 9 * 5 + 8 + 72 = 125; (16, 5) is 9 * 5 + 8 = 53.
+TEST(SurfaceSidebar, SceneButtonsPressTheAuditionColumnAndUpperButtonsTheMuteColumn) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 41, 127}).toFirmware == Bytes{125});
+	CHECK(core.fromPush({0xB0, 104, 127}).toFirmware == Bytes{53});
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

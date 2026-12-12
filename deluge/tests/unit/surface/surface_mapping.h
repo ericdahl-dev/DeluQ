@@ -13,6 +13,12 @@ constexpr int kPadColumns = 8;
 /// Their LEDs are the window indicator: the lit arrow shows which way there is more grid.
 constexpr uint8_t kWindowLeftCC = 44;  ///< Push 2 arrow left
 constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
+/// The sidebar. Scene buttons, CC 36 (scene 8, bottom) to 43 (scene 1, top): the audition column, y = CC - 36.
+/// Upper-row buttons (above the display), CC 102 (track 1) to 109 (track 8): the mute column, track n on the row of
+/// scene n, so y = 109 - CC.
+constexpr uint8_t kFirstSceneCC = 36;
+constexpr uint8_t kFirstUpperRowCC = 102;
+
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;
 constexpr uint8_t kLedOff = 0;
