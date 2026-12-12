@@ -20,7 +20,9 @@
 #   armhf-native  with BOARD set (e.g. BOARD=arduino@192.168.3.74): the decision alone (host_architecture.cmake),
 #             configured natively on the UNO Q in deluge-armhf, whose processor is named aarch64: the A9, 32-bit. Two
 #             small files are copied to ~/deluge-run/arch-check there, and removed after, under the board's lock
-#             (~/deluge-run/.board.lock: the board is shared).
+#             (~/deluge-run/.board.lock: the board is shared). This case still needs deluge-armhf: the board runs
+#             armhf executables directly but has no armhf compiler (gcc-arm-linux-gnueabihf would be about 124 MB on
+#             its nearly full root).
 # Run from omarchy-black. Every configure and check runs on the devvm (ssh devvm-deluge-port-spike, which sees this repo
 # at the same path), in Docker: deluge-host (cross/Dockerfile.host) and deluge-cross (cross/Dockerfile); only
 # armhf-native runs on the board, which the devvm can't reach. FetchContent stays offline, with the sources in
