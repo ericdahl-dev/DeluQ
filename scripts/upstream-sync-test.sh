@@ -95,4 +95,17 @@ sync
 check tests-add-delete-keep-local-only '[ $rc = 0 ] && [ "$(cat "$T/here/deluge/tests/sub/added.cpp")" = "added upstream" ] &&
 	[ ! -e "$T/here/deluge/tests/c.cpp" ] && [ "$(cat "$T/here/deluge/tests/host_only.cpp")" = "the port'"'"'s own" ]'
 
+# tests: a file edited both here and upstream, in different places, merges: both edits kept, no conflict.
+fresh
+printf '1\n2\n3\n4\n5\n6\n7\n' > "$T/up/tests/m.cpp"
+git -C "$T/up" add -A && git -C "$T/up" commit -qm lines && OLD=$(git -C "$T/up" rev-parse HEAD)
+cp "$T/up/tests/m.cpp" "$T/here/deluge/tests/m.cpp" && echo "$OLD" > "$T/here/UPSTREAM"
+sed -i 's/^1$/1 here/' "$T/here/deluge/tests/m.cpp"
+here_commit
+sed -i 's/^7$/7 upstream/' "$T/up/tests/m.cpp"
+up_commit
+sync
+check tests-both-edited-merges '[ $rc = 0 ] && [ "$(tr "\n" " " < "$T/here/deluge/tests/m.cpp")" = "1 here 2 3 4 5 6 7 upstream " ] &&
+	! grep -q "^conflict" "$T/out"'
+
 exit $failed

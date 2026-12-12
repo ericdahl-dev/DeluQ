@@ -35,9 +35,17 @@ take() {
 }
 
 # tests: the harness's own code lives here too, so only upstream's own changes OLD..NEW come over, file by file. A file
-# the harness hasn't changed (the same as upstream's at OLD, or absent from both) takes upstream's at NEW.
+# the harness hasn't changed (the same as upstream's at OLD, or absent from both) takes upstream's at NEW; a file changed
+# on both sides is merged.
 git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW" -- tests | while IFS= read -r p; do
 	f=deluge/$p
 	here=""; [ -f "$f" ] && here=$(git hash-object --no-filters "$f")
-	if [ "$here" = "$(blob "$OLD" "$p")" ]; then take "$p"; fi
+	base=$(blob "$OLD" "$p"); theirs=$(blob "$NEW" "$p")
+	if [ "$here" = "$base" ]; then take "$p"
+	else
+		# Edited both here and upstream: a three-way merge, upstream's OLD as the base.
+		git -C "$UP" cat-file blob "$base" > "$T/base"
+		git -C "$UP" cat-file blob "$theirs" > "$T/theirs"
+		git merge-file -L harness -L "upstream $OLD" -L "upstream $NEW" "$f" "$T/base" "$T/theirs" || true
+	fi
 done
