@@ -84,16 +84,16 @@ Bytes twoColumnColors(int pair, std::vector<PadColor> const& colors) {
 
 TEST_GROUP(SurfacePadColors){};
 
-// Push 2 doc, LEDs: a pad's color is a note on, velocity = palette index; Default Color Palettes: 0 is black
-// (0, 0, 0), 126 green (0, 255, 0), 127 red (255, 0, 0). Pad notes as in SurfacePads: column 2 is notes 38, 46 ... 94
+// Push 2 doc, LEDs: a pad's color is a note on, velocity = palette index. Black is entry 0; red (255, 0, 0) the
+// reprogrammed entry 48, green (0, 255, 0) entry 12 (SurfacePalette). Pad notes as in SurfacePads: column 2 is notes 38, 46 ... 94
 // from the bottom, column 3 is 39 ... 95.
 TEST(SurfacePadColors, AVisiblePadsColorIsSentAndAHiddenPadsIsNot) {
 	Core core;
 	auto visible = core.fromFirmware(twoColumnColors(1, {{2, 0, 255, 0, 0}, {3, 5, 0, 255, 0}}));
 	std::vector<MidiMessage> expected{
-	    {0x90, 38, 127}, {0x90, 46, 0}, {0x90, 54, 0}, {0x90, 62, 0}, {0x90, 70, 0}, {0x90, 78, 0},
-	    {0x90, 86, 0},   {0x90, 94, 0}, {0x90, 39, 0}, {0x90, 47, 0}, {0x90, 55, 0}, {0x90, 63, 0},
-	    {0x90, 71, 0},   {0x90, 79, 126}, {0x90, 87, 0}, {0x90, 95, 0},
+	    {0x90, 38, 48}, {0x90, 46, 0}, {0x90, 54, 0}, {0x90, 62, 0}, {0x90, 70, 0}, {0x90, 78, 0},
+	    {0x90, 86, 0},  {0x90, 94, 0}, {0x90, 39, 0}, {0x90, 47, 0}, {0x90, 55, 0}, {0x90, 63, 0},
+	    {0x90, 71, 0},  {0x90, 79, 12}, {0x90, 87, 0}, {0x90, 95, 0},
 	};
 	CHECK(visible.toPush == expected);
 
@@ -102,7 +102,8 @@ TEST(SurfacePadColors, AVisiblePadsColorIsSentAndAHiddenPadsIsNot) {
 }
 
 // Columns 8-9 colored while hidden; moving the window right (CC 45) shows them. Every pad, notes 36 to 99, gets a
-// color: (8, 0) is the bottom-left pad, note 36, red; (9, 7) is the second pad of the top row, note 93, green.
+// color: (8, 0) is the bottom-left pad, note 36, red (48); (9, 7) is the second pad of the top row, note 93, green
+// (12).
 TEST(SurfacePadColors, MovingTheWindowRepaintsEveryPadFromTheRememberedColors) {
 	Core core;
 	core.fromFirmware(twoColumnColors(4, {{8, 0, 255, 0, 0}, {9, 7, 0, 255, 0}}));
@@ -118,7 +119,7 @@ TEST(SurfacePadColors, MovingTheWindowRepaintsEveryPadFromTheRememberedColors) {
 	}
 	CHECK_EQUAL(64, padMessages);
 	for (int note = 36; note <= 99; note++) {
-		int expected = note == 36 ? 127 : note == 93 ? 126 : 0;
+		int expected = note == 36 ? 48 : note == 93 ? 12 : 0;
 		CHECK_EQUAL_TEXT(expected, painted[note], "note");
 	}
 }
@@ -262,7 +263,7 @@ TEST(SurfaceOledHandshake, SelectAndDeselectAreAcknowledgedWithTheSameByte) {
 TEST_GROUP(SurfaceFirmwareMessages){};
 
 // The firmware's bytes reach the core in whatever pieces the serial tap hands over: a color message split in two is
-// one message. Column 2's bottom pad red is note 38, 127 (as in SurfacePadColors).
+// one message. Column 2's bottom pad red is note 38, 48 (as in SurfacePadColors).
 TEST(SurfaceFirmwareMessages, AColorMessageSplitAcrossTwoCallsIsOneMessage) {
 	Core core;
 	Bytes message = twoColumnColors(1, {{2, 0, 255, 0, 0}});
@@ -270,7 +271,7 @@ TEST(SurfaceFirmwareMessages, AColorMessageSplitAcrossTwoCallsIsOneMessage) {
 	auto second = core.fromFirmware(std::span<const uint8_t>(message).subspan(20));
 	CHECK(first.toPush.empty());
 	CHECK_EQUAL(16, second.toPush.size());
-	CHECK(sent(second.toPush, {0x90, 38, 127}));
+	CHECK(sent(second.toPush, {0x90, 38, 48}));
 }
 
 // Messages with argument bytes are taken whole, so an argument is never read as a message. The firmware's start-up
@@ -340,6 +341,16 @@ TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
 	CHECK((out.sysexToPush[41] == sysex({0x03, 42, 0x2A, 1, 0x2A, 1, 0x2A, 1, 42, 0})));
 	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7F, 1, 0x7F, 1, 0x7F, 1, 63, 0})));
 	CHECK((out.sysexToPush[63] == sysex({0x05})));
+}
+
+// A pad color goes to the reprogrammed entry nearest it, each channel to the nearest of 0 85 170 255: orange
+// (170, 85, 0) is levels 2 1 0, entry 16 * 2 + 4 = 36, and (100, 30, 200) levels 1 0 2, entry 18. The nearest of the
+// 7 stock colors would be red 127 for the first and blue 125 for the second. Pad (0, 0) is note 36, (0, 1) note 44.
+TEST(SurfacePalette, APadColorIsSentAsItsReprogrammedEntry) {
+	Core core;
+	auto out = core.fromFirmware(twoColumnColors(0, {{0, 0, 170, 85, 0}, {0, 1, 100, 30, 200}}));
+	CHECK(sent(out.toPush, {0x90, 36, 36}));
+	CHECK(sent(out.toPush, {0x90, 44, 18}));
 }
 
 int main(int argc, char** argv) {

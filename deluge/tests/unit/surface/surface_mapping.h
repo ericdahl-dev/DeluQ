@@ -57,8 +57,8 @@ struct Rgb {
 /// the cube is black, the palette's own entry 0, so it is left alone.
 Rgb delugeEntryColor(uint8_t entry);
 
-/// The Push 2 palette index for a Deluge pad color: the nearest of the palette entries Ableton documents as kept
-/// (Push 2 doc, Default Color Palettes).
+/// The Push 2 palette index for a Deluge pad color: the reprogrammed entry nearest it (delugeEntryColor()), or 0 for
+/// black.
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b);
 
 } // namespace surface::mapping
