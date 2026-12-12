@@ -18,6 +18,12 @@ void Link::pump() {
 		toFirmware_.erase(toFirmware_.begin(), toFirmware_.begin() + static_cast<std::ptrdiff_t>(moved.queued));
 		route(core_.fromFirmware(std::span(fromFirmware).first(moved.drained)));
 	} while (moved.drained == fromFirmware.size());
+
+	serial_ports::OledFrame frame{};
+	if (pic_.takeFrame(frame)) {
+		auto const shown = displayFrame(frame);
+		push_.sendDisplayFrame(shown);
+	}
 }
 
 void Link::route(Output const& out) {

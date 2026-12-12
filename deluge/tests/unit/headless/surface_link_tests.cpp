@@ -3,6 +3,9 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "drivers/pic/pic.h"
+extern "C" {
+#include "drivers/oled/oled.h"
+}
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "surface_link.h"
@@ -57,4 +60,18 @@ TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
 	PIC::flush();
 	link.pump();
 	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
+}
+
+// An OLED frame the firmware queues is shown on the Push 2's display, as the surface core draws it (displayFrame(),
+// SurfaceDisplay's tests): the top left pixel lit (bit 0 of byte 0, Canvas::drawPixel()).
+TEST(SurfaceLink, AnOledFrameTheFirmwareQueuesIsShownOnThePush2) {
+	bootOnce();
+	RecordedPush push;
+	surface::Link link(push);
+	std::array<uint8_t, 768> image{};
+	image[0] = 1;
+	enqueueOLEDFrame(image.data());
+	link.pump();
+	CHECK_EQUAL(1, push.frames.size());
+	CHECK(push.frames[0] == surface::displayFrame(image));
 }
