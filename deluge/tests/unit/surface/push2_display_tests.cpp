@@ -175,3 +175,23 @@ TEST(SurfaceDisplayWriter, AShorterRepeatIntervalSendsTheLastFrameAgainSooner) {
 	writer.tick(0.1);
 	CHECK_EQUAL(2, writer.counts().sent);
 }
+
+// A frame shown that isn't a whole display frame is rejected: nothing of it is sent, not even a header, and it doesn't
+// replace the last good frame, which the keep-alive goes on sending.
+TEST(SurfaceDisplayWriter, AWrongSizeFrameIsRejectedAndTheLastGoodOneIsKept) {
+	RecordingSink sink;
+	surface::DisplayWriter writer(sink);
+	auto const good = frameWithPixelAt(0);
+	std::vector<uint8_t> const short_(327680 - 2048, 0);
+
+	writer.show(good, 0.0);
+	writer.show(short_, 0.5);
+	CHECK_EQUAL(21, sink.transfers.size());
+
+	writer.tick(1.0);
+	CHECK_EQUAL(42, sink.transfers.size());
+	CHECK(isHeader(sink.transfers[21]));
+	CHECK(sink.transfers[22] == sink.transfers[1]);
+	CHECK_EQUAL(2, writer.counts().sent);
+	CHECK_EQUAL(1, writer.counts().rejected);
+}

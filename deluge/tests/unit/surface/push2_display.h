@@ -51,6 +51,7 @@ public:
 	struct Counts {
 		uint64_t sent;
 		uint64_t failed;
+		uint64_t rejected; ///< Frames shown that weren't exactly kDisplayFrameBytes: never sent
 	};
 	Counts counts() const;
 

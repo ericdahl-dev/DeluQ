@@ -17,6 +17,10 @@ DisplayWriter::DisplayWriter(DisplaySink& sink, double repeatSeconds) : sink_(si
 }
 
 void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
+	if (frame.size() != kDisplayFrameBytes) {
+		counts_.rejected++; // never sent; the last good frame stays
+		return;
+	}
 	last_.assign(frame.begin(), frame.end());
 	send(now);
 }
@@ -29,7 +33,11 @@ void DisplayWriter::tick(double now) {
 
 void DisplayWriter::send(double now) {
 	lastSentAt_ = now;
-	for (auto const transfer : displayTransfers(last_)) {
+	auto const transfers = displayTransfers(last_);
+	if (transfers.empty()) {
+		return; // not a whole frame (show() keeps those out): nothing sent, nothing counted
+	}
+	for (auto const transfer : transfers) {
 		if (!sink_.write(transfer)) {
 			counts_.failed++;
 			return; // the rest of this frame is dropped; the next starts with its header
