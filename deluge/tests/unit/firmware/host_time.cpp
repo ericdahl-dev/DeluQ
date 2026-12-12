@@ -25,9 +25,10 @@ volatile uint32_t intc_func_active = 0;
 namespace {
 constexpr int kTimers = 5;
 // A running clock: the host clock when it started, and its prescaler, 0 while it isn't running. The adapter may publish
-// from another thread: the prescaler is stored last, so a clock it sees running has its start.
+// from another thread: the prescaler is stored last and loaded first, so a clock it sees running has its start, and
+// the host clock it reads after that is no earlier than the start.
 struct RunningClock {
-	uint64_t startedAt;
+	std::atomic<uint64_t> startedAt;
 	std::atomic<uint32_t> prescale;
 };
 std::array<RunningClock, kTimers> runningClocks{};
@@ -81,18 +82,21 @@ void count(int t, uint64_t at) {
 
 namespace host_time::adapter {
 void publishRunningClocks() {
-	const uint64_t at = now();
 	for (int t = 0; t < kTimers; t++) {
-		const uint32_t prescale = runningClocks[t].prescale.load(std::memory_order_acquire);
-		if (prescale != 0) {
-			*TCNT[t] = (uint16_t)((at - runningClocks[t].startedAt) / prescale);
+		const RunningClock& clock = runningClocks[t];
+		const uint32_t prescale = clock.prescale.load(std::memory_order_acquire);
+		if (prescale == 0) {
+			continue;
 		}
+		const uint64_t startedAt = clock.startedAt.load(std::memory_order_relaxed);
+		const uint64_t at = now();
+		*TCNT[t] = (uint16_t)((at - startedAt) / prescale);
 	}
 }
 void resetTimers() {
 	for (RunningClock& clock : runningClocks) {
 		clock.prescale.store(0, std::memory_order_relaxed);
-		clock.startedAt = 0;
+		clock.startedAt.store(0, std::memory_order_relaxed);
 	}
 	interruptTimers = {};
 	handlers = {};
@@ -127,7 +131,7 @@ void dispatchInterrupts() {
 extern "C" {
 // A timer counting from now, at the host clock's rate over preScale, wrapping at 16 bits.
 void setupRunningClock(int timer, int preScale) {
-	runningClocks[timer].startedAt = host_time::now();
+	runningClocks[timer].startedAt.store(host_time::now(), std::memory_order_relaxed);
 	runningClocks[timer].prescale.store((uint32_t)preScale, std::memory_order_release);
 	enableTimer(timer);
 	host_time::adapter::runningClocksStarted();
