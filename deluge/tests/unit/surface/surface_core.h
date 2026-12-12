@@ -69,6 +69,7 @@ private:
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
 	int encoderSteps_[6]{};        ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
+	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 };
 

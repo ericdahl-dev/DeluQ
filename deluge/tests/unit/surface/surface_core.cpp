@@ -93,7 +93,8 @@ Core::Core() {
 
 Output Core::start() {
 	Output out;
-	out.sysexToPush.push_back(sysex({kGetPaletteEntry, mapping::kFirstDelugeEntry}));
+	expectedEntry_ = mapping::kFirstDelugeEntry;
+	out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	for (int x = kMuteColumn; x <= kAuditionColumn; x++) {
 		for (int y = 0; y < kDelugeRows; y++) {
 			out.toPush.push_back(sidebarColorMessage(x, y));
@@ -118,14 +119,17 @@ Output Core::stop() {
 Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	Output out;
 	size_t const id = std::size(kSysexHeader);
-	if (message.size() == id + 11 && message[id] == kGetPaletteEntry && message[id + 1] >= mapping::kFirstDelugeEntry
-	    && message[id + 1] <= mapping::kLastDelugeEntry) {
+	if (message.size() == id + 11 && std::equal(std::begin(kSysexHeader), std::end(kSysexHeader), message.begin())
+	    && message.back() == kEndOfSysex && message[id] == kGetPaletteEntry && message[id + 1] >= mapping::kFirstDelugeEntry
+	    && message[id + 1] <= mapping::kLastDelugeEntry && message[id + 1] == expectedEntry_) {
 		uint8_t const entry = message[id + 1];
 		std::copy_n(&message[id + 2], 8, savedEntry_[entry]);
 		if (entry < mapping::kLastDelugeEntry) {
-			out.sysexToPush.push_back(sysex({kGetPaletteEntry, uint8_t(entry + 1)}));
+			expectedEntry_ = entry + 1;
+			out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 			return out;
 		}
+		expectedEntry_ = 0;
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 			auto const c = mapping::delugeEntryColor(i);
 			out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, uint8_t(c.r & 0x7F), uint8_t(c.r >> 7),

@@ -507,6 +507,25 @@ TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 	CHECK((core.stop().sysexToPush[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
 }
 
+// After start() asks for entry 1, only entry 1's reply counts. Ignored, each sending nothing: a reply for an entry not
+// asked for (2), entries out of the range read (0, 64), one a byte short, one whose header isn't Ableton's (byte 3
+// 1E, not 1D; Push 2 doc, General Sysex Format) and one not ending in F7. Then entry 1's own reply asks for entry 2.
+TEST(SurfacePalette, AReplyIsTakenOnlyForTheEntryAskedFor) {
+	Core core;
+	core.start();
+	CHECK(core.fromPushSysex(entryReply(2, 10, 20)).sysexToPush.empty());
+	CHECK(core.fromPushSysex(entryReply(0, 10, 20)).sysexToPush.empty());
+	CHECK(core.fromPushSysex(entryReply(64, 10, 20)).sysexToPush.empty());
+	CHECK(core.fromPushSysex(sysex({0x04, 1, 10, 0, 10, 0, 10, 0, 20})).sysexToPush.empty());
+	Bytes otherMaker = entryReply(1, 10, 20);
+	otherMaker[3] = 0x1E;
+	CHECK(core.fromPushSysex(otherMaker).sysexToPush.empty());
+	Bytes unterminated = entryReply(1, 10, 20);
+	unterminated.back() = 0x00;
+	CHECK(core.fromPushSysex(unterminated).sysexToPush.empty());
+	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
