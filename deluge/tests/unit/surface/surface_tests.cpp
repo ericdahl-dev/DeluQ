@@ -293,6 +293,33 @@ TEST(SurfaceFirmwareMessages, AGoldKnobsBrightnessesAreNotReadAsMessages) {
 	CHECK(out.toPush.empty());
 }
 
+TEST_GROUP(SurfacePalette){};
+
+namespace {
+// Push 2 doc, General Sysex Format: F0, Ableton's ID 00 21 1D, device 01, model 01, the command ID, its arguments, F7.
+Bytes sysex(Bytes const& idAndArguments) {
+	Bytes bytes{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
+	bytes.insert(bytes.end(), idAndArguments.begin(), idAndArguments.end());
+	bytes.push_back(0xF7);
+	return bytes;
+}
+// Push 2 doc, Get LED Color Palette Entry (0x04): the reply is the index, then r, g, b and w, each a 7-bit LSB and
+// the high bit. The values here stand for whatever the Push 2 holds: r, g, b all `level`, w `white`, each below 128.
+Bytes entryReply(uint8_t index, uint8_t level, uint8_t white) {
+	return sysex({0x04, index, level, 0, level, 0, level, 0, white, 0});
+}
+} // namespace
+
+// The doc gives only some default palette entries ("Default Color Palettes (subset)") and says to read the rest with
+// Get LED Color Palette Entry (0x04), so the core reads every entry it will change before changing it. Push 2 doc,
+// General Command Format: "Before sending the next command the host should wait for the reply", so one at a time:
+// start asks for entry 1, and entry 1's reply asks for entry 2.
+TEST(SurfacePalette, StartupReadsEachEntryItWillChangeOneAtATime) {
+	Core core;
+	CHECK((core.start().sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

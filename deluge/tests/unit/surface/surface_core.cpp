@@ -24,6 +24,17 @@ constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
 constexpr int kLeds = kLedColumns * 4;
 constexpr uint8_t kSelectOled = 248;   ///< Acknowledged with the same byte (oled_low_level.c)
 constexpr uint8_t kDeselectOled = 249; ///< Likewise
+/// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
+constexpr uint8_t kSysexHeader[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
+constexpr uint8_t kEndOfSysex = 0xF7;
+constexpr uint8_t kGetPaletteEntry = 0x04; ///< + index; the reply is 0x04, index, r g b w as LSB and high bit each
+
+std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
+	std::vector<uint8_t> bytes(std::begin(kSysexHeader), std::end(kSysexHeader));
+	bytes.insert(bytes.end(), idAndArguments);
+	bytes.push_back(kEndOfSysex);
+	return bytes;
+}
 
 /// The whole length of the PIC message that starts with this byte, its arguments included: the firmware's sends in
 /// pic.h (PIC::Message) and their callers. A byte that's a message alone, or isn't one, is 1.
@@ -76,6 +87,21 @@ uint8_t padByte(int x, int y) {
 
 Core::Core() {
 	std::fill(std::begin(pressedPadByte_), std::end(pressedPadByte_), kNotPressed);
+}
+
+Output Core::start() {
+	Output out;
+	out.sysexToPush.push_back(sysex({kGetPaletteEntry, mapping::kFirstDelugeEntry}));
+	return out;
+}
+
+Output Core::fromPushSysex(std::span<const uint8_t> message) {
+	Output out;
+	size_t const id = std::size(kSysexHeader);
+	if (message.size() > id + 1 && message[id] == kGetPaletteEntry) {
+		out.sysexToPush.push_back(sysex({kGetPaletteEntry, uint8_t(message[id + 1] + 1)}));
+	}
+	return out;
 }
 
 Output Core::fromPush(MidiMessage message) {

@@ -44,6 +44,11 @@ constexpr int kOledScale = 3;
 constexpr uint8_t kLedOn = 127;
 constexpr uint8_t kLedOff = 0;
 
+/// The Push 2 palette entries reprogrammed with Deluge colors (Push 2 doc, Set LED Color Palette Entry), 1 to 63.
+/// They stay clear of the entries the white button LEDs use (0, 127) and those the doc lists as kept (122-127).
+constexpr uint8_t kFirstDelugeEntry = 1;
+constexpr uint8_t kLastDelugeEntry = 63;
+
 /// The Push 2 palette index for a Deluge pad color: the nearest of the palette entries Ableton documents as kept
 /// (Push 2 doc, Default Color Palettes).
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b);

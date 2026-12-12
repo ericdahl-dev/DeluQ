@@ -32,14 +32,21 @@ struct Output {
 	std::vector<uint8_t> toFirmware;  ///< Bytes for the firmware to read, as from the PIC
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
 	std::vector<EncoderTurn> encoderTurns; ///< For the Deluge's encoder pins
+	std::vector<std::vector<uint8_t>> sysexToPush; ///< Whole sysex messages for the Push 2, F0 to F7, in order
 };
 
 class Core {
 public:
 	Core();
 
+	/// Once, when the Push 2 is there: starts setting its palette to the Deluge's colors.
+	Output start();
+
 	/// A message from the Push 2.
 	Output fromPush(MidiMessage message);
+
+	/// A whole sysex message from the Push 2, F0 to F7.
+	Output fromPushSysex(std::span<const uint8_t> message);
 
 	/// Bytes the firmware sent to the PIC, in order; a message may be split across calls.
 	Output fromFirmware(std::span<const uint8_t> bytes);
