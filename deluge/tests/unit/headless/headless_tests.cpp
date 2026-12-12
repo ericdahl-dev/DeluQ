@@ -80,33 +80,58 @@ TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
 // keeps running sees it, never moves 8 or more counts at once, even while the shared board holds its publisher off:
 // else the wait runs on for one more 16-bit wrap, about 2 s. Each read is timed from just before it: a read more than
 // 5 us after the time taken before the read before it (the poller itself held off, as the firmware's thread can be)
-// may have missed a step, so its move doesn't count.
-TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
-	bootOnce();
+// may have missed a step, so its move doesn't count; such moves are counted apart, as unfiltered moves of 8 or more.
+namespace {
+struct SlowCounterPoll {
+	long reads = 0;
+	long qualifying = 0; // reads that followed the one before within 5 us
+	int skips = 0;       // qualifying reads 8 or more counts on from the one before
+	int widest = 0;      // the most a qualifying read moved
+	int unfiltered = 0;  // reads 8 or more counts on, qualifying or not
+	uint64_t catchUps = 0; // the publisher's catch-ups meanwhile
+};
+SlowCounterPoll pollTheSlowCounter(double seconds) {
 	auto microseconds = [] {
 		timespec at{};
 		clock_gettime(CLOCK_MONOTONIC, &at);
 		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
 	};
-	const double end = microseconds() + 3e6;
+	SlowCounterPoll poll;
+	const uint64_t catchUpsBefore = host_time::publisherStats().catchUps;
+	const double end = microseconds() + seconds * 1e6;
 	double before = microseconds();
 	uint16_t last = *TCNT[TIMER_SYSTEM_SLOW];
-	int skips = 0;
-	int widest = 0;
 	for (double at = before; at < end;) {
 		const double lastBefore = before;
 		before = microseconds();
 		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
 		at = microseconds();
 		const int moved = (uint16_t)(count - last);
-		if (moved >= 8 && at - lastBefore <= 5) {
-			skips++;
-			widest = std::max(widest, moved);
+		poll.reads++;
+		poll.unfiltered += moved >= 8 ? 1 : 0;
+		if (at - lastBefore <= 5) {
+			poll.qualifying++;
+			if (moved >= 8) {
+				poll.skips++;
+				poll.widest = std::max(poll.widest, moved);
+			}
 		}
 		last = count;
 	}
-	printf("slow counter skipped delayMS()'s window %d times in 3 s, at most %d counts\n", skips, widest);
-	CHECK_EQUAL(0, skips);
+	poll.catchUps = host_time::publisherStats().catchUps - catchUpsBefore;
+	printf("in %.0f s: %ld reads, %ld qualifying; the publisher caught up %llu times; skips of delayMS()'s window %d, at "
+	       "most %d counts; unfiltered moves of 8+ %d\n",
+	       seconds, poll.reads, poll.qualifying, (unsigned long long)poll.catchUps, poll.skips, poll.widest,
+	       poll.unfiltered);
+	return poll;
+}
+} // namespace
+
+TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
+	bootOnce();
+	const SlowCounterPoll poll = pollTheSlowCounter(3);
+	CHECK(poll.qualifying >= 100000); // it measured something
+	CHECK_EQUAL(0, poll.skips);
 }
 
 // delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it

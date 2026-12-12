@@ -25,6 +25,7 @@ const uint64_t startedAt = nanoseconds(); // NOLINT(cert-err58-cpp)
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 std::atomic<bool> publisherStarted{false};
 std::atomic<bool> publisherRealtime{false};
+std::atomic<uint64_t> publisherCatchUps{0};
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 } // namespace
 
@@ -34,7 +35,8 @@ uint64_t now() {
 	return (nanoseconds() - startedAt) * (DELUGE_CLOCKS_PER / 10000) / 100000;
 }
 PublisherStats publisherStats() {
-	return {.started = publisherStarted.load(), .realtime = publisherRealtime.load()};
+	return {.started = publisherStarted.load(), .realtime = publisherRealtime.load(),
+	        .catchUps = publisherCatchUps.load()};
 }
 } // namespace host_time
 
@@ -66,11 +68,14 @@ void runningClocksStarted() {
 		uint64_t published = now();
 		while (true) {
 			const uint64_t to = now();
-			while (true) {
+			for (bool first = true;; first = false) {
 				published = nextPublished(published, to, largestPublishingStep());
 				publishRunningClocks(published);
 				if (published == to) {
 					break;
+				}
+				if (first) {
+					publisherCatchUps.fetch_add(1, std::memory_order_relaxed);
 				}
 				for (const uint64_t from = now(); now() - from < tenMicroseconds;) {
 				}

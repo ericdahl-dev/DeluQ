@@ -28,6 +28,7 @@ void reset();
 struct PublisherStats {
 	bool started = false;  // start-up started the running clocks, and the publisher has set its priority
 	bool realtime = false; // it got SCHED_FIFO 1; else it's an ordinary thread
+	uint64_t catchUps = 0; // times it found the host clock more than a step on from what it last published
 };
 PublisherStats publisherStats();
 } // namespace host_time
