@@ -22,4 +22,12 @@ void dispatchInterrupts();
 void step(uint64_t ticks);
 // Back to 0, with every timer and interrupt as before start-up set any up: what a test leaves behind for the next.
 void reset();
+
+// The real host clock's (host_clock_real.cpp; an executable on the stepped one doesn't link): what the thread that
+// publishes the running clocks' counters (ADR 0003) has done.
+struct PublisherStats {
+	bool started = false;  // start-up started the running clocks, and the publisher has set its priority
+	bool realtime = false; // it got SCHED_FIFO 1; else it's an ordinary thread
+};
+PublisherStats publisherStats();
 } // namespace host_time

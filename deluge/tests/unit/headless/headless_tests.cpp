@@ -7,6 +7,7 @@
 #include "host_main.h"
 #include "leak_checks.h"
 #include "host_audio.h"
+#include "host_time.h"
 #include "host_encoder_pins.h"
 #include "surface_core.h"
 #include "hid/encoders.h"
@@ -56,6 +57,23 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	const uint16_t counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
 	CHECK(counted >= 600);  // 20 ms is 651
 	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
+}
+
+// Start-up starts the running clocks' publisher (host_clock_real.cpp), at SCHED_FIFO 1 where the host allows it (ADR
+// 0003): this says which it got, and says so plainly if it's an ordinary thread, on which delayMS() may end early.
+TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
+	bootOnce();
+	host_time::PublisherStats stats = host_time::publisherStats();
+	for (int tries = 0; !stats.started && tries < 100; tries++) {
+		timespec oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
+		nanosleep(&oneMillisecond, nullptr);
+		stats = host_time::publisherStats();
+	}
+	CHECK(stats.started);
+	printf("counter publisher real-time (SCHED_FIFO 1): %s\n", stats.realtime ? "yes" : "no");
+	if (!stats.realtime) {
+		printf("counter publisher NOT real-time: delayMS() may end early on a busy host\n");
+	}
 }
 
 // delayMS() ends only while the slow counter reads one of the 8 counts from its end, so the counter, as a poller that

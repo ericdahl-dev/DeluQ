@@ -39,5 +39,5 @@ for try in 1 2 3 4; do
 	grep -qi busy "$S/suite-HeadlessTests.txt" && [ $try -lt 4 ] || break
 	echo "HeadlessTests: EVO 4 busy, retrying in 20 s"; sleep 20
 done
-report HeadlessTests $rc "$S/suite-HeadlessTests.txt" 'underruns|audio routine'
+report HeadlessTests $rc "$S/suite-HeadlessTests.txt" 'underruns|audio routine|real-time'
 exit $failed
