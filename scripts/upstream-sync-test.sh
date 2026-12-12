@@ -1,0 +1,53 @@
+#!/bin/sh
+# Checks upstream-sync.sh against throwaway git repos in a temporary folder: a fake upstream (src/, lib/, tests/) and a
+# fake harness (UPSTREAM, deluge/src, deluge/lib, deluge/tests) made from it. Needs only git and sh.
+# Usage: scripts/upstream-sync-test.sh
+cd "$(dirname "$0")" || exit 1
+SYNC=$PWD/upstream-sync.sh
+failed=0
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+export GIT_CONFIG_NOSYSTEM=1 HOME=$T
+
+# put <file> <text>: writes the file, making its folder.
+put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
+
+# fresh: a new fake upstream ($T/up, one commit, its SHA in $OLD) and a harness made from it ($T/here), at $OLD.
+fresh() {
+	rm -rf "$T/up" "$T/here"
+	git init -q -b main "$T/up"
+	put "$T/up/src/a.cpp" "a"
+	put "$T/up/lib/b.c" "b"
+	put "$T/up/tests/c.cpp" "c"
+	put "$T/up/README.md" "upstream readme"
+	git -C "$T/up" add -A && git -C "$T/up" commit -qm old
+	OLD=$(git -C "$T/up" rev-parse HEAD)
+	git init -q -b master "$T/here"
+	mkdir -p "$T/here/deluge"
+	for d in src lib tests; do cp -R "$T/up/$d" "$T/here/deluge/$d"; done
+	echo "$OLD" > "$T/here/UPSTREAM"
+	git -C "$T/here" add -A && git -C "$T/here" commit -qm harness
+}
+
+# up_commit: commits the fake upstream's working tree; its SHA in $NEW.
+up_commit() { git -C "$T/up" add -A && git -C "$T/up" commit -qm new && NEW=$(git -C "$T/up" rev-parse HEAD); }
+
+# here_commit: commits the harness's working tree (its local edits).
+here_commit() { git -C "$T/here" add -A && git -C "$T/here" commit -qm local; }
+
+# sync: runs upstream-sync.sh in the harness against the fake upstream at $NEW; its output in $T/out, status in $rc.
+sync() { (cd "$T/here" && sh "$SYNC" "$T/up" "$NEW") > "$T/out" 2>&1; rc=$?; }
+
+# check <case> <condition...>: PASS if the condition (a shell command) holds.
+check() {
+	c=$1; shift
+	if eval "$*"; then echo "PASS $c"; else echo "FAIL $c: $* (exit $rc; $(tr '\n' ' ' < "$T/out"))"; failed=1; fi
+}
+
+fresh
+NEW=$OLD
+sync
+check unchanged-is-a-no-op '[ $rc = 0 ] && grep -q "^upstream: unchanged at $OLD" "$T/out" && [ -z "$(git -C "$T/here" status --porcelain)" ]'
+
+exit $failed
