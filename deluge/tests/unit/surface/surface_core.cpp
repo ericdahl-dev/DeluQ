@@ -22,6 +22,40 @@ constexpr int kLeds = kLedColumns * 4;
 constexpr uint8_t kSelectOled = 248;   ///< Acknowledged with the same byte (oled_low_level.c)
 constexpr uint8_t kDeselectOled = 249; ///< Likewise
 
+/// The whole length of the PIC message that starts with this byte, its arguments included: the firmware's sends in
+/// pic.h (PIC::Message) and their callers. A byte that's a message alone, or isn't one, is 1.
+size_t messageLength(uint8_t first) {
+	if (first >= kSetColourForTwoColumns && first < kSetColourForTwoColumns + 9) {
+		return kTwoColumnsLength; // SET_COLOUR_FOR_TWO_COLUMNS + pair, 16 colors
+	}
+	switch (first) {
+	case 18:  // SET_DEBOUNCE_TIME, ms
+	case 19:  // SET_REFRESH_TIME, ms
+	case 23:  // SET_FLASH_LENGTH, ms
+	case 225: // SET_UART_SPEED, divider
+	case 243: // SET_DIMMER_INTERVAL, interval
+	case 244: // SET_MIN_INTERRUPT_INTERVAL, ms
+		return 2;
+	case 20:  // SET_GOLD_KNOB_0_INDICATORS, kNumGoldKnobIndicatorLEDs (4) brightnesses
+	case 21:  // SET_GOLD_KNOB_1_INDICATORS
+	case 224: // UPDATE_SEVEN_SEGMENT_DISPLAY, kNumericDisplayLength (4) digits
+		return 5;
+	case 241: // SET_SCROLL_UP, kDisplayWidth + kSideBarWidth (18) colors
+	case 242: // SET_SCROLL_DOWN
+		return 1 + 18 * 3;
+	default:
+		break;
+	}
+	if (first >= 228 && first < 228 + kDelugeRows) {
+		return 4; // SET_SCROLL_ROW + row, one color
+	}
+	// Alone: SET_FLASH_COLOR + index (10-17), RESEND_BUTTON_STATES (22), SET_PAD_FLASHING + pad (24-151), SET_LED_OFF /
+	// SET_LED_ON + LED (152-223), the horizontal scrolls (236-239), DONE_SENDING_ROWS (240),
+	// REQUEST_FIRMWARE_VERSION (245), ENABLE_OLED (247), SELECT_OLED / DESELECT_OLED (248, 249), SET_DC_LOW / HIGH
+	// (250, 251).
+	return 1;
+}
+
 /// The PIC's byte for a front-panel button (the firmware's button::fromCartesian(), hid/button.h).
 uint8_t buttonByte(mapping::DelugeButton b) {
 	return 9 * (b.y + 2 * kDelugeRows) + b.x;
@@ -97,10 +131,10 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 	for (uint8_t byte : bytes) {
 		message_.push_back(byte);
 		uint8_t const first = message_[0];
+		if (message_.size() < messageLength(first)) {
+			continue;
+		}
 		if (first >= kSetColourForTwoColumns && first < kSetColourForTwoColumns + 9) {
-			if (message_.size() < kTwoColumnsLength) {
-				continue;
-			}
 			int const leftColumn = 2 * (first - kSetColourForTwoColumns);
 			for (int i = 0; i < 2 * kDelugeRows; i++) {
 				int const x = leftColumn + i / kDelugeRows;

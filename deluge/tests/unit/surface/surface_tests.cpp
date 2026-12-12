@@ -252,6 +252,28 @@ TEST(SurfaceOledHandshake, SelectAndDeselectAreAcknowledgedWithTheSameByte) {
 	CHECK(core.fromFirmware(Bytes{249}).toFirmware == Bytes{249});
 }
 
+TEST_GROUP(SurfaceFirmwareMessages){};
+
+// Messages with argument bytes are taken whole, so an argument is never read as a message. The firmware's start-up
+// (deluge.cpp deluge_main()): enableOLED 247; setDebounce(20) 18 20; setRefreshTime(23) 19 23;
+// setMinInterruptInterval(8) 244 8; setFlashLength(6) 23 6; setUARTSpeed() 225 19 (4 MHz / 200 kHz - 0.5). The
+// arguments 20 and 8 are also a gold knob and a color message's first bytes. Then SELECT_OLED, answered alone.
+TEST(SurfaceFirmwareMessages, TheStartUpSequenceIsTakenWholeAndTheOledSelectAnswered) {
+	Core core;
+	auto out = core.fromFirmware(Bytes{247, 18, 20, 19, 23, 244, 8, 23, 6, 225, 19, 248});
+	CHECK(out.toFirmware == Bytes{248});
+	CHECK(out.toPush.empty());
+}
+
+// SET_GOLD_KNOB_0_INDICATORS (20) carries kNumGoldKnobIndicatorLEDs = 4 brightness bytes (pic.h,
+// definitions_cxx.hpp): 248 and 200 among them are brightnesses, not an OLED select or an LED.
+TEST(SurfaceFirmwareMessages, AGoldKnobsBrightnessesAreNotReadAsMessages) {
+	Core core;
+	auto out = core.fromFirmware(Bytes{20, 248, 200, 0, 0});
+	CHECK(out.toFirmware.empty());
+	CHECK(out.toPush.empty());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
