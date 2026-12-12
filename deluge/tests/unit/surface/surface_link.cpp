@@ -10,6 +10,14 @@ void Link::start() {
 	route(core_.start());
 }
 
+void Link::stop() {
+	route(core_.stop());
+}
+
+void Link::fromPushSysex(std::span<uint8_t const> message) {
+	route(core_.fromPushSysex(message));
+}
+
 void Link::fromPush(MidiMessage message) {
 	route(core_.fromPush(message));
 }

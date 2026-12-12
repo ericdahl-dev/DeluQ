@@ -85,3 +85,30 @@ TEST(SurfaceLink, StartingThePush2ReadsItsPalette) {
 	CHECK_EQUAL(1, push.sysex.size());
 	CHECK((push.sysex[0] == std::vector<uint8_t>{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, 0x01, 0xF7}));
 }
+
+namespace {
+/// The Push 2's reply to Get LED Color Palette Entry (Push 2 doc): 04, the index, then r g b w, each as its low 7 bits
+/// and its high bit. All zero here.
+std::vector<uint8_t> paletteReply(uint8_t entry) {
+	return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, entry, 0, 0, 0, 0, 0, 0, 0, 0, 0xF7};
+}
+} // namespace
+
+// The Push 2's sysex replies reach the core: once it has read entries 1 to 63 it sets them to the Deluge's colors and
+// reapplies the palette (Push 2 doc, Set LED Color Palette Entry 03, Reapply Color Palette 05); stopping puts them
+// back, 63 entries and a reapply.
+TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) {
+	RecordedPush push;
+	surface::Link link(push);
+	link.start();
+	for (uint8_t entry = 1; entry <= 63; entry++) {
+		link.fromPushSysex(paletteReply(entry));
+	}
+	CHECK_EQUAL(1 + 62 + 63 + 1, push.sysex.size()); // the first ask, the next 62, the 63 sets and a reapply
+	CHECK_EQUAL(0x05, push.sysex.back()[6]);
+	push.sysex.clear();
+	link.stop();
+	CHECK_EQUAL(63 + 1, push.sysex.size());
+	CHECK_EQUAL(0x03, push.sysex.front()[6]);
+	CHECK_EQUAL(0x05, push.sysex.back()[6]);
+}

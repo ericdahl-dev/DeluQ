@@ -30,8 +30,14 @@ public:
 	/// When the Push 2 is (re)initialized: as Core::start().
 	void start();
 
+	/// At a clean exit: as Core::stop().
+	void stop();
+
 	/// A message from the Push 2. What it means for the firmware goes at the next pump().
 	void fromPush(MidiMessage message);
+
+	/// A whole sysex message from the Push 2, F0 to F7.
+	void fromPushSysex(std::span<uint8_t const> message);
 
 	/// Moves bytes over the PIC link: what's waiting for the firmware is queued for it, and what the firmware has sent
 	/// is drained and passed on to the Push 2.
