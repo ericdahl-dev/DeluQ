@@ -52,7 +52,11 @@ void writeWav(const char* path, const std::vector<int16_t>& lr) {
 TEST_GROUP(RenderSpike){};
 
 TEST(RenderSpike, BlankSynthMiddleCToWav) {
+	// Setting the instruments up already calls AudioEngine::routine(), which this offline render never set up (no
+	// init()): keep the routine locked while they're set up, as LiveEngine does.
+	AudioEngine::audioRoutineLocked = true;
 	Instruments world;
+	AudioEngine::audioRoutineLocked = false;
 	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
 	auto* stack = world.stack(memory)
 	                  ->addTimelineCounter(world.synth_clip)
