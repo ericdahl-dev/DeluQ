@@ -118,4 +118,24 @@ sync
 check tests-conflict-reported '[ $rc = 1 ] && grep -q "^<<<<<<< harness" "$T/here/deluge/tests/c.cpp" &&
 	grep -q "^conflict: deluge/tests/c.cpp$" "$T/out" && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ]'
 
+# tests: a file upstream deleted that the harness edited is kept as it is here, and reported as a conflict.
+fresh
+put "$T/here/deluge/tests/c.cpp" "c, edited here"
+here_commit
+git -C "$T/up" rm -q tests/c.cpp
+up_commit
+sync
+check tests-deleted-upstream-edited-here '[ $rc = 1 ] && [ "$(cat "$T/here/deluge/tests/c.cpp")" = "c, edited here" ] &&
+	grep -q "^conflict: deluge/tests/c.cpp (deleted upstream, edited here)$" "$T/out"'
+
+# tests: a file upstream changed that the harness deleted stays deleted, and is reported as a conflict.
+fresh
+git -C "$T/here" rm -q deluge/tests/c.cpp
+here_commit
+put "$T/up/tests/c.cpp" "c, changed upstream"
+up_commit
+sync
+check tests-changed-upstream-deleted-here '[ $rc = 1 ] && [ ! -e "$T/here/deluge/tests/c.cpp" ] &&
+	grep -q "^conflict: deluge/tests/c.cpp (changed upstream, deleted here)$" "$T/out"'
+
 exit $failed

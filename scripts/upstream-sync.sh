@@ -42,16 +42,19 @@ git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW"
 	here=""; [ -f "$f" ] && here=$(git hash-object --no-filters "$f")
 	base=$(blob "$OLD" "$p"); theirs=$(blob "$NEW" "$p")
 	if [ "$here" = "$base" ]; then take "$p"
+	elif [ -z "$theirs" ]; then echo "$f (deleted upstream, edited here)" >> "$T/conflicts"
+	elif [ -z "$here" ]; then echo "$f (changed upstream, deleted here)" >> "$T/conflicts"
 	else
-		# Edited both here and upstream: a three-way merge, upstream's OLD as the base.
-		git -C "$UP" cat-file blob "$base" > "$T/base"
+		# Edited both here and upstream: a three-way merge, upstream's OLD (or nothing, if both added it) as the base.
+		: > "$T/base"; [ -z "$base" ] || git -C "$UP" cat-file blob "$base" > "$T/base"
 		git -C "$UP" cat-file blob "$theirs" > "$T/theirs"
 		git merge-file -L harness -L "upstream $OLD" -L "upstream $NEW" "$f" "$T/base" "$T/theirs" ||
 			echo "$f" >> "$T/conflicts"
 	fi
 done
 
-# A conflict leaves markers in the file; each is named, and the exit status is 1.
+# Each conflict is named, and the exit status is 1. A merge conflict leaves markers in the file; a file deleted on one
+# side and changed on the other is left as the harness has it.
 [ -s "$T/conflicts" ] || exit 0
 sed 's/^/conflict: /' "$T/conflicts"
 exit 1
