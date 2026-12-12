@@ -200,6 +200,13 @@ TEST(SurfaceButtons, ALitRecordLedIsRedAndOtherRgbButtonsAreWhite) {
 	CHECK((core.fromFirmware(Bytes{193}).toPush == std::vector<MidiMessage>{{0xB0, 22, 122}}));
 }
 
+// Push 2 doc, MIDI Mapping figure: shift (CC 49) has a white LED, whose value is a brightness; Default Color Palettes:
+// white 127 is the brightest (128). SHIFT (8, 0) is LED 8, SET_LED_ON 196.
+TEST(SurfaceButtons, ALitWhiteButtonKeepsFullBrightness) {
+	Core core;
+	CHECK((core.fromFirmware(Bytes{196}).toPush == std::vector<MidiMessage>{{0xB0, 49, 127}}));
+}
+
 TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
