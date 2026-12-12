@@ -45,8 +45,28 @@ void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
 void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
 
+<<<<<<< harness
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
 // (serial_ports.cpp).
+=======
+// The serial ports: the PIC's, which drives the pads and LEDs, MIDI's and the debug one (drivers/uart/uart.c,
+// RZA1/uart/sio_char.c).
+uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
+	unbuiltFirmware();
+}
+int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
+	unbuiltFirmware();
+}
+// Nothing is connected to the serial ports, and what's written to one goes nowhere: its buffer is always empty, e.g.
+// for the MIDI a MIDI clip's knob sends (MidiEngine::sendSerialMidi()).
+int32_t uartGetTxBufferSpace(int32_t item) {
+	// The two buffers are the same size, for now.
+	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
+}
+// Sending a buffer sends nothing, e.g. the pads a scroll's animation draws (PadLEDs::horizontal::renderScroll()).
+void uartFlushIfNotSending(int32_t /*item*/) {
+}
+>>>>>>> upstream f5d832929db794ae4a2ff57503d3e305ec83e5ca
 void uartPrint(char const* /*output*/) {
 	unbuiltFirmware();
 }

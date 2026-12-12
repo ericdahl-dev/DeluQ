@@ -3,12 +3,20 @@
 # classes are the firmware's, so what's tested includes how each passes MIDI input on.
 add_executable(InstrumentTests
   RunAllTests.cpp
+  automation_editor.cpp
   automation_region_tests.cpp
+  automation_view_tests.cpp
   instrument_input_tests.cpp
   knob_value_tests.cpp
+<<<<<<< harness
   song_round_trip_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp)
+=======
+  oled_popup_tests.cpp
+  song_files.cpp
+  song_round_trip_tests.cpp)
+>>>>>>> upstream f5d832929db794ae4a2ff57503d3e305ec83e5ca
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by
