@@ -360,13 +360,13 @@ TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied
 
 TEST_GROUP(SurfaceOledHandshake){};
 
-// The firmware sends the PIC SELECT_OLED (248) or DESELECT_OLED (249) and waits to read the same byte back
-// (oled_low_level.c: bufferPICUart(oledWaitingForMessage), then serviceOledAcknowledgement(); deluge.cpp:
-// value == oledWaitingForMessage; oled.cpp freezeWithError() waits for 248).
-TEST(SurfaceOledHandshake, SelectAndDeselectAreAcknowledgedWithTheSameByte) {
+// On the host the OLED's frames are copied as the firmware queues them, so it never selects the OLED over the PIC link
+// (docs/adr/0001). The core answers SELECT_OLED (248) and DESELECT_OLED (249) with nothing: a stray 248 or 249 read
+// by the firmware would be taken for an acknowledgement (deluge.cpp: value == oledWaitingForMessage).
+TEST(SurfaceOledHandshake, SelectAndDeselectGetNoAnswer) {
 	Core core;
-	CHECK(core.fromFirmware(Bytes{248}).toFirmware == Bytes{248});
-	CHECK(core.fromFirmware(Bytes{249}).toFirmware == Bytes{249});
+	CHECK(core.fromFirmware(Bytes{248}).toFirmware.empty());
+	CHECK(core.fromFirmware(Bytes{249}).toFirmware.empty());
 }
 
 TEST_GROUP(SurfaceFirmwareMessages){};
@@ -386,12 +386,15 @@ TEST(SurfaceFirmwareMessages, AColorMessageSplitAcrossTwoCallsIsOneMessage) {
 // Messages with argument bytes are taken whole, so an argument is never read as a message. The firmware's start-up
 // (deluge.cpp deluge_main()): enableOLED 247; setDebounce(20) 18 20; setRefreshTime(23) 19 23;
 // setMinInterruptInterval(8) 244 8; setFlashLength(6) 23 6; setUARTSpeed() 225 19 (4 MHz / 200 kHz - 0.5). The
-// arguments 20 and 8 are also a gold knob and a color message's first bytes. Then SELECT_OLED, answered alone.
-TEST(SurfaceFirmwareMessages, TheStartUpSequenceIsTakenWholeAndTheOledSelectAnswered) {
+// arguments 20 and 8 are also a gold knob and a color message's first bytes. Then SET_LED_ON (188) for the shift
+// button's LED, index 8 (x 8 + 9 * y 0, shiftButtonCoord), taken alone: shift is Push 2 CC 49 (as in SurfaceButtons).
+TEST(SurfaceFirmwareMessages, TheStartUpSequenceIsTakenWhole) {
 	Core core;
-	auto out = core.fromFirmware(Bytes{247, 18, 20, 19, 23, 244, 8, 23, 6, 225, 19, 248});
-	CHECK(out.toFirmware == Bytes{248});
-	CHECK(out.toPush.empty());
+	auto out = core.fromFirmware(Bytes{247, 18, 20, 19, 23, 244, 8, 23, 6, 225, 19, 196});
+	CHECK(out.toFirmware.empty());
+	CHECK_EQUAL(1, out.toPush.size());
+	CHECK_EQUAL(0xB0, out.toPush[0].status);
+	CHECK_EQUAL(49, out.toPush[0].data1);
 }
 
 // SET_GOLD_KNOB_0_INDICATORS (20) carries kNumGoldKnobIndicatorLEDs = 4 brightness bytes (pic.h,

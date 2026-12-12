@@ -20,8 +20,6 @@ constexpr uint8_t kSetLedOff = 152; ///< + LED index (x + 9 * y)
 constexpr uint8_t kSetLedOn = 188;  ///< + LED index
 constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
 constexpr int kLeds = kLedColumns * 4;
-constexpr uint8_t kSelectOled = 248;   ///< Acknowledged with the same byte (oled_low_level.c)
-constexpr uint8_t kDeselectOled = 249; ///< Likewise
 /// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
 constexpr uint8_t kSysexHeader[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
 constexpr uint8_t kEndOfSysex = 0xF7;
@@ -250,9 +248,6 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 			if (auto cc = mapping::pushButtonFor({led % kLedColumns, led / kLedColumns})) {
 				out.toPush.push_back({kControlChange, *cc, on ? mapping::litValue(*cc) : mapping::kLedOff});
 			}
-		}
-		else if (first == kSelectOled || first == kDeselectOled) {
-			out.toFirmware.push_back(first);
 		}
 		message_.clear();
 	}
