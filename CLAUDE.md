@@ -1,0 +1,19 @@
+# deluge-port-spike
+
+Port of the Synthstrom Deluge firmware engine to run headless on the Arduino UNO Q, with the
+Push 2 as the control surface and audio through the Audient EVO 4. Local repo, no remote: never
+push.
+
+## Agent skills
+
+### Issue tracker
+
+Dex task list in push2-seq (dex-trial branch), not in this repo. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) as tags in Dex task text. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `CONTEXT.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
