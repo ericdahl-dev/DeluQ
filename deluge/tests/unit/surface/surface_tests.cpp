@@ -254,6 +254,18 @@ TEST(SurfaceOledHandshake, SelectAndDeselectAreAcknowledgedWithTheSameByte) {
 
 TEST_GROUP(SurfaceFirmwareMessages){};
 
+// The firmware's bytes reach the core in whatever pieces the serial tap hands over: a color message split in two is
+// one message. Column 2's bottom pad red is note 38, 127 (as in SurfacePadColors).
+TEST(SurfaceFirmwareMessages, AColorMessageSplitAcrossTwoCallsIsOneMessage) {
+	Core core;
+	Bytes message = twoColumnColors(1, {{2, 0, 255, 0, 0}});
+	auto first = core.fromFirmware(std::span<const uint8_t>(message).first(20));
+	auto second = core.fromFirmware(std::span<const uint8_t>(message).subspan(20));
+	CHECK(first.toPush.empty());
+	CHECK_EQUAL(16, second.toPush.size());
+	CHECK(sent(second.toPush, {0x90, 38, 127}));
+}
+
 // Messages with argument bytes are taken whole, so an argument is never read as a message. The firmware's start-up
 // (deluge.cpp deluge_main()): enableOLED 247; setDebounce(20) 18 20; setRefreshTime(23) 19 23;
 // setMinInterruptInterval(8) 244 8; setFlashLength(6) 23 6; setUARTSpeed() 225 19 (4 MHz / 200 kHz - 0.5). The
