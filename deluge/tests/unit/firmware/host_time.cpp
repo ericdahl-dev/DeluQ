@@ -90,7 +90,8 @@ void publishRunningClocks() {
 		}
 		const uint64_t startedAt = clock.startedAt.load(std::memory_order_relaxed);
 		const uint64_t at = now();
-		*TCNT[t] = (uint16_t)((at - startedAt) / prescale);
+		// One aligned halfword store, which the firmware's plain reads see whole (ADR 0002).
+		__atomic_store_n(TCNT[t], (uint16_t)((at - startedAt) / prescale), __ATOMIC_RELAXED);
 	}
 }
 void resetTimers() {

@@ -22,6 +22,9 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
   (`intc_func_active`).
 - **The running clocks' counters** are a pure function of the host clock, so the real host clock's adapter publishes
   them from an ordinary thread of its own every 100 us once start-up has set them up; the firmware only reads them.
+  Each counter is an aligned 16-bit halfword, stored with one relaxed atomic store, and we rely on the host (ARMv7,
+  x86) making an aligned halfword access single-copy atomic, so the firmware's plain volatile reads never see half
+  of an update.
 
 ## Consequences
 
