@@ -68,12 +68,13 @@ struct Rgb {
 	uint8_t r, g, b;
 };
 /// The Deluge color an entry is set to. The Deluge's pads take any 24-bit color, more than the palette holds, so the
-/// colors in use are a fixed cube: 4 levels a channel (0, 85, 170, 255), entry 16 r + 4 g + b by level. Entry 0 of
-/// the cube is black, the palette's own entry 0, so it is left alone.
+/// colors in use are a fixed cube: 4 levels a channel (0, 40, 120, 255), entry 16 r + 4 g + b by level. The levels are
+/// uneven so that dim Deluge colors have an entry. Entry 0 of the cube is black, the palette's own entry 0, so it is
+/// left alone.
 Rgb delugeEntryColor(uint8_t entry);
 
-/// The Push 2 palette index for a Deluge pad color: each channel to the nearest of 0, 40, 120, 255 (halfway, 20 or
-/// 80, to the brighter), so a dim color is not black; 0 for black.
+/// The Push 2 palette index for a Deluge pad color: the reprogrammed entry nearest it (delugeEntryColor()), each
+/// channel to the nearest level (halfway, 20 or 80, to the brighter), so a dim color is not black; 0 for black.
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b);
 
 } // namespace surface::mapping

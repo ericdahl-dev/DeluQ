@@ -432,10 +432,10 @@ TEST(SurfacePalette, StartupReadsEachEntryItWillChangeOneAtATime) {
 
 // Once entry 63 is read, every entry 1-63 is set to its Deluge color, then the palette is reapplied once (Push 2 doc,
 // RGB LED Color Processing: "After modifiying palette entries, the host should send the 'Reapply Color Palette'
-// sysex command", ID 0x05, no arguments). The Deluge colors (surface_mapping) are 4 levels a channel, 0 85 170 255,
+// sysex command", ID 0x05, no arguments). The Deluge colors (surface_mapping) are 4 levels a channel, 0 40 120 255,
 // entry 16 r + 4 g + b by level. Set LED Color Palette Entry (0x03): the index, then r, g, b, w, each the low 7 bits
-// and the high bit (the doc's example: 255 is 7F 01). 85 is 55 00, 170 is 2A 01. White is left as read, so entry i,
-// read with w = i, keeps w = i. Entry 48 is (255, 0, 0); 21 is (85, 85, 85); 42 is (170, 170, 170); 63 is
+// and the high bit (the doc's example: 255 is 7F 01). 40 is 28 00, 120 is 78 00. White is left as read, so entry i,
+// read with w = i, keeps w = i. Entry 48 is (255, 0, 0); 21 is (40, 40, 40); 42 is (120, 120, 120); 63 is
 // (255, 255, 255).
 TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
 	Core core;
@@ -446,10 +446,29 @@ TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
 	auto out = core.fromPushSysex(entryReply(63, 10, 63));
 	CHECK_EQUAL(64, out.sysexToPush.size());
 	CHECK((out.sysexToPush[47] == sysex({0x03, 48, 0x7F, 1, 0, 0, 0, 0, 48, 0})));
-	CHECK((out.sysexToPush[20] == sysex({0x03, 21, 0x55, 0, 0x55, 0, 0x55, 0, 21, 0})));
-	CHECK((out.sysexToPush[41] == sysex({0x03, 42, 0x2A, 1, 0x2A, 1, 0x2A, 1, 42, 0})));
+	CHECK((out.sysexToPush[20] == sysex({0x03, 21, 0x28, 0, 0x28, 0, 0x28, 0, 21, 0})));
+	CHECK((out.sysexToPush[41] == sysex({0x03, 42, 0x78, 0, 0x78, 0, 0x78, 0, 42, 0})));
 	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7F, 1, 0x7F, 1, 0x7F, 1, 63, 0})));
 	CHECK((out.sysexToPush[63] == sysex({0x05})));
+}
+
+// The Set for each entry 1-63 carries the levels 0 40 120 255, entry 16 r + 4 g + b by level. As Set LED Color
+// Palette Entry bytes (low 7 bits, high bit): 0 is 00 00, 40 is 28 00, 120 is 78 00, 255 is 7F 01. Entry i is read
+// with w = i, kept as read.
+TEST(SurfacePalette, TheSetForEachEntryCarriesTheLevels0And40And120And255) {
+	Core core;
+	core.start();
+	for (uint8_t i = 1; i < 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	auto out = core.fromPushSysex(entryReply(63, 10, 63));
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
+	for (uint8_t i = 1; i <= 63; i++) {
+		auto const* r = kLevelBytes[i / 16];
+		auto const* g = kLevelBytes[i / 4 % 4];
+		auto const* b = kLevelBytes[i % 4];
+		CHECK((out.sysexToPush[i - 1] == sysex({0x03, i, r[0], r[1], g[0], g[1], b[0], b[1], i, 0})));
+	}
 }
 
 // A pad color goes to the reprogrammed entry nearest it, each channel to the nearest of 0 40 120 255: orange
@@ -499,7 +518,7 @@ TEST(SurfacePalette, ShutdownBeforeThePaletteWasSetLeavesItAlone) {
 }
 
 // The white value's high bit is carried both ways: entry 1 is read with w 200, 48 1 (200 - 128 = 72 = 0x48, high bit
-// 1), and both its Set (color (0, 0, 85), b 55 00) and its restore keep 48 01. The 63 Sets go out for entries 1 to 63
+// 1), and both its Set (color (0, 0, 40), b 28 00) and its restore keep 48 01. The 63 Sets go out for entries 1 to 63
 // in order: the index is the byte after the command ID (header 6 bytes, ID at 6, index at 7).
 TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 	Core core;
@@ -509,7 +528,7 @@ TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
 	auto out = core.fromPushSysex(entryReply(63, 10, 63));
-	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x55, 0, 0x48, 1})));
+	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 0x48, 1})));
 	for (int k = 0; k < 63; k++) {
 		CHECK_EQUAL(0x03, out.sysexToPush[k][6]);
 		CHECK_EQUAL(k + 1, out.sysexToPush[k][7]);
@@ -547,7 +566,7 @@ TEST(SurfacePalette, ALaterStartSetsThePaletteWithoutReadingItAgain) {
 	}
 	auto again = core.start();
 	CHECK_EQUAL(64, again.sysexToPush.size());
-	CHECK((again.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x55, 0, 1, 0})));
+	CHECK((again.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 1, 0})));
 	CHECK((again.sysexToPush[63] == sysex({0x05})));
 	auto out = core.stop();
 	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));

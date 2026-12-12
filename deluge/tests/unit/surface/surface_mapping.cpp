@@ -142,8 +142,7 @@ std::optional<uint8_t> pushButtonFor(DelugeButton button) {
 }
 
 Rgb delugeEntryColor(uint8_t entry) {
-	constexpr uint8_t kLevel[4] = {0, 85, 170, 255};
-	return {kLevel[entry / 16 % 4], kLevel[entry / 4 % 4], kLevel[entry % 4]};
+	return {kLevels[entry / 16 % 4], kLevels[entry / 4 % 4], kLevels[entry % 4]};
 }
 
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b) {
