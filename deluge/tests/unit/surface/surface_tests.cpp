@@ -171,12 +171,21 @@ TEST_GROUP(SurfaceButtons){};
 // Deluge: PLAY is at (8, 3) (playButtonCoord, definitions_cxx.hpp), its byte 9 * (y + 16) + x = 179 (button.h
 // fromCartesian); a release is NEXT_PAD_OFF (252) then the byte (deluge.cpp). Its LED is x + 9 * y = 35
 // (indicator_leds.h fromCartesian, NUM_LED_COLS 9): SET_LED_ON is 188 + 35 = 223, SET_LED_OFF 152 + 35 = 187
-// (pic.h). On the Push 2, a button LED is a control change to its CC; white palette 127 white, 0 black.
+// (pic.h). On the Push 2, a button LED is a control change to its CC; play's lit color is green, 126 (below).
 TEST(SurfaceButtons, PlayPressesAndReleasesTheDelugePlayButtonAndShowsItsLed) {
 	Core core;
 	CHECK(core.fromPush({0xB0, 85, 127}).toFirmware == Bytes{179});
 	CHECK(core.fromPush({0xB0, 85, 0}).toFirmware == (Bytes{252, 179}));
-	CHECK((core.fromFirmware(Bytes{223}).toPush == std::vector<MidiMessage>{{0xB0, 85, 127}}));
+	CHECK((core.fromFirmware(Bytes{223}).toPush == std::vector<MidiMessage>{{0xB0, 85, 126}}));
+	CHECK((core.fromFirmware(Bytes{187}).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
+}
+
+// Push 2 doc, MIDI Mapping figure: the play button (CC 85) has an RGB LED, so its value is an RGB palette index; Default
+// Color Palettes: 126 is green (0, 255, 0), 0 black. The Deluge's PLAY LED is 35: SET_LED_ON 223, SET_LED_OFF 187
+// (as above).
+TEST(SurfaceButtons, ALitPlayLedIsGreenAndUnlitIsOff) {
+	Core core;
+	CHECK((core.fromFirmware(Bytes{223}).toPush == std::vector<MidiMessage>{{0xB0, 85, 126}}));
 	CHECK((core.fromFirmware(Bytes{187}).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
 }
 

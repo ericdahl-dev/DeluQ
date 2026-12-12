@@ -40,6 +40,14 @@ constexpr ButtonPair kButtons[] = {
     {9, {4, 1}},   // metronome -> TEMPO_ENC push
 };
 
+struct LitColor {
+	uint8_t cc;    ///< A Push 2 button with an RGB LED (Push 2 doc, MIDI Mapping figure)
+	uint8_t index; ///< Its lit color, a stock RGB entry the doc lists as kept (Default Color Palettes)
+};
+constexpr LitColor kLitColors[] = {
+    {85, 126}, // play: green
+};
+
 struct EncoderPair {
 	uint8_t cc; ///< Push 2 encoder (Push 2 doc, MIDI Implementation Chart)
 	DelugeEncoder deluge;
@@ -63,6 +71,15 @@ std::optional<DelugeEncoder> delugeEncoderFor(uint8_t cc) {
 		}
 	}
 	return std::nullopt;
+}
+
+uint8_t litValue(uint8_t cc) {
+	for (auto const& l : kLitColors) {
+		if (l.cc == cc) {
+			return l.index;
+		}
+	}
+	return kLedOn;
 }
 
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {

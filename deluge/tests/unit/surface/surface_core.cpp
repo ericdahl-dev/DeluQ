@@ -222,7 +222,7 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 			bool const on = first >= kSetLedOn;
 			int const led = first - (on ? kSetLedOn : kSetLedOff);
 			if (auto cc = mapping::pushButtonFor({led % kLedColumns, led / kLedColumns})) {
-				out.toPush.push_back({kControlChange, *cc, on ? mapping::kLedOn : mapping::kLedOff});
+				out.toPush.push_back({kControlChange, *cc, on ? mapping::litValue(*cc) : mapping::kLedOff});
 			}
 		}
 		else if (first == kSelectOled || first == kDeselectOled) {

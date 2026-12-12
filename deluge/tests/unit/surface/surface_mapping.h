@@ -43,6 +43,9 @@ constexpr int kOledScale = 3;
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;
 constexpr uint8_t kLedOff = 0;
+/// The value that lights a Push 2 button (by CC) for a lit Deluge LED: on an RGB button (Push 2 doc, MIDI Mapping
+/// figure) a stock RGB palette entry, on a white button kLedOn.
+uint8_t litValue(uint8_t cc);
 
 /// The Push 2 palette entries reprogrammed with Deluge colors (Push 2 doc, Set LED Color Palette Entry), 1 to 63.
 /// They stay clear of the entries the white button LEDs use (0, 127) and those the doc lists as kept (122-127).
