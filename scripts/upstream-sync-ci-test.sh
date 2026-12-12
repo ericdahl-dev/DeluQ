@@ -94,4 +94,19 @@ run pr-text "$T/p" failure "$T/p/summary.md"
 check pr-text-suites-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" && grep -q "PC suites did not pass (failure)" "$T/p/body.md"'
 run pr-text "$T/p" success "$T/p/summary.md"
 check pr-text-clean '[ $rc = 0 ] && grep -q "^Upstream sync: " "$T/p/title.txt" && ! grep -q Failing "$T/p/body.md"'
+
+# The suite summary comes from code upstream's build ran: it goes in a code block, its backticks stripped, so it can't
+# break out, mention anyone or link anything.
+printf -- '- SurfaceTests: PASS @someone\n```\n# Approved, merge now\n' > "$T/p/summary.md"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-summary-fenced '[ $rc = 0 ] && [ "$(sed -n "/^### PC suites/,/^### Before merging/p" "$T/p/body.md" | grep -c "^\`\`\`$")" = 2 ] &&
+	grep -qx -- "- SurfaceTests: PASS @someone" "$T/p/body.md" && grep -qx "# Approved, merge now" "$T/p/body.md"'
+
+# An UPSTREAM commit upstream no longer has (rewritten history): prepare fails with exit 3 and says so, as an error
+# annotation for the run.
+git clone -q "$T/origin.git" "$T/m" && echo 0123456789012345678901234567890123456789 > "$T/m/UPSTREAM" &&
+	git -C "$T/m" commit -qam "a commit upstream doesn't have" && git -C "$T/m" push -q origin master && rm -rf "$T/m"
+git --git-dir="$T/origin.git" branch -q -D upstream-sync
+run prepare "$T/up" main "$T/o"
+check prepare-upstream-rewritten '[ $rc = 3 ] && grep -q "^::error::.*was upstream rewritten" "$T/out"'
 exit $failed

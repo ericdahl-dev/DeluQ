@@ -47,9 +47,13 @@ prepare() {
 		return
 	fi
 	rc=0
-	sh scripts/upstream-sync.sh "$up" "$new" > "$out/sync.txt" || rc=$?
-	cat "$out/sync.txt"
-	[ $rc -le 1 ] || exit $rc
+	sh scripts/upstream-sync.sh "$up" "$new" > "$out/sync.txt" 2> "$out/sync-errors.txt" || rc=$?
+	cat "$out/sync.txt" "$out/sync-errors.txt"
+	if [ $rc -gt 1 ]; then
+		# A failed run, not a pull request: an error annotation says why (3: upstream rewritten, see upstream-sync.sh).
+		echo "::error::upstream-sync.sh failed (exit $rc): $(tr '\n' ' ' < "$out/sync-errors.txt")"
+		exit $rc
+	fi
 	sed -n 's/^conflict: //p' "$out/sync.txt" > "$out/conflicts.txt"
 	git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
 	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests
@@ -108,7 +112,10 @@ pr_text() {
 		echo
 		echo "### PC suites"
 		echo
-		if [ -n "$summary" ] && [ -s "$summary" ]; then cat "$summary"; else echo "No results: the PC suite run ended $outcome."; fi
+		# The summary was written in the container upstream's code ran in: a code block, backticks stripped, so it
+		# can't close the block, mention anyone or link anything.
+		if [ -n "$summary" ] && [ -s "$summary" ]; then echo '```'; tr -d '`' < "$summary"; echo '```'
+		else echo "No results: the PC suite run ended $outcome."; fi
 		echo
 		echo "### Before merging"
 		echo
