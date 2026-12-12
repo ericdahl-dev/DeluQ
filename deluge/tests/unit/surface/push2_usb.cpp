@@ -3,7 +3,23 @@
 #include <dlfcn.h>
 #include <type_traits>
 #include <utility>
-#include <libusb-1.0/libusb.h>
+
+// The few libusb-1.0 declarations used here, as libusb.h has them (its stable ABI since 1.0.0), written out so that
+// building needs neither libusb nor its header: a host without them (the PC suites' -m32 build) still builds and runs
+// everything, and the display says "libusb not available" there.
+struct libusb_context;
+struct libusb_device_handle;
+namespace {
+constexpr int LIBUSB_ERROR_NO_DEVICE = -4;
+using libusb_init_t = int (*)(libusb_context**);
+using libusb_exit_t = void (*)(libusb_context*);
+using libusb_open_device_with_vid_pid_t = libusb_device_handle* (*)(libusb_context*, uint16_t, uint16_t);
+using libusb_claim_interface_t = int (*)(libusb_device_handle*, int);
+using libusb_release_interface_t = int (*)(libusb_device_handle*, int);
+using libusb_close_t = void (*)(libusb_device_handle*);
+using libusb_bulk_transfer_t = int (*)(libusb_device_handle*, unsigned char, unsigned char*, int, int*, unsigned int);
+using libusb_error_name_t = char const* (*)(int);
+} // namespace
 
 namespace surface {
 namespace {
@@ -15,17 +31,17 @@ constexpr unsigned kTimeoutMs = 1000;
 } // namespace
 
 // libusb, loaded when the display is opened (dlopen), not linked: an executable without the display (the suites, a
-// container without libusb) loads and runs without it. Only the header is needed to build, for the types.
+// container without libusb) loads and runs without it.
 struct Push2UsbDisplay::Libusb {
 	void* library = nullptr;
-	decltype(&libusb_init) init = nullptr;
-	decltype(&libusb_exit) exit = nullptr;
-	decltype(&libusb_open_device_with_vid_pid) openDevice = nullptr;
-	decltype(&libusb_claim_interface) claimInterface = nullptr;
-	decltype(&libusb_release_interface) releaseInterface = nullptr;
-	decltype(&libusb_close) close = nullptr;
-	decltype(&libusb_bulk_transfer) bulkTransfer = nullptr;
-	decltype(&libusb_error_name) errorName = nullptr;
+	libusb_init_t init = nullptr;
+	libusb_exit_t exit = nullptr;
+	libusb_open_device_with_vid_pid_t openDevice = nullptr;
+	libusb_claim_interface_t claimInterface = nullptr;
+	libusb_release_interface_t releaseInterface = nullptr;
+	libusb_close_t close = nullptr;
+	libusb_bulk_transfer_t bulkTransfer = nullptr;
+	libusb_error_name_t errorName = nullptr;
 
 	/// Loaded with every function found, or null.
 	static std::unique_ptr<Libusb> load() {
