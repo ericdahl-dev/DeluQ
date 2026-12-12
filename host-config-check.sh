@@ -5,12 +5,12 @@
 # host library, the host profiles and the test executables alike; the firmware's ARM-only sources (supersaw.cpp,
 # unbuilt_arm.cpp, live_pitch_shifter_play_head.cpp in place of chainload.cpp) and -mcpu=cortex-a9 only on the A9; the
 # spec's SSE float math (va_part_spec.cpp) only on an x86 compiler.
-#   x86_64    this x86-64 host's gcc, 64-bit (-DDELUGE_HOST_64BIT=ON).
-#   x86_64-m32  this host as CI builds on it (no options): 32-bit, -m32.
-#   x86-named-aarch64  the processor name only: this host's x86-64 gcc, 64-bit, with the processor named aarch64. Still
+#   x86_64    an x86-64 gcc (in deluge-host), 64-bit (-DDELUGE_HOST_64BIT=ON).
+#   x86_64-m32  that gcc as CI builds with it (no options): 32-bit, -m32.
+#   x86-named-aarch64  the processor name only: that x86-64 gcc, 64-bit, with the processor named aarch64. Still
 #             x86: the architecture is asked of the compiler.
-#   aarch64   a 64-bit ARM compiler: this host's clang with --target=aarch64-linux-gnu, 64-bit. There's no aarch64
-#             sysroot here, so CMake's checks compile without linking (CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY).
+#   aarch64   a 64-bit ARM compiler: clang (in deluge-host) with --target=aarch64-linux-gnu, 64-bit. There's no
+#             aarch64 sysroot, so CMake's checks compile without linking (CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY).
 #             Not the A9, not x86.
 #   aarch64-no-64bit  the same compiler with no options: refused at configure. Only an x86 compiler has -m32, so a
 #             64-bit compiler of any other kind must be told -DDELUGE_HOST_64BIT=ON.
@@ -20,50 +20,58 @@
 #   armhf-native  with BOARD set (e.g. BOARD=arduino@192.168.3.74): the decision alone (host_architecture.cmake),
 #             configured natively on the UNO Q in deluge-armhf, whose processor is named aarch64: the A9, 32-bit. Two
 #             small files are copied to ~/deluge-run/arch-check there, and removed after.
-# Runs on omarchy-black (x86-64 Linux, gcc, g++ and clang) with the devvm reachable (ssh devvm-deluge-port-spike), which
-# sees this repo at the same path; FetchContent stays offline, with the sources in deluge/build-cross/_deps.
+# Run from omarchy-black. Every configure and check runs on the devvm (ssh devvm-deluge-port-spike, which sees this repo
+# at the same path), in Docker: deluge-host (cross/Dockerfile.host) and deluge-cross (cross/Dockerfile); only
+# armhf-native runs on the board, which the devvm can't reach. FetchContent stays offline, with the sources in
+# deluge/build-cross/_deps.
 # Usage: ./host-config-check.sh [build folder under this repo, default deluge/build-config-check]
-# Env: CMAKE (default cmake), ninja on PATH, BOARD (unset: no armhf-native case)
+# Env: BOARD (unset: no armhf-native case)
 set -u
 cd "$(dirname "$0")"
 REPO=$PWD
 OUT=$(realpath -m "${1:-$REPO/deluge/build-config-check}")
 case "$OUT" in "$REPO"/*) ;; *) echo "The build folder must be under $REPO, which the devvm shares"; exit 2 ;; esac
-CMAKE=${CMAKE:-cmake}
+REL=${OUT#$REPO/}
 DEVVM=devvm-deluge-port-spike
 mkdir -p "$OUT"
 deps() { for n in argon simde cpputest etl cppspec argparse cxx-prettyprint; do printf ' %s' "-DFETCHCONTENT_SOURCE_DIR_$(echo $n | tr a-z A-Z)=$1/$n-src"; done; }
 OPTS="-DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
 failed=0
 
-# configure <case> [cmake args]: a fresh configure of deluge/tests into $OUT/<case>, with this host's own compiler.
+# devvm <image> <command>: run a command on the devvm in a container of <image>, this repo at /src, stdin passed in.
+devvm() {
+  img=$1; shift
+  ssh $DEVVM "cd $REPO && docker run --rm -i -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src $img $*"
+}
+
+# cmake_in <image> <case> [cmake args]: a fresh configure of deluge/tests into $OUT/<case>, on the devvm in <image>; its
+# output in $OUT/<case>.log.
+cmake_in() {
+  img=$1; c=$2; shift 2
+  rm -rf "$OUT/$c"
+  devvm $img cmake -S deluge/tests -B "/src/$REL/$c" -G Ninja $OPTS $(deps /src/deluge/build-cross/_deps) "$@" \
+    > "$OUT/$c.log" 2>&1
+}
+
+# configure <case> [cmake args]: in deluge-host (cross/Dockerfile.host): gcc, g++ and clang for this x86-64 host.
 configure() {
-  c=$1; shift
-  rm -rf "$OUT/$c"
-  if ! "$CMAKE" -S deluge/tests -B "$OUT/$c" -G Ninja $OPTS $(deps "$REPO/deluge/build-cross/_deps") "$@" \
-      > "$OUT/$c.log" 2>&1; then
-    echo "FAIL $c: configure failed ($OUT/$c.log)"; grep -m5 "Error" "$OUT/$c.log"; failed=1; return 1
-  fi
+  c=$1
+  cmake_in deluge-host "$@" ||
+    { echo "FAIL $c: configure failed ($OUT/$c.log)"; grep -m5 "Error" "$OUT/$c.log"; failed=1; return 1; }
 }
 
-# configure_cross <case> <toolchain file in the container>: the same, on the devvm in deluge-cross, where this repo is
-# /src.
+# configure_cross <case> <toolchain file in the container>: in deluge-cross, the arm-linux-gnueabihf gcc.
 configure_cross() {
-  c=$1; tc=$2; shift 2
-  rel=${OUT#$REPO/}
-  rm -rf "$OUT/$c"
-  if ! ssh $DEVVM "cd $REPO && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src deluge-cross cmake -S deluge/tests -B /src/$rel/$c -G Ninja -DCMAKE_TOOLCHAIN_FILE=$tc $OPTS $(deps /src/deluge/build-cross/_deps)" \
-      > "$OUT/$c.log" 2>&1; then
-    echo "FAIL $c: configure failed ($OUT/$c.log)"; grep -m5 "Error" "$OUT/$c.log"; failed=1; return 1
-  fi
+  c=$1
+  cmake_in deluge-cross "$c" -DCMAKE_TOOLCHAIN_FILE="$2" ||
+    { echo "FAIL $c: configure failed ($OUT/$c.log)"; grep -m5 "Error" "$OUT/$c.log"; failed=1; return 1; }
 }
 
-# refused <case> [cmake args]: a configure that must stop, telling the user to set -DDELUGE_HOST_64BIT=ON.
+# refused <case> [cmake args]: a configure in deluge-host that must stop, telling the user to set
+# -DDELUGE_HOST_64BIT=ON.
 refused() {
-  c=$1; shift
-  rm -rf "$OUT/$c"
-  if "$CMAKE" -S deluge/tests -B "$OUT/$c" -G Ninja $OPTS $(deps "$REPO/deluge/build-cross/_deps") "$@" \
-      > "$OUT/$c.log" 2>&1; then
+  c=$1
+  if cmake_in deluge-host "$@"; then
     echo "FAIL $c: configured: $(sed -n 's/^-- Deluge host: //p' "$OUT/$c.log"), $(grep -c -- ' -m32 ' "$OUT/$c/compile_commands.json") compile commands with -m32"
     failed=1
   elif grep -q -- "-DDELUGE_HOST_64BIT=ON" "$OUT/$c.log"; then echo "PASS $c"
@@ -73,7 +81,7 @@ refused() {
 # check <case> <expected "-- Deluge host:" line, after the colon>: the host it decided on, and the compile database's
 # checks for that host.
 check() {
-  python3 -I - "$OUT/$1" "$1" "$OUT/$1.log" "$2" <<'PY' || failed=1
+  devvm deluge-host python3 -I - "/src/$REL/$1" "$1" "/src/$REL/$1.log" "'$2'" <<'PY' || failed=1
 import json, os, re, sys
 build, case, log, expected = sys.argv[1:5]
 db = json.load(open(os.path.join(build, "compile_commands.json")))
@@ -117,7 +125,8 @@ sys.exit(1 if problems else 0)
 PY
 }
 
-# toolchain <case> <processor> <C compiler> <C++ compiler> [extra lines]: a toolchain file, $OUT/<case>.cmake.
+# toolchain <case> <processor> <C compiler> <C++ compiler> [extra lines]: a toolchain file, $OUT/<case>.cmake, naming
+# compilers in deluge-host.
 toolchain() {
   c=$1; p=$2; cc=$3; cxx=$4; shift 4
   printf 'set(CMAKE_SYSTEM_NAME Linux)\nset(CMAKE_SYSTEM_PROCESSOR %s)\nset(CMAKE_C_COMPILER %s)\nset(CMAKE_CXX_COMPILER %s)\n' \
@@ -127,18 +136,18 @@ toolchain() {
 
 configure x86_64 -DDELUGE_HOST_64BIT=ON && check x86_64 "x86_64, 64-bit pointers, A9 OFF, x86 ON"
 configure x86_64-m32 && check x86_64-m32 "x86_64, 32-bit pointers, A9 OFF, x86 ON"
-toolchain x86-named-aarch64 aarch64 "$(command -v gcc)" "$(command -v g++)"
-configure x86-named-aarch64 -DDELUGE_HOST_64BIT=ON -DCMAKE_TOOLCHAIN_FILE="$OUT/x86-named-aarch64.cmake" &&
+toolchain x86-named-aarch64 aarch64 gcc g++
+configure x86-named-aarch64 -DDELUGE_HOST_64BIT=ON -DCMAKE_TOOLCHAIN_FILE="/src/$REL/x86-named-aarch64.cmake" &&
   check x86-named-aarch64 "aarch64, 64-bit pointers, A9 OFF, x86 ON"
-toolchain aarch64 aarch64 "$(command -v clang)" "$(command -v clang++)" 'set(CMAKE_C_COMPILER_TARGET aarch64-linux-gnu)' \
+toolchain aarch64 aarch64 clang clang++ 'set(CMAKE_C_COMPILER_TARGET aarch64-linux-gnu)' \
   'set(CMAKE_CXX_COMPILER_TARGET aarch64-linux-gnu)' 'set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)'
-configure aarch64 -DDELUGE_HOST_64BIT=ON -DCMAKE_TOOLCHAIN_FILE="$OUT/aarch64.cmake" &&
+configure aarch64 -DDELUGE_HOST_64BIT=ON -DCMAKE_TOOLCHAIN_FILE="/src/$REL/aarch64.cmake" &&
   check aarch64 "aarch64, 64-bit pointers, A9 OFF, x86 OFF"
-refused aarch64-no-64bit -DCMAKE_TOOLCHAIN_FILE="$OUT/aarch64.cmake"
+refused aarch64-no-64bit -DCMAKE_TOOLCHAIN_FILE="/src/$REL/aarch64.cmake"
 configure_cross armhf /src/cross/armhf.cmake && check armhf "armv7l, 32-bit pointers, A9 ON, x86 OFF"
 # cross/armhf.cmake with the processor named as a native armhf container on the UNO Q names it.
 sed 's/^set(CMAKE_SYSTEM_PROCESSOR .*/set(CMAKE_SYSTEM_PROCESSOR aarch64)/' cross/armhf.cmake > "$OUT/armhf-named-aarch64.cmake"
-configure_cross armhf-named-aarch64 "/src/${OUT#$REPO/}/armhf-named-aarch64.cmake" &&
+configure_cross armhf-named-aarch64 "/src/$REL/armhf-named-aarch64.cmake" &&
   check armhf-named-aarch64 "aarch64, 32-bit pointers, A9 ON, x86 OFF"
 # board_native: the decision alone, configured in deluge-armhf on the board, which names its processor aarch64.
 board_native() {
