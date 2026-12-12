@@ -1,9 +1,14 @@
 #include "surface_mapping.h"
 #include "surface_core.h"
 
+#include <cstdlib>
+
 namespace surface::mapping {
 
 namespace {
+/// The palette cube's levels a channel (delugeEntryColor(), paletteIndex()).
+constexpr uint8_t kLevels[4] = {0, 40, 120, 255};
+
 struct ButtonPair {
 	uint8_t cc; ///< Push 2 button (Push 2 doc, MIDI Implementation Chart)
 	DelugeButton deluge;
@@ -142,7 +147,16 @@ Rgb delugeEntryColor(uint8_t entry) {
 }
 
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b) {
-	auto level = [](uint8_t c) { return (c + 42) / 85; }; // the nearest of 0, 85, 170, 255
+	// The nearest level; halfway between two (20, 80) goes to the brighter one.
+	auto level = [](uint8_t c) {
+		int nearest = 0;
+		for (int i = 1; i < 4; i++) {
+			if (std::abs(c - kLevels[i]) <= std::abs(c - kLevels[nearest])) {
+				nearest = i;
+			}
+		}
+		return nearest;
+	};
 	return 16 * level(r) + 4 * level(g) + level(b);
 }
 

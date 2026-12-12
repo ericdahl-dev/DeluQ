@@ -452,14 +452,24 @@ TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
 	CHECK((out.sysexToPush[63] == sysex({0x05})));
 }
 
-// A pad color goes to the reprogrammed entry nearest it, each channel to the nearest of 0 85 170 255: orange
-// (170, 85, 0) is levels 2 1 0, entry 16 * 2 + 4 = 36, and (100, 30, 200) levels 1 0 2, entry 18. The nearest of the
-// 7 stock colors would be red 127 for the first and blue 125 for the second. Pad (0, 0) is note 36, (0, 1) note 44.
+// A pad color goes to the reprogrammed entry nearest it, each channel to the nearest of 0 40 120 255: orange
+// (170, 85, 0) is levels 2 2 0, entry 16 * 2 + 4 * 2 = 40, and (100, 30, 200) levels 2 1 3, entry 39. The nearest of
+// the 7 stock colors would be red 127 for the first and blue 125 for the second. Pad (0, 0) is note 36, (0, 1) note 44.
 TEST(SurfacePalette, APadColorIsSentAsItsReprogrammedEntry) {
 	Core core;
 	auto out = core.fromFirmware(twoColumnColors(0, {{0, 0, 170, 85, 0}, {0, 1, 100, 30, 200}}));
-	CHECK(sent(out.toPush, {0x90, 36, 36}));
-	CHECK(sent(out.toPush, {0x90, 44, 18}));
+	CHECK(sent(out.toPush, {0x90, 36, 40}));
+	CHECK(sent(out.toPush, {0x90, 44, 39}));
+}
+
+// A dim Deluge color stays visible: each channel goes to the nearest of 0 40 120 255, so red 30 is level 1 (10 from
+// 40, 30 from 0), entry 16, not black. 20, halfway between 0 and 40, goes to the brighter level, so (20, 0, 0) is
+// entry 16 too. Pad (0, 0) is note 36, (0, 1) note 44.
+TEST(SurfacePalette, ADimColorIsSentAsANonBlackEntry) {
+	Core core;
+	auto out = core.fromFirmware(twoColumnColors(0, {{0, 0, 30, 0, 0}, {0, 1, 20, 0, 0}}));
+	CHECK(sent(out.toPush, {0x90, 36, 16}));
+	CHECK(sent(out.toPush, {0x90, 44, 16}));
 }
 
 // At a clean exit each changed entry is set back to exactly what was read from it, high bits included, then the
