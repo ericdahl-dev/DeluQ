@@ -5,20 +5,20 @@
 #include "host_time.h"
 
 namespace {
-uint64_t clock = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+uint64_t ticksSinceStart = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 }
 
 namespace host_time {
 uint64_t now() {
-	return clock;
+	return ticksSinceStart;
 }
 void step(uint64_t ticks) {
-	clock += ticks;
+	ticksSinceStart += ticks;
 	adapter::publishRunningClocks();
 	dispatchInterrupts();
 }
 void reset() {
-	clock = 0;
+	ticksSinceStart = 0;
 	adapter::resetTimers();
 }
 } // namespace host_time
