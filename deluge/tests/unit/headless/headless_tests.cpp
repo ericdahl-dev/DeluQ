@@ -3,6 +3,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "headless_song.h"
 #include "host_main.h"
 #include "leak_checks.h"
 #include "host_audio.h"
@@ -34,20 +35,6 @@ extern "C" {
 extern Song* currentSong;
 // util/cfunctions.c's.
 extern "C" void delayMS(uint32_t ms);
-
-namespace {
-// Loads the card's song SONGS/HEADLESS.XML as a song chosen in the load-song UI is.
-void loadHeadlessSong() {
-	CHECK(StorageManager::initSD() == Error::NONE);
-	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
-	CHECK(openUI(&loadSongUI));
-	loadSongUI.performLoad();
-}
-double envSeconds(char const* name, double otherwise) {
-	char const* value = std::getenv(name);
-	return value != nullptr ? std::atof(value) : otherwise;
-}
-} // namespace
 
 TEST_GROUP(HeadlessBoot){};
 
