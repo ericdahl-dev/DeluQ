@@ -219,6 +219,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	double const baselineSeconds = envSeconds("SURFACE_BASELINE_SECONDS", 2);
 	double const pressSeconds = envSeconds("SURFACE_PRESS_SECONDS", 2);
 	double const holdSeconds = 1;
+	CHECK(pressSeconds > holdSeconds);
 	bootOnce();
 	loadHeadlessSong();
 	CHECK(getRootUI() == &instrumentClipView);
@@ -240,9 +241,10 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 
 	enum class Ask { nothing, press, release, stop };
 	std::atomic<Ask> ask{Ask::nothing};
+	std::atomic<int> asksPumped{0}; // Each press or release the surface thread has pumped to the firmware
 	std::atomic<std::thread::id> pumpedOn{};
 	CountedPush push; // The surface thread's only, until it's joined
-	std::thread surfaceThread([&ask, &pumpedOn, &push, padNote] {
+	std::thread surfaceThread([&ask, &asksPumped, &pumpedOn, &push, padNote] {
 		surface::Link link(push);
 		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
 		for (;;) {
@@ -258,6 +260,9 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 			}
 			link.pump();
 			pumpedOn = std::this_thread::get_id();
+			if (asked != Ask::nothing) {
+				asksPumped++;
+			}
 			nanosleep(&oneMillisecond, nullptr);
 		}
 	});
@@ -271,6 +276,17 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	};
 	AtScopeExit const surfaceThreadStopped{stopSurfaceThread};
 	AtScopeExit const soundCardStopped{[] { host_audio::stop(); }};
+	// Asks the surface thread for a press or release and waits (up to a second) until it's pumped to the firmware, so
+	// the scheduler's run after it times the pad's hold from when the firmware can read it.
+	auto const askAndWait = [&ask, &asksPumped](Ask asked) {
+		int const pumpedBefore = asksPumped;
+		ask = asked;
+		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
+		for (int i = 0; i < 1000 && asksPumped == pumpedBefore; i++) {
+			nanosleep(&oneMillisecond, nullptr);
+		}
+		CHECK_EQUAL(pumpedBefore + 1, asksPumped.load());
+	};
 
 	// Before the press: the transport stopped, nothing held.
 	CHECK(host_audio::start(device));
@@ -282,9 +298,9 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	CHECK(host_audio::start(device));
 	host_main::resetAudioRoutineTiming();
 	uint32_t const samplesBefore = AudioEngine::audioSampleTimer;
-	ask = Ask::press;
+	askAndWait(Ask::press);
 	host_main::run(holdSeconds);
-	ask = Ask::release;
+	askAndWait(Ask::release);
 	host_main::run(pressSeconds - holdSeconds);
 	auto const timing = host_main::audioRoutineTiming();
 	uint32_t const rendered = AudioEngine::audioSampleTimer - samplesBefore;
