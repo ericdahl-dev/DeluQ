@@ -42,6 +42,9 @@ public:
 	/// Once, when the Push 2 is there: starts setting its palette to the Deluge's colors.
 	Output start();
 
+	/// At a clean exit: puts back the palette entries start() changed.
+	Output stop();
+
 	/// A message from the Push 2.
 	Output fromPush(MidiMessage message);
 

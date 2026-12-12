@@ -353,6 +353,23 @@ TEST(SurfacePalette, APadColorIsSentAsItsReprogrammedEntry) {
 	CHECK(sent(out.toPush, {0x90, 44, 18}));
 }
 
+// At a clean exit each changed entry is set back to exactly what was read from it, high bits included, then the
+// palette is reapplied once, so the Push 2 shows Ableton's colors again. Entry 1 is read as r 255 (7F 01), g 16,
+// b 160 (20 01), w 48; entry i otherwise as r = g = b = w = i.
+TEST(SurfacePalette, ShutdownSetsEachEntryBackAsReadThenReappliesOnce) {
+	Core core;
+	core.start();
+	core.fromPushSysex(sysex({0x04, 1, 0x7F, 1, 0x10, 0, 0x20, 1, 0x30, 0}));
+	for (uint8_t i = 2; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, i, i));
+	}
+	auto out = core.stop();
+	CHECK_EQUAL(64, out.sysexToPush.size());
+	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0x7F, 1, 0x10, 0, 0x20, 1, 0x30, 0})));
+	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
+	CHECK((out.sysexToPush[63] == sysex({0x05})));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

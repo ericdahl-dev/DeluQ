@@ -97,6 +97,16 @@ Output Core::start() {
 	return out;
 }
 
+Output Core::stop() {
+	Output out;
+	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
+		auto const& e = savedEntry_[i];
+		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
+	}
+	out.sysexToPush.push_back(sysex({kReapplyPalette}));
+	return out;
+}
+
 Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	Output out;
 	size_t const id = std::size(kSysexHeader);
