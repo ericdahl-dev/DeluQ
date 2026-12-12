@@ -130,7 +130,8 @@ void dispatchInterrupts() {
 // The firmware's names (OSLikeStuff/timers_interrupts, RZA1/intc).
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
-// A timer counting from now, at the host clock's rate over preScale, wrapping at 16 bits.
+// A timer counting from now, at the host clock's rate over preScale, wrapping at 16 bits. Once set up it counts
+// whatever TSTR says: main.c never stops a running clock, so only the interrupt timers heed it.
 void setupRunningClock(int timer, int preScale) {
 	runningClocks[timer].startedAt.store(host_time::now(), std::memory_order_relaxed);
 	runningClocks[timer].prescale.store((uint32_t)preScale, std::memory_order_release);
