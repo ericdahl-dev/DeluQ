@@ -26,12 +26,13 @@
 #include <climits>
 #include <ctime>
 #include "definitions.h"
-#include "util/cfunctions.h"
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
 }
 
 extern Song* currentSong;
+// util/cfunctions.c's; its header brings lib/printf.h, whose printf macro would break std::printf here.
+extern "C" void delayMS(uint32_t ms);
 
 namespace {
 // Start-up happens once, as on the Deluge; each test that needs the firmware started asks for it.
