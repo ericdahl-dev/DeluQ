@@ -5,23 +5,37 @@ The firmware under `deluge/src` is upstream code and keeps its own names.
 
 **Host layer**
 Everything the port gives the firmware in place of the Deluge's hardware and start-up, so the firmware's own sources
-run on a Linux host unchanged. Lives in `deluge/tests/unit/firmware` and is linked into each test executable.
+run on a Linux host unchanged. Lives in `deluge/tests/unit/firmware` and is linked into each test executable built on
+the firmware (InstrumentTests, ParameterTests, RenderSpike, HeadlessTests; SurfaceTests links none of it).
 _Avoid_: harness (that's the whole repo), shim, mocks.
 
 **Stand-in**
 A function or variable the host layer defines in place of firmware that isn't built, with the firmware's own
-signature, type and value. An `unbuilt_*.cpp` stand-in fails the test that reaches it (`unbuilt.h`); a `host_*.cpp`
-stand-in answers as the hardware does with nothing connected (or, for the codec and card, does the job on the host).
+signature, type and value. The file names lean one way, not strictly: an `unbuilt_*.cpp` file is mostly stand-ins that
+fail the test that reaches them (`unbuilt.h`), but also holds answers that need no host, such as the instrument
+profile's clock that reads 0 (`unbuilt_clock.cpp`) and the drivers' no-ops and nothing-connected answers
+(`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the codec through ALSA, the card as a disk
+image, the timers) or answers as the hardware does with nothing connected. `test_display.cpp` is neither: it is the
+tests' own display, which the instrument and engine profiles point the firmware at.
 _Avoid_: stub, fake, mock (the parameter tests' allocator is the only mock).
 
 **Host profile**
 The set of stand-ins and extra firmware one kind of test executable runs on, chosen at link time: each executable
-links exactly one. Three exist: instrument (InstrumentTests, ParameterTests: no audio engine, no scheduler, the
-tests' display), engine (RenderSpike: the firmware's audio engine through ALSA) and headless (HeadlessTests: the
-firmware's start-up, scheduler and audio engine). A build flag turns executables on; it never changes a profile.
+built on the firmware links exactly one. Three exist, each a CMake target (`deluge_host_profile()` in
+`unit/firmware/CMakeLists.txt`): instrument, `HostInstrumentProfile` (InstrumentTests, ParameterTests: no audio
+engine, no scheduler, the tests' display), engine, `HostEngineProfile` (RenderSpike: the firmware's audio engine
+through ALSA) and headless, `HostHeadlessProfile` (HeadlessTests: the firmware's start-up, scheduler and audio
+engine). A build flag turns executables on; it never changes a profile.
 _Avoid_: build mode, configuration, "the main-loop build" (a build folder holds every profile).
 
 **Common host library**
 The part of the host layer every profile shares (`HostCommon`): the drivers', DSP and allocator stand-ins, the host
 services and the version. A stand-in goes here only if every profile answers the same.
 _Avoid_: FirmwareHost (the old single library, one profile per build folder).
+
+**Extra firmware library**
+Firmware sources built apart from `HostedFirmware` (what every profile runs), for the profiles that run them:
+`FirmwareAudioEngine` (the audio engine: engine and headless profiles) and `FirmwareMainLoop` (start-up, the task
+scheduler and the encoders' file: headless profile). Built from `src/deluge` unchanged, like `HostedFirmware`; not
+part of the host layer.
+_Avoid_: host library (that's `HostCommon`, the host layer's own).
