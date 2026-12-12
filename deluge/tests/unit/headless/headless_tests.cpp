@@ -185,7 +185,7 @@ TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
 	turnPush2Encoder(core, 14, 1);
 	turnPush2Encoder(core, 14, 1);
 	pollPins();
-	CHECK_EQUAL(2, encoders::tempo.take());
+	LONGS_EQUAL(2, encoders::tempo.take());
 }
 
 // Push 2 doc, Encoders: 127 is one step left (counterclockwise). Three of them are three detents counterclockwise.
@@ -196,7 +196,7 @@ TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounter
 		turnPush2Encoder(core, 14, -1);
 	}
 	pollPins();
-	CHECK_EQUAL(-3, encoders::tempo.take());
+	LONGS_EQUAL(-3, encoders::tempo.take());
 }
 
 // Push 2 doc, MIDI Implementation Chart: CC 79 is the master encoder, which turns the Deluge's select encoder; it is
@@ -207,10 +207,10 @@ TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
 	encoders::select.take();
 	turnPush2Encoder(core, 79, 16);
 	pollPins();
-	CHECK_EQUAL(2, encoders::select.take());
+	LONGS_EQUAL(2, encoders::select.take());
 	turnPush2Encoder(core, 79, -24);
 	pollPins();
-	CHECK_EQUAL(-3, encoders::select.take());
+	LONGS_EQUAL(-3, encoders::select.take());
 }
 
 // MIDI Implementation Chart: CC 77 is track encoder 7, which turns the Deluge's horizontal (scroll X) encoder, 8 steps
@@ -220,10 +220,10 @@ TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
 	encoders::scrollX.take();
 	turnPush2Encoder(core, 77, 8);
 	pollPins();
-	CHECK_EQUAL(1, encoders::scrollX.take());
+	LONGS_EQUAL(1, encoders::scrollX.take());
 	turnPush2Encoder(core, 77, -32);
 	pollPins();
-	CHECK_EQUAL(-4, encoders::scrollX.take());
+	LONGS_EQUAL(-4, encoders::scrollX.take());
 }
 
 // MIDI Implementation Chart: CC 78 is track encoder 8, which turns the Deluge's vertical (scroll Y) encoder, 8 steps
@@ -233,10 +233,10 @@ TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
 	encoders::scrollY.take();
 	turnPush2Encoder(core, 78, 24);
 	pollPins();
-	CHECK_EQUAL(3, encoders::scrollY.take());
+	LONGS_EQUAL(3, encoders::scrollY.take());
 	turnPush2Encoder(core, 78, -8);
 	pollPins();
-	CHECK_EQUAL(-1, encoders::scrollY.take());
+	LONGS_EQUAL(-1, encoders::scrollY.take());
 }
 
 // MIDI Implementation Chart: CC 71 is track encoder 1, which turns the Deluge's upper gold knob (mod 1), 8 steps a

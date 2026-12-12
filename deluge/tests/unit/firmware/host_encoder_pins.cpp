@@ -1,6 +1,7 @@
 // The encoders' pins (host_encoder_pins.h). A turn is queued as a count of detents, which any thread adds to; the
 // firmware's thread, reading the pins, takes the count when the pins are at rest and walks them round the quadrature
-// cycle, four pin changes a detent, one change each time it has read both of an encoder's pins.
+// cycle, four pin changes a detent (and two more for a gold knob, below), one change each time it has read both of an
+// encoder's pins.
 #include "host_encoder_pins.h"
 #include <algorithm>
 #include <atomic>
