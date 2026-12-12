@@ -30,10 +30,12 @@ trap 'rm -rf "$T"' EXIT
 HERE=$PWD
 
 # src and lib: upstream's trees at NEW, exactly. Local edits there are dropped (ADR 0004: deluge/src stays unmodified).
+# read-tree -u, with its own index, writes each tree out; from a blobless clone it fetches the blobs in one batch.
+G=$(git -C "$UP" rev-parse --absolute-git-dir)
 for d in src lib; do
-	rm -rf "deluge/$d"
-	GIT_INDEX_FILE=$T/index git -C "$UP" read-tree "$NEW:$d"
-	GIT_INDEX_FILE=$T/index git -C "$UP" checkout-index -a --prefix="$HERE/deluge/$d/"
+	rm -rf "deluge/$d" "$T/index"
+	mkdir -p "deluge/$d"
+	GIT_INDEX_FILE=$T/index git --git-dir="$G" --work-tree="$HERE/deluge/$d" read-tree --reset -u "$NEW:$d"
 done
 echo "$NEW" > UPSTREAM
 
