@@ -18,7 +18,9 @@ upstream-sync are pushed, never with `--force`.
 
 **A nightly upstream sync runs on GitHub-hosted Actions, as a build-only check.** It syncs to upstream `main` on
 branch upstream-sync, builds and runs the PC suites (`scripts/pc-suites.sh`), and opens or updates one pull request
-into master. It never merges. A sync that conflicts or fails still opens its pull request, marked `[failing]`.
+into master. It never merges. A sync whose files conflict, or whose PC suites fail or time out, still opens its pull
+request, marked `[failing]`. A sync that can't be made opens none and fails the run instead: master won't merge into
+upstream-sync, upstream rewrote its history (the commit in UPSTREAM is gone), or GitHub refuses the push.
 
 **The board suites still run by hand before a sync pull request merges:** `./suites-run.sh` from omarchy-black, all
 five passing natively on the UNO Q. The pull request carries that as an unchecked line.

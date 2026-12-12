@@ -61,17 +61,20 @@ This is a build check. The board suites are the test of the port.
      changed or deleted). A file changed on both sides is merged with `git merge-file`; a conflict keeps its markers.
      A file deleted on one side and changed on the other stays as the harness has it. Each conflict is named. Files
      only the harness has are never touched. (Mirroring `deluge/tests` would delete the port.)
-   - `UPSTREAM` gets the new SHA. Exit status 0 clean, 1 conflicts.
+   - `UPSTREAM` gets the new SHA. Exit status 0 clean, 1 conflicts, 3 the old or new commit isn't in the upstream
+     clone (upstream rewrote its history), touching nothing.
 3. **Commit** as github-actions[bot], naming the old and new SHAs, conflict markers and all.
-4. **PC suites**, as in CI. A failure doesn't stop the run; it goes in the pull request.
+4. **PC suites**, as in CI, with at most 100 minutes. A failure or a timeout doesn't stop the run; it goes in the
+   pull request.
 5. **Pull request.** The branch is pushed (never `--force`) and the one open pull request from upstream-sync into
    master is opened or updated: the upstream SHAs and commits (linked), conflicted files, the PC suite results, and an
    unchecked line, `Board: all five suites pass natively on the UNO Q (run by hand)`. A conflict or a failed PC suite
    run puts `[failing]` in the title and says what failed. The workflow never merges.
 
 The work is split in two jobs: `sync` runs upstream's code (the build and suites) with a read-only token, after the
-commits are fixed in a git bundle; `publish` pushes the bundle and edits the pull request with a write token, running
-none of upstream's code.
+commits are fixed in a git bundle, with the checkout's `.git` mounted read-only in the build container;
+`publish` pushes the bundle and edits the pull request with a write token, running none of upstream's code. The suite
+summary goes into the pull request in a code block, its backticks stripped.
 
 Pushes made with the workflow's GITHUB_TOKEN don't trigger other workflows, so pc-suites doesn't run on the sync pull
 request. That is why the sync workflow runs the PC suites itself.
@@ -79,6 +82,11 @@ request. That is why the sync workflow runs the PC suites itself.
 **Before a sync pull request merges**, run the board suites by hand, from omarchy-black, on the upstream-sync branch:
 `./suites-run.sh`. All five must pass natively on the UNO Q. Then tick the line and merge with a merge commit (a squash
 merge leaves upstream-sync looking unmerged, so the next sync would build on it; delete the branch after merging).
+
+**Failures that open no pull request:** master won't merge into upstream-sync (a merge conflict), `upstream-sync.sh`
+fails (exit 3: `UPSTREAM`'s commit is gone from upstream, which rewrote its history), or GitHub refuses the push.
+The run fails instead, with an error saying why; GitHub notifies about failed scheduled runs. Fix it by hand on
+upstream-sync (or delete the branch, so the next run starts fresh from master).
 
 If a sync conflicts, resolve the markers on upstream-sync, commit, and push (no force). The next nightly run merges
 master in and carries on from there.
