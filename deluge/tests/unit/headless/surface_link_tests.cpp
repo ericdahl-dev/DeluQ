@@ -351,6 +351,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
 	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
 	CHECK(hasNoteAt(column2));
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
 	CHECK_EQUAL(1, editPadsWhileHeld);
 	CHECK(auditioningWhileHeld);
 	CHECK_EQUAL(0, editPadsAfterRelease);
