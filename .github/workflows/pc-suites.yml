@@ -1,0 +1,63 @@
+# The PC suites (scripts/pc-suites.sh) and the sync scripts' tests, on a GitHub-hosted runner. A build check: the board
+# suites (suites-run.sh) run by hand, since GitHub's runners can't reach the board. README.md, "CI".
+name: pc-suites
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-suites-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pc-suites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sync scripts' tests
+        run: |
+          sh scripts/upstream-sync-test.sh
+          sh scripts/upstream-sync-ci-test.sh
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the deluge-host image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: cross
+          file: cross/Dockerfile.host
+          tags: deluge-host
+          load: true
+          cache-from: type=gha,scope=deluge-host
+          cache-to: type=gha,mode=max,scope=deluge-host
+
+      # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh.
+      - name: Cache FetchContent sources
+        id: deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deluge/build-deps
+          key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
+
+      - name: PC suites
+        run: |
+          mkdir -p deluge/build-deps
+          docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -w /src deluge-host sh scripts/pc-suites.sh
+
+      - name: Results to the job summary
+        if: always()
+        run: cat deluge/build-pc/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
+
+      - name: Keep FetchContent sources for the cache
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: cp -R deluge/build-pc/_deps/*-src deluge/build-deps/
