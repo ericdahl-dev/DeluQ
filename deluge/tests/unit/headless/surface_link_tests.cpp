@@ -8,6 +8,7 @@ extern "C" {
 }
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "serial_ports.h"
 #include "surface_link.h"
 #include <vector>
 
@@ -27,6 +28,48 @@ struct RecordedPush : surface::Push2Io {
 } // namespace
 
 TEST_GROUP(SurfaceLink){};
+
+// Start-up's PIC handshake (host_main::boot(), as deluge_main() has it) with the surface link plugged in and pumping:
+// the firmware asks for the PIC's version (245) and for the button states (22), the link drains both and passes them to
+// the surface core, and the PIC chip's answer still waits for the firmware: 245, then version 1 with an OLED (1 | 128),
+// then 253, which ends start-up's read. The link's core keeps its framing through those bytes: an LED the firmware
+// lights next still lights the Push 2 button (shift's, as in AnLedTheFirmwareLightsLightsThePush2Button).
+TEST(SurfaceLink, StartUpsPicHandshakeIsAnsweredWithTheLinkPluggedAndItsLedsStillReachThePush2) {
+	bootOnce();
+	RecordedPush push;
+	surface::Link link(push);
+	PIC::flush(); // What the firmware wrote before, passed on
+	link.pump();
+	push.messages.clear();
+
+	PIC::requestFirmwareVersion();
+	PIC::resendButtonStates();
+	PIC::flush();
+	link.pump();
+	CHECK_EQUAL(3u, serial_ports::picRepliesWaiting());
+	bool readingVersion = false;
+	int version = -1;
+	PIC::read(0x8000, [&readingVersion, &version](auto response) {
+		auto const value = static_cast<int>(response);
+		if (readingVersion) {
+			readingVersion = false;
+			version = value;
+			return 0;
+		}
+		if (response == PIC::Response::FIRMWARE_VERSION_NEXT) {
+			readingVersion = true;
+			return 0;
+		}
+		return response == PIC::Response::UNKNOWN_BREAK ? 1 : 0;
+	});
+	CHECK_EQUAL(1 | 128, version);
+	CHECK_EQUAL(0u, serial_ports::picRepliesWaiting());
+
+	PIC::setLEDOn(8);
+	PIC::flush();
+	link.pump();
+	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
+}
 
 // Push 2 doc, Buttons: shift is CC 49, 127 pressed and 0 released (surface_mapping.cpp); the firmware's
 // buttons-and-pads task reads the PIC's bytes for it, one a run.
@@ -112,3 +155,4 @@ TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) 
 	CHECK_EQUAL(0x03, push.sysex.front()[6]);
 	CHECK_EQUAL(0x05, push.sysex.back()[6]);
 }
+
