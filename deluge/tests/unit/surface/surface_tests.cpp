@@ -370,6 +370,15 @@ TEST(SurfacePalette, ShutdownSetsEachEntryBackAsReadThenReappliesOnce) {
 	CHECK((out.sysexToPush[63] == sysex({0x05})));
 }
 
+// Stopped before startup changed the palette (here only entry 1 was read), there is nothing to put back: setting the
+// entries from what was never read would leave Ableton's palette black until the Push 2 is power-cycled.
+TEST(SurfacePalette, ShutdownBeforeThePaletteWasSetLeavesItAlone) {
+	Core core;
+	core.start();
+	core.fromPushSysex(entryReply(1, 10, 20));
+	CHECK(core.stop().sysexToPush.empty());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

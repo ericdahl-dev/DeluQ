@@ -99,6 +99,9 @@ Output Core::start() {
 
 Output Core::stop() {
 	Output out;
+	if (!paletteSet_) {
+		return out;
+	}
 	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 		auto const& e = savedEntry_[i];
 		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
@@ -125,6 +128,7 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 			                                 uint8_t(c.b >> 7), savedEntry_[i][6], savedEntry_[i][7]}));
 		}
 		out.sysexToPush.push_back(sysex({kReapplyPalette}));
+		paletteSet_ = true;
 	}
 	return out;
 }

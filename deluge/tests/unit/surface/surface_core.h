@@ -63,6 +63,7 @@ private:
 	uint8_t padColor_[16][8]{};   ///< Last palette index of each main-grid pad, [x][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
+	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 };
 
 /// The Push 2 display frame for an OLED image (128x48, 768 bytes as the firmware queues it): the 160 lines of 2048
