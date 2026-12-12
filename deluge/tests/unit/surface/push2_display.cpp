@@ -1,4 +1,5 @@
 #include "push2_display.h"
+#include <algorithm>
 
 namespace surface {
 
@@ -26,13 +27,14 @@ void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
 }
 
 void DisplayWriter::tick(double now) {
-	if (!last_.empty() && now - lastSentAt_ >= repeatSeconds_) {
+	double const wait = lastFailed_ ? std::min(repeatSeconds_, kRetrySeconds) : repeatSeconds_;
+	if (!last_.empty() && now - lastTriedAt_ >= wait) {
 		send(now);
 	}
 }
 
 void DisplayWriter::send(double now) {
-	lastSentAt_ = now;
+	lastTriedAt_ = now;
 	auto const transfers = displayTransfers(last_);
 	if (transfers.empty()) {
 		return; // not a whole frame (show() keeps those out): nothing sent, nothing counted
@@ -40,10 +42,12 @@ void DisplayWriter::send(double now) {
 	for (auto const transfer : transfers) {
 		if (!sink_.write(transfer)) {
 			counts_.failed++;
+			lastFailed_ = true;
 			return; // the rest of this frame is dropped; the next starts with its header
 		}
 	}
 	counts_.sent++;
+	lastFailed_ = false;
 }
 
 DisplayWriter::Counts DisplayWriter::counts() const {

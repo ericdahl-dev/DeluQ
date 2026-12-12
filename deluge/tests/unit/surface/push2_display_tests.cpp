@@ -208,3 +208,24 @@ TEST(SurfaceDisplayWriter, AFailedHeaderSendsNoneOfTheFrame) {
 	CHECK_EQUAL(0, writer.counts().sent);
 	CHECK_EQUAL(1, writer.counts().failed);
 }
+
+// After a failed frame the last frame is tried again sooner than the keep-alive (within kRetrySeconds, 0.25 s), so a
+// passing USB hiccup doesn't leave the display waiting a second or blacking out.
+TEST(SurfaceDisplayWriter, AFailedFrameIsTriedAgainAfterAQuarterSecond) {
+	RecordingSink sink;
+	sink.failAt = 3;
+	surface::DisplayWriter writer(sink);
+	writer.show(frameWithPixelAt(0), 0.0);
+	CHECK_EQUAL(1, writer.counts().failed);
+
+	writer.tick(0.2);
+	CHECK_EQUAL(0, writer.counts().sent);
+	writer.tick(0.25);
+	CHECK_EQUAL(1, writer.counts().sent);
+	CHECK(isHeader(sink.transfers[4]));
+
+	writer.tick(1.0); // the keep-alive counts from the frame that went, at 0.25
+	CHECK_EQUAL(1, writer.counts().sent);
+	writer.tick(1.25);
+	CHECK_EQUAL(2, writer.counts().sent);
+}

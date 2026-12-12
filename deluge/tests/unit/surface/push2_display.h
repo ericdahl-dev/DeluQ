@@ -42,10 +42,12 @@ public:
 	void show(std::span<uint8_t const> frame, double now);
 
 	/// Called often (every few ms), at this time in seconds: sends the last frame again if none has gone for
-	/// repeatSeconds (kKeepAliveSeconds by default), since the Push 2 turns its display black when no frame arrives within 2 seconds.
+	/// repeatSeconds (kKeepAliveSeconds by default), or kRetrySeconds after a failed one, since the Push 2 turns its display black when no frame arrives within 2 seconds.
 	void tick(double now);
 
 	static constexpr double kKeepAliveSeconds = 1.0;
+	/// After a frame failed part way, how soon the last frame is tried again (or the repeat interval, if shorter).
+	static constexpr double kRetrySeconds = 0.25;
 
 	/// Frames sent whole, and frames whose sending failed part way, since the writer was made.
 	struct Counts {
@@ -62,7 +64,8 @@ private:
 	DisplaySink& sink_;
 	double repeatSeconds_;
 	std::vector<uint8_t> last_; ///< The latest frame shown; empty before the first
-	double lastSentAt_ = 0;     ///< When last_ was last sent (or its sending failed)
+	double lastTriedAt_ = 0;    ///< When last_ was last sent, or its sending failed
+	bool lastFailed_ = false;   ///< Whether that sending failed
 	Counts counts_{};
 };
 
