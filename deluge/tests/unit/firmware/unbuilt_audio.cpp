@@ -104,9 +104,10 @@ void voiceSampleUnassigned(VoiceSample* /*voiceSample*/) {
 // The engine times voice starts to budget each render; with no deadline there is no budget to keep.
 void voiceStarted(uint32_t /*ticksTaken*/) {
 }
-// Rendering with no codec has no deadline, as the firmware renders offline (stem export): a voice is never refused.
+// With no codec, no render runs to start a voice in: a note waits for one (DeferredNoteOns), e.g. the note a pad in
+// the clip view auditions.
 bool wouldRefuseVoiceStart() {
-	return false;
+	return true;
 }
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
