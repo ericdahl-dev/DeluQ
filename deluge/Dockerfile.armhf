@@ -1,0 +1,5 @@
+FROM arm32v7/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      g++ cmake ninja-build git ca-certificates make libasound2-dev \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
+WORKDIR /src

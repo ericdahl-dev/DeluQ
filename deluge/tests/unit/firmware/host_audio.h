@@ -1,0 +1,15 @@
+// The audio engine's codec on a Linux host (host_audio_alsa.cpp): plays the SSI TX ring to an ALSA device.
+#pragma once
+#include <cstddef>
+
+namespace host_audio {
+struct Stats {
+	size_t periods = 0;   // periods played
+	size_t underruns = 0; // the card ran dry
+};
+// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring. False, with the reason on stderr, if not.
+bool start(char const* device);
+// Stops playing and closes the device.
+void stop();
+Stats const& getStats();
+} // namespace host_audio
