@@ -17,6 +17,7 @@
 #include "model/song/song.h"
 #include "playback/mode/session.h"
 #include "processing/engines/audio_engine.h"
+#include "serial_ports.h"
 #include "scheduler_api.h"
 #include "task_scheduler/task_scheduler.h"
 #include "storage/audio/audio_file_manager.h"
@@ -25,6 +26,8 @@
 #include "util/functions.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
@@ -94,6 +97,12 @@ void boot() {
 	PIC::requestFirmwareVersion(); // Request PIC firmware version
 	PIC::resendButtonStates();     // Tell PIC to re-send button states
 	PIC::flush();
+	// PIC::read() below gives up only when the fast timer's count has moved on by its timeout; if the module hadn't
+	// answered (a PIC message left half-framed, say), a count that stood still would wait forever. Fail loudly instead.
+	if (serial_ports::picRepliesWaiting() < 3) {
+		std::fputs("Start-up: the PIC chip's answer to its version request isn't waiting (serial_ports.h)\n", stderr);
+		std::abort();
+	}
 
 	// Check if the user is holding down the select knob to do a factory reset
 	bool readingFirmwareVersion = false;

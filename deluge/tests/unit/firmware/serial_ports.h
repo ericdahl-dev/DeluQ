@@ -52,6 +52,10 @@ private:
 	Item item_;
 };
 
+/// How many bytes of the PIC chip's own answers wait for the firmware to read (its thread only). Start-up checks its
+/// version request was answered before it reads the answer.
+size_t picRepliesWaiting();
+
 /// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
 /// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of
 /// lost bytes is left as it is.

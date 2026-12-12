@@ -33,6 +33,22 @@ TEST(PicLinkBoot, StartUpReadsTheVersionTheModuleAnswersWith) {
 	CHECK(picSaysOLEDPresent);
 }
 
+// The PIC chip's answer to REQUEST_FIRMWARE_VERSION (245) is waiting the moment the firmware flushes it, before any
+// read: start-up checks so, because its read of the answer can wait forever if no answer comes.
+TEST(PicLinkBoot, ThePicChipsAnswerWaitsAsSoonAsTheRequestIsFlushed) {
+	PIC::requestFirmwareVersion();
+	PIC::flush();
+	CHECK_EQUAL(3u, serial_ports::picRepliesWaiting());
+	std::array<uint8_t, 3> answer{};
+	for (auto& byte : answer) {
+		uartGetChar(UART_ITEM_PIC, reinterpret_cast<char*>(&byte)); // NOLINT
+	}
+	CHECK_EQUAL(245, answer[0]);
+	CHECK_EQUAL(1 | 128, answer[1]);
+	CHECK_EQUAL(253, answer[2]);
+	CHECK_EQUAL(0u, serial_ports::picRepliesWaiting());
+}
+
 // A test peer: a plug in a serial port item, standing for what's at the far end of the Deluge's serial port.
 TEST_GROUP(PicLinkPeer){};
 

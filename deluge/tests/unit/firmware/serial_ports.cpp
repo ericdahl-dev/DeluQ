@@ -59,6 +59,7 @@ public:
 		count_--;
 		return true;
 	}
+	size_t size() const { return count_; }
 
 private:
 	std::array<uint8_t, 16> bytes_{};
@@ -176,6 +177,9 @@ public:
 		*readData = static_cast<char>(byte);
 		return true;
 	}
+	/// How many of the PIC chip's own answers wait to be read.
+	size_t repliesWaiting() const { return replies_.size(); }
+
 	/// The firmware puts back the byte it just read. One byte only, as on the Deluge: a flag, not a stack, so putting
 	/// back twice without a read between reads that byte again once.
 	void putCharBack() { putBack_ = true; }
@@ -350,6 +354,10 @@ Moved Plug::exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fro
 }
 bool Plug::takeFrame(OledFrame& frame) {
 	return item_ == Item::pic && oledFrames.take(frame);
+}
+
+size_t picRepliesWaiting() {
+	return ports[UART_ITEM_PIC].repliesWaiting();
 }
 
 void startPositionsAt(Item item, uint32_t bytesSent) {
