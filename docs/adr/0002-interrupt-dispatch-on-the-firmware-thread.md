@@ -21,7 +21,8 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
   e.g. a scheduler task. It never runs on the ALSA thread and takes no lock. Dispatch doesn't nest
   (`intc_func_active`).
 - **The running clocks' counters** are a pure function of the host clock, so the real host clock's adapter publishes
-  them from an ordinary thread of its own every 100 us once start-up has set them up; the firmware only reads them.
+  them from a thread of its own every 100 us once start-up has set them up (at SCHED_FIFO 1, catching up in
+  bounded steps since ADR 0003); the firmware only reads them.
   Each counter is an aligned 16-bit halfword, stored with one relaxed atomic store, and we rely on the host (ARMv7,
   x86) making an aligned halfword access single-copy atomic, so the firmware's plain volatile reads never see half
   of an update.
@@ -34,5 +35,6 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
   can fire early by that much (the MIDI/gate handler sends only what's due and re-arms, so an early call sends
   nothing).
 - `delayMS()` ends on the real clock if the publishing thread runs at least every ~240 us (8 slow counts); if it is
-  held off longer at the wrong moment, the wait runs one more 16-bit wrap of the slow timer (about 2 s).
+  held off longer at the wrong moment, the wait runs one more 16-bit wrap of the slow timer (about 2 s). On the shared
+  board it was, about 100 times a second: ADR 0003 changes the publisher so it can't.
 - The engine profile (RenderSpike) sets no timer up, so its counters read 0 as before and its render is unchanged.

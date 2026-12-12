@@ -53,8 +53,10 @@ The one clock every counter the firmware can see comes from on the host: the MTU
 the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program
 started). Each executable links one of its two adapters: the **real host clock** (`host_clock_real.cpp`, the host's
 monotonic clock: engine and headless profiles) or the **stepped host clock** (`host_clock_stepped.cpp`, which moves
-only when a test steps it: instrument profile, where time otherwise stands still).
-_Avoid_: system clock, wall clock, fake clock, mock clock.
+only when a test steps it: instrument profile, where time otherwise stands still). The real host clock's **counter
+publisher** is its thread that writes the running clocks' counters every 100 us, at SCHED_FIFO 1, catching up after a
+hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
+_Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
 
 **Interrupt dispatch**
 What stands in for the Deluge's interrupt controller (`host_time::dispatchInterrupts()`): it counts each interrupt
