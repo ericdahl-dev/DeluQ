@@ -195,3 +195,16 @@ TEST(SurfaceDisplayWriter, AWrongSizeFrameIsRejectedAndTheLastGoodOneIsKept) {
 	CHECK_EQUAL(2, writer.counts().sent);
 	CHECK_EQUAL(1, writer.counts().rejected);
 }
+
+// A failure on the header itself sends none of the frame's chunks.
+TEST(SurfaceDisplayWriter, AFailedHeaderSendsNoneOfTheFrame) {
+	RecordingSink sink;
+	sink.failAt = 0;
+	surface::DisplayWriter writer(sink);
+
+	writer.show(frameWithPixelAt(0), 0.0);
+
+	CHECK_EQUAL(1, sink.transfers.size());
+	CHECK_EQUAL(0, writer.counts().sent);
+	CHECK_EQUAL(1, writer.counts().failed);
+}
