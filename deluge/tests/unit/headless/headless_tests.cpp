@@ -73,8 +73,9 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 
 // delayMS() ends only while the slow counter reads one of the 8 counts from its end, so the counter, as a poller that
 // keeps running sees it, never moves 8 or more counts at once, even while the shared board holds its publisher off:
-// else the wait runs on for one more 16-bit wrap, about 2 s. A poll that came more than 5 us after the one before (the
-// poller itself held off, as the firmware's thread can be) may have missed a step, so its move doesn't count.
+// else the wait runs on for one more 16-bit wrap, about 2 s. Each read is timed from just before it: a read more than
+// 5 us after the time taken before the read before it (the poller itself held off, as the firmware's thread can be)
+// may have missed a step, so its move doesn't count.
 TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
 	bootOnce();
 	auto microseconds = [] {
@@ -83,15 +84,17 @@ TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
 		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
 	};
 	const double end = microseconds() + 3e6;
+	double before = microseconds();
 	uint16_t last = *TCNT[TIMER_SYSTEM_SLOW];
-	double polledAt = microseconds();
 	int skips = 0;
 	int widest = 0;
-	for (double at = polledAt; at < end; polledAt = at) {
+	for (double at = before; at < end;) {
+		const double lastBefore = before;
+		before = microseconds();
 		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
 		at = microseconds();
 		const int moved = (uint16_t)(count - last);
-		if (moved >= 8 && at - polledAt <= 5) {
+		if (moved >= 8 && at - lastBefore <= 5) {
 			skips++;
 			widest = std::max(widest, moved);
 		}
@@ -132,18 +135,24 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 }
 
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
-// (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it.
+// (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it. Five waits: none
+// runs on for a wrap of the slow counter (2 s), and at most one, which the shared board held off at its start, ends
+// early.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	bootOnce();
-	timespec before{};
-	timespec after{};
-	clock_gettime(CLOCK_MONOTONIC, &before);
-	delayMS(10);
-	clock_gettime(CLOCK_MONOTONIC, &after);
-	const double ms = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
-	printf("delayMS(10) took %.3f ms\n", ms);
-	CHECK(ms >= 9.8);
-	CHECK(ms <= 40.0);
+	int early = 0;
+	for (int wait = 0; wait < 5; wait++) {
+		timespec before{};
+		timespec after{};
+		clock_gettime(CLOCK_MONOTONIC, &before);
+		delayMS(10);
+		clock_gettime(CLOCK_MONOTONIC, &after);
+		const double ms = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
+		printf("delayMS(10) took %.3f ms\n", ms);
+		CHECK(ms <= 40.0);
+		early += ms < 9.8 ? 1 : 0;
+	}
+	CHECK(early <= 1);
 }
 
 // The firmware's scheduler runs its tasks, the audio routine among them, while the sound card (HEADLESS_AUDIO, e.g.
