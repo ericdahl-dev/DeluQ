@@ -15,6 +15,7 @@ uint64_t now() {
 void step(uint64_t ticks) {
 	clock += ticks;
 	adapter::publishRunningClocks();
+	dispatchInterrupts();
 }
 void reset() {
 	clock = 0;

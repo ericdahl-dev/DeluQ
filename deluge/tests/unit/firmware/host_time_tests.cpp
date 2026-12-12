@@ -15,9 +15,37 @@ namespace {
 constexpr uint64_t ticksOf(uint64_t counts, uint64_t prescale) {
 	return counts * prescale;
 }
+
+// The MIDI and gate output timer's interrupt, as main.c's handler takes it: stop the timer, disable its interrupt and
+// clear its compare match, then what midiAndGateTimerGoneOff() would do: here, count the call and re-arm if asked.
+int handlerCalls = 0;
+uint16_t rearmWith = 0;
+void armMidiGateTimer(uint16_t counts) {
+	// As the audio engine arms it (armMidiGateOutputTimer()).
+	disableTimer(TIMER_MIDI_GATE_OUTPUT);
+	*TCNT[TIMER_MIDI_GATE_OUTPUT] = 0;
+	*TGRA[TIMER_MIDI_GATE_OUTPUT] = counts;
+	timerClearCompareMatchTGRA(TIMER_MIDI_GATE_OUTPUT);
+	R_INTC_Enable(INTC_ID_TGIA[TIMER_MIDI_GATE_OUTPUT]);
+	enableTimer(TIMER_MIDI_GATE_OUTPUT);
+}
+void midiGateTimerInterrupt(uint32_t /*intSense*/) {
+	disableTimer(TIMER_MIDI_GATE_OUTPUT);
+	R_INTC_Disable(INTC_ID_TGIA[TIMER_MIDI_GATE_OUTPUT]);
+	timerClearCompareMatchTGRA(TIMER_MIDI_GATE_OUTPUT);
+	handlerCalls++;
+	if (rearmWith != 0) {
+		armMidiGateTimer(rearmWith);
+		rearmWith = 0;
+	}
+}
 } // namespace
 
 TEST_GROUP(HostTime) {
+	void setup() override {
+		handlerCalls = 0;
+		rearmWith = 0;
+	}
 	void teardown() override { host_time::reset(); }
 };
 
@@ -29,4 +57,17 @@ TEST(HostTime, TheSlowTimerCountsWithTheHostClock) {
 	host_time::step(ticksOf(330, 1024));
 	CHECK_EQUAL(330, (uint16_t)(*TCNT[TIMER_SYSTEM_SLOW] - start));
 	CHECK_EQUAL(330u, msToSlowTimerCount(10));
+}
+
+// The MIDI and gate output timer, set up as main.c does and armed as the audio engine arms it, calls its handler once
+// the host clock passes its due time, and only once.
+TEST(HostTime, TheMidiGateTimerCallsItsHandlerOnceWhenDue) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	armMidiGateTimer(100);
+	host_time::step(ticksOf(99, 64));
+	CHECK_EQUAL(0, handlerCalls);
+	host_time::step(ticksOf(2, 64));
+	CHECK_EQUAL(1, handlerCalls);
+	host_time::step(ticksOf(1000, 64));
+	CHECK_EQUAL(1, handlerCalls);
 }
