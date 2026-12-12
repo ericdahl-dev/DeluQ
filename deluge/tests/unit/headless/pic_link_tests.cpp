@@ -3,6 +3,10 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "drivers/pic/pic.h"
+extern "C" {
+#include "RZA1/oled/oled_low_level.h"
+#include "drivers/oled/oled.h"
+}
 #include "definitions.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
@@ -134,4 +138,30 @@ TEST(PicLinkPeer, BytesWrittenOverBeforeTheyAreDrainedAreCountedLost) {
 	CHECK_EQUAL(PIC_TX_BUFFER_SIZE - 1u, moved.drained);
 	CHECK_EQUAL(152 + (1100 - 1023) % 36, sent[0]);
 	CHECK_EQUAL(152 + 1099 % 36, sent[1022]);
+}
+
+// The OLED's frames (128x48, 768 bytes as the firmware queues them, enqueueOLEDFrame()) are taken from the PIC's
+// plug, the latest since the last take. Each is copied as it's queued, so the firmware's frame queue stays empty and it
+// never starts the OLED's select and deselect over the PIC link (oled.cpp sendMainImage(): a frame is queued only when
+// the queue is empty and the bus free; oledWaitingForMessage is OLED_MESSAGE_NONE when no acknowledgement is awaited).
+TEST(PicLinkPeer, TheLatestOledFrameIsTakenFromThePicsPlug) {
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	std::array<uint8_t, 768> frame{};
+	while (pic.takeFrame(frame)) {
+	}
+	std::array<uint8_t, 768> first{};
+	std::array<uint8_t, 768> second{};
+	first[0] = 1;
+	second[767] = 2;
+	enqueueOLEDFrame(first.data());
+	oledRoutine();
+	enqueueOLEDFrame(second.data());
+	oledRoutine();
+	CHECK_EQUAL(oledFrameQueueWritePos, oledFrameQueueReadPos);
+	CHECK_FALSE(spiBusCurrentlySending);
+	CHECK_EQUAL(OLED_MESSAGE_NONE, oledWaitingForMessage);
+
+	CHECK(pic.takeFrame(frame));
+	CHECK(frame == second);
+	CHECK_FALSE(pic.takeFrame(frame));
 }

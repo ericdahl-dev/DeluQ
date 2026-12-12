@@ -13,7 +13,9 @@
 
 extern "C" {
 #include "RZA1/cpu_specific.h"
+#include "RZA1/oled/oled_low_level.h"
 #include "RZA1/uart/sio_char.h"
+#include "drivers/oled/oled.h"
 #include "drivers/uart/uart.h"
 }
 #include "definitions.h"
@@ -25,6 +27,12 @@ extern "C" {
 struct UartItem uartItems[NUM_UART_ITEMS] = {};
 char midiTxBuffer[MIDI_TX_BUFFER_SIZE] = {};
 uint8_t picTxBuffer[PIC_TX_BUFFER_SIZE] = {};
+// The OLED's frame queue and its select over the PIC link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c): frames
+// are copied as they're queued, so the queue stays empty, the bus free, and no acknowledgement is ever awaited.
+volatile uint8_t oledFrameQueueReadPos = 0;
+uint8_t oledFrameQueueWritePos = 0;
+volatile bool spiBusCurrentlySending = false;
+int oledWaitingForMessage = OLED_MESSAGE_NONE;
 }
 // NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -169,6 +177,7 @@ public:
 		return true;
 	}
 	void unplug() { plugged_.store(false, std::memory_order_release); }
+	bool plugged() const { return plugged_.load(std::memory_order_acquire); }
 
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
 		Moved moved{};
@@ -231,16 +240,59 @@ private:
 	static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
 };
 
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+/// The OLED's latest frame, from the firmware's thread to the PIC's plug's: a triple buffer, so neither side waits.
+class FrameSlot {
+public:
+	/// The firmware's thread: a frame it queued, copied.
+	void put(uint8_t const* image) {
+		std::copy_n(image, frames_[back_].size(), frames_[back_].begin());
+		back_ = middle_.exchange(back_ | kFresh, std::memory_order_acq_rel) & kIndex;
+	}
+	/// The plug's thread: the latest frame put since the last take, if any.
+	bool take(OledFrame& frame) {
+		if ((middle_.load(std::memory_order_acquire) & kFresh) == 0) {
+			return false;
+		}
+		front_ = middle_.exchange(front_, std::memory_order_acq_rel) & kIndex;
+		frame = frames_[front_];
+		return true;
+	}
+	/// The plug's thread, as it plugs in: frames put before are no longer the latest.
+	void forget() { middle_.fetch_and(kIndex, std::memory_order_acq_rel); }
+
+private:
+	static constexpr uint8_t kIndex = 3;
+	static constexpr uint8_t kFresh = 4;
+	std::array<OledFrame, 3> frames_{};
+	uint8_t back_ = 0;
+	std::atomic<uint8_t> middle_{1};
+	uint8_t front_ = 2;
+	static_assert(std::atomic<uint8_t>::is_always_lock_free);
+};
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
+constinit FrameSlot oledFrames;
 constinit std::array<Port, NUM_UART_ITEMS> ports{Port{UART_ITEM_PIC}, Port{UART_ITEM_MIDI}};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 Port& port(Item item) {
 	return ports[item == Item::pic ? UART_ITEM_PIC : UART_ITEM_MIDI];
 }
 
+/// The firmware queues an OLED frame: copied at once if the PIC is plugged, else gone, as with no OLED.
+void enqueueOledFrame(uint8_t const* image) {
+	if (ports[UART_ITEM_PIC].plugged()) {
+		oledFrames.put(image);
+	}
+}
+
 } // namespace
 
 Plug::Plug(Item item) : item_(item) {
+	if (item == Item::pic) {
+		oledFrames.forget();
+	}
 	if (!port(item).plug()) {
 		std::fputs("A serial port item was plugged while already plugged\n", stderr);
 		FAIL("A serial port item was plugged while already plugged");
@@ -252,6 +304,9 @@ Plug::~Plug() {
 }
 Moved Plug::exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
 	return port(item_).exchange(toFirmware, fromFirmware);
+}
+bool Plug::takeFrame(OledFrame& frame) {
+	return item_ == Item::pic && oledFrames.take(frame);
 }
 
 } // namespace serial_ports
@@ -279,6 +334,17 @@ int32_t uartGetTxBufferFullnessByItem(int32_t item) {
 // The firmware's own formula (uart.c), less its wait for the OLED's select, which never starts on the host.
 int32_t uartGetTxBufferSpace(int32_t item) {
 	return serial_ports::txSize(item) - uartGetTxBufferFullnessByItem(item);
+}
+
+// The OLED's link (drivers/oled/oled.h, RZA1/oled/oled_low_level.h).
+void enqueueOLEDFrame(const uint8_t* image) {
+	serial_ports::enqueueOledFrame(image);
+}
+// Nothing to service: no transfer is ever in flight.
+void oledRoutine() {
+}
+// Never called: the firmware reads an acknowledgement only when one is awaited (deluge.cpp).
+void oledAcknowledgementReceived(uint8_t /*message*/) {
 }
 }
 // NOLINTEND(readability-identifier-naming)

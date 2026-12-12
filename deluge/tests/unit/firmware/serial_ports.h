@@ -8,6 +8,7 @@
 // (surface::Link). A Plug is used from one thread, which needn't be the firmware's; the firmware's side never blocks
 // or allocates.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -16,6 +17,10 @@ namespace serial_ports {
 
 /// A serial port item (cpu_specific.h's UART_ITEM_*; UART_ITEM_PIC_PADS and _INDICATORS are the PIC's).
 enum class Item { pic, midi };
+
+/// An OLED frame as the firmware queues it (enqueueOLEDFrame()): 128x48, 6 rows of 128 bytes, bit n of a byte the nth
+/// pixel down.
+using OledFrame = std::array<uint8_t, 768>;
 
 /// What one exchange() moved.
 struct Moved {
@@ -37,6 +42,11 @@ public:
 	/// Queues bytes for the firmware to read and drains, through the TX tap, what the firmware has flushed since the
 	/// last exchange, as much as fits in fromFirmware, in order. Never blocks.
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware);
+
+	/// The PIC's plug only: the latest OLED frame the firmware queued since the last take, if any. The OLED is on the
+	/// PIC link (its select, deselect and acknowledgements are PIC bytes), but its frames aren't serial bytes: the
+	/// module copies each as the firmware queues it, so the firmware never waits on the OLED's select over the link.
+	bool takeFrame(OledFrame& frame);
 
 private:
 	Item item_;

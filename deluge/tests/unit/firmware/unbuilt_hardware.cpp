@@ -14,13 +14,7 @@ extern "C" {
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
 // The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c).
-void enqueueOLEDFrame(const uint8_t* /*image*/) {
-	unbuiltFirmware();
-}
 void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
-	unbuiltFirmware();
-}
-void oledRoutine() {
 	unbuiltFirmware();
 }
 }

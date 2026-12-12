@@ -44,10 +44,6 @@ void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
 }
 void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
-volatile uint8_t oledFrameQueueReadPos = 0;
-uint8_t oledFrameQueueWritePos = 0;
-volatile bool spiBusCurrentlySending = false;
-int oledWaitingForMessage = OLED_MESSAGE_NONE;
 
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
 // (serial_ports.cpp).

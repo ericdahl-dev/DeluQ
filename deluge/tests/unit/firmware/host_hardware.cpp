@@ -19,13 +19,7 @@ uint32_t triggerClockRisingEdgesProcessed = 0;
 
 // The OLED's and the CV outputs' link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c): no OLED or DAC is on it, so
 // frames and voltages go nowhere, and no acknowledgement arrives.
-void enqueueOLEDFrame(const uint8_t* /*image*/) {
-}
 void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
-}
-void oledRoutine() {
-}
-void oledAcknowledgementReceived(uint8_t /*message*/) {
 }
 
 // The USB stack (RZA1/usb, drivers/usb): nothing is attached.
