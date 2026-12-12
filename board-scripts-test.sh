@@ -27,14 +27,18 @@ expect() {
 	[ -s "$T/board.log" ] || bad="nothing sent to the board ($(tail -2 "$T/out.txt" | tr '\n' ' '))"
 	if [ $d = 0 ]; then grep -q docker "$T/board.log" 2>/dev/null && bad="$bad; runs docker"
 	else grep -q 'docker run .*deluge-armhf' "$T/board.log" 2>/dev/null || bad="$bad; no docker run of deluge-armhf"; fi
-	grep -q 'flock ~/deluge-run/.board.lock' "$T/board.log" 2>/dev/null || bad="$bad; doesn't take the board's lock"
-	for p in "$@"; do grep -qE -- "$p" "$T/board.log" 2>/dev/null || bad="$bad; no '$p'"; done
+	# The run itself, not the 'flock -n ... true' probe that says it's waiting.
+	grep -qE 'flock ~/deluge-run/.board.lock (sh|timeout|env|docker)' "$T/board.log" 2>/dev/null || bad="$bad; doesn't run under the board's lock"
+	# The patterns may span the command's lines: match them against it as one line.
+	tr '\n' ' ' < "$T/board.log" > "$T/board1.log" 2>/dev/null
+	for p in "$@"; do grep -qE -- "$p" "$T/board1.log" 2>/dev/null || bad="$bad; no '$p'"; done
 	if [ -z "$bad" ]; then echo "PASS $c"; else echo "FAIL $c: ${bad#; }"; failed=1; fi
 }
 
 expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
 	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \
-	'timeout -s KILL 150 \./HeadlessTests -v -sg HeadlessBoot'
+	'timeout -s KILL 150 \./HeadlessTests -v -sg HeadlessBoot' 'tar -xzmf - &&.*ulimit -c 0 && ' \
+	'\[ "\$r" = unlimited \] \|\| \[ "\$r" -ge 1 \] \|\| \{ echo "no rtprio: limits.d not applied"'
 expect headless-docker "headless-run.sh -sg HeadlessBoot" 1 '--ulimit rtprio=95 --ulimit memlock=-1' \
 	'deluge-armhf timeout -s KILL 150 /run/HeadlessTests -v -sg HeadlessBoot'
 expect engine-native "engine-run.sh 5" 0 \

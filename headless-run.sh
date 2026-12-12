@@ -20,7 +20,9 @@ if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 		--cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_CARD=/run/card.img \
 		$(for v in $H; do printf -- '-e %s ' "$v"; done)-v ~/deluge-run:/run -w /run deluge-armhf timeout -s KILL ${HEADLESS_TIMEOUT:-150} /run/HeadlessTests"
 else
-	RUN="ulimit -c 0; env HOME=/tmp HEADLESS_CARD=\$HOME/deluge-run/card.img $H timeout -s KILL ${HEADLESS_TIMEOUT:-150} ./HeadlessTests"
+	# Without real-time rights the run falls back to SCHED_OTHER and still passes: stop if limits.d isn't applied.
+	RUN="ulimit -c 0 && r=\$(ulimit -r) && { [ \"\$r\" = unlimited ] || [ \"\$r\" -ge 1 ] || { echo \"no rtprio: limits.d not applied\" >&2; exit 1; }; } &&
+		env HOME=/tmp HEADLESS_CARD=\$HOME/deluge-run/card.img $H timeout -s KILL ${HEADLESS_TIMEOUT:-150} ./HeadlessTests"
 fi
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
 ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
