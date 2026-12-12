@@ -1,8 +1,11 @@
 # Configures deluge/tests for the PC-side hosts host-config-check.sh checks, on the devvm: this x86-64 host's gcc (64-bit
 # and -m32), and clang for a 64-bit ARM target (--target=aarch64-linux-gnu). Python runs the check itself.
+# It also builds and runs the PC suites (scripts/pc-suites.sh, here and in CI): 32-bit ALSA (libasound2-dev:i386) links
+# RenderSpike and HeadlessTests -m32; dosfstools and mtools make HeadlessTests' card image.
 # Build: docker build -t deluge-host -f cross/Dockerfile.host cross
 FROM debian:trixie-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-install-recommends \
       gcc g++ gcc-multilib g++-multilib clang cmake ninja-build python3 git ca-certificates make \
+      libasound2-dev:i386 dosfstools mtools \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt/*
 WORKDIR /src
