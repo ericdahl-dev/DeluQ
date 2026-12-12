@@ -194,6 +194,20 @@ TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounter
 	CHECK_EQUAL(-3, encoders::tempo.take());
 }
 
+// Push 2 doc, MIDI Implementation Chart: CC 79 is the master encoder, which turns the Deluge's select encoder; it is
+// smooth, 8 steps a detent (surface_mapping.cpp). 16 steps right are 2 detents clockwise; then 24 steps left (value
+// 104) are 3 detents counterclockwise.
+TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
+	surface::Core core;
+	encoders::select.take();
+	turnPush2Encoder(core, 79, 16);
+	pollPins();
+	CHECK_EQUAL(2, encoders::select.take());
+	turnPush2Encoder(core, 79, -24);
+	pollPins();
+	CHECK_EQUAL(-3, encoders::select.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
