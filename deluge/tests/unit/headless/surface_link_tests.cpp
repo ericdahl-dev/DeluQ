@@ -206,22 +206,23 @@ TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) 
 // A Push 2 pad press played through the surface link sounds, with the firmware running as it does on the device: its
 // scheduler on this thread (host_main::run(): the buttons-and-pads task and the audio routine among its tasks), the
 // sound card (HEADLESS_AUDIO, e.g. hw:EVO4) playing what the audio routine renders, and the link pumped on a thread of
-// its own, the surface thread, as the Push 2's I/O will pump it: never on the firmware's thread, where the audio routine
-// runs, nor on the sound card's (host_audio's player). Needs the card's song (HEADLESS_CARD).
+// its own, the surface thread, as the Push 2's I/O will pump it: never on the firmware's thread, where the audio
+// routine runs, nor on the sound card's (host_audio's player). Needs the card's song (HEADLESS_CARD).
 //
 // The card's song opens in clip view on its first clip, a synth (beingEdited="1"), with the transport stopped. There a
 // press on a main-grid pad of one of the clip's rows (InstrumentClipView::editPadAction()) adds a note on that square
 // and, while held with playback stopped, auditions the row's note (reassessAuditionStatus(): getVelocityForAudition()
 // counts held edit pads only when stopped); the release ends the audition and keeps the note. So with the transport
 // stopped nothing sounds but the press: the card's output for SURFACE_BASELINE_SECONDS (default 2) before it peaks
-// below -60 dBFS, for SURFACE_PRESS_SECONDS (default 2) from it, the pad held the first second, above -40 dBFS, and
-// for SURFACE_RELEASED_SECONDS (default 1) after that below -60 dBFS again: once released the view holds no edit pad
-// (numEditPadPresses) and the synth auditions nothing. The card never runs dry in any of them. The press is on column 2 of the lowest row on screen holding the clip's notes;
-// none of the song's notes reaches column 2 (each row's starts at 0, 96, 192 or 288 ticks and is 48 long, 24 ticks a
-// column: columns 0-1, 4-5, 8-9, 12-13), so the press adds one note to that row, which shows the firmware took it as
-// that pad. Push 2 doc, MIDI Mapping: pads are
-// notes 36 (bottom left) to 99 (top right), rows of 8 upward, note on to press and note off to release; with the window
-// on columns 0-7 (the core's start) pad note 36 + 8 y + x is main-grid pad (x, y).
+// below -60 dBFS, for SURFACE_PRESS_SECONDS (default 2) from it, the pad held the first second, above -40 dBFS, and for
+// SURFACE_RELEASED_SECONDS (default 1) after that below -60 dBFS again: once released the view holds no edit pad
+// (numEditPadPresses) and the synth auditions nothing. The card never runs dry in any of them. The press is on column 2
+// of the lowest row on screen holding the clip's notes; none of the song's notes reaches column 2 (each row's starts at
+// 0, 96, 192 or 288 ticks and is 48 long, 24 ticks a column: columns 0-1, 4-5, 8-9, 12-13), so the press adds one note
+// to that row, at column 2's position (48 ticks, as the view's own getPosFromSquare(2) gives), which shows the firmware
+// took it as that pad. Push 2 doc, MIDI Mapping: pads are notes 36 (bottom left) to 99 (top right), rows of 8 upward,
+// note on to press and note off to release; with the window on columns 0-7 (the core's start) pad note 36 + 8 y + x is
+// main-grid pad (x, y).
 TEST_GROUP(SurfaceLinkPadPress){};
 
 TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {

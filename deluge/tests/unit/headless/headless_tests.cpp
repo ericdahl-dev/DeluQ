@@ -457,8 +457,9 @@ TEST(HeadlessEncoders, ATurnIsAtMostAThousandDetentsEitherWay) {
 // The song opens in clip view (a Song's inClipMinderViewOnLoad starts on, and the file doesn't turn it off), where
 // the tempo encoder quantizes notes instead, so each test first goes to song view, where the song button's transition
 // ends (SessionView::finishedTransitioningHere(): changeRootUI()).
-// Song view stays for the tests after: one that needs clip view (SurfaceLinkPadPress) loads the song again
-// (loadHeadlessSong()), which sets the root UI again (performLoad(): setUIForLoadedSong()).
+// Song view stays after these tests. No test relies on the order the tests run in: each that needs a view loads the
+// song itself (loadHeadlessSong(), whose performLoad() sets the root UI: setUIForLoadedSong()), e.g.
+// SurfaceLinkPadPress for clip view.
 namespace {
 void openTheCardsSongInSongView() {
 	bootOnce();
