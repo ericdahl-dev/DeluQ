@@ -73,3 +73,19 @@ TEST(PicLinkPeer, BytesQueuedForTheFirmwareReachItsButtonsAndPadsTask) {
 	readButtonsAndPadsOnce();
 	CHECK_FALSE(Buttons::isButtonPressed(SHIFT));
 }
+
+// The firmware puts back the byte it just read when it can't act on it yet, e.g. a press during the card routine
+// (deluge.cpp readButtonsAndPadsUnqueued(): uartPutCharBack()), and reads it again next.
+TEST(PicLinkPeer, ABytePutBackIsReadAgainBeforeTheNext) {
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	pic.exchange(std::array<uint8_t, 2>{10, 20}, {});
+	char byte = 0;
+	CHECK_EQUAL(1, uartGetChar(UART_ITEM_PIC, &byte));
+	CHECK_EQUAL(10, byte);
+	uartPutCharBack(UART_ITEM_PIC);
+	CHECK_EQUAL(1, uartGetChar(UART_ITEM_PIC, &byte));
+	CHECK_EQUAL(10, byte);
+	CHECK_EQUAL(1, uartGetChar(UART_ITEM_PIC, &byte));
+	CHECK_EQUAL(20, byte);
+	CHECK_EQUAL(0, uartGetChar(UART_ITEM_PIC, &byte));
+}

@@ -141,15 +141,22 @@ public:
 		return (u.txBufferWritePos - u.txBufferReadPos) & mask;
 	}
 
-	/// The firmware's read: the PIC chip's own answers first, then what the far end queued.
+	/// The firmware's read: a byte it put back first, then the PIC chip's own answers, then what the far end queued.
 	bool getChar(char* readData) {
 		uint8_t byte = 0;
-		if (!replies_.pop(byte) && !rx_.pop(byte)) {
+		if (putBack_) {
+			putBack_ = false;
+			byte = lastRead_;
+		}
+		else if (!replies_.pop(byte) && !rx_.pop(byte)) {
 			return false;
 		}
+		lastRead_ = byte;
 		*readData = static_cast<char>(byte);
 		return true;
 	}
+	/// The firmware puts back the byte it just read.
+	void putCharBack() { putBack_ = true; }
 
 	// The far end's side: the plug's thread only.
 
@@ -213,6 +220,8 @@ private:
 	uint32_t flushed_ = 0; ///< Bytes flushed since start-up
 	pic_protocol::Framer framer_;
 	Replies replies_;
+	uint8_t lastRead_ = 0;
+	bool putBack_ = false;
 	// Shared
 	RxQueue rx_; ///< What the far end queued for the firmware to read
 	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
@@ -256,7 +265,8 @@ uint8_t uartGetChar(int32_t item, char* readData) {
 uint32_t* uartGetCharWithTiming(int32_t /*timingCaptureItem*/, char* /*readData*/) {
 	return nullptr;
 }
-void uartPutCharBack(int32_t /*item*/) {
+void uartPutCharBack(int32_t item) {
+	serial_ports::ports[item].putCharBack();
 }
 void uartFlushIfNotSending(int32_t item) {
 	serial_ports::ports[item].flush();
