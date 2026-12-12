@@ -21,6 +21,13 @@ uint32_t triggerClockRisingEdgeTimes[TRIGGER_CLOCK_INPUT_NUM_TIMES_STORED] = {};
 uint32_t triggerClockRisingEdgesReceived = 0;
 uint32_t triggerClockRisingEdgesProcessed = 0;
 
+// The interrupt controller (RZA1/intc): an interrupt may be enabled, but the timers behind them don't run on the host
+// (host/RZA1/mtu/mtu.h), so none fires; e.g. the MIDI and gate output timer, which playback arms, never sends what's
+// scheduled, which nothing is connected to receive.
+int32_t R_INTC_Enable(uint16_t /*int_id*/) {
+	return 0;
+}
+
 // The serial ports (drivers/uart/uart.c): nothing arrives, so nothing is put back.
 uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
 	return 0;

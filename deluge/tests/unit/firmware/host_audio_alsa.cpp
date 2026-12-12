@@ -12,6 +12,7 @@ extern "C" {
 }
 
 #include <alsa/asoundlib.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +54,10 @@ void play() {
 			const int32_t* frame = &txRing[((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels];
 			out[i * kCardChannels + 0] = frame[0];
 			out[i * kCardChannels + 1] = frame[1];
+			for (int c = 0; c < 2; c++) {
+				const int32_t magnitude = frame[c] == INT32_MIN ? INT32_MAX : std::abs(frame[c]);
+				stats.peak = std::max(stats.peak, magnitude);
+			}
 		}
 		snd_pcm_sframes_t n = snd_pcm_writei(pcm, out, kPeriod);
 		if (n == -EPIPE) {

@@ -149,9 +149,11 @@ uint16_t readInput(uint8_t p, uint8_t q) {
 	auto is = [p, q](Pin pin) { return pin.port == p && pin.pin == q; };
 	return (is(LINE_OUT_DETECT_L) || is(LINE_OUT_DETECT_R) || is(MIC_DETECT)) ? 1 : 0;
 }
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
 int32_t R_INTC_Enable(uint16_t /*int_id*/) {
 	unbuiltFirmware();
 }
+#endif
 void invalidate_range_all_caches(uintptr_t /*start*/, uintptr_t /*end*/) {
 	unbuiltFirmware();
 }

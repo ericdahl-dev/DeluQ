@@ -8,10 +8,13 @@
 #include "model/song/song.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
+#include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
 #include <string_view>
 #include <cstdio>
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 extern Song* currentSong;
@@ -24,6 +27,13 @@ void bootOnce() {
 		host_main::boot();
 		booted = true;
 	}
+}
+// Loads the card's song SONGS/HEADLESS.XML as a song chosen in the load-song UI is.
+void loadHeadlessSong() {
+	CHECK(StorageManager::initSD() == Error::NONE);
+	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
 }
 double envSeconds(char const* name, double otherwise) {
 	char const* value = std::getenv(name);
@@ -92,13 +102,42 @@ TEST(HeadlessSong, LoadsTheSongsTempoAndClips) {
 		return;
 	}
 	bootOnce();
-	CHECK(StorageManager::initSD() == Error::NONE);
-	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
-	CHECK(openUI(&loadSongUI));
-	loadSongUI.performLoad();
+	loadHeadlessSong();
 	STRCMP_EQUAL("HEADLESS", currentSong->name.get());
 	DOUBLES_EQUAL(100.0, currentSong->calculateBPM(), 0.01);
 	CHECK_EQUAL(2, currentSong->sessionClips.getNumElements());
+}
+
+// The card's song plays, from the firmware's own play button's code, for HEADLESS_PLAY_SECONDS (default 60) through
+// the sound card: what reaches the card is audible (peaks above -40 dBFS), and the card never runs dry.
+// HOST_AUDIO_TAP keeps a raw copy (S32_LE, 4 channels, 44.1 kHz) to listen to.
+TEST_GROUP(HeadlessPlayback){};
+
+TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
+	char const* device = std::getenv("HEADLESS_AUDIO");
+	if (device == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	const double seconds = envSeconds("HEADLESS_PLAY_SECONDS", 60);
+	bootOnce();
+	loadHeadlessSong();
+	CHECK(host_audio::start(device));
+	playbackHandler.setupPlaybackUsingInternalClock();
+	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
+	host_main::run(seconds);
+	const bool playing = playbackHandler.isEitherClockActive();
+	playbackHandler.endPlayback();
+	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
+	host_audio::stop();
+	auto const& stats = host_audio::getStats();
+	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);
+	printf("\nsong played %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns, peak "
+	       "%.1f dBFS\n",
+	       seconds, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
+	CHECK(playing);
+	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
+	CHECK_EQUAL(0, stats.underruns);
+	CHECK(peakDB > -40);
 }
 
 int main(int argc, char** argv) {
