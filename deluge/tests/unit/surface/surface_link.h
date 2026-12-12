@@ -43,6 +43,9 @@ public:
 	/// is drained and passed on to the Push 2.
 	void pump();
 
+	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
+	uint64_t picBytesLost() const;
+
 private:
 	void route(Output const& out);
 
@@ -50,6 +53,7 @@ private:
 	Core core_;
 	serial_ports::Plug pic_{serial_ports::Item::pic};
 	std::vector<uint8_t> toFirmware_; ///< Bytes for the firmware not yet queued
+	uint64_t picBytesLost_ = 0;
 };
 
 } // namespace surface

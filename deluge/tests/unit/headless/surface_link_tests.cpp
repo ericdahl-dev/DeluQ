@@ -152,6 +152,26 @@ TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
 	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
 }
 
+// A link that isn't pumped in time never holds the firmware up (PicLinkPeer.BytesWrittenOverBeforeTheyAreDrainedAreCountedLost):
+// the bytes written over are lost, and the link counts them, so a run can say whether its pumping kept up. 1100 LED
+// offs, a buffer less one byte drained, the rest lost.
+TEST(SurfaceLink, PicBytesWrittenOverBeforeThePumpAreCountedLost) {
+	bootOnce();
+	CountedPush push;
+	surface::Link link(push);
+	PIC::flush();
+	link.pump();
+	CHECK_EQUAL(0, link.picBytesLost());
+	for (int i = 0; i < 1100; i++) {
+		PIC::setLEDOff(i % 36);
+		if (i % 100 == 99) {
+			PIC::flush();
+		}
+	}
+	link.pump();
+	CHECK_EQUAL(1100u - (PIC_TX_BUFFER_SIZE - 1), link.picBytesLost());
+}
+
 // An OLED frame the firmware queues is shown on the Push 2's display, as the surface core draws it (displayFrame(),
 // SurfaceDisplay's tests): the top left pixel lit (bit 0 of byte 0, Canvas::drawPixel()).
 TEST(SurfaceLink, AnOledFrameTheFirmwareQueuesIsShownOnThePush2) {
