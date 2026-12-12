@@ -24,7 +24,7 @@ The surface core no longer answers 248 or 249.
 
 - Nothing on the PIC link ever answers 248 or 249: no select is ever awaited, so there's nothing to answer. While
   `oledWaitingForMessage` is OLED_MESSAGE_NONE (256, which no byte equals) a stray 248 is not taken as an
-  acknowledgement; but an adapter that echoed them unasked would have its echo taken as one if a select ever were
+  acknowledgment; but an adapter that echoed them unasked would have its echo taken as one if a select ever were
   awaited, so no adapter sends them.
 - `OLED::freezeWithError()` (hid/display/oled.cpp) still selects the OLED its own way: it sends 248, then waits up to
   50 ms of the slow timer (`TCNT[TIMER_SYSTEM_SLOW]`) for the answer and for the frame's DMA, then waits for the

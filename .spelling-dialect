@@ -1,0 +1,9 @@
+dialect: american
+scope: all
+
+# The firmware's own name, quoted in docs/adr/0001: oledAcknowledgementReceived().
+acknowledgement
+
+# Upstream DelugeFirmware's code and the port code built against its names (British spellings such as colour come
+# from upstream's identifiers). See docs/adr/0004 and README.md, "Nightly upstream sync".
+path: deluge/
