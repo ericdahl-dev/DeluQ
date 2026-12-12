@@ -40,6 +40,14 @@ TEST(SurfacePads, AfterMovingTheWindowRightTheSamePadPressesAColumnEightHigher) 
 	CHECK(out.toFirmware == Bytes{95});
 }
 
+// Push 2 doc, Pads: a release is note off (0x80), velocity 0. Deluge: the PIC's NEXT_PAD_OFF (252, pic.h) makes the
+// next pad byte arrive with velocity 0, which sendPadOrButton() takes as a release (deluge.cpp). Pad (3, 2) is 91.
+TEST(SurfacePads, AReleaseIsTheReleaseOfTheSamePad) {
+	Core core;
+	auto out = core.fromPush({0x80, 55, 0});
+	CHECK(out.toFirmware == (Bytes{252, 91}));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
