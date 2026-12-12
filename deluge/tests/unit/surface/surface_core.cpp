@@ -169,6 +169,9 @@ Output Core::fromPush(MidiMessage message) {
 		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
 		int& pending = encoderSteps_[int(*encoder)];
+		if ((pending > 0 && steps < 0) || (pending < 0 && steps > 0)) {
+			pending = 0; // A reversal drops the steps carried the other way
+		}
 		pending += steps;
 		int const detents = pending / mapping::stepsPerDetent(message.data1);
 		pending -= detents * mapping::stepsPerDetent(message.data1);

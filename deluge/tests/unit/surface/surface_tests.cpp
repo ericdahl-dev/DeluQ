@@ -232,6 +232,20 @@ TEST(SurfaceEncoders, EightTrackEncoderStepsAreOneDetent) {
 	CHECK((left.fromPush({0xB0, 71, 120}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_1, -1}}));
 }
 
+// Steps short of a detent carry to the next message: 5 then 5 right on track 2 (CC 72, the lower gold knob) are one
+// detent. A turn the other way drops the steps carried, so a reversal starts counting from 0: 5 right, then 3 left
+// (value 125) and 5 left (value 123), 8 left in all, are one detent left, where carrying the 5 would give none.
+TEST(SurfaceEncoders, StepsCarryAcrossMessagesAndAReversalStartsAgain) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 72, 5}).encoderTurns.empty());
+	CHECK((core.fromPush({0xB0, 72, 5}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_0, 1}}));
+
+	Core reversed;
+	CHECK(reversed.fromPush({0xB0, 72, 5}).encoderTurns.empty());
+	CHECK(reversed.fromPush({0xB0, 72, 125}).encoderTurns.empty());
+	CHECK((reversed.fromPush({0xB0, 72, 123}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_0, -1}}));
+}
+
 TEST_GROUP(SurfaceDisplay){};
 
 namespace {
