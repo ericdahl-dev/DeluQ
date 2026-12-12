@@ -73,7 +73,10 @@ and headless profiles add or answer otherwise.
   start-up), whatever is connected. What's at the far end of a serial port item is whoever holds its `Plug`: nothing
   (the nothing-connected adapter), a test peer (`../headless/serial_test_peer.h`) or the surface adapter
   (`../surface/surface_link.h`). OLED frames are copied as the firmware queues them, so its select over the PIC link
-  never starts (`docs/adr/0001-oled-frames-copied-at-enqueue.md`).
+  never starts (`docs/adr/0001-oled-frames-copied-at-enqueue.md`). Headless start-up (`host_main::boot()`) does
+  deluge_main()'s PIC handshake after the timers are set up: the module's answer waits the moment the request is
+  flushed, and `boot()` aborts if it doesn't. `PIC::read()`'s own timeout works too, since the fast timer counts on
+  the host clock: start-up's 0x8000 counts give up after 63 ms with nothing to read.
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the

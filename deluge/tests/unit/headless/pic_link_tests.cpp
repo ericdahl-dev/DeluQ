@@ -17,6 +17,7 @@ extern "C" {
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <span>
 #include <thread>
 
@@ -51,6 +52,20 @@ TEST(PicLinkBoot, ThePicChipsAnswerWaitsAsSoonAsTheRequestIsFlushed) {
 	CHECK_EQUAL(1 | 128, answer[1]);
 	CHECK_EQUAL(253, answer[2]);
 	CHECK_EQUAL(0u, serial_ports::picRepliesWaiting());
+}
+
+// On the host clock (host_time.h) the fast timer counts once start-up has set it up, so a read of the PIC with nothing
+// to read gives up after its timeout, as on the Deluge: start-up's 0x8000 counts of the 33.33 MHz clock / 64 are 63 ms.
+TEST(PicLinkBoot, AReadWithNothingToReadGivesUpAfterItsTimeout) {
+	bootOnce();
+	timespec start{};
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	auto const response = PIC::read(0x8000);
+	timespec end{};
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	CHECK(response == PIC::Response::NONE);
+	double const ms = (end.tv_sec - start.tv_sec) * 1e3 + (end.tv_nsec - start.tv_nsec) * 1e-6;
+	CHECK(ms > 50 && ms < 200);
 }
 
 // A test peer: a plug in a serial port item, standing for what's at the far end of the Deluge's serial port.

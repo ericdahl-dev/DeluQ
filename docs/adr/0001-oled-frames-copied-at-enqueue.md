@@ -28,9 +28,11 @@ The surface core no longer answers 248 or 249.
   awaited, so no adapter sends them.
 - `OLED::freezeWithError()` (hid/display/oled.cpp) still selects the OLED its own way: it sends 248, then waits up to
   50 ms of the slow timer (`TCNT[TIMER_SYSTEM_SLOW]`) for the answer and for the frame's DMA, then waits for the
-  select knob. That path predates this decision and is not routed through the module. On the host it hangs: nothing
-  presses the select knob, and until host time (peuaufx3) the slow timer stands still, so its 50 ms waits never end
-  either.
+  select knob. That path predates this decision and is not routed through the module, and on the host it can't
+  work: its first wait reads the DMA controller's status at the device's register address (`DMACn()`,
+  dmac_iodefine.h), which is not mapped on the host, so it would crash there. Its 50 ms waits for the PIC's answer
+  would now end (since host time, peuaufx3 and ADR 0002, the slow timer counts on the host clock), but after them it
+  waits for a select knob press nobody makes. The headless tests never reach it.
 - `uartGetTxBufferSpace()` is the firmware's formula without its wait for the OLED's select.
 - `oledRoutine()` and `oledAcknowledgementReceived()` do nothing on the host; the firmware's OLED select code
   (oled_low_level.c) is not built and not exercised by these tests.

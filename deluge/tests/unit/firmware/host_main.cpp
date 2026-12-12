@@ -97,8 +97,9 @@ void boot() {
 	PIC::requestFirmwareVersion(); // Request PIC firmware version
 	PIC::resendButtonStates();     // Tell PIC to re-send button states
 	PIC::flush();
-	// PIC::read() below gives up only when the fast timer's count has moved on by its timeout; if the module hadn't
-	// answered (a PIC message left half-framed, say), a count that stood still would wait forever. Fail loudly instead.
+	// The module answers at once, so its answer must be waiting. If it weren't (a PIC message left half-framed, say),
+	// PIC::read() below would give up after its timeout (63 ms of the fast timer) and start up with PIC version 0
+	// unnoticed: fail loudly instead.
 	if (serial_ports::picRepliesWaiting() < 3) {
 		std::fputs("Start-up: the PIC chip's answer to its version request isn't waiting (serial_ports.h)\n", stderr);
 		std::abort();
