@@ -3,6 +3,7 @@
 // has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and the value
 // its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
+#include "host_encoder_pins.h"
 #include "unbuilt.h"
 
 extern "C" {
@@ -96,10 +97,13 @@ void setOutputState(uint8_t /*p*/, uint8_t /*q*/, uint16_t /*state*/) {
 }
 void setPinAsOutput(uint8_t /*p*/, uint8_t /*q*/) {
 }
-// The jacks the firmware reads as it starts and every 100 ms (deluge.cpp's inputRoutine()): the audio goes out as a
-// line out's, in stereo, to the host's sound card, and nothing is plugged into the mic or line in (the mic's detect
-// pin is low when one is).
+// The encoders' pins (host_encoder_pins.h), and the jacks the firmware reads as it starts and every 100 ms (deluge.cpp's
+// inputRoutine()): the audio goes out as a line out's, in stereo, to the host's sound card, and nothing is plugged
+// into the mic or line in (the mic's detect pin is low when one is).
 uint16_t readInput(uint8_t p, uint8_t q) {
+	if (auto level = host_encoder_pins::read(p, q)) {
+		return *level;
+	}
 	auto is = [p, q](Pin pin) { return pin.port == p && pin.pin == q; };
 	return (is(LINE_OUT_DETECT_L) || is(LINE_OUT_DETECT_R) || is(MIC_DETECT)) ? 1 : 0;
 }

@@ -5,6 +5,9 @@
 #include "host_main.h"
 #include "leak_checks.h"
 #include "host_audio.h"
+#include "host_encoder_pins.h"
+#include "surface_core.h"
+#include "hid/encoders.h"
 #include "model/song/song.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
@@ -144,6 +147,40 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
 	CHECK_EQUAL(0, stats.underruns);
 	CHECK(peakDB > -40);
+}
+
+// A Push 2 encoder turn, from the surface core (surface_core.h) through the encoders' pins (host_encoder_pins.h), reaches
+// the firmware as it reads its encoders: the firmware's own poll of the pins (hid/encoders.cpp poll_encoder_pins(),
+// which its encoder task runs every millisecond) turns the pin changes into detents on its encoder objects. No card or
+// sound card needed. Each test first takes what an earlier test left, so it sees only its own turn.
+TEST_GROUP(HeadlessEncoders){};
+
+namespace {
+namespace encoders = deluge::hid::encoders;
+// Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
+// right (clockwise), 127-64 left. Each message goes through the surface core, and the turns it asks for onto the pins.
+void turnPush2Encoder(surface::Core& core, uint8_t cc, int steps) {
+	auto out = core.fromPush({0xB0, cc, uint8_t(steps & 0x7f)});
+	host_encoder_pins::turn(out);
+}
+// Polls the pins as often as the encoder task would in a while: one pin change a poll, four a detent, so this sees
+// a turn of up to 15 detents through.
+void pollPins() {
+	for (int i = 0; i < 64; i++) {
+		encoders::poll_encoder_pins();
+	}
+}
+} // namespace
+
+// Push 2 doc, MIDI Implementation Chart: CC 14 is the tempo encoder, which is detented: one step is one detent
+// (surface_mapping.cpp). Two steps clockwise are two detents clockwise of the Deluge's tempo encoder.
+TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
+	surface::Core core;
+	encoders::tempo.take();
+	turnPush2Encoder(core, 14, 1);
+	turnPush2Encoder(core, 14, 1);
+	pollPins();
+	CHECK_EQUAL(2, encoders::tempo.take());
 }
 
 int main(int argc, char** argv) {
