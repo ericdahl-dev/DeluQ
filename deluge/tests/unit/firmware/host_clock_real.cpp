@@ -7,6 +7,7 @@
 #include "host_clock_adapter.h"
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
+#include <cstdio>
 #include <ctime>
 #include <pthread.h>
 #include <sched.h>
@@ -35,11 +36,18 @@ void runningClocksStarted() {
 		return;
 	}
 	publishing = true;
-	// An ordinary thread, not a real-time one: it only stores the counters, and takes no lock. It sets that itself, as
-	// a thread started from a SCHED_FIFO one would inherit its policy.
+	// The lowest real-time priority, far below the audio thread's 80 and the kernel's interrupt threads' 50: an ordinary
+	// thread is held off often enough on the shared board to leave the counters behind (ADR 0003), and this one only
+	// stores them, taking no lock and a few microseconds each time. Without the right to it (no rtprio limit), an
+	// ordinary thread, said once. It sets its policy itself, not inheriting the starting thread's.
 	std::thread([] {
-		const sched_param ordinary{.sched_priority = 0};
-		pthread_setschedparam(pthread_self(), SCHED_OTHER, &ordinary);
+		const sched_param lowestRealtime{.sched_priority = 1};
+		if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &lowestRealtime) != 0) {
+			const sched_param ordinary{.sched_priority = 0};
+			pthread_setschedparam(pthread_self(), SCHED_OTHER, &ordinary);
+			std::fprintf(stderr, "host clock: no real-time priority for the counters' publisher (rtprio limit?): on a "
+			                     "busy host delayMS() may end early\n");
+		}
 		const timespec hundredMicroseconds{.tv_sec = 0, .tv_nsec = 100000};
 		const uint64_t tenMicroseconds = DELUGE_CLOCKS_PER / 100000;
 		uint64_t published = now();
