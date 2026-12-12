@@ -52,7 +52,8 @@ option(DELUGE_HOST_64BIT "Build the hosted tests with the host's 64-bit pointers
 #                       ARM compiler (arm64, aarch64) is not the Deluge's A9 and takes the other path.
 #   DELUGE_HOST_M32     a 64-bit Linux host building with 32-bit pointers (-m32), as the firmware's are, which the
 #                       memory tests assume: unless DELUGE_HOST_64BIT.
-#   DELUGE_HOST_POINTER_BITS  32 or 64: the pointers the hosted tests are built with.
+#   DELUGE_HOST_POINTER_BITS  32 or 64: the pointers the hosted tests are built with, as the line below prints it
+#                       (host64-config-check.sh reads it).
 include(CheckSymbolExists)
 check_symbol_exists(__x86_64__ "" DELUGE_HOST_COMPILER_X86_64)
 check_symbol_exists(__i386__ "" DELUGE_HOST_COMPILER_I386)
@@ -93,8 +94,9 @@ if (UNIX AND NOT APPLE)
         add_compile_options(-mcpu=cortex-a9 -mfpu=neon -mfp16-format=ieee -mfloat-abi=hard -Wno-psabi $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
         add_link_options(-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
     endif ()
-    # The allocator's tests stay 32-bit: they can't be part of a 64-bit build, whose CppUTest is 64-bit too.
-    if (NOT DELUGE_HOST_64BIT)
+    # The allocator's tests: on a 64-bit host built -m32, as they link (32bit_unit_tests/CMakeLists.txt). Not in a
+    # 64-bit build, whose CppUTest is 64-bit too, nor on an ARM host, whose gcc has no -m32.
+    if (DELUGE_HOST_M32)
         add_subdirectory(32bit_unit_tests)
     endif ()
 endif ()

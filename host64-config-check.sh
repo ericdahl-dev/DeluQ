@@ -1,14 +1,18 @@
 #!/bin/sh
 # Configure deluge/tests for each kind of host, without compiling, and check the host it decided on ("-- Deluge host:"
 # in the configure log) and its compile database (compile_commands.json):
-#   x86_64    this x86-64 host, 64-bit (-DDELUGE_HOST_64BIT=ON): nothing in HostedFirmware, ParameterTests or
-#             HeadlessTests gets -m32 and the allocator's 32bit_unit_tests aren't there.
+#   x86_64    this x86-64 host, 64-bit (-DDELUGE_HOST_64BIT=ON): nothing in the firmware's libraries, the common
+#             host library, the host profiles, ParameterTests or HeadlessTests gets -m32, and the allocator's
+#             32bit_unit_tests aren't there.
+#   x86_64-m32  this host as CI builds on it (no options): every one of those gets -m32, and the 32bit_unit_tests are
+#             there.
 #   arm64, aarch64  64-bit, named as an arm64 or aarch64 host (the toolchain file names the processor, the compiler is
 #             this host's own 64-bit gcc): the firmware takes the non-A9 path: chainload.cpp is built, supersaw.cpp,
 #             unbuilt_arm.cpp and live_pitch_shifter_play_head.cpp aren't, and nothing gets -mcpu=cortex-a9. Their
 #             compiler is x86, so, as in the x86_64 case, the spec's virtual analog checks get SSE float maths.
 #   armhf     the UNO Q's cross build on the devvm (cross/armhf.cmake, in deluge-cross): the Deluge's A9, so the firmware
-#             takes the A9 path and gets -mcpu=cortex-a9.
+#             takes the A9 path and gets -mcpu=cortex-a9. Nothing gets -m32 and the 32bit_unit_tests, which link with
+#             -m32, aren't there.
 #   armhf-named-aarch64  the same 32-bit ARM compiler, on a processor named aarch64, as a native armhf container on
 #             the UNO Q's 64-bit kernel names it: still the A9.
 # Runs on omarchy-black (x86-64 Linux, gcc and g++) with the devvm reachable (ssh devvm-deluge-port-spike), which sees
@@ -65,6 +69,7 @@ problems = []
 # x86-64 gcc, whatever the processor is named, so its float maths is x86's.
 expected = {
     "x86_64": "64-bit pointers, A9 OFF, x86 ON",
+    "x86_64-m32": "32-bit pointers, A9 OFF, x86 ON",
     "arm64": "64-bit pointers, A9 OFF, x86 ON",
     "aarch64": "64-bit pointers, A9 OFF, x86 ON",
     "armhf": "32-bit pointers, A9 ON, x86 OFF",
@@ -79,13 +84,17 @@ va = [e for e in db if os.path.basename(e["file"]) == "va_part_spec.cpp"]
 if not va: problems.append("va_part_spec.cpp has no compile command")
 elif a9 == ("-mfpmath=sse" in va[0]["command"].split()):
     problems.append("va_part_spec.cpp %s -mfpmath=sse" % ("has" if a9 else "has no"))
-if case == "x86_64":
-    for t in ("HostedFirmware", "ParameterTests", "HeadlessTests"):
+m32 = case == "x86_64-m32"
+unit32 = sum(out(e).startswith("32bit_unit_tests/") for e in db)
+if m32 and not unit32: problems.append("no 32bit_unit_tests compile commands")
+if not m32 and unit32: problems.append("%d 32bit_unit_tests compile commands" % unit32)
+if case.startswith("x86_64"):
+    for t in ("HostedFirmware", "FirmwareAudioEngine", "FirmwareMainLoop", "HostCommon", "HostInstrumentProfile",
+              "HostEngineProfile", "HostHeadlessProfile", "ParameterTests", "HeadlessTests"):
         if not of(t): problems.append("%s has no compile commands" % t)
         n = flagged("-m32", of(t))
-        if n: problems.append("%d %s compile commands have -m32" % (n, t))
-    n = sum(out(e).startswith("32bit_unit_tests/") for e in db)
-    if n: problems.append("%d 32bit_unit_tests compile commands" % n)
+        if m32 and n != len(of(t)): problems.append("%d of %d %s compile commands have -m32" % (n, len(of(t)), t))
+        if not m32 and n: problems.append("%d %s compile commands have -m32" % (n, t))
 else:
     fw = files("HostedFirmware")
     if not fw: problems.append("HostedFirmware has no compile commands")
@@ -99,12 +108,15 @@ else:
         problems.append("%d of %d HostedFirmware compile commands have -mcpu=cortex-a9" % (n, len(of("HostedFirmware"))))
     n = flagged("-mcpu=cortex-a9", db)
     if not a9 and n: problems.append("%d compile commands have -mcpu=cortex-a9" % n)
+    n = flagged("-m32", db)
+    if n: problems.append("%d compile commands have -m32" % n)
 print(("FAIL %s: " % case + "; ".join(problems)) if problems else "PASS %s" % case)
 sys.exit(1 if problems else 0)
 PY
 }
 
 configure x86_64 -DDELUGE_HOST_64BIT=ON && check x86_64
+configure x86_64-m32 && check x86_64-m32
 for p in arm64 aarch64; do
   cat > "$OUT/$p.cmake" <<T
 set(CMAKE_SYSTEM_NAME Linux)
