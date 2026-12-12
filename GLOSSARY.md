@@ -14,8 +14,9 @@ A function or variable the host layer defines in place of firmware that isn't bu
 signature, type and value. The file names lean one way, not strictly: an `unbuilt_*.cpp` file is mostly stand-ins that
 fail the test that reaches them (`unbuilt.h`), but also holds answers that need no host, such as the drivers' no-ops
 and nothing-connected answers (`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the codec through
-ALSA, the card as a disk image, the timers and interrupts on the host clock) or answers as the hardware does with nothing connected. `test_display.cpp` is neither: it is the
-tests' own display, which the instrument and engine profiles point the firmware at.
+ALSA, the card as a disk image, the timers and interrupts on the host clock) or answers as the hardware does with
+nothing connected. `test_display.cpp` is neither: it is the tests' own display, which the instrument and engine
+profiles point the firmware at.
 _Avoid_: stub, fake, mock (the parameter tests' allocator is the only mock).
 
 **Host profile**
@@ -59,4 +60,5 @@ What stands in for the Deluge's interrupt controller (`host_time::dispatchInterr
 timer the firmware has started on to the host clock and calls the handler registered for each one that is due and
 enabled, on the calling thread, never nested. It never preempts: a handler runs only where the host dispatches
 (ADR 0002).
-_Avoid_: ISR emulation, timer thread, interrupt simulation.
+_Avoid_: ISR emulation, interrupt simulation, timer thread for dispatch itself (a host timer, e.g. the MIDI/gate host
+timer of ticket pv7czb8k, may run on a thread of its own and choose when the firmware's thread dispatches).

@@ -78,8 +78,8 @@ and headless profiles add or answer otherwise.
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).
   `model/sync.cpp` is built without `IN_UNIT_TESTS`, which would switch it to the unit tests' mocks.
 - **Host headers.** `host/` has the headers the firmware takes from its hardware layer: interrupt masking which
-  does nothing (no interrupt preempts on the host), the chip's memory map without the uncached mirror of its memory, which a host doesn't have, the
-  timers with their registers in the host's memory, and NEON intrinsics from SIMDe.
+  does nothing (no interrupt preempts on the host), the chip's memory map without the uncached mirror of its memory,
+  which a host doesn't have, the timers with their registers in the host's memory, and NEON intrinsics from SIMDe.
 - **The version.** `CMakeLists.txt` fills the firmware's own version templates (`util/firmware_version.h.in`,
   `version/`) with the version in the top-level `CMakeLists.txt`, as a release build does. A song is saved with it,
   and a load converts files from older firmware by it, so a song the tests save loads as one from this firmware.
