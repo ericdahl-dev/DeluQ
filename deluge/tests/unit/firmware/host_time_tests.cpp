@@ -87,6 +87,22 @@ TEST(HostTime, TheMidiGateTimerCanBeReArmedFromItsHandler) {
 	CHECK_EQUAL(2, handlerCalls);
 }
 
+// An interrupt timer whose interrupt isn't enabled counts on through its compare match: it reads TGRA, flagged, for
+// one count, then clears to 0 and counts up again, a period of TGRA + 1 counts.
+TEST(HostTime, AnInterruptTimerReadsItsMatchForOneCountThenClears) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	*TGRA[TIMER_MIDI_GATE_OUTPUT] = 100;
+	enableTimer(TIMER_MIDI_GATE_OUTPUT);
+	host_time::step(ticksOf(100, 64));
+	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK((*TSR[TIMER_MIDI_GATE_OUTPUT] & 0x01) != 0);
+	host_time::step(ticksOf(1, 64));
+	CHECK_EQUAL(0, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	host_time::step(ticksOf(100, 64));
+	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK_EQUAL(0, handlerCalls);
+}
+
 // The scheduler's clock, which the audio engine and the MIDI output time things by, is the host clock.
 TEST(HostTime, TheSystemTicksAreTheHostClock) {
 	host_time::step(123456);

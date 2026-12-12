@@ -48,8 +48,8 @@ std::array<bool, INTC_ID_TOTAL> enabled{};
 constexpr uint8_t kTGFA = 0x01; // TSR: compare match A
 constexpr uint8_t kTGIEA = 0x01; // TIER: compare match A's interrupt
 
-// Counts a started interrupt timer on to the host clock. At a compare match it flags it, and, as main.c sets each
-// one up, clears and counts on from 0.
+// Counts a started interrupt timer on to the host clock. As main.c sets each one up, it clears at its compare match:
+// it reads TGRA, flagged, for one count, then 0, and counts on, a period of TGRA + 1 counts.
 void count(int t, uint64_t at) {
 	InterruptTimer& timer = interruptTimers[t];
 	const uint64_t ticks = timer.remainder + (at - timer.countedTo);
@@ -58,16 +58,23 @@ void count(int t, uint64_t at) {
 		return;
 	}
 	timer.remainder = ticks % timer.prescale;
-	const uint64_t counts = ticks / timer.prescale;
-	const uint16_t from = *TCNT[t];
+	uint64_t counts = ticks / timer.prescale;
+	if (counts == 0) {
+		return;
+	}
+	uint16_t from = *TCNT[t];
 	const uint16_t match = *TGRA[t];
-	const uint64_t toMatch = (uint16_t)(match - from - 1) + 1ULL; // counts until the counter reads TGRA
+	if (from == match) { // the count after the match clears it
+		from = 0;
+		counts--;
+	}
+	const uint64_t toMatch = (uint16_t)(match - from); // counts until it reads TGRA, through 16 bits' wrap
 	if (counts < toMatch) {
 		*TCNT[t] = (uint16_t)(from + counts);
 		return;
 	}
 	*TSR[t] |= kTGFA;
-	*TCNT[t] = (uint16_t)((counts - toMatch) % (match + 1ULL));
+	*TCNT[t] = (uint16_t)((counts - toMatch + match) % (match + 1ULL)); // TGRA at the match, then 0, 1, ...
 }
 } // namespace
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
