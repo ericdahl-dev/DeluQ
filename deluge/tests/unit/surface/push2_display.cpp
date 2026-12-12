@@ -13,4 +13,13 @@ std::vector<std::span<uint8_t const>> displayTransfers(std::span<uint8_t const> 
 	return transfers;
 }
 
+DisplayWriter::DisplayWriter(DisplaySink& sink) : sink_(sink) {
+}
+
+void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
+	for (auto const transfer : displayTransfers(frame)) {
+		sink_.write(transfer);
+	}
+}
+
 } // namespace surface

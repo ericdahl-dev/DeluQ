@@ -22,4 +22,25 @@ constexpr size_t kDisplayChunkBytes = 16384;      ///< The host-side buffer size
 /// not exactly kDisplayFrameBytes: a partial frame is never sent. The spans point into kDisplayFrameHeader and frame.
 std::vector<std::span<uint8_t const>> displayTransfers(std::span<uint8_t const> frame);
 
+/// Where display transfers go: the display's bulk endpoint on the device (push2_usb.cpp), a recording in the tests.
+class DisplaySink {
+public:
+	virtual ~DisplaySink() = default;
+	/// Sends one transfer; true only if all of it went.
+	virtual bool write(std::span<uint8_t const> transfer) = 0;
+};
+
+/// Sends display frames to a sink, one whole frame at a time (displayTransfers()). Used from one thread, never the
+/// firmware's real-time one: a write can take as long as the USB transfer.
+class DisplayWriter {
+public:
+	explicit DisplayWriter(DisplaySink& sink);
+
+	/// A new frame (displayFrame()'s 160 lines, mask applied), at this time in seconds.
+	void show(std::span<uint8_t const> frame, double now);
+
+private:
+	DisplaySink& sink_;
+};
+
 } // namespace surface

@@ -56,3 +56,46 @@ TEST(SurfaceDisplayWire, AFrameOfAnyOtherSizeSendsNothing) {
 	CHECK_EQUAL(0, displayTransfers(long_).size());
 	CHECK_EQUAL(0, displayTransfers({}).size());
 }
+
+namespace {
+// A display sink that records each transfer; the write numbered failAt (from 0) fails, if set.
+class RecordingSink : public surface::DisplaySink {
+public:
+	bool write(std::span<uint8_t const> transfer) override {
+		bool const ok = int(transfers.size()) != failAt;
+		transfers.emplace_back(transfer.begin(), transfer.end());
+		return ok;
+	}
+	std::vector<std::vector<uint8_t>> transfers;
+	int failAt = -1;
+};
+
+bool isHeader(std::vector<uint8_t> const& transfer) {
+	return transfer == std::vector<uint8_t>{0xFF, 0xCC, 0xAA, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+}
+
+std::vector<uint8_t> frameWithPixelAt(int x) {
+	uint8_t oled[768] = {};
+	oled[x] = 0x01;
+	return surface::displayFrame(oled);
+}
+} // namespace
+
+TEST_GROUP(SurfaceDisplayWriter){};
+
+// A frame shown goes to the display at once: the header, then the frame's 20 chunks.
+TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
+	RecordingSink sink;
+	surface::DisplayWriter writer(sink);
+	auto const frame = frameWithPixelAt(0);
+
+	writer.show(frame, 0.0);
+
+	CHECK_EQUAL(21, sink.transfers.size());
+	CHECK(isHeader(sink.transfers[0]));
+	std::vector<uint8_t> sent;
+	for (size_t i = 1; i < sink.transfers.size(); i++) {
+		sent.insert(sent.end(), sink.transfers[i].begin(), sink.transfers[i].end());
+	}
+	CHECK(frame == sent);
+}
