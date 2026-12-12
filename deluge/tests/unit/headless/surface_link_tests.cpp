@@ -8,6 +8,7 @@
 #include "drivers/pic/pic.h"
 extern "C" {
 #include "drivers/oled/oled.h"
+#include "drivers/uart/uart.h"
 }
 #include "hid/button.h"
 #include "hid/buttons.h"
@@ -79,10 +80,19 @@ TEST(SurfaceLink, StartUpsPicHandshakeIsAnsweredWithTheLinkPluggedAndItsLedsStil
 	link.pump();
 	push.messages.clear();
 
+	// The PIC chip's answers this test leaves unread, if a check fails before its read, are read here, so the tests
+	// after it start with none waiting.
+	AtScopeExit const repliesRead{[] {
+		char byte = 0;
+		while (serial_ports::picRepliesWaiting() > 0) {
+			uartGetChar(UART_ITEM_PIC, &byte);
+		}
+	}};
 	PIC::requestFirmwareVersion();
 	PIC::resendButtonStates();
 	PIC::flush();
 	link.pump();
+	CHECK_EQUAL(0, uartGetTxBufferFullnessByItem(UART_ITEM_PIC)); // The link drained both requests
 	CHECK_EQUAL(3u, serial_ports::picRepliesWaiting());
 	bool readingVersion = false;
 	int version = -1;
