@@ -35,7 +35,8 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 runner. It runs the sync scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/upstream-sync-ci-test.sh`), builds
 the deluge-host image (layers cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
-The results go to the job summary.
+The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
+run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
 
 - SurfaceTests, ParameterTests, InstrumentTests: run.
 - RenderSpike: built, not run. Its synth renders through `Supersaw::render`, which is ARM-only (`supersaw.cpp`, built
