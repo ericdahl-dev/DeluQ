@@ -13,6 +13,8 @@
 #include <vector>
 
 using surface::Core;
+using surface::DelugeEncoder;
+using surface::EncoderTurn;
 using surface::MidiMessage;
 
 namespace {
@@ -165,6 +167,17 @@ TEST(SurfaceButtons, PlayPressesAndReleasesTheDelugePlayButtonAndShowsItsLed) {
 	CHECK(core.fromPush({0xB0, 85, 0}).toFirmware == (Bytes{252, 179}));
 	CHECK((core.fromFirmware(Bytes{223}).toPush == std::vector<MidiMessage>{{0xB0, 85, 127}}));
 	CHECK((core.fromFirmware(Bytes{187}).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
+}
+
+TEST_GROUP(SurfaceEncoders){};
+
+// The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
+// for a named Deluge encoder, positive clockwise. Push 2 doc, Encoders, examples: CC 14 value 124 is "tempo encoder
+// turned left by 4 steps", CC 79 value 10 "master encoder turned right by 10 steps".
+TEST(SurfaceEncoders, ATurnIsThatManyDetentsOfTheMappedEncoderInTheSameDirection) {
+	Core core;
+	CHECK((core.fromPush({0xB0, 14, 124}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::TEMPO, -4}}));
+	CHECK((core.fromPush({0xB0, 79, 10}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::SELECT, 10}}));
 }
 
 int main(int argc, char** argv) {

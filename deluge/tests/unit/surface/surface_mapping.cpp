@@ -1,4 +1,5 @@
 #include "surface_mapping.h"
+#include "surface_core.h"
 
 namespace surface::mapping {
 
@@ -52,7 +53,31 @@ constexpr ButtonPair kButtons[] = {
     {28, {4, 3}},  // master -> SELECT_ENC push
     {9, {4, 1}},   // metronome -> TEMPO_ENC push
 };
+
+struct EncoderPair {
+	uint8_t cc; ///< Push 2 encoder (Push 2 doc, MIDI Implementation Chart)
+	DelugeEncoder deluge;
+};
+/// Push 2 encoders for the Deluge's: the two gold knobs on track encoders 1 and 2, horizontal and vertical on 7 and
+/// 8, select on master, tempo on tempo. Swing and track encoders 3-6 turn nothing.
+constexpr EncoderPair kEncoders[] = {
+    {71, DelugeEncoder::MOD_1},    // track 1 -> upper gold knob
+    {72, DelugeEncoder::MOD_0},    // track 2 -> lower gold knob
+    {77, DelugeEncoder::SCROLL_X}, // track 7 -> horizontal
+    {78, DelugeEncoder::SCROLL_Y}, // track 8 -> vertical
+    {79, DelugeEncoder::SELECT},   // master -> select
+    {14, DelugeEncoder::TEMPO},    // tempo -> tempo
+};
 } // namespace
+
+std::optional<DelugeEncoder> delugeEncoderFor(uint8_t cc) {
+	for (auto const& e : kEncoders) {
+		if (e.cc == cc) {
+			return e.deluge;
+		}
+	}
+	return std::nullopt;
+}
 
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {
 	for (auto const& b : kButtons) {

@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <optional>
 
+namespace surface {
+enum class DelugeEncoder; // surface_core.h
+}
+
 namespace surface::mapping {
 
 /// Push 2 pads: notes 36 (bottom left) to 99 (top right), rows of 8 upward.
@@ -29,6 +33,9 @@ struct DelugeButton {
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
 /// The Push 2 button (CC) that stands for a Deluge button, if any.
 std::optional<uint8_t> pushButtonFor(DelugeButton button);
+
+/// The Deluge encoder a Push 2 encoder (by CC) turns, if any.
+std::optional<DelugeEncoder> delugeEncoderFor(uint8_t cc);
 
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;

@@ -60,6 +60,11 @@ Output Core::fromPush(MidiMessage message) {
 		}
 		out.toFirmware.push_back(padByte(kMuteColumn, mapping::kFirstUpperRowCC + kDelugeRows - 1 - message.data1));
 	}
+	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {
+		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		out.encoderTurns.push_back({*encoder, steps});
+	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
 		if (message.data2 == 0) {
 			out.toFirmware.push_back(kNextPadOff);

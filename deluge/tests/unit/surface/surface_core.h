@@ -17,10 +17,21 @@ struct MidiMessage {
 	bool operator==(const MidiMessage&) const = default;
 };
 
+/// The Deluge's encoders (hid/encoders.h). They are read from GPIO pins, not the PIC link.
+enum class DelugeEncoder { SCROLL_Y, SCROLL_X, TEMPO, SELECT, MOD_0, MOD_1 };
+
+/// Detents to turn a Deluge encoder by: positive clockwise.
+struct EncoderTurn {
+	DelugeEncoder encoder;
+	int detents;
+	bool operator==(const EncoderTurn&) const = default;
+};
+
 /// What the core asks to be sent on.
 struct Output {
 	std::vector<uint8_t> toFirmware;  ///< Bytes for the firmware to read, as from the PIC
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
+	std::vector<EncoderTurn> encoderTurns; ///< For the Deluge's encoder pins
 };
 
 class Core {
