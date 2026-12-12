@@ -1,0 +1,88 @@
+# deluge-port-spike
+
+The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
+surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main`, unmodified (ADR 0004); the
+port is the host layer and tests around it. Private repo: ericdahl-dev/deluge-port-spike.
+
+## Layout
+
+- `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/`, exactly, at the SHA in `UPSTREAM`.
+- `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
+  parameter, render spike, headless and surface suites, and edits to some upstream files.
+- `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
+- `cross/`: the Docker images builds run in: `Dockerfile.host` (deluge-host: x86-64 gcc with -m32, clang, 32-bit
+  ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler), `armhf.cmake`.
+- `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
+  `engine-run.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`).
+- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests).
+- `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
+
+## Builds go through the devvm
+
+Run the scripts from omarchy-black. Every build runs on the devvm (`ssh devvm-deluge-port-spike`, which sees this repo
+at the same path), in Docker: deluge-host or deluge-cross. Build folders are `deluge/build-*/` (gitignored). The board
+(arduino@192.168.3.74) is shared: the scripts take its lock, `~/deluge-run/.board.lock`.
+
+- All five suites on the board: `./suites-run.sh` (cross-builds, copies, runs, one summary line per suite).
+- The PC suites on the devvm (as CI runs them; `docker build -t deluge-host -f cross/Dockerfile.host cross` first):
+
+      ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
+        -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
+
+## CI: pc-suites
+
+`.github/workflows/pc-suites.yml` runs on every push to master and every pull request, on a GitHub-hosted Ubuntu
+runner. It runs the sync scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/upstream-sync-ci-test.sh`), builds
+the deluge-host image (layers cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
+(x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
+The results go to the job summary.
+
+- SurfaceTests, ParameterTests, InstrumentTests: run.
+- RenderSpike: built, not run. Its synth renders through `Supersaw::render`, which is ARM-only (`supersaw.cpp`, built
+  only for the A9).
+- HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
+  would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
+  gets real-time rights for the timing tests.
+
+This is a build check. The board suites are the test of the port.
+
+## Nightly upstream sync
+
+`.github/workflows/upstream-sync.yml` runs at 07:23 UTC every day, and by hand (workflow_dispatch). It compares
+`UPSTREAM` with upstream DelugeFirmware `main`. If upstream hasn't moved, it stops. If it has:
+
+1. **Branch.** On `upstream-sync`: if origin has that branch, not yet merged into master, master is merged into it
+   (a merge commit); otherwise it starts fresh from master.
+2. **Sync** (`scripts/upstream-sync.sh <upstream clone> <commit>`):
+   - `deluge/src` and `deluge/lib` mirror upstream's `src/` and `lib/` at the new SHA exactly: files added, changed
+     and deleted. A local edit there is dropped (ADR 0004).
+   - `deluge/tests` takes upstream's own changes from the old SHA to the new one, file by file, three-way: base
+     upstream old, theirs upstream new, ours the harness's. A file the harness hasn't changed takes upstream's (added,
+     changed or deleted). A file changed on both sides is merged with `git merge-file`; a conflict keeps its markers.
+     A file deleted on one side and changed on the other stays as the harness has it. Each conflict is named. Files
+     only the harness has are never touched. (Mirroring `deluge/tests` would delete the port.)
+   - `UPSTREAM` gets the new SHA. Exit status 0 clean, 1 conflicts.
+3. **Commit** as github-actions[bot], naming the old and new SHAs, conflict markers and all.
+4. **PC suites**, as in CI. A failure doesn't stop the run; it goes in the pull request.
+5. **Pull request.** The branch is pushed (never `--force`) and the one open pull request from upstream-sync into
+   master is opened or updated: the upstream SHAs and commits (linked), conflicted files, the PC suite results, and an
+   unchecked line, `Board: all five suites pass natively on the UNO Q (run by hand)`. A conflict or a failed PC suite
+   run puts `[failing]` in the title and says what failed. The workflow never merges.
+
+The work is split in two jobs: `sync` runs upstream's code (the build and suites) with a read-only token, after the
+commits are fixed in a git bundle; `publish` pushes the bundle and edits the pull request with a write token, running
+none of upstream's code.
+
+Pushes made with the workflow's GITHUB_TOKEN don't trigger other workflows, so pc-suites doesn't run on the sync pull
+request. That is why the sync workflow runs the PC suites itself.
+
+**Before a sync pull request merges**, run the board suites by hand, from omarchy-black, on the upstream-sync branch:
+`./suites-run.sh`. All five must pass natively on the UNO Q. Then tick the line and merge with a merge commit (a squash
+merge leaves upstream-sync looking unmerged, so the next sync would build on it; delete the branch after merging).
+
+If a sync conflicts, resolve the markers on upstream-sync, commit, and push (no force). The next nightly run merges
+master in and carries on from there.
+
+If master changes a workflow file while a sync branch is open, merging it into upstream-sync may make GitHub refuse
+the push (a GITHUB_TOKEN can't change workflow files). Merge or close the pull request and delete the branch; the
+next run starts fresh.
