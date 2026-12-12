@@ -8,6 +8,8 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "surface_core.h"
+#include <algorithm>
+#include <iterator>
 #include <vector>
 
 using surface::Core;
@@ -85,6 +87,28 @@ TEST(SurfacePadColors, AVisiblePadsColorIsSentAndAHiddenPadsIsNot) {
 
 	auto hidden = core.fromFirmware(twoColumnColors(4, {{8, 0, 255, 0, 0}}));
 	CHECK(hidden.toPush.empty());
+}
+
+// Columns 8-9 colored while hidden; moving the window right (CC 45) shows them. Every pad, notes 36 to 99, gets a
+// color: (8, 0) is the bottom-left pad, note 36, red; (9, 7) is the second pad of the top row, note 93, green.
+TEST(SurfacePadColors, MovingTheWindowRepaintsEveryPadFromTheRememberedColors) {
+	Core core;
+	core.fromFirmware(twoColumnColors(4, {{8, 0, 255, 0, 0}, {9, 7, 0, 255, 0}}));
+	auto out = core.fromPush({0xB0, 45, 127});
+	int painted[128];
+	std::fill(std::begin(painted), std::end(painted), -1);
+	int padMessages = 0;
+	for (auto const& m : out.toPush) {
+		if (m.status == 0x90) {
+			padMessages++;
+			painted[m.data1] = m.data2;
+		}
+	}
+	CHECK_EQUAL(64, padMessages);
+	for (int note = 36; note <= 99; note++) {
+		int expected = note == 36 ? 127 : note == 93 ? 126 : 0;
+		CHECK_EQUAL_TEXT(expected, painted[note], "note");
+	}
 }
 
 int main(int argc, char** argv) {

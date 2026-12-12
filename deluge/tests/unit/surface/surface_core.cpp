@@ -9,6 +9,7 @@ constexpr uint8_t kNoteOn = 0x90;
 constexpr uint8_t kNextPadOff = 252; ///< PIC: the next pad or button byte is a release (pic.h NEXT_PAD_OFF)
 constexpr uint8_t kControlChange = 0xB0;
 constexpr int kDelugeRows = 8;
+constexpr int kMainGridColumns = 16;
 /// PIC messages from the firmware (pic.h)
 constexpr uint8_t kSetColourForTwoColumns = 1; ///< + the column pair (0-7 main grid, 8 sidebar), then 16 R G B
 constexpr size_t kTwoColumnsLength = 1 + 2 * kDelugeRows * 3;
@@ -37,8 +38,17 @@ Output Core::fromPush(MidiMessage message) {
 	else if (type == kControlChange && message.data1 == mapping::kWindowRightCC
 	         && message.data2 != 0) {
 		windowLeft_ = mapping::kPadColumns;
+		for (int y = 0; y < kDelugeRows; y++) {
+			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
+				out.toPush.push_back(padColorMessage(x, y));
+			}
+		}
 	}
 	return out;
+}
+
+MidiMessage Core::padColorMessage(int x, int y) const {
+	return {kNoteOn, uint8_t(mapping::kFirstPadNote + y * mapping::kPadColumns + x - windowLeft_), padColor_[x][y]};
 }
 
 Output Core::fromFirmware(std::span<const uint8_t> bytes) {
@@ -54,10 +64,13 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 			for (int i = 0; i < 2 * kDelugeRows; i++) {
 				int const x = leftColumn + i / kDelugeRows;
 				int const y = i % kDelugeRows;
+				if (x >= kMainGridColumns) {
+					continue;
+				}
+				uint8_t const* rgb = &message_[1 + 3 * i];
+				padColor_[x][y] = mapping::paletteIndex(rgb[0], rgb[1], rgb[2]);
 				if (x >= windowLeft_ && x < windowLeft_ + mapping::kPadColumns) {
-					uint8_t const* rgb = &message_[1 + 3 * i];
-					out.toPush.push_back({kNoteOn, uint8_t(mapping::kFirstPadNote + y * mapping::kPadColumns + x - windowLeft_),
-					                      mapping::paletteIndex(rgb[0], rgb[1], rgb[2])});
+					out.toPush.push_back(padColorMessage(x, y));
 				}
 			}
 		}

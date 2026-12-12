@@ -32,7 +32,11 @@ public:
 	Output fromFirmware(std::span<const uint8_t> bytes);
 
 private:
+	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.
+	MidiMessage padColorMessage(int x, int y) const;
+
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	uint8_t padColor_[16][8]{};   ///< Last palette index of each main-grid pad, [x][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 };
 
