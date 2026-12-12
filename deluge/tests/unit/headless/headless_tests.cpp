@@ -8,6 +8,8 @@
 #include "host_encoder_pins.h"
 #include "surface_core.h"
 #include "hid/encoders.h"
+#include "hid/encoder_input.h"
+#include "gui/views/session_view.h"
 #include "model/song/song.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
@@ -275,6 +277,40 @@ TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEit
 	turnPush2Encoder(core, 72, -8);
 	pollPins();
 	CHECK_EQUAL(-4, encoders::mod0.take());
+}
+
+// The tempo encoder changes the song's tempo, through the firmware's encoder task (interpretEncodersTask(): the pins'
+// poll, then the detents actioned), run as the scheduler runs it, every millisecond. The expected change, from the
+// firmware: interpretEncoders() hands the tempo detents to playbackHandler.tempoEncoderAction(), which takes at most one
+// a call (it clamps the offset to -1..1); in song (session) view on the OLED, with the fine tempo knob feature on (its
+// default: the card holds no settings) and the encoder not pushed, each is commandEditTempoFine(): the tempo rounded
+// to a whole BPM, plus or minus 1. A detent's four pin changes take four runs of the task, so each detent is its own
+// call, and 3 detents take the card's song from 100 BPM to 103, or to 97 the other way. Needs the card's song.
+// The song opens in clip view (a Song's inClipMinderViewOnLoad starts on, and the file doesn't turn it off), where
+// the tempo encoder quantizes notes instead, so each test first goes to song view, where the song button's transition
+// ends (SessionView::finishedTransitioningHere(): changeRootUI()).
+namespace {
+void runEncoderTask() {
+	for (int i = 0; i < 64; i++) {
+		encoders::interpretEncodersTask();
+	}
+}
+} // namespace
+
+TEST(HeadlessEncoders, TempoEncoderTurnsClockwiseRaiseTheSongsTempoOneBPMADetent) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	changeRootUI(&sessionView);
+	DOUBLES_EQUAL(100.0, currentSong->calculateBPM(), 0.01);
+	surface::Core core;
+	for (int i = 0; i < 3; i++) {
+		turnPush2Encoder(core, 14, 1);
+	}
+	runEncoderTask();
+	DOUBLES_EQUAL(103.0, currentSong->calculateBPM(), 0.01);
 }
 
 int main(int argc, char** argv) {
