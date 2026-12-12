@@ -6,6 +6,8 @@
 #include "leak_checks.h"
 #include "host_audio.h"
 #include "model/song/song.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/ui.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
 #include <string_view>
@@ -78,6 +80,25 @@ TEST(HeadlessCard, ReadsAFileFromTheCardFolder) {
 	CHECK_EQUAL(FR_OK, f_read(&file, text, sizeof(text) - 1, &read));
 	f_close(&file);
 	STRCMP_EQUAL("The card folder, read through FatFs.\n", text);
+}
+
+// The card's song SONGS/HEADLESS.XML (made from the firmware's own blank song, saved) is at 100 BPM, with two clips.
+// The firmware loads it as it does a song chosen in its load-song UI, which, as on the Deluge, opens on the card's song
+// nearest the name asked for.
+TEST_GROUP(HeadlessSong){};
+
+TEST(HeadlessSong, LoadsTheSongsTempoAndClips) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	CHECK(StorageManager::initSD() == Error::NONE);
+	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
+	STRCMP_EQUAL("HEADLESS", currentSong->name.get());
+	DOUBLES_EQUAL(100.0, currentSong->calculateBPM(), 0.01);
+	CHECK_EQUAL(2, currentSong->sessionClips.getNumElements());
 }
 
 int main(int argc, char** argv) {
