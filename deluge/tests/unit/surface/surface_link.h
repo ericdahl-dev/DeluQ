@@ -27,6 +27,9 @@ public:
 	/// Plugs into the PIC's serial port item; while the link lives, the Push 2 is what's connected to it.
 	explicit Link(Push2Io& push);
 
+	/// When the Push 2 is (re)initialized: as Core::start().
+	void start();
+
 	/// A message from the Push 2. What it means for the firmware goes at the next pump().
 	void fromPush(MidiMessage message);
 

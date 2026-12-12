@@ -6,6 +6,10 @@ namespace surface {
 Link::Link(Push2Io& push) : push_(push) {
 }
 
+void Link::start() {
+	route(core_.start());
+}
+
 void Link::fromPush(MidiMessage message) {
 	route(core_.fromPush(message));
 }
@@ -30,6 +34,9 @@ void Link::route(Output const& out) {
 	toFirmware_.insert(toFirmware_.end(), out.toFirmware.begin(), out.toFirmware.end());
 	for (auto const& message : out.toPush) {
 		push_.send(message);
+	}
+	for (auto const& message : out.sysexToPush) {
+		push_.sendSysex(message);
 	}
 }
 

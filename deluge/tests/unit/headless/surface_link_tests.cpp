@@ -75,3 +75,13 @@ TEST(SurfaceLink, AnOledFrameTheFirmwareQueuesIsShownOnThePush2) {
 	CHECK_EQUAL(1, push.frames.size());
 	CHECK(push.frames[0] == surface::displayFrame(image));
 }
+
+// When the Push 2 is opened the link starts it as the surface core does: it reads the first palette entry it will
+// change (Push 2 doc, Get LED Color Palette Entry: F0 00 21 1D 01 01, 04, the index, F7; entry 1, surface_mapping.h).
+TEST(SurfaceLink, StartingThePush2ReadsItsPalette) {
+	RecordedPush push;
+	surface::Link link(push);
+	link.start();
+	CHECK_EQUAL(1, push.sysex.size());
+	CHECK((push.sysex[0] == std::vector<uint8_t>{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, 0x01, 0xF7}));
+}
