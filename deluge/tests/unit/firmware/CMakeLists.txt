@@ -30,7 +30,7 @@ list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.c
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
   ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
 # ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on the Deluge's A9 as on the
-# Deluge (DELUGE_HOST_IS_A9, ../../CMakeLists.txt). Any other host takes the other path.
+# Deluge (DELUGE_HOST_IS_A9, ../../host_architecture.cmake). Any other host takes the other path.
 if (DELUGE_HOST_IS_A9)
   list(APPEND firmware_SOURCES ${firmware}/../dsp/fixed/osc/supersaw.cpp)
 else ()

@@ -61,7 +61,7 @@ target_link_libraries(all_specs PUBLIC deluge_spec)
 # rounded only wherever a value happens to be stored.
 # smooth_distortion_spec needs the same: it checks a stereo frame's two samples come out alike, lane for lane.
 set(va_float_options -ffp-contract=off)
-if (DELUGE_HOST_IS_X86) # ../CMakeLists.txt
+if (DELUGE_HOST_IS_X86) # ../host_architecture.cmake
   list(APPEND va_float_options -msse2 -mfpmath=sse)
 endif ()
 set_source_files_properties(va_part_spec.cpp va_glue_spec.cpp smooth_distortion_spec.cpp
