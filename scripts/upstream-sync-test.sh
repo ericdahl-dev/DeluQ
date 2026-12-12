@@ -39,6 +39,13 @@ here_commit() { git -C "$T/here" add -A && git -C "$T/here" commit -qm local; }
 # sync: runs upstream-sync.sh in the harness against the fake upstream at $NEW; its output in $T/out, status in $rc.
 sync() { (cd "$T/here" && sh "$SYNC" "$T/up" "$NEW") > "$T/out" 2>&1; rc=$?; }
 
+# same_tree <src|lib|tests>: the harness's deluge/<folder>, as it is now, is upstream's <folder> at $NEW exactly
+# (files, contents and modes).
+same_tree() {
+	git -C "$T/here" add -A &&
+		[ "$(git -C "$T/here" write-tree --prefix=deluge/$1/)" = "$(git -C "$T/up" rev-parse "$NEW:$1")" ]
+}
+
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
 	c=$1; shift
@@ -55,5 +62,19 @@ put "$T/up/README.md" "upstream readme, changed"
 up_commit
 sync
 check moved-updates-UPSTREAM '[ $rc = 0 ] && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ] && grep -q "^upstream: $OLD -> $NEW" "$T/out"'
+
+# src and lib become upstream's exactly: added and deleted files, an executable bit; a local edit and a local-only file
+# are dropped.
+fresh
+put "$T/here/deluge/src/a.cpp" "a, edited locally"
+put "$T/here/deluge/lib/local-only.c" "only here"
+here_commit
+put "$T/up/src/new/n.cpp" "n"
+put "$T/up/src/run.sh" "run" && chmod +x "$T/up/src/run.sh"
+put "$T/up/lib/new.c" "new"
+git -C "$T/up" rm -q lib/b.c
+up_commit
+sync
+check src-lib-mirror-upstream '[ $rc = 0 ] && same_tree src && same_tree lib'
 
 exit $failed
