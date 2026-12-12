@@ -31,7 +31,7 @@ extern "C" {
 }
 
 extern Song* currentSong;
-// util/cfunctions.c's; its header brings lib/printf.h, whose printf macro would break std::printf here.
+// util/cfunctions.c's.
 extern "C" void delayMS(uint32_t ms);
 
 namespace {
@@ -88,7 +88,7 @@ TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	delayMS(10);
 	clock_gettime(CLOCK_MONOTONIC, &after);
 	const double ms = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
-	std::printf("delayMS(10) took %.3f ms\n", ms);
+	printf("delayMS(10) took %.3f ms\n", ms);
 	CHECK(ms >= 9.8);
 	CHECK(ms <= 40.0);
 }
