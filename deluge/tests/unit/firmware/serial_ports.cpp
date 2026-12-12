@@ -78,8 +78,13 @@ public:
 		return true;
 	}
 	bool pop(uint8_t& byte) {
-		uint32_t const head = head_.load(std::memory_order_relaxed);
+		uint32_t head = head_.load(std::memory_order_relaxed);
+		uint32_t const discardTo = discardTo_.load(std::memory_order_acquire);
+		if (static_cast<int32_t>(discardTo - head) > 0) {
+			head = discardTo; // Queued by a plug since unplugged: never read
+		}
 		if (head == tail_.load(std::memory_order_acquire)) {
+			head_.store(head, std::memory_order_release);
 			return false;
 		}
 		byte = bytes_[head % bytes_.size()];
@@ -87,10 +92,15 @@ public:
 		return true;
 	}
 
+	/// The far end, as it unplugs: what it queued and the firmware hasn't read is dropped. Bytes a later plug queues
+	/// are after this point, so the firmware's thread can't drop them by mistake.
+	void discardQueued() { discardTo_.store(tail_.load(std::memory_order_relaxed), std::memory_order_release); }
+
 private:
 	std::array<uint8_t, 256> bytes_{}; // A power of 2, so positions may wrap at 32 bits
 	std::atomic<uint32_t> head_{0};
 	std::atomic<uint32_t> tail_{0};
+	std::atomic<uint32_t> discardTo_{0}; ///< The firmware's reads skip what's before this
 };
 
 /// The firmware's TX buffer for a serial port item, which it writes its bytes into.
@@ -177,7 +187,10 @@ public:
 		plugged_.store(true, std::memory_order_release);
 		return true;
 	}
-	void unplug() { plugged_.store(false, std::memory_order_release); }
+	void unplug() {
+		rx_.discardQueued();
+		plugged_.store(false, std::memory_order_release);
+	}
 	bool plugged() const { return plugged_.load(std::memory_order_acquire); }
 
 	/// Tests only, unplugged: as if bytesSent bytes had been flushed and drained.

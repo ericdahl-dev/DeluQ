@@ -185,6 +185,17 @@ TEST(PicLinkPeer, TheLatestOledFrameIsTakenFromThePicsPlug) {
 	CHECK_FALSE(pic.takeFrame(frame));
 }
 
+// Bytes a plug queued but the firmware hadn't read yet go with the plug: nothing connected sends nothing.
+TEST(PicLinkPeer, BytesQueuedButUnreadAreGoneOnceUnplugged) {
+	{
+		serial_ports::Plug pic(serial_ports::Item::pic);
+		CHECK_EQUAL(1u, serial_test_peer::press(pic, 10));
+	}
+	char byte = 0;
+	uint8_t const read = uartGetChar(UART_ITEM_PIC, &byte);
+	CHECK_EQUAL(0, read);
+}
+
 // Unplugged, the item is back to nothing connected: what the firmware writes is gone at once, flushed or not, so its
 // TX buffer always has all its space, as with nothing on the Deluge's serial port.
 TEST(PicLinkPeer, UnpluggingLeavesNothingConnected) {
