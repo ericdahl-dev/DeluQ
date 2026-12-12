@@ -63,6 +63,7 @@ while IFS= read -r p; do
 	here=""; [ -f "$f" ] && here=$(git hash-object --no-filters "$f")
 	base=$(blob "$OLD" "$p"); theirs=$(blob "$NEW" "$p")
 	if [ "$here" = "$base" ]; then take "$p"
+	elif [ "$here" = "$theirs" ]; then : # the same change on both sides (deleted, or edited alike)
 	elif [ -z "$theirs" ]; then echo "$f (deleted upstream, edited here)" >> "$T/conflicts"
 	elif [ -z "$here" ]; then echo "$f (changed upstream, deleted here)" >> "$T/conflicts"
 	else

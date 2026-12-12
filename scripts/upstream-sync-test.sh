@@ -167,4 +167,15 @@ sync
 check old-sha-missing-refused '[ $rc = 3 ] && grep -q "0123456789012345678901234567890123456789 is not a commit in" "$T/out" &&
 	[ "$(cat "$T/here/deluge/src/a.cpp")" = a ] && [ -z "$(git -C "$T/here" status --porcelain)" ]'
 
+# tests: a file deleted both here and upstream, or edited the same way on both sides, is no conflict.
+fresh
+git -C "$T/here" rm -q deluge/tests/c.cpp
+put "$T/here/deluge/tests/d.cpp" "d, same edit"
+here_commit
+git -C "$T/up" rm -q tests/c.cpp
+put "$T/up/tests/d.cpp" "d, same edit"
+up_commit
+sync
+check tests-same-change-both-sides '[ $rc = 0 ] && [ ! -e "$T/here/deluge/tests/c.cpp" ] && ! grep -q "^conflict" "$T/out"'
+
 exit $failed
