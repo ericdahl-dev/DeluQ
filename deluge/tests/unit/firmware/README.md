@@ -21,6 +21,12 @@ them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN
 | engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the clock is the host's (`host_system_clock.cpp`), nothing connected over USB or serial; otherwise as instrument |
 | headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the timers (`host_clock.cpp`); the display is the firmware's own |
 
+`RenderSpike` always runs on the engine profile: the clock runs, the firmware's real audio engine is linked, and USB
+and the serial ports answer as with nothing connected. That is a deliberate change from the old build without
+flags, where it rendered on what is now the instrument profile (no audio engine, the clock standing still, its own
+`spike_host.cpp`). Its offline render is unchanged: one voice, its WAV is byte-identical to the old build's (the same
+MD5, `d182a9d3...`), with the same peak (1501).
+
 What every profile shares is the common host library (`HostCommon`): the drivers' stand-ins (`unbuilt_drivers.cpp`),
 the DSP and allocator ones, `host_services.cpp`, the version and the parameter tests' allocator. The firmware's
 sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and
@@ -29,24 +35,27 @@ profile's, never an `#if`.
 
 ## What's built, and what stands in for the rest
 
-- **The firmware's.** `CMakeLists.txt` builds every source under `src/deluge` but start-up (`deluge.cpp`), the
-  firmware's own allocator, the drivers, the encoders' interrupts, the debug port and the audio engine, which the
-  codec drives; and builds FatFs, the firmware's `printf` and the virtual analog oscillators (`src/dsp`). That's the
-  song, clips, instruments, sounds, parameters, playback, MIDI input, the MIDI engine, the UI and what it draws into.
-  The UI's objects (the views, the sound editor, the browsers) are the firmware's, made by their own constructors, so
-  what the firmware reads of them is what it reads on the device. The linker takes from all of it what the tests
-  reach.
+The bullets below describe the instrument profile, which the other two build on; the table above says what the engine
+and headless profiles add or answer otherwise.
+
+- **The firmware's** (instrument profile). `CMakeLists.txt` builds every source under `src/deluge` but start-up
+  (`deluge.cpp`), the firmware's own allocator, the drivers, the encoders' interrupts, the debug port and the audio
+  engine, which the codec drives; and builds FatFs, the firmware's `printf` and the virtual analog oscillators
+  (`src/dsp`). That's the song, clips, instruments, sounds, parameters, playback, MIDI input, the MIDI engine, the UI
+  and what it draws into. The UI's objects (the views, the sound editor, the browsers) are the firmware's, made by
+  their own constructors, so what the firmware reads of them is what it reads on the device. The linker takes from all
+  of it what the tests reach.
 - **Stand-ins, written out.** What those sources refer to and isn't built is in the `unbuilt_*.cpp` files, one for
   each part of the firmware left out: start-up, the scheduler, the allocator's fast paths, the audio engine, the
   drivers, the SD card below its file system, and ARM-only signal processing. Each function has the firmware's
   signature, declared by the firmware's own header, so a change to one stops the build; each variable its type and
   the value the firmware gives it.
-- **What a stand-in does.** A question about the hardware is answered as the hardware answers with nothing
-  connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio routine has
-  nothing to render and no gate is scheduled. What's sent to hardware with nothing on the other end goes nowhere: the
-  serial ports' buffers are always empty, and the CV outputs' DAC and the output pins take what they're given. The
-  timers don't run, so the scheduler's clock and the timers' registers read 0. Anything else fails the test which
-  calls it, naming the function (`unbuilt.h`).
+- **What a stand-in does** (instrument profile). A question about the hardware is answered as the hardware answers
+  with nothing connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio
+  routine has nothing to render and no gate is scheduled. What's sent to hardware with nothing on the other end goes
+  nowhere: the serial ports' buffers are always empty, and the CV outputs' DAC and the output pins take what they're
+  given. The timers don't run, so the scheduler's clock and the timers' registers read 0. Anything else fails the test
+  which calls it, naming the function (`unbuilt.h`).
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
