@@ -99,6 +99,7 @@ deluge_firmware_library(FirmwareMainLoop OBJECT EXCLUDE_FROM_ALL
 add_library(HostCommon OBJECT
   host_services.cpp
   host_encoder_pins.cpp
+  host_time.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
   unbuilt_memory.cpp
@@ -136,16 +137,16 @@ endfunction()
 # instrument: the firmware runs straight from the tests' calls. No audio engine, no scheduler, no start-up, no card:
 # each is a stand-in, the clock stands still, and the display is the tests' own.
 deluge_host_profile(HostInstrumentProfile
-  unbuilt_audio.cpp unbuilt_engine_io.cpp unbuilt_clock.cpp unbuilt_scheduler.cpp unbuilt_startup.cpp unbuilt_card.cpp
-  unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp)
+  host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp unbuilt_clock.cpp unbuilt_scheduler.cpp
+  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp)
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
 # instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp unbuilt_startup.cpp
-  unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp
+  host_audio_alsa.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
+  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp
   FIRMWARE FirmwareAudioEngine LIBS asound)
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image and the display the firmware's own.
 deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_clock.cpp host_hardware.cpp host_card.cpp
+  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp host_card.cpp
   FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)

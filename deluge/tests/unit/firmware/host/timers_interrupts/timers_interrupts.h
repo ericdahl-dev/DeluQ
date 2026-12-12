@@ -22,6 +22,9 @@ extern "C" {
 void clearIRQInterrupt(int irqNumber);
 void setIRQInterruptBothEdges(int irqNumber);
 void setupAndEnableInterrupt(void (*handler)(uint32_t), uint16_t interruptID, uint8_t priority);
+// The timers, as main.c sets them up: the host's time does it on the host clock (host_time.h).
+void setupTimerWithInterruptHandler(int timerNo, int scale, void (*handler)(uint32_t intSense), uint8_t priority);
+void setupRunningClock(int timer, int preScale);
 #ifdef __cplusplus
 }
 #endif

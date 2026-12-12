@@ -11,7 +11,6 @@ extern "C" {
 #include "RZA1/cpu_specific.h"
 #include "RZA1/gpio/gpio.h"
 #include "RZA1/intc/devdrv_intc.h"
-#include "RZA1/mtu/mtu.h"
 #include "RZA1/oled/oled_low_level.h"
 #include "RZA1/spibsc/r_spibsc_flash_api.h"
 #include "RZA1/uart/sio_char.h"
@@ -78,8 +77,7 @@ uint8_t picTxBuffer[PIC_TX_BUFFER_SIZE] = {};
 // The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
 // host_audio_alsa.cpp).
 
-// The timers' registers, which don't run (host/RZA1/mtu/mtu.h).
-struct st_mtu2 host_mtu2 = {};
+// The timers' registers are the host's time's (host_time.cpp).
 // The ADC's registers, whose reading never completes (host/RZA1/system/iodefine.h).
 struct st_adc host_adc = {};
 
