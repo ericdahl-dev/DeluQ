@@ -54,9 +54,9 @@ void runningClocksStarted() {
 		return;
 	}
 	publishing = true;
-	// The lowest real-time priority, far below the audio thread's 80 and the kernel's interrupt threads' 50: an ordinary
-	// thread is held off often enough on the shared board to leave the counters behind (ADR 0003), and this one only
-	// stores them, taking no lock and a few microseconds each time. Without the right to it (no rtprio limit), an
+	// The lowest real-time priority, far below the audio thread's 80 and, if the kernel threads an interrupt, its
+	// thread's 50: an ordinary thread is held off often enough on the shared board to leave the counters behind (ADR
+	// 0003), and this one only stores them, taking no lock and a few microseconds each time. Without the right to it (no rtprio limit), an
 	// ordinary thread, said once. It sets its policy itself, not inheriting the starting thread's.
 	std::thread([] {
 		const sched_param lowestRealtime{.sched_priority = 1};

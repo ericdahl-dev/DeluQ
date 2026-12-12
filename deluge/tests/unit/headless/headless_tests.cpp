@@ -269,7 +269,7 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
 // (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it. Five waits: none
 // runs on for a wrap of the slow counter (2 s), and at most one, which the shared board held off at its start, ends
-// early.
+// early. Under the shared board's load about 1 wait in 25 ends early (ADR 0003), so this fails about 1.5% of runs.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	bootOnce();
 	int early = 0;

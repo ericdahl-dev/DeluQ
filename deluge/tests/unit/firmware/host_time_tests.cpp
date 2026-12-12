@@ -180,5 +180,6 @@ TEST(HostTime, ARunningClockStartedAfterThePublishedTimeReads0) {
 // behind, it publishes 3 wraps and one step on.
 TEST(HostTime, AfterAStallOfWholeWrapsThePublisherSkipsThemThenSteps) {
 	CHECK_EQUAL(3 * 67108864ULL + 7168, host_time::adapter::nextPublished(0, 3 * 67108864ULL + 100000, 7168));
-	CHECK_EQUAL(500 + 3 * 67108864ULL + 7168, host_time::adapter::nextPublished(500, 500 + 3 * 67108864ULL + 100000, 7168));
+	CHECK_EQUAL(500 + 3 * 67108864ULL + 7168,
+	            host_time::adapter::nextPublished(500, 500 + 3 * 67108864ULL + 100000, 7168));
 }
