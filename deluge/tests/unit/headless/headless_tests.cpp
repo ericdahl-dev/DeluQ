@@ -28,6 +28,7 @@
 #include <cstdlib>
 #include <climits>
 #include <ctime>
+#include <map>
 #include <pthread.h>
 #include <sched.h>
 #include "definitions.h"
@@ -220,8 +221,10 @@ TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfte
 }
 
 // delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it
-// return that much early: on the shared board the counter goes unchanged for more than 8 counts (240 us), while a
-// poller that keeps running watches it, under 1% of the time.
+// return that much early: on the shared board, as a poller that keeps running reads it, the counter is more than 8
+// counts (~240 us) behind the host clock under 1% of the time. The counter reads the host clock's ticks over 1,024 less
+// those before it started, so each read's offset from host_time::now() / 1,024, taken just before it, is that start
+// plus how far behind the counter is: least when it's current (to a count's rounding).
 TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 	bootOnce();
 	auto microseconds = [] {
@@ -229,24 +232,38 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 		clock_gettime(CLOCK_MONOTONIC, &at);
 		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
 	};
+	std::map<uint16_t, double> timeAtOffset; // microseconds of polling at each offset
 	const double end = microseconds() + 3e6;
-	uint16_t last = *TCNT[TIMER_SYSTEM_SLOW];
 	double polledAt = microseconds();
-	double changedAt = polledAt;
-	double behind = 0;
 	for (double at = polledAt; at < end; polledAt = at) {
+		const uint64_t host = host_time::now();
 		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
 		at = microseconds();
-		if (count != last) {
-			changedAt = at;
-			last = count;
-		}
-		else if (at - changedAt > 240 && at - polledAt <= 5) {
-			behind += at - polledAt;
+		if (at - polledAt <= 5) {
+			timeAtOffset[(uint16_t)(host / 1024 - count)] += at - polledAt;
 		}
 	}
-	printf("slow counter behind by more than 8 counts %.2f%% of 3 s\n", behind / 3e4);
-	CHECK(behind < 0.01 * 3e6);
+	// Offsets relative to the commonest, through the 16 bits' wrap; behind is the excess over the least.
+	const uint16_t commonest =
+	    std::max_element(timeAtOffset.begin(), timeAtOffset.end(), [](auto& a, auto& b) { return a.second < b.second; })
+	        ->first;
+	int least = INT_MAX;
+	for (auto& [offset, time] : timeAtOffset) {
+		least = std::min(least, (int)(int16_t)(offset - commonest));
+	}
+	double behind = 0;
+	double polled = 0;
+	int furthest = 0;
+	for (auto& [offset, time] : timeAtOffset) {
+		const int counts = (int16_t)(offset - commonest) - least;
+		polled += time;
+		furthest = std::max(furthest, counts);
+		behind += counts > 8 ? time : 0;
+	}
+	printf("slow counter more than 8 counts behind the host clock %.2f%% of %.2f s polled, at most %d counts\n",
+	       100 * behind / polled, polled / 1e6, furthest);
+	CHECK(polled > 1e6);
+	CHECK(behind < 0.01 * polled);
 }
 
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
