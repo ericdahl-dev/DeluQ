@@ -193,6 +193,21 @@ TEST(SurfaceSidebar, StartResendsTheRememberedSidebarColors) {
 	CHECK(sent(out.toPush, {0xB0, 41, 12}));
 }
 
+// The sidebar message is 49 bytes like any column pair (pic.h setColourForTwoColumns(): the message byte, then
+// kDisplayHeight * 2 = 16 RGB colors), so its color bytes are never read as messages. Mute (16, 0) is (248, 223, 0):
+// 248 is SELECT_OLED and 223 the PLAY LED's SET_LED_ON, but here they are a color, levels 3 3 0, entry 60. The real
+// 223 after it lights play once (green, 126), and no OLED acknowledgement goes back.
+TEST(SurfaceSidebar, TheParserStaysInStepOverASidebarMessage) {
+	Core core;
+	Bytes bytes = twoColumnColors(8, {{16, 0, 248, 223, 0}});
+	bytes.push_back(223);
+	auto out = core.fromFirmware(bytes);
+	CHECK(out.toFirmware.empty());
+	CHECK_EQUAL(17, out.toPush.size());
+	CHECK(sent(out.toPush, {0xB0, 109, 60}));
+	CHECK((out.toPush.back() == MidiMessage{0xB0, 85, 126}));
+}
+
 TEST_GROUP(SurfaceButtons){};
 
 // Push 2 doc, MIDI Implementation Chart: CC 85 is the "play button"; Buttons: press value 127, release 0.
