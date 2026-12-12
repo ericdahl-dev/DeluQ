@@ -183,6 +183,17 @@ TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
 	CHECK_EQUAL(2, encoders::tempo.take());
 }
 
+// Push 2 doc, Encoders: 127 is one step left (counterclockwise). Three of them are three detents counterclockwise.
+TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounterclockwise) {
+	surface::Core core;
+	encoders::tempo.take();
+	for (int i = 0; i < 3; i++) {
+		turnPush2Encoder(core, 14, -1);
+	}
+	pollPins();
+	CHECK_EQUAL(-3, encoders::tempo.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));

@@ -45,9 +45,10 @@ Encoder encoders[surface::kDelugeEncoders];
 void advance(EncoderPins const& pins, Encoder& e) {
 	if (e.changesLeft == 0) {
 		const int detents = e.queued.exchange(0, std::memory_order_relaxed);
-		if (detents > 0) {
-			e.changesLeft = kChangesPerDetent * detents;
-			e.step = pins.invert ? -1 : 1;
+		if (detents != 0) {
+			// Counterclockwise is the cycle backward; an inverted encoder's is the other way round.
+			e.changesLeft = kChangesPerDetent * std::abs(detents);
+			e.step = (detents > 0) != pins.invert ? 1 : -1;
 		}
 	}
 	if (e.changesLeft > 0) {
