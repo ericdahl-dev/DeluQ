@@ -40,6 +40,15 @@ struct RecordedPush : surface::Push2Io {
 	void sendSysex(std::span<uint8_t const> message) override { sysex.emplace_back(message.begin(), message.end()); }
 	void sendDisplayFrame(std::span<uint8_t const> frame) override { frames.emplace_back(frame.begin(), frame.end()); }
 };
+
+/// Calls its function when it goes out of scope, a failing check's exit included.
+template <typename Function>
+struct AtScopeExit {
+	Function function;
+	~AtScopeExit() { function(); }
+};
+template <typename Function>
+AtScopeExit(Function) -> AtScopeExit<Function>;
 } // namespace
 
 TEST_GROUP(SurfaceLink){};
@@ -241,6 +250,16 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 			nanosleep(&oneMillisecond, nullptr);
 		}
 	});
+	// A failing check below leaves the test at once (CppUTest throws): these stop the surface thread, which holds the
+	// PIC's plug and pumps into this frame, and the sound card, before the frame goes.
+	auto const stopSurfaceThread = [&ask, &surfaceThread] {
+		ask = Ask::stop;
+		if (surfaceThread.joinable()) {
+			surfaceThread.join();
+		}
+	};
+	AtScopeExit const surfaceThreadStopped{stopSurfaceThread};
+	AtScopeExit const soundCardStopped{[] { host_audio::stop(); }};
 
 	// Before the press: the transport stopped, nothing held.
 	CHECK(host_audio::start(device));
@@ -261,8 +280,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	host_audio::stop();
 	host_audio::Stats const after = host_audio::getStats();
 
-	ask = Ask::stop;
-	surfaceThread.join();
+	stopSurfaceThread();
 
 	auto const dBFS = [](int32_t peak) { return 20 * std::log10(std::max(peak, 1) / 2147483647.0); };
 	printf("\nbefore the press %.1f s: peak %.1f dBFS, %zu underruns; from the press %.1f s: peak %.1f dBFS, %zu "
