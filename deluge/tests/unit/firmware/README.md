@@ -55,12 +55,11 @@ and headless profiles add or answer otherwise.
   drivers, the SD card below its file system, and ARM-only signal processing. Each function has the firmware's
   signature, declared by the firmware's own header, so a change to one stops the build; each variable its type and
   the value the firmware gives it.
-<<<<<<< harness
 - **What a stand-in does** (instrument profile). A question about the hardware is answered as the hardware answers
   with nothing connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio
-  routine has nothing to render and no gate is scheduled. What's sent to hardware with nothing on the other end goes
-  nowhere: with nothing plugged into the serial ports, what the firmware writes to one is gone at once, and the CV
-  outputs' DAC and the output pins take what they're given. The host clock stands still unless a test steps it, so
+  routine has nothing to render, no gate is scheduled and no voice starts: a note waits for a render to start it in.
+  What's sent to hardware with nothing on the other end goes nowhere: with nothing plugged into the serial ports, what
+  the firmware writes to one is gone at once, and the CV outputs' DAC and the output pins take what they're given. The host clock stands still unless a test steps it, so
   the scheduler's clock reads 0, and no timer is set up, so the timers' registers read 0. Anything else fails the test
   which calls it, naming the function (`unbuilt.h`).
 - **Time.** One host module owns the Deluge's timers and interrupts (`host_time.h`): every counter the firmware can see
@@ -78,14 +77,6 @@ and headless profiles add or answer otherwise.
   deluge_main()'s PIC handshake after the timers are set up: the module's answer waits the moment the request is
   flushed, and `boot()` aborts if it doesn't. `PIC::read()`'s own timeout works too, since the fast timer counts on
   the host clock: start-up's 0x8000 counts give up after 63 ms with nothing to read.
-=======
-- **What a stand-in does.** A question about the hardware is answered as the hardware answers with nothing
-  connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio routine has
-  nothing to render, no gate is scheduled and no voice starts, a note waiting for a render to start it in. What's sent to hardware with nothing on the other end goes nowhere: the
-  serial ports' buffers are always empty, and the CV outputs' DAC and the output pins take what they're given. The
-  timers don't run, so the scheduler's clock and the timers' registers read 0. Anything else fails the test which
-  calls it, naming the function (`unbuilt.h`).
->>>>>>> upstream f5d832929db794ae4a2ff57503d3e305ec83e5ca
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
