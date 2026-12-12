@@ -15,6 +15,15 @@ constexpr int kAuditionColumn = 17; ///< The sidebar's section / audition column
 /// PIC messages from the firmware (pic.h)
 constexpr uint8_t kSetColourForTwoColumns = 1; ///< + the column pair (0-7 main grid, 8 sidebar), then 16 R G B
 constexpr size_t kTwoColumnsLength = 1 + 2 * kDelugeRows * 3;
+constexpr uint8_t kSetLedOff = 152; ///< + LED index (x + 9 * y)
+constexpr uint8_t kSetLedOn = 188;  ///< + LED index
+constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
+constexpr int kLeds = kLedColumns * 4;
+
+/// The PIC's byte for a front-panel button (the firmware's button::fromCartesian(), hid/button.h).
+uint8_t buttonByte(mapping::DelugeButton b) {
+	return 9 * (b.y + 2 * kDelugeRows) + b.x;
+}
 
 /// The PIC's byte for a main-grid or sidebar pad (the firmware's Pad::toChar(), hid/matrix/pad.cpp).
 uint8_t padByte(int x, int y) {
@@ -44,6 +53,12 @@ Output Core::fromPush(MidiMessage message) {
 	else if (type == kControlChange && message.data2 != 0 && message.data1 >= mapping::kFirstUpperRowCC
 	         && message.data1 < mapping::kFirstUpperRowCC + kDelugeRows) {
 		out.toFirmware.push_back(padByte(kMuteColumn, mapping::kFirstUpperRowCC + kDelugeRows - 1 - message.data1));
+	}
+	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
+		if (message.data2 == 0) {
+			out.toFirmware.push_back(kNextPadOff);
+		}
+		out.toFirmware.push_back(buttonByte(*button));
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {
@@ -85,6 +100,13 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 				if (x >= windowLeft_ && x < windowLeft_ + mapping::kPadColumns) {
 					out.toPush.push_back(padColorMessage(x, y));
 				}
+			}
+		}
+		else if (first >= kSetLedOff && first < kSetLedOn + kLeds) {
+			bool const on = first >= kSetLedOn;
+			int const led = first - (on ? kSetLedOn : kSetLedOff);
+			if (auto cc = mapping::pushButtonFor({led % kLedColumns, led / kLedColumns})) {
+				out.toPush.push_back({kControlChange, *cc, on ? mapping::kLedOn : mapping::kLedOff});
 			}
 		}
 		message_.clear();

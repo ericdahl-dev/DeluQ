@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 namespace surface::mapping {
 
@@ -18,6 +19,16 @@ constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
 /// scene n, so y = 109 - CC.
 constexpr uint8_t kFirstSceneCC = 36;
 constexpr uint8_t kFirstUpperRowCC = 102;
+
+/// A Deluge front-panel button (and its LED), by its place in the button matrix (definitions_cxx.hpp,
+/// e.g. playButtonCoord).
+struct DelugeButton {
+	int x, y;
+};
+/// The Deluge button a Push 2 button (by CC) stands for, if any.
+std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
+/// The Push 2 button (CC) that stands for a Deluge button, if any.
+std::optional<uint8_t> pushButtonFor(DelugeButton button);
 
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;

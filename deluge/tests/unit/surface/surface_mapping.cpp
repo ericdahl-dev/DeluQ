@@ -16,7 +16,61 @@ constexpr PaletteEntry kPalette[] = {
     {126, 0, 255, 0},     // green
     {127, 255, 0, 0},     // red
 };
+
+struct ButtonPair {
+	uint8_t cc; ///< Push 2 button (Push 2 doc, MIDI Implementation Chart)
+	DelugeButton deluge;
+};
+/// Push 2 buttons for the Deluge's front-panel buttons and encoder pushes. Deluge coordinates from
+/// definitions_cxx.hpp. The lower-row buttons under track encoders 1, 2, 7 and 8 push the Deluge encoders those
+/// encoders turn; master pushes select, metronome (next to the tempo encoder) pushes tempo.
+constexpr ButtonPair kButtons[] = {
+    {85, {8, 3}},  // play -> PLAY
+    {86, {8, 2}},  // record -> RECORD
+    {49, {8, 0}},  // shift -> SHIFT
+    {51, {3, 1}},  // session -> SESSION_VIEW (song)
+    {113, {3, 2}}, // clip -> CLIP_VIEW
+    {50, {3, 3}},  // note -> KEYBOARD
+    {119, {7, 1}}, // undo -> BACK (the Deluge's back is its undo)
+    {111, {6, 1}}, // browse -> LOAD
+    {87, {6, 3}},  // new -> SAVE
+    {58, {6, 0}},  // scale -> SCALE_MODE
+    {31, {6, 2}},  // layout -> CROSS_SCREEN_EDIT
+    {3, {7, 3}},   // tap tempo -> TAP_TEMPO
+    {89, {7, 0}},  // automate -> LEARN
+    {116, {7, 2}}, // quantize -> SYNC_SCALING
+    {56, {8, 1}},  // repeat -> TRIPLETS
+    {110, {3, 0}}, // device -> AFFECT_ENTIRE
+    {22, {5, 0}},  // track 3 below display -> SYNTH
+    {23, {5, 1}},  // track 4 below display -> KIT
+    {24, {5, 2}},  // track 5 below display -> MIDI
+    {25, {5, 3}},  // track 6 below display -> CV
+    {20, {0, 3}},  // track 1 below display -> MOD_ENCODER_1 push (upper gold knob)
+    {21, {0, 2}},  // track 2 below display -> MOD_ENCODER_0 push (lower gold knob)
+    {26, {0, 1}},  // track 7 below display -> X_ENC push (horizontal)
+    {27, {0, 0}},  // track 8 below display -> Y_ENC push (vertical)
+    {28, {4, 3}},  // master -> SELECT_ENC push
+    {9, {4, 1}},   // metronome -> TEMPO_ENC push
+};
 } // namespace
+
+std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {
+	for (auto const& b : kButtons) {
+		if (b.cc == cc) {
+			return b.deluge;
+		}
+	}
+	return std::nullopt;
+}
+
+std::optional<uint8_t> pushButtonFor(DelugeButton button) {
+	for (auto const& b : kButtons) {
+		if (b.deluge.x == button.x && b.deluge.y == button.y) {
+			return b.cc;
+		}
+	}
+	return std::nullopt;
+}
 
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b) {
 	uint8_t best = 0;

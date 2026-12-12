@@ -145,6 +145,21 @@ TEST(SurfaceSidebar, SceneButtonsPressTheAuditionColumnAndUpperButtonsTheMuteCol
 	CHECK(core.fromPush({0xB0, 104, 127}).toFirmware == Bytes{53});
 }
 
+TEST_GROUP(SurfaceButtons){};
+
+// Push 2 doc, MIDI Implementation Chart: CC 85 is the "play button"; Buttons: press value 127, release 0.
+// Deluge: PLAY is at (8, 3) (playButtonCoord, definitions_cxx.hpp), its byte 9 * (y + 16) + x = 179 (button.h
+// fromCartesian); a release is NEXT_PAD_OFF (252) then the byte (deluge.cpp). Its LED is x + 9 * y = 35
+// (indicator_leds.h fromCartesian, NUM_LED_COLS 9): SET_LED_ON is 188 + 35 = 223, SET_LED_OFF 152 + 35 = 187
+// (pic.h). On the Push 2, a button LED is a control change to its CC; white palette 127 white, 0 black.
+TEST(SurfaceButtons, PlayPressesAndReleasesTheDelugePlayButtonAndShowsItsLed) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 85, 127}).toFirmware == Bytes{179});
+	CHECK(core.fromPush({0xB0, 85, 0}).toFirmware == (Bytes{252, 179}));
+	CHECK((core.fromFirmware(Bytes{223}).toPush == std::vector<MidiMessage>{{0xB0, 85, 127}}));
+	CHECK((core.fromFirmware(Bytes{187}).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
