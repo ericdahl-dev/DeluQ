@@ -13,8 +13,8 @@ network. GitHub's runners can't reach it.
 
 ## Decision
 
-**The harness is a private GitHub repo, ericdahl-dev/deluge-port-spike.** master is pushed. Only master and
-upstream-sync are pushed, never with `--force`.
+**The harness is a private GitHub repo, ericdahl-dev/deluge-port-spike.** master is pushed. Besides master and
+upstream-sync, only short-lived pull request branches are pushed (amended below). Nothing is pushed with `--force`.
 
 **A nightly upstream sync runs on GitHub-hosted Actions, as a build-only check.** It syncs to upstream `main` on
 branch upstream-sync, builds and runs the PC suites (`scripts/pc-suites.sh`), and opens or updates one pull request
@@ -48,3 +48,10 @@ five passing natively on the UNO Q. The pull request carries that as an unchecke
   runs them in full.
 - Conflicts in `deluge/tests` are resolved by a person, on the upstream-sync branch.
 - The repo's history is on GitHub. Nothing secret goes in it; the workflows use only the default GITHUB_TOKEN.
+
+## Amendment: short-lived pull request branches (Eric, 2026-12-12)
+
+The org ruleset lets nothing into master except by a pull request, so a change that isn't a sync needs a branch of its
+own on GitHub (the ccache change, PR #3, was the first). Short-lived pull request branches are allowed: cut from master,
+merged into it only by a pull request, and deleted when it merges (the repo's "automatically delete head branches"
+setting is on). master and upstream-sync stay as above.
