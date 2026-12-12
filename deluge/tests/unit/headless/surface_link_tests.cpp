@@ -2,14 +2,29 @@
 // what the adapter sends, its other side the PIC's plug in the serial ports module.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "headless_song.h"
+#include "host_audio.h"
+#include "host_main.h"
 #include "drivers/pic/pic.h"
 extern "C" {
 #include "drivers/oled/oled.h"
 }
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "gui/views/instrument_clip_view.h"
+#include "model/clip/instrument_clip.h"
+#include "model/note/note_row.h"
+#include "model/output.h"
+#include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
 #include "surface_link.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <thread>
 #include <vector>
 
 // The buttons-and-pads task (deluge.cpp's registerTasks()).
@@ -156,3 +171,113 @@ TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) 
 	CHECK_EQUAL(0x05, push.sysex.back()[6]);
 }
 
+// A Push 2 pad press played through the surface link sounds, with the firmware running as it does on the device: its
+// scheduler on this thread (host_main::run(): the buttons-and-pads task and the audio routine among its tasks), the
+// sound card (HEADLESS_AUDIO, e.g. hw:EVO4) playing what the audio routine renders, and the link pumped on a thread of
+// its own, the surface thread, as the Push 2's I/O will pump it: never on the firmware's thread, where the audio routine
+// runs, nor on the sound card's (host_audio's player). Needs the card's song (HEADLESS_CARD).
+//
+// The card's song opens in clip view on its first clip, a synth (beingEdited="1"), with the transport stopped. There a
+// press on a main-grid pad of one of the clip's rows (InstrumentClipView::editPadAction()) adds a note on that square
+// and, while held with playback stopped, auditions the row's note (reassessAuditionStatus(): getVelocityForAudition()
+// counts held edit pads only when stopped); the release ends the audition and keeps the note. So with the transport
+// stopped nothing sounds but the press: the card's output for SURFACE_BASELINE_SECONDS (default 2) before it peaks
+// below -60 dBFS, and for SURFACE_PRESS_SECONDS (default 2) from it, the pad held the first second, above -40 dBFS.
+// The card never runs dry in either. The press is on column 2 of the lowest row on screen holding the clip's notes;
+// none of the song's notes reaches column 2 (each row's starts at 0, 96, 192 or 288 ticks and is 48 long, 24 ticks a
+// column: columns 0-1, 4-5, 8-9, 12-13), so the press adds one note to that row, which shows the firmware took it as
+// that pad. Push 2 doc, MIDI Mapping: pads are
+// notes 36 (bottom left) to 99 (top right), rows of 8 upward, note on to press and note off to release; with the window
+// on columns 0-7 (the core's start) pad note 36 + 8 y + x is main-grid pad (x, y).
+TEST_GROUP(SurfaceLinkPadPress){};
+
+TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
+	char const* device = std::getenv("HEADLESS_AUDIO");
+	if (device == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	double const baselineSeconds = envSeconds("SURFACE_BASELINE_SECONDS", 2);
+	double const pressSeconds = envSeconds("SURFACE_PRESS_SECONDS", 2);
+	double const holdSeconds = 1;
+	bootOnce();
+	loadHeadlessSong();
+	CHECK(getRootUI() == &instrumentClipView);
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	CHECK(clip->output->type == OutputType::SYNTH);
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+
+	int row = -1;
+	for (int y = 0; y < 8 && row < 0; y++) {
+		NoteRow* noteRow = clip->getNoteRowOnScreen(y, currentSong);
+		if (noteRow != nullptr && !noteRow->hasNoNotes()) {
+			row = y;
+		}
+	}
+	CHECK(row >= 0);
+	NoteRow* pressedRow = clip->getNoteRowOnScreen(row, currentSong);
+	int const notesBefore = pressedRow->notes.getNumElements();
+	auto const padNote = uint8_t(36 + 8 * row + 2);
+
+	enum class Ask { nothing, press, release, stop };
+	std::atomic<Ask> ask{Ask::nothing};
+	std::atomic<std::thread::id> pumpedOn{};
+	std::thread surfaceThread([&ask, &pumpedOn, padNote] {
+		RecordedPush push;
+		surface::Link link(push);
+		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
+		for (;;) {
+			Ask const asked = ask.exchange(Ask::nothing);
+			if (asked == Ask::stop) {
+				return;
+			}
+			if (asked == Ask::press) {
+				link.fromPush({0x90, padNote, 100});
+			}
+			if (asked == Ask::release) {
+				link.fromPush({0x80, padNote, 0});
+			}
+			link.pump();
+			pumpedOn = std::this_thread::get_id();
+			nanosleep(&oneMillisecond, nullptr);
+		}
+	});
+
+	// Before the press: the transport stopped, nothing held.
+	CHECK(host_audio::start(device));
+	host_main::run(baselineSeconds);
+	host_audio::stop();
+	host_audio::Stats const before = host_audio::getStats();
+
+	// The press, held a second, then released, while the scheduler runs.
+	CHECK(host_audio::start(device));
+	host_main::resetAudioRoutineTiming();
+	uint32_t const samplesBefore = AudioEngine::audioSampleTimer;
+	ask = Ask::press;
+	host_main::run(holdSeconds);
+	ask = Ask::release;
+	host_main::run(pressSeconds - holdSeconds);
+	auto const timing = host_main::audioRoutineTiming();
+	uint32_t const rendered = AudioEngine::audioSampleTimer - samplesBefore;
+	host_audio::stop();
+	host_audio::Stats const after = host_audio::getStats();
+
+	ask = Ask::stop;
+	surfaceThread.join();
+
+	auto const dBFS = [](int32_t peak) { return 20 * std::log10(std::max(peak, 1) / 2147483647.0); };
+	printf("\nbefore the press %.1f s: peak %.1f dBFS, %zu underruns; from the press %.1f s: peak %.1f dBFS, %zu "
+	       "underruns, engine rendered %u samples\n",
+	       baselineSeconds, dBFS(before.peak), before.underruns, pressSeconds, dBFS(after.peak), after.underruns,
+	       rendered);
+	printf("audio routine from the press: %llu calls, %.1f %% of real time, worst call %.0f us; link pumped on the "
+	       "surface thread, not the firmware's\n",
+	       (unsigned long long)timing.calls, 100 * timing.seconds / pressSeconds, timing.worstSeconds * 1e6);
+	CHECK(pumpedOn.load() != std::thread::id{});
+	CHECK(pumpedOn.load() != std::this_thread::get_id());
+	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
+	CHECK(dBFS(before.peak) < -60);
+	CHECK(dBFS(after.peak) > -40);
+	CHECK_EQUAL(0, before.underruns);
+	CHECK_EQUAL(0, after.underruns);
+	CHECK(rendered >= (uint32_t)(0.95 * pressSeconds * 44100));
+}
