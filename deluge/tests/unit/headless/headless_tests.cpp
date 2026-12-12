@@ -109,7 +109,8 @@ TEST(HeadlessSong, LoadsTheSongsTempoAndClips) {
 }
 
 // The card's song plays, from the firmware's own play button's code, for HEADLESS_PLAY_SECONDS (default 60) through
-// the sound card: what reaches the card is audible (peaks above -40 dBFS), and the card never runs dry.
+// the sound card: what reaches the card is audible (peaks above -40 dBFS), and the card never runs dry. Each audio
+// routine the scheduler runs is timed: the run reports the routine's share of real time and its longest call.
 // HOST_AUDIO_TAP keeps a raw copy (S32_LE, 4 channels, 44.1 kHz) to listen to.
 TEST_GROUP(HeadlessPlayback){};
 
@@ -124,7 +125,9 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	CHECK(host_audio::start(device));
 	playbackHandler.setupPlaybackUsingInternalClock();
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
+	host_main::resetAudioRoutineTiming();
 	host_main::run(seconds);
+	const auto timing = host_main::audioRoutineTiming();
 	const bool playing = playbackHandler.isEitherClockActive();
 	playbackHandler.endPlayback();
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
@@ -134,7 +137,10 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	printf("\nsong played %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns, peak "
 	       "%.1f dBFS\n",
 	       seconds, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
+	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
+	       100 * timing.seconds / seconds, timing.worstSeconds * 1e6);
 	CHECK(playing);
+	CHECK(timing.calls > 0);
 	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
 	CHECK_EQUAL(0, stats.underruns);
 	CHECK(peakDB > -40);

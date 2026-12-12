@@ -19,6 +19,8 @@
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 #include "util/functions.h"
+#include <algorithm>
+#include <ctime>
 
 // deluge.cpp's, which it doesn't declare in a header.
 void setupBlankSong();
@@ -29,6 +31,25 @@ extern "C" void init_crc_table();
 extern TaskManager taskManager;
 
 namespace host_main {
+namespace {
+AudioRoutineTiming timing{};
+double monotonicSeconds() {
+	timespec now{};
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+}
+// The audio routine as the scheduler runs it, timed: the scheduler's task, and routineWithClusterLoading()'s
+// runTask(), call this in its place.
+void timedAudioRoutineTask() {
+	const double start = monotonicSeconds();
+	AudioEngine::routine_task();
+	const double took = monotonicSeconds() - start;
+	timing.calls++;
+	timing.seconds += took;
+	timing.worstSeconds = std::max(timing.worstSeconds, took);
+}
+} // namespace
+
 void boot() {
 	functionsInit();
 	currentPlaybackMode = &session;
@@ -60,12 +81,24 @@ void boot() {
 
 // deluge_main() registers the tasks and starts the scheduler, which never returns; the host runs it for a while, with
 // the scheduler's own end time for testing (TaskManager::start(duration)), and registers the tasks only the first time.
+// The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
+// registerTasks() gives it; it takes the same slot back, the first free one.
 void run(double seconds) {
 	static bool registered = false;
 	if (!registered) {
 		registerTasks();
+		removeTask(AudioEngine::routine_task_id);
+		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
+		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
 		registered = true;
 	}
 	taskManager.start(Time(seconds));
+}
+
+AudioRoutineTiming audioRoutineTiming() {
+	return timing;
+}
+void resetAudioRoutineTiming() {
+	timing = {};
 }
 } // namespace host_main
