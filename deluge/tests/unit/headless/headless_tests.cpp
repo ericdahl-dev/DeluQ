@@ -234,6 +234,29 @@ TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
 	CHECK_EQUAL(-1, encoders::scrollY.take());
 }
 
+// MIDI Implementation Chart: CC 71 is track encoder 1, which turns the Deluge's upper gold knob (mod 1), 8 steps a
+// detent. A gold knob has no detents: the firmware counts each pin change, 4 a detent (ContinuousEncoder), each
+// confirmed one change late (encoder_quadrature.h), so a turn's last change is counted when the next turn the same way
+// begins. After a 1-detent turn each way, whose changes are taken, 2 detents (16 steps) clockwise are 8 edges, and 2
+// counterclockwise (value 112) are -8. The knob is first let go of any hold at a parameter's center, which would
+// spend an edge.
+TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEitherWay) {
+	surface::Core core;
+	encoders::mod1.clearCenterHold();
+	turnPush2Encoder(core, 71, 8);
+	pollPins();
+	encoders::mod1.take();
+	turnPush2Encoder(core, 71, 16);
+	pollPins();
+	CHECK_EQUAL(8, encoders::mod1.take());
+	turnPush2Encoder(core, 71, -8);
+	pollPins();
+	encoders::mod1.take();
+	turnPush2Encoder(core, 71, -16);
+	pollPins();
+	CHECK_EQUAL(-8, encoders::mod1.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
