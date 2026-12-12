@@ -3,6 +3,8 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "drivers/pic/pic.h"
+#include "hid/button.h"
+#include "hid/buttons.h"
 #include "serial_ports.h"
 #include <array>
 #include <cstdint>
@@ -10,6 +12,8 @@
 // deluge.cpp's, which it declares only in extern.h.
 extern uint32_t picFirmwareVersion;
 extern bool picSaysOLEDPresent;
+// The buttons-and-pads task (deluge.cpp's registerTasks()).
+void readButtonsAndPadsOnce();
 
 TEST_GROUP(PicLinkBoot){};
 
@@ -29,6 +33,9 @@ TEST_GROUP(PicLinkPeer){};
 // asks before it sends pad colors) is what the tap hasn't drained yet. SET_LED_ON is 188 + the LED's index (pic.h).
 TEST(PicLinkPeer, SpaceInTheTxBufferIsWhatTheTapHasDrained) {
 	serial_ports::Plug pic(serial_ports::Item::pic);
+	PIC::flush(); // Whatever the firmware wrote before, drained
+	std::array<uint8_t, PIC_TX_BUFFER_SIZE> before{};
+	pic.exchange({}, before);
 	CHECK_EQUAL(PIC_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_PIC));
 	PIC::setLEDOn(3);
 	PIC::setLEDOn(4);
@@ -48,4 +55,21 @@ TEST(PicLinkPeer, SpaceInTheTxBufferIsWhatTheTapHasDrained) {
 	CHECK_EQUAL(1u, moved.drained);
 	CHECK_EQUAL(188 + 5, rest[0]);
 	CHECK_EQUAL(PIC_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_PIC));
+}
+
+// A byte queued on the RX side is what the PIC sends for a pad or button (deluge.cpp readButtonsAndPadsUnqueued()):
+// the button's own byte for a press (hid/button.h), NEXT_PAD_OFF (252) and the byte for a release. The firmware's
+// buttons-and-pads task reads one byte a run.
+TEST(PicLinkPeer, BytesQueuedForTheFirmwareReachItsButtonsAndPadsTask) {
+	using namespace deluge::hid::button;
+	bootOnce();
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	CHECK_EQUAL(1u, pic.exchange(std::array<uint8_t, 1>{SHIFT}, {}).queued);
+	readButtonsAndPadsOnce();
+	CHECK(Buttons::isButtonPressed(SHIFT));
+
+	CHECK_EQUAL(2u, pic.exchange(std::array<uint8_t, 2>{252, SHIFT}, {}).queued);
+	readButtonsAndPadsOnce();
+	readButtonsAndPadsOnce();
+	CHECK_FALSE(Buttons::isButtonPressed(SHIFT));
 }

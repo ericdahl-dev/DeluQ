@@ -57,6 +57,34 @@ private:
 	size_t count_ = 0;
 };
 
+/// Bytes on their way to the firmware: the far end puts them in, the firmware's thread takes them out.
+class RxQueue {
+public:
+	bool push(uint8_t byte) {
+		uint32_t const tail = tail_.load(std::memory_order_relaxed);
+		if (tail - head_.load(std::memory_order_acquire) == bytes_.size()) {
+			return false;
+		}
+		bytes_[tail % bytes_.size()] = byte;
+		tail_.store(tail + 1, std::memory_order_release);
+		return true;
+	}
+	bool pop(uint8_t& byte) {
+		uint32_t const head = head_.load(std::memory_order_relaxed);
+		if (head == tail_.load(std::memory_order_acquire)) {
+			return false;
+		}
+		byte = bytes_[head % bytes_.size()];
+		head_.store(head + 1, std::memory_order_release);
+		return true;
+	}
+
+private:
+	std::array<uint8_t, 256> bytes_{}; // A power of 2, so positions may wrap at 32 bits
+	std::atomic<uint32_t> head_{0};
+	std::atomic<uint32_t> tail_{0};
+};
+
 /// The firmware's TX buffer for a serial port item, which it writes its bytes into.
 uint8_t const* txBuffer(int item) {
 	return item == UART_ITEM_PIC ? picTxBuffer : reinterpret_cast<uint8_t const*>(midiTxBuffer); // NOLINT
@@ -113,9 +141,10 @@ public:
 		return (u.txBufferWritePos - u.txBufferReadPos) & mask;
 	}
 
+	/// The firmware's read: the PIC chip's own answers first, then what the far end queued.
 	bool getChar(char* readData) {
 		uint8_t byte = 0;
-		if (!replies_.pop(byte)) {
+		if (!replies_.pop(byte) && !rx_.pop(byte)) {
 			return false;
 		}
 		*readData = static_cast<char>(byte);
@@ -134,8 +163,11 @@ public:
 	}
 	void unplug() { plugged_.store(false, std::memory_order_release); }
 
-	Moved exchange(std::span<uint8_t const> /*toFirmware*/, std::span<uint8_t> fromFirmware) {
+	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
 		Moved moved{};
+		while (moved.queued < toFirmware.size() && rx_.push(toFirmware[moved.queued])) {
+			moved.queued++;
+		}
 		uint32_t const mask = txSize(item_) - 1;
 		uint32_t from = drained_.load(std::memory_order_relaxed);
 		uint32_t const floor = floor_.load(std::memory_order_acquire);
@@ -182,6 +214,7 @@ private:
 	pic_protocol::Framer framer_;
 	Replies replies_;
 	// Shared
+	RxQueue rx_; ///< What the far end queued for the firmware to read
 	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
 	std::atomic<uint32_t> floor_{0};     ///< Bytes before this were written over before the far end drained them
 	std::atomic<uint32_t> drained_{0};   ///< Bytes the far end has drained
