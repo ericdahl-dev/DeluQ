@@ -73,7 +73,9 @@ run() {
 	s=$(date +%s)
 	env HOME=/tmp $v timeout -s KILL 600 "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
 	counts=$(grep -E '^(OK|Errors) \(' "$out" | tail -1)
-	if [ $rc = 0 ] && [ -n "$counts" ]; then verdict=PASS; else verdict="FAIL (exit $rc)"; failed=1; fi
+	# A run of no tests (all filtered out, say) is no pass.
+	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -q '^OK (0 tests'; then verdict=PASS
+	else verdict="FAIL (exit $rc)"; failed=1; fi
 	say "- $t: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
 	[ "$verdict" = PASS ] || tail_of "$out"
 }
