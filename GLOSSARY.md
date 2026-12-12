@@ -30,7 +30,8 @@ _Avoid_: build mode, configuration, "the main-loop build" (a build folder holds 
 
 **Common host library**
 The part of the host layer every profile shares (`HostCommon`): the drivers', DSP and allocator stand-ins, the serial
-ports module (the PIC link and MIDI), the host services and the version. A stand-in goes here only if every profile answers the same.
+ports module (the PIC link and MIDI), the host services and the version. A stand-in goes here only if every profile
+answers the same.
 _Avoid_: FirmwareHost (the old single library, one profile per build folder).
 
 **Extra firmware library**
