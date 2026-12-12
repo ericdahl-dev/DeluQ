@@ -204,6 +204,11 @@ MidiMessage Core::padColorMessage(int x, int y) const {
 	return {kNoteOn, uint8_t(mapping::kFirstPadNote + y * mapping::kPadColumns + x - windowLeft_), padColor_[x][y]};
 }
 
+MidiMessage Core::sidebarColorMessage(int x, int y) const {
+	uint8_t const cc = x == kMuteColumn ? mapping::kFirstUpperRowCC + kDelugeRows - 1 - y : mapping::kFirstSceneCC + y;
+	return {kControlChange, cc, sidebarColor_[x - kMainGridColumns][y]};
+}
+
 Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 	Output out;
 	for (uint8_t byte : bytes) {
@@ -217,10 +222,12 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 			for (int i = 0; i < 2 * kDelugeRows; i++) {
 				int const x = leftColumn + i / kDelugeRows;
 				int const y = i % kDelugeRows;
+				uint8_t const* rgb = &message_[1 + 3 * i];
 				if (x >= kMainGridColumns) {
+					sidebarColor_[x - kMainGridColumns][y] = mapping::paletteIndex(rgb[0], rgb[1], rgb[2]);
+					out.toPush.push_back(sidebarColorMessage(x, y));
 					continue;
 				}
-				uint8_t const* rgb = &message_[1 + 3 * i];
 				padColor_[x][y] = mapping::paletteIndex(rgb[0], rgb[1], rgb[2]);
 				if (x >= windowLeft_ && x < windowLeft_ + mapping::kPadColumns) {
 					out.toPush.push_back(padColorMessage(x, y));

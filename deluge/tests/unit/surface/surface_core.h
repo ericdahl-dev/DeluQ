@@ -57,10 +57,14 @@ public:
 private:
 	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.
 	MidiMessage padColorMessage(int x, int y) const;
+	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
+	/// scene buttons.
+	MidiMessage sidebarColorMessage(int x, int y) const;
 
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	uint8_t pressedPadByte_[64]; ///< The PIC byte each held Push 2 pad (note - 36) pressed, or none
 	uint8_t padColor_[16][8]{};   ///< Last palette index of each main-grid pad, [x][y]
+	uint8_t sidebarColor_[2][8]{}; ///< Last palette index of each sidebar pad, [x - 16][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
 	int encoderSteps_[6]{};        ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder

@@ -165,6 +165,22 @@ TEST(SurfaceSidebar, ReleasingASidebarButtonReleasesItsPad) {
 	CHECK(core.fromPush({0xB0, 104, 0}).toFirmware == (Bytes{252, 53}));
 }
 
+// The firmware sends the sidebar as the ninth column pair: SET_COLOUR_FOR_TWO_COLUMNS + 8 (byte 9), 16 colors, column
+// 16 (mute) from y 0 up, then column 17 (audition) (pic.h setColourForTwoColumns(); pad_leds.cpp
+// sendOutSidebarColours() calls sortLedsForCol(kDisplayWidth)). Push 2 doc, MIDI Mapping figure: the scene and upper-row
+// buttons have RGB LEDs, so a color goes through the same palette entries as a pad (SurfacePalette): red (255, 0, 0)
+// is 48, green (0, 255, 0) 12, black 0. Mute (16, 2) red is track 3 above the display, CC 109 - 2 = 107; audition
+// (17, 5) green is scene 3, CC 36 + 5 = 41 (as in the presses above). The other 14 buttons are sent black.
+TEST(SurfaceSidebar, ASidebarColorLightsTheMatchingSceneOrUpperRowButton) {
+	Core core;
+	auto out = core.fromFirmware(twoColumnColors(8, {{16, 2, 255, 0, 0}, {17, 5, 0, 255, 0}}));
+	CHECK_EQUAL(16, out.toPush.size());
+	CHECK(sent(out.toPush, {0xB0, 107, 48}));
+	CHECK(sent(out.toPush, {0xB0, 41, 12}));
+	CHECK(sent(out.toPush, {0xB0, 102, 0}));
+	CHECK(sent(out.toPush, {0xB0, 36, 0}));
+}
+
 TEST_GROUP(SurfaceButtons){};
 
 // Push 2 doc, MIDI Implementation Chart: CC 85 is the "play button"; Buttons: press value 127, release 0.
