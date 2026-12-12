@@ -45,6 +45,13 @@ public:
 
 	static constexpr double kKeepAliveSeconds = 1.0;
 
+	/// Frames sent whole, and frames whose sending failed part way, since the writer was made.
+	struct Counts {
+		uint64_t sent;
+		uint64_t failed;
+	};
+	Counts counts() const;
+
 private:
 	/// Sends last_ whole, or up to the transfer that failed.
 	void send(double now);
@@ -52,6 +59,7 @@ private:
 	DisplaySink& sink_;
 	std::vector<uint8_t> last_; ///< The latest frame shown; empty before the first
 	double lastSentAt_ = 0;     ///< When last_ was last sent (or its sending failed)
+	Counts counts_{};
 };
 
 } // namespace surface

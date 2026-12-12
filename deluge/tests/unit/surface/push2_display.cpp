@@ -31,9 +31,15 @@ void DisplayWriter::send(double now) {
 	lastSentAt_ = now;
 	for (auto const transfer : displayTransfers(last_)) {
 		if (!sink_.write(transfer)) {
+			counts_.failed++;
 			return; // the rest of this frame is dropped; the next starts with its header
 		}
 	}
+	counts_.sent++;
+}
+
+DisplayWriter::Counts DisplayWriter::counts() const {
+	return counts_;
 }
 
 } // namespace surface

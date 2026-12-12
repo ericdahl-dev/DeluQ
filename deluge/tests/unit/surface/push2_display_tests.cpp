@@ -147,3 +147,18 @@ TEST(SurfaceDisplayWriter, NothingIsSentBeforeTheFirstFrame) {
 
 	CHECK_EQUAL(0, sink.transfers.size());
 }
+
+// The writer counts the frames that went whole and those that failed part way, repeats included: the frame rate the
+// display actually got.
+TEST(SurfaceDisplayWriter, CountsFramesSentWholeAndFramesThatFailed) {
+	RecordingSink sink;
+	sink.failAt = 21 + 3; // the second frame fails at its third chunk
+	surface::DisplayWriter writer(sink);
+
+	writer.show(frameWithPixelAt(0), 0.0);
+	writer.show(frameWithPixelAt(1), 0.1);
+	writer.tick(1.1);
+
+	CHECK_EQUAL(2, writer.counts().sent);
+	CHECK_EQUAL(1, writer.counts().failed);
+}
