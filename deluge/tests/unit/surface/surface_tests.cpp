@@ -209,12 +209,14 @@ bool white(Bytes const& frame, int line, int pixel) {
 } // namespace
 
 // The OLED image is 6 rows of 128 bytes, each byte 8 pixels down from bit 0 (Canvas::drawPixel(), canvas.cpp; 768
-// bytes, the DMA transfer in oled.cpp). Scaled 3x it is 384x144, centered in 960x160 from (288, 8). Lit: OLED (0, 0)
-// and (127, 47), so display pixels 288-290 on lines 8-10 and 669-671 on lines 149-151, 18 in all.
+// bytes, the DMA transfer in oled.cpp). Scaled 3x it is 384x144, centered in 960x160 from (288, 8). Lit, so that no
+// flip or rotation matches: OLED (0, 0), (1, 0) to its right and (0, 9) below. On the display: pixels 288-290 and
+// 291-293 on lines 8-10, and pixels 288-290 on lines 35-37; 27 in all, every other pixel black.
 TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied) {
 	uint8_t oled[6 * 128] = {};
-	oled[0] = 0x01;
-	oled[5 * 128 + 127] = 0x80;
+	oled[0] = 0x01;   // (0, 0)
+	oled[1] = 0x01;   // (1, 0)
+	oled[128] = 0x02; // (0, 9): second row of bytes, bit 1
 	Bytes frame = surface::displayFrame(oled);
 
 	CHECK_EQUAL(160 * 2048, frame.size());
@@ -232,23 +234,18 @@ TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied
 	CHECK_EQUAL(0xE7, frame[1922]);
 	CHECK_EQUAL(0xFF, frame[1923]);
 
-	int whitePixels = 0;
+	auto lit = [](int line, int pixel) {
+		bool const topRow = line >= 8 && line <= 10 && pixel >= 288 && pixel <= 293;
+		bool const lower = line >= 35 && line <= 37 && pixel >= 288 && pixel <= 290;
+		return topRow || lower;
+	};
+	int wrong = 0;
 	for (int line = 0; line < 160; line++) {
 		for (int pixel = 0; pixel < 960; pixel++) {
-			whitePixels += white(frame, line, pixel);
+			wrong += white(frame, line, pixel) != lit(line, pixel);
 		}
 	}
-	CHECK_EQUAL(18, whitePixels);
-	for (int line : {8, 9, 10}) {
-		for (int pixel : {288, 289, 290}) {
-			CHECK(white(frame, line, pixel));
-		}
-	}
-	for (int line : {149, 150, 151}) {
-		for (int pixel : {669, 670, 671}) {
-			CHECK(white(frame, line, pixel));
-		}
-	}
+	CHECK_EQUAL(0, wrong);
 }
 
 TEST_GROUP(SurfaceOledHandshake){};
