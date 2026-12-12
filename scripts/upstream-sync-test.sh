@@ -50,4 +50,10 @@ NEW=$OLD
 sync
 check unchanged-is-a-no-op '[ $rc = 0 ] && grep -q "^upstream: unchanged at $OLD" "$T/out" && [ -z "$(git -C "$T/here" status --porcelain)" ]'
 
+fresh
+put "$T/up/README.md" "upstream readme, changed"
+up_commit
+sync
+check moved-updates-UPSTREAM '[ $rc = 0 ] && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ] && grep -q "^upstream: $OLD -> $NEW" "$T/out"'
+
 exit $failed

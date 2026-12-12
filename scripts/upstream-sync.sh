@@ -10,3 +10,5 @@ if [ "$OLD" = "$NEW" ]; then
 	echo "upstream: unchanged at $OLD"
 	exit 0
 fi
+echo "upstream: $OLD -> $NEW"
+echo "$NEW" > UPSTREAM
