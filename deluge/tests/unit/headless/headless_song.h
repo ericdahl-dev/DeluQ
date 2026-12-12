@@ -22,3 +22,9 @@ inline double envSeconds(char const* name, double otherwise) {
 	char const* value = std::getenv(name);
 	return value != nullptr ? std::atof(value) : otherwise;
 }
+
+// Whether the environment variable is set to 1.
+inline bool envFlag(char const* name) {
+	char const* value = std::getenv(name);
+	return value != nullptr && value[0] == '1' && value[1] == '\0';
+}
