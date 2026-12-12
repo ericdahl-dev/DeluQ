@@ -44,6 +44,7 @@ void midiGateTimerInterrupt(uint32_t /*intSense*/) {
 
 TEST_GROUP(HostTime) {
 	void setup() override {
+		host_time::reset();
 		handlerCalls = 0;
 		rearmWith = 0;
 	}
@@ -58,6 +59,17 @@ TEST(HostTime, TheSlowTimerCountsWithTheHostClock) {
 	host_time::step(ticksOf(330, 1024));
 	CHECK_EQUAL(330, (uint16_t)(*TCNT[TIMER_SYSTEM_SLOW] - start));
 	CHECK_EQUAL(330u, msToSlowTimerCount(10));
+}
+
+// Its counter wraps at 16 bits, as delayMS() expects of it: 100 counts on from 65500 read 100 on from there.
+TEST(HostTime, TheSlowTimerWrapsAt16Bits) {
+	setupRunningClock(TIMER_SYSTEM_SLOW, 1024);
+	host_time::step(ticksOf(65500, 1024));
+	const uint16_t start = *TCNT[TIMER_SYSTEM_SLOW];
+	CHECK_EQUAL(65500, start);
+	host_time::step(ticksOf(100, 1024));
+	CHECK_EQUAL(64, *TCNT[TIMER_SYSTEM_SLOW]);
+	CHECK_EQUAL(100, (uint16_t)(*TCNT[TIMER_SYSTEM_SLOW] - start));
 }
 
 // The MIDI and gate output timer, set up as main.c does and armed as the audio engine arms it, calls its handler once
