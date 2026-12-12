@@ -13,6 +13,19 @@ static inline void ENABLE_INTERRUPTS() {
 }
 // NOLINTEND(readability-identifier-naming)
 
+// The external interrupts the encoders' file sets up (hid/encoders.cpp, built headless, DELUGE_HOST_MAIN_LOOP): it
+// never does, as the host has none, so these are declared, as the firmware declares them, and not defined.
+#ifdef __cplusplus
+extern "C" {
+#endif
+#include <stdint.h>
+void clearIRQInterrupt(int irqNumber);
+void setIRQInterruptBothEdges(int irqNumber);
+void setupAndEnableInterrupt(void (*handler)(uint32_t), uint16_t interruptID, uint8_t priority);
+#ifdef __cplusplus
+}
+#endif
+
 #ifdef __cplusplus
 #include <cstdint>
 

@@ -10,11 +10,23 @@ file(GLOB_RECURSE firmware_SOURCES CONFIGURE_DEPENDS ${firmware}/*.cpp ${firmwar
 # Start-up, the firmware's own allocator, the drivers, the encoders' interrupts, the debug port, and the audio engine,
 # which the codec drives: not built.
 list(FILTER firmware_SOURCES EXCLUDE REGEX
-  "/src/deluge/(memory|drivers|testing|version)/|/src/deluge/deluge\\.cpp$|/io/debug/|/hid/encoders\\.cpp$")
+  "/src/deluge/(memory|drivers|testing|version)/|/io/debug/|/hid/encoders\\.cpp$")
 # The audio engine itself, unless DELUGE_HOST_AUDIO_ENGINE builds it to play through ALSA (host_audio_alsa.cpp).
 option(DELUGE_HOST_AUDIO_ENGINE "Build the firmware's audio engine, playing through ALSA (Linux, ARM)" OFF)
 if (NOT DELUGE_HOST_AUDIO_ENGINE)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$")
+endif ()
+# The firmware's start-up and main loop, headless (host_main.cpp): with the audio engine, the firmware's own task
+# scheduler and its start-up (deluge.cpp) are built, and the card is a disk image file.
+option(DELUGE_HOST_MAIN_LOOP "Build the firmware's start-up and task scheduler, headless (needs DELUGE_HOST_AUDIO_ENGINE)" OFF)
+if (DELUGE_HOST_MAIN_LOOP AND NOT DELUGE_HOST_AUDIO_ENGINE)
+  message(FATAL_ERROR "DELUGE_HOST_MAIN_LOOP needs DELUGE_HOST_AUDIO_ENGINE")
+endif ()
+if (DELUGE_HOST_MAIN_LOOP)
+  file(GLOB scheduler_SOURCES CONFIGURE_DEPENDS ${firmware}/../OSLikeStuff/task_scheduler/*.cpp)
+  list(APPEND firmware_SOURCES ${scheduler_SOURCES} ${firmware}/hid/encoders.cpp)
+else ()
+  list(FILTER firmware_SOURCES EXCLUDE REGEX "/src/deluge/deluge\\.cpp$")
 endif ()
 # The card's file system, the firmware's printf and the virtual analog oscillators (src/dsp), built as the firmware
 # builds them.
@@ -74,15 +86,19 @@ set_target_properties(HostedFirmware PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQ
 
 # What the tests give the firmware in place of its hardware and start-up, linked into each test executable as objects
 # the firmware library's references resolve to: the stand-ins, the display, and the parameter tests' allocator.
+# Start-up and the scheduler: the firmware's own, headless (DELUGE_HOST_MAIN_LOOP), or stand-ins.
+if (DELUGE_HOST_MAIN_LOOP)
+  set(host_startup_SOURCES host_main.cpp host_clock.cpp host_hardware.cpp host_card.cpp)
+else ()
+  set(host_startup_SOURCES unbuilt_scheduler.cpp unbuilt_startup.cpp unbuilt_card.cpp)
+endif ()
 add_library(FirmwareHost OBJECT
   host_services.cpp
   $<IF:$<BOOL:${DELUGE_HOST_AUDIO_ENGINE}>,host_audio_alsa.cpp,unbuilt_audio.cpp>
-  unbuilt_card.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
   unbuilt_memory.cpp
-  unbuilt_scheduler.cpp
-  unbuilt_startup.cpp
+  ${host_startup_SOURCES}
   ${firmware_version}/version.cpp
   ../parameters/mocks/memory.cpp)
 target_include_directories(FirmwareHost PUBLIC ${firmware_INCLUDES})
@@ -93,6 +109,9 @@ target_compile_options(FirmwareHost PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(FirmwareHost PUBLIC HostedFirmware CppUTestExt argon etl::etl)
 if (DELUGE_HOST_AUDIO_ENGINE)
   target_compile_definitions(FirmwareHost PUBLIC DELUGE_HOST_AUDIO_ENGINE=1)
+  if (DELUGE_HOST_MAIN_LOOP)
+    target_compile_definitions(FirmwareHost PUBLIC DELUGE_HOST_MAIN_LOOP=1)
+  endif ()
   target_link_libraries(FirmwareHost PUBLIC asound)
 endif ()
 set_target_properties(FirmwareHost PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

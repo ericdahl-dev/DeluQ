@@ -161,6 +161,7 @@ int32_t* getRxBufferEnd() {
 }
 }
 
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else the firmware's scheduler keeps the clock, on host_clock.cpp's timer
 // The free-running system timer (DELUGE_CLOCKS_PER ticks a second, wrapping), from the host's monotonic clock.
 extern "C" {
 uint32_t getSystemTicks() {
@@ -183,3 +184,4 @@ void ignoreForStats() {
 [[gnu::constructor]] static void startClock() {
 	clock_gettime(CLOCK_MONOTONIC, &startTime);
 }
+#endif

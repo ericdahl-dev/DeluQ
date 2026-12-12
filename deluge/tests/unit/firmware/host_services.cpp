@@ -32,6 +32,7 @@ extern "C" void* delugeAlloc(unsigned int requiredSize, bool mayUseOnChipRam) {
 	return GeneralMemoryAllocator::get().alloc(requiredSize, mayUseOnChipRam, false, nullptr);
 }
 
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else the firmware's own display, which start-up makes (host_main.cpp)
 // An error or popup the firmware shows, and how many notifications, are kept for the test to read; anything else
 // shown fails the test.
 namespace {
@@ -80,15 +81,19 @@ public:
 TestDisplay test_display;
 } // namespace
 
+#endif
+
 void firmware_host::startAsTheFirmwareDoes() {
 	functionsInit();
 	FlashStorage::resetSettings();
 	runtimeFeatureSettings.init();
 }
 
+#if !defined(DELUGE_HOST_MAIN_LOOP)
 Error& firmware_host::shownError() {
 	return test_display.shown;
 }
 int32_t& firmware_host::notificationsShown() {
 	return test_display.notifications;
 }
+#endif

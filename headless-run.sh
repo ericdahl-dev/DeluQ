@@ -1,0 +1,10 @@
+#!/bin/sh
+# Cross-build HeadlessTests (the firmware's start-up and scheduler, headless, -O2) in the devvm, copy it (stripped) to
+# the UNO Q with the card image, and run it there through the EVO 4.
+# Usage: ./headless-run.sh [CppUTest args, e.g. -sg HeadlessBoot]   Env: HEADLESS_SECONDS, HEADLESS_TIMEOUT
+set -e
+cd "$(dirname "$0")"
+ssh devvm-deluge-port-spike 'cd /home/skeyelab/Projects/deluge-port-spike && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }'
+scp -q deluge/build-cross-main/HeadlessTests.stripped arduino@192.168.3.74:deluge-run/HeadlessTests
+if [ -f card.img ]; then scp -q card.img arduino@192.168.3.74:deluge-run/card.img; fi
+ssh arduino@192.168.3.74 "cd ~/deluge-run && G=\$(getent group audio | cut -d: -f3) && docker run --rm --init -u 1000:1000 --group-add \$G --device /dev/snd --cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_AUDIO=hw:EVO4 -e HEADLESS_CARD=/run/card.img -e HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} -v ~/deluge-run:/run -w /run deluge-armhf timeout -s KILL ${HEADLESS_TIMEOUT:-150} /run/HeadlessTests -v $* 2>&1 | grep -vE '^\$' | tail -40"

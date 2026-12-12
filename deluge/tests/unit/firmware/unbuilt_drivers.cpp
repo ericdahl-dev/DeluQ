@@ -37,6 +37,7 @@ void usb_send_start_rohan(usb_utr_t* ptr, uint16_t pipe, uint8_t const* data, in
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
 // The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c).
 void enqueueOLEDFrame(const uint8_t* /*image*/) {
 	unbuiltFirmware();
@@ -47,6 +48,7 @@ void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
 void oledRoutine() {
 	unbuiltFirmware();
 }
+#endif
 // The CV outputs' DAC is on the same link. The host has none, and what's sent to it goes nowhere, as a device's
 // settings reset sends each output's voltage (FlashStorage::resetSettings()).
 void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
@@ -119,6 +121,8 @@ int32_t* getRxBufferEnd() {
 
 // The timers' registers, which don't run (host/RZA1/mtu/mtu.h).
 struct st_mtu2 host_mtu2 = {};
+// The ADC's registers, whose reading never completes (host/RZA1/system/iodefine.h).
+struct st_adc host_adc = {};
 
 // The flash, the GPIO pins, interrupts and caches.
 int32_t R_SFLASH_EraseSector(uint32_t /*addr*/, uint32_t /*ch_no*/, uint32_t /*dual*/, uint8_t /*data_width*/,
@@ -131,6 +135,15 @@ int32_t R_SFLASH_ByteProgram(uint32_t /*addr*/, uint8_t* /*buf*/, int32_t /*size
 }
 // An output pin, e.g. a gate output's, which a device's settings reset sets: the host has none.
 void setOutputState(uint8_t /*p*/, uint8_t /*q*/, uint16_t /*state*/) {
+}
+void setPinAsOutput(uint8_t /*p*/, uint8_t /*q*/) {
+}
+// The jacks the firmware reads as it starts and every 100 ms (deluge.cpp's inputRoutine()): the audio goes out as a
+// line out's, in stereo, to the host's sound card, and nothing is plugged into the mic or line in (the mic's detect
+// pin is low when one is).
+uint16_t readInput(uint8_t p, uint8_t q) {
+	auto is = [p, q](Pin pin) { return pin.port == p && pin.pin == q; };
+	return (is(LINE_OUT_DETECT_L) || is(LINE_OUT_DETECT_R) || is(MIC_DETECT)) ? 1 : 0;
 }
 int32_t R_INTC_Enable(uint16_t /*int_id*/) {
 	unbuiltFirmware();
@@ -245,6 +258,7 @@ OutputSource outputSource = OutputSource::MAIN_MIX;
 bool routingToTrackBuses = false;
 } // namespace deluge::usb_audio
 
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else hid/encoders.cpp is built, its interrupts never set up
 // The encoders the firmware built here uses, whose file sets up their interrupts (hid/encoders.cpp).
 namespace deluge::hid::encoders {
 DetentedEncoder select;
@@ -255,5 +269,6 @@ ContinuousEncoder& modEncoderAt(size_t i) {
 	return *table[i];
 }
 } // namespace deluge::hid::encoders
+#endif
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 // NOLINTEND(readability-identifier-naming)
