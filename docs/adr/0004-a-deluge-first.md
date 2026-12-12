@@ -32,8 +32,8 @@ Tests for "makes sense":
 Decisions under the rule:
 
 - **Grid.** The Push shows half the Deluge grid (8 columns), with a button to page to the other half (half-grid
-  paging). The surface spec (Dex ticket 7t1js4ih) makes that button the left and right arrows. The sidebar goes to the
-  Push's scene-launch buttons.
+  paging). The surface spec (Dex ticket 7t1js4ih) makes that button the left and right arrows. The sidebar's audition column goes to the
+  Push's scene-launch buttons and its mute column to the upper button row above the pads (Eric, 2026-12-12).
 - **CPU.** The port keeps the Deluge limits on voices and CPU by default. A host setting can lift them. It is off by
   default, so songs behave as on a Deluge.
 - **HDMI.** Stage 3, a big-screen editor (Dex ticket dfz2pbc5), is allowed as an additive extra.

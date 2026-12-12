@@ -105,8 +105,8 @@ _Avoid_: surface shim, bridge.
 
 **Half-grid paging**
 How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that
-pages to the other half (ADR 0004). The Deluge's 2 sidebar columns are not part of it: they go to the Push's
-scene-launch buttons.
+pages to the other half (ADR 0004). The Deluge's 2 sidebar columns are not part of it: audition goes to the Push's
+scene-launch buttons and mute to the upper button row.
 _Avoid_: scrolling, zoom (the Deluge's own moves through time, not between halves).
 
 **Deluge limits**
