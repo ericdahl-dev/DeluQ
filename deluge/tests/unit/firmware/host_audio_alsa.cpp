@@ -16,7 +16,13 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <pthread.h>
+#include <sched.h>
 #include <thread>
+
+namespace host_audio {
+bool makeRealtime(int priority);
+}
 
 namespace {
 constexpr unsigned kOutChannels = NUM_MONO_OUTPUT_CHANNELS;               // the ring's: L, R
@@ -38,6 +44,8 @@ timespec startTime{};
 std::FILE* tap = nullptr; // HOST_AUDIO_TAP: a raw copy of what the card is sent (S32_LE, 4 channels)
 
 void play() {
+	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
+	stats.realtime = host_audio::makeRealtime(80);
 	int32_t out[kPeriod * kCardChannels] = {};
 	while (running.load(std::memory_order_relaxed)) {
 		uint32_t at = txFrame.load(std::memory_order_acquire);
@@ -69,6 +77,12 @@ void play() {
 } // namespace
 
 namespace host_audio {
+bool makeRealtime(int priority) {
+	sched_param param{};
+	param.sched_priority = priority;
+	return pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0;
+}
+
 bool start(char const* device) {
 	int err = snd_pcm_open(&pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
 	if (err < 0) {

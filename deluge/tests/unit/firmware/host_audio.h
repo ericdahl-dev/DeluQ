@@ -6,10 +6,13 @@ namespace host_audio {
 struct Stats {
 	size_t periods = 0;   // periods played
 	size_t underruns = 0; // the card ran dry
+	bool realtime = false; // the player thread got SCHED_FIFO
 };
 // Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring. False, with the reason on stderr, if not.
 bool start(char const* device);
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();
+// SCHED_FIFO at this priority for the calling thread. False without CAP_SYS_NICE (e.g. docker --cap-add SYS_NICE).
+bool makeRealtime(int priority);
 } // namespace host_audio

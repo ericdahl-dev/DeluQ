@@ -7,6 +7,7 @@
 #include "leak_checks.h"
 #if defined(DELUGE_HOST_AUDIO_ENGINE)
 #include "host_audio.h"
+#include <sys/mman.h>
 #include "processing/engines/audio_engine.h"
 #endif
 #include <algorithm>
@@ -254,6 +255,9 @@ TEST(RenderSpike, LiveEngine) {
 	int16_t mpe[kNumExpressionDimensions] = {0, 0, 0};
 	constexpr int32_t kArpeggio[] = {48, 51, 55, 60, 63, 67, 72, 67, 63, 60, 55, 51};
 
+	// The engine thread at real-time priority below the player's, as the firmware's audio routine runs above all else.
+	const bool engineRealtime = host_audio::makeRealtime(70);
+	mlockall(MCL_CURRENT | MCL_FUTURE); // no page faults mid-render, where allowed (CAP_IPC_LOCK)
 	CHECK(host_audio::start(device));
 	const double t0 = nowSeconds();
 	int32_t sounding = -1;
@@ -287,6 +291,7 @@ TEST(RenderSpike, LiveEngine) {
 	host_audio::stop();
 	const double elapsed = nowSeconds() - t0;
 	auto const& stats = host_audio::getStats();
+	printf("real-time: engine %s, player %s\n", engineRealtime ? "yes" : "no", stats.realtime ? "yes" : "no");
 	printf("engine played %.1f s: %zu routines, engine %.1f%% of real time, worst routine %.3f ms, %zu periods, "
 	       "%zu underruns\n",
 	       elapsed, routines, 100.0 * routineTime / elapsed, worstRoutine * 1e3, stats.periods, stats.underruns);
