@@ -22,7 +22,7 @@
 #             small files are copied to ~/deluge-run/arch-check there, and removed after.
 # Runs on omarchy-black (x86-64 Linux, gcc, g++ and clang) with the devvm reachable (ssh devvm-deluge-port-spike), which
 # sees this repo at the same path; FetchContent stays offline, with the sources in deluge/build-cross/_deps.
-# Usage: ./host64-config-check.sh [build folder under this repo, default deluge/build-config-check]
+# Usage: ./host-config-check.sh [build folder under this repo, default deluge/build-config-check]
 # Env: CMAKE (default cmake), ninja on PATH, BOARD (unset: no armhf-native case)
 set -u
 cd "$(dirname "$0")"

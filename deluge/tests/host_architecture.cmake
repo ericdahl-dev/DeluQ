@@ -1,5 +1,5 @@
 # The host the tests are built for, decided once for every directory of deluge/tests: its CMakeLists.txt includes this
-# before adding any, after DELUGE_HOST_64BIT. host64-config-check.sh also includes it alone, to configure it natively
+# before adding any, after DELUGE_HOST_64BIT. host-config-check.sh also includes it alone, to configure it natively
 # on the UNO Q. Both architectures are asked of the compiler, not of the processor's name: a native armhf container
 # on a 64-bit kernel is named aarch64.
 #   DELUGE_HOST_IS_X86  an x86 compiler, 32- or 64-bit (__x86_64__, __i386__): its float math needs SSE to round as
@@ -11,7 +11,7 @@
 #                       the memory tests assume: unless DELUGE_HOST_64BIT. Any other 64-bit compiler has no -m32, so
 #                       without DELUGE_HOST_64BIT the configure stops.
 #   DELUGE_HOST_POINTER_BITS  32 or 64: the pointers the hosted tests are built with, as the line below prints it
-#                       (host64-config-check.sh reads it).
+#                       (host-config-check.sh reads it).
 include(CheckSymbolExists)
 check_symbol_exists(__x86_64__ "" DELUGE_HOST_COMPILER_X86_64)
 check_symbol_exists(__i386__ "" DELUGE_HOST_COMPILER_I386)
