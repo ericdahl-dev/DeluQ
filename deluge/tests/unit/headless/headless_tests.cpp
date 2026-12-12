@@ -24,6 +24,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <climits>
+#include <ctime>
+#include "definitions.h"
+extern "C" {
+#include "deluge/drivers/mtu/mtu.h"
+}
 
 extern Song* currentSong;
 
@@ -55,6 +60,20 @@ TEST_GROUP(HeadlessBoot){};
 TEST(HeadlessBoot, LeavesACurrentSong) {
 	bootOnce();
 	CHECK(currentSong != nullptr);
+}
+
+// Start-up sets the timers up as main.c does, on the real host clock: the slow system timer, which delayMS() and the
+// OLED's waits poll, counts in real time, about 33 a millisecond, even while no host code runs.
+TEST_GROUP(HeadlessTime){};
+
+TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
+	bootOnce();
+	const uint16_t start = *TCNT[TIMER_SYSTEM_SLOW];
+	timespec twentyMilliseconds{.tv_sec = 0, .tv_nsec = 20000000};
+	nanosleep(&twentyMilliseconds, nullptr);
+	const uint16_t counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
+	CHECK(counted >= 600);  // 20 ms is 651
+	CHECK(counted <= 1300); // allowing the sleep 20 ms more
 }
 
 // The firmware's scheduler runs its tasks, the audio routine among them, while the sound card (HEADLESS_AUDIO, e.g.

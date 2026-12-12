@@ -1,7 +1,7 @@
 // The firmware's start-up on a Linux host, headless (host_main.h): deluge_main() (deluge.cpp, which is built) in the
 // same order, without what sets up the Deluge's hardware: the PIC, pins, SPI, the OLED's link, the codec's SSI, the
 // encoders' interrupts, the external RAM's bus, the caches and USB. The display is the firmware's own OLED, whose
-// frames go nowhere yet.
+// frames go nowhere yet. The timers are set up as main.c sets them up, on the host clock (host_time.h).
 #include "host_main.h"
 #include "gui/ui_timer_manager.h"
 #include "hid/display/oled.h"
@@ -19,8 +19,12 @@
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
 #include "util/functions.h"
+#include "timers_interrupts/timers_interrupts.h"
 #include <algorithm>
 #include <ctime>
+extern "C" {
+#include "deluge/drivers/mtu/mtu.h"
+}
 
 // deluge.cpp's, which it doesn't declare in a header.
 void setupBlankSong();
@@ -29,6 +33,7 @@ void registerTasks();
 extern bool sdRoutineLock;
 extern "C" void init_crc_table();
 extern TaskManager taskManager;
+extern "C" void midiAndGateTimerGoneOff();
 
 namespace host_main {
 namespace {
@@ -37,6 +42,21 @@ double monotonicSeconds() {
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+}
+// main.c's MIDI and gate output timer interrupt: stop the timer and its interrupt, clear the compare match, then send
+// what's due (midiAndGateTimerGoneOff(), which arms the timer again for what's still to come).
+void midiAndGateOutputTimerInterrupt(uint32_t /*intSense*/) {
+	disableTimer(TIMER_MIDI_GATE_OUTPUT);
+	R_INTC_Disable(INTC_ID_TGIA[TIMER_MIDI_GATE_OUTPUT]);
+	timerClearCompareMatchTGRA(TIMER_MIDI_GATE_OUTPUT);
+	midiAndGateTimerGoneOff();
+}
+// The timers, as main.c sets them up before deluge_main(), on the host clock (host_time.h).
+void setUpTimers() {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiAndGateOutputTimerInterrupt, 5);
+	setupRunningClock(TIMER_SYSTEM_SLOW, 1024);
+	setupRunningClock(TIMER_SYSTEM_FAST, 64);
+	setupRunningClock(TIMER_SYSTEM_SUPERFAST, 1);
 }
 // The audio routine as the scheduler runs it, timed: the scheduler's task, and routineWithClusterLoading()'s
 // runTask(), call this in its place.
@@ -51,6 +71,7 @@ void timedAudioRoutineTask() {
 } // namespace
 
 void boot() {
+	setUpTimers();
 	functionsInit();
 	currentPlaybackMode = &session;
 

@@ -7,6 +7,7 @@
 #include "host_clock_adapter.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include <array>
+#include <atomic>
 #include <cstdint>
 extern "C" {
 #include "RZA1/intc/devdrv_intc.h"
@@ -23,10 +24,11 @@ volatile uint32_t intc_func_active = 0;
 
 namespace {
 constexpr int kTimers = 5;
-// A running clock: its prescaler, and the host clock when it started; 0 while it isn't running.
+// A running clock: the host clock when it started, and its prescaler, 0 while it isn't running. The adapter may publish
+// from another thread: the prescaler is stored last, so a clock it sees running has its start.
 struct RunningClock {
-	uint64_t prescale;
 	uint64_t startedAt;
+	std::atomic<uint32_t> prescale;
 };
 std::array<RunningClock, kTimers> runningClocks{};
 
@@ -74,13 +76,17 @@ namespace host_time::adapter {
 void publishRunningClocks() {
 	const uint64_t at = now();
 	for (int t = 0; t < kTimers; t++) {
-		if (runningClocks[t].prescale != 0) {
-			*TCNT[t] = (uint16_t)((at - runningClocks[t].startedAt) / runningClocks[t].prescale);
+		const uint32_t prescale = runningClocks[t].prescale.load(std::memory_order_acquire);
+		if (prescale != 0) {
+			*TCNT[t] = (uint16_t)((at - runningClocks[t].startedAt) / prescale);
 		}
 	}
 }
 void resetTimers() {
-	runningClocks = {};
+	for (RunningClock& clock : runningClocks) {
+		clock.prescale.store(0, std::memory_order_relaxed);
+		clock.startedAt = 0;
+	}
 	interruptTimers = {};
 	handlers = {};
 	enabled = {};
@@ -114,7 +120,8 @@ void dispatchInterrupts() {
 extern "C" {
 // A timer counting from now, at the host clock's rate over preScale, wrapping at 16 bits.
 void setupRunningClock(int timer, int preScale) {
-	runningClocks[timer] = {.prescale = (uint64_t)preScale, .startedAt = host_time::now()};
+	runningClocks[timer].startedAt = host_time::now();
+	runningClocks[timer].prescale.store((uint32_t)preScale, std::memory_order_release);
 	enableTimer(timer);
 	host_time::adapter::runningClocksStarted();
 }

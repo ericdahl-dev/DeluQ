@@ -1,9 +1,12 @@
 // The real host clock (host_time.h), for the engine and headless profiles: the host's monotonic clock, from when the
-// program started, as the Deluge's timers count from boot.
+// program started, as the Deluge's timers count from boot. Once start-up has started the running clocks, a thread of
+// its own publishes their counters every 100 microseconds, as the firmware polls them where no host code runs, e.g.
+// delayMS(), which stops within 8 of the slow timer's 30-microsecond counts of its end.
 #include "host_clock_adapter.h"
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include <ctime>
+#include <thread>
 
 namespace {
 uint64_t nanoseconds() {
@@ -23,5 +26,18 @@ uint64_t now() {
 
 namespace host_time::adapter {
 void runningClocksStarted() {
+	static bool publishing = false;
+	if (publishing) {
+		return;
+	}
+	publishing = true;
+	// An ordinary thread, not a real-time one: it only stores the counters, and takes no lock.
+	std::thread([] {
+		const timespec hundredMicroseconds{.tv_sec = 0, .tv_nsec = 100000};
+		while (true) {
+			publishRunningClocks();
+			clock_nanosleep(CLOCK_MONOTONIC, 0, &hundredMicroseconds, nullptr);
+		}
+	}).detach();
 }
 } // namespace host_time::adapter
