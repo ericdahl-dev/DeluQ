@@ -6,11 +6,12 @@
 # suite-<name>.txt beside it. The board is shared: the copy and the run wait for its lock, ~/deluge-run/.board.lock. ninja -k 0 builds all it can and reports every link error; any error stops the script before anything is
 # copied, so an executable that one build folder silently can't link shows up here.
 # Nothing is copied unless the filesystem holding ~/deluge-run on the board (its own /home/arduino mount, not the nearly
-# full root) has BOARD_MIN_FREE_MB free; the copy is about 83 MB. The suites write only there: root takes just the
-# containers' small writable layers.
+# full root) has BOARD_MIN_FREE_MB free; the copy is about 83 MB. The suites write only there. They run directly on the
+# board (its armhf libraries, and real-time rights from /etc/security/limits.d); DELUGE_DOCKER=1 runs them in the
+# deluge-armhf container instead.
 # The devvm needs dosfstools and mtools (mkfs.fat, mcopy), as headless-run.sh does.
 # Usage: ./suites-run.sh   Env: HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (as headless-run.sh),
-#   BOARD_MIN_FREE_MB (default 150)
+#   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
 set -e
 cd "$(dirname "$0")"
 B=build-cross-all
@@ -20,11 +21,10 @@ EXECUTABLES="unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instr
 unit/render_spike/RenderSpike unit/headless/HeadlessTests"
 BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-150}
 BOARD=arduino@192.168.3.74
-# RECORDED_DIR is compiled into InstrumentTests as the folder's path in the build container; the board's copy is
-# mounted at that same path.
-RECORDED=/src/deluge/tests/unit/instruments/recorded
+# Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
+RECORDED=/home/arduino/deluge-run/suites/recorded
 
-ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
+ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
 cd deluge && rm -f $B/card.img && mkfs.fat -C -F 32 -n DELUGE $B/card.img 65536 > /dev/null && mcopy -s -i $B/card.img tests/unit/headless/card/* ::"
 
 # The free space where the suites go, in MB; anything but a number (no answer, a bad threshold) copies nothing.
@@ -42,6 +42,6 @@ fi
 # ssh carries everything, as a tar, and runs suites-board.sh there.
 tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img -C "$PWD/deluge/tests/unit/instruments" \
 	recorded -C "$PWD" suites-board.sh |
-	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED \
+	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
 		HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
 		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-150} sh ./suites-board.sh'"

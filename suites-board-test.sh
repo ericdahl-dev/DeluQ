@@ -1,0 +1,54 @@
+#!/bin/sh
+# Checks suites-board.sh without the board: stand-in suites (shell scripts that log how they were run and print a
+# CppUTest summary) in a scratch HOME, and a stand-in docker that logs it was called. By default the suites must run
+# natively, no docker; with DELUGE_DOCKER=1, through docker as before.
+# Run on the devvm: ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
+cd "$(dirname "$0")" || exit 1
+SCRIPT=$PWD/suites-board.sh
+failed=0
+fail() { echo "FAIL $case: $*"; failed=1; }
+
+# setup: a scratch HOME with the suites folder, the stand-ins, and docker on PATH.
+setup() {
+	T=$(mktemp -d)
+	S=$T/deluge-run/suites
+	mkdir -p "$S/recorded" "$T/bin"
+	for t in SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests; do
+		cat > "$S/$t" <<EOF
+#!/bin/sh
+echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
+echo "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"
+EOF
+		chmod +x "$S/$t"
+	done
+	printf '#!/bin/sh\necho "docker $*" >> "%s/docker.log"\necho "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"\n' "$T" > "$T/bin/docker"
+	chmod +x "$T/bin/docker"
+}
+run() { HOME=$T PATH=$T/bin:$PATH RECORDED=/r HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh "$SCRIPT" > "$T/out.txt" 2>&1; }
+
+case=native; setup; run env
+[ -e "$T/docker.log" ] && fail "docker was called: $(head -1 "$T/docker.log" | cut -c1-160)"
+for t in SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests; do
+	grep -q "^$t: PASS" "$T/out.txt" || fail "no '$t: PASS' line"
+	grep -q "^$t " "$T/ran.log" 2>/dev/null || fail "$t didn't run"
+done
+grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log" 2>/dev/null || fail "RenderSpike's WAV isn't $S/render_spike_1v.wav"
+grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
+	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
+[ $failed = 0 ] && echo "PASS $case"
+rm -rf "$T"
+
+# The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
+case=docker; failed_before=$failed; failed=0; setup; run env DELUGE_DOCKER=1
+n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
+[ "${n:-0}" = 5 ] || fail "${n:-0} docker runs of deluge-armhf, not 5"
+[ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
+grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
+	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"
+grep -q -- "--ulimit rtprio=95 --ulimit memlock=-1 .*-e HEADLESS_CARD=/run/card.img .* deluge-armhf timeout -s KILL 30 /run/HeadlessTests -v" \
+	"$T/docker.log" 2>/dev/null || fail "HeadlessTests' docker run lost its real-time rights, card or timeout"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
+exit $failed

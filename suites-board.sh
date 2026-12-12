@@ -1,10 +1,21 @@
 #!/bin/sh
 # The board half of suites-run.sh, which copies it to ~/deluge-run/suites with the executables and runs it there under
-# the board's lock: each suite in deluge-armhf, one summary line per suite, each suite's output in suite-<name>.txt.
-# Env (from suites-run.sh): RECORDED, HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT
+# the board's lock: each suite run directly (the board has the armhf libraries; /etc/security/limits.d gives arduino
+# real-time rights), one summary line per suite, each suite's output in suite-<name>.txt. DELUGE_DOCKER=1 runs each in
+# the deluge-armhf container instead, as before the board had the armhf libraries.
+# Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
+#   there), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
+# Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
-G=$(getent group audio | cut -d: -f3)
+ulimit -c 0
+# in_docker <docker run options> -- <VAR=value...>: docker run's start for a suite in deluge-armhf, this folder at /run,
+# each VAR=value as -e with this folder's path in it made /run.
+in_docker() {
+	o=""; while [ "$1" != -- ]; do o="$o $1"; shift; done; shift
+	for a in "$@"; do o="$o -e $(echo "$a" | sed "s|$S|/run|g")"; done
+	echo "docker run --rm --ulimit core=0 -u 1000:1000 -e HOME=/tmp -v $S:/run -w /run$o deluge-armhf"
+}
 failed=0
 # report <suite> <exit status> <output file> [extra lines' pattern]: PASS/FAIL, CppUTest's count line, what the suite
 # prints of its audio.
@@ -16,26 +27,34 @@ report() {
 	echo "$1: $verdict ${counts:-no CppUTest summary}${extra:+ | $extra}"
 	[ "$verdict" = PASS ] || grep -vE '^$' "$3" | tail -15 | sed 's/^/    /'
 }
+# pure <suite> [VAR=value...]: a suite that needs no audio device.
 pure() {
 	t=$1; shift
-	docker run --rm -u 1000:1000 --ulimit core=0 -e HOME=/tmp -v "$S":/run -w /run "$@" deluge-armhf timeout -s KILL 600 /run/$t > "$S/suite-$t.txt" 2>&1
+	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
+		v=""; [ $t = InstrumentTests ] && v="-v $S/recorded:$RECORDED:ro"
+		$(in_docker $v -- "$@") timeout -s KILL 600 /run/$t > "$S/suite-$t.txt" 2>&1
+	else env HOME=/tmp "$@" timeout -s KILL 600 "$S/$t" > "$S/suite-$t.txt" 2>&1; fi
 }
 for t in SurfaceTests ParameterTests; do
 	pure $t && rc=0 || rc=$?
 	report $t $rc "$S/suite-$t.txt"
 done
-pure InstrumentTests -v "$S/recorded:$RECORDED:ro" && rc=0 || rc=$?
+pure InstrumentTests && rc=0 || rc=$?
 report InstrumentTests $rc "$S/suite-InstrumentTests.txt"
 # As spike-run.sh runs it: one voice, offline, into a WAV.
-pure RenderSpike -e RENDER_VOICES=1 -e RENDER_WAV=/run/render_spike_1v.wav && rc=0 || rc=$?
+pure RenderSpike RENDER_VOICES=1 RENDER_WAV="$S/render_spike_1v.wav" && rc=0 || rc=$?
 report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'
 # As headless-run.sh runs it: real-time, through the EVO 4, which may be busy for a while after another run.
+H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=$HEADLESS_SECONDS HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS"
 for try in 1 2 3 4; do
-	docker run --rm --init --ulimit core=0 -u 1000:1000 --group-add $G --device /dev/snd --cap-add SYS_NICE --cap-add IPC_LOCK \
-		--ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_AUDIO=hw:EVO4 -e HEADLESS_CARD=/run/card.img \
-		-e HEADLESS_SECONDS=$HEADLESS_SECONDS -e HEADLESS_PLAY_SECONDS=$HEADLESS_PLAY_SECONDS -v "$S":/run -w /run \
-		deluge-armhf timeout -s KILL $HEADLESS_TIMEOUT /run/HeadlessTests -v > "$S/suite-HeadlessTests.txt" 2>&1 \
-		&& rc=0 || rc=$?
+	if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
+		$(in_docker --init --group-add "$(getent group audio | cut -d: -f3)" --device /dev/snd --cap-add SYS_NICE \
+			--cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -- $H) \
+			timeout -s KILL $HEADLESS_TIMEOUT /run/HeadlessTests -v > "$S/suite-HeadlessTests.txt" 2>&1 && rc=0 || rc=$?
+	else
+		env HOME=/tmp $H timeout -s KILL $HEADLESS_TIMEOUT "$S/HeadlessTests" -v > "$S/suite-HeadlessTests.txt" 2>&1 \
+			&& rc=0 || rc=$?
+	fi
 	grep -qi busy "$S/suite-HeadlessTests.txt" && [ $try -lt 4 ] || break
 	echo "HeadlessTests: EVO 4 busy, retrying in 20 s"; sleep 20
 done
