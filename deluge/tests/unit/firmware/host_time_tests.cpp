@@ -3,6 +3,7 @@
 // stepped host clock.
 #include "CppUTest/TestHarness.h"
 #include "definitions.h"
+#include "host_clock_adapter.h"
 #include "host_time.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "timers_interrupts/timers_interrupts.h"
@@ -120,4 +121,56 @@ TEST(HostTime, TheSystemTicksAreTheHostClock) {
 	host_time::step(123456);
 	CHECK_EQUAL(123456u, getSystemTicks());
 	DOUBLES_EQUAL(123456.0 / 33330000, getSystemTime(), 1e-9);
+}
+
+// The real host clock's publisher catches up in steps (host_clock_real.cpp, ADR 0003): from the host clock time it last
+// published to the one it's at, the next to publish. While no running clock runs (a step of 0), the host clock at once.
+TEST(HostTime, WithNoRunningClockThePublisherPublishesTheHostClockAtOnce) {
+	CHECK_EQUAL(5000000u, host_time::adapter::nextPublished(1000, 5000000, 0));
+}
+
+// After a 6 ms hold-off (199,980 ticks) with main.c's three running clocks, it catches up in 28 publishes: the slow
+// counter moves at most 7 counts each time (7,168 ticks), so delayMS()'s window of 8 can't be skipped, and the fast and
+// superfast counters read 16 and 1,024 times the slow one's count, as they do in real time, until the last publish,
+// the host clock itself.
+TEST(HostTime, AfterAHoldOffThePublisherCatchesUpAtMost7SlowCountsAtATime) {
+	setupRunningClock(TIMER_SYSTEM_SLOW, 1024);
+	setupRunningClock(TIMER_SYSTEM_FAST, 64);
+	setupRunningClock(TIMER_SYSTEM_SUPERFAST, 1);
+	const uint64_t step = host_time::adapter::largestPublishingStep();
+	CHECK_EQUAL(7168u, step);
+	uint64_t published = 0;
+	int publishes = 0;
+	while (published != 199980) {
+		const uint16_t slowBefore = *TCNT[TIMER_SYSTEM_SLOW];
+		published = host_time::adapter::nextPublished(published, 199980, step);
+		host_time::adapter::publishRunningClocks(published);
+		publishes++;
+		const uint16_t slow = *TCNT[TIMER_SYSTEM_SLOW];
+		CHECK((uint16_t)(slow - slowBefore) <= 7);
+		if (published != 199980) {
+			CHECK_EQUAL((uint16_t)(16 * slow), *TCNT[TIMER_SYSTEM_FAST]);
+			CHECK_EQUAL((uint16_t)(1024 * slow), *TCNT[TIMER_SYSTEM_SUPERFAST]);
+		}
+		CHECK(publishes <= 28);
+	}
+	CHECK_EQUAL(28, publishes);
+	CHECK_EQUAL(195, *TCNT[TIMER_SYSTEM_SLOW]);
+	CHECK_EQUAL(3124, *TCNT[TIMER_SYSTEM_FAST]);
+	CHECK_EQUAL(3372, *TCNT[TIMER_SYSTEM_SUPERFAST]);
+}
+
+// A backlog of a step or less it publishes whole: it doesn't overshoot the host clock.
+TEST(HostTime, ABacklogOfAStepOrLessIsPublishedWhole) {
+	CHECK_EQUAL(6000u, host_time::adapter::nextPublished(1000, 6000, 7168));
+	CHECK_EQUAL(8168u, host_time::adapter::nextPublished(1000, 8168, 7168));
+}
+
+// A running clock started after the host clock time published reads 0 then: the publisher can be that far behind
+// start-up.
+TEST(HostTime, ARunningClockStartedAfterThePublishedTimeReads0) {
+	host_time::step(100000);
+	setupRunningClock(TIMER_SYSTEM_SLOW, 1024);
+	host_time::adapter::publishRunningClocks(50000);
+	CHECK_EQUAL(0, *TCNT[TIMER_SYSTEM_SLOW]);
 }

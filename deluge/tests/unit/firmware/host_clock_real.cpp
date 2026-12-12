@@ -54,8 +54,7 @@ void runningClocksStarted() {
 		while (true) {
 			const uint64_t to = now();
 			while (true) {
-				const uint64_t step = largestPublishingStep();
-				published = step != 0 && to - published > step ? published + step : to;
+				published = nextPublished(published, to, largestPublishingStep());
 				publishRunningClocks(published);
 				if (published == to) {
 					break;

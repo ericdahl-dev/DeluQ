@@ -102,6 +102,9 @@ uint64_t largestPublishingStep() {
 	}
 	return 7 * slowest;
 }
+uint64_t nextPublished(uint64_t published, uint64_t to, uint64_t step) {
+	return step != 0 && to - published > step ? published + step : to;
+}
 void resetTimers() {
 	for (RunningClock& clock : runningClocks) {
 		clock.prescale.store(0, std::memory_order_relaxed);
