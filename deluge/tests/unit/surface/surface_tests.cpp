@@ -544,6 +544,23 @@ TEST(SurfacePalette, ALaterStartSetsThePaletteWithoutReadingItAgain) {
 	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
 }
 
+// stop() ends the palette work: a reply that arrives after it (here entry 1's, stop() having come mid-read) asks for
+// nothing more, and once stop() has put the palette back, a second stop() has nothing to put back.
+TEST(SurfacePalette, AfterStopALateReplyOrASecondStopSendsNothing) {
+	Core reading;
+	reading.start();
+	reading.stop();
+	CHECK(reading.fromPushSysex(entryReply(1, 10, 20)).sysexToPush.empty());
+
+	Core core;
+	core.start();
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	CHECK_EQUAL(64, core.stop().sysexToPush.size());
+	CHECK(core.stop().sysexToPush.empty());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

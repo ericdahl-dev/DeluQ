@@ -110,9 +110,11 @@ Output Core::start() {
 
 Output Core::stop() {
 	Output out;
+	expectedEntry_ = 0; // A reply after this asks for nothing more
 	if (!paletteSet_) {
 		return out;
 	}
+	paletteSet_ = false;
 	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 		auto const& e = savedEntry_[i];
 		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
