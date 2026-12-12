@@ -1,6 +1,6 @@
 // The host's time (host_time.cpp): one host clock, which every counter the firmware can see comes from, and interrupt
-// dispatch, which calls the firmware's interrupt handlers when their timers are due. The firmware reaches it through its
-// own interfaces (the MTU2 timers' registers, RZA1/intc's R_INTC_*, setupRunningClock(),
+// dispatch, which calls the firmware's interrupt handlers when their timers are due. The firmware reaches it through
+// its own interfaces (the MTU2 timers' registers, RZA1/intc's R_INTC_*, setupRunningClock(),
 // setupTimerWithInterruptHandler(), the OS timer); this is the host's side.
 #pragma once
 #include <cstdint>
