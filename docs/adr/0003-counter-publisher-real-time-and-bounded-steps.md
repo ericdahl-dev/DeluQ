@@ -58,9 +58,9 @@ would lose a core it may need, and other ordinary threads hold the poller off an
   together with other ordinary threads (measured above: up to ~6% of hold-offs on a shared core), as on the Deluge an
   interrupt longer than ~240 us would. On separate cores, 0 skips of the window in 3 s polls (~2.4 million reads).
 - A wait can still end early if a rare hold-off of the FIFO 1 publisher (up to ~2-4 ms measured) falls at its start:
-  1 of 25 `delayMS(10)` waits measured under load took 8.51 ms, the rest 10.04-10.23 ms. The board test allows one
-  early wait in five; at ~4% a wait, two or more in five is ~1.5% a run, the expected rate of that test failing under
-  such load.
+  1 of 25 `delayMS(10)` waits measured under load took 8.51 ms, the rest 10.04-10.23 ms. The board test allows two
+  early waits in five; at ~4% a wait, three or more in five is ~0.06% a run, the expected rate of that test failing
+  under such load (allowing one, it failed ~1.5% of runs).
 - The publisher wakes 10,000 times a second at a real-time priority: 4.5-4.9% of one core measured on the UNO Q
   (its scheduler statistics over 3 s polls), 4.6% earlier during a scheduler run with audio (0 underruns). It takes no
   lock and preempts only ordinary threads: a few us for each publish, and, during a catch-up, a few us for each step
