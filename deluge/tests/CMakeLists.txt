@@ -39,20 +39,51 @@ if (TESTS_UBSAN)
     add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
     add_link_options(-fsanitize=undefined)
 endif ()
-#needs to support -m32 since the memory tests assume a 32 bit architecture
 # DELUGE_HOST_64BIT: build with the host's own 64-bit pointers, without -m32 (the start of a Mac build; the firmware
 # doesn't compile 64-bit yet).
 option(DELUGE_HOST_64BIT "Build the hosted tests with the host's 64-bit pointers, not -m32" OFF)
+
+# The host the tests are built for, decided here once for every directory below:
+#   DELUGE_HOST_IS_X86  an x86 host, 32- or 64-bit (its float maths needs SSE to round as the Deluge does).
+#   DELUGE_HOST_IS_A9   a 32-bit ARM host (armhf, e.g. the UNO Q's A53 in 32-bit mode): the Deluge's own Cortex-A9 +
+#                       NEON target, so the firmware's ARM-only code is built as on the Deluge. A 64-bit ARM host
+#                       (arm64, aarch64) is not the Deluge's A9 and takes the other path.
+#   DELUGE_HOST_M32     a 64-bit Linux host building with 32-bit pointers (-m32), as the firmware's are, which the
+#                       memory tests assume: unless DELUGE_HOST_64BIT.
+#   DELUGE_HOST_POINTER_BITS  32 or 64: the pointers the hosted tests are built with.
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i[3-6]86")
+    set(DELUGE_HOST_IS_X86 ON)
+else ()
+    set(DELUGE_HOST_IS_X86 OFF)
+endif ()
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(DELUGE_HOST_IS_A9 ON)
+else ()
+    set(DELUGE_HOST_IS_A9 OFF)
+endif ()
+if (UNIX AND NOT APPLE AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT DELUGE_HOST_64BIT)
+    set(DELUGE_HOST_M32 ON)
+else ()
+    set(DELUGE_HOST_M32 OFF)
+endif ()
+if (CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT DELUGE_HOST_M32)
+    set(DELUGE_HOST_POINTER_BITS 64)
+else ()
+    set(DELUGE_HOST_POINTER_BITS 32)
+endif ()
+message(STATUS "Deluge host: ${CMAKE_SYSTEM_PROCESSOR}, ${DELUGE_HOST_POINTER_BITS}-bit pointers, "
+    "A9 ${DELUGE_HOST_IS_A9}, x86 ${DELUGE_HOST_IS_X86}")
+
 if (UNIX AND NOT APPLE)
-    if (CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT DELUGE_HOST_64BIT)
+    if (DELUGE_HOST_M32)
         add_compile_options(-m32)
         add_link_options(-m32)
     endif ()
     # DELUGE_HOST_OPT: -Og to debug (default); -O2 to time code as the firmware ships it.
     set(DELUGE_HOST_OPT "-Og" CACHE STRING "Optimization for the hosted build")
     add_compile_options(${DELUGE_HOST_OPT} -ggdb3)
-    if (CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64)" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-        # Native 32-bit ARM host (armhf on the A53): the Deluge's own A9 + NEON target. -fpermissive: argon casts vld1q_*_x3 pointers for an old GCC.
+    if (DELUGE_HOST_IS_A9)
+        # The Deluge's own A9 + NEON target. -fpermissive: argon casts vld1q_*_x3 pointers for an old GCC.
         add_compile_options(-mcpu=cortex-a9 -mfpu=neon -mfp16-format=ieee -mfloat-abi=hard -Wno-psabi $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
         add_link_options(-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
     endif ()

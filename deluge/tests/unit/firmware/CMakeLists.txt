@@ -29,16 +29,15 @@ list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.c
 # builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
   ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
-# ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on a 32-bit ARM host as on the
-# Deluge. A 64-bit ARM host (arm64, aarch64) is not the Deluge's A9 and takes the other path.
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+# ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on the Deluge's A9 as on the
+# Deluge (DELUGE_HOST_IS_A9, ../../CMakeLists.txt). Any other host takes the other path.
+if (DELUGE_HOST_IS_A9)
   list(APPEND firmware_SOURCES ${firmware}/../dsp/fixed/osc/supersaw.cpp)
 else ()
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/live/live_pitch_shifter_play_head\\.cpp$")
 endif ()
-# On a 32-bit ARM host, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp
-# stands in.
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+# On the A9, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp stands in.
+if (DELUGE_HOST_IS_A9)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/util/chainload\\.cpp$")
   list(APPEND firmware_SOURCES ${CMAKE_CURRENT_LIST_DIR}/unbuilt_arm.cpp)
 endif ()
