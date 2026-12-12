@@ -290,6 +290,32 @@ TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterRe
 	LONGS_EQUAL(12, encoders::mod0.take());
 }
 
+// A turn asked for while the pins are partway through another, the other way, waits for that one to finish, as a
+// hand turning the knob back would: the firmware sees both, and its count, which sums what it saw until taken, is
+// their difference. The master encoder (select): 3 detents clockwise (24 steps), 6 of their 12 pin changes polled,
+// then 1 detent back (value 120): 2. The upper gold knob: 2 detents clockwise (16 steps, 8 edges), 3 changes polled,
+// then 1 back (value 120, -4 edges): 4.
+TEST(HeadlessEncoders, ATurnTheOtherWayMidTurnFollowsItAndTheFirmwareSumsThem) {
+	surface::Core core;
+	encoders::select.take();
+	turnPush2Encoder(core, 79, 24);
+	for (int i = 0; i < 6; i++) {
+		encoders::poll_encoder_pins();
+	}
+	turnPush2Encoder(core, 79, -8);
+	pollPins();
+	LONGS_EQUAL(2, encoders::select.take());
+	encoders::mod1.clearCenterHold();
+	encoders::mod1.take();
+	turnPush2Encoder(core, 71, 16);
+	for (int i = 0; i < 3; i++) {
+		encoders::poll_encoder_pins();
+	}
+	turnPush2Encoder(core, 71, -8);
+	pollPins();
+	LONGS_EQUAL(4, encoders::mod1.take());
+}
+
 // The tempo encoder changes the song's tempo, through the firmware's encoder task (interpretEncodersTask(): the pins'
 // poll, then the detents actioned), run as the scheduler runs it, every millisecond. The expected change, from the
 // firmware: interpretEncoders() hands the tempo detents to playbackHandler.tempoEncoderAction(), which takes at most one
