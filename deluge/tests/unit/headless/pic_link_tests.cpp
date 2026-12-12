@@ -165,3 +165,16 @@ TEST(PicLinkPeer, TheLatestOledFrameIsTakenFromThePicsPlug) {
 	CHECK(frame == second);
 	CHECK_FALSE(pic.takeFrame(frame));
 }
+
+// Unplugged, the item is back to nothing connected: what the firmware writes is gone at once, flushed or not, so its
+// TX buffer always has all its space, as with nothing on the Deluge's serial port.
+TEST(PicLinkPeer, UnpluggingLeavesNothingConnected) {
+	{
+		serial_ports::Plug pic(serial_ports::Item::pic);
+		PIC::setLEDOn(1);
+		CHECK_EQUAL(PIC_TX_BUFFER_SIZE - 1, uartGetTxBufferSpace(UART_ITEM_PIC));
+	}
+	CHECK_EQUAL(PIC_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_PIC));
+	PIC::setLEDOn(2);
+	CHECK_EQUAL(PIC_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_PIC));
+}
