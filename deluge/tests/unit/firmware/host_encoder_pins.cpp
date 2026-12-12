@@ -48,6 +48,8 @@ constexpr int kMostDetents = 1000;
 // so the firmware's decoders keep their starting state, both pins low (QuadratureDecoder), and every turn starts and
 // ends there. A turn is whole detents, so the firmware counts it as the Deluge counts a turn of the knob: each change
 // confirmed one change late, the black encoders' detents from their own thresholds.
+// If a profile ever calls encoders::init(), it starts the black encoders' decoders at their detent's rest instead
+// (DetentedEncoder::kRestA and kRestB, both high), and this rest must follow: the HeadlessEncoders tests would fail.
 struct Encoder {
 	/// Detents asked for and not yet begun: any thread adds, the firmware's thread takes. Turns asked for before it
 	/// takes them add up, as the firmware's own detent count does between runs of its encoder task.
