@@ -79,7 +79,8 @@ jobs:
       - name: Trim the compiler cache
         if: always() && steps.pc.outcome != 'skipped'
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -v "$PWD/deluge/build-ccache:/c" deluge-host \
+          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -e CCACHE_MAXSIZE=2G \
+            -v "$PWD/deluge/build-ccache:/c" deluge-host \
             sh -c 'ccache --evict-older-than 1d && ccache -s'
 
       - name: Save the compiler cache
