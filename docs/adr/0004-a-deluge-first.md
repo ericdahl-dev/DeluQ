@@ -26,8 +26,8 @@ Tests for "makes sense":
 - Hardware-adaptation layers (the Push surface, HDMI, the MCU shield) may differ.
 - Engine features go upstream as pull requests to SynthstromAudible/DelugeFirmware, not into our copy. `deluge/src`
   stays unmodified, and we pick features up through upstream syncs (Dex ticket bhrzyix0). One local change predates
-  this ADR: b537972, a 64-bit fix to `d_string.cpp`. Eric parked it with the 64-bit/Mac work (2026-12-12): the move
-  to v1.3.0 (bhrzyix0) drops it, it is kept as docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch, and
+  this ADR: b537972, a 64-bit fix to `d_string.cpp`. Eric parked it with the 64-bit/Mac work (2026-12-12): the next
+  upstream sync (bhrzyix0) drops it, it is kept as docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch, and
   whether it goes upstream or is re-applied is decided when the Mac build (hwmrvprl) resumes.
 
 Decisions under the rule:
@@ -38,11 +38,12 @@ Decisions under the rule:
 - **CPU.** The port keeps the Deluge limits on voices and CPU by default. A host setting can lift them. It is off by
   default, so songs behave as on a Deluge.
 - **HDMI.** Stage 3, a big-screen editor (Dex ticket dfz2pbc5), is allowed as an additive extra.
-- **Upstream line.** `deluge/src` tracks the latest stable DelugeFirmware release, not nightly main. It starts with
-  tag v1.3.0 (2026-11-04). Our current snapshot is main fd74086: 216 commits past v1.3.0 and missing 59 fixes from
-  the release branch. Dex ticket bhrzyix0 moves it to v1.3.0. Later stable releases are picked up as they ship.
-  Upstream pull requests still go against main. So a feature we upstream reaches the port when a stable release
-  that holds it ships, not when the pull request merges.
+- **Upstream line.** `deluge/src` tracks nightly DelugeFirmware `main` (the 1.4 nightly), the fullest community
+  firmware (Eric, 2026-12-12). He first chose the v1.3.0 stable release, then reversed it the same day: features
+  count for more than matching released Deluges, since he has no Deluge to stay compatible with. The current
+  snapshot is main fd74086. Dex ticket bhrzyix0 syncs to the newest main, and later syncs repeat it. Each sync
+  records the upstream SHA and runs the five suites on the board. Upstream pull requests go against main, so a feature
+  we upstream reaches the port at the next sync after it merges.
 - **Reference for "a Deluge".** Eric has no Deluge. So compatibility is checked against upstream's own test songs and
   the factory SD card content, loaded and played on the UNO Q build.
 
