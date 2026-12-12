@@ -28,6 +28,8 @@
 #include <cstdlib>
 #include <climits>
 #include <ctime>
+#include <pthread.h>
+#include <sched.h>
 #include "definitions.h"
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
@@ -59,9 +61,9 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
 }
 
-// Start-up starts the running clocks' publisher (host_clock_real.cpp), at SCHED_FIFO 1 where the host allows it (ADR
-// 0003): this says which it got, and says so plainly if it's an ordinary thread, on which delayMS() may end early.
-TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
+namespace {
+// Boots, and waits up to 100 ms for the publisher to start: start-up starts it, and it sets its priority itself.
+host_time::PublisherStats startedPublisher() {
 	bootOnce();
 	host_time::PublisherStats stats = host_time::publisherStats();
 	for (int tries = 0; !stats.started && tries < 100; tries++) {
@@ -69,6 +71,14 @@ TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
 		nanosleep(&oneMillisecond, nullptr);
 		stats = host_time::publisherStats();
 	}
+	return stats;
+}
+} // namespace
+
+// Start-up starts the running clocks' publisher (host_clock_real.cpp), at SCHED_FIFO 1 where the host allows it (ADR
+// 0003): this says which it got, and says so plainly if it's an ordinary thread, on which delayMS() may end early.
+TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
+	const host_time::PublisherStats stats = startedPublisher();
 	CHECK(stats.started);
 	printf("counter publisher real-time (SCHED_FIFO 1): %s\n", stats.realtime ? "yes" : "no");
 	if (!stats.realtime) {
@@ -88,9 +98,25 @@ struct SlowCounterPoll {
 	int skips = 0;       // qualifying reads 8 or more counts on from the one before
 	int widest = 0;      // the most a qualifying read moved
 	int unfiltered = 0;  // reads 8 or more counts on, qualifying or not
+	int afterHoldOffs = 0;      // first reads after a holder's hold-off (holdOffs, if given)
+	int skipsAfterHoldOffs = 0; // of those, reads 8 or more counts on
 	uint64_t catchUps = 0; // the publisher's catch-ups meanwhile
 };
-SlowCounterPoll pollTheSlowCounter(double seconds) {
+// The time the publisher has run on a CPU, from the kernel's scheduler statistics (/proc/self/task/<tid>/schedstat).
+double publisherRunNanoseconds() {
+	char path[64];
+	snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", host_time::publisherStats().thread);
+	FILE* file = fopen(path, "r");
+	unsigned long long ran = 0;
+	if (file != nullptr) {
+		if (fscanf(file, "%llu", &ran) != 1) {
+			ran = 0;
+		}
+		fclose(file);
+	}
+	return (double)ran;
+}
+SlowCounterPoll pollTheSlowCounter(double seconds, std::atomic<int> const* holdOffs = nullptr) {
 	auto microseconds = [] {
 		timespec at{};
 		clock_gettime(CLOCK_MONOTONIC, &at);
@@ -98,8 +124,10 @@ SlowCounterPoll pollTheSlowCounter(double seconds) {
 	};
 	SlowCounterPoll poll;
 	const uint64_t catchUpsBefore = host_time::publisherStats().catchUps;
+	const double runBefore = publisherRunNanoseconds();
 	const double end = microseconds() + seconds * 1e6;
 	double before = microseconds();
+	int lastHeld = holdOffs != nullptr ? holdOffs->load() : 0;
 	uint16_t last = *TCNT[TIMER_SYSTEM_SLOW];
 	for (double at = before; at < end;) {
 		const double lastBefore = before;
@@ -109,6 +137,12 @@ SlowCounterPoll pollTheSlowCounter(double seconds) {
 		const int moved = (uint16_t)(count - last);
 		poll.reads++;
 		poll.unfiltered += moved >= 8 ? 1 : 0;
+		const int held = holdOffs != nullptr ? holdOffs->load() : 0;
+		if (held != lastHeld) {
+			poll.afterHoldOffs++;
+			poll.skipsAfterHoldOffs += moved >= 8 ? 1 : 0;
+			lastHeld = held;
+		}
 		if (at - lastBefore <= 5) {
 			poll.qualifying++;
 			if (moved >= 8) {
@@ -118,11 +152,15 @@ SlowCounterPoll pollTheSlowCounter(double seconds) {
 		}
 		last = count;
 	}
-	poll.catchUps = host_time::publisherStats().catchUps - catchUpsBefore;
+	const host_time::PublisherStats stats = host_time::publisherStats();
+	poll.catchUps = stats.catchUps - catchUpsBefore;
+	const double publisherCpu = (publisherRunNanoseconds() - runBefore) / (seconds * 1e9) * 100;
 	printf("in %.0f s: %ld reads, %ld qualifying; the publisher caught up %llu times; skips of delayMS()'s window %d, at "
-	       "most %d counts; unfiltered moves of 8+ %d\n",
+	       "most %d counts; unfiltered moves of 8+ %d; first reads after a holder's hold-off %d, of them moves of 8+ %d; "
+	       "publisher %.2f%% of a core, real-time %s, longest step %.0f us, spun catch-ups %llu (all runs)\n",
 	       seconds, poll.reads, poll.qualifying, (unsigned long long)poll.catchUps, poll.skips, poll.widest,
-	       poll.unfiltered);
+	       poll.unfiltered, poll.afterHoldOffs, poll.skipsAfterHoldOffs, publisherCpu, stats.realtime ? "yes" : "NO",
+	       stats.longestStepMicroseconds, (unsigned long long)stats.spunCatchUps);
 	return poll;
 }
 } // namespace
@@ -132,6 +170,53 @@ TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
 	const SlowCounterPoll poll = pollTheSlowCounter(3);
 	CHECK(poll.qualifying >= 100000); // it measured something
 	CHECK_EQUAL(0, poll.skips);
+}
+
+// The same on the publisher's own core after a hold-off, as the firmware's thread, an ordinary one, can be there: the
+// publisher, at a real-time priority, preempts it whenever it runs, so between its catch-up steps it must let the
+// poller run, else the poller, held off for the whole catch-up, sees one move of 8 or more counts, the skip the steps
+// are there to prevent. A thread at SCHED_FIFO 2 on that core (as anything above the publisher can be) holds both off
+// for 2 ms every 20 ms, 150 times. The poller's first read after each is 8 or more counts on at most 1 time in 5:
+// measured on the shared UNO Q, ~45% with the publisher spinning between steps, ~27% sleeping 10 us, 0-6% sleeping
+// 30 us. The rest are other ordinary threads on the core holding the poller off past a step, which the publisher
+// can't help, as are the unfiltered moves, printed, not checked.
+TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff) {
+	const pid_t publisher = startedPublisher().thread;
+	CHECK(publisher != 0);
+	cpu_set_t all;
+	CHECK_EQUAL(0, sched_getaffinity(0, sizeof all, &all));
+	cpu_set_t one;
+	CPU_ZERO(&one);
+	CPU_SET(3, &one);
+	CHECK_EQUAL(0, sched_setaffinity(0, sizeof one, &one));
+	CHECK_EQUAL(0, sched_setaffinity(publisher, sizeof one, &one));
+	std::atomic<bool> holding{true};
+	std::atomic<int> holdOffs{0};
+	std::atomic<bool> holderRealtime{false};
+	std::thread holder([&] {
+		sched_setaffinity(0, sizeof one, &one);
+		const sched_param above{.sched_priority = 2};
+		holderRealtime = pthread_setschedparam(pthread_self(), SCHED_FIFO, &above) == 0;
+		const timespec eighteenMilliseconds{.tv_sec = 0, .tv_nsec = 18000000};
+		while (holding) {
+			timespec from{};
+			timespec at{};
+			clock_gettime(CLOCK_MONOTONIC, &from);
+			do {
+				clock_gettime(CLOCK_MONOTONIC, &at);
+			} while ((at.tv_sec - from.tv_sec) * 1000000000L + (at.tv_nsec - from.tv_nsec) < 2000000);
+			holdOffs++;
+			nanosleep(&eighteenMilliseconds, nullptr);
+		}
+	});
+	const SlowCounterPoll poll = pollTheSlowCounter(3, &holdOffs);
+	holding = false;
+	holder.join();
+	sched_setaffinity(publisher, sizeof all, &all);
+	sched_setaffinity(0, sizeof all, &all);
+	CHECK(holderRealtime);
+	CHECK(poll.afterHoldOffs >= 100);
+	CHECK(poll.skipsAfterHoldOffs * 5 <= poll.afterHoldOffs);
 }
 
 // delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it
