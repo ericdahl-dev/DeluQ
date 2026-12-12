@@ -1,4 +1,5 @@
 #include "surface_core.h"
+#include "pic_protocol.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -6,18 +7,19 @@
 namespace surface {
 
 namespace {
+// The PIC link's framing (pic_protocol.h)
+using pic_protocol::kNextPadOff;
+using pic_protocol::kSetColourForTwoColumns;
+using pic_protocol::kSetLedOff;
+using pic_protocol::kSetLedOn;
+using pic_protocol::messageLength;
+
 constexpr uint8_t kNoteOff = 0x80;
 constexpr uint8_t kNoteOn = 0x90;
-constexpr uint8_t kNextPadOff = 252; ///< PIC: the next pad or button byte is a release (pic.h NEXT_PAD_OFF)
 constexpr uint8_t kControlChange = 0xB0;
 constexpr int kDelugeRows = 8;
 constexpr uint8_t kNotPressed = 0xFF; ///< Not a pad byte (those are below 144)
 constexpr int kMainGridColumns = 16;
-/// PIC messages from the firmware (pic.h)
-constexpr uint8_t kSetColourForTwoColumns = 1; ///< + the column pair (0-7 main grid, 8 sidebar), then 16 R G B
-constexpr size_t kTwoColumnsLength = 1 + 2 * kDelugeRows * 3;
-constexpr uint8_t kSetLedOff = 152; ///< + LED index (x + 9 * y)
-constexpr uint8_t kSetLedOn = 188;  ///< + LED index
 constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
 constexpr int kLeds = kLedColumns * 4;
 /// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
@@ -32,40 +34,6 @@ std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 	bytes.insert(bytes.end(), idAndArguments);
 	bytes.push_back(kEndOfSysex);
 	return bytes;
-}
-
-/// The whole length of the PIC message that starts with this byte, its arguments included: the firmware's sends in
-/// pic.h (PIC::Message) and their callers. A byte that's a message alone, or isn't one, is 1.
-size_t messageLength(uint8_t first) {
-	if (first >= kSetColourForTwoColumns && first < kSetColourForTwoColumns + 9) {
-		return kTwoColumnsLength; // SET_COLOUR_FOR_TWO_COLUMNS + pair, 16 colors
-	}
-	switch (first) {
-	case 18:  // SET_DEBOUNCE_TIME, ms
-	case 19:  // SET_REFRESH_TIME, ms
-	case 23:  // SET_FLASH_LENGTH, ms
-	case 225: // SET_UART_SPEED, divider
-	case 243: // SET_DIMMER_INTERVAL, interval
-	case 244: // SET_MIN_INTERRUPT_INTERVAL, ms
-		return 2;
-	case 20:  // SET_GOLD_KNOB_0_INDICATORS, kNumGoldKnobIndicatorLEDs (4) brightnesses
-	case 21:  // SET_GOLD_KNOB_1_INDICATORS
-	case 224: // UPDATE_SEVEN_SEGMENT_DISPLAY, kNumericDisplayLength (4) digits
-		return 5;
-	case 241: // SET_SCROLL_UP, kDisplayWidth + kSideBarWidth (18) colors
-	case 242: // SET_SCROLL_DOWN
-		return 1 + 18 * 3;
-	default:
-		break;
-	}
-	if (first >= 228 && first < 228 + kDelugeRows) {
-		return 4; // SET_SCROLL_ROW + row, one color
-	}
-	// Alone: SET_FLASH_COLOR + index (10-17), RESEND_BUTTON_STATES (22), SET_PAD_FLASHING + pad (24-151), SET_LED_OFF /
-	// SET_LED_ON + LED (152-223), the horizontal scrolls (236-239), DONE_SENDING_ROWS (240),
-	// REQUEST_FIRMWARE_VERSION (245), ENABLE_OLED (247), SELECT_OLED / DESELECT_OLED (248, 249), SET_DC_LOW / HIGH
-	// (250, 251).
-	return 1;
 }
 
 /// The PIC's byte for a front-panel button (the firmware's button::fromCartesian(), hid/button.h).
