@@ -145,6 +145,13 @@ TEST(SurfaceSidebar, SceneButtonsPressTheAuditionColumnAndUpperButtonsTheMuteCol
 	CHECK(core.fromPush({0xB0, 104, 127}).toFirmware == Bytes{53});
 }
 
+// Buttons release with value 0; the firmware's release is NEXT_PAD_OFF (252) then the pad's byte (deluge.cpp).
+TEST(SurfaceSidebar, ReleasingASidebarButtonReleasesItsPad) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 41, 0}).toFirmware == (Bytes{252, 125}));
+	CHECK(core.fromPush({0xB0, 104, 0}).toFirmware == (Bytes{252, 53}));
+}
+
 TEST_GROUP(SurfaceButtons){};
 
 // Push 2 doc, MIDI Implementation Chart: CC 85 is the "play button"; Buttons: press value 127, release 0.

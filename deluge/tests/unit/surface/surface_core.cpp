@@ -46,12 +46,18 @@ Output Core::fromPush(MidiMessage message) {
 		}
 		out.toFirmware.push_back(padByte(windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns));
 	}
-	else if (type == kControlChange && message.data2 != 0 && message.data1 >= mapping::kFirstSceneCC
+	else if (type == kControlChange && message.data1 >= mapping::kFirstSceneCC
 	         && message.data1 < mapping::kFirstSceneCC + kDelugeRows) {
+		if (message.data2 == 0) {
+			out.toFirmware.push_back(kNextPadOff);
+		}
 		out.toFirmware.push_back(padByte(kAuditionColumn, message.data1 - mapping::kFirstSceneCC));
 	}
-	else if (type == kControlChange && message.data2 != 0 && message.data1 >= mapping::kFirstUpperRowCC
+	else if (type == kControlChange && message.data1 >= mapping::kFirstUpperRowCC
 	         && message.data1 < mapping::kFirstUpperRowCC + kDelugeRows) {
+		if (message.data2 == 0) {
+			out.toFirmware.push_back(kNextPadOff);
+		}
 		out.toFirmware.push_back(padByte(kMuteColumn, mapping::kFirstUpperRowCC + kDelugeRows - 1 - message.data1));
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
