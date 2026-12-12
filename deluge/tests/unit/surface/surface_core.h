@@ -61,6 +61,8 @@ private:
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
 	/// scene buttons.
 	MidiMessage sidebarColorMessage(int x, int y) const;
+	/// Sets entries 1-63 to the Deluge colors, keeping the white values read, then reapplies the palette.
+	void setDelugePalette(Output& out);
 
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	uint8_t pressedPadByte_[64]; ///< The PIC byte each held Push 2 pad (note - 36) pressed, or none
@@ -70,6 +72,7 @@ private:
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
 	int encoderSteps_[6]{};        ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none
+	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 };
 

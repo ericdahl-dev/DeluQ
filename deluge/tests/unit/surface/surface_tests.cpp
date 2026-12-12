@@ -526,6 +526,24 @@ TEST(SurfacePalette, AReplyIsTakenOnlyForTheEntryAskedFor) {
 	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
 }
 
+// The Push 2 opened again without a power cycle still holds the Deluge colors, so reading it again would save those as
+// the entries to put back. Once all 63 entries are read, a later start() reads nothing: it sets the 63 entries and
+// reapplies at once (64 messages, no Get), and stop() still puts back the first values read (entry i read as i).
+TEST(SurfacePalette, ALaterStartSetsThePaletteWithoutReadingItAgain) {
+	Core core;
+	core.start();
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, i, i));
+	}
+	auto again = core.start();
+	CHECK_EQUAL(64, again.sysexToPush.size());
+	CHECK((again.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x55, 0, 1, 0})));
+	CHECK((again.sysexToPush[63] == sysex({0x05})));
+	auto out = core.stop();
+	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));
+	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

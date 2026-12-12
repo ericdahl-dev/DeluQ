@@ -93,8 +93,13 @@ Core::Core() {
 
 Output Core::start() {
 	Output out;
-	expectedEntry_ = mapping::kFirstDelugeEntry;
-	out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
+	if (paletteRead_) {
+		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
+	}
+	else {
+		expectedEntry_ = mapping::kFirstDelugeEntry;
+		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
+	}
 	for (int x = kMuteColumn; x <= kAuditionColumn; x++) {
 		for (int y = 0; y < kDelugeRows; y++) {
 			out.toPush.push_back(sidebarColorMessage(x, y));
@@ -130,16 +135,21 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 			return out;
 		}
 		expectedEntry_ = 0;
-		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
-			auto const c = mapping::delugeEntryColor(i);
-			out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, uint8_t(c.r & 0x7F), uint8_t(c.r >> 7),
-			                                 uint8_t(c.g & 0x7F), uint8_t(c.g >> 7), uint8_t(c.b & 0x7F),
-			                                 uint8_t(c.b >> 7), savedEntry_[i][6], savedEntry_[i][7]}));
-		}
-		out.sysexToPush.push_back(sysex({kReapplyPalette}));
-		paletteSet_ = true;
+		paletteRead_ = true;
+		setDelugePalette(out);
 	}
 	return out;
+}
+
+void Core::setDelugePalette(Output& out) {
+	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
+		auto const c = mapping::delugeEntryColor(i);
+		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, uint8_t(c.r & 0x7F), uint8_t(c.r >> 7),
+		                                 uint8_t(c.g & 0x7F), uint8_t(c.g >> 7), uint8_t(c.b & 0x7F), uint8_t(c.b >> 7),
+		                                 savedEntry_[i][6], savedEntry_[i][7]}));
+	}
+	out.sysexToPush.push_back(sysex({kReapplyPalette}));
+	paletteSet_ = true;
 }
 
 Output Core::fromPush(MidiMessage message) {
