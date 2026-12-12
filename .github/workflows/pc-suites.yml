@@ -52,7 +52,8 @@ jobs:
         run: |
           mkdir -p deluge/build-deps
           docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -w /src deluge-host sh scripts/pc-suites.sh
+            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
+            sh scripts/pc-suites.sh
 
       - name: Results to the job summary
         if: always()
