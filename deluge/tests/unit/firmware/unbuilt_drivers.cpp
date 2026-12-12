@@ -62,9 +62,11 @@ int oledWaitingForMessage = OLED_MESSAGE_NONE;
 
 // The serial ports: the PIC's, which drives the pads and LEDs, MIDI's and the debug one (drivers/uart/uart.c,
 // RZA1/uart/sio_char.c).
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
 uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
 	unbuiltFirmware();
 }
+#endif
 int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
 #if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no serial ports: nothing is left waiting to send
 	return 0;
@@ -78,9 +80,11 @@ int32_t uartGetTxBufferSpace(int32_t item) {
 	// The two buffers are the same size, for now.
 	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
 }
+#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
 void uartFlushIfNotSending(int32_t /*item*/) {
 	unbuiltFirmware();
 }
+#endif
 void uartPrint(char const* /*output*/) {
 	unbuiltFirmware();
 }

@@ -14,6 +14,7 @@
 #include "playback/mode/session.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
+#include "task_scheduler/task_scheduler.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
@@ -22,8 +23,10 @@
 // deluge.cpp's, which it doesn't declare in a header.
 void setupBlankSong();
 void setupStartupSong();
+void registerTasks();
 extern bool sdRoutineLock;
 extern "C" void init_crc_table();
+extern TaskManager taskManager;
 
 namespace host_main {
 void boot() {
@@ -53,5 +56,16 @@ void boot() {
 
 	uiTimerManager.setTimer(TimerName::GRAPHICS_ROUTINE, 50);
 	sdRoutineLock = false; // Allow SD routine to start happening
+}
+
+// deluge_main() registers the tasks and starts the scheduler, which never returns; the host runs it for a while, with
+// the scheduler's own end time for testing (TaskManager::start(duration)), and registers the tasks only the first time.
+void run(double seconds) {
+	static bool registered = false;
+	if (!registered) {
+		registerTasks();
+		registered = true;
+	}
+	taskManager.start(Time(seconds));
 }
 } // namespace host_main
