@@ -281,7 +281,8 @@ static bool delayMSWaitsPass(const double (&ms)[5]) {
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
 // (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it. Five waits: none
 // runs on for a wrap of the slow counter (2 s), and at most two, which the shared board held off at their start, end
-// early. Under the shared board's load about 1 wait in 25 ends early (ADR 0003), so this fails about 0.06% of runs.
+// early. Under the shared board's load about 1 wait in 25 ends early (ADR 0003), so this fails about 0.06% of runs,
+// assuming independent waits.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	bootOnce();
 	double ms[5];
@@ -297,7 +298,8 @@ TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	CHECK(delayMSWaitsPass(ms));
 }
 
-// Waits measured on the board (ADR 0003): 8.51 and 9.79 ms early, the rest 10.04-10.23 ms.
+// Waits measured on the board (ADR 0003): 8.51 ms early (FIFO 1 publisher), the rest 10.04-10.23 ms; 9.79 ms early
+// (ordinary publisher, ADR 0003 Context).
 TEST(HeadlessTime, DelayMSAllowsTwoEarlyWaits) {
 	const double ms[5] = {10.04, 8.51, 10.23, 9.79, 10.12};
 	CHECK(delayMSWaitsPass(ms));
@@ -310,6 +312,16 @@ TEST(HeadlessTime, DelayMSFailsThreeEarlyWaits) {
 
 TEST(HeadlessTime, DelayMSFailsAWaitOver40ms) {
 	const double ms[5] = {10.04, 10.12, 40.5, 10.23, 10.10};
+	CHECK_FALSE(delayMSWaitsPass(ms));
+}
+
+TEST(HeadlessTime, DelayMSPassesAtItsBoundaries) {
+	const double ms[5] = {9.8, 9.8, 9.79, 9.79, 40.0};
+	CHECK(delayMSWaitsPass(ms));
+}
+
+TEST(HeadlessTime, DelayMSFailsJustOver40ms) {
+	const double ms[5] = {10.04, 10.12, 40.001, 10.23, 10.10};
 	CHECK_FALSE(delayMSWaitsPass(ms));
 }
 
