@@ -137,6 +137,28 @@ TEST(PicLinkPeer, BytesWrittenOverBeforeTheyAreDrainedAreCountedLost) {
 	CHECK_EQUAL(152 + 1099 % 36, sent[1022]);
 }
 
+// The TX tap counts bytes since start-up in 32 bits, so the count wraps in a long run (2^31 bytes is under 8 days of
+// MIDI at 31250 baud, 3125 bytes a second). A far end that keeps up loses nothing as the count passes 2^31 and 2^32.
+TEST(PicLinkPeer, AFarEndThatKeepsUpLosesNothingAsTheByteCountPasses2To31And2To32) {
+	for (uint32_t const start : {0x80000000u - 600, 0u - 600}) {
+		serial_ports::startPositionsAt(serial_ports::Item::midi, start);
+		serial_ports::Plug midi(serial_ports::Item::midi);
+		for (int round = 0; round < 4; round++) {
+			for (int i = 0; i < 300; i++) {
+				bufferMIDIUart(static_cast<uint8_t>(round * 300 + i));
+			}
+			uartFlushIfNotSending(UART_ITEM_MIDI);
+			std::array<uint8_t, 512> sent{};
+			auto moved = midi.exchange({}, sent);
+			CHECK_EQUAL(0u, moved.lost);
+			CHECK_EQUAL(300u, moved.drained);
+			CHECK_EQUAL(static_cast<uint8_t>(round * 300), sent[0]);
+			CHECK_EQUAL(static_cast<uint8_t>(round * 300 + 299), sent[299]);
+			CHECK_EQUAL(MIDI_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_MIDI));
+		}
+	}
+}
+
 // The OLED's frames (128x48, 768 bytes as the firmware queues them, enqueueOLEDFrame()) are taken from the PIC's
 // plug, the latest since the last take. Each is copied as it's queued, so the firmware's frame queue stays empty and it
 // never starts the OLED's select and deselect over the PIC link (oled.cpp sendMainImage(): a frame is queued only when

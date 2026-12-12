@@ -127,10 +127,10 @@ public:
 			}
 		}
 		flushed_ += newBytes;
-		if (flushed_ - drained_.load(std::memory_order_acquire) > mask) {
-			// The far end hasn't drained, and the firmware wrote over what it hadn't: what's left is the last mask bytes.
-			floor_.store(flushed_ - mask, std::memory_order_release);
-		}
+		// Only the last mask bytes are still in the ring: anything before was written over, drained or not. Stored on
+		// every flush, so the floor is never more than a ring behind and ahead() (which compares within 2^31) holds
+		// however far the 32-bit counts have wrapped.
+		floor_.store(flushed_ - mask, std::memory_order_release);
 		published_.store(flushed_, std::memory_order_release);
 	}
 
@@ -179,6 +179,16 @@ public:
 	}
 	void unplug() { plugged_.store(false, std::memory_order_release); }
 	bool plugged() const { return plugged_.load(std::memory_order_acquire); }
+
+	/// Tests only, unplugged: as if bytesSent bytes had been flushed and drained.
+	void startPositionsAt(uint32_t bytesSent) {
+		uint32_t const mask = txSize(item_) - 1;
+		uartItems[item_].txBufferWritePos = bytesSent & mask;
+		uartItems[item_].txBufferReadPos = bytesSent & mask;
+		flushed_ = bytesSent;
+		published_.store(bytesSent, std::memory_order_release);
+		drained_.store(bytesSent, std::memory_order_release);
+	}
 
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
 		Moved moved{};
@@ -308,6 +318,14 @@ Moved Plug::exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fro
 }
 bool Plug::takeFrame(OledFrame& frame) {
 	return item_ == Item::pic && oledFrames.take(frame);
+}
+
+void startPositionsAt(Item item, uint32_t bytesSent) {
+	if (port(item).plugged()) {
+		std::fputs("startPositionsAt() needs the serial port item unplugged\n", stderr);
+		std::abort();
+	}
+	port(item).startPositionsAt(bytesSent);
 }
 
 } // namespace serial_ports

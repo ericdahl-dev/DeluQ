@@ -52,4 +52,9 @@ private:
 	Item item_;
 };
 
+/// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
+/// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of
+/// lost bytes is left as it is.
+void startPositionsAt(Item item, uint32_t bytesSent);
+
 } // namespace serial_ports
