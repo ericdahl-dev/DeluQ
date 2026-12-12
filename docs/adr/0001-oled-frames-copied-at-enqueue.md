@@ -22,8 +22,15 @@ The surface core no longer answers 248 or 249.
 
 ## Consequences
 
-- Nothing on the PIC link ever answers 248 or 249. A stray one would be read as an acknowledgement (deluge.cpp compares
-  each byte with `oledWaitingForMessage`), so no adapter may send them.
+- Nothing on the PIC link ever answers 248 or 249: no select is ever awaited, so there's nothing to answer. While
+  `oledWaitingForMessage` is OLED_MESSAGE_NONE (256, which no byte equals) a stray 248 is not taken as an
+  acknowledgement; but an adapter that echoed them unasked would have its echo taken as one if a select ever were
+  awaited, so no adapter sends them.
+- `OLED::freezeWithError()` (hid/display/oled.cpp) still selects the OLED its own way: it sends 248, then waits up to
+  50 ms of the slow timer (`TCNT[TIMER_SYSTEM_SLOW]`) for the answer and for the frame's DMA, then waits for the
+  select knob. That path predates this decision and is not routed through the module. On the host it hangs: nothing
+  presses the select knob, and until host time (peuaufx3) the slow timer stands still, so its 50 ms waits never end
+  either.
 - `uartGetTxBufferSpace()` is the firmware's formula without its wait for the OLED's select.
 - `oledRoutine()` and `oledAcknowledgementReceived()` do nothing on the host; the firmware's OLED select code
   (oled_low_level.c) is not built and not exercised by these tests.
