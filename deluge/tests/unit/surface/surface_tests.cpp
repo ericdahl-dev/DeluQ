@@ -488,6 +488,25 @@ TEST(SurfacePalette, ShutdownBeforeThePaletteWasSetLeavesItAlone) {
 	CHECK(core.stop().sysexToPush.empty());
 }
 
+// The white value's high bit is carried both ways: entry 1 is read with w 200, 48 1 (200 - 128 = 72 = 0x48, high bit
+// 1), and both its Set (color (0, 0, 85), b 55 00) and its restore keep 48 01. The 63 Sets go out for entries 1 to 63
+// in order: the index is the byte after the command ID (header 6 bytes, ID at 6, index at 7).
+TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
+	Core core;
+	core.start();
+	core.fromPushSysex(sysex({0x04, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1}));
+	for (uint8_t i = 2; i < 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	auto out = core.fromPushSysex(entryReply(63, 10, 63));
+	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x55, 0, 0x48, 1})));
+	for (int k = 0; k < 63; k++) {
+		CHECK_EQUAL(0x03, out.sysexToPush[k][6]);
+		CHECK_EQUAL(k + 1, out.sysexToPush[k][7]);
+	}
+	CHECK((core.stop().sysexToPush[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
