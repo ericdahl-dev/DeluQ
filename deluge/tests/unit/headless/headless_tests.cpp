@@ -237,46 +237,57 @@ TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
 }
 
 // MIDI Implementation Chart: CC 71 is track encoder 1, which turns the Deluge's upper gold knob (mod 1), 8 steps a
-// detent. A gold knob has no detents: the firmware counts each pin change, 4 a detent (ContinuousEncoder), each
-// confirmed one change late (encoder_quadrature.h), so a turn's last change is counted when the next turn the same way
-// begins. After a 1-detent turn each way, whose changes are taken, 2 detents (16 steps) clockwise are 8 edges, and 2
-// counterclockwise (value 112) are -8. The knob is first let go of any hold at a parameter's center, which would
-// spend an edge.
+// detent. A gold knob has no detents: the firmware counts each pin change, 4 a detent (ContinuousEncoder). 2 detents
+// (16 steps) clockwise are 8 edges, and 2 counterclockwise (value 112) are -8. The knob is first let go of any hold at
+// a parameter's center, which would spend an edge.
 TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEitherWay) {
 	surface::Core core;
 	encoders::mod1.clearCenterHold();
-	turnPush2Encoder(core, 71, 8);
-	pollPins();
 	encoders::mod1.take();
 	turnPush2Encoder(core, 71, 16);
 	pollPins();
-	CHECK_EQUAL(8, encoders::mod1.take());
-	turnPush2Encoder(core, 71, -8);
-	pollPins();
-	encoders::mod1.take();
+	LONGS_EQUAL(8, encoders::mod1.take());
 	turnPush2Encoder(core, 71, -16);
 	pollPins();
-	CHECK_EQUAL(-8, encoders::mod1.take());
+	LONGS_EQUAL(-8, encoders::mod1.take());
 }
 
 // MIDI Implementation Chart: CC 72 is track encoder 2, which turns the Deluge's lower gold knob (mod 0), 8 steps a
-// detent, counted as the upper one is: after a 1-detent turn each way, 3 detents (24 steps) clockwise are 12 edges, and
-// 1 counterclockwise (value 120) is -4.
+// detent, counted as the upper one is: 3 detents (24 steps) clockwise are 12 edges, and 1 counterclockwise (value
+// 120) is -4.
 TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEitherWay) {
 	surface::Core core;
 	encoders::mod0.clearCenterHold();
-	turnPush2Encoder(core, 72, 8);
-	pollPins();
 	encoders::mod0.take();
 	turnPush2Encoder(core, 72, 24);
 	pollPins();
-	CHECK_EQUAL(12, encoders::mod0.take());
+	LONGS_EQUAL(12, encoders::mod0.take());
 	turnPush2Encoder(core, 72, -8);
 	pollPins();
+	LONGS_EQUAL(-4, encoders::mod0.take());
+}
+
+// Story 16: each turn reaches the Deluge as a matching number of detents. A Push 2 turn arrives whole, so a gold knob
+// counts every one of its edges at once, 4 a detent, with no later turn to confirm the last: the lower gold knob's
+// first turn, 2 detents (16 steps) clockwise, is 8 edges; 1 detent back (value 120) is -4, 2 more (value 112) -8, and
+// 3 clockwise again (24 steps) 12. (CppUTest runs a file's tests last first, so this is the knob's first turn.)
+// LONGS_EQUAL, not CHECK_EQUAL: CHECK_EQUAL evaluates a failing actual again to print it, and take() is 0 by then.
+TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterReversing) {
+	surface::Core core;
+	encoders::mod0.clearCenterHold();
 	encoders::mod0.take();
+	turnPush2Encoder(core, 72, 16);
+	pollPins();
+	LONGS_EQUAL(8, encoders::mod0.take());
 	turnPush2Encoder(core, 72, -8);
 	pollPins();
-	CHECK_EQUAL(-4, encoders::mod0.take());
+	LONGS_EQUAL(-4, encoders::mod0.take());
+	turnPush2Encoder(core, 72, -16);
+	pollPins();
+	LONGS_EQUAL(-8, encoders::mod0.take());
+	turnPush2Encoder(core, 72, 24);
+	pollPins();
+	LONGS_EQUAL(12, encoders::mod0.take());
 }
 
 // The tempo encoder changes the song's tempo, through the firmware's encoder task (interpretEncodersTask(): the pins'

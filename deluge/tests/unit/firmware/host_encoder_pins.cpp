@@ -9,28 +9,37 @@ namespace host_encoder_pins {
 namespace {
 using surface::DelugeEncoder;
 
-// Each encoder's pins, on port 1, as hid/encoders.cpp's kEncoderIrqMap has them (A is its irqPin, B its compPin), and
-// whether the firmware inverts the direction it decodes.
+// Each encoder's pins, on port 1, as hid/encoders.cpp's kEncoderIrqMap has them (A is its irqPin, B its compPin),
+// whether the firmware inverts the direction it decodes, and whether it's a gold knob (ContinuousEncoder, every edge
+// counted) rather than a black, detented one.
 struct EncoderPins {
 	DelugeEncoder encoder;
 	uint8_t a;
 	uint8_t b;
 	bool invert;
+	bool gold;
 };
 constexpr uint8_t kPort = 1;
 constexpr EncoderPins kPins[] = {
-    {DelugeEncoder::SCROLL_Y, 8, 10, false},
-    {DelugeEncoder::SCROLL_X, 11, 12, false},
-    {DelugeEncoder::TEMPO, 6, 7, true},
-    {DelugeEncoder::SELECT, 3, 2, true},
-    {DelugeEncoder::MOD_1, 5, 4, false},
-    {DelugeEncoder::MOD_0, 0, 15, false},
+    {DelugeEncoder::SCROLL_Y, 8, 10, false, false},
+    {DelugeEncoder::SCROLL_X, 11, 12, false, false},
+    {DelugeEncoder::TEMPO, 6, 7, true, false},
+    {DelugeEncoder::SELECT, 3, 2, true, false},
+    {DelugeEncoder::MOD_1, 5, 4, false, true},
+    {DelugeEncoder::MOD_0, 0, 15, false, true},
 };
 
 // The A/B levels round one cycle, bits AB, in the order the firmware decodes as positive (encoder_quadrature.h:
 // 00 -> 01 -> 11 -> 10 -> 00). Four pin changes make a detent.
 constexpr uint8_t kCycle[4] = {0b00, 0b01, 0b11, 0b10};
 constexpr int kChangesPerDetent = 4;
+// A gold knob counts every edge, but the firmware confirms each one change late (encoder_quadrature.h), so a turn's
+// last edge would wait for the knob's next turn the same way, and a turn the other way would retrace it instead: a
+// first turn of N detents would be 4N - 1 edges, a reversal 4N - 2. After its last change, a gold knob's turn goes one
+// change on past rest, which confirms that edge, and back, which the decoder takes as a bounce (one pin back where it
+// was confirmed): every turn is then 4N edges, and leaves the decoder at rest with nothing pending. The black encoders'
+// detent thresholds (DetentedEncoder: 3, 4, then 2 after a reversal) already count the late edges right.
+constexpr int kGoldConfirmingChanges = 2;
 
 // The pins rest at kCycle[0], both low: host_main::boot() doesn't call encoders::init() (it sets up their interrupts),
 // so the firmware's decoders keep their starting state, both pins low (QuadratureDecoder), and every turn starts and
@@ -57,12 +66,13 @@ void advance(EncoderPins const& pins, Encoder& e) {
 		const int detents = e.queued.exchange(0, std::memory_order_relaxed);
 		if (detents != 0) {
 			// Counterclockwise is the cycle backward; an inverted encoder's is the other way round.
-			e.changesLeft = kChangesPerDetent * std::abs(detents);
+			e.changesLeft = kChangesPerDetent * std::abs(detents) + (pins.gold ? kGoldConfirmingChanges : 0);
 			e.step = (detents > 0) != pins.invert ? 1 : -1;
 		}
 	}
 	if (e.changesLeft > 0) {
-		e.phase = (e.phase + e.step + 4) % 4;
+		const bool stepBack = pins.gold && e.changesLeft == 1;
+		e.phase = (e.phase + (stepBack ? -e.step : e.step) + 4) % 4;
 		e.changesLeft--;
 	}
 }
