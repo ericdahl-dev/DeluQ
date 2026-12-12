@@ -12,6 +12,7 @@ extern "C" {
 #include "hid/buttons.h"
 #include "serial_ports.h"
 #include "serial_test_peer.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -135,6 +136,27 @@ TEST(PicLinkPeer, BytesWrittenOverBeforeTheyAreDrainedAreCountedLost) {
 	CHECK_EQUAL(PIC_TX_BUFFER_SIZE - 1u, moved.drained);
 	CHECK_EQUAL(152 + (1100 - 1023) % 36, sent[0]);
 	CHECK_EQUAL(152 + 1099 % 36, sent[1022]);
+}
+
+// Not every firmware write asks for space first, and it may write over flushed bytes before flushing again. Those
+// bytes are counted lost too, never drained as whatever was written over them: here 1000 bytes flushed, then 500 more
+// written, which reuse the ring's first 477 slots (and the next one may be mid-write).
+TEST(PicLinkPeer, FlushedBytesWrittenOverBeforeTheNextFlushAreCountedLost) {
+	serial_ports::Plug midi(serial_ports::Item::midi);
+	serial_test_peer::drainAll(midi, UART_ITEM_MIDI);
+	for (int i = 0; i < 1000; i++) {
+		bufferMIDIUart(1);
+	}
+	uartFlushIfNotSending(UART_ITEM_MIDI);
+	for (int i = 0; i < 500; i++) {
+		bufferMIDIUart(2);
+	}
+	std::array<uint8_t, MIDI_TX_BUFFER_SIZE> sent{};
+	auto moved = midi.exchange({}, sent);
+	CHECK_EQUAL(1500u - (MIDI_TX_BUFFER_SIZE - 1), moved.lost);
+	CHECK_EQUAL(1000u - moved.lost, moved.drained);
+	CHECK(std::all_of(sent.begin(), sent.begin() + moved.drained, [](uint8_t b) { return b == 1; }));
+	serial_test_peer::drainAll(midi, UART_ITEM_MIDI);
 }
 
 // The TX tap counts bytes since start-up in 32 bits, so the count wraps in a long run (2^31 bytes is under 8 days of

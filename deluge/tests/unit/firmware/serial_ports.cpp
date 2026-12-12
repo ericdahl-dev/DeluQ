@@ -137,10 +137,6 @@ public:
 			}
 		}
 		flushed_ += newBytes;
-		// Only the last mask bytes are still in the ring: anything before was written over, drained or not. Stored on
-		// every flush, so the floor is never more than a ring behind and ahead() (which compares within 2^31) holds
-		// however far the 32-bit counts have wrapped.
-		floor_.store(flushed_ - mask, std::memory_order_release);
 		published_.store(flushed_, std::memory_order_release);
 	}
 
@@ -153,8 +149,11 @@ public:
 			u.txBufferReadPos = u.txBufferWritePos;
 		}
 		else {
+			// Only the last mask bytes flushed are still in the ring: anything before was written over, drained or not.
+			// Taken from the latest flush, the floor is never more than a ring behind, so ahead() (which compares within
+			// 2^31) holds however far the 32-bit counts have wrapped.
 			uint32_t const drained = drained_.load(std::memory_order_acquire);
-			uint32_t const floor = floor_.load(std::memory_order_acquire);
+			uint32_t const floor = flushed_ - mask;
 			u.txBufferReadPos = ahead(floor, drained) ? floor & mask : drained & mask;
 		}
 		return (u.txBufferWritePos - u.txBufferReadPos) & mask;
@@ -210,19 +209,23 @@ public:
 		}
 		uint32_t const mask = txSize(item_) - 1;
 		uint32_t from = drained_.load(std::memory_order_relaxed);
-		uint32_t const floor = floor_.load(std::memory_order_acquire);
+		uint32_t const published = published_.load(std::memory_order_acquire);
+		uint32_t const floor = writtenOverBefore(published);
 		if (ahead(floor, from)) {
 			moved.lost += floor - from;
 			from = floor;
 		}
-		uint32_t const published = published_.load(std::memory_order_acquire);
-		size_t n = std::min<size_t>(published - from, fromFirmware.size());
+		size_t n = std::min<size_t>(ahead(published, from) ? published - from : 0, fromFirmware.size());
 		uint8_t const* tx = txBuffer(item_);
 		for (size_t i = 0; i < n; i++) {
 			fromFirmware[i] = tx[(from + i) & mask];
 		}
-		// Overwritten while being copied: those bytes are lost, not drained.
-		uint32_t const floorAfter = floor_.load(std::memory_order_acquire);
+		// Written over while being copied: those bytes are lost, not drained. As in a seqlock's reader, the fence keeps
+		// the copy's reads before the positions' reads that judge it. The firmware writes its ring and write position
+		// with plain stores (sio_char.h), so these reads race with them, formally a data race; a byte is judged by the
+		// positions read after it, which is what catches it on the hardware the host runs on.
+		std::atomic_thread_fence(std::memory_order_acquire);
+		uint32_t const floorAfter = writtenOverBefore(published_.load(std::memory_order_relaxed));
 		if (ahead(floorAfter, from)) {
 			size_t const overwritten = std::min<size_t>(floorAfter - from, n);
 			std::copy(fromFirmware.begin() + overwritten, fromFirmware.begin() + n, fromFirmware.begin());
@@ -238,6 +241,17 @@ public:
 private:
 	/// Whether byte position a is after b, in positions that wrap at 32 bits.
 	static bool ahead(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b) > 0; }
+
+	/// The far end's side: bytes before this position may have been written over, given what the firmware has flushed
+	/// (published) and its write position now, which runs ahead of the flush by what it has written since. The byte at
+	/// the write position may be mid-write, hence a ring less one. Not caught: writes that lap the ring between two
+	/// flushes (the write position then looks behind by whole rings), which the firmware's own space check prevents.
+	uint32_t writtenOverBefore(uint32_t published) const {
+		uint32_t const mask = txSize(item_) - 1;
+		uint16_t const writePos =
+		    std::atomic_ref<uint16_t>(uartItems[item_].txBufferWritePos).load(std::memory_order_relaxed);
+		return published + ((writePos - published) & mask) - mask;
+	}
 
 	/// What the Deluge's PIC chip answers of itself, whatever is plugged in.
 	void playThePicChip(uint8_t message) {
@@ -258,10 +272,10 @@ private:
 	// Shared
 	RxQueue rx_; ///< What the far end queued for the firmware to read
 	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
-	std::atomic<uint32_t> floor_{0};     ///< Bytes before this were written over before the far end drained them
 	std::atomic<uint32_t> drained_{0};   ///< Bytes the far end has drained
 	std::atomic<bool> plugged_{false};
-	static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
+	static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free
+	              && std::atomic_ref<uint16_t>::is_always_lock_free);
 };
 
 /// The OLED's latest frame, from the firmware's thread to the PIC's plug's: a triple buffer, so neither side waits.
