@@ -11,6 +11,7 @@ extern "C" {
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "serial_ports.h"
+#include "serial_test_peer.h"
 #include <array>
 #include <cstdint>
 
@@ -38,9 +39,7 @@ TEST_GROUP(PicLinkPeer){};
 // asks before it sends pad colors) is what the tap hasn't drained yet. SET_LED_ON is 188 + the LED's index (pic.h).
 TEST(PicLinkPeer, SpaceInTheTxBufferIsWhatTheTapHasDrained) {
 	serial_ports::Plug pic(serial_ports::Item::pic);
-	PIC::flush(); // Whatever the firmware wrote before, drained
-	std::array<uint8_t, PIC_TX_BUFFER_SIZE> before{};
-	pic.exchange({}, before);
+	serial_test_peer::drainAll(pic, UART_ITEM_PIC);
 	CHECK_EQUAL(PIC_TX_BUFFER_SIZE, uartGetTxBufferSpace(UART_ITEM_PIC));
 	PIC::setLEDOn(3);
 	PIC::setLEDOn(4);
@@ -69,11 +68,11 @@ TEST(PicLinkPeer, BytesQueuedForTheFirmwareReachItsButtonsAndPadsTask) {
 	using namespace deluge::hid::button;
 	bootOnce();
 	serial_ports::Plug pic(serial_ports::Item::pic);
-	CHECK_EQUAL(1u, pic.exchange(std::array<uint8_t, 1>{SHIFT}, {}).queued);
+	CHECK_EQUAL(1u, serial_test_peer::press(pic, SHIFT));
 	readButtonsAndPadsOnce();
 	CHECK(Buttons::isButtonPressed(SHIFT));
 
-	CHECK_EQUAL(2u, pic.exchange(std::array<uint8_t, 2>{252, SHIFT}, {}).queued);
+	CHECK_EQUAL(2u, serial_test_peer::release(pic, SHIFT));
 	readButtonsAndPadsOnce();
 	readButtonsAndPadsOnce();
 	CHECK_FALSE(Buttons::isButtonPressed(SHIFT));
@@ -100,9 +99,8 @@ TEST(PicLinkPeer, ABytePutBackIsReadAgainBeforeTheNext) {
 // (MidiEngine::checkIncomingSerialMidi()).
 TEST(PicLinkPeer, TheMidiPortHasItsOwnTapAndQueue) {
 	serial_ports::Plug midi(serial_ports::Item::midi);
-	uartFlushIfNotSending(UART_ITEM_MIDI);
-	std::array<uint8_t, MIDI_TX_BUFFER_SIZE> sent{};
-	midi.exchange({}, sent);
+	serial_test_peer::drainAll(midi, UART_ITEM_MIDI);
+	std::array<uint8_t, 8> sent{};
 	bufferMIDIUart(0x90);
 	bufferMIDIUart(60);
 	bufferMIDIUart(100);
@@ -124,9 +122,8 @@ TEST(PicLinkPeer, TheMidiPortHasItsOwnTapAndQueue) {
 // firmware's formula can't tell a full buffer from an empty one). SET_LED_OFF is 152 + the LED's index (pic.h).
 TEST(PicLinkPeer, BytesWrittenOverBeforeTheyAreDrainedAreCountedLost) {
 	serial_ports::Plug pic(serial_ports::Item::pic);
-	PIC::flush();
+	serial_test_peer::drainAll(pic, UART_ITEM_PIC);
 	std::array<uint8_t, PIC_TX_BUFFER_SIZE> sent{};
-	pic.exchange({}, sent);
 	for (int i = 0; i < 1100; i++) {
 		PIC::setLEDOff(i % 36);
 		if (i % 100 == 99) {

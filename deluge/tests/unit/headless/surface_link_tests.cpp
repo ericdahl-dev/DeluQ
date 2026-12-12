@@ -53,7 +53,7 @@ TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
 	bootOnce();
 	RecordedPush push;
 	surface::Link link(push);
-	PIC::flush();
+	PIC::flush(); // What the firmware wrote before, passed on
 	link.pump();
 	push.messages.clear();
 	PIC::setLEDOn(8);
