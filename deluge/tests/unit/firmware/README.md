@@ -24,8 +24,8 @@ them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN
 `RenderSpike` always runs on the engine profile: the clock runs, the firmware's real audio engine is linked, and USB
 and the serial ports answer as with nothing connected. That is a deliberate change from the old build without
 flags, where it rendered on what is now the instrument profile (no audio engine, the clock standing still, its own
-`spike_host.cpp`). Its offline render is unchanged: one voice, its WAV is byte-identical to the old build's (the same
-MD5, `d182a9d3...`), with the same peak (1501).
+`spike_host.cpp`). Its offline render is unchanged: one voice, its WAV is byte-identical to the old build's (MD5
+`d182a9d3cc2b13e34a7ee1d012c4d9ee` for both), with the same peak (1501).
 
 What every profile shares is the common host library (`HostCommon`): the drivers' stand-ins (`unbuilt_drivers.cpp`),
 the DSP and allocator ones, `host_services.cpp`, the version and the parameter tests' allocator. The firmware's
