@@ -26,6 +26,7 @@
 #include <climits>
 #include <ctime>
 #include "definitions.h"
+#include "util/cfunctions.h"
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
 }
@@ -74,6 +75,21 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	const uint16_t counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
 	CHECK(counted >= 600);  // 20 ms is 651
 	CHECK(counted <= 1300); // allowing the sleep 20 ms more
+}
+
+// So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
+// (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it.
+TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
+	bootOnce();
+	timespec before{};
+	timespec after{};
+	clock_gettime(CLOCK_MONOTONIC, &before);
+	delayMS(10);
+	clock_gettime(CLOCK_MONOTONIC, &after);
+	const double ms = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
+	std::printf("delayMS(10) took %.3f ms\n", ms);
+	CHECK(ms >= 9.8);
+	CHECK(ms <= 40.0);
 }
 
 // The firmware's scheduler runs its tasks, the audio routine among them, while the sound card (HEADLESS_AUDIO, e.g.
