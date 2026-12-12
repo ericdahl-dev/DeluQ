@@ -39,8 +39,8 @@ Decisions under the rule:
   default, so songs behave as on a Deluge.
 - **HDMI.** Stage 3, a big-screen editor (Dex ticket dfz2pbc5), is allowed as an additive extra.
 - **Upstream line.** `deluge/src` tracks nightly DelugeFirmware `main` (the 1.4 nightly), the fullest community
-  firmware (Eric, 2026-12-12). He first chose the v1.3.0 stable release, then reversed it the same day: features
-  count for more than matching released Deluges, since he has no Deluge to stay compatible with. The current
+  firmware (Eric, 2026-12-12). He first chose the v1.3.0 stable release, then reversed it the same day in favor of the
+  fullest firmware. The trade-off: behavior and file formats can run ahead of released Deluges. The current
   snapshot is main fd74086. Dex ticket bhrzyix0 syncs to the newest main, and later syncs repeat it. Each sync
   records the upstream SHA and runs the five suites on the board. Upstream pull requests go against main, so a feature
   we upstream reaches the port at the next sync after it merges.
