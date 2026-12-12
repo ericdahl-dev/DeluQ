@@ -114,3 +114,36 @@ TEST(SurfaceDisplayWriter, AFailedWriteEndsTheFrameAndTheNextStartsWithAHeader) 
 	CHECK_EQUAL(6 + 21, sink.transfers.size());
 	CHECK(isHeader(sink.transfers[6]));
 }
+
+// Push 2 doc, Frame Buffering: "Frames are double-buffered and repeated if the next frame does not arrive in time. If
+// no frame arrives within 2 seconds, the display is turned black." The firmware queues a frame only when its OLED
+// changes, so the last one is sent again once a second while nothing new comes, and the image stays up.
+TEST(SurfaceDisplayWriter, TheLastFrameIsSentAgainAfterASecondWithNoNewOne) {
+	RecordingSink sink;
+	surface::DisplayWriter writer(sink);
+	auto const frame = frameWithPixelAt(0);
+	writer.show(frame, 10.0);
+
+	writer.tick(10.5);
+	CHECK_EQUAL(21, sink.transfers.size());
+
+	writer.tick(11.0);
+	CHECK_EQUAL(42, sink.transfers.size());
+	CHECK(isHeader(sink.transfers[21]));
+	CHECK(sink.transfers[22] == sink.transfers[1]);
+	CHECK(sink.transfers[41] == sink.transfers[20]);
+
+	writer.tick(11.5);
+	CHECK_EQUAL(42, sink.transfers.size());
+}
+
+// Before any frame there's nothing to send again.
+TEST(SurfaceDisplayWriter, NothingIsSentBeforeTheFirstFrame) {
+	RecordingSink sink;
+	surface::DisplayWriter writer(sink);
+
+	writer.tick(0.0);
+	writer.tick(5.0);
+
+	CHECK_EQUAL(0, sink.transfers.size());
+}

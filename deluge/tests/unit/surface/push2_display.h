@@ -39,8 +39,19 @@ public:
 	/// A new frame (displayFrame()'s 160 lines, mask applied), at this time in seconds.
 	void show(std::span<uint8_t const> frame, double now);
 
+	/// Called often (every few ms), at this time in seconds: sends the last frame again if none has gone for
+	/// kKeepAliveSeconds, since the Push 2 turns its display black when no frame arrives within 2 seconds.
+	void tick(double now);
+
+	static constexpr double kKeepAliveSeconds = 1.0;
+
 private:
+	/// Sends last_ whole, or up to the transfer that failed.
+	void send(double now);
+
 	DisplaySink& sink_;
+	std::vector<uint8_t> last_; ///< The latest frame shown; empty before the first
+	double lastSentAt_ = 0;     ///< When last_ was last sent (or its sending failed)
 };
 
 } // namespace surface

@@ -17,7 +17,19 @@ DisplayWriter::DisplayWriter(DisplaySink& sink) : sink_(sink) {
 }
 
 void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
-	for (auto const transfer : displayTransfers(frame)) {
+	last_.assign(frame.begin(), frame.end());
+	send(now);
+}
+
+void DisplayWriter::tick(double now) {
+	if (!last_.empty() && now - lastSentAt_ >= kKeepAliveSeconds) {
+		send(now);
+	}
+}
+
+void DisplayWriter::send(double now) {
+	lastSentAt_ = now;
+	for (auto const transfer : displayTransfers(last_)) {
 		if (!sink_.write(transfer)) {
 			return; // the rest of this frame is dropped; the next starts with its header
 		}
