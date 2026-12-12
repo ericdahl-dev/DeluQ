@@ -7,6 +7,8 @@
 #include "host_audio.h"
 #include "model/song/song.h"
 #include "processing/engines/audio_engine.h"
+#include "storage/storage_manager.h"
+#include <string_view>
 #include <cstdio>
 #include <cstdlib>
 
@@ -57,6 +59,25 @@ TEST(HeadlessScheduler, RunsTheAudioRoutineWithNoUnderruns) {
 	            seconds, rendered, rendered / 44100.0, stats.periods, stats.underruns);
 	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
 	CHECK_EQUAL(0, stats.underruns);
+}
+
+// The card is the folder headless/card, made into a disk image (HEADLESS_CARD, e.g. card.img) as the run scripts make
+// it: the firmware mounts it as it does the SD card, and FatFs reads its files.
+TEST_GROUP(HeadlessCard){};
+
+TEST(HeadlessCard, ReadsAFileFromTheCardFolder) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	CHECK(StorageManager::initSD() == Error::NONE);
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, "/HEADLESS.TXT", FA_READ));
+	char text[64] = {};
+	UINT read = 0;
+	CHECK_EQUAL(FR_OK, f_read(&file, text, sizeof(text) - 1, &read));
+	f_close(&file);
+	STRCMP_EQUAL("The card folder, read through FatFs.\n", text);
 }
 
 int main(int argc, char** argv) {
