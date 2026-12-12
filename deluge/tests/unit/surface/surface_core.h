@@ -19,6 +19,8 @@ struct MidiMessage {
 
 /// The Deluge's encoders (hid/encoders.h). They are read from GPIO pins, not the PIC link.
 enum class DelugeEncoder { SCROLL_Y, SCROLL_X, TEMPO, SELECT, MOD_0, MOD_1 };
+constexpr int kDelugeEncoders = 6; ///< How many DelugeEncoder values there are
+static_assert(int(DelugeEncoder::MOD_1) == kDelugeEncoders - 1, "kDelugeEncoders must count DelugeEncoder");
 
 /// Detents to turn a Deluge encoder by: positive clockwise.
 struct EncoderTurn {
@@ -70,7 +72,7 @@ private:
 	uint8_t sidebarColor_[2][8]{}; ///< Last palette index of each sidebar pad, [x - 16][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
-	int encoderSteps_[6]{};        ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
+	int encoderSteps_[kDelugeEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none
 	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back

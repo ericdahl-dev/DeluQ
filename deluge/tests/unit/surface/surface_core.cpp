@@ -13,8 +13,6 @@ constexpr uint8_t kControlChange = 0xB0;
 constexpr int kDelugeRows = 8;
 constexpr uint8_t kNotPressed = 0xFF; ///< Not a pad byte (those are below 144)
 constexpr int kMainGridColumns = 16;
-constexpr int kMuteColumn = 16;     ///< The sidebar's clip status column (session_view.cpp)
-constexpr int kAuditionColumn = 17; ///< The sidebar's section / audition column
 /// PIC messages from the firmware (pic.h)
 constexpr uint8_t kSetColourForTwoColumns = 1; ///< + the column pair (0-7 main grid, 8 sidebar), then 16 R G B
 constexpr size_t kTwoColumnsLength = 1 + 2 * kDelugeRows * 3;
@@ -100,7 +98,7 @@ Output Core::start() {
 		expectedEntry_ = mapping::kFirstDelugeEntry;
 		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	}
-	for (int x = kMuteColumn; x <= kAuditionColumn; x++) {
+	for (int x = mapping::kMuteColumn; x <= mapping::kAuditionColumn; x++) {
 		for (int y = 0; y < kDelugeRows; y++) {
 			out.toPush.push_back(sidebarColorMessage(x, y));
 		}
@@ -172,19 +170,11 @@ Output Core::fromPush(MidiMessage message) {
 			out.toFirmware.push_back(here);
 		}
 	}
-	else if (type == kControlChange && message.data1 >= mapping::kFirstSceneCC
-	         && message.data1 < mapping::kFirstSceneCC + kDelugeRows) {
+	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
 		if (message.data2 == 0) {
 			out.toFirmware.push_back(kNextPadOff);
 		}
-		out.toFirmware.push_back(padByte(kAuditionColumn, message.data1 - mapping::kFirstSceneCC));
-	}
-	else if (type == kControlChange && message.data1 >= mapping::kFirstUpperRowCC
-	         && message.data1 < mapping::kFirstUpperRowCC + kDelugeRows) {
-		if (message.data2 == 0) {
-			out.toFirmware.push_back(kNextPadOff);
-		}
-		out.toFirmware.push_back(padByte(kMuteColumn, mapping::kFirstUpperRowCC + kDelugeRows - 1 - message.data1));
+		out.toFirmware.push_back(padByte(side->x, side->y));
 	}
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {
 		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
@@ -226,8 +216,7 @@ MidiMessage Core::padColorMessage(int x, int y) const {
 }
 
 MidiMessage Core::sidebarColorMessage(int x, int y) const {
-	uint8_t const cc = x == kMuteColumn ? mapping::kFirstUpperRowCC + kDelugeRows - 1 - y : mapping::kFirstSceneCC + y;
-	return {kControlChange, cc, sidebarColor_[x - kMainGridColumns][y]};
+	return {kControlChange, mapping::sidebarCC({x, y}), sidebarColor_[x - kMainGridColumns][y]};
 }
 
 Output Core::fromFirmware(std::span<const uint8_t> bytes) {

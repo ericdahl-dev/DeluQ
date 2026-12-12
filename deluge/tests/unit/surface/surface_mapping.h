@@ -23,6 +23,16 @@ constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
 /// scene n, so y = 109 - CC.
 constexpr uint8_t kFirstSceneCC = 36;
 constexpr uint8_t kFirstUpperRowCC = 102;
+/// The sidebar's columns: x 16 the mute (clip status) column, x 17 the section / audition column (session_view.cpp).
+constexpr int kMuteColumn = 16;
+constexpr int kAuditionColumn = 17;
+struct SidebarPad {
+	int x, y;
+};
+/// The Push 2 button (CC) that presses and shows sidebar pad (x, y).
+uint8_t sidebarCC(SidebarPad pad);
+/// The sidebar pad a Push 2 button (by CC) stands for, if any.
+std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 
 /// A Deluge front-panel button (and its LED), by its place in the button matrix (definitions_cxx.hpp,
 /// e.g. playButtonCoord).

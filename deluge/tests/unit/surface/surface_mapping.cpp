@@ -102,6 +102,22 @@ int stepsPerDetent(uint8_t cc) {
 	return 1;
 }
 
+uint8_t sidebarCC(SidebarPad pad) {
+	constexpr int kRows = 8;
+	return pad.x == kMuteColumn ? kFirstUpperRowCC + kRows - 1 - pad.y : kFirstSceneCC + pad.y;
+}
+
+std::optional<SidebarPad> sidebarPadFor(uint8_t cc) {
+	constexpr int kRows = 8;
+	if (cc >= kFirstSceneCC && cc < kFirstSceneCC + kRows) {
+		return SidebarPad{kAuditionColumn, cc - kFirstSceneCC};
+	}
+	if (cc >= kFirstUpperRowCC && cc < kFirstUpperRowCC + kRows) {
+		return SidebarPad{kMuteColumn, kFirstUpperRowCC + kRows - 1 - cc};
+	}
+	return std::nullopt;
+}
+
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {
 	for (auto const& b : kButtons) {
 		if (b.cc == cc) {
