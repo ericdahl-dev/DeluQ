@@ -11,12 +11,20 @@ void Link::fromPush(MidiMessage message) {
 }
 
 void Link::pump() {
-	auto const moved = pic_.exchange(toFirmware_, {});
-	toFirmware_.erase(toFirmware_.begin(), toFirmware_.begin() + static_cast<std::ptrdiff_t>(moved.queued));
+	std::array<uint8_t, 256> fromFirmware{};
+	serial_ports::Moved moved{};
+	do {
+		moved = pic_.exchange(toFirmware_, fromFirmware);
+		toFirmware_.erase(toFirmware_.begin(), toFirmware_.begin() + static_cast<std::ptrdiff_t>(moved.queued));
+		route(core_.fromFirmware(std::span(fromFirmware).first(moved.drained)));
+	} while (moved.drained == fromFirmware.size());
 }
 
 void Link::route(Output const& out) {
 	toFirmware_.insert(toFirmware_.end(), out.toFirmware.begin(), out.toFirmware.end());
+	for (auto const& message : out.toPush) {
+		push_.send(message);
+	}
 }
 
 } // namespace surface

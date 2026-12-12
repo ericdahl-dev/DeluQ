@@ -2,6 +2,7 @@
 // what the adapter sends, its other side the PIC's plug in the serial ports module.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "drivers/pic/pic.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "surface_link.h"
@@ -41,4 +42,19 @@ TEST(SurfaceLink, APush2ButtonPressReachesTheFirmwaresButtonsAndPadsTask) {
 	readButtonsAndPadsOnce();
 	readButtonsAndPadsOnce();
 	CHECK_FALSE(Buttons::isButtonPressed(SHIFT));
+}
+
+// The firmware lights shift's LED: SET_LED_ON (188) + LED index 8 (pic.h; x 8 + 9 * y 0). Push 2 doc: shift (CC 49)
+// has a white LED, 127 full brightness (as in SurfaceButtons).
+TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
+	bootOnce();
+	RecordedPush push;
+	surface::Link link(push);
+	PIC::flush();
+	link.pump();
+	push.messages.clear();
+	PIC::setLEDOn(8);
+	PIC::flush();
+	link.pump();
+	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
 }
