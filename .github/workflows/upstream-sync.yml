@@ -1,0 +1,120 @@
+# Nightly sync of upstream DelugeFirmware main into branch upstream-sync, with a pull request into master that a person
+# merges after running the board suites by hand. README.md, "Nightly upstream sync"; scripts/upstream-sync-ci.sh.
+# Two jobs: "sync" syncs, commits and builds with a read-only token (upstream's code runs only here, after the commits
+# are fixed in a bundle); "publish" pushes the bundle and opens or edits the pull request, running none of upstream's code.
+name: upstream-sync
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: https://github.com/SynthstromAudible/DelugeFirmware.git
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    outputs:
+      moved: ${{ steps.prepare.outputs.moved }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch upstream main (blobless)
+        run: git clone -q --filter=blob:none --no-checkout --single-branch --branch main "$UPSTREAM_REPO" "$RUNNER_TEMP/upstream"
+
+      - name: Sync and commit on upstream-sync
+        id: prepare
+        run: |
+          cp scripts/upstream-sync-ci.sh "$RUNNER_TEMP/upstream-sync-ci.sh"
+          sh scripts/upstream-sync-ci.sh prepare "$RUNNER_TEMP/upstream" HEAD "$RUNNER_TEMP/sync"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.prepare.outputs.moved == 'true'
+
+      - name: Build the deluge-host image
+        if: steps.prepare.outputs.moved == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: cross
+          file: cross/Dockerfile.host
+          tags: deluge-host
+          load: true
+          cache-from: type=gha,scope=deluge-host
+          cache-to: type=gha,mode=max,scope=deluge-host
+
+      - name: Cache FetchContent sources
+        if: steps.prepare.outputs.moved == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deluge/build-deps
+          key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
+
+      # A failure is reported in the pull request, not here.
+      - name: PC suites
+        id: pc
+        if: steps.prepare.outputs.moved == 'true'
+        continue-on-error: true
+        run: |
+          mkdir -p deluge/build-deps
+          docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -w /src deluge-host sh scripts/pc-suites.sh
+
+      # From the copy made before the build: the build ran upstream's code in this checkout.
+      - name: Pull request text
+        if: steps.prepare.outputs.moved == 'true'
+        env:
+          PC_OUTCOME: ${{ steps.pc.outcome }}
+        run: |
+          sh "$RUNNER_TEMP/upstream-sync-ci.sh" pr-text "$RUNNER_TEMP/sync" "$PC_OUTCOME" deluge/build-pc/summary.md
+          cat "$RUNNER_TEMP/sync/body.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.prepare.outputs.moved == 'true'
+        with:
+          name: upstream-sync
+          path: |
+            ${{ runner.temp }}/sync/upstream-sync.bundle
+            ${{ runner.temp }}/sync/title.txt
+            ${{ runner.temp }}/sync/body.md
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: sync
+    if: needs.sync.outputs.moved == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: master
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: upstream-sync
+          path: ${{ runner.temp }}/sync
+
+      - name: Push upstream-sync and open or edit the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: sh scripts/upstream-sync-ci.sh publish "$RUNNER_TEMP/sync"
