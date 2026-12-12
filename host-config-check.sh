@@ -26,7 +26,7 @@
 # armhf-native runs on the board, which the devvm can't reach. FetchContent stays offline, with the sources in
 # deluge/build-cross/_deps.
 # Usage: ./host-config-check.sh [build folder under this repo, default deluge/build-config-check]
-# Env: BOARD (unset: no armhf-native case)
+# Env: BOARD (unset: no armhf-native case), HOST_IMAGE (the devvm image for the PC-side hosts, default deluge-host)
 set -u
 cd "$(dirname "$0")"
 REPO=$PWD
@@ -34,6 +34,12 @@ OUT=$(realpath -m "${1:-$REPO/deluge/build-config-check}")
 case "$OUT" in "$REPO"/*) ;; *) echo "The build folder must be under $REPO, which the devvm shares"; exit 2 ;; esac
 REL=${OUT#$REPO/}
 DEVVM=devvm-deluge-port-spike
+HOST_IMAGE=${HOST_IMAGE:-deluge-host}
+# The PC-side cases need $HOST_IMAGE on the devvm; the docker runs never pull, so stop here if it isn't built.
+ssh $DEVVM "docker image inspect $HOST_IMAGE" > /dev/null 2>&1 || {
+  echo "build $HOST_IMAGE first: ssh $DEVVM 'cd $REPO && docker build -t $HOST_IMAGE -f cross/Dockerfile.host cross'"
+  exit 2
+}
 mkdir -p "$OUT"
 deps() { for n in argon simde cpputest etl cppspec argparse cxx-prettyprint; do printf ' %s' "-DFETCHCONTENT_SOURCE_DIR_$(echo $n | tr a-z A-Z)=$1/$n-src"; done; }
 OPTS="-DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
@@ -42,7 +48,7 @@ failed=0
 # devvm <image> <command>: run a command on the devvm in a container of <image>, this repo at /src, stdin passed in.
 devvm() {
   img=$1; shift
-  ssh $DEVVM "cd $REPO && docker run --rm -i -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src $img $*"
+  ssh $DEVVM "cd $REPO && docker run --rm -i --pull never -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src $img $*"
 }
 
 # cmake_in <image> <case> [cmake args]: a fresh configure of deluge/tests into $OUT/<case>, on the devvm in <image>; its
@@ -57,7 +63,7 @@ cmake_in() {
 # configure <case> [cmake args]: in deluge-host (cross/Dockerfile.host): gcc, g++ and clang for this x86-64 host.
 configure() {
   c=$1
-  cmake_in deluge-host "$@" ||
+  cmake_in $HOST_IMAGE "$@" ||
     { echo "FAIL $c: configure failed ($OUT/$c.log)"; grep -m5 "Error" "$OUT/$c.log"; failed=1; return 1; }
 }
 
@@ -72,7 +78,7 @@ configure_cross() {
 # -DDELUGE_HOST_64BIT=ON.
 refused() {
   c=$1
-  if cmake_in deluge-host "$@"; then
+  if cmake_in $HOST_IMAGE "$@"; then
     echo "FAIL $c: configured: $(sed -n 's/^-- Deluge host: //p' "$OUT/$c.log"), $(grep -c -- ' -m32 ' "$OUT/$c/compile_commands.json") compile commands with -m32"
     failed=1
   elif grep -q -- "-DDELUGE_HOST_64BIT=ON" "$OUT/$c.log"; then echo "PASS $c"
@@ -82,7 +88,7 @@ refused() {
 # check <case> <expected "-- Deluge host:" line, after the colon>: the host it decided on, and the compile database's
 # checks for that host.
 check() {
-  devvm deluge-host python3 -I - "/src/$REL/$1" "$1" "/src/$REL/$1.log" "'$2'" <<'PY' || failed=1
+  devvm $HOST_IMAGE python3 -I - "/src/$REL/$1" "$1" "/src/$REL/$1.log" "'$2'" <<'PY' || failed=1
 import json, os, re, sys
 build, case, log, expected = sys.argv[1:5]
 db = json.load(open(os.path.join(build, "compile_commands.json")))
@@ -161,7 +167,7 @@ board_native() {
   ssh $BOARD 'flock -n ~/deluge-run/.board.lock true' || echo "waiting for the board's lock (~/deluge-run/.board.lock)" >&2
   tar -C "$OUT/$c-files" -cf - CMakeLists.txt host_architecture.cmake |
     ssh $BOARD "flock ~/deluge-run/.board.lock sh -c 'mkdir -p ~/$d && tar -C ~/$d -xf - &&
-      docker run --rm -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build; rc=\$?;
+      docker run --rm --pull never -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build; rc=\$?;
       rm -rf ~/$d/build && rm -f ~/$d/CMakeLists.txt ~/$d/host_architecture.cmake && rmdir ~/$d; exit \$rc'" \
     > "$OUT/$c.log" 2>&1
   rc=$?
