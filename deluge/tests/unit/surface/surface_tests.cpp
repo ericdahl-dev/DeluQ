@@ -246,6 +246,17 @@ TEST(SurfaceEncoders, StepsCarryAcrossMessagesAndAReversalStartsAgain) {
 	CHECK((reversed.fromPush({0xB0, 72, 123}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_0, -1}}));
 }
 
+// Push 2 doc, Encoders: 1-63 is right, 127-64 left, so 0 is no movement. It sends no turn on the tempo encoder (a
+// step a detent) or a track encoder, and leaves the steps carried alone: 5 right, 0, 3 right on track 7 (CC 77,
+// horizontal) are one detent.
+TEST(SurfaceEncoders, AValueOfZeroSendsNoTurn) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 14, 0}).encoderTurns.empty());
+	CHECK(core.fromPush({0xB0, 77, 5}).encoderTurns.empty());
+	CHECK(core.fromPush({0xB0, 77, 0}).encoderTurns.empty());
+	CHECK((core.fromPush({0xB0, 77, 3}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::SCROLL_X, 1}}));
+}
+
 TEST_GROUP(SurfaceDisplay){};
 
 namespace {
