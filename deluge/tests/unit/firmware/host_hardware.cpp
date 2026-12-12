@@ -1,11 +1,10 @@
-// What the firmware's start-up and main loop (DELUGE_HOST_MAIN_LOOP) reach of the Deluge's hardware beyond what the
+// What the firmware's start-up and main loop (the headless profile) reach of the Deluge's hardware beyond what the
 // instrument tests do, answered as the hardware answers with nothing connected: the PIC's serial port, which brings
 // the pads, buttons and the OLED's acknowledgements, has nothing to read; no clock pulse arrives at the trigger input;
 // no USB device or host is attached; no interrupt is ever being handled.
 #include "definitions.h"
 #include "io/debug/print.h"
 #include <cstdint>
-#include <cstdio>
 
 // NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-avoid-c-arrays)
 namespace Debug {
@@ -57,11 +56,6 @@ void usbAudioServiceTask(void) {
 void usb_cstd_usb_task(void) {
 }
 void usb_receive_start_rohan_midi(uint16_t /*pipe*/) {
-}
-
-// The firmware's printf (lib/printf.c) writes each character through putchar_; the host's is its standard output.
-void putchar_(char c) {
-	std::putchar(c);
 }
 }
 // NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables,cppcoreguidelines-avoid-c-arrays)

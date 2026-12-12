@@ -1,33 +1,30 @@
-# The firmware above its hardware, which the instrument and parameter tests build on: the instruments, the song,
-# playback, the MIDI engine, the UI and what it draws into, built whole. What isn't built, the start-up, the drivers
-# and the audio engine the codec drives, stands in in the unbuilt_*.cpp files (unbuilt.h): each function with the
-# firmware's signature and each variable with its type and the firmware's value.
+# The firmware above its hardware, which the instrument, parameter, render spike and headless tests build on: the
+# instruments, the song, playback, the MIDI engine, the UI and what it draws into, built whole. What isn't built stands
+# in in the host's files: each function with the firmware's signature and each variable with its type and the
+# firmware's value (unbuilt.h).
+#
+# Each test executable links one host profile, which is what it runs the firmware on (README.md):
+#   instrument  (InstrumentTests, ParameterTests): no audio engine, no scheduler, no start-up; the tests' display.
+#   engine      (RenderSpike): the firmware's audio engine playing through ALSA, without its scheduler or start-up.
+#   headless    (HeadlessTests): the firmware's start-up, task scheduler and audio engine; the card is a disk image.
+# The firmware's sources are built once, whatever the profiles: HostedFirmware holds what every profile runs, and
+# FirmwareAudioEngine and FirmwareMainLoop what only some do. Every executable builds in the same build folder; the
+# options below only turn executables on.
 #
 # Its sources need a host whose pointers are 32 bits wide, as the firmware's are, so this is only built on Linux, as in
 # CI, where the tests are built 32-bit unless DELUGE_HOST_64BIT is on (see ../../CMakeLists.txt).
+option(DELUGE_HOST_AUDIO_ENGINE "Build RenderSpike, on the engine profile (the audio engine through ALSA)" OFF)
+option(DELUGE_HOST_MAIN_LOOP "Build HeadlessTests, on the headless profile (start-up and task scheduler)" OFF)
+
 set(firmware ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/deluge)
 file(GLOB_RECURSE firmware_SOURCES CONFIGURE_DEPENDS ${firmware}/*.cpp ${firmware}/*.c)
-# Start-up, the firmware's own allocator, the drivers, the encoders' interrupts, the debug port, and the audio engine,
-# which the codec drives: not built.
+# The firmware's own allocator, the drivers, the debug port and the version template: not built. The encoders' file
+# sets up their interrupts: only the headless profile builds it.
 list(FILTER firmware_SOURCES EXCLUDE REGEX
   "/src/deluge/(memory|drivers|testing|version)/|/io/debug/|/hid/encoders\\.cpp$")
-# The audio engine itself, unless DELUGE_HOST_AUDIO_ENGINE builds it to play through ALSA (host_audio_alsa.cpp).
-option(DELUGE_HOST_AUDIO_ENGINE "Build the firmware's audio engine, playing through ALSA (Linux, ARM)" OFF)
-if (NOT DELUGE_HOST_AUDIO_ENGINE)
-  list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$")
-endif ()
-# The firmware's start-up and main loop, headless (host_main.cpp): with the audio engine, the firmware's own task
-# scheduler and its start-up (deluge.cpp) are built, and the card is a disk image file.
-option(DELUGE_HOST_MAIN_LOOP "Build the firmware's start-up and task scheduler, headless (needs DELUGE_HOST_AUDIO_ENGINE)" OFF)
-if (DELUGE_HOST_MAIN_LOOP AND NOT DELUGE_HOST_AUDIO_ENGINE)
-  message(FATAL_ERROR "DELUGE_HOST_MAIN_LOOP needs DELUGE_HOST_AUDIO_ENGINE")
-endif ()
-if (DELUGE_HOST_MAIN_LOOP)
-  file(GLOB scheduler_SOURCES CONFIGURE_DEPENDS ${firmware}/../OSLikeStuff/task_scheduler/*.cpp)
-  list(APPEND firmware_SOURCES ${scheduler_SOURCES} ${firmware}/hid/encoders.cpp)
-else ()
-  list(FILTER firmware_SOURCES EXCLUDE REGEX "/src/deluge/deluge\\.cpp$")
-endif ()
+# The audio engine, which the codec drives, and the start-up (deluge.cpp): built apart, for the profiles that run them
+# (below).
+list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$|/src/deluge/deluge\\.cpp$")
 # The card's file system, the firmware's printf and the virtual analog oscillators (src/dsp), built as the firmware
 # builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
@@ -75,45 +72,78 @@ set(firmware_INCLUDES
   ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs
   ${simde_SOURCE_DIR}/simde)
 
-add_library(HostedFirmware STATIC ${firmware_SOURCES})
-target_include_directories(HostedFirmware PRIVATE ${firmware_INCLUDES})
-# As the firmware is built: its scheduler's code paths (USE_TASK_MANAGER).
-target_compile_definitions(HostedFirmware PRIVATE IN_UNIT_TESTS=1 USE_TASK_MANAGER CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
+# deluge_firmware_library(<name> <STATIC|OBJECT> <sources>...): firmware sources, built as the firmware builds them.
+function(deluge_firmware_library name type)
+  add_library(${name} ${type} ${ARGN})
+  target_include_directories(${name} PRIVATE ${firmware_INCLUDES})
+  # As the firmware is built: its scheduler's code paths (USE_TASK_MANAGER).
+  target_compile_definitions(${name} PRIVATE IN_UNIT_TESTS=1 USE_TASK_MANAGER CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
+  # The firmware's own warnings are the firmware build's to report.
+  target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
+  target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
+  set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
+endfunction()
+# What every profile runs. The linker takes from it what each executable reaches.
+deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES})
 # The firmware's own sync helpers, not the unit tests' mocks of what they call.
 set_source_files_properties(${firmware}/model/sync.cpp PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
-# The firmware's own warnings are the firmware build's to report.
-target_compile_options(HostedFirmware PRIVATE -w -ffunction-sections -fdata-sections)
-target_link_libraries(HostedFirmware PRIVATE CppUTestExt argon etl::etl)
-set_target_properties(HostedFirmware PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
+# The audio engine (engine and headless profiles), and the start-up, the task scheduler and the encoders' file
+# (headless profile). Built only when a profile that runs them is.
+deluge_firmware_library(FirmwareAudioEngine OBJECT EXCLUDE_FROM_ALL ${firmware}/processing/engines/audio_engine.cpp)
+file(GLOB scheduler_SOURCES CONFIGURE_DEPENDS ${firmware}/../OSLikeStuff/task_scheduler/*.cpp)
+deluge_firmware_library(FirmwareMainLoop OBJECT EXCLUDE_FROM_ALL
+  ${firmware}/deluge.cpp ${scheduler_SOURCES} ${firmware}/hid/encoders.cpp)
 
-# What the tests give the firmware in place of its hardware and start-up, linked into each test executable as objects
-# the firmware library's references resolve to: the stand-ins, the display, and the parameter tests' allocator.
-# Start-up and the scheduler: the firmware's own, headless (DELUGE_HOST_MAIN_LOOP), or stand-ins.
-if (DELUGE_HOST_MAIN_LOOP)
-  set(host_startup_SOURCES host_main.cpp host_clock.cpp host_hardware.cpp host_card.cpp)
-else ()
-  set(host_startup_SOURCES unbuilt_scheduler.cpp unbuilt_startup.cpp unbuilt_card.cpp)
-endif ()
-add_library(FirmwareHost OBJECT
+# The common host library: what the tests give the firmware in place of its hardware and start-up, the same in every
+# profile: the stand-ins for the drivers, the DSP and the allocator's fast paths, the services every test uses, the
+# version and the parameter tests' allocator.
+add_library(HostCommon OBJECT
   host_services.cpp
-  $<IF:$<BOOL:${DELUGE_HOST_AUDIO_ENGINE}>,host_audio_alsa.cpp,unbuilt_audio.cpp>
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
   unbuilt_memory.cpp
-  ${host_startup_SOURCES}
   ${firmware_version}/version.cpp
   ../parameters/mocks/memory.cpp)
-target_include_directories(FirmwareHost PUBLIC ${firmware_INCLUDES})
-# What the tests share in this directory: their leak checks.
-target_include_directories(FirmwareHost PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(FirmwareHost PUBLIC IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
-target_compile_options(FirmwareHost PRIVATE -ffunction-sections -fdata-sections)
-target_link_libraries(FirmwareHost PUBLIC HostedFirmware CppUTestExt argon etl::etl)
-if (DELUGE_HOST_AUDIO_ENGINE)
-  target_compile_definitions(FirmwareHost PUBLIC DELUGE_HOST_AUDIO_ENGINE=1)
-  if (DELUGE_HOST_MAIN_LOOP)
-    target_compile_definitions(FirmwareHost PUBLIC DELUGE_HOST_MAIN_LOOP=1)
-  endif ()
-  target_link_libraries(FirmwareHost PUBLIC asound)
-endif ()
-set_target_properties(FirmwareHost PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+target_include_directories(HostCommon PUBLIC ${firmware_INCLUDES})
+# What the tests share in this directory: their leak checks, the display they read, the codec.
+target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(HostCommon PUBLIC IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
+target_compile_options(HostCommon PRIVATE -ffunction-sections -fdata-sections)
+target_link_libraries(HostCommon PUBLIC CppUTestExt argon etl::etl)
+set_target_properties(HostCommon PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+
+# deluge_host_profile(<name> <host sources>... [FIRMWARE <firmware object libraries>...] [LIBS <libraries>...]): a host
+# profile, which a test executable links (target_link_libraries(<test> PRIVATE <name>)) to get, as objects, the
+# profile's own stand-ins, the common host library and the firmware the profile runs, then the firmware every profile
+# runs (HostedFirmware). Objects, not archives, so each stand-in is linked whether or not something reaches it first
+# (a display, a clock started with the program), and --gc-sections drops what nothing reaches.
+function(deluge_host_profile name)
+  cmake_parse_arguments(PARSE_ARGV 1 profile "" "" "FIRMWARE;LIBS")
+  add_library(${name} OBJECT EXCLUDE_FROM_ALL ${profile_UNPARSED_ARGUMENTS})
+  target_compile_options(${name} PRIVATE -ffunction-sections -fdata-sections)
+  set(objects $<TARGET_OBJECTS:HostCommon>)
+  foreach (library IN LISTS profile_FIRMWARE)
+    list(APPEND objects $<TARGET_OBJECTS:${library}>)
+  endforeach ()
+  # The objects first, so the firmware library after them resolves what they reach.
+  target_link_libraries(${name} INTERFACE ${objects})
+  target_link_libraries(${name} PUBLIC HostCommon HostedFirmware ${profile_LIBS})
+  set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+endfunction()
+
+# instrument: the firmware runs straight from the tests' calls. No audio engine, no scheduler, no start-up, no card:
+# each is a stand-in, the clock stands still, and the display is the tests' own.
+deluge_host_profile(HostInstrumentProfile
+  unbuilt_audio.cpp unbuilt_engine_io.cpp unbuilt_clock.cpp unbuilt_scheduler.cpp unbuilt_startup.cpp unbuilt_card.cpp
+  unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp)
+# engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
+# instrument profile.
+deluge_host_profile(HostEngineProfile
+  host_audio_alsa.cpp host_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp unbuilt_startup.cpp
+  unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp
+  FIRMWARE FirmwareAudioEngine LIBS asound)
+# headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
+# nothing connected, the card a disk image and the display the firmware's own.
+deluge_host_profile(HostHeadlessProfile
+  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_clock.cpp host_hardware.cpp host_card.cpp
+  FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)

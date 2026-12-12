@@ -10,6 +10,23 @@ Only where the tests build 32-bit: on Linux, as in CI (`tests/CMakeLists.txt` ad
 kit, clip, note row and drum sources cast pointers to 32-bit integers, so they don't compile for a 64-bit host
 such as macOS. CTest runs both binaries with the other tests.
 
+## Host profiles
+
+Each test executable links one host profile (`CMakeLists.txt`): what the firmware runs on in that executable. All of
+them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN_LOOP` only turn executables on.
+
+| Profile | Executables | Firmware it adds | What stands in |
+| --- | --- | --- | --- |
+| instrument | `InstrumentTests`, `ParameterTests` | nothing | audio engine, codec, USB audio, scheduler, clock (stands still), start-up, card, the PIC and OLED link, encoders; the tests' display |
+| engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the clock is the host's (`host_system_clock.cpp`), nothing connected over USB or serial; otherwise as instrument |
+| headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the timers (`host_clock.cpp`); the display is the firmware's own |
+
+What every profile shares is the common host library (`HostCommon`): the drivers' stand-ins (`unbuilt_drivers.cpp`),
+the DSP and allocator ones, `host_services.cpp`, the version and the parameter tests' allocator. The firmware's
+sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and
+`FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by profile is a file of that
+profile's, never an `#if`.
+
 ## What's built, and what stands in for the rest
 
 - **The firmware's.** `CMakeLists.txt` builds every source under `src/deluge` but start-up (`deluge.cpp`), the
@@ -34,9 +51,9 @@ such as macOS. CTest runs both binaries with the other tests.
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
   community features' defaults.
-- **The display.** `host_services.cpp` points the firmware's `display` at the tests' own, as start-up points it at
-  the OLED or seven-segment display: it keeps an error or popup for the test to read and fails on anything else
-  shown. Like the OLED, it chooses English, so the firmware's strings can be read.
+- **The display.** `test_display.cpp` (instrument and engine profiles) points the firmware's `display` at the tests'
+  own, as start-up points it at the OLED or seven-segment display: it keeps an error or popup for the test to read
+  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read.
 - **Portability.** The firmware's sources build for the host as they are, but for three lines: `std::max` given
   both an `int32_t` and a `long` (`gui/ui/ui.cpp`), a header of the firmware's C library (`rhythm.h`), and the byte
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).

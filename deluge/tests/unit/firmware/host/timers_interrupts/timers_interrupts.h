@@ -13,7 +13,7 @@ static inline void ENABLE_INTERRUPTS() {
 }
 // NOLINTEND(readability-identifier-naming)
 
-// The external interrupts the encoders' file sets up (hid/encoders.cpp, built headless, DELUGE_HOST_MAIN_LOOP): it
+// The external interrupts the encoders' file sets up (hid/encoders.cpp, built in the headless profile): it
 // never does, as the host has none, so these are declared, as the firmware declares them, and not defined.
 #ifdef __cplusplus
 extern "C" {

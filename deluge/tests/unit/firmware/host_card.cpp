@@ -1,4 +1,4 @@
-// The SD card below its file system, headless (DELUGE_HOST_MAIN_LOOP): the disk access FatFs calls (RZA1/diskio.c),
+// The SD card below its file system, headless (the headless profile): the disk access FatFs calls (RZA1/diskio.c),
 // the card's asynchronous reads (RZA1/sdhi) and the card's timer. FatFs itself is built. The card is a disk image
 // file, named by HEADLESS_CARD (e.g. card.img, which the run scripts make from a folder); without one, no card is in.
 #include "unbuilt.h"

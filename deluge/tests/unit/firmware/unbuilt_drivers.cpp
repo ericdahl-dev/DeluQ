@@ -1,9 +1,8 @@
-// The hardware's drivers, which the instrument tests don't build: the display's and CV's links, the serial ports, the
-// audio codec's buffers, the flash, interrupts and caches, the encoders' interrupts, USB audio and the USB host stack.
-// Each function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its
-// type and the value its driver gives it.
+// The hardware's drivers, which no host profile builds, as every profile has them (the common host library): the
+// display's and CV's links, the serial ports, the flash, pins, caches, USB audio and the USB host stack. Each function
+// has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and the value
+// its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
-#include "hid/encoders.h"
 #include "unbuilt.h"
 
 extern "C" {
@@ -37,20 +36,10 @@ void usb_send_start_rohan(usb_utr_t* ptr, uint16_t pipe, uint8_t const* data, in
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
-// The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c).
-void enqueueOLEDFrame(const uint8_t* /*image*/) {
-	unbuiltFirmware();
-}
-void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
-	unbuiltFirmware();
-}
-void oledRoutine() {
-	unbuiltFirmware();
-}
-#endif
-// The CV outputs' DAC is on the same link. The host has none, and what's sent to it goes nowhere, as a device's
-// settings reset sends each output's voltage (FlashStorage::resetSettings()).
+// The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c): its frames and messages are the host
+// profile's (unbuilt_hardware.cpp, host_hardware.cpp). The CV outputs' DAC is on the same link. The host has none,
+// and what's sent to it goes nowhere, as a device's settings reset sends each output's voltage
+// (FlashStorage::resetSettings()).
 void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
 }
 void R_RSPI_WaitEnd(uint8_t /*channel*/) {
@@ -61,30 +50,14 @@ volatile bool spiBusCurrentlySending = false;
 int oledWaitingForMessage = OLED_MESSAGE_NONE;
 
 // The serial ports: the PIC's, which drives the pads and LEDs, MIDI's and the debug one (drivers/uart/uart.c,
-// RZA1/uart/sio_char.c).
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
-uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
-	unbuiltFirmware();
-}
-#endif
-int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no serial ports: nothing is left waiting to send
-	return 0;
-#else
-	unbuiltFirmware();
-#endif
-}
+// RZA1/uart/sio_char.c). Reading and flushing them are the host profile's (unbuilt_hardware.cpp, host_hardware.cpp),
+// and so is how full a TX buffer is (unbuilt_engine_io.cpp, host_engine_io.cpp).
 // Nothing is connected to the serial ports, and what's written to one goes nowhere: its buffer is always empty, e.g.
 // for the MIDI a MIDI clip's knob sends (MidiEngine::sendSerialMidi()).
 int32_t uartGetTxBufferSpace(int32_t item) {
 	// The two buffers are the same size, for now.
 	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
 }
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
-void uartFlushIfNotSending(int32_t /*item*/) {
-	unbuiltFirmware();
-}
-#endif
 void uartPrint(char const* /*output*/) {
 	unbuiltFirmware();
 }
@@ -101,27 +74,8 @@ struct UartItem uartItems[NUM_UART_ITEMS] = {};
 char midiTxBuffer[MIDI_TX_BUFFER_SIZE] = {};
 uint8_t picTxBuffer[PIC_TX_BUFFER_SIZE] = {};
 
-#if !defined(DELUGE_HOST_AUDIO_ENGINE) // else host_audio_alsa.cpp plays them
-// The audio codec's DMA buffers (drivers/ssi/ssi.c).
-void* getTxBufferCurrentPlace() {
-	unbuiltFirmware();
-}
-void* getRxBufferCurrentPlace() {
-	unbuiltFirmware();
-}
-int32_t* getTxBufferStart() {
-	unbuiltFirmware();
-}
-int32_t* getTxBufferEnd() {
-	unbuiltFirmware();
-}
-int32_t* getRxBufferStart() {
-	unbuiltFirmware();
-}
-int32_t* getRxBufferEnd() {
-	unbuiltFirmware();
-}
-#endif
+// The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
+// host_audio_alsa.cpp).
 
 // The timers' registers, which don't run (host/RZA1/mtu/mtu.h).
 struct st_mtu2 host_mtu2 = {};
@@ -149,24 +103,13 @@ uint16_t readInput(uint8_t p, uint8_t q) {
 	auto is = [p, q](Pin pin) { return pin.port == p && pin.pin == q; };
 	return (is(LINE_OUT_DETECT_L) || is(LINE_OUT_DETECT_R) || is(MIC_DETECT)) ? 1 : 0;
 }
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else host_hardware.cpp's
-int32_t R_INTC_Enable(uint16_t /*int_id*/) {
-	unbuiltFirmware();
-}
-#endif
 void invalidate_range_all_caches(uintptr_t /*start*/, uintptr_t /*end*/) {
 	unbuiltFirmware();
 }
 
 // USB audio (drivers/usb/usb_audio.cpp) and the USB host stack (RZA1/usb). No USB device is connected, so the host
-// stack's endpoint table isn't read.
-bool usbAudioActive(void) {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-	return false;
-#else
-	unbuiltFirmware();
-#endif
-}
+// stack's endpoint table isn't read. What the running audio engine asks of USB audio is the host profile's
+// (unbuilt_engine_io.cpp, host_engine_io.cpp).
 // The MIDI engine's constructor asks for the USB controller's registers as the firmware starts. There are none.
 usb_regadr_t usb_hstd_get_usb_ip_adr(uint16_t /*ipno*/) {
 	return nullptr;
@@ -185,42 +128,8 @@ usb_utr_t* g_p_usb_pipe[USB_MAX_PIPE_NO + 1U] = {};
 }
 
 namespace deluge::usb_audio {
-uint8_t numInputs() {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-	return 0;
-#else
-	unbuiltFirmware();
-#endif
-}
 uint8_t resolveInput(uint8_t /*input*/) {
 	unbuiltFirmware();
-}
-bool multitrackActive() {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-	return false;
-#else
-	unbuiltFirmware();
-#endif
-}
-bool receivingFromHost() {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-	return false;
-#else
-	unbuiltFirmware();
-#endif
-}
-bool sendingToHost() {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-	return false;
-#else
-	unbuiltFirmware();
-#endif
-}
-void startRender(bool /*routeTracks*/) {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-#else
-	unbuiltFirmware();
-#endif
 }
 std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 	unbuiltFirmware();
@@ -228,53 +137,11 @@ std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 void sendToHost(std::span<const StereoSample> /*frames*/, int32_t const* /*txPosition*/, size_t /*renderOffset*/) {
 	unbuiltFirmware();
 }
-void fillInputRing(uint32_t /*rxPosition*/, size_t /*numSamples*/, size_t /*txQueued*/) {
-#if defined(DELUGE_HOST_AUDIO_ENGINE) // the engine runs, with no computer connected over USB
-#else
-	unbuiltFirmware();
-#endif
-}
-#if defined(DELUGE_HOST_AUDIO_ENGINE)
-// With no computer connected, each USB input is silence: one ring the shape of the codec's RX ring, as usb_audio.cpp's.
-namespace {
-int32_t silentInputRing[SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS] = {};
-}
-int32_t* getInputRingStart(uint8_t /*input*/) {
-	return silentInputRing;
-}
-int32_t* getInputRingEnd(uint8_t input) {
-	return getInputRingStart(input) + SSI_RX_BUFFER_NUM_SAMPLES * NUM_MONO_INPUT_CHANNELS;
-}
-int32_t* toInputRing(int32_t const* rxPosition, uint8_t input) {
-	return getInputRingStart(input) + (rxPosition - getRxBufferStart());
-}
-#else
-int32_t* getInputRingStart(uint8_t /*input*/) {
-	unbuiltFirmware();
-}
-int32_t* getInputRingEnd(uint8_t /*input*/) {
-	unbuiltFirmware();
-}
-int32_t* toInputRing(int32_t const* /*rxPosition*/, uint8_t /*input*/) {
-	unbuiltFirmware();
-}
-#endif
 bool directMonitoring = true;
 OutputSource outputSource = OutputSource::MAIN_MIX;
 bool routingToTrackBuses = false;
 } // namespace deluge::usb_audio
 
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else hid/encoders.cpp is built, its interrupts never set up
-// The encoders the firmware built here uses, whose file sets up their interrupts (hid/encoders.cpp).
-namespace deluge::hid::encoders {
-DetentedEncoder select;
-ContinuousEncoder mod0;
-ContinuousEncoder mod1;
-ContinuousEncoder& modEncoderAt(size_t i) {
-	static ContinuousEncoder* const table[] = {&mod0, &mod1};
-	return *table[i];
-}
-} // namespace deluge::hid::encoders
-#endif
+// The encoders (hid/encoders.cpp) are the host profile's (unbuilt_encoders.cpp, or the firmware's own).
 // NOLINTEND(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 // NOLINTEND(readability-identifier-naming)

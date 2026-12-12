@@ -1,4 +1,4 @@
-// The firmware's start-up and main loop on a Linux host, headless (DELUGE_HOST_MAIN_LOOP): deluge.cpp's deluge_main()
+// The firmware's start-up and main loop on a Linux host, headless (the headless profile): deluge.cpp's deluge_main()
 // without its hardware set-up, then the firmware's own task scheduler (OSLikeStuff/task_scheduler) in this thread.
 #pragma once
 #include <cstdint>

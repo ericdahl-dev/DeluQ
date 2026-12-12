@@ -1,4 +1,4 @@
-// The firmware run headless on a Linux host (DELUGE_HOST_MAIN_LOOP): its start-up, its task scheduler, its card and
+// The firmware run headless on a Linux host (the headless profile): its start-up, its task scheduler, its card and
 // its songs, through the firmware's own interfaces.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"

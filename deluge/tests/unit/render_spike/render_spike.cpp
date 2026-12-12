@@ -5,11 +5,9 @@
 #include "CppUTest/TestHarness.h"
 #include "instruments.h"
 #include "leak_checks.h"
-#if defined(DELUGE_HOST_AUDIO_ENGINE)
 #include "host_audio.h"
 #include <sys/mman.h>
 #include "processing/engines/audio_engine.h"
-#endif
 #include <algorithm>
 #include <alsa/asoundlib.h>
 #include <iterator>
@@ -230,7 +228,6 @@ TEST(RenderSpike, LiveToAlsa) {
 	       seconds, 100.0 * renderTime / seconds, worstBlock * 1e3, budget * 1e3, lateBlocks, underruns);
 }
 
-#if defined(DELUGE_HOST_AUDIO_ENGINE)
 // The firmware's own audio engine (audio_engine.cpp, unchanged), playing through ALSA: with RENDER_ENGINE set to a
 // device (e.g. hw:EVO4), AudioEngine::routine() runs in a loop as the firmware's scheduler runs it, rendering into
 // the SSI TX ring that host_audio_alsa.cpp plays. Same arpeggio as LiveToAlsa, for RENDER_SECONDS (default 8).
@@ -296,7 +293,6 @@ TEST(RenderSpike, LiveEngine) {
 	       "%zu underruns\n",
 	       elapsed, routines, 100.0 * routineTime / elapsed, worstRoutine * 1e3, stats.periods, stats.underruns);
 }
-#endif
 
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed

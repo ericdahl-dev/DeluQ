@@ -1,7 +1,7 @@
-// The codec's side of the audio engine on a Linux host (DELUGE_HOST_AUDIO_ENGINE): the SSI's DMA rings, which
-// drivers/ssi/ssi.c gives the firmware, and the free-running system timer. audio_engine.cpp is built unchanged and
-// renders into the TX ring ahead of the DMA position, as on the Deluge; here an ALSA thread plays the ring and moves
-// the DMA position on, a period at a time, at the sound card's clock. The RX ring is silent: no input yet.
+// The codec's side of the audio engine on a Linux host (the engine and headless profiles): the SSI's DMA rings, which
+// drivers/ssi/ssi.c gives the firmware. audio_engine.cpp is built unchanged and renders into the TX ring ahead of the
+// DMA position, as on the Deluge; here an ALSA thread plays the ring and moves the DMA position on, a period at a time,
+// at the sound card's clock. The RX ring is silent: no input yet.
 #include "host_audio.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
@@ -41,7 +41,6 @@ std::thread player;
 snd_pcm_t* pcm = nullptr;
 host_audio::Stats stats;
 
-timespec startTime{};
 std::FILE* tap = nullptr; // HOST_AUDIO_TAP: a raw copy of what the card is sent (S32_LE, 4 channels)
 
 void play() {
@@ -165,28 +164,3 @@ int32_t* getRxBufferEnd() {
 	return rxRing + std::size(rxRing);
 }
 }
-
-#if !defined(DELUGE_HOST_MAIN_LOOP) // else the firmware's scheduler keeps the clock, on host_clock.cpp's timer
-// The free-running system timer (DELUGE_CLOCKS_PER ticks a second, wrapping), from the host's monotonic clock.
-extern "C" {
-uint32_t getSystemTicks() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	double seconds = (double)(now.tv_sec - startTime.tv_sec) + 1e-9 * (double)(now.tv_nsec - startTime.tv_nsec);
-	return (uint32_t)(uint64_t)(seconds * DELUGE_CLOCKS_PER);
-}
-double getSystemTime() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (double)(now.tv_sec - startTime.tv_sec) + 1e-9 * (double)(now.tv_nsec - startTime.tv_nsec);
-}
-// The scheduler's statistics, which it keeps of the tasks it runs: none run here.
-void ignoreForStats() {
-}
-}
-
-// Started with the program, so the timer counts from (about) zero as the Deluge's does from boot.
-[[gnu::constructor]] static void startClock() {
-	clock_gettime(CLOCK_MONOTONIC, &startTime);
-}
-#endif

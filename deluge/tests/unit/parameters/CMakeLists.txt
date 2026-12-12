@@ -1,5 +1,5 @@
-# The parameter code, tested on the firmware above its hardware (../firmware): its outputs, clips, song, action
-# logger and UI are the firmware's, so these need the 32-bit host it's built for.
+# The parameter code, tested on the firmware above its hardware (../firmware) on the instrument host profile: its
+# outputs, clips, song, action logger and UI are the firmware's, so these need the 32-bit host it's built for.
 add_executable(ParameterTests
   RunAllTests.cpp
   dropped_cable_read_tests.cpp
@@ -8,7 +8,7 @@ add_executable(ParameterTests
   ../../32bit_unit_tests/container/lazy_param_node_vector.cpp)
 target_include_directories(ParameterTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(ParameterTests PRIVATE -ffunction-sections -fdata-sections)
-target_link_libraries(ParameterTests PRIVATE FirmwareHost)
+target_link_libraries(ParameterTests PRIVATE HostInstrumentProfile)
 target_link_options(ParameterTests PRIVATE -Wl,--gc-sections)
 set_target_properties(ParameterTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME ParameterTests COMMAND ParameterTests)
