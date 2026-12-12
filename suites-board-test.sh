@@ -47,6 +47,15 @@ grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limi
 [ $failed_before = 0 ] || failed=1
 rm -rf "$T"
 
+# Natively with an rtprio limit below the audio thread's SCHED_FIFO 80 (host_audio_alsa.cpp): it would drop to
+# SCHED_OTHER all the same, so nothing runs.
+case=low-rtprio; failed_before=$failed; failed=0; setup; run sh -c 'ulimit -r 50 && exec "$@"' sh env
+[ -e "$T/ran.log" ] && fail "ran with rtprio 50: $(head -1 "$T/ran.log" | cut -c1-80)"
+grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limits.d isn't applied"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
+rm -rf "$T"
+
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
 case=docker; failed_before=$failed; failed=0; setup; run env DELUGE_DOCKER=1
 n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)

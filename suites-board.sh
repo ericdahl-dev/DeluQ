@@ -9,10 +9,10 @@
 cd ~/deluge-run/suites || exit 1
 S=$PWD
 ulimit -c 0
-# Without real-time rights HeadlessTests falls back to SCHED_OTHER and still passes: natively, stop if limits.d isn't
-# applied (the container gets them from its docker run options).
+# Without real-time rights (rtprio 80, what the audio thread asks for) HeadlessTests falls back to SCHED_OTHER and
+# still passes: natively, stop if limits.d isn't applied (the container gets them from its docker run options).
 r=$(ulimit -r)
-if [ "${DELUGE_DOCKER:-0}" != 1 ] && [ "$r" != unlimited ] && ! [ "$r" -ge 1 ] 2>/dev/null; then
+if [ "${DELUGE_DOCKER:-0}" != 1 ] && [ "$r" != unlimited ] && ! [ "$r" -ge 80 ] 2>/dev/null; then
 	echo "no rtprio: limits.d not applied" >&2; exit 1
 fi
 # in_docker <docker run options> -- <VAR=value...>: docker run's start for a suite in deluge-armhf, this folder at /run,
