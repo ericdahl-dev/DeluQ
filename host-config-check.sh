@@ -19,7 +19,8 @@
 #             the UNO Q's 64-bit kernel names it: still the A9.
 #   armhf-native  with BOARD set (e.g. BOARD=arduino@192.168.3.74): the decision alone (host_architecture.cmake),
 #             configured natively on the UNO Q in deluge-armhf, whose processor is named aarch64: the A9, 32-bit. Two
-#             small files are copied to ~/deluge-run/arch-check there, and removed after.
+#             small files are copied to ~/deluge-run/arch-check there, and removed after, under the board's lock
+#             (~/deluge-run/.board.lock: the board is shared).
 # Run from omarchy-black. Every configure and check runs on the devvm (ssh devvm-deluge-port-spike, which sees this repo
 # at the same path), in Docker: deluge-host (cross/Dockerfile.host) and deluge-cross (cross/Dockerfile); only
 # armhf-native runs on the board, which the devvm can't reach. FetchContent stays offline, with the sources in
@@ -149,15 +150,19 @@ configure_cross armhf /src/cross/armhf.cmake && check armhf "armv7l, 32-bit poin
 sed 's/^set(CMAKE_SYSTEM_PROCESSOR .*/set(CMAKE_SYSTEM_PROCESSOR aarch64)/' cross/armhf.cmake > "$OUT/armhf-named-aarch64.cmake"
 configure_cross armhf-named-aarch64 "/src/$REL/armhf-named-aarch64.cmake" &&
   check armhf-named-aarch64 "aarch64, 32-bit pointers, A9 ON, x86 OFF"
-# board_native: the decision alone, configured in deluge-armhf on the board, which names its processor aarch64.
+# board_native: the decision alone, configured in deluge-armhf on the board, which names its processor aarch64. The board
+# is shared: everything there (the copy, the configure, the clean-up) runs under its lock, ~/deluge-run/.board.lock.
 board_native() {
   c=armhf-native; d=deluge-run/arch-check
-  printf 'cmake_minimum_required(VERSION 3.24)\nproject(HostArchitecture C)\noption(DELUGE_HOST_64BIT "" OFF)\ninclude(${CMAKE_CURRENT_LIST_DIR}/host_architecture.cmake)\n' > "$OUT/$c.txt"
-  ssh $BOARD "mkdir -p $d" && scp -q deluge/tests/host_architecture.cmake $BOARD:$d/host_architecture.cmake &&
-    scp -q "$OUT/$c.txt" $BOARD:$d/CMakeLists.txt &&
-    ssh $BOARD "docker run --rm -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build" > "$OUT/$c.log" 2>&1
+  mkdir -p "$OUT/$c-files"
+  printf 'cmake_minimum_required(VERSION 3.24)\nproject(HostArchitecture C)\noption(DELUGE_HOST_64BIT "" OFF)\ninclude(${CMAKE_CURRENT_LIST_DIR}/host_architecture.cmake)\n' > "$OUT/$c-files/CMakeLists.txt"
+  cp deluge/tests/host_architecture.cmake "$OUT/$c-files/"
+  tar -C "$OUT/$c-files" -cf - CMakeLists.txt host_architecture.cmake |
+    ssh $BOARD "flock ~/deluge-run/.board.lock sh -c 'mkdir -p ~/$d && tar -C ~/$d -xf - &&
+      docker run --rm -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build; rc=\$?;
+      rm -rf ~/$d/build && rm -f ~/$d/CMakeLists.txt ~/$d/host_architecture.cmake && rmdir ~/$d; exit \$rc'" \
+    > "$OUT/$c.log" 2>&1
   rc=$?
-  ssh $BOARD "rm -rf $d/build && rm -f $d/CMakeLists.txt $d/host_architecture.cmake && rmdir $d"
   decided=$(sed -n 's/^-- Deluge host: //p' "$OUT/$c.log")
   if [ $rc = 0 ] && [ "$decided" = "aarch64, 32-bit pointers, A9 ON, x86 OFF" ]; then echo "PASS $c"
   else echo "FAIL $c: decided '${decided:-nothing}', not 'aarch64, 32-bit pointers, A9 ON, x86 OFF' (exit $rc, $OUT/$c.log)"; failed=1; fi
