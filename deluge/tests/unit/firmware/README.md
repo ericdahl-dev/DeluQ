@@ -35,8 +35,8 @@ at rest, both low, unless a turn is asked for (`host_encoder_pins::turn()`, e.g.
 surface core), which they make one pin change each time the firmware has read both of that encoder's pins, four a
 detent. Only the headless profile builds `hid/encoders.cpp`, which polls them; the others never read them. The
 firmware's sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and
-`FirmwareAudioEngine` and `FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by profile is a file of that
-profile's, never an `#if`.
+`FirmwareAudioEngine` and `FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by
+profile is a file of that profile's, never an `#if`.
 
 ## What's built, and what stands in for the rest
 
