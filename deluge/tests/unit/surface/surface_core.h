@@ -26,6 +26,9 @@ class Core {
 public:
 	/// A message from the Push 2.
 	Output fromPush(MidiMessage message);
+
+private:
+	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 };
 
 } // namespace surface

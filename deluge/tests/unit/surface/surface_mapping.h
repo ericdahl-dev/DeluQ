@@ -9,4 +9,7 @@ namespace surface::mapping {
 constexpr uint8_t kFirstPadNote = 36;
 constexpr int kPadColumns = 8;
 
+/// The arrow buttons that move the window across the main grid's 16 columns.
+constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
+
 } // namespace surface::mapping

@@ -30,6 +30,16 @@ TEST(SurfacePads, APressInTheLeftWindowIsThePressOfTheSameMainGridPad) {
 	CHECK(out.toFirmware == Bytes{91});
 }
 
+// Push 2 doc, Buttons: a press is control change (0xB0) with value 127; MIDI Implementation Chart: CC 45 is the
+// "arrow right button". After it, note 55 is pad (3 + 8, 2): Pad::toChar() gives 9 * 2 + 11 / 2 = 23, plus 72 as x
+// is odd: 95.
+TEST(SurfacePads, AfterMovingTheWindowRightTheSamePadPressesAColumnEightHigher) {
+	Core core;
+	core.fromPush({0xB0, 45, 127});
+	auto out = core.fromPush({0x90, 55, 100});
+	CHECK(out.toFirmware == Bytes{95});
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
