@@ -395,6 +395,22 @@ TEST(HeadlessEncoders, TempoEncoderTurnsCounterclockwiseLowerTheSongsTempoOneBPM
 	DOUBLES_EQUAL(97.0, currentSong->calculateBPM(), 0.01);
 }
 
+// The same turns, with the firmware's own scheduler running its tasks (host_main::run()), the encoder task among them
+// (deluge.cpp's registerTasks(): every millisecond), for a fifth of a second: 3 detents clockwise take the card's song
+// from 100 BPM to 103. The sound card isn't started, so the audio routine finds nothing to render.
+TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresScheduler) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInSongView();
+	surface::Core core;
+	for (int i = 0; i < 3; i++) {
+		turnPush2Encoder(core, 14, 1);
+	}
+	host_main::run(0.2);
+	DOUBLES_EQUAL(103.0, currentSong->calculateBPM(), 0.01);
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
