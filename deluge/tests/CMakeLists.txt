@@ -45,9 +45,11 @@ option(DELUGE_HOST_64BIT "Build the hosted tests with the host's 64-bit pointers
 
 # The host the tests are built for, decided here once for every directory below:
 #   DELUGE_HOST_IS_X86  an x86 host, 32- or 64-bit (its float maths needs SSE to round as the Deluge does).
-#   DELUGE_HOST_IS_A9   a 32-bit ARM host (armhf, e.g. the UNO Q's A53 in 32-bit mode): the Deluge's own Cortex-A9 +
-#                       NEON target, so the firmware's ARM-only code is built as on the Deluge. A 64-bit ARM host
-#                       (arm64, aarch64) is not the Deluge's A9 and takes the other path.
+#   DELUGE_HOST_IS_A9   a 32-bit ARM compiler (armhf, e.g. on the UNO Q's A53): the Deluge's own Cortex-A9 + NEON
+#                       target, so the firmware's ARM-only code is built as on the Deluge. Asked of the compiler
+#                       (__arm__, 4-byte pointers), not of the processor's name: a native armhf container on a 64-bit
+#                       kernel is named aarch64. A 64-bit ARM compiler (arm64, aarch64) is not the Deluge's A9 and
+#                       takes the other path.
 #   DELUGE_HOST_M32     a 64-bit Linux host building with 32-bit pointers (-m32), as the firmware's are, which the
 #                       memory tests assume: unless DELUGE_HOST_64BIT.
 #   DELUGE_HOST_POINTER_BITS  32 or 64: the pointers the hosted tests are built with.
@@ -56,7 +58,9 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|i[3-6]86")
 else ()
     set(DELUGE_HOST_IS_X86 OFF)
 endif ()
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+include(CheckSymbolExists)
+check_symbol_exists(__arm__ "" DELUGE_HOST_COMPILER_ARM32)
+if (DELUGE_HOST_COMPILER_ARM32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     set(DELUGE_HOST_IS_A9 ON)
 else ()
     set(DELUGE_HOST_IS_A9 OFF)
