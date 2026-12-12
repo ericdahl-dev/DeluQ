@@ -241,6 +241,17 @@ TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied
 	}
 }
 
+TEST_GROUP(SurfaceOledHandshake){};
+
+// The firmware sends the PIC SELECT_OLED (248) or DESELECT_OLED (249) and waits to read the same byte back
+// (oled_low_level.c: bufferPICUart(oledWaitingForMessage), then serviceOledAcknowledgement(); deluge.cpp:
+// value == oledWaitingForMessage; oled.cpp freezeWithError() waits for 248).
+TEST(SurfaceOledHandshake, SelectAndDeselectAreAcknowledgedWithTheSameByte) {
+	Core core;
+	CHECK(core.fromFirmware(Bytes{248}).toFirmware == Bytes{248});
+	CHECK(core.fromFirmware(Bytes{249}).toFirmware == Bytes{249});
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

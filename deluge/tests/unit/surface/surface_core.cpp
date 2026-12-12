@@ -19,6 +19,8 @@ constexpr uint8_t kSetLedOff = 152; ///< + LED index (x + 9 * y)
 constexpr uint8_t kSetLedOn = 188;  ///< + LED index
 constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
 constexpr int kLeds = kLedColumns * 4;
+constexpr uint8_t kSelectOled = 248;   ///< Acknowledged with the same byte (oled_low_level.c)
+constexpr uint8_t kDeselectOled = 249; ///< Likewise
 
 /// The PIC's byte for a front-panel button (the firmware's button::fromCartesian(), hid/button.h).
 uint8_t buttonByte(mapping::DelugeButton b) {
@@ -119,6 +121,9 @@ Output Core::fromFirmware(std::span<const uint8_t> bytes) {
 			if (auto cc = mapping::pushButtonFor({led % kLedColumns, led / kLedColumns})) {
 				out.toPush.push_back({kControlChange, *cc, on ? mapping::kLedOn : mapping::kLedOff});
 			}
+		}
+		else if (first == kSelectOled || first == kDeselectOled) {
+			out.toFirmware.push_back(first);
 		}
 		message_.clear();
 	}
