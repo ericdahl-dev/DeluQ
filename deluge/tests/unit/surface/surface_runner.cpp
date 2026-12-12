@@ -4,6 +4,7 @@
 #include "surface_link.h"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
@@ -49,9 +50,16 @@ Runner::~Runner() {
 }
 
 void Runner::start(Options options) {
+	if (thread_.joinable()) {
+		std::fputs("surface::Runner::start() called while it's running: stop() it first\n", stderr);
+		std::abort();
+	}
 	stopping_ = false;
 	stats_ = {};
+	plugged_ = {};
+	auto plugged = plugged_.get_future();
 	thread_ = std::thread([this, options] { run(options); });
+	plugged.wait();
 }
 
 Runner::Stats Runner::stop() {
@@ -66,6 +74,7 @@ void Runner::run(Options options) {
 	makeThisThreadOrdinary();
 	auto display = Push2UsbDisplay::open();
 	if (!display) {
+		plugged_.set_value();
 		return; // open() said why; the PIC link stays with nothing connected
 	}
 	stats_.pushFound = true;
@@ -74,6 +83,7 @@ void Runner::run(Options options) {
 		DisplayWriter writer(*display, options.repeatSeconds);
 		DisplayOnlyIo io(writer);
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
+		plugged_.set_value(); // start() returns
 		while (!stopping_) {
 			link.pump();
 			writer.tick(nowSeconds());
@@ -81,6 +91,7 @@ void Runner::run(Options options) {
 		}
 		stats_.firmwareFrames = io.frames;
 		stats_.midiDropped = io.dropped;
+		stats_.picBytesLost = link.picBytesLost();
 		stats_.framesSent = writer.counts().sent;
 		stats_.framesFailed = writer.counts().failed;
 	}

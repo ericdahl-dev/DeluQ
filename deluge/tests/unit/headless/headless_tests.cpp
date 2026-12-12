@@ -35,7 +35,10 @@
 #include "definitions.h"
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
+#include "drivers/oled/oled.h"
 }
+#include <array>
+#include <chrono>
 
 extern Song* currentSong;
 // util/cfunctions.c's.
@@ -421,10 +424,11 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	if (withDisplay) {
 		const auto shown = surfaceRunner.stop();
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
-		       "firmware, %llu MIDI/sysex messages dropped\n",
+		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
-		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped);
+		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped,
+		       (unsigned long long)shown.picBytesLost);
 	}
 	auto const& stats = host_audio::getStats();
 	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);
@@ -720,4 +724,27 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
+}
+
+// The surface runner on the Push 2 (HEADLESS_PUSH2_DISPLAY=1 only: it needs the Push 2 plugged in). start() returns
+// once the link is plugged into the PIC link, so an OLED frame the firmware queues right after reaches the display:
+// one frame from the firmware, sent whole.
+TEST_GROUP(SurfaceRunner){};
+
+TEST(SurfaceRunner, AnOledFrameQueuedRightAfterStartReachesThePush2) {
+	if (!envFlag("HEADLESS_PUSH2_DISPLAY")) {
+		return;
+	}
+	bootOnce();
+	surface::Runner runner;
+	runner.start({});
+	std::array<uint8_t, 768> image{};
+	image[0] = 1;
+	enqueueOLEDFrame(image.data());
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	const auto stats = runner.stop();
+	CHECK(stats.pushFound);
+	CHECK_EQUAL(1, stats.firmwareFrames);
+	CHECK(stats.framesSent >= 1);
+	CHECK_EQUAL(0, stats.framesFailed);
 }

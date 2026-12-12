@@ -9,6 +9,7 @@
 // the firmware runs on with nothing connected to the PIC link.
 #pragma once
 #include <atomic>
+#include <future>
 #include <cstdint>
 #include <thread>
 
@@ -29,6 +30,7 @@ public:
 		uint64_t framesSent = 0;     ///< Frames that went to the display whole, repeats included
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped (quut810b)
+		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		double seconds = 0;          ///< From the display opening to the stop
 	};
 
@@ -37,7 +39,9 @@ public:
 	Runner(Runner const&) = delete;
 	Runner& operator=(Runner const&) = delete;
 
-	/// Starts the thread, which opens the Push 2's display and, if found, plugs the surface link into the PIC.
+	/// Starts the thread, which opens the Push 2's display and, if found, plugs the surface link into the PIC, and
+	/// returns once it has (or has given up), so an OLED frame the firmware queues after this reaches the display. Calling
+	/// it again before stop() is a mistake: it stops the program.
 	void start(Options options);
 	/// Stops the thread and waits for it: the link is unplugged and the display released. Returns what it did.
 	Stats stop();
@@ -47,6 +51,7 @@ private:
 
 	std::thread thread_;
 	std::atomic<bool> stopping_{false};
+	std::promise<void> plugged_; ///< Set by the thread once the link is plugged in or it gave up; start() waits for it
 	Stats stats_{};
 };
 
