@@ -3,8 +3,8 @@
 # and the audio engine the codec drives, stands in in the unbuilt_*.cpp files (unbuilt.h): each function with the
 # firmware's signature and each variable with its type and the firmware's value.
 #
-# Its sources need a host whose pointers are 32 bits wide, as the firmware's are, so this is only built where the
-# tests are built 32-bit (see ../../CMakeLists.txt): on Linux, as in CI.
+# Its sources need a host whose pointers are 32 bits wide, as the firmware's are, so this is only built on Linux, as in
+# CI, where the tests are built 32-bit unless DELUGE_HOST_64BIT is on (see ../../CMakeLists.txt).
 set(firmware ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/deluge)
 file(GLOB_RECURSE firmware_SOURCES CONFIGURE_DEPENDS ${firmware}/*.cpp ${firmware}/*.c)
 # Start-up, the firmware's own allocator, the drivers, the encoders' interrupts, the debug port, and the audio engine,
@@ -32,14 +32,16 @@ endif ()
 # builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
   ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
-# ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on an ARM host as on the Deluge.
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
+# ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on a 32-bit ARM host as on the
+# Deluge. A 64-bit ARM host (arm64, aarch64) is not the Deluge's A9 and takes the other path.
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
   list(APPEND firmware_SOURCES ${firmware}/../dsp/fixed/osc/supersaw.cpp)
 else ()
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/live/live_pitch_shifter_play_head\\.cpp$")
 endif ()
-# On an ARM host, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp stands in.
-if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
+# On a 32-bit ARM host, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp
+# stands in.
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/util/chainload\\.cpp$")
   list(APPEND firmware_SOURCES ${CMAKE_CURRENT_LIST_DIR}/unbuilt_arm.cpp)
 endif ()

@@ -40,8 +40,11 @@ if (TESTS_UBSAN)
     add_link_options(-fsanitize=undefined)
 endif ()
 #needs to support -m32 since the memory tests assume a 32 bit architecture
+# DELUGE_HOST_64BIT: build with the host's own 64-bit pointers, without -m32 (the start of a Mac build; the firmware
+# doesn't compile 64-bit yet).
+option(DELUGE_HOST_64BIT "Build the hosted tests with the host's 64-bit pointers, not -m32" OFF)
 if (UNIX AND NOT APPLE)
-    if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+    if (CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT DELUGE_HOST_64BIT)
         add_compile_options(-m32)
         add_link_options(-m32)
     endif ()
@@ -53,14 +56,18 @@ if (UNIX AND NOT APPLE)
         add_compile_options(-mcpu=cortex-a9 -mfpu=neon -mfp16-format=ieee -mfloat-abi=hard -Wno-psabi $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
         add_link_options(-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
     endif ()
-    add_subdirectory(32bit_unit_tests)
+    # The allocator's tests stay 32-bit: they can't be part of a 64-bit build, whose CppUTest is 64-bit too.
+    if (NOT DELUGE_HOST_64BIT)
+        add_subdirectory(32bit_unit_tests)
+    endif ()
 endif ()
 add_subdirectory(oled_handshake)
 add_subdirectory(cv_gate)
 add_subdirectory(spec)
 add_subdirectory(unit)
 add_subdirectory(unit/surface)
-# The tests built on the firmware above its hardware: its sources need 32-bit pointers, as the firmware's are.
+# The tests built on the firmware above its hardware: its sources need 32-bit pointers, as the firmware's are (with
+# DELUGE_HOST_64BIT they are configured 64-bit, but don't compile yet).
 if (UNIX AND NOT APPLE)
     add_subdirectory(unit/firmware)
     add_subdirectory(unit/instruments)
