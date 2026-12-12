@@ -71,3 +71,17 @@ TEST(HostTime, TheMidiGateTimerCallsItsHandlerOnceWhenDue) {
 	host_time::step(ticksOf(1000, 64));
 	CHECK_EQUAL(1, handlerCalls);
 }
+
+// A handler which arms the timer again, as midiAndGateTimerGoneOff() does for what's still to come, is called again
+// once the host clock passes the new due time.
+TEST(HostTime, TheMidiGateTimerCanBeReArmedFromItsHandler) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	armMidiGateTimer(100);
+	rearmWith = 50;
+	host_time::step(ticksOf(100, 64));
+	CHECK_EQUAL(1, handlerCalls);
+	host_time::step(ticksOf(49, 64));
+	CHECK_EQUAL(1, handlerCalls);
+	host_time::step(ticksOf(1, 64));
+	CHECK_EQUAL(2, handlerCalls);
+}
