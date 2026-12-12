@@ -320,6 +320,28 @@ TEST(SurfacePalette, StartupReadsEachEntryItWillChangeOneAtATime) {
 	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
 }
 
+// Once entry 63 is read, every entry 1-63 is set to its Deluge color, then the palette is reapplied once (Push 2 doc,
+// RGB LED Color Processing: "After modifiying palette entries, the host should send the 'Reapply Color Palette'
+// sysex command", ID 0x05, no arguments). The Deluge colors (surface_mapping) are 4 levels a channel, 0 85 170 255,
+// entry 16 r + 4 g + b by level. Set LED Color Palette Entry (0x03): the index, then r, g, b, w, each the low 7 bits
+// and the high bit (the doc's example: 255 is 7F 01). 85 is 55 00, 170 is 2A 01. White is left as read, so entry i,
+// read with w = i, keeps w = i. Entry 48 is (255, 0, 0); 21 is (85, 85, 85); 42 is (170, 170, 170); 63 is
+// (255, 255, 255).
+TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
+	Core core;
+	core.start();
+	for (uint8_t i = 1; i < 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	auto out = core.fromPushSysex(entryReply(63, 10, 63));
+	CHECK_EQUAL(64, out.sysexToPush.size());
+	CHECK((out.sysexToPush[47] == sysex({0x03, 48, 0x7F, 1, 0, 0, 0, 0, 48, 0})));
+	CHECK((out.sysexToPush[20] == sysex({0x03, 21, 0x55, 0, 0x55, 0, 0x55, 0, 21, 0})));
+	CHECK((out.sysexToPush[41] == sysex({0x03, 42, 0x2A, 1, 0x2A, 1, 0x2A, 1, 42, 0})));
+	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7F, 1, 0x7F, 1, 0x7F, 1, 63, 0})));
+	CHECK((out.sysexToPush[63] == sysex({0x05})));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

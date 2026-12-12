@@ -27,7 +27,9 @@ constexpr uint8_t kDeselectOled = 249; ///< Likewise
 /// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
 constexpr uint8_t kSysexHeader[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
 constexpr uint8_t kEndOfSysex = 0xF7;
-constexpr uint8_t kGetPaletteEntry = 0x04; ///< + index; the reply is 0x04, index, r g b w as LSB and high bit each
+constexpr uint8_t kSetPaletteEntry = 0x03; ///< + index, r g b w as the low 7 bits and the high bit each
+constexpr uint8_t kGetPaletteEntry = 0x04; ///< + index; the reply is 0x04, index, r g b w as in Set
+constexpr uint8_t kReapplyPalette = 0x05;
 
 std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 	std::vector<uint8_t> bytes(std::begin(kSysexHeader), std::end(kSysexHeader));
@@ -98,8 +100,21 @@ Output Core::start() {
 Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	Output out;
 	size_t const id = std::size(kSysexHeader);
-	if (message.size() > id + 1 && message[id] == kGetPaletteEntry) {
-		out.sysexToPush.push_back(sysex({kGetPaletteEntry, uint8_t(message[id + 1] + 1)}));
+	if (message.size() == id + 11 && message[id] == kGetPaletteEntry && message[id + 1] >= mapping::kFirstDelugeEntry
+	    && message[id + 1] <= mapping::kLastDelugeEntry) {
+		uint8_t const entry = message[id + 1];
+		std::copy_n(&message[id + 2], 8, savedEntry_[entry]);
+		if (entry < mapping::kLastDelugeEntry) {
+			out.sysexToPush.push_back(sysex({kGetPaletteEntry, uint8_t(entry + 1)}));
+			return out;
+		}
+		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
+			auto const c = mapping::delugeEntryColor(i);
+			out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, uint8_t(c.r & 0x7F), uint8_t(c.r >> 7),
+			                                 uint8_t(c.g & 0x7F), uint8_t(c.g >> 7), uint8_t(c.b & 0x7F),
+			                                 uint8_t(c.b >> 7), savedEntry_[i][6], savedEntry_[i][7]}));
+		}
+		out.sysexToPush.push_back(sysex({kReapplyPalette}));
 	}
 	return out;
 }
