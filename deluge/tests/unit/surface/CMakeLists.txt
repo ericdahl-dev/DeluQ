@@ -13,8 +13,9 @@ add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The surface adapter on the device: the link on a thread of its own, driving the Push 2's display through libusb
-# (push2_usb.cpp, which needs libusb-1.0: libusb-1.0-0-dev:armhf in the cross image, libusb-1.0-0:armhf on the board).
+# (push2_usb.cpp). libusb is loaded when the display opens (dlopen), not linked: building needs only its header
+# (libusb-1.0-0-dev:armhf in the cross image), and running the display needs libusb-1.0-0:armhf on the board.
 # Checked on the hardware; only HeadlessTests links it.
 add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp)
-target_link_libraries(Push2Surface PUBLIC SurfaceLink usb-1.0 pthread)
+target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS})
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

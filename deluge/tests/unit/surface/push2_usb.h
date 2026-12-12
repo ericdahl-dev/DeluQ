@@ -1,5 +1,6 @@
 // The Push 2 display's bulk endpoint through libusb: the DisplaySink (push2_display.h) on the device. Thin and checked
-// on the hardware, not by unit tests.
+// on the hardware, not by unit tests. libusb is loaded when the display is opened, not linked, so without it
+// (a container that lacks it) the executable still runs and the display logs "libusb not available".
 //
 // What it does to the device, and nothing more (spike 01's rules): finds 2982:1967, opens it, claims interface 0 (the
 // display's), sends bulk transfers on endpoint 0x01, and at the end releases the interface and closes the device. No
@@ -27,18 +28,24 @@ public:
 	Push2UsbDisplay& operator=(Push2UsbDisplay const&) = delete;
 
 	/// One bulk transfer to the display's endpoint, within 1 s (the Push 2 doc's TRANSFER_TIMEOUT); true only if all of
-	/// it went. The first failure is logged on stderr; the rest only counted.
+	/// it went. The first failure is logged on stderr; the rest only counted. A transfer that isn't the frame header or
+	/// a 16 KB chunk (isDisplayTransfer()) is refused, logged once; after the device is gone (LIBUSB_ERROR_NO_DEVICE)
+	/// nothing more is sent.
 	bool write(std::span<uint8_t const> transfer) override;
 
 	/// Transfers that failed.
 	uint64_t failedWrites() const { return failedWrites_; }
 
 private:
-	Push2UsbDisplay(libusb_context* context, libusb_device_handle* device);
+	struct Libusb;
+	Push2UsbDisplay(std::unique_ptr<Libusb> usb, libusb_context* context, libusb_device_handle* device);
 
+	std::unique_ptr<Libusb> usb_;
 	libusb_context* context_;
 	libusb_device_handle* device_;
 	uint64_t failedWrites_ = 0;
+	uint64_t refused_ = 0;
+	bool gone_ = false;
 };
 
 } // namespace surface
