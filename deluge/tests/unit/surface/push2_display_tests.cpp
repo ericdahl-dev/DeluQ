@@ -99,3 +99,18 @@ TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
 	}
 	CHECK(frame == sent);
 }
+
+// A write that fails mid-frame ends that frame: none of its other chunks are sent, and the next frame starts with a
+// fresh header, so the display never sees a partial frame followed by more pixel data.
+TEST(SurfaceDisplayWriter, AFailedWriteEndsTheFrameAndTheNextStartsWithAHeader) {
+	RecordingSink sink;
+	sink.failAt = 5; // the header and chunks 1-4 go, chunk 5 fails
+	surface::DisplayWriter writer(sink);
+
+	writer.show(frameWithPixelAt(0), 0.0);
+	CHECK_EQUAL(6, sink.transfers.size());
+
+	writer.show(frameWithPixelAt(1), 0.1);
+	CHECK_EQUAL(6 + 21, sink.transfers.size());
+	CHECK(isHeader(sink.transfers[6]));
+}
