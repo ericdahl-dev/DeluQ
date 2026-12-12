@@ -12,7 +12,7 @@ cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE buil
 # it. One ssh carries HeadlessTests and the card image as a tar. The run's output goes to ~/deluge-run/headless-out.txt
 # (removed after) so the script exits with HeadlessTests' status, not tail's: a failing or killed run exits nonzero.
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
-ssh arduino@192.168.3.74 "flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
+ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
 	G=\$(getent group audio | cut -d: -f3) && docker run --rm --init -u 1000:1000 --group-add \$G --device /dev/snd \
 		--cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_AUDIO=hw:EVO4 \
 		-e HEADLESS_CARD=/run/card.img -e HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} \

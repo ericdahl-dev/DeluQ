@@ -157,6 +157,8 @@ board_native() {
   mkdir -p "$OUT/$c-files"
   printf 'cmake_minimum_required(VERSION 3.24)\nproject(HostArchitecture C)\noption(DELUGE_HOST_64BIT "" OFF)\ninclude(${CMAKE_CURRENT_LIST_DIR}/host_architecture.cmake)\n' > "$OUT/$c-files/CMakeLists.txt"
   cp deluge/tests/host_architecture.cmake "$OUT/$c-files/"
+  # Say so before waiting for the lock: the board command's output goes to the log, so this check runs on its own.
+  ssh $BOARD 'flock -n ~/deluge-run/.board.lock true' || echo "waiting for the board's lock (~/deluge-run/.board.lock)" >&2
   tar -C "$OUT/$c-files" -cf - CMakeLists.txt host_architecture.cmake |
     ssh $BOARD "flock ~/deluge-run/.board.lock sh -c 'mkdir -p ~/$d && tar -C ~/$d -xf - &&
       docker run --rm -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build; rc=\$?;
