@@ -3,6 +3,9 @@
 // encoders' interrupts, the external RAM's bus, the caches and USB. The display is the firmware's own OLED, whose
 // frames go nowhere yet. The timers are set up as main.c sets them up, on the host clock (host_time.h).
 #include "host_main.h"
+#include "deluge.h"
+#include "drivers/pic/pic.h"
+#include "extern.h"
 #include "gui/ui_timer_manager.h"
 #include "hid/display/oled.h"
 #include "io/midi/midi_device_manager.h"
@@ -34,6 +37,7 @@ extern bool sdRoutineLock;
 extern "C" void init_crc_table();
 extern TaskManager taskManager;
 extern "C" void midiAndGateTimerGoneOff();
+extern bool picSaysOLEDPresent;
 
 namespace host_main {
 namespace {
@@ -83,6 +87,54 @@ void boot() {
 
 	AudioEngine::init();
 	audioFileManager.init();
+
+	// The PIC's start-up handshake, as deluge_main() has it, answered by the serial ports module (serial_ports.h). Not
+	// PIC::waitForFlush() before it: there's no DMA to wait for.
+	PIC::requestFirmwareVersion(); // Request PIC firmware version
+	PIC::resendButtonStates();     // Tell PIC to re-send button states
+	PIC::flush();
+
+	// Check if the user is holding down the select knob to do a factory reset
+	bool readingFirmwareVersion = false;
+	bool otherButtonsOrEvents = false;
+
+	PIC::read(0x8000, [&readingFirmwareVersion, &otherButtonsOrEvents](auto response) {
+		if (readingFirmwareVersion) {
+			readingFirmwareVersion = false;
+			uint8_t value = util::to_underlying(response);
+			picFirmwareVersion = value & 127;
+			picSaysOLEDPresent = value & 128;
+			return 0;
+		}
+
+		using enum PIC::Response;
+		switch (response) {
+		case FIRMWARE_VERSION_NEXT:
+			readingFirmwareVersion = true;
+			return 0;
+
+		case RESET_SETTINGS:
+			if (!otherButtonsOrEvents) {
+				Deluge::factoryReset();
+			}
+			return 0;
+
+		case UNKNOWN_BREAK:
+			return 1;
+
+		case UNKNOWN_BOOT_RESPONSE: // value 129. Happens every boot. If you know what this is, please rename!
+			return 0;
+
+		default:
+			if (response >= UNKNOWN_OLED_RELATED_COMMAND && response <= SET_DC_HIGH) {
+				// OLED D/C low ack
+				return 0;
+			}
+			// If any hint of another button being held, don't do anything.
+			otherButtonsOrEvents = true;
+			return 0;
+		}
+	});
 
 	// The flash holds no settings: a device's as blank flash leaves them (FlashStorage::readSettings() finds none).
 	FlashStorage::resetSettings();

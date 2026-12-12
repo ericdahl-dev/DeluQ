@@ -23,12 +23,5 @@ void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
 void oledRoutine() {
 	unbuiltFirmware();
 }
-// The serial ports (drivers/uart/uart.c, RZA1/uart/sio_char.c).
-uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
-	unbuiltFirmware();
-}
-void uartFlushIfNotSending(int32_t /*item*/) {
-	unbuiltFirmware();
-}
 }
 // NOLINTEND(readability-identifier-naming)

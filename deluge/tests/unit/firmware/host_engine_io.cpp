@@ -13,10 +13,6 @@ extern "C" {
 // The names are the firmware's.
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
-// The serial ports (drivers/uart/uart.c): nothing is connected, so nothing is left waiting to send.
-int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
-	return 0;
-}
 // USB audio (drivers/usb/usb_audio.cpp): no computer is connected over USB.
 bool usbAudioActive(void) {
 	return false;

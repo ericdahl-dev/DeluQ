@@ -17,18 +17,6 @@ uint32_t triggerClockRisingEdgeTimes[TRIGGER_CLOCK_INPUT_NUM_TIMES_STORED] = {};
 uint32_t triggerClockRisingEdgesReceived = 0;
 uint32_t triggerClockRisingEdgesProcessed = 0;
 
-// The serial ports (drivers/uart/uart.c): nothing arrives, so nothing is put back.
-uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
-	return 0;
-}
-uint32_t* uartGetCharWithTiming(int32_t /*timingCaptureItem*/, char* /*readData*/) {
-	return nullptr;
-}
-void uartPutCharBack(int32_t /*item*/) {
-}
-// What's written to a serial port goes nowhere, so there's never anything left to flush.
-void uartFlushIfNotSending(int32_t /*item*/) {
-}
 // The OLED's and the CV outputs' link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c): no OLED or DAC is on it, so
 // frames and voltages go nowhere, and no acknowledgement arrives.
 void enqueueOLEDFrame(const uint8_t* /*image*/) {

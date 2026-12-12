@@ -49,15 +49,8 @@ uint8_t oledFrameQueueWritePos = 0;
 volatile bool spiBusCurrentlySending = false;
 int oledWaitingForMessage = OLED_MESSAGE_NONE;
 
-// The serial ports: the PIC's, which drives the pads and LEDs, MIDI's and the debug one (drivers/uart/uart.c,
-// RZA1/uart/sio_char.c). Reading and flushing them are the host profile's (unbuilt_hardware.cpp, host_hardware.cpp),
-// and so is how full a TX buffer is (unbuilt_engine_io.cpp, host_engine_io.cpp).
-// Nothing is connected to the serial ports, and what's written to one goes nowhere: its buffer is always empty, e.g.
-// for the MIDI a MIDI clip's knob sends (MidiEngine::sendSerialMidi()).
-int32_t uartGetTxBufferSpace(int32_t item) {
-	// The two buffers are the same size, for now.
-	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
-}
+// The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
+// (serial_ports.cpp).
 void uartPrint(char const* /*output*/) {
 	unbuiltFirmware();
 }
@@ -70,9 +63,6 @@ void uartPrintln(char const* /*output*/) {
 void uartPrintlnFloat(float /*number*/) {
 	unbuiltFirmware();
 }
-struct UartItem uartItems[NUM_UART_ITEMS] = {};
-char midiTxBuffer[MIDI_TX_BUFFER_SIZE] = {};
-uint8_t picTxBuffer[PIC_TX_BUFFER_SIZE] = {};
 
 // The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
 // host_audio_alsa.cpp).

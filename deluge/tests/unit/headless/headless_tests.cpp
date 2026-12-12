@@ -2,6 +2,7 @@
 // its songs, through the firmware's own interfaces.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "boot_once.h"
 #include "host_main.h"
 #include "leak_checks.h"
 #include "host_audio.h"
@@ -35,14 +36,6 @@ extern Song* currentSong;
 extern "C" void delayMS(uint32_t ms);
 
 namespace {
-// Start-up happens once, as on the Deluge; each test that needs the firmware started asks for it.
-void bootOnce() {
-	static bool booted = false;
-	if (!booted) {
-		host_main::boot();
-		booted = true;
-	}
-}
 // Loads the card's song SONGS/HEADLESS.XML as a song chosen in the load-song UI is.
 void loadHeadlessSong() {
 	CHECK(StorageManager::initSD() == Error::NONE);

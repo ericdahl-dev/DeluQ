@@ -14,10 +14,6 @@ extern "C" {
 // The names are the firmware's.
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
-// The serial ports (drivers/uart/uart.c).
-int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
-	unbuiltFirmware();
-}
 // The audio codec's DMA buffers (drivers/ssi/ssi.c).
 void* getTxBufferCurrentPlace() {
 	unbuiltFirmware();
