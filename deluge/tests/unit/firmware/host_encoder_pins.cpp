@@ -32,16 +32,21 @@ constexpr EncoderPins kPins[] = {
 constexpr uint8_t kCycle[4] = {0b00, 0b01, 0b11, 0b10};
 constexpr int kChangesPerDetent = 4;
 
+// The pins rest at kCycle[0], both low: host_main::boot() doesn't call encoders::init() (it sets up their interrupts),
+// so the firmware's decoders keep their starting state, both pins low (QuadratureDecoder), and every turn starts and
+// ends there. A turn is whole detents, so the firmware counts it as the Deluge counts a turn of the knob: each change
+// confirmed one change late, the black encoders' detents from their own thresholds.
 struct Encoder {
-	std::atomic<int> queued{0}; ///< Detents asked for and not yet begun: added to by any thread, taken by the firmware's
+	/// Detents asked for and not yet begun: any thread adds, the firmware's thread takes. Turns asked for before it
+	/// takes them add up, as the firmware's own detent count does between runs of its encoder task.
+	std::atomic<int> queued{0};
 	// The rest is the firmware's thread's alone.
-	// The pins rest at kCycle[0], both low: host_main::boot() doesn't call encoders::init() (it sets up their
-	// interrupts), so the firmware's decoders keep their starting state, both pins low (QuadratureDecoder), and every
-	// turn starts and ends there.
-	int phase = 0;     ///< Where in kCycle the pins are
+	int phase = 0;       ///< Where in kCycle the pins are
 	int changesLeft = 0; ///< Pin changes left in the turn being made
-	int step = 0;      ///< +1 or -1 through kCycle
-	bool readA = false; ///< Whether the firmware has read A since the pins last changed
+	int step = 0;        ///< +1 or -1 through kCycle
+	// Whether the firmware has read each pin since the pins last changed. Both are read for each sample it decodes, in
+	// either order (poll_encoder_pins() reads them as one call's two arguments), so a change waits for both.
+	bool readA = false;
 	bool readB = false;
 };
 Encoder encoders[surface::kDelugeEncoders];

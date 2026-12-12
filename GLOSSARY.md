@@ -39,3 +39,10 @@ Firmware sources built apart from `HostedFirmware` (what every profile runs), fo
 scheduler and the encoders' file: headless profile). Built from `src/deluge` unchanged, like `HostedFirmware`; not
 part of the host layer.
 _Avoid_: host library (that's `HostCommon`, the host layer's own).
+
+**Encoders' pins**
+The host layer's stand-in for the Deluge's six rotary encoders as the firmware reads them: two quadrature pins each,
+A and B, on port 1 (`readInput()`), which `hid/encoders.cpp` polls and decodes. A turn asked for in detents (from any
+thread, e.g. a Push 2 encoder's from the surface core) walks the pins round the quadrature cycle, one pin change each
+time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
+_Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).

@@ -28,7 +28,12 @@ flags, where it rendered on what is now the instrument profile (no audio engine,
 `d182a9d3cc2b13e34a7ee1d012c4d9ee` for both), with the same peak (1501).
 
 What every profile shares is the common host library (`HostCommon`): the drivers' stand-ins (`unbuilt_drivers.cpp`),
-the DSP and allocator ones, `host_services.cpp`, the version and the parameter tests' allocator. The firmware's
+the DSP and allocator ones, `host_services.cpp`, the encoders' pins (`host_encoder_pins.cpp`), the version and the
+parameter tests' allocator. The encoders' pins are what `readInput()` answers for the six encoders' quadrature pins:
+at rest, both low, unless a turn is asked for (`host_encoder_pins::turn()`, e.g. with a Push 2 encoder's turns from the
+surface core), which they make one pin change each time the firmware has read both of that encoder's pins, four a
+detent. Only the headless profile builds `hid/encoders.cpp`, which polls them; the others never read them. The
+firmware's
 sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and
 `FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by profile is a file of that
 profile's, never an `#if`.
