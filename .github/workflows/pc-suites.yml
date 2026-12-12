@@ -23,10 +23,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Sync scripts' tests
+      - name: Scripts' tests
         run: |
           sh scripts/upstream-sync-test.sh
           sh scripts/upstream-sync-ci-test.sh
+          sh scripts/pc-suites-test.sh
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -48,11 +49,22 @@ jobs:
           path: deluge/build-deps
           key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
 
+      # ccache's cache, kept between runs: every run saves its own, and a run starts from the newest one its branch can
+      # see (its own, else master's) built with the same image.
+      - name: Restore the compiler cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deluge/build-ccache
+          key: ccache-${{ hashFiles('cross/Dockerfile.host') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ hashFiles('cross/Dockerfile.host') }}-
+
       - name: PC suites
+        id: pc
         run: |
-          mkdir -p deluge/build-deps
+          mkdir -p deluge/build-deps deluge/build-ccache
           docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
+            -e PC_DEPS=/src/deluge/build-deps -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_BASEDIR=/src \
+            -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
             sh scripts/pc-suites.sh
 
       - name: Results to the job summary
@@ -62,3 +74,17 @@ jobs:
       - name: Keep FetchContent sources for the cache
         if: steps.deps.outputs.cache-hit != 'true'
         run: cp -R deluge/build-pc/_deps/*-src deluge/build-deps/
+
+      # Saved even when the suites fail. Only what this run used is kept (ccache stamps an entry when it hits).
+      - name: Trim the compiler cache
+        if: always() && steps.pc.outcome != 'skipped'
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -v "$PWD/deluge/build-ccache:/c" deluge-host \
+            sh -c 'ccache --evict-older-than 1d && ccache -s'
+
+      - name: Save the compiler cache
+        if: always() && steps.pc.outcome != 'skipped'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deluge/build-ccache
+          key: ccache-${{ hashFiles('cross/Dockerfile.host') }}-${{ github.run_id }}-${{ github.run_attempt }}

@@ -16,7 +16,8 @@
 #     -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 # Env: BUILD (build folder, default deluge/build-pc), SUMMARY (default $BUILD/summary.md), PC_DEPS (a folder of
 #   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
-#   anything missing is fetched), JOBS (default: every CPU).
+#   anything missing is fetched), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
+#   there, and the summary gets the hit rate; CI keeps that folder between runs).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
 BUILD=${BUILD:-deluge/build-pc}
@@ -38,10 +39,17 @@ if [ -n "${PC_DEPS:-}" ]; then
 	done
 fi
 
+# The compiler cache: its counters zeroed so the hit rate is this run's.
+launch=""
+if [ -n "${CCACHE_DIR:-}" ]; then
+	launch="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+	ccache -z > /dev/null
+fi
+
 say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
 say ""
 start=$(date +%s)
-if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $deps \
+if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $deps $launch \
 	> "$BUILD/configure.log" 2>&1; then
 	ninja -C "$BUILD" -k 0 -j "${JOBS:-$(nproc)}" $TARGETS > "$BUILD/build.log" 2>&1 && built=1 || built=0
 	if [ $built = 1 ]; then say "- Build: PASS ($(( $(date +%s) - start )) s)"
@@ -53,6 +61,10 @@ if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDE
 else
 	say "- Configure: FAIL"; failed=1
 	tail_of "$BUILD/configure.log"
+fi
+if [ -n "$launch" ]; then
+	say "$(ccache --print-stats | awk -F '\t' '$1 ~ /^(direct|preprocessed)_cache_hit$/ { h += $2 } $1 == "cache_miss" { m += $2 }
+		END { n = h + m; printf "- ccache: %d of %d compiles from the cache (%d%%)\n", h, n, n ? 100 * h / n : 0 }')"
 fi
 
 # exe <suite>: where its executable builds.

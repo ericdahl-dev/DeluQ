@@ -63,6 +63,15 @@ jobs:
           path: deluge/build-deps
           key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
 
+      # Restored, never saved: upstream's code runs in this build, and master's own runs (pc-suites.yml) save the cache.
+      - name: Restore the compiler cache
+        if: steps.prepare.outputs.moved == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: deluge/build-ccache
+          key: ccache-${{ hashFiles('cross/Dockerfile.host') }}-${{ github.run_id }}
+          restore-keys: ccache-${{ hashFiles('cross/Dockerfile.host') }}-
+
       # A failure is reported in the pull request, not here.
       - name: PC suites
         id: pc
@@ -70,9 +79,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 100
         run: |
-          mkdir -p deluge/build-deps
+          mkdir -p deluge/build-deps deluge/build-ccache
           docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \
-            -e PC_DEPS=/src/deluge/build-deps -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
+            -e PC_DEPS=/src/deluge/build-deps -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_BASEDIR=/src \
+            -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
             sh scripts/pc-suites.sh
 
       # From the copy made before the build: the build ran upstream's code in this checkout.
