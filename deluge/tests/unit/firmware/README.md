@@ -17,9 +17,9 @@ them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN
 
 | Profile | Executables | Firmware it adds | What stands in |
 | --- | --- | --- | --- |
-| instrument | `InstrumentTests`, `ParameterTests` | nothing | audio engine, codec, USB audio, scheduler, clock (stands still), start-up, card, the PIC and OLED link, encoders; the tests' display |
-| engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the clock is the host's (`host_system_clock.cpp`), nothing connected over USB or serial; otherwise as instrument |
-| headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the timers (`host_clock.cpp`); the display is the firmware's own |
+| instrument | `InstrumentTests`, `ParameterTests` | nothing | audio engine, codec, USB audio, scheduler, the host clock stepped (`host_clock_stepped.cpp`: it stands still unless a test steps it), start-up, card, the PIC and OLED link, encoders; the tests' display |
+| engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the host clock is real (`host_clock_real.cpp`), the scheduler's clock reads it (`host_system_clock.cpp`), nothing connected over USB or serial; otherwise as instrument |
+| headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the host clock real, the timers set up as main.c does, the scheduler's clock on it (`host_clock.cpp`); the display is the firmware's own |
 
 `RenderSpike` always runs on the engine profile: the clock runs, the firmware's real audio engine is linked, and USB
 and the serial ports answer as with nothing connected. That is a deliberate change from the old build without
@@ -27,14 +27,15 @@ flags, where it rendered on what is now the instrument profile (no audio engine,
 `spike_host.cpp`). Its offline render is unchanged: one voice, its WAV is byte-identical to the old build's (MD5
 `d182a9d3cc2b13e34a7ee1d012c4d9ee` for both), with the same peak (1501).
 
-What every profile shares is the common host library (`HostCommon`): the drivers' stand-ins (`unbuilt_drivers.cpp`),
+What every profile shares is the common host library (`HostCommon`): the host's time (`host_time.cpp`: the timers'
+registers and the interrupt controller, on the host clock, below), the drivers' stand-ins (`unbuilt_drivers.cpp`),
 the DSP and allocator ones, `host_services.cpp`, the encoders' pins (`host_encoder_pins.cpp`), the version and the
 parameter tests' allocator. The encoders' pins are what `readInput()` answers for the six encoders' quadrature pins:
 at rest, both low, unless a turn is asked for (`host_encoder_pins::turn()`, e.g. with a Push 2 encoder's turns from the
 surface core), which they make one pin change each time the firmware has read both of that encoder's pins, four a
 detent. Only the headless profile builds `hid/encoders.cpp`, which polls them; the others never read them. The
-firmware's sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and
-`FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by profile is a file of that
+firmware's sources are compiled once: `HostedFirmware` (an archive of what every profile runs), and
+`FirmwareAudioEngine` and `FirmwareMainLoop` (objects, for the profiles that run them). A stand-in that differs by profile is a file of that
 profile's, never an `#if`.
 
 ## What's built, and what stands in for the rest
@@ -58,8 +59,13 @@ and headless profiles add or answer otherwise.
   with nothing connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio
   routine has nothing to render and no gate is scheduled. What's sent to hardware with nothing on the other end goes
   nowhere: the serial ports' buffers are always empty, and the CV outputs' DAC and the output pins take what they're
-  given. The timers don't run, so the scheduler's clock and the timers' registers read 0. Anything else fails the test
-  which calls it, naming the function (`unbuilt.h`).
+  given. The host clock stands still unless a test steps it, so the scheduler's clock reads 0, and no timer is set up,
+  so the timers' registers read 0. Anything else fails the test which calls it, naming the function (`unbuilt.h`).
+- **Time.** One host module owns the Deluge's timers and interrupts (`host_time.h`): every counter the firmware can see
+  (the MTU2 timers' registers, the OS timer, the scheduler's clock) comes from one host clock, real or stepped by
+  linking (the profiles above), and interrupt dispatch calls the handler of each interrupt timer that's due, on the
+  thread which dispatches (`docs/adr/0002-interrupt-dispatch-on-the-firmware-thread.md`). `host_time_tests.cpp`, built
+  into `InstrumentTests`, tests it on the stepped clock.
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
@@ -72,7 +78,7 @@ and headless profiles add or answer otherwise.
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).
   `model/sync.cpp` is built without `IN_UNIT_TESTS`, which would switch it to the unit tests' mocks.
 - **Host headers.** `host/` has the headers the firmware takes from its hardware layer: interrupt masking which
-  does nothing, the chip's memory map without the uncached mirror of its memory, which a host doesn't have, the
+  does nothing (no interrupt preempts on the host), the chip's memory map without the uncached mirror of its memory, which a host doesn't have, the
   timers with their registers in the host's memory, and NEON intrinsics from SIMDe.
 - **The version.** `CMakeLists.txt` fills the firmware's own version templates (`util/firmware_version.h.in`,
   `version/`) with the version in the top-level `CMakeLists.txt`, as a release build does. A song is saved with it,

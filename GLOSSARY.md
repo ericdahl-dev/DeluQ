@@ -12,10 +12,9 @@ _Avoid_: harness (that's the whole repo), shim, mocks.
 **Stand-in**
 A function or variable the host layer defines in place of firmware that isn't built, with the firmware's own
 signature, type and value. The file names lean one way, not strictly: an `unbuilt_*.cpp` file is mostly stand-ins that
-fail the test that reaches them (`unbuilt.h`), but also holds answers that need no host, such as the instrument
-profile's clock that reads 0 (`unbuilt_clock.cpp`) and the drivers' no-ops and nothing-connected answers
-(`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the codec through ALSA, the card as a disk
-image, the timers) or answers as the hardware does with nothing connected. `test_display.cpp` is neither: it is the
+fail the test that reaches them (`unbuilt.h`), but also holds answers that need no host, such as the drivers' no-ops
+and nothing-connected answers (`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the codec through
+ALSA, the card as a disk image, the timers and interrupts on the host clock) or answers as the hardware does with nothing connected. `test_display.cpp` is neither: it is the
 tests' own display, which the instrument and engine profiles point the firmware at.
 _Avoid_: stub, fake, mock (the parameter tests' allocator is the only mock).
 
@@ -46,3 +45,18 @@ A and B, on port 1 (`readInput()`), which `hid/encoders.cpp` polls and decodes. 
 thread, e.g. a Push 2 encoder's from the surface core) walks the pins round the quadrature cycle, one pin change each
 time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
 _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).
+
+**Host clock**
+The one clock every counter the firmware can see comes from on the host: the MTU2 timers' registers, the OS timer and
+the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program
+started). Each executable links one of its two adapters: the **real host clock** (`host_clock_real.cpp`, the host's
+monotonic clock: engine and headless profiles) or the **stepped host clock** (`host_clock_stepped.cpp`, which moves
+only when a test steps it: instrument profile, where time otherwise stands still).
+_Avoid_: system clock, wall clock, fake clock, mock clock.
+
+**Interrupt dispatch**
+What stands in for the Deluge's interrupt controller (`host_time::dispatchInterrupts()`): it counts each interrupt
+timer the firmware has started on to the host clock and calls the handler registered for each one that is due and
+enabled, on the calling thread, never nested. It never preempts: a handler runs only where the host dispatches
+(ADR 0002).
+_Avoid_: ISR emulation, timer thread, interrupt simulation.

@@ -1,6 +1,6 @@
-// The multi-function timers, as the firmware has them, but with their registers in the host's own memory: the timers
-// don't run, so each reads 0, as the scheduler's clock stands still (unbuilt_scheduler.cpp), e.g. for the random seed
-// a new song takes (seedRandom()).
+// The multi-function timers, as the firmware has them, but with their registers in the host's own memory, which the
+// host's time keeps (host_time.cpp): each counts on the host clock once set up as main.c sets it up, which only the
+// headless profile's start-up does; until then it reads 0, e.g. for the random seed a new song takes (seedRandom()).
 #pragma once
 #include "RZA1/system/iodefine.h"
 #undef MTU2

@@ -1,5 +1,6 @@
-// The host has no interrupts: masking them and critical sections do nothing. The names are the firmware's, and C
-// can include this as it can the firmware's.
+// An interrupt on the host never preempts: interrupt dispatch (host_time.h) calls a handler only where the host calls
+// it, so masking interrupts and critical sections do nothing. The names are the firmware's, and C can include this as
+// it can the firmware's.
 #pragma once
 
 // NOLINTBEGIN(cppcoreguidelines-macro-usage,cppcoreguidelines-macro-to-enum,modernize-macro-to-enum)
