@@ -13,7 +13,7 @@ std::vector<std::span<uint8_t const>> displayTransfers(std::span<uint8_t const> 
 	return transfers;
 }
 
-DisplayWriter::DisplayWriter(DisplaySink& sink) : sink_(sink) {
+DisplayWriter::DisplayWriter(DisplaySink& sink, double repeatSeconds) : sink_(sink), repeatSeconds_(repeatSeconds) {
 }
 
 void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
@@ -22,7 +22,7 @@ void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
 }
 
 void DisplayWriter::tick(double now) {
-	if (!last_.empty() && now - lastSentAt_ >= kKeepAliveSeconds) {
+	if (!last_.empty() && now - lastSentAt_ >= repeatSeconds_) {
 		send(now);
 	}
 }

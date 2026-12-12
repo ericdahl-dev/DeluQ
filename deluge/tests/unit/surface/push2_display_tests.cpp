@@ -162,3 +162,16 @@ TEST(SurfaceDisplayWriter, CountsFramesSentWholeAndFramesThatFailed) {
 	CHECK_EQUAL(2, writer.counts().sent);
 	CHECK_EQUAL(1, writer.counts().failed);
 }
+
+// The repeat interval can be shorter than a second, to send the last frame again at a steady rate (a run that loads the
+// USB as a busy display would).
+TEST(SurfaceDisplayWriter, AShorterRepeatIntervalSendsTheLastFrameAgainSooner) {
+	RecordingSink sink;
+	surface::DisplayWriter writer(sink, 0.1);
+	writer.show(frameWithPixelAt(0), 0.0);
+
+	writer.tick(0.05);
+	CHECK_EQUAL(1, writer.counts().sent);
+	writer.tick(0.1);
+	CHECK_EQUAL(2, writer.counts().sent);
+}

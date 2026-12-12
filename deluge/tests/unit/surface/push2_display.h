@@ -34,13 +34,15 @@ public:
 /// firmware's real-time one: a write can take as long as the USB transfer.
 class DisplayWriter {
 public:
-	explicit DisplayWriter(DisplaySink& sink);
+	/// repeatSeconds: how long after the last frame went it is sent again with no new one (kKeepAliveSeconds unless
+	/// a run asks for a steady refresh rate).
+	explicit DisplayWriter(DisplaySink& sink, double repeatSeconds = kKeepAliveSeconds);
 
 	/// A new frame (displayFrame()'s 160 lines, mask applied), at this time in seconds.
 	void show(std::span<uint8_t const> frame, double now);
 
 	/// Called often (every few ms), at this time in seconds: sends the last frame again if none has gone for
-	/// kKeepAliveSeconds, since the Push 2 turns its display black when no frame arrives within 2 seconds.
+	/// repeatSeconds (kKeepAliveSeconds by default), since the Push 2 turns its display black when no frame arrives within 2 seconds.
 	void tick(double now);
 
 	static constexpr double kKeepAliveSeconds = 1.0;
@@ -57,6 +59,7 @@ private:
 	void send(double now);
 
 	DisplaySink& sink_;
+	double repeatSeconds_;
 	std::vector<uint8_t> last_; ///< The latest frame shown; empty before the first
 	double lastSentAt_ = 0;     ///< When last_ was last sent (or its sending failed)
 	Counts counts_{};
