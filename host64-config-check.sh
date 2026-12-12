@@ -15,10 +15,13 @@
 #             -m32, aren't there.
 #   armhf-named-aarch64  the same 32-bit ARM compiler, on a processor named aarch64, as a native armhf container on
 #             the UNO Q's 64-bit kernel names it: still the A9.
+#   armhf-native  with BOARD set (e.g. BOARD=arduino@192.168.3.74): the decision alone (host_architecture.cmake),
+#             configured natively on the UNO Q in deluge-armhf, whose processor is named aarch64: the A9, 32-bit. Two
+#             small files are copied to ~/deluge-run/arch-check there, and removed after.
 # Runs on omarchy-black (x86-64 Linux, gcc and g++) with the devvm reachable (ssh devvm-deluge-port-spike), which sees
 # this repo at the same path; FetchContent stays offline, with the sources in deluge/build-cross/_deps.
 # Usage: ./host64-config-check.sh [build folder under this repo, default deluge/build-config-check]
-# Env: CMAKE (default cmake), ninja on PATH
+# Env: CMAKE (default cmake), ninja on PATH, BOARD (unset: no armhf-native case)
 set -u
 cd "$(dirname "$0")"
 REPO=$PWD
@@ -130,4 +133,18 @@ configure_cross armhf /src/cross/armhf.cmake && check armhf
 # cross/armhf.cmake with the processor named as a native armhf container on the UNO Q names it.
 sed 's/^set(CMAKE_SYSTEM_PROCESSOR .*/set(CMAKE_SYSTEM_PROCESSOR aarch64)/' cross/armhf.cmake > "$OUT/armhf-named-aarch64.cmake"
 configure_cross armhf-named-aarch64 "/src/${OUT#$REPO/}/armhf-named-aarch64.cmake" && check armhf-named-aarch64
+# board_native: the decision alone, configured in deluge-armhf on the board, which names its processor aarch64.
+board_native() {
+  c=armhf-native; d=deluge-run/arch-check
+  printf 'cmake_minimum_required(VERSION 3.24)\nproject(HostArchitecture C)\noption(DELUGE_HOST_64BIT "" OFF)\ninclude(${CMAKE_CURRENT_LIST_DIR}/host_architecture.cmake)\n' > "$OUT/$c.txt"
+  ssh $BOARD "mkdir -p $d" && scp -q deluge/tests/host_architecture.cmake $BOARD:$d/host_architecture.cmake &&
+    scp -q "$OUT/$c.txt" $BOARD:$d/CMakeLists.txt &&
+    ssh $BOARD "docker run --rm -u 1000:1000 -e HOME=/tmp -v \$HOME/$d:/p deluge-armhf cmake -S /p -B /p/build" > "$OUT/$c.log" 2>&1
+  rc=$?
+  ssh $BOARD "rm -rf $d/build && rm -f $d/CMakeLists.txt $d/host_architecture.cmake && rmdir $d"
+  decided=$(sed -n 's/^-- Deluge host: //p' "$OUT/$c.log")
+  if [ $rc = 0 ] && [ "$decided" = "aarch64, 32-bit pointers, A9 ON, x86 OFF" ]; then echo "PASS $c"
+  else echo "FAIL $c: decided '${decided:-nothing}', not 'aarch64, 32-bit pointers, A9 ON, x86 OFF' (exit $rc, $OUT/$c.log)"; failed=1; fi
+}
+[ -n "${BOARD:-}" ] && board_native
 exit $failed
