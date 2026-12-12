@@ -3,6 +3,7 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "drivers/pic/pic.h"
+#include "definitions.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "serial_ports.h"
@@ -88,4 +89,28 @@ TEST(PicLinkPeer, ABytePutBackIsReadAgainBeforeTheNext) {
 	CHECK_EQUAL(1, uartGetChar(UART_ITEM_PIC, &byte));
 	CHECK_EQUAL(20, byte);
 	CHECK_EQUAL(0, uartGetChar(UART_ITEM_PIC, &byte));
+}
+
+// The MIDI port is a serial port item too: what the firmware buffers for it (bufferMIDIUart(), as
+// MidiEngine::sendSerialMidi() does) comes out of its TX tap once flushed, and what arrives is read with its timing
+// (MidiEngine::checkIncomingSerialMidi()).
+TEST(PicLinkPeer, TheMidiPortHasItsOwnTapAndQueue) {
+	serial_ports::Plug midi(serial_ports::Item::midi);
+	uartFlushIfNotSending(UART_ITEM_MIDI);
+	std::array<uint8_t, MIDI_TX_BUFFER_SIZE> sent{};
+	midi.exchange({}, sent);
+	bufferMIDIUart(0x90);
+	bufferMIDIUart(60);
+	bufferMIDIUart(100);
+	uartFlushIfNotSending(UART_ITEM_MIDI);
+	auto moved = midi.exchange(std::array<uint8_t, 1>{0xF8}, sent);
+	CHECK_EQUAL(3u, moved.drained);
+	CHECK_EQUAL(0x90, sent[0]);
+	CHECK_EQUAL(60, sent[1]);
+	CHECK_EQUAL(100, sent[2]);
+
+	char byte = 0;
+	CHECK(uartGetCharWithTiming(TIMING_CAPTURE_ITEM_MIDI, &byte) != nullptr);
+	CHECK_EQUAL(0xF8, (uint8_t)byte);
+	CHECK(uartGetCharWithTiming(TIMING_CAPTURE_ITEM_MIDI, &byte) == nullptr);
 }

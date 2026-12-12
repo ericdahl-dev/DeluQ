@@ -262,8 +262,10 @@ extern "C" {
 uint8_t uartGetChar(int32_t item, char* readData) {
 	return serial_ports::ports[item].getChar(readData) ? 1 : 0;
 }
-uint32_t* uartGetCharWithTiming(int32_t /*timingCaptureItem*/, char* /*readData*/) {
-	return nullptr;
+// The MIDI port's only timing capture item (cpu_specific.h). The host captures no arrival time: each byte reads 0.
+uint32_t* uartGetCharWithTiming(int32_t /*timingCaptureItem*/, char* readData) {
+	static uint32_t arrivalTime = 0;
+	return serial_ports::ports[UART_ITEM_MIDI].getChar(readData) ? &arrivalTime : nullptr;
 }
 void uartPutCharBack(int32_t item) {
 	serial_ports::ports[item].putCharBack();
