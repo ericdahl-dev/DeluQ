@@ -54,6 +54,3 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. The vendored firmware under
 `deluge/` is upstream code, not a separate context.
-
-The installed skills are still an older release that says `CONTEXT.md` (and `CONTEXT-MAP.md`).
-In this repo, read those names as `GLOSSARY.md` (and `GLOSSARY-MAP.md`).
