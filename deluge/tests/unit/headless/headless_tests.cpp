@@ -290,6 +290,12 @@ TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEit
 // the tempo encoder quantizes notes instead, so each test first goes to song view, where the song button's transition
 // ends (SessionView::finishedTransitioningHere(): changeRootUI()).
 namespace {
+void openTheCardsSongInSongView() {
+	bootOnce();
+	loadHeadlessSong();
+	changeRootUI(&sessionView);
+	DOUBLES_EQUAL(100.0, currentSong->calculateBPM(), 0.01);
+}
 void runEncoderTask() {
 	for (int i = 0; i < 64; i++) {
 		encoders::interpretEncodersTask();
@@ -301,16 +307,26 @@ TEST(HeadlessEncoders, TempoEncoderTurnsClockwiseRaiseTheSongsTempoOneBPMADetent
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	bootOnce();
-	loadHeadlessSong();
-	changeRootUI(&sessionView);
-	DOUBLES_EQUAL(100.0, currentSong->calculateBPM(), 0.01);
+	openTheCardsSongInSongView();
 	surface::Core core;
 	for (int i = 0; i < 3; i++) {
 		turnPush2Encoder(core, 14, 1);
 	}
 	runEncoderTask();
 	DOUBLES_EQUAL(103.0, currentSong->calculateBPM(), 0.01);
+}
+
+TEST(HeadlessEncoders, TempoEncoderTurnsCounterclockwiseLowerTheSongsTempoOneBPMADetent) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInSongView();
+	surface::Core core;
+	for (int i = 0; i < 3; i++) {
+		turnPush2Encoder(core, 14, -1);
+	}
+	runEncoderTask();
+	DOUBLES_EQUAL(97.0, currentSong->calculateBPM(), 0.01);
 }
 
 int main(int argc, char** argv) {
