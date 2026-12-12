@@ -6,6 +6,8 @@
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include <ctime>
+#include <pthread.h>
+#include <sched.h>
 #include <thread>
 
 namespace {
@@ -31,8 +33,11 @@ void runningClocksStarted() {
 		return;
 	}
 	publishing = true;
-	// An ordinary thread, not a real-time one: it only stores the counters, and takes no lock.
+	// An ordinary thread, not a real-time one: it only stores the counters, and takes no lock. It sets that itself, as
+	// a thread started from a SCHED_FIFO one would inherit its policy.
 	std::thread([] {
+		const sched_param ordinary{.sched_priority = 0};
+		pthread_setschedparam(pthread_self(), SCHED_OTHER, &ordinary);
 		const timespec hundredMicroseconds{.tv_sec = 0, .tv_nsec = 100000};
 		while (true) {
 			publishRunningClocks();
