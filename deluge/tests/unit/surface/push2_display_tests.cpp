@@ -1,0 +1,58 @@
+// The Push 2 display's wire format (push2_display.h): what goes to the display's bulk endpoint for each frame.
+//
+// Source for the expected values: Ableton's "Push 2 MIDI and Display Interface Manual" ("the Push 2 doc"), Display
+// Interface Protocol, and spike 01's push2_display_test.py, which drew color bars on the Push 2 from the UNO Q.
+#include "CppUTest/TestHarness.h"
+#include "push2_display.h"
+#include "surface_core.h"
+#include <vector>
+
+using surface::displayTransfers;
+
+TEST_GROUP(SurfaceDisplayWire){};
+
+// Push 2 doc: "the following fixed message of 16 bytes: { 0xFF, 0xCC, 0xAA, 0x88, 0x00 x 12 }", then 160 lines of 2048
+// bytes, "typically sent using larger buffers, for example of 16kbytes each" (spike 01: CHUNK = 16384): 327,680 bytes
+// is 20 chunks. A blank OLED image's frame is all mask (E7 F3 E7 FF repeating, displayFrame()): the chunks carry it as
+// it is, so the mask is applied once, not again (twice would give zeros).
+TEST(SurfaceDisplayWire, AFrameIsTheHeaderThenTwentyChunksOf16KBAsGiven) {
+	uint8_t const blank[768] = {};
+	auto const frame = surface::displayFrame(blank);
+
+	auto const transfers = displayTransfers(frame);
+
+	CHECK_EQUAL(21, transfers.size());
+	std::vector<uint8_t> const header(transfers[0].begin(), transfers[0].end());
+	CHECK((std::vector<uint8_t>{0xFF, 0xCC, 0xAA, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) == header);
+	size_t total = 0;
+	for (size_t i = 1; i < transfers.size(); i++) {
+		CHECK_EQUAL(16384, transfers[i].size());
+		total += transfers[i].size();
+	}
+	CHECK_EQUAL(327680, total);
+	std::vector<uint8_t> const sent = [&] {
+		std::vector<uint8_t> all;
+		for (size_t i = 1; i < transfers.size(); i++) {
+			all.insert(all.end(), transfers[i].begin(), transfers[i].end());
+		}
+		return all;
+	}();
+	CHECK(frame == sent);
+	uint8_t const mask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
+	for (size_t i = 0; i < sent.size(); i++) {
+		if (sent[i] != mask[i % 4]) {
+			FAIL("a blank frame's byte is not the mask: masked twice, or not at all");
+		}
+	}
+}
+
+// Push 2 doc: "All other header formats or data message sizes are reserved ... may compromise the device function". A
+// frame of any other size is never sent, not even its header.
+TEST(SurfaceDisplayWire, AFrameOfAnyOtherSizeSendsNothing) {
+	std::vector<uint8_t> const short_(327680 - 1, 0);
+	std::vector<uint8_t> const long_(327680 + 16384, 0);
+
+	CHECK_EQUAL(0, displayTransfers(short_).size());
+	CHECK_EQUAL(0, displayTransfers(long_).size());
+	CHECK_EQUAL(0, displayTransfers({}).size());
+}
