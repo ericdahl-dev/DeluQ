@@ -1,33 +1,20 @@
-// The scheduler's clock for the engine profile, which runs the audio engine without the firmware's scheduler: the
-// free-running system timer (DELUGE_CLOCKS_PER ticks a second, wrapping), from the host's monotonic clock. The
+// The scheduler's clock for the profiles that don't build the firmware's scheduler (instrument, engine): the
+// free-running system timer (DELUGE_CLOCKS_PER ticks a second, wrapping), from the host clock (host_time.h): stepped in
+// the instrument profile, where time stands still unless a test moves it, and real in the engine profile. The
 // headless profile's is the firmware's scheduler's own, on host_clock.cpp's timer.
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
+#include "host_time.h"
 #include <cstdint>
-#include <ctime>
-
-namespace {
-timespec startTime{};
-}
 
 extern "C" {
 uint32_t getSystemTicks() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	double seconds = (double)(now.tv_sec - startTime.tv_sec) + 1e-9 * (double)(now.tv_nsec - startTime.tv_nsec);
-	return (uint32_t)(uint64_t)(seconds * DELUGE_CLOCKS_PER);
+	return (uint32_t)host_time::now();
 }
 double getSystemTime() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (double)(now.tv_sec - startTime.tv_sec) + 1e-9 * (double)(now.tv_nsec - startTime.tv_nsec);
+	return (double)host_time::now() / DELUGE_CLOCKS_PER;
 }
 // The scheduler's statistics, which it keeps of the tasks it runs: none run here.
 void ignoreForStats() {
 }
-}
-
-// Started with the program, so the timer counts from (about) zero as the Deluge's does from boot.
-[[gnu::constructor]] static void startClock() {
-	clock_gettime(CLOCK_MONOTONIC, &startTime);
 }

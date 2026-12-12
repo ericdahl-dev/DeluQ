@@ -137,7 +137,7 @@ endfunction()
 # instrument: the firmware runs straight from the tests' calls. No audio engine, no scheduler, no start-up, no card:
 # each is a stand-in, the clock stands still, and the display is the tests' own.
 deluge_host_profile(HostInstrumentProfile
-  host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp unbuilt_clock.cpp unbuilt_scheduler.cpp
+  host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp
   unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp)
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
 # instrument profile.

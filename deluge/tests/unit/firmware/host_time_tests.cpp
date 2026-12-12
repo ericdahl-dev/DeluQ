@@ -4,6 +4,7 @@
 #include "CppUTest/TestHarness.h"
 #include "definitions.h"
 #include "host_time.h"
+#include "OSLikeStuff/scheduler_api.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include "util/cfunctions.h"
 extern "C" {
@@ -84,4 +85,11 @@ TEST(HostTime, TheMidiGateTimerCanBeReArmedFromItsHandler) {
 	CHECK_EQUAL(1, handlerCalls);
 	host_time::step(ticksOf(1, 64));
 	CHECK_EQUAL(2, handlerCalls);
+}
+
+// The scheduler's clock, which the audio engine and the MIDI output time things by, is the host clock.
+TEST(HostTime, TheSystemTicksAreTheHostClock) {
+	host_time::step(123456);
+	CHECK_EQUAL(123456u, getSystemTicks());
+	DOUBLES_EQUAL(123456.0 / 33330000, getSystemTime(), 1e-9);
 }
