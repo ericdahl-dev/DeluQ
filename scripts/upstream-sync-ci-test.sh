@@ -8,9 +8,11 @@ S=$PWD
 failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
+# Out of this checkout: git here may not be usable (a worktree's .git, in a container, points outside it).
+cd "$T" || exit 1
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GITHUB_OUTPUT
 export GIT_CONFIG_NOSYSTEM=1 HOME=$T GH_TOKEN=not-a-token
-git config --global user.name test && git config --global user.email test@example.com
+git config --file "$T/.gitconfig" user.name test && git config --file "$T/.gitconfig" user.email test@example.com
 mkdir -p "$T/bin"
 # The stand-in gh: logs each call; "pr list" answers with $T/open-pr (an open pull request's number), if there is one.
 cat > "$T/bin/gh" <<EOF
