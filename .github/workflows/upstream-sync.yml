@@ -6,7 +6,7 @@ name: upstream-sync
 
 on:
   schedule:
-    - cron: "23 7 * * *"
+    - cron: "23 7 * * *" # 07:23 UTC, 02:23 in New York (03:23 in summer)
   workflow_dispatch:
 
 permissions: {}

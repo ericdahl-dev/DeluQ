@@ -10,7 +10,7 @@
 #     commits). moved goes to $GITHUB_OUTPUT too. It runs before the build, so the commits are fixed before any of
 #     upstream's code runs.
 #
-#   pr-text <out dir> <PC suite outcome: success|failure|cancelled|skipped> [PC suite summary.md]
+#   pr-text <out dir> <PC suite outcome: success|failure|cancelled|skipped> [PC suite summary.md]  (GitHub's step outcome values; spelling: ok)
 #     Runs no git, so the workflow can run it, from a copy made before the build, after upstream's code has run in the
 #     checkout. Writes <out dir>/title.txt and body.md for the pull request: upstream old and new SHAs (linked), upstream's
 #     commits, conflicts, the PC suite results, and the board checklist line. A conflict or a failed PC suite run puts
