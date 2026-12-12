@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace surface {
@@ -27,8 +28,12 @@ public:
 	/// A message from the Push 2.
 	Output fromPush(MidiMessage message);
 
+	/// Bytes the firmware sent to the PIC, in order; a message may be split across calls.
+	Output fromFirmware(std::span<const uint8_t> bytes);
+
 private:
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	std::vector<uint8_t> message_; ///< The firmware's message being received
 };
 
 } // namespace surface

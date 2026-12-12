@@ -48,6 +48,45 @@ TEST(SurfacePads, AReleaseIsTheReleaseOfTheSamePad) {
 	CHECK(out.toFirmware == (Bytes{252, 91}));
 }
 
+namespace {
+// The PIC's SET_COLOUR_FOR_TWO_COLUMNS (1 + the column pair, pic.h): 16 colors, R G B each, column 2 * pair from y 0
+// up, then column 2 * pair + 1 (sortLedsForCol(), pad_leds.cpp). Every pad black but those given.
+struct PadColor {
+	int x, y;
+	uint8_t r, g, b;
+};
+Bytes twoColumnColors(int pair, std::vector<PadColor> const& colors) {
+	Bytes bytes(1 + 16 * 3, 0);
+	bytes[0] = 1 + pair;
+	for (auto const& c : colors) {
+		size_t at = 1 + 3 * ((c.x - 2 * pair) * 8 + c.y);
+		bytes[at] = c.r;
+		bytes[at + 1] = c.g;
+		bytes[at + 2] = c.b;
+	}
+	return bytes;
+}
+} // namespace
+
+TEST_GROUP(SurfacePadColors){};
+
+// Push 2 doc, LEDs: a pad's color is a note on, velocity = palette index; Default Color Palettes: 0 is black
+// (0, 0, 0), 126 green (0, 255, 0), 127 red (255, 0, 0). Pad notes as in SurfacePads: column 2 is notes 38, 46 ... 94
+// from the bottom, column 3 is 39 ... 95.
+TEST(SurfacePadColors, AVisiblePadsColorIsSentAndAHiddenPadsIsNot) {
+	Core core;
+	auto visible = core.fromFirmware(twoColumnColors(1, {{2, 0, 255, 0, 0}, {3, 5, 0, 255, 0}}));
+	std::vector<MidiMessage> expected{
+	    {0x90, 38, 127}, {0x90, 46, 0}, {0x90, 54, 0}, {0x90, 62, 0}, {0x90, 70, 0}, {0x90, 78, 0},
+	    {0x90, 86, 0},   {0x90, 94, 0}, {0x90, 39, 0}, {0x90, 47, 0}, {0x90, 55, 0}, {0x90, 63, 0},
+	    {0x90, 71, 0},   {0x90, 79, 126}, {0x90, 87, 0}, {0x90, 95, 0},
+	};
+	CHECK(visible.toPush == expected);
+
+	auto hidden = core.fromFirmware(twoColumnColors(4, {{8, 0, 255, 0, 0}}));
+	CHECK(hidden.toPush.empty());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
