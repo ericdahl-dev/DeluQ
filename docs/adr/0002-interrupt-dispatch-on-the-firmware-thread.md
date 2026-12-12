@@ -30,8 +30,9 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
 
 - No handler races the audio routine, and the guards can stay no-ops.
 - An interrupt is late by up to the time to the next dispatch; an interrupt timer started between two dispatches
-  counts from the earlier one, so it can fire early by that much (the MIDI/gate handler sends only what's due and
-  re-arms, so an early call sends nothing).
+  counts from the earlier one, or from its setup (`setupTimerWithInterruptHandler()`) if none has run since, so it
+  can fire early by that much (the MIDI/gate handler sends only what's due and re-arms, so an early call sends
+  nothing).
 - `delayMS()` ends on the real clock if the publishing thread runs at least every ~240 us (8 slow counts); if it is
   held off longer at the wrong moment, the wait runs one more 16-bit wrap of the slow timer (about 2 s).
 - The engine profile (RenderSpike) sets no timer up, so its counters read 0 as before and its render is unchanged.
