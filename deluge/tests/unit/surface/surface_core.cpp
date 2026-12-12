@@ -1,5 +1,7 @@
 #include "surface_core.h"
 #include "surface_mapping.h"
+#include <algorithm>
+#include <iterator>
 
 namespace surface {
 
@@ -9,6 +11,7 @@ constexpr uint8_t kNoteOn = 0x90;
 constexpr uint8_t kNextPadOff = 252; ///< PIC: the next pad or button byte is a release (pic.h NEXT_PAD_OFF)
 constexpr uint8_t kControlChange = 0xB0;
 constexpr int kDelugeRows = 8;
+constexpr uint8_t kNotPressed = 0xFF; ///< Not a pad byte (those are below 144)
 constexpr int kMainGridColumns = 16;
 constexpr int kMuteColumn = 16;     ///< The sidebar's clip status column (session_view.cpp)
 constexpr int kAuditionColumn = 17; ///< The sidebar's section / audition column
@@ -71,16 +74,27 @@ uint8_t padByte(int x, int y) {
 }
 } // namespace
 
+Core::Core() {
+	std::fill(std::begin(pressedPadByte_), std::end(pressedPadByte_), kNotPressed);
+}
+
 Output Core::fromPush(MidiMessage message) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
 	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
 		int pad = message.data1 - mapping::kFirstPadNote;
+		uint8_t const here = padByte(windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns);
 		if (type == kNoteOff) {
+			// Released where it was pressed, even if the window has moved since
 			out.toFirmware.push_back(kNextPadOff);
+			out.toFirmware.push_back(pressedPadByte_[pad] != kNotPressed ? pressedPadByte_[pad] : here);
+			pressedPadByte_[pad] = kNotPressed;
 		}
-		out.toFirmware.push_back(padByte(windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns));
+		else {
+			pressedPadByte_[pad] = here;
+			out.toFirmware.push_back(here);
+		}
 	}
 	else if (type == kControlChange && message.data1 >= mapping::kFirstSceneCC
 	         && message.data1 < mapping::kFirstSceneCC + kDelugeRows) {

@@ -36,6 +36,8 @@ struct Output {
 
 class Core {
 public:
+	Core();
+
 	/// A message from the Push 2.
 	Output fromPush(MidiMessage message);
 
@@ -47,6 +49,7 @@ private:
 	MidiMessage padColorMessage(int x, int y) const;
 
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	uint8_t pressedPadByte_[64]; ///< The PIC byte each held Push 2 pad (note - 36) pressed, or none
 	uint8_t padColor_[16][8]{};   ///< Last palette index of each main-grid pad, [x][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 };

@@ -52,6 +52,16 @@ TEST(SurfacePads, AReleaseIsTheReleaseOfTheSamePad) {
 	CHECK(out.toFirmware == (Bytes{252, 91}));
 }
 
+// A pad pressed in the left window and released after the window moved is released where it was pressed, pad (3, 2),
+// 91, or the firmware would hold it forever and release a pad never pressed.
+TEST(SurfacePads, APadHeldWhileTheWindowMovesIsReleasedWhereItWasPressed) {
+	Core core;
+	core.fromPush({0x90, 55, 100});
+	core.fromPush({0xB0, 45, 127});
+	auto out = core.fromPush({0x80, 55, 0});
+	CHECK(out.toFirmware == (Bytes{252, 91}));
+}
+
 namespace {
 // The PIC's SET_COLOUR_FOR_TWO_COLUMNS (1 + the column pair, pic.h): 16 colors, R G B each, column 2 * pair from y 0
 // up, then column 2 * pair + 1 (sortLedsForCol(), pad_leds.cpp). Every pad black but those given.
