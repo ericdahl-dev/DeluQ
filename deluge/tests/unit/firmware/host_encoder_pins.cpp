@@ -21,6 +21,7 @@ constexpr uint8_t kPort = 1;
 constexpr EncoderPins kPins[] = {
     {DelugeEncoder::TEMPO, 6, 7, true},
     {DelugeEncoder::SELECT, 3, 2, true},
+    {DelugeEncoder::SCROLL_X, 11, 12, false},
 };
 
 // The A/B levels round one cycle, bits AB, in the order the firmware decodes as positive (encoder_quadrature.h:

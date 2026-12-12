@@ -208,6 +208,19 @@ TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
 	CHECK_EQUAL(-3, encoders::select.take());
 }
 
+// MIDI Implementation Chart: CC 77 is track encoder 7, which turns the Deluge's horizontal (scroll X) encoder, 8 steps
+// a detent. 8 steps right are 1 detent clockwise; 32 steps left (value 96) are 4 counterclockwise.
+TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
+	surface::Core core;
+	encoders::scrollX.take();
+	turnPush2Encoder(core, 77, 8);
+	pollPins();
+	CHECK_EQUAL(1, encoders::scrollX.take());
+	turnPush2Encoder(core, 77, -32);
+	pollPins();
+	CHECK_EQUAL(-4, encoders::scrollX.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
