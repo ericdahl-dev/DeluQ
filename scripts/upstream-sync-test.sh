@@ -84,4 +84,15 @@ up_commit
 sync
 check tests-unedited-takes-upstream '[ $rc = 0 ] && same_tree tests'
 
+# tests: a file new upstream comes over; a file upstream deleted, unedited here, goes; the harness's own files stay.
+fresh
+put "$T/here/deluge/tests/host_only.cpp" "the port's own"
+here_commit
+put "$T/up/tests/sub/added.cpp" "added upstream"
+git -C "$T/up" rm -q tests/c.cpp
+up_commit
+sync
+check tests-add-delete-keep-local-only '[ $rc = 0 ] && [ "$(cat "$T/here/deluge/tests/sub/added.cpp")" = "added upstream" ] &&
+	[ ! -e "$T/here/deluge/tests/c.cpp" ] && [ "$(cat "$T/here/deluge/tests/host_only.cpp")" = "the port'"'"'s own" ]'
+
 exit $failed
