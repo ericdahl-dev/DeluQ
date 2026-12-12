@@ -14,6 +14,7 @@ extern "C" {
 #include "gui/views/instrument_clip_view.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/melodic_instrument.h"
+#include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "model/output.h"
 #include "playback/playback_handler.h"
@@ -241,6 +242,17 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	NoteRow* pressedRow = clip->getNoteRowOnScreen(row, currentSong);
 	auto* const synth = static_cast<MelodicInstrument*>(clip->output);
 	int const notesBefore = pressedRow->notes.getNumElements();
+	auto const hasNoteAt = [pressedRow](int32_t pos) {
+		for (int i = 0; i < pressedRow->notes.getNumElements(); i++) {
+			if (pressedRow->notes.getElement(i)->pos == pos) {
+				return true;
+			}
+		}
+		return false;
+	};
+	int32_t const column2 = 48; // 24 ticks a column at the song's zoom
+	CHECK_EQUAL(column2, instrumentClipView.getPosFromSquare(2));
+	CHECK_FALSE(hasNoteAt(column2));
 	auto const padNote = uint8_t(36 + 8 * row + 2);
 
 	enum class Ask { nothing, press, release, stop };
@@ -338,6 +350,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	CHECK(pumpedOn.load() != std::thread::id{});
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
 	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
+	CHECK(hasNoteAt(column2));
 	CHECK_EQUAL(1, editPadsWhileHeld);
 	CHECK(auditioningWhileHeld);
 	CHECK_EQUAL(0, editPadsAfterRelease);
