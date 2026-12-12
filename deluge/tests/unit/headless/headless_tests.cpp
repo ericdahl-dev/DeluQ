@@ -17,6 +17,8 @@
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
 #include <string_view>
+#include <atomic>
+#include <thread>
 #include <cstdio>
 #include <algorithm>
 #include <cmath>
@@ -314,6 +316,33 @@ TEST(HeadlessEncoders, ATurnTheOtherWayMidTurnFollowsItAndTheFirmwareSumsThem) {
 	turnPush2Encoder(core, 71, -8);
 	pollPins();
 	LONGS_EQUAL(4, encoders::mod1.take());
+}
+
+// Turns come from another thread (the surface core's, reading the Push 2) while the firmware's thread polls the pins:
+// none is lost or counted twice. 30000 turns of the vertical encoder, 1 detent clockwise each, and 1 back after every
+// fourth (7500), asked for while the pins are polled, are 22500 detents clockwise once the pins come to rest.
+TEST(HeadlessEncoders, TurnsFromAnotherThreadAllReachTheFirmware) {
+	constexpr int kTurns = 30000;
+	encoders::scrollY.take();
+	std::atomic<bool> done{false};
+	std::thread surfaceThread([&done] {
+		for (int i = 1; i <= kTurns; i++) {
+			host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_Y, 1);
+			if (i % 4 == 0) {
+				host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_Y, -1);
+			}
+		}
+		done = true;
+	});
+	while (!done) {
+		encoders::poll_encoder_pins();
+	}
+	surfaceThread.join();
+	// Enough polls for every turn still queued, at one pin change a poll.
+	for (int i = 0; i < 4 * (kTurns + kTurns / 4) + 8; i++) {
+		encoders::poll_encoder_pins();
+	}
+	LONGS_EQUAL(kTurns - kTurns / 4, encoders::scrollY.take());
 }
 
 // The tempo encoder changes the song's tempo, through the firmware's encoder task (interpretEncodersTask(): the pins'
