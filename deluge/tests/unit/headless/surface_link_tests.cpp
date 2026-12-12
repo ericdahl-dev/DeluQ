@@ -13,6 +13,7 @@ extern "C" {
 #include "hid/buttons.h"
 #include "gui/views/instrument_clip_view.h"
 #include "model/clip/instrument_clip.h"
+#include "model/instrument/melodic_instrument.h"
 #include "model/note/note_row.h"
 #include "model/output.h"
 #include "playback/playback_handler.h"
@@ -202,8 +203,9 @@ TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) 
 // and, while held with playback stopped, auditions the row's note (reassessAuditionStatus(): getVelocityForAudition()
 // counts held edit pads only when stopped); the release ends the audition and keeps the note. So with the transport
 // stopped nothing sounds but the press: the card's output for SURFACE_BASELINE_SECONDS (default 2) before it peaks
-// below -60 dBFS, and for SURFACE_PRESS_SECONDS (default 2) from it, the pad held the first second, above -40 dBFS.
-// The card never runs dry in either. The press is on column 2 of the lowest row on screen holding the clip's notes;
+// below -60 dBFS, for SURFACE_PRESS_SECONDS (default 2) from it, the pad held the first second, above -40 dBFS, and
+// for SURFACE_RELEASED_SECONDS (default 1) after that below -60 dBFS again: once released the view holds no edit pad
+// (numEditPadPresses) and the synth auditions nothing. The card never runs dry in any of them. The press is on column 2 of the lowest row on screen holding the clip's notes;
 // none of the song's notes reaches column 2 (each row's starts at 0, 96, 192 or 288 ticks and is 48 long, 24 ticks a
 // column: columns 0-1, 4-5, 8-9, 12-13), so the press adds one note to that row, which shows the firmware took it as
 // that pad. Push 2 doc, MIDI Mapping: pads are
@@ -218,6 +220,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	}
 	double const baselineSeconds = envSeconds("SURFACE_BASELINE_SECONDS", 2);
 	double const pressSeconds = envSeconds("SURFACE_PRESS_SECONDS", 2);
+	double const releasedSeconds = envSeconds("SURFACE_RELEASED_SECONDS", 1);
 	double const holdSeconds = 1;
 	CHECK(pressSeconds > holdSeconds);
 	bootOnce();
@@ -236,6 +239,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	}
 	CHECK(row >= 0);
 	NoteRow* pressedRow = clip->getNoteRowOnScreen(row, currentSong);
+	auto* const synth = static_cast<MelodicInstrument*>(clip->output);
 	int const notesBefore = pressedRow->notes.getNumElements();
 	auto const padNote = uint8_t(36 + 8 * row + 2);
 
@@ -300,12 +304,22 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	uint32_t const samplesBefore = AudioEngine::audioSampleTimer;
 	askAndWait(Ask::press);
 	host_main::run(holdSeconds);
+	int const editPadsWhileHeld = instrumentClipView.numEditPadPresses;
+	bool const auditioningWhileHeld = synth->isAnyAuditioningHappening();
 	askAndWait(Ask::release);
 	host_main::run(pressSeconds - holdSeconds);
+	int const editPadsAfterRelease = instrumentClipView.numEditPadPresses;
+	bool const auditioningAfterRelease = synth->isAnyAuditioningHappening();
 	auto const timing = host_main::audioRoutineTiming();
 	uint32_t const rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
 	host_audio::Stats const after = host_audio::getStats();
+
+	// After it: nothing held, so nothing sounds again.
+	CHECK(host_audio::start(device));
+	host_main::run(releasedSeconds);
+	host_audio::stop();
+	host_audio::Stats const released = host_audio::getStats();
 
 	stopSurfaceThread();
 
@@ -314,6 +328,8 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	       "underruns, engine rendered %u samples\n",
 	       baselineSeconds, dBFS(before.peak), before.underruns, pressSeconds, dBFS(after.peak), after.underruns,
 	       rendered);
+	printf("after the press %.1f s: peak %.1f dBFS, %zu underruns\n", releasedSeconds, dBFS(released.peak),
+	       released.underruns);
 	printf("audio routine from the press: %llu calls, %.1f %% of real time, worst call %.0f us; link pumped on the "
 	       "surface thread, not the firmware's\n",
 	       (unsigned long long)timing.calls, 100 * timing.seconds / pressSeconds, timing.worstSeconds * 1e6);
@@ -322,9 +338,15 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	CHECK(pumpedOn.load() != std::thread::id{});
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
 	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
+	CHECK_EQUAL(1, editPadsWhileHeld);
+	CHECK(auditioningWhileHeld);
+	CHECK_EQUAL(0, editPadsAfterRelease);
+	CHECK_FALSE(auditioningAfterRelease);
 	CHECK(dBFS(before.peak) < -60);
 	CHECK(dBFS(after.peak) > -40);
 	CHECK_EQUAL(0, before.underruns);
 	CHECK_EQUAL(0, after.underruns);
+	CHECK(dBFS(released.peak) < -60);
+	CHECK_EQUAL(0, released.underruns);
 	CHECK(rendered >= (uint32_t)(0.95 * pressSeconds * 44100));
 }
