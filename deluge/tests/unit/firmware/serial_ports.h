@@ -2,6 +2,44 @@
 // and the MIDI port, one module for every host profile. The firmware reaches it through its own C functions
 // (drivers/uart/uart.h), defined in serial_ports.cpp; the module plays the PIC chip's own answers, e.g. its version
 // at start-up, whatever is connected.
+//
+// What's at the far end of a serial port item is whoever holds its Plug: nothing (no Plug, the nothing-connected
+// adapter: what the firmware sends goes nowhere at once and nothing arrives), a test peer, or the surface adapter
+// (surface::Link). A Plug is used from one thread, which needn't be the firmware's; the firmware's side never blocks
+// or allocates.
 #pragma once
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
-namespace serial_ports {}
+namespace serial_ports {
+
+/// A serial port item (cpu_specific.h's UART_ITEM_*; UART_ITEM_PIC_PADS and _INDICATORS are the PIC's).
+enum class Item { pic, midi };
+
+/// What one exchange() moved.
+struct Moved {
+	size_t queued;  ///< Bytes of toFirmware queued for the firmware to read; the rest didn't fit
+	size_t drained; ///< Bytes the firmware sent, drained from its TX buffer into fromFirmware
+	size_t lost;    ///< Bytes the firmware sent that were overwritten before they were drained
+};
+
+/// The far end of one serial port item, while it lives. Plugging an item already plugged fails the test.
+class Plug {
+public:
+	explicit Plug(Item item);
+	~Plug();
+	Plug(Plug const&) = delete;
+	Plug& operator=(Plug const&) = delete;
+	Plug(Plug&&) = delete;
+	Plug& operator=(Plug&&) = delete;
+
+	/// Queues bytes for the firmware to read and drains, through the TX tap, what the firmware has flushed since the
+	/// last exchange, as much as fits in fromFirmware, in order. Never blocks.
+	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware);
+
+private:
+	Item item_;
+};
+
+} // namespace serial_ports

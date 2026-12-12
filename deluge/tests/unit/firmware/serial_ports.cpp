@@ -2,9 +2,14 @@
 // common host library). The firmware's own C functions and buffers for them are here, each function a one-line
 // forward into the module.
 #include "serial_ports.h"
+#include "CppUTest/TestHarness.h"
 #include "pic_protocol.h"
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 extern "C" {
 #include "RZA1/cpu_specific.h"
@@ -52,21 +57,60 @@ private:
 	size_t count_ = 0;
 };
 
-/// One serial port item. Called from the firmware's thread only.
+/// The firmware's TX buffer for a serial port item, which it writes its bytes into.
+uint8_t const* txBuffer(int item) {
+	return item == UART_ITEM_PIC ? picTxBuffer : reinterpret_cast<uint8_t const*>(midiTxBuffer); // NOLINT
+}
+/// Its size, a power of 2.
+constexpr uint32_t txSize(int item) {
+	return item == UART_ITEM_PIC ? PIC_TX_BUFFER_SIZE : MIDI_TX_BUFFER_SIZE;
+}
+static_assert((PIC_TX_BUFFER_SIZE & (PIC_TX_BUFFER_SIZE - 1)) == 0 && (MIDI_TX_BUFFER_SIZE & (MIDI_TX_BUFFER_SIZE - 1)) == 0,
+              "The TX tap counts bytes in 32 bits, so each ring's size must divide 2^32");
+
+/// One serial port item. The TX tap is the firmware's own TX buffer: a flush publishes how far the firmware has
+/// sent, and the far end drains from there, so the space the firmware's own formula gives is what the far end hasn't
+/// drained. Positions are counted in bytes since start-up, 32 bits wide; byte n is at n % size in the ring.
 class Port {
 public:
-	Port(int item, uint8_t* tx, size_t txSize) : item_(item), tx_(tx), txSize_(txSize) {}
+	constexpr explicit Port(int item) : item_(item) {}
+
+	// The firmware's side: its thread only.
 
 	/// The firmware's flush: what it has written since the last one is sent.
 	void flush() {
+		uint32_t const mask = txSize(item_) - 1;
 		uint16_t const end = uartItems[item_].txBufferWritePos;
-		for (uint16_t at = flushed_; at != end; at = (at + 1) & (txSize_ - 1)) {
-			if (item_ == UART_ITEM_PIC && framer_.startsMessage(tx_[at])) {
-				playThePicChip(tx_[at]);
+		uint32_t const newBytes = (end - flushed_) & mask;
+		uint8_t const* tx = txBuffer(item_);
+		for (uint32_t i = 0; i < newBytes; i++) {
+			uint8_t const byte = tx[(flushed_ + i) & mask];
+			if (item_ == UART_ITEM_PIC && framer_.startsMessage(byte)) {
+				playThePicChip(byte);
 			}
 		}
-		flushed_ = end;
-		uartItems[item_].txBufferReadPos = end; // Nothing is connected: it's gone at once
+		flushed_ += newBytes;
+		if (flushed_ - drained_.load(std::memory_order_acquire) > mask) {
+			// The far end hasn't drained, and the firmware wrote over what it hadn't: what's left is the last mask bytes.
+			floor_.store(flushed_ - mask, std::memory_order_release);
+		}
+		published_.store(flushed_, std::memory_order_release);
+	}
+
+	/// How many bytes are waiting to send: the firmware's own formula, with the read position where the far end has
+	/// drained to. With nothing connected, what's written is gone at once.
+	int32_t fullness() {
+		uint32_t const mask = txSize(item_) - 1;
+		UartItem& u = uartItems[item_];
+		if (!plugged_.load(std::memory_order_acquire)) {
+			u.txBufferReadPos = u.txBufferWritePos;
+		}
+		else {
+			uint32_t const drained = drained_.load(std::memory_order_acquire);
+			uint32_t const floor = floor_.load(std::memory_order_acquire);
+			u.txBufferReadPos = ahead(floor, drained) ? floor & mask : drained & mask;
+		}
+		return (u.txBufferWritePos - u.txBufferReadPos) & mask;
 	}
 
 	bool getChar(char* readData) {
@@ -78,7 +122,51 @@ public:
 		return true;
 	}
 
+	// The far end's side: the plug's thread only.
+
+	bool plug() {
+		if (plugged_.load(std::memory_order_acquire)) {
+			return false;
+		}
+		drained_.store(published_.load(std::memory_order_acquire), std::memory_order_release);
+		plugged_.store(true, std::memory_order_release);
+		return true;
+	}
+	void unplug() { plugged_.store(false, std::memory_order_release); }
+
+	Moved exchange(std::span<uint8_t const> /*toFirmware*/, std::span<uint8_t> fromFirmware) {
+		Moved moved{};
+		uint32_t const mask = txSize(item_) - 1;
+		uint32_t from = drained_.load(std::memory_order_relaxed);
+		uint32_t const floor = floor_.load(std::memory_order_acquire);
+		if (ahead(floor, from)) {
+			moved.lost += floor - from;
+			from = floor;
+		}
+		uint32_t const published = published_.load(std::memory_order_acquire);
+		size_t n = std::min<size_t>(published - from, fromFirmware.size());
+		uint8_t const* tx = txBuffer(item_);
+		for (size_t i = 0; i < n; i++) {
+			fromFirmware[i] = tx[(from + i) & mask];
+		}
+		// Overwritten while being copied: those bytes are lost, not drained.
+		uint32_t const floorAfter = floor_.load(std::memory_order_acquire);
+		if (ahead(floorAfter, from)) {
+			size_t const overwritten = std::min<size_t>(floorAfter - from, n);
+			std::copy(fromFirmware.begin() + overwritten, fromFirmware.begin() + n, fromFirmware.begin());
+			moved.lost += overwritten;
+			n -= overwritten;
+			from += overwritten;
+		}
+		moved.drained = n;
+		drained_.store(from + n, std::memory_order_release);
+		return moved;
+	}
+
 private:
+	/// Whether byte position a is after b, in positions that wrap at 32 bits.
+	static bool ahead(uint32_t a, uint32_t b) { return static_cast<int32_t>(a - b) > 0; }
+
 	/// What the Deluge's PIC chip answers of itself, whatever is plugged in.
 	void playThePicChip(uint8_t message) {
 		if (message == pic_protocol::kRequestFirmwareVersion) {
@@ -89,20 +177,41 @@ private:
 	}
 
 	int item_;
-	uint8_t* tx_;
-	size_t txSize_;
-	uint16_t flushed_ = 0; ///< The write position at the last flush
+	// The firmware's thread's
+	uint32_t flushed_ = 0; ///< Bytes flushed since start-up
 	pic_protocol::Framer framer_;
 	Replies replies_;
+	// Shared
+	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
+	std::atomic<uint32_t> floor_{0};     ///< Bytes before this were written over before the far end drained them
+	std::atomic<uint32_t> drained_{0};   ///< Bytes the far end has drained
+	std::atomic<bool> plugged_{false};
+	static_assert(std::atomic<uint32_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-std::array<Port, NUM_UART_ITEMS> ports{
-    Port{UART_ITEM_PIC, picTxBuffer, PIC_TX_BUFFER_SIZE},
-    Port{UART_ITEM_MIDI, reinterpret_cast<uint8_t*>(midiTxBuffer), MIDI_TX_BUFFER_SIZE}, // NOLINT
-};
+constinit std::array<Port, NUM_UART_ITEMS> ports{Port{UART_ITEM_PIC}, Port{UART_ITEM_MIDI}};
+
+Port& port(Item item) {
+	return ports[item == Item::pic ? UART_ITEM_PIC : UART_ITEM_MIDI];
+}
 
 } // namespace
+
+Plug::Plug(Item item) : item_(item) {
+	if (!port(item).plug()) {
+		std::fputs("A serial port item was plugged while already plugged\n", stderr);
+		FAIL("A serial port item was plugged while already plugged");
+		std::abort();
+	}
+}
+Plug::~Plug() {
+	port(item_).unplug();
+}
+Moved Plug::exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
+	return port(item_).exchange(toFirmware, fromFirmware);
+}
+
 } // namespace serial_ports
 
 // The firmware's functions (drivers/uart/uart.h), each a forward into the module.
@@ -119,12 +228,12 @@ void uartPutCharBack(int32_t /*item*/) {
 void uartFlushIfNotSending(int32_t item) {
 	serial_ports::ports[item].flush();
 }
-int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
-	return 0;
+int32_t uartGetTxBufferFullnessByItem(int32_t item) {
+	return serial_ports::ports[item].fullness();
 }
+// The firmware's own formula (uart.c), less its wait for the OLED's select, which never starts on the host.
 int32_t uartGetTxBufferSpace(int32_t item) {
-	// The two buffers are the same size, for now.
-	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
+	return serial_ports::txSize(item) - uartGetTxBufferFullnessByItem(item);
 }
 }
 // NOLINTEND(readability-identifier-naming)
