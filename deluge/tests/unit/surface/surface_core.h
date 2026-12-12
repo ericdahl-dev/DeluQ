@@ -39,7 +39,8 @@ class Core {
 public:
 	Core();
 
-	/// Once, when the Push 2 is there: starts setting its palette to the Deluge's colors.
+	/// When the Push 2 is (re)initialized (opened at boot or after being plugged back in): starts setting its palette to
+	/// the Deluge's colors and resends the remembered sidebar colors.
 	Output start();
 
 	/// At a clean exit: puts back the palette entries start() changed.

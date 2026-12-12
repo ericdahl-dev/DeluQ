@@ -181,6 +181,18 @@ TEST(SurfaceSidebar, ASidebarColorLightsTheMatchingSceneOrUpperRowButton) {
 	CHECK(sent(out.toPush, {0xB0, 36, 0}));
 }
 
+// start() is the core's "the Push 2 is (re)initialized": the I/O calls it each time the Push 2 is opened, at boot or
+// after it was plugged back in, and the Push 2's button LEDs then show nothing the core sent before. So start() sends
+// every remembered sidebar color again: the 16 sidebar buttons, mute (16, 2) red on CC 107 among them.
+TEST(SurfaceSidebar, StartResendsTheRememberedSidebarColors) {
+	Core core;
+	core.fromFirmware(twoColumnColors(8, {{16, 2, 255, 0, 0}, {17, 5, 0, 255, 0}}));
+	auto out = core.start();
+	CHECK_EQUAL(16, out.toPush.size());
+	CHECK(sent(out.toPush, {0xB0, 107, 48}));
+	CHECK(sent(out.toPush, {0xB0, 41, 12}));
+}
+
 TEST_GROUP(SurfaceButtons){};
 
 // Push 2 doc, MIDI Implementation Chart: CC 85 is the "play button"; Buttons: press value 127, release 0.

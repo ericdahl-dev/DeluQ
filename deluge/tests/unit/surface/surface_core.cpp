@@ -94,6 +94,11 @@ Core::Core() {
 Output Core::start() {
 	Output out;
 	out.sysexToPush.push_back(sysex({kGetPaletteEntry, mapping::kFirstDelugeEntry}));
+	for (int x = kMuteColumn; x <= kAuditionColumn; x++) {
+		for (int y = 0; y < kDelugeRows; y++) {
+			out.toPush.push_back(sidebarColorMessage(x, y));
+		}
+	}
 	return out;
 }
 
