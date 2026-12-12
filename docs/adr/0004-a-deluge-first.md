@@ -25,7 +25,9 @@ Tests for "makes sense":
 - A song, kit or synth from a real Deluge loads and sounds the same. This is non-negotiable.
 - Hardware-adaptation layers (the Push surface, HDMI, the MCU shield) may differ.
 - Engine features go upstream as pull requests to SynthstromAudible/DelugeFirmware, not into our copy. `deluge/src`
-  stays unmodified, and we pick features up through upstream syncs (Dex ticket bhrzyix0).
+  stays unmodified, and we pick features up through upstream syncs (Dex ticket bhrzyix0). One local change predates
+  this ADR: b537972, a 64-bit fix to `d_string.cpp` that Eric chose to keep local. Whether it stays as an exception
+  or goes upstream is an open question for Eric.
 
 Decisions under the rule:
 
@@ -38,7 +40,8 @@ Decisions under the rule:
 - **Upstream line.** `deluge/src` tracks the latest stable DelugeFirmware release, not nightly main. It starts with
   tag v1.3.0 (2026-11-04). Our current snapshot is main fd74086: 216 commits past v1.3.0 and missing 59 fixes from
   the release branch. Dex ticket bhrzyix0 moves it to v1.3.0. Later stable releases are picked up as they ship.
-  Upstream pull requests still go against main.
+  Upstream pull requests still go against main. So a feature we upstream reaches the port when a stable release
+  that holds it ships, not when the pull request merges.
 - **Reference for "a Deluge".** Eric has no Deluge. So compatibility is checked against upstream's own test songs and
   the factory SD card content, loaded and played on the UNO Q build.
 
