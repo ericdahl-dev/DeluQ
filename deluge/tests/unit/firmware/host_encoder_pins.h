@@ -8,8 +8,9 @@
 #include <optional>
 
 namespace host_encoder_pins {
-/// Turns a Deluge encoder by this many detents, positive clockwise. From any thread, without blocking: the firmware
-/// reads the turn over its next polls of the pins, four pin changes a detent.
+/// Turns a Deluge encoder by this many detents, positive clockwise, at most 1000 either way (more is 1000). From any
+/// thread, without blocking: the firmware reads the turn over its next polls of the pins, four pin changes a detent.
+/// An encoder value outside DelugeEncoder is ignored.
 void turn(surface::DelugeEncoder encoder, int detents);
 /// Every turn the surface core asks for (Output::encoderTurns), in order.
 void turn(surface::Output const& output);

@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <climits>
 
 extern Song* currentSong;
 
@@ -343,6 +344,22 @@ TEST(HeadlessEncoders, TurnsFromAnotherThreadAllReachTheFirmware) {
 		encoders::poll_encoder_pins();
 	}
 	LONGS_EQUAL(kTurns - kTurns / 4, encoders::scrollY.take());
+}
+
+// A turn is at most 1000 detents either way, far more than a Push 2 message asks for (63 steps): 5000 clockwise are
+// 1000, and the most an int holds counterclockwise is -1000, not an overflow.
+TEST(HeadlessEncoders, ATurnIsAtMostAThousandDetentsEitherWay) {
+	encoders::scrollX.take();
+	host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_X, 5000);
+	for (int i = 0; i < 4 * 1000 + 8; i++) {
+		encoders::poll_encoder_pins();
+	}
+	LONGS_EQUAL(1000, encoders::scrollX.take());
+	host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_X, INT_MIN);
+	for (int i = 0; i < 4 * 1000 + 8; i++) {
+		encoders::poll_encoder_pins();
+	}
+	LONGS_EQUAL(-1000, encoders::scrollX.take());
 }
 
 // The tempo encoder changes the song's tempo, through the firmware's encoder task (interpretEncodersTask(): the pins'

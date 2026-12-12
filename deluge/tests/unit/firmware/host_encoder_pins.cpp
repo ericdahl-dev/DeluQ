@@ -2,6 +2,7 @@
 // firmware's thread, reading the pins, takes the count when the pins are at rest and walks them round the quadrature
 // cycle, four pin changes a detent, one change each time it has read both of an encoder's pins.
 #include "host_encoder_pins.h"
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 
@@ -40,6 +41,8 @@ constexpr int kChangesPerDetent = 4;
 // was confirmed): every turn is then 4N edges, and leaves the decoder at rest with nothing pending. The black encoders'
 // detent thresholds (DetentedEncoder: 3, 4, then 2 after a reversal) already count the late edges right.
 constexpr int kGoldConfirmingChanges = 2;
+// The most detents a turn asks for either way (host_encoder_pins.h).
+constexpr int kMostDetents = 1000;
 
 // The pins rest at kCycle[0], both low: host_main::boot() doesn't call encoders::init() (it sets up their interrupts),
 // so the firmware's decoders keep their starting state, both pins low (QuadratureDecoder), and every turn starts and
@@ -79,7 +82,11 @@ void advance(EncoderPins const& pins, Encoder& e) {
 } // namespace
 
 void turn(DelugeEncoder encoder, int detents) {
-	encoders[int(encoder)].queued.fetch_add(detents, std::memory_order_relaxed);
+	const int index = int(encoder);
+	if (index < 0 || index >= surface::kDelugeEncoders) {
+		return;
+	}
+	encoders[index].queued.fetch_add(std::clamp(detents, -kMostDetents, kMostDetents), std::memory_order_relaxed);
 }
 
 void turn(surface::Output const& output) {
