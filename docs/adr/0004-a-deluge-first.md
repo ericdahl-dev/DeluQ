@@ -26,8 +26,9 @@ Tests for "makes sense":
 - Hardware-adaptation layers (the Push surface, HDMI, the MCU shield) may differ.
 - Engine features go upstream as pull requests to SynthstromAudible/DelugeFirmware, not into our copy. `deluge/src`
   stays unmodified, and we pick features up through upstream syncs (Dex ticket bhrzyix0). One local change predates
-  this ADR: b537972, a 64-bit fix to `d_string.cpp` that Eric chose to keep local. Whether it stays as an exception
-  or goes upstream is an open question for Eric.
+  this ADR: b537972, a 64-bit fix to `d_string.cpp`. Eric parked it with the 64-bit/Mac work (2026-12-12): the move
+  to v1.3.0 (bhrzyix0) drops it, it is kept as docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch, and
+  whether it goes upstream or is re-applied is decided when the Mac build (hwmrvprl) resumes.
 
 Decisions under the rule:
 

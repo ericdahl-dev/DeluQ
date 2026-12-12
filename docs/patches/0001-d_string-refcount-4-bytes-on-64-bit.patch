@@ -1,0 +1,54 @@
+From b5379728eed590d2cb7c9400eca39914a6da1a91 Mon Sep 17 00:00:00 2001
+From: Eric Dahl <dahl.eric@gmail.com>
+Date: Sat, 12 Dec 2026 01:06:37 -0500
+Subject: [PATCH] Firmware d_string: the reference count is 4 bytes on 64-bit
+ too
+
+The second slice of the 64-bit cleanup (hwmrvprl). A String keeps a 4-byte
+count of the strings sharing its memory just before the text, at
+stringMemory - 4: every allocation reserves 4 bytes for it and the text
+starts at +4. getNumReasons/setNumReasons read and wrote it as intptr_t, which
+is 8 bytes on a 64-bit host, so setting the count overwrote the string's first
+4 characters (and ran past the end of a block holding 0 to 3 characters).
+They now use int32_t, the slot's real width. On armhf intptr_t is int32_t, so
+the Deluge and the UNO Q build are unchanged.
+
+Why a firmware file changed: Eric chose local-only 64-bit fixes in this repo,
+no upstream PRs (2026-12-12). This is the only firmware file in this slice.
+
+Test: StringTests.ACopySharesTheOriginalsMemory (existing). It can only fail
+on a 64-bit build (DELUGE_HOST_64BIT=ON); the default 32-bit and armhf builds
+pass with or without the fix. On x86-64 (ParameterTests, -Og, no main loop):
+without the fix, "expected <text> but was <>"; with it, 30 tests OK. That
+64-bit build also needed two local cast edits outside this slice
+(cache_manager.cpp, audio_engine.cpp std::min, slices 3-5 territory), kept
+in a throwaway worktree and not committed.
+armhf on the UNO Q: headless-run.sh, 5 tests OK, 60 s song 0 underruns,
+peak -9.0 dBFS; scheduler 10 s 0 underruns.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ deluge/src/deluge/util/d_string.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/deluge/src/deluge/util/d_string.cpp b/deluge/src/deluge/util/d_string.cpp
+index f15b994..dd96e3b 100644
+--- a/deluge/src/deluge/util/d_string.cpp
++++ b/deluge/src/deluge/util/d_string.cpp
+@@ -40,11 +40,11 @@ String::~String() {
+ }
+ 
+ int32_t String::getNumReasons() const {
+-	return *std::bit_cast<intptr_t*>(stringMemory - 4);
++	return *std::bit_cast<int32_t*>(stringMemory - 4);
+ }
+ 
+ void String::setNumReasons(int32_t newNum) const {
+-	*std::bit_cast<intptr_t*>(stringMemory - 4) = newNum;
++	*std::bit_cast<int32_t*>(stringMemory - 4) = newNum;
+ }
+ 
+ void String::clear(bool destructing) {
+-- 
+2.56.0
+
