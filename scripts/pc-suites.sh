@@ -27,7 +27,7 @@ failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
 # tail_of <file>: the last lines of a failure's output, as a code block.
-tail_of() { say '```'; grep -vE '^$' "$1" | tail -15 | cut -c1-200 >> "$SUMMARY"; say '```'; }
+tail_of() { say '```'; grep -vE '^$' "$1" | tail -15 | cut -c1-200 | tee -a "$SUMMARY"; say '```'; }
 
 deps=""
 if [ -n "${PC_DEPS:-}" ]; then
@@ -48,7 +48,7 @@ if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDE
 	else
 		say "- Build: FAIL ($(( $(date +%s) - start )) s)"; failed=1
 		say '```'; grep -E 'error:|undefined reference|multiple definition|FAILED:' "$BUILD/build.log" | cut -c1-200 |
-			head -20 >> "$SUMMARY"; say '```'
+			head -20 | tee -a "$SUMMARY"; say '```'
 	fi
 else
 	say "- Configure: FAIL"; failed=1
