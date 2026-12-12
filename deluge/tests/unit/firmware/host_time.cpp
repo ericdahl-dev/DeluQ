@@ -6,6 +6,7 @@
 #include "host_time.h"
 #include "host_clock_adapter.h"
 #include "timers_interrupts/timers_interrupts.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -81,7 +82,7 @@ void count(int t, uint64_t at) {
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace host_time::adapter {
-void publishRunningClocks() {
+void publishRunningClocks(uint64_t at) {
 	for (int t = 0; t < kTimers; t++) {
 		const RunningClock& clock = runningClocks[t];
 		const uint32_t prescale = clock.prescale.load(std::memory_order_acquire);
@@ -89,10 +90,17 @@ void publishRunningClocks() {
 			continue;
 		}
 		const uint64_t startedAt = clock.startedAt.load(std::memory_order_relaxed);
-		const uint64_t at = now();
+		const uint64_t counted = at > startedAt ? (at - startedAt) / prescale : 0; // 0 if it started after at
 		// One aligned halfword store, which the firmware's plain reads see whole (ADR 0002).
-		__atomic_store_n(TCNT[t], (uint16_t)((at - startedAt) / prescale), __ATOMIC_RELAXED);
+		__atomic_store_n(TCNT[t], (uint16_t)counted, __ATOMIC_RELAXED);
 	}
+}
+uint64_t largestPublishingStep() {
+	uint64_t slowest = 0;
+	for (const RunningClock& clock : runningClocks) {
+		slowest = std::max<uint64_t>(slowest, clock.prescale.load(std::memory_order_acquire));
+	}
+	return 7 * slowest;
 }
 void resetTimers() {
 	for (RunningClock& clock : runningClocks) {

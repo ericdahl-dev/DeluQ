@@ -71,6 +71,36 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
 }
 
+// delayMS() ends only while the slow counter reads one of the 8 counts from its end, so the counter, as a poller that
+// keeps running sees it, never moves 8 or more counts at once, even while the shared board holds its publisher off:
+// else the wait runs on for one more 16-bit wrap, about 2 s. A poll that came more than 5 us after the one before (the
+// poller itself held off, as the firmware's thread can be) may have missed a step, so its move doesn't count.
+TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindow) {
+	bootOnce();
+	auto microseconds = [] {
+		timespec at{};
+		clock_gettime(CLOCK_MONOTONIC, &at);
+		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
+	};
+	const double end = microseconds() + 3e6;
+	uint16_t last = *TCNT[TIMER_SYSTEM_SLOW];
+	double polledAt = microseconds();
+	int skips = 0;
+	int widest = 0;
+	for (double at = polledAt; at < end; polledAt = at) {
+		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
+		at = microseconds();
+		const int moved = (uint16_t)(count - last);
+		if (moved >= 8 && at - polledAt <= 5) {
+			skips++;
+			widest = std::max(widest, moved);
+		}
+		last = count;
+	}
+	printf("slow counter skipped delayMS()'s window %d times in 3 s, at most %d counts\n", skips, widest);
+	CHECK_EQUAL(0, skips);
+}
+
 // So the firmware's own busy-wait, delayMS(), which no host code runs inside, ends on time: 10 ms is 330 slow counts
 // (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
