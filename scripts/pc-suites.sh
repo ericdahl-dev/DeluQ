@@ -1,0 +1,96 @@
+#!/bin/sh
+# The suites on a PC: configure deluge/tests for this x86-64 Linux host as CI builds it (no options: 32-bit, -m32), with
+# the audio engine and the main loop on, build the five suites' executables, run those a PC with no sound card can run,
+# and write a short markdown summary (one line per suite: PASS/FAIL and CppUTest's count line) for a job summary or a
+# pull request. The board suites (suites-run.sh) are still the test of the port; this is the build check CI can do.
+#   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
+#   RenderSpike    built, not run: its blank synth renders through Supersaw::render, whose source (supersaw.cpp) is
+#                  ARM-only and built only for the A9, so on x86 it stops at the unbuilt function.
+#   HeadlessTests  run with the card image (HEADLESS_CARD) and no sound card (HEADLESS_AUDIO unset): the tests that play
+#                  through a card skip themselves (and would reach Supersaw::render too). Excluded:
+#                  TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the UNO Q's
+#                  core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the container with
+#                  --cap-add SYS_NICE --ulimit rtprio=95.
+# Runs inside deluge-host (cross/Dockerfile.host: gcc-multilib, 32-bit ALSA, dosfstools, mtools). On the devvm:
+#   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u \$(id -u):\$(id -g) \
+#     -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
+# Env: BUILD (build folder, default deluge/build-pc), SUMMARY (default $BUILD/summary.md), PC_DEPS (a folder of
+#   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
+#   anything missing is fetched), JOBS (default: every CPU).
+# Exit status: 0 if everything built and every suite run passed.
+cd "$(dirname "$0")/.." || exit 2
+BUILD=${BUILD:-deluge/build-pc}
+mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
+SUMMARY=${SUMMARY:-$BUILD/summary.md}
+TARGETS="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests"
+failed=0
+: > "$SUMMARY"
+say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
+# tail_of <file>: the last lines of a failure's output, as a code block.
+tail_of() { say '```'; grep -vE '^$' "$1" | tail -15 | cut -c1-200 >> "$SUMMARY"; say '```'; }
+
+deps=""
+if [ -n "${PC_DEPS:-}" ]; then
+	for d in "$PC_DEPS"/*-src; do
+		[ -d "$d" ] || continue
+		n=$(basename "$d" -src | tr a-z A-Z)
+		deps="$deps -DFETCHCONTENT_SOURCE_DIR_$n=$d"
+	done
+fi
+
+say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
+say ""
+start=$(date +%s)
+if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $deps \
+	> "$BUILD/configure.log" 2>&1; then
+	ninja -C "$BUILD" -k 0 -j "${JOBS:-$(nproc)}" $TARGETS > "$BUILD/build.log" 2>&1 && built=1 || built=0
+	if [ $built = 1 ]; then say "- Build: PASS ($(( $(date +%s) - start )) s)"
+	else
+		say "- Build: FAIL ($(( $(date +%s) - start )) s)"; failed=1
+		say '```'; grep -E 'error:|undefined reference|multiple definition|FAILED:' "$BUILD/build.log" | cut -c1-200 |
+			head -20 >> "$SUMMARY"; say '```'
+	fi
+else
+	say "- Configure: FAIL"; failed=1
+	tail_of "$BUILD/configure.log"
+fi
+
+# exe <suite>: where its executable builds.
+exe() {
+	case $1 in
+	SurfaceTests) echo "$BUILD/unit/surface/$1" ;; ParameterTests) echo "$BUILD/unit/parameters/$1" ;;
+	InstrumentTests) echo "$BUILD/unit/instruments/$1" ;; RenderSpike) echo "$BUILD/unit/render_spike/$1" ;;
+	HeadlessTests) echo "$BUILD/unit/headless/$1" ;;
+	esac
+}
+
+# run <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, CppUTest's count line, and the note.
+run() {
+	t=$1; note=$2; shift 3
+	v=""; while [ "$1" != -- ]; do v="$v $1"; shift; done; shift
+	out="$BUILD/suite-$t.txt"
+	if [ ! -x "$(exe $t)" ]; then say "- $t: FAIL (not built)"; failed=1; return; fi
+	s=$(date +%s)
+	env HOME=/tmp $v timeout -s KILL 600 "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
+	counts=$(grep -E '^(OK|Errors) \(' "$out" | tail -1)
+	if [ $rc = 0 ] && [ -n "$counts" ]; then verdict=PASS; else verdict="FAIL (exit $rc)"; failed=1; fi
+	say "- $t: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
+	[ "$verdict" = PASS ] || tail_of "$out"
+}
+
+run SurfaceTests "" -- --
+run ParameterTests "" -- --
+run InstrumentTests "" -- --
+if [ -x "$(exe RenderSpike)" ]; then
+	say "- RenderSpike: BUILT, not run on a PC: its synth renders through Supersaw::render, which is ARM-only (supersaw.cpp, built for the A9). Runs on the board."
+else say "- RenderSpike: FAIL (not built)"; failed=1; fi
+# The card image, as headless-run.sh makes it.
+rm -f "$BUILD/card.img"
+if mkfs.fat -C -F 32 -n DELUGE "$BUILD/card.img" 65536 > /dev/null && mcopy -s -i "$BUILD/card.img" deluge/tests/unit/headless/card/* ::; then
+	rt=""; r=$(ulimit -r); [ "$r" = unlimited ] || [ "$r" -ge 80 ] 2> /dev/null || rt=" No real-time rights here (ulimit -r $r): its timing tests may fail."
+	run HeadlessTests "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt" \
+		-- HEADLESS_CARD="$BUILD/card.img" -- -xn OnThePublishersCoreAfterAHoldOff
+else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
+say ""
+say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log, suite-<name>.txt)."
+exit $failed
