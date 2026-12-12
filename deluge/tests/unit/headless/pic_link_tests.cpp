@@ -114,3 +114,24 @@ TEST(PicLinkPeer, TheMidiPortHasItsOwnTapAndQueue) {
 	CHECK_EQUAL(0xF8, (uint8_t)byte);
 	CHECK(uartGetCharWithTiming(TIMING_CAPTURE_ITEM_MIDI, &byte) == nullptr);
 }
+
+// A far end that doesn't drain never holds the firmware up: once the firmware has sent more than its TX buffer holds,
+// the oldest bytes are written over and counted lost, and what's drained is the newest, a buffer less one byte (the
+// firmware's formula can't tell a full buffer from an empty one). SET_LED_OFF is 152 + the LED's index (pic.h).
+TEST(PicLinkPeer, BytesWrittenOverBeforeTheyAreDrainedAreCountedLost) {
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	PIC::flush();
+	std::array<uint8_t, PIC_TX_BUFFER_SIZE> sent{};
+	pic.exchange({}, sent);
+	for (int i = 0; i < 1100; i++) {
+		PIC::setLEDOff(i % 36);
+		if (i % 100 == 99) {
+			PIC::flush();
+		}
+	}
+	auto moved = pic.exchange({}, sent);
+	CHECK_EQUAL(1100u - (PIC_TX_BUFFER_SIZE - 1), moved.lost);
+	CHECK_EQUAL(PIC_TX_BUFFER_SIZE - 1u, moved.drained);
+	CHECK_EQUAL(152 + (1100 - 1023) % 36, sent[0]);
+	CHECK_EQUAL(152 + 1099 % 36, sent[1022]);
+}
