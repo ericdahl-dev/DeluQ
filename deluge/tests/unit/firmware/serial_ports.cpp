@@ -2,7 +2,6 @@
 // common host library). The firmware's own C functions and buffers for them are here, each function a one-line
 // forward into the module.
 #include "serial_ports.h"
-#include "CppUTest/TestHarness.h"
 #include "pic_protocol.h"
 #include <algorithm>
 #include <array>
@@ -22,7 +21,8 @@ extern "C" {
 
 // The firmware's TX buffers and their positions (drivers/uart/uart.c, RZA1/uart/sio_char.c): the firmware writes its
 // bytes straight into them (bufferPICUart(), bufferMIDIUart(), PIC::send()).
-// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
+// NOLINTBEGIN(readability-identifier-naming,cppcoreguidelines-avoid-c-arrays)
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
 struct UartItem uartItems[NUM_UART_ITEMS] = {};
 char midiTxBuffer[MIDI_TX_BUFFER_SIZE] = {};
@@ -34,7 +34,8 @@ uint8_t oledFrameQueueWritePos = 0;
 volatile bool spiBusCurrentlySending = false;
 int oledWaitingForMessage = OLED_MESSAGE_NONE;
 }
-// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+// NOLINTEND(readability-identifier-naming,cppcoreguidelines-avoid-c-arrays)
 
 namespace serial_ports {
 namespace {
@@ -124,7 +125,9 @@ public:
 
 	// The firmware's side: its thread only.
 
-	/// The firmware's flush: what it has written since the last one is sent.
+	/// The firmware's flush: what it has written since the last one is sent. The write position is 16 bits within the
+	/// ring, so this sees everything since the last flush only if that's less than a ring; the firmware's own space
+	/// check keeps it so (it waits or drops a message rather than write into bytes not yet sent).
 	void flush() {
 		uint32_t const mask = txSize(item_) - 1;
 		uint16_t const end = uartItems[item_].txBufferWritePos;
@@ -173,17 +176,19 @@ public:
 		*readData = static_cast<char>(byte);
 		return true;
 	}
-	/// The firmware puts back the byte it just read.
+	/// The firmware puts back the byte it just read. One byte only, as on the Deluge: a flag, not a stack, so putting
+	/// back twice without a read between reads that byte again once.
 	void putCharBack() { putBack_ = true; }
 
 	// The far end's side: the plug's thread only.
 
+	/// False if it was already plugged. Only one Plug gets it, even if two threads plug at once.
 	bool plug() {
-		if (plugged_.load(std::memory_order_acquire)) {
+		bool expected = false;
+		if (!plugged_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
 			return false;
 		}
 		drained_.store(published_.load(std::memory_order_acquire), std::memory_order_release);
-		plugged_.store(true, std::memory_order_release);
 		return true;
 	}
 	void unplug() {
@@ -328,13 +333,13 @@ void enqueueOledFrame(uint8_t const* image) {
 } // namespace
 
 Plug::Plug(Item item) : item_(item) {
+	if (!port(item).plug()) {
+		// A test's mistake, maybe off the test's thread, where FAIL() can't report it: stop here.
+		std::fputs("A serial port item was plugged while already plugged\n", stderr);
+		std::abort();
+	}
 	if (item == Item::pic) {
 		oledFrames.forget();
-	}
-	if (!port(item).plug()) {
-		std::fputs("A serial port item was plugged while already plugged\n", stderr);
-		FAIL("A serial port item was plugged while already plugged");
-		std::abort();
 	}
 }
 Plug::~Plug() {
@@ -363,7 +368,9 @@ extern "C" {
 uint8_t uartGetChar(int32_t item, char* readData) {
 	return serial_ports::ports[item].getChar(readData) ? 1 : 0;
 }
-// The MIDI port's only timing capture item (cpu_specific.h). The host captures no arrival time: each byte reads 0.
+// The MIDI port's only timing capture item (cpu_specific.h). The host captures no arrival time yet: each byte reads 0.
+// For pv7czb8k (host time): the arrival time is the host clock's count when the far end queued the byte, so it belongs
+// beside each byte in the RX queue, stamped in exchange() and returned here.
 uint32_t* uartGetCharWithTiming(int32_t /*timingCaptureItem*/, char* readData) {
 	static uint32_t arrivalTime = 0;
 	return serial_ports::ports[UART_ITEM_MIDI].getChar(readData) ? &arrivalTime : nullptr;
