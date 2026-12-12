@@ -229,3 +229,19 @@ TEST(SurfaceDisplayWriter, AFailedFrameIsTriedAgainAfterAQuarterSecond) {
 	writer.tick(1.25);
 	CHECK_EQUAL(2, writer.counts().sent);
 }
+
+// Push 2 doc: "All other header formats or data message sizes are reserved". The device's sink refuses any transfer
+// that isn't the exact header or a 16 KB chunk.
+TEST(SurfaceDisplayWire, OnlyTheHeaderAnd16KBChunksAreDisplayTransfers) {
+	std::vector<uint8_t> const header{0xFF, 0xCC, 0xAA, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	std::vector<uint8_t> otherHeader = header;
+	otherHeader[4] = 0x01;
+	std::vector<uint8_t> const chunk(16384, 0xE7);
+
+	CHECK(surface::isDisplayTransfer(header));
+	CHECK(surface::isDisplayTransfer(chunk));
+	CHECK_FALSE(surface::isDisplayTransfer(otherHeader));
+	CHECK_FALSE(surface::isDisplayTransfer(std::vector<uint8_t>(512, 0)));
+	CHECK_FALSE(surface::isDisplayTransfer(std::vector<uint8_t>(16384 + 1, 0)));
+	CHECK_FALSE(surface::isDisplayTransfer({}));
+}

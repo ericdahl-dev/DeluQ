@@ -14,6 +14,11 @@ std::vector<std::span<uint8_t const>> displayTransfers(std::span<uint8_t const> 
 	return transfers;
 }
 
+bool isDisplayTransfer(std::span<uint8_t const> transfer) {
+	return transfer.size() == kDisplayChunkBytes
+	       || std::ranges::equal(transfer, std::span<uint8_t const>(kDisplayFrameHeader));
+}
+
 DisplayWriter::DisplayWriter(DisplaySink& sink, double repeatSeconds) : sink_(sink), repeatSeconds_(repeatSeconds) {
 }
 

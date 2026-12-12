@@ -22,6 +22,10 @@ constexpr size_t kDisplayChunkBytes = 16384;      ///< The host-side buffer size
 /// not exactly kDisplayFrameBytes: a partial frame is never sent. The spans point into kDisplayFrameHeader and frame.
 std::vector<std::span<uint8_t const>> displayTransfers(std::span<uint8_t const> frame);
 
+/// Whether a transfer is one the display may be sent: the exact frame header, or a 16 KB chunk of pixel data. A sink on
+/// the device refuses anything else, as a last guard against reserved messages.
+bool isDisplayTransfer(std::span<uint8_t const> transfer);
+
 /// Where display transfers go: the display's bulk endpoint on the device (push2_usb.cpp), a recording in the tests.
 class DisplaySink {
 public:
