@@ -148,4 +148,13 @@ sync
 check tests-added-both-sides '[ $rc = 1 ] && grep -q "^>>>>>>> upstream $NEW" "$T/here/deluge/tests/both.cpp" &&
 	grep -q "^conflict: deluge/tests/both.cpp$" "$T/out"'
 
+# Uncommitted changes in the harness would be lost or mixed in: nothing is touched, exit 2.
+fresh
+put "$T/here/deluge/tests/c.cpp" "c, uncommitted"
+put "$T/up/src/a.cpp" "a, changed upstream"
+up_commit
+sync
+check dirty-tree-refused '[ $rc = 2 ] && [ "$(cat "$T/here/UPSTREAM")" = "$OLD" ] && [ "$(cat "$T/here/deluge/src/a.cpp")" = a ] &&
+	[ "$(cat "$T/here/deluge/tests/c.cpp")" = "c, uncommitted" ]'
+
 exit $failed

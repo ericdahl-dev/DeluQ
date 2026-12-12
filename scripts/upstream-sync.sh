@@ -1,14 +1,28 @@
 #!/bin/sh
-# Brings the harness up to a newer upstream DelugeFirmware commit (docs/adr/0005-harness-on-github.md).
-# Usage: scripts/upstream-sync.sh <upstream clone> <upstream commit>   Run anywhere in the harness.
+# Brings the harness from the upstream DelugeFirmware commit in UPSTREAM to a newer one (README.md, "Nightly upstream
+# sync"; docs/adr/0005-harness-on-github.md). Upstream's src/ and lib/ are deluge/src and deluge/lib here, mirrored
+# exactly. Upstream's tests/ is deluge/tests, which also holds the port's own code: only upstream's changes OLD..NEW
+# come over, file by file, three-way (base upstream OLD, theirs upstream NEW, ours the harness's), and files only the
+# harness has are never touched. Nothing is committed.
+# Usage: scripts/upstream-sync.sh <upstream clone> <upstream commit>   Run anywhere in the harness, with UPSTREAM and
+#   deluge/ committed. The clone may be blobless (git fetches the blobs it reads).
+# Prints "upstream: unchanged at <SHA>" or "upstream: <OLD> -> <NEW>", then one "conflict: <file>[ (why)]" line per
+# conflict. Exit status: 0 synced cleanly or unchanged, 1 synced with conflicts, anything else an error (2: usage, or
+# uncommitted changes).
+# Checked by scripts/upstream-sync-test.sh.
 set -eu
-UP=$1
+[ $# = 2 ] || { echo "usage: $0 <upstream clone> <upstream commit>" >&2; exit 2; }
+UP=$(cd "$1" && pwd) || exit 2
 cd "$(git rev-parse --show-toplevel)"
-OLD=$(cat UPSTREAM)
+OLD=$(cat UPSTREAM) || exit 2
 NEW=$(git -C "$UP" rev-parse --verify "$2^{commit}")
 if [ "$OLD" = "$NEW" ]; then
 	echo "upstream: unchanged at $OLD"
 	exit 0
+fi
+if [ -n "$(git status --porcelain -- UPSTREAM deluge)" ]; then
+	echo "uncommitted changes in UPSTREAM or deluge/: commit or stash them first" >&2
+	exit 2
 fi
 echo "upstream: $OLD -> $NEW"
 T=$(mktemp -d)
