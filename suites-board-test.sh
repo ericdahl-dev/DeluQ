@@ -2,7 +2,8 @@
 # Checks suites-board.sh without the board: stand-in suites (shell scripts that log how they were run and print a
 # CppUTest summary) in a scratch HOME, and a stand-in docker that logs it was called. By default the suites must run
 # natively, no docker; with DELUGE_DOCKER=1, through docker as before.
-# Run on the devvm: ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
+# Run on the devvm, with a real-time limit as limits.d gives the board's arduino:
+#   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --ulimit rtprio=95 -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
 cd "$(dirname "$0")" || exit 1
 SCRIPT=$PWD/suites-board.sh
 failed=0
@@ -36,6 +37,14 @@ grep -q "^RenderSpike .*HOME=/tmp RENDER_WAV=$S/render_spike_1v.wav" "$T/ran.log
 grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD=$S/card.img HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8" \
 	"$T/ran.log" 2>/dev/null || fail "HeadlessTests ran without -v, the EVO 4, $S/card.img or the env's seconds"
 [ $failed = 0 ] && echo "PASS $case"
+rm -rf "$T"
+
+# Natively without real-time rights (limits.d not applied): the suites would pass on SCHED_OTHER, so nothing runs.
+case=no-rtprio; failed_before=$failed; failed=0; setup; run sh -c 'ulimit -r 0 && exec "$@"' sh env
+[ -e "$T/ran.log" ] && fail "ran without rtprio: $(head -1 "$T/ran.log" | cut -c1-80)"
+grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limits.d isn't applied"
+[ $failed = 0 ] && echo "PASS $case"
+[ $failed_before = 0 ] || failed=1
 rm -rf "$T"
 
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
