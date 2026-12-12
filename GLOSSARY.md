@@ -102,3 +102,14 @@ _Avoid_: mock PIC, fake PIC.
 The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 at the far end of the PIC link. It
 holds the PIC's Plug and a surface core, and moves Push 2 MIDI, sysex and display frames to and from the firmware.
 _Avoid_: surface shim, bridge.
+
+**Half-grid paging**
+How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that
+pages to the other half (ADR 0004). The Deluge's 2 sidebar columns are not part of it: they go to the Push's
+scene-launch buttons.
+_Avoid_: scrolling, zoom (the Deluge's own moves through time, not between halves).
+
+**Deluge limits**
+The real Deluge's voice and CPU limits. The port keeps them by default, so songs behave as on a Deluge. A host
+setting can lift them; it is off by default (ADR 0004).
+_Avoid_: voice cap, CPU budget.
