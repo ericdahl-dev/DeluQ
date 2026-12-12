@@ -103,7 +103,14 @@ uint64_t largestPublishingStep() {
 	return 7 * slowest;
 }
 uint64_t nextPublished(uint64_t published, uint64_t to, uint64_t step) {
-	return step != 0 && to - published > step ? published + step : to;
+	if (step == 0) {
+		return to;
+	}
+	// A step is 7 slow counts: whole wraps of the slow counter (65,536 counts) leave every running counter as it reads,
+	// as every running clock's prescaler divides the slow one's, so a stall of seconds isn't stepped through.
+	const uint64_t wrap = step / 7 * 65536;
+	published += (to - published) / wrap * wrap;
+	return to - published > step ? published + step : to;
 }
 void resetTimers() {
 	for (RunningClock& clock : runningClocks) {

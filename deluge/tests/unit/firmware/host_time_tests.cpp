@@ -174,3 +174,11 @@ TEST(HostTime, ARunningClockStartedAfterThePublishedTimeReads0) {
 	host_time::adapter::publishRunningClocks(50000);
 	CHECK_EQUAL(0, *TCNT[TIMER_SYSTEM_SLOW]);
 }
+
+// After a stall of whole slow-counter wraps (65,536 counts of 1,024 ticks, ~2 s each), it first skips them, which
+// changes no counter (every running clock's prescaler divides the slow one's), then steps: 3 wraps and 100,000 ticks
+// behind, it publishes 3 wraps and one step on.
+TEST(HostTime, AfterAStallOfWholeWrapsThePublisherSkipsThemThenSteps) {
+	CHECK_EQUAL(3 * 67108864ULL + 7168, host_time::adapter::nextPublished(0, 3 * 67108864ULL + 100000, 7168));
+	CHECK_EQUAL(500 + 3 * 67108864ULL + 7168, host_time::adapter::nextPublished(500, 500 + 3 * 67108864ULL + 100000, 7168));
+}
