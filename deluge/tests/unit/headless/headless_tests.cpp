@@ -257,6 +257,26 @@ TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEit
 	CHECK_EQUAL(-8, encoders::mod1.take());
 }
 
+// MIDI Implementation Chart: CC 72 is track encoder 2, which turns the Deluge's lower gold knob (mod 0), 8 steps a
+// detent, counted as the upper one is: after a 1-detent turn each way, 3 detents (24 steps) clockwise are 12 edges, and
+// 1 counterclockwise (value 120) is -4.
+TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEitherWay) {
+	surface::Core core;
+	encoders::mod0.clearCenterHold();
+	turnPush2Encoder(core, 72, 8);
+	pollPins();
+	encoders::mod0.take();
+	turnPush2Encoder(core, 72, 24);
+	pollPins();
+	CHECK_EQUAL(12, encoders::mod0.take());
+	turnPush2Encoder(core, 72, -8);
+	pollPins();
+	encoders::mod0.take();
+	turnPush2Encoder(core, 72, -8);
+	pollPins();
+	CHECK_EQUAL(-4, encoders::mod0.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));

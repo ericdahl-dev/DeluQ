@@ -24,6 +24,7 @@ constexpr EncoderPins kPins[] = {
     {DelugeEncoder::TEMPO, 6, 7, true},
     {DelugeEncoder::SELECT, 3, 2, true},
     {DelugeEncoder::MOD_1, 5, 4, false},
+    {DelugeEncoder::MOD_0, 0, 15, false},
 };
 
 // The A/B levels round one cycle, bits AB, in the order the firmware decodes as positive (encoder_quadrature.h:
