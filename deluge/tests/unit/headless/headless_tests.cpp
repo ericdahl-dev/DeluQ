@@ -221,6 +221,19 @@ TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
 	CHECK_EQUAL(-4, encoders::scrollX.take());
 }
 
+// MIDI Implementation Chart: CC 78 is track encoder 8, which turns the Deluge's vertical (scroll Y) encoder, 8 steps
+// a detent. 24 steps right are 3 detents clockwise; 8 steps left (value 120) are 1 counterclockwise.
+TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
+	surface::Core core;
+	encoders::scrollY.take();
+	turnPush2Encoder(core, 78, 24);
+	pollPins();
+	CHECK_EQUAL(3, encoders::scrollY.take());
+	turnPush2Encoder(core, 78, -8);
+	pollPins();
+	CHECK_EQUAL(-1, encoders::scrollY.take());
+}
+
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
