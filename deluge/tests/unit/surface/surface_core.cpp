@@ -168,7 +168,13 @@ Output Core::fromPush(MidiMessage message) {
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {
 		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
-		out.encoderTurns.push_back({*encoder, steps});
+		int& pending = encoderSteps_[int(*encoder)];
+		pending += steps;
+		int const detents = pending / mapping::stepsPerDetent(message.data1);
+		pending -= detents * mapping::stepsPerDetent(message.data1);
+		if (detents != 0) {
+			out.encoderTurns.push_back({*encoder, detents});
+		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
 		if (message.data2 == 0) {

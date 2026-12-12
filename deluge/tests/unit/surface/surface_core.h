@@ -63,6 +63,7 @@ private:
 	uint8_t padColor_[16][8]{};   ///< Last palette index of each main-grid pad, [x][y]
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
+	int encoderSteps_[6]{};        ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 };
 

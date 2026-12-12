@@ -56,16 +56,22 @@ constexpr LitColor kLitColors[] = {
 struct EncoderPair {
 	uint8_t cc; ///< Push 2 encoder (Push 2 doc, MIDI Implementation Chart)
 	DelugeEncoder deluge;
+	int stepsPerDetent;
 };
+/// Push 2 doc, Encoders: "The total step count sent for a 360° turn is approx. 210, except for the detented tempo
+/// encoder, where one turn is 18 steps." So the smooth encoders (track and master) give one Deluge detent per 8 steps,
+/// about 26 a turn; the tempo encoder's steps are already detents, one each.
+constexpr int kSmoothStepsPerDetent = 8;
+
 /// Push 2 encoders for the Deluge's: the two gold knobs on track encoders 1 and 2, horizontal and vertical on 7 and
 /// 8, select on master, tempo on tempo. Swing and track encoders 3-6 turn nothing.
 constexpr EncoderPair kEncoders[] = {
-    {71, DelugeEncoder::MOD_1},    // track 1 -> upper gold knob
-    {72, DelugeEncoder::MOD_0},    // track 2 -> lower gold knob
-    {77, DelugeEncoder::SCROLL_X}, // track 7 -> horizontal
-    {78, DelugeEncoder::SCROLL_Y}, // track 8 -> vertical
-    {79, DelugeEncoder::SELECT},   // master -> select
-    {14, DelugeEncoder::TEMPO},    // tempo -> tempo
+    {71, DelugeEncoder::MOD_1, kSmoothStepsPerDetent},    // track 1 -> upper gold knob
+    {72, DelugeEncoder::MOD_0, kSmoothStepsPerDetent},    // track 2 -> lower gold knob
+    {77, DelugeEncoder::SCROLL_X, kSmoothStepsPerDetent}, // track 7 -> horizontal
+    {78, DelugeEncoder::SCROLL_Y, kSmoothStepsPerDetent}, // track 8 -> vertical
+    {79, DelugeEncoder::SELECT, kSmoothStepsPerDetent},   // master -> select
+    {14, DelugeEncoder::TEMPO, 1},                        // tempo -> tempo
 };
 } // namespace
 
@@ -85,6 +91,15 @@ uint8_t litValue(uint8_t cc) {
 		}
 	}
 	return kLedOn;
+}
+
+int stepsPerDetent(uint8_t cc) {
+	for (auto const& e : kEncoders) {
+		if (e.cc == cc) {
+			return e.stepsPerDetent;
+		}
+	}
+	return 1;
 }
 
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {

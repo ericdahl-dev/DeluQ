@@ -211,11 +211,25 @@ TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
 // for a named Deluge encoder, positive clockwise. Push 2 doc, Encoders, examples: CC 14 value 124 is "tempo encoder
-// turned left by 4 steps", CC 79 value 10 "master encoder turned right by 10 steps".
+// turned left by 4 steps", CC 79 value 10 "master encoder turned right by 10 steps". The tempo encoder is detented, a
+// step a detent; the master encoder is smooth, 8 steps a detent (SurfaceEncoders below), so 10 steps are 1.
 TEST(SurfaceEncoders, ATurnIsThatManyDetentsOfTheMappedEncoderInTheSameDirection) {
 	Core core;
 	CHECK((core.fromPush({0xB0, 14, 124}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::TEMPO, -4}}));
-	CHECK((core.fromPush({0xB0, 79, 10}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::SELECT, 10}}));
+	CHECK((core.fromPush({0xB0, 79, 10}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::SELECT, 1}}));
+}
+
+// Push 2 doc, Encoders: "The total step count sent for a 360° turn is approx. 210, except for the detented tempo
+// encoder, where one turn is 18 steps." A track encoder's steps are divided down, one Deluge detent per 8 steps
+// (surface_mapping): track 1 (CC 71), the upper gold knob, sends 7 steps right (value 7), no detent; one more (value 1)
+// is the first. 8 steps left (value 128 - 8 = 120) are one detent left.
+TEST(SurfaceEncoders, EightTrackEncoderStepsAreOneDetent) {
+	Core core;
+	CHECK(core.fromPush({0xB0, 71, 7}).encoderTurns.empty());
+	CHECK((core.fromPush({0xB0, 71, 1}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_1, 1}}));
+
+	Core left;
+	CHECK((left.fromPush({0xB0, 71, 120}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::MOD_1, -1}}));
 }
 
 TEST_GROUP(SurfaceDisplay){};
