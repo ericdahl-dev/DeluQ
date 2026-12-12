@@ -77,4 +77,11 @@ up_commit
 sync
 check src-lib-mirror-upstream '[ $rc = 0 ] && same_tree src && same_tree lib'
 
+# tests: a file the harness hasn't edited takes upstream's change.
+fresh
+put "$T/up/tests/c.cpp" "c, changed upstream"
+up_commit
+sync
+check tests-unedited-takes-upstream '[ $rc = 0 ] && same_tree tests'
+
 exit $failed

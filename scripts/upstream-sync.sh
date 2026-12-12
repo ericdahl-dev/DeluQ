@@ -22,3 +22,22 @@ for d in src lib; do
 	GIT_INDEX_FILE=$T/index git -C "$UP" checkout-index -a --prefix="$HERE/deluge/$d/"
 done
 echo "$NEW" > UPSTREAM
+
+# blob <rev> <path>: the upstream blob at <rev>:<path>, or nothing if there is none.
+blob() { git -C "$UP" rev-parse -q --verify "$1:$2" 2> /dev/null || true; }
+# take <path>: upstream's tests/<path> at NEW, as deluge/tests/<path>, or removed if NEW has none.
+take() {
+	f=deluge/$1; b=$(blob "$NEW" "$1")
+	if [ -z "$b" ]; then rm -f "$f"; return; fi
+	mkdir -p "$(dirname "$f")"
+	git -C "$UP" cat-file blob "$b" > "$f"
+	case $(git -C "$UP" ls-tree "$NEW" -- "$1") in 100755*) chmod +x "$f" ;; *) chmod -x "$f" ;; esac
+}
+
+# tests: the harness's own code lives here too, so only upstream's own changes OLD..NEW come over, file by file. A file
+# the harness hasn't changed (the same as upstream's at OLD, or absent from both) takes upstream's at NEW.
+git -C "$UP" -c core.quotePath=false diff --name-only --no-renames "$OLD" "$NEW" -- tests | while IFS= read -r p; do
+	f=deluge/$p
+	here=""; [ -f "$f" ] && here=$(git hash-object --no-filters "$f")
+	if [ "$here" = "$(blob "$OLD" "$p")" ]; then take "$p"; fi
+done
