@@ -1,8 +1,8 @@
 # deluge-port-spike
 
 Port of the Synthstrom Deluge firmware engine to run headless on the Arduino UNO Q, with the
-Push 2 as the control surface and audio through the Audient EVO 4. Local repo, no remote: never
-push.
+Push 2 as the control surface and audio through the Audient EVO 4. On GitHub, private:
+ericdahl-dev/deluge-port-spike. Only master and upstream-sync are pushed, never with --force (ADR 0005).
 
 ## Agent skills
 
