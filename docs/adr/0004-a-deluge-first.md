@@ -35,6 +35,12 @@ Decisions under the rule:
 - **CPU.** The port keeps the Deluge limits on voices and CPU by default. A host setting can lift them. It is off by
   default, so songs behave as on a Deluge.
 - **HDMI.** Stage 3, a big-screen editor (Dex ticket dfz2pbc5), is allowed as an additive extra.
+- **Upstream line.** `deluge/src` tracks the latest stable DelugeFirmware release, not nightly main. It starts with
+  tag v1.3.0 (2026-11-04). Our current snapshot is main fd74086: 216 commits past v1.3.0 and missing 59 fixes from
+  the release branch. Dex ticket bhrzyix0 moves it to v1.3.0. Later stable releases are picked up as they ship.
+  Upstream pull requests still go against main.
+- **Reference for "a Deluge".** Eric has no Deluge. So compatibility is checked against upstream's own test songs and
+  the factory SD card content, loaded and played on the UNO Q build.
 
 ## Consequences
 
