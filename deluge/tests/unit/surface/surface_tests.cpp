@@ -111,6 +111,27 @@ TEST(SurfacePadColors, MovingTheWindowRepaintsEveryPadFromTheRememberedColors) {
 	}
 }
 
+TEST_GROUP(SurfaceWindow){};
+
+namespace {
+bool sent(std::vector<MidiMessage> const& messages, MidiMessage wanted) {
+	return std::find(messages.begin(), messages.end(), wanted) != messages.end();
+}
+} // namespace
+
+// The lit arrow shows which way there is more grid. Push 2 doc, LEDs: a button's LED is a control change to its CC,
+// value = palette index; the arrows are CC 44 (left) and 45 (right); the white palette's 127 is white, 0 black.
+TEST(SurfaceWindow, TheLitArrowShowsWhichWayThereIsMoreGrid) {
+	Core core;
+	auto right = core.fromPush({0xB0, 45, 127});
+	CHECK(sent(right.toPush, {0xB0, 44, 127}));
+	CHECK(sent(right.toPush, {0xB0, 45, 0}));
+
+	auto left = core.fromPush({0xB0, 44, 127});
+	CHECK(sent(left.toPush, {0xB0, 44, 0}));
+	CHECK(sent(left.toPush, {0xB0, 45, 127}));
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

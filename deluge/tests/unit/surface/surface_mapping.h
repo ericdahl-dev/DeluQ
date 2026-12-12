@@ -10,7 +10,12 @@ constexpr uint8_t kFirstPadNote = 36;
 constexpr int kPadColumns = 8;
 
 /// The arrow buttons that move the window across the main grid's 16 columns.
+/// Their LEDs are the window indicator: the lit arrow shows which way there is more grid.
+constexpr uint8_t kWindowLeftCC = 44;  ///< Push 2 arrow left
 constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
+/// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
+constexpr uint8_t kLedOn = 127;
+constexpr uint8_t kLedOff = 0;
 
 /// The Push 2 palette index for a Deluge pad color: the nearest of the palette entries Ableton documents as kept
 /// (Push 2 doc, Default Color Palettes).

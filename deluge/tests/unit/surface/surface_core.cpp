@@ -35,9 +35,12 @@ Output Core::fromPush(MidiMessage message) {
 		}
 		out.toFirmware.push_back(padByte(windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns));
 	}
-	else if (type == kControlChange && message.data1 == mapping::kWindowRightCC
+	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {
-		windowLeft_ = mapping::kPadColumns;
+		windowLeft_ = message.data1 == mapping::kWindowRightCC ? mapping::kPadColumns : 0;
+		bool const atLeft = windowLeft_ == 0;
+		out.toPush.push_back({kControlChange, mapping::kWindowLeftCC, atLeft ? mapping::kLedOff : mapping::kLedOn});
+		out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
 		for (int y = 0; y < kDelugeRows; y++) {
 			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
 				out.toPush.push_back(padColorMessage(x, y));
