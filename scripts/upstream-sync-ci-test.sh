@@ -1,0 +1,95 @@
+#!/bin/sh
+# Checks upstream-sync-ci.sh (the nightly sync workflow's steps) against throwaway git repos in a temporary folder: a
+# fake upstream, a bare "origin" holding a fake harness on master (with this repo's two sync scripts), and a stand-in
+# gh on PATH that logs its arguments. Needs only git and sh.
+# Usage: scripts/upstream-sync-ci-test.sh
+cd "$(dirname "$0")" || exit 1
+S=$PWD
+failed=0
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GITHUB_OUTPUT
+export GIT_CONFIG_NOSYSTEM=1 HOME=$T GH_TOKEN=not-a-token
+git config --global user.name test && git config --global user.email test@example.com
+mkdir -p "$T/bin"
+# The stand-in gh: logs each call; "pr list" answers with $T/open-pr (an open pull request's number), if there is one.
+cat > "$T/bin/gh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/gh.log"
+case "\$*" in "pr list"*) cat "$T/open-pr" 2>/dev/null ;; esac
+exit 0
+EOF
+chmod +x "$T/bin/gh"
+PATH=$T/bin:$PATH
+
+put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
+up_commit() { git -C "$T/up" add -A && git -C "$T/up" commit -qm "$1" && git -C "$T/up" rev-parse HEAD; }
+
+# The fake upstream, and origin's master: a harness at upstream's first commit.
+git init -q -b main "$T/up"
+put "$T/up/src/a.cpp" "a"; put "$T/up/lib/b.c" "b"; put "$T/up/tests/c.cpp" "c"
+OLD=$(up_commit first)
+git init -q -b master "$T/seed"
+mkdir -p "$T/seed/deluge" "$T/seed/scripts"
+for d in src lib tests; do cp -R "$T/up/$d" "$T/seed/deluge/$d"; done
+cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$T/seed/scripts/"
+echo "$OLD" > "$T/seed/UPSTREAM"
+git -C "$T/seed" add -A && git -C "$T/seed" commit -qm harness
+git clone -q --bare "$T/seed" "$T/origin.git"
+
+# run <command...>: a fresh checkout of origin, every branch fetched (as actions/checkout with fetch-depth 0), on
+# master, with the command run in it; output in $T/out, status in $rc. The checkout is $T/work.
+run() {
+	rm -rf "$T/work" "$T/o"
+	git clone -q "$T/origin.git" "$T/work"
+	(cd "$T/work" && sh scripts/upstream-sync-ci.sh "$@") > "$T/out" 2>&1; rc=$?
+}
+check() {
+	c=$1; shift
+	if eval "$*"; then echo "PASS $c"; else echo "FAIL $c: $* (exit $rc; $(tr '\n' ' ' < "$T/out"))"; failed=1; fi
+}
+# prepare_and_publish: prepare against upstream's main, then publish from a second, fresh checkout, as the workflow's
+# two jobs do.
+prepare_and_publish() {
+	run prepare "$T/up" main "$T/o" && [ $rc = 0 ] && cp -R "$T/o" "$T/o2" || return 1
+	[ "$(cat "$T/o2/moved")" = true ] || return 0
+	run pr-text "$T/o2" success && run publish "$T/o2"; rm -rf "$T/o2"
+}
+
+run prepare "$T/up" main "$T/o"
+check unchanged-stops '[ $rc = 0 ] && [ "$(cat "$T/o/moved")" = false ] && ! [ -e "$T/o/upstream-sync.bundle" ]'
+
+NEW=$(put "$T/up/src/a.cpp" "a2" && up_commit "Second (#12) @someone")
+rm -f "$T/gh.log"
+prepare_and_publish
+check first-sync-pushes-and-opens '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW" ] &&
+	git --git-dir="$T/origin.git" log -1 --format="%an %s" upstream-sync | grep -q "^github-actions\[bot\] Sync upstream" &&
+	grep -q "^pr create --head upstream-sync --base master" "$T/gh.log" && ! grep -q "pr edit" "$T/gh.log"'
+
+# master moves, then upstream: the open branch takes master in a merge commit, a fast-forward on origin; the PR is edited.
+git clone -q "$T/origin.git" "$T/m" && put "$T/m/notes.txt" "on master" && git -C "$T/m" add -A &&
+	git -C "$T/m" commit -qm "master moves" && git -C "$T/m" push -q origin master && rm -rf "$T/m"
+NEW2=$(put "$T/up/lib/b.c" "b2" && up_commit third)
+echo 7 > "$T/open-pr"; rm -f "$T/gh.log"
+prepare_and_publish
+check second-sync-merges-master-and-edits '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW2" ] &&
+	git --git-dir="$T/origin.git" merge-base --is-ancestor master upstream-sync &&
+	git --git-dir="$T/origin.git" log --format=%s upstream-sync | grep -q "^Merge master into upstream-sync" &&
+	grep -q "^pr edit 7 " "$T/gh.log" && ! grep -q "pr create" "$T/gh.log"'
+
+# The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
+# and ends with the board checklist line.
+mkdir -p "$T/p" && echo "$OLD" > "$T/p/old" && echo "$NEW" > "$T/p/new" && echo "deluge/tests/c.cpp" > "$T/p/conflicts.txt"
+printf '%s Second (#12) @someone\n' "$NEW" > "$T/p/commits.txt"
+echo "- SurfaceTests: PASS" > "$T/p/summary.md"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-conflict '[ $rc = 0 ] && grep -q "^\[failing\] Upstream sync: DelugeFirmware $(echo $OLD | cut -c1-7) -> $(echo $NEW | cut -c1-7)$" "$T/p/title.txt" &&
+	grep -q "commit/$NEW)" "$T/p/body.md" && grep -qF "\`Second (#12) @someone\`" "$T/p/body.md" &&
+	grep -qF -- "- \`deluge/tests/c.cpp\`" "$T/p/body.md" && grep -q "^- SurfaceTests: PASS$" "$T/p/body.md" &&
+	grep -qxF -- "- [ ] Board: all five suites pass natively on the UNO Q (run by hand)" "$T/p/body.md"'
+: > "$T/p/conflicts.txt"
+run pr-text "$T/p" failure "$T/p/summary.md"
+check pr-text-suites-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" && grep -q "PC suites did not pass (failure)" "$T/p/body.md"'
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-clean '[ $rc = 0 ] && grep -q "^Upstream sync: " "$T/p/title.txt" && ! grep -q Failing "$T/p/body.md"'
+exit $failed

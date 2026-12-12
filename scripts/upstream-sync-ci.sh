@@ -1,0 +1,142 @@
+#!/bin/sh
+# The nightly upstream sync's steps (.github/workflows/upstream-sync.yml), kept out of the YAML. Three commands:
+#
+#   prepare <upstream clone> <upstream commit> <out dir>
+#     In a checkout with every origin branch fetched. Branch upstream-sync: if origin has one not yet merged into
+#     master, it is checked out and master merged into it (a merge commit); otherwise it starts fresh from master. If
+#     its UPSTREAM is already the upstream commit, writes moved=false and stops. Otherwise runs upstream-sync.sh,
+#     commits the result as github-actions[bot] (conflict markers and all), and writes to <out dir>: moved, old, new,
+#     conflicts.txt, commits.txt (upstream's old..new, "<SHA> <subject>") and upstream-sync.bundle (the branch's new
+#     commits). moved goes to $GITHUB_OUTPUT too. It runs before the build, so the commits are fixed before any of
+#     upstream's code runs.
+#
+#   pr-text <out dir> <PC suite outcome: success|failure|cancelled|skipped> [PC suite summary.md]
+#     Runs no git, so the workflow can run it, from a copy made before the build, after upstream's code has run in the
+#     checkout. Writes <out dir>/title.txt and body.md for the pull request: upstream old and new SHAs (linked), upstream's
+#     commits, conflicts, the PC suite results, and the board checklist line. A conflict or a failed PC suite run puts
+#     [failing] in the title and says what failed.
+#
+#   publish <out dir>
+#     In a checkout of master with every origin branch fetched, GH_TOKEN set: pushes the bundle's upstream-sync to
+#     origin (never --force: a push that isn't a fast-forward is refused), then edits the open pull request from
+#     upstream-sync into master, or opens one. Never merges.
+set -eu
+UPSTREAM_URL=https://github.com/SynthstromAudible/DelugeFirmware
+
+prepare() {
+	up=$(cd "$1" && pwd); out=$3
+	mkdir -p "$out" && out=$(cd "$out" && pwd)
+	cd "$(git rev-parse --show-toplevel)"
+	new=$(git -C "$up" rev-parse --verify "$2^{commit}")
+	git config user.name "github-actions[bot]"
+	git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+	have=""
+	if git rev-parse -q --verify refs/remotes/origin/upstream-sync > /dev/null &&
+		! git merge-base --is-ancestor origin/upstream-sync origin/master; then
+		have=origin/upstream-sync
+		git checkout -q -B upstream-sync origin/upstream-sync
+		git merge -q --no-edit -m "Merge master into upstream-sync" origin/master
+	else
+		git checkout -q -B upstream-sync origin/master
+	fi
+	old=$(cat UPSTREAM)
+	echo "$old" > "$out/old"; echo "$new" > "$out/new"
+	if [ "$old" = "$new" ]; then
+		echo "upstream unchanged at $new"
+		output moved false "$out"
+		return
+	fi
+	rc=0
+	sh scripts/upstream-sync.sh "$up" "$new" > "$out/sync.txt" || rc=$?
+	cat "$out/sync.txt"
+	[ $rc -le 1 ] || exit $rc
+	sed -n 's/^conflict: //p' "$out/sync.txt" > "$out/conflicts.txt"
+	git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
+	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests
+	{
+		echo "Sync upstream DelugeFirmware main to $(echo "$new" | cut -c1-12)"
+		echo
+		echo "Upstream $old -> $new."
+		if [ -s "$out/conflicts.txt" ]; then
+			echo
+			echo "Conflicts, committed with their markers, to resolve on this branch:"
+			sed 's/^/- /' "$out/conflicts.txt"
+		fi
+	} > "$out/message.txt"
+	git commit -q -F "$out/message.txt"
+	git bundle create -q "$out/upstream-sync.bundle" upstream-sync --not origin/master ${have:+$have}
+	output moved true "$out"
+}
+
+# output <name> <value> <out dir>: in <out dir>/<name>, and in $GITHUB_OUTPUT if there is one.
+output() {
+	echo "$2" > "$3/$1"
+	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1=$2" >> "$GITHUB_OUTPUT"; fi
+}
+
+pr_text() {
+	out=$1; outcome=$2; summary=${3:-}
+	old=$(cat "$out/old"); new=$(cat "$out/new")
+	short() { echo "$1" | cut -c1-7; }
+	failing=""
+	[ -s "$out/conflicts.txt" ] && failing="the sync conflicted in $(wc -l < "$out/conflicts.txt") file(s)"
+	[ "$outcome" = success ] || failing="${failing:+$failing; }the PC suites did not pass ($outcome)"
+	echo "${failing:+[failing] }Upstream sync: DelugeFirmware $(short "$old") -> $(short "$new")" > "$out/title.txt"
+	{
+		echo "Nightly sync of upstream DelugeFirmware \`main\` (README.md, \"Nightly upstream sync\")."
+		echo
+		[ -z "$failing" ] || { echo "**Failing:** $failing."; echo; }
+		echo "- Upstream: [\`$(short "$old")\`]($UPSTREAM_URL/commit/$old) -> [\`$(short "$new")\`]($UPSTREAM_URL/commit/$new) ([compare]($UPSTREAM_URL/compare/$old...$new))"
+		echo "- \`deluge/src\` and \`deluge/lib\` mirror upstream; \`deluge/tests\` carries upstream's own changes, three-way."
+		echo
+		echo "### Upstream commits"
+		echo
+		# Each subject in a code span: no mentions, no links to this repository's issues.
+		while read -r sha subject; do
+			echo "- [\`$(short "$sha")\`]($UPSTREAM_URL/commit/$sha) \`$(printf '%s' "$subject" | tr '`' "'")\`"
+		done < "$out/commits.txt"
+		echo
+		echo "### Conflicts"
+		echo
+		if [ -s "$out/conflicts.txt" ]; then
+			echo "Committed with their markers; resolve them on this branch:"
+			echo
+			sed 's/^\(deluge[^ ]*\)\(.*\)$/- `\1`\2/' "$out/conflicts.txt"
+		else
+			echo "None."
+		fi
+		echo
+		echo "### PC suites"
+		echo
+		if [ -n "$summary" ] && [ -s "$summary" ]; then cat "$summary"; else echo "No results: the PC suite run ended $outcome."; fi
+		echo
+		echo "### Before merging"
+		echo
+		echo "- [ ] Board: all five suites pass natively on the UNO Q (run by hand)"
+		echo
+		echo "On omarchy-black, with this branch checked out: \`./suites-run.sh\`"
+	} > "$out/body.md"
+}
+
+publish() {
+	out=$(cd "$1" && pwd)
+	cd "$(git rev-parse --show-toplevel)"
+	git fetch -q "$out/upstream-sync.bundle" "+refs/heads/upstream-sync:refs/sync/upstream-sync"
+	auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+	git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+		push -q origin refs/sync/upstream-sync:refs/heads/upstream-sync
+	n=$(gh pr list --head upstream-sync --base master --state open --json number --jq '.[0].number // empty')
+	if [ -n "$n" ]; then
+		gh pr edit "$n" --title "$(cat "$out/title.txt")" --body-file "$out/body.md"
+	else
+		gh pr create --head upstream-sync --base master --title "$(cat "$out/title.txt")" --body-file "$out/body.md"
+	fi
+}
+
+cmd=${1:-}; [ $# -gt 0 ] && shift
+case $cmd in
+prepare) [ $# = 3 ] || { echo "usage: $0 prepare <upstream clone> <upstream commit> <out dir>" >&2; exit 2; }; prepare "$@" ;;
+pr-text) [ $# -ge 2 ] || { echo "usage: $0 pr-text <out dir> <outcome> [summary.md]" >&2; exit 2; }; pr_text "$@" ;;
+publish) [ $# = 1 ] || { echo "usage: $0 publish <out dir>" >&2; exit 2; }; publish "$@" ;;
+*) echo "usage: $0 prepare|pr-text|publish ..." >&2; exit 2 ;;
+esac
