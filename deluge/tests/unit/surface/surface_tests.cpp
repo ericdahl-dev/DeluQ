@@ -180,6 +180,67 @@ TEST(SurfaceEncoders, ATurnIsThatManyDetentsOfTheMappedEncoderInTheSameDirection
 	CHECK((core.fromPush({0xB0, 79, 10}).encoderTurns == std::vector<EncoderTurn>{{DelugeEncoder::SELECT, 10}}));
 }
 
+TEST_GROUP(SurfaceDisplay){};
+
+namespace {
+// Spike 01 (push2-seq spikes/01-push2-on-unoq/push2_display_test.py), from the Push 2 doc's display chapter: 160
+// lines of 2048 bytes (960 pixels, 2 bytes each, little-endian, then 128 filler bytes), every line XORed with
+// E7 F3 E7 FF repeating. White (0xFFFF) on the wire is 18 0C at a line offset that is a multiple of 4, 18 00 two
+// bytes on; black (0x0000) is the mask itself.
+constexpr size_t kLineBytes = 2048;
+constexpr uint8_t kMask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
+size_t at(int line, int pixel) {
+	return line * kLineBytes + pixel * 2;
+}
+bool white(Bytes const& frame, int line, int pixel) {
+	size_t i = at(line, pixel);
+	return (frame[i] ^ kMask[i % 4]) == 0xFF && (frame[i + 1] ^ kMask[(i + 1) % 4]) == 0xFF;
+}
+} // namespace
+
+// The OLED image is 6 rows of 128 bytes, each byte 8 pixels down from bit 0 (Canvas::drawPixel(), canvas.cpp; 768
+// bytes, the DMA transfer in oled.cpp). Scaled 3x it is 384x144, centered in 960x160 from (288, 8). Lit: OLED (0, 0)
+// and (127, 47), so display pixels 288-290 on lines 8-10 and 669-671 on lines 149-151, 18 in all.
+TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied) {
+	uint8_t oled[6 * 128] = {};
+	oled[0] = 0x01;
+	oled[5 * 128 + 127] = 0x80;
+	Bytes frame = surface::displayFrame(oled);
+
+	CHECK_EQUAL(160 * 2048, frame.size());
+	// Literal wire bytes, as spike 01's selftest checks them
+	CHECK_EQUAL(0x18, frame[at(8, 288)]);
+	CHECK_EQUAL(0x0C, frame[at(8, 288) + 1]);
+	CHECK_EQUAL(0x18, frame[at(8, 289)]);
+	CHECK_EQUAL(0x00, frame[at(8, 289) + 1]);
+	CHECK_EQUAL(0xE7, frame[at(8, 287)]);
+	CHECK_EQUAL(0xFF, frame[at(8, 287) + 1]);
+	CHECK_EQUAL(0xE7, frame[at(7, 288)]);
+	CHECK_EQUAL(0xF3, frame[at(7, 288) + 1]);
+	CHECK_EQUAL(0xE7, frame[1920]); // the first line's filler, zero before the mask
+	CHECK_EQUAL(0xF3, frame[1921]);
+	CHECK_EQUAL(0xE7, frame[1922]);
+	CHECK_EQUAL(0xFF, frame[1923]);
+
+	int whitePixels = 0;
+	for (int line = 0; line < 160; line++) {
+		for (int pixel = 0; pixel < 960; pixel++) {
+			whitePixels += white(frame, line, pixel);
+		}
+	}
+	CHECK_EQUAL(18, whitePixels);
+	for (int line : {8, 9, 10}) {
+		for (int pixel : {288, 289, 290}) {
+			CHECK(white(frame, line, pixel));
+		}
+	}
+	for (int line : {149, 150, 151}) {
+		for (int pixel : {669, 670, 671}) {
+			CHECK(white(frame, line, pixel));
+		}
+	}
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

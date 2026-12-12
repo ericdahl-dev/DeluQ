@@ -37,6 +37,9 @@ std::optional<uint8_t> pushButtonFor(DelugeButton button);
 /// The Deluge encoder a Push 2 encoder (by CC) turns, if any.
 std::optional<DelugeEncoder> delugeEncoderFor(uint8_t cc);
 
+/// The OLED image's scale on the Push 2 display: 128x48 becomes 384x144, centered in 960x160.
+constexpr int kOledScale = 3;
+
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;
 constexpr uint8_t kLedOff = 0;
