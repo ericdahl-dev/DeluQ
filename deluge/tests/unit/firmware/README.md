@@ -18,7 +18,7 @@ them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN
 | Profile | Executables | Firmware it adds | What stands in |
 | --- | --- | --- | --- |
 | instrument | `InstrumentTests`, `ParameterTests` | nothing | audio engine, codec, USB audio, scheduler, the host clock stepped (`host_clock_stepped.cpp`: it stands still unless a test steps it), start-up, card, the PIC and OLED link, encoders; the tests' display |
-| engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the host clock is real (`host_clock_real.cpp`), the scheduler's clock reads it (`host_system_clock.cpp`), nothing connected over USB or serial; otherwise as instrument |
+| engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the host clock is real (`host_clock_real.cpp`), the scheduler's clock reads it (`host_system_clock.cpp`), the MIDI and gate output timer arms silently and never fires (nothing dispatches interrupts on the real clock), nothing connected over USB or serial; otherwise as instrument |
 | headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the host clock real, the timers set up as main.c does, the scheduler's clock on it (`host_clock.cpp`); the display is the firmware's own |
 
 `RenderSpike` always runs on the engine profile: the clock runs, the firmware's real audio engine is linked, and USB
