@@ -2,7 +2,7 @@
 # before adding any, after DELUGE_HOST_64BIT. host64-config-check.sh also includes it alone, to configure it natively
 # on the UNO Q. Both architectures are asked of the compiler, not of the processor's name: a native armhf container
 # on a 64-bit kernel is named aarch64.
-#   DELUGE_HOST_IS_X86  an x86 compiler, 32- or 64-bit (__x86_64__, __i386__): its float maths needs SSE to round as
+#   DELUGE_HOST_IS_X86  an x86 compiler, 32- or 64-bit (__x86_64__, __i386__): its float math needs SSE to round as
 #                       the Deluge does.
 #   DELUGE_HOST_IS_A9   a 32-bit ARM compiler (__arm__, 4-byte pointers; armhf, e.g. on the UNO Q's A53): the Deluge's
 #                       own Cortex-A9 + NEON target, so the firmware's ARM-only code is built as on the Deluge. A 64-bit

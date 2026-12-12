@@ -9,7 +9,7 @@
 #   arm64, aarch64  64-bit, named as an arm64 or aarch64 host (the toolchain file names the processor, the compiler is
 #             this host's own 64-bit gcc): the firmware takes the non-A9 path: chainload.cpp is built, supersaw.cpp,
 #             unbuilt_arm.cpp and live_pitch_shifter_play_head.cpp aren't, and nothing gets -mcpu=cortex-a9. Their
-#             compiler is x86, so, as in the x86_64 case, the spec's virtual analog checks get SSE float maths.
+#             compiler is x86, so, as in the x86_64 case, the spec's virtual analog checks get SSE float math.
 #   armhf     the UNO Q's cross build on the devvm (cross/armhf.cmake, in deluge-cross): the Deluge's A9, so the firmware
 #             takes the A9 path and gets -mcpu=cortex-a9. Nothing gets -m32 and the 32bit_unit_tests, which link with
 #             -m32, aren't there.
@@ -69,7 +69,7 @@ def files(target): return {os.path.basename(e["file"]) for e in of(target)}
 def flagged(flag, entries): return sum(flag in e["command"].split() for e in entries)
 problems = []
 # The host the configure decided on: <pointer bits>, A9, x86. The arm64 and aarch64 cases' compiler is this host's
-# x86-64 gcc, whatever the processor is named, so its float maths is x86's.
+# x86-64 gcc, whatever the processor is named, so its float math is x86's.
 expected = {
     "x86_64": "64-bit pointers, A9 OFF, x86 ON",
     "x86_64-m32": "32-bit pointers, A9 OFF, x86 ON",
@@ -82,7 +82,7 @@ m = re.search(r"-- Deluge host: [^,]*, (.*)", open(log).read())
 decided = m.group(1).strip() if m else "nothing"
 if decided != expected: problems.append("decided %r, not %r" % (decided, expected))
 a9 = case.startswith("armhf")
-# x86 float maths rounds as the Deluge's only with SSE: the spec's virtual analog checks get it on an x86 compiler.
+# x86 float math rounds as the Deluge's only with SSE: the spec's virtual analog checks get it on an x86 compiler.
 va = [e for e in db if os.path.basename(e["file"]) == "va_part_spec.cpp"]
 if not va: problems.append("va_part_spec.cpp has no compile command")
 elif a9 == ("-mfpmath=sse" in va[0]["command"].split()):
