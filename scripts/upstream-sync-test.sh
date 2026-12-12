@@ -138,4 +138,14 @@ sync
 check tests-changed-upstream-deleted-here '[ $rc = 1 ] && [ ! -e "$T/here/deluge/tests/c.cpp" ] &&
 	grep -q "^conflict: deluge/tests/c.cpp (changed upstream, deleted here)$" "$T/out"'
 
+# tests: a file added both here and upstream, differently, is a merge conflict with markers.
+fresh
+put "$T/here/deluge/tests/both.cpp" "added here"
+here_commit
+put "$T/up/tests/both.cpp" "added upstream"
+up_commit
+sync
+check tests-added-both-sides '[ $rc = 1 ] && grep -q "^>>>>>>> upstream $NEW" "$T/here/deluge/tests/both.cpp" &&
+	grep -q "^conflict: deluge/tests/both.cpp$" "$T/out"'
+
 exit $failed
