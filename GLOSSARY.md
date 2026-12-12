@@ -29,8 +29,8 @@ engine). A build flag turns executables on; it never changes a profile.
 _Avoid_: build mode, configuration, "the main-loop build" (a build folder holds every profile).
 
 **Common host library**
-The part of the host layer every profile shares (`HostCommon`): the drivers', DSP and allocator stand-ins, the host
-services and the version. A stand-in goes here only if every profile answers the same.
+The part of the host layer every profile shares (`HostCommon`): the drivers', DSP and allocator stand-ins, the serial
+ports module (the PIC link and MIDI), the host services and the version. A stand-in goes here only if every profile answers the same.
 _Avoid_: FirmwareHost (the old single library, one profile per build folder).
 
 **Extra firmware library**
@@ -62,3 +62,40 @@ enabled, on the calling thread, never nested. It never preempts: a handler runs 
 (ADR 0002).
 _Avoid_: ISR emulation, interrupt simulation, timer thread for dispatch itself (a host timer, e.g. the MIDI/gate host
 timer of ticket pv7czb8k, may run on a thread of its own and choose when the firmware's thread dispatches).
+
+**PIC link**
+The serial link between the Deluge's CPU and its PIC chip, which scans the pads and buttons, drives their LEDs and
+selects the OLED on its shared bus: the firmware's `UART_ITEM_PIC` serial port item, and on the host the serial ports
+module's (`unit/firmware/serial_ports.h`), which also plays the PIC chip's own answers (its version at start-up).
+_Avoid_: PIC UART (that's the device's hardware), the shim.
+
+**Serial port item**
+One of the firmware's serial ports, by its `UART_ITEM_*` number: the PIC's (`UART_ITEM_PIC`, which
+`UART_ITEM_PIC_PADS` and `UART_ITEM_PIC_INDICATORS` name too) and MIDI's (`UART_ITEM_MIDI`). On the host each has a TX
+tap and an RX queue in the serial ports module, and at most one Plug.
+_Avoid_: UART, channel (the device's SCIF channel is another number).
+
+**Plug**
+The far end of one serial port item, while it lives (`serial_ports::Plug`): `exchange()` queues bytes for the firmware
+to read and drains what it sent; the PIC's also takes OLED frames. Whoever constructs it is what's connected.
+_Avoid_: connection, port (the serial port item is the port).
+
+**TX tap**
+Where a Plug drains what the firmware sends a serial port item: the firmware's own TX buffer, from where the far end
+last drained to where the firmware last flushed. The firmware's TX space is what the tap hasn't drained.
+_Avoid_: TX capture, sniffer.
+
+**Nothing-connected adapter**
+A serial port item with no Plug: what the firmware writes is gone at once, nothing arrives but the PIC chip's own
+answers, and OLED frames go nowhere. Every profile starts so; it needs no code.
+_Avoid_: null adapter, stub.
+
+**Test peer**
+A Plug a test holds, speaking the firmware's own encoding (`unit/headless/serial_test_peer.h`: pad and button presses
+as the PIC sends them).
+_Avoid_: mock PIC, fake PIC.
+
+**Surface link**
+The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 at the far end of the PIC link. It
+holds the PIC's Plug and a surface core, and moves Push 2 MIDI, sysex and display frames to and from the firmware.
+_Avoid_: surface shim, bridge.

@@ -1,5 +1,5 @@
 // What the audio engine asks of the hardware it plays through, for the instrument profile, which builds no audio
-// engine (unbuilt_audio.cpp): the codec's DMA buffers, how full a serial port's TX buffer is, and USB audio. Each
+// engine (unbuilt_audio.cpp): the codec's DMA buffers and USB audio. Each
 // function has the firmware's signature and fails the test which calls it (unbuilt.h). The profiles that run the
 // engine answer as the hardware does with nothing connected (host_engine_io.cpp, host_audio_alsa.cpp).
 #include "drivers/usb/usb_audio.h"

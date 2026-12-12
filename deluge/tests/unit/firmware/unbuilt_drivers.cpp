@@ -1,7 +1,7 @@
 // The hardware's drivers, which no host profile builds, as every profile has them (the common host library): the
-// display's and CV's links, the serial ports, the flash, pins, caches, USB audio and the USB host stack. Each function
-// has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and the value
-// its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
+// display's and CV's links, the debug serial port, the flash, pins, caches, USB audio and the USB host stack. Each
+// function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and
+// the value its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
 #include "host_encoder_pins.h"
 #include "unbuilt.h"
@@ -36,9 +36,9 @@ void usb_send_start_rohan(usb_utr_t* ptr, uint16_t pipe, uint8_t const* data, in
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
-// The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c): its frames and messages are the host
-// profile's (unbuilt_hardware.cpp, host_hardware.cpp). The CV outputs' DAC is on the same link. The host has none,
-// and what's sent to it goes nowhere, as a device's settings reset sends each output's voltage
+// The OLED's and CV's SPI link (drivers/rspi): the OLED's frames are the serial ports module's (serial_ports.cpp), the
+// CV messages the host profile's (unbuilt_hardware.cpp, host_hardware.cpp). The CV outputs' DAC is on the same link.
+// The host has none, and what's sent to it goes nowhere, as a device's settings reset sends each output's voltage
 // (FlashStorage::resetSettings()).
 void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
 }

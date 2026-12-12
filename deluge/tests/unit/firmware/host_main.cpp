@@ -1,7 +1,8 @@
 // The firmware's start-up on a Linux host, headless (host_main.h): deluge_main() (deluge.cpp, which is built) in the
 // same order, without what sets up the Deluge's hardware: the PIC, pins, SPI, the OLED's link, the codec's SSI, the
-// encoders' interrupts, the external RAM's bus, the caches and USB. The display is the firmware's own OLED, whose
-// frames go nowhere yet. The timers are set up as main.c sets them up, on the host clock (host_time.h).
+// encoders' interrupts, the external RAM's bus, the caches and USB. The timers are set up as main.c sets them up, on
+// the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
+// The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"

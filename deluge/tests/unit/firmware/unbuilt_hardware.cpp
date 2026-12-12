@@ -1,6 +1,7 @@
 // The hardware the firmware's start-up and main loop reach, for the profiles that don't build them (instrument,
-// engine; the headless profile's is host_hardware.cpp): the OLED's and CV's link, and reading and flushing the serial
-// ports. Each function has the firmware's signature and fails the test which calls it (unbuilt.h).
+// engine; the headless profile's is host_hardware.cpp): the CV outputs' link. Each function has the firmware's
+// signature and fails the test which calls it (unbuilt.h). The serial ports and the OLED's frames are the serial ports
+// module's, in every profile (serial_ports.cpp); the interrupt controller is the host's time's (host_time.cpp).
 #include "unbuilt.h"
 
 extern "C" {
@@ -13,7 +14,7 @@ extern "C" {
 // The names are the firmware's.
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
-// The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c).
+// The CV outputs' link (RZA1/oled/oled_low_level.c).
 void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
 	unbuiltFirmware();
 }

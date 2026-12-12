@@ -101,7 +101,8 @@ uint8_t const* txBuffer(int item) {
 constexpr uint32_t txSize(int item) {
 	return item == UART_ITEM_PIC ? PIC_TX_BUFFER_SIZE : MIDI_TX_BUFFER_SIZE;
 }
-static_assert((PIC_TX_BUFFER_SIZE & (PIC_TX_BUFFER_SIZE - 1)) == 0 && (MIDI_TX_BUFFER_SIZE & (MIDI_TX_BUFFER_SIZE - 1)) == 0,
+static_assert((PIC_TX_BUFFER_SIZE & (PIC_TX_BUFFER_SIZE - 1)) == 0
+                  && (MIDI_TX_BUFFER_SIZE & (MIDI_TX_BUFFER_SIZE - 1)) == 0,
               "The TX tap counts bytes in 32 bits, so each ring's size must divide 2^32");
 
 /// One serial port item. The TX tap is the firmware's own TX buffer: a flush publishes how far the firmware has

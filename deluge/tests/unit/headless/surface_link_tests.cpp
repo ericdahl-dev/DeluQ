@@ -28,8 +28,8 @@ struct RecordedPush : surface::Push2Io {
 
 TEST_GROUP(SurfaceLink){};
 
-// Push 2 doc, Buttons: shift is CC 49, 127 pressed and 0 released (surface_mapping.cpp); the firmware's buttons-and-pads
-// task reads the PIC's bytes for it, one a run.
+// Push 2 doc, Buttons: shift is CC 49, 127 pressed and 0 released (surface_mapping.cpp); the firmware's
+// buttons-and-pads task reads the PIC's bytes for it, one a run.
 TEST(SurfaceLink, APush2ButtonPressReachesTheFirmwaresButtonsAndPadsTask) {
 	using namespace deluge::hid::button;
 	bootOnce();
