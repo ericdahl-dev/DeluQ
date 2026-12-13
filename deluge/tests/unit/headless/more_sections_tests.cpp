@@ -260,5 +260,14 @@ TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatc
 	std::string const saved = readCardFile("SONGS/SECTIONS.XML");
 	std::string const before = readCardFile("SAVED/PRE0003.XML");
 	CHECK_EQUAL(before.size(), saved.size());
-	CHECK(before == saved);
+	if (before != saved) {
+		size_t at = 0;
+		while (at < before.size() && at < saved.size() && before[at] == saved[at]) {
+			at++;
+		}
+		size_t const from = at > 80 ? at - 80 : 0;
+		FAIL(("differs at byte " + std::to_string(at) + "\nbefore: " + before.substr(from, 160) + "\nsaved:  "
+		      + saved.substr(from, 160))
+		         .c_str());
+	}
 }
