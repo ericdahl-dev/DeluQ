@@ -25,12 +25,42 @@ scratch() {
 # upgit <args...>: git in the upstream clone, with its own object store (a blobless clone fetches what it reads).
 upgit() { env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_INDEX_FILE git -C "$up" "$@"; }
 
+P=deluge/patches
+# patches: the series' patch files, in order, one per line (quilt's format: blank lines, comments and options skipped).
+patches() { [ ! -e $P/series ] || sed -e 's/#.*//' -e 's/[[:space:]].*//' -e '/^$/d' $P/series; }
+
+# touched <patch>: the files a patch touches, one per line (paths from the repo root).
+touched() { sed -n 's|^diff --git a/\([^ ]*\) b/.*|\1|p' "$1"; }
+
+# fetch <commit> <patch>: makes sure the clone has upstream's blobs at <commit> for the files the patch touches (a
+# blobless clone fetches each on reading it).
+fetch() {
+	touched "$2" | while IFS= read -r f; do
+		upgit cat-file blob "$1:${f#deluge/}" > /dev/null 2>&1 || : # a file the patch adds isn't upstream's
+	done
+}
+
+# expect <commit>: the scratch index ($GIT_INDEX_FILE) becomes upstream's src/ and lib/ at <commit>, as deluge/src and
+# deluge/lib, with the series applied in order. A patch that doesn't apply fails it, naming the patch.
+expect() {
+	rm -f "$GIT_INDEX_FILE"
+	for d in src lib; do git read-tree --prefix=deluge/$d/ "$(upgit rev-parse "$1:$d")"; done
+	for p in $(patches); do
+		fetch "$1" "$P/$p"
+		git apply --cached "$P/$p" 2> "$T/apply-errors" ||
+			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:"; cat "$T/apply-errors"; return 1; }
+	done
+}
+
 check() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
+	export GIT_INDEX_FILE="$T/index"
+	expect "$at" || exit 1
 	bad=0
 	for d in src lib; do
-		git diff-tree -r --name-only "$(upgit rev-parse "$at:$d")" "HEAD:deluge/$d" | sed "s|^|deluge/$d/|" > "$T/differ"
+		git diff-tree -r --name-only "$(git write-tree --missing-ok --prefix=deluge/$d/)" "HEAD:deluge/$d" |
+			sed "s|^|deluge/$d/|" > "$T/differ"
 		[ -s "$T/differ" ] || continue
 		sed 's/$/: differs from upstream plus the series/' "$T/differ"
 		bad=1

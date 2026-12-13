@@ -45,6 +45,22 @@ here_commit() { git -C "$T/here" add -A && git -C "$T/here" commit -qm local; }
 # ep <args...>: runs engine-patches.sh in the harness; its output in $T/out, status in $rc.
 ep() { (cd "$T/here" && sh scripts/engine-patches.sh "$@") > "$T/out" 2>&1; rc=$?; }
 
+# header <NNNN>: a patch header with every field ADR 0006 requires.
+header() {
+	printf '%s\n' "Subject: Patch $1" "Purpose: a test patch." "Why not host-side: a test." "Upstream: local-only (a test)" \
+		"Files: none" "Ticket: test" "Test: engine-patches-test.sh" ""
+}
+
+# add_patch <NNNN-name>: records the harness's uncommitted edits to deluge/src and deluge/lib as a new last patch (a
+# header, then git's diff), adds it to the series, and commits it all.
+add_patch() {
+	f=$T/here/deluge/patches/$1.patch
+	git -C "$T/here" add -N -- deluge/src deluge/lib
+	{ header "${1%%-*}"; git -C "$T/here" diff --full-index -- deluge/src deluge/lib; } > "$f"
+	echo "$1.patch" >> "$T/here/deluge/patches/series"
+	here_commit
+}
+
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
 	c=$1; shift
@@ -62,5 +78,12 @@ put "$T/here/deluge/src/sub/s.h" "s, edited with no patch"
 here_commit
 ep check "$T/up"
 check check-unrecorded-edit-fails '[ $rc = 1 ] && grep -q "deluge/src/sub/s.h" "$T/out" && ! grep -q "a.cpp" "$T/out"'
+
+# check: one patch in the series, the tree its result: it passes.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+ep check "$T/up"
+check check-one-matching-patch-passes '[ $rc = 0 ]'
 
 exit $failed
