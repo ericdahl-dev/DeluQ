@@ -1,14 +1,17 @@
 #!/bin/sh
 # Brings the harness from the upstream DelugeFirmware commit in UPSTREAM to a newer one (README.md, "Nightly upstream
-# sync"; docs/adr/0005-harness-on-github.md). Upstream's src/ and lib/ are deluge/src and deluge/lib here, mirrored
-# exactly. Upstream's tests/ is deluge/tests, which also holds the port's own code: only upstream's changes OLD..NEW
-# come over, file by file, three-way (base upstream OLD, theirs upstream NEW, ours the harness's), and files only the
-# harness has are never touched. Nothing is committed.
+# sync"; docs/adr/0005-harness-on-github.md). Upstream's src/ and lib/ are deluge/src and deluge/lib here: mirrored at
+# NEW, then the engine patch series (deluge/patches, docs/adr/0006-engine-patch-layer.md) is replayed on them, three-way,
+# by engine-patches.sh apply. Upstream's tests/ is deluge/tests, which also holds the port's own code: only upstream's
+# changes OLD..NEW come over, file by file, three-way (base upstream OLD, theirs upstream NEW, ours the harness's), and
+# files only the harness has are never touched. Nothing is committed, and no patch is ever dropped from the series.
 # Usage: scripts/upstream-sync.sh <upstream clone> <upstream commit>   Run anywhere in the harness, with UPSTREAM and
 #   deluge/ committed. The clone may be blobless (git fetches the blobs it reads).
 # Prints "upstream: unchanged at <SHA>" or "upstream: <OLD> -> <NEW>", then one "conflict: <file>[ (why)]" line per
-# conflict. Exit status: 0 synced cleanly or unchanged, 1 synced with conflicts, anything else an error (2: usage, or
-# uncommitted changes), 3 the old or new commit isn't in the clone.
+# conflict; engine patch conflicts read "conflict: deluge/src/<file> (patch NNNN)" or
+# "conflict: deluge/patches/NNNN-<name>.patch (<why>)" (engine-patches.sh). Exit status: 0 synced cleanly or
+# unchanged, 1 synced with conflicts, anything else an error (2: usage, or uncommitted changes), 3 the old or new commit
+# isn't in the clone.
 # Checked by scripts/upstream-sync-test.sh.
 set -eu
 [ $# = 2 ] || { echo "usage: $0 <upstream clone> <upstream commit>" >&2; exit 2; }

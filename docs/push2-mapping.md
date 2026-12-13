@@ -20,8 +20,10 @@ From ADR 0004 ("A Deluge first, with improvements and adjustments that make sens
   buttons above the display (Eric, 2026-12-12).
 - **Deluge limits.** The Deluge's voice and CPU limits are on by default; a host setting lifts them, off by default
   (GLOSSARY.md, "Deluge limits").
-- The firmware under `deluge/src` is not changed. The surface link plays the Deluge's PIC chip and encoder pins, so
-  every control below reaches the firmware as the same input a real Deluge front panel gives.
+- The current code changes nothing in the firmware under `deluge/src`. The surface link plays the Deluge's PIC chip and
+  encoder pins, so every control below reaches the firmware as the same input a real Deluge front panel gives. Where
+  the host layer can't do a job, an engine change is now possible as a marked patch in the engine patch series
+  (`deluge/patches/`, ADR 0006); none of the mapping below uses one yet.
 
 ## Sources
 
@@ -33,8 +35,9 @@ From ADR 0004 ("A Deluge first, with improvements and adjustments that make sens
   Chart". The section numbers are the ones AsciiDoc generates (the file is `:numbered:`). Section 2.7 refers to the
   figure for button numbers; every CC number below was checked against the figure, Appendix A and the repo's
   `doc/Push2-map.json`, and all three agree.
-- **Deluge:** the firmware in this repo, `deluge/src` (nightly DelugeFirmware `main`, see `UPSTREAM`), read only.
-  Paths below are relative to `deluge/src`.
+- **Deluge:** the firmware in this repo, `deluge/src` (nightly DelugeFirmware `main`, see `UPSTREAM`, plus the
+  engine patch series in `deluge/patches/`, ADR 0006, which changes none of the code cited here). Paths below are
+  relative to `deluge/src`.
 
 Push 2 MIDI basics (*Push doc*, "2.2 MIDI Messages", "2.7 Buttons", "2.8 Pads", "2.9 Encoders"):
 
@@ -173,8 +176,8 @@ Holding select (here, the master button) at boot is the Deluge's factory reset (
 
 The limits are the firmware's own: voice culling in `cullVoices()` (`deluge/processing/engines/audio_engine.cpp`)
 under its `numSamplesLimit`, a `constexpr` in `deluge/src`. They stay on by default. Eric's Q7 answer: lifting them
-is a host setting only. A host setting can't move a `constexpr` without a firmware change, so it needs another
-host-side lever or a runtime setting upstream (ADR 0004).
+is a host setting only. A host setting can't move a `constexpr` without a firmware change. That change is now possible
+as an engine patch that turns the limit into a runtime setting (ADR 0006), generic enough to also propose upstream.
 
 ## Counts
 
@@ -235,7 +238,7 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
 - **Push labels that mean something else in the current code:** New is SAVE, Undo is BACK, Repeat is TRIPLETS,
   Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Quantize is SYNC_SCALING, Automate is LEARN, lower-row
   buttons 3-6 are SYNTH, KIT, MIDI, CV, and Metronome is the tempo encoder's push.
-- **Deluge functions that match a Push label** (firmware, read only):
+- **Deluge functions that match a Push label** (firmware, as upstream has them):
   - Undo/redo is BACK and Shift + BACK (`View::buttonAction()`, `deluge/gui/views/view.cpp`), so Undo is a match.
   - Metronome on/off is Shift + TAP_TEMPO (`View::buttonAction()`, calling `PlaybackHandler::toggleMetronomeStatus()`,
     `deluge/playback/playback_handler.cpp`). The TAP_TEMPO LED shows it (`PlaybackHandler::setLedStates()`).
@@ -246,7 +249,8 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
     (`SessionView::gridHandlePadsLaunchToggleArming()`, `deluge/gui/views/session_view.cpp`).
   - The Deluge has no Mute or Duplicate button: mute is the sidebar column, and cloning is done with pads.
 - **A full parameter page on the 8 track encoders** would need the parameters behind the gold knobs. The surface sees
-  only what the front panel sees (LEDs, pad colors, the OLED), and `deluge/src` stays unchanged (ADR 0004).
+  only what the front panel sees (LEDs, pad colors, the OLED), so it needs an engine patch (ADR 0006): a seam that
+  lets the host give each encoder a parameter of its own.
 
 ## Not covered here
 
