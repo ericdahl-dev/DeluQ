@@ -6,8 +6,9 @@
 namespace host_main {
 // Starts the firmware as deluge_main() does, without the hardware: settings, the audio engine, the blank song.
 void boot();
-// Runs the firmware's tasks (deluge.cpp's registerTasks()) on its task scheduler, in this thread, for this long.
-void run(double seconds);
+// Runs the firmware's tasks (deluge.cpp's registerTasks()) on its task scheduler, in this thread, for this long, or
+// until a stop is asked for (host_stop.h), within a tenth of a second of it. Returns how long it ran, in seconds.
+double run(double seconds);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:
 // how many calls, their total, and the longest one, in seconds of the host's monotonic clock.

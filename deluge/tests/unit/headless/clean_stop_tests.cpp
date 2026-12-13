@@ -1,0 +1,75 @@
+// A clean stop asked for by a signal (host_stop.h, Dex 59jyduv9): SIGTERM (systemctl stop or restart, the run scripts'
+// board pause), SIGINT (Ctrl-C) and SIGHUP ask the firmware's main loop to end, so the run goes on to its own stop: the
+// song ends, the sound card stops and the surface runner puts the Push 2's palette back and hands it to Live. Each
+// signal here is sent to the whole process (kill(), as systemd and the terminal send it), not to one thread: main()
+// blocked the three in every thread before any started, and the stop thread takes them.
+#include "CppUTest/TestHarness.h"
+#include "boot_once.h"
+#include "host_main.h"
+#include "host_stop.h"
+#include <chrono>
+#include <csignal>
+#include <thread>
+#include <unistd.h>
+
+namespace {
+/// Waits up to a second for a stop to be asked for: whether it was.
+bool stopAsked() {
+	for (int i = 0; i < 200; i++) {
+		if (host_stop::requested()) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return false;
+}
+} // namespace
+
+TEST_GROUP(HeadlessCleanStop) {
+	void teardown() override { host_stop::reset(); }
+};
+
+TEST(HeadlessCleanStop, NoStopIsAskedForUntilASignalComes) {
+	CHECK_FALSE(host_stop::requested());
+}
+
+TEST(HeadlessCleanStop, SigtermAsksForACleanStop) {
+	kill(getpid(), SIGTERM);
+	CHECK(stopAsked());
+	CHECK_EQUAL(SIGTERM, host_stop::signalNumber());
+}
+
+TEST(HeadlessCleanStop, SigintAsksForACleanStop) {
+	kill(getpid(), SIGINT);
+	CHECK(stopAsked());
+	CHECK_EQUAL(SIGINT, host_stop::signalNumber());
+}
+
+TEST(HeadlessCleanStop, SighupAsksForACleanStop) {
+	kill(getpid(), SIGHUP);
+	CHECK(stopAsked());
+	CHECK_EQUAL(SIGHUP, host_stop::signalNumber());
+}
+
+// The main loop asked to run 10 s ends within a fraction of a second of the stop being asked for, and says how long it
+// ran: the caller's checks (samples rendered, say) go by that, not by the time asked for.
+TEST(HeadlessCleanStop, TheMainLoopEndsSoonAfterAStopIsAskedForAndSaysHowLongItRan) {
+	bootOnce();
+	std::thread asker([] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(300));
+		kill(getpid(), SIGTERM);
+	});
+	auto const before = std::chrono::steady_clock::now();
+	double const ran = host_main::run(10);
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	asker.join();
+	CHECK(took < 1.0);
+	DOUBLES_EQUAL(took, ran, 0.05);
+	CHECK(ran >= 0.3);
+}
+
+// With no stop asked for, the main loop runs the time asked for.
+TEST(HeadlessCleanStop, WithNoStopTheMainLoopRunsTheTimeAskedFor) {
+	bootOnce();
+	DOUBLES_EQUAL(0.5, host_main::run(0.5), 0.05);
+}

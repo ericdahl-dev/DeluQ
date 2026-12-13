@@ -5,6 +5,7 @@
 #include "boot_once.h"
 #include "headless_song.h"
 #include "host_main.h"
+#include "host_stop.h"
 #include "leak_checks.h"
 #include "host_audio.h"
 #include "host_time.h"
@@ -344,13 +345,13 @@ TEST(HeadlessScheduler, RunsTheAudioRoutineWithNoUnderruns) {
 	bootOnce();
 	CHECK(host_audio::start(device));
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
-	host_main::run(seconds);
+	const double ran = host_main::run(seconds); // less than asked for if a stop was (host_stop.h)
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
 	auto const& stats = host_audio::getStats();
 	printf("\nscheduler ran %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns\n",
-	            seconds, rendered, rendered / 44100.0, stats.periods, stats.underruns);
-	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
+	            ran, rendered, rendered / 44100.0, stats.periods, stats.underruns);
+	CHECK(rendered >= (uint32_t)(0.95 * ran * 44100));
 	CHECK_EQUAL(0, stats.underruns);
 }
 
@@ -491,7 +492,10 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	playbackHandler.setupPlaybackUsingInternalClock();
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
 	host_main::resetAudioRoutineTiming();
-	host_main::run(seconds);
+	// A stop asked for (SIGTERM from systemctl stop or restart, Ctrl-C: host_stop.h) ends the song early; the run then
+	// stops as it does at the end of its time, so the surface runner puts the Push 2's palette back and hands it to
+	// Live, and the checks below go by the time it ran.
+	const double ran = host_main::run(seconds);
 	const auto timing = host_main::audioRoutineTiming();
 	const bool playing = playbackHandler.isEitherClockActive();
 	playbackHandler.endPlayback();
@@ -524,12 +528,12 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);
 	printf("\nsong played %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns, peak "
 	       "%.1f dBFS\n",
-	       seconds, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
+	       ran, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
 	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
-	       100 * timing.seconds / seconds, timing.worstSeconds * 1e6);
+	       100 * timing.seconds / ran, timing.worstSeconds * 1e6);
 	CHECK(playing);
 	CHECK(timing.calls > 0);
-	CHECK(rendered >= (uint32_t)(0.95 * seconds * 44100));
+	CHECK(rendered >= (uint32_t)(0.95 * ran * 44100));
 	CHECK_EQUAL(0, stats.underruns);
 	CHECK(peakDB > -40);
 }
@@ -831,6 +835,7 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 }
 
 int main(int argc, char** argv) {
+	host_stop::install(); // first, before any thread starts: SIGTERM, SIGINT and SIGHUP ask for a clean stop
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
 }
