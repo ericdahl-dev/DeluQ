@@ -24,9 +24,9 @@ jobs:
     timeout-minutes: 150
     permissions:
       contents: read
+      pull-requests: read # prepare: is a pull request from upstream-sync open?
     outputs:
-      moved: ${{ steps.prepare.outputs.moved }}
-      pending: ${{ steps.prepare.outputs.pending }}
+      publish: ${{ steps.prepare.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,17 +37,21 @@ jobs:
       - name: Fetch upstream main (blobless)
         run: git clone -q --filter=blob:none --no-checkout --single-branch --branch main "$UPSTREAM_REPO" "$RUNNER_TEMP/upstream"
 
+      # The token is only in this step's environment, not in the build container's.
       - name: Sync and commit on upstream-sync
         id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cp scripts/upstream-sync-ci.sh "$RUNNER_TEMP/upstream-sync-ci.sh"
           sh scripts/upstream-sync-ci.sh prepare "$RUNNER_TEMP/upstream" HEAD "$RUNNER_TEMP/sync"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.publish == 'true'
 
       - name: Build the deluge-host image
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: cross
@@ -58,7 +62,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=deluge-host
 
       - name: Cache FetchContent sources
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-deps
@@ -66,7 +70,7 @@ jobs:
 
       # Restored, never saved: upstream's code runs in this build, and master's own runs (pc-suites.yml) save the cache.
       - name: Restore the compiler cache
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
@@ -76,7 +80,7 @@ jobs:
       # A failure is reported in the pull request, not here.
       - name: PC suites
         id: pc
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         continue-on-error: true
         timeout-minutes: 100
         run: |
@@ -86,19 +90,18 @@ jobs:
             -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
             sh scripts/pc-suites.sh
 
-      # From the copy made before the build: the build ran upstream's code in this checkout. Pending (upstream unchanged,
-      # upstream-sync pushed by an earlier run, perhaps with no pull request): no build, so the suites read "skipped".
+      # From the copy made before the build: the build ran upstream's code in this checkout.
       - name: Pull request text
-        if: steps.prepare.outputs.moved == 'true' || steps.prepare.outputs.pending == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         env:
           PC_OUTCOME: ${{ steps.pc.outcome }}
         run: |
           sh "$RUNNER_TEMP/upstream-sync-ci.sh" pr-text "$RUNNER_TEMP/sync" "$PC_OUTCOME" deluge/build-pc/summary.md
           cat "$RUNNER_TEMP/sync/body.md" >> "$GITHUB_STEP_SUMMARY"
 
-      # Pending has no bundle: publish then pushes nothing and opens the pull request only if none is open.
+      # No bundle when upstream didn't move (a missing pull request recovered): publish then pushes nothing.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.prepare.outputs.moved == 'true' || steps.prepare.outputs.pending == 'true'
+        if: steps.prepare.outputs.publish == 'true'
         with:
           name: upstream-sync
           path: |
@@ -110,7 +113,7 @@ jobs:
 
   publish:
     needs: sync
-    if: needs.sync.outputs.moved == 'true' || needs.sync.outputs.pending == 'true'
+    if: needs.sync.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

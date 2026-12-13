@@ -55,15 +55,16 @@ check() {
 	if eval "$*"; then echo "PASS $c"; else echo "FAIL $c: $* (exit $rc; $(tr '\n' ' ' < "$T/out"))"; failed=1; fi
 }
 # prepare_and_publish: prepare against upstream's main, then publish from a second, fresh checkout, as the workflow's
-# two jobs do (publish runs when upstream moved, or when upstream-sync waits for a pull request).
+# two jobs do (the build and publish run when prepare says publish=true).
 prepare_and_publish() {
 	run prepare "$T/up" main "$T/o" && [ $rc = 0 ] && cp -R "$T/o" "$T/o2" || return 1
-	[ "$(cat "$T/o2/moved")" = true ] || [ "$(cat "$T/o2/pending" 2>/dev/null)" = true ] || return 0
+	[ "$(cat "$T/o2/publish" 2>/dev/null)" = true ] || return 0
 	run pr-text "$T/o2" success && run publish "$T/o2"; rm -rf "$T/o2"
 }
 
 run prepare "$T/up" main "$T/o"
-check unchanged-stops '[ $rc = 0 ] && [ "$(cat "$T/o/moved")" = false ] && ! [ -e "$T/o/upstream-sync.bundle" ]'
+check unchanged-stops '[ $rc = 0 ] && [ "$(cat "$T/o/moved")" = false ] && [ "$(cat "$T/o/publish" 2>/dev/null)" = false ] &&
+	! [ -e "$T/o/upstream-sync.bundle" ]'
 
 NEW=$(put "$T/up/src/a.cpp" "a2" && up_commit "Second (#12) @someone")
 rm -f "$T/gh.log"
@@ -91,10 +92,17 @@ rm -f "$T/create-fails" "$T/gh.log"
 prepare_and_publish
 check unchanged-opens-missing-pr '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW3" ] &&
 	grep -q "^pr create --head upstream-sync --base master --title Upstream sync: DelugeFirmware $(echo $OLD | cut -c1-7) -> $(echo $NEW3 | cut -c1-7) " "$T/gh.log"'
-# With that pull request open, an unchanged run leaves it alone.
+# With that pull request open, an unchanged run stops: no build, no publish.
 echo 8 > "$T/open-pr"; rm -f "$T/gh.log"
 prepare_and_publish
-check unchanged-leaves-open-pr '[ $rc = 0 ] && ! grep -q "pr create" "$T/gh.log" 2>/dev/null && ! grep -q "pr edit" "$T/gh.log" 2>/dev/null'
+check unchanged-leaves-open-pr '[ $rc = 0 ] && [ "$(cat "$T/o/publish" 2>/dev/null)" = false ] &&
+	! grep -q "pr create" "$T/gh.log" 2>/dev/null && ! grep -q "pr edit" "$T/gh.log" 2>/dev/null'
+# The workflow gates the build, the PC suites, the text and publish on publish=true, never on moved alone: a recovered
+# pull request carries real suite results, not "skipped".
+W=$S/../.github/workflows/upstream-sync.yml
+check workflow-recovery-runs-suites '! grep -q "outputs.moved ==" "$W" &&
+	sed -n "/name: PC suites/,/run:/p" "$W" | grep -qxF "        if: steps.prepare.outputs.publish == '"'true'"'" &&
+	grep -qxF "    if: needs.sync.outputs.publish == '"'true'"'" "$W"'
 
 # The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
 # and ends with the board checklist line.

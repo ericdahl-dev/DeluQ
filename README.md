@@ -50,7 +50,8 @@ This is a build check. The board suites are the test of the port.
 ## Nightly upstream sync
 
 `.github/workflows/upstream-sync.yml` runs at 07:23 UTC every day, and by hand (workflow_dispatch). It compares
-`UPSTREAM` with upstream DelugeFirmware `main`. If upstream hasn't moved, it stops. If it has:
+`UPSTREAM` with upstream DelugeFirmware `main`. If upstream hasn't moved, it stops, unless upstream-sync is waiting
+with no pull request (below). If it has:
 
 1. **Branch.** On `upstream-sync`: if origin has that branch, not yet merged into master, master is merged into it
    (a merge commit); otherwise it starts fresh from master.
@@ -71,6 +72,12 @@ This is a build check. The board suites are the test of the port.
    master is opened or updated: the upstream SHAs and commits (linked), conflicted files, the PC suite results, and an
    unchecked line, `Board: all five suites pass natively on the UNO Q (run by hand)`. A conflict or a failed PC suite
    run puts `[failing]` in the title and says what failed. The workflow never merges.
+
+**A pushed branch with no pull request.** If the push worked but opening the pull request failed, the next run finds
+upstream unchanged but upstream-sync ahead of master with no open pull request. It then skips the sync and the commit,
+runs the PC suites on upstream-sync with master merged in (that merge isn't pushed), and opens the pull request with
+those results, upstream's commits from master's `UPSTREAM` to the branch's, and the conflicts named in the branch's
+last sync commit. While a pull request from upstream-sync is open, an unchanged run stops, as before.
 
 The work is split in two jobs: `sync` runs upstream's code (the build and suites) with a read-only token, after the
 commits are fixed in a git bundle, with the checkout's `.git` mounted read-only in the build container;
