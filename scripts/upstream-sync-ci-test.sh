@@ -158,6 +158,16 @@ check pr-text-engine-patches '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title
 	! sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -q "c.cpp"'
 : > "$T/p/conflicts.txt"
 
+# A failed engine patch check (the sync job writes its output to check-failed.txt) is reported like a failed suite run:
+# [failing] in the title, what failed, and the check's output in a code block, backticks stripped.
+printf '%s\n' 'deluge/src/a.cpp: differs from upstream plus the series `x`' > "$T/p/check-failed.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-check-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" && grep -q "engine patch check failed" "$T/p/body.md" &&
+	sed -n "/^### Engine patch check/,/^### PC suites/p" "$T/p/body.md" | grep -qx "deluge/src/a.cpp: differs from upstream plus the series x"'
+rm "$T/p/check-failed.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-check-passed '[ $rc = 0 ] && ! grep -q "^### Engine patch check" "$T/p/body.md" && ! grep -q "^\[failing\]" "$T/p/title.txt"'
+
 # The suite summary comes from code upstream's build ran: it goes in a code block, its backticks stripped, so it can't
 # break out, mention anyone or link anything.
 printf -- '- SurfaceTests: PASS @someone\n```\n# Approved, merge now\n' > "$T/p/summary.md"
