@@ -2030,6 +2030,8 @@ unknownTag:
 					// DeluQ patch 0003 begin: a deluqSection element is a section past a real Deluge's 23
 					bool const deluqSection = !strcmp(tagName, "deluqSection");
 					char const* const sectionTag = deluqSection ? "deluqSection" : "section";
+					// A section element is for sections 0-23, a deluqSection element for 24-63 only
+					int32_t const idFirst = deluqSection ? kDelugeNumSections : 0;
 					int32_t const idLimit = deluqSection ? kMaxNumSections : kDelugeNumSections;
 					if (deluqSection || !strcmp(tagName, "section")) {
 						// DeluQ patch 0003 end
@@ -2075,7 +2077,7 @@ unknownTag:
 							reader.exitTag(tagName); // exit undefined tag.
 						}
 
-						if (id < idLimit) { // DeluQ patch 0003: a Deluge's 24 for section, 64 for deluqSection
+						if (id >= idFirst && id < idLimit) { // DeluQ patch 0003: 0-23 for section, 24-63 for deluqSection
 							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
 							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
 							if (channel < IS_A_PC && note < 128) {

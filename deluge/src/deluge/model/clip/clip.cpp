@@ -742,8 +742,12 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
 
 	// DeluQ patch 0003 begin: a section past a real Deluge's 23 (see writeDataToFile())
 	else if (!strcmp(tagName, "deluqSection")) {
-		section = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, kMaxNumSections - 1);
-		sectionReadFromDeluqSection = true;
+		// Only a section past 23 counts; anything else leaves the standard field's value
+		int32_t const deluqSection = reader.readTagOrAttributeValueInt();
+		if (deluqSection >= kDelugeNumSections && deluqSection < kMaxNumSections) {
+			section = deluqSection;
+			sectionReadFromDeluqSection = true;
+		}
 	}
 	// DeluQ patch 0003 end
 

@@ -43,7 +43,7 @@ index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f
  constexpr int32_t kNumPhysicalModKnobs = 2;
  
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index cfd3d6879008ee05b2862b0f308d0eb423fe76da..96d960031ba9c3524036975b1383e48863db540c 100644
+index cfd3d6879008ee05b2862b0f308d0eb423fe76da..2dcce4f20034be42ea2b227b207cf0b22da029dd 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -680,7 +680,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
@@ -61,7 +61,7 @@ index cfd3d6879008ee05b2862b0f308d0eb423fe76da..96d960031ba9c3524036975b1383e488
  	}
  
  	// writer.writeTag("activeModFunction", modKnobMode);
-@@ -726,9 +732,20 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
+@@ -726,9 +732,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
  	}
  
  	else if (!strcmp(tagName, "section")) {
@@ -77,8 +77,12 @@ index cfd3d6879008ee05b2862b0f308d0eb423fe76da..96d960031ba9c3524036975b1383e488
 +
 +	// DeluQ patch 0003 begin: a section past a real Deluge's 23 (see writeDataToFile())
 +	else if (!strcmp(tagName, "deluqSection")) {
-+		section = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0, kMaxNumSections - 1);
-+		sectionReadFromDeluqSection = true;
++		// Only a section past 23 counts; anything else leaves the standard field's value
++		int32_t const deluqSection = reader.readTagOrAttributeValueInt();
++		if (deluqSection >= kDelugeNumSections && deluqSection < kMaxNumSections) {
++			section = deluqSection;
++			sectionReadFromDeluqSection = true;
++		}
  	}
 +	// DeluQ patch 0003 end
  
@@ -98,7 +102,7 @@ index ab23ad98066c4c07ad05f6334df77687e8b2a9e8..60e8a4b786deaf03b90814e3b6cdf922
  	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
  	bool exportStem;                     // Used by stem export to flag if this note row should be exported
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..126a178f43a0eabf7954de56d0035779b25ecc24 100644
+index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..f32df90dd2f329af1b751cbf2c08e6e369943d78 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -142,7 +142,8 @@ using deluge::accidentals::AccidentalHandling;
@@ -226,7 +230,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..126a178f43a0eabf7954de56d0035779
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -1961,7 +2027,12 @@ unknownTag:
+@@ -1961,7 +2027,14 @@ unknownTag:
  				// Read in all the sections
  				reader.match('[');
  				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
@@ -234,22 +238,24 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..126a178f43a0eabf7954de56d0035779
 +					// DeluQ patch 0003 begin: a deluqSection element is a section past a real Deluge's 23
 +					bool const deluqSection = !strcmp(tagName, "deluqSection");
 +					char const* const sectionTag = deluqSection ? "deluqSection" : "section";
++					// A section element is for sections 0-23, a deluqSection element for 24-63 only
++					int32_t const idFirst = deluqSection ? kDelugeNumSections : 0;
 +					int32_t const idLimit = deluqSection ? kMaxNumSections : kDelugeNumSections;
 +					if (deluqSection || !strcmp(tagName, "section")) {
 +						// DeluQ patch 0003 end
  
  						uint8_t id = 255;
  						MIDICable* cable = nullptr;
-@@ -2004,7 +2075,7 @@ unknownTag:
+@@ -2004,7 +2077,7 @@ unknownTag:
  							reader.exitTag(tagName); // exit undefined tag.
  						}
  
 -						if (id < kMaxNumSections) {
-+						if (id < idLimit) { // DeluQ patch 0003: a Deluge's 24 for section, 64 for deluqSection
++						if (id >= idFirst && id < idLimit) { // DeluQ patch 0003: 0-23 for section, 24-63 for deluqSection
  							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
  							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
  							if (channel < IS_A_PC && note < 128) {
-@@ -2019,7 +2090,7 @@ unknownTag:
+@@ -2019,7 +2092,7 @@ unknownTag:
  							}
  						}
  						reader.match('}');               // leave values object
@@ -258,7 +264,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..126a178f43a0eabf7954de56d0035779
  					}
  					else {
  						reader.exitTag(tagName);
-@@ -2163,6 +2234,14 @@ loadOutput:
+@@ -2163,6 +2236,14 @@ loadOutput:
  		}
  	}
  

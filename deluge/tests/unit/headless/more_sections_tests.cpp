@@ -186,3 +186,45 @@ TEST(MoreSections, AMacroForSection40KeepsItAndADelugeReadsOneForSection23) {
 	CHECK_EQUAL(5, currentSong->sessionMacros[1].section);
 	CHECK(currentSong->disabledPresetScales.test(2));
 }
+
+// A deluqSection that isn't a section past 23 (not a number, negative, below 24 or past 63) is ignored, and the clip
+// keeps the standard section field's value.
+TEST(MoreSections, ADeluqSectionThatIsNotASectionPast23LeavesTheClipInItsStandardSection) {
+	if (!cardIn()) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	sessionClip(0)->section = 40;
+	saveSongTo("SONGS/SECTIONS.XML");
+	std::string const saved = readCardFile("SONGS/SECTIONS.XML");
+	std::string const good = "deluqSection=\"40\"";
+	size_t const at = saved.find(good);
+	CHECK(at != std::string::npos);
+	for (char const* bad : {"x", "-1", "10", "64", "300"}) {
+		std::string text = saved;
+		text.replace(at, good.size(), std::string("deluqSection=\"") + bad + "\"");
+		writeCardFile("SONGS/BAD.XML", text);
+		loadSongFrom("SONGS/BAD.XML");
+		CHECK_EQUAL_TEXT(23, sessionClip(0)->section, bad);
+	}
+}
+
+// A deluqSection element is only for a section past 23: one with an id below 24 leaves that standard section alone.
+TEST(MoreSections, ADeluqSectionElementForASectionBelow24LeavesThatSectionAlone) {
+	if (!cardIn()) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	currentSong->sections[40].num_repetitions = 3;
+	saveSongTo("SONGS/SECTIONS.XML");
+	std::string text = readCardFile("SONGS/SECTIONS.XML");
+	std::string const id40 = "<deluqSection id=\"40\"";
+	size_t const at = text.find(id40);
+	CHECK(at != std::string::npos);
+	text.replace(at, id40.size(), "<deluqSection id=\"5\"");
+	writeCardFile("SONGS/BAD.XML", text);
+	loadSongFrom("SONGS/BAD.XML");
+	CHECK_EQUAL(0, currentSong->sections[5].num_repetitions);
+}
