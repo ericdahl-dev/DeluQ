@@ -26,6 +26,7 @@ jobs:
       contents: read
     outputs:
       moved: ${{ steps.prepare.outputs.moved }}
+      pending: ${{ steps.prepare.outputs.pending }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,17 +86,19 @@ jobs:
             -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
             sh scripts/pc-suites.sh
 
-      # From the copy made before the build: the build ran upstream's code in this checkout.
+      # From the copy made before the build: the build ran upstream's code in this checkout. Pending (upstream unchanged,
+      # upstream-sync pushed by an earlier run, perhaps with no pull request): no build, so the suites read "skipped".
       - name: Pull request text
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.moved == 'true' || steps.prepare.outputs.pending == 'true'
         env:
           PC_OUTCOME: ${{ steps.pc.outcome }}
         run: |
           sh "$RUNNER_TEMP/upstream-sync-ci.sh" pr-text "$RUNNER_TEMP/sync" "$PC_OUTCOME" deluge/build-pc/summary.md
           cat "$RUNNER_TEMP/sync/body.md" >> "$GITHUB_STEP_SUMMARY"
 
+      # Pending has no bundle: publish then pushes nothing and opens the pull request only if none is open.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.prepare.outputs.moved == 'true'
+        if: steps.prepare.outputs.moved == 'true' || steps.prepare.outputs.pending == 'true'
         with:
           name: upstream-sync
           path: |
@@ -107,7 +110,7 @@ jobs:
 
   publish:
     needs: sync
-    if: needs.sync.outputs.moved == 'true'
+    if: needs.sync.outputs.moved == 'true' || needs.sync.outputs.pending == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

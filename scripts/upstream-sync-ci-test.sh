@@ -14,11 +14,15 @@ unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GI
 export GIT_CONFIG_NOSYSTEM=1 HOME=$T GH_TOKEN=not-a-token
 git config --file "$T/.gitconfig" user.name test && git config --file "$T/.gitconfig" user.email test@example.com
 mkdir -p "$T/bin"
-# The stand-in gh: logs each call; "pr list" answers with $T/open-pr (an open pull request's number), if there is one.
+# The stand-in gh: logs each call; "pr list" answers with $T/open-pr (an open pull request's number), if there is one;
+# "pr create" fails while $T/create-fails exists.
 cat > "$T/bin/gh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/gh.log"
-case "\$*" in "pr list"*) cat "$T/open-pr" 2>/dev/null ;; esac
+case "\$*" in
+"pr list"*) cat "$T/open-pr" 2>/dev/null ;;
+"pr create"*) ! [ -e "$T/create-fails" ] || exit 1 ;;
+esac
 exit 0
 EOF
 chmod +x "$T/bin/gh"
@@ -51,10 +55,10 @@ check() {
 	if eval "$*"; then echo "PASS $c"; else echo "FAIL $c: $* (exit $rc; $(tr '\n' ' ' < "$T/out"))"; failed=1; fi
 }
 # prepare_and_publish: prepare against upstream's main, then publish from a second, fresh checkout, as the workflow's
-# two jobs do.
+# two jobs do (publish runs when upstream moved, or when upstream-sync waits for a pull request).
 prepare_and_publish() {
 	run prepare "$T/up" main "$T/o" && [ $rc = 0 ] && cp -R "$T/o" "$T/o2" || return 1
-	[ "$(cat "$T/o2/moved")" = true ] || return 0
+	[ "$(cat "$T/o2/moved")" = true ] || [ "$(cat "$T/o2/pending" 2>/dev/null)" = true ] || return 0
 	run pr-text "$T/o2" success && run publish "$T/o2"; rm -rf "$T/o2"
 }
 
@@ -78,6 +82,19 @@ check second-sync-merges-master-and-edits '[ $rc = 0 ] && [ "$(git --git-dir="$T
 	git --git-dir="$T/origin.git" merge-base --is-ancestor master upstream-sync &&
 	git --git-dir="$T/origin.git" log --format=%s upstream-sync | grep -q "^Merge master into upstream-sync" &&
 	grep -q "^pr edit 7 " "$T/gh.log" && ! grep -q "pr create" "$T/gh.log"'
+
+# gh pr create fails after the push; the next run, upstream unchanged, still opens the pull request.
+NEW3=$(put "$T/up/src/a.cpp" "a3" && up_commit fourth)
+rm -f "$T/open-pr" "$T/gh.log"; touch "$T/create-fails"
+prepare_and_publish
+rm -f "$T/create-fails" "$T/gh.log"
+prepare_and_publish
+check unchanged-opens-missing-pr '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW3" ] &&
+	grep -q "^pr create --head upstream-sync --base master --title Upstream sync: DelugeFirmware $(echo $OLD | cut -c1-7) -> $(echo $NEW3 | cut -c1-7) " "$T/gh.log"'
+# With that pull request open, an unchanged run leaves it alone.
+echo 8 > "$T/open-pr"; rm -f "$T/gh.log"
+prepare_and_publish
+check unchanged-leaves-open-pr '[ $rc = 0 ] && ! grep -q "pr create" "$T/gh.log" 2>/dev/null && ! grep -q "pr edit" "$T/gh.log" 2>/dev/null'
 
 # The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
 # and ends with the board checklist line.

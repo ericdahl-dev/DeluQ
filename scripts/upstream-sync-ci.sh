@@ -4,7 +4,10 @@
 #   prepare <upstream clone> <upstream commit> <out dir>
 #     In a checkout with every origin branch fetched. Branch upstream-sync: if origin has one not yet merged into
 #     master, it is checked out and master merged into it (a merge commit); otherwise it starts fresh from master. If
-#     its UPSTREAM is already the upstream commit, writes moved=false and stops. Otherwise runs upstream-sync.sh,
+#     its UPSTREAM is already the upstream commit, writes moved=false and stops; if that branch is origin's (ahead of
+#     master, perhaps with no pull request: an earlier publish pushed it, then failed to open one), it also writes
+#     pending=true with old, new, commits.txt and conflicts.txt for it, so publish can open the pull request. Otherwise
+#     runs upstream-sync.sh,
 #     commits the result as github-actions[bot] (conflict markers and all), and writes to <out dir>: moved, old, new,
 #     conflicts.txt, commits.txt (upstream's old..new, "<SHA> <subject>") and upstream-sync.bundle (the branch's new
 #     commits). moved goes to $GITHUB_OUTPUT too. It runs before the build, so the commits are fixed before any of
@@ -19,7 +22,8 @@
 #   publish <out dir>
 #     In a checkout of master with every origin branch fetched, GH_TOKEN set: pushes the bundle's upstream-sync to
 #     origin (never --force: a push that isn't a fast-forward is refused), then edits the open pull request from
-#     upstream-sync into master, or opens one. Never merges.
+#     upstream-sync into master, or opens one. With no bundle (pending), pushes nothing and only opens the pull request
+#     if none is open. Never merges.
 set -eu
 UPSTREAM_URL=https://github.com/SynthstromAudible/DelugeFirmware
 
@@ -43,6 +47,14 @@ prepare() {
 	echo "$old" > "$out/old"; echo "$new" > "$out/new"
 	if [ "$old" = "$new" ]; then
 		echo "upstream unchanged at $new"
+		pending=false
+		if [ -n "$have" ]; then
+			pending=true
+			old=$(git show origin/master:UPSTREAM); echo "$old" > "$out/old"
+			git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
+			git log -1 --grep='^Sync upstream' --format=%B "$have" | sed -n '/^Conflicts, committed/,$s/^- //p' > "$out/conflicts.txt"
+		fi
+		output pending $pending "$out"
 		output moved false "$out"
 		return
 	fi
@@ -128,12 +140,16 @@ pr_text() {
 publish() {
 	out=$(cd "$1" && pwd)
 	cd "$(git rev-parse --show-toplevel)"
-	git fetch -q "$out/upstream-sync.bundle" "+refs/heads/upstream-sync:refs/sync/upstream-sync"
-	auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
-	git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-		push -q origin refs/sync/upstream-sync:refs/heads/upstream-sync
+	bundle=$out/upstream-sync.bundle
+	if [ -e "$bundle" ]; then
+		git fetch -q "$bundle" "+refs/heads/upstream-sync:refs/sync/upstream-sync"
+		auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+		git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+			push -q origin refs/sync/upstream-sync:refs/heads/upstream-sync
+	fi
 	n=$(gh pr list --head upstream-sync --base master --state open --json number --jq '.[0].number // empty')
 	if [ -n "$n" ]; then
+		[ -e "$bundle" ] || return 0
 		gh pr edit "$n" --title "$(cat "$out/title.txt")" --body-file "$out/body.md"
 	else
 		gh pr create --head upstream-sync --base master --title "$(cat "$out/title.txt")" --body-file "$out/body.md"
