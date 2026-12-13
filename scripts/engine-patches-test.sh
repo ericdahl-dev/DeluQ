@@ -56,7 +56,7 @@ header() {
 add_patch() {
 	f=$T/here/deluge/patches/$1.patch
 	git -C "$T/here" add -N -- deluge/src deluge/lib
-	{ header "${1%%-*}"; git -C "$T/here" diff --full-index -- deluge/src deluge/lib; } > "$f"
+	{ header "${1%%-*}"; git -C "$T/here" diff --full-index HEAD -- deluge/src deluge/lib; } > "$f"
 	echo "$1.patch" >> "$T/here/deluge/patches/series"
 	here_commit
 }
@@ -205,6 +205,17 @@ check sync-patch-already-upstream '[ $rc = 1 ] &&
 	grep -qx "conflict: deluge/patches/0001-change-a.patch (already upstream: remove it from the series)" "$T/out" &&
 	grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" && cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" &&
 	[ "$(git -C "$T/here" rev-parse HEAD~0:deluge/src/a.cpp)" = "$(git -C "$T/here" hash-object deluge/src/a.cpp)" ]'
+
+# upstream-sync.sh: a patch that fails three-way without leaving markers (it deletes lib/b.c, which upstream edited) is
+# reported as not applying, with git's reason, exit 1; never as already upstream.
+fresh
+rm "$T/here/deluge/lib/b.c"
+add_patch 0001-drop-b
+put "$T/up/lib/b.c" "b, edited upstream"
+up_commit
+sync
+check sync-patch-fails-without-markers '[ $rc = 1 ] && grep -q "^conflict: deluge/patches/0001-drop-b.patch (does not apply: .\+)$" "$T/out" &&
+	! grep -q "already upstream" "$T/out"'
 
 # upstream-sync.sh: a conflict left unresolved (committed with its markers, the patch file not refreshed) doesn't wedge
 # the next sync: the patch no longer applies to its own base, so it is named as unresolved, exit 1, and the sync goes on.

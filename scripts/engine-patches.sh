@@ -191,8 +191,14 @@ apply_series() {
 		elif git apply --3way "$P/$p" > "$T/3way" 2>&1; then state=clean
 		else state=conflict; fi
 		after=$(git write-tree --missing-ok 2> /dev/null || :)
-		# Upstream already has the change: it reverses cleanly, or merges to nothing.
-		if [ $state = empty ] || [ "$after" = "$before" ]; then
+		# A failed three-way merge that left no conflicted file: git's reason, and the tree as it was.
+		if [ $state = conflict ] && ! grep -q '^U ' "$T/3way"; then
+			echo "conflict: $P/$p (does not apply: $(grep -m1 '^error: ' "$T/3way" | sed 's/^error: //' || :))"
+			bad=1
+			continue
+		fi
+		# Upstream already has the change: it reverses cleanly, or merges cleanly to nothing.
+		if [ $state = empty ] || { [ $state = clean ] && [ "$after" = "$before" ]; }; then
 			echo "conflict: $P/$p (already upstream: remove it from the series)"
 			bad=1
 		elif [ $state = clean ]; then
@@ -203,7 +209,6 @@ apply_series() {
 		else
 			# Conflicts: markers stay in the files; the work index takes them as they are, so the next patch can apply.
 			sed -n 's/^U //p' "$T/3way" > "$T/conflicted"
-			[ -s "$T/conflicted" ] || { cat "$T/3way" >&2; exit 2; }
 			sed "s/\$/ (patch $n)/; s/^/conflict: /" "$T/conflicted"
 			while IFS= read -r f; do git add -- "$f"; done < "$T/conflicted"
 			cat "$T/conflicted" >> "$T/dirty"
