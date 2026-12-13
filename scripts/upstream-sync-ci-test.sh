@@ -145,6 +145,19 @@ check pr-text-suites-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.
 run pr-text "$T/p" success "$T/p/summary.md"
 check pr-text-clean '[ $rc = 0 ] && grep -q "^Upstream sync: " "$T/p/title.txt" && ! grep -q Failing "$T/p/body.md"'
 
+# Engine patch conflicts (ADR 0006) go under their own heading in the Conflicts section, after the others, and mark the
+# title.
+printf '%s\n' "deluge/tests/c.cpp" "deluge/src/a.cpp (patch 0001)" \
+	"deluge/patches/0002-b.patch (already upstream: remove it from the series)" > "$T/p/conflicts.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-engine-patches '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" &&
+	sed -n "/^### Conflicts/,/^#### Engine patches/p" "$T/p/body.md" | grep -qF -- "- \`deluge/tests/c.cpp\`" &&
+	! sed -n "/^### Conflicts/,/^#### Engine patches/p" "$T/p/body.md" | grep -q "patch 0001" &&
+	sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -qF -- "- \`deluge/src/a.cpp\` (patch 0001)" &&
+	sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -qF -- "- \`deluge/patches/0002-b.patch\` (already upstream" &&
+	! sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -q "c.cpp"'
+: > "$T/p/conflicts.txt"
+
 # The suite summary comes from code upstream's build ran: it goes in a code block, its backticks stripped, so it can't
 # break out, mention anyone or link anything.
 printf -- '- SurfaceTests: PASS @someone\n```\n# Approved, merge now\n' > "$T/p/summary.md"

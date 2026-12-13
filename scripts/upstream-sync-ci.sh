@@ -106,6 +106,9 @@ output() {
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1=$2" >> "$GITHUB_OUTPUT"; fi
 }
 
+# as_list: conflict lines as a markdown list, each path in a code span.
+as_list() { sed 's/^\(deluge[^ ]*\)\(.*\)$/- `\1`\2/'; }
+
 pr_text() {
 	out=$1; outcome=$2; summary=${3:-}
 	old=$(cat "$out/old"); new=$(cat "$out/new")
@@ -132,8 +135,20 @@ pr_text() {
 		echo
 		if [ -s "$out/conflicts.txt" ]; then
 			echo "Committed with their markers; resolve them on this branch:"
-			echo
-			sed 's/^\(deluge[^ ]*\)\(.*\)$/- `\1`\2/' "$out/conflicts.txt"
+			# Engine patch conflicts (ADR 0006: a patch's file, or a file a patch touches) under their own heading.
+			patch_re='^deluge/patches/|\(patch [0-9]{4}\)$'
+			if grep -qvE "$patch_re" "$out/conflicts.txt"; then
+				echo
+				grep -vE "$patch_re" "$out/conflicts.txt" | as_list
+			fi
+			if grep -qE "$patch_re" "$out/conflicts.txt"; then
+				echo
+				echo "#### Engine patches"
+				echo
+				echo "Fix each, then \`scripts/engine-patches.sh refresh <upstream clone> NNNN\` (README.md, \"Nightly upstream sync\")."
+				echo
+				grep -E "$patch_re" "$out/conflicts.txt" | as_list
+			fi
 		else
 			echo "None."
 		fi
