@@ -109,7 +109,7 @@ status)
 	done
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
 	# What lightdm will use, after every drop-in and lightdm.conf (a key there would override ours).
-	lightdm --show-config 2>&1 | grep -E 'autologin-user=|xserver-command=' || true
+	/usr/sbin/lightdm --show-config 2>&1 | grep -E 'autologin-user=|xserver-command=' || true
 	DISPLAY=:0 xset q 2>/dev/null | grep -E 'timeout:|DPMS|Monitor is' || echo "can't read X's blanking settings on :0"
 	;;
 *)

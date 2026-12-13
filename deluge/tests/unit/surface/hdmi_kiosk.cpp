@@ -6,7 +6,7 @@
 //
 // Thin, checked on the board: what it draws is hdmi_mirror.h's (pure, tested in SurfaceTests). It redraws only what
 // changed, at most HDMI_KIOSK_FPS times a second (default 30): the frame when a new one arrives, the status line when
-// its text changes.
+// its text changes. HDMI_KIOSK_STRESS=1 sends the whole frame every time instead, to measure a busy display's cost.
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "hdmi_shm.h"
@@ -164,6 +164,7 @@ int main() {
 
 	char const* fpsSetting = std::getenv("HDMI_KIOSK_FPS");
 	double const maxFps = fpsSetting && std::atof(fpsSetting) > 0 ? std::atof(fpsSetting) : 30;
+	bool const stress = std::getenv("HDMI_KIOSK_STRESS") != nullptr && std::string(std::getenv("HDMI_KIOSK_STRESS")) == "1";
 	std::unique_ptr<hdmi::MappedMirror> mirror;
 	hdmi::MirrorSnapshot snapshot; // the last good read
 	bool haveSnapshot = false;
@@ -234,6 +235,10 @@ int main() {
 		std::string const text = hdmi::statusLine(readings);
 
 		bool drew = false;
+		if (stress) {
+			put(layout.frame);
+			drew = true;
+		}
 		if (newFrame && !snapshot.pixels.empty()) {
 			shownFrames = snapshot.frames;
 			hdmi::scaleFrame(snapshot.pixels, layout.scale, scaled, scaledWidth);
