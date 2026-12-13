@@ -104,7 +104,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
 		int pad = message.data1 - mapping::kFirstPadNote;
 		Pad const here{windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns};
-		if (type == kNoteOff) {
+		if (type == kNoteOff || message.data2 == 0) { // MIDI 1.0: a note on with velocity 0 is a note off
 			// Released where it was pressed, even if the window has moved since
 			panel.release(pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here);
 			pressedPad_[pad] = kNotPressed;
