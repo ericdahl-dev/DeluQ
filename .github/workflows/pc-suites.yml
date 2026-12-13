@@ -28,6 +28,7 @@ jobs:
           sh scripts/upstream-sync-test.sh
           sh scripts/upstream-sync-ci-test.sh
           sh scripts/pc-suites-test.sh
+          sh suites-board-test.sh
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
