@@ -17,7 +17,7 @@
 # Env: BUILD (build folder, default deluge/build-pc), SUMMARY (default $BUILD/summary.md), PC_DEPS (a folder of
 #   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
 #   anything missing is fetched), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
-#   there, and the summary gets the hit rate; CI keeps that folder between runs).
+#   there, and the summary gets the hit rate, if anything compiled; CI keeps that folder between runs).
 #   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, at -O2 as
 #   suites-run.sh builds it for the board; BUILD defaults to deluge/build-armhf; RenderSpike runs too, being ARM: under
 #   qemu-user on a PC), RUN (0: build only, run nothing).
@@ -70,9 +70,11 @@ else
 	say "- Configure: FAIL"; failed=1
 	tail_of "$BUILD/configure.log"
 fi
+# A run that compiled nothing (everything already built, as in CI's qemu step) gets no line, not "0 of 0".
 if [ -n "$launch" ]; then
-	say "$(ccache --print-stats | awk -F '\t' '$1 ~ /^(direct|preprocessed)_cache_hit$/ { h += $2 } $1 == "cache_miss" { m += $2 }
-		END { n = h + m; printf "- ccache: %d of %d compiles from the cache (%d%%)\n", h, n, n ? 100 * h / n : 0 }')"
+	rate=$(ccache --print-stats | awk -F '\t' '$1 ~ /^(direct|preprocessed)_cache_hit$/ { h += $2 } $1 == "cache_miss" { m += $2 }
+		END { n = h + m; if (n) printf "- ccache: %d of %d compiles from the cache (%d%%)\n", h, n, 100 * h / n }')
+	[ -z "$rate" ] || say "$rate"
 fi
 
 # exe <suite>: where its executable builds.
