@@ -30,8 +30,15 @@ P=deluge/patches
 # patches: the series' patch files, in order, one per line (quilt's format: blank lines, comments and options skipped).
 patches() { [ ! -e $P/series ] || sed -e 's/#.*//' -e 's/[[:space:]].*//' -e '/^$/d' $P/series; }
 
-# touched <patch>: the files a patch touches, one per line (paths from the repo root).
-touched() { sed -n 's|^diff --git a/\([^ ]*\) b/.*|\1|p' "$1"; }
+# touched <patch>: the files a patch touches, one per line (paths from the repo root: the diff's paths less their first
+# component, a/ or b/, as git apply and quilt's -p1 take them).
+touched() { sed -n 's|^diff --git [^/ ]*/\([^ ]*\) .*|\1|p' "$1"; }
+
+# preexisting <patch>: the files the patch changes or deletes (not those it adds), one per line.
+preexisting() {
+	awk '/^diff --git / { if (f != "") print f; f = $3; sub(/^[^\/]*\//, "", f); next }
+		/^new file mode / { f = "" } END { if (f != "") print f }' "$1"
+}
 
 # fetch <commit> <patch>: makes sure the clone has upstream's blobs at <commit> for the files the patch touches (a
 # blobless clone fetches each on reading it).
@@ -62,7 +69,7 @@ marked() {
 		hunk = 0
 	}
 	/^diff --git / { done_hunk(); head = 1; next }
-	head && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
+	head && /^\+\+\+ / { file = substr($0, 5); if (file != "/dev/null") sub(/^[^\/]*\//, "", file); next }
 	/^@@ / { done_hunk(); head = 0; hunk = 1; mark = 0; line = $3; sub(/^\+/, "", line); sub(/,.*/, "", line); next }
 	hunk && /^\+/ && $0 ~ re { mark = 1 }
 	END { done_hunk(); exit bad }' "$1"
@@ -134,6 +141,13 @@ apply_series() {
 	for p in $(patches); do
 		n=$(echo "$p" | cut -c1-4)
 		before=$(git write-tree --missing-ok)
+		# A file it changes that upstream deleted (or renamed): not applied, the tree left as upstream has it.
+		gone=$(preexisting "$P/$p" | while IFS= read -r f; do git cat-file -e ":$f" 2> /dev/null || echo "$f"; done)
+		if [ -n "$gone" ]; then
+			for f in $gone; do echo "conflict: $P/$p (not applied: $f deleted upstream)"; done
+			bad=1
+			continue
+		fi
 		if git apply --index "$P/$p" 2> /dev/null || git apply --3way "$P/$p" > "$T/3way" 2>&1; then
 			# Refreshed only if no file it touches was left conflicted by a patch before it.
 			if [ "$base" != "$at" ] && ! touched "$P/$p" | grep -qxFf "$T/dirty"; then

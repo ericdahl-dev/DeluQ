@@ -11,7 +11,7 @@ trap 'rm -rf "$T"' EXIT
 # Out of this checkout: git here may not be usable (a worktree's .git, in a container, points outside it).
 cd "$T" || exit 1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
-export GIT_CONFIG_NOSYSTEM=1 HOME=$T
+export GIT_CONFIG_NOSYSTEM=1 HOME=$T XDG_CONFIG_HOME=$T
 
 # put <file> <text>: writes the file, making its folder.
 put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
@@ -165,5 +165,19 @@ sync
 check sync-conflicting-patch '[ $rc = 1 ] && grep -qx "conflict: deluge/src/a.cpp (patch 0001)" "$T/out" &&
 	grep -q "^<<<<<<<" "$T/here/deluge/src/a.cpp" && grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" &&
 	cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ]'
+
+# upstream-sync.sh: a patch to a file upstream deleted is not applied: the tree stays as upstream has it, the patch is
+# named, exit 1, and the patch stays in the series, its file untouched.
+fresh
+put "$T/here/deluge/src/sub/s.h" "s // DeluQ patch 0001: a marked change"
+add_patch 0001-change-s
+cp "$T/here/deluge/patches/0001-change-s.patch" "$T/patch-before"
+git -C "$T/up" rm -q src/sub/s.h
+up_commit
+sync
+check sync-patch-file-deleted-upstream '[ $rc = 1 ] &&
+	grep -qx "conflict: deluge/patches/0001-change-s.patch (not applied: deluge/src/sub/s.h deleted upstream)" "$T/out" &&
+	[ ! -e "$T/here/deluge/src/sub/s.h" ] && grep -qx "0001-change-s.patch" "$T/here/deluge/patches/series" &&
+	cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-s.patch"'
 
 exit $failed
