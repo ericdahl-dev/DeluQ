@@ -56,6 +56,7 @@ expect() {
 	else grep -q 'docker run .*deluge-armhf' "$T/board.log" 2>/dev/null || bad="$bad; no docker run of deluge-armhf"; fi
 	# The run itself, not the 'flock -n ... true' probe that says it's waiting.
 	grep -qE 'flock ~/deluge-run/.board.lock (sh|timeout|env|docker)' "$T/board.log" 2>/dev/null || bad="$bad; doesn't run under the board's lock"
+	grep -q 'board_run_guard flock ~/deluge-run/.board.lock' "$T/board.log" 2>/dev/null || bad="$bad; the run isn't under board_run_guard"
 	# The patterns may span the command's lines: match them against it as one line.
 	tr '\n' ' ' < "$T/board.log" > "$T/board1.log" 2>/dev/null
 	for p in "$@"; do grep -qE -- "$p" "$T/board1.log" 2>/dev/null || bad="$bad; no '$p'"; done
@@ -122,6 +123,9 @@ pause() {
 		/^SYSTEMCTL start deluq-engine/ { t = NR } END { print s + 0, r + 0, t + 0 }' "$T/board.log" 2>/dev/null)
 	stop=${1:-0}; run=${2:-0}; start=${3:-0}
 	[ "$run" -gt 0 ] || bad="$bad; nothing run under the board's lock ($(tail -2 "$T/out.txt" | tr '\n' ' '))"
+	# kes4doxa: the run goes through the guard (below) that stops it when its ssh drops.
+	grep -q 'board_run_guard flock ~/deluge-run/.board.lock' "$T/board.log" 2>/dev/null ||
+		bad="$bad; the run isn't under board_run_guard"
 	case $e in
 	active|activating)
 		[ "$stop" -gt 0 ] && [ "$stop" -lt "$run" ] || bad="$bad; deluq-engine not stopped before the run"
@@ -149,5 +153,44 @@ pause pause-ctrl-c "active" int "headless-run.sh -sg HeadlessPlayback"
 pause pause-ctrl-c-suites "active" int "suites-run.sh"
 pause no-pause-inactive "inactive" 0 "headless-run.sh -sg HeadlessPlayback"
 pause no-pause-not-installed "none" 0 "suites-run.sh"
+# kes4doxa: a Ctrl-C (or any drop) ends the ssh, not the run on the board, which kept the board's lock until
+# HEADLESS_TIMEOUT. board-pause.sh's BOARD_RUN_GUARD, put in front of each run's command for the board, defines
+# board_run_guard <command...>: it runs the command in a session of its own and stops that session (TERM, then KILL)
+# when the ssh session's process (the remote shell's parent) is gone. Checked here with a stand-in for that process.
+G=$(. ./board-pause.sh; printf '%s' "$BOARD_RUN_GUARD")
+check() { if [ -z "$2" ]; then echo "PASS $1"; else echo "FAIL $1: ${2#; }"; failed=1; fi; }
+# gone <pid> <seconds>: true once the process is gone (or a zombie), within the seconds given.
+gone() {
+	i=0
+	while [ $i -lt $(($2 * 10)) ]; do
+		s=$(awk '{ print $3 }' /proc/$1/stat 2>/dev/null) || return 0
+		[ "$s" = Z ] && return 0
+		sleep 0.1; i=$((i + 1))
+	done
+	return 1
+}
+bad=""
+[ -n "$G" ] || bad="no BOARD_RUN_GUARD in board-pause.sh"
+# The ssh drops: its stand-in (the remote shell's parent) is killed while the run sleeps; the run and its children go.
+rm -f "$T/pid" "$T/child"
+sh -c 'sh -c "$1" & wait' _ "$G board_run_guard sh -c 'echo \$\$ > $T/pid; sleep 30 & echo \$! > $T/child; wait'" \
+	< /dev/null > /dev/null 2>&1 &
+sshd=$!
+i=0; while { [ ! -s "$T/pid" ] || [ ! -s "$T/child" ]; } && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+if [ -s "$T/pid" ] && [ -s "$T/child" ]; then
+	kill -KILL $sshd; wait $sshd 2>/dev/null
+	gone "$(cat "$T/pid")" 5 || bad="$bad; the run still going 5 s after its ssh dropped"
+	gone "$(cat "$T/child")" 5 || bad="$bad; the run's child still going 5 s after its ssh dropped"
+	kill -KILL "$(cat "$T/pid")" "$(cat "$T/child")" 2>/dev/null
+else bad="$bad; the guarded command never started"; kill -KILL $sshd 2>/dev/null; fi
+check guard-ssh-drop "$bad"
+# With the ssh there, the run is left alone: its exit status and its input go through, and it ends when it ends.
+bad=""
+[ -n "$G" ] || bad="no BOARD_RUN_GUARD in board-pause.sh"
+sh -c "$G board_run_guard sh -c 'exit 3'" < /dev/null > /dev/null 2>&1; rc=$?
+[ $rc = 3 ] || bad="$bad; exit $rc, not the run's 3"
+out=$(echo through | sh -c "$G board_run_guard cat" 2>&1)
+[ "$out" = through ] || bad="$bad; input not passed to the run (got '$out')"
+check guard-run-untouched "$bad"
 rm -rf "$T"
 exit $failed
