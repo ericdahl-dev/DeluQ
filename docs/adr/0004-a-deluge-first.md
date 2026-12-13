@@ -55,3 +55,12 @@ Decisions under the rule:
   else it gains.
 - An improvement that is not hardware adaptation must be additive. If it would change an existing song, it doesn't
   ship.
+
+## Amendment: engine patches (ADR 0006, 2026-12-12)
+
+ADR 0006 replaces "`deluge/src` stays unmodified" in the tests for "makes sense": generic engine changes go upstream as
+pull requests; DeluQ-specific engine changes go in the engine patch series, `deluge/patches/`, each marked in the code
+and described in its header. `deluge/src` and `deluge/lib` are upstream at `UPSTREAM` plus that series, and nothing
+else. The consequence "Reviewers flag any diff to `deluge/src`" becomes: a diff to `deluge/src` comes with its patch
+file, and CI enforces it (`scripts/engine-patches.sh check` in pc-suites). The test that a real Deluge's song, kit or
+synth loads and sounds the same still holds for every patch.

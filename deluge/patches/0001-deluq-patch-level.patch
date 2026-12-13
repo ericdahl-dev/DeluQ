@@ -1,0 +1,21 @@
+Subject: Define DELUQ_PATCH_LEVEL, proving the engine patch series is built
+Purpose: adds deluq_patch_level.h, defining DELUQ_PATCH_LEVEL 1. It changes no behavior: it shows that the tree
+  that is built is upstream plus this series, and that the mechanism (check, apply, refresh, the sync) works end to end.
+Why not host-side: the point is a change inside deluge/src; a host-side definition would prove nothing about the tree.
+Upstream: local-only (it names DeluQ's own patch series, which means nothing upstream)
+Files: none
+Ticket: upakecg0
+Test: HeadlessTests, EnginePatches.TheEngineIsBuiltFromUpstreamPlusThePatchSeries
+  (deluge/tests/unit/headless/patch_level_tests.cpp), which fails while DELUQ_PATCH_LEVEL is undefined
+
+diff --git a/deluge/src/deluge/deluq_patch_level.h b/deluge/src/deluge/deluq_patch_level.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b6fbb757864bcf5eaef0fb6818e5e0b9aa9c6d7
+--- /dev/null
++++ b/deluge/src/deluge/deluq_patch_level.h
+@@ -0,0 +1,5 @@
++// DeluQ patch 0001: proves the engine patch series (deluge/patches, ADR 0006) is in the tree that is built.
++#pragma once
++
++// The engine patch series' level: 1 from patch 0001. HeadlessTests' EnginePatches group fails without it.
++#define DELUQ_PATCH_LEVEL 1

@@ -1,18 +1,22 @@
 #!/bin/sh
 # Brings the harness from the upstream DelugeFirmware commit in UPSTREAM to a newer one (README.md, "Nightly upstream
-# sync"; docs/adr/0005-harness-on-github.md). Upstream's src/ and lib/ are deluge/src and deluge/lib here, mirrored
-# exactly. Upstream's tests/ is deluge/tests, which also holds the port's own code: only upstream's changes OLD..NEW
-# come over, file by file, three-way (base upstream OLD, theirs upstream NEW, ours the harness's), and files only the
-# harness has are never touched. Nothing is committed.
+# sync"; docs/adr/0005-harness-on-github.md). Upstream's src/ and lib/ are deluge/src and deluge/lib here: mirrored at
+# NEW, then the engine patch series (deluge/patches, docs/adr/0006-engine-patch-layer.md) is replayed on them, three-way,
+# by engine-patches.sh apply. Upstream's tests/ is deluge/tests, which also holds the port's own code: only upstream's
+# changes OLD..NEW come over, file by file, three-way (base upstream OLD, theirs upstream NEW, ours the harness's), and
+# files only the harness has are never touched. Nothing is committed, and no patch is ever dropped from the series.
 # Usage: scripts/upstream-sync.sh <upstream clone> <upstream commit>   Run anywhere in the harness, with UPSTREAM and
 #   deluge/ committed. The clone may be blobless (git fetches the blobs it reads).
 # Prints "upstream: unchanged at <SHA>" or "upstream: <OLD> -> <NEW>", then one "conflict: <file>[ (why)]" line per
-# conflict. Exit status: 0 synced cleanly or unchanged, 1 synced with conflicts, anything else an error (2: usage, or
-# uncommitted changes), 3 the old or new commit isn't in the clone.
+# conflict; engine patch conflicts read "conflict: deluge/src/<file> (patch NNNN)" or
+# "conflict: deluge/patches/NNNN-<name>.patch (<why>)" (engine-patches.sh). Exit status: 0 synced cleanly or
+# unchanged, 1 synced with conflicts, anything else an error (2: usage, or uncommitted changes), 3 the old or new commit
+# isn't in the clone.
 # Checked by scripts/upstream-sync-test.sh.
 set -eu
 [ $# = 2 ] || { echo "usage: $0 <upstream clone> <upstream commit>" >&2; exit 2; }
 UP=$(cd "$1" && pwd) || exit 2
+EP=$(cd "$(dirname "$0")" && pwd)/engine-patches.sh
 cd "$(git rev-parse --show-toplevel)"
 OLD=$(cat UPSTREAM) || exit 2
 # Both ends must be commits in the clone: an UPSTREAM commit it lacks means upstream was rewritten (or the clone is
@@ -31,17 +35,16 @@ fi
 echo "upstream: $OLD -> $NEW"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-HERE=$PWD
 
-# src and lib: upstream's trees at NEW, exactly. Local edits there are dropped (ADR 0004: deluge/src stays unmodified).
-# read-tree -u, with its own index, writes each tree out; from a blobless clone it fetches the blobs in one batch.
-G=$(git -C "$UP" rev-parse --absolute-git-dir)
-for d in src lib; do
-	rm -rf "deluge/$d" "$T/index"
-	mkdir -p "deluge/$d"
-	GIT_INDEX_FILE=$T/index git --git-dir="$G" --work-tree="$HERE/deluge/$d" read-tree --reset -u "$NEW:$d"
-done
+# src and lib: upstream's trees at NEW, then the engine patch series (deluge/patches, ADR 0006) replayed on them,
+# three-way, the patch files' context being upstream at OLD.
+# Its conflict lines join the others; anything but 0 (clean) or 1 (conflicts) is an error.
 echo "$NEW" > UPSTREAM
+prc=0
+sh "$EP" apply "$UP" "$OLD" > "$T/patches" || prc=$?
+# A failed apply: what it printed, and UPSTREAM back as it was.
+[ $prc -le 1 ] || { cat "$T/patches" >&2; echo "$OLD" > UPSTREAM; echo "engine-patches.sh apply failed (exit $prc)" >&2; exit $prc; }
+sed -n 's/^conflict: //p' "$T/patches" > "$T/conflicts"
 
 # blob <rev> <path>: the upstream blob at <rev>:<path>, or nothing if there is none.
 blob() { git -C "$UP" rev-parse -q --verify "$1:$2" 2> /dev/null || true; }

@@ -2,13 +2,18 @@
 
 The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
 surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main` (ADR 0004), plus a small,
-marked series of engine patches where the host layer can't do the job (ADR 0006; the mechanism is not built yet, so
-today it is upstream unmodified). The port is the host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
+marked series of engine patches where the host layer can't do the job (ADR 0006, `deluge/patches/`). The port is the
+host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 
 ## Layout
 
-- `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/` at the SHA in `UPSTREAM`, plus the engine patch series
-  (ADR 0006; none yet).
+- `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/` at the SHA in `UPSTREAM`, plus the engine patch series,
+  and nothing else (ADR 0006).
+- `deluge/patches/`: the engine patch series: `series` lists the patches in the order they apply (quilt's format), and
+  each `NNNN-short-name.patch` is a header (Subject, Purpose, Why not host-side, Upstream, Files, Ticket, Test) and a
+  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 1 patch long:
+  `0001-deluq-patch-level` (defines `DELUQ_PATCH_LEVEL`, proving the mechanism). Each patch is paid for on every sync,
+  so keep this count in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
@@ -16,7 +21,9 @@ today it is upstream unmodified). The port is the host layer and tests around it
   ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler), `armhf.cmake`.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`).
-- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests).
+- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests), and
+  `engine-patches.sh`, which owns the patch series (below, "Engine patches"), with its tests in
+  `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
   `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.
@@ -36,8 +43,12 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 ## CI: pc-suites
 
 `.github/workflows/pc-suites.yml` runs on every push to master and every pull request, on a GitHub-hosted Ubuntu
-runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/upstream-sync-ci-test.sh`, which needs
-jq, `scripts/pc-suites-test.sh`, `suites-board-test.sh`), builds the deluge-host image (layers cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
+runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/engine-patches-test.sh`,
+`scripts/upstream-sync-ci-test.sh`, which needs jq, `scripts/pc-suites-test.sh`, `suites-board-test.sh`), then the
+engine patch check: a blobless, depth-1 fetch of upstream at `UPSTREAM` and `scripts/engine-patches.sh check` against
+it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a matching patch, edits a patch without
+the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
+cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
@@ -71,8 +82,28 @@ with no pull request (below). If it has:
 1. **Branch.** On `upstream-sync`: if origin has that branch, not yet merged into master, master is merged into it
    (a merge commit); otherwise it starts fresh from master.
 2. **Sync** (`scripts/upstream-sync.sh <upstream clone> <commit>`):
-   - `deluge/src` and `deluge/lib` mirror upstream's `src/` and `lib/` at the new SHA exactly: files added, changed
-     and deleted. A local edit there is dropped (ADR 0004).
+   - `deluge/src` and `deluge/lib` are mirrored from upstream's `src/` and `lib/` at the new SHA (files added,
+     changed and deleted), and then the engine patch series is replayed on them, three-way, by
+     `scripts/engine-patches.sh apply` (below, "Engine patches"). Each patch ends in one of these states; only the
+     first is quiet:
+     - applied cleanly (at an offset, or merged three-way): its file is refreshed to the new upstream's context;
+     - conflicted: markers stay in the file, and `conflict: deluge/src/<file> (patch NNNN)` is printed;
+     - not applied, because a file it changes was deleted or renamed upstream: the tree stays as upstream has it, and
+       `conflict: deluge/patches/NNNN-<name>.patch (not applied: <file> deleted upstream)` is printed;
+     - already upstream (it reverses cleanly, also with its markers taken out, as upstream would merge a generic
+       patch, or merges to no change):
+       `conflict: deluge/patches/NNNN-<name>.patch (already upstream: remove it from the series)` is printed;
+     - does not replay on its base (a conflict committed at the last sync without a refresh, so the patch file no
+       longer applies to its own base): skipped, the tree left as upstream has it, and
+       `conflict: deluge/patches/NNNN-<name>.patch (does not replay on <base>: ...)` is printed. If HEAD's copies of
+       its files have no conflict markers, a resolution was committed without refresh, and the mirror has just
+       overwritten it: the line says so and names the `git checkout HEAD -- <files>` that restores it before
+       `refresh`;
+     - does not apply (a three-way apply failed without leaving a conflicted file, for example a deletion of a file
+       upstream changed): the tree stays as it was, and `conflict: deluge/patches/NNNN-<name>.patch (does not apply:
+       <git's reason>)` is printed.
+
+     The sync never removes a patch from `series` or deletes a patch file: only a person does, by pull request.
    - `deluge/tests` takes upstream's own changes from the old SHA to the new one, file by file, three-way: base
      upstream old, theirs upstream new, ours the harness's. A file the harness hasn't changed takes upstream's (added,
      changed or deleted). A file changed on both sides is merged with `git merge-file`; a conflict keeps its markers.
@@ -80,13 +111,14 @@ with no pull request (below). If it has:
      only the harness has are never touched. (Mirroring `deluge/tests` would delete the port.)
    - `UPSTREAM` gets the new SHA. Exit status 0 clean, 1 conflicts, 3 the old or new commit isn't in the upstream
      clone (upstream rewrote its history), touching nothing.
-3. **Commit** as github-actions[bot], naming the old and new SHAs, conflict markers and all.
-4. **PC suites**, as in CI, with at most 100 minutes. A failure or a timeout doesn't stop the run; it goes in the
-   pull request.
+3. **Commit** as github-actions[bot], naming the old and new SHAs and every conflict, conflict markers and all.
+4. **Engine patch check** (`scripts/engine-patches.sh check`), then the **PC suites**, as in CI, with at most 100
+   minutes. A failed check, a failure or a timeout doesn't stop the run; each goes in the pull request.
 5. **Pull request.** The branch is pushed (never `--force`) and the one open pull request from upstream-sync into
-   master is opened or updated: the upstream SHAs and commits (linked), conflicted files, the PC suite results, and an
-   unchecked line, `Board: all five suites pass natively on the UNO Q (run by hand)`. A conflict or a failed PC suite
-   run puts `[failing]` in the title and says what failed. The workflow never merges.
+   master is opened or updated: the upstream SHAs and commits (linked), conflicted files (engine patch conflicts
+   under their own heading, "Engine patches"), the engine patch check's output if it failed, the PC suite results, and
+   an unchecked line, `Board: all five suites pass natively on the UNO Q (run by hand)`. A conflict, a failed check or
+   a failed PC suite run puts `[failing]` in the title and says what failed. The workflow never merges.
 
 **A pushed branch with no pull request.** If the push worked but opening the pull request failed, the next run finds
 upstream unchanged but upstream-sync ahead of master with no open pull request. It then skips the sync and the commit,
@@ -115,7 +147,46 @@ The run fails instead, with an error saying why; GitHub notifies about failed sc
 upstream-sync (or delete the branch, so the next run starts fresh from master).
 
 If a sync conflicts, resolve the markers on upstream-sync, commit, and push (no force). The next nightly run merges
-master in and carries on from there.
+master in and carries on from there. An engine patch conflict is resolved the same way, plus a refresh (below).
+
+## Engine patches
+
+`scripts/engine-patches.sh` owns the series (ADR 0006). Every command takes a clone of upstream DelugeFirmware (it may
+be blobless; `check` works from a depth-1 fetch of `UPSTREAM`), and runs in the harness:
+
+- `check <clone>`: proves `deluge/src` and `deluge/lib` at HEAD are upstream at `UPSTREAM` plus the series, every hunk
+  marked with its own patch number and every header complete, and the series and `deluge/patches/` agree (names
+  `NNNN-short-name.patch`, each listed once, no number twice, no unlisted patch). It names each file that differs and
+  each patch at fault. Nothing is written to the harness (a blobless clone fetches the blobs it reads).
+
+Patches must be git-style diffs (`git diff`, or `new`): quilt's and `diff -u`'s own output has no `diff --git` lines,
+and `check` rejects it. Paths with whitespace are rejected too.
+- `apply <clone> [<base commit>]`: writes upstream's `src/` and `lib/` at `UPSTREAM` into the tree, then applies the
+  series three-way. With a base (the sync passes the old `UPSTREAM`), the patch files' context is upstream at that
+  commit, and a patch that applies cleanly is refreshed to `UPSTREAM`'s.
+- `refresh <clone> [NNNN]`: rewrites patch NNNN (each patch in turn, with no number) from the working tree,
+  quilt-style: the diff between upstream plus the patches before it and the tree less the patches after it. Its header
+  is kept.
+- `new <clone> NNNN-short-name`: records the working tree's edits beyond the series (uncommitted or committed) as a new
+  last patch, with an empty header template that `check` rejects until it is filled in.
+
+**Making a patch.** Only where the host layer can't do the job; patch a seam, not a feature, one purpose per patch,
+and send a generic change upstream instead (ADR 0006). Edit `deluge/src`, marking every hunk in the code it adds:
+`// DeluQ patch NNNN: why`, or `// DeluQ patch NNNN begin` and `// DeluQ patch NNNN end` around a longer change, and a
+one-line marker where code was deleted. Then run `scripts/engine-patches.sh new <clone> NNNN-short-name`, fill in the
+header, run `check`, and commit the tree, `series` and the patch file together. To change a patched line later, edit
+it and run `refresh <clone> NNNN`.
+
+**Resolving a patch conflict** on the upstream-sync branch, with a clone of upstream main: fix the markers in each
+`deluge/src` file the conflict names, keeping the patch's marker; run `scripts/engine-patches.sh refresh <clone>`,
+which rewrites every patch in order. A later patch the sync left in the old context (it touches a conflicted file) is
+reversed out of the tree three-way. Its old blobs usually come from the harness's own history; if not, from the series
+replayed on the last sync's base (the newest earlier `UPSTREAM` in the harness's history it replays on), and a
+depth-1 fetch may lack that commit, so a fuller clone (a blobless clone of main) may be needed. Run `check`; then
+commit the tree and the patch files, and push (never `--force`). Refresh before committing a resolution: one
+committed without it no longer replays at the next sync, which overwrites it and says how to restore it. A patch
+reported as not applied or already upstream is fixed by editing or removing it by hand (removing it from `series`
+too) and running `check`.
 
 If master changes a workflow file while a sync branch is open, merging it into upstream-sync may make GitHub refuse
 the push (a GITHUB_TOKEN can't change workflow files). Merge or close the pull request and delete the branch; the

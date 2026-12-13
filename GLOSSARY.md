@@ -1,7 +1,7 @@
 # Glossary
 
 Terms for the Deluge port's host layer (`deluge/tests/unit/{firmware,instruments,parameters,render_spike,headless}`).
-The firmware under `deluge/src` is upstream code and keeps its own names.
+The firmware under `deluge/src` is upstream code, plus the engine patch series, and keeps its own names.
 
 **Host layer**
 Everything the port gives the firmware in place of the Deluge's hardware and start-up, so the firmware's own sources
@@ -126,3 +126,16 @@ _Avoid_: scrolling, zoom (the Deluge's own moves through time, not between halve
 The real Deluge's voice and CPU limits. The port keeps them by default, so songs behave as on a Deluge. A host
 setting can lift them; it is off by default (ADR 0004).
 _Avoid_: voice cap, CPU budget.
+
+**Engine patch**
+One DeluQ change to the firmware under `deluge/src` or `deluge/lib`, made only where the host layer can't do the job:
+a file `deluge/patches/NNNN-short-name.patch`, a header (Subject, Purpose, Why not host-side, Upstream, Files,
+Ticket, Test) and a diff whose every hunk carries a `DeluQ patch NNNN` marker in the code it adds (ADR 0006).
+Numbers are never reused. Generic changes go upstream as pull requests instead.
+_Avoid_: fork, local change, hack, `#ifdef DELUQ` (markers are comments; the patched tree is only built as DeluQ).
+
+**Patch series**
+The engine patches in the order they apply, listed in `deluge/patches/series` (quilt's format). `deluge/src` and
+`deluge/lib` are upstream at `UPSTREAM` plus the series and nothing else: the nightly sync replays it three-way, and
+`scripts/engine-patches.sh check` proves it in CI.
+_Avoid_: patch stack, patch queue, the patches in `docs/patches/` (parked off the tree, not applied).
