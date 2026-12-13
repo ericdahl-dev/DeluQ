@@ -137,12 +137,31 @@ wellformed() {
 	}' "$1"
 }
 
+# series_ok: every name in the series is NNNN-short-name.patch, listed once, a file that exists, no number used twice;
+# every .patch in the folder is in the series. Names each fault.
+series_ok() {
+	ok=0
+	patches > "$T/listed"
+	grep -vxE '[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.patch' "$T/listed" | sed 's|^|'"$P"'/|; s|$|: not named NNNN-short-name.patch|' |
+		grep . && ok=1
+	sort "$T/listed" | uniq -d | sed 's|^|'"$P"'/|; s|$|: listed more than once in the series|' | grep . && ok=1
+	cut -c1-4 "$T/listed" | sort | uniq -c | awk '$1 > 1 && $2 ~ /^[0-9]{4}$/ { print "patch number " $2 " is used more than once in the series" }' |
+		grep . && ok=1
+	while IFS= read -r f; do [ -f "$P/$f" ] || { echo "$P/$f: listed in the series, but there is no such file"; ok=1; }; done < "$T/listed"
+	for f in "$P"/*.patch; do
+		[ -f "$f" ] || continue
+		grep -qxF "$(basename "$f")" "$T/listed" || { echo "$f: not in the series (add it, or move it out of $P)"; ok=1; }
+	done
+	return $ok
+}
+
 check() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
-	# The patches must be readable before they are replayed.
+	# The series and the folder must agree, and the patches be readable, before they are replayed.
 	bad=0
-	for p in $(patches); do wellformed "$P/$p" || bad=1; done
+	series_ok || bad=1
+	for p in $(patches); do [ ! -f "$P/$p" ] || wellformed "$P/$p" || bad=1; done
 	[ $bad = 0 ] || exit 1
 	export GIT_INDEX_FILE="$T/index"
 	expect "$at" || exit 1

@@ -164,6 +164,25 @@ here_commit
 ep check "$T/up"
 check check-non-git-diff-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: not a git-style diff" "$T/out"'
 
+# check: the series and the folder agree: a .patch not in the series, a patch listed twice, a name not NNNN-name.patch,
+# and two patches with one number are each rejected.
+for fault in unlisted twice badname samenumber; do
+	fresh
+	sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+	add_patch 0001-change-a
+	case $fault in
+	unlisted) cp "$T/here/deluge/patches/0001-change-a.patch" "$T/here/deluge/patches/0002-stray.patch"; want="0002-stray.patch: not in the series" ;;
+	twice) echo 0001-change-a.patch >> "$T/here/deluge/patches/series"; want="0001-change-a.patch: listed more than once" ;;
+	badname) git -C "$T/here" mv deluge/patches/0001-change-a.patch deluge/patches/change-a.patch
+		echo change-a.patch > "$T/here/deluge/patches/series"; want="change-a.patch: not named NNNN-short-name.patch" ;;
+	samenumber) printf 'Subject: x\n' > "$T/here/deluge/patches/0001-other.patch"; echo 0001-other.patch >> "$T/here/deluge/patches/series"
+		want="patch number 0001 is used more than once" ;;
+	esac
+	here_commit
+	ep check "$T/up"
+	check "check-series-$fault-fails" '[ $rc = 1 ] && grep -qF "$want" "$T/out"'
+done
+
 # apply: rebuilds deluge/src and deluge/lib from upstream at UPSTREAM plus the series: stray edits and files go, the
 # patches' edits (a changed file, an added file) come back.
 fresh
