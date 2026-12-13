@@ -8,6 +8,11 @@ ticket quut810b ("Surface: play the Deluge from the real Push 2"), under the Pus
 
 Date: 2026-12-12.
 
+> **Superseded decisions.** The interaction spec now exists: docs/push2-ux-spec.md, accepted by Eric on 2026-12-12.
+> Its section 12.1 replaces Eric's answers to Q1-Q7 below, and ADR 0004's grid and sidebar rules as this doc quotes
+> them (see ADR 0004's amendment of 2026-12-13). This doc stays the reference inventory of Deluge and Push controls
+> and of the current code's mapping; for what each control should do, read the spec.
+
 ## Rules the current code follows
 
 From ADR 0004 ("A Deluge first, with improvements and adjustments that make sense"):
@@ -213,6 +218,9 @@ as an engine patch that turns the limit into a runtime setting (ADR 0006), gener
 ## Decisions (Eric 2026-12-12)
 
 Eric's answers to the 7 questions this doc first asked, recorded as inputs for the UX spec.
+
+> **Superseded.** docs/push2-ux-spec.md, section 12.1, replaces every answer in this table (Eric, 2026-12-12). The
+> table and the notes under it are kept as the record of what the spec started from.
 
 | Q | Question | Answer |
 |---|---|---|
