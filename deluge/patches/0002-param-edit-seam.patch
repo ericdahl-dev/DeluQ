@@ -13,7 +13,7 @@ Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_t
   without the seam
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index c4898c31cc8b40df36c01633b8d5d91a466be6c4..0f246dca88d55016931e3f1f438e9020b342e127 100644
+index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a36023704b4ba5dc 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
 @@ -828,6 +828,20 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
@@ -29,7 +29,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..0f246dca88d55016931e3f1f438e9020
 +		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
 +		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
 +	}
-+	modEncoderAction_existentParam(0, offset, modelStackWithParam, noteTailsAllowedBefore);
++	modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
 +	instrumentBeenEdited();
 +}
 +// DeluQ patch 0002 end
@@ -37,11 +37,35 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..0f246dca88d55016931e3f1f438e9020
  void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                               ModelStackWithAutoParam* modelStackWithParam) {
  	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
+@@ -910,8 +924,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+ 		    modelStackWithParam,
+ 		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
+ 		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
+-		setKnobIndicatorLevel(whichModEncoder);
+-		potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
++		if (whichModEncoder != kNoModEncoder) { // DeluQ patch 0002: a seam turn is no gold knob's
++			setKnobIndicatorLevel(whichModEncoder);
++			potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
++		}
+ 		return;
+ 	}
+ 
+@@ -945,7 +961,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+ 		}
+ 	}
+ 
+-	potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
++	if (whichModEncoder != kNoModEncoder) { // DeluQ patch 0002: a seam turn is no gold knob's
++		potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
++	}
+ 
+ 	// if you're updating a param's value while in the sound editor menu
+ 	// and it's the same param displayed in the automation editor open underneath
 diff --git a/deluge/src/deluge/gui/views/view.h b/deluge/src/deluge/gui/views/view.h
-index 38e98bbdd916974970348d43d1c46bd79ae9d901..860e8dccb696d491c2f038fe639dd1dce3bd7dd2 100644
+index 38e98bbdd916974970348d43d1c46bd79ae9d901..05dac3715c80b8008613478b960d82be393f51bf 100644
 --- a/deluge/src/deluge/gui/views/view.h
 +++ b/deluge/src/deluge/gui/views/view.h
-@@ -71,6 +71,10 @@ public:
+@@ -71,6 +71,12 @@ public:
  	void setModLedStates();
  	int32_t getModKnobMode();
  	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
@@ -49,6 +73,8 @@ index 38e98bbdd916974970348d43d1c46bd79ae9d901..860e8dccb696d491c2f038fe639dd1dc
 +	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
 +	// feedback apply as they do to a gold knob's parameter.
 +	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
++	// DeluQ patch 0002: what the seam passes for whichModEncoder: no gold knob, so no knob's indicator or center hold.
++	static constexpr int32_t kNoModEncoder = -1;
  	void modEncoderButtonAction(uint8_t whichModEncoder, bool on);
  	void modButtonAction(uint8_t whichButton, bool on);
  	void setKnobIndicatorLevels();

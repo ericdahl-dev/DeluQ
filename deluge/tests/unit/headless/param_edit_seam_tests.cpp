@@ -7,6 +7,8 @@
 #include "headless_song.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
+#include "hid/encoders.h"
+#include "hid/led/indicator_leds.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/output.h"
@@ -65,4 +67,34 @@ TEST(ParamEditSeam, ASeamTurnMovesTheParameterAsAGoldKnobTurnDoes) {
 	frequency->autoParam->setCurrentValueBasicForSetup(start);
 	view.modEncoderAction(1, 3);
 	LONGS_EQUAL(bySeam, frequency->autoParam->getCurrentValue());
+}
+
+// A gold knob turned to a parameter's center blinks its indicator and holds the knob there, so leaving the center
+// takes an extra edge (View::potentiallyMakeItHarderToTurnKnob()). A seam turn is no gold knob's: turning pan, on
+// neither gold knob in knob mode 1, from one knob position left to its center leaves both knobs free: 4 edges on
+// either are 4, and neither indicator blinks.
+TEST(ParamEditSeam, ASeamTurnToTheCenterLeavesTheGoldKnobsFree) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	namespace encoders = deluge::hid::encoders;
+	openTheCardsSongInClipView();
+	*view.activeModControllableModelStack.modControllable->getModKnobMode() = 1;
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* pan = patchedParam(memory, params::LOCAL_PAN);
+	pan->autoParam->setCurrentValueBasicForSetup(pan->paramCollection->knobPosToParamValue(-1, pan));
+	LONGS_EQUAL(-1, knobPosOf(pan));
+	for (int knob = 0; knob < 2; knob++) {
+		encoders::modEncoderAt(knob).clearCenterHold();
+		encoders::modEncoderAt(knob).take();
+	}
+
+	view.modEncoderActionForParam(pan, 1);
+	LONGS_EQUAL(0, knobPosOf(pan));
+
+	for (int knob = 0; knob < 2; knob++) {
+		CHECK_FALSE(indicator_leds::isKnobIndicatorBlinking(knob));
+		encoders::modEncoderAt(knob).apply_edges(4);
+		LONGS_EQUAL(4, encoders::modEncoderAt(knob).take());
+	}
 }

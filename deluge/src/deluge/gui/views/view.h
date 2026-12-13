@@ -75,6 +75,8 @@ public:
 	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
 	// feedback apply as they do to a gold knob's parameter.
 	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
+	// DeluQ patch 0002: what the seam passes for whichModEncoder: no gold knob, so no knob's indicator or center hold.
+	static constexpr int32_t kNoModEncoder = -1;
 	void modEncoderButtonAction(uint8_t whichModEncoder, bool on);
 	void modButtonAction(uint8_t whichButton, bool on);
 	void setKnobIndicatorLevels();
