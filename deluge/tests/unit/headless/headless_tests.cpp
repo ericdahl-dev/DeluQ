@@ -31,6 +31,7 @@
 #include <climits>
 #include <ctime>
 #include <map>
+#include <vector>
 #include <pthread.h>
 #include <sched.h>
 #include "definitions.h"
@@ -225,30 +226,27 @@ TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfte
 	CHECK(poll.skipsAfterHoldOffs * 5 <= poll.afterHoldOffs);
 }
 
-// delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it
-// return that much early: on the shared board, as a poller that keeps running reads it, the counter is more than 8
-// counts (~240 us) behind the host clock under 1% of the time. The counter reads the host clock's ticks over 1,024 less
-// those before it started, so each read's offset from host_time::now() / 1,024, taken just before it, is that start
-// plus how far behind the counter is: least when it's current (to a count's rounding).
-TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
-	bootOnce();
-	auto microseconds = [] {
-		timespec at{};
-		clock_gettime(CLOCK_MONOTONIC, &at);
-		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
-	};
-	std::map<uint16_t, double> timeAtOffset; // microseconds of polling at each offset
-	const double end = microseconds() + 3e6;
-	double polledAt = microseconds();
-	for (double at = polledAt; at < end; polledAt = at) {
-		const uint64_t host = host_time::now();
-		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
-		at = microseconds();
-		if (at - polledAt <= 5) {
-			timeAtOffset[(uint16_t)(host / 1024 - count)] += at - polledAt;
-		}
+// How far the slow counter lagged the host clock over a poll: the poll as runs of reads, in the order read, each the
+// counter's offset from host_time::now() / 1,024 and the microseconds polled at it.
+struct SlowCounterLag {
+	double polled = 0;     // microseconds polled
+	double behind = 0;     // microseconds the counter was more than 8 counts behind
+	double longestRun = 0; // the longest stretch of polling, in microseconds, all of it more than 8 counts behind
+	int furthest = 0;      // the most counts behind
+};
+
+// The counter reads the host clock's ticks over 1,024 less those before it started, so each read's offset is that
+// start plus how far behind the counter is: least when it's current (to a count's rounding). Offsets are taken
+// relative to the commonest, through the 16 bits' wrap; behind is the excess over the least.
+static SlowCounterLag slowCounterLag(const std::vector<std::pair<uint16_t, double>>& runs) {
+	std::map<uint16_t, double> timeAtOffset;
+	for (auto& [offset, time] : runs) {
+		timeAtOffset[offset] += time;
 	}
-	// Offsets relative to the commonest, through the 16 bits' wrap; behind is the excess over the least.
+	SlowCounterLag lag;
+	if (timeAtOffset.empty()) {
+		return lag;
+	}
 	const uint16_t commonest =
 	    std::max_element(timeAtOffset.begin(), timeAtOffset.end(), [](auto& a, auto& b) { return a.second < b.second; })
 	        ->first;
@@ -256,19 +254,126 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 	for (auto& [offset, time] : timeAtOffset) {
 		least = std::min(least, (int)(int16_t)(offset - commonest));
 	}
-	double behind = 0;
-	double polled = 0;
-	int furthest = 0;
-	for (auto& [offset, time] : timeAtOffset) {
+	double run = 0;
+	for (auto& [offset, time] : runs) {
 		const int counts = (int16_t)(offset - commonest) - least;
-		polled += time;
-		furthest = std::max(furthest, counts);
-		behind += counts > 8 ? time : 0;
+		lag.polled += time;
+		lag.furthest = std::max(lag.furthest, counts);
+		lag.behind += counts > 8 ? time : 0;
+		run = counts > 8 ? run + time : 0;
+		lag.longestRun = std::max(lag.longestRun, run);
 	}
-	printf("slow counter more than 8 counts behind the host clock %.2f%% of %.2f s polled, at most %d counts\n",
-	       100 * behind / polled, polled / 1e6, furthest);
-	CHECK(polled > 1e6);
-	CHECK(behind < 0.01 * polled);
+	return lag;
+}
+
+// The verdict on a poll: over a second polled, more than 8 counts behind under 5% of it, and never for 50 ms at a
+// time. The second bound is what finds a counter that stalls or drifts: it falls behind and stays behind, a stretch
+// as long as the rest of the poll. A publisher held off by load catches up in steps (ADR 0003), a few milliseconds
+// even on a shared CI runner, whose hypervisor holds off even a real-time thread: GitHub's runner was behind 1.06% of
+// a poll on 2026-12-13, the board 0.00-0.06%. 5% leaves the runner room and still fails an ordinary (not real-time)
+// publisher on the shared board, behind 13.8% of the time (ADR 0003).
+static bool slowCounterKeepsUp(const SlowCounterLag& lag) {
+	return lag.polled > 1e6 && lag.behind < 0.05 * lag.polled && lag.longestRun < 50e3;
+}
+
+// delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it
+// return that much early: as a poller that keeps running reads it, the counter is more than 8 counts (~240 us) behind
+// the host clock only briefly, while the publisher catches up (slowCounterKeepsUp()). Polls 3 s, counting only reads the poller made within
+// 5 us of the one before (not its own hold-offs).
+TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
+	bootOnce();
+	auto microseconds = [] {
+		timespec at{};
+		clock_gettime(CLOCK_MONOTONIC, &at);
+		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
+	};
+	std::vector<std::pair<uint16_t, double>> runs; // in order: an offset and the microseconds polled at it
+	runs.reserve(1 << 18);
+	const double end = microseconds() + 3e6;
+	double polledAt = microseconds();
+	for (double at = polledAt; at < end; polledAt = at) {
+		const uint64_t host = host_time::now();
+		const uint16_t count = *TCNT[TIMER_SYSTEM_SLOW];
+		at = microseconds();
+		if (at - polledAt <= 5) {
+			const auto offset = (uint16_t)(host / 1024 - count);
+			if (!runs.empty() && runs.back().first == offset) {
+				runs.back().second += at - polledAt;
+			}
+			else {
+				runs.emplace_back(offset, at - polledAt);
+			}
+		}
+	}
+	const SlowCounterLag lag = slowCounterLag(runs);
+	printf("slow counter more than 8 counts behind the host clock %.2f%% of %.2f s polled, at most %d counts, longest "
+	       "%.1f ms at a time\n",
+	       100 * lag.behind / lag.polled, lag.polled / 1e6, lag.furthest, lag.longestRun / 1e3);
+	CHECK(slowCounterKeepsUp(lag));
+}
+
+namespace {
+// Synthetic polls for the verdict: 3 s of reads, the counter current (offset 100) except where a profile says.
+constexpr double kCountUs = 1e6 / 32768; // a slow count: 1,024 host ticks, ~30.5 us
+using Runs = std::vector<std::pair<uint16_t, double>>;
+
+// A poll current all along but for bursts: each burst us long, the counter counts behind, every period us.
+Runs pollWithBursts(int bursts, double burstUs, int counts) {
+	Runs runs;
+	const double total = 2.96e6;
+	const double gap = (total - bursts * burstUs) / (bursts + 1);
+	for (int b = 0; b < bursts; b++) {
+		runs.emplace_back(100, gap);
+		runs.emplace_back(100 + counts, burstUs);
+	}
+	runs.emplace_back(100, gap);
+	return runs;
+}
+
+// A poll whose counter falls behind from atUs on by one count every usPerCount (a stall: one count each count, so
+// kCountUs), until untilUs, after which it stays that far behind.
+Runs pollFallingBehind(double atUs, double usPerCount, double untilUs) {
+	Runs runs{{100, atUs}};
+	uint16_t offset = 100;
+	for (double at = atUs; at < untilUs; at += usPerCount) {
+		runs.emplace_back(++offset, usPerCount);
+	}
+	runs.emplace_back(offset, 2.96e6 - untilUs);
+	return runs;
+}
+} // namespace
+
+// The polls below are the verdict's own tests: what a runner's load does, which passes, and what a broken publisher
+// does, which fails.
+TEST(HeadlessTime, TheSlowCounterVerdictPassesACounterCurrentAllAlong) {
+	CHECK(slowCounterKeepsUp(slowCounterLag(pollWithBursts(0, 0, 0))));
+}
+
+// A shared CI runner, as GitHub's pc-suites saw it on 2026-12-13: 1.06% of 2.96 s behind, at most 33 counts, over the
+// publisher's 10 catch-ups, so about 3 ms each. Load, not a fault: the counter caught up each time.
+TEST(HeadlessTime, TheSlowCounterVerdictPassesASharedRunnersShortCatchUps) {
+	CHECK(slowCounterKeepsUp(slowCounterLag(pollWithBursts(10, 3.14e3, 33))));
+}
+
+// The host clock running on while the counter stands still for half a second.
+TEST(HeadlessTime, TheSlowCounterVerdictFailsACounterThatStalls) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollFallingBehind(1e6, kCountUs, 1.5e6))));
+}
+
+// A counter 0.5% slow: it falls one count behind every 200 counts, and never catches up.
+TEST(HeadlessTime, TheSlowCounterVerdictFailsACounterThatDrifts) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollFallingBehind(0, 200 * kCountUs, 2.96e6))));
+}
+
+// One hold-off of 100 ms before the counter catches up: 3.4% of the poll, but far longer than a catch-up takes.
+TEST(HeadlessTime, TheSlowCounterVerdictFailsOneLongHoldOff) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollWithBursts(1, 100e3, 3000))));
+}
+
+// An ordinary (not real-time) publisher on the shared board, as ADR 0003 measured it: 13.8% of the time behind, in
+// hold-offs of a few milliseconds each.
+TEST(HeadlessTime, TheSlowCounterVerdictFailsAnOrdinaryPublishersHoldOffs) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollWithBursts(68, 6e3, 200))));
 }
 
 // The verdict on five delayMS(10) waits, in ms.
