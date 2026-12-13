@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Clip view, kit, Affect lit (kit banks)</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4" y="2" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="60" y="14" fill="#000" text-anchor="middle" font-weight="bold">Mix</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Filter</text>
+  <rect x="244.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="14" fill="#d0d0d0" text-anchor="middle">Mod FX</text>
+  <rect x="364.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="14" fill="#d0d0d0" text-anchor="middle">Dly/Rev</text>
+  <rect x="484.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="14" fill="#d0d0d0" text-anchor="middle">Drive/EQ</text>
+  <rect x="604.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="14" fill="#d0d0d0" text-anchor="middle">Comp</text>
+  <rect x="724.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="14" fill="#d0d0d0" text-anchor="middle">Knobs</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Volume</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">-3.0 dB</text>
+  <rect x="62" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="62" y="34" width="36" height="6" fill="#d8d8d8"/>
+  <text x="126" y="30" font-size="10" fill="#a8a8a8">Pan</text>
+  <text x="126" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">C</text>
+  <rect x="182" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="208" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <rect x="207.5" y="33" width="1" height="8" fill="#d8d8d8"/>
+  <text x="246" y="30" font-size="10" fill="#a8a8a8">Sidechain</text>
+  <text x="246" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">20%</text>
+  <rect x="302" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="302" y="34" width="10" height="6" fill="#d8d8d8"/>
+  <text x="366" y="30" font-size="10" fill="#a8a8a8">Reverb</text>
+  <text x="366" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">15%</text>
+  <rect x="422" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="422" y="34" width="8" height="6" fill="#d8d8d8"/>
+  </g>
+  <!-- Grid mini-map: 16 x 8 window plus 2 sidebar columns, 8 x 10 px a pad -->
+  <g>
+  <rect x="8" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="16" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="48" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="80" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="112" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="128" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="52" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="52" width="7" height="9" fill="#e5484d"/>
+  <rect x="8" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="62" width="7" height="9" fill="#f08c2e"/>
+  <rect x="48" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="62" width="7" height="9" fill="#f08c2e"/>
+  <rect x="112" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="62" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="62" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="72" width="7" height="9" fill="#e8c547"/>
+  <rect x="112" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="72" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="72" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="16" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="32" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="48" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="64" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="80" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="96" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="112" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="82" width="7" height="9" fill="#46c46a"/>
+  <rect x="128" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="82" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="82" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="92" width="7" height="9" fill="#2fb8b8"/>
+  <rect x="72" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="92" width="7" height="9" fill="#2fb8b8"/>
+  <rect x="136" y="92" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="92" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="102" width="7" height="9" fill="#4c8df6"/>
+  <rect x="104" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="102" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="102" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="112" width="7" height="9" fill="#9b6cf0"/>
+  <rect x="40" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="112" width="7" height="9" fill="#3a3a1a"/>
+  <rect x="144" y="112" width="7" height="9" fill="#262626"/>
+  <rect x="8" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="122" width="7" height="9" fill="#e05fb0"/>
+  <rect x="64" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="122" width="7" height="9" fill="#e05fb0"/>
+  <rect x="120" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="122" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="122" width="7" height="9" fill="#262626"/>
+  <rect x="7.5" y="51.5" width="64" height="80" fill="none" stroke="#f2f2f2"/>
+  </g>
+  <!-- Drum names of the 8 visible rows, x 160-279 -->
+  <g>
+  <rect x="160" y="52" width="112" height="10" fill="#f2f2f2"/>
+  <text x="164" y="60.5" font-size="9" fill="#000" font-weight="bold">KICK</text>
+  <text x="164" y="70.5" font-size="9" fill="#d0d0d0">SNARE</text>
+  <text x="164" y="80.5" font-size="9" fill="#d0d0d0">CLAP</text>
+  <text x="164" y="90.5" font-size="9" fill="#d0d0d0">CH HAT</text>
+  <text x="164" y="100.5" font-size="9" fill="#d0d0d0">OH HAT</text>
+  <text x="164" y="110.5" font-size="9" fill="#d0d0d0">TOM</text>
+  <text x="164" y="120.5" font-size="9" fill="#d0d0d0">RIM</text>
+  <text x="164" y="130.5" font-size="9" fill="#d0d0d0">PERC</text>
+  </g>
+  <!-- Clip info -->
+  <rect x="296" y="54" width="4" height="22" fill="#e5484d"/>
+  <text x="308" y="72" font-size="22" fill="#f2f2f2" font-weight="bold">DRUMS</text>
+  <text x="400" y="72" font-size="13" fill="#808080">kit</text>
+  <text x="296" y="100" font-size="10" fill="#808080">Position</text>
+  <text x="296" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">bar 1 of 2</text>
+  <text x="466" y="100" font-size="10" fill="#808080">Zoom</text>
+  <text x="466" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">1/16</text>
+  <text x="586" y="100" font-size="10" fill="#808080">Drum</text>
+  <text x="586" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">KICK</text>
+  <text x="706" y="100" font-size="10" fill="#808080">Steps</text>
+  <text x="706" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">1-8</text>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="154" fill="#d0d0d0" text-anchor="middle">Clip</text>
+  <rect x="124" y="142" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="180" y="154" fill="#000" text-anchor="middle" font-weight="bold">Affect</text>
+  <rect x="244.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="154" fill="#d0d0d0" text-anchor="middle">X-Screen</text>
+  <rect x="364.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="154" fill="#d0d0d0" text-anchor="middle">Triplets</text>
+  <rect x="484.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="154" fill="#d0d0d0" text-anchor="middle">Fill</text>
+  <rect x="604.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="154" fill="#d0d0d0" text-anchor="middle">Y knob</text>
+  <rect x="724.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="154" fill="#d0d0d0" text-anchor="middle">◂ Drum</text>
+  <rect x="844.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="900" y="154" fill="#d0d0d0" text-anchor="middle">Drum ▸</text>
+  </g>
+</svg>

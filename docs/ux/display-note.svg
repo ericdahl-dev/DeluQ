@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Note view (play)</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4" y="2" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="60" y="14" fill="#000" text-anchor="middle" font-weight="bold">Osc 1</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Osc 2</text>
+  <rect x="244.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="14" fill="#d0d0d0" text-anchor="middle">Filter</text>
+  <rect x="364.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="14" fill="#d0d0d0" text-anchor="middle">Env</text>
+  <rect x="484.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="14" fill="#d0d0d0" text-anchor="middle">LFO</text>
+  <rect x="604.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="14" fill="#d0d0d0" text-anchor="middle">FX</text>
+  <rect x="724.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="14" fill="#d0d0d0" text-anchor="middle">Voice</text>
+  <rect x="844.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#f0a020"/>
+  <text x="900" y="14" fill="#f0a020" text-anchor="middle">More ▸</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Type</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">Saw</text>
+  <text x="126" y="30" font-size="10" fill="#a8a8a8">Volume</text>
+  <text x="126" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">75%</text>
+  <rect x="182" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="182" y="34" width="39" height="6" fill="#d8d8d8"/>
+  <text x="246" y="30" font-size="10" fill="#a8a8a8">Transpose</text>
+  <text x="246" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0</text>
+  <text x="366" y="30" font-size="10" fill="#a8a8a8">Fine</text>
+  <text x="366" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">+0</text>
+  <rect x="422" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="448" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <rect x="447.5" y="33" width="1" height="8" fill="#d8d8d8"/>
+  <text x="486" y="30" font-size="10" fill="#a8a8a8">Pulse width</text>
+  <text x="486" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">25%</text>
+  <rect x="542" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="542" y="34" width="13" height="6" fill="#d8d8d8"/>
+  <text x="606" y="30" font-size="10" fill="#a8a8a8">Wave index</text>
+  <text x="606" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0%</text>
+  <rect x="662" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="662" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <text x="726" y="30" font-size="10" fill="#a8a8a8">Retrigger</text>
+  <text x="726" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">off</text>
+  <text x="846" y="30" font-size="10" fill="#a8a8a8">Noise</text>
+  <text x="846" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">10%</text>
+  <rect x="902" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="902" y="34" width="5" height="6" fill="#d8d8d8"/>
+  </g>
+  <!-- Grid mini-map: 16 x 8 window plus 2 sidebar columns, 8 x 10 px a pad -->
+  <g>
+  <rect x="8" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="52" width="7" height="9" fill="#4c8df6"/>
+  <rect x="24" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="32" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="40" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="48" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="64" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="80" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="104" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="52" width="7" height="9" fill="#4c8df6"/>
+  <rect x="120" y="52" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="128" y="52" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="136" y="52" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="52" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="24" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="48" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="62" width="7" height="9" fill="#4c8df6"/>
+  <rect x="64" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="72" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="80" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="104" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="120" y="62" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="62" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="62" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="62" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="16" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="24" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="48" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="64" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="72" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="72" width="7" height="9" fill="#4c8df6"/>
+  <rect x="104" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="112" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="120" y="72" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="72" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="72" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="72" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="16" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="82" width="7" height="9" fill="#4c8df6"/>
+  <rect x="48" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="56" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="64" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="72" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="104" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="112" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="82" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="82" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="82" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="82" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="16" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="48" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="56" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="72" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="92" width="7" height="9" fill="#4c8df6"/>
+  <rect x="88" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="96" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="104" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="112" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="92" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="92" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="92" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="92" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="16" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="102" width="7" height="9" fill="#4c8df6"/>
+  <rect x="32" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="40" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="48" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="56" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="72" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="96" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="102" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="112" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="102" width="7" height="9" fill="#4c8df6"/>
+  <rect x="128" y="102" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="136" y="102" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="102" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="16" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="40" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="56" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="112" width="7" height="9" fill="#4c8df6"/>
+  <rect x="72" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="80" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="88" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="96" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="112" y="112" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="112" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="136" y="112" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="112" width="7" height="9" fill="#1d3d25"/>
+  <rect x="8" y="122" width="7" height="9" fill="#4c8df6"/>
+  <rect x="16" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="24" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="32" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="40" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="48" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="56" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="64" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="72" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="80" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="88" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="96" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="104" y="122" width="7" height="9" fill="#4c8df6"/>
+  <rect x="112" y="122" width="7" height="9" fill="#1a1a1a"/>
+  <rect x="120" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="128" y="122" width="7" height="9" fill="#3a3a3a"/>
+  <rect x="136" y="122" width="7" height="9" fill="#2b5a2b"/>
+  <rect x="144" y="122" width="7" height="9" fill="#1d3d25"/>
+  <rect x="7.5" y="51.5" width="64" height="80" fill="none" stroke="#f2f2f2"/>
+  </g>
+  <!-- Note names of the 8 visible rows (left pad of each row), x 160-279 -->
+  <g>
+  <text x="164" y="60.5" font-size="9" fill="#d0d0d0">A#4</text>
+  <text x="164" y="70.5" font-size="9" fill="#d0d0d0">F4</text>
+  <text x="164" y="80.5" font-size="9" fill="#4c8df6">C4</text>
+  <text x="164" y="90.5" font-size="9" fill="#d0d0d0">G3</text>
+  <text x="164" y="100.5" font-size="9" fill="#d0d0d0">D3</text>
+  <text x="164" y="110.5" font-size="9" fill="#d0d0d0">A2</text>
+  <text x="164" y="120.5" font-size="9" fill="#d0d0d0">E2</text>
+  <text x="164" y="130.5" font-size="9" fill="#d0d0d0">B1</text>
+  </g>
+  <!-- Layout, root, scale, octave -->
+  <rect x="296" y="54" width="4" height="22" fill="#46c46a"/>
+  <text x="308" y="72" font-size="22" fill="#f2f2f2" font-weight="bold">Isomorphic</text>
+  <text x="436" y="72" font-size="13" fill="#808080">LEAD</text>
+  <text x="296" y="100" font-size="10" fill="#808080">Root</text>
+  <text x="296" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">C</text>
+  <text x="466" y="100" font-size="10" fill="#808080">Scale</text>
+  <text x="466" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">Minor</text>
+  <text x="616" y="100" font-size="10" fill="#808080">Octave</text>
+  <text x="616" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">3</text>
+  <text x="766" y="100" font-size="10" fill="#808080">Repeat</text>
+  <text x="766" y="120" font-size="16" fill="#f2f2f2" font-weight="bold">Off</text>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="154" fill="#d0d0d0" text-anchor="middle">◂ Layout</text>
+  <rect x="124.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="154" fill="#d0d0d0" text-anchor="middle">Layout ▸</text>
+  <rect x="484.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#f0a020"/>
+  <text x="540" y="154" fill="#f0a020" text-anchor="middle">Velocity</text>
+  <rect x="604.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="154" fill="#d0d0d0" text-anchor="middle">Accent</text>
+  <rect x="724.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="154" fill="#d0d0d0" text-anchor="middle">◂ Oct</text>
+  <rect x="844.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="900" y="154" fill="#d0d0d0" text-anchor="middle">Oct ▸</text>
+  </g>
+</svg>

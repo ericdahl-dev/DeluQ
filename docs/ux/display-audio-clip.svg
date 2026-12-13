@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Audio clip view</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4" y="2" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="60" y="14" fill="#000" text-anchor="middle" font-weight="bold">Sample</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Filter</text>
+  <rect x="244.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="14" fill="#d0d0d0" text-anchor="middle">Mod FX</text>
+  <rect x="364.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="14" fill="#d0d0d0" text-anchor="middle">Dly/Rev</text>
+  <rect x="484.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="14" fill="#d0d0d0" text-anchor="middle">Drive/EQ</text>
+  <rect x="604.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="14" fill="#d0d0d0" text-anchor="middle">Comp</text>
+  <rect x="724.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="14" fill="#d0d0d0" text-anchor="middle">Knobs</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Start</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0.00 s</text>
+  <rect x="62" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="62" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <text x="126" y="30" font-size="10" fill="#a8a8a8">End</text>
+  <text x="126" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">8.00 s</text>
+  <rect x="182" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="182" y="34" width="52" height="6" fill="#d8d8d8"/>
+  <text x="246" y="30" font-size="10" fill="#a8a8a8">Transpose</text>
+  <text x="246" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0</text>
+  <rect x="302" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="328" y="34" width="13" height="6" fill="#d8d8d8"/>
+  <rect x="327.5" y="33" width="1" height="8" fill="#d8d8d8"/>
+  <text x="366" y="30" font-size="10" fill="#a8a8a8">Speed</text>
+  <text x="366" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">Stretch</text>
+  <text x="486" y="30" font-size="10" fill="#a8a8a8">Reverse</text>
+  <text x="486" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">off</text>
+  <text x="606" y="30" font-size="10" fill="#a8a8a8">Mode</text>
+  <text x="606" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">Loop</text>
+  </g>
+  <!-- Whole-sample waveform, x 0-959, y 52-131 -->
+  <g>
+  <rect x="0" y="91" width="960" height="1" fill="#333"/>
+  <path d="M0 91.5 L4 88.4 L8 87.0 L12 84.0 L16 83.1 L20 76.8 L24 73.9 L28 71.5 L32 67.2 L36 70.0 L40 64.5 L44 70.8 L48 68.0 L52 70.1 L56 64.5 L60 65.9 L64 58.5 L68 61.0 L72 59.6 L76 60.9 L80 65.1 L84 67.2 L88 67.3 L92 61.3 L96 68.7 L100 58.1 L104 67.9 L108 62.3 L112 68.9 L116 70.5 L120 73.0 L124 72.0 L128 70.5 L132 73.8 L136 71.3 L140 78.3 L144 76.4 L148 81.8 L152 83.0 L156 84.3 L160 84.3 L164 82.9 L168 80.1 L172 78.4 L176 78.2 L180 76.4 L184 78.0 L188 76.7 L192 76.2 L196 69.1 L200 73.1 L204 64.7 L208 69.2 L212 66.2 L216 69.0 L220 70.9 L224 68.4 L228 67.5 L232 61.5 L236 67.9 L240 59.5 L244 70.4 L248 64.4 L252 70.4 L256 70.4 L260 69.4 L264 66.5 L268 66.5 L272 68.3 L276 67.5 L280 73.3 L284 73.2 L288 77.4 L292 76.4 L296 79.1 L300 75.9 L304 79.9 L308 79.2 L312 82.2 L316 84.0 L320 86.0 L324 85.2 L328 82.6 L332 82.3 L336 77.4 L340 81.0 L344 74.4 L348 77.9 L352 75.4 L356 77.1 L360 74.6 L364 72.2 L368 70.4 L372 67.0 L376 70.4 L380 66.1 L384 72.5 L388 70.8 L392 72.9 L396 68.3 L400 70.3 L404 64.8 L408 67.6 L412 67.0 L416 68.7 L420 72.3 L424 74.4 L428 74.6 L432 70.8 L436 76.4 L440 70.1 L444 76.9 L448 74.1 L452 78.6 L456 80.0 L460 81.6 L464 81.6 L468 81.5 L472 83.6 L476 83.4 L480 86.7 L484 84.2 L488 85.1 L492 84.1 L496 82.9 L500 79.5 L504 79.0 L508 76.3 L512 75.4 L516 76.0 L520 75.0 L524 77.3 L528 76.2 L532 76.5 L536 70.1 L540 74.8 L544 67.7 L548 72.4 L552 70.3 L556 73.3 L560 75.2 L564 73.3 L568 73.1 L572 69.1 L576 74.3 L580 68.9 L584 77.0 L588 73.5 L592 77.8 L596 77.8 L600 77.8 L604 76.4 L608 77.1 L612 78.5 L616 78.7 L620 82.2 L624 82.8 L628 85.1 L632 85.0 L636 86.7 L640 86.1 L644 86.0 L648 83.6 L652 83.7 L656 83.0 L660 83.0 L664 82.6 L668 80.0 L672 80.4 L676 75.6 L680 80.3 L684 74.3 L688 78.4 L692 76.6 L696 78.6 L700 76.4 L704 75.0 L708 73.9 L712 71.8 L716 74.9 L720 72.3 L724 77.3 L728 76.7 L732 78.3 L736 75.2 L740 77.2 L744 73.8 L748 76.3 L752 76.2 L756 77.8 L760 80.3 L764 81.9 L768 82.1 L772 80.4 L776 83.7 L780 81.1 L784 84.8 L788 84.0 L792 86.3 L796 87.3 L800 88.2 L804 87.0 L808 85.4 L812 85.1 L816 82.7 L820 84.4 L824 81.8 L828 83.8 L832 83.3 L836 82.3 L840 79.4 L844 79.5 L848 77.4 L852 77.3 L856 78.3 L860 78.0 L864 80.2 L868 79.4 L872 80.0 L876 75.6 L880 79.5 L884 74.8 L888 78.5 L892 77.5 L896 79.8 L900 81.3 L904 80.1 L908 80.3 L912 78.3 L916 81.7 L920 79.1 L924 83.8 L928 82.3 L932 84.7 L936 84.9 L940 85.3 L944 84.9 L948 85.7 L952 86.6 L956 87.2 L960 88.7 L960 94.3 L956 95.8 L952 96.4 L948 97.3 L944 98.1 L940 97.7 L936 98.1 L932 98.3 L928 100.7 L924 99.2 L920 103.9 L916 101.3 L912 104.7 L908 102.7 L904 102.9 L900 101.7 L896 103.2 L892 105.5 L888 104.5 L884 108.2 L880 103.5 L876 107.4 L872 103.0 L868 103.6 L864 102.8 L860 105.0 L856 104.7 L852 105.7 L848 105.6 L844 103.5 L840 103.6 L836 100.7 L832 99.7 L828 99.2 L824 101.2 L820 98.6 L816 100.3 L812 97.9 L808 97.6 L804 96.0 L800 94.8 L796 95.7 L792 96.7 L788 99.0 L784 98.2 L780 101.9 L776 99.3 L772 102.6 L768 100.9 L764 101.1 L760 102.7 L756 105.2 L752 106.8 L748 106.7 L744 109.2 L740 105.8 L736 107.8 L732 104.7 L728 106.3 L724 105.7 L720 110.7 L716 108.1 L712 111.2 L708 109.1 L704 108.0 L700 106.6 L696 104.4 L692 106.4 L688 104.6 L684 108.7 L680 102.7 L676 107.4 L672 102.6 L668 103.0 L664 100.4 L660 100.0 L656 100.0 L652 99.3 L648 99.4 L644 97.0 L640 96.9 L636 96.3 L632 98.0 L628 97.9 L624 100.2 L620 100.8 L616 104.3 L612 104.5 L608 105.9 L604 106.6 L600 105.2 L596 105.2 L592 105.2 L588 109.5 L584 106.0 L580 114.1 L576 108.7 L572 113.9 L568 109.9 L564 109.7 L560 107.8 L556 109.7 L552 112.7 L548 110.6 L544 115.3 L540 108.2 L536 112.9 L532 106.5 L528 106.8 L524 105.7 L520 108.0 L516 107.0 L512 107.6 L508 106.7 L504 104.0 L500 103.5 L496 100.1 L492 98.9 L488 97.9 L484 98.8 L480 96.3 L476 99.6 L472 99.4 L468 101.5 L464 101.4 L460 101.4 L456 103.0 L452 104.4 L448 108.9 L444 106.1 L440 112.9 L436 106.6 L432 112.2 L428 108.4 L424 108.6 L420 110.7 L416 114.3 L412 116.0 L408 115.4 L404 118.2 L400 112.7 L396 114.7 L392 110.1 L388 112.2 L384 110.5 L380 116.9 L376 112.6 L372 116.0 L368 112.6 L364 110.8 L360 108.4 L356 105.9 L352 107.6 L348 105.1 L344 108.6 L340 102.0 L336 105.6 L332 100.7 L328 100.4 L324 97.8 L320 97.0 L316 99.0 L312 100.8 L308 103.8 L304 103.1 L300 107.1 L296 103.9 L292 106.6 L288 105.6 L284 109.8 L280 109.7 L276 115.5 L272 114.7 L268 116.5 L264 116.5 L260 113.6 L256 112.6 L252 112.6 L248 118.6 L244 112.6 L240 123.5 L236 115.1 L232 121.5 L228 115.5 L224 114.6 L220 112.1 L216 114.0 L212 116.8 L208 113.8 L204 118.3 L200 109.9 L196 113.9 L192 106.8 L188 106.3 L184 105.0 L180 106.6 L176 104.8 L172 104.6 L168 102.9 L164 100.1 L160 98.7 L156 98.7 L152 100.0 L148 101.2 L144 106.6 L140 104.7 L136 111.7 L132 109.2 L128 112.5 L124 111.0 L120 110.0 L116 112.5 L112 114.1 L108 120.7 L104 115.1 L100 124.9 L96 114.3 L92 121.7 L88 115.7 L84 115.8 L80 117.9 L76 122.1 L72 123.4 L68 122.0 L64 124.5 L60 117.1 L56 118.5 L52 112.9 L48 115.0 L44 112.2 L40 118.5 L36 113.0 L32 115.8 L28 111.5 L24 109.1 L20 106.2 L16 99.9 L12 99.0 L8 96.0 L4 94.6 L0 91.5Z" fill="#9b6cf0" fill-opacity="0.85"/>
+  <rect x="0" y="52" width="24" height="80" fill="#000" fill-opacity="0.6"/>
+  <rect x="936" y="52" width="24" height="80" fill="#000" fill-opacity="0.6"/>
+  <rect x="24" y="52" width="2" height="80" fill="#46c46a"/>
+  <text x="28" y="61" font-size="9" fill="#46c46a" font-weight="bold">S</text>
+  <rect x="934" y="52" width="2" height="80" fill="#e5484d"/>
+  <text x="930" y="61" font-size="9" fill="#e5484d" text-anchor="end" font-weight="bold">E</text>
+  <rect x="304.5" y="51.5" width="114" height="81" fill="none" stroke="#f2f2f2"/>
+  <rect x="356" y="52" width="2" height="80" fill="#f2f2f2"/>
+  <text x="32" y="128" font-size="9" fill="#d0d0d0">VOX  take 3.wav  4 bars</text>
+  </g>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="154" fill="#d0d0d0" text-anchor="middle">Clip</text>
+  <rect x="244.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="154" fill="#d0d0d0" text-anchor="middle">X-Screen</text>
+  <rect x="604.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="154" fill="#d0d0d0" text-anchor="middle">Y knob</text>
+  </g>
+</svg>
