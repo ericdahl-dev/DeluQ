@@ -8,15 +8,42 @@ cd "$(dirname "$0")" || exit 1
 failed=0
 T=$(mktemp -d)
 mkdir -p "$T/bin"
+# The stand-in ssh: -n reads no input. A command for the board is logged; one that asks systemctl runs, with the
+# stand-in systemctl and sudo below; suites-run.sh's free-space question gets 1000 MB; the run itself (it takes the
+# board's lock) exits with $T/run-rc's status, or with $T/hang there, waits to be interrupted.
 cat > "$T/bin/ssh" <<EOF
 #!/bin/sh
-cat > /dev/null
-case "\$1" in arduino@*) shift; echo "\$*" >> "$T/board.log" ;; esac
+n=0; [ "\$1" = -n ] && { n=1; shift; }
+[ \$n = 1 ] || cat > /dev/null
+case "\$1" in arduino@*) ;; *) exit 0 ;; esac
+shift
+echo "\$*" >> "$T/board.log"
+case "\$*" in
+*systemctl*) PATH=$T/sys:\$PATH sh -c "\$*" ;;
+*'df -Pm'*) echo 1000 ;;
+*board.lock*)
+	[ -e "$T/hang" ] && { touch "$T/running"; sleep 30; }
+	exit \$(cat "$T/run-rc" 2>/dev/null || echo 0) ;;
+esac
 exit 0
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/scp"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/tar"
-chmod +x "$T/bin/ssh" "$T/bin/scp" "$T/bin/tar"
+# The board's systemctl and sudo, for deluq-engine.service: its state in $T/engine (none: not installed), each call
+# logged as SYSTEMCTL <args>.
+mkdir -p "$T/sys"
+cat > "$T/sys/systemctl" <<EOF
+#!/bin/sh
+echo "SYSTEMCTL \$*" >> "$T/board.log"
+s=\$(cat "$T/engine" 2>/dev/null || echo inactive)
+case "\$1" in
+is-active) echo "\$s"; [ "\$s" = active ] ;;
+stop) [ -e "$T/engine" ] && echo inactive > "$T/engine" ;;
+start) [ -e "$T/engine" ] && echo active > "$T/engine" ;;
+esac
+EOF
+printf '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n' > "$T/sys/sudo"
+chmod +x "$T/bin/ssh" "$T/bin/scp" "$T/bin/tar" "$T/sys/systemctl" "$T/sys/sudo"
 
 # expect <case> <script and args> <docker: 0|1> <patterns the board's commands must hold...>
 expect() {
@@ -67,5 +94,60 @@ board_says() {
 }
 board_says kiosk-desktop "hdmi-kiosk.sh desktop" 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now'
 board_says kiosk-only "hdmi-kiosk.sh kiosk-only" 'mv -f [^;]*HeadlessTests[^;]*card\.img' 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now'
+
+# p4g1abf1: deluq-engine.service (ADR 0008) holds the board's lock 300 s at a time. Each run script stops it, only if
+# it is active (or between two runs, activating), before it takes the board, and starts it again when it is done: after
+# a pass, a failure or a Ctrl-C. Not active or not installed, nothing changes.
+# pause <case> <engine: active|activating|inactive|none> <run: an exit status, or int for Ctrl-C> <script and args>
+pause() {
+	c=$1; e=$2; how=$3; cmd=$4
+	rm -f "$T/board.log" "$T/engine" "$T/hang" "$T/running" "$T/run-rc"
+	[ "$e" = none ] || echo "$e" > "$T/engine"
+	if [ "$how" = int ]; then
+		touch "$T/hang"
+		# Ctrl-C: SIGINT to the script's whole process group, as the terminal sends it. setsid gives it a group of its
+		# own; env puts SIGINT back to its default, which a shell ignores in a background job.
+		PATH=$T/bin:$PATH DELUGE_DOCKER=0 HOST_AUDIO_TAP= setsid env --default-signal=INT sh $cmd < /dev/null > "$T/out.txt" 2>&1 &
+		pid=$!
+		i=0; while [ ! -e "$T/running" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+		kill -INT -$pid 2>/dev/null
+		wait $pid; rc=$?
+	else
+		echo "$how" > "$T/run-rc"
+		PATH=$T/bin:$PATH DELUGE_DOCKER=0 HOST_AUDIO_TAP= sh $cmd < /dev/null > "$T/out.txt" 2>&1; rc=$?
+	fi
+	bad=""
+	# Line numbers in the board's log: the stop, the run (the first command that takes the lock), the start.
+	set -- $(awk '/^SYSTEMCTL stop deluq-engine/ && !s { s = NR } /board\.lock/ && !r { r = NR }
+		/^SYSTEMCTL start deluq-engine/ { t = NR } END { print s + 0, r + 0, t + 0 }' "$T/board.log" 2>/dev/null)
+	stop=${1:-0}; run=${2:-0}; start=${3:-0}
+	[ "$run" -gt 0 ] || bad="$bad; nothing run under the board's lock ($(tail -2 "$T/out.txt" | tr '\n' ' '))"
+	case $e in
+	active|activating)
+		[ "$stop" -gt 0 ] && [ "$stop" -lt "$run" ] || bad="$bad; deluq-engine not stopped before the run"
+		[ "$start" -gt "$run" ] || bad="$bad; deluq-engine not started again after the run"
+		[ "$(cat "$T/engine" 2>/dev/null)" = active ] || bad="$bad; deluq-engine left $(cat "$T/engine" 2>/dev/null)"
+		;;
+	*)
+		[ "$stop$start" = 00 ] || bad="$bad; deluq-engine stopped or started (stop at $stop, start at $start)"
+		;;
+	esac
+	case $how in
+	0) [ $rc = 0 ] || bad="$bad; exit $rc, not 0" ;;
+	*) [ $rc != 0 ] || bad="$bad; exit 0 after a failed or interrupted run" ;;
+	esac
+	if [ -z "$bad" ]; then echo "PASS $c"; else echo "FAIL $c: ${bad#; }"; failed=1; fi
+}
+pause pause-headless "active" 0 "headless-run.sh -sg HeadlessPlayback"
+pause pause-suites "active" 0 "suites-run.sh"
+pause pause-engine "active" 0 "engine-run.sh 5"
+pause pause-spike "active" 0 "spike-run.sh -O2 1 8"
+pause pause-between-runs "activating" 0 "headless-run.sh -sg HeadlessPlayback"
+pause pause-failed-run "active" 1 "headless-run.sh -sg HeadlessPlayback"
+pause pause-failed-suites "active" 1 "suites-run.sh"
+pause pause-ctrl-c "active" int "headless-run.sh -sg HeadlessPlayback"
+pause pause-ctrl-c-suites "active" int "suites-run.sh"
+pause no-pause-inactive "inactive" 0 "headless-run.sh -sg HeadlessPlayback"
+pause no-pause-not-installed "none" 0 "suites-run.sh"
 rm -rf "$T"
 exit $failed

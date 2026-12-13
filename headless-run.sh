@@ -11,6 +11,7 @@
 #   natively only)
 set -e
 cd "$(dirname "$0")"
+. ./board-pause.sh
 ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
 cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::'
 # The board is shared: the copy and the run take its lock, ~/deluge-run/.board.lock, waiting for whoever has
@@ -29,6 +30,8 @@ else
 	RUN="ulimit -c 0 && r=\$(ulimit -r) && { [ \"\$r\" = unlimited ] || [ \"\$r\" -ge 80 ] || { echo \"no rtprio: limits.d not applied\" >&2; exit 1; }; } &&
 		env HOME=/tmp HEADLESS_CARD=\$HOME/deluge-run/card.img $H timeout -s KILL ${HEADLESS_TIMEOUT:-150} ./HeadlessTests"
 fi
+# deluq-engine.service, if active, steps aside until this ends (board-pause.sh).
+board_pause
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
 ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
 	$RUN -v $* > ~/deluge-run/headless-out.txt 2>&1
