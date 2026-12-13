@@ -350,6 +350,8 @@ new() {
 	body "$(git write-tree --missing-ok)" "$after" >> "$T/new" || { echo "no edits beyond the series" >&2; exit 1; }
 	mkdir -p $P
 	cp "$T/new" "$P/$2.patch"
+	# On a line of its own, even if the series' last line lacks its newline.
+	[ ! -s $P/series ] || [ -z "$(tail -c 1 $P/series)" ] || echo >> $P/series
 	echo "$2.patch" >> $P/series
 }
 

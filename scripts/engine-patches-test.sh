@@ -338,4 +338,15 @@ ep check "$T/up"
 check new-records-edits-as-last-patch '[ $made = 0 ] && [ "$(sed -n "\$p" "$T/here/deluge/patches/series")" = 0002-add-header.patch ] &&
 	grep -qx "+#define ADDED 1 // DeluQ patch 0002: an added file" "$pf" && ! grep -q "a.cpp" "$pf" && [ $unfilled = 1 ] && [ $rc = 0 ]'
 
+# new: a series whose last line lacks its newline still gets the new patch on a line of its own.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+printf '0001-change-a.patch' > "$T/here/deluge/patches/series"
+here_commit
+put "$T/here/deluge/src/added.h" "#define ADDED 1 // DeluQ patch 0002: an added file"
+ep new "$T/up" 0002-add-header
+check new-after-series-without-final-newline '[ $rc = 0 ] && [ "$(cat "$T/here/deluge/patches/series")" = "0001-change-a.patch
+0002-add-header.patch" ]'
+
 exit $failed
