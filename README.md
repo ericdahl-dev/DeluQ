@@ -81,8 +81,8 @@ This is a build check. The board suites are the test of the port.
 
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
-(layers cached), adds ccache, the card image's tools and the armhf C++ runtime on top in CI (`cross/` stays as the
-devvm builds it), and runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the five suites
+(layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
+runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the five suites
 cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM; each step's results go to the job summary.

@@ -2,7 +2,8 @@
 # Checks pc-suites.sh with stand-ins for cmake, ninja, ccache, mkfs.fat and mcopy on PATH (nothing is built; the ninja
 # stand-in writes stand-in suites that log how they were run):
 # - the compiler cache: with CCACHE_DIR set, CMake gets ccache as its C and C++ compiler launcher, the counters are
-#   zeroed first, and the summary gets a hit-rate line; with it unset, none of that.
+#   zeroed first, and the summary gets a hit-rate line; with it unset, none of that. A run that compiled nothing (the
+#   qemu step, say, where everything is already built) gets no hit-rate line, not "0 of 0".
 # - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file and -O2 (as suites-run.sh builds for
 #   the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
 #   RUN=0 nothing runs. Needs only sh.
@@ -13,7 +14,8 @@ failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
-# Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4; mkfs.fat and mcopy do nothing.
+# Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4 (or $T/ccache.stats, if
+# there); mkfs.fat and mcopy do nothing.
 printf '#!/bin/sh\necho "$*" >> "%s/cmake.args"\n' "$T" > "$T/bin/cmake"
 # ninja -C <build> ...: writes each suite as a stand-in that logs its name, RENDER_VOICES and arguments, and passes.
 cat > "$T/bin/ninja" << EOF
@@ -31,7 +33,10 @@ printf '#!/bin/sh\nexit 0\n' > "$T/bin/mcopy"
 cat > "$T/bin/ccache" << EOF
 #!/bin/sh
 echo "\$*" >> "$T/ccache.args"
-[ "\$1" = --print-stats ] && printf 'direct_cache_hit\t2\npreprocessed_cache_hit\t1\ncache_miss\t1\n'
+if [ "\$1" = --print-stats ]; then
+	if [ -f "$T/ccache.stats" ]; then cat "$T/ccache.stats"
+	else printf 'direct_cache_hit\t2\npreprocessed_cache_hit\t1\ncache_miss\t1\n'; fi
+fi
 exit 0
 EOF
 chmod +x "$T/bin/"*
@@ -56,6 +61,12 @@ check cache-c-launcher 'grep -q -- "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "$T/cmak
 check cache-cxx-launcher 'grep -q -- "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache" "$T/cmake.args"'
 check cache-zeroed-first '[ "$(head -1 "$T/ccache.args")" = -z ]'
 check cache-hit-rate-in-summary 'grep -q "^- ccache: 3 of 4 compiles from the cache (75%)" "$T/cached/summary.md"'
+
+# Nothing compiled (everything already built): no "0 of 0" line.
+printf 'direct_cache_hit\t0\npreprocessed_cache_hit\t0\ncache_miss\t0\n' > "$T/ccache.stats"
+CCACHE_DIR=$T/cache pc cached-nothing-compiled
+rm -f "$T/ccache.stats"
+check cache-nothing-compiled-no-summary-line '! grep -q ccache "$T/cached-nothing-compiled/summary.md"'
 
 unset CCACHE_DIR
 pc pc
