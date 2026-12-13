@@ -55,5 +55,35 @@ board remove
 grep -q 'Name=mine' "$T/$LOCKER" 2>/dev/null || bad="$bad; remove removed the user's light-locker.desktop"
 check users-own-file-kept "$bad"
 
+# Compositing: the session turns xfwm4's off, noting once what it was; remove puts that back. Stand-ins on PATH: xset
+# (nothing), xfconf-query (keeps the setting in a file, logs each call) and the kiosk (exits at once).
+mkdir -p "$T/bin"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/xset"
+printf '#!/bin/sh\necho "$*" >> "%s/xfconf.log"\ncase "$*" in *" -s "*) echo "${*##* -s }" > "%s/xfconf.value" ;; *) cat "%s/xfconf.value" ;; esac\n' \
+	"$T" "$T" "$T" > "$T/bin/xfconf-query"
+chmod +x "$T/bin/xset" "$T/bin/xfconf-query"
+echo true > "$T/xfconf.value"
+rm -f "$T/xfconf.log"
+board install
+printf '#!/bin/sh\nexit 0\n' > "$T/home/deluq-kiosk/HdmiKiosk"
+chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
+session() { (cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home sh ./kiosk-session.sh) > /dev/null 2>&1; }
+session
+bad=""
+grep -qx 'false' "$T/xfconf.value" || bad="$bad; compositing not turned off"
+grep -q -- '-c xfwm4 -p /general/use_compositing -s false' "$T/xfconf.log" 2>/dev/null || bad="$bad; not xfwm4's use_compositing"
+session # a second session: compositing is already off, and what it was before the kiosk stays noted as on
+PATH=$T/bin:$PATH board remove
+grep -qx 'true' "$T/xfconf.value" || bad="$bad; remove didn't turn compositing back on ($(cat "$T/xfconf.value"))"
+[ -z "$(find "$T/home/deluq-kiosk" -name 'compositing*')" ] || bad="$bad; remove left the noted setting"
+check compositing-off-and-back "$bad"
+
+# A board where compositing was already off before the kiosk: remove leaves it off.
+echo false > "$T/xfconf.value"
+board install
+session
+PATH=$T/bin:$PATH board remove
+check compositing-left-as-it-was "$(grep -qx 'false' "$T/xfconf.value" || echo "; remove turned compositing on")"
+
 rm -rf "$T"
 exit $failed

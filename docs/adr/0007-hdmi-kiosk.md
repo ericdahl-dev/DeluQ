@@ -38,8 +38,9 @@ no waiting. Nothing the kiosk does can block either thread: the publisher runs o
 **The board's configuration is scripted and reversible** (`hdmi-kiosk.sh install|remove|status`, board side
 `hdmi-kiosk-board.sh`): a lightdm drop-in for autologin and `X -s 0 -dpms`, an autostart entry that turns blanking off
 and runs the kiosk (restarting it if it fails), and per-user autostart overrides that keep light-locker and the Arduino
-App Lab window (which opened over the kiosk and took the keyboard) from starting. Every file it writes carries a marker;
-remove deletes only those.
+App Lab window (which opened over the kiosk and took the keyboard) from starting. The session also turns xfwm4's
+compositing off (Eric, 2026-12-12: it cost a quarter of a core at 30 fps, copying the fullscreen kiosk again), noting
+what it was so remove can put it back. Every file it writes carries a marker; remove deletes only those.
 
 ## Consequences
 

@@ -39,8 +39,8 @@ The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirr
 with a status line: the engine's and the board's CPU, underruns, output level, and the window's redraw rate.
 
 - `./hdmi-kiosk.sh install` cross-builds `HdmiKiosk`, copies it to the board's `~/deluq-kiosk` and sets the board up:
-  lightdm autologin with X's screen saver and DPMS off, the kiosk started with the Xfce session, light-locker and the
-  Arduino App Lab window kept from starting (`hdmi-kiosk-board.sh`; checked by `hdmi-kiosk-board-test.sh`). Idempotent;
+  lightdm autologin with X's screen saver and DPMS off, the kiosk started with the Xfce session (which turns xfwm4's
+  compositing off; remove puts it back), light-locker and the Arduino App Lab window kept from starting (`hdmi-kiosk-board.sh`; checked by `hdmi-kiosk-board-test.sh`). Idempotent;
   takes effect at the next boot. `./hdmi-kiosk.sh remove` undoes it; `./hdmi-kiosk.sh status` shows it.
 - The engine publishes frames only when asked: `HEADLESS_HDMI_MIRROR=1 ./headless-run.sh -sg HeadlessPlayback`.
   Otherwise the kiosk says ENGINE NOT RUNNING. It never takes the board's lock, so the suites run as before.

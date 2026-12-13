@@ -6,9 +6,10 @@
 #            session turns blanking off again and starts the kiosk (deluq-hdmi-kiosk.desktop, kiosk-session.sh);
 #            light-locker, which locks the session when the screen saver starts, and the Arduino App Lab window, which
 #            opens over the kiosk and takes the keyboard, are kept from starting with this user's session (App Lab
-#            still starts from the menu).
+#            still starts from the menu). The session also turns xfwm4's compositing off, noting what it was.
 #            Takes effect at the next boot (or sudo systemctl restart lightdm, which ends the desktop session).
-#   remove   takes away exactly the files install wrote (each carries the marker line below), nothing else. The
+#   remove   puts xfwm4's compositing back as it was, and takes away exactly the files install and the session wrote
+#            (each carries the marker line below), nothing else. The
 #            kiosk executable and its log stay in ~/deluq-kiosk; hdmi-kiosk.sh remove says how to delete them.
 #   status   what is installed and running.
 # Idempotent: install again rewrites the same files. A file install would write that it didn't write (e.g. the user's
@@ -26,6 +27,7 @@ LOCKER=$AUTOSTART/light-locker.desktop
 APPLAB=$AUTOSTART/ArduinoAppLab.desktop
 DIR=$HOME/deluq-kiosk
 SESSION=$DIR/kiosk-session.sh
+NOTED=$DIR/compositing-before # xfwm4's compositing before the kiosk, noted by kiosk-session.sh
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
 
@@ -57,12 +59,20 @@ install)
 	# Written by DeluQ's hdmi-kiosk-board.sh install; hdmi-kiosk-board.sh remove deletes it.
 	# The desktop session's side of the HDMI kiosk: blanking off (Xorg is started with it off; this covers a session
 	# started some other way), then the kiosk, started again if it fails. Escape or Q in the kiosk ends it for this
-	# session, leaving the desktop.
+	# session, leaving the desktop. xfwm4's compositor only copies the fullscreen kiosk again (a quarter of a core at
+	# 30 fps), so it is off while the kiosk is installed: what it was before is noted once, in compositing-before, for
+	# hdmi-kiosk-board.sh remove to put back.
 	xset s off
 	xset s noblank
 	xset -dpms
 	cd "$(dirname "$0")"
 	: > kiosk.log
+	if [ ! -f compositing-before ]; then
+		before=$(xfconf-query -c xfwm4 -p /general/use_compositing 2>> kiosk.log) &&
+			printf '%s\n%s\n' "$before" "# Written by DeluQ's hdmi-kiosk-board.sh install; hdmi-kiosk-board.sh remove deletes it." \
+				> compositing-before
+	fi
+	xfconf-query -c xfwm4 -p /general/use_compositing -s false >> kiosk.log 2>&1
 	until ./HdmiKiosk >> kiosk.log 2>&1; do
 		sleep 2
 	done
@@ -94,6 +104,19 @@ install)
 	DESKTOP
 	;;
 remove)
+	# xfwm4's compositing back as it was before the kiosk, through the desktop session's bus (systemd's user bus).
+	if ours "$NOTED"; then
+		before=$(head -n 1 "$NOTED")
+		case "$before" in true|false) ;; *) before=true ;; esac
+		if DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
+			xfconf-query -c xfwm4 -p /general/use_compositing -s "$before"; then
+			rm -f "$NOTED"
+			echo "set xfwm4's compositing back to $before"
+		else
+			echo "couldn't set xfwm4's compositing back: in the desktop, run" \
+				"xfconf-query -c xfwm4 -p /general/use_compositing -s $before; then rm $NOTED"
+		fi
+	fi
 	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION"; do
 		if ours "$f"; then
 			case "$f" in "$LIGHTDM") $SUDO rm -f "$f" ;; *) rm -f "$f" ;; esac
@@ -108,6 +131,8 @@ status)
 		if ours "$f"; then echo "installed: $f"; elif [ -e "$f" ]; then echo "not ours:  $f"; else echo "absent:    $f"; fi
 	done
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
+	echo "xfwm4 compositing: $(DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
+		xfconf-query -c xfwm4 -p /general/use_compositing 2>&1)"
 	# What lightdm will use, after every drop-in and lightdm.conf (a key there would override ours).
 	/usr/sbin/lightdm --show-config 2>&1 | grep -E 'autologin-user=|xserver-command=' || true
 	DISPLAY=:0 xset q 2>/dev/null | grep -E 'timeout:|DPMS|Monitor is' || echo "can't read X's blanking settings on :0"
