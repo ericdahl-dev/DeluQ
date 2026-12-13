@@ -434,11 +434,14 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const auto shown = withDisplay ? surfaceRunner.stop() : surface::Runner::Stats{};
 	if (withPush2) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
-		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\n",
+		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\nsurface pump: %llu pumps (%.1f per s), "
+		       "worst gap between pumps %.1f ms\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
 		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped,
-		       (unsigned long long)shown.picBytesLost);
+		       (unsigned long long)shown.picBytesLost,
+		       (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
+		       shown.worstPumpGapSeconds * 1e3);
 	}
 	if (withMirror) {
 		printf("\nhdmi mirror: shared memory %s; %llu OLED frames from the firmware; the kiosk drew %u pictures in %.1f s "

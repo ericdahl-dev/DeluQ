@@ -11,10 +11,12 @@
 // or not the Push 2 is there.
 #pragma once
 #include "hdmi_shared.h"
+#include "push2_display.h"
 #include <atomic>
 #include <functional>
 #include <future>
 #include <cstdint>
+#include <memory>
 #include <thread>
 
 namespace surface {
@@ -31,6 +33,9 @@ public:
 		bool hdmiMirror = false;
 		/// The engine's levels for the mirror's status line, asked for on the runner's thread (none: zeros).
 		std::function<hdmi::EngineLevels()> levels;
+		/// Opens the Push 2's display, on the runner's thread; null if it isn't there (none: the Push 2's own, over
+		/// libusb, Push2UsbDisplay::open()). The tests give a display of their own.
+		std::function<std::unique_ptr<DisplaySink>()> openPush2Display;
 	};
 
 	/// What the run did, when it stopped.
@@ -41,6 +46,10 @@ public:
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped (quut810b)
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
+		uint64_t pumps = 0;          ///< Times the link was pumped
+		/// The longest time from one pump's start to the next's: how long a Push 2 press could wait, at worst, to be
+		/// played to the firmware, and the firmware's PIC bytes to be drained.
+		double worstPumpGapSeconds = 0;
 		double seconds = 0;          ///< From the display opening to the stop
 		bool mirrorOpen = false;     ///< Whether the HDMI mirror's shared memory was open
 		uint32_t kioskDraws = 0;     ///< Pictures the kiosk drew meanwhile (0 if no kiosk ran)

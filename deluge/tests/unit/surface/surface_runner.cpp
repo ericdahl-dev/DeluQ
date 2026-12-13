@@ -4,6 +4,7 @@
 #include "push2_display.h"
 #include "push2_usb.h"
 #include "surface_link.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -76,7 +77,10 @@ Runner::Stats Runner::stop() {
 
 void Runner::run(Options options) {
 	makeThisThreadOrdinary();
-	auto display = options.push2Display ? Push2UsbDisplay::open() : nullptr;
+	std::unique_ptr<DisplaySink> display;
+	if (options.push2Display) {
+		display = options.openPush2Display ? options.openPush2Display() : Push2UsbDisplay::open();
+	}
 	auto mirror = options.hdmiMirror ? hdmi::MappedMirror::create() : nullptr;
 	if (!display && !mirror) {
 		plugged_.set_value();
@@ -103,7 +107,14 @@ void Runner::run(Options options) {
 		DisplayOnlyIo io(displays);
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		plugged_.set_value(); // start() returns
+		double lastPump = 0;
 		while (!stopping_) {
+			double const pumpAt = nowSeconds();
+			if (stats_.pumps > 0) {
+				stats_.worstPumpGapSeconds = std::max(stats_.worstPumpGapSeconds, pumpAt - lastPump);
+			}
+			lastPump = pumpAt;
+			stats_.pumps++;
 			link.pump();
 			displays.tick(nowSeconds());
 			std::this_thread::sleep_for(kPumpEvery);
