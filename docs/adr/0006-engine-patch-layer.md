@@ -311,6 +311,12 @@ The mechanism follows this ADR, with these differences in detail:
   a conflicted file; `refresh <clone>` after resolving rewrites it, reversing it out of the tree three-way from the
   blobs of the series replayed on the last sync's base (the newest earlier `UPSTREAM` in the harness's history that it
   replays on).
+- "Already upstream" is found three ways: the patch reverses cleanly; it reverses cleanly with its markers taken out
+  (added lines that are only a `DeluQ patch NNNN` comment dropped, a trailing one cut off), which is how upstream
+  holds a generic patch merged in its own style; or it merges three-way to no change.
+- A patch that doesn't replay on its own base (a conflict committed unresolved at the last sync) is skipped and named
+  `conflict: deluge/patches/NNNN-... (unresolved from the last sync)`; a three-way apply that fails without leaving a
+  conflicted file is named `conflict: deluge/patches/NNNN-... (does not apply: <reason>)`. Both exit 1.
 - A hunk of a file the patch deletes outright needs no marker: there is nowhere to keep one.
 - A header field may continue on indented lines; `check` requires each field's first line to have a value.
 - Open question 5: the trivial patch's test is in HeadlessTests (`EnginePatches`), not SurfaceTests. SurfaceTests

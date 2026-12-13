@@ -98,6 +98,16 @@ marked() {
 	END { done_hunk(); exit bad }' "$1"
 }
 
+# unmarked <patch> <NNNN>: the patch as upstream would hold it, merged without its markers: added lines that are only a
+# "DeluQ patch NNNN" comment dropped, and such a comment trailing an added line cut off. Hunk line counts go stale, so
+# it is applied with --recount.
+unmarked() {
+	awk -v re="[[:space:]]*(//|#|/[*])[[:space:]]*DeluQ patch $2([^0-9].*)?\$" '
+	/^diff --git / { head = 1 } /^@@ / { head = 0 }
+	!head && /^\+/ { line = substr($0, 2); if (line ~ ("^" re)) next; sub(re, "", line); print "+" line; next }
+	{ print }' "$1"
+}
+
 # header <patch>: the patch's description, everything before its first diff.
 header() { sed '/^diff --git /,$d' "$1"; }
 
@@ -188,6 +198,7 @@ apply_series() {
 		fi
 		if git apply --index "$P/$p" 2> /dev/null; then state=clean
 		elif git apply -R --check "$P/$p" 2> /dev/null; then state=empty
+		elif unmarked "$P/$p" "$n" > "$T/unmarked" && git apply -R --check --recount "$T/unmarked" 2> /dev/null; then state=empty
 		elif git apply --3way "$P/$p" > "$T/3way" 2>&1; then state=clean
 		else state=conflict; fi
 		after=$(git write-tree --missing-ok 2> /dev/null || :)

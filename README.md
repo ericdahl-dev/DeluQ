@@ -90,7 +90,8 @@ with no pull request (below). If it has:
      - conflicted: markers stay in the file, and `conflict: deluge/src/<file> (patch NNNN)` is printed;
      - not applied, because a file it changes was deleted or renamed upstream: the tree stays as upstream has it, and
        `conflict: deluge/patches/NNNN-<name>.patch (not applied: <file> deleted upstream)` is printed;
-     - already upstream (it reverses cleanly, or merges to no change):
+     - already upstream (it reverses cleanly, also with its markers taken out, as upstream would merge a generic
+       patch, or merges to no change):
        `conflict: deluge/patches/NNNN-<name>.patch (already upstream: remove it from the series)` is printed.
 
      The sync never removes a patch from `series` or deletes a patch file: only a person does, by pull request.
