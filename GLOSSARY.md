@@ -168,9 +168,19 @@ _Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
-memory (each when asked), plugs the link into the PIC link if either opened, and pumps it every 5 ms, ticking the
-display seam; the display writer runs on a display thread of its own. A missing Push 2 is one log line.
+memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
+ticking the display seam; the display writer runs on a display thread of its own. With the MIDI port open, each pump
+first reads the Push MIDI port and plays what came on the link. A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
+
+**Push MIDI port**
+The Push 2's User Port, the rawmidi port the surface runner talks MIDI on (`surface::MidiPort`, `midi_port.h`; the
+real one opened by name, `openPush2UserPort()`, `push2_rawmidi.h`), non-blocking both ways. The runner first puts the
+Push 2 in User mode (Push 2 doc, Set MIDI Mode), so its pads, buttons and encoders come out on this port only. What
+arrives is parsed by the **MIDI in parser** (`surface::MidiInParser`, `midi_in.h`): raw bytes, split anywhere, into
+three-byte messages and whole sysex messages. Env: `HEADLESS_PUSH2_MIDI=0` turns it off, `HEADLESS_PUSH2_LOG=1` prints
+each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order.
+_Avoid_: MIDI thread (it has none: the runner's thread reads it), Live Port (the Push 2's other port, unused).
 
 **Half-grid paging**
 How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that

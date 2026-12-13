@@ -42,3 +42,9 @@ inline bool envFlagOr(char const* name, bool otherwise) {
 inline bool hdmiMirrorWanted() {
 	return envFlagOr("HEADLESS_HDMI_MIRROR", true);
 }
+
+// Whether the Push 2 talks MIDI with the surface: when it is the surface (HEADLESS_PUSH2_DISPLAY=1), unless
+// HEADLESS_PUSH2_MIDI=0 (quut810b).
+inline bool push2MidiWanted() {
+	return envFlag("HEADLESS_PUSH2_DISPLAY") && envFlagOr("HEADLESS_PUSH2_MIDI", true);
+}

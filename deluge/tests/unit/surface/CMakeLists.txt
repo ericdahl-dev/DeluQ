@@ -1,6 +1,6 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
-  display_out_tests.cpp display_thread_tests.cpp hdmi_shared_tests.cpp surface_core.cpp surface_mapping.cpp
+  display_out_tests.cpp display_thread_tests.cpp hdmi_shared_tests.cpp midi_in_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp display_thread.cpp hdmi_shared.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
@@ -14,7 +14,7 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # The surface adapter: the core and the front panel over the PIC's plug in the serial ports module
 # (../firmware/serial_ports.h) and the encoders' pins (host_encoder_pins.h), for the executables that run the firmware,
 # which link both (the common host library).
-add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp surface_mapping.cpp push2_display.cpp
+add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp push2_display.cpp
   display_out.cpp display_thread.cpp hdmi_mirror.cpp hdmi_shared.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp)
 target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # display_thread.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
@@ -24,8 +24,9 @@ set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIR
 # not linked: building needs neither libusb nor its header, and only showing the display needs libusb-1.0-0:armhf on
 # the board.
 # Checked on the hardware; only HeadlessTests links it.
-add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp)
-target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS})
+add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp push2_rawmidi.cpp)
+# The Push 2's MIDI over ALSA rawmidi (push2_rawmidi.cpp): linked by name, as the host layer links ALSA.
+target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} asound)
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The HDMI kiosk (hdmi_kiosk.cpp): its own executable, a fullscreen X11 window showing the frames the HDMI mirror
 # publishes. Built where Xlib's header is (the cross image has libx11-dev:armhf; linked by name, as ALSA is, from the

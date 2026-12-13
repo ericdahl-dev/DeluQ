@@ -418,6 +418,17 @@ TEST(HeadlessEnv, TheHeadlessSessionPublishesToTheHdmiKioskUnlessTurnedOff) {
 	withEnv("HEADLESS_HDMI_MIRROR", "0", [] { CHECK_FALSE(hdmiMirrorWanted()); });
 }
 
+// The Push 2 as the surface (HEADLESS_PUSH2_DISPLAY=1) talks MIDI too (quut810b), unless HEADLESS_PUSH2_MIDI=0.
+TEST(HeadlessEnv, ThePush2TalksMidiWhenItIsTheSurfaceUnlessTurnedOff) {
+	withEnv("HEADLESS_PUSH2_DISPLAY", "1", [] {
+		withEnv("HEADLESS_PUSH2_MIDI", nullptr, [] { CHECK(push2MidiWanted()); });
+		withEnv("HEADLESS_PUSH2_MIDI", "0", [] { CHECK_FALSE(push2MidiWanted()); });
+	});
+	withEnv("HEADLESS_PUSH2_DISPLAY", nullptr, [] {
+		withEnv("HEADLESS_PUSH2_MIDI", nullptr, [] { CHECK_FALSE(push2MidiWanted()); });
+	});
+}
+
 // The card's song SONGS/HEADLESS.XML (made from the firmware's own blank song, saved) is at 100 BPM, with two clips.
 // The firmware loads it as it does a song chosen in its load-song UI, which, as on the Deluge, opens on the card's song
 // nearest the name asked for.
@@ -451,9 +462,14 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	// before the song loads, so the frames its loading draws reach it. HEADLESS_PUSH2_REFRESH_FPS sends the last frame
 	// again at that rate, to load the USB as a busy display would (default: once a second, to keep the image up).
 	// The same frames, and the card's levels, go to the HDMI kiosk's shared memory (hdmi_shm.h), unless
-	// HEADLESS_HDMI_MIRROR=0.
+	// HEADLESS_HDMI_MIRROR=0. With the Push 2 as the surface it talks MIDI too (its User Port: pads, buttons and encoders
+	// in, pad colors and LEDs out), unless HEADLESS_PUSH2_MIDI=0; HEADLESS_PUSH2_LOG=1 prints each message from it.
+	// Boot guard (docs/push2-ux-spec.md 2.8): bootOnce() above has run start-up's PIC read loop, the one that
+	// factory-resets on RESET_SETTINGS (byte 175, the select encoder's press: the Push 2's Master button), to its end
+	// before the runner plugs the link into the PIC: no Push 2 press can reach that loop here.
 	surface::Runner surfaceRunner;
 	const bool withPush2 = envFlag("HEADLESS_PUSH2_DISPLAY");
+	const bool withMidi = push2MidiWanted();
 	const bool withMirror = hdmiMirrorWanted();
 	const bool withDisplay = withPush2 || withMirror;
 	if (withDisplay) {
@@ -466,7 +482,9 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 			                     return surface::hdmi::EngineLevels{.underruns = levels.underruns,
 			                                                        .outputPeak = levels.peak,
 			                                                        .audioSeconds = host_main::audioRoutineSeconds()};
-		                     }});
+		                     },
+		                     .push2Midi = withMidi,
+		                     .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")});
 	}
 	loadHeadlessSong();
 	CHECK(host_audio::start(device));
@@ -483,11 +501,16 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	if (withPush2) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
 		       "firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, %llu PIC bytes "
-		       "lost\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
+		       "lost\npush 2 midi: %s; in %llu messages, %llu sysex (%llu sysex dropped); out %llu messages, %llu sysex, "
+		       "%llu dropped (queue full), %llu unsent at the stop\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
 		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.framesReplaced,
 		       (unsigned long long)shown.midiDropped, (unsigned long long)shown.picBytesLost,
+		       !withMidi ? "off" : shown.midiFound ? "User Port open" : "NOT found", (unsigned long long)shown.midiIn,
+		       (unsigned long long)shown.sysexIn, (unsigned long long)shown.midiInDropped,
+		       (unsigned long long)shown.midiOut, (unsigned long long)shown.sysexOut,
+		       (unsigned long long)shown.midiOutDropped, (unsigned long long)shown.midiOutUnsent,
 		       (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
 		       shown.worstPumpGapSeconds * 1e3);
 	}
