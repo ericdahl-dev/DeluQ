@@ -9,7 +9,7 @@
 #include "host_audio.h"
 #include "host_time.h"
 #include "host_encoder_pins.h"
-#include "surface_core.h"
+#include "surface_link.h"
 #include "surface_runner.h"
 #include "hid/encoders.h"
 #include "hid/encoder_input.h"
@@ -460,19 +460,26 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	CHECK(peakDB > -40);
 }
 
-// A Push 2 encoder turn, from the surface core (surface_core.h) through the encoders' pins (host_encoder_pins.h), reaches
-// the firmware as it reads its encoders: the firmware's own poll of the pins (hid/encoders.cpp poll_encoder_pins(),
-// which its encoder task runs every millisecond) turns the pin changes into detents on its encoder objects. No card or
-// sound card needed. Each test first takes what an earlier test left, so it sees only its own turn.
+// A Push 2 encoder turn, through the surface link (surface_link.h: the surface core and the front panel, which turns
+// the encoders' pins, host_encoder_pins.h), reaches the firmware as it reads its encoders: the firmware's own poll of
+// the pins (hid/encoders.cpp poll_encoder_pins(), which its encoder task runs every millisecond) turns the pin changes
+// into detents on its encoder objects. No card or sound card needed. Each test first takes what an earlier test left,
+// so it sees only its own turn.
 TEST_GROUP(HeadlessEncoders){};
 
 namespace {
 namespace encoders = deluge::hid::encoders;
+/// The Push 2 as these tests see it: what the link sends it goes nowhere.
+struct QuietPush : surface::Push2Io {
+	void send(surface::MidiMessage /*message*/) override {}
+	void sendSysex(std::span<uint8_t const> /*message*/) override {}
+	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override {}
+};
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
-// right (clockwise), 127-64 left. Each message goes through the surface core, and the turns it asks for onto the pins.
-void turnPush2Encoder(surface::Core& core, uint8_t cc, int steps) {
-	auto out = core.fromPush({0xB0, cc, uint8_t(steps & 0x7f)});
-	host_encoder_pins::turn(out);
+// right (clockwise), 127-64 left. Each message goes through the link, and the pump plays the turns it asks for.
+void turnPush2Encoder(surface::Link& link, uint8_t cc, int steps) {
+	link.fromPush({0xB0, cc, uint8_t(steps & 0x7f)});
+	link.pump();
 }
 // Polls the pins as often as the encoder task would in a while: one pin change a poll, four a detent, so this sees
 // a turn of up to 15 detents through.
@@ -486,20 +493,22 @@ void pollPins() {
 // Push 2 doc, MIDI Implementation Chart: CC 14 is the tempo encoder, which is detented: one step is one detent
 // (surface_mapping.cpp). Two steps clockwise are two detents clockwise of the Deluge's tempo encoder.
 TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::tempo.take();
-	turnPush2Encoder(core, 14, 1);
-	turnPush2Encoder(core, 14, 1);
+	turnPush2Encoder(link, 14, 1);
+	turnPush2Encoder(link, 14, 1);
 	pollPins();
 	LONGS_EQUAL(2, encoders::tempo.take());
 }
 
 // Push 2 doc, Encoders: 127 is one step left (counterclockwise). Three of them are three detents counterclockwise.
 TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounterclockwise) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::tempo.take();
 	for (int i = 0; i < 3; i++) {
-		turnPush2Encoder(core, 14, -1);
+		turnPush2Encoder(link, 14, -1);
 	}
 	pollPins();
 	LONGS_EQUAL(-3, encoders::tempo.take());
@@ -509,12 +518,13 @@ TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounter
 // smooth, 8 steps a detent (surface_mapping.cpp). 16 steps right are 2 detents clockwise; then 24 steps left (value
 // 104) are 3 detents counterclockwise.
 TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::select.take();
-	turnPush2Encoder(core, 79, 16);
+	turnPush2Encoder(link, 79, 16);
 	pollPins();
 	LONGS_EQUAL(2, encoders::select.take());
-	turnPush2Encoder(core, 79, -24);
+	turnPush2Encoder(link, 79, -24);
 	pollPins();
 	LONGS_EQUAL(-3, encoders::select.take());
 }
@@ -522,12 +532,13 @@ TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
 // MIDI Implementation Chart: CC 77 is track encoder 7, which turns the Deluge's horizontal (scroll X) encoder, 8 steps
 // a detent. 8 steps right are 1 detent clockwise; 32 steps left (value 96) are 4 counterclockwise.
 TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::scrollX.take();
-	turnPush2Encoder(core, 77, 8);
+	turnPush2Encoder(link, 77, 8);
 	pollPins();
 	LONGS_EQUAL(1, encoders::scrollX.take());
-	turnPush2Encoder(core, 77, -32);
+	turnPush2Encoder(link, 77, -32);
 	pollPins();
 	LONGS_EQUAL(-4, encoders::scrollX.take());
 }
@@ -535,12 +546,13 @@ TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
 // MIDI Implementation Chart: CC 78 is track encoder 8, which turns the Deluge's vertical (scroll Y) encoder, 8 steps
 // a detent. 24 steps right are 3 detents clockwise; 8 steps left (value 120) are 1 counterclockwise.
 TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::scrollY.take();
-	turnPush2Encoder(core, 78, 24);
+	turnPush2Encoder(link, 78, 24);
 	pollPins();
 	LONGS_EQUAL(3, encoders::scrollY.take());
-	turnPush2Encoder(core, 78, -8);
+	turnPush2Encoder(link, 78, -8);
 	pollPins();
 	LONGS_EQUAL(-1, encoders::scrollY.take());
 }
@@ -550,13 +562,14 @@ TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
 // (16 steps) clockwise are 8 edges, and 2 counterclockwise (value 112) are -8. The knob is first let go of any hold at
 // a parameter's center, which would spend an edge.
 TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEitherWay) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::mod1.clearCenterHold();
 	encoders::mod1.take();
-	turnPush2Encoder(core, 71, 16);
+	turnPush2Encoder(link, 71, 16);
 	pollPins();
 	LONGS_EQUAL(8, encoders::mod1.take());
-	turnPush2Encoder(core, 71, -16);
+	turnPush2Encoder(link, 71, -16);
 	pollPins();
 	LONGS_EQUAL(-8, encoders::mod1.take());
 }
@@ -565,13 +578,14 @@ TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEit
 // detent, counted as the upper one is: 3 detents (24 steps) clockwise are 12 edges, and 1 counterclockwise (value
 // 120) is -4.
 TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEitherWay) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::mod0.clearCenterHold();
 	encoders::mod0.take();
-	turnPush2Encoder(core, 72, 24);
+	turnPush2Encoder(link, 72, 24);
 	pollPins();
 	LONGS_EQUAL(12, encoders::mod0.take());
-	turnPush2Encoder(core, 72, -8);
+	turnPush2Encoder(link, 72, -8);
 	pollPins();
 	LONGS_EQUAL(-4, encoders::mod0.take());
 }
@@ -582,19 +596,20 @@ TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEit
 // 3 clockwise again (24 steps) 12. (CppUTest runs a file's tests last first, so this is the knob's first turn.)
 // LONGS_EQUAL, not CHECK_EQUAL: CHECK_EQUAL evaluates a failing actual again to print it, and take() is 0 by then.
 TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterReversing) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::mod0.clearCenterHold();
 	encoders::mod0.take();
-	turnPush2Encoder(core, 72, 16);
+	turnPush2Encoder(link, 72, 16);
 	pollPins();
 	LONGS_EQUAL(8, encoders::mod0.take());
-	turnPush2Encoder(core, 72, -8);
+	turnPush2Encoder(link, 72, -8);
 	pollPins();
 	LONGS_EQUAL(-4, encoders::mod0.take());
-	turnPush2Encoder(core, 72, -16);
+	turnPush2Encoder(link, 72, -16);
 	pollPins();
 	LONGS_EQUAL(-8, encoders::mod0.take());
-	turnPush2Encoder(core, 72, 24);
+	turnPush2Encoder(link, 72, 24);
 	pollPins();
 	LONGS_EQUAL(12, encoders::mod0.take());
 }
@@ -605,27 +620,28 @@ TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterRe
 // then 1 detent back (value 120): 2. The upper gold knob: 2 detents clockwise (16 steps, 8 edges), 3 changes polled,
 // then 1 back (value 120, -4 edges): 4.
 TEST(HeadlessEncoders, ATurnTheOtherWayMidTurnFollowsItAndTheFirmwareSumsThem) {
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	encoders::select.take();
-	turnPush2Encoder(core, 79, 24);
+	turnPush2Encoder(link, 79, 24);
 	for (int i = 0; i < 6; i++) {
 		encoders::poll_encoder_pins();
 	}
-	turnPush2Encoder(core, 79, -8);
+	turnPush2Encoder(link, 79, -8);
 	pollPins();
 	LONGS_EQUAL(2, encoders::select.take());
 	encoders::mod1.clearCenterHold();
 	encoders::mod1.take();
-	turnPush2Encoder(core, 71, 16);
+	turnPush2Encoder(link, 71, 16);
 	for (int i = 0; i < 3; i++) {
 		encoders::poll_encoder_pins();
 	}
-	turnPush2Encoder(core, 71, -8);
+	turnPush2Encoder(link, 71, -8);
 	pollPins();
 	LONGS_EQUAL(4, encoders::mod1.take());
 }
 
-// Turns come from another thread (the surface core's, reading the Push 2) while the firmware's thread polls the pins:
+// Turns come from another thread (the surface link's, reading the Push 2) while the firmware's thread polls the pins:
 // none is lost or counted twice. 30000 turns of the vertical encoder, 1 detent clockwise each, and 1 back after every
 // fourth (7500), asked for while the pins are polled, are 22500 detents clockwise once the pins come to rest.
 TEST(HeadlessEncoders, TurnsFromAnotherThreadAllReachTheFirmware) {
@@ -634,9 +650,9 @@ TEST(HeadlessEncoders, TurnsFromAnotherThreadAllReachTheFirmware) {
 	std::atomic<bool> done{false};
 	std::thread surfaceThread([&done] {
 		for (int i = 1; i <= kTurns; i++) {
-			host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_Y, 1);
+			host_encoder_pins::turn(front_panel::Encoder::SCROLL_Y, 1);
 			if (i % 4 == 0) {
-				host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_Y, -1);
+				host_encoder_pins::turn(front_panel::Encoder::SCROLL_Y, -1);
 			}
 		}
 		done = true;
@@ -656,12 +672,12 @@ TEST(HeadlessEncoders, TurnsFromAnotherThreadAllReachTheFirmware) {
 // 1000, and the most an int holds counterclockwise is -1000, not an overflow.
 TEST(HeadlessEncoders, ATurnIsAtMostAThousandDetentsEitherWay) {
 	encoders::scrollX.take();
-	host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_X, 5000);
+	host_encoder_pins::turn(front_panel::Encoder::SCROLL_X, 5000);
 	for (int i = 0; i < 4 * 1000 + 8; i++) {
 		encoders::poll_encoder_pins();
 	}
 	LONGS_EQUAL(1000, encoders::scrollX.take());
-	host_encoder_pins::turn(surface::DelugeEncoder::SCROLL_X, INT_MIN);
+	host_encoder_pins::turn(front_panel::Encoder::SCROLL_X, INT_MIN);
 	for (int i = 0; i < 4 * 1000 + 8; i++) {
 		encoders::poll_encoder_pins();
 	}
@@ -700,9 +716,10 @@ TEST(HeadlessEncoders, TempoEncoderTurnsClockwiseRaiseTheSongsTempoOneBPMADetent
 		return;
 	}
 	openTheCardsSongInSongView();
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	for (int i = 0; i < 3; i++) {
-		turnPush2Encoder(core, 14, 1);
+		turnPush2Encoder(link, 14, 1);
 	}
 	runEncoderTask();
 	DOUBLES_EQUAL(103.0, currentSong->calculateBPM(), 0.01);
@@ -713,9 +730,10 @@ TEST(HeadlessEncoders, TempoEncoderTurnsCounterclockwiseLowerTheSongsTempoOneBPM
 		return;
 	}
 	openTheCardsSongInSongView();
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	for (int i = 0; i < 3; i++) {
-		turnPush2Encoder(core, 14, -1);
+		turnPush2Encoder(link, 14, -1);
 	}
 	runEncoderTask();
 	DOUBLES_EQUAL(97.0, currentSong->calculateBPM(), 0.01);
@@ -729,9 +747,10 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 		return;
 	}
 	openTheCardsSongInSongView();
-	surface::Core core;
+	QuietPush push;
+	surface::Link link(push);
 	for (int i = 0; i < 3; i++) {
-		turnPush2Encoder(core, 14, 1);
+		turnPush2Encoder(link, 14, 1);
 	}
 	host_main::run(0.2);
 	DOUBLES_EQUAL(103.0, currentSong->calculateBPM(), 0.01);

@@ -1,13 +1,14 @@
-// The surface adapter: the Push 2 at the far end of the Deluge's PIC link. It holds the PIC's plug in the serial ports
-// module (../firmware/serial_ports.h) and a surface core, and moves what each side says to the other. Its Push 2 side
-// is the I/O given to it (USB MIDI and the display's bulk endpoint on the device, a recording in the tests).
+// The surface adapter: the Push 2 played as the Deluge's front panel. It holds the front panel over the PIC link and
+// the encoders' pins (../firmware/front_panel.h, through the PIC's Plug: front_panel_plug.h) and a surface core, and
+// moves what each side says to the other. Its Push 2 side is the I/O given to it (USB MIDI and the display's bulk
+// endpoint on the device, a recording in the tests).
 // Used from one thread, not the firmware's real-time one: it allocates.
 #pragma once
-#include "serial_ports.h"
+#include "front_panel.h"
+#include "front_panel_plug.h"
 #include "surface_core.h"
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace surface {
 
@@ -33,27 +34,29 @@ public:
 	/// At a clean exit: as Core::stop().
 	void stop();
 
-	/// A message from the Push 2. What it means for the firmware goes at the next pump().
+	/// A message from the Push 2. What it means for the firmware goes at the next pump(): presses, releases and encoder
+	/// turns, in the order they came.
 	void fromPush(MidiMessage message);
 
 	/// A whole sysex message from the Push 2, F0 to F7.
 	void fromPushSysex(std::span<uint8_t const> message);
 
-	/// Moves bytes over the PIC link: what's waiting for the firmware is queued for it, and what the firmware has sent
-	/// is drained and passed on to the Push 2.
+	/// Plays what waits on the front panel, and passes what the firmware showed on it since to the Push 2.
 	void pump();
 
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
 	uint64_t picBytesLost() const;
+
+	/// The front panel as the firmware last showed it.
+	front_panel::Mirror const& mirror() const;
 
 private:
 	void route(Output const& out);
 
 	Push2Io& push_;
 	Core core_;
-	serial_ports::Plug pic_{serial_ports::Item::pic};
-	std::vector<uint8_t> toFirmware_; ///< Bytes for the firmware not yet queued
-	uint64_t picBytesLost_ = 0;
+	front_panel::PlugPort port_;
+	front_panel::PicFrontPanel panel_{port_};
 };
 
 } // namespace surface
