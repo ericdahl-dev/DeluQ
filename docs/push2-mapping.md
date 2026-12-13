@@ -229,6 +229,9 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
 
 - **Principle (Eric, 2026-12-12 20:49):** "If there are more intuitive ways of mapping Deluge controls to the Push
   2, we should do that." A Push-native, intuitive mapping beats a literal 1:1 copy of the Deluge's layout.
+- **Soft keys (Eric, 2026-12-12 20:54):** "The push2's screen and buttons below open options." The display and the
+  lower (and upper) button rows act as soft keys whose labels change with the view and open options, menus and
+  parameter pages; Q1's mod-pair select is one use of them.
 - **Push labels that mean something else in the current code:** New is SAVE, Undo is BACK, Repeat is TRIPLETS,
   Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Quantize is SYNC_SCALING, Automate is LEARN, lower-row
   buttons 3-6 are SYNTH, KIT, MIDI, CV, and Metronome is the tempo encoder's push.
