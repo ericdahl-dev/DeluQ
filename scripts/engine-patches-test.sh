@@ -153,4 +153,17 @@ check sync-clean-patch-refreshed '[ $rc = 0 ] && ! grep -q "^conflict" "$T/out" 
 	grep -qx "10 // DeluQ patch 0001: a marked change" "$T/here/deluge/src/a.cpp" && grep -qx " 7 upstream" "$pf" &&
 	grep -qx "Subject: Patch 0001" "$pf" && here_commit && ep check "$T/up" && [ $rc = 0 ]'
 
+# upstream-sync.sh: a patch that clashes with upstream's change to the same line leaves conflict markers, prints
+# "conflict: deluge/src/<file> (patch NNNN)", exits 1, and keeps the patch in the series, its file untouched.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+cp "$T/here/deluge/patches/0001-change-a.patch" "$T/patch-before"
+sed -i 's|^10$|10 upstream|' "$T/up/src/a.cpp"
+up_commit
+sync
+check sync-conflicting-patch '[ $rc = 1 ] && grep -qx "conflict: deluge/src/a.cpp (patch 0001)" "$T/out" &&
+	grep -q "^<<<<<<<" "$T/here/deluge/src/a.cpp" && grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" &&
+	cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ]'
+
 exit $failed

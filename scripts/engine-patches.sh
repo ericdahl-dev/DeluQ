@@ -129,12 +129,27 @@ apply_series() {
 	export GIT_INDEX_FILE="$T/work"
 	for d in src lib; do git read-tree --prefix=deluge/$d/ "$(upgit rev-parse "$at:$d")"; done
 	git update-index -q --refresh > /dev/null || :
+	bad=0
+	: > "$T/dirty"
 	for p in $(patches); do
+		n=$(echo "$p" | cut -c1-4)
 		before=$(git write-tree --missing-ok)
 		if git apply --index "$P/$p" 2> /dev/null || git apply --3way "$P/$p" > "$T/3way" 2>&1; then
-			[ "$base" = "$at" ] || refresh_from "$P/$p" "$before" "$(git write-tree --missing-ok)"
+			# Refreshed only if no file it touches was left conflicted by a patch before it.
+			if [ "$base" != "$at" ] && ! touched "$P/$p" | grep -qxFf "$T/dirty"; then
+				refresh_from "$P/$p" "$before" "$(git write-tree --missing-ok)"
+			fi
+		else
+			# Conflicts: markers stay in the files; the work index takes them as they are, so the next patch can apply.
+			sed -n 's/^U //p' "$T/3way" > "$T/conflicted"
+			[ -s "$T/conflicted" ] || { cat "$T/3way" >&2; exit 2; }
+			sed "s/\$/ (patch $n)/; s/^/conflict: /" "$T/conflicted"
+			git add -- $(cat "$T/conflicted")
+			cat "$T/conflicted" >> "$T/dirty"
+			bad=1
 		fi
 	done
+	exit $bad
 }
 
 # refresh_from <patch> <tree before> <tree after>: rewrites the patch as its header, then the diff between the trees.

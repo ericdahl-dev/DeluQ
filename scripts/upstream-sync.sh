@@ -35,8 +35,12 @@ trap 'rm -rf "$T"' EXIT
 
 # src and lib: upstream's trees at NEW, then the engine patch series (deluge/patches, ADR 0006) replayed on them,
 # three-way, the patch files' context being upstream at OLD.
+# Its conflict lines join the others; anything but 0 (clean) or 1 (conflicts) is an error.
 echo "$NEW" > UPSTREAM
-sh "$EP" apply "$UP" "$OLD"
+prc=0
+sh "$EP" apply "$UP" "$OLD" > "$T/patches" || prc=$?
+[ $prc -le 1 ] || exit $prc
+sed -n 's/^conflict: //p' "$T/patches" > "$T/conflicts"
 
 # blob <rev> <path>: the upstream blob at <rev>:<path>, or nothing if there is none.
 blob() { git -C "$UP" rev-parse -q --verify "$1:$2" 2> /dev/null || true; }
