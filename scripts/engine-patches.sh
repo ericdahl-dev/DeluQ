@@ -148,10 +148,19 @@ apply_series() {
 			bad=1
 			continue
 		fi
-		if git apply --index "$P/$p" 2> /dev/null || git apply --3way "$P/$p" > "$T/3way" 2>&1; then
+		if git apply --index "$P/$p" 2> /dev/null; then state=clean
+		elif git apply -R --check "$P/$p" 2> /dev/null; then state=empty
+		elif git apply --3way "$P/$p" > "$T/3way" 2>&1; then state=clean
+		else state=conflict; fi
+		after=$(git write-tree --missing-ok 2> /dev/null || :)
+		# Upstream already has the change: it reverses cleanly, or merges to nothing.
+		if [ $state = empty ] || [ "$after" = "$before" ]; then
+			echo "conflict: $P/$p (already upstream: remove it from the series)"
+			bad=1
+		elif [ $state = clean ]; then
 			# Refreshed only if no file it touches was left conflicted by a patch before it.
 			if [ "$base" != "$at" ] && ! touched "$P/$p" | grep -qxFf "$T/dirty"; then
-				refresh_from "$P/$p" "$before" "$(git write-tree --missing-ok)"
+				refresh_from "$P/$p" "$before" "$after"
 			fi
 		else
 			# Conflicts: markers stay in the files; the work index takes them as they are, so the next patch can apply.

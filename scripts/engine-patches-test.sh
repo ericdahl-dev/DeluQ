@@ -180,4 +180,18 @@ check sync-patch-file-deleted-upstream '[ $rc = 1 ] &&
 	[ ! -e "$T/here/deluge/src/sub/s.h" ] && grep -qx "0001-change-s.patch" "$T/here/deluge/patches/series" &&
 	cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-s.patch"'
 
+# upstream-sync.sh: a patch upstream already contains (merged there) is named as already upstream, exit 1, and stays in
+# the series, its file untouched.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+cp "$T/here/deluge/patches/0001-change-a.patch" "$T/patch-before"
+cp "$T/here/deluge/src/a.cpp" "$T/up/src/a.cpp"
+up_commit
+sync
+check sync-patch-already-upstream '[ $rc = 1 ] &&
+	grep -qx "conflict: deluge/patches/0001-change-a.patch (already upstream: remove it from the series)" "$T/out" &&
+	grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" && cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" &&
+	[ "$(git -C "$T/here" rev-parse HEAD~0:deluge/src/a.cpp)" = "$(git -C "$T/here" hash-object deluge/src/a.cpp)" ]'
+
 exit $failed
