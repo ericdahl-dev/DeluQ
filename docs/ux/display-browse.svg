@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Browse view, native list (stage 4)</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4" y="2" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="60" y="14" fill="#000" text-anchor="middle" font-weight="bold">Load</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Save</text>
+  <rect x="844.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="900" y="14" fill="#d0d0d0" text-anchor="middle">Close</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Folder</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">3 of 24</text>
+  <rect x="62" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="62" y="34" width="6" height="6" fill="#d8d8d8"/>
+  </g>
+  <!-- Native list (stage 4): path, 6 names, the current one filled -->
+  <g>
+  <text x="8" y="60" font-size="10" fill="#808080">LOAD SYNTH</text>
+  <text x="8" y="80" font-size="14" fill="#f2f2f2" font-weight="bold">/SYNTHS/LEADS</text>
+  <text x="8" y="98" font-size="10" fill="#808080">3 of 24</text>
+  <text x="248" y="61" fill="#d0d0d0">BRASS LEAD</text>
+  <text x="248" y="75.5" fill="#d0d0d0">DIRTY SAW</text>
+  <rect x="240" y="79" width="480" height="14" fill="#f2f2f2"/>
+  <text x="248" y="90" fill="#000" font-weight="bold">GLASS PLUCK</text>
+  <text x="248" y="104.5" fill="#d0d0d0">HOOVER</text>
+  <text x="248" y="119" fill="#d0d0d0">SYNC LEAD</text>
+  <text x="248" y="133.5" fill="#d0d0d0">WIDE SQUARE</text>
+  <text x="952" y="60" font-size="10" fill="#808080" text-anchor="end">master: scroll</text>
+  <text x="952" y="74" font-size="10" fill="#808080" text-anchor="end">master push: open</text>
+  <text x="952" y="88" font-size="10" fill="#808080" text-anchor="end">Undo: back</text>
+  </g>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="154" fill="#d0d0d0" text-anchor="middle">Song</text>
+  <rect x="124" y="142" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="180" y="154" fill="#000" text-anchor="middle" font-weight="bold">Synth</text>
+  <rect x="244.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="154" fill="#d0d0d0" text-anchor="middle">Kit</text>
+  <rect x="364.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="154" fill="#d0d0d0" text-anchor="middle">MIDI</text>
+  <rect x="484.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="154" fill="#d0d0d0" text-anchor="middle">Sample</text>
+  <rect x="604.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="154" fill="#d0d0d0" text-anchor="middle">Pattern</text>
+  </g>
+</svg>

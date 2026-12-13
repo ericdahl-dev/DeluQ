@@ -63,3 +63,13 @@ The repo is now ericdahl-dev/DeluQ, and it is public. GitHub redirects the old n
 unchanged, from the commit in UPSTREAM. Public means the board's LAN address and the machine names in the scripts and
 docs can be read by anyone; Eric accepted that. The devvm keeps its host name, `devvm-deluge-port-spike`, and the
 local checkout keeps its folder name, because the devvm is tied to that folder's path.
+
+## Amendment: the sync replays the engine patch series (ADR 0006, 2026-12-12)
+
+"How a sync moves files" changes for `deluge/src` and `deluge/lib`: they are mirrored from upstream as above, and then
+the engine patch series in `deluge/patches/` is replayed on them, three-way, by `scripts/engine-patches.sh apply`. A
+patch that applies is refreshed to the new upstream's context; a patch that conflicts, touches a file upstream deleted,
+or is already upstream is named in the sync pull request under "Engine patches", and the sync is marked `[failing]`. So
+`deluge/src` and `deluge/lib` are upstream plus the series, not upstream exactly, and CI checks that with
+`engine-patches.sh check`. `deluge/tests` keeps its three-way regime, unchanged. See ADR 0006 and README.md, "Nightly
+upstream sync".

@@ -297,3 +297,31 @@ Each has a recommended answer; Eric decides.
    apply.
 5. **Where the trivial slice 2 patch's test lives.** Recommended: SurfaceTests or HeadlessTests, whichever builds
    fastest in pc-suites, since the test only checks that the patched tree is what is built.
+
+## Amendment: the mechanism as built (slice 2, Dex ticket upakecg0, 2026-12-12)
+
+The mechanism follows this ADR, with these differences in detail:
+
+- `refresh` and `new` take the upstream clone too: `refresh <clone> [NNNN]` and `new <clone> NNNN-short-name`. The
+  tree before a patch is upstream's, which the harness repository doesn't hold.
+- `apply <clone> [<base commit>]`: the sync passes the old `UPSTREAM` as the base, the commit the patch files' context
+  is from. `apply` replays the series on that base in a scratch index first, so every preimage blob is in a scratch
+  object store for `git apply --3way`, and refreshes each patch that applied cleanly when the base differs from
+  `UPSTREAM`. The sync's mirror step moved into `apply`. A patch after a conflicted one is not refreshed if it touches
+  a conflicted file; `refresh <clone>` after resolving rewrites it, reversing it out of the tree three-way from the
+  blobs of the series replayed on the last sync's base (the newest earlier `UPSTREAM` in the harness's history that it
+  replays on).
+- "Already upstream" is found three ways: the patch reverses cleanly; it reverses cleanly with its markers taken out
+  (added lines that are only a `DeluQ patch NNNN` comment dropped, a trailing one cut off), which is how upstream
+  holds a generic patch merged in its own style; or it merges three-way to no change.
+- A patch that doesn't replay on its own base (a conflict committed at the last sync without a refresh) is skipped and
+  named `conflict: deluge/patches/NNNN-... (does not replay on <base>: ...)`, saying how to restore a resolution that
+  was committed without refresh; a three-way apply that fails without leaving a
+  conflicted file is named `conflict: deluge/patches/NNNN-... (does not apply: <reason>)`. Both exit 1.
+- A hunk of a file the patch deletes outright needs no marker: there is nowhere to keep one.
+- A header field may continue on indented lines; `check` requires each field's first line to have a value.
+- Open question 5: the trivial patch's test is in HeadlessTests (`EnginePatches`), not SurfaceTests. SurfaceTests
+  builds fastest but compiles no firmware and has no firmware include path by design; HeadlessTests builds the
+  firmware from `deluge/src`, so its test proves the patched tree is the one built.
+- The sync job writes a failed `check`'s output to `check-failed.txt`, which `upstream-sync-ci.sh pr-text` reports
+  under "Engine patch check".

@@ -47,6 +47,15 @@ jobs:
           cp scripts/upstream-sync-ci.sh "$RUNNER_TEMP/upstream-sync-ci.sh"
           sh scripts/upstream-sync-ci.sh prepare "$RUNNER_TEMP/upstream" HEAD "$RUNNER_TEMP/sync"
 
+      # Before any of upstream's code runs: deluge/src and deluge/lib are upstream plus the patch series (ADR 0006). A
+      # failure is reported in the pull request, like a failed suite run, not here.
+      - name: Engine patch check
+        if: steps.prepare.outputs.publish == 'true'
+        run: |
+          sh scripts/engine-patches.sh check "$RUNNER_TEMP/upstream" > "$RUNNER_TEMP/check.txt" 2>&1 ||
+            cp "$RUNNER_TEMP/check.txt" "$RUNNER_TEMP/sync/check-failed.txt"
+          cat "$RUNNER_TEMP/check.txt"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.prepare.outputs.publish == 'true'
 

@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Arranger view</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4" y="2" width="112" height="16" rx="2" fill="#f2f2f2"/>
+  <text x="60" y="14" fill="#000" text-anchor="middle" font-weight="bold">Osc 1</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Osc 2</text>
+  <rect x="244.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="14" fill="#d0d0d0" text-anchor="middle">Filter</text>
+  <rect x="364.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="14" fill="#d0d0d0" text-anchor="middle">Env</text>
+  <rect x="484.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="14" fill="#d0d0d0" text-anchor="middle">LFO</text>
+  <rect x="604.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="14" fill="#d0d0d0" text-anchor="middle">FX</text>
+  <rect x="724.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="14" fill="#d0d0d0" text-anchor="middle">Voice</text>
+  <rect x="844.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#f0a020"/>
+  <text x="900" y="14" fill="#f0a020" text-anchor="middle">More ▸</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Type</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">Saw</text>
+  <text x="126" y="30" font-size="10" fill="#a8a8a8">Volume</text>
+  <text x="126" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">75%</text>
+  <rect x="182" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="182" y="34" width="39" height="6" fill="#d8d8d8"/>
+  <text x="246" y="30" font-size="10" fill="#a8a8a8">Transpose</text>
+  <text x="246" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0</text>
+  <text x="366" y="30" font-size="10" fill="#a8a8a8">Fine</text>
+  <text x="366" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">+0</text>
+  <rect x="422" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="448" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <rect x="447.5" y="33" width="1" height="8" fill="#d8d8d8"/>
+  <text x="486" y="30" font-size="10" fill="#a8a8a8">Pulse width</text>
+  <text x="486" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">25%</text>
+  <rect x="542" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="542" y="34" width="13" height="6" fill="#d8d8d8"/>
+  <text x="606" y="30" font-size="10" fill="#a8a8a8">Wave index</text>
+  <text x="606" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">0%</text>
+  <rect x="662" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="662" y="34" width="1" height="6" fill="#d8d8d8"/>
+  <text x="726" y="30" font-size="10" fill="#a8a8a8">Retrigger</text>
+  <text x="726" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">off</text>
+  <text x="846" y="30" font-size="10" fill="#a8a8a8">Noise</text>
+  <text x="846" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">10%</text>
+  <rect x="902" y="34" width="52" height="6" fill="#333333"/>
+  <rect x="902" y="34" width="5" height="6" fill="#d8d8d8"/>
+  </g>
+  <!-- Content: arrangement rows. Names x 0-151, clip bars x 152-959 -->
+  <g>
+  <rect x="152" y="44" width="1" height="96" fill="#222"/>
+  <text x="155" y="52" font-size="8" fill="#808080">9</text>
+  <rect x="252" y="44" width="1" height="96" fill="#222"/>
+  <text x="255" y="52" font-size="8" fill="#808080">10</text>
+  <rect x="352" y="44" width="1" height="96" fill="#222"/>
+  <text x="355" y="52" font-size="8" fill="#808080">11</text>
+  <rect x="452" y="44" width="1" height="96" fill="#222"/>
+  <text x="455" y="52" font-size="8" fill="#808080">12</text>
+  <rect x="552" y="44" width="1" height="96" fill="#222"/>
+  <text x="555" y="52" font-size="8" fill="#808080">13</text>
+  <rect x="652" y="44" width="1" height="96" fill="#222"/>
+  <text x="655" y="52" font-size="8" fill="#808080">14</text>
+  <rect x="752" y="44" width="1" height="96" fill="#222"/>
+  <text x="755" y="52" font-size="8" fill="#808080">15</text>
+  <rect x="852" y="44" width="1" height="96" fill="#222"/>
+  <text x="855" y="52" font-size="8" fill="#808080">16</text>
+  <rect x="952" y="44" width="1" height="96" fill="#222"/>
+  <text x="955" y="52" font-size="8" fill="#808080">17</text>
+  <rect x="4" y="56" width="4" height="8" fill="#e5484d"/>
+  <text x="14" y="63.5" font-size="9" fill="#f2f2f2">KICK</text>
+  <rect x="153" y="56" width="398" height="8" rx="1" fill="#e5484d"/>
+  <rect x="553" y="56" width="406" height="8" rx="1" fill="#e5484d"/>
+  <rect x="4" y="66.5" width="4" height="8" fill="#f08c2e"/>
+  <text x="14" y="74" font-size="9" fill="#f2f2f2">SNARE</text>
+  <rect x="253" y="66.5" width="298" height="8" rx="1" fill="#f08c2e"/>
+  <rect x="653" y="66.5" width="306" height="8" rx="1" fill="#f08c2e"/>
+  <rect x="4" y="77" width="4" height="8" fill="#e8c547"/>
+  <text x="14" y="84.5" font-size="9" fill="#f2f2f2">BASS</text>
+  <rect x="153" y="77" width="798" height="8" rx="1" fill="#e8c547"/>
+  <rect x="4" y="87.5" width="4" height="8" fill="#46c46a"/>
+  <text x="14" y="95" font-size="9" fill="#f2f2f2">LEAD</text>
+  <rect x="353" y="87.5" width="198" height="8" rx="1" fill="#46c46a"/>
+  <rect x="753" y="87.5" width="206" height="8" rx="1" fill="#46c46a"/>
+  <rect x="4" y="98" width="4" height="8" fill="#2fb8b8"/>
+  <text x="14" y="105.5" font-size="9" fill="#f2f2f2">PAD</text>
+  <rect x="153" y="98" width="198" height="8" rx="1" fill="#2fb8b8"/>
+  <rect x="553" y="98" width="398" height="8" rx="1" fill="#2fb8b8"/>
+  <rect x="4" y="108.5" width="4" height="8" fill="#4c8df6"/>
+  <text x="14" y="116" font-size="9" fill="#f2f2f2">FX</text>
+  <rect x="453" y="108.5" width="98" height="8" rx="1" fill="#4c8df6"/>
+  <rect x="853" y="108.5" width="98" height="8" rx="1" fill="#4c8df6"/>
+  <rect x="4" y="119" width="4" height="8" fill="#9b6cf0"/>
+  <text x="14" y="126.5" font-size="9" fill="#f2f2f2">VOX</text>
+  <rect x="553" y="119" width="406" height="8" rx="1" fill="#9b6cf0"/>
+  <rect x="4" y="129.5" width="4" height="8" fill="#e05fb0"/>
+  <text x="14" y="137" font-size="9" fill="#f2f2f2">KEYS</text>
+  <rect x="153" y="129.5" width="298" height="8" rx="1" fill="#e05fb0"/>
+  <rect x="431" y="44" width="2" height="96" fill="#f2f2f2"/>
+  </g>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="154" fill="#d0d0d0" text-anchor="middle">Affect</text>
+  <rect x="124.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="154" fill="#d0d0d0" text-anchor="middle">Auto-scroll</text>
+  </g>
+</svg>

@@ -18,8 +18,9 @@
 #   pr-text <out dir> <PC suite outcome: success|failure|cancelled|skipped> [PC suite summary.md]  (GitHub's step outcome values; spelling: ok)
 #     Runs no git, so the workflow can run it, from a copy made before the build, after upstream's code has run in the
 #     checkout. Writes <out dir>/title.txt and body.md for the pull request: upstream old and new SHAs (linked), upstream's
-#     commits, conflicts, the PC suite results, and the board checklist line. A conflict or a failed PC suite run puts
-#     [failing] in the title and says what failed.
+#     commits, conflicts (engine patch conflicts under their own heading), the engine patch check's output if it failed
+#     (<out dir>/check-failed.txt, written by the workflow), the PC suite results, and the board checklist line. A
+#     conflict, a failed check or a failed PC suite run puts [failing] in the title and says what failed.
 #
 #   publish <out dir>
 #     In a checkout of master with every origin branch fetched, GH_TOKEN set: pushes the bundle's upstream-sync to
@@ -76,7 +77,9 @@ prepare() {
 	fi
 	sed -n 's/^conflict: //p' "$out/sync.txt" > "$out/conflicts.txt"
 	git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
+	# src, lib and tests, and the engine patches the sync refreshed (deluge/patches only if the harness has one).
 	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests
+	[ ! -d deluge/patches ] || git add -A -- deluge/patches
 	{
 		echo "Sync upstream DelugeFirmware main to $(echo "$new" | cut -c1-12)"
 		echo
@@ -106,12 +109,16 @@ output() {
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1=$2" >> "$GITHUB_OUTPUT"; fi
 }
 
+# as_list: conflict lines as a markdown list, each path in a code span.
+as_list() { sed 's/^\(deluge[^ ]*\)\(.*\)$/- `\1`\2/'; }
+
 pr_text() {
 	out=$1; outcome=$2; summary=${3:-}
 	old=$(cat "$out/old"); new=$(cat "$out/new")
 	short() { echo "$1" | cut -c1-7; }
 	failing=""
 	[ -s "$out/conflicts.txt" ] && failing="the sync conflicted in $(wc -l < "$out/conflicts.txt") file(s)"
+	[ ! -e "$out/check-failed.txt" ] || failing="${failing:+$failing; }the engine patch check failed"
 	[ "$outcome" = success ] || failing="${failing:+$failing; }the PC suites did not pass ($outcome)"
 	echo "${failing:+[failing] }Upstream sync: DelugeFirmware $(short "$old") -> $(short "$new")" > "$out/title.txt"
 	{
@@ -119,7 +126,7 @@ pr_text() {
 		echo
 		[ -z "$failing" ] || { echo "**Failing:** $failing."; echo; }
 		echo "- Upstream: [\`$(short "$old")\`]($UPSTREAM_URL/commit/$old) -> [\`$(short "$new")\`]($UPSTREAM_URL/commit/$new) ([compare]($UPSTREAM_URL/compare/$old...$new))"
-		echo "- \`deluge/src\` and \`deluge/lib\` mirror upstream; \`deluge/tests\` carries upstream's own changes, three-way."
+		echo "- \`deluge/src\` and \`deluge/lib\` mirror upstream, plus the engine patch series (\`deluge/patches\`, ADR 0006); \`deluge/tests\` carries upstream's own changes, three-way."
 		echo
 		echo "### Upstream commits"
 		echo
@@ -132,12 +139,34 @@ pr_text() {
 		echo
 		if [ -s "$out/conflicts.txt" ]; then
 			echo "Committed with their markers; resolve them on this branch:"
-			echo
-			sed 's/^\(deluge[^ ]*\)\(.*\)$/- `\1`\2/' "$out/conflicts.txt"
+			# Engine patch conflicts (ADR 0006: a patch's file, or a file a patch touches) under their own heading.
+			patch_re='^deluge/patches/|\(patch [0-9]{4}\)$'
+			if grep -qvE "$patch_re" "$out/conflicts.txt"; then
+				echo
+				grep -vE "$patch_re" "$out/conflicts.txt" | as_list
+			fi
+			if grep -qE "$patch_re" "$out/conflicts.txt"; then
+				echo
+				echo "#### Engine patches"
+				echo
+				echo "Fix each, then \`scripts/engine-patches.sh refresh <upstream clone> NNNN\` (README.md, \"Nightly upstream sync\")."
+				echo
+				grep -E "$patch_re" "$out/conflicts.txt" | as_list
+			fi
 		else
 			echo "None."
 		fi
 		echo
+		# engine-patches.sh check's output, if it failed: file and patch names from upstream's tree, so in a code block,
+		# backticks stripped, as the suite summary below.
+		if [ -e "$out/check-failed.txt" ]; then
+			echo "### Engine patch check"
+			echo
+			echo "\`scripts/engine-patches.sh check\` failed: \`deluge/src\` and \`deluge/lib\` are not upstream plus the series."
+			echo
+			echo '```'; tr -d '`' < "$out/check-failed.txt"; echo '```'
+			echo
+		fi
 		echo "### PC suites"
 		echo
 		# The summary was written in the container upstream's code ran in: a code block, backticks stripped, so it

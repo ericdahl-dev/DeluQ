@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Deluge menu view (sound editor horizontal menu)</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  <rect x="4.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="14" fill="#d0d0d0" text-anchor="middle">Item 1</text>
+  <rect x="124.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="14" fill="#d0d0d0" text-anchor="middle">Item 2</text>
+  <rect x="244.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="14" fill="#d0d0d0" text-anchor="middle">Item 3</text>
+  <rect x="364.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="14" fill="#d0d0d0" text-anchor="middle">Item 4</text>
+  <rect x="484.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="540" y="14" fill="#d0d0d0" text-anchor="middle">◂ Page</text>
+  <rect x="604.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="660" y="14" fill="#d0d0d0" text-anchor="middle">Page ▸</text>
+  <rect x="724.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="14" fill="#d0d0d0" text-anchor="middle">◂ Menu</text>
+  <rect x="844.5" y="2.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="900" y="14" fill="#d0d0d0" text-anchor="middle">Menu ▸</text>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  </g>
+  <!-- Content left, x 0-343: the firmware UI name -->
+  <text x="8" y="62" font-size="10" fill="#808080">Deluge menu</text>
+  <text x="8" y="86" font-size="20" fill="#f2f2f2" font-weight="bold">SOUND EDITOR</text>
+  <text x="8" y="106" fill="#d0d0d0">LEAD &gt; Filter &gt; LPF</text>
+  <!-- OLED dock at 2x, x 352-607, y 44-139 (placeholder) -->
+  <g>
+  <rect x="351.5" y="43.5" width="257" height="97" fill="#000" stroke="#9a9a9a"/>
+  <rect x="356" y="48" width="248" height="22" fill="#fff"/>
+  <text x="480" y="65" font-size="16" fill="#000" text-anchor="middle" font-weight="bold" font-family="Menlo, Consolas, monospace">FILTER FREQ</text>
+  <text x="480" y="120" font-size="40" fill="#fff" text-anchor="middle" font-weight="bold" font-family="Menlo, Consolas, monospace">32</text>
+  </g>
+  <!-- Content right, x 616-959: help -->
+  <text x="624" y="66" fill="#d0d0d0">master: scroll</text>
+  <text x="624" y="84" fill="#d0d0d0">push: select</text>
+  <text x="624" y="102" fill="#d0d0d0">Undo: back</text>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="724.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="780" y="154" fill="#d0d0d0" text-anchor="middle">Back</text>
+  <rect x="844.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#555555"/>
+  <text x="900" y="154" fill="#d0d0d0" text-anchor="middle">Exit</text>
+  </g>
+</svg>

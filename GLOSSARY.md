@@ -1,7 +1,7 @@
 # Glossary
 
 Terms for the Deluge port's host layer (`deluge/tests/unit/{firmware,instruments,parameters,render_spike,headless}`).
-The firmware under `deluge/src` is upstream code and keeps its own names.
+The firmware under `deluge/src` is upstream code, plus the engine patch series, and keeps its own names.
 
 **Host layer**
 Everything the port gives the firmware in place of the Deluge's hardware and start-up, so the firmware's own sources
@@ -145,9 +145,119 @@ _Avoid_: surface thread (that's the thread, not the module), daemon.
 How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that
 pages to the other half (ADR 0004). The Deluge's 2 sidebar columns are not part of it: audition goes to the Push's
 scene-launch buttons and mute to the upper button row.
+The Push 2 UX spec replaces it as the Push's model (docs/push2-ux-spec.md, section 7.1; ADR 0004's amendment of
+2026-12-13): the Push's window moves 8 columns at a time in one continuous motion, and the sidebar columns go where
+the spec's section 7.2 says.
 _Avoid_: scrolling, zoom (the Deluge's own moves through time, not between halves).
 
 **Deluge limits**
 The real Deluge's voice and CPU limits. The port keeps them by default, so songs behave as on a Deluge. A host
 setting can lift them; it is off by default (ADR 0004).
 _Avoid_: voice cap, CPU budget.
+
+**Engine patch**
+One DeluQ change to the firmware under `deluge/src` or `deluge/lib`, made only where the host layer can't do the job:
+a file `deluge/patches/NNNN-short-name.patch`, a header (Subject, Purpose, Why not host-side, Upstream, Files,
+Ticket, Test) and a diff whose every hunk carries a `DeluQ patch NNNN` marker in the code it adds (ADR 0006).
+Numbers are never reused. Generic changes go upstream as pull requests instead.
+_Avoid_: fork, local change, hack, `#ifdef DELUQ` (markers are comments; the patched tree is only built as DeluQ).
+
+**Patch series**
+The engine patches in the order they apply, listed in `deluge/patches/series` (quilt's format). `deluge/src` and
+`deluge/lib` are upstream at `UPSTREAM` plus the series and nothing else: the nightly sync replays it three-way, and
+`scripts/engine-patches.sh check` proves it in CI.
+_Avoid_: patch stack, patch queue, the patches in `docs/patches/` (parked off the tree, not applied).
+
+**Surface API**
+The one named interface through which the Push surface and the HDMI views read and change engine state
+(docs/push2-ux-spec.md, section 2.3): a host task on the firmware's scheduler, registered with `addRepeatingTask()`
+and the `RESOURCE_SD_ROUTINE` resource, that fills the engine-state snapshot and runs the command path. Mostly host
+code calling the engine's public functions, with a few engine patches as seams (the parameter-edit seam first).
+_Avoid_: engine bridge, engine API (the engine's own functions are not it), the shim.
+
+**Engine-state snapshot**
+The surface API's read side (Dex j0qwaow4): a double-buffered copy of what the surface and HDMI show (view,
+transport, tracks, parameters, notes, levels and the rest), written by the surface API's task and read, latest
+complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
+_Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
+
+**Command path**
+The surface API's write side (Dex p2ds0jle): commands such as set parameter, pad press with velocity, clip launch or
+select track, which the front panel module queues in order with PIC bytes and encoder pin turns, so a command never
+overtakes a press sent before it, and which the surface API's task executes. Commands wait while the card routine
+runs.
+_Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
+
+**Mirror**
+The front panel module's record of what the firmware sent back through the PIC link: pad colors, LEDs and OLED
+frames (docs/push2-ux-spec.md, section 2.4). The Push layout module and the stage 1 HDMI view read it.
+_Avoid_: shadow state, the snapshot (that's engine state the surface API copies).
+
+**Macro**
+A timed sequence of virtual Deluge presses and encoder turns for one Push action, sent through the PIC link and the
+encoders' pins (docs/push2-ux-spec.md, section 2.7). A fallback: used before the surface API has a command for the
+job, and afterwards only where the Deluge's own gesture is the only public way in. Virtual presses are
+reference-counted with real ones, and a macro never leaves a Deluge button held.
+_Avoid_: script, key sequence, command (the command path calls the engine directly).
+
+**Card routine**
+The time while the firmware loads or saves from the SD card and its loading loop lets other work run re-entrantly,
+marked by `sdRoutineLock`. Input handlers called then answer `ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE`, and the
+surface API defers every queued command until it ends.
+_Avoid_: SD lock, loading state.
+
+**Model stack**
+The chain of pointers (song, clip, output, parameter set, parameter) the firmware passes to every parameter and note
+function, so the function knows exactly what it edits. The firmware's own term; the command path builds one for each
+command that edits.
+_Avoid_: context, path, target.
+
+**Boot guard**
+The front panel module's rule that forwards no button or pad press, runs no macro and executes no command until the
+firmware's start-up read loop has finished, because the select encoder's press (the Push's Master button) is also the
+PIC's factory-reset response (docs/push2-ux-spec.md, section 2.8). Presses held when it opens are dropped until
+released.
+_Avoid_: reset lock, safe mode.
+
+**Soft keys**
+The Push's two button rows above and below the display, whose labels the display draws and whose functions change
+with the view (docs/push2-ux-spec.md, section 5). The upper row (CC 102-109) chooses what the encoders control (the
+bank, or the property in Mix); the lower row (CC 20-27) is the view's own options, and track select in Session and
+Mix. A key marked "▸" opens a page of keys on the same row.
+_Avoid_: function keys, mod buttons (the Deluge's, which leave the Push from stage 2), the upper row as the mute
+column (the earlier mapping).
+
+**Bank**
+A named page of 8 controls on the Push's 8 track encoders, one control an encoder: parameters (continuous) and
+settings (lists or toggles), chosen on the upper row (docs/push2-ux-spec.md, sections 6.1 and 6.3). Banks are host
+tables keyed by the target's type and filled from the snapshot, so names and values are the engine's. The Deluge's
+gold-knob assignments survive as one bank, [Knobs]. The Clip page and the Note page put 8 controls on the encoders
+the same way, but are not banks of a sound.
+_Avoid_: encoder page (for a bank), preset, mod pair (the Deluge's 2 gold knobs).
+
+**Step lock**
+A per-step parameter value written by turning an encoder while step pads are held in a clip view, on the held steps,
+as a gold-knob turn does on a Deluge (`instrumentClipView.noteLocks`, docs/push2-ux-spec.md, section 6.6). With
+steps held the encoders keep the current bank and write step locks ([Locks], the default); [Note] edits the held
+notes instead. Step locks go through the parameter-edit seam, so they reach the engine's own code.
+_Avoid_: p-lock, parameter lock (Elektron's names), step automation (the firmware's automation at a held position,
+which the same turn also writes).
+
+**Section**
+The Deluge's group of clips launched together in Session; each clip belongs to one (`Clip::section`). On the Push, in Session's
+grid layout, sections are the pad rows and the scene buttons launch them. A real Deluge has 24; the "more sections"
+engine patch raises the limit to 64, saving clips past 23 with a `deluqSection` field (docs/push2-ux-spec.md, D11).
+_Avoid_: scene (the Push's name for the same row), pattern.
+
+**OLED dock**
+The Deluge's 128x48 OLED image drawn on the Push display, at 2x in the content band (docs/push2-ux-spec.md, section
+4.3). It appears only in the Deluge menu view, for a firmware popup before the display text hook exists, and as a
+debug toggle in Setup; it is not part of normal play from stage 2.
+_Avoid_: OLED mirror, screen copy.
+
+**Deluge menu view**
+The Push view that opens by itself whenever the firmware shows a UI with no native Push page (the settings menu, a
+menu not yet ported, a setting with no native control yet), and closes with that UI (docs/push2-ux-spec.md, sections
+3, 4.4 and 5.7). It shows the OLED dock, and the upper keys and encoders 1-4 drive the sound editor's horizontal
+menus. It keeps every Deluge function reachable from the Push.
+_Avoid_: fallback mode, OLED view, Deluge mode.

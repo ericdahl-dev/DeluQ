@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks upstream-sync-ci.sh (the nightly sync workflow's steps) against throwaway git repos in a temporary folder: a
-# fake upstream, a bare "origin" holding a fake harness on master (with this repo's two sync scripts), and a stand-in
-# gh on PATH that logs its arguments. Needs git, sh and jq.
+# fake upstream, a bare "origin" holding a fake harness on master (with this repo's sync scripts and engine-patches.sh),
+# and a stand-in gh on PATH that logs its arguments. Needs git, sh and jq.
 # Usage: scripts/upstream-sync-ci-test.sh
 cd "$(dirname "$0")" || exit 1
 S=$PWD
@@ -42,7 +42,7 @@ OLD=$(up_commit first)
 git init -q -b master "$T/seed"
 mkdir -p "$T/seed/deluge" "$T/seed/scripts"
 for d in src lib tests; do cp -R "$T/up/$d" "$T/seed/deluge/$d"; done
-cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$T/seed/scripts/"
+cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$S/engine-patches.sh" "$T/seed/scripts/"
 echo "$OLD" > "$T/seed/UPSTREAM"
 git -C "$T/seed" add -A && git -C "$T/seed" commit -qm harness
 git clone -q --bare "$T/seed" "$T/origin.git"
@@ -129,6 +129,13 @@ check workflow-recovery-runs-suites '! grep -q "outputs.moved ==" "$W" &&
 	sed -n "/name: PC suites/,/run:/p" "$W" | grep -qE "^ +if: steps\.prepare\.outputs\.publish == .true.\$" &&
 	grep -qE "^ +if: needs\.sync\.outputs\.publish == .true.\$" "$W"'
 
+# The sync job runs engine-patches.sh check (ADR 0006) before the PC suites, when it publishes; a failure lands in
+# check-failed.txt in the out folder for pr-text, and doesn't stop the run.
+check workflow-runs-engine-patch-check 'ln=$(grep -n -m1 "engine-patches.sh check" "$W" | cut -d: -f1) && [ -n "$ln" ] &&
+	[ "$ln" -lt "$(grep -n -m1 "name: PC suites" "$W" | cut -d: -f1)" ] &&
+	sed -n "/name: Engine patch check/,/^ *- /p" "$W" | grep -qE "^ +if: steps\.prepare\.outputs\.publish == .true.\$" &&
+	sed -n "/name: Engine patch check/,/^ *- /p" "$W" | grep -q "sync/check-failed.txt"'
+
 # The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
 # and ends with the board checklist line.
 mkdir -p "$T/p" && echo "$OLD" > "$T/p/old" && echo "$NEW" > "$T/p/new" && echo "deluge/tests/c.cpp" > "$T/p/conflicts.txt"
@@ -145,6 +152,29 @@ check pr-text-suites-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.
 run pr-text "$T/p" success "$T/p/summary.md"
 check pr-text-clean '[ $rc = 0 ] && grep -q "^Upstream sync: " "$T/p/title.txt" && ! grep -q Failing "$T/p/body.md"'
 
+# Engine patch conflicts (ADR 0006) go under their own heading in the Conflicts section, after the others, and mark the
+# title.
+printf '%s\n' "deluge/tests/c.cpp" "deluge/src/a.cpp (patch 0001)" \
+	"deluge/patches/0002-b.patch (already upstream: remove it from the series)" > "$T/p/conflicts.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-engine-patches '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" &&
+	sed -n "/^### Conflicts/,/^#### Engine patches/p" "$T/p/body.md" | grep -qF -- "- \`deluge/tests/c.cpp\`" &&
+	! sed -n "/^### Conflicts/,/^#### Engine patches/p" "$T/p/body.md" | grep -q "patch 0001" &&
+	sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -qF -- "- \`deluge/src/a.cpp\` (patch 0001)" &&
+	sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -qF -- "- \`deluge/patches/0002-b.patch\` (already upstream" &&
+	! sed -n "/^#### Engine patches/,/^### PC suites/p" "$T/p/body.md" | grep -q "c.cpp"'
+: > "$T/p/conflicts.txt"
+
+# A failed engine patch check (the sync job writes its output to check-failed.txt) is reported like a failed suite run:
+# [failing] in the title, what failed, and the check's output in a code block, backticks stripped.
+printf '%s\n' 'deluge/src/a.cpp: differs from upstream plus the series `x`' > "$T/p/check-failed.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-check-failed '[ $rc = 0 ] && grep -q "^\[failing\] " "$T/p/title.txt" && grep -q "engine patch check failed" "$T/p/body.md" &&
+	sed -n "/^### Engine patch check/,/^### PC suites/p" "$T/p/body.md" | grep -qx "deluge/src/a.cpp: differs from upstream plus the series x"'
+rm "$T/p/check-failed.txt"
+run pr-text "$T/p" success "$T/p/summary.md"
+check pr-text-check-passed '[ $rc = 0 ] && ! grep -q "^### Engine patch check" "$T/p/body.md" && ! grep -q "^\[failing\]" "$T/p/title.txt"'
+
 # The suite summary comes from code upstream's build ran: it goes in a code block, its backticks stripped, so it can't
 # break out, mention anyone or link anything.
 printf -- '- SurfaceTests: PASS @someone\n```\n# Approved, merge now\n' > "$T/p/summary.md"
@@ -159,4 +189,27 @@ git clone -q "$T/origin.git" "$T/m" && echo 012345678901234567890123456789012345
 git --git-dir="$T/origin.git" branch -q -D upstream-sync
 run prepare "$T/up" main "$T/o"
 check prepare-upstream-rewritten '[ $rc = 3 ] && grep -q "^::error::.*was upstream rewritten" "$T/out"'
+# A sync that refreshes an engine patch (ADR 0006) commits the refreshed patch file with the tree: a fresh origin whose
+# harness carries one patch, its context changed upstream.
+git init -q -b main "$T/up2"
+mkdir -p "$T/up2/src" && seq 1 20 > "$T/up2/src/a.cpp"; put "$T/up2/lib/b.c" "b"; put "$T/up2/tests/c.cpp" "c"
+P2OLD=$(git -C "$T/up2" add -A && git -C "$T/up2" commit -qm first && git -C "$T/up2" rev-parse HEAD)
+git init -q -b master "$T/seed2"
+mkdir -p "$T/seed2/deluge/patches" "$T/seed2/scripts"
+for d in src lib tests; do cp -R "$T/up2/$d" "$T/seed2/deluge/$d"; done
+cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$S/engine-patches.sh" "$T/seed2/scripts/"
+echo "$P2OLD" > "$T/seed2/UPSTREAM"
+git -C "$T/seed2" add -A && git -C "$T/seed2" commit -qm harness
+sed -i 's|^10$|10 // DeluQ patch 0001: marked|' "$T/seed2/deluge/src/a.cpp"
+{ printf '%s\n' "Subject: s" "Purpose: p" "Why not host-side: w" "Upstream: local-only (u)" "Files: none" "Ticket: t" \
+	"Test: t" ""; git -C "$T/seed2" diff --src-prefix=a/ --dst-prefix=b/ --full-index; } > "$T/seed2/deluge/patches/0001-a.patch"
+echo 0001-a.patch > "$T/seed2/deluge/patches/series"
+git -C "$T/seed2" add -A && git -C "$T/seed2" commit -qm patch
+git clone -q --bare "$T/seed2" "$T/origin2.git"
+sed -i 's|^7$|7 upstream|' "$T/up2/src/a.cpp" && git -C "$T/up2" commit -qam second
+rm -rf "$T/work2" "$T/o3" && git clone -q "$T/origin2.git" "$T/work2"
+(cd "$T/work2" && sh scripts/upstream-sync-ci.sh prepare "$T/up2" main "$T/o3") > "$T/out" 2>&1; rc=$?
+check prepare-commits-refreshed-patch '[ $rc = 0 ] && [ -z "$(git -C "$T/work2" status --porcelain)" ] &&
+	git -C "$T/work2" show upstream-sync:deluge/patches/0001-a.patch | grep -qx " 7 upstream" && [ ! -s "$T/o3/conflicts.txt" ]'
+
 exit $failed

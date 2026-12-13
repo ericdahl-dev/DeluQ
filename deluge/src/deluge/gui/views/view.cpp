@@ -828,6 +828,20 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
 	instrumentBeenEdited();
 }
 
+// DeluQ patch 0002 begin: the parameter-edit seam, for a parameter the host names rather than a gold knob's
+void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset) {
+	bool noteTailsAllowedBefore = false;
+	if (modelStackWithParam->timelineCounterIsSet()) {
+		char modelStackTempMemory[MODEL_STACK_MAX_SIZE];
+		copyModelStack(modelStackTempMemory, modelStackWithParam, sizeof(ModelStackWithThreeMainThings));
+		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
+		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
+	}
+	modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
+	instrumentBeenEdited();
+}
+// DeluQ patch 0002 end
+
 void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                              ModelStackWithAutoParam* modelStackWithParam) {
 	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
@@ -910,8 +924,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
 		    modelStackWithParam,
 		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
 		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
-		setKnobIndicatorLevel(whichModEncoder);
-		potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
+		if (whichModEncoder != kNoModEncoder) { // DeluQ patch 0002: a seam turn is no gold knob's
+			setKnobIndicatorLevel(whichModEncoder);
+			potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
+		}
 		return;
 	}
 
@@ -945,7 +961,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
 		}
 	}
 
-	potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
+	if (whichModEncoder != kNoModEncoder) { // DeluQ patch 0002: a seam turn is no gold knob's
+		potentiallyMakeItHarderToTurnKnob(whichModEncoder, modelStackWithParam, new_knob_pos);
+	}
 
 	// if you're updating a param's value while in the sound editor menu
 	// and it's the same param displayed in the automation editor open underneath
