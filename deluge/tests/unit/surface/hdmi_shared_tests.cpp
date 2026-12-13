@@ -20,7 +20,7 @@ TEST_GROUP(HdmiSharedMirror){};
 // white block at (288, 8) (framePixels()), counted as the first frame.
 TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, 1234, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 
@@ -32,17 +32,17 @@ TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 	CHECK_EQUAL(960 * 160, snapshot.pixels.size());
 	CHECK_EQUAL(0xFFFF, snapshot.pixels[8 * 960 + 288]);
 	CHECK_EQUAL(0x0000, snapshot.pixels[8 * 960 + 291]);
-	CHECK_EQUAL(1234, snapshot.enginePid);
 }
 
 // Ticks publish the engine's levels and a heartbeat at most every 0.25 s: the levels are asked for only then, so each
-// peak covers the time since the last publish. The first tick publishes at once.
+// peak, and the audio routine's load, covers the time since the last publish. The first tick publishes at once, with no
+// load yet (there's no earlier publish to measure from).
 TEST(HdmiSharedMirror, TicksPublishLevelsAndAHeartbeatEveryQuarterSecond) {
 	auto memory = zeroedMemory();
 	int asked = 0;
-	hdmi::MirrorPublisher publisher(*memory, 1, [&] {
+	hdmi::MirrorPublisher publisher(*memory, [&] {
 		asked++;
-		return hdmi::EngineLevels{.underruns = uint64_t(asked), .outputPeak = 1000 * asked};
+		return hdmi::EngineLevels{.underruns = uint64_t(asked), .outputPeak = 1000 * asked, .audioSeconds = 0.0125 * asked};
 	});
 
 	publisher.tick(10.0);
@@ -58,9 +58,11 @@ TEST(HdmiSharedMirror, TicksPublishLevelsAndAHeartbeatEveryQuarterSecond) {
 	DOUBLES_EQUAL(10.0, first.heartbeat, 1e-9);
 	CHECK_EQUAL(1, first.underruns);
 	CHECK_EQUAL(1000, first.outputPeak);
+	DOUBLES_EQUAL(0, first.audioLoad, 1e-9);
 	DOUBLES_EQUAL(10.25, second.heartbeat, 1e-9);
 	CHECK_EQUAL(2, second.underruns);
 	CHECK_EQUAL(2000, second.outputPeak);
+	DOUBLES_EQUAL(5, second.audioLoad, 1e-9); // 12.5 ms in the audio routine over the 0.25 s since the first publish
 }
 
 // Memory no engine has set up (a new, zeroed file) reads as nothing; so does memory caught mid-write (an odd sequence).
@@ -68,7 +70,7 @@ TEST(HdmiSharedMirror, NothingIsReadBeforeSetUpOrMidWrite) {
 	auto memory = zeroedMemory();
 	hdmi::MirrorSnapshot snapshot;
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
-	hdmi::MirrorPublisher publisher(*memory, 1, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
 	CHECK(hdmi::readMirror(*memory, snapshot));
 	memory->sequence.fetch_add(1);
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
@@ -90,7 +92,7 @@ TEST(HdmiSharedMirror, TheEngineIsRunningWhileItsHeartbeatIsUnderTwoSecondsOld) 
 TEST(HdmiSharedMirror, AnEngineKilledMidWriteDoesntSpoilTheNextOnesPublishing) {
 	auto memory = zeroedMemory();
 	memory->sequence.store(7); // the last engine died while writing
-	hdmi::MirrorPublisher publisher(*memory, 2, [] { return hdmi::EngineLevels{.underruns = 0, .outputPeak = 5}; });
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{.underruns = 0, .outputPeak = 5}; });
 	publisher.tick(1.0);
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
@@ -101,7 +103,7 @@ TEST(HdmiSharedMirror, AnEngineKilledMidWriteDoesntSpoilTheNextOnesPublishing) {
 // showing that.
 TEST(HdmiSharedMirror, AFailedReadLeavesTheLastGoodSnapshot) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, 3, [] { return hdmi::EngineLevels{.underruns = 4, .outputPeak = 9}; });
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{.underruns = 4, .outputPeak = 9}; });
 	publisher.tick(1.0);
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
@@ -117,7 +119,7 @@ TEST(HdmiSharedMirror, AFailedReadLeavesTheLastGoodSnapshot) {
 // pixels as they were: the kiosk reads 30 times a second but copies a frame only when there is a new one.
 TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, 3, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 	publisher.show(surface::displayFrame(image), 1.0);

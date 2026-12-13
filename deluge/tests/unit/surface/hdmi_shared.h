@@ -26,12 +26,12 @@ struct SharedMirror {
 	static constexpr uint32_t kMagic = 0x44514D31; ///< "DQM1"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
-	int32_t enginePid;               ///< The engine's process, for its CPU (/proc/<pid>/stat)
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
 	                                 ///< every process on the board)
 	uint64_t frames;                 ///< Frames published
 	uint64_t underruns;              ///< The sound card's underruns
 	int32_t outputPeak;              ///< The loudest sample since the last publish, as a magnitude
+	double audioLoad;                ///< The audio routine's share of real time since the last publish, percent
 	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last frame (framePixels())
 	// The kiosk's own, written only by it, read by the engine's run for its report.
 	std::atomic<uint32_t> kioskDraws;            ///< Times the kiosk drew a new picture
@@ -43,6 +43,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free);
 struct EngineLevels {
 	uint64_t underruns;
 	int32_t outputPeak; ///< The loudest sample since the last time asked
+	double audioSeconds; ///< Time spent in the audio routine so far, seconds (only ever grows)
 };
 
 /// The display seam's HDMI adapter: puts each frame's pixels, and every kPublishSeconds the engine's levels and a
@@ -50,7 +51,7 @@ struct EngineLevels {
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
-	MirrorPublisher(SharedMirror& shared, int32_t enginePid, std::function<EngineLevels()> levels);
+	MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels);
 	void show(std::span<uint8_t const> frame, double now) override;
 	void tick(double now) override;
 
@@ -59,15 +60,16 @@ private:
 	std::function<EngineLevels()> levels_;
 	bool published_ = false;
 	double publishedAt_ = 0;
+	double audioSecondsAt_ = 0; ///< levels_().audioSeconds at the last publish
 };
 
 /// What the kiosk reads.
 struct MirrorSnapshot {
-	int32_t enginePid = 0;
 	double heartbeat = 0;
 	uint64_t frames = 0;
 	uint64_t underruns = 0;
 	int32_t outputPeak = 0;
+	double audioLoad = 0;
 	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame read with Pixels::copy
 };
 

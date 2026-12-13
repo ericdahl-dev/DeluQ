@@ -22,11 +22,10 @@ private:
 };
 } // namespace
 
-MirrorPublisher::MirrorPublisher(SharedMirror& shared, int32_t enginePid, std::function<EngineLevels()> levels)
+MirrorPublisher::MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels)
     : shared_(shared), levels_(std::move(levels)) {
 	Writing writing(shared_);
 	shared_.magic = SharedMirror::kMagic;
-	shared_.enginePid = enginePid;
 }
 
 void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
@@ -43,13 +42,16 @@ void MirrorPublisher::tick(double now) {
 	if (published_ && now - publishedAt_ < kPublishSeconds) {
 		return;
 	}
+	EngineLevels const levels = levels_();
+	double const audioLoad = published_ ? 100 * (levels.audioSeconds - audioSecondsAt_) / (now - publishedAt_) : 0;
 	published_ = true;
 	publishedAt_ = now;
-	EngineLevels const levels = levels_();
+	audioSecondsAt_ = levels.audioSeconds;
 	Writing writing(shared_);
 	shared_.heartbeat = now;
 	shared_.underruns = levels.underruns;
 	shared_.outputPeak = levels.outputPeak;
+	shared_.audioLoad = audioLoad;
 }
 
 bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pixels) {
@@ -58,11 +60,11 @@ bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pix
 		return false;
 	}
 	MirrorSnapshot read;
-	read.enginePid = shared.enginePid;
 	read.heartbeat = shared.heartbeat;
 	read.frames = shared.frames;
 	read.underruns = shared.underruns;
 	read.outputPeak = shared.outputPeak;
+	read.audioLoad = shared.audioLoad;
 	if (pixels == Pixels::copy && read.frames > 0) {
 		snapshot.pixels.resize(kFrameWidth * kFrameHeight); // part-written if the read fails; never shown then
 		std::memcpy(snapshot.pixels.data(), shared.pixels, sizeof shared.pixels);

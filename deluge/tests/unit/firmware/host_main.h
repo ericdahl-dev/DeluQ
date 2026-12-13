@@ -18,4 +18,6 @@ struct AudioRoutineTiming {
 };
 AudioRoutineTiming audioRoutineTiming();
 void resetAudioRoutineTiming();
+// From any thread: the time the audio routine has taken in all, since the program started (never reset), in seconds.
+double audioRoutineSeconds();
 } // namespace host_main

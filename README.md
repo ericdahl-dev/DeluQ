@@ -47,7 +47,7 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 ## HDMI kiosk
 
 The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
-with a status line: the engine's and the board's CPU, underruns, output level, and the window's redraw rate.
+with a status line: the audio routine's load, the board's CPU, underruns, output level, and the window's redraw rate.
 
 - `./hdmi-kiosk.sh kiosk-only` boots the board into DeluQ, not the desktop (ADR 0008): it cross-builds `HdmiKiosk` and
   `HeadlessTests`, copies them, the card image and `hdmi-kiosk-board.sh` to the board's `~/deluq-kiosk`, and switches
