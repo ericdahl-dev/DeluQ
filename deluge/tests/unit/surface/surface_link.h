@@ -34,6 +34,9 @@ public:
 	/// At a clean exit: as Core::stop().
 	void stop();
 
+	/// As Core::paletteAlreadyDelugeColors().
+	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
+
 	/// A message from the Push 2. What it means for the firmware goes at the next pump(): presses, releases and encoder
 	/// turns, in the order they came.
 	void fromPush(MidiMessage message);

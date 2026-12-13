@@ -36,6 +36,26 @@ Core::Core() {
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
+	blank(out);
+	for (int y = 0; y < kDelugeRows; y++) {
+		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
+			out.toPush.push_back(padColorMessage(shown, x, y));
+		}
+	}
+	for (int x = mapping::kMuteColumn; x <= mapping::kAuditionColumn; x++) {
+		for (int y = 0; y < kDelugeRows; y++) {
+			out.toPush.push_back(sidebarColorMessage(shown, x, y));
+		}
+	}
+	for (int x = 0; x < front_panel::kLedColumns; x++) {
+		for (int y = 0; y < front_panel::kLedRows; y++) {
+			auto const cc = mapping::pushButtonFor({x, y});
+			if (cc && shown.led({x, y})) {
+				out.toPush.push_back({kControlChange, *cc, mapping::litValue(*cc)});
+			}
+		}
+	}
+	windowArrows(out);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
 	}
@@ -43,26 +63,36 @@ Output Core::start(front_panel::Mirror const& shown) {
 		expectedEntry_ = mapping::kFirstDelugeEntry;
 		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	}
-	for (int x = mapping::kMuteColumn; x <= mapping::kAuditionColumn; x++) {
-		for (int y = 0; y < kDelugeRows; y++) {
-			out.toPush.push_back(sidebarColorMessage(shown, x, y));
-		}
-	}
 	return out;
+}
+
+void Core::blank(Output& out) {
+	for (int pad = 0; pad < kPushPads; pad++) {
+		out.toPush.push_back({kNoteOn, uint8_t(mapping::kFirstPadNote + pad), 0});
+	}
+	for (uint8_t const cc : mapping::kButtonsWithLeds) {
+		out.toPush.push_back({kControlChange, cc, mapping::kLedOff});
+	}
+}
+
+void Core::windowArrows(Output& out) const {
+	bool const atLeft = windowLeft_ == 0;
+	out.toPush.push_back({kControlChange, mapping::kWindowLeftCC, atLeft ? mapping::kLedOff : mapping::kLedOn});
+	out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
 }
 
 Output Core::stop() {
 	Output out;
 	expectedEntry_ = 0; // A reply after this asks for nothing more
-	if (!paletteSet_) {
-		return out;
+	if (paletteSet_ && !paletteAlreadyDeluge_) {
+		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
+			auto const& e = savedEntry_[i];
+			out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
+		}
+		out.sysexToPush.push_back(sysex({kReapplyPalette}));
 	}
 	paletteSet_ = false;
-	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
-		auto const& e = savedEntry_[i];
-		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
-	}
-	out.sysexToPush.push_back(sysex({kReapplyPalette}));
+	blank(out);
 	return out;
 }
 
@@ -81,6 +111,14 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 		}
 		expectedEntry_ = 0;
 		paletteRead_ = true;
+		paletteAlreadyDeluge_ = true;
+		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
+			auto const c = mapping::delugeEntryColor(i);
+			auto const& e = savedEntry_[i];
+			if (e[0] + (e[1] << 7) != c.r || e[2] + (e[3] << 7) != c.g || e[4] + (e[5] << 7) != c.b) {
+				paletteAlreadyDeluge_ = false;
+			}
+		}
 		setDelugePalette(out);
 	}
 	return out;
@@ -148,9 +186,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {
 		windowLeft_ = message.data1 == mapping::kWindowRightCC ? mapping::kPadColumns : 0;
-		bool const atLeft = windowLeft_ == 0;
-		out.toPush.push_back({kControlChange, mapping::kWindowLeftCC, atLeft ? mapping::kLedOff : mapping::kLedOn});
-		out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
+		windowArrows(out);
 		for (int y = 0; y < kDelugeRows; y++) {
 			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
 				out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
