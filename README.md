@@ -93,9 +93,12 @@ with no pull request (below). If it has:
      - already upstream (it reverses cleanly, also with its markers taken out, as upstream would merge a generic
        patch, or merges to no change):
        `conflict: deluge/patches/NNNN-<name>.patch (already upstream: remove it from the series)` is printed;
-     - unresolved from the last sync (a conflict committed with its markers, the patch file never refreshed, so it no
+     - does not replay on its base (a conflict committed at the last sync without a refresh, so the patch file no
        longer applies to its own base): skipped, the tree left as upstream has it, and
-       `conflict: deluge/patches/NNNN-<name>.patch (unresolved from the last sync)` is printed;
+       `conflict: deluge/patches/NNNN-<name>.patch (does not replay on <base>: ...)` is printed. If HEAD's copies of
+       its files have no conflict markers, a resolution was committed without refresh, and the mirror has just
+       overwritten it: the line says so and names the `git checkout HEAD -- <files>` that restores it before
+       `refresh`;
      - does not apply (a three-way apply failed without leaving a conflicted file, for example a deletion of a file
        upstream changed): the tree stays as it was, and `conflict: deluge/patches/NNNN-<name>.patch (does not apply:
        <git's reason>)` is printed.

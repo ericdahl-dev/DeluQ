@@ -13,8 +13,8 @@
 #                      three-way. The patch files' context is upstream at <base> (default UPSTREAM; the sync passes the
 #                      old UPSTREAM); with a different base, a patch that applies cleanly is refreshed to UPSTREAM's.
 #                      Prints a "conflict: ..." line for each patch that conflicts ("deluge/src/<file> (patch NNNN)"),
-#                      isn't applied (a file it changes was deleted upstream), is already upstream, is unresolved from
-#                      the last sync (doesn't replay on its base) or does not apply. Never drops a patch from the
+#                      isn't applied (a file it changes was deleted upstream), is already upstream, doesn't replay on
+#                      its base (a conflict committed without refresh) or does not apply. Never drops a patch from the
 #                      series or deletes a patch file.
 #   refresh <clone> [NNNN]   rewrites patch NNNN (each patch in turn, without NNNN) from the working tree, quilt-style.
 #   new <clone> NNNN-short-name   records the working tree's edits beyond the series as a new last patch, with an empty
@@ -212,8 +212,8 @@ apply_series() {
 	for p in $(patches); do [ ! -f "$P/$p" ] || wellformed "$P/$p" >&2 || exit 2; done
 	# The series on its own base, in a scratch index: every patch's preimage blobs go into the scratch store, so
 	# git apply --3way finds them.
-	# A patch that doesn't replay on its own base is a conflict a person committed unresolved at the last sync: it is
-	# skipped and named below, and the rest replay without it.
+	# A patch that doesn't replay on its own base (a conflict committed at the last sync without a refresh, resolved or
+	# not) is skipped and named below, and the rest replay without it.
 	export GIT_INDEX_FILE="$T/base"
 	: > "$T/skip"
 	while :; do
@@ -232,7 +232,18 @@ apply_series() {
 	for p in $(patches); do
 		n=$(echo "$p" | cut -c1-4)
 		if grep -qxF "$p" "$T/skip"; then
-			echo "conflict: $P/$p (unresolved from the last sync)"
+			# HEAD's copies of its files, if none has conflict markers left, are a resolution committed without refresh,
+			# which the mirror has just overwritten: say how to get it back.
+			why="if a resolution was committed without refresh, restore it from history and run refresh"
+			marked_up=0; files=""
+			for f in $(touched "$P/$p"); do
+				git cat-file -e "HEAD:$f" 2> /dev/null || continue
+				files="$files $f"
+				! git show "HEAD:$f" | grep -q '^<<<<<<< ' || marked_up=1
+			done
+			[ $marked_up = 1 ] || [ -z "$files" ] ||
+				why="HEAD has a resolution committed without refresh: git checkout HEAD --$files, then run refresh"
+			echo "conflict: $P/$p (does not replay on $(echo "$base" | cut -c1-12): $why)"
 			bad=1
 			continue
 		fi
