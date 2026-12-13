@@ -180,8 +180,24 @@ apply_series() {
 # refresh_from <patch> <tree before> <tree after>: rewrites the patch as its header, then the diff between the trees.
 refresh_from() {
 	header "$1" > "$T/refreshed"
-	git diff-tree -p --full-index --no-renames "$2" "$3" >> "$T/refreshed"
+	body "$2" "$3" >> "$T/refreshed"
 	cp "$T/refreshed" "$1"
+}
+
+# worktree: the scratch index ($T/after) becomes HEAD with the working tree's deluge/src and deluge/lib.
+worktree() {
+	export GIT_INDEX_FILE="$T/after"
+	git read-tree HEAD
+	git add -A -- deluge/src deluge/lib
+}
+
+# body <tree before> <tree after>: the diff between them in deluge/src and deluge/lib, as a patch file holds it (upstream's
+# blobs it needs fetched first). Fails if there is none.
+body() {
+	git diff-tree -r --name-only "$1" "$2" -- deluge/src deluge/lib > "$T/changed"
+	[ -s "$T/changed" ] || return 1
+	while IFS= read -r f; do upgit cat-file blob "$at:${f#deluge/}" > /dev/null 2>&1 || :; done < "$T/changed"
+	git diff-tree -p --full-index --no-renames "$1" "$2" -- deluge/src deluge/lib
 }
 
 # refresh <upstream clone> [NNNN]: rewrites patch NNNN (each patch in turn, without NNNN) from the working tree,
@@ -194,9 +210,7 @@ refresh() {
 	else todo=$(patches); fi
 	for p in $todo; do
 		# After it: the working tree, less the patches after it, reversed from the last.
-		export GIT_INDEX_FILE="$T/after"
-		git read-tree HEAD
-		git add -A -- deluge/src deluge/lib
+		worktree
 		for q in $(patches | awk -v p="$p" 'f; $0 == p { f = 1 }' | sed -n '1!G;h;$p'); do
 			git apply --cached -R "$P/$q" 2> "$T/apply-errors" ||
 				{ echo "$P/$q does not reverse out of the tree: refresh it first" >&2; cat "$T/apply-errors" >&2; exit 1; }
@@ -205,16 +219,29 @@ refresh() {
 		# Before it: upstream plus the patches before it.
 		export GIT_INDEX_FILE="$T/before"
 		expect "$at" "$p" || exit 1
-		before=$(git write-tree --missing-ok)
-		git diff-tree -r --name-only "$before" "$after" -- deluge/src deluge/lib | while IFS= read -r f; do
-			upgit cat-file blob "$at:${f#deluge/}" > /dev/null 2>&1 || :
-		done
-		[ -n "$(git diff-tree -r --name-only "$before" "$after" -- deluge/src deluge/lib)" ] ||
-			{ echo "$P/$p would be empty: remove it from the series instead" >&2; exit 1; }
 		header "$P/$p" > "$T/refreshed"
-		git diff-tree -p --full-index --no-renames "$before" "$after" -- deluge/src deluge/lib >> "$T/refreshed"
+		body "$(git write-tree --missing-ok)" "$after" >> "$T/refreshed" ||
+			{ echo "$P/$p would be empty: remove it from the series instead" >&2; exit 1; }
 		cp "$T/refreshed" "$P/$p"
 	done
+}
+
+# new <upstream clone> NNNN-short-name: the working tree's edits beyond the series become a new last patch, with a
+# header to fill in, and join the series.
+new() {
+	scratch "$1"
+	at=$(cat UPSTREAM)
+	echo "$2" | grep -qxE '[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*' || { echo "name it NNNN-short-name (lowercase, hyphens)" >&2; exit 2; }
+	! ls $P/"$(echo "$2" | cut -c1-4)"-* > /dev/null 2>&1 || { echo "patch number $(echo "$2" | cut -c1-4) is taken" >&2; exit 2; }
+	worktree
+	after=$(git write-tree --missing-ok)
+	export GIT_INDEX_FILE="$T/before"
+	expect "$at" || exit 1
+	{ echo "$FIELDS" | tr '|' '\n' | sed 's/$/:/'; echo; } > "$T/new"
+	body "$(git write-tree --missing-ok)" "$after" >> "$T/new" || { echo "no edits beyond the series" >&2; exit 1; }
+	mkdir -p $P
+	cp "$T/new" "$P/$2.patch"
+	echo "$2.patch" >> $P/series
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
@@ -222,5 +249,6 @@ case $cmd in
 check) [ $# = 1 ] || usage; check "$1" ;;
 apply) [ $# = 1 ] || [ $# = 2 ] || usage; apply_series "$@" ;;
 refresh) [ $# = 1 ] || [ $# = 2 ] || usage; refresh "$@" ;;
+new) [ $# = 2 ] || usage; new "$@" ;;
 *) usage ;;
 esac

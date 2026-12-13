@@ -213,4 +213,23 @@ check refresh-rewrites-only-its-patch '[ $first = 1 ] && [ $rc = 0 ] && cmp -s "
 	grep -qx "+10 upstream // DeluQ patch 0001: a marked change" "$T/here/deluge/patches/0001-change-a.patch" &&
 	grep -qx "Subject: Patch 0001" "$T/here/deluge/patches/0001-change-a.patch" && here_commit && ep check "$T/up" && [ $rc = 0 ]'
 
+# new: "new <clone> NNNN-name" records the tree's uncommitted edits beyond the series as a new last patch, with an empty
+# header template that check rejects until it is filled in.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+put "$T/here/deluge/src/added.h" "#define ADDED 1 // DeluQ patch 0002: an added file"
+ep new "$T/up" 0002-add-header
+pf=$T/here/deluge/patches/0002-add-header.patch
+made=$rc
+here_commit
+ep check "$T/up"
+unfilled=$rc
+sed -i -e 's|^Subject:$|Subject: Add a header|' -e 's|^Purpose:$|Purpose: a test.|' -e 's|^Why not host-side:$|Why not host-side: a test.|' \
+	-e 's|^Upstream:$|Upstream: local-only (a test)|' -e 's|^Files:$|Files: none|' -e 's|^Ticket:$|Ticket: test|' -e 's|^Test:$|Test: this|' "$pf"
+here_commit
+ep check "$T/up"
+check new-records-edits-as-last-patch '[ $made = 0 ] && [ "$(sed -n "\$p" "$T/here/deluge/patches/series")" = 0002-add-header.patch ] &&
+	grep -qx "+#define ADDED 1 // DeluQ patch 0002: an added file" "$pf" && ! grep -q "a.cpp" "$pf" && [ $unfilled = 1 ] && [ $rc = 0 ]'
+
 exit $failed
