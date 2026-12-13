@@ -480,7 +480,8 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		                     .levels = [] {
 			                     const auto levels = host_audio::takeLevels();
 			                     return surface::hdmi::EngineLevels{.underruns = levels.underruns,
-			                                                        .outputPeak = levels.peak};
+			                                                        .outputPeak = levels.peak,
+			                                                        .audioSeconds = host_main::audioRoutineSeconds()};
 		                     },
 		                     .push2Midi = withMidi,
 		                     .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")});

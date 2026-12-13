@@ -116,27 +116,28 @@ TEST(HdmiScaleFrame, EachChannelGoesToItsPlaceInXrgb) {
 
 TEST_GROUP(HdmiStatusLine){};
 
-// While the engine runs: its CPU and the board's (whole percents), underruns, the output peak in dBFS to a tenth
-// (2^31 - 1 is 0 dBFS; a quarter of it is 20 log10(1/4) = -12.04 dBFS), and the HDMI redraw rate to a tenth.
-TEST(HdmiStatusLine, WhileTheEngineRunsItShowsCpuUnderrunsLevelAndFps) {
-	hdmi::Readings const readings{.engineRunning = true, .engineCpu = 41.4, .boardCpu = 23.6, .underruns = 0,
+// While the engine runs: the audio routine's load (its share of real time, the headroom figure) and the board's CPU
+// (whole percents), underruns, the output peak in dBFS to a tenth (2^31 - 1 is 0 dBFS; a quarter of it is
+// 20 log10(1/4) = -12.04 dBFS), and the HDMI redraw rate to a tenth.
+TEST(HdmiStatusLine, WhileTheEngineRunsItShowsAudioLoadCpuUnderrunsLevelAndFps) {
+	hdmi::Readings const readings{.engineRunning = true, .audioLoad = 5.4, .boardCpu = 23.6, .underruns = 0,
 	                          .outputPeak = 2147483647 / 4, .fps = 4.04};
-	STRCMP_EQUAL("ENGINE CPU 41%  BOARD CPU 24%  UNDERRUNS 0  OUT -12.0 DBFS  HDMI 4.0 FPS",
+	STRCMP_EQUAL("AUDIO LOAD 5%  BOARD CPU 24%  UNDERRUNS 0  OUT -12.0 DBFS  HDMI 4.0 FPS",
 	             hdmi::statusLine(readings).c_str());
 }
 
 // A peak of 0 has no dBFS (log of 0): the line says SILENT.
 TEST(HdmiStatusLine, SilenceSaysSilent) {
-	hdmi::Readings const readings{.engineRunning = true, .engineCpu = 12, .boardCpu = 5, .underruns = 3,
+	hdmi::Readings const readings{.engineRunning = true, .audioLoad = 12, .boardCpu = 5, .underruns = 3,
 	                          .outputPeak = 0, .fps = 30};
-	STRCMP_EQUAL("ENGINE CPU 12%  BOARD CPU 5%  UNDERRUNS 3  OUT SILENT  HDMI 30.0 FPS",
+	STRCMP_EQUAL("AUDIO LOAD 12%  BOARD CPU 5%  UNDERRUNS 3  OUT SILENT  HDMI 30.0 FPS",
 	             hdmi::statusLine(readings).c_str());
 }
 
-// With no engine publishing, there's no engine CPU, underruns or level to show: the line says so, and keeps the
+// With no engine publishing, there's no audio load, underruns or level to show: the line says so, and keeps the
 // board's CPU and the redraw rate.
 TEST(HdmiStatusLine, WithNoEngineItSaysSo) {
-	hdmi::Readings const readings{.engineRunning = false, .engineCpu = 0, .boardCpu = 3.2, .underruns = 0,
+	hdmi::Readings const readings{.engineRunning = false, .audioLoad = 0, .boardCpu = 3.2, .underruns = 0,
 	                          .outputPeak = 0, .fps = 1};
 	STRCMP_EQUAL("ENGINE NOT RUNNING  BOARD CPU 3%  HDMI 1.0 FPS", hdmi::statusLine(readings).c_str());
 }
@@ -198,14 +199,4 @@ TEST(HdmiCpu, TheBoardsBusyAndTotalTicksComeFromProcStatsFirstLine) {
 	CHECK_EQUAL(20, times->busy);
 	CHECK_EQUAL(65, times->total);
 	CHECK_FALSE(hdmi::boardCpuTimes("intr 1 2 3\n").has_value());
-}
-
-// proc(5): /proc/<pid>/stat is "pid (comm) state ppid ...", utime field 14 and stime field 15. A name with spaces and a
-// parenthesis in it ("Headless (x) Tests") doesn't move them: fields count from the last ')'. 700 + 55 = 755.
-TEST(HdmiCpu, AProcesssTicksAreItsUserPlusSystemTime) {
-	auto const ticks = hdmi::processCpuTicks(
-	    "4242 (Headless (x) Tests) S 1 4242 4242 0 -1 4194304 900 0 0 0 700 55 0 0 20 0 9 0 1234 5678 99\n");
-	CHECK(ticks.has_value());
-	CHECK_EQUAL(755, *ticks);
-	CHECK_FALSE(hdmi::processCpuTicks("").has_value());
 }
