@@ -17,10 +17,11 @@ board_paused=0
 #   board_run_guard flock ~/deluge-run/.board.lock ...
 # It runs that in a session of its own (setsid), its input passed on, and waits for it, exiting with its status. A
 # watcher checks every second that the ssh session's process (the remote shell's parent, $PPID) is still there; when it
-# is gone, the whole session gets TERM, then KILL 2 s later: the run ends within ~3 s and the lock is free for the
+# is gone, every process in that session gets TERM, then KILL 2 s later (pkill -s: the session, not the process group,
+# since timeout puts itself and the test in a group of its own): the run ends within ~3 s and the lock is free for the
 # service board_resume starts again. The watcher's output goes nowhere, so it never keeps the ssh open.
 BOARD_RUN_GUARD='board_run_guard() { _bp=$PPID; exec 3<&0; setsid "$@" 0<&3 3<&- & _bc=$!; exec 3<&-; '\
-'( while [ -d /proc/$_bp ]; do sleep 1; done; kill -TERM -$_bc; sleep 2; kill -KILL -$_bc ) < /dev/null > /dev/null 2>&1 & '\
+'( while [ -d /proc/$_bp ]; do sleep 1; done; pkill -TERM -s $_bc; sleep 2; pkill -KILL -s $_bc ) < /dev/null > /dev/null 2>&1 & '\
 '_bw=$!; wait $_bc; _br=$?; kill $_bw 2> /dev/null; return $_br; }; '
 
 # board_resume: the service started again, if board_pause stopped it. The EXIT trap; the script's exit status stays.
