@@ -1,0 +1,39 @@
+Subject: The grid layout's next section stays inside the sections array, and after the last one every clip stops
+Purpose: Session::armNextSection() in the grid layout looked for the next section with c <= kMaxNumSections, so from
+  the last section, or from one whose later sections are all launch-exclusive, it read sections[kMaxNumSections], one
+  past Song::sections[] (the memory after it in Song, the song's key), and usually armed that nonexistent section. The
+  loop now stops at c < kMaxNumSections. With no next section it falls through to what the rows layout already does
+  and upstream's own comment says ("that was the last section"): every clip is armed to stop and lastSectionArmed is
+  SECTION_OUT_OF_RANGE. Before, the grid branch returned with nothing armed.
+Why not host-side: the read is inside the engine's section launch; the host cannot reach it.
+Upstream: proposed (a generic bug fix in upstream's code; not opened yet)
+Files: none
+Ticket: 6d8nrr18
+Test: HeadlessTests, NextSection (deluge/tests/unit/headless/next_section_tests.cpp): in the grid layout, after the
+  last section, and after a section whose later sections are all launch-exclusive, no section is armed and
+  lastSectionArmed is SECTION_OUT_OF_RANGE (both fail without the patch, arming section 24)
+
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index a8b9ee1b8231141c62603324b8743d119118d8e1..284de163b451fbd0d0053c211bf37d96e87d7347 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -175,7 +175,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
+ 	else if (currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid) {
+ 		if (oldSection < kMaxNumSections) {
+ 			int32_t newSection = SECTION_OUT_OF_RANGE;
+-			for (int32_t c = oldSection + 1; c <= kMaxNumSections; ++c) {
++			// DeluQ patch 0004: c < kMaxNumSections, not <=, so the search stays inside Song::sections[]
++			for (int32_t c = oldSection + 1; c < kMaxNumSections; ++c) {
+ 				if (currentSong->sections[c].num_repetitions != LAUNCH_EXCLUSIVE) {
+ 					newSection = c;
+ 					break;
+@@ -184,8 +185,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
+ 			if (newSection != SECTION_OUT_OF_RANGE) {
+ 				userWantsToArmClipsToStartOrSolo(newSection, nullptr, true, false, false, numRepetitions, false);
+ 				lastSectionArmed = newSection;
++				return; // DeluQ patch 0004: with no next section, fall through and arm every clip to stop
+ 			}
+-			return;
+ 		}
+ 	}
+ 
