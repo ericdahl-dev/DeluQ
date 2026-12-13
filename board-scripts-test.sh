@@ -68,7 +68,7 @@ expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
 	'\[ "\$r" = unlimited \] \|\| \[ "\$r" -ge 80 \] \|\| \{ echo "no rtprio: limits.d not applied"'
 expect headless-docker "headless-run.sh -sg HeadlessBoot" 1 '--ulimit rtprio=95 --ulimit memlock=-1' \
 	'deluge-armhf timeout -s KILL 150 /run/HeadlessTests -v -sg HeadlessBoot'
-expect engine-native "engine-run.sh 5" 0 \
+expect engine-native "engine-run.sh 5" 0 NOT-THERE-deliberate-red \
 	'RENDER_ENGINE=hw:EVO4 RENDER_SECONDS=5 HOST_AUDIO_TAP=\$HOME/deluge-run/tap.raw' '\./RenderSpikeEngine -v -sn LiveEngine'
 expect engine-docker "engine-run.sh 5" 1 'deluge-armhf /run/RenderSpikeEngine -v -sn LiveEngine'
 expect spike-native "spike-run.sh -O2 1" 0 'RENDER_VOICES=1 RENDER_WAV=\$HOME/deluge-run/render_spike_1v.wav' '\./RenderSpike'
