@@ -48,12 +48,14 @@ fetch() {
 	done
 }
 
-# expect <commit>: the scratch index ($GIT_INDEX_FILE) becomes upstream's src/ and lib/ at <commit>, as deluge/src and
-# deluge/lib, with the series applied in order. A patch that doesn't apply fails it, naming the patch.
+# expect <commit> [<patch>]: the scratch index ($GIT_INDEX_FILE) becomes upstream's src/ and lib/ at <commit>, as
+# deluge/src and deluge/lib, with the series applied in order (only the patches before <patch>, if given). A patch that
+# doesn't apply fails it, naming the patch.
 expect() {
 	rm -f "$GIT_INDEX_FILE"
 	for d in src lib; do git read-tree --prefix=deluge/$d/ "$(upgit rev-parse "$1:$d")"; done
 	for p in $(patches); do
+		[ "$p" != "${2:-}" ] || break
 		fetch "$1" "$P/$p"
 		git apply --cached "$P/$p" 2> "$T/apply-errors" ||
 			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:"; cat "$T/apply-errors"; return 1; }
@@ -182,9 +184,43 @@ refresh_from() {
 	cp "$T/refreshed" "$1"
 }
 
+# refresh <upstream clone> [NNNN]: rewrites patch NNNN (each patch in turn, without NNNN) from the working tree,
+# quilt-style: the diff between upstream at UPSTREAM plus the patches before it, and the tree less the patches after it.
+refresh() {
+	scratch "$1"
+	at=$(cat UPSTREAM)
+	if [ -n "${2:-}" ]; then
+		todo=$(patches | grep "^$2-") || { echo "no patch $2 in $P/series" >&2; exit 2; }
+	else todo=$(patches); fi
+	for p in $todo; do
+		# After it: the working tree, less the patches after it, reversed from the last.
+		export GIT_INDEX_FILE="$T/after"
+		git read-tree HEAD
+		git add -A -- deluge/src deluge/lib
+		for q in $(patches | awk -v p="$p" 'f; $0 == p { f = 1 }' | sed -n '1!G;h;$p'); do
+			git apply --cached -R "$P/$q" 2> "$T/apply-errors" ||
+				{ echo "$P/$q does not reverse out of the tree: refresh it first" >&2; cat "$T/apply-errors" >&2; exit 1; }
+		done
+		after=$(git write-tree --missing-ok)
+		# Before it: upstream plus the patches before it.
+		export GIT_INDEX_FILE="$T/before"
+		expect "$at" "$p" || exit 1
+		before=$(git write-tree --missing-ok)
+		git diff-tree -r --name-only "$before" "$after" -- deluge/src deluge/lib | while IFS= read -r f; do
+			upgit cat-file blob "$at:${f#deluge/}" > /dev/null 2>&1 || :
+		done
+		[ -n "$(git diff-tree -r --name-only "$before" "$after" -- deluge/src deluge/lib)" ] ||
+			{ echo "$P/$p would be empty: remove it from the series instead" >&2; exit 1; }
+		header "$P/$p" > "$T/refreshed"
+		git diff-tree -p --full-index --no-renames "$before" "$after" -- deluge/src deluge/lib >> "$T/refreshed"
+		cp "$T/refreshed" "$P/$p"
+	done
+}
+
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case $cmd in
 check) [ $# = 1 ] || usage; check "$1" ;;
 apply) [ $# = 1 ] || [ $# = 2 ] || usage; apply_series "$@" ;;
+refresh) [ $# = 1 ] || [ $# = 2 ] || usage; refresh "$@" ;;
 *) usage ;;
 esac

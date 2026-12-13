@@ -2,12 +2,12 @@
 # Checks engine-patches.sh (ADR 0006) against throwaway git repos in a temporary folder: a fake upstream (src/, lib/,
 # tests/) and a fake harness (UPSTREAM, deluge/src, deluge/lib, deluge/tests, deluge/patches) made from it, with this
 # repo's engine-patches.sh and upstream-sync.sh. Needs only git and sh.
-# Usage: scripts/engine-patches-test.sh
+# Usage: scripts/engine-patches-test.sh   (KEEP=1 keeps the temporary folder, for a look at a failure)
 cd "$(dirname "$0")" || exit 1
 S=$PWD
 failed=0
 T=$(mktemp -d)
-trap 'rm -rf "$T"' EXIT
+trap '[ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
 # Out of this checkout: git here may not be usable (a worktree's .git, in a container, points outside it).
 cd "$T" || exit 1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -193,5 +193,24 @@ check sync-patch-already-upstream '[ $rc = 1 ] &&
 	grep -qx "conflict: deluge/patches/0001-change-a.patch (already upstream: remove it from the series)" "$T/out" &&
 	grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" && cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" &&
 	[ "$(git -C "$T/here" rev-parse HEAD~0:deluge/src/a.cpp)" = "$(git -C "$T/here" hash-object deluge/src/a.cpp)" ]'
+
+# refresh: after a sync conflict in patch 0001 is resolved by hand, "refresh <clone> 0001" rewrites patch 0001 from the
+# tree and leaves patch 0002 as it was; check then passes.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+put "$T/here/deluge/lib/b.c" "b // DeluQ patch 0002: another"
+add_patch 0002-change-b
+sed -i 's|^10$|10 upstream|' "$T/up/src/a.cpp"
+up_commit
+sync
+first=$rc
+here_commit
+seq 1 20 | sed 's|^10$|10 upstream // DeluQ patch 0001: a marked change|' > "$T/here/deluge/src/a.cpp"
+cp "$T/here/deluge/patches/0002-change-b.patch" "$T/patch-before"
+ep refresh "$T/up" 0001
+check refresh-rewrites-only-its-patch '[ $first = 1 ] && [ $rc = 0 ] && cmp -s "$T/patch-before" "$T/here/deluge/patches/0002-change-b.patch" &&
+	grep -qx "+10 upstream // DeluQ patch 0001: a marked change" "$T/here/deluge/patches/0001-change-a.patch" &&
+	grep -qx "Subject: Patch 0001" "$T/here/deluge/patches/0001-change-a.patch" && here_commit && ep check "$T/up" && [ $rc = 0 ]'
 
 exit $failed
