@@ -110,10 +110,35 @@ frame sent again after a second with nothing new, since the Push 2 turns its dis
 one. Its sink on the device is the display's bulk endpoint through libusb (`push2_usb.h`).
 _Avoid_: display driver, renderer.
 
+**Display seam**
+Where the surface link's display frames go (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame, as
+`displayFrame()` makes it, and a tick every few milliseconds. Two adapters: the display writer (the Push 2) and the
+mirror publisher (HDMI). `DisplayFanOut` passes each frame to both.
+_Avoid_: frame bus, display pipeline.
+
+**Mirror publisher**
+The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
+pixels, and four times a second the sound card's levels and a heartbeat, into the HDMI mirror's shared memory
+(`/dev/shm/deluq-hdmi-mirror`) under a sequence lock. It never waits for the kiosk (ADR 0007).
+_Avoid_: HDMI writer, HDMI driver.
+
+**HDMI kiosk**
+The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes, scaled up, with a
+status line (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A process of its own, started by the desktop session at boot;
+it never opens the Push 2, the sound card or the board lock (ADR 0007).
+_Avoid_: HDMI display, dashboard (that's stage 2), screen.
+
+**Level meter**
+The sound card's underruns and recent peak as another thread reads them while the codec's player plays
+(`host_audio::LevelMeter`, `unit/firmware/host_audio_levels.h`): the player adds to it once a period with relaxed
+atomics; a reader takes the peak, which then starts again from silence.
+_Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
+
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
-an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2, plugs the link into the PIC
-link and pumps it. A missing Push 2 is one log line and the PIC link stays with nothing connected.
+an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
+memory (each when asked), plugs the link into the PIC link if either opened, and pumps it, ticking the display seam. A
+missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
 **Half-grid paging**

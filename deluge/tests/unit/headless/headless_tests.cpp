@@ -404,11 +404,21 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	// HEADLESS_PUSH2_DISPLAY=1: the Push 2's display shows the firmware's OLED meanwhile (surface_runner.h), from
 	// before the song loads, so the frames its loading draws reach it. HEADLESS_PUSH2_REFRESH_FPS sends the last frame
 	// again at that rate, to load the USB as a busy display would (default: once a second, to keep the image up).
+	// HEADLESS_HDMI_MIRROR=1: the same frames, and the card's levels, go to the HDMI kiosk's shared memory (hdmi_shm.h).
 	surface::Runner surfaceRunner;
-	const bool withDisplay = envFlag("HEADLESS_PUSH2_DISPLAY");
+	const bool withPush2 = envFlag("HEADLESS_PUSH2_DISPLAY");
+	const bool withMirror = envFlag("HEADLESS_HDMI_MIRROR");
+	const bool withDisplay = withPush2 || withMirror;
 	if (withDisplay) {
 		const double refreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
-		surfaceRunner.start({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0});
+		surfaceRunner.start({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0,
+		                     .push2Display = withPush2,
+		                     .hdmiMirror = withMirror,
+		                     .levels = [] {
+			                     const auto levels = host_audio::takeLevels();
+			                     return surface::hdmi::EngineLevels{.underruns = levels.underruns,
+			                                                        .outputPeak = levels.peak};
+		                     }});
 	}
 	loadHeadlessSong();
 	CHECK(host_audio::start(device));
@@ -421,14 +431,20 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	playbackHandler.endPlayback();
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
-	if (withDisplay) {
-		const auto shown = surfaceRunner.stop();
+	const auto shown = withDisplay ? surfaceRunner.stop() : surface::Runner::Stats{};
+	if (withPush2) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
 		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
 		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped,
 		       (unsigned long long)shown.picBytesLost);
+	}
+	if (withMirror) {
+		printf("\nhdmi mirror: shared memory %s; %llu OLED frames from the firmware; the kiosk drew %u pictures in %.1f s "
+		       "(%.2f fps)\n",
+		       shown.mirrorOpen ? "open" : "NOT open", (unsigned long long)shown.firmwareFrames, shown.kioskDraws,
+		       shown.seconds, shown.seconds > 0 ? shown.kioskDraws / shown.seconds : 0.0);
 	}
 	auto const& stats = host_audio::getStats();
 	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);

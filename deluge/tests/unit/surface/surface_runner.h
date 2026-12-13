@@ -1,14 +1,18 @@
 // The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. For
-// now it drives the Push 2's display only (Dex ticket v67wq0xg): each OLED frame the firmware queues is drawn on it,
-// and the last one is sent again before the display's 2-second blackout. The Push 2's MIDI (pads, buttons, LEDs) is
+// now it drives the displays only (Dex tickets v67wq0xg, fz63lskj): each OLED frame the firmware queues goes through
+// the display seam (display_out.h) to the Push 2's display, where the last one is sent again before the display's
+// 2-second blackout, and to the HDMI mirror's shared memory (hdmi_shared.h), for the kiosk on the HDMI output. The Push 2's MIDI (pads, buttons, LEDs) is
 // Dex ticket quut810b: until then what the surface core sends the Push 2 over MIDI or sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
 // It never makes the firmware wait: the OLED frame comes through the serial ports module's latest-frame slot (ADR
 // 0001), and a frame the display can't take yet is replaced by the next. A Push 2 that isn't there costs one log line;
-// the firmware runs on with nothing connected to the PIC link.
+// the firmware runs on with nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether
+// or not the Push 2 is there.
 #pragma once
+#include "hdmi_shared.h"
 #include <atomic>
+#include <functional>
 #include <future>
 #include <cstdint>
 #include <thread>
@@ -21,6 +25,12 @@ public:
 		/// How long after the last frame went it is sent again with no new one: 1 s keeps the image up; shorter gives a
 		/// steady refresh rate (DisplayWriter).
 		double repeatSeconds = 1.0;
+		/// Whether to drive the Push 2's display.
+		bool push2Display = true;
+		/// Whether to publish the frames and the engine's levels for the HDMI kiosk (hdmi_shm.h).
+		bool hdmiMirror = false;
+		/// The engine's levels for the mirror's status line, asked for on the runner's thread (none: zeros).
+		std::function<hdmi::EngineLevels()> levels;
 	};
 
 	/// What the run did, when it stopped.
@@ -32,6 +42,8 @@ public:
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped (quut810b)
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		double seconds = 0;          ///< From the display opening to the stop
+		bool mirrorOpen = false;     ///< Whether the HDMI mirror's shared memory was open
+		uint32_t kioskDraws = 0;     ///< Pictures the kiosk drew meanwhile (0 if no kiosk ran)
 	};
 
 	Runner() = default;
