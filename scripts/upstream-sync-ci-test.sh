@@ -129,6 +129,13 @@ check workflow-recovery-runs-suites '! grep -q "outputs.moved ==" "$W" &&
 	sed -n "/name: PC suites/,/run:/p" "$W" | grep -qE "^ +if: steps\.prepare\.outputs\.publish == .true.\$" &&
 	grep -qE "^ +if: needs\.sync\.outputs\.publish == .true.\$" "$W"'
 
+# The sync job runs engine-patches.sh check (ADR 0006) before the PC suites, when it publishes; a failure lands in
+# check-failed.txt in the out folder for pr-text, and doesn't stop the run.
+check workflow-runs-engine-patch-check 'ln=$(grep -n -m1 "engine-patches.sh check" "$W" | cut -d: -f1) && [ -n "$ln" ] &&
+	[ "$ln" -lt "$(grep -n -m1 "name: PC suites" "$W" | cut -d: -f1)" ] &&
+	sed -n "/name: Engine patch check/,/^ *- /p" "$W" | grep -qE "^ +if: steps\.prepare\.outputs\.publish == .true.\$" &&
+	sed -n "/name: Engine patch check/,/^ *- /p" "$W" | grep -q "sync/check-failed.txt"'
+
 # The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
 # and ends with the board checklist line.
 mkdir -p "$T/p" && echo "$OLD" > "$T/p/old" && echo "$NEW" > "$T/p/new" && echo "deluge/tests/c.cpp" > "$T/p/conflicts.txt"

@@ -26,9 +26,19 @@ jobs:
       - name: Scripts' tests
         run: |
           sh scripts/upstream-sync-test.sh
+          sh scripts/engine-patches-test.sh
           sh scripts/upstream-sync-ci-test.sh
           sh scripts/pc-suites-test.sh
           sh suites-board-test.sh
+
+      # deluge/src and deluge/lib are upstream at UPSTREAM plus deluge/patches/series, every patch marked and described
+      # (docs/adr/0006-engine-patch-layer.md). Upstream fetched blobless at depth 1: only patched files' blobs are read.
+      - name: Engine patch check
+        run: |
+          git init -q "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" remote add origin https://github.com/SynthstromAudible/DelugeFirmware.git
+          git -C "$RUNNER_TEMP/upstream" fetch -q --depth=1 --filter=blob:none origin "$(cat UPSTREAM)"
+          sh scripts/engine-patches.sh check "$RUNNER_TEMP/upstream"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 

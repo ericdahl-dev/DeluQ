@@ -81,4 +81,13 @@ mkdir -p "$T/repo/scripts" && cp "$PC" "$T/repo/scripts/"
 (unset BUILD; cd "$T" && TOOLCHAIN=x RUN=0 PATH="$T/bin:$PATH" sh repo/scripts/pc-suites.sh > /dev/null 2>&1)
 check armhf-default-build-folder '[ -f "$T/repo/deluge/build-armhf/summary.md" ]'
 
+# The workflow (ADR 0006): engine-patches-test.sh runs with the other scripts' tests, and engine-patches.sh check runs
+# against a blobless, depth-1 fetch of upstream at UPSTREAM, both before the build.
+W=$PWD/../.github/workflows/pc-suites.yml
+line() { grep -n -m1 -e "$1" "$W" | cut -d: -f1; }
+check workflow-runs-engine-patches-test 'sed -n "/name: Scripts. tests/,/^ *- /p" "$W" | grep -q "sh scripts/engine-patches-test.sh"'
+check workflow-runs-engine-patch-check '[ -n "$(line "engine-patches.sh check")" ] &&
+	[ "$(line "engine-patches.sh check")" -lt "$(line "name: Build the deluge-host image")" ] &&
+	grep -q -- "--depth=1 --filter=blob:none" "$W" && grep -q "cat UPSTREAM" "$W"'
+
 exit $failed
