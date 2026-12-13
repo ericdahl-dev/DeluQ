@@ -1,5 +1,6 @@
 #include "surface_runner.h"
 #include "display_out.h"
+#include "display_thread.h"
 #include "hdmi_shm.h"
 #include "push2_display.h"
 #include "push2_usb.h"
@@ -92,9 +93,11 @@ void Runner::run(Options options) {
 	{
 		DisplayFanOut displays;
 		std::optional<DisplayWriter> writer;
+		std::optional<DisplayThread> pushThread; // the writer on a thread of its own: the pump never waits on its USB
 		if (display) {
 			writer.emplace(*display, options.repeatSeconds);
-			displays.add(*writer);
+			pushThread.emplace(*writer);
+			displays.add(*pushThread);
 		}
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
@@ -123,6 +126,8 @@ void Runner::run(Options options) {
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
 		if (writer) {
+			stats_.framesReplaced = pushThread->framesReplaced();
+			pushThread.reset(); // waits for the frame it is sending: the writer's counts are final
 			stats_.framesSent = writer->counts().sent;
 			stats_.framesFailed = writer->counts().failed;
 		}

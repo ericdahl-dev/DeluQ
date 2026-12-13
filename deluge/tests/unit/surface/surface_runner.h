@@ -5,6 +5,9 @@
 // Dex ticket quut810b: until then what the surface core sends the Push 2 over MIDI or sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
+// The Push 2's display writer runs on a thread of its own (display_thread.h, Dex l1efivvt), started from this one and so
+// ordinary too: a frame's USB transfers (about 17 ms) never hold up the pump, which plays the Push 2's presses to the
+// firmware and drains what the firmware sends over the PIC link every 5 ms.
 // It never makes the firmware wait: the OLED frame comes through the serial ports module's latest-frame slot (ADR
 // 0001), and a frame the display can't take yet is replaced by the next. A Push 2 that isn't there costs one log line;
 // the firmware runs on with nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether
@@ -44,6 +47,7 @@ public:
 		uint64_t firmwareFrames = 0; ///< OLED frames taken from the firmware and shown
 		uint64_t framesSent = 0;     ///< Frames that went to the display whole, repeats included
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
+		uint64_t framesReplaced = 0; ///< Firmware frames replaced by a newer one while the Push 2's display was busy
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped (quut810b)
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped

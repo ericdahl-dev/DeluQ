@@ -434,12 +434,12 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const auto shown = withDisplay ? surfaceRunner.stop() : surface::Runner::Stats{};
 	if (withPush2) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
-		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\nsurface pump: %llu pumps (%.1f per s), "
-		       "worst gap between pumps %.1f ms\n",
+		       "firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, %llu PIC bytes "
+		       "lost\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
-		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped,
-		       (unsigned long long)shown.picBytesLost,
+		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.framesReplaced,
+		       (unsigned long long)shown.midiDropped, (unsigned long long)shown.picBytesLost,
 		       (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
 		       shown.worstPumpGapSeconds * 1e3);
 	}
@@ -785,4 +785,49 @@ TEST(SurfaceRunner, AnOledFrameQueuedRightAfterStartReachesThePush2) {
 	CHECK_EQUAL(1, stats.firmwareFrames);
 	CHECK(stats.framesSent >= 1);
 	CHECK_EQUAL(0, stats.framesFailed);
+}
+
+namespace {
+// A Push 2 display that takes kFrameSeconds to take each frame, as a busy USB bus might: each frame header's write
+// waits that long. Writes from any thread.
+class SlowDisplaySink : public surface::DisplaySink {
+public:
+	static constexpr double kFrameSeconds = 0.2;
+	bool write(std::span<uint8_t const> transfer) override {
+		if (transfer.size() == surface::kDisplayFrameHeader.size()) {
+			std::this_thread::sleep_for(std::chrono::duration<double>(kFrameSeconds));
+		}
+		writes++;
+		return true;
+	}
+	std::atomic<uint64_t> writes{0};
+};
+} // namespace
+
+// Ticket l1efivvt: the Push 2's display writer on a thread of its own, so the surface runner's pump (presses, releases
+// and turns to the firmware, and what the firmware sends back over the PIC link) never waits on a display frame's USB
+// transfers. With a display that takes 200 ms a frame, sent again as often as it can be (a forced 60 fps), no two
+// pumps are more than 50 ms apart; with the writer on the pump's thread, they would be a frame's time apart. No Push 2
+// needed: the display is the slow sink.
+TEST(SurfaceRunner, ASlowPush2DisplayNeverHoldsUpThePump) {
+	bootOnce();
+	SlowDisplaySink* sink = nullptr;
+	surface::Runner runner;
+	runner.start({.repeatSeconds = 1.0 / 60, .openPush2Display = [&sink]() -> std::unique_ptr<surface::DisplaySink> {
+		              auto slow = std::make_unique<SlowDisplaySink>();
+		              sink = slow.get();
+		              return slow;
+	              }});
+	std::array<uint8_t, 768> image{};
+	image[0] = 1;
+	enqueueOLEDFrame(image.data());
+	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	const auto stats = runner.stop();
+	printf("\nslow push 2 display: %llu frames sent whole, %llu pumps, worst gap between pumps %.1f ms\n",
+	       (unsigned long long)stats.framesSent, (unsigned long long)stats.pumps, stats.worstPumpGapSeconds * 1e3);
+	CHECK(stats.pushFound);
+	CHECK(sink != nullptr);
+	CHECK(stats.framesSent >= 1);
+	CHECK(stats.pumps >= 10);
+	CHECK(stats.worstPumpGapSeconds < 0.05);
 }
