@@ -836,8 +836,34 @@ void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam
 		copyModelStack(modelStackTempMemory, modelStackWithParam, sizeof(ModelStackWithThreeMainThings));
 		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
 		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
+
+		// As getModelStackWithParam() does for a gold knob: arrangement recording records into a take of the clip,
+		// so the stack (and the view's, if it held the same clip) moves to the take, and the param is found again there
+		TimelineCounter* timelineCounterBefore = modelStackWithParam->getTimelineCounter();
+		ParamManager* paramManagerBefore = modelStackWithParam->paramManager;
+		auto* withTimelineCounter = (ModelStackWithTimelineCounter*)modelStackWithParam;
+		if (timelineCounterBefore->possiblyCloneForArrangementRecording(withTimelineCounter)) {
+			int32_t const collectionIndex = modelStackWithParam->summary - paramManagerBefore->summaries;
+			int32_t const paramId = modelStackWithParam->paramId;
+			withTimelineCounter->getTimelineCounter()->getActiveModControllable(withTimelineCounter);
+			if (activeModControllableModelStack.getTimelineCounterAllowNull() == timelineCounterBefore) {
+				copyModelStack(&activeModControllableModelStack, modelStackWithParam,
+				               sizeof(ModelStackWithThreeMainThings));
+			}
+			ParamManager* paramManager = modelStackWithParam->paramManager;
+			ParamCollectionSummary* summary =
+			    paramManager != nullptr ? &paramManager->summaries[collectionIndex] : nullptr;
+			modelStackWithParam = summary != nullptr && summary->paramCollection != nullptr
+			                          ? summary->paramCollection->getAutoParamFromId(
+			                              modelStackWithParam->addParamCollectionAndId(summary->paramCollection,
+			                                                                           summary, paramId),
+			                              true)
+			                          : nullptr;
+		}
 	}
-	modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
+	if (modelStackWithParam != nullptr && modelStackWithParam->autoParam != nullptr) {
+		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
+	}
 	instrumentBeenEdited();
 }
 // DeluQ patch 0002 end
