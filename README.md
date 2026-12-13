@@ -1,8 +1,8 @@
-# deluge-port-spike
+# DeluQ
 
 The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
 surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main`, unmodified (ADR 0004); the
-port is the host layer and tests around it. Private repo: ericdahl-dev/deluge-port-spike.
+port is the host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 
 ## Layout
 
@@ -95,3 +95,8 @@ master in and carries on from there.
 If master changes a workflow file while a sync branch is open, merging it into upstream-sync may make GitHub refuse
 the push (a GITHUB_TOKEN can't change workflow files). Merge or close the pull request and delete the branch; the
 next run starts fresh.
+
+## License
+
+The Deluge firmware is GPL-3.0 ([SynthstromAudible/DelugeFirmware](https://github.com/SynthstromAudible/DelugeFirmware)),
+and so is this repo, which builds on it. `LICENSE` is upstream's license file, unchanged, from the commit in `UPSTREAM`.
