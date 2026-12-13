@@ -64,3 +64,33 @@ and described in its header. `deluge/src` and `deluge/lib` are upstream at `UPST
 else. The consequence "Reviewers flag any diff to `deluge/src`" becomes: a diff to `deluge/src` comes with its patch
 file, and CI enforces it (`scripts/engine-patches.sh check` in pc-suites). The test that a real Deluge's song, kit or
 synth loads and sounds the same still holds for every patch.
+
+## Amendment: the Push 2 surface (UX spec, 2026-12-13)
+
+Eric accepted the Push 2 interaction design spec on 2026-12-12 (docs/push2-ux-spec.md, section 12). It follows his
+decision of 2026-12-12, 21:07: "I am not trying to interface with a real Deluge. If we can be better, be better." For
+the surface, it replaces three parts of this ADR. The rule for files and sound is unchanged: a song, kit or synth from
+a real Deluge still loads and sounds the same, and ADR 0006 and the amendment above still govern engine changes.
+
+- **The panel.** "Differ only where the hardware differs" no longer means copying the Deluge's panel onto the Push
+  1:1. The Push 2 is DeluQ's front panel and is played Push-natively: a Push label does what it says on a Push, the
+  display and the two button rows are soft keys, and the Push does more than a Deluge panel where it can (velocity,
+  pressure, 8 parameters at once). Spec sections 1 ("Design principles") and 12.1.
+- **Grid.** Half-grid paging is no longer the grid model. The engine keeps its 16-column views and the Push shows 8
+  columns of them, but Left and Right move the Push's window 8 columns at a time in one continuous motion, with no
+  halves for the player to think about; Page Left and Right move a bar; Session has a track window. Spec section 7.1.
+- **Encoders.** The 8 track encoders are named parameters in every view (Device banks, Mix properties, the Clip page,
+  step locks, the Note page), never copies of the Deluge's 2 gold knobs. The Deluge's gold-knob assignments survive
+  as one bank, [Knobs]. The mod buttons leave the Push from stage 2, and the swing encoder is swing. Spec sections 6
+  and 12.1 (Q1, Q5, Q6).
+- **Sidebar and scene buttons.** The sidebar decision above (audition on the scene buttons, mute on the upper row)
+  is replaced. In Session the scene buttons launch sections and per-track mute, solo and stop are on the lower row
+  while Mute, Solo or Stop Clip is held. In Arranger and the clip views the scene buttons are the audition column,
+  and become the mute column while Mute is held. In Note view with Repeat on they choose repeat rates. The upper row
+  chooses encoder banks. Spec sections 7.2 and 12.1 (Q3 and the Sidebar row).
+- **HDMI.** The HDMI screen is optional: an extra view that follows and expands the Push's state, never holds state
+  and is never required. The Push and its own display do most things alone. Spec sections 10 and 12.3.
+
+The CPU decision above also moves: lifting the Deluge limits becomes a runtime engine setting in Setup, through the
+"limits as settings" patch, with the Deluge's values as the default until a board run measures the UNO Q's headroom
+(spec section 12.1, Q7, and decision D2).
