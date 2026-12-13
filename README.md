@@ -77,7 +77,8 @@ runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/en
 engine patch check: a blobless, depth-1 fetch of upstream at `UPSTREAM` and `scripts/engine-patches.sh check` against
 it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a matching patch, edits a patch without
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
-cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
+cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
+`env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
