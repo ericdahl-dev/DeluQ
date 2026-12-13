@@ -9,8 +9,13 @@
 #   container has no USB device), HEADLESS_PUSH2_REFRESH_FPS (with it: send the last frame again at this rate),
 #   HEADLESS_HDMI_MIRROR (default 1: the same frames and the card's levels go to the HDMI kiosk, hdmi-kiosk.sh; 0: off;
 #   natively only)
+#   HEADLESS_PUSH2_MIDI (default 1: with HEADLESS_PUSH2_DISPLAY=1 the Push 2 is the surface over its User Port too, pads,
+#   buttons and encoders in, pad colors and LEDs out; 0: display only), HEADLESS_PUSH2_LOG (1: print each message
+#   from the Push 2 but channel pressure), HEADLESS_TAIL (lines of the run's output shown, default 40)
 set -e
 cd "$(dirname "$0")"
+# HEADLESS_TAIL goes into the board's command line: a number only.
+case "${HEADLESS_TAIL:-40}" in '' | *[!0-9]*) echo "HEADLESS_TAIL must be a number of lines, not '$HEADLESS_TAIL'" >&2; exit 2 ;; esac
 . ./board-pause.sh
 ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
 cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::'
@@ -19,7 +24,7 @@ cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE buil
 # (removed after) so the script exits with HeadlessTests' status, not tail's: a failing or killed run exits nonzero.
 # It runs directly on the board (its armhf libraries, real-time rights from /etc/security/limits.d), in ~/deluge-run, so
 # a relative HOST_AUDIO_TAP lands there; DELUGE_DOCKER=1 runs it in deluge-armhf instead, ~/deluge-run at /run.
-H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0} HEADLESS_HDMI_MIRROR=${HEADLESS_HDMI_MIRROR:-1}"
+H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0} HEADLESS_HDMI_MIRROR=${HEADLESS_HDMI_MIRROR:-1} HEADLESS_PUSH2_MIDI=${HEADLESS_PUSH2_MIDI:-1} HEADLESS_PUSH2_LOG=${HEADLESS_PUSH2_LOG:-0}"
 if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 	RUN="G=\$(getent group audio | cut -d: -f3) && docker run --rm --init -u 1000:1000 --group-add \$G --device /dev/snd \
 		--cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_CARD=/run/card.img \
@@ -35,4 +40,4 @@ board_pause
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
 ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
 	$RUN -v $* > ~/deluge-run/headless-out.txt 2>&1
-	rc=\$?; grep -vE \"^\\\$\" ~/deluge-run/headless-out.txt | tail -40; rm -f ~/deluge-run/headless-out.txt; exit \$rc'"
+	rc=\$?; grep -vE \"^\\\$\" ~/deluge-run/headless-out.txt | tail -${HEADLESS_TAIL:-40}; rm -f ~/deluge-run/headless-out.txt; exit \$rc'"
