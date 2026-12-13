@@ -13,7 +13,7 @@ network. GitHub's runners can't reach it.
 
 ## Decision
 
-**The harness is a private GitHub repo, ericdahl-dev/deluge-port-spike.** master is pushed. Besides master and
+**The harness is a GitHub repo, ericdahl-dev/DeluQ (first private, as deluge-port-spike; amended below).** master is pushed. Besides master and
 upstream-sync, only short-lived pull request branches are pushed (amended below). Nothing is pushed with `--force`.
 
 **A nightly upstream sync runs on GitHub-hosted Actions, as a build-only check.** It syncs to upstream `main` on
@@ -55,3 +55,11 @@ The org ruleset lets nothing into master except by a pull request, so a change t
 own on GitHub (the ccache change, PR #3, was the first). Short-lived pull request branches are allowed: cut from master,
 merged into it only by a pull request, and deleted when it merges (the repo's "automatically delete head branches"
 setting is on). master and upstream-sync stay as above.
+
+## Amendment: renamed to DeluQ and made public (Eric, 2026-12-12)
+
+The repo is now ericdahl-dev/DeluQ, and it is public. GitHub redirects the old name. The code under `deluge/src` and
+`deluge/lib` is upstream DelugeFirmware, which is GPL-3.0, so the repo is GPL-3.0 too: `LICENSE` is upstream's file,
+unchanged, from the commit in UPSTREAM. Public means the board's LAN address and the machine names in the scripts and
+docs can be read by anyone; Eric accepted that. The devvm keeps its host name, `devvm-deluge-port-spike`, and the
+local checkout keeps its folder name, because the devvm is tied to that folder's path.
