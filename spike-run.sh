@@ -17,5 +17,5 @@ for v in $VOICES; do
   else
     RUN="env HOME=/tmp RENDER_VOICES=$v RENDER_WAV=\$HOME/deluge-run/render_spike_${v}v.wav ./RenderSpike"
   fi
-  ssh arduino@192.168.3.74 "cd ~/deluge-run && flock ~/deluge-run/.board.lock $RUN 2>&1 | grep -E 'voices sounding|rendered|Failure|error' | tr '\n' ' '; echo"
+  ssh arduino@192.168.3.74 "${BOARD_RUN_GUARD}cd ~/deluge-run && board_run_guard flock ~/deluge-run/.board.lock $RUN 2>&1 | grep -E 'voices sounding|rendered|Failure|error' | tr '\n' ' '; echo"
 done

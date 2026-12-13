@@ -4,13 +4,24 @@
 # spike-run.sh call board_pause just before they take the board: if the service is active (or activating, in the 5 s
 # between two of its runs) it is stopped, and started again when the script ends, however it ends: done, failed
 # (set -e), or stopped with Ctrl-C (INT), TERM or HUP. A service that wasn't active, or isn't installed, is left as it
-# is. The stop waits for the engine to let go of the lock; a run still holding it afterward (a Ctrl-C ends the ssh, not
-# always the run on the board) keeps it until it ends, and the service's flock waits for that.
+# is. The stop waits for the engine to let go of the lock.
 # Needs sudo without a password on the board for systemctl (sudo -n: without it, the run waits for the lock as before).
 # Checked by board-scripts-test.sh.
 BOARD_PAUSE_HOST=arduino@192.168.3.74
 BOARD_PAUSE_UNIT=deluq-engine
 board_paused=0
+
+# BOARD_RUN_GUARD (Dex kes4doxa): a Ctrl-C, or a dropped connection, ends the ssh but not the run on the board, which
+# kept the board's lock until it ended (HEADLESS_TIMEOUT, 150 s), so the service only got the board back then. Each run
+# script puts this in front of its command for the board and runs the part that takes the lock as
+#   board_run_guard flock ~/deluge-run/.board.lock ...
+# It runs that in a session of its own (setsid), its input passed on, and waits for it, exiting with its status. A
+# watcher checks every second that the ssh session's process (the remote shell's parent, $PPID) is still there; when it
+# is gone, the whole session gets TERM, then KILL 2 s later: the run ends within ~3 s and the lock is free for the
+# service board_resume starts again. The watcher's output goes nowhere, so it never keeps the ssh open.
+BOARD_RUN_GUARD='board_run_guard() { _bp=$PPID; exec 3<&0; setsid "$@" 0<&3 3<&- & _bc=$!; exec 3<&-; '\
+'( while [ -d /proc/$_bp ]; do sleep 1; done; kill -TERM -$_bc; sleep 2; kill -KILL -$_bc ) < /dev/null > /dev/null 2>&1 & '\
+'_bw=$!; wait $_bc; _br=$?; kill $_bw 2> /dev/null; return $_br; }; '
 
 # board_resume: the service started again, if board_pause stopped it. The EXIT trap; the script's exit status stays.
 board_resume() {

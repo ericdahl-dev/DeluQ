@@ -16,4 +16,4 @@ if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 else
 	RUN="env HOME=/tmp RENDER_ENGINE=hw:EVO4 RENDER_SECONDS=${1:-8} HOST_AUDIO_TAP=\$HOME/deluge-run/tap.raw ./RenderSpikeEngine"
 fi
-ssh arduino@192.168.3.74 "cd ~/deluge-run && flock ~/deluge-run/.board.lock timeout 90 sh -c '$RUN -v -sn LiveEngine' 2>&1 | grep -vE '^\$' | tail -8"
+ssh arduino@192.168.3.74 "${BOARD_RUN_GUARD}cd ~/deluge-run && board_run_guard flock ~/deluge-run/.board.lock timeout 90 sh -c '$RUN -v -sn LiveEngine' 2>&1 | grep -vE '^\$' | tail -8"

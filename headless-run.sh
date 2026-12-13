@@ -33,6 +33,6 @@ fi
 # deluq-engine.service, if active, steps aside until this ends (board-pause.sh).
 board_pause
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
-ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
+ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
 	$RUN -v $* > ~/deluge-run/headless-out.txt 2>&1
 	rc=\$?; grep -vE \"^\\\$\" ~/deluge-run/headless-out.txt | tail -40; rm -f ~/deluge-run/headless-out.txt; exit \$rc'"
