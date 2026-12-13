@@ -6,8 +6,9 @@
 // install(), called first thing in main(), before any thread starts, blocks the three signals in the calling thread,
 // so every thread started after it inherits the block (no system call in the audio, display or MIDI threads is ever
 // interrupted by them), and starts a thread that waits for them (sigwait). The first one asks for the stop and prints
-// one line; a second one while stopping ends the process at once (exit status 128 + the signal), for a stop that
-// hangs.
+// one line. One stop can come as several signals at once (the run scripts' guard signals the whole session, and
+// timeout(1) passes its own on), so another within a second is the same stop; one after that ends the process at once
+// (exit status 128 + the signal), for a stop that hangs.
 #pragma once
 
 namespace host_stop {

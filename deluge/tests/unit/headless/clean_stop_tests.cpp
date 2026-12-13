@@ -51,6 +51,17 @@ TEST(HeadlessCleanStop, SighupAsksForACleanStop) {
 	CHECK_EQUAL(SIGHUP, host_stop::signalNumber());
 }
 
+// One stop can arrive as several signals at once: on the board, the run scripts' guard sends SIGTERM to the run's
+// whole session, and timeout(1), which runs HeadlessTests, passes the one it gets on too. A second signal within a
+// second of the first is the same stop: the process goes on stopping cleanly, not exiting at once.
+TEST(HeadlessCleanStop, ASecondSignalRightAfterTheFirstIsTheSameStop) {
+	kill(getpid(), SIGTERM);
+	CHECK(stopAsked());
+	kill(getpid(), SIGTERM);
+	std::this_thread::sleep_for(std::chrono::milliseconds(100)); // time for the stop thread to take it
+	CHECK(host_stop::requested());
+}
+
 // The main loop asked to run 10 s ends within a fraction of a second of the stop being asked for, and says how long it
 // ran: the caller's checks (samples rendered, say) go by that, not by the time asked for.
 TEST(HeadlessCleanStop, TheMainLoopEndsSoonAfterAStopIsAskedForAndSaysHowLongItRan) {
