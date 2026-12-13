@@ -56,4 +56,11 @@ fresh
 ep check "$T/up"
 check check-empty-series-passes '[ $rc = 0 ]'
 
+# check: an edit in deluge/src that no patch records fails, naming the file.
+fresh
+put "$T/here/deluge/src/sub/s.h" "s, edited with no patch"
+here_commit
+ep check "$T/up"
+check check-unrecorded-edit-fails '[ $rc = 1 ] && grep -q "deluge/src/sub/s.h" "$T/out" && ! grep -q "a.cpp" "$T/out"'
+
 exit $failed

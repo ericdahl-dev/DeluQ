@@ -10,12 +10,30 @@ cd "$(git rev-parse --show-toplevel)"
 
 usage() { echo "usage: $0 check <upstream clone>" >&2; exit 2; }
 
-check() {
+# scratch <upstream clone>: a temporary folder $T, and git pointed at a scratch object store there that also reads the
+# harness's and the clone's objects, so trees from either can be compared and nothing is written to either.
+scratch() {
 	up=$(cd "$1" && pwd) || exit 2
+	T=$(mktemp -d)
+	trap 'rm -rf "$T"' EXIT
+	mkdir "$T/objects"
+	here_objects=$(cd "$(git rev-parse --git-common-dir)/objects" && pwd)
+	up_objects=$(cd "$up" && cd "$(git rev-parse --git-common-dir)/objects" && pwd)
+	export GIT_OBJECT_DIRECTORY="$T/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$here_objects:$up_objects"
+}
+
+# upgit <args...>: git in the upstream clone, with its own object store (a blobless clone fetches what it reads).
+upgit() { env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_INDEX_FILE git -C "$up" "$@"; }
+
+check() {
+	scratch "$1"
 	at=$(cat UPSTREAM)
 	bad=0
 	for d in src lib; do
-		[ "$(git -C "$up" rev-parse "$at:$d")" = "$(git rev-parse "HEAD:deluge/$d")" ] || bad=1
+		git diff-tree -r --name-only "$(upgit rev-parse "$at:$d")" "HEAD:deluge/$d" | sed "s|^|deluge/$d/|" > "$T/differ"
+		[ -s "$T/differ" ] || continue
+		sed 's/$/: differs from upstream plus the series/' "$T/differ"
+		bad=1
 	done
 	exit $bad
 }
