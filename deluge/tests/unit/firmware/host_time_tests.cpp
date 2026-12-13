@@ -86,31 +86,48 @@ TEST(HostTime, TheMidiGateTimerCallsItsHandlerOnceWhenDue) {
 	CHECK_EQUAL(1, handlerCalls);
 }
 
+// The MTU2's compare match comes at the last state in which TCNT and TGRA match: as the count after TGRA clears TCNT
+// to 0. So a timer armed at 0 with TGRA 100 reads 100 for one count with nothing flagged, and interrupts on the 101st
+// count, a count of the host clock later, not on the 100th.
+TEST(HostTime, TheMidiGateTimerInterruptsOnTheCountAfterItReadsTGRA) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	armMidiGateTimer(100);
+	host_time::step(ticksOf(100, 64));
+	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK_EQUAL(0, handlerCalls);
+	host_time::step(ticksOf(1, 64) - 1);
+	CHECK_EQUAL(0, handlerCalls);
+	host_time::step(1);
+	CHECK_EQUAL(1, handlerCalls);
+}
+
 // A handler which arms the timer again, as midiAndGateTimerGoneOff() does for what's still to come, is called again
-// once the host clock passes the new due time.
+// once the host clock passes the new due time: TGRA 50 interrupts 51 counts on.
 TEST(HostTime, TheMidiGateTimerCanBeReArmedFromItsHandler) {
 	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
 	armMidiGateTimer(100);
 	rearmWith = 50;
-	host_time::step(ticksOf(100, 64));
+	host_time::step(ticksOf(101, 64));
 	CHECK_EQUAL(1, handlerCalls);
-	host_time::step(ticksOf(49, 64));
+	host_time::step(ticksOf(50, 64));
 	CHECK_EQUAL(1, handlerCalls);
 	host_time::step(ticksOf(1, 64));
 	CHECK_EQUAL(2, handlerCalls);
 }
 
-// An interrupt timer whose interrupt isn't enabled counts on through its compare match: it reads TGRA, flagged, for
-// one count, then clears to 0 and counts up again, a period of TGRA + 1 counts.
-TEST(HostTime, AnInterruptTimerReadsItsMatchForOneCountThenClears) {
+// An interrupt timer whose interrupt isn't enabled counts on through its compare match: it reads TGRA, not yet
+// flagged, for one count, then the compare match flags it as it clears to 0, and it counts up again, a period of
+// TGRA + 1 counts.
+TEST(HostTime, AnInterruptTimerReadsItsMatchForOneCountThenClearsFlagged) {
 	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
 	*TGRA[TIMER_MIDI_GATE_OUTPUT] = 100;
 	enableTimer(TIMER_MIDI_GATE_OUTPUT);
 	host_time::step(ticksOf(100, 64));
 	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
-	CHECK((*TSR[TIMER_MIDI_GATE_OUTPUT] & 0x01) != 0);
+	CHECK((*TSR[TIMER_MIDI_GATE_OUTPUT] & 0x01) == 0);
 	host_time::step(ticksOf(1, 64));
 	CHECK_EQUAL(0, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK((*TSR[TIMER_MIDI_GATE_OUTPUT] & 0x01) != 0);
 	host_time::step(ticksOf(100, 64));
 	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
 	CHECK_EQUAL(0, handlerCalls);
