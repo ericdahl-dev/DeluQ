@@ -13,6 +13,7 @@
 set -eu
 [ $# = 2 ] || { echo "usage: $0 <upstream clone> <upstream commit>" >&2; exit 2; }
 UP=$(cd "$1" && pwd) || exit 2
+EP=$(cd "$(dirname "$0")" && pwd)/engine-patches.sh
 cd "$(git rev-parse --show-toplevel)"
 OLD=$(cat UPSTREAM) || exit 2
 # Both ends must be commits in the clone: an UPSTREAM commit it lacks means upstream was rewritten (or the clone is
@@ -31,17 +32,11 @@ fi
 echo "upstream: $OLD -> $NEW"
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-HERE=$PWD
 
-# src and lib: upstream's trees at NEW, exactly. Local edits there are dropped (ADR 0004: deluge/src stays unmodified).
-# read-tree -u, with its own index, writes each tree out; from a blobless clone it fetches the blobs in one batch.
-G=$(git -C "$UP" rev-parse --absolute-git-dir)
-for d in src lib; do
-	rm -rf "deluge/$d" "$T/index"
-	mkdir -p "deluge/$d"
-	GIT_INDEX_FILE=$T/index git --git-dir="$G" --work-tree="$HERE/deluge/$d" read-tree --reset -u "$NEW:$d"
-done
+# src and lib: upstream's trees at NEW, then the engine patch series (deluge/patches, ADR 0006) replayed on them,
+# three-way, the patch files' context being upstream at OLD.
 echo "$NEW" > UPSTREAM
+sh "$EP" apply "$UP" "$OLD"
 
 # blob <rev> <path>: the upstream blob at <rev>:<path>, or nothing if there is none.
 blob() { git -C "$UP" rev-parse -q --verify "$1:$2" 2> /dev/null || true; }

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks upstream-sync-ci.sh (the nightly sync workflow's steps) against throwaway git repos in a temporary folder: a
-# fake upstream, a bare "origin" holding a fake harness on master (with this repo's two sync scripts), and a stand-in
-# gh on PATH that logs its arguments. Needs git, sh and jq.
+# fake upstream, a bare "origin" holding a fake harness on master (with this repo's sync scripts and engine-patches.sh),
+# and a stand-in gh on PATH that logs its arguments. Needs git, sh and jq.
 # Usage: scripts/upstream-sync-ci-test.sh
 cd "$(dirname "$0")" || exit 1
 S=$PWD
@@ -42,7 +42,7 @@ OLD=$(up_commit first)
 git init -q -b master "$T/seed"
 mkdir -p "$T/seed/deluge" "$T/seed/scripts"
 for d in src lib tests; do cp -R "$T/up/$d" "$T/seed/deluge/$d"; done
-cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$T/seed/scripts/"
+cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$S/engine-patches.sh" "$T/seed/scripts/"
 echo "$OLD" > "$T/seed/UPSTREAM"
 git -C "$T/seed" add -A && git -C "$T/seed" commit -qm harness
 git clone -q --bare "$T/seed" "$T/origin.git"

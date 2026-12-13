@@ -61,6 +61,9 @@ add_patch() {
 	here_commit
 }
 
+# sync: runs upstream-sync.sh in the harness against the fake upstream at $NEW; its output in $T/out, status in $rc.
+sync() { (cd "$T/here" && sh scripts/upstream-sync.sh "$T/up" "$NEW") > "$T/out" 2>&1; rc=$?; }
+
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
 	c=$1; shift
@@ -136,5 +139,18 @@ rm "$T/here/deluge/src/added.h"
 put "$T/here/deluge/lib/stray.c" "stray"
 ep apply "$T/up"
 check apply-rebuilds-tree '[ $rc = 0 ] && [ -z "$(git -C "$T/here" status --porcelain -- deluge)" ]'
+
+# upstream-sync.sh: after mirroring, replays the series. A patch whose context changed upstream (line 7, inside its
+# context) still applies, three-way; its file is refreshed to the new context, header kept; exit 0; check passes.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i 's|^7$|7 upstream|' "$T/up/src/a.cpp"
+up_commit
+sync
+pf=$T/here/deluge/patches/0001-change-a.patch
+check sync-clean-patch-refreshed '[ $rc = 0 ] && ! grep -q "^conflict" "$T/out" && grep -qx "7 upstream" "$T/here/deluge/src/a.cpp" &&
+	grep -qx "10 // DeluQ patch 0001: a marked change" "$T/here/deluge/src/a.cpp" && grep -qx " 7 upstream" "$pf" &&
+	grep -qx "Subject: Patch 0001" "$pf" && here_commit && ep check "$T/up" && [ $rc = 0 ]'
 
 exit $failed

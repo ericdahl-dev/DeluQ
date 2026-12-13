@@ -113,16 +113,40 @@ mirror() {
 	done
 }
 
+# apply_series <upstream clone> [<base commit>]: mirror, then each patch in order, three-way. The patch files' context
+# is upstream at <base> (default UPSTREAM); with a different base, a patch that applies cleanly is refreshed to
+# UPSTREAM's context.
 apply_series() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
+	base=$(upgit rev-parse --verify "${2:-$at}^{commit}")
+	# The series on its own base, in a scratch index: every patch's preimage blobs go into the scratch store, so
+	# git apply --3way finds them.
+	export GIT_INDEX_FILE="$T/base"
+	expect "$base" || exit 2
 	mirror
-	for p in $(patches); do git apply "$P/$p"; done
+	# The tree as it is applied, in its own index (refreshed, so git apply --index sees the files as unchanged).
+	export GIT_INDEX_FILE="$T/work"
+	for d in src lib; do git read-tree --prefix=deluge/$d/ "$(upgit rev-parse "$at:$d")"; done
+	git update-index -q --refresh > /dev/null || :
+	for p in $(patches); do
+		before=$(git write-tree --missing-ok)
+		if git apply --index "$P/$p" 2> /dev/null || git apply --3way "$P/$p" > "$T/3way" 2>&1; then
+			[ "$base" = "$at" ] || refresh_from "$P/$p" "$before" "$(git write-tree --missing-ok)"
+		fi
+	done
+}
+
+# refresh_from <patch> <tree before> <tree after>: rewrites the patch as its header, then the diff between the trees.
+refresh_from() {
+	header "$1" > "$T/refreshed"
+	git diff-tree -p --full-index --no-renames "$2" "$3" >> "$T/refreshed"
+	cp "$T/refreshed" "$1"
 }
 
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case $cmd in
 check) [ $# = 1 ] || usage; check "$1" ;;
-apply) [ $# = 1 ] || usage; apply_series "$1" ;;
+apply) [ $# = 1 ] || [ $# = 2 ] || usage; apply_series "$@" ;;
 *) usage ;;
 esac
