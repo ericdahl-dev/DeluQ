@@ -90,7 +90,7 @@ exactly as on a Deluge, and the page only chooses which 8 of the 16 visible colu
 |---|---|---|
 | Audition column, x 17, row y | Scene-launch button CC 36 + y (CC 36 bottom, "scene 8"; CC 43 top, "scene 1") | *Push doc*, Appendix A. Same row as the pads beside it. |
 | Mute column, x 16, row y | Upper-row button CC 109 - y (button 1, CC 102, is the top row y 7; button 8, CC 109, is the bottom row y 0) | *Push doc*, Appendix A: "track 1 button above display" is CC 102. The column is laid on its side; see Conflicts. |
-| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done in `surface_core.cpp`: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in `sidebarColor_` and sent by `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. |
+| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done in `surface_core.cpp`: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in `sidebarColor_` and sent by `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. <!-- spelling: ok, a firmware identifier --> |
 
 ### Front-panel buttons (20)
 
