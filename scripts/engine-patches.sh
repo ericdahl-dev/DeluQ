@@ -108,12 +108,19 @@ marked() {
 }
 
 # unmarked <patch> <NNNN>: the patch as upstream would hold it, merged without its markers: added lines that are only a
-# "DeluQ patch NNNN" comment dropped, and such a comment trailing an added line cut off. Hunk line counts go stale, so
-# it is applied with --recount.
+# "DeluQ patch NNNN" comment dropped, and such a comment ending an added line cut off: a // or # comment, or a /* */
+# one that runs to the end of the line. A marker in the middle of a line stays. Hunk line counts go stale, so it is
+# applied with --recount.
 unmarked() {
-	awk -v re="[[:space:]]*(//|#|/[*])[[:space:]]*DeluQ patch $2([^0-9].*)?\$" '
+	awk -v line_re="[[:space:]]*(//|#)[[:space:]]*DeluQ patch $2([^0-9].*)?$" \
+		-v block_re="[[:space:]]*/[*][[:space:]]*DeluQ patch $2([^0-9*][^*]*)?[*]/[[:space:]]*$" '
 	/^diff --git / { head = 1 } /^@@ / { head = 0 }
-	!head && /^\+/ { line = substr($0, 2); if (line ~ ("^" re)) next; sub(re, "", line); print "+" line; next }
+	!head && /^\+/ {
+		line = substr($0, 2)
+		if (line ~ ("^" line_re) || line ~ ("^" block_re)) next
+		if (!sub(line_re, "", line)) sub(block_re, "", line)
+		print "+" line; next
+	}
 	{ print }' "$1"
 }
 

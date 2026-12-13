@@ -250,6 +250,16 @@ check sync-patch-already-upstream '[ $rc = 1 ] &&
 	grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" && cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" &&
 	cmp -s "$T/up/src/a.cpp" "$T/here/deluge/src/a.cpp"'
 
+# upstream-sync.sh: a marker in the middle of a line is not cut with the rest of the line. Upstream merged only the
+# second hunk; the first ("3 /* DeluQ patch 0001 */ extra") is not upstream, so the patch is not "already upstream".
+fresh
+sed -i -e 's|^3$|3 /* DeluQ patch 0001 */ extra|' -e 's|^18$|18 fixed // DeluQ patch 0001: a fix|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i 's|^18$|18 fixed|' "$T/up/src/a.cpp"
+up_commit
+sync
+check sync-mid-line-marker-not-already-upstream '[ $rc = 1 ] && ! grep -q "already upstream" "$T/out"'
+
 # upstream-sync.sh: a patch that fails three-way without leaving markers (it deletes lib/b.c, which upstream edited) is
 # reported as not applying, with git's reason, exit 1; never as already upstream.
 fresh
