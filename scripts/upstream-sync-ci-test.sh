@@ -189,4 +189,27 @@ git clone -q "$T/origin.git" "$T/m" && echo 012345678901234567890123456789012345
 git --git-dir="$T/origin.git" branch -q -D upstream-sync
 run prepare "$T/up" main "$T/o"
 check prepare-upstream-rewritten '[ $rc = 3 ] && grep -q "^::error::.*was upstream rewritten" "$T/out"'
+# A sync that refreshes an engine patch (ADR 0006) commits the refreshed patch file with the tree: a fresh origin whose
+# harness carries one patch, its context changed upstream.
+git init -q -b main "$T/up2"
+mkdir -p "$T/up2/src" && seq 1 20 > "$T/up2/src/a.cpp"; put "$T/up2/lib/b.c" "b"; put "$T/up2/tests/c.cpp" "c"
+P2OLD=$(git -C "$T/up2" add -A && git -C "$T/up2" commit -qm first && git -C "$T/up2" rev-parse HEAD)
+git init -q -b master "$T/seed2"
+mkdir -p "$T/seed2/deluge/patches" "$T/seed2/scripts"
+for d in src lib tests; do cp -R "$T/up2/$d" "$T/seed2/deluge/$d"; done
+cp "$S/upstream-sync.sh" "$S/upstream-sync-ci.sh" "$S/engine-patches.sh" "$T/seed2/scripts/"
+echo "$P2OLD" > "$T/seed2/UPSTREAM"
+git -C "$T/seed2" add -A && git -C "$T/seed2" commit -qm harness
+sed -i 's|^10$|10 // DeluQ patch 0001: marked|' "$T/seed2/deluge/src/a.cpp"
+{ printf '%s\n' "Subject: s" "Purpose: p" "Why not host-side: w" "Upstream: local-only (u)" "Files: none" "Ticket: t" \
+	"Test: t" ""; git -C "$T/seed2" diff --src-prefix=a/ --dst-prefix=b/ --full-index; } > "$T/seed2/deluge/patches/0001-a.patch"
+echo 0001-a.patch > "$T/seed2/deluge/patches/series"
+git -C "$T/seed2" add -A && git -C "$T/seed2" commit -qm patch
+git clone -q --bare "$T/seed2" "$T/origin2.git"
+sed -i 's|^7$|7 upstream|' "$T/up2/src/a.cpp" && git -C "$T/up2" commit -qam second
+rm -rf "$T/work2" "$T/o3" && git clone -q "$T/origin2.git" "$T/work2"
+(cd "$T/work2" && sh scripts/upstream-sync-ci.sh prepare "$T/up2" main "$T/o3") > "$T/out" 2>&1; rc=$?
+check prepare-commits-refreshed-patch '[ $rc = 0 ] && [ -z "$(git -C "$T/work2" status --porcelain)" ] &&
+	git -C "$T/work2" show upstream-sync:deluge/patches/0001-a.patch | grep -qx " 7 upstream" && [ ! -s "$T/o3/conflicts.txt" ]'
+
 exit $failed

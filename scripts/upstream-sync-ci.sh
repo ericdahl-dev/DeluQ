@@ -77,7 +77,7 @@ prepare() {
 	fi
 	sed -n 's/^conflict: //p' "$out/sync.txt" > "$out/conflicts.txt"
 	git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
-	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests
+	git add -A -- UPSTREAM deluge # src, lib and tests, and the refreshed engine patches
 	{
 		echo "Sync upstream DelugeFirmware main to $(echo "$new" | cut -c1-12)"
 		echo
@@ -124,7 +124,7 @@ pr_text() {
 		echo
 		[ -z "$failing" ] || { echo "**Failing:** $failing."; echo; }
 		echo "- Upstream: [\`$(short "$old")\`]($UPSTREAM_URL/commit/$old) -> [\`$(short "$new")\`]($UPSTREAM_URL/commit/$new) ([compare]($UPSTREAM_URL/compare/$old...$new))"
-		echo "- \`deluge/src\` and \`deluge/lib\` mirror upstream; \`deluge/tests\` carries upstream's own changes, three-way."
+		echo "- \`deluge/src\` and \`deluge/lib\` mirror upstream, plus the engine patch series (\`deluge/patches\`, ADR 0006); \`deluge/tests\` carries upstream's own changes, three-way."
 		echo
 		echo "### Upstream commits"
 		echo
