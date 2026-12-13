@@ -29,8 +29,9 @@ install)
 			sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
 	;;
 remove)
-	# The session's loop first (it would start the kiosk again), then the kiosk.
-	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f deluq-kiosk/kiosk-session.sh; pkill -x HdmiKiosk; true; }'
+	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
+	# this very command line.
+	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
 	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log). To delete them:"
 	echo "  ssh $BOARD 'rm ~/deluq-kiosk/HdmiKiosk ~/deluq-kiosk/hdmi-kiosk-board.sh ~/deluq-kiosk/kiosk.log && rmdir ~/deluq-kiosk'"
 	;;
