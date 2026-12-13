@@ -177,7 +177,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
 	else if (currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid) {
 		if (oldSection < kMaxNumSections) {
 			int32_t newSection = SECTION_OUT_OF_RANGE;
-			for (int32_t c = oldSection + 1; c <= kMaxNumSections; ++c) {
+			// DeluQ patch 0004: c < kMaxNumSections, not <=, so the search stays inside Song::sections[]
+			for (int32_t c = oldSection + 1; c < kMaxNumSections; ++c) {
 				if (currentSong->sections[c].num_repetitions != LAUNCH_EXCLUSIVE) {
 					newSection = c;
 					break;
@@ -186,8 +187,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
 			if (newSection != SECTION_OUT_OF_RANGE) {
 				userWantsToArmClipsToStartOrSolo(newSection, nullptr, true, false, false, numRepetitions, false);
 				lastSectionArmed = newSection;
+				return; // DeluQ patch 0004: with no next section, fall through and arm every clip to stop
 			}
-			return;
 		}
 	}
 
