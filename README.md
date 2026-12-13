@@ -64,7 +64,9 @@ with a status line: the engine's and the board's CPU, underruns, output level, a
   takes the board's lock.
 - The run scripts (`headless-run.sh`, `suites-run.sh`, `engine-run.sh`, `spike-run.sh`) stop the engine service, if
   it is active, when they take the board, and start it again when they end: done, failed or stopped with Ctrl-C
-  (`board-pause.sh`, p4g1abf1). Not active or not installed, it is left as it is. To keep the board for a while:
+  (`board-pause.sh`, p4g1abf1). Not active or not installed, it is left as it is. A Ctrl-C, or a dropped connection,
+  also stops the run on the board within a few seconds, so the service gets the board's lock back at once
+  (`BOARD_RUN_GUARD` in `board-pause.sh`, kes4doxa). To keep the board for a while:
   `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine` (it starts again at the next boot, or with `start`).
 - Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
   board needs `libx11-6:armhf`.
