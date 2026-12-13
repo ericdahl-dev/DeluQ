@@ -42,8 +42,10 @@ Push 2 MIDI basics (*Push doc*, "2.2 MIDI Messages", "2.7 Buttons", "2.8 Pads", 
 - Buttons send CC, value 127 pressed and 0 released.
 - Encoders send CC with a 7-bit two's-complement relative value: 1 to 63 is right, 127 to 64 is left. About 210 steps
   a turn, "except for the detented tempo encoder, where one turn is 18 steps". Touching an encoder sends a note
-  (velocity 127, then 0 on release): track encoders notes 0-7, master 8, swing 9, tempo 10. (The doc's prose example
-  in 2.9 says note 0x47 for the leftmost track encoder's touch; the figure and Appendix A say 0. Check on hardware.)
+  (velocity 127, then 0 on release): track encoders notes 0-7, master 8, swing 9, tempo 10. (The Examples table in 2.9
+  gives 0x90 0x47, note 71, for "leftmost track encoder touched"; the figure puts [nn0] over CC 71 and
+  `doc/Push2-map.json` gives track 1's touch as 0, while Appendix A lists only "0-10, 12" with no per-encoder notes.
+  Trust 0. Check on hardware.)
 
 ## The Deluge's controls
 
@@ -54,7 +56,7 @@ What the firmware reads, by where it reads it.
 | Main pads | 16 x 8 = 128 | PIC pad bytes, decoded by `Pad::Pad(uint8_t)` (`deluge/hid/matrix/pad.cpp`) into x 0-15, y 0-7; handled by `MatrixDriver::padAction()` (`deluge/hid/matrix/matrix_driver.cpp`), then the current UI's `padAction()`. Grid size: `kDisplayWidth` 16, `kDisplayHeight` 8 (`definitions_cxx.hpp`). |
 | Sidebar pads | 2 x 8 = 16 | The same pad bytes, x 16 and 17 (`kSideBarWidth` 2, `definitions_cxx.hpp`). In clip view x 16 is mute and x 17 is audition: `InstrumentClipView::padAction()`, `InstrumentClipView::mutePadPress()`, `InstrumentClipView::auditionPadAction()` (`deluge/gui/views/instrument_clip_view.cpp`). In song view x 16 is clip status/mute and x 17 is the section column: `SessionView::padAction()`, `SessionView::sectionPadAction()` (`deluge/gui/views/session_view.cpp`). |
 | Front-panel buttons | 20 | PIC button bytes, handled by `Buttons::buttonAction()` (`deluge/hid/buttons.cpp`). Coordinates: the `*ButtonCoord` constants in `definitions_cxx.hpp`; names: `enum KnownButtons` (`deluge/hid/button.h`). |
-| Mod buttons (parameter buttons beside the gold knobs) | 8 | PIC button bytes at `modButtonX`/`modButtonY` (`deluge/util/functions.cpp`; `kNumModButtons` 8), dispatched by `Buttons::buttonAction()` to `View::modButtonAction()` (`deluge/gui/views/view.cpp`). |
+| Mod buttons (parameter buttons beside the gold knobs) | 8 | PIC button bytes at `modButtonX`/`modButtonY` (`deluge/util/functions.cpp`; `kNumModButtons` 8 in `definitions_cxx.hpp`), dispatched by `Buttons::buttonAction()` to `View::modButtonAction()` (`deluge/gui/views/view.cpp`). |
 | Encoder pushes | 6 | PIC button bytes: `MOD_ENCODER_0`, `MOD_ENCODER_1`, `SELECT_ENC`, `TEMPO_ENC`, `X_ENC`, `Y_ENC` (`deluge/hid/button.h`). Gold knob pushes go to `View::modEncoderButtonAction()`. |
 | Encoders | 6 | Quadrature pins polled by `poll_encoder_pins()` (`deluge/hid/encoders.cpp`), not the PIC link: `scrollX`, `scrollY`, `tempo`, `select` (detented) and `mod0`, `mod1` (the gold knobs, continuous) (`deluge/hid/encoders.h`, `kNumFunctionEncoders` 4, `kNumModEncoders` 2). Turned into UI calls by `interpretEncoders()` (`deluge/hid/encoder_input.cpp`). On the host these are the encoders' pins (GLOSSARY.md). |
 | Button LEDs | 20 + 8 | `enum class LED` (`deluge/hid/led/indicator_leds.h`): one per front-panel button and `MOD_0`-`MOD_7` for the mod buttons; set by `indicator_leds::setLedState()`, sent as `PIC::setLEDOn()`/`PIC::setLEDOff()` (`deluge/drivers/pic/pic.h`). |
@@ -88,7 +90,7 @@ exactly as on a Deluge, and the page only chooses which 8 of the 16 visible colu
 |---|---|---|
 | Audition column, x 17, row y | Scene-launch button CC 36 + y (CC 36 bottom, "scene 8"; CC 43 top, "scene 1") | *Push doc*, Appendix A. Same row as the pads beside it. |
 | Mute column, x 16, row y | Upper-row button CC 109 - y (button 1, CC 102, is the top row y 7; button 8, CC 109, is the bottom row y 0) | *Push doc*, Appendix A: "track 1 button above display" is CC 102. The column is laid on its side; see Conflicts. |
-| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Not stored yet (7t1js4ih status, story 11). |
+| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done in `surface_core.cpp`: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in `sidebarColor_` and sent by `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. |
 
 ### Front-panel buttons (20)
 
@@ -148,7 +150,7 @@ All eight are free today. Mute, Solo and Stop Clip have RGB LEDs, the rest white
 | `scrollX`, horizontal | Track encoder 7 | 77 | 8 | Lower-row button 7 (`X_ENC`) | 26 |
 | `scrollY`, vertical | Track encoder 8 | 78 | 8 | Lower-row button 8 (`Y_ENC`) | 27 |
 | `select` | Master encoder | 79 | 8 | Master button (`SELECT_ENC`) | 28 |
-| `tempo` | Tempo encoder (detented) | 14 | 1 | Metronome button (`TEMPO_ENC`, beside the tempo encoder) | 9 |
+| `tempo` | Tempo encoder (detented) | 14 | 1 | Metronome button (`TEMPO_ENC`; it sits under the swing encoder, CC 15, not the tempo encoder, which has Tap Tempo under it) | 9 |
 
 8 steps a detent gives about 26 detents a turn from the smooth encoders' ~210 steps (*Push doc*, "2.9 Encoders");
 the tempo encoder's 18 steps a turn are already detents. The gold knobs are continuous on the Deluge
@@ -186,8 +188,9 @@ control, so it needs no Push control unless Eric wants one (Q7).
 ## Counts
 
 - Deluge input controls mapped: 128 main pads (64 Push pads, 2 pages) + 16 sidebar pads + 20 front-panel buttons
-  + 8 mod buttons + 6 encoder pushes + 6 encoders = **184** (58 Deluge controls besides the main pads).
-- Deluge outputs mapped: 144 pad colors, 28 button LEDs, the OLED. Not mapped yet: the 8 gold knob indicator LEDs
+  + 8 mod buttons + 6 encoder pushes + 6 encoders = **184** (56 Deluge controls besides the main pads).
+- Deluge outputs mapped: 144 pad colors, 20 button LEDs today (28 with Q1's recommendation, which adds `MOD_0`-`MOD_7`),
+  the OLED. Not mapped yet: the 8 gold knob indicator LEDs
   (Q2).
 - Push 2 controls used (with Q1's recommendation): 64 pads, 6 encoders and 52 buttons: 8 scene-launch, 8 upper-row,
   8 lower-row, 2 arrows, the 16 front-panel buttons not on the lower row, master, metronome and 8 for the mod
@@ -213,8 +216,9 @@ control, so it needs no Push control unless Eric wants one (Q7).
    decision (7t1js4ih, 2026-12-12): left out of the PIC seam, a host hook later. A Deluge player gets the Deluge's
    behavior meanwhile.
 8. **Select at boot.** The master button is the select push; holding it at boot is a factory reset.
-9. **Doc discrepancy.** The *Push doc*'s example in "2.9 Encoders" gives note 0x47 for an encoder touch; its figure
-   and Appendix A give 0-10. Matters only if touches are used (Q5).
+9. **Doc discrepancy.** The *Push doc*'s Examples table in "2.9 Encoders" gives 0x90 0x47 (note 71) for "leftmost
+   track encoder touched"; its figure ([nn0] over CC 71) and `doc/Push2-map.json` give 0, and Appendix A lists only
+   "0-10, 12". Matters only if touches are used (Q5).
 
 ## Open questions for Eric
 
