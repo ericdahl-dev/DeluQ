@@ -1,14 +1,15 @@
 #!/bin/sh
 # The engine patch series (docs/adr/0006-engine-patch-layer.md): deluge/src and deluge/lib are upstream's src/ and lib/
 # at the commit in UPSTREAM, plus the patches listed in deluge/patches/series, applied in order, and nothing else.
-# Usage: scripts/engine-patches.sh check <upstream clone>
+# Usage: scripts/engine-patches.sh apply|check <upstream clone>
+#   apply: writes upstream's src/ and lib/ at UPSTREAM into deluge/src and deluge/lib, then applies the series.
 #   check: proves deluge/src and deluge/lib at HEAD are upstream at UPSTREAM plus the series. The clone may be blobless
 #     and depth 1.
 # Checked by scripts/engine-patches-test.sh.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 
-usage() { echo "usage: $0 check <upstream clone>" >&2; exit 2; }
+usage() { echo "usage: $0 apply|check <upstream clone>" >&2; exit 2; }
 
 # scratch <upstream clone>: a temporary folder $T, and git pointed at a scratch object store there that also reads the
 # harness's and the clone's objects, so trees from either can be compared and nothing is written to either.
@@ -100,8 +101,28 @@ check() {
 	exit $bad
 }
 
+# mirror: deluge/src and deluge/lib become upstream's src/ and lib/ at UPSTREAM exactly. read-tree -u, with its own
+# index, writes each tree out; from a blobless clone it fetches the blobs in one batch.
+mirror() {
+	g=$(upgit rev-parse --absolute-git-dir)
+	for d in src lib; do
+		rm -rf "deluge/$d" "$T/mirror"
+		mkdir -p "deluge/$d"
+		env -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_INDEX_FILE="$T/mirror" \
+			git --git-dir="$g" --work-tree="$PWD/deluge/$d" read-tree --reset -u "$at:$d"
+	done
+}
+
+apply_series() {
+	scratch "$1"
+	at=$(cat UPSTREAM)
+	mirror
+	for p in $(patches); do git apply "$P/$p"; done
+}
+
 cmd=${1:-}; [ $# -gt 0 ] && shift
 case $cmd in
 check) [ $# = 1 ] || usage; check "$1" ;;
+apply) [ $# = 1 ] || usage; apply_series "$1" ;;
 *) usage ;;
 esac

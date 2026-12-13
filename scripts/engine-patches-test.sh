@@ -125,4 +125,16 @@ ep check "$T/thin"
 check check-blobless-depth-1-clone '[ $rc = 0 ] && [ -f "$T/thin/.git/shallow" ] &&
 	git -C "$T/thin" rev-list --objects --missing=print "$OLD" | grep -qx "?$(git -C "$T/up" rev-parse "$OLD:lib/b.c")"'
 
+# apply: rebuilds deluge/src and deluge/lib from upstream at UPSTREAM plus the series: stray edits and files go, the
+# patches' edits (a changed file, an added file) come back.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+put "$T/here/deluge/src/added.h" "#define ADDED 1 // DeluQ patch 0001: an added file"
+add_patch 0001-change-a
+put "$T/here/deluge/src/a.cpp" "trampled"
+rm "$T/here/deluge/src/added.h"
+put "$T/here/deluge/lib/stray.c" "stray"
+ep apply "$T/up"
+check apply-rebuilds-tree '[ $rc = 0 ] && [ -z "$(git -C "$T/here" status --porcelain -- deluge)" ]'
+
 exit $failed
