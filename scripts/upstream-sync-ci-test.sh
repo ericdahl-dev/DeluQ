@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks upstream-sync-ci.sh (the nightly sync workflow's steps) against throwaway git repos in a temporary folder: a
 # fake upstream, a bare "origin" holding a fake harness on master (with this repo's two sync scripts), and a stand-in
-# gh on PATH that logs its arguments. Needs only git and sh.
+# gh on PATH that logs its arguments. Needs git, sh and jq.
 # Usage: scripts/upstream-sync-ci-test.sh
 cd "$(dirname "$0")" || exit 1
 S=$PWD
@@ -14,13 +14,17 @@ unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GI
 export GIT_CONFIG_NOSYSTEM=1 HOME=$T GH_TOKEN=not-a-token
 git config --file "$T/.gitconfig" user.name test && git config --file "$T/.gitconfig" user.email test@example.com
 mkdir -p "$T/bin"
-# The stand-in gh: logs each call; "pr list" answers with $T/open-pr (an open pull request's number), if there is one;
-# "pr create" fails while $T/create-fails exists.
+# The stand-in gh: logs each call; "pr list" runs its --jq filter on $T/prs.json (the open pull requests from a branch
+# named upstream-sync, as "--json number,isCrossRepository" gives them), if there is one, and fails while
+# $T/list-fails exists; "pr create" fails while $T/create-fails exists.
 cat > "$T/bin/gh" <<EOF
 #!/bin/sh
 echo "\$*" >> "$T/gh.log"
 case "\$*" in
-"pr list"*) cat "$T/open-pr" 2>/dev/null ;;
+"pr list"*)
+	! [ -e "$T/list-fails" ] || exit 1
+	q=; while [ \$# -gt 0 ]; do [ "\$1" != --jq ] || q=\$2; shift; done
+	! [ -e "$T/prs.json" ] || jq -r "\$q" "$T/prs.json" ;;
 "pr create"*) ! [ -e "$T/create-fails" ] || exit 1 ;;
 esac
 exit 0
@@ -56,11 +60,14 @@ check() {
 }
 # prepare_and_publish: prepare against upstream's main, then publish from a second, fresh checkout, as the workflow's
 # two jobs do (the build and publish run when prepare says publish=true).
+# prepare's output stays in $T/o2.
 prepare_and_publish() {
+	rm -rf "$T/o2"
 	run prepare "$T/up" main "$T/o" && [ $rc = 0 ] && cp -R "$T/o" "$T/o2" || return 1
 	[ "$(cat "$T/o2/publish" 2>/dev/null)" = true ] || return 0
-	run pr-text "$T/o2" success && run publish "$T/o2"; rm -rf "$T/o2"
+	run pr-text "$T/o2" success && run publish "$T/o2"
 }
+pr() { echo "[{\"number\":$1,\"isCrossRepository\":${2:-false}}]" > "$T/prs.json"; }
 
 run prepare "$T/up" main "$T/o"
 check unchanged-stops '[ $rc = 0 ] && [ "$(cat "$T/o/moved")" = false ] && [ "$(cat "$T/o/publish" 2>/dev/null)" = false ] &&
@@ -77,7 +84,7 @@ check first-sync-pushes-and-opens '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.
 git clone -q "$T/origin.git" "$T/m" && put "$T/m/notes.txt" "on master" && git -C "$T/m" add -A &&
 	git -C "$T/m" commit -qm "master moves" && git -C "$T/m" push -q origin master && rm -rf "$T/m"
 NEW2=$(put "$T/up/lib/b.c" "b2" && up_commit third)
-echo 7 > "$T/open-pr"; rm -f "$T/gh.log"
+pr 7; rm -f "$T/gh.log"
 prepare_and_publish
 check second-sync-merges-master-and-edits '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW2" ] &&
 	git --git-dir="$T/origin.git" merge-base --is-ancestor master upstream-sync &&
@@ -86,23 +93,41 @@ check second-sync-merges-master-and-edits '[ $rc = 0 ] && [ "$(git --git-dir="$T
 
 # gh pr create fails after the push; the next run, upstream unchanged, still opens the pull request.
 NEW3=$(put "$T/up/src/a.cpp" "a3" && up_commit fourth)
-rm -f "$T/open-pr" "$T/gh.log"; touch "$T/create-fails"
-prepare_and_publish
+rm -f "$T/prs.json" "$T/gh.log"; touch "$T/create-fails"
+prepare_and_publish; first=$rc
 rm -f "$T/create-fails" "$T/gh.log"
 prepare_and_publish
-check unchanged-opens-missing-pr '[ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW3" ] &&
+check unchanged-opens-missing-pr '[ $first != 0 ] && [ $rc = 0 ] && [ "$(git --git-dir="$T/origin.git" show upstream-sync:UPSTREAM)" = "$NEW3" ] &&
+	[ "$(cat "$T/o2/moved")" = false ] && ! [ -e "$T/o2/upstream-sync.bundle" ] &&
 	grep -q "^pr create --head upstream-sync --base master --title Upstream sync: DelugeFirmware $(echo $OLD | cut -c1-7) -> $(echo $NEW3 | cut -c1-7) " "$T/gh.log"'
 # With that pull request open, an unchanged run stops: no build, no publish.
-echo 8 > "$T/open-pr"; rm -f "$T/gh.log"
+pr 8; rm -f "$T/gh.log"
 prepare_and_publish
 check unchanged-leaves-open-pr '[ $rc = 0 ] && [ "$(cat "$T/o/publish" 2>/dev/null)" = false ] &&
 	! grep -q "pr create" "$T/gh.log" 2>/dev/null && ! grep -q "pr edit" "$T/gh.log" 2>/dev/null'
+# A fork's pull request from its own branch named upstream-sync doesn't count: the run still opens this repository's.
+pr 9 true; rm -f "$T/gh.log"
+prepare_and_publish
+check fork-pr-ignored '[ $rc = 0 ] && [ "$(cat "$T/o2/publish")" = true ] && grep -q "^pr create " "$T/gh.log" &&
+	! grep -q "pr edit" "$T/gh.log"'
+# A failed check for the open pull request fails the run (not "none open", which would rebuild every night).
+pr 8; touch "$T/list-fails"
+run prepare "$T/up" main "$T/o"
+check prepare-pr-check-fails '[ $rc != 0 ]'
+rm -f "$T/list-fails"
+# upstream-sync ahead of master with nothing to sync (master's UPSTREAM is already the branch's): no pull request.
+rm -f "$T/prs.json"
+git clone -q "$T/origin.git" "$T/m" && echo "$NEW3" > "$T/m/UPSTREAM" && git -C "$T/m" commit -qam "master at NEW3" &&
+	git -C "$T/m" push -q origin master && rm -rf "$T/m"
+run prepare "$T/up" main "$T/o"
+check unchanged-nothing-to-sync '[ $rc = 0 ] && [ "$(cat "$T/o/publish")" = false ]'
+
 # The workflow gates the build, the PC suites, the text and publish on publish=true, never on moved alone: a recovered
 # pull request carries real suite results, not "skipped".
 W=$S/../.github/workflows/upstream-sync.yml
 check workflow-recovery-runs-suites '! grep -q "outputs.moved ==" "$W" &&
-	sed -n "/name: PC suites/,/run:/p" "$W" | grep -qxF "        if: steps.prepare.outputs.publish == '"'true'"'" &&
-	grep -qxF "    if: needs.sync.outputs.publish == '"'true'"'" "$W"'
+	sed -n "/name: PC suites/,/run:/p" "$W" | grep -qE "^ +if: steps\.prepare\.outputs\.publish == .true.\$" &&
+	grep -qE "^ +if: needs\.sync\.outputs\.publish == .true.\$" "$W"'
 
 # The text: a conflict or a failed suite run marks the title; the body links the SHAs, lists the commits in code spans,
 # and ends with the board checklist line.

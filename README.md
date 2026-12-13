@@ -77,7 +77,10 @@ with no pull request (below). If it has:
 upstream unchanged but upstream-sync ahead of master with no open pull request. It then skips the sync and the commit,
 runs the PC suites on upstream-sync with master merged in (that merge isn't pushed), and opens the pull request with
 those results, upstream's commits from master's `UPSTREAM` to the branch's, and the conflicts named in the branch's
-last sync commit. While a pull request from upstream-sync is open, an unchanged run stops, as before.
+last sync commit. While a pull request from upstream-sync is open, an unchanged run stops, as before; a pull request
+from a fork's branch of the same name doesn't count. If the check for an open pull request fails, the run fails.
+So closing a sync pull request without merging gets it reopened (and rebuilt) the next night: to drop a sync, delete
+the upstream-sync branch.
 
 The work is split in two jobs: `sync` runs upstream's code (the build and suites) with a read-only token, after the
 commits are fixed in a git bundle, with the checkout's `.git` mounted read-only in the build container;

@@ -4,11 +4,12 @@
 #   prepare <upstream clone> <upstream commit> <out dir>
 #     In a checkout with every origin branch fetched. Branch upstream-sync: if origin has one not yet merged into
 #     master, it is checked out and master merged into it (a merge commit); otherwise it starts fresh from master. If
-#     its UPSTREAM is already the upstream commit, writes moved=false and stops, with publish=false, unless that branch
-#     is origin's and no pull request from it is open (gh, GH_TOKEN with pull-requests read): an earlier publish pushed
-#     it, then failed to open one. Then it writes publish=true with old (master's UPSTREAM), new, commits.txt and
-#     conflicts.txt (from the branch's last sync commit), and no bundle, so the build runs on the branch as it stands
-#     and publish opens the pull request. Otherwise runs upstream-sync.sh, commits the result as github-actions[bot]
+#     its UPSTREAM is already the upstream commit, writes moved=false; publish=false unless that branch is origin's,
+#     master's UPSTREAM isn't the upstream commit too, and no pull request from it is open (gh, GH_TOKEN with
+#     pull-requests read; a failed check fails the run): an earlier publish pushed it, then failed to open one. Then it
+#     writes publish=true with old (master's UPSTREAM), new, commits.txt and conflicts.txt (from the branch's last sync
+#     commit not in master), and no bundle, so the build runs on the branch as it stands and publish opens the pull
+#     request. Otherwise runs upstream-sync.sh, commits the result as github-actions[bot]
 #     (conflict markers and all), and writes to <out dir>: moved=true, publish=true, old, new, conflicts.txt,
 #     commits.txt (upstream's old..new, "<SHA> <subject>") and upstream-sync.bundle (the branch's new commits). moved
 #     and publish go to $GITHUB_OUTPUT too. It runs before the build, so the commits are fixed before any of upstream's
@@ -49,13 +50,17 @@ prepare() {
 	if [ "$old" = "$new" ]; then
 		echo "upstream unchanged at $new"
 		publish=false
-		if [ -n "$have" ] &&
-			[ -z "$(gh pr list --head upstream-sync --base master --state open --json number --jq '.[0].number // empty')" ]; then
-			echo "upstream-sync has no open pull request: building it and opening one"
-			publish=true
-			old=$(git show origin/master:UPSTREAM); echo "$old" > "$out/old"
-			git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
-			git log -1 --grep='^Sync upstream' --format=%B "$have" | sed -n '/^Conflicts, committed/,$s/^- //p' > "$out/conflicts.txt"
+		base=$(git show origin/master:UPSTREAM)
+		if [ -n "$have" ] && [ "$base" != "$new" ]; then
+			n=$(open_pr) # an assignment, so a failed check fails the run
+			if [ -z "$n" ]; then
+				echo "upstream-sync has no open pull request: building it and opening one"
+				publish=true
+				echo "$base" > "$out/old"
+				git -C "$up" log --format='%H %s' "$base..$new" > "$out/commits.txt"
+				git log -1 --grep='^Sync upstream' --format=%B "origin/master..$have" |
+					sed -n '/^Conflicts, committed/,$s/^- //p' > "$out/conflicts.txt"
+			fi
 		fi
 		output publish $publish "$out"
 		output moved false "$out"
@@ -86,6 +91,13 @@ prepare() {
 	git bundle create -q "$out/upstream-sync.bundle" upstream-sync --not origin/master ${have:+$have}
 	output publish true "$out"
 	output moved true "$out"
+}
+
+# open_pr: the number of the open pull request from this repository's upstream-sync into master, if any. A fork's
+# branch of the same name doesn't count.
+open_pr() {
+	gh pr list --head upstream-sync --base master --state open --json number,isCrossRepository \
+		--jq 'map(select(.isCrossRepository | not))[0].number // empty'
 }
 
 # output <name> <value> <out dir>: in <out dir>/<name>, and in $GITHUB_OUTPUT if there is one.
@@ -151,7 +163,7 @@ publish() {
 		git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
 			push -q origin refs/sync/upstream-sync:refs/heads/upstream-sync
 	fi
-	n=$(gh pr list --head upstream-sync --base master --state open --json number --jq '.[0].number // empty')
+	n=$(open_pr)
 	if [ -n "$n" ]; then
 		[ -e "$bundle" ] || return 0
 		gh pr edit "$n" --title "$(cat "$out/title.txt")" --body-file "$out/body.md"
