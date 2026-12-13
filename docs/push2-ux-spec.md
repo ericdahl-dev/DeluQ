@@ -214,7 +214,7 @@ Numbers are assigned when each patch is made (`engine-patches.sh new`); 0001 is 
 
 | Patch | Purpose | Seam | Upstream | Files | Tag, size |
 |---|---|---|---|---|---|
-| Parameter-edit seam | Set-parameter with everything a gold-knob turn does (section 2.3) | A public wrapper of `View::modEncoderAction_existentParam()` taking a model stack and an offset | proposed | none | patch, S |
+| Parameter-edit seam (0002, built) | Set-parameter with everything a gold-knob turn does (section 2.3) | `View::modEncoderActionForParam(modelStackWithParam, offset)`, a public wrapper of `View::modEncoderAction_existentParam()`, as no gold knob (`View::kNoModEncoder`: no knob indicator or center hold) | proposed | none | patch, S |
 | Limits as settings | The Deluge limits become runtime values the host sets (Q7) | `numSamplesLimit` (a file-local `constexpr`, `processing/engines/audio_engine.cpp:133`, used by `cullVoices()`) and `kMaxVoiceStartsPerRender` (`audio_engine.cpp:933`) become variables with the same defaults and a setter | proposed | none | patch, M |
 | Per-output meters | A level per track for the Mix view and HDMI | Each output's render accumulates an RMS value beside the master's `approxRMSLevel`; a getter reads it | proposed | none | patch, M |
 | More sections | More than 24 sections (scenes) in Session | `kMaxNumSections` (`definitions_cxx.hpp:456`, sizes `Song::sections[]`) is raised to 64 | local-only | `deluqSection` on a clip whose section is 24 or higher (section 2.6) | patch, M |
