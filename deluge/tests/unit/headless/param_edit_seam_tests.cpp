@@ -11,6 +11,8 @@
 #include "hid/led/indicator_leds.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
+#include "model/note/note.h"
+#include "model/note/note_row.h"
 #include "model/output.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
@@ -97,4 +99,47 @@ TEST(ParamEditSeam, ASeamTurnToTheCenterLeavesTheGoldKnobsFree) {
 		encoders::modEncoderAt(knob).apply_edges(4);
 		LONGS_EQUAL(4, encoders::modEncoderAt(knob).take());
 	}
+}
+
+// Holding a step and turning a gold knob for a local (per-voice) parameter locks it on the held note instead of
+// changing the sound's own value (NoteLockEditor, View::modEncoderAction_existentParam()). A seam turn does the same:
+// with the pad of a note of the synth clip held, a seam turn of 3 on the filter frequency gives the held note a lock 3
+// knob positions above the frequency, and leaves the frequency itself where it was. The pad is let go after, which
+// commits the lock as one undoable change.
+TEST(ParamEditSeam, ASeamTurnWithAStepHeldLocksTheParameterOnThatStep) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInClipView();
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	int padX = -1;
+	int padY = -1;
+	for (int y = 0; y < kDisplayHeight && padY < 0; y++) {
+		NoteRow* row = clip->getNoteRowOnScreen(y, currentSong);
+		for (int x = 0; row != nullptr && x < kDisplayWidth && padY < 0; x++) {
+			int32_t const pos = instrumentClipView.getPosFromSquare(x);
+			for (int i = 0; i < row->notes.getNumElements(); i++) {
+				if (row->notes.getElement(i)->pos == pos) {
+					padX = x;
+					padY = y;
+				}
+			}
+		}
+	}
+	CHECK(padY >= 0);
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* frequency = patchedParam(memory, params::LOCAL_LPF_FREQ);
+	int32_t const start = frequency->autoParam->getCurrentValue();
+	int32_t const startKnobPos = knobPosOf(frequency);
+	CHECK(startKnobPos <= 64 - 3);
+
+	instrumentClipView.padAction(padX, padY, 64);
+	view.modEncoderActionForParam(frequency, 3);
+	int32_t locked = 0;
+	HeldNoteLock const held = instrumentClipView.noteLocks.getHeldValue(frequency, &locked);
+	instrumentClipView.padAction(padX, padY, 0);
+
+	CHECK(held == HeldNoteLock::LOCK);
+	LONGS_EQUAL(startKnobPos + 3, frequency->paramCollection->paramValueToKnobPos(locked, frequency));
+	LONGS_EQUAL(start, frequency->autoParam->getCurrentValue());
 }

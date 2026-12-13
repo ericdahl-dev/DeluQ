@@ -10,7 +10,8 @@ Upstream: local-only for now; generic enough to propose (a public entry to the g
 Files: none
 Ticket: hst9xoic
 Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_tests.cpp), which does not build
-  without the seam
+  without the seam: a seam turn moves a parameter as a gold-knob turn does; it leaves the gold knobs' indicators and
+  center holds alone; with a step held it locks the parameter on that step (fails if the seam sets the value directly)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
 index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a36023704b4ba5dc 100644
