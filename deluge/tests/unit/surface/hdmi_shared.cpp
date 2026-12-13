@@ -4,11 +4,14 @@
 
 namespace surface::hdmi {
 namespace {
-// The writer's side of the sequence lock: odd while writing, the next even number once done.
+// The writer's side of the sequence lock: odd while writing, the next even number once done. An odd sequence on the way
+// in (an engine killed mid-write, the file outliving it) is taken as the write it was: this one starts from the next
+// even number, so the parity is right again.
 class Writing {
 public:
-	explicit Writing(SharedMirror& shared) : shared_(shared), at_(shared.sequence.load(std::memory_order_relaxed)) {
-		shared_.sequence.store(at_ + 1, std::memory_order_relaxed);
+	explicit Writing(SharedMirror& shared)
+	    : shared_(shared), at_(shared.sequence.load(std::memory_order_relaxed) & ~1u) {
+		shared_.sequence.store(at_ + 1, std::memory_order_relaxed); // odd, whatever it was
 		std::atomic_thread_fence(std::memory_order_release);
 	}
 	~Writing() { shared_.sequence.store(at_ + 2, std::memory_order_release); }
@@ -49,25 +52,28 @@ void MirrorPublisher::tick(double now) {
 	shared_.outputPeak = levels.outputPeak;
 }
 
-bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot) {
+bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pixels) {
 	uint32_t const before = shared.sequence.load(std::memory_order_acquire);
 	if (before & 1 || shared.magic != SharedMirror::kMagic) {
 		return false;
 	}
-	snapshot.enginePid = shared.enginePid;
-	snapshot.heartbeat = shared.heartbeat;
-	snapshot.frames = shared.frames;
-	snapshot.underruns = shared.underruns;
-	snapshot.outputPeak = shared.outputPeak;
-	if (snapshot.frames > 0) {
-		snapshot.pixels.resize(kFrameWidth * kFrameHeight);
+	MirrorSnapshot read;
+	read.enginePid = shared.enginePid;
+	read.heartbeat = shared.heartbeat;
+	read.frames = shared.frames;
+	read.underruns = shared.underruns;
+	read.outputPeak = shared.outputPeak;
+	if (pixels == Pixels::copy && read.frames > 0) {
+		snapshot.pixels.resize(kFrameWidth * kFrameHeight); // part-written if the read fails; never shown then
 		std::memcpy(snapshot.pixels.data(), shared.pixels, sizeof shared.pixels);
 	}
-	else {
-		snapshot.pixels.clear();
-	}
 	std::atomic_thread_fence(std::memory_order_acquire);
-	return shared.sequence.load(std::memory_order_relaxed) == before;
+	if (shared.sequence.load(std::memory_order_relaxed) != before) {
+		return false;
+	}
+	read.pixels = std::move(snapshot.pixels);
+	snapshot = std::move(read);
+	return true;
 }
 
 bool engineRunning(MirrorSnapshot const& snapshot, double now) {

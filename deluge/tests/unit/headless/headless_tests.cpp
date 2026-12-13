@@ -441,7 +441,7 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		       (unsigned long long)shown.picBytesLost);
 	}
 	if (withMirror) {
-		printf("\nhdmi mirror: shared memory %s; %llu OLED frames published; the kiosk drew %u pictures in %.1f s "
+		printf("\nhdmi mirror: shared memory %s; %llu OLED frames from the firmware; the kiosk drew %u pictures in %.1f s "
 		       "(%.2f fps)\n",
 		       shown.mirrorOpen ? "open" : "NOT open", (unsigned long long)shown.firmwareFrames, shown.kioskDraws,
 		       shown.seconds, shown.seconds > 0 ? shown.kioskDraws / shown.seconds : 0.0);

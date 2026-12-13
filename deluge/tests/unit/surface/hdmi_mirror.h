@@ -25,11 +25,15 @@ struct Rect {
 	bool operator==(Rect const&) const = default;
 };
 
-/// Where things go on a screen: the frame at the largest whole scale that fits the width, with the status line's band
-/// under it (one text line, a gap of one line above it), the two centered as a block.
+/// Where things go on a screen: the frame at the largest whole scale that fits the width (at least 1), with the status
+/// line's band under it (one text line, a gap of one line above it), the two centered as a block. On a screen too small
+/// for them, the frame is cropped to the screen, keeping its middle, and the block starts at the top: every rect is on
+/// the screen (an empty status band if there's no room for it).
 struct Layout {
 	int scale;      ///< Each frame pixel is scale x scale screen pixels
-	Rect frame;     ///< The scaled frame
+	Rect frame;     ///< Where the scaled frame shows, on the screen
+	int frameLeft;  ///< Where in the scaled frame (960 x scale by 160 x scale) that shown part starts
+	int frameTop;
 	Rect status;    ///< The status line's band: the screen's width, one text line high
 	int textScale;  ///< Each font pixel is textScale x textScale screen pixels: 80 characters fit the width
 };

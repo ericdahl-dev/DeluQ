@@ -16,8 +16,10 @@ class LevelMeter {
 public:
 	/// From the player, once a period: that period's loudest sample, as a magnitude.
 	void period(int32_t peak) {
+		// Only the player raises it. A take() between the load and the store can drop this period's peak from the next
+		// window, which a meter can bear; a compare-exchange loop here could spin on the real-time thread.
 		if (peak > peak_.load(std::memory_order_relaxed)) {
-			peak_.store(peak, std::memory_order_relaxed); // only the player raises it; a take() meanwhile loses nothing
+			peak_.store(peak, std::memory_order_relaxed);
 		}
 	}
 	/// From the player: the card ran dry.

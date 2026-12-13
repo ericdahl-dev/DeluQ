@@ -20,7 +20,7 @@ cd "$(dirname "$0")"
 BOARD=arduino@192.168.3.74
 case "$1" in
 install)
-	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main HdmiKiosk >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip -o build-cross-main/HdmiKiosk.stripped build-cross-main/unit/surface/HdmiKiosk" || { grep -m12 "error:\|undefined reference\|Xlib" build-main.log | cut -c1-260; exit 1; }'
+	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main HdmiKiosk >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip -o build-cross-main/HdmiKiosk.stripped build-cross-main/unit/surface/HdmiKiosk" || { grep -m12 "error:\|undefined reference\|Xlib\|HdmiKiosk" build-main.log | cut -c1-260; echo "No HdmiKiosk target? The deluge-cross image needs libx11-dev:armhf: docker build -t deluge-cross -f cross/Dockerfile cross"; exit 1; }'
 	# Unpacked beside, then renamed into place: a running kiosk keeps its old executable until it restarts.
 	tar -czf - -C deluge/build-cross-main --transform 's,^HdmiKiosk\.stripped$,HdmiKiosk,' HdmiKiosk.stripped \
 		-C "$PWD" hdmi-kiosk-board.sh |
@@ -29,7 +29,8 @@ install)
 			sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
 	;;
 remove)
-	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -x HdmiKiosk || true; }'
+	# The session's loop first (it would start the kiosk again), then the kiosk.
+	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f deluq-kiosk/kiosk-session.sh; pkill -x HdmiKiosk; true; }'
 	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log). To delete them:"
 	echo "  ssh $BOARD 'rm ~/deluq-kiosk/HdmiKiosk ~/deluq-kiosk/hdmi-kiosk-board.sh ~/deluq-kiosk/kiosk.log && rmdir ~/deluq-kiosk'"
 	;;

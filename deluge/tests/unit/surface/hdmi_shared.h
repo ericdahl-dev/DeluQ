@@ -4,6 +4,12 @@
 // writer, a sequence lock: the sequence is odd while the engine writes, and a reader that sees it odd or changed reads
 // again. The engine never waits for the kiosk, and the kiosk never blocks the engine. Pure: the mapping is
 // hdmi_shm.cpp's.
+//
+// As every sequence lock written in plain C++, the data under it is read and written without atomics, which the
+// standard calls a race; it relies, as the Linux kernel's seqlocks do, on the fences being barriers to the compiler and
+// (dmb ish on armhf) to the CPU, and on a torn read being thrown away. The atomics in the mapped file are never
+// constructed: a new file is zeros, which is a valid lock-free uint32_t. One writer only: the board lock keeps two
+// engines from running at once.
 #pragma once
 #include "display_out.h"
 #include "hdmi_mirror.h"
@@ -62,11 +68,16 @@ struct MirrorSnapshot {
 	uint64_t frames = 0;
 	uint64_t underruns = 0;
 	int32_t outputPeak = 0;
-	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame
+	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame read with Pixels::copy
 };
 
-/// Reads the shared memory whole: false if the engine hasn't set it up, or it was being written (try again).
-bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot);
+/// Whether a read copies the frame's pixels too.
+enum class Pixels { copy, skip };
+
+/// Reads the shared memory: false if the engine hasn't set it up, or it was being written (try again), leaving the
+/// snapshot's figures as they were (with Pixels::copy its pixels may then be part-written: read again before showing
+/// them). With Pixels::skip, the snapshot's pixels are left as they were.
+bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pixels = Pixels::copy);
 
 /// Whether the engine is publishing: it has, and its heartbeat is under kStaleSeconds old at now (CLOCK_MONOTONIC).
 constexpr double kStaleSeconds = 2.0;

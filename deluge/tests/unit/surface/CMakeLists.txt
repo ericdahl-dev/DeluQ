@@ -26,9 +26,12 @@ set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUI
 # publishes. Built where Xlib's header is (the cross image has libx11-dev:armhf; linked by name, as ALSA is, from the
 # compiler's multiarch paths); the board needs libx11-6:armhf.
 include(CheckIncludeFileCXX)
+unset(DELUGE_HAVE_XLIB CACHE) # checked afresh each configure: a build folder may outlive an image without Xlib
 check_include_file_cxx(X11/Xlib.h DELUGE_HAVE_XLIB)
 if (DELUGE_HAVE_XLIB)
   add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp hdmi_mirror.cpp hdmi_shared.cpp hdmi_shm.cpp)
   target_link_libraries(HdmiKiosk PRIVATE X11)
   set_target_properties(HdmiKiosk PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+else ()
+  message(STATUS "No X11/Xlib.h: HdmiKiosk not built (the cross image has it: libx11-dev:armhf)")
 endif ()

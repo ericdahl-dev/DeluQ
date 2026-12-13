@@ -84,3 +84,47 @@ TEST(HdmiSharedMirror, TheEngineIsRunningWhileItsHeartbeatIsUnderTwoSecondsOld) 
 	snapshot.heartbeat = 0;
 	CHECK_FALSE(hdmi::engineRunning(snapshot, 1.0));
 }
+
+// An engine killed mid-write leaves the sequence odd in the file, which outlives it. The next engine's publisher starts
+// from an even sequence again, so what it publishes reads.
+TEST(HdmiSharedMirror, AnEngineKilledMidWriteDoesntSpoilTheNextOnesPublishing) {
+	auto memory = zeroedMemory();
+	memory->sequence.store(7); // the last engine died while writing
+	hdmi::MirrorPublisher publisher(*memory, 2, [] { return hdmi::EngineLevels{.underruns = 0, .outputPeak = 5}; });
+	publisher.tick(1.0);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot));
+	CHECK_EQUAL(5, snapshot.outputPeak);
+}
+
+// A read that fails (caught mid-write) leaves the snapshot as the last good read left it, so the kiosk goes on
+// showing that.
+TEST(HdmiSharedMirror, AFailedReadLeavesTheLastGoodSnapshot) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory, 3, [] { return hdmi::EngineLevels{.underruns = 4, .outputPeak = 9}; });
+	publisher.tick(1.0);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot));
+	memory->sequence.fetch_add(1); // a write begins
+	memory->underruns = 99;        // and is half done
+	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
+	CHECK_EQUAL(4, snapshot.underruns);
+	CHECK_EQUAL(9, snapshot.outputPeak);
+	DOUBLES_EQUAL(1.0, snapshot.heartbeat, 1e-9);
+}
+
+// Without pixels, a read takes only the figures (and the frame count, to tell a new frame by), leaving the snapshot's
+// pixels as they were: the kiosk reads 30 times a second but copies a frame only when there is a new one.
+TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory, 3, [] { return hdmi::EngineLevels{}; });
+	std::array<uint8_t, 768> image{};
+	image[0] = 1;
+	publisher.show(surface::displayFrame(image), 1.0);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
+	CHECK_EQUAL(1, snapshot.frames);
+	CHECK(snapshot.pixels.empty());
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::copy));
+	CHECK_EQUAL(0xFFFF, snapshot.pixels[8 * 960 + 288]);
+}

@@ -89,12 +89,18 @@ Layout layoutFor(int screenWidth, int screenHeight) {
 	int const scale = std::max(1, screenWidth / kFrameWidth);
 	int const textScale = std::max(1, screenWidth / (kCellWidth * kStatusColumns));
 	int const line = kCellHeight * textScale;
+	int const frameWidth = kFrameWidth * scale;
 	int const frameHeight = kFrameHeight * scale;
-	int const top = (screenHeight - (frameHeight + 2 * line)) / 2;
+	int const top = std::max(0, (screenHeight - (frameHeight + 2 * line)) / 2);
+	int const shownWidth = std::min(frameWidth, screenWidth);
+	int const shownHeight = std::clamp(screenHeight - top, 0, frameHeight);
+	int const statusTop = std::min(top + frameHeight + line, screenHeight);
 	return {
 	    .scale = scale,
-	    .frame = {(screenWidth - kFrameWidth * scale) / 2, top, kFrameWidth * scale, frameHeight},
-	    .status = {0, top + frameHeight + line, screenWidth, line},
+	    .frame = {(screenWidth - shownWidth) / 2, top, shownWidth, shownHeight},
+	    .frameLeft = (frameWidth - shownWidth) / 2,
+	    .frameTop = (frameHeight - shownHeight) / 2,
+	    .status = {0, statusTop, screenWidth, std::min(line, screenHeight - statusTop)},
 	    .textScale = textScale,
 	};
 }

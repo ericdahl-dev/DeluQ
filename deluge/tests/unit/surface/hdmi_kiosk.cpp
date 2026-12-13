@@ -1,7 +1,7 @@
 // The HDMI kiosk: a fullscreen X11 window on the UNO Q's HDMI output (DP-1) showing the Push 2 display frames the
 // engine publishes (hdmi_shm.h), scaled up, with a status line under them: the engine's and the board's CPU, the sound
 // card's underruns and output level, and this window's redraw rate. A process of its own, started by the desktop
-// session at login (scripts/hdmi-kiosk-setup.sh): it never opens the Push 2, the sound card or the board lock, so the
+// session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or the board lock, so the
 // suites run as before while it shows "ENGINE NOT RUNNING". Escape or Q quits it, leaving the desktop.
 //
 // Thin, checked on the board: what it draws is hdmi_mirror.h's (pure, tested in SurfaceTests). It redraws only what
@@ -51,7 +51,9 @@ public:
 	void update(double now, int32_t enginePid) {
 		auto const board = hdmi::boardCpuTimes(readFile("/proc/stat"));
 		if (board && lastBoard_ && board->total > lastBoard_->total) {
-			boardPercent_ = 100.0 * double(board->busy - lastBoard_->busy) / double(board->total - lastBoard_->total);
+			// idle and iowait can step back a little (proc(5)): keep the figure within 0-100.
+			double const busy = double(int64_t(board->busy - lastBoard_->busy));
+			boardPercent_ = std::clamp(100.0 * busy / double(board->total - lastBoard_->total), 0.0, 100.0);
 		}
 		lastBoard_ = board;
 		std::optional<uint64_t> engine;
@@ -114,8 +116,10 @@ int main() {
 	int const width = DisplayWidth(display, screen);
 	int const height = DisplayHeight(display, screen);
 	Visual* visual = DefaultVisual(display, screen);
-	if (DefaultDepth(display, screen) != 24 && DefaultDepth(display, screen) != 32) {
-		std::fprintf(stderr, "hdmi kiosk: the screen's depth is %d, not 24\n", DefaultDepth(display, screen));
+	// The picture is 0x00RRGGBB pixels (scaleFrame()): the screen must be 24-bit with those masks, as the board's is.
+	if (DefaultDepth(display, screen) != 24 || visual->red_mask != 0xFF0000 || visual->green_mask != 0xFF00
+	    || visual->blue_mask != 0xFF) {
+		std::fprintf(stderr, "hdmi kiosk: the screen isn't 24-bit RGB (depth %d)\n", DefaultDepth(display, screen));
 		return 1;
 	}
 	Window const window = XCreateSimpleWindow(display, RootWindow(display, screen), 0, 0, unsigned(width),
@@ -130,27 +134,39 @@ int main() {
 
 	// The whole screen's picture; XPutImage sends only the parts that changed. XDestroyImage frees the pixels.
 	auto* pixels = static_cast<uint32_t*>(std::calloc(size_t(width) * height, sizeof(uint32_t)));
+	if (pixels == nullptr) {
+		std::fprintf(stderr, "hdmi kiosk: no memory for a %dx%d picture\n", width, height);
+		return 1;
+	}
 	XImage* image = XCreateImage(display, visual, 24, ZPixmap, 0, reinterpret_cast<char*>(pixels), unsigned(width),
 	                             unsigned(height), 32, 0);
 	std::span<uint32_t> canvas(pixels, size_t(width) * height);
 	hdmi::Layout const layout = hdmi::layoutFor(width, height);
 	auto const put = [&](hdmi::Rect r) {
+		if (r.width <= 0 || r.height <= 0) {
+			return;
+		}
 		XPutImage(display, window, gc, image, r.x, r.y, r.x, r.y, unsigned(r.width), unsigned(r.height));
 	};
 	// A dim border just outside the frame, so the mirror's edges show while the Push 2 display is black.
-	hdmi::Rect const bordered{std::max(0, layout.frame.x - 2), std::max(0, layout.frame.y - 2),
-	                          std::min(width, layout.frame.width + 4), layout.frame.height + 4};
-	for (int y = bordered.y; y < bordered.y + bordered.height && y < height; y++) {
-		std::fill_n(&pixels[size_t(y) * width + bordered.x], bordered.width, kBorderColor);
+	int const borderLeft = std::max(0, layout.frame.x - 2);
+	int const borderRight = std::min(width, layout.frame.x + layout.frame.width + 2);
+	int const borderBottom = std::min(height, layout.frame.y + layout.frame.height + 2);
+	for (int y = std::max(0, layout.frame.y - 2); y < borderBottom; y++) {
+		std::fill_n(&pixels[size_t(y) * width + borderLeft], borderRight - borderLeft, kBorderColor);
 	}
 	for (int y = layout.frame.y; y < layout.frame.y + layout.frame.height; y++) {
 		std::fill_n(&pixels[size_t(y) * width + layout.frame.x], layout.frame.width, 0u);
 	}
+	// The frame scaled whole, then the part the layout shows copied into the picture (all of it on the board's screen).
+	int const scaledWidth = hdmi::kFrameWidth * layout.scale;
+	std::vector<uint32_t> scaled(size_t(scaledWidth) * hdmi::kFrameHeight * layout.scale);
 
 	char const* fpsSetting = std::getenv("HDMI_KIOSK_FPS");
 	double const maxFps = fpsSetting && std::atof(fpsSetting) > 0 ? std::atof(fpsSetting) : 30;
 	std::unique_ptr<hdmi::MappedMirror> mirror;
-	hdmi::MirrorSnapshot snapshot;
+	hdmi::MirrorSnapshot snapshot; // the last good read
+	bool haveSnapshot = false;
 	CpuMeter cpu;
 	uint64_t shownFrames = UINT64_MAX;
 	std::string shownStatus;
@@ -178,16 +194,30 @@ int main() {
 			if (event.type == Expose && event.xexpose.count == 0) {
 				exposed = true;
 			}
+			// The screen changed size (a monitor plugged in later, a new mode): start again with a new layout.
+			if (event.type == ConfigureNotify && DisplayWidth(display, screen) != width) {
+				std::fprintf(stderr, "hdmi kiosk: the screen is now %dx%d: starting again\n", DisplayWidth(display, screen),
+				             DisplayHeight(display, screen));
+				return 3; // kiosk-session.sh starts it again
+			}
 		}
 		double const now = nowSeconds();
 		if (!mirror && now - lastTriedOpen >= 1.0) {
 			lastTriedOpen = now;
 			mirror = hdmi::MappedMirror::open();
 		}
-		bool haveSnapshot = false;
+		// The figures every time; the pixels only for a new frame. A failed read keeps the last good one.
+		bool newFrame = false;
 		if (mirror) {
-			for (int tries = 0; tries < 4 && !haveSnapshot; tries++) {
-				haveSnapshot = hdmi::readMirror(mirror->shared(), snapshot);
+			bool read = false;
+			for (int tries = 0; tries < 4 && !read; tries++) {
+				read = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::skip);
+			}
+			haveSnapshot = haveSnapshot || read;
+			if (read && snapshot.frames > 0 && snapshot.frames != shownFrames) {
+				for (int tries = 0; tries < 4 && !newFrame; tries++) {
+					newFrame = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::copy);
+				}
 			}
 		}
 		bool const running = haveSnapshot && hdmi::engineRunning(snapshot, now);
@@ -204,10 +234,13 @@ int main() {
 		std::string const text = hdmi::statusLine(readings);
 
 		bool drew = false;
-		if (haveSnapshot && !snapshot.pixels.empty() && snapshot.frames != shownFrames) {
+		if (newFrame && !snapshot.pixels.empty()) {
 			shownFrames = snapshot.frames;
-			hdmi::scaleFrame(snapshot.pixels, layout.scale,
-			                 canvas.subspan(size_t(layout.frame.y) * width + layout.frame.x), width);
+			hdmi::scaleFrame(snapshot.pixels, layout.scale, scaled, scaledWidth);
+			for (int row = 0; row < layout.frame.height; row++) {
+				std::copy_n(&scaled[size_t(layout.frameTop + row) * scaledWidth + layout.frameLeft], layout.frame.width,
+				            &pixels[size_t(layout.frame.y + row) * width + layout.frame.x]);
+			}
 			put(layout.frame);
 			drew = true;
 		}
@@ -243,7 +276,7 @@ int main() {
 				mirror->shared().kioskFpsHundredths.store(uint32_t(fps * 100), std::memory_order_relaxed);
 			}
 		}
-		// Belt and braces: the session turns blanking off (hdmi-kiosk-setup.sh), and the kiosk keeps the screen saver
+		// Belt and braces: the session turns blanking off (hdmi-kiosk-board.sh), and the kiosk keeps the screen saver
 		// from starting.
 		if (now - lastScreenSaverReset >= 30) {
 			lastScreenSaverReset = now;

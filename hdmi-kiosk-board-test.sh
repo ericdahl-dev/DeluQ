@@ -5,7 +5,7 @@
 # Run on the devvm: ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh hdmi-kiosk-board-test.sh"
 cd "$(dirname "$0")" || exit 1
 failed=0
-T=$(mktemp -d)
+T=$(mktemp -d) && [ -d "$T" ] || exit 1
 board() { KIOSK_ROOT=$T/root HOME=$T/home KIOSK_SUDO= KIOSK_USER=arduino sh ./hdmi-kiosk-board.sh "$@" > "$T/out.txt" 2>&1; }
 check() { if [ -z "$2" ]; then echo "PASS $1"; else echo "FAIL $1: ${2#; }"; failed=1; fi; }
 listing() { (cd "$T" && find root home -type f | sort | while read -r f; do echo "$f $(cksum < "$f")"; done); }

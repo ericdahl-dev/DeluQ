@@ -50,6 +50,31 @@ TEST(HdmiLayout, At1080pTheFrameIsDoubledAndCenteredWithTheStatusLineUnderIt) {
 	CHECK((hdmi::Rect{0, 348, 1920, 320}) == layout.frame);
 	CHECK_EQUAL(4, layout.textScale);
 	CHECK((hdmi::Rect{0, 700, 1920, 32}) == layout.status);
+	CHECK_EQUAL(0, layout.frameLeft);
+	CHECK_EQUAL(0, layout.frameTop);
+}
+
+// An 800x600 screen (a monitor that gives no mode list): the frame at 1x is 160 wider than the screen, so its middle 800
+// show (80 cropped each side). Text at 1x (800 / 480), the band 8 high, 8 below; the block (160 + 16 = 176) centered:
+// top (600 - 176) / 2 = 212.
+TEST(HdmiLayout, OnAScreenNarrowerThanTheFrameItsMiddleShows) {
+	auto const layout = hdmi::layoutFor(800, 600);
+	CHECK_EQUAL(1, layout.scale);
+	CHECK((hdmi::Rect{0, 212, 800, 160}) == layout.frame);
+	CHECK_EQUAL(80, layout.frameLeft);
+	CHECK_EQUAL(0, layout.frameTop);
+	CHECK((hdmi::Rect{0, 380, 800, 8}) == layout.status);
+}
+
+// A 1920x300 screen: the 2x frame (320 high) and its band don't fit, so the block starts at the top, the frame's middle
+// 300 lines show (10 cropped top and bottom) and the band, below the screen, is empty.
+TEST(HdmiLayout, OnAScreenShorterThanTheBlockEverythingStaysOnTheScreen) {
+	auto const layout = hdmi::layoutFor(1920, 300);
+	CHECK_EQUAL(2, layout.scale);
+	CHECK((hdmi::Rect{0, 0, 1920, 300}) == layout.frame);
+	CHECK_EQUAL(0, layout.frameLeft);
+	CHECK_EQUAL(10, layout.frameTop);
+	CHECK_EQUAL(0, layout.status.height);
 }
 
 TEST_GROUP(HdmiScaleFrame){};
