@@ -246,3 +246,19 @@ TEST(MoreSections, AGridScrolledPastADelugesRowsKeepsItsScrollAndADelugeReadsIts
 	loadSongFrom("SONGS/DELUGE.XML");
 	CHECK_EQUAL(kDelugeNumSections - static_cast<int32_t>(kGridHeight), currentSong->songGridScrollY);
 }
+
+// The card's song, which uses nothing past section 23, saves byte for byte what the engine saved before this patch:
+// card/SAVED/PRE0003.XML, saved from the same song by the engine at master 3739632 plus patch 0004 (which changes no
+// saving), without patch 0003.
+TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch) {
+	if (!cardIn()) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	saveSongTo("SONGS/SECTIONS.XML");
+	std::string const saved = readCardFile("SONGS/SECTIONS.XML");
+	std::string const before = readCardFile("SAVED/PRE0003.XML");
+	CHECK_EQUAL(before.size(), saved.size());
+	CHECK(before == saved);
+}
