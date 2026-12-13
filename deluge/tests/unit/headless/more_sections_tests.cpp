@@ -265,9 +265,17 @@ TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatc
 		while (at < before.size() && at < saved.size() && before[at] == saved[at]) {
 			at++;
 		}
-		size_t const from = at > 80 ? at - 80 : 0;
-		FAIL(("differs at byte " + std::to_string(at) + "\nbefore: " + before.substr(from, 160) + "\nsaved:  "
-		      + saved.substr(from, 160))
+		// On one line, newlines and tabs shown, so a log's last lines hold all of it
+		auto oneLine = [](std::string text) {
+			std::string out;
+			for (char c : text) {
+				out += c == '\n' ? std::string("\\n") : c == '\t' ? std::string(" ") : std::string(1, c);
+			}
+			return out;
+		};
+		size_t const from = at > 40 ? at - 40 : 0;
+		FAIL(("differs at byte " + std::to_string(at) + ": before [" + oneLine(before.substr(from, 80)) + "] saved ["
+		      + oneLine(saved.substr(from, 80)) + "]")
 		         .c_str());
 	}
 }
