@@ -124,9 +124,22 @@ _Avoid_: HDMI writer, HDMI driver.
 
 **HDMI kiosk**
 The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes, scaled up, with a
-status line (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A process of its own, started by the desktop session at boot;
-it never opens the Push 2, the sound card or the board lock (ADR 0007).
+status line (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A process of its own, started at boot by the kiosk-only
+session (or, after `hdmi-kiosk.sh desktop`, by the desktop session); it never opens the Push 2, the sound card or the
+board lock (ADR 0007, ADR 0008).
 _Avoid_: HDMI display, dashboard (that's stage 2), screen.
+
+**Kiosk-only session**
+The X session the UNO Q boots into after `hdmi-kiosk.sh kiosk-only` (lightdm's `deluq-kiosk` session,
+`kiosk-only-session.sh`): X with blanking off and the HDMI kiosk alone, started again whenever it ends; no desktop, no
+window manager (ADR 0008).
+_Avoid_: kiosk mode (ambiguous with ADR 0007's kiosk over the desktop).
+
+**Engine service**
+`deluq-engine.service` on the UNO Q: the engine started at boot, as HeadlessTests' HeadlessPlayback with the Push 2
+display and the HDMI mirror, 300 s at a time under the board lock, started again after each (ADR 0008). A stand-in
+until the headless session (yuzvpi87) gives the engine a real run loop.
+_Avoid_: engine daemon (there is none yet).
 
 **Level meter**
 The sound card's underruns and recent peak as another thread reads them while the codec's player plays

@@ -1,6 +1,7 @@
 #!/bin/sh
 # The board's side of hdmi-kiosk.sh: makes the UNO Q boot straight into the HDMI kiosk (HdmiKiosk, the Push 2 display
-# mirrored on HDMI) under the existing lightdm, Xorg and Xfce desktop, or undoes that. Run on the board as its desktop
+# mirrored on HDMI), either over the existing lightdm, Xorg and Xfce desktop (install, or desktop) or in an X session
+# of its own with the engine started at boot (kiosk-only), or undoes it all (remove). Run on the board as its desktop
 # user (arduino), who may use sudo; hdmi-kiosk.sh copies it to ~/deluq-kiosk with the kiosk and runs it.
 #   install  lightdm logs KIOSK_USER in at boot, with X's screen saver and DPMS off (50-deluq-hdmi-kiosk.conf); the
 #            session turns blanking off again and starts the kiosk (deluq-hdmi-kiosk.desktop, kiosk-session.sh);
@@ -8,10 +9,22 @@
 #            opens over the kiosk and takes the keyboard, are kept from starting with this user's session (App Lab
 #            still starts from the menu). The session also turns xfwm4's compositing off, noting what it was.
 #            Takes effect at the next boot (or sudo systemctl restart lightdm, which ends the desktop session).
-#   remove   puts xfwm4's compositing back as it was, and takes away exactly the files install and the session wrote
-#            (each carries the marker line below), nothing else. The
-#            kiosk executable and its log stay in ~/deluq-kiosk; hdmi-kiosk.sh remove says how to delete them.
+#   kiosk-only  (1eik2uul, ADR 0008) boots into DeluQ, not the desktop: lightdm logs the user into the deluq-kiosk
+#            session (deluq-kiosk.desktop in /usr/share/xsessions, kiosk-only-session.sh): X with blanking off and the
+#            kiosk alone, started again whenever it ends; no Xfce, no window manager, no App Lab, no light-locker. The
+#            engine starts at boot as a system service (deluq-engine.service: HeadlessTests' HeadlessPlayback from
+#            ~/deluq-kiosk, with the Push 2 display and the HDMI mirror, 300 s at a time under the board's lock, so a
+#            run waiting for the lock gets the board between two), enabled and started now. install's files are
+#            written too, so desktop is one step back. sshd is never touched.
+#   desktop  back from kiosk-only, in one command: the engine's service stopped and removed, the kiosk-only session
+#            removed, and the rest as install leaves it (the desktop with the kiosk over it; Escape shows the desktop).
+#   remove   puts xfwm4's compositing back as it was, stops the engine's service, and takes away exactly the files
+#            install, kiosk-only and the session wrote (each carries the marker line below), nothing else. The
+#            kiosk executable, the engine, the card image and the log stay in ~/deluq-kiosk; hdmi-kiosk.sh remove says
+#            how to delete them.
 #   status   what is installed and running.
+# kiosk-only, desktop and remove take "now" after them: lightdm restarts, so the change shows at once (it ends the
+# session on the screen) instead of at the next boot.
 # Idempotent: install again rewrites the same files. A file install would write that it didn't write (e.g. the user's
 # own light-locker.desktop) is left as it is, and said so.
 # Env (for hdmi-kiosk-board-test.sh): KIOSK_ROOT (default /), KIOSK_SUDO (default sudo), KIOSK_USER (default $USER).
@@ -28,6 +41,11 @@ APPLAB=$AUTOSTART/ArduinoAppLab.desktop
 DIR=$HOME/deluq-kiosk
 SESSION=$DIR/kiosk-session.sh
 NOTED=$DIR/compositing-before # xfwm4's compositing before the kiosk, noted by kiosk-session.sh
+XSESSION=$ROOT/usr/share/xsessions/deluq-kiosk.desktop
+ONLY=$DIR/kiosk-only-session.sh
+UNIT=deluq-engine.service
+SERVICE=$ROOT/etc/systemd/system/$UNIT
+LOCK=$HOME/deluge-run/.board.lock # the board's lock, which every run script takes
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
 
@@ -44,16 +62,48 @@ put() {
 	echo "wrote $1"
 }
 
-case "$1" in
-install)
+# lightdm <session line or "">: the autologin drop-in, into the user's own session (the desktop) or the one named.
+lightdm() {
+	if [ -n "$1" ]; then
+		say="Boot straight into the kiosk-only session (no desktop)"
+	else
+		say="Boot straight into the desktop session, which starts the HDMI kiosk"
+	fi
 	put "$LIGHTDM" "$SUDO" 644 <<-CONF
 	$MARK
-	# Boot straight into the desktop session, which starts the HDMI kiosk; X with its screen saver and DPMS off.
+	# $say; X with its screen saver and DPMS off.
 	[Seat:*]
 	autologin-user=$KUSER
-	autologin-user-timeout=0
+	autologin-user-timeout=0${1:+
+$1}
 	xserver-command=X -s 0 -dpms
 	CONF
+}
+
+# The engine's service and the kiosk-only session go: the service stopped first (it holds the sound card and the
+# Push 2), only if install wrote it.
+drop_kiosk_only() {
+	if ours "$SERVICE"; then
+		$SUDO systemctl disable --now $UNIT
+		$SUDO rm -f "$SERVICE"
+		$SUDO systemctl daemon-reload
+		echo "stopped and removed $SERVICE"
+	elif [ -e "$SERVICE" ]; then
+		echo "left $SERVICE as it is: install didn't write it"
+	fi
+	for f in "$XSESSION" "$ONLY"; do
+		if ours "$f"; then
+			case "$f" in "$XSESSION") $SUDO rm -f "$f" ;; *) rm -f "$f" ;; esac
+			echo "removed $f"
+		elif [ -e "$f" ]; then
+			echo "left $f as it is: install didn't write it"
+		fi
+	done
+}
+
+# The desktop's files: what install writes.
+desktop_files() {
+	lightdm ""
 	put "$SESSION" "" 755 <<-'SH'
 	#!/bin/sh
 	# Written by DeluQ's hdmi-kiosk-board.sh install; hdmi-kiosk-board.sh remove deletes it.
@@ -102,6 +152,88 @@ install)
 	Name=Screen Locker
 	Hidden=true
 	DESKTOP
+}
+
+restart_if_now() {
+	if [ "$1" = now ]; then
+		$SUDO systemctl restart lightdm
+		echo "restarted lightdm"
+	else
+		echo "takes effect at the next boot (or with now: lightdm restarts)"
+	fi
+}
+
+case "$1" in
+install)
+	desktop_files
+	;;
+desktop)
+	drop_kiosk_only
+	desktop_files
+	restart_if_now "$2"
+	;;
+kiosk-only)
+	desktop_files
+	lightdm "autologin-session=deluq-kiosk"
+	put "$ONLY" "" 755 <<-'SH'
+	#!/bin/sh
+	# Written by DeluQ's hdmi-kiosk-board.sh install; hdmi-kiosk-board.sh remove deletes it.
+	# The kiosk-only X session (1eik2uul, ADR 0008): no desktop and no window manager, only the HDMI kiosk, which sizes
+	# its window to the screen. Blanking off (Xorg is started with it off; this covers X started some other way), then
+	# the kiosk, started again whenever it ends: Escape or Q only restarts it, as there is no desktop under it.
+	# hdmi-kiosk-board.sh desktop brings the desktop back.
+	xset s off
+	xset s noblank
+	xset -dpms
+	cd "$(dirname "$0")"
+	: > kiosk.log
+	while :; do
+		./HdmiKiosk >> kiosk.log 2>&1
+		sleep 1
+	done
+	SH
+	put "$XSESSION" "$SUDO" 644 <<-DESKTOP
+	[Desktop Entry]
+	$MARK
+	Type=Application
+	Name=DeluQ kiosk
+	Comment=The HDMI kiosk alone: no desktop, no window manager
+	Exec=$ONLY
+	DESKTOP
+	if [ -e "$SERVICE" ] && ! ours "$SERVICE"; then
+		echo "left $SERVICE as it is: install didn't write it; the engine won't start at boot"
+	else
+		put "$SERVICE" "$SUDO" 644 <<-UNIT
+		$MARK
+		# The DeluQ engine at boot (1eik2uul, ADR 0008): the firmware headless, HeadlessTests' HeadlessPlayback, playing
+		# the card's song through the EVO 4 with the Push 2 display and the HDMI mirror, 300 s at a time and started
+		# again. Each run holds the board's lock, so a run script waiting for it gets the board between two; to keep
+		# the board: sudo systemctl stop $UNIT (it starts again at the next boot).
+		[Unit]
+		Description=DeluQ engine (HeadlessPlayback with the Push 2 display and the HDMI mirror)
+		After=sound.target
+		[Service]
+		User=$KUSER
+		WorkingDirectory=$DIR
+		Environment=HOME=/tmp
+		Environment=HEADLESS_AUDIO=hw:EVO4
+		Environment=HEADLESS_CARD=$DIR/card.img
+		Environment=HEADLESS_PLAY_SECONDS=300
+		Environment=HEADLESS_PUSH2_DISPLAY=1
+		Environment=HEADLESS_HDMI_MIRROR=1
+		LimitRTPRIO=95
+		LimitMEMLOCK=infinity
+		LimitCORE=0
+		ExecStart=/usr/bin/flock $LOCK $DIR/HeadlessTests -v -sg HeadlessPlayback
+		Restart=always
+		RestartSec=5
+		[Install]
+		WantedBy=multi-user.target
+		UNIT
+		$SUDO systemctl daemon-reload
+		$SUDO systemctl enable --now $UNIT
+	fi
+	restart_if_now "$2"
 	;;
 remove)
 	# xfwm4's compositing back as it was before the kiosk, through the desktop session's bus (systemd's user bus).
@@ -117,6 +249,7 @@ remove)
 				"xfconf-query -c xfwm4 -p /general/use_compositing -s $before; then rm $NOTED"
 		fi
 	fi
+	drop_kiosk_only
 	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION"; do
 		if ours "$f"; then
 			case "$f" in "$LIGHTDM") $SUDO rm -f "$f" ;; *) rm -f "$f" ;; esac
@@ -125,20 +258,22 @@ remove)
 			echo "left $f as it is: install didn't write it"
 		fi
 	done
+	restart_if_now "$2"
 	;;
 status)
-	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION"; do
+	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION" "$XSESSION" "$ONLY" "$SERVICE"; do
 		if ours "$f"; then echo "installed: $f"; elif [ -e "$f" ]; then echo "not ours:  $f"; else echo "absent:    $f"; fi
 	done
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
+	echo "$UNIT: $(systemctl is-enabled $UNIT 2>&1), $(systemctl is-active $UNIT 2>&1)"
 	echo "xfwm4 compositing: $(DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
 		xfconf-query -c xfwm4 -p /general/use_compositing 2>&1)"
 	# What lightdm will use, after every drop-in and lightdm.conf (a key there would override ours).
-	/usr/sbin/lightdm --show-config 2>&1 | grep -E 'autologin-user=|xserver-command=' || true
+	/usr/sbin/lightdm --show-config 2>&1 | grep -E 'autologin-user=|autologin-session=|xserver-command=' || true
 	DISPLAY=:0 xset q 2>/dev/null | grep -E 'timeout:|DPMS|Monitor is' || echo "can't read X's blanking settings on :0"
 	;;
 *)
-	echo "usage: $0 install|remove|status" >&2
+	echo "usage: $0 install|kiosk-only [now]|desktop [now]|remove [now]|status" >&2
 	exit 2
 	;;
 esac
