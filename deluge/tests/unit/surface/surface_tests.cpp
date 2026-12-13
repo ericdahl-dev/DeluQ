@@ -9,6 +9,7 @@
 // - Deluge: the firmware's own encoding, cited by file.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "midi_in.h"
 #include "panel_peer.h"
 #include "surface_core.h"
 #include <algorithm>
@@ -70,6 +71,29 @@ TEST(SurfacePads, APadHeldWhileTheWindowMovesIsReleasedWhereItWasPressed) {
 	core.fromPush({0x90, 55, 100}, panel);
 	core.fromPush({0xB0, 45, 127}, panel);
 	core.fromPush({0x80, 55, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Pad{3, 2}), Verb::release(Pad{3, 2})}));
+}
+
+namespace {
+/// Bytes as read from the Push 2's port, parsed (midi_in.h) and played on the core.
+struct CoreFromBytes : surface::MidiInSink {
+	Core& core;
+	PanelPeer& panel;
+	CoreFromBytes(Core& c, PanelPeer& p) : core(c), panel(p) {}
+	void message(MidiMessage m) override { core.fromPush(m, panel); }
+	void sysex(std::span<uint8_t const> m) override { core.fromPushSysex(m); }
+};
+} // namespace
+
+// MIDI 1.0: a note on with velocity 0 is a note off, and running status leaves the status byte out of the second
+// message. Bytes 90 37 64 37 00 (pad 55 pressed at 100, then velocity 0) are the press and the release of pad (3, 2).
+TEST(SurfacePads, ANoteOnWithVelocityZeroUnderRunningStatusIsARelease) {
+	Core core;
+	PanelPeer panel;
+	CoreFromBytes played(core, panel);
+	surface::MidiInParser parser;
+	Bytes const read{0x90, 0x37, 0x64, 0x37, 0x00};
+	parser.feed(read, played);
 	CHECK((panel.verbs == Verbs{Verb::press(Pad{3, 2}), Verb::release(Pad{3, 2})}));
 }
 
