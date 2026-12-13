@@ -71,8 +71,4 @@ struct CpuTimes {
 };
 std::optional<CpuTimes> boardCpuTimes(std::string_view procStat);
 
-/// A process's CPU time from /proc/<pid>/stat's text, in clock ticks: utime plus stime (fields 14 and 15, counted
-/// after the command name in parentheses, which may hold spaces). None if the text isn't that.
-std::optional<uint64_t> processCpuTicks(std::string_view pidStat);
-
 } // namespace surface::hdmi

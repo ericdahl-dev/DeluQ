@@ -22,11 +22,10 @@ private:
 };
 } // namespace
 
-MirrorPublisher::MirrorPublisher(SharedMirror& shared, int32_t enginePid, std::function<EngineLevels()> levels)
+MirrorPublisher::MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels)
     : shared_(shared), levels_(std::move(levels)) {
 	Writing writing(shared_);
 	shared_.magic = SharedMirror::kMagic;
-	shared_.enginePid = enginePid;
 }
 
 void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
@@ -61,7 +60,6 @@ bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pix
 		return false;
 	}
 	MirrorSnapshot read;
-	read.enginePid = shared.enginePid;
 	read.heartbeat = shared.heartbeat;
 	read.frames = shared.frames;
 	read.underruns = shared.underruns;

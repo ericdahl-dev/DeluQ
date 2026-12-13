@@ -200,13 +200,3 @@ TEST(HdmiCpu, TheBoardsBusyAndTotalTicksComeFromProcStatsFirstLine) {
 	CHECK_EQUAL(65, times->total);
 	CHECK_FALSE(hdmi::boardCpuTimes("intr 1 2 3\n").has_value());
 }
-
-// proc(5): /proc/<pid>/stat is "pid (comm) state ppid ...", utime field 14 and stime field 15. A name with spaces and a
-// parenthesis in it ("Headless (x) Tests") doesn't move them: fields count from the last ')'. 700 + 55 = 755.
-TEST(HdmiCpu, AProcesssTicksAreItsUserPlusSystemTime) {
-	auto const ticks = hdmi::processCpuTicks(
-	    "4242 (Headless (x) Tests) S 1 4242 4242 0 -1 4194304 900 0 0 0 700 55 0 0 20 0 9 0 1234 5678 99\n");
-	CHECK(ticks.has_value());
-	CHECK_EQUAL(755, *ticks);
-	CHECK_FALSE(hdmi::processCpuTicks("").has_value());
-}

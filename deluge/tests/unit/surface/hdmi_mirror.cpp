@@ -186,19 +186,4 @@ std::optional<CpuTimes> boardCpuTimes(std::string_view procStat) {
 	return CpuTimes{.busy = total - field[3] - field[4], .total = total};
 }
 
-std::optional<uint64_t> processCpuTicks(std::string_view pidStat) {
-	size_t const close = pidStat.rfind(')');
-	if (close == std::string_view::npos) {
-		return std::nullopt;
-	}
-	// After ") ": field 3 (state) on; utime and stime are the 12th and 13th of those.
-	std::string const rest(pidStat.substr(close + 1));
-	unsigned long long utime = 0;
-	unsigned long long stime = 0;
-	if (std::sscanf(rest.c_str(), " %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %llu %llu", &utime, &stime) != 2) {
-		return std::nullopt;
-	}
-	return utime + stime;
-}
-
 } // namespace surface::hdmi

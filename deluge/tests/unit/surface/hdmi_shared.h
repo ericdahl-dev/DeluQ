@@ -26,7 +26,6 @@ struct SharedMirror {
 	static constexpr uint32_t kMagic = 0x44514D31; ///< "DQM1"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
-	int32_t enginePid;               ///< The engine's process, for its CPU (/proc/<pid>/stat)
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
 	                                 ///< every process on the board)
 	uint64_t frames;                 ///< Frames published
@@ -52,7 +51,7 @@ struct EngineLevels {
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
-	MirrorPublisher(SharedMirror& shared, int32_t enginePid, std::function<EngineLevels()> levels);
+	MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels);
 	void show(std::span<uint8_t const> frame, double now) override;
 	void tick(double now) override;
 
@@ -66,7 +65,6 @@ private:
 
 /// What the kiosk reads.
 struct MirrorSnapshot {
-	int32_t enginePid = 0;
 	double heartbeat = 0;
 	uint64_t frames = 0;
 	uint64_t underruns = 0;

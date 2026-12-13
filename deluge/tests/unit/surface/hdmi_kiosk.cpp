@@ -25,7 +25,6 @@
 #include <sstream>
 #include <string>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace hdmi = surface::hdmi;

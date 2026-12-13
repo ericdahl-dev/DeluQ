@@ -13,7 +13,6 @@
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
-#include <unistd.h>
 
 namespace surface {
 namespace {
@@ -103,7 +102,7 @@ void Runner::run(Options options) {
 		uint32_t kioskDrawsBefore = 0;
 		if (mirror) {
 			auto levels = options.levels ? options.levels : [] { return hdmi::EngineLevels{}; };
-			publisher.emplace(mirror->shared(), int32_t(getpid()), std::move(levels));
+			publisher.emplace(mirror->shared(), std::move(levels));
 			displays.add(*publisher);
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}
