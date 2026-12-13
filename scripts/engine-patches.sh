@@ -121,9 +121,23 @@ described() {
 	[ ! -e "$T/undescribed" ] || { rm -f "$T/undescribed"; return 1; }
 }
 
+# wellformed <patch>: the patch is one the scripts can read: git-style diffs, no path with whitespace. Names each fault.
+wellformed() {
+	awk -v p="$1" '
+	/^diff --git / { git = 1; if (NF != 4) { print p ": a path with whitespace in it (" $0 "): rename it"; bad = 1 } }
+	END {
+		if (!git) { print p ": not a git-style diff (no \"diff --git\" lines): make it with git diff, or engine-patches.sh new"; bad = 1 }
+		exit bad
+	}' "$1"
+}
+
 check() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
+	# The patches must be readable before they are replayed.
+	bad=0
+	for p in $(patches); do wellformed "$P/$p" || bad=1; done
+	[ $bad = 0 ] || exit 1
 	export GIT_INDEX_FILE="$T/index"
 	expect "$at" || exit 1
 	bad=0

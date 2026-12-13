@@ -140,6 +140,22 @@ here_commit
 ep check "$T/up"
 check check-missing-lib-fails '[ $rc = 1 ] && grep -q "deluge/lib" "$T/out"'
 
+# check: a patch touching a path with whitespace in it is rejected with a clear error (the scripts read paths by word).
+fresh
+put "$T/here/deluge/src/a b.cpp" "x // DeluQ patch 0001: spaced"
+add_patch 0001-spaced
+ep check "$T/up"
+check check-whitespace-path-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-spaced.patch: .*whitespace" "$T/out"'
+
+# check: a patch that isn't a git-style diff (made by quilt or diff -u, no "diff --git" lines) is rejected, saying so.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i -e '/^diff --git /d' -e '/^index /d' "$T/here/deluge/patches/0001-change-a.patch"
+here_commit
+ep check "$T/up"
+check check-non-git-diff-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: not a git-style diff" "$T/out"'
+
 # apply: rebuilds deluge/src and deluge/lib from upstream at UPSTREAM plus the series: stray edits and files go, the
 # patches' edits (a changed file, an added file) come back.
 fresh
