@@ -46,6 +46,7 @@ std::atomic<bool> running{false};
 std::thread player;
 snd_pcm_t* pcm = nullptr;
 host_audio::Stats stats;
+host_audio::LevelMeter meter; // what another thread may read while playing (takeLevels())
 
 std::FILE* tap = nullptr; // HOST_AUDIO_TAP: a raw copy of what the card is sent (S32_LE, 4 channels)
 
@@ -55,18 +56,22 @@ void play() {
 	int32_t out[kPeriod * kCardChannels] = {};
 	while (running.load(std::memory_order_relaxed)) {
 		uint32_t at = txFrame.load(std::memory_order_acquire);
+		int32_t periodPeak = 0;
 		for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
 			const int32_t* frame = &txRing[((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels];
 			out[i * kCardChannels + 0] = frame[0];
 			out[i * kCardChannels + 1] = frame[1];
 			for (int c = 0; c < 2; c++) {
 				const int32_t magnitude = frame[c] == INT32_MIN ? INT32_MAX : std::abs(frame[c]);
-				stats.peak = std::max(stats.peak, magnitude);
+				periodPeak = std::max(periodPeak, magnitude);
 			}
 		}
+		stats.peak = std::max(stats.peak, periodPeak);
+		meter.period(periodPeak);
 		snd_pcm_sframes_t n = snd_pcm_writei(pcm, out, kPeriod);
 		if (n == -EPIPE) {
 			stats.underruns++;
+			meter.underran();
 			snd_pcm_prepare(pcm);
 			continue;
 		}
@@ -125,6 +130,7 @@ bool start(char const* device) {
 		tap = std::fopen(tapPath, "wb");
 	}
 	stats = {};
+	meter.reset();
 	running = true;
 	player = std::thread(play);
 	return true;
@@ -146,6 +152,10 @@ void stop() {
 
 Stats const& getStats() {
 	return stats;
+}
+
+Levels takeLevels() {
+	return meter.take();
 }
 } // namespace host_audio
 

@@ -120,18 +120,18 @@ void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t>
 	}
 }
 
-std::string statusLine(Status const& status) {
+std::string statusLine(Readings const& readings) {
 	char line[160];
-	if (!status.engineRunning) {
-		std::snprintf(line, sizeof line, "ENGINE NOT RUNNING  BOARD CPU %.0f%%  HDMI %.1f FPS", status.boardCpu, status.fps);
+	if (!readings.engineRunning) {
+		std::snprintf(line, sizeof line, "ENGINE NOT RUNNING  BOARD CPU %.0f%%  HDMI %.1f FPS", readings.boardCpu, readings.fps);
 		return line;
 	}
 	char out[24] = "SILENT";
-	if (status.outputPeak > 0) {
-		std::snprintf(out, sizeof out, "%.1f DBFS", 20 * std::log10(status.outputPeak / 2147483647.0));
+	if (readings.outputPeak > 0) {
+		std::snprintf(out, sizeof out, "%.1f DBFS", 20 * std::log10(readings.outputPeak / 2147483647.0));
 	}
 	std::snprintf(line, sizeof line, "ENGINE CPU %.0f%%  BOARD CPU %.0f%%  UNDERRUNS %llu  OUT %s  HDMI %.1f FPS",
-	              status.engineCpu, status.boardCpu, (unsigned long long)status.underruns, out, status.fps);
+	              readings.engineCpu, readings.boardCpu, (unsigned long long)readings.underruns, out, readings.fps);
 	return line;
 }
 

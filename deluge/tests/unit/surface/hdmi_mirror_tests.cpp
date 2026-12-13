@@ -94,26 +94,26 @@ TEST_GROUP(HdmiStatusLine){};
 // While the engine runs: its CPU and the board's (whole percents), underruns, the output peak in dBFS to a tenth
 // (2^31 - 1 is 0 dBFS; a quarter of it is 20 log10(1/4) = -12.04 dBFS), and the HDMI redraw rate to a tenth.
 TEST(HdmiStatusLine, WhileTheEngineRunsItShowsCpuUnderrunsLevelAndFps) {
-	hdmi::Status const status{.engineRunning = true, .engineCpu = 41.4, .boardCpu = 23.6, .underruns = 0,
+	hdmi::Readings const readings{.engineRunning = true, .engineCpu = 41.4, .boardCpu = 23.6, .underruns = 0,
 	                          .outputPeak = 2147483647 / 4, .fps = 4.04};
 	STRCMP_EQUAL("ENGINE CPU 41%  BOARD CPU 24%  UNDERRUNS 0  OUT -12.0 DBFS  HDMI 4.0 FPS",
-	             hdmi::statusLine(status).c_str());
+	             hdmi::statusLine(readings).c_str());
 }
 
 // A peak of 0 has no dBFS (log of 0): the line says SILENT.
 TEST(HdmiStatusLine, SilenceSaysSilent) {
-	hdmi::Status const status{.engineRunning = true, .engineCpu = 12, .boardCpu = 5, .underruns = 3,
+	hdmi::Readings const readings{.engineRunning = true, .engineCpu = 12, .boardCpu = 5, .underruns = 3,
 	                          .outputPeak = 0, .fps = 30};
 	STRCMP_EQUAL("ENGINE CPU 12%  BOARD CPU 5%  UNDERRUNS 3  OUT SILENT  HDMI 30.0 FPS",
-	             hdmi::statusLine(status).c_str());
+	             hdmi::statusLine(readings).c_str());
 }
 
 // With no engine publishing, there's no engine CPU, underruns or level to show: the line says so, and keeps the
 // board's CPU and the redraw rate.
 TEST(HdmiStatusLine, WithNoEngineItSaysSo) {
-	hdmi::Status const status{.engineRunning = false, .engineCpu = 0, .boardCpu = 3.2, .underruns = 0,
+	hdmi::Readings const readings{.engineRunning = false, .engineCpu = 0, .boardCpu = 3.2, .underruns = 0,
 	                          .outputPeak = 0, .fps = 1};
-	STRCMP_EQUAL("ENGINE NOT RUNNING  BOARD CPU 3%  HDMI 1.0 FPS", hdmi::statusLine(status).c_str());
+	STRCMP_EQUAL("ENGINE NOT RUNNING  BOARD CPU 3%  HDMI 1.0 FPS", hdmi::statusLine(readings).c_str());
 }
 
 TEST_GROUP(HdmiText){};

@@ -42,7 +42,7 @@ Layout layoutFor(int screenWidth, int screenHeight);
 void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t> out, int stride);
 
 /// What the status line says.
-struct Status {
+struct Readings {
 	bool engineRunning;     ///< Whether an engine is publishing frames (its heartbeat is fresh)
 	double engineCpu;       ///< The engine process's CPU, percent of one core (as top shows it)
 	double boardCpu;        ///< The whole board's CPU, percent of all its cores
@@ -52,7 +52,7 @@ struct Status {
 };
 
 /// The status line: upper case (the font has no lower case), at most kStatusColumns characters.
-std::string statusLine(Status const& status);
+std::string statusLine(Readings const& readings);
 
 /// Draws text in the built-in 5x7 font (upper case, digits, space and . % - : /; anything else is a blank cell) at
 /// this scale, in this XRGB color, into out (stride pixels a row): character i's 6x8 cell has its top-left at
