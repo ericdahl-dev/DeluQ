@@ -14,6 +14,7 @@
 #   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
 set -e
 cd "$(dirname "$0")"
+. ./board-pause.sh
 B=build-cross-all
 TARGETS="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests"
 # Where each executable builds, under $B.
@@ -39,7 +40,9 @@ if [ "$free" -lt "$BOARD_MIN_FREE_MB" ]; then
 	echo "The board's ~/deluge-run has $free MB free, under $BOARD_MIN_FREE_MB MB: nothing copied."; exit 1
 fi
 # The board is shared: the copy and the run take its lock, ~/deluge-run/.board.lock, waiting for whoever has it. One
-# ssh carries everything, as a tar, and runs suites-board.sh there.
+# ssh carries everything, as a tar, and runs suites-board.sh there. deluq-engine.service, if active, steps aside until
+# this ends (board-pause.sh).
+board_pause
 tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img -C "$PWD/deluge/tests/unit/instruments" \
 	recorded -C "$PWD" suites-board.sh |
 	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \

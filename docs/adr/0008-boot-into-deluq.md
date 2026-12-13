@@ -61,6 +61,8 @@ Measured on the board, 2026-12-13 (three desktop boots, two kiosk-only; CPU over
   limits.
 - The engine plays the card's song at every boot, through the EVO 4, until the headless session can start without
   playing.
-- The engine service holds the board's lock 300 s at a time: a suite run waits up to that long.
+- The engine service holds the board's lock 300 s at a time: a suite run waits up to that long. Amended by Eric,
+  2026-12-13 (p4g1abf1): the run scripts stop the service, if it is active, when they take the board, and start it
+  again when they end, on failure and Ctrl-C too (`board-pause.sh`), so they no longer wait for it.
 - If arduino's last login session ended, logind could remove the mirror's shared memory (`RemoveIPC`); the kiosk-only
   session keeps a session open, so this needs the session to end.

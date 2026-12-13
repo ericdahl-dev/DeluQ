@@ -21,8 +21,8 @@ host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 - `cross/`: the Docker images builds run in: `Dockerfile.host` (deluge-host: x86-64 gcc with -m32, clang, 32-bit
   ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler, armhf ALSA and Xlib), `armhf.cmake`.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
-  `engine-run.sh`, `hdmi-kiosk.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`,
-  `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
+  `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
+  (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests), and
   `engine-patches.sh`, which owns the patch series (below, "Engine patches"), with its tests in
   `engine-patches-test.sh`.
@@ -62,9 +62,10 @@ with a status line: the engine's and the board's CPU, underruns, output level, a
 - The engine publishes frames to the kiosk unless told not to: `./headless-run.sh -sg HeadlessPlayback` mirrors;
   `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
   takes the board's lock.
-- With the engine service running, a run script waits for the board's lock until the service's current 300 s run
-  ends. To keep the board for a while: `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine` (it starts again at
-  the next boot, or with `start`).
+- The run scripts (`headless-run.sh`, `suites-run.sh`, `engine-run.sh`, `spike-run.sh`) stop the engine service, if
+  it is active, when they take the board, and start it again when they end: done, failed or stopped with Ctrl-C
+  (`board-pause.sh`, p4g1abf1). Not active or not installed, it is left as it is. To keep the board for a while:
+  `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine` (it starts again at the next boot, or with `start`).
 - Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
   board needs `libx11-6:armhf`.
 
