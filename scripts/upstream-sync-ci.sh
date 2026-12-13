@@ -78,7 +78,8 @@ prepare() {
 	sed -n 's/^conflict: //p' "$out/sync.txt" > "$out/conflicts.txt"
 	git -C "$up" log --format='%H %s' "$old..$new" > "$out/commits.txt"
 	# src, lib and tests, and the engine patches the sync refreshed (deluge/patches only if the harness has one).
-	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests $( [ ! -d deluge/patches ] || echo deluge/patches)
+	git add -A -- UPSTREAM deluge/src deluge/lib deluge/tests
+	[ ! -d deluge/patches ] || git add -A -- deluge/patches
 	{
 		echo "Sync upstream DelugeFirmware main to $(echo "$new" | cut -c1-12)"
 		echo
