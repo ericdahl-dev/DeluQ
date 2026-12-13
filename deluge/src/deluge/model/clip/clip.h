@@ -174,7 +174,8 @@ public:
 
 	const ClipType type;
 	uint8_t section;
-	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it
+	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it.
+	// It only matters while the clip is being loaded; nothing reads it afterward.
 	bool sectionReadFromDeluqSection = false;
 	ArmState armState;
 	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state

@@ -83,6 +83,8 @@ const Colour defaultClipSectionColours[] = {RGB::fromHue(102), // bright light b
                                             pastel::yellow.forTail(),
                                             green.forTail(),
                                             magenta.forTail()};
+// DeluQ patch 0003: a color for each of a real Deluge's 24 sections; Section::getColour() reuses them past 23
+static_assert(std::size(defaultClipSectionColours) == kDelugeNumSections);
 
 // Manual clip launch doesn't pre-arm an outgoing active audio clip when another clip is launching on the same output;
 // doLaunch() stops it when the incoming clip takes that output. Section launch keeps the same pre-launch state for

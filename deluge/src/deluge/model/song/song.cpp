@@ -1267,7 +1267,14 @@ weAreInArrangementEditorOrInClipInstance:
 
 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
 	writer.writeAttribute("songGridScrollX", songGridScrollX);
-	writer.writeAttribute("songGridScrollY", songGridScrollY);
+	// DeluQ patch 0003 begin: the standard scroll stays within a real Deluge's 24 sections; further down the 64,
+	// deluqSongGridScrollY (a song attribute, which a Deluge's song loader skips) has the scroll
+	constexpr int32_t kDelugeMaxGridScrollY = kDelugeNumSections - kDisplayHeight;
+	writer.writeAttribute("songGridScrollY", std::min<int32_t>(songGridScrollY, kDelugeMaxGridScrollY));
+	if (songGridScrollY > kDelugeMaxGridScrollY) {
+		writer.writeAttribute("deluqSongGridScrollY", songGridScrollY);
+	}
+	// DeluQ patch 0003 end
 	writer.writeAttribute("sessionLayout", sessionLayout);
 
 	writer.writeOpeningTagEnd();
@@ -1504,6 +1511,7 @@ Error Song::readFromFile(Deserializer& reader) {
 	}
 	// DeluQ patch 0003: each section macro's section past 23, from deluqSessionMacros (0: none)
 	std::array<uint8_t, 8> deluqMacroSections{};
+	int32_t deluqGridScrollY = -1; // DeluQ patch 0003: from deluqSongGridScrollY (-1: none)
 
 	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
 
@@ -1713,6 +1721,15 @@ unknownTag:
 				songGridScrollY = reader.readTagOrAttributeValueInt();
 				reader.exitTag("songGridScrollY");
 			}
+			// DeluQ patch 0003 begin: a scroll past a real Deluge's 24 sections, applied once the whole song is read
+			else if (!strcmp(tagName, "deluqSongGridScrollY")) {
+				int32_t const scroll = reader.readTagOrAttributeValueInt();
+				if (scroll > kDelugeNumSections - kDisplayHeight && scroll <= kMaxNumSections - kDisplayHeight) {
+					deluqGridScrollY = scroll;
+				}
+				reader.exitTag("deluqSongGridScrollY");
+			}
+			// DeluQ patch 0003 end
 
 			else if (!strcmp(tagName, "xZoomArrangementView")) {
 				xZoom[NAVIGATION_ARRANGEMENT] = reader.readTagOrAttributeValueInt();
@@ -2241,6 +2258,10 @@ loadOutput:
 		if (deluqMacroSections[y] != 0 && sessionMacros[y].kind == SECTION) {
 			sessionMacros[y].section = deluqMacroSections[y];
 		}
+	}
+	// and a scroll past a real Deluge's 24 sections (deluqSongGridScrollY)
+	if (deluqGridScrollY >= 0) {
+		songGridScrollY = deluqGridScrollY;
 	}
 	// DeluQ patch 0003 end
 
@@ -4395,6 +4416,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
 
 // Returns 0 if they're all full
 int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {
+	// DeluQ patch 0003: the buffer must hold a flag for each of the 64 sections
+	static_assert(kMaxNumSections <= kShortStringBufferSize);
 	bool* sectionRepresented = (bool*)shortStringBuffer;
 	memset(sectionRepresented, 0, kMaxNumSections);
 

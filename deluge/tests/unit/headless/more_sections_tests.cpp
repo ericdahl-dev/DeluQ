@@ -5,6 +5,7 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "headless_song.h"
+#include "gui/views/session_view.h"
 #include "model/clip/clip.h"
 #include "storage/storage_manager.h"
 #include <cstdlib>
@@ -227,4 +228,21 @@ TEST(MoreSections, ADeluqSectionElementForASectionBelow24LeavesThatSectionAlone)
 	writeCardFile("SONGS/BAD.XML", text);
 	loadSongFrom("SONGS/BAD.XML");
 	CHECK_EQUAL(0, currentSong->sections[5].num_repetitions);
+}
+
+// The Session grid scrolled to section 40 is still there after a save and a load. A real Deluge, with 24 sections,
+// reads its own furthest scroll, 16 (24 sections less the grid's 8 rows).
+TEST(MoreSections, AGridScrolledPastADelugesRowsKeepsItsScrollAndADelugeReadsItsFurthest) {
+	if (!cardIn()) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	currentSong->songGridScrollY = 40;
+	saveSongTo("SONGS/SECTIONS.XML");
+	writeCardFile("SONGS/DELUGE.XML", asADelugeReadsIt(readCardFile("SONGS/SECTIONS.XML")));
+	loadSongFrom("SONGS/SECTIONS.XML");
+	CHECK_EQUAL(40, currentSong->songGridScrollY);
+	loadSongFrom("SONGS/DELUGE.XML");
+	CHECK_EQUAL(kDelugeNumSections - static_cast<int32_t>(kGridHeight), currentSong->songGridScrollY);
 }
