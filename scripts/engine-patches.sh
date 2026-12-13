@@ -1,15 +1,30 @@
 #!/bin/sh
-# The engine patch series (docs/adr/0006-engine-patch-layer.md): deluge/src and deluge/lib are upstream's src/ and lib/
-# at the commit in UPSTREAM, plus the patches listed in deluge/patches/series, applied in order, and nothing else.
-# Usage: scripts/engine-patches.sh apply|check <upstream clone>
-#   apply: writes upstream's src/ and lib/ at UPSTREAM into deluge/src and deluge/lib, then applies the series.
-#   check: proves deluge/src and deluge/lib at HEAD are upstream at UPSTREAM plus the series. The clone may be blobless
-#     and depth 1.
+# The engine patch series (docs/adr/0006-engine-patch-layer.md; README.md, "Engine patches"): deluge/src and deluge/lib
+# are upstream's src/ and lib/ at the commit in UPSTREAM, plus the patches listed in deluge/patches/series (quilt's
+# format), applied in order, and nothing else. Each patch is deluge/patches/NNNN-short-name.patch: a header with the
+# fields in FIELDS below, then a diff whose every hunk adds a line marked "DeluQ patch NNNN".
+# Usage, in the harness, with a clone of upstream DelugeFirmware (it may be blobless; git fetches the blobs it reads):
+#   check <clone>      proves deluge/src and deluge/lib at HEAD are upstream at UPSTREAM plus the series, every hunk
+#                      marked and every header complete; prints each differing file and each patch at fault. The clone
+#                      may also be depth 1, at UPSTREAM. Writes nothing.
+#   apply <clone> [<base>]   writes upstream's src/ and lib/ at UPSTREAM into the tree, then applies the series in order,
+#                      three-way. The patch files' context is upstream at <base> (default UPSTREAM; the sync passes the
+#                      old UPSTREAM); with a different base, a patch that applies cleanly is refreshed to UPSTREAM's.
+#                      Prints a "conflict: ..." line for each patch that conflicts ("deluge/src/<file> (patch NNNN)"),
+#                      isn't applied (a file it changes was deleted upstream) or is already upstream. Never drops a
+#                      patch from the series or deletes a patch file.
+#   refresh <clone> [NNNN]   rewrites patch NNNN (each patch in turn, without NNNN) from the working tree, quilt-style.
+#   new <clone> NNNN-short-name   records the working tree's edits beyond the series as a new last patch, with an empty
+#                      header to fill in.
+# Exit status: 0 fine, 1 a check failed or a patch didn't apply cleanly, 2 usage or a broken series.
 # Checked by scripts/engine-patches-test.sh.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 
-usage() { echo "usage: $0 apply|check <upstream clone>" >&2; exit 2; }
+usage() {
+	echo "usage: $0 check <clone> | apply <clone> [<base commit>] | refresh <clone> [NNNN] | new <clone> NNNN-short-name" >&2
+	exit 2
+}
 
 # scratch <upstream clone>: a temporary folder $T, and git pointed at a scratch object store there that also reads the
 # harness's and the clone's objects, so trees from either can be compared and nothing is written to either.
