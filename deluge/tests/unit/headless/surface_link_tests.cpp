@@ -13,6 +13,7 @@ extern "C" {
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "hid/encoders.h"
+#include "hid/led/pad_leds.h"
 #include "gui/views/instrument_clip_view.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/melodic_instrument.h"
@@ -23,11 +24,13 @@ extern "C" {
 #include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
 #include "surface_link.h"
+#include "surface_mapping.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -414,4 +417,118 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	CHECK(dBFS(released.peak) < -60);
 	CHECK_EQUAL(0, released.underruns);
 	CHECK(rendered >= (uint32_t)(0.95 * pressSeconds * 44100));
+}
+
+// The firmware's own pad colors, after the card's song loads, reach the Push 2's pads through the surface link: the
+// firmware sends its pad image over the PIC link (PadLEDs::sendOutMainPadColours(): two columns a message), the front
+// panel reads it into its mirror, and the surface core sends each pad in the Push's window as a note on whose velocity
+// is the color's palette entry (paletteIndex(), docs/push2-ux-spec.md section 7.1). Push 2 doc, MIDI Mapping: pad note
+// 36 + 8 y + x is the window's column x, row y from the bottom. The song opens in clip view on its synth clip, whose
+// note heads the view draws in their row's color (from the clip's color), scaled by velocity: the clip's colors.
+// The firmware runs its own scheduler in short slices with the link pumped between them, as the surface thread pumps
+// it on the device. Needs the card's song (HEADLESS_CARD).
+TEST_GROUP(SurfaceLinkPadColors){};
+
+namespace {
+/// The latest velocity the Push 2 was sent for each pad note (36-99), by note.
+std::map<uint8_t, uint8_t> padColorsSent(std::vector<surface::MidiMessage> const& messages) {
+	std::map<uint8_t, uint8_t> sent;
+	for (auto const& m : messages) {
+		if (m.status == 0x90 && m.data1 >= 36 && m.data1 < 36 + 64) {
+			sent[m.data1] = m.data2;
+		}
+	}
+	return sent;
+}
+
+/// The palette entry the surface shows the firmware's color for main-grid pad (x, y) in.
+uint8_t firmwaresColorAt(int x, int y) {
+	RGB const c = PadLEDs::image[y][x];
+	return surface::mapping::paletteIndex(c.r, c.g, c.b);
+}
+
+/// The card's song loaded, with the link plugged in from before the load, and the firmware's scheduler run until it
+/// has sent its pads, the link pumped after each slice. Leaving the load's greyout fades the pads back to their colors
+/// on the audio clock (AudioEngine::audioSampleTimer, PadLEDs' greyout progress), which stands still with no sound
+/// card, so the fade is skipped, as the firmware's own UIs skip it, and the pads sent again.
+void loadTheSongWithTheLinkPlugged(surface::Link& link) {
+	bootOnce();
+	loadHeadlessSong();
+	CHECK(getRootUI() == &instrumentClipView);
+	PadLEDs::skipGreyoutFade();
+	PadLEDs::sendOutMainPadColoursSoon();
+	for (int i = 0; i < 20; i++) {
+		link.pump();
+		host_main::run(0.01);
+	}
+	link.pump();
+}
+
+/// Checks that each pad of the window whose left column is windowLeft was last sent the firmware's color, and that
+/// each note head of the synth clip in it was sent its row's color.
+void checkTheWindowShowsTheFirmwaresColors(std::vector<surface::MidiMessage> const& messages, int windowLeft) {
+	auto const sent = padColorsSent(messages);
+	CHECK_EQUAL(64u, sent.size());
+	int lit = 0;
+	for (int y = 0; y < 8; y++) {
+		for (int x = 0; x < 8; x++) {
+			auto const note = uint8_t(36 + 8 * y + x);
+			auto const it = sent.find(note);
+			CHECK(it != sent.end());
+			LONGS_EQUAL(firmwaresColorAt(windowLeft + x, y), it->second);
+			lit += it->second != 0;
+		}
+	}
+	CHECK(lit > 0); // The window shows some of the clip
+
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	int heads = 0;
+	for (int y = 0; y < 8; y++) {
+		NoteRow* row = clip->getNoteRowOnScreen(y, currentSong);
+		if (row == nullptr) {
+			continue;
+		}
+		// The row's color (InstrumentClipView::recalculateColour()), and a note head's, scaled by its velocity
+		// (NoteRow::renderRow())
+		RGB const rowColor =
+		    clip->getMainColourFromY(clip->getYNoteFromYDisplay(y, currentSong), row->getColourOffset(clip));
+		for (int i = 0; i < row->notes.getNumElements(); i++) {
+			Note const* note = row->notes.getElement(i);
+			bool onSquare = false;
+			int const square = instrumentClipView.getSquareFromPos(note->pos, &onSquare);
+			if (onSquare && square >= windowLeft && square < windowLeft + 8) {
+				RGB const head = rowColor.adjustFractional((65 + note->velocity + (note->velocity / 2)) << 8, 255 << 8);
+				LONGS_EQUAL(surface::mapping::paletteIndex(head.r, head.g, head.b),
+				            sent.at(uint8_t(36 + 8 * y + square - windowLeft)));
+				heads++;
+			}
+		}
+	}
+	CHECK(heads > 0); // The window holds some of the clip's notes
+}
+} // namespace
+
+TEST(SurfaceLinkPadColors, AfterTheSongLoadsThePush2sPadsShowTheFirmwaresColorsForTheWindow) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	RecordedPush push;
+	surface::Link link(push);
+	loadTheSongWithTheLinkPlugged(link);
+	CHECK_EQUAL(0u, link.picBytesLost());
+	checkTheWindowShowsTheFirmwaresColors(push.messages, 0);
+}
+
+// Push 2 doc, Buttons: the right arrow is CC 45, 127 pressed. The window moves to columns 8-15, and all 64 pads repaint
+// from the firmware's colors there at once, with nothing new from the firmware.
+TEST(SurfaceLinkPadColors, MovingTheWindowRightRepaintsThePadsFromTheFirmwaresColors) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	RecordedPush push;
+	surface::Link link(push);
+	loadTheSongWithTheLinkPlugged(link);
+	push.messages.clear();
+	link.fromPush({0xB0, 45, 127});
+	checkTheWindowShowsTheFirmwaresColors(push.messages, 8);
 }
