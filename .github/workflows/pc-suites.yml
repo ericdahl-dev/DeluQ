@@ -52,6 +52,17 @@ jobs:
           cache-from: type=gha,scope=deluge-host
           cache-to: type=gha,mode=max,scope=deluge-host
 
+      # The run scripts' and the kiosk's board side, checked without the board (stand-in ssh, systemctl, a scratch
+      # root), in deluge-host as on the devvm: they need sh, awk, setsid and env --default-signal.
+      - name: Board scripts' tests
+        run: |
+          rc=0
+          for t in board-scripts-test.sh hdmi-kiosk-board-test.sh; do
+            echo "== $t"
+            docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src deluge-host sh "$t" || rc=1
+          done
+          exit $rc
+
       # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh.
       - name: Cache FetchContent sources
         id: deps
