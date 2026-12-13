@@ -1,9 +1,10 @@
 #!/bin/sh
 # Checks suites-board.sh without the board: stand-in suites (shell scripts that log how they were run and print a
-# CppUTest summary) in a scratch HOME, and a stand-in docker that logs it was called. By default the suites must run
-# natively, no docker; with DELUGE_DOCKER=1, through docker as before.
-# Run on the devvm, with a real-time limit as limits.d gives the board's arduino:
-#   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --ulimit rtprio=95 -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
+# CppUTest summary) in a scratch HOME, a stand-in docker that logs it was called, and a stand-in for the real-time limit
+# (ulimit -r) each case gives, so the caller's own limit doesn't matter (docker's default is 0, which a non-root user
+# can't raise). By default the suites must run natively, no docker; with DELUGE_DOCKER=1, through docker as before.
+# Run on the devvm:
+#   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
 cd "$(dirname "$0")" || exit 1
 SCRIPT=$PWD/suites-board.sh
 failed=0
@@ -25,9 +26,17 @@ EOF
 	printf '#!/bin/sh\necho "docker $*" >> "%s/docker.log"\necho "OK (1 tests, 1 ran, 1 checks, 0 ignored, 0 filtered out, 1 ms)"\n' "$T" > "$T/bin/docker"
 	chmod +x "$T/bin/docker"
 }
-run() { HOME=$T PATH=$T/bin:$PATH RECORDED=/r HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh "$SCRIPT" > "$T/out.txt" 2>&1; }
+# run <rtprio> [VAR=value...]: suites-board.sh with the env, its ulimit -r answering <rtprio> (as limits.d would give
+# the board's arduino) and every other ulimit the real one.
+run() {
+	r=$1; shift
+	HOME=$T PATH=$T/bin:$PATH RECORDED=/r HEADLESS_SECONDS=7 HEADLESS_PLAY_SECONDS=8 HEADLESS_TIMEOUT=30 "$@" sh -c '
+		rtprio=$1; script=$2; shift 2
+		ulimit() { if [ "$*" = -r ]; then echo "$rtprio"; else command ulimit "$@"; fi; }
+		. "$script"' sh "$r" "$SCRIPT" > "$T/out.txt" 2>&1
+}
 
-case=native; setup; run env
+case=native; setup; run 95 env
 [ -e "$T/docker.log" ] && fail "docker was called: $(head -1 "$T/docker.log" | cut -c1-160)"
 for t in SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests; do
 	grep -q "^$t: PASS" "$T/out.txt" || fail "no '$t: PASS' line"
@@ -40,7 +49,7 @@ grep -q "^HeadlessTests args=-v HOME=/tmp .*HEADLESS_AUDIO=hw:EVO4 HEADLESS_CARD
 rm -rf "$T"
 
 # Natively without real-time rights (limits.d not applied): the suites would pass on SCHED_OTHER, so nothing runs.
-case=no-rtprio; failed_before=$failed; failed=0; setup; run sh -c 'ulimit -r 0 && exec "$@"' sh env
+case=no-rtprio; failed_before=$failed; failed=0; setup; run 0 env
 [ -e "$T/ran.log" ] && fail "ran without rtprio: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limits.d isn't applied"
 [ $failed = 0 ] && echo "PASS $case"
@@ -49,7 +58,7 @@ rm -rf "$T"
 
 # Natively with an rtprio limit below the audio thread's SCHED_FIFO 80 (host_audio_alsa.cpp): it would drop to
 # SCHED_OTHER all the same, so nothing runs.
-case=low-rtprio; failed_before=$failed; failed=0; setup; run sh -c 'ulimit -r 50 && exec "$@"' sh env
+case=low-rtprio; failed_before=$failed; failed=0; setup; run 50 env
 [ -e "$T/ran.log" ] && fail "ran with rtprio 50: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limits.d isn't applied"
 [ $failed = 0 ] && echo "PASS $case"
@@ -57,7 +66,7 @@ grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limi
 rm -rf "$T"
 
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
-case=docker; failed_before=$failed; failed=0; setup; run env DELUGE_DOCKER=1
+case=docker; failed_before=$failed; failed=0; setup; run 0 env DELUGE_DOCKER=1
 n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
 [ "${n:-0}" = 5 ] || fail "${n:-0} docker runs of deluge-armhf, not 5"
 [ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
