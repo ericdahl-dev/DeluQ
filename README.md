@@ -178,12 +178,15 @@ header, run `check`, and commit the tree, `series` and the patch file together. 
 it and run `refresh <clone> NNNN`.
 
 **Resolving a patch conflict** on the upstream-sync branch, with a clone of upstream main: fix the markers in each
-`deluge/src` file the conflict names, keeping the patch's marker; run `scripts/engine-patches.sh refresh <clone>`, which
-rewrites every patch in order. A later patch the sync left in the old context (it touches a conflicted file) is
-reversed out of the tree three-way, from the series as it replays on the last sync's base (the newest earlier
-`UPSTREAM` in the harness's history it replays on), so the clone must hold that commit: a full blobless clone of main
-does, a depth-1 fetch doesn't. Run `check`; then commit the tree and the patch files, and push (never `--force`). A patch reported as not applied or already upstream
-is fixed by editing or removing it by hand (removing it from `series` too) and running `check`.
+`deluge/src` file the conflict names, keeping the patch's marker; run `scripts/engine-patches.sh refresh <clone>`,
+which rewrites every patch in order. A later patch the sync left in the old context (it touches a conflicted file) is
+reversed out of the tree three-way. Its old blobs usually come from the harness's own history; if not, from the series
+replayed on the last sync's base (the newest earlier `UPSTREAM` in the harness's history it replays on), and a
+depth-1 fetch may lack that commit, so a fuller clone (a blobless clone of main) may be needed. Run `check`; then
+commit the tree and the patch files, and push (never `--force`). Refresh before committing a resolution: one
+committed without it no longer replays at the next sync, which overwrites it and says how to restore it. A patch
+reported as not applied or already upstream is fixed by editing or removing it by hand (removing it from `series`
+too) and running `check`.
 
 If master changes a workflow file while a sync branch is open, merging it into upstream-sync may make GitHub refuse
 the push (a GITHUB_TOKEN can't change workflow files). Merge or close the pull request and delete the branch; the
