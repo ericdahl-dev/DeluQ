@@ -206,6 +206,23 @@ check sync-patch-already-upstream '[ $rc = 1 ] &&
 	grep -qx "0001-change-a.patch" "$T/here/deluge/patches/series" && cmp -s "$T/patch-before" "$T/here/deluge/patches/0001-change-a.patch" &&
 	[ "$(git -C "$T/here" rev-parse HEAD~0:deluge/src/a.cpp)" = "$(git -C "$T/here" hash-object deluge/src/a.cpp)" ]'
 
+# upstream-sync.sh: a conflict left unresolved (committed with its markers, the patch file not refreshed) doesn't wedge
+# the next sync: the patch no longer applies to its own base, so it is named as unresolved, exit 1, and the sync goes on.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i 's|^10$|10 upstream|' "$T/up/src/a.cpp"
+up_commit
+sync
+first=$rc
+here_commit
+put "$T/up/lib/b.c" "b, moved on"
+up_commit
+sync
+check sync-after-unresolved-conflict '[ $first = 1 ] && [ $rc = 1 ] && [ "$(cat "$T/here/UPSTREAM")" = "$NEW" ] &&
+	grep -qx "conflict: deluge/patches/0001-change-a.patch (unresolved from the last sync)" "$T/out" &&
+	grep -qx "b, moved on" "$T/here/deluge/lib/b.c"'
+
 # refresh: after a sync conflict in patch 0001 is resolved by hand, "refresh <clone> 0001" rewrites patch 0001 from the
 # tree and leaves patch 0002 as it was; check then passes.
 fresh

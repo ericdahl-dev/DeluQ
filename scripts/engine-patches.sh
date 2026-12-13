@@ -64,8 +64,9 @@ fetch() {
 }
 
 # expect <commit> [<patch>]: the scratch index ($GIT_INDEX_FILE) becomes upstream's src/ and lib/ at <commit>, as
-# deluge/src and deluge/lib, with the series applied in order (only the patches before <patch>, if given). A patch that
-# doesn't apply fails it, naming the patch.
+# deluge/src and deluge/lib, with the series applied in order (only the patches before <patch>, if given; never those
+# listed in $T/skip). A patch that doesn't apply fails it (1), naming the patch, also in $T/failed-patch; a missing
+# upstream tree fails it with 2.
 expect() {
 	rm -f "$GIT_INDEX_FILE"
 	for d in src lib; do
@@ -74,6 +75,7 @@ expect() {
 	done
 	for p in $(patches); do
 		[ "$p" != "${2:-}" ] || break
+		! grep -qxF "$p" "$T/skip" 2> /dev/null || continue
 		fetch "$1" "$P/$p"
 		git apply --cached "$P/$p" 2> "$T/apply-errors" ||
 			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:" >&2; cat "$T/apply-errors" >&2
@@ -152,8 +154,16 @@ apply_series() {
 	base=$(upgit rev-parse --verify "${2:-$at}^{commit}")
 	# The series on its own base, in a scratch index: every patch's preimage blobs go into the scratch store, so
 	# git apply --3way finds them.
+	# A patch that doesn't replay on its own base is a conflict a person committed unresolved at the last sync: it is
+	# skipped and named below, and the rest replay without it.
 	export GIT_INDEX_FILE="$T/base"
-	expect "$base" || exit 2
+	: > "$T/skip"
+	while :; do
+		rc=0; expect "$base" 2> "$T/expect-errors" || rc=$?
+		[ $rc != 0 ] || break
+		[ $rc = 1 ] || { cat "$T/expect-errors" >&2; exit 2; }
+		cat "$T/failed-patch" >> "$T/skip"
+	done
 	mirror
 	# The tree as it is applied, in its own index (refreshed, so git apply --index sees the files as unchanged).
 	export GIT_INDEX_FILE="$T/work"
@@ -163,6 +173,11 @@ apply_series() {
 	: > "$T/dirty"
 	for p in $(patches); do
 		n=$(echo "$p" | cut -c1-4)
+		if grep -qxF "$p" "$T/skip"; then
+			echo "conflict: $P/$p (unresolved from the last sync)"
+			bad=1
+			continue
+		fi
 		before=$(git write-tree --missing-ok)
 		# A file it changes that upstream deleted (or renamed): not applied, the tree left as upstream has it.
 		gone=$(preexisting "$P/$p" | while IFS= read -r f; do git cat-file -e ":$f" 2> /dev/null || echo "$f"; done)
