@@ -1,12 +1,14 @@
 # DeluQ
 
 The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
-surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main`, unmodified (ADR 0004); the
-port is the host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
+surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main` (ADR 0004), plus a small,
+marked series of engine patches where the host layer can't do the job (ADR 0006; the mechanism is not built yet, so
+today it is upstream unmodified). The port is the host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 
 ## Layout
 
-- `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/`, exactly, at the SHA in `UPSTREAM`.
+- `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/` at the SHA in `UPSTREAM`, plus the engine patch series
+  (ADR 0006; none yet).
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
