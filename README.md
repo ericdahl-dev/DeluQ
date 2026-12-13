@@ -19,6 +19,7 @@ today it is upstream unmodified). The port is the host layer and tests around it
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests).
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
+  `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.
 
 ## Builds go through the devvm
 

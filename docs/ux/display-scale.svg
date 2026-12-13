@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="160" viewBox="0 0 960 160" font-family="Helvetica, Arial, sans-serif" font-size="11">
+  <title>Push 2 display: Scale overlay (Scale held, over a synth clip view)</title>
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Upper soft-key strip, y 0-19 -->
+  <g>
+  </g>
+  <!-- Encoder header, y 20-43 -->
+  <g>
+  <text x="6" y="30" font-size="10" fill="#a8a8a8">Scale</text>
+  <text x="6" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">Minor</text>
+  <text x="126" y="30" font-size="10" fill="#a8a8a8">Root</text>
+  <text x="126" y="41" font-size="10" fill="#f2f2f2" font-weight="bold">C</text>
+  </g>
+  <!-- Roots: 12 cells, 40 px each, x 0-479 -->
+  <g>
+  <text x="4" y="62" font-size="10" fill="#808080">Root</text>
+  <rect x="2" y="70" width="36" height="30" rx="2" fill="#f2f2f2"/>
+  <text x="20" y="90" font-size="13" fill="#000" text-anchor="middle" font-weight="bold">C</text>
+  <rect x="42.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="60" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">C#</text>
+  <rect x="82.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="100" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">D</text>
+  <rect x="122.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="140" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">D#</text>
+  <rect x="162.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="180" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">E</text>
+  <rect x="202.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="220" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">F</text>
+  <rect x="242.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="260" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">F#</text>
+  <rect x="282.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="300" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">G</text>
+  <rect x="322.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="340" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">G#</text>
+  <rect x="362.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="380" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">A</text>
+  <rect x="402.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="420" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">A#</text>
+  <rect x="442.5" y="70.5" width="35" height="29" rx="2" fill="none" stroke="#555555"/>
+  <text x="460" y="90" font-size="13" fill="#d0d0d0" text-anchor="middle">B</text>
+  <text x="4" y="124" font-size="10" fill="#808080">master or encoder 2: root</text>
+  </g>
+  <!-- Scale list, x 480-959, 5 names visible -->
+  <g>
+  <rect x="480" y="48" width="1" height="88" fill="#2a2a2a"/>
+  <text x="496" y="61.5" font-size="12" fill="#d0d0d0">Major</text>
+  <rect x="488" y="67" width="300" height="17" fill="#f2f2f2"/>
+  <text x="496" y="79.5" font-size="12" fill="#000" font-weight="bold">Minor</text>
+  <text x="496" y="97.5" font-size="12" fill="#d0d0d0">Dorian</text>
+  <text x="496" y="115.5" font-size="12" fill="#d0d0d0">Phrygian</text>
+  <text x="496" y="133.5" font-size="12" fill="#d0d0d0">Lydian</text>
+  <text x="952" y="62" font-size="10" fill="#808080" text-anchor="end">2 of 14</text>
+  <text x="952" y="76" font-size="10" fill="#808080" text-anchor="end">encoder 1: scale</text>
+  </g>
+  <!-- Lower soft-key strip, y 140-159 -->
+  <g>
+  <rect x="4.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="60" y="154" fill="#4a4a4a" text-anchor="middle">Clip</text>
+  <rect x="244.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="300" y="154" fill="#4a4a4a" text-anchor="middle">X-Screen</text>
+  <rect x="364.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="420" y="154" fill="#4a4a4a" text-anchor="middle">Triplets</text>
+  <rect x="484.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="540" y="154" fill="#4a4a4a" text-anchor="middle">Fill</text>
+  <rect x="604.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="660" y="154" fill="#4a4a4a" text-anchor="middle">Y knob</text>
+  <rect x="724.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="780" y="154" fill="#4a4a4a" text-anchor="middle">◂ Row</text>
+  <rect x="844.5" y="142.5" width="111" height="15" rx="2" fill="none" stroke="#2e2e2e"/>
+  <text x="900" y="154" fill="#4a4a4a" text-anchor="middle">Row ▸</text>
+  </g>
+</svg>
