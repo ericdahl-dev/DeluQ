@@ -32,8 +32,8 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 ## CI: pc-suites
 
 `.github/workflows/pc-suites.yml` runs on every push to master and every pull request, on a GitHub-hosted Ubuntu
-runner. It runs the sync scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/upstream-sync-ci-test.sh`), builds
-the deluge-host image (layers cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
+runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/upstream-sync-ci-test.sh`, which needs
+jq, `scripts/pc-suites-test.sh`, `suites-board-test.sh`), builds the deluge-host image (layers cached), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
