@@ -103,6 +103,19 @@ The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2
 holds the PIC's Plug and a surface core, and moves Push 2 MIDI, sysex and display frames to and from the firmware.
 _Avoid_: surface shim, bridge.
 
+**Display writer**
+What sends display frames to the Push 2 (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each frame whole,
+as the documented 16-byte header then 20 bulk transfers of 16 KB, a failed transfer ending that frame, and the last
+frame sent again after a second with nothing new, since the Push 2 turns its display black after 2 seconds without
+one. Its sink on the device is the display's bulk endpoint through libusb (`push2_usb.h`).
+_Avoid_: display driver, renderer.
+
+**Surface runner**
+The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
+an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2, plugs the link into the PIC
+link and pumps it. A missing Push 2 is one log line and the PIC link stays with nothing connected.
+_Avoid_: surface thread (that's the thread, not the module), daemon.
+
 **Half-grid paging**
 How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that
 pages to the other half (ADR 0004). The Deluge's 2 sidebar columns are not part of it: audition goes to the Push's

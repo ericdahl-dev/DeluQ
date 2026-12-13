@@ -10,6 +10,7 @@
 #include "host_time.h"
 #include "host_encoder_pins.h"
 #include "surface_core.h"
+#include "surface_runner.h"
 #include "hid/encoders.h"
 #include "hid/encoder_input.h"
 #include "gui/views/session_view.h"
@@ -34,7 +35,10 @@
 #include "definitions.h"
 extern "C" {
 #include "deluge/drivers/mtu/mtu.h"
+#include "drivers/oled/oled.h"
 }
+#include <array>
+#include <chrono>
 
 extern Song* currentSong;
 // util/cfunctions.c's.
@@ -397,6 +401,15 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	}
 	const double seconds = envSeconds("HEADLESS_PLAY_SECONDS", 60);
 	bootOnce();
+	// HEADLESS_PUSH2_DISPLAY=1: the Push 2's display shows the firmware's OLED meanwhile (surface_runner.h), from
+	// before the song loads, so the frames its loading draws reach it. HEADLESS_PUSH2_REFRESH_FPS sends the last frame
+	// again at that rate, to load the USB as a busy display would (default: once a second, to keep the image up).
+	surface::Runner surfaceRunner;
+	const bool withDisplay = envFlag("HEADLESS_PUSH2_DISPLAY");
+	if (withDisplay) {
+		const double refreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
+		surfaceRunner.start({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0});
+	}
 	loadHeadlessSong();
 	CHECK(host_audio::start(device));
 	playbackHandler.setupPlaybackUsingInternalClock();
@@ -408,6 +421,15 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	playbackHandler.endPlayback();
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
+	if (withDisplay) {
+		const auto shown = surfaceRunner.stop();
+		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
+		       "firmware, %llu MIDI/sysex messages dropped, %llu PIC bytes lost\n",
+		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
+		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
+		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.midiDropped,
+		       (unsigned long long)shown.picBytesLost);
+	}
 	auto const& stats = host_audio::getStats();
 	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);
 	printf("\nsong played %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns, peak "
@@ -702,4 +724,27 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 int main(int argc, char** argv) {
 	std::setvbuf(stdout, nullptr, _IONBF, 0); // a crash must not swallow what was printed
 	firmware_host::exitWithoutDestroyingTheFirmware(CommandLineTestRunner::RunAllTests(argc, argv));
+}
+
+// The surface runner on the Push 2 (HEADLESS_PUSH2_DISPLAY=1 only: it needs the Push 2 plugged in). start() returns
+// once the link is plugged into the PIC link, so an OLED frame the firmware queues right after reaches the display:
+// one frame from the firmware, sent whole.
+TEST_GROUP(SurfaceRunner){};
+
+TEST(SurfaceRunner, AnOledFrameQueuedRightAfterStartReachesThePush2) {
+	if (!envFlag("HEADLESS_PUSH2_DISPLAY")) {
+		return;
+	}
+	bootOnce();
+	surface::Runner runner;
+	runner.start({});
+	std::array<uint8_t, 768> image{};
+	image[0] = 1;
+	enqueueOLEDFrame(image.data());
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	const auto stats = runner.stop();
+	CHECK(stats.pushFound);
+	CHECK_EQUAL(1, stats.firmwareFrames);
+	CHECK(stats.framesSent >= 1);
+	CHECK_EQUAL(0, stats.framesFailed);
 }
