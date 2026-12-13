@@ -1,9 +1,11 @@
 #include "surface_runner.h"
 #include "display_out.h"
+#include "display_thread.h"
 #include "hdmi_shm.h"
 #include "push2_display.h"
 #include "push2_usb.h"
 #include "surface_link.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -76,7 +78,10 @@ Runner::Stats Runner::stop() {
 
 void Runner::run(Options options) {
 	makeThisThreadOrdinary();
-	auto display = options.push2Display ? Push2UsbDisplay::open() : nullptr;
+	std::unique_ptr<DisplaySink> display;
+	if (options.push2Display) {
+		display = options.openPush2Display ? options.openPush2Display() : Push2UsbDisplay::open();
+	}
 	auto mirror = options.hdmiMirror ? hdmi::MappedMirror::create() : nullptr;
 	if (!display && !mirror) {
 		plugged_.set_value();
@@ -88,9 +93,11 @@ void Runner::run(Options options) {
 	{
 		DisplayFanOut displays;
 		std::optional<DisplayWriter> writer;
+		std::optional<DisplayThread> pushThread; // the writer on a thread of its own: the pump never waits on its USB
 		if (display) {
 			writer.emplace(*display, options.repeatSeconds);
-			displays.add(*writer);
+			pushThread.emplace(*writer);
+			displays.add(*pushThread);
 		}
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
@@ -103,7 +110,14 @@ void Runner::run(Options options) {
 		DisplayOnlyIo io(displays);
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		plugged_.set_value(); // start() returns
+		double lastPump = 0;
 		while (!stopping_) {
+			double const pumpAt = nowSeconds();
+			if (stats_.pumps > 0) {
+				stats_.worstPumpGapSeconds = std::max(stats_.worstPumpGapSeconds, pumpAt - lastPump);
+			}
+			lastPump = pumpAt;
+			stats_.pumps++;
 			link.pump();
 			displays.tick(nowSeconds());
 			std::this_thread::sleep_for(kPumpEvery);
@@ -112,6 +126,8 @@ void Runner::run(Options options) {
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
 		if (writer) {
+			stats_.framesReplaced = pushThread->framesReplaced();
+			pushThread.reset(); // waits for the frame it is sending: the writer's counts are final
 			stats_.framesSent = writer->counts().sent;
 			stats_.framesFailed = writer->counts().failed;
 		}

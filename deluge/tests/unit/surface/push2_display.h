@@ -35,7 +35,8 @@ public:
 	virtual bool write(std::span<uint8_t const> transfer) = 0;
 };
 
-/// The display seam's Push 2 adapter (display_out.h). Sends display frames to a sink, one whole frame at a time (displayTransfers()). Used from one thread, never the
+/// The display seam's Push 2 adapter (display_out.h). Sends display frames to a sink, one whole frame at a time
+/// (displayTransfers()). Used from one thread (the surface runner's display thread, display_thread.h), never the
 /// firmware's real-time one: a write can take as long as the USB transfer.
 class DisplayWriter : public DisplayOut {
 public:

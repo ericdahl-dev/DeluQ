@@ -126,6 +126,14 @@ Where the surface link's display frames go (`surface::DisplayOut`, `unit/surface
 mirror publisher (HDMI). `DisplayFanOut` passes each frame to both.
 _Avoid_: frame bus, display pipeline.
 
+**Display thread**
+A display on a thread of its own (`surface::DisplayThread`, `unit/surface/display_thread.h`): the display seam's
+adapter that hands each frame and tick to another display on its own thread, so the thread that shows a frame never
+waits on that display. A frame shown while the display is busy waits in a latest-frame slot, replaced by a newer one
+(and counted); ticks keep only the latest time. The surface runner puts the display writer on one, so the pump never
+waits on the Push 2's USB transfers (Dex l1efivvt).
+_Avoid_: render thread, display worker.
+
 **Mirror publisher**
 The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
 pixels, and four times a second the sound card's levels and a heartbeat, into the HDMI mirror's shared memory
@@ -160,8 +168,8 @@ _Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
-memory (each when asked), plugs the link into the PIC link if either opened, and pumps it, ticking the display seam. A
-missing Push 2 is one log line.
+memory (each when asked), plugs the link into the PIC link if either opened, and pumps it every 5 ms, ticking the
+display seam; the display writer runs on a display thread of its own. A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
 **Half-grid paging**

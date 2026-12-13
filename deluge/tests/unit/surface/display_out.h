@@ -1,7 +1,7 @@
 // The display seam: where the firmware's OLED frames go once the surface link has made them Push 2 display frames
 // (displayFrame(): 160 lines of 2048 bytes, mask applied). Two adapters: the Push 2's display (DisplayWriter,
 // push2_display.h) and the HDMI mirror's shared memory (hdmi::MirrorPublisher, hdmi_shared.h). Used from the surface
-// runner's thread, never the firmware's real-time one.
+// runner's threads (the Push 2's on a thread of its own: display_thread.h), never the firmware's real-time one.
 #pragma once
 #include <cstdint>
 #include <span>
