@@ -18,9 +18,12 @@
 #   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
 #   anything missing is fetched), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
 #   there, and the summary gets the hit rate; CI keeps that folder between runs).
+#   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, at -O2 as
+#   suites-run.sh builds it for the board; BUILD defaults to deluge/build-armhf; RenderSpike runs too, being ARM: under
+#   qemu-user on a PC), RUN (0: build only, run nothing).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
-BUILD=${BUILD:-deluge/build-pc}
+if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
 TARGETS="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests"
@@ -46,10 +49,15 @@ if [ -n "${CCACHE_DIR:-}" ]; then
 	ccache -z > /dev/null
 fi
 
-say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
+# The target: this PC as CI builds it, or the toolchain file's (armhf).
+target=""
+if [ -n "${TOOLCHAIN:-}" ]; then
+	target="-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN -DDELUGE_HOST_OPT=-O2"
+	say "**armhf suites** (cross-built with $(basename "$TOOLCHAIN"), -O2, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
+else say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"; fi
 say ""
 start=$(date +%s)
-if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $deps $launch \
+if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $target $deps $launch \
 	> "$BUILD/configure.log" 2>&1; then
 	ninja -C "$BUILD" -k 0 -j "${JOBS:-$(nproc)}" $TARGETS > "$BUILD/build.log" 2>&1 && built=1 || built=0
 	if [ $built = 1 ]; then say "- Build: PASS ($(( $(date +%s) - start )) s)"
@@ -92,10 +100,22 @@ run() {
 	[ "$verdict" = PASS ] || tail_of "$out"
 }
 
+if [ "${RUN:-1}" = 0 ]; then
+	for t in $TARGETS; do
+		if [ -x "$(exe $t)" ]; then say "- $t: BUILT, not run"; else say "- $t: FAIL (not built)"; failed=1; fi
+	done
+	say ""
+	say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log)."
+	exit $failed
+fi
+
 run SurfaceTests "" -- --
 run ParameterTests "" -- --
 run InstrumentTests "" -- --
-if [ -x "$(exe RenderSpike)" ]; then
+if [ -n "${TOOLCHAIN:-}" ]; then
+	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.
+	run RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
+elif [ -x "$(exe RenderSpike)" ]; then
 	say "- RenderSpike: BUILT, not run on a PC: its synth renders through Supersaw::render, which is ARM-only (supersaw.cpp, built for the A9). Runs on the board."
 else say "- RenderSpike: FAIL (not built)"; failed=1; fi
 # The card image, as headless-run.sh makes it.
