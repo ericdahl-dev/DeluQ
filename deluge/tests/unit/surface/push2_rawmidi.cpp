@@ -109,6 +109,13 @@ std::unique_ptr<MidiPort> openPush2UserPort() {
 		std::fprintf(stderr, "Push 2 MIDI: can't open %s (%s); running without it\n", name.c_str(), snd_strerror(r));
 		return nullptr;
 	}
+	// One read right away, before anything is sent: the kernel starts taking a rawmidi port's input at its first read
+	// (rawmidi.c triggers the input substream there), and the USB MIDI driver drops what arrives before that
+	// (snd_usbmidi_input_data() checks input_triggered). The User mode reply, sent within a millisecond or two, could
+	// otherwise be lost, depending on when the first pump read (Dex 59jyduv9). Nothing can be waiting yet, so nothing is
+	// lost by reading now.
+	uint8_t none[1];
+	snd_rawmidi_read(in, none, sizeof(none));
 	std::printf("Push 2 MIDI: %s (%s) open\n", name.c_str(), kUserPortName);
 	return std::make_unique<AlsaRawMidiPort>(in, out);
 }

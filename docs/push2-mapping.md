@@ -261,6 +261,23 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
   only what the front panel sees (LEDs, pad colors, the OLED), so it needs an engine patch (ADR 0006): a seam that
   lets the host give each encoder a parameter of its own.
 
+## Start and stop
+
+Dex 59jyduv9. Each command with a reply waits for the reply before the next goes (*Push doc* "General Command Format":
+"Otherwise, pending replies might be dropped"), or for 300 ms at most: Set MIDI Mode to User, then the identity
+request, then the palette reads one entry at a time.
+
+- **Start:** User mode, the identity request, then every pad (notes 36-99) and every button with an LED (the 65
+  buttons in `doc/Push2-map.json`) black, so nothing an earlier run or Ableton lit stays lit, then what the firmware
+  shows: the window's pads, the sidebar, the lit LEDs and the window arrows (`Core::start()`).
+- **Stop:** the palette entries put back as read, the palette reapplied, every pad and button LED black, then Set MIDI
+  Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last. SIGTERM (`systemctl stop` or `restart`, the run scripts' board
+  pause), SIGINT and SIGHUP run this same stop (`host_stop.h`).
+- **A palette left by a run that didn't stop cleanly:** if every entry read already holds its Deluge color, it isn't
+  kept to put back; the run logs one line, and the palette stays as it is at the stop. The doc lists only some stock
+  entries and has no reset command, so a power cycle of the Push 2 brings its own colors back (palette edits are RAM
+  only, 7t1js4ih).
+
 ## Not covered here
 
 - The interaction spec: the UX design lane writes it.

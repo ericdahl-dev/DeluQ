@@ -43,25 +43,24 @@ public:
 		frames++;
 		displays_.show(frame, nowSeconds());
 	}
-	/// Offers the port what waits, in order, as much as it takes now: whether the queue is empty.
-	bool flush() {
-		while (!queue_.empty()) {
-			Queued const& head = queue_.front();
-			size_t const n = midi_->write(std::span(head.bytes).subspan(headSent_));
-			headSent_ += n;
-			if (headSent_ < head.bytes.size()) {
-				if (n == 0) {
-					return false; // the port's buffer is full: the rest waits for the next flush
-				}
-				continue;
-			}
-			(head.sysex ? sysexOut : messagesOut)++;
-			queue_.pop_front();
-			headSent_ = 0;
-		}
-		return true;
+	/// While held, what the link sends waits in the queue, unsent, behind the start's commands (sendCommand()).
+	void hold(bool held) {
+		held_ = held;
+		flush();
 	}
-	size_t queued() const { return queue_.size(); }
+	/// A start command (User mode, the identity request): it goes ahead of everything held.
+	void sendCommand(std::span<uint8_t const> message) {
+		commands_.push_back({{message.begin(), message.end()}, true});
+		flush();
+	}
+	/// Offers the port what waits, in order, as much as it takes now: whether everything that may go has gone.
+	bool flush() {
+		if (!flushQueue(commands_, commandSent_)) {
+			return false;
+		}
+		return held_ || flushQueue(queue_, headSent_);
+	}
+	size_t queued() const { return commands_.size() + queue_.size(); }
 
 	uint64_t dropped = 0;        ///< No port: every message
 	uint64_t frames = 0;
@@ -74,6 +73,25 @@ private:
 		std::vector<uint8_t> bytes;
 		bool sysex;
 	};
+	/// Offers the port a queue's messages, whole and in order: whether the queue is empty. sent is how many bytes of
+	/// its first message the port has taken.
+	bool flushQueue(std::deque<Queued>& queue, size_t& sent) {
+		while (!queue.empty()) {
+			Queued const& head = queue.front();
+			size_t const n = midi_->write(std::span(head.bytes).subspan(sent));
+			sent += n;
+			if (sent < head.bytes.size()) {
+				if (n == 0) {
+					return false; // the port's buffer is full: the rest waits for the next flush
+				}
+				continue;
+			}
+			(head.sysex ? sysexOut : messagesOut)++;
+			queue.pop_front();
+			sent = 0;
+		}
+		return true;
+	}
 	void enqueue(std::span<uint8_t const> bytes, bool sysex) {
 		if (!midi_) {
 			dropped++;
@@ -89,9 +107,27 @@ private:
 
 	DisplayOut& displays_;
 	MidiPort* midi_;
+	std::deque<Queued> commands_;
+	size_t commandSent_ = 0;
 	std::deque<Queued> queue_;
 	size_t headSent_ = 0; ///< Bytes of the queue's first message the port has taken
+	bool held_ = false;
 };
+
+/// Push 2 doc, MIDI Mode: Set MIDI Mode (command 0A), mode 1 User, 0 Live. Its reply is the same message with the mode
+/// set, sent "even if Push 2 was already in the requested mode".
+constexpr uint8_t kUserMode[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+constexpr uint8_t kLiveMode[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+/// Push 2 doc, Device Inquiry: the identity request; the reply is F0 7E, the device ID, 06 02, Ableton's 00 21 1D, ...
+/// (23 bytes).
+constexpr uint8_t kIdentityRequest[] = {0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+
+bool isModeReply(std::span<uint8_t const> m) {
+	return m.size() == 9 && std::equal(kUserMode, kUserMode + 7, m.begin()) && m[8] == 0xF7;
+}
+bool isIdentityReply(std::span<uint8_t const> m) {
+	return m.size() == 23 && m[1] == 0x7E && m[3] == 0x06 && m[4] == 0x02 && m[5] == 0x00 && m[6] == 0x21 && m[7] == 0x1D;
+}
 
 // What the Push 2 sends, parsed, played on the link; each message but channel pressure printed first, if asked (from this thread, the
 // runner's, never the audio thread).
@@ -114,8 +150,18 @@ public:
 			}
 			std::printf(message.size() > 32 ? " ...\n" : "\n");
 		}
-		link_.fromPushSysex(message);
+		if (isModeReply(message)) {
+			modeReply = message[7];
+		}
+		else if (isIdentityReply(message)) {
+			identityReply.assign(message.begin(), message.end());
+		}
+		else {
+			link_.fromPushSysex(message);
+		}
 	}
+	int modeReply = -1;                 ///< The mode the last Set MIDI Mode reply said, or -1 for none yet
+	std::vector<uint8_t> identityReply; ///< The identity reply, whole, once it has come
 	uint64_t messages = 0;
 	uint64_t sysexes = 0;
 
@@ -132,10 +178,6 @@ void readAll(MidiPort& port, MidiInParser& parser, MidiInSink& sink) {
 	}
 }
 
-/// Push 2 doc, MIDI Mode: Set MIDI Mode (command 0A), mode 1, User.
-constexpr uint8_t kUserMode[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
-/// Push 2 doc, Device Inquiry: the identity request. Its reply (F0 7E 01 06 02 00 21 1D ..., 23 bytes) shows in the log.
-constexpr uint8_t kIdentityRequest[] = {0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
 
 // This thread an ordinary one, below the audio thread, even if it was started from a real-time one.
 void makeThisThreadOrdinary() {
@@ -214,13 +256,20 @@ void Runner::run(Options options) {
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
 		LinkFromPush fromPush(link, options.logPush2Midi);
+		// The start, one command at a time (Push 2 doc, General Command Format: "Before sending the next command the
+		// host should wait for the reply, if any is expected, of the previous command. Otherwise, pending replies might
+		// be dropped."): User mode, its reply, the identity request, its reply, then the link starts (the palette read,
+		// one entry at a time, and the Push 2 blanked and shown what the firmware shows). Until then what the link sends
+		// waits, held. A reply that hasn't come in options.replyTimeoutSeconds is given up on, with a line in the log.
+		enum class Starting { userMode, identity, started } starting = Starting::started;
+		double commandSentAt = 0;
 		if (midi) {
-			io.sendSysex(kUserMode);
-			io.sendSysex(kIdentityRequest);
-			link.start(); // the palette read, and the sidebar's colors
-			std::printf("Push 2 MIDI: User mode %s, surface link started\n",
-			            io.sysexOut > 0 ? "set" : "waiting (the port's buffer is full)");
+			io.hold(true);
+			io.sendCommand(kUserMode);
+			starting = Starting::userMode;
+			commandSentAt = nowSeconds();
 		}
+		bool paletteWarned = false;
 		plugged_.set_value(); // start() returns
 		double lastPump = 0;
 		while (!stopping_) {
@@ -233,13 +282,47 @@ void Runner::run(Options options) {
 			if (midi) {
 				io.flush(); // what a full port held back last time
 				readAll(*midi, parser, fromPush);
+				bool const timedOut = pumpAt - commandSentAt > options.replyTimeoutSeconds;
+				if (starting == Starting::userMode && (fromPush.modeReply == 1 || timedOut)) {
+					if (fromPush.modeReply == 1) {
+						std::printf("Push 2 MIDI: User mode set\n");
+					}
+					else {
+						std::printf("Push 2 MIDI: no User mode reply in %.0f ms; going on\n", options.replyTimeoutSeconds * 1e3);
+					}
+					io.sendCommand(kIdentityRequest);
+					starting = Starting::identity;
+					commandSentAt = nowSeconds();
+				}
+				else if (starting == Starting::identity && (!fromPush.identityReply.empty() || timedOut)) {
+					auto const& id = fromPush.identityReply;
+					if (!id.empty()) {
+						// Push 2 doc, Device Inquiry Reply: bytes 12 and 13 the major and minor software revision, 14
+						// and 15 the build, 7 bits each, LSB first.
+						std::printf("Push 2 MIDI: identity: firmware %d.%d build %d\n", id[12], id[13], id[14] | id[15] << 7);
+					}
+					else {
+						std::printf("Push 2 MIDI: no identity reply in %.0f ms; going on\n", options.replyTimeoutSeconds * 1e3);
+					}
+					io.hold(false);
+					link.start(); // the Push 2 blanked, then shown what the firmware shows; the palette read
+					starting = Starting::started;
+					std::printf("Push 2 MIDI: surface link started\n");
+				}
+				if (!paletteWarned && link.paletteAlreadyDelugeColors()) {
+					paletteWarned = true;
+					std::printf("Push 2 palette already holds DeluQ's colors: an earlier run didn't stop cleanly; "
+					            "power-cycle the Push 2 for its stock colors\n");
+				}
 			}
 			link.pump();
 			displays.tick(nowSeconds());
 			std::this_thread::sleep_for(kPumpEvery);
 		}
 		if (midi) {
-			link.stop(); // the palette put back
+			io.hold(false); // a start cut short: what the link sent meanwhile goes first
+			link.stop();    // the palette put back, the Push 2 blanked
+			io.sendSysex(kLiveMode); // last: the Push 2 back to Live, as Ableton expects to find it
 			// What waits goes out before the port closes (the palette, 63 sets of 17 bytes), for up to a second.
 			for (int i = 0; i < 1000 && !io.flush(); i++) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));

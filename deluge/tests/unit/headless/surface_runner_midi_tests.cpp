@@ -146,16 +146,31 @@ Bytes entryReply(uint8_t entry) {
 	return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, entry, entry, 0, 0, 0, 0, 0, 0x7F, 0, 0xF7};
 }
 Bytes const kReapply{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x05, 0xF7};
+/// Push 2 doc, MIDI Mode: Set MIDI Mode (0A), 1 User, 0 Live. The reply is the same bytes: "MIDI mode set to User".
+Bytes const kUserMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+Bytes const kLiveMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+/// Push 2 doc, Device Inquiry: the identity request, and the doc's example reply (version 1.0, build 47).
+Bytes const kIdentityRequest{0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+Bytes const kIdentityReply{0xF0, 0x7E, 0x01, 0x06, 0x02, 0x00, 0x21, 0x1D, 0x67, 0x32, 0x02, 0x00,
+                           0x01, 0x00, 0x2F, 0x00, 0x73, 0x4D, 0x1F, 0x08, 0x00, 0x01, 0xF7};
+/// Answers as the Push 2 does: User mode once it is asked for, the identity once that is.
+void answerUserModeAndIdentity(FakePort& port) {
+	CHECK(written(port, kUserMode));
+	port.arrive(kUserMode);
+	CHECK(written(port, kIdentityRequest));
+	port.arrive(kIdentityReply);
+}
 } // namespace
 
-// The runner starts the link once the Push 2 is in User mode: the surface core reads palette entries 1 to 63 one at a
+// The runner starts the link once the Push 2 has answered User mode and the identity request: the surface core reads palette entries 1 to 63 one at a
 // time, each asked for once the last one's reply has been read from the port, then sets them and reapplies the
-// palette. At the stop it puts each entry back as read, then reapplies: the last bytes written.
+// palette. At the stop it puts each entry back as read, then reapplies, before it hands the Push 2 back to Live.
 TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	bootOnce();
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port);
 	bool asked = true;
 	for (uint8_t entry = 1; entry <= 63 && asked; entry++) {
 		asked = written(port, getEntry(entry));
@@ -172,9 +187,10 @@ TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	}
 	putBack.insert(putBack.end(), kReapply.begin(), kReapply.end());
 	Bytes const all = port.written();
-	CHECK(all.size() >= putBack.size());
-	CHECK(std::equal(putBack.begin(), putBack.end(), all.end() - putBack.size()));
-	CHECK_EQUAL(63, stats.sysexIn);
+	auto const at = std::search(all.begin(), all.end(), putBack.begin(), putBack.end());
+	CHECK(at != all.end());
+	CHECK(std::search(at, all.end(), kLiveMode.begin(), kLiveMode.end()) != all.end()); // Live mode after it
+	CHECK_EQUAL(65, stats.sysexIn); // the 63 entries, the User mode reply and the identity reply
 }
 
 // A port whose buffer stays full takes nothing (rawmidi's write gives -EAGAIN): the runner never waits for it while it
@@ -209,18 +225,62 @@ TEST(SurfaceRunnerMidi, APortThatTakesPartOfAMessageIsOfferedTheRest) {
 	CHECK(stats.sysexOut >= 1);
 }
 
-// Push 2 doc, Device Inquiry: the identity request, F0 7E 01 06 01 F7, goes right after User mode, so a run's log shows
-// the Push 2 answering over the port, before the link starts (the sidebar's colors, then the palette's first request).
-TEST(SurfaceRunnerMidi, AnIdentityRequestFollowsUserMode) {
+// Push 2 doc, General Command Format: "Before sending the next command the host should wait for the reply, if any is
+// expected, of the previous command. Otherwise, pending replies might be dropped." User mode has a reply, so the
+// identity request (F0 7E 01 06 01 F7) waits for it; the identity request has one too, so the link (the palette's
+// first request, Get entry 1) waits for that. Sent back to back, the Push 2 dropped replies (Dex 59jyduv9).
+TEST(SurfaceRunnerMidi, EachCommandWaitsForThePreviousOnesReply) {
 	bootOnce();
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	CHECK(written(port, kUserMode));
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // several pumps, no reply
+	bool const identityEarly = holds(port.written(), kIdentityRequest);
+	port.arrive(kUserMode);
+	bool const identity = written(port, kIdentityRequest);
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	bool const linkEarly = holds(port.written(), getEntry(1));
+	port.arrive(kIdentityReply);
+	bool const link = written(port, getEntry(1));
 	runner.stop();
-	Bytes const expected{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7, 0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
-	Bytes const written = port.written();
-	CHECK(written.size() >= expected.size());
-	CHECK(std::equal(expected.begin(), expected.end(), written.begin()));
+	CHECK_FALSE(identityEarly);
+	CHECK(identity);
+	CHECK_FALSE(linkEarly);
+	CHECK(link);
+}
+
+// A Push 2 that doesn't answer holds the start up for the reply timeout at most, each command: then the runner goes
+// on, the identity request and then the link.
+TEST(SurfaceRunnerMidi, AReplyThatNeverComesIsWaitedForOnlyTheTimeout) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.05;
+	runner.start(options);
+	bool const link = written(port, getEntry(1));
+	runner.stop();
+	CHECK(link);
+	CHECK(holds(port.written(), kIdentityRequest));
+}
+
+// Ticket 59jyduv9: at the stop the Push 2 is handed back to Live, Set MIDI Mode 0 (F0 00 21 1D 01 01 0A 00 F7), the
+// last message written, after the pads are blanked (note 36 black, 90 24 00, among them). So Ableton finds it as it
+// left it, with no power cycle.
+TEST(SurfaceRunnerMidi, AtTheStopThePadsAreBlankedThenThePush2GoesBackToLive) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port);
+	size_t const before = port.written().size();
+	runner.stop();
+	Bytes const all = port.written();
+	Bytes const atStop(all.begin() + before, all.end());
+	CHECK(atStop.size() >= kLiveMode.size());
+	CHECK(std::equal(kLiveMode.begin(), kLiveMode.end(), atStop.end() - kLiveMode.size()));
+	CHECK(holds(atStop, {0x90, 36, 0x00}));
 }
 
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the
@@ -246,6 +306,7 @@ TEST(SurfaceRunnerMidi, AnLedTheFirmwareLightsIsWrittenToThePort) {
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port); // what the link sends waits until the start's commands are answered
 	PIC::setLEDOn(8);
 	PIC::flush();
 	bool const lit = written(port, {0xB0, 0x31, 0x7F});
@@ -264,7 +325,9 @@ TEST(SurfaceRunnerMidi, AMessageAFullPortWontTakeGoesOutWholeOnceItTakesBytesAga
 	FakePort port;
 	port.takePerWrite(0);
 	surface::Runner runner;
-	runner.start(midiOnly(port));
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.01; // the full port can't take the start's commands, so no reply comes
+	runner.start(options);
 	PIC::setLEDOn(8);
 	PIC::flush();
 	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // several pumps with the port full
