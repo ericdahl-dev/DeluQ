@@ -114,4 +114,15 @@ ep check "$T/up"
 check check-header-field-missing-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: .*Why not host-side" "$T/out" &&
 	[ $(wc -l < "$T/out") = 1 ]'
 
+# check: works from a blobless, depth-1 fetch of upstream at UPSTREAM (as CI fetches it), reading only patched blobs.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+git -C "$T/up" config uploadpack.allowFilter true && git -C "$T/up" config uploadpack.allowAnySHA1InWant true
+rm -rf "$T/thin" && git init -q "$T/thin" && git -C "$T/thin" remote add origin "file://$T/up" &&
+	git -C "$T/thin" fetch -q --depth=1 --filter=blob:none origin "$OLD"
+ep check "$T/thin"
+check check-blobless-depth-1-clone '[ $rc = 0 ] && [ -f "$T/thin/.git/shallow" ] &&
+	git -C "$T/thin" rev-list --objects --missing=print "$OLD" | grep -qx "?$(git -C "$T/up" rev-parse "$OLD:lib/b.c")"'
+
 exit $failed
