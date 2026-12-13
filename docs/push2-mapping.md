@@ -20,10 +20,11 @@ From ADR 0004 ("A Deluge first, with improvements and adjustments that make sens
   buttons above the display (Eric, 2026-12-12).
 - **Deluge limits.** The Deluge's voice and CPU limits are on by default; a host setting lifts them, off by default
   (GLOSSARY.md, "Deluge limits").
-- The current code changes nothing in the firmware under `deluge/src`. The surface link plays the Deluge's PIC chip and
-  encoder pins, so every control below reaches the firmware as the same input a real Deluge front panel gives. Where
-  the host layer can't do a job, an engine change is now possible as a marked patch in the engine patch series
-  (`deluge/patches/`, ADR 0006); none of the mapping below uses one yet.
+- No engine patch changes the firmware's behavior yet: the series' only patch, 0001, adds a header defining
+  `DELUQ_PATCH_LEVEL`. The surface link plays the Deluge's PIC chip and encoder pins, so every control below reaches
+  the firmware as the same input a real Deluge front panel gives. Where the host layer can't do a job, an engine change
+  is now possible as a marked patch in the engine patch series (`deluge/patches/`, ADR 0006); none of the mapping below
+  uses one yet.
 
 ## Sources
 

@@ -92,7 +92,13 @@ with no pull request (below). If it has:
        `conflict: deluge/patches/NNNN-<name>.patch (not applied: <file> deleted upstream)` is printed;
      - already upstream (it reverses cleanly, also with its markers taken out, as upstream would merge a generic
        patch, or merges to no change):
-       `conflict: deluge/patches/NNNN-<name>.patch (already upstream: remove it from the series)` is printed.
+       `conflict: deluge/patches/NNNN-<name>.patch (already upstream: remove it from the series)` is printed;
+     - unresolved from the last sync (a conflict committed with its markers, the patch file never refreshed, so it no
+       longer applies to its own base): skipped, the tree left as upstream has it, and
+       `conflict: deluge/patches/NNNN-<name>.patch (unresolved from the last sync)` is printed;
+     - does not apply (a three-way apply failed without leaving a conflicted file, for example a deletion of a file
+       upstream changed): the tree stays as it was, and `conflict: deluge/patches/NNNN-<name>.patch (does not apply:
+       <git's reason>)` is printed.
 
      The sync never removes a patch from `series` or deletes a patch file: only a person does, by pull request.
    - `deluge/tests` takes upstream's own changes from the old SHA to the new one, file by file, three-way: base
@@ -146,8 +152,12 @@ master in and carries on from there. An engine patch conflict is resolved the sa
 be blobless; `check` works from a depth-1 fetch of `UPSTREAM`), and runs in the harness:
 
 - `check <clone>`: proves `deluge/src` and `deluge/lib` at HEAD are upstream at `UPSTREAM` plus the series, every hunk
-  marked with its own patch number and every header complete. It names each file that differs and each patch at
-  fault. Nothing is written.
+  marked with its own patch number and every header complete, and the series and `deluge/patches/` agree (names
+  `NNNN-short-name.patch`, each listed once, no number twice, no unlisted patch). It names each file that differs and
+  each patch at fault. Nothing is written to the harness (a blobless clone fetches the blobs it reads).
+
+Patches must be git-style diffs (`git diff`, or `new`): quilt's and `diff -u`'s own output has no `diff --git` lines,
+and `check` rejects it. Paths with whitespace are rejected too.
 - `apply <clone> [<base commit>]`: writes upstream's `src/` and `lib/` at `UPSTREAM` into the tree, then applies the
   series three-way. With a base (the sync passes the old `UPSTREAM`), the patch files' context is upstream at that
   commit, and a patch that applies cleanly is refreshed to `UPSTREAM`'s.
