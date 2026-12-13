@@ -186,6 +186,10 @@ check() {
 # index, writes each tree out; from a blobless clone it fetches the blobs in one batch.
 mirror() {
 	g=$(upgit rev-parse --absolute-git-dir)
+	# Both trees must exist before anything is removed.
+	for d in src lib; do
+		upgit rev-parse -q --verify "$at:$d" > /dev/null || { echo "upstream $at has no $d/ in the clone" >&2; exit 2; }
+	done
 	for d in src lib; do
 		rm -rf "deluge/$d" "$T/mirror"
 		mkdir -p "deluge/$d"

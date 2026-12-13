@@ -261,6 +261,15 @@ sync
 check sync-patch-fails-without-markers '[ $rc = 1 ] && grep -q "^conflict: deluge/patches/0001-drop-b.patch (does not apply: .\+)$" "$T/out" &&
 	! grep -q "already upstream" "$T/out"'
 
+# upstream-sync.sh: if apply fails outright (here upstream's new commit has no src/), the sync fails (exit > 1), says
+# why, and leaves UPSTREAM and deluge/src as they were.
+fresh
+git -C "$T/up" rm -q -r src
+up_commit
+sync
+check sync-apply-error-restores '[ $rc -gt 1 ] && grep -q "src" "$T/out" && [ "$(cat "$T/here/UPSTREAM")" = "$OLD" ] &&
+	[ -f "$T/here/deluge/src/a.cpp" ]'
+
 # upstream-sync.sh: a conflict left unresolved (committed with its markers, the patch file not refreshed) doesn't wedge
 # the next sync: the patch no longer applies to its own base, so it is named as unresolved, exit 1, and the sync goes on.
 fresh

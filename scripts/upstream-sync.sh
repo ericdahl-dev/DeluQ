@@ -42,7 +42,8 @@ trap 'rm -rf "$T"' EXIT
 echo "$NEW" > UPSTREAM
 prc=0
 sh "$EP" apply "$UP" "$OLD" > "$T/patches" || prc=$?
-[ $prc -le 1 ] || exit $prc
+# A failed apply: what it printed, and UPSTREAM back as it was.
+[ $prc -le 1 ] || { cat "$T/patches" >&2; echo "$OLD" > UPSTREAM; echo "engine-patches.sh apply failed (exit $prc)" >&2; exit $prc; }
 sed -n 's/^conflict: //p' "$T/patches" > "$T/conflicts"
 
 # blob <rev> <path>: the upstream blob at <rev>:<path>, or nothing if there is none.
