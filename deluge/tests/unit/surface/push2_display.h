@@ -4,6 +4,7 @@
 // display's endpoint. Nothing else is ever sent to the display interface: other headers and sizes are reserved and can
 // make the Push 2 unusable. Pure, no I/O: the USB writes are push2_usb.cpp's.
 #pragma once
+#include "display_out.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -34,20 +35,20 @@ public:
 	virtual bool write(std::span<uint8_t const> transfer) = 0;
 };
 
-/// Sends display frames to a sink, one whole frame at a time (displayTransfers()). Used from one thread, never the
+/// The display seam's Push 2 adapter (display_out.h). Sends display frames to a sink, one whole frame at a time (displayTransfers()). Used from one thread, never the
 /// firmware's real-time one: a write can take as long as the USB transfer.
-class DisplayWriter {
+class DisplayWriter : public DisplayOut {
 public:
 	/// repeatSeconds: how long after the last frame went it is sent again with no new one (kKeepAliveSeconds unless
 	/// a run asks for a steady refresh rate).
 	explicit DisplayWriter(DisplaySink& sink, double repeatSeconds = kKeepAliveSeconds);
 
 	/// A new frame (displayFrame()'s 160 lines, mask applied), at this time in seconds.
-	void show(std::span<uint8_t const> frame, double now);
+	void show(std::span<uint8_t const> frame, double now) override;
 
 	/// Called often (every few ms), at this time in seconds: sends the last frame again if none has gone for
 	/// repeatSeconds (kKeepAliveSeconds by default), or kRetrySeconds after a failed one, since the Push 2 turns its display black when no frame arrives within 2 seconds.
-	void tick(double now);
+	void tick(double now) override;
 
 	static constexpr double kKeepAliveSeconds = 1.0;
 	/// After a frame failed part way, how soon the last frame is tried again (or the repeat interval, if shorter).

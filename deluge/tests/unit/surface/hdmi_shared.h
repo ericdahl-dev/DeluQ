@@ -1,0 +1,75 @@
+// The HDMI mirror's shared memory: how the engine's process hands the kiosk (hdmi_kiosk.cpp, a process of its own under
+// X11) the Push 2 display frames and the engine's levels. The engine side is the display seam's second adapter
+// (MirrorPublisher, display_out.h), on the surface runner's thread; the kiosk only reads, but for its own counters. One
+// writer, a sequence lock: the sequence is odd while the engine writes, and a reader that sees it odd or changed reads
+// again. The engine never waits for the kiosk, and the kiosk never blocks the engine. Pure: the mapping is
+// hdmi_shm.cpp's.
+#pragma once
+#include "display_out.h"
+#include "hdmi_mirror.h"
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <vector>
+
+namespace surface::hdmi {
+
+/// The shared memory's layout. Both sides are the same armhf build, so the layout is the same on both.
+struct SharedMirror {
+	static constexpr uint32_t kMagic = 0x44514D31; ///< "DQM1"
+	uint32_t magic;                  ///< kMagic once the engine has set the memory up
+	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
+	int32_t enginePid;               ///< The engine's process, for its CPU (/proc/<pid>/stat)
+	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
+	                                 ///< every process on the board)
+	uint64_t frames;                 ///< Frames published
+	uint64_t underruns;              ///< The sound card's underruns
+	int32_t outputPeak;              ///< The loudest sample since the last publish, as a magnitude
+	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last frame (framePixels())
+	// The kiosk's own, written only by it, read by the engine's run for its report.
+	std::atomic<uint32_t> kioskDraws;            ///< Times the kiosk drew a new picture
+	std::atomic<uint32_t> kioskFpsHundredths;    ///< The kiosk's redraw rate lately, in hundredths of a frame a second
+};
+static_assert(std::atomic<uint32_t>::is_always_lock_free);
+
+/// The engine's levels, as the publisher asks for them each time it publishes.
+struct EngineLevels {
+	uint64_t underruns;
+	int32_t outputPeak; ///< The loudest sample since the last time asked
+};
+
+/// The display seam's HDMI adapter: puts each frame's pixels, and every kPublishSeconds the engine's levels and a
+/// heartbeat, in the shared memory. Never waits: the kiosk reads whenever it likes.
+class MirrorPublisher : public DisplayOut {
+public:
+	static constexpr double kPublishSeconds = 0.25;
+	MirrorPublisher(SharedMirror& shared, int32_t enginePid, std::function<EngineLevels()> levels);
+	void show(std::span<uint8_t const> frame, double now) override;
+	void tick(double now) override;
+
+private:
+	SharedMirror& shared_;
+	std::function<EngineLevels()> levels_;
+	bool published_ = false;
+	double publishedAt_ = 0;
+};
+
+/// What the kiosk reads.
+struct MirrorSnapshot {
+	int32_t enginePid = 0;
+	double heartbeat = 0;
+	uint64_t frames = 0;
+	uint64_t underruns = 0;
+	int32_t outputPeak = 0;
+	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame
+};
+
+/// Reads the shared memory whole: false if the engine hasn't set it up, or it was being written (try again).
+bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot);
+
+/// Whether the engine is publishing: it has, and its heartbeat is under kStaleSeconds old at now (CLOCK_MONOTONIC).
+constexpr double kStaleSeconds = 2.0;
+bool engineRunning(MirrorSnapshot const& snapshot, double now);
+
+} // namespace surface::hdmi
