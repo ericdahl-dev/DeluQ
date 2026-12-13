@@ -34,7 +34,7 @@ grep -q "^Exec=$T/home/deluq-kiosk/kiosk-session.sh$" "$T/$KIOSK" 2>/dev/null ||
 grep -q 'xset s off' "$T/$SESSION" 2>/dev/null && grep -q 'xset -dpms' "$T/$SESSION" 2>/dev/null ||
 	bad="$bad; session script doesn't turn blanking off"
 [ -x "$T/$SESSION" ] || bad="$bad; session script not executable"
-check install "$bad; deliberate red"
+check install "$bad"
 
 # Idempotent: a second install changes nothing.
 before=$(listing)
