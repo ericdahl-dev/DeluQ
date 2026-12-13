@@ -28,3 +28,17 @@ inline bool envFlag(char const* name) {
 	char const* value = std::getenv(name);
 	return value != nullptr && value[0] == '1' && value[1] == '\0';
 }
+
+// Whether the environment variable is set to 1, or not set to 0: unset or empty, otherwise.
+inline bool envFlagOr(char const* name, bool otherwise) {
+	char const* value = std::getenv(name);
+	if (value == nullptr || value[0] == '\0') {
+		return otherwise;
+	}
+	return envFlag(name);
+}
+
+// Whether the headless session publishes to the HDMI kiosk: unless HEADLESS_HDMI_MIRROR=0 (Eric, 2026-12-13, 1eik2uul).
+inline bool hdmiMirrorWanted() {
+	return envFlagOr("HEADLESS_HDMI_MIRROR", true);
+}

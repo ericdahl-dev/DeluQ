@@ -20,6 +20,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
+#include <string>
 #include <string_view>
 #include <atomic>
 #include <thread>
@@ -372,6 +373,51 @@ TEST(HeadlessCard, ReadsAFileFromTheCardFolder) {
 	STRCMP_EQUAL("The card folder, read through FatFs.\n", text);
 }
 
+// A flag with a default (envFlagOr): unset or empty, the default; 1 on, 0 off. The headless session publishes to the
+// HDMI kiosk unless HEADLESS_HDMI_MIRROR=0 (Eric, 2026-12-13: on by default, 1eik2uul).
+TEST_GROUP(HeadlessEnv){};
+
+namespace {
+// Runs check() with the variable set to value (unset if null), then puts back what was there.
+template <typename Check>
+void withEnv(char const* name, char const* value, Check check) {
+	char const* was = std::getenv(name);
+	std::string const saved = was != nullptr ? was : "";
+	if (value != nullptr) {
+		setenv(name, value, 1);
+	}
+	else {
+		unsetenv(name);
+	}
+	check();
+	if (was != nullptr) {
+		setenv(name, saved.c_str(), 1);
+	}
+	else {
+		unsetenv(name);
+	}
+}
+} // namespace
+
+TEST(HeadlessEnv, AFlagWithADefaultIsTheDefaultUnlessSetTo1Or0) {
+	withEnv("DELUQ_ENV_TEST_FLAG", nullptr, [] {
+		CHECK(envFlagOr("DELUQ_ENV_TEST_FLAG", true));
+		CHECK_FALSE(envFlagOr("DELUQ_ENV_TEST_FLAG", false));
+	});
+	withEnv("DELUQ_ENV_TEST_FLAG", "", [] {
+		CHECK(envFlagOr("DELUQ_ENV_TEST_FLAG", true));
+		CHECK_FALSE(envFlagOr("DELUQ_ENV_TEST_FLAG", false));
+	});
+	withEnv("DELUQ_ENV_TEST_FLAG", "0", [] { CHECK_FALSE(envFlagOr("DELUQ_ENV_TEST_FLAG", true)); });
+	withEnv("DELUQ_ENV_TEST_FLAG", "1", [] { CHECK(envFlagOr("DELUQ_ENV_TEST_FLAG", false)); });
+}
+
+TEST(HeadlessEnv, TheHeadlessSessionPublishesToTheHdmiKioskUnlessTurnedOff) {
+	withEnv("HEADLESS_HDMI_MIRROR", nullptr, [] { CHECK(hdmiMirrorWanted()); });
+	withEnv("HEADLESS_HDMI_MIRROR", "1", [] { CHECK(hdmiMirrorWanted()); });
+	withEnv("HEADLESS_HDMI_MIRROR", "0", [] { CHECK_FALSE(hdmiMirrorWanted()); });
+}
+
 // The card's song SONGS/HEADLESS.XML (made from the firmware's own blank song, saved) is at 100 BPM, with two clips.
 // The firmware loads it as it does a song chosen in its load-song UI, which, as on the Deluge, opens on the card's song
 // nearest the name asked for.
@@ -404,10 +450,11 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	// HEADLESS_PUSH2_DISPLAY=1: the Push 2's display shows the firmware's OLED meanwhile (surface_runner.h), from
 	// before the song loads, so the frames its loading draws reach it. HEADLESS_PUSH2_REFRESH_FPS sends the last frame
 	// again at that rate, to load the USB as a busy display would (default: once a second, to keep the image up).
-	// HEADLESS_HDMI_MIRROR=1: the same frames, and the card's levels, go to the HDMI kiosk's shared memory (hdmi_shm.h).
+	// The same frames, and the card's levels, go to the HDMI kiosk's shared memory (hdmi_shm.h), unless
+	// HEADLESS_HDMI_MIRROR=0.
 	surface::Runner surfaceRunner;
 	const bool withPush2 = envFlag("HEADLESS_PUSH2_DISPLAY");
-	const bool withMirror = envFlag("HEADLESS_HDMI_MIRROR");
+	const bool withMirror = hdmiMirrorWanted();
 	const bool withDisplay = withPush2 || withMirror;
 	if (withDisplay) {
 		const double refreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
