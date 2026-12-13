@@ -1,19 +1,24 @@
-// The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. For
-// now it drives the displays only (Dex tickets v67wq0xg, fz63lskj): each OLED frame the firmware queues goes through
-// the display seam (display_out.h) to the Push 2's display, where the last one is sent again before the display's
-// 2-second blackout, and to the HDMI mirror's shared memory (hdmi_shared.h), for the kiosk on the HDMI output. The Push 2's MIDI (pads, buttons, LEDs) is
-// Dex ticket quut810b: until then what the surface core sends the Push 2 over MIDI or sysex is dropped, and counted.
+// The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. Each
+// OLED frame the firmware queues goes through the display seam (display_out.h) to the Push 2's display, where the last
+// one is sent again before the display's 2-second blackout, and to the HDMI mirror's shared memory (hdmi_shared.h), for
+// the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex quut810b) the runner talks to the
+// Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode and asks its identity, then starts
+// the link (the palette read and the sidebar's colors); each pump reads every byte that has arrived (midi_in.h) and
+// plays it on the link, and what the link sends goes to the port through a bounded queue, whole messages in order,
+// never waiting: what a full port won't take now goes at the next pump. At the stop the link puts the palette back. With no port, what the link sends the Push 2
+// over MIDI or sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
 // The Push 2's display writer runs on a thread of its own (display_thread.h, Dex l1efivvt), started from this one and so
 // ordinary too: a frame's USB transfers (about 17 ms) never hold up the pump, which plays the Push 2's presses to the
 // firmware and drains what the firmware sends over the PIC link every 5 ms.
 // It never makes the firmware wait: the OLED frame comes through the serial ports module's latest-frame slot (ADR
-// 0001), and a frame the display can't take yet is replaced by the next. A Push 2 that isn't there costs one log line;
-// the firmware runs on with nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether
-// or not the Push 2 is there.
+// 0001), and a frame the display can't take yet is replaced by the next. A Push 2 that isn't there costs one log line
+// (display and MIDI each); the firmware runs on with nothing connected to the PIC link. With the HDMI mirror on, the
+// link is plugged in whether or not the Push 2 is there.
 #pragma once
 #include "hdmi_shared.h"
+#include "midi_port.h"
 #include "push2_display.h"
 #include <atomic>
 #include <functional>
@@ -39,6 +44,13 @@ public:
 		/// Opens the Push 2's display, on the runner's thread; null if it isn't there (none: the Push 2's own, over
 		/// libusb, Push2UsbDisplay::open()). The tests give a display of their own.
 		std::function<std::unique_ptr<DisplaySink>()> openPush2Display;
+		/// Whether to talk MIDI with the Push 2: its pads, buttons and encoders in, pad colors, LEDs and palette out.
+		bool push2Midi = false;
+		/// Whether to print each message from the Push 2, from the runner's thread.
+		bool logPush2Midi = false;
+		/// Opens the Push 2's MIDI port, on the runner's thread; null if it isn't there (none: the Push 2's User Port,
+		/// over ALSA rawmidi, openPush2UserPort()). The tests give a port of their own.
+		std::function<std::unique_ptr<MidiPort>()> openPush2Midi;
 	};
 
 	/// What the run did, when it stopped.
@@ -48,7 +60,15 @@ public:
 		uint64_t framesSent = 0;     ///< Frames that went to the display whole, repeats included
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
 		uint64_t framesReplaced = 0; ///< Firmware frames replaced by a newer one while the Push 2's display was busy
-		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped (quut810b)
+		bool midiFound = false;      ///< Whether the Push 2's MIDI port was open
+		uint64_t midiIn = 0;         ///< Channel messages from the Push 2
+		uint64_t sysexIn = 0;        ///< Sysex messages from the Push 2
+		uint64_t midiOut = 0;        ///< Channel messages sent to the Push 2 whole
+		uint64_t sysexOut = 0;       ///< Sysex messages sent to the Push 2 whole
+		uint64_t midiOutDropped = 0; ///< Messages for the Push 2 dropped: its queue was full (a port full for long)
+		uint64_t midiOutUnsent = 0;  ///< Messages for the Push 2 still queued at the stop, after a second's wait
+		uint64_t midiInDropped = 0;  ///< Sysex messages from the Push 2 dropped: too long, or cut off
+		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped
 		/// The longest time from one pump's start to the next's: how long a Push 2 press could wait, at worst, to be
@@ -64,11 +84,13 @@ public:
 	Runner(Runner const&) = delete;
 	Runner& operator=(Runner const&) = delete;
 
-	/// Starts the thread, which opens the Push 2's display and, if found, plugs the surface link into the PIC, and
-	/// returns once it has (or has given up), so an OLED frame the firmware queues after this reaches the display. Calling
+	/// Starts the thread, which opens the Push 2's display and MIDI port and, if either is found (or the mirror is on),
+	/// plugs the surface link into the PIC, starting it if the MIDI port is there, and returns once it has (or has given
+	/// up), so an OLED frame the firmware queues after this reaches the display. Calling
 	/// it again before stop() is a mistake: it stops the program.
 	void start(Options options);
-	/// Stops the thread and waits for it: the link is unplugged and the display released. Returns what it did.
+	/// Stops the thread and waits for it: the link is stopped (the palette put back) and unplugged, the display and the
+	/// MIDI port released. Returns what it did.
 	Stats stop();
 
 private:

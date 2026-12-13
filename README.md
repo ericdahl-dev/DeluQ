@@ -59,6 +59,11 @@ with a status line: the engine's and the board's CPU, underruns, output level, a
   light-locker and the Arduino App Lab window kept from starting. Idempotent; takes effect at the next boot.
 - `./hdmi-kiosk.sh remove` undoes all of it; `./hdmi-kiosk.sh status` shows it (`hdmi-kiosk-board.sh`; checked by
   `hdmi-kiosk-board-test.sh`).
+- With `HEADLESS_PUSH2_DISPLAY=1` (the engine service sets it) the Push 2 is the surface: its display shows the OLED,
+  and the engine talks MIDI with it on its User Port (pads, buttons and encoders in; pad colors, LEDs and the palette
+  out; GLOSSARY "Push MIDI port"). `HEADLESS_PUSH2_MIDI=0` turns the MIDI off; `HEADLESS_PUSH2_LOG=1` prints each
+  message from the Push 2 but channel pressure; `HEADLESS_TAIL=200` shows more of a `headless-run.sh` run's output
+  than its last 40 lines.
 - The engine publishes frames to the kiosk unless told not to: `./headless-run.sh -sg HeadlessPlayback` mirrors;
   `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
   takes the board's lock.
