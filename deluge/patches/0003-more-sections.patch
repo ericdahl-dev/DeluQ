@@ -1,29 +1,37 @@
 Subject: More sections: 64, with what is past 23 saved as deluqSection
 Purpose: raises kMaxNumSections from the Deluge's 24 to 64, so Session has 64 sections (scenes): eight pages of eight
   rows on the Push 2 instead of three (docs/push2-ux-spec.md section 2.5, decision D11). A song keeps a real Deluge's
-  fields for sections 0 to 23 and saves anything past 23 in deluqSection fields a Deluge skips: a clip's deluqSection
-  attribute (its section attribute keeps 23), a section macro's deluqSection attribute (its section keeps 23), and a
-  deluqSection element in the sections array for a section past 23 that holds a repeat count, a color or a MIDI
-  launch command (the standard section elements stay 24). The loader applies a clip's or a macro's deluqSection
-  whichever order the attributes come in, and still clamps the standard section field to 23 as upstream did, so a
-  real Deluge's song loads as before. Sections 24 to 63 take the palette's 24 colors again in turn. Two editing
-  behaviors change with the limit: cloning a clip moves it to the next section modulo 64
-  (session_view.cpp, "newClip->section + 1"), so a clone of a section-23 clip lands in 24, not 0; and the Session
-  grid scrolls through 64 rows (its scroll clamp, kMaxNumSections - kGridHeight).
+  fields for sections 0 to 23 and saves anything past 23 where a Deluge's loaders skip an unknown name (the clip
+  loader's and the song loader's unknown-name branches, and the sections array's): a clip's deluqSection attribute
+  (its section attribute keeps 23); a <deluqSection> element in the sections array for a section past 23 that holds
+  a repeat count, a color or a MIDI launch command (the standard section elements stay 24); a song-level
+  <deluqSessionMacros> list for a section macro past 23 (the macro's own section keeps 23: an unknown attribute on
+  <macro> would freeze a Deluge, whose macro read loop never skips one); and a song attribute deluqSongGridScrollY
+  for a grid scroll past a Deluge's furthest, 16 (songGridScrollY keeps 16). A deluqSection is used only if it is
+  24 to 63; otherwise the clamped standard value stands. The loader applies each in whichever order it comes. The
+  standard section is still clamped to 23 as upstream did, so a real Deluge's song loads as before. Sections 24 to
+  63 take the palette's 24 colors again in turn. Two editing behaviors change with the limit: cloning a clip moves it
+  to the next section modulo 64 (session_view.cpp, "newClip->section + 1"), so a clone of a section-23 clip lands in
+  24, not 0; and the Session grid scrolls through 64 rows (its scroll clamp, kMaxNumSections - kGridHeight).
 Why not host-side: kMaxNumSections is a constexpr that sizes Song::sections[] and bounds every section loop in the
   engine; the host cannot move it. The fields past 23 must be read and written by the song and clip loaders.
-Upstream: local-only (64 sections and the deluqSection fields are DeluQ's; a Deluge has 24 by design)
-Files: adds deluqSection: an attribute on a clip and on a section macro, and an element in the song's sections array,
-  only for a section past 23. On a real Deluge the clip and the macro load in section 23 and the extra sections'
-  repeat counts, colors and MIDI commands are skipped. A section 0-23 whose color was moved past 23 in DeluQ saves
-  that color index, which a Deluge ignores (it keeps the section's default color). A song that uses nothing past
-  section 23 saves exactly as before.
+Upstream: local-only (64 sections and the deluq fields are DeluQ's; a Deluge has 24 by design)
+Files: adds a clip's deluqSection attribute, <deluqSection> elements in the sections array, a <deluqSessionMacros>
+  list and a deluqSongGridScrollY attribute, each only for something past section 23. On a real Deluge the clip and
+  the macro load in section 23, the grid opens at its furthest scroll, and the extra sections' repeat counts, colors
+  and MIDI commands are skipped. A section 0-23 whose color was moved past 23 in DeluQ saves that color index, which
+  a Deluge ignores (it keeps the section's default color). A song that uses nothing past section 23 saves the same
+  bytes as before.
 Ticket: 31dv34nm
-Test: HeadlessTests, MoreSections (deluge/tests/unit/headless/more_sections_tests.cpp): a clip in section 40 is still
-  in 40 after a save and a load (fails at 23 without the patch); with every deluq field taken out, as a Deluge reads
-  it, the clip is in 23; deluqSection wins when it comes before section; a song using nothing past 23 saves no deluq
-  field and no section past 23; section 40's repeat count survives a save and a load, and a Deluge sees none; sections
-  24-63 take the palette's colors in turn; a macro for section 40 keeps it, and a Deluge reads one for 23
+Test: HeadlessTests, MoreSections (deluge/tests/unit/headless/more_sections_tests.cpp). "As a Deluge reads it" renames
+  every deluq name to an unknown one, so the loaders' own skip paths run. A clip in section 40 is still in 40 after a
+  save and a load (fails at 23 without the patch), and in 23 as a Deluge reads it; deluqSection wins when it comes
+  before section; a deluqSection that is not 24-63 leaves the standard section; a song using nothing past 23 saves no
+  deluq field and the same bytes as before the patch (card/SAVED/PRE0003.XML); section 40's repeat count survives,
+  and a Deluge sees none; a <deluqSection> element below 24 leaves that section alone; sections 24-63 take the
+  palette's colors in turn; a macro for section 40 keeps it, and a Deluge reads one for 23 and still reads the next
+  macro and later song fields (it froze, a segfault on a PC, with the field on <macro>); a grid scrolled to 40 keeps
+  it, and a Deluge reads 16
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
 index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f15ab82cf 100644
