@@ -104,4 +104,14 @@ ep check "$T/up"
 check check-unmarked-hunk-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: .*no marker" "$T/out" &&
 	[ $(grep -c "no marker" "$T/out") = 1 ]'
 
+# check: a header without one of the required fields (here "Why not host-side") fails, naming the patch and the field.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i '/^Why not host-side: /d' "$T/here/deluge/patches/0001-change-a.patch"
+here_commit
+ep check "$T/up"
+check check-header-field-missing-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: .*Why not host-side" "$T/out" &&
+	[ $(wc -l < "$T/out") = 1 ]'
+
 exit $failed

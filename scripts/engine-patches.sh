@@ -67,6 +67,19 @@ marked() {
 	END { done_hunk(); exit bad }' "$1"
 }
 
+# header <patch>: the patch's description, everything before its first diff.
+header() { sed '/^diff --git /,$d' "$1"; }
+
+# described <patch>: the header has every field ADR 0006 requires, each with a value. Names each one missing.
+FIELDS="Subject|Purpose|Why not host-side|Upstream|Files|Ticket|Test"
+described() {
+	header "$1" > "$T/header"
+	echo "$FIELDS" | tr '|' '\n' | while IFS= read -r f; do
+		grep -q "^$f: *[^ ]" "$T/header" || { echo "$1: header has no \"$f:\" line with a value"; echo x >> "$T/undescribed"; }
+	done
+	[ ! -e "$T/undescribed" ] || { rm -f "$T/undescribed"; return 1; }
+}
+
 check() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
@@ -80,7 +93,10 @@ check() {
 		sed 's/$/: differs from upstream plus the series/' "$T/differ"
 		bad=1
 	done
-	for p in $(patches); do marked "$P/$p" || bad=1; done
+	for p in $(patches); do
+		marked "$P/$p" || bad=1
+		described "$P/$p" || bad=1
+	done
 	exit $bad
 }
 
