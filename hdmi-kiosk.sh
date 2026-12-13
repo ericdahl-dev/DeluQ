@@ -1,5 +1,5 @@
 #!/bin/sh
-# The HDMI kiosk on the UNO Q (Dex ticket fz63lskj, ADR 0006): the Push 2 display's frames scaled up on the board's
+# The HDMI kiosk on the UNO Q (Dex ticket fz63lskj, ADR 0007): the Push 2 display's frames scaled up on the board's
 # HDMI output, with a status line, in a fullscreen X11 window under the board's lightdm, Xorg and Xfce desktop.
 #   ./hdmi-kiosk.sh install  cross-builds HdmiKiosk in the devvm (deluge-cross, build-cross-main, as headless-run.sh),
 #                            copies it and hdmi-kiosk-board.sh to the board's ~/deluq-kiosk, and runs

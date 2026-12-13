@@ -13,9 +13,10 @@ today it is upstream unmodified). The port is the host layer and tests around it
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
 - `cross/`: the Docker images builds run in: `Dockerfile.host` (deluge-host: x86-64 gcc with -m32, clang, 32-bit
-  ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler), `armhf.cmake`.
+  ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler, armhf ALSA and Xlib), `armhf.cmake`.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
-  `engine-run.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`).
+  `engine-run.sh`, `hdmi-kiosk.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`,
+  `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests).
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
@@ -31,6 +32,19 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
+
+## HDMI kiosk
+
+The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
+with a status line: the engine's and the board's CPU, underruns, output level, and the window's redraw rate.
+
+- `./hdmi-kiosk.sh install` cross-builds `HdmiKiosk`, copies it to the board's `~/deluq-kiosk` and sets the board up:
+  lightdm autologin with X's screen saver and DPMS off, the kiosk started with the Xfce session, light-locker and the
+  Arduino App Lab window kept from starting (`hdmi-kiosk-board.sh`; checked by `hdmi-kiosk-board-test.sh`). Idempotent;
+  takes effect at the next boot. `./hdmi-kiosk.sh remove` undoes it; `./hdmi-kiosk.sh status` shows it.
+- The engine publishes frames only when asked: `HEADLESS_HDMI_MIRROR=1 ./headless-run.sh -sg HeadlessPlayback`.
+  Otherwise the kiosk says ENGINE NOT RUNNING. It never takes the board's lock, so the suites run as before.
+- Escape or Q in the kiosk quits it, leaving the desktop. The board needs `libx11-6:armhf`.
 
 ## CI: pc-suites
 
