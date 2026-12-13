@@ -5,11 +5,11 @@ the optional HDMI screen show, and how each piece is built. For Dex ticket quut8
 the real Push 2"), under the Push 2 surface adapter (7t1js4ih). It replaces nothing in docs/push2-mapping.md, which
 stays the inventory of controls; this doc is the design built on it.
 
-Date: 2026-12-12. Status: draft for Eric's review. It follows Eric's decision of 2026-12-12, 21:07: "I am not trying
+Date: 2026-12-12. Status: accepted by Eric, 2026-12-12 (section 12). It follows Eric's decision of 2026-12-12, 21:07: "I am not trying
 to interface with a real Deluge. If we can be better, be better." That decision is recorded in ADR 0006
-(docs/adr/0006-engine-patch-layer.md), which lets DeluQ carry a marked series of engine patches. Section 12 lists
-where this spec changes Eric's earlier answers, section 13 asks what is still open, and section 15 lists follow-ups
-for the PM.
+(docs/adr/0006-engine-patch-layer.md), which lets DeluQ carry a marked series of engine patches. Section 12 records
+Eric's decisions: the changes to his earlier answers and his answers to the design questions. Section 14 lists
+follow-ups for the PM.
 
 ## Contents
 
@@ -24,10 +24,9 @@ for the PM.
 9. [LEDs and feedback](#9-leds-and-feedback)
 10. [HDMI views](#10-hdmi-views)
 11. [Walkthroughs with no HDMI](#11-walkthroughs-with-no-hdmi)
-12. [Changes to Eric's earlier answers](#12-changes-to-erics-earlier-answers)
-13. [Open questions for Eric](#13-open-questions-for-eric)
-14. [Implementation map](#14-implementation-map)
-15. [Follow-ups](#15-follow-ups)
+12. [Decisions (Eric 2026-12-12)](#12-decisions-eric-2026-12-12)
+13. [Implementation map](#13-implementation-map)
+14. [Follow-ups](#14-follow-ups)
 
 ## 1. Purpose, scope, inputs and principles
 
@@ -1133,11 +1132,16 @@ scene 1).
    stage 4 with the encoders as letters; or keep the suggested name.
 3. Press the **master button** to save. To save the clip's preset instead, press **[Synth]** or **[Kit]** first.
 
-## 12. Changes to Eric's earlier answers
+## 12. Decisions (Eric 2026-12-12)
 
-Each needs Eric's OK.
+Eric reviewed this spec on 2026-12-12 (22:30, through the PM). He accepted every change to his earlier answers
+(section 12.1) and the recommended answer to every design question (section 12.2). No questions remain open.
 
-| Q | Earlier answer | Proposal | Reason |
+### 12.1 Changes to Eric's earlier answers: all accepted
+
+The earlier answers are Q1-Q7 in docs/push2-mapping.md. Each row below now replaces the earlier answer.
+
+| Q | Earlier answer | Decision | Reason |
 |---|---|---|---|
 | Q1 | B: the 8 mod buttons on the lower row, CC 20-27, with the pair names on the display | No mod buttons on the Push from stage 2. The 8 encoders are a named parameter page in every view (Device banks, Mix properties, Clip page, step locks, Note page). The Deluge's gold-knob assignments survive as the [Knobs] bank. The lower row is the view's options and, in Session and Mix, track select. Stage 1 keeps the mod buttons on the upper row as a stopgap. | 8 parameters of the player's choice instead of 2 fixed pairs. |
 | Q2 | A: meters on the display beside the OLED image | Each encoder's header cell carries its value as text and a bar. Track level meters live in Session's track strip and in Mix. | The value sits over the knob that changes it. Per-track meters need the per-output meters patch. |
@@ -1145,75 +1149,34 @@ Each needs Eric's OK.
 | Q4 | B: Up and Down are one Y detent a press | Kept: one row a press. | |
 | Q5 | A: encoder pushes on separate buttons | The gold-knob pushes are no longer needed: their functions (filter type, ping-pong, stutter) are named controls in banks, and stutter is Repeat held. The X push stays on Select, the Y push on [Y knob] in clip views, the select push on the Master button, the tempo push inside the Quantize gesture. | Named controls replace hidden push functions. |
 | Q6 | B: track encoders 3-6 and swing as copies of the gold knobs | Each track encoder has its own parameter. The swing encoder is swing. | Copies add nothing. |
-| Q7 | A: the switch that lifts the Deluge limits is a host setting only | A runtime engine setting, through the "limits as settings" patch (patch, M): the culling limit and voice starts per render become variables, set from Setup. Default: the Deluge's values until a board run measures the UNO Q's headroom (ADR 0006, open question 1). Per-sound voice counts (`Sound::maxVoiceCount`) stay in each sound. Sections rise to 64 with the "more sections" patch. | A `constexpr` cannot be moved from the host; ADR 0006 allows the patch, and it is generic enough to go upstream. |
+| Q7 | A: the switch that lifts the Deluge limits is a host setting only | A runtime engine setting, through the "limits as settings" patch (patch, M): the culling limit and voice starts per render become variables, set from Setup. Default: the Deluge's values until a board run measures the UNO Q's headroom (decision D2 below). Per-sound voice counts (`Sound::maxVoiceCount`) stay in each sound. Sections rise to 64 with the "more sections" patch. | A `constexpr` cannot be moved from the host; ADR 0006 allows the patch, and it is generic enough to go upstream. |
 | Sidebar (ADR 0004) | Audition column on the scene buttons, mute column on the upper row | Session (grid, the Push default): scene buttons launch sections; per-track state on the lower row. Arranger and clip views: audition on the scene buttons, the mute column while Mute is held. Note view with Repeat on: repeat rates. | Matches the Push's own Session and Note modes. ADR 0004's sidebar text needs an amendment (section 15). |
 | Step locks (new) | The Deluge writes per-step parameter locks when a gold knob turns with steps held | Kept and widened: with steps held, all 8 encoders write step locks on the current bank ([Locks], the default); [Note] edits the held notes instead. | Nothing a Deluge player relies on is lost, and 8 parameters can be locked instead of 2. |
 | Metronome button (new) | The current code puts TEMPO_ENC on Metronome | Metronome toggles the metronome (Shift + TAP_TEMPO); TEMPO_ENC moves into the Quantize gesture. | The label then does what it says. |
 
-## 13. Open questions for Eric
+### 12.2 Design questions: all answered with the recommended option
 
-Recommended option first.
+| # | Question | Decision | Reason |
+|---|---|---|---|
+| D1 | Session layout on the Push | The Deluge's grid layout by default, tracks as columns and sections as rows. Layout switches to rows, and the choice is saved in the song's own layout setting. | It is the Push's own Session model, and the lower row lines up with the tracks. |
+| D2 | Default Deluge limits once the limits patch exists | The Deluge's values, until a board run measures the UNO Q's headroom; then decide. | Underruns are worse than culling, and ADR 0006 recommends the same. |
+| D3 | Encoders in clip and Note views | The current sound's banks, the same as Device, with [Clip] for the Clip page. | Sound shaping while playing is the common case, and one model holds everywhere. |
+| D4 | Encoders while steps are held | Step locks on the current bank by default ([Locks]); [Note] for note properties second. | It is what both a Deluge and a Push do with a held step. |
+| D5 | Settings before native settings exist (stages 2-3) | Touch the encoder and press the Master button to open the setting in the Deluge menu view. | One entry point that takes no soft key away from any view. |
+| D6 | Mute and Stop Clip | Mute toggles clip status instantly; Stop Clip is the same toggle, quantized to the launch boundary. | Both use the engine's own clip status, so saved songs mean the same. |
+| D7 | Mix volume and pan per clip | Keep the Deluge's behavior (a track's volume and pan live in each clip's parameters) and show it: the Mix header marks such a value "this clip". | No song changes meaning. |
+| D8 | Velocity | Push velocity on, with a curve in Setup; "Fixed" brings back the Deluge's behavior. | It is the Push's main advantage. |
+| D9 | Pad pressure | Polyphonic pressure on in Note view (the Push's aftertouch-mode sysex sets it). | Sounds that patch pressure come alive; sounds that do not are unaffected. |
+| D10 | The OLED image | Shown only when a firmware UI has no native page, plus a debug toggle in Setup. | Every function stays reachable without taking space in normal play. |
+| D11 | Section limit | Raised to 64 through the "more sections" patch, with `deluqSection` for clips past 23. | 8 rows a page makes 24 only three pages, and a real Deluge still loads the song. |
+| D12 | A sound's own encoder pages saved in its file | Yes, in stage 5, after the default banks have been played. | The default banks show first which controls players miss. |
 
-1. **Session layout on the Push.**
-   - A (recommended): the Deluge's grid layout by default, tracks as columns and sections as rows; Layout switches to
-     rows (and writes the song's layout). Reason: it is the Push's own Session model, and the lower row lines up with
-     the tracks.
-   - B: the song's own setting (rows or grid), as on a Deluge.
-2. **Default Deluge limits once the patch exists.**
-   - A (recommended): keep the Deluge's values until a board run measures headroom, then decide. Reason: underruns are
-     worse than culling, and ADR 0006 recommends the same.
-   - B: double them from the start.
-   - C: no culling limit; culling only when the CPU is short.
-3. **Encoders in clip and Note views.**
-   - A (recommended): the current sound's banks, the same as Device, with [Clip] for the Clip page. Reason: sound
-     shaping while playing is the common case, and one model everywhere.
-   - B: the Clip page by default.
-   - C: the [Knobs] bank (the Deluge's gold-knob pairs) by default.
-4. **Encoders while steps are held.**
-   - A (recommended): step locks on the current bank by default, [Note] for note properties. Reason: it is what both a
-     Deluge and a Push do with a held step.
-   - B: the Note page by default, [Locks] for locks.
-5. **Settings before native settings exist (stages 2-3).**
-   - A (recommended): touch the encoder and press the Master button to open the setting in the Deluge menu view.
-     Reason: one entry point that does not take a soft key away from any view.
-   - B: Shift + touch opens it.
-   - C: no per-setting fallback; Shift + Device opens the whole Deluge sound editor.
-6. **Mute and Stop Clip.**
-   - A (recommended): Mute is instant clip-status toggling; Stop Clip is the same toggle quantized to the launch
-     boundary. Reason: both use the engine's own clip status, so the Deluge and saved songs agree.
-   - B: an output-level mute that keeps clips running silently (an engine patch, M). Reason for B: unmuting brings the
-     track back mid-phrase, as in Live.
-7. **Mix volume and pan per clip.** On a Deluge, a track's volume and pan live in each clip's parameters, so a Mix
-   change is lost when another clip on that track launches.
-   - A (recommended): keep the Deluge's behavior and show it: the Mix header marks a value as "this clip". Reason: no
-     song changes meaning.
-   - B: a Mix change writes to every clip of the track (host, M). Reason for B: it behaves like a mixer, but it
-     overwrites per-clip values.
-   - C: a track-level gain stage in the engine (patch, M).
-8. **Velocity default.**
-   - A (recommended): Push velocity on, with a curve in Setup. Reason: it is the Push's main advantage, and "Fixed"
-     brings back the Deluge's behavior.
-   - B: fixed velocity by default, Push velocity opt-in.
-9. **Pad pressure.**
-   - A (recommended): polyphonic pressure on in Note view. Reason: sounds that patch pressure come alive; sounds that
-     do not are unaffected.
-   - B: off by default.
-   - C: channel pressure only (the Push's default mode).
-10. **The OLED image.**
-    - A (recommended): only when a firmware UI has no native page, plus a debug toggle. Reason: it keeps every
-      function reachable without taking space in normal play.
-    - B: always visible at 1x in a corner.
-11. **Section limit.**
-    - A (recommended): raise to 64 with `deluqSection` for clips past 23. Reason: 8 rows a page makes 24 only three
-      pages, and a real Deluge still loads the song.
-    - B: keep 24.
-12. **A sound's own encoder pages saved in its file.**
-    - A (recommended): yes, in stage 5, after the default banks have been played. Reason: the default banks first show
-      which controls players miss.
-    - B: in stage 2, with the default banks.
-    - C: never; fixed host banks only, no file field.
+### 12.3 HDMI
 
-## 14. Implementation map
+Eric's stance stands (2026-12-12, 20:59): the HDMI screen is an optional extra view, never required. The Push 2 and
+its own display do most things alone, and HDMI views follow and expand the Push's state (section 10).
+
+## 13. Implementation map
 
 "Engine hook" is what is read, called, patched, or which Deluge input is sent.
 
@@ -1287,7 +1250,7 @@ plug in as a new output type in the engine (an engine patch adding the instrumen
 Their sound editing needs no new surface code: the Device banks are filled from the snapshot's parameter list, so a
 new engine that lists its parameters with names gets banks, encoder pages, HDMI device pages and a sound's own pages.
 
-## 15. Follow-ups
+## 14. Follow-ups
 
 For the PM. This spec edits no other file.
 
@@ -1298,14 +1261,12 @@ For the PM. This spec edits no other file.
   spec moves per-track state to the lower row in Session and the mute column to Mute held elsewhere, section 12), and
   its Deluge-first reading of the panel (this spec is Push-native over Deluge parity, while the file and sound rules
   stand).
-- **docs/push2-mapping.md**: its "not changed" and "read only" lines, and Q1-Q7 as amended in section 12, once Eric
-  agrees.
+- **docs/push2-mapping.md**: its "not changed" and "read only" lines, and Q1-Q7 as amended in section 12.1.
 - **GLOSSARY.md**: "surface API", "engine-state snapshot", "command path", "card routine", "model stack", "bank",
   "step lock", "OLED dock", "Deluge menu view".
 - **New tickets**: the parameter-edit seam and one per other engine patch in section 2.5 (under 9mn33zse's
   mechanism), one for the settings path risk, one for note repeat, and one for native name entry (all as in section
-  14).
+  13).
 - **Mockups**: all 19 files listed in section 4.4 exist under `docs/ux/`. Four show extra states of a view
   (`display-session-mute.svg`, `display-clip-kit-affect.svg`, `display-device-touch.svg`, `display-browse-dock.svg`);
-  two are views of their own (`display-note-edit.svg`, `display-deluge-menu.svg`). Several need updates to match this
-  revision.
+  two are views of their own (`display-note-edit.svg`, `display-deluge-menu.svg`). All match this spec.
