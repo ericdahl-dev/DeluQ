@@ -1,7 +1,11 @@
 #!/bin/sh
-# Checks pc-suites.sh's compiler cache wiring with stand-ins for cmake, ninja and ccache on PATH (nothing is built):
-# with CCACHE_DIR set, CMake gets ccache as its C and C++ compiler launcher, the counters are zeroed first, and the
-# summary gets a hit-rate line; with it unset, none of that. Needs only sh.
+# Checks pc-suites.sh with stand-ins for cmake, ninja, ccache, mkfs.fat and mcopy on PATH (nothing is built; the ninja
+# stand-in writes stand-in suites that log how they were run):
+# - the compiler cache: with CCACHE_DIR set, CMake gets ccache as its C and C++ compiler launcher, the counters are
+#   zeroed first, and the summary gets a hit-rate line; with it unset, none of that.
+# - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file and -O2 (as suites-run.sh builds for
+#   the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
+#   RUN=0 nothing runs. Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
 PC=$PWD/pc-suites.sh
@@ -9,9 +13,21 @@ failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
-# Stand-ins: cmake and ccache log their arguments; ninja builds nothing; ccache --print-stats prints 3 hits of 4.
+# Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4; mkfs.fat and mcopy do nothing.
 printf '#!/bin/sh\necho "$*" >> "%s/cmake.args"\n' "$T" > "$T/bin/cmake"
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/ninja"
+# ninja -C <build> ...: writes each suite as a stand-in that logs its name, RENDER_VOICES and arguments, and passes.
+cat > "$T/bin/ninja" << EOF
+#!/bin/sh
+for e in unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instruments/InstrumentTests \\
+	unit/render_spike/RenderSpike unit/headless/HeadlessTests; do
+	mkdir -p "\$2/\${e%/*}"
+	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES \$*" >> "%s/runs"\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" \\
+		> "\$2/\$e"
+	chmod +x "\$2/\$e"
+done
+EOF
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/mkfs.fat"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/mcopy"
 cat > "$T/bin/ccache" << EOF
 #!/bin/sh
 echo "\$*" >> "$T/ccache.args"
@@ -21,7 +37,7 @@ EOF
 chmod +x "$T/bin/"*
 
 # pc <case>: runs pc-suites.sh with the stand-ins, in a fresh build folder ($T/<case>); the summary in $T/<case>/summary.md.
-pc() { rm -f "$T/cmake.args" "$T/ccache.args"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
+pc() { rm -f "$T/cmake.args" "$T/ccache.args" "$T/runs"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
 
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
@@ -40,5 +56,29 @@ check cache-c-launcher 'grep -q -- "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "$T/cmak
 check cache-cxx-launcher 'grep -q -- "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache" "$T/cmake.args"'
 check cache-zeroed-first '[ "$(head -1 "$T/ccache.args")" = -z ]'
 check cache-hit-rate-in-summary 'grep -q "^- ccache: 3 of 4 compiles from the cache (75%)" "$T/cached/summary.md"'
+
+unset CCACHE_DIR
+pc pc
+check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
+check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests " ]'
+
+TOOLCHAIN=/src/cross/armhf.cmake pc armhf
+check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
+check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
+check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
+check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
+check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
+check armhf-runs-all-five '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests " ]'
+
+TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
+check build-only-runs-nothing '[ ! -e "$T/runs" ]'
+check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 5 ]'
+check build-only-passes 'TOOLCHAIN=/src/cross/armhf.cmake RUN=0 BUILD="$T/again" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+
+# The build folder's default, from the repository's root: run on a copy of the script so nothing lands in the checkout.
+mkdir -p "$T/repo/scripts" && cp "$PC" "$T/repo/scripts/"
+(unset BUILD; cd "$T" && TOOLCHAIN=x RUN=0 PATH="$T/bin:$PATH" sh repo/scripts/pc-suites.sh > /dev/null 2>&1)
+check armhf-default-build-folder '[ -f "$T/repo/deluge/build-armhf/summary.md" ]'
 
 exit $failed
