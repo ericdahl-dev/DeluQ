@@ -169,7 +169,7 @@ apply_series() {
 			sed -n 's/^U //p' "$T/3way" > "$T/conflicted"
 			[ -s "$T/conflicted" ] || { cat "$T/3way" >&2; exit 2; }
 			sed "s/\$/ (patch $n)/; s/^/conflict: /" "$T/conflicted"
-			git add -- $(cat "$T/conflicted")
+			while IFS= read -r f; do git add -- "$f"; done < "$T/conflicted"
 			cat "$T/conflicted" >> "$T/dirty"
 			bad=1
 		fi
