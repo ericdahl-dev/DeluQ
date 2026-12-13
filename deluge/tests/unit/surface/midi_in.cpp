@@ -8,6 +8,9 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 			continue; // System real time: between any two bytes, part of no message
 		}
 		if (byte == 0xF0) {
+			if (inSysex_) {
+				sysexDropped_++; // Cut off by the next one before its F7
+			}
 			sysex_.assign(1, byte);
 			inSysex_ = true;
 			sysexTooLong_ = false;

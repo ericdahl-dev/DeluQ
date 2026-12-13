@@ -89,6 +89,13 @@ export HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1 HEADLESS_TAIL=200
 expect headless-push2-midi-off-log-on "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1' \
 	'tail -200;'
 unset HEADLESS_PUSH2_MIDI HEADLESS_PUSH2_LOG HEADLESS_TAIL
+# HEADLESS_TAIL goes into the board's command line: anything but a number stops the script before it sends anything.
+rm -f "$T/board.log"
+if HEADLESS_TAIL='40; touch /tmp/x' PATH=$T/bin:$PATH sh headless-run.sh -sg HeadlessPlayback > "$T/out.txt" 2>&1; then
+	echo "FAIL headless-tail-not-a-number: exited 0"; failed=1
+elif [ -s "$T/board.log" ]; then echo "FAIL headless-tail-not-a-number: sent to the board"; failed=1
+elif ! grep -q 'HEADLESS_TAIL' "$T/out.txt"; then echo "FAIL headless-tail-not-a-number: no message naming HEADLESS_TAIL"; failed=1
+else echo "PASS headless-tail-not-a-number"; fi
 
 # hdmi-kiosk.sh desktop and kiosk-only (1eik2uul): one command each, on the board, applied at once (lightdm restarts).
 # kiosk-only copies the engine (HeadlessTests and the card image) with the kiosk.

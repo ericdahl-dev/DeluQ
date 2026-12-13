@@ -501,7 +501,7 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
 		       "firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, %llu PIC bytes "
 		       "lost\npush 2 midi: %s; in %llu messages, %llu sysex (%llu sysex dropped); out %llu messages, %llu sysex, "
-		       "%llu write failures\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
+		       "%llu dropped (queue full), %llu unsent at the stop\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
 		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
 		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
 		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.framesReplaced,
@@ -509,7 +509,7 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		       !withMidi ? "off" : shown.midiFound ? "User Port open" : "NOT found", (unsigned long long)shown.midiIn,
 		       (unsigned long long)shown.sysexIn, (unsigned long long)shown.midiInDropped,
 		       (unsigned long long)shown.midiOut, (unsigned long long)shown.sysexOut,
-		       (unsigned long long)shown.midiWriteFailures,
+		       (unsigned long long)shown.midiOutDropped, (unsigned long long)shown.midiOutUnsent,
 		       (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
 		       shown.worstPumpGapSeconds * 1e3);
 	}

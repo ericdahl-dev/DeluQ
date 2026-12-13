@@ -179,7 +179,7 @@ real one opened by name, `openPush2UserPort()`, `push2_rawmidi.h`), non-blocking
 Push 2 in User mode (Push 2 doc, Set MIDI Mode), so its pads, buttons and encoders come out on this port only. What
 arrives is parsed by the **MIDI in parser** (`surface::MidiInParser`, `midi_in.h`): raw bytes, split anywhere, into
 three-byte messages and whole sysex messages. Env: `HEADLESS_PUSH2_MIDI=0` turns it off, `HEADLESS_PUSH2_LOG=1` prints
-each message from the Push 2.
+each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order.
 _Avoid_: MIDI thread (it has none: the runner's thread reads it), Live Port (the Push 2's other port, unused).
 
 **Half-grid paging**

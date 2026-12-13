@@ -21,6 +21,8 @@ public:
 
 class MidiInParser {
 public:
+	MidiInParser() { sysex_.reserve(kMaxSysex); }
+
 	/// The longest sysex message kept, F0 and F7 included; a longer one is dropped whole. The Push 2's longest reply
 	/// is the identity reply, 23 bytes (Push 2 doc, Device Inquiry).
 	static constexpr size_t kMaxSysex = 256;

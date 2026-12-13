@@ -4,8 +4,8 @@
 // the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex quut810b) the runner talks to the
 // Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode and asks its identity, then starts
 // the link (the palette read and the sidebar's colors); each pump reads every byte that has arrived (midi_in.h) and
-// plays it on the link, and what the link sends goes to the port, never waiting: a message the port won't take is
-// counted as a write failure. At the stop the link puts the palette back. With no port, what the link sends the Push 2
+// plays it on the link, and what the link sends goes to the port through a bounded queue, whole messages in order,
+// never waiting: what a full port won't take now goes at the next pump. At the stop the link puts the palette back. With no port, what the link sends the Push 2
 // over MIDI or sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
@@ -65,7 +65,8 @@ public:
 		uint64_t sysexIn = 0;        ///< Sysex messages from the Push 2
 		uint64_t midiOut = 0;        ///< Channel messages sent to the Push 2 whole
 		uint64_t sysexOut = 0;       ///< Sysex messages sent to the Push 2 whole
-		uint64_t midiWriteFailures = 0; ///< Messages for the Push 2 its port didn't take whole
+		uint64_t midiOutDropped = 0; ///< Messages for the Push 2 dropped: its queue was full (a port full for long)
+		uint64_t midiOutUnsent = 0;  ///< Messages for the Push 2 still queued at the stop, after a second's wait
 		uint64_t midiInDropped = 0;  ///< Sysex messages from the Push 2 dropped: too long, or cut off
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them

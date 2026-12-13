@@ -87,20 +87,6 @@ surface::Runner::Options midiOnly(FakePort& port) {
 
 TEST_GROUP(SurfaceRunnerMidi){};
 
-// Push 2 doc, MIDI Mode: Set MIDI Mode is command 0A, mode 1 User (F0 00 21 1D 01 01 0A 01 F7). In User mode the Push 2
-// sends its pads, buttons and encoders on the User Port only; the runner sends it before anything else.
-TEST(SurfaceRunnerMidi, TheFirstBytesWrittenPutThePush2InUserMode) {
-	bootOnce();
-	FakePort port;
-	surface::Runner runner;
-	runner.start(midiOnly(port));
-	runner.stop();
-	Bytes const written = port.written();
-	Bytes const userMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
-	CHECK(written.size() >= userMode.size());
-	CHECK(std::equal(userMode.begin(), userMode.end(), written.begin()));
-}
-
 namespace {
 /// Runs the firmware's buttons-and-pads task until shift is down as wanted, for at most a second: whether it got there.
 bool shiftBecomes(bool pressed) {
@@ -191,9 +177,9 @@ TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	CHECK_EQUAL(63, stats.sysexIn);
 }
 
-// A port whose buffer is full takes nothing (rawmidi's write gives -EAGAIN): the runner never waits for it. Each message
-// it couldn't send is counted, none as sent.
-TEST(SurfaceRunnerMidi, MessagesAPortWithAFullBufferWontTakeAreCountedAsFailures) {
+// A port whose buffer stays full takes nothing (rawmidi's write gives -EAGAIN): the runner never waits for it while it
+// runs, and at the stop waits a second at most. What never went out is counted unsent, none as sent.
+TEST(SurfaceRunnerMidi, MessagesAPortThatStaysFullNeverTakesAreCountedUnsentAtTheStop) {
 	bootOnce();
 	FakePort port;
 	port.takePerWrite(0);
@@ -201,7 +187,7 @@ TEST(SurfaceRunnerMidi, MessagesAPortWithAFullBufferWontTakeAreCountedAsFailures
 	runner.start(midiOnly(port));
 	auto const stats = runner.stop();
 	CHECK(port.written().empty());
-	CHECK(stats.midiWriteFailures >= 1);
+	CHECK(stats.midiOutUnsent >= 1);
 	CHECK_EQUAL(0, stats.sysexOut);
 	CHECK_EQUAL(0, stats.midiOut);
 }
@@ -219,7 +205,7 @@ TEST(SurfaceRunnerMidi, APortThatTakesPartOfAMessageIsOfferedTheRest) {
 	Bytes const written = port.written();
 	CHECK(written.size() >= userMode.size());
 	CHECK(std::equal(userMode.begin(), userMode.end(), written.begin()));
-	CHECK_EQUAL(0, stats.midiWriteFailures);
+	CHECK_EQUAL(0, stats.midiOutUnsent);
 	CHECK(stats.sysexOut >= 1);
 }
 
@@ -267,5 +253,25 @@ TEST(SurfaceRunnerMidi, AnLedTheFirmwareLightsIsWrittenToThePort) {
 	CHECK(lit);
 	CHECK(stats.midiOut >= 1);
 	PIC::setLEDOff(8); // as the tests after this expect it
+	PIC::flush();
+}
+
+// A port whose buffer is full for a while (rawmidi's write gives -EAGAIN) holds the runner's messages back, not loses
+// them: once it takes bytes again, an LED the firmware lit meanwhile still reaches the Push 2, whole (B0 31 7F, as in
+// AnLedTheFirmwareLightsIsWrittenToThePort).
+TEST(SurfaceRunnerMidi, AMessageAFullPortWontTakeGoesOutWholeOnceItTakesBytesAgain) {
+	bootOnce();
+	FakePort port;
+	port.takePerWrite(0);
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	PIC::setLEDOn(8);
+	PIC::flush();
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // several pumps with the port full
+	port.takePerWrite(SIZE_MAX);
+	bool const lit = written(port, {0xB0, 0x31, 0x7F});
+	runner.stop();
+	CHECK(lit);
+	PIC::setLEDOff(8);
 	PIC::flush();
 }

@@ -10,10 +10,12 @@
 #   HEADLESS_HDMI_MIRROR (default 1: the same frames and the card's levels go to the HDMI kiosk, hdmi-kiosk.sh; 0: off;
 #   natively only)
 #   HEADLESS_PUSH2_MIDI (default 1: with HEADLESS_PUSH2_DISPLAY=1 the Push 2 is the surface over its User Port too, pads,
-#   buttons and encoders in, pad colors and LEDs out; 0: display only), HEADLESS_PUSH2_LOG (1: print each message from
-#   the Push 2), HEADLESS_TAIL (lines of the run's output shown, default 40)
+#   buttons and encoders in, pad colors and LEDs out; 0: display only), HEADLESS_PUSH2_LOG (1: print each message
+#   from the Push 2 but channel pressure), HEADLESS_TAIL (lines of the run's output shown, default 40)
 set -e
 cd "$(dirname "$0")"
+# HEADLESS_TAIL goes into the board's command line: a number only.
+case "${HEADLESS_TAIL:-40}" in '' | *[!0-9]*) echo "HEADLESS_TAIL must be a number of lines, not '$HEADLESS_TAIL'" >&2; exit 2 ;; esac
 . ./board-pause.sh
 ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
 cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::'

@@ -106,3 +106,14 @@ TEST(MidiIn, DataWithNoStatusSystemCommonAndAStrayEndOfSysexAreSkipped) {
 	CHECK((out.messages == Messages{{0x90, 55, 100}}));
 	CHECK(out.sysexes.empty());
 }
+
+// An F0 while a sysex message is open starts a new one: the open one, cut off with no F7, is dropped and counted, and
+// the new one comes out whole.
+TEST(MidiIn, AnF0InsideASysexMessageCutsItOffAndStartsANewOne) {
+	MidiInParser parser;
+	Recorded out;
+	Bytes const read{0xF0, 0x00, 0x21, 0xF0, 0x7E, 0x01, 0xF7};
+	parser.feed(read, out);
+	CHECK((out.sysexes == std::vector<Bytes>{{0xF0, 0x7E, 0x01, 0xF7}}));
+	CHECK_EQUAL(1u, parser.sysexDropped());
+}

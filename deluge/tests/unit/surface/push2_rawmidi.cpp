@@ -13,16 +13,22 @@ class AlsaRawMidiPort : public MidiPort {
 public:
 	AlsaRawMidiPort(snd_rawmidi_t* in, snd_rawmidi_t* out) : in_(in), out_(out) {}
 	~AlsaRawMidiPort() override {
-		// What is still in the output buffer (the palette put back at a stop, say) goes before the port closes.
-		snd_rawmidi_nonblock(out_, 0);
-		snd_rawmidi_drain(out_);
+		// What is still in the output buffer (the palette put back at a stop, say) goes before the port closes, unless
+		// writing has failed: a port that is gone would hold the drain up for seconds.
+		if (!writeFailed_) {
+			snd_rawmidi_nonblock(out_, 0);
+			snd_rawmidi_drain(out_);
+		}
 		snd_rawmidi_close(in_);
 		snd_rawmidi_close(out_);
 	}
 	size_t read(std::span<uint8_t> into) override {
+		if (readFailed_) {
+			return 0;
+		}
 		ssize_t const n = snd_rawmidi_read(in_, into.data(), into.size());
 		if (n < 0) {
-			if (n != -EAGAIN && !readFailed_) {
+			if (n != -EAGAIN) {
 				readFailed_ = true;
 				std::fprintf(stderr, "Push 2 MIDI: reading failed (%s); nothing more is read this run\n", snd_strerror(int(n)));
 			}
@@ -32,13 +38,23 @@ public:
 	}
 	size_t write(std::span<uint8_t const> bytes) override {
 		ssize_t const n = snd_rawmidi_write(out_, bytes.data(), bytes.size());
-		return n < 0 ? 0 : size_t(n); // -EAGAIN: the buffer is full
+		if (n < 0) {
+			if (n != -EAGAIN && !writeFailed_) { // -EAGAIN: the buffer is full, try again later
+				writeFailed_ = true;
+				std::fprintf(stderr, "Push 2 MIDI: writing failed (%s); what the surface sends waits, and is dropped at the "
+				                     "stop\n",
+				             snd_strerror(int(n)));
+			}
+			return 0;
+		}
+		return size_t(n);
 	}
 
 private:
 	snd_rawmidi_t* in_;
 	snd_rawmidi_t* out_;
 	bool readFailed_ = false;
+	bool writeFailed_ = false;
 };
 
 /// The "hw:card,device,subdevice" of the first rawmidi subdevice whose name holds kUserPortName, or "".
