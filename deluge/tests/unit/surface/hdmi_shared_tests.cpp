@@ -36,13 +36,14 @@ TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 }
 
 // Ticks publish the engine's levels and a heartbeat at most every 0.25 s: the levels are asked for only then, so each
-// peak covers the time since the last publish. The first tick publishes at once.
+// peak, and the audio routine's load, covers the time since the last publish. The first tick publishes at once, with no
+// load yet (there's no earlier publish to measure from).
 TEST(HdmiSharedMirror, TicksPublishLevelsAndAHeartbeatEveryQuarterSecond) {
 	auto memory = zeroedMemory();
 	int asked = 0;
 	hdmi::MirrorPublisher publisher(*memory, 1, [&] {
 		asked++;
-		return hdmi::EngineLevels{.underruns = uint64_t(asked), .outputPeak = 1000 * asked};
+		return hdmi::EngineLevels{.underruns = uint64_t(asked), .outputPeak = 1000 * asked, .audioSeconds = 0.0125 * asked};
 	});
 
 	publisher.tick(10.0);
@@ -58,9 +59,11 @@ TEST(HdmiSharedMirror, TicksPublishLevelsAndAHeartbeatEveryQuarterSecond) {
 	DOUBLES_EQUAL(10.0, first.heartbeat, 1e-9);
 	CHECK_EQUAL(1, first.underruns);
 	CHECK_EQUAL(1000, first.outputPeak);
+	DOUBLES_EQUAL(0, first.audioLoad, 1e-9);
 	DOUBLES_EQUAL(10.25, second.heartbeat, 1e-9);
 	CHECK_EQUAL(2, second.underruns);
 	CHECK_EQUAL(2000, second.outputPeak);
+	DOUBLES_EQUAL(5, second.audioLoad, 1e-9); // 12.5 ms in the audio routine over the 0.25 s since the first publish
 }
 
 // Memory no engine has set up (a new, zeroed file) reads as nothing; so does memory caught mid-write (an odd sequence).

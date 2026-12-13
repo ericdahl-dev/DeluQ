@@ -32,6 +32,7 @@ struct SharedMirror {
 	uint64_t frames;                 ///< Frames published
 	uint64_t underruns;              ///< The sound card's underruns
 	int32_t outputPeak;              ///< The loudest sample since the last publish, as a magnitude
+	double audioLoad;                ///< The audio routine's share of real time since the last publish, percent
 	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last frame (framePixels())
 	// The kiosk's own, written only by it, read by the engine's run for its report.
 	std::atomic<uint32_t> kioskDraws;            ///< Times the kiosk drew a new picture
@@ -43,6 +44,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free);
 struct EngineLevels {
 	uint64_t underruns;
 	int32_t outputPeak; ///< The loudest sample since the last time asked
+	double audioSeconds; ///< Time spent in the audio routine so far, seconds (only ever grows)
 };
 
 /// The display seam's HDMI adapter: puts each frame's pixels, and every kPublishSeconds the engine's levels and a
@@ -59,6 +61,7 @@ private:
 	std::function<EngineLevels()> levels_;
 	bool published_ = false;
 	double publishedAt_ = 0;
+	double audioSecondsAt_ = 0; ///< levels_().audioSeconds at the last publish
 };
 
 /// What the kiosk reads.
@@ -68,6 +71,7 @@ struct MirrorSnapshot {
 	uint64_t frames = 0;
 	uint64_t underruns = 0;
 	int32_t outputPeak = 0;
+	double audioLoad = 0;
 	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame read with Pixels::copy
 };
 

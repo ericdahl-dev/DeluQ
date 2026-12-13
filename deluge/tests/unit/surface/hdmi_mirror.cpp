@@ -136,8 +136,8 @@ std::string statusLine(Readings const& readings) {
 	if (readings.outputPeak > 0) {
 		std::snprintf(out, sizeof out, "%.1f DBFS", 20 * std::log10(readings.outputPeak / 2147483647.0));
 	}
-	std::snprintf(line, sizeof line, "ENGINE CPU %.0f%%  BOARD CPU %.0f%%  UNDERRUNS %llu  OUT %s  HDMI %.1f FPS",
-	              readings.engineCpu, readings.boardCpu, (unsigned long long)readings.underruns, out, readings.fps);
+	std::snprintf(line, sizeof line, "AUDIO LOAD %.0f%%  BOARD CPU %.0f%%  UNDERRUNS %llu  OUT %s  HDMI %.1f FPS",
+	              readings.audioLoad, readings.boardCpu, (unsigned long long)readings.underruns, out, readings.fps);
 	return line;
 }
 

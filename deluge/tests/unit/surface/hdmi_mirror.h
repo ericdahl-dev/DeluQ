@@ -48,7 +48,7 @@ void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t>
 /// What the status line says.
 struct Readings {
 	bool engineRunning;     ///< Whether an engine is publishing frames (its heartbeat is fresh)
-	double engineCpu;       ///< The engine process's CPU, percent of one core (as top shows it)
+	double audioLoad;       ///< The audio routine's share of real time, percent: the engine's headroom figure
 	double boardCpu;        ///< The whole board's CPU, percent of all its cores
 	uint64_t underruns;     ///< Times the sound card ran dry since the engine started playing
 	int32_t outputPeak;     ///< The loudest sample lately, as a magnitude (full scale 2^31 - 1); 0 for silence

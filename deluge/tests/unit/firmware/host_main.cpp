@@ -26,6 +26,7 @@
 #include "util/functions.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -46,6 +47,7 @@ extern bool picSaysOLEDPresent;
 namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
+std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
 double monotonicSeconds() {
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -75,6 +77,7 @@ void timedAudioRoutineTask() {
 	timing.calls++;
 	timing.seconds += took;
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
+	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 }
 } // namespace
 
@@ -184,5 +187,8 @@ AudioRoutineTiming audioRoutineTiming() {
 }
 void resetAudioRoutineTiming() {
 	timing = {};
+}
+double audioRoutineSeconds() {
+	return double(routineNanoseconds.load(std::memory_order_relaxed)) * 1e-9;
 }
 } // namespace host_main

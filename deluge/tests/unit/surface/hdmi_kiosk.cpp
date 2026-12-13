@@ -1,7 +1,7 @@
 // The HDMI kiosk: a fullscreen X11 window on the UNO Q's HDMI output (DP-1) showing the Push 2 display frames the
-// engine publishes (hdmi_shm.h), scaled up, with a status line under them: the engine's and the board's CPU, the sound
-// card's underruns and output level, and this window's redraw rate. A process of its own, started by the desktop
-// session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or the board lock, so the
+// engine publishes (hdmi_shm.h), scaled up, with a status line under them: the audio routine's load, the board's CPU,
+// the sound card's underruns and output level, and this window's redraw rate. A process of its own, started by the
+// desktop session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or the board lock, so the
 // suites run as before while it shows "ENGINE NOT RUNNING". Escape or Q quits it, leaving the desktop.
 //
 // Thin, checked on the board: what it draws is hdmi_mirror.h's (pure, tested in SurfaceTests). It redraws only what
@@ -45,10 +45,10 @@ std::string readFile(std::string const& path) {
 constexpr uint32_t kTextColor = 0xC8C8C8;
 constexpr uint32_t kBorderColor = 0x303030;
 
-// The board's and the engine's CPU, from /proc, over the time since the last update.
+// The board's CPU, from /proc/stat, over the time since the last update.
 class CpuMeter {
 public:
-	void update(double now, int32_t enginePid) {
+	void update() {
 		auto const board = hdmi::boardCpuTimes(readFile("/proc/stat"));
 		if (board && lastBoard_ && board->total > lastBoard_->total) {
 			// idle and iowait can step back a little (proc(5)): keep the figure within 0-100.
@@ -56,27 +56,12 @@ public:
 			boardPercent_ = std::clamp(100.0 * busy / double(board->total - lastBoard_->total), 0.0, 100.0);
 		}
 		lastBoard_ = board;
-		std::optional<uint64_t> engine;
-		if (enginePid > 0) {
-			engine = hdmi::processCpuTicks(readFile("/proc/" + std::to_string(enginePid) + "/stat"));
-		}
-		if (engine && lastEngine_ && enginePid == lastPid_ && now > lastAt_) {
-			enginePercent_ = 100.0 * double(*engine - *lastEngine_) / double(sysconf(_SC_CLK_TCK)) / (now - lastAt_);
-		}
-		lastEngine_ = engine;
-		lastPid_ = enginePid;
-		lastAt_ = now;
 	}
 	double board() const { return boardPercent_; }
-	double engine() const { return enginePercent_; }
 
 private:
 	std::optional<hdmi::CpuTimes> lastBoard_;
-	std::optional<uint64_t> lastEngine_;
-	int32_t lastPid_ = 0;
-	double lastAt_ = 0;
 	double boardPercent_ = 0;
-	double enginePercent_ = 0;
 };
 
 // An invisible cursor, so the pointer doesn't sit on the picture.
@@ -224,10 +209,10 @@ int main() {
 		bool const running = haveSnapshot && hdmi::engineRunning(snapshot, now);
 		if (now - lastCpu >= 0.5) {
 			lastCpu = now;
-			cpu.update(now, running ? snapshot.enginePid : 0);
+			cpu.update();
 		}
 		hdmi::Readings const readings{.engineRunning = running,
-		                          .engineCpu = cpu.engine(),
+		                          .audioLoad = running ? snapshot.audioLoad : 0,
 		                          .boardCpu = cpu.board(),
 		                          .underruns = running ? snapshot.underruns : 0,
 		                          .outputPeak = running ? snapshot.outputPeak : 0,
