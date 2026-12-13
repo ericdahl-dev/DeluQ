@@ -1,0 +1,59 @@
+#!/bin/sh
+# Checks engine-patches.sh (ADR 0006) against throwaway git repos in a temporary folder: a fake upstream (src/, lib/,
+# tests/) and a fake harness (UPSTREAM, deluge/src, deluge/lib, deluge/tests, deluge/patches) made from it, with this
+# repo's engine-patches.sh and upstream-sync.sh. Needs only git and sh.
+# Usage: scripts/engine-patches-test.sh
+cd "$(dirname "$0")" || exit 1
+S=$PWD
+failed=0
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+# Out of this checkout: git here may not be usable (a worktree's .git, in a container, points outside it).
+cd "$T" || exit 1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+export GIT_CONFIG_NOSYSTEM=1 HOME=$T
+
+# put <file> <text>: writes the file, making its folder.
+put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1"; }
+
+# fresh: a new fake upstream ($T/up, one commit, its SHA in $OLD) and a harness made from it ($T/here), at $OLD, with
+# an empty series.
+fresh() {
+	rm -rf "$T/up" "$T/here"
+	git init -q -b main "$T/up"
+	mkdir -p "$T/up/src" && seq 1 20 > "$T/up/src/a.cpp"
+	put "$T/up/src/sub/s.h" "s"
+	put "$T/up/lib/b.c" "b"
+	put "$T/up/tests/c.cpp" "c"
+	git -C "$T/up" add -A && git -C "$T/up" commit -qm old
+	OLD=$(git -C "$T/up" rev-parse HEAD)
+	git init -q -b master "$T/here"
+	mkdir -p "$T/here/deluge/patches" "$T/here/scripts"
+	for d in src lib tests; do cp -R "$T/up/$d" "$T/here/deluge/$d"; done
+	: > "$T/here/deluge/patches/series"
+	cp "$S/engine-patches.sh" "$S/upstream-sync.sh" "$T/here/scripts/"
+	echo "$OLD" > "$T/here/UPSTREAM"
+	here_commit
+}
+
+# up_commit: commits the fake upstream's working tree; its SHA in $NEW.
+up_commit() { git -C "$T/up" add -A && git -C "$T/up" commit -qm new && NEW=$(git -C "$T/up" rev-parse HEAD); }
+
+# here_commit: commits the harness's working tree.
+here_commit() { git -C "$T/here" add -A && git -C "$T/here" commit -qm local; }
+
+# ep <args...>: runs engine-patches.sh in the harness; its output in $T/out, status in $rc.
+ep() { (cd "$T/here" && sh scripts/engine-patches.sh "$@") > "$T/out" 2>&1; rc=$?; }
+
+# check <case> <condition...>: PASS if the condition (a shell command) holds.
+check() {
+	c=$1; shift
+	if eval "$*"; then echo "PASS $c"; else echo "FAIL $c: $* (exit $rc; $(tr '\n' ' ' < "$T/out"))"; failed=1; fi
+}
+
+# check: deluge/src and deluge/lib are upstream at UPSTREAM exactly and the series is empty: it passes.
+fresh
+ep check "$T/up"
+check check-empty-series-passes '[ $rc = 0 ]'
+
+exit $failed
