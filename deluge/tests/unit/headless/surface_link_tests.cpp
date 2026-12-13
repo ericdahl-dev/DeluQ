@@ -12,6 +12,7 @@ extern "C" {
 }
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "hid/encoders.h"
 #include "gui/views/instrument_clip_view.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/melodic_instrument.h"
@@ -135,6 +136,25 @@ TEST(SurfaceLink, APush2ButtonPressReachesTheFirmwaresButtonsAndPadsTask) {
 	readButtonsAndPadsOnce();
 	readButtonsAndPadsOnce();
 	CHECK_FALSE(Buttons::isButtonPressed(SHIFT));
+}
+
+// A Push 2 encoder turn played through the link reaches the firmware's encoders: Push 2 doc, MIDI Implementation
+// Chart, CC 14 is the tempo encoder, one step a detent (surface_mapping.cpp), so two steps clockwise are two detents of
+// the Deluge's tempo encoder once the firmware has polled its pins (hid/encoders.cpp poll_encoder_pins(), one pin
+// change a poll, four a detent). What an earlier test left is taken first.
+TEST(SurfaceLink, APush2EncoderTurnThroughTheLinkReachesTheFirmware) {
+	namespace encoders = deluge::hid::encoders;
+	bootOnce();
+	RecordedPush push;
+	surface::Link link(push);
+	encoders::tempo.take();
+	link.fromPush({0xB0, 14, 1});
+	link.fromPush({0xB0, 14, 1});
+	link.pump();
+	for (int i = 0; i < 64; i++) {
+		encoders::poll_encoder_pins();
+	}
+	LONGS_EQUAL(2, encoders::tempo.take());
 }
 
 // The firmware lights shift's LED: SET_LED_ON (188) + LED index 8 (pic.h; x 8 + 9 * y 0). Push 2 doc: shift (CC 49)

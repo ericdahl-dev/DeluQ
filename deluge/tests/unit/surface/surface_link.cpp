@@ -1,4 +1,5 @@
 #include "surface_link.h"
+#include "host_encoder_pins.h"
 #include <array>
 
 namespace surface {
@@ -45,6 +46,7 @@ uint64_t Link::picBytesLost() const {
 
 void Link::route(Output const& out) {
 	toFirmware_.insert(toFirmware_.end(), out.toFirmware.begin(), out.toFirmware.end());
+	host_encoder_pins::turn(out);
 	for (auto const& message : out.toPush) {
 		push_.send(message);
 	}
