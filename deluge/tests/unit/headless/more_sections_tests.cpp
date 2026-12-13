@@ -58,22 +58,11 @@ void writeCardFile(char const* path, std::string const& text) {
 	CHECK_EQUAL(text.size(), written);
 }
 
-// The text with every attribute or element named deluq... taken out: the file as a real Deluge reads it, since its
-// loaders skip names they don't know. Handles the forms the serializer writes: an attribute (name="value") and an
-// empty element (<name ... />).
-std::string withoutDeluqFields(std::string text) {
-	for (size_t at = text.find("deluq"); at != std::string::npos; at = text.find("deluq", at)) {
-		if (at > 0 && text[at - 1] == '<') {
-			size_t const end = text.find("/>", at);
-			CHECK(end != std::string::npos);
-			text.erase(at - 1, end + 2 - (at - 1));
-			at -= 1;
-		}
-		else {
-			size_t const end = text.find('"', text.find('"', at) + 1);
-			CHECK(end != std::string::npos);
-			text.erase(at, end + 1 - at);
-		}
+// The file as a real Deluge reads it: every deluq name becomes zqulx, a name no loader knows, so the loader takes
+// upstream's own path for an unknown name, as a Deluge does with deluqSection.
+std::string asADelugeReadsIt(std::string text) {
+	for (size_t at = text.find("deluq"); at != std::string::npos; at = text.find("deluq", at + 5)) {
+		text.replace(at, 5, "zqulx");
 	}
 	return text;
 }
@@ -92,7 +81,7 @@ TEST(MoreSections, AClipInSection40IsStillInSection40AfterASaveAndALoad) {
 }
 
 // A real Deluge has 24 sections and skips deluqSection, so it opens the clip in its last section, 23.
-TEST(MoreSections, AClipInSection40IsInSection23ForALoaderThatSkipsDeluqFields) {
+TEST(MoreSections, AClipInSection40IsInSection23AsADelugeReadsIt) {
 	if (!cardIn()) {
 		return;
 	}
@@ -100,7 +89,7 @@ TEST(MoreSections, AClipInSection40IsInSection23ForALoaderThatSkipsDeluqFields) 
 	loadHeadlessSong();
 	sessionClip(0)->section = 40;
 	saveSongTo("SONGS/SECTIONS.XML");
-	writeCardFile("SONGS/DELUGE.XML", withoutDeluqFields(readCardFile("SONGS/SECTIONS.XML")));
+	writeCardFile("SONGS/DELUGE.XML", asADelugeReadsIt(readCardFile("SONGS/SECTIONS.XML")));
 	loadSongFrom("SONGS/DELUGE.XML");
 	CHECK_EQUAL(23, sessionClip(0)->section);
 }
@@ -114,7 +103,11 @@ TEST(MoreSections, DeluqSectionWinsWhenItComesBeforeTheStandardSection) {
 	loadHeadlessSong();
 	sessionClip(0)->section = 40;
 	saveSongTo("SONGS/SECTIONS.XML");
-	std::string text = withoutDeluqFields(readCardFile("SONGS/SECTIONS.XML"));
+	std::string text = readCardFile("SONGS/SECTIONS.XML");
+	std::string const deluqSection = "deluqSection=\"40\"";
+	size_t const deluq = text.find(deluqSection);
+	CHECK(deluq != std::string::npos);
+	text.erase(deluq, deluqSection.size());
 	size_t const at = text.find("\tsection=\"23\"");
 	CHECK(at != std::string::npos);
 	text.insert(at + 1, "deluqSection=\"40\" ");
@@ -148,7 +141,7 @@ TEST(MoreSections, ASectionPast23KeepsItsRepeatsThroughASaveAndALoadAndADelugeSe
 	sessionClip(0)->section = 40;
 	currentSong->sections[40].num_repetitions = 3;
 	saveSongTo("SONGS/SECTIONS.XML");
-	writeCardFile("SONGS/DELUGE.XML", withoutDeluqFields(readCardFile("SONGS/SECTIONS.XML")));
+	writeCardFile("SONGS/DELUGE.XML", asADelugeReadsIt(readCardFile("SONGS/SECTIONS.XML")));
 	loadSongFrom("SONGS/SECTIONS.XML");
 	CHECK_EQUAL(3, currentSong->sections[40].num_repetitions);
 	loadSongFrom("SONGS/DELUGE.XML");
@@ -167,8 +160,8 @@ TEST(MoreSections, SectionsPast23TakeThePalettesColorsAgainInTurn) {
 	}
 }
 
-// A session macro that launches section 40 keeps it through a save and a load. A real Deluge, skipping deluqSection,
-// reads a macro for its last section, 23, never one past its 24 sections.
+// A session macro that launches section 40 keeps it through a save and a load. A real Deluge reads a macro for its last
+// section, 23, never one past its 24 sections, and skipping the DeluQ field costs it nothing it reads after.
 TEST(MoreSections, AMacroForSection40KeepsItAndADelugeReadsOneForSection23) {
 	if (!cardIn()) {
 		return;
@@ -177,12 +170,19 @@ TEST(MoreSections, AMacroForSection40KeepsItAndADelugeReadsOneForSection23) {
 	loadHeadlessSong();
 	currentSong->sessionMacros[0].kind = SECTION;
 	currentSong->sessionMacros[0].section = 40;
+	currentSong->sessionMacros[1].kind = SECTION;
+	currentSong->sessionMacros[1].section = 5;
+	currentSong->disabledPresetScales.set(2);
 	saveSongTo("SONGS/SECTIONS.XML");
-	writeCardFile("SONGS/DELUGE.XML", withoutDeluqFields(readCardFile("SONGS/SECTIONS.XML")));
+	writeCardFile("SONGS/DELUGE.XML", asADelugeReadsIt(readCardFile("SONGS/SECTIONS.XML")));
 	loadSongFrom("SONGS/SECTIONS.XML");
 	CHECK_EQUAL(SECTION, currentSong->sessionMacros[0].kind);
 	CHECK_EQUAL(40, currentSong->sessionMacros[0].section);
 	loadSongFrom("SONGS/DELUGE.XML");
 	CHECK_EQUAL(SECTION, currentSong->sessionMacros[0].kind);
 	CHECK_EQUAL(23, currentSong->sessionMacros[0].section);
+	// What the loader reads after the macro still arrives: the next macro, and a later song field
+	CHECK_EQUAL(SECTION, currentSong->sessionMacros[1].kind);
+	CHECK_EQUAL(5, currentSong->sessionMacros[1].section);
+	CHECK(currentSong->disabledPresetScales.test(2));
 }

@@ -1442,12 +1442,8 @@ weAreInArrangementEditorOrInClipInstance:
 			}
 			case SECTION:
 				writer.writeAttribute("kind", "section");
-				// DeluQ patch 0003 begin: past a real Deluge's 23, section keeps 23 and deluqSection has the section
+				// DeluQ patch 0003: past a real Deluge's 23, section keeps 23 (deluqSessionMacros, below, has the section)
 				writer.writeAttribute("section", std::min<int32_t>(m.section, kDelugeNumSections - 1));
-				if (m.section >= kDelugeNumSections) {
-					writer.writeAttribute("deluqSection", m.section);
-				}
-				// DeluQ patch 0003 end
 				break;
 			case NO_MACRO:
 				break;
@@ -1458,6 +1454,26 @@ weAreInArrangementEditorOrInClipInstance:
 		}
 		writer.writeArrayEnding("sessionMacros");
 	}
+
+	// DeluQ patch 0003 begin: each section macro past a real Deluge's 23, by its index. A song-level element, which a
+	// Deluge's song loader skips (an unknown attribute on <macro> would not be: its read loop never skips one)
+	bool anyMacroPast23 = false;
+	for (auto const& m : sessionMacros) {
+		anyMacroPast23 = anyMacroPast23 || (m.kind == SECTION && m.section >= kDelugeNumSections);
+	}
+	if (anyMacroPast23) {
+		writer.writeArrayStart("deluqSessionMacros");
+		for (int32_t y = 0; y < kDisplayHeight; y++) {
+			if (sessionMacros[y].kind == SECTION && sessionMacros[y].section >= kDelugeNumSections) {
+				writer.writeOpeningTagBeginning("macro", true);
+				writer.writeAttribute("index", y, false);
+				writer.writeAttribute("section", sessionMacros[y].section, false);
+				writer.closeTag(true);
+			}
+		}
+		writer.writeArrayEnding("deluqSessionMacros");
+	}
+	// DeluQ patch 0003 end
 
 	// Scale stuff
 	writer.writeOpeningTag("scales");
@@ -1486,6 +1502,8 @@ Error Song::readFromFile(Deserializer& reader) {
 	for (int32_t y = 0; y < 8; y++) {
 		sessionMacros[y].kind = NO_MACRO;
 	}
+	// DeluQ patch 0003: each section macro's section past 23, from deluqSessionMacros (0: none)
+	std::array<uint8_t, 8> deluqMacroSections{};
 
 	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
 
@@ -1908,7 +1926,6 @@ unknownTag:
 						}
 						auto& m = sessionMacros[y];
 						reader.match('{'); // enter value object
-						bool sectionFromDeluqSection = false; // DeluQ patch 0003: see deluqSection below
 						while (*(tagName = reader.readNextTagOrAttributeName())) {
 							if (!strcmp(tagName, "kind")) {
 								const char* kind = reader.readTagOrAttributeValue();
@@ -1940,19 +1957,8 @@ unknownTag:
 								m.output = thisOutput;
 							}
 							else if (!strcmp(tagName, "section")) {
-								// DeluQ patch 0003: deluqSection wins whichever comes first
-								uint8_t const standardSection = reader.readTagOrAttributeValueInt();
-								if (!sectionFromDeluqSection) {
-									m.section = standardSection;
-								}
+								m.section = reader.readTagOrAttributeValueInt();
 							}
-							// DeluQ patch 0003 begin: a section past a real Deluge's 23
-							else if (!strcmp(tagName, "deluqSection")) {
-								m.section = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0,
-								                                kMaxNumSections - 1);
-								sectionFromDeluqSection = true;
-							}
-							// DeluQ patch 0003 end
 						}
 
 						if ((m.kind == CLIP_LAUNCH && m.clip == nullptr)
@@ -1969,6 +1975,39 @@ unknownTag:
 				reader.match(']'); // end array
 				reader.exitTag("sessionMacros");
 			}
+
+			// DeluQ patch 0003 begin: section macros past a real Deluge's 23, applied once the whole song is read
+			else if (!strcmp(tagName, "deluqSessionMacros")) {
+				reader.match('[');
+				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
+					if (!strcmp(tagName, "macro")) {
+						int32_t index = -1;
+						int32_t section = -1;
+						reader.match('{');
+						while (*(tagName = reader.readNextTagOrAttributeName())) {
+							if (!strcmp(tagName, "index")) {
+								index = reader.readTagOrAttributeValueInt();
+							}
+							else if (!strcmp(tagName, "section")) {
+								section = reader.readTagOrAttributeValueInt();
+							}
+							reader.exitTag(tagName);
+						}
+						if (index >= 0 && index < kDisplayHeight && section >= kDelugeNumSections
+						    && section < kMaxNumSections) {
+							deluqMacroSections[index] = section;
+						}
+						reader.match('}');
+						reader.exitTag("macro", true);
+					}
+					else {
+						reader.exitTag(tagName);
+					}
+				}
+				reader.match(']');
+				reader.exitTag("deluqSessionMacros");
+			}
+			// DeluQ patch 0003 end
 
 			else if (!strcmp(tagName, "scales")) {
 				reader.match('{');
@@ -2194,6 +2233,14 @@ loadOutput:
 			}
 		}
 	}
+
+	// DeluQ patch 0003 begin: a section macro past 23 (deluqSessionMacros), whichever order the two lists came in
+	for (int32_t y = 0; y < 8; y++) {
+		if (deluqMacroSections[y] != 0 && sessionMacros[y].kind == SECTION) {
+			sessionMacros[y].section = deluqMacroSections[y];
+		}
+	}
+	// DeluQ patch 0003 end
 
 	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
 		// Basically, like all other "sync" type parameters, the file value and internal value are different for
