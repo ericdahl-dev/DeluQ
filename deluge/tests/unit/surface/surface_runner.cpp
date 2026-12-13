@@ -1,10 +1,13 @@
 #include "surface_runner.h"
+#include "display_out.h"
+#include "hdmi_shm.h"
 #include "push2_display.h"
 #include "push2_usb.h"
 #include "surface_link.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
@@ -16,21 +19,22 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The Push 2 as the surface link sees it, display only: frames go to the writer, MIDI and sysex are dropped.
+// The Push 2 as the surface link sees it, displays only: frames go through the display seam, MIDI and sysex are
+// dropped.
 class DisplayOnlyIo : public Push2Io {
 public:
-	explicit DisplayOnlyIo(DisplayWriter& writer) : writer_(writer) {}
+	explicit DisplayOnlyIo(DisplayOut& displays) : displays_(displays) {}
 	void send(MidiMessage) override { dropped++; }
 	void sendSysex(std::span<uint8_t const>) override { dropped++; }
 	void sendDisplayFrame(std::span<uint8_t const> frame) override {
 		frames++;
-		writer_.show(frame, nowSeconds());
+		displays_.show(frame, nowSeconds());
 	}
 	uint64_t dropped = 0;
 	uint64_t frames = 0;
 
 private:
-	DisplayWriter& writer_;
+	DisplayOut& displays_;
 };
 
 // This thread an ordinary one, below the audio thread, even if it was started from a real-time one.
@@ -72,28 +76,48 @@ Runner::Stats Runner::stop() {
 
 void Runner::run(Options options) {
 	makeThisThreadOrdinary();
-	auto display = Push2UsbDisplay::open();
-	if (!display) {
+	auto display = options.push2Display ? Push2UsbDisplay::open() : nullptr;
+	auto mirror = options.hdmiMirror ? hdmi::MappedMirror::create() : nullptr;
+	if (!display && !mirror) {
 		plugged_.set_value();
-		return; // open() said why; the PIC link stays with nothing connected
+		return; // open() and create() said why; the PIC link stays with nothing connected
 	}
-	stats_.pushFound = true;
+	stats_.pushFound = display != nullptr;
+	stats_.mirrorOpen = mirror != nullptr;
 	double const started = nowSeconds();
 	{
-		DisplayWriter writer(*display, options.repeatSeconds);
-		DisplayOnlyIo io(writer);
+		DisplayFanOut displays;
+		std::optional<DisplayWriter> writer;
+		if (display) {
+			writer.emplace(*display, options.repeatSeconds);
+			displays.add(*writer);
+		}
+		std::optional<hdmi::MirrorPublisher> publisher;
+		uint32_t kioskDrawsBefore = 0;
+		if (mirror) {
+			auto levels = options.levels ? options.levels : [] { return hdmi::EngineLevels{}; };
+			publisher.emplace(mirror->shared(), int32_t(getpid()), std::move(levels));
+			displays.add(*publisher);
+			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
+		}
+		DisplayOnlyIo io(displays);
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		plugged_.set_value(); // start() returns
 		while (!stopping_) {
 			link.pump();
-			writer.tick(nowSeconds());
+			displays.tick(nowSeconds());
 			std::this_thread::sleep_for(kPumpEvery);
 		}
 		stats_.firmwareFrames = io.frames;
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
-		stats_.framesSent = writer.counts().sent;
-		stats_.framesFailed = writer.counts().failed;
+		if (writer) {
+			stats_.framesSent = writer->counts().sent;
+			stats_.framesFailed = writer->counts().failed;
+		}
+		if (mirror) {
+			stats_.kioskDraws = mirror->shared().kioskDraws.load(std::memory_order_relaxed) - kioskDrawsBefore;
+		}
 	}
 	stats_.seconds = nowSeconds() - started;
 }

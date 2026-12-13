@@ -1,5 +1,6 @@
 // The audio engine's codec on a Linux host (host_audio_alsa.cpp): plays the SSI TX ring to an ALSA device.
 #pragma once
+#include "host_audio_levels.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -15,6 +16,8 @@ bool start(char const* device);
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();
+// From any thread while playing: the underruns so far and the loudest sample since the last call (host_audio_levels.h).
+Levels takeLevels();
 // SCHED_FIFO at this priority for the calling thread. False without CAP_SYS_NICE (e.g. docker --cap-add SYS_NICE).
 bool makeRealtime(int priority);
 } // namespace host_audio

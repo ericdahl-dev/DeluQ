@@ -1,0 +1,63 @@
+# The HDMI mirror is an X11 kiosk process fed through shared memory
+
+Date: 2026-12-12. Stack decided by Eric; the frame path decided here, for Dex ticket fz63lskj (HDMI stage 1: mirror the
+Push 2 display on HDMI).
+
+## Context
+
+The UNO Q drives a monitor over USB-C DisplayPort alt mode (card0-DP-1, 1920x1080). The board already runs lightdm,
+Xorg and an Xfce desktop for its user, arduino; light-locker locked that session, and X blanked the screen, after 600 s
+without input. Stage 1 shows the Push 2's 960x160 display frames scaled up, with a status line for CPU, underruns and
+output level. The board must boot straight into it, stay awake, and the audio suites must still show 0 underruns while
+it runs. Two stacks were open: an X11 fullscreen window under lightdm autologin, or KMS/DRM straight to the connector
+with no X.
+
+There is no engine daemon yet (yuzvpi87): the firmware runs inside HeadlessTests, started by hand or by the suites.
+Whatever is on the screen at boot has to be there before any engine is.
+
+## Decision
+
+**Stack (Eric): an X11 fullscreen kiosk under the existing lightdm and Xorg,** with autologin, and X's screen saver and
+DPMS off. The desktop stays reachable: Escape or Q quits the kiosk.
+
+**Frames and figures reach the kiosk through shared memory, not in the engine's process.** The display seam
+(`DisplayOut`, `display_out.h`) has two adapters on the surface runner's thread: the Push 2's display (`DisplayWriter`)
+and the HDMI mirror's publisher (`hdmi::MirrorPublisher`), which writes each frame's pixels, the sound card's underruns
+and recent peak, the engine's PID and a heartbeat into `/dev/shm/deluq-hdmi-mirror`, under a sequence lock: one writer
+that never waits, readers that retry. The kiosk (`HdmiKiosk`, `hdmi_kiosk.cpp`) is a process of its own started by the
+desktop session; it maps the file read-mostly, computes the CPU figures from `/proc`, and says "ENGINE NOT RUNNING"
+when the heartbeat is over 2 s old or there is no file.
+
+**The engine publishes only when asked** (`HEADLESS_HDMI_MIRROR=1`), as the Push 2's display is (`HEADLESS_PUSH2_DISPLAY=1`).
+
+**The audio threads are untouched but for one meter.** The firmware's audio routine is not changed. The ALSA player
+thread (the codec's stand-in) adds each period's peak and each underrun to a `host_audio::LevelMeter`: relaxed atomics,
+no waiting. Nothing the kiosk does can block either thread: the publisher runs on the surface runner's thread
+(SCHED_OTHER, nice 10) and never waits for the kiosk.
+
+**The board's configuration is scripted and reversible** (`hdmi-kiosk.sh install|remove|status`, board side
+`hdmi-kiosk-board.sh`): a lightdm drop-in for autologin and `X -s 0 -dpms`, an autostart entry that turns blanking off
+and runs the kiosk (restarting it if it fails), and per-user autostart overrides that keep light-locker and the Arduino
+App Lab window (which opened over the kiosk and took the keyboard) from starting. The session also turns xfwm4's
+compositing off (Eric, 2026-12-12: it cost a quarter of a core at 30 fps, copying the fullscreen kiosk again), noting
+what it was so remove can put it back. Every file it writes carries a marker; remove deletes only those.
+
+## Consequences
+
+- The kiosk never opens the Push 2, the sound card or the board lock, so the suites run as before while it shows; a
+  run with the mirror off leaves it saying "ENGINE NOT RUNNING".
+- A crash in the kiosk can't take the engine down, and the engine needs no X library. The kiosk needs Xlib:
+  libx11-dev:armhf in the cross image, libx11-6:armhf on the board.
+- What the kiosk draws is pure code tested in SurfaceTests (layout, scaler, font, status line, shared memory); the X11
+  window and the mapping are checked on the board.
+- The status line draws in a built-in 5x7 font: the board's X server has only its built-in fonts.
+- Stage 2 (bypuh0jq, a dashboard) can add figures to the shared memory without touching the engine's threads, and a
+  future engine daemon publishes the same way.
+- Measured on the board (300 s HeadlessPlayback, kiosk running each time): mirror off, 0 underruns, audio routine
+  4.9 % of real time, worst call 326 us; mirror on, 0 underruns, 5.3 %, 522 us, the kiosk redrawing 5.9 times a
+  second (Xorg 1.4 %, kiosk 0.5 % of a core). With the kiosk sending the whole 1920x320 frame 30 times a second
+  (HDMI_KIOSK_STRESS=1) there were still 0 underruns, but the audio routine rose to 11.3 % and its worst call to
+  3.3 ms, with Xorg at 45 % and xfwm4 (compositing) at 24 % of a core: a busy picture costs the engine through the
+  shared memory bus and cores. Redraw only what changes; stage 3's editor view must keep that in mind.
+- KMS/DRM would have saved X's CPU and the desktop's start-up, but would take the connector from the desktop. It
+  stays an option if X costs too much.

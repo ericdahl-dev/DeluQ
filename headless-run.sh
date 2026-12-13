@@ -6,7 +6,8 @@
 # Usage: ./headless-run.sh [CppUTest args, e.g. -sg HeadlessBoot]   Env: HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, HOST_AUDIO_TAP (e.g. tap.raw:
 #   ~/deluge-run/tap.raw; /run/tap.raw with DELUGE_DOCKER=1), DELUGE_DOCKER (1: run in deluge-armhf),
 #   HEADLESS_PUSH2_DISPLAY (1: the song plays with the firmware's OLED on the Push 2 display; natively only, the
-#   container has no USB device), HEADLESS_PUSH2_REFRESH_FPS (with it: send the last frame again at this rate)
+#   container has no USB device), HEADLESS_PUSH2_REFRESH_FPS (with it: send the last frame again at this rate),
+#   HEADLESS_HDMI_MIRROR (1: the same frames and the card's levels go to the HDMI kiosk, hdmi-kiosk.sh; natively only)
 set -e
 cd "$(dirname "$0")"
 ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
@@ -16,7 +17,7 @@ cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE buil
 # (removed after) so the script exits with HeadlessTests' status, not tail's: a failing or killed run exits nonzero.
 # It runs directly on the board (its armhf libraries, real-time rights from /etc/security/limits.d), in ~/deluge-run, so
 # a relative HOST_AUDIO_TAP lands there; DELUGE_DOCKER=1 runs it in deluge-armhf instead, ~/deluge-run at /run.
-H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0}"
+H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0} HEADLESS_HDMI_MIRROR=${HEADLESS_HDMI_MIRROR:-0}"
 if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 	RUN="G=\$(getent group audio | cut -d: -f3) && docker run --rm --init -u 1000:1000 --group-add \$G --device /dev/snd \
 		--cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_CARD=/run/card.img \
