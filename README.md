@@ -16,6 +16,7 @@ port is the host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
   `engine-run.sh`), and their checks (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests).
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
+  `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
 
 ## Builds go through the devvm
 
