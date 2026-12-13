@@ -142,7 +142,8 @@ using deluge::accidentals::AccidentalHandling;
 
 RGB Section::getColour() const {
 	// Resolve the stored palette index, falling back safely if it is outside the palette.
-	return defaultClipSectionColours[colour_index < kMaxNumSections ? colour_index : 0];
+	// DeluQ patch 0003: the palette has a real Deluge's 24 colors, which sections 24 to 63 take again in turn
+	return defaultClipSectionColours[colour_index < kMaxNumSections ? colour_index % kDelugeNumSections : 0];
 }
 
 namespace {
@@ -1328,7 +1329,16 @@ weAreInArrangementEditorOrInClipInstance:
 	writer.writeArrayEnding("instruments");
 	writer.writeArrayStart("sections");
 	for (int32_t s = 0; s < kMaxNumSections; s++) {
-		writer.writeOpeningTagBeginning("section", true);
+		// DeluQ patch 0003 begin: the standard section elements stay a real Deluge's 24; a section past 23 is a
+		// deluqSection element, which a Deluge skips, written only if it holds anything a new song doesn't
+		bool const past23 = s >= kDelugeNumSections;
+		char const* const tag = past23 ? "deluqSection" : "section";
+		if (past23 && sections[s].num_repetitions == 0 && sections[s].colour_index == s
+		    && !sections[s].launchMIDICommand.containsSomething()) {
+			continue;
+		}
+		// DeluQ patch 0003 end
+		writer.writeOpeningTagBeginning(tag, true); // DeluQ patch 0003: the tag, section or deluqSection
 		writer.writeAttribute("id", s, false);
 		writer.writeAttribute("numRepeats", sections[s].num_repetitions, false);
 		// Persist the colour independently of the section ID so reordering survives a reload.
@@ -1341,8 +1351,8 @@ weAreInArrangementEditorOrInClipInstance:
 			if (sections[s].launchMIDICommand.cable != nullptr) {
 				writer.writeOpeningTagEnd();
 				sections[s].launchMIDICommand.cable->writeReferenceToFile(writer, "midiCommandDevice");
-				writer.writeClosingTag("section", true, true);
-				continue; // We now don't need to close the tag.
+				writer.writeClosingTag(tag, true, true); // DeluQ patch 0003: the tag, section or deluqSection
+				continue;                                // We now don't need to close the tag.
 			}
 		}
 		writer.closeTag(true);
@@ -1432,7 +1442,12 @@ weAreInArrangementEditorOrInClipInstance:
 			}
 			case SECTION:
 				writer.writeAttribute("kind", "section");
-				writer.writeAttribute("section", m.section);
+				// DeluQ patch 0003 begin: past a real Deluge's 23, section keeps 23 and deluqSection has the section
+				writer.writeAttribute("section", std::min<int32_t>(m.section, kDelugeNumSections - 1));
+				if (m.section >= kDelugeNumSections) {
+					writer.writeAttribute("deluqSection", m.section);
+				}
+				// DeluQ patch 0003 end
 				break;
 			case NO_MACRO:
 				break;
@@ -1893,6 +1908,7 @@ unknownTag:
 						}
 						auto& m = sessionMacros[y];
 						reader.match('{'); // enter value object
+						bool sectionFromDeluqSection = false; // DeluQ patch 0003: see deluqSection below
 						while (*(tagName = reader.readNextTagOrAttributeName())) {
 							if (!strcmp(tagName, "kind")) {
 								const char* kind = reader.readTagOrAttributeValue();
@@ -1924,8 +1940,19 @@ unknownTag:
 								m.output = thisOutput;
 							}
 							else if (!strcmp(tagName, "section")) {
-								m.section = reader.readTagOrAttributeValueInt();
+								// DeluQ patch 0003: deluqSection wins whichever comes first
+								uint8_t const standardSection = reader.readTagOrAttributeValueInt();
+								if (!sectionFromDeluqSection) {
+									m.section = standardSection;
+								}
 							}
+							// DeluQ patch 0003 begin: a section past a real Deluge's 23
+							else if (!strcmp(tagName, "deluqSection")) {
+								m.section = std::clamp<int32_t>(reader.readTagOrAttributeValueInt(), 0,
+								                                kMaxNumSections - 1);
+								sectionFromDeluqSection = true;
+							}
+							// DeluQ patch 0003 end
 						}
 
 						if ((m.kind == CLIP_LAUNCH && m.clip == nullptr)
@@ -1961,7 +1988,12 @@ unknownTag:
 				// Read in all the sections
 				reader.match('[');
 				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
-					if (!strcmp(tagName, "section")) {
+					// DeluQ patch 0003 begin: a deluqSection element is a section past a real Deluge's 23
+					bool const deluqSection = !strcmp(tagName, "deluqSection");
+					char const* const sectionTag = deluqSection ? "deluqSection" : "section";
+					int32_t const idLimit = deluqSection ? kMaxNumSections : kDelugeNumSections;
+					if (deluqSection || !strcmp(tagName, "section")) {
+						// DeluQ patch 0003 end
 
 						uint8_t id = 255;
 						MIDICable* cable = nullptr;
@@ -2004,7 +2036,7 @@ unknownTag:
 							reader.exitTag(tagName); // exit undefined tag.
 						}
 
-						if (id < kMaxNumSections) {
+						if (id < idLimit) { // DeluQ patch 0003: a Deluge's 24 for section, 64 for deluqSection
 							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
 							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
 							if (channel < IS_A_PC && note < 128) {
@@ -2019,7 +2051,7 @@ unknownTag:
 							}
 						}
 						reader.match('}');               // leave values object
-						reader.exitTag("section", true); // leave box.
+						reader.exitTag(sectionTag, true); // leave box. DeluQ patch 0003: section or deluqSection
 					}
 					else {
 						reader.exitTag(tagName);

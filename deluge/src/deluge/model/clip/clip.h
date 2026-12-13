@@ -174,6 +174,8 @@ public:
 
 	const ClipType type;
 	uint8_t section;
+	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it
+	bool sectionReadFromDeluqSection = false;
 	ArmState armState;
 	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
 	bool exportStem;                     // Used by stem export to flag if this note row should be exported
