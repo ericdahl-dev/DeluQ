@@ -1,0 +1,135 @@
+// The Deluge's front panel, in the Deluge's own terms: press and release a button or a pad, turn an encoder, and read
+// back what the firmware last showed on it (the mirror: pad colors, LEDs, the gold knobs' indicators, the OLED). The
+// seam between the surface (which speaks Push 2) and the firmware (which reads the PIC chip and the encoders' pins).
+//
+// Two adapters: PicFrontPanel (below), which writes the PIC's bytes, drives the encoders' pins and reads the firmware's
+// PIC messages into the mirror, through a PicPort (the real one is the PIC's Plug and the pins, front_panel_plug.h);
+// and a test peer that records the verbs (../surface/panel_peer.h). No firmware headers: it builds wherever the surface
+// core does.
+#pragma once
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <span>
+#include <variant>
+#include <vector>
+
+namespace front_panel {
+
+/// The Deluge's encoders (hid/encoders.h). They are read from GPIO pins, not the PIC link.
+enum class Encoder { SCROLL_Y, SCROLL_X, TEMPO, SELECT, MOD_0, MOD_1 };
+constexpr int kEncoders = 6; ///< How many Encoder values there are
+static_assert(int(Encoder::MOD_1) == kEncoders - 1, "kEncoders must count Encoder");
+
+/// A front-panel button, and its LED, by its place in the button matrix (definitions_cxx.hpp, e.g. playButtonCoord):
+/// x 0-8, y 0-3. LED x + 9 y is the button's own.
+struct Button {
+	int x, y;
+	bool operator==(Button const&) const = default;
+};
+
+/// A pad: x 0-15 the main grid, 16 the mute (clip status) column, 17 the audition column; y 0-7 from the bottom.
+struct Pad {
+	int x, y;
+	bool operator==(Pad const&) const = default;
+};
+
+struct Rgb {
+	uint8_t r, g, b;
+	bool operator==(Rgb const&) const = default;
+};
+
+constexpr int kColumns = 18;  ///< Main grid and sidebar (kDisplayWidth + kSideBarWidth)
+constexpr int kRows = 8;      ///< kDisplayHeight
+constexpr int kLedColumns = 9; ///< NUM_LED_COLS (cpu_specific.h)
+constexpr int kLedRows = 4;
+constexpr int kGoldKnobs = 2;
+constexpr int kKnobIndicatorLeds = 4; ///< kNumGoldKnobIndicatorLEDs (definitions_cxx.hpp)
+
+/// An OLED frame as the firmware queues it (enqueueOLEDFrame()): 128x48, 6 rows of 128 bytes, bit n of a byte the nth
+/// pixel down.
+using OledFrame = std::array<uint8_t, 768>;
+
+/// What the firmware last showed on the front panel. All dark until it says otherwise.
+struct Mirror {
+	Rgb pads[kColumns][kRows]{};                         ///< [x][y]
+	bool leds[kLedColumns][kLedRows]{};                  ///< [x][y], as Button
+	uint8_t knobIndicators[kGoldKnobs][kKnobIndicatorLeds]{}; ///< Brightnesses, [knob][LED], knob 0 the lower
+	OledFrame oled{};
+	Rgb pad(Pad p) const { return pads[p.x][p.y]; }
+	bool led(Button b) const { return leds[b.x][b.y]; }
+};
+
+/// What changed in the mirror, in the order the firmware said it.
+struct Changes {
+	std::vector<Pad> pads;
+	std::vector<Button> leds;
+	bool knobIndicators[kGoldKnobs]{};
+	bool oled = false;
+};
+
+/// The front panel, as whoever plays it sees it.
+class FrontPanel {
+public:
+	virtual ~FrontPanel() = default;
+	virtual void press(Button button) = 0;
+	virtual void release(Button button) = 0;
+	virtual void press(Pad pad) = 0;
+	virtual void release(Pad pad) = 0;
+	/// Turns an encoder this many detents, positive clockwise.
+	virtual void turn(Encoder encoder, int detents) = 0;
+	virtual Mirror const& mirror() const = 0;
+};
+
+/// What carries the PIC link's bytes and the encoders' pins to the firmware.
+class PicPort {
+public:
+	/// What one exchange() moved (serial_ports::Moved).
+	struct Moved {
+		size_t queued;  ///< Bytes of toFirmware queued for the firmware to read; the rest didn't fit
+		size_t drained; ///< Bytes the firmware sent, drained into fromFirmware
+		size_t lost;    ///< Bytes the firmware sent that were written over before they were drained
+	};
+	virtual ~PicPort() = default;
+	virtual Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) = 0;
+	/// The latest OLED frame the firmware queued since the last take, if any.
+	virtual bool takeFrame(OledFrame& frame) = 0;
+	virtual void turn(Encoder encoder, int detents) = 0;
+};
+
+/// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
+/// one queue, in order, until pump(): a turn never overtakes a press asked for before it, and waits while the
+/// firmware's PIC buffer is full. Used from one thread.
+class PicFrontPanel : public FrontPanel {
+public:
+	explicit PicFrontPanel(PicPort& port);
+
+	void press(Button button) override;
+	void release(Button button) override;
+	void press(Pad pad) override;
+	void release(Pad pad) override;
+	void turn(Encoder encoder, int detents) override;
+	Mirror const& mirror() const override { return mirror_; }
+
+	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
+	Changes pump();
+
+	/// Bytes the firmware sent that were written over before pump() drained them, since the panel was made.
+	uint64_t picBytesLost() const { return picBytesLost_; }
+
+private:
+	struct Turn {
+		Encoder encoder;
+		int detents;
+	};
+	void read(uint8_t byte, Changes& changes);
+
+	PicPort& port_;
+	std::deque<std::variant<uint8_t, Turn>> waiting_; ///< Verbs not yet sent, as PIC bytes and turns, in order
+	std::vector<uint8_t> message_; ///< The firmware's message being received
+	Mirror mirror_;
+	uint64_t picBytesLost_ = 0;
+};
+
+} // namespace front_panel

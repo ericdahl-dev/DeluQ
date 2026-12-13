@@ -1,0 +1,124 @@
+// The front panel over the PIC link (front_panel.h): the PIC's encoding, both ways.
+#include "front_panel.h"
+#include "pic_protocol.h"
+#include <array>
+
+namespace front_panel {
+namespace {
+using pic_protocol::kNextPadOff;
+using pic_protocol::kSetColourForTwoColumns;
+using pic_protocol::kSetLedOff;
+using pic_protocol::kSetLedOn;
+using pic_protocol::messageLength;
+
+constexpr int kLeds = kLedColumns * kLedRows;
+constexpr uint8_t kSetGoldKnob0Indicators = 20; ///< + kKnobIndicatorLeds brightnesses (pic.h); 21 for knob 1
+
+/// The PIC's byte for a button (button::fromCartesian(), hid/button.h).
+uint8_t byteOf(Button b) {
+	return uint8_t(9 * (b.y + 2 * kRows) + b.x);
+}
+
+/// The PIC's byte for a main-grid or sidebar pad (Pad::toChar(), hid/matrix/pad.cpp).
+uint8_t byteOf(Pad p) {
+	auto value = uint8_t(9 * p.y + p.x / 2);
+	if (p.x % 2 == 1) {
+		value += 9 * kRows;
+	}
+	return value;
+}
+} // namespace
+
+PicFrontPanel::PicFrontPanel(PicPort& port) : port_(port) {
+}
+
+void PicFrontPanel::press(Button button) {
+	waiting_.emplace_back(byteOf(button));
+}
+
+void PicFrontPanel::release(Button button) {
+	waiting_.emplace_back(kNextPadOff);
+	waiting_.emplace_back(byteOf(button));
+}
+
+void PicFrontPanel::press(Pad pad) {
+	waiting_.emplace_back(byteOf(pad));
+}
+
+void PicFrontPanel::release(Pad pad) {
+	waiting_.emplace_back(kNextPadOff);
+	waiting_.emplace_back(byteOf(pad));
+}
+
+void PicFrontPanel::turn(Encoder encoder, int detents) {
+	waiting_.emplace_back(Turn{encoder, detents});
+}
+
+Changes PicFrontPanel::pump() {
+	Changes changes;
+	std::array<uint8_t, 256> fromFirmware{};
+	std::vector<uint8_t> bytes;
+	bool full = false; // Whether the firmware's buffer had no room for all that was offered
+	for (;;) {
+		// The bytes at the front of the queue, up to its first turn
+		bytes.clear();
+		for (auto it = waiting_.begin(); !full && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
+			bytes.push_back(std::get<uint8_t>(*it));
+		}
+		auto const moved = port_.exchange(bytes, fromFirmware);
+		picBytesLost_ += moved.lost;
+		waiting_.erase(waiting_.begin(), waiting_.begin() + std::ptrdiff_t(moved.queued));
+		for (size_t i = 0; i < moved.drained; i++) {
+			read(fromFirmware[i], changes);
+		}
+		if (moved.queued < bytes.size()) {
+			full = true; // What's left, turns included, waits for a later pump
+		}
+		while (!full && !waiting_.empty() && std::holds_alternative<Turn>(waiting_.front())) {
+			auto const turn = std::get<Turn>(waiting_.front());
+			port_.turn(turn.encoder, turn.detents);
+			waiting_.pop_front();
+		}
+		if (moved.drained < fromFirmware.size() && (full || waiting_.empty())) {
+			break;
+		}
+	}
+	if (port_.takeFrame(mirror_.oled)) {
+		changes.oled = true;
+	}
+	return changes;
+}
+
+void PicFrontPanel::read(uint8_t byte, Changes& changes) {
+	message_.push_back(byte);
+	uint8_t const first = message_[0];
+	if (message_.size() < messageLength(first)) {
+		return;
+	}
+	if (first >= kSetColourForTwoColumns && first < kSetColourForTwoColumns + kColumns / 2) {
+		int const leftColumn = 2 * (first - kSetColourForTwoColumns);
+		for (int i = 0; i < 2 * kRows; i++) {
+			Pad const pad{leftColumn + i / kRows, i % kRows};
+			uint8_t const* rgb = &message_[1 + 3 * i];
+			mirror_.pads[pad.x][pad.y] = {rgb[0], rgb[1], rgb[2]};
+			changes.pads.push_back(pad);
+		}
+	}
+	else if (first >= kSetLedOff && first < kSetLedOn + kLeds) {
+		bool const on = first >= kSetLedOn;
+		int const led = first - (on ? kSetLedOn : kSetLedOff);
+		Button const at{led % kLedColumns, led / kLedColumns};
+		mirror_.leds[at.x][at.y] = on;
+		changes.leds.push_back(at);
+	}
+	else if (first == kSetGoldKnob0Indicators || first == kSetGoldKnob0Indicators + 1) {
+		int const knob = first - kSetGoldKnob0Indicators;
+		for (int i = 0; i < kKnobIndicatorLeds; i++) {
+			mirror_.knobIndicators[knob][i] = message_[1 + i];
+		}
+		changes.knobIndicators[knob] = true;
+	}
+	message_.clear();
+}
+
+} // namespace front_panel

@@ -1,8 +1,10 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
-add_executable(SurfaceTests surface_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp display_out_tests.cpp
-  hdmi_shared_tests.cpp surface_core.cpp surface_mapping.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp hdmi_shared.cpp)
+add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
+  display_out_tests.cpp hdmi_shared_tests.cpp surface_core.cpp surface_mapping.cpp ../firmware/front_panel.cpp
+  push2_display.cpp hdmi_mirror.cpp display_out.cpp hdmi_shared.cpp)
 target_link_libraries(SurfaceTests PRIVATE CppUTest)
-# The PIC link's framing, shared with the serial ports module (../firmware/pic_protocol.h, no firmware headers).
+# The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
+# (pic_protocol.h): no firmware headers.
 target_include_directories(SurfaceTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 # As the other unit tests build CppUTest: without its leak-checking operator new.
 target_compile_definitions(SurfaceTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
