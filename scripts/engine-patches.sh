@@ -91,11 +91,17 @@ marked() {
 		if (hunk && !mark && file != "/dev/null") { print p ": hunk at " file " line " line " has no marker \"DeluQ patch " substr(re, 13, 4) "\""; bad = 1 }
 		hunk = 0
 	}
-	/^diff --git / { done_hunk(); head = 1; next }
+	# An entry with no hunk (a mode change, a rename, a binary file) has nowhere to keep a marker, unless it deletes.
+	function done_entry() {
+		if (entry != "" && !hunks && !deleted) { print p ": " entry " has no hunk to carry a marker (a mode change, rename or binary file)"; bad = 1 }
+		entry = ""
+	}
+	/^diff --git / { done_hunk(); done_entry(); head = 1; entry = $3; sub(/^[^\/]*\//, "", entry); hunks = 0; deleted = 0; next }
+	head && /^deleted file mode / { deleted = 1 }
 	head && /^\+\+\+ / { file = substr($0, 5); if (file != "/dev/null") sub(/^[^\/]*\//, "", file); next }
-	/^@@ / { done_hunk(); head = 0; hunk = 1; mark = 0; line = $3; sub(/^\+/, "", line); sub(/,.*/, "", line); next }
+	/^@@ / { done_hunk(); head = 0; hunk = 1; hunks++; mark = 0; line = $3; sub(/^\+/, "", line); sub(/,.*/, "", line); next }
 	hunk && /^\+/ && $0 ~ re { mark = 1 }
-	END { done_hunk(); exit bad }' "$1"
+	END { done_hunk(); done_entry(); exit bad }' "$1"
 }
 
 # unmarked <patch> <NNNN>: the patch as upstream would hold it, merged without its markers: added lines that are only a

@@ -107,6 +107,14 @@ ep check "$T/up"
 check check-unmarked-hunk-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: .*no marker" "$T/out" &&
 	[ $(grep -c "no marker" "$T/out") = 1 ]'
 
+# check: a file entry with no hunk (here a mode change only) can't carry a marker, so it is rejected, unless it deletes
+# the file.
+fresh
+chmod +x "$T/here/deluge/src/sub/s.h"
+add_patch 0001-chmod-s
+ep check "$T/up"
+check check-entry-without-hunk-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-chmod-s.patch: .*deluge/src/sub/s.h.*no hunk" "$T/out"'
+
 # check: a header without one of the required fields (here "Why not host-side") fails, naming the patch and the field.
 fresh
 sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
