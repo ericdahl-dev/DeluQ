@@ -96,4 +96,12 @@ here_commit
 ep check "$T/up"
 check check-patch-disagrees-with-tree-fails '[ $rc = 1 ] && grep -q "^deluge/src/a.cpp" "$T/out"'
 
+# check: a hunk whose added lines carry no "DeluQ patch NNNN" for its own patch's number fails, naming the patch.
+fresh
+sed -i -e 's|^2$|2 // DeluQ patch 0001: marked|' -e 's|^18$|18 // DeluQ patch 0002: the wrong number|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+ep check "$T/up"
+check check-unmarked-hunk-fails '[ $rc = 1 ] && grep -q "^deluge/patches/0001-change-a.patch: .*no marker" "$T/out" &&
+	[ $(grep -c "no marker" "$T/out") = 1 ]'
+
 exit $failed

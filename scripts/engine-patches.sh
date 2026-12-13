@@ -52,6 +52,21 @@ expect() {
 	done
 }
 
+# marked <patch>: every hunk of the patch adds a line with "DeluQ patch NNNN", its own number (a pure deletion leaves a
+# one-line marker; a file the patch deletes outright has nowhere to keep one). Names each hunk that doesn't.
+marked() {
+	awk -v p="$1" -v re="DeluQ patch $(basename "$1" | cut -c1-4)([^0-9]|\$)" '
+	function done_hunk() {
+		if (hunk && !mark && file != "/dev/null") { print p ": hunk at " file " line " line " has no marker \"DeluQ patch " substr(re, 13, 4) "\""; bad = 1 }
+		hunk = 0
+	}
+	/^diff --git / { done_hunk(); head = 1; next }
+	head && /^\+\+\+ / { file = substr($0, 5); sub(/^b\//, "", file); next }
+	/^@@ / { done_hunk(); head = 0; hunk = 1; mark = 0; line = $3; sub(/^\+/, "", line); sub(/,.*/, "", line); next }
+	hunk && /^\+/ && $0 ~ re { mark = 1 }
+	END { done_hunk(); exit bad }' "$1"
+}
+
 check() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
@@ -65,6 +80,7 @@ check() {
 		sed 's/$/: differs from upstream plus the series/' "$T/differ"
 		bad=1
 	done
+	for p in $(patches); do marked "$P/$p" || bad=1; done
 	exit $bad
 }
 
