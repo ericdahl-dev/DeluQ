@@ -6,7 +6,8 @@ if (DELUGE_HOST_MAIN_LOOP)
   # patch_level_tests.cpp: the engine patch series is in the tree that is built (ADR 0006).
   # param_edit_seam_tests.cpp: the parameter-edit seam (engine patch 0002).
   add_executable(HeadlessTests headless_tests.cpp pic_link_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
-                 param_edit_seam_tests.cpp)
+                 param_edit_seam_tests.cpp
+                 surface_runner_midi_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)

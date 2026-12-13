@@ -81,6 +81,15 @@ export HEADLESS_HDMI_MIRROR=0
 expect headless-mirror-off "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_HDMI_MIRROR=0 '
 unset HEADLESS_HDMI_MIRROR
 
+# The Push 2's MIDI (quut810b): on with its display unless HEADLESS_PUSH2_MIDI=0; HEADLESS_PUSH2_LOG=1 prints each message
+# from it, and HEADLESS_TAIL keeps more of the run's output than its last 40 lines.
+expect headless-push2-midi-default "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_PUSH2_MIDI=1 HEADLESS_PUSH2_LOG=0' \
+	'tail -40;'
+export HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1 HEADLESS_TAIL=200
+expect headless-push2-midi-off-log-on "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1' \
+	'tail -200;'
+unset HEADLESS_PUSH2_MIDI HEADLESS_PUSH2_LOG HEADLESS_TAIL
+
 # hdmi-kiosk.sh desktop and kiosk-only (1eik2uul): one command each, on the board, applied at once (lightdm restarts).
 # kiosk-only copies the engine (HeadlessTests and the card image) with the kiosk.
 # board_says <case> <script and args> <patterns...>

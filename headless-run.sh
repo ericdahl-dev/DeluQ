@@ -9,6 +9,9 @@
 #   container has no USB device), HEADLESS_PUSH2_REFRESH_FPS (with it: send the last frame again at this rate),
 #   HEADLESS_HDMI_MIRROR (default 1: the same frames and the card's levels go to the HDMI kiosk, hdmi-kiosk.sh; 0: off;
 #   natively only)
+#   HEADLESS_PUSH2_MIDI (default 1: with HEADLESS_PUSH2_DISPLAY=1 the Push 2 is the surface over its User Port too, pads,
+#   buttons and encoders in, pad colors and LEDs out; 0: display only), HEADLESS_PUSH2_LOG (1: print each message from
+#   the Push 2), HEADLESS_TAIL (lines of the run's output shown, default 40)
 set -e
 cd "$(dirname "$0")"
 . ./board-pause.sh
@@ -19,7 +22,7 @@ cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE buil
 # (removed after) so the script exits with HeadlessTests' status, not tail's: a failing or killed run exits nonzero.
 # It runs directly on the board (its armhf libraries, real-time rights from /etc/security/limits.d), in ~/deluge-run, so
 # a relative HOST_AUDIO_TAP lands there; DELUGE_DOCKER=1 runs it in deluge-armhf instead, ~/deluge-run at /run.
-H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0} HEADLESS_HDMI_MIRROR=${HEADLESS_HDMI_MIRROR:-1}"
+H="HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} HOST_AUDIO_TAP=${HOST_AUDIO_TAP:-} HEADLESS_PUSH2_DISPLAY=${HEADLESS_PUSH2_DISPLAY:-0} HEADLESS_PUSH2_REFRESH_FPS=${HEADLESS_PUSH2_REFRESH_FPS:-0} HEADLESS_HDMI_MIRROR=${HEADLESS_HDMI_MIRROR:-1} HEADLESS_PUSH2_MIDI=${HEADLESS_PUSH2_MIDI:-1} HEADLESS_PUSH2_LOG=${HEADLESS_PUSH2_LOG:-0}"
 if [ "${DELUGE_DOCKER:-0}" = 1 ]; then
 	RUN="G=\$(getent group audio | cut -d: -f3) && docker run --rm --init -u 1000:1000 --group-add \$G --device /dev/snd \
 		--cap-add SYS_NICE --cap-add IPC_LOCK --ulimit rtprio=95 --ulimit memlock=-1 -e HOME=/tmp -e HEADLESS_CARD=/run/card.img \
@@ -35,4 +38,4 @@ board_pause
 tar -czf - -C deluge/build-cross-main --transform 's,^HeadlessTests\.stripped$,HeadlessTests,' HeadlessTests.stripped card.img |
 ssh arduino@192.168.3.74 "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run && tar -xzmf - &&
 	$RUN -v $* > ~/deluge-run/headless-out.txt 2>&1
-	rc=\$?; grep -vE \"^\\\$\" ~/deluge-run/headless-out.txt | tail -40; rm -f ~/deluge-run/headless-out.txt; exit \$rc'"
+	rc=\$?; grep -vE \"^\\\$\" ~/deluge-run/headless-out.txt | tail -${HEADLESS_TAIL:-40}; rm -f ~/deluge-run/headless-out.txt; exit \$rc'"

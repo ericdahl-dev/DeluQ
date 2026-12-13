@@ -24,8 +24,9 @@ set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIR
 # not linked: building needs neither libusb nor its header, and only showing the display needs libusb-1.0-0:armhf on
 # the board.
 # Checked on the hardware; only HeadlessTests links it.
-add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp)
-target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS})
+add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp push2_rawmidi.cpp)
+# The Push 2's MIDI over ALSA rawmidi (push2_rawmidi.cpp): linked by name, as the host layer links ALSA.
+target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} asound)
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The HDMI kiosk (hdmi_kiosk.cpp): its own executable, a fullscreen X11 window showing the frames the HDMI mirror
 # publishes. Built where Xlib's header is (the cross image has libx11-dev:armhf; linked by name, as ALSA is, from the
