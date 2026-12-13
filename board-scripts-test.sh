@@ -171,9 +171,11 @@ gone() {
 }
 bad=""
 [ -n "$G" ] || bad="no BOARD_RUN_GUARD in board-pause.sh"
-# The ssh drops: its stand-in (the remote shell's parent) is killed while the run sleeps; the run and its children go.
+# The ssh drops: its stand-in (the remote shell's parent) is killed while the run sleeps; the run and its children go,
+# a child in a process group of its own too: timeout makes one, as the runs' timeout -s KILL 150 does (on the board,
+# 2026-12-13, a group kill left it and HeadlessTests running, holding the lock).
 rm -f "$T/pid" "$T/child"
-sh -c 'sh -c "$1" & wait' _ "$G board_run_guard sh -c 'echo \$\$ > $T/pid; sleep 30 & echo \$! > $T/child; wait'" \
+sh -c 'sh -c "$1" & wait' _ "$G board_run_guard sh -c 'echo \$\$ > $T/pid; timeout -s KILL 30 sleep 30 & echo \$! > $T/child; wait'" \
 	< /dev/null > /dev/null 2>&1 &
 sshd=$!
 i=0; while { [ ! -s "$T/pid" ] || [ ! -s "$T/child" ]; } && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
