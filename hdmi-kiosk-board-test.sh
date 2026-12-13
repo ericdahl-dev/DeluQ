@@ -1,7 +1,9 @@
 #!/bin/sh
 # Checks hdmi-kiosk-board.sh (the board's side of hdmi-kiosk.sh) in a scratch folder: KIOSK_ROOT stands in for / and
-# HOME for the board user's home, with no sudo and no lightdm. install twice leaves the same files; remove takes away
-# exactly what install wrote, and never a file it didn't write.
+# HOME for the board user's home, with no sudo and no lightdm (a stand-in systemctl on PATH logs its calls). install
+# twice leaves the same files; remove takes away exactly what install wrote, and never a file it didn't write.
+# kiosk-only (1eik2uul) boots a kiosk-only X session and the engine's service instead of the desktop; desktop takes
+# the board back to the desktop with the kiosk over it (what install sets up), in one command.
 # Run on the devvm: ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh hdmi-kiosk-board-test.sh"
 cd "$(dirname "$0")" || exit 1
 failed=0
@@ -14,6 +16,9 @@ KIOSK=home/.config/autostart/deluq-hdmi-kiosk.desktop
 LOCKER=home/.config/autostart/light-locker.desktop
 APPLAB=home/.config/autostart/ArduinoAppLab.desktop
 SESSION=home/deluq-kiosk/kiosk-session.sh
+XSESSION=root/usr/share/xsessions/deluq-kiosk.desktop
+ONLY=home/deluq-kiosk/kiosk-only-session.sh
+SERVICE=root/etc/systemd/system/deluq-engine.service
 
 # install: lightdm logs the user in, the session starts the kiosk, light-locker and the Arduino App Lab window (which
 # opens over the kiosk and takes the keyboard) are kept from starting.
@@ -84,6 +89,88 @@ board install
 session
 PATH=$T/bin:$PATH board remove
 check compositing-left-as-it-was "$(grep -qx 'false' "$T/xfconf.value" || echo "; remove turned compositing on")"
+
+# kiosk-only: lightdm logs the user into the kiosk-only session (no Xfce, no window manager), and the engine starts at
+# boot as a system service, holding the board's lock while it plays. The desktop's files stay, for desktop to go back to.
+rm -rf "${T:?}/root" "${T:?}/home" "$T/systemctl.log"
+mkdir -p "$T/root/etc/lightdm" "$T/home/deluq-kiosk"
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$T" > "$T/bin/systemctl"
+chmod +x "$T/bin/systemctl"
+sysd() { PATH=$T/bin:$PATH board "$@"; }
+bad=""
+sysd kiosk-only || bad="$bad; kiosk-only failed ($(tail -1 "$T/out.txt"))"
+for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -f "$T/$f" ] || bad="$bad; no $f"; done
+grep -q '^autologin-user=arduino$' "$T/$LIGHTDM" 2>/dev/null || bad="$bad; no autologin-user=arduino"
+grep -q '^autologin-session=deluq-kiosk$' "$T/$LIGHTDM" 2>/dev/null || bad="$bad; autologin isn't into the deluq-kiosk session"
+grep -q '^xserver-command=X -s 0 -dpms$' "$T/$LIGHTDM" 2>/dev/null || bad="$bad; X not started with blanking off"
+grep -q "^Exec=$T/home/deluq-kiosk/kiosk-only-session.sh$" "$T/$XSESSION" 2>/dev/null || bad="$bad; the session doesn't run kiosk-only-session.sh"
+[ -x "$T/$ONLY" ] || bad="$bad; kiosk-only-session.sh not executable"
+grep -q 'xset -dpms' "$T/$ONLY" 2>/dev/null || bad="$bad; the kiosk-only session doesn't turn blanking off"
+grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kiosk-only session starts Xfce"
+for l in "^User=arduino$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
+	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
+	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/HeadlessTests -v -sg HeadlessPlayback$" \
+	"^Restart=always$" "^WantedBy=multi-user.target$"; do
+	grep -q -- "$l" "$T/$SERVICE" 2>/dev/null || bad="$bad; service has no '$l'"
+done
+grep -qx 'daemon-reload' "$T/systemctl.log" 2>/dev/null || bad="$bad; no systemctl daemon-reload"
+grep -qx 'enable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not enabled and started"
+grep -q 'restart lightdm' "$T/systemctl.log" 2>/dev/null && bad="$bad; restarted lightdm without being asked"
+check kiosk-only "$bad"
+
+before=$(listing)
+sysd kiosk-only
+check kiosk-only-twice "$([ "$before" = "$(listing)" ] || echo "; files changed")"
+
+# desktop: one command back to what install sets up, the engine's service stopped and gone; with now, lightdm restarts
+# so it shows at once.
+rm -f "$T/systemctl.log"
+sysd desktop now
+bad=""
+for f in $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
+for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION; do [ -f "$T/$f" ] || bad="$bad; no $f"; done
+grep -q '^autologin-session=' "$T/$LIGHTDM" 2>/dev/null && bad="$bad; still logs into the kiosk-only session"
+grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped and disabled"
+grep -qx 'restart lightdm' "$T/systemctl.log" 2>/dev/null || bad="$bad; now didn't restart lightdm"
+desktop=$(listing)
+rm -rf "${T:?}/root" "${T:?}/home"
+mkdir -p "$T/root/etc/lightdm" "$T/home/deluq-kiosk"
+sysd install
+[ "$desktop" = "$(listing)" ] || bad="$bad; desktop doesn't leave what install does"
+check desktop-is-one-command-back "$bad"
+
+# kiosk-only again after desktop, then remove: nothing of either is left, and the service is stopped.
+sysd kiosk-only
+rm -f "$T/systemctl.log"
+sysd remove
+bad=""
+for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
+grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped"
+check remove-after-kiosk-only "$bad"
+
+# An engine service install didn't write is neither overwritten nor stopped.
+mkdir -p "$T/root/etc/systemd/system"
+printf '[Unit]\nDescription=mine\n' > "$T/$SERVICE"
+rm -f "$T/systemctl.log"
+sysd kiosk-only
+sysd desktop
+bad=""
+grep -q 'Description=mine' "$T/$SERVICE" || bad="$bad; overwrote or removed the user's deluq-engine.service"
+grep -q 'deluq-engine' "$T/systemctl.log" 2>/dev/null && bad="$bad; enabled or stopped a service it didn't write"
+check users-own-service-kept "$bad"
+rm -f "$T/$SERVICE"
+
+# The kiosk-only session starts the kiosk again whenever it ends: there is no desktop under it. A stand-in kiosk counts
+# its runs and, on the third, ends the session.
+rm -rf "${T:?}/home"
+mkdir -p "$T/home/deluq-kiosk"
+sysd kiosk-only
+printf '#!/bin/sh\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; [ $n -lt 3 ] || kill $PPID\nexit 0\n' \
+	> "$T/home/deluq-kiosk/HdmiKiosk"
+chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
+(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home timeout 20 sh ./kiosk-only-session.sh; true) > /dev/null 2>&1
+check kiosk-only-restarts-the-kiosk "$([ "$(cat "$T/home/deluq-kiosk/runs" 2>/dev/null)" = 3 ] ||
+	echo "; ran $(cat "$T/home/deluq-kiosk/runs" 2>/dev/null || echo 0) times, not 3")"
 
 rm -rf "$T"
 exit $failed

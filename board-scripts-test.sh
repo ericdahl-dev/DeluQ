@@ -46,5 +46,26 @@ expect engine-native "engine-run.sh 5" 0 \
 expect engine-docker "engine-run.sh 5" 1 'deluge-armhf /run/RenderSpikeEngine -v -sn LiveEngine'
 expect spike-native "spike-run.sh -O2 1" 0 'RENDER_VOICES=1 RENDER_WAV=\$HOME/deluge-run/render_spike_1v.wav' '\./RenderSpike'
 expect spike-docker "spike-run.sh -O2 1" 1 'deluge-armhf /run/RenderSpike'
+
+# The headless session publishes to the HDMI kiosk by default (Eric, 2026-12-13); HEADLESS_HDMI_MIRROR=0 turns it off.
+expect headless-mirror-on-by-default "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_HDMI_MIRROR=1 '
+export HEADLESS_HDMI_MIRROR=0
+expect headless-mirror-off "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_HDMI_MIRROR=0 '
+unset HEADLESS_HDMI_MIRROR
+
+# hdmi-kiosk.sh desktop and kiosk-only (1eik2uul): one command each, on the board, applied at once (lightdm restarts).
+# kiosk-only copies the engine (HeadlessTests and the card image) with the kiosk.
+# board_says <case> <script and args> <patterns...>
+board_says() {
+	c=$1; cmd=$2; shift 2
+	rm -f "$T/board.log"
+	PATH=$T/bin:$PATH sh $cmd > "$T/out.txt" 2>&1
+	{ tr '\n' ' ' < "$T/board.log" > "$T/board1.log"; } 2> /dev/null
+	bad=""
+	for p in "$@"; do grep -qE -- "$p" "$T/board1.log" 2>/dev/null || bad="$bad; no '$p'"; done
+	if [ -z "$bad" ]; then echo "PASS $c"; else echo "FAIL $c: ${bad#; }"; failed=1; fi
+}
+board_says kiosk-desktop "hdmi-kiosk.sh desktop" 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now'
+board_says kiosk-only "hdmi-kiosk.sh kiosk-only" 'mv -f [^;]*HeadlessTests[^;]*card\.img' 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now'
 rm -rf "$T"
 exit $failed

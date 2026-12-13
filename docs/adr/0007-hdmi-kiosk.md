@@ -29,6 +29,7 @@ desktop session; it maps the file read-mostly, computes the CPU figures from `/p
 when the heartbeat is over 2 s old or there is no file.
 
 **The engine publishes only when asked** (`HEADLESS_HDMI_MIRROR=1`), as the Push 2's display is (`HEADLESS_PUSH2_DISPLAY=1`).
+Amended 2026-12-13 (Eric, ADR 0008): the headless session publishes by default; `HEADLESS_HDMI_MIRROR=0` turns it off.
 
 **The audio threads are untouched but for one meter.** The firmware's audio routine is not changed. The ALSA player
 thread (the codec's stand-in) adds each period's peak and each underrun to a `host_audio::LevelMeter`: relaxed atomics,

@@ -47,13 +47,26 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
 with a status line: the engine's and the board's CPU, underruns, output level, and the window's redraw rate.
 
-- `./hdmi-kiosk.sh install` cross-builds `HdmiKiosk`, copies it to the board's `~/deluq-kiosk` and sets the board up:
-  lightdm autologin with X's screen saver and DPMS off, the kiosk started with the Xfce session (which turns xfwm4's
-  compositing off; remove puts it back), light-locker and the Arduino App Lab window kept from starting (`hdmi-kiosk-board.sh`; checked by `hdmi-kiosk-board-test.sh`). Idempotent;
-  takes effect at the next boot. `./hdmi-kiosk.sh remove` undoes it; `./hdmi-kiosk.sh status` shows it.
-- The engine publishes frames only when asked: `HEADLESS_HDMI_MIRROR=1 ./headless-run.sh -sg HeadlessPlayback`.
-  Otherwise the kiosk says ENGINE NOT RUNNING. It never takes the board's lock, so the suites run as before.
-- Escape or Q in the kiosk quits it, leaving the desktop. The board needs `libx11-6:armhf`.
+- `./hdmi-kiosk.sh kiosk-only` boots the board into DeluQ, not the desktop (ADR 0008): it cross-builds `HdmiKiosk` and
+  `HeadlessTests`, copies them, the card image and `hdmi-kiosk-board.sh` to the board's `~/deluq-kiosk`, and switches
+  at once (lightdm restarts) to a kiosk-only X session (no Xfce, no window manager, no App Lab, no light-locker) and the
+  engine service, `deluq-engine.service`, which plays the card's song with the Push 2 display and the HDMI mirror, 300 s
+  at a time under the board's lock. sshd is untouched.
+- `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
+  kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
+- `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
+  DPMS off, the kiosk started with the Xfce session (which turns xfwm4's compositing off; remove puts it back),
+  light-locker and the Arduino App Lab window kept from starting. Idempotent; takes effect at the next boot.
+- `./hdmi-kiosk.sh remove` undoes all of it; `./hdmi-kiosk.sh status` shows it (`hdmi-kiosk-board.sh`; checked by
+  `hdmi-kiosk-board-test.sh`).
+- The engine publishes frames to the kiosk unless told not to: `./headless-run.sh -sg HeadlessPlayback` mirrors;
+  `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
+  takes the board's lock.
+- With the engine service running, a run script waits for the board's lock until the service's current 300 s run
+  ends. To keep the board for a while: `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine` (it starts again at
+  the next boot, or with `start`).
+- Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
+  board needs `libx11-6:armhf`.
 
 ## CI: pc-suites
 
