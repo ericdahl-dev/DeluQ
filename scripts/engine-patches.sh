@@ -68,12 +68,16 @@ fetch() {
 # doesn't apply fails it, naming the patch.
 expect() {
 	rm -f "$GIT_INDEX_FILE"
-	for d in src lib; do git read-tree --prefix=deluge/$d/ "$(upgit rev-parse "$1:$d")"; done
+	for d in src lib; do
+		t=$(upgit rev-parse -q --verify "$1:$d") || { echo "upstream $1 has no $d/ in the clone" >&2; return 2; }
+		git read-tree --prefix=deluge/$d/ "$t" || return 2
+	done
 	for p in $(patches); do
 		[ "$p" != "${2:-}" ] || break
 		fetch "$1" "$P/$p"
 		git apply --cached "$P/$p" 2> "$T/apply-errors" ||
-			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:"; cat "$T/apply-errors"; return 1; }
+			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:" >&2; cat "$T/apply-errors" >&2
+				echo "$p" > "$T/failed-patch"; return 1; }
 	done
 }
 
@@ -112,8 +116,10 @@ check() {
 	expect "$at" || exit 1
 	bad=0
 	for d in src lib; do
-		git diff-tree -r --name-only "$(git write-tree --missing-ok --prefix=deluge/$d/)" "HEAD:deluge/$d" |
-			sed "s|^|deluge/$d/|" > "$T/differ"
+		want=$(git write-tree --missing-ok --prefix=deluge/$d/) || exit 1
+		have=$(git rev-parse -q --verify "HEAD:deluge/$d") || { echo "deluge/$d: missing from HEAD"; bad=1; continue; }
+		git diff-tree -r --name-only "$want" "$have" > "$T/differ" || exit 1
+		sed -i "s|^|deluge/$d/|" "$T/differ"
 		[ -s "$T/differ" ] || continue
 		sed 's/$/: differs from upstream plus the series/' "$T/differ"
 		bad=1

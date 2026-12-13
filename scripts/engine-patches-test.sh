@@ -128,6 +128,18 @@ ep check "$T/thin"
 check check-blobless-depth-1-clone '[ $rc = 0 ] && [ -f "$T/thin/.git/shallow" ] &&
 	git -C "$T/thin" rev-list --objects --missing=print "$OLD" | grep -qx "?$(git -C "$T/up" rev-parse "$OLD:lib/b.c")"'
 
+# check fails closed: an UPSTREAM commit the clone lacks, or deluge/lib missing from HEAD, is a failure, not a pass.
+fresh
+echo 0123456789012345678901234567890123456789 > "$T/here/UPSTREAM"
+here_commit
+ep check "$T/up"
+check check-unknown-upstream-fails '[ $rc != 0 ] && [ -s "$T/out" ]'
+fresh
+git -C "$T/here" rm -q -r deluge/lib
+here_commit
+ep check "$T/up"
+check check-missing-lib-fails '[ $rc = 1 ] && grep -q "deluge/lib" "$T/out"'
+
 # apply: rebuilds deluge/src and deluge/lib from upstream at UPSTREAM plus the series: stray edits and files go, the
 # patches' edits (a changed file, an added file) come back.
 fresh
