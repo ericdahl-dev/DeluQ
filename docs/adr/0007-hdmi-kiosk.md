@@ -52,5 +52,11 @@ remove deletes only those.
 - The status line draws in a built-in 5x7 font: the board's X server has only its built-in fonts.
 - Stage 2 (bypuh0jq, a dashboard) can add figures to the shared memory without touching the engine's threads, and a
   future engine daemon publishes the same way.
+- Measured on the board (300 s HeadlessPlayback, kiosk running each time): mirror off, 0 underruns, audio routine
+  4.9 % of real time, worst call 326 us; mirror on, 0 underruns, 5.3 %, 522 us, the kiosk redrawing 5.9 times a
+  second (Xorg 1.4 %, kiosk 0.5 % of a core). With the kiosk sending the whole 1920x320 frame 30 times a second
+  (HDMI_KIOSK_STRESS=1) there were still 0 underruns, but the audio routine rose to 11.3 % and its worst call to
+  3.3 ms, with Xorg at 45 % and xfwm4 (compositing) at 24 % of a core: a busy picture costs the engine through the
+  shared memory bus and cores. Redraw only what changes; stage 3's editor view must keep that in mind.
 - KMS/DRM would have saved X's CPU and the desktop's start-up, but would take the connector from the desktop. It
   stays an option if X costs too much.
