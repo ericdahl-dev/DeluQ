@@ -86,4 +86,14 @@ add_patch 0001-change-a
 ep check "$T/up"
 check check-one-matching-patch-passes '[ $rc = 0 ]'
 
+# check: the tree is the patch's old result, but the patch file was edited since: the two disagree, and it fails.
+fresh
+sed -i 's|^5$|5 // DeluQ patch 0001: a marked change|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i 's|^+5 // DeluQ patch 0001: a marked change$|+5 // DeluQ patch 0001: a marked change, edited in the patch only|' \
+	"$T/here/deluge/patches/0001-change-a.patch"
+here_commit
+ep check "$T/up"
+check check-patch-disagrees-with-tree-fails '[ $rc = 1 ] && grep -q "^deluge/src/a.cpp" "$T/out"'
+
 exit $failed
