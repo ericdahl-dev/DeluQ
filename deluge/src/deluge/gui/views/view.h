@@ -71,6 +71,10 @@ public:
 	void setModLedStates();
 	int32_t getModKnobMode();
 	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
+	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam (its autoParam set) by
+	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
+	// feedback apply as they do to a gold knob's parameter.
+	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
 	void modEncoderButtonAction(uint8_t whichModEncoder, bool on);
 	void modButtonAction(uint8_t whichButton, bool on);
 	void setKnobIndicatorLevels();

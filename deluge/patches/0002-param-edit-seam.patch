@@ -1,0 +1,54 @@
+Subject: The parameter-edit seam: a public way to turn any parameter as a gold knob turns its own
+Purpose: adds View::modEncoderActionForParam(modelStackWithParam, offset), which turns the parameter the host names by
+  an encoder offset through View::modEncoderAction_existentParam(), the code a gold-knob turn runs. So a Push 2 encoder
+  bound to any parameter gets what a gold knob gets: per-step locks while steps are held, step automation over the
+  held region, MIDI follow feedback, the value popup and the stutter exclusion (docs/push2-ux-spec.md, section 2.3).
+Why not host-side: that code is private to View, and a gold knob reaches only the two parameters its knob mode puts on
+  it. Calling AutoParam::setCurrentValueInResponseToUserInput() from the host would lose step locks, step automation
+  and MIDI follow feedback, and copying them into the host would copy engine logic that upstream changes.
+Upstream: local-only for now; generic enough to propose (a public entry to the gold knobs' parameter edit)
+Files: none
+Ticket: hst9xoic
+Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_tests.cpp), which does not build
+  without the seam
+
+diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
+index c4898c31cc8b40df36c01633b8d5d91a466be6c4..0f246dca88d55016931e3f1f438e9020b342e127 100644
+--- a/deluge/src/deluge/gui/views/view.cpp
++++ b/deluge/src/deluge/gui/views/view.cpp
+@@ -828,6 +828,20 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
+ 	instrumentBeenEdited();
+ }
+ 
++// DeluQ patch 0002 begin: the parameter-edit seam, for a parameter the host names rather than a gold knob's
++void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset) {
++	bool noteTailsAllowedBefore = false;
++	if (modelStackWithParam->timelineCounterIsSet()) {
++		char modelStackTempMemory[MODEL_STACK_MAX_SIZE];
++		copyModelStack(modelStackTempMemory, modelStackWithParam, sizeof(ModelStackWithThreeMainThings));
++		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
++		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
++	}
++	modEncoderAction_existentParam(0, offset, modelStackWithParam, noteTailsAllowedBefore);
++	instrumentBeenEdited();
++}
++// DeluQ patch 0002 end
++
+ void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
+                                              ModelStackWithAutoParam* modelStackWithParam) {
+ 	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
+diff --git a/deluge/src/deluge/gui/views/view.h b/deluge/src/deluge/gui/views/view.h
+index 38e98bbdd916974970348d43d1c46bd79ae9d901..860e8dccb696d491c2f038fe639dd1dce3bd7dd2 100644
+--- a/deluge/src/deluge/gui/views/view.h
++++ b/deluge/src/deluge/gui/views/view.h
+@@ -71,6 +71,10 @@ public:
+ 	void setModLedStates();
+ 	int32_t getModKnobMode();
+ 	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
++	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam (its autoParam set) by
++	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
++	// feedback apply as they do to a gold knob's parameter.
++	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
+ 	void modEncoderButtonAction(uint8_t whichModEncoder, bool on);
+ 	void modButtonAction(uint8_t whichButton, bool on);
+ 	void setKnobIndicatorLevels();

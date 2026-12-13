@@ -828,6 +828,20 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
 	instrumentBeenEdited();
 }
 
+// DeluQ patch 0002 begin: the parameter-edit seam, for a parameter the host names rather than a gold knob's
+void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset) {
+	bool noteTailsAllowedBefore = false;
+	if (modelStackWithParam->timelineCounterIsSet()) {
+		char modelStackTempMemory[MODEL_STACK_MAX_SIZE];
+		copyModelStack(modelStackTempMemory, modelStackWithParam, sizeof(ModelStackWithThreeMainThings));
+		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
+		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
+	}
+	modEncoderAction_existentParam(0, offset, modelStackWithParam, noteTailsAllowedBefore);
+	instrumentBeenEdited();
+}
+// DeluQ patch 0002 end
+
 void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                              ModelStackWithAutoParam* modelStackWithParam) {
 	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
