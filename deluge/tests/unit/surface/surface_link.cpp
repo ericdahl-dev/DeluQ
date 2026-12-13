@@ -1,5 +1,4 @@
 #include "surface_link.h"
-#include <array>
 
 namespace surface {
 
@@ -7,7 +6,7 @@ Link::Link(Push2Io& push) : push_(push) {
 }
 
 void Link::start() {
-	route(core_.start());
+	route(core_.start(panel_.mirror()));
 }
 
 void Link::stop() {
@@ -19,32 +18,27 @@ void Link::fromPushSysex(std::span<uint8_t const> message) {
 }
 
 void Link::fromPush(MidiMessage message) {
-	route(core_.fromPush(message));
+	route(core_.fromPush(message, panel_));
 }
 
 void Link::pump() {
-	std::array<uint8_t, 256> fromFirmware{};
-	serial_ports::Moved moved{};
-	do {
-		moved = pic_.exchange(toFirmware_, fromFirmware);
-		picBytesLost_ += moved.lost;
-		toFirmware_.erase(toFirmware_.begin(), toFirmware_.begin() + static_cast<std::ptrdiff_t>(moved.queued));
-		route(core_.fromFirmware(std::span(fromFirmware).first(moved.drained)));
-	} while (moved.drained == fromFirmware.size());
-
-	serial_ports::OledFrame frame{};
-	if (pic_.takeFrame(frame)) {
-		auto const shown = displayFrame(frame);
+	auto const changes = panel_.pump();
+	route(core_.fromPanel(changes, panel_.mirror()));
+	if (changes.oled) {
+		auto const shown = displayFrame(panel_.mirror().oled);
 		push_.sendDisplayFrame(shown);
 	}
 }
 
 uint64_t Link::picBytesLost() const {
-	return picBytesLost_;
+	return panel_.picBytesLost();
+}
+
+front_panel::Mirror const& Link::mirror() const {
+	return panel_.mirror();
 }
 
 void Link::route(Output const& out) {
-	toFirmware_.insert(toFirmware_.end(), out.toFirmware.begin(), out.toFirmware.end());
 	for (auto const& message : out.toPush) {
 		push_.send(message);
 	}

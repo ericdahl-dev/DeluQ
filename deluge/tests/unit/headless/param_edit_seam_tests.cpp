@@ -17,6 +17,9 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "playback/mode/arrangement.h"
+#include "playback/mode/session.h"
+#include "playback/playback_handler.h"
 #include <cstdlib>
 
 namespace params = deluge::modulation::params;
@@ -44,6 +47,77 @@ ModelStackWithAutoParam* patchedParam(char* memory, int32_t paramId) {
 
 int32_t knobPosOf(ModelStackWithAutoParam* stack) {
 	return stack->paramCollection->paramValueToKnobPos(stack->autoParam->getCurrentValue(), stack);
+}
+
+// The song playing from session view with record on, its synth clip active and armed, as the play and record buttons
+// leave it (no audio runs: the clock is only marked active). With ARRANGEMENT, as session view's record-while-playing
+// starts arrangement recording: each active clip gets its first instance in the arrangement at 0, and the clips play
+// from there. Ends it all on leaving scope.
+class Recording {
+public:
+	explicit Recording(RecordingMode mode) {
+		InstrumentClip* clip = getCurrentInstrumentClip();
+		clip->activeIfNoSolo = true;
+		clip->armedForRecording = true;
+		clip->lastProcessedPos = 0;
+		if (mode == RecordingMode::ARRANGEMENT) {
+			CHECK(currentSong->placeFirstInstancesOfActiveClips(0) == Error::NONE);
+			arrangement.playbackStartedAtPos = 0;
+		}
+		currentPlaybackMode = &session;
+		playbackHandler.playbackState = PLAYBACK_CLOCK_INTERNAL_ACTIVE;
+		playbackHandler.ticksLeftInCountIn = 0;
+		playbackHandler.recording = mode;
+	}
+	~Recording() {
+		playbackHandler.recording = RecordingMode::OFF;
+		playbackHandler.playbackState = 0;
+		currentPlaybackMode = nullptr;
+	}
+	Recording(Recording const&) = delete;
+	Recording& operator=(Recording const&) = delete;
+};
+
+// What a turn of the filter frequency by 3 did while arrangement recording, read before recording ends.
+struct ArrangementTurn {
+	int32_t takesMade;
+	bool takeIsOfTheClip;
+	bool viewIsOnTheTake;
+	int32_t takeKnobPosMoved;
+	int32_t clipKnobPosMoved;
+};
+
+// Turns the filter frequency by 3, with turn(), while arrangement recording, and reads what it did.
+template <typename Turn>
+ArrangementTurn turnWhileArrangementRecording(Turn turn) {
+	openTheCardsSongInClipView();
+	*view.activeModControllableModelStack.modControllable->getModKnobMode() = 1;
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* frequency = patchedParam(memory, params::LOCAL_LPF_FREQ);
+	AutoParam* clipFrequency = frequency->autoParam;
+	int32_t const start = clipFrequency->getCurrentValue();
+	int32_t const startKnobPos = knobPosOf(frequency);
+	CHECK(startKnobPos <= 64 - 3);
+	int32_t const takesBefore = currentSong->arrangementOnlyClips.getNumElements();
+
+	Recording recording(RecordingMode::ARRANGEMENT);
+	turn(frequency);
+
+	ArrangementTurn turned{};
+	turned.takesMade = currentSong->arrangementOnlyClips.getNumElements() - takesBefore;
+	if (turned.takesMade == 1) {
+		auto* take = static_cast<InstrumentClip*>(currentSong->arrangementOnlyClips.getClipAtIndex(0));
+		turned.takeIsOfTheClip = take->beingRecordedFromClip == clip;
+		turned.viewIsOnTheTake = view.activeModControllableModelStack.getTimelineCounterAllowNull() == take;
+		char takeMemory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithThreeMainThings* takeStack = setupModelStackWithThreeMainThingsButNoNoteRow(
+		    takeMemory, currentSong, clip->output->toModControllable(), take, &take->paramManager);
+		ModelStackWithAutoParam* takeFrequency = takeStack->getPatchedAutoParamFromId(params::LOCAL_LPF_FREQ);
+		turned.takeKnobPosMoved = knobPosOf(takeFrequency) - startKnobPos;
+	}
+	turned.clipKnobPosMoved = clipFrequency->getCurrentValue() == start ? 0 : 1;
+	return turned;
 }
 } // namespace
 
@@ -142,4 +216,58 @@ TEST(ParamEditSeam, ASeamTurnWithAStepHeldLocksTheParameterOnThatStep) {
 	CHECK(held == HeldNoteLock::LOCK);
 	LONGS_EQUAL(startKnobPos + 3, frequency->paramCollection->paramValueToKnobPos(locked, frequency));
 	LONGS_EQUAL(start, frequency->autoParam->getCurrentValue());
+}
+
+// While arrangement recording, a gold-knob turn records into a take of the clip, not into the session clip:
+// View::getModelStackWithParam() calls Clip::possiblyCloneForArrangementRecording(), which clones the clip into the
+// arrangement, and the view's controls follow the take. A seam turn does the same: one take of the synth clip, the
+// view on it, the take's filter frequency 3 knob positions up and the session clip's left as it was.
+TEST(ParamEditSeam, ASeamTurnWhileArrangementRecordingTurnsATakeOfTheClipAsAGoldKnobTurnDoes) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	ArrangementTurn const byGoldKnob =
+	    turnWhileArrangementRecording([](ModelStackWithAutoParam*) { view.modEncoderAction(1, 3); });
+	LONGS_EQUAL(1, byGoldKnob.takesMade);
+	CHECK(byGoldKnob.takeIsOfTheClip);
+	CHECK(byGoldKnob.viewIsOnTheTake);
+	LONGS_EQUAL(3, byGoldKnob.takeKnobPosMoved);
+	LONGS_EQUAL(0, byGoldKnob.clipKnobPosMoved);
+
+	ArrangementTurn const bySeam = turnWhileArrangementRecording(
+	    [](ModelStackWithAutoParam* frequency) { view.modEncoderActionForParam(frequency, 3); });
+	LONGS_EQUAL(1, bySeam.takesMade);
+	CHECK(bySeam.takeIsOfTheClip);
+	CHECK(bySeam.viewIsOnTheTake);
+	LONGS_EQUAL(3, bySeam.takeKnobPosMoved);
+	LONGS_EQUAL(0, bySeam.clipKnobPosMoved);
+}
+
+// Playing with record on, a gold-knob turn records automation on its parameter
+// (AutoParam::setCurrentValueInResponseToUserInput()). So does a seam turn: the filter frequency, unautomated before,
+// is automated after a seam turn of 3, as it is after a gold-knob turn of 3.
+TEST(ParamEditSeam, ASeamTurnWhilePlayingWithRecordOnRecordsAutomation) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	for (bool const seam : {false, true}) {
+		openTheCardsSongInClipView();
+		*view.activeModControllableModelStack.modControllable->getModKnobMode() = 1;
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithAutoParam* frequency = patchedParam(memory, params::LOCAL_LPF_FREQ);
+		CHECK_FALSE(frequency->autoParam->isAutomated());
+		CHECK(knobPosOf(frequency) <= 64 - 3);
+		bool automated = false;
+		{
+			Recording recording(RecordingMode::NORMAL);
+			if (seam) {
+				view.modEncoderActionForParam(frequency, 3);
+			}
+			else {
+				view.modEncoderAction(1, 3);
+			}
+			automated = frequency->autoParam->isAutomated();
+		}
+		CHECK_TEXT(automated, seam ? "by the seam" : "by the gold knob");
+	}
 }

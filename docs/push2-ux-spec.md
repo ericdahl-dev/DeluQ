@@ -1184,7 +1184,7 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 |---|---|---|---|---|
 | Button map (section 8) | host, M | p2ds0jle (inputs), ue7ubxax (per-view meaning); `surface_mapping.{h,cpp}` (`kButtons`, `delugeEncoderFor`, `pushButtonFor`) | `KnownButtons` coordinates, `definitions_cxx.hpp` | quut810b, p2ds0jle |
 | One ordered input queue (PIC bytes, pins, commands) | host, M | p2ds0jle | the PIC serial port item; the command task | p2ds0jle |
-| Mirror: LEDs, pad colors, OLED frames | host, S | p2ds0jle (`surface_core.cpp`, `fromFirmware()`) | `PIC::setLEDOn()`, pad colors, OLED | p2ds0jle |
+| Mirror: LEDs, pad colors, OLED frames | host, S | p2ds0jle (`front_panel.cpp`, `PicFrontPanel::pump()`) | `PIC::setLEDOn()`, pad colors, OLED | p2ds0jle |
 | Encoder turns never dropped | host, S | p2ds0jle (`Link::route()`, `surface_link.h:50`) | encoders' pins; later set-parameter | p2ds0jle |
 | Boot guard | host, S | p2ds0jle; a flag in `host_main.cpp` | `RESET_SETTINGS` read loop, `host_main.cpp:97-131` | p2ds0jle, quut810b |
 | Stage 1 view inference with an uncertain mark | host, S | ue7ubxax | LEDs (section 3) | ue7ubxax |

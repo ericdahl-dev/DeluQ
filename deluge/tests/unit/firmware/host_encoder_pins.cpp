@@ -9,7 +9,7 @@
 
 namespace host_encoder_pins {
 namespace {
-using surface::DelugeEncoder;
+using DelugeEncoder = front_panel::Encoder;
 
 // Each encoder's pins, on port 1, as hid/encoders.cpp's kEncoderIrqMap has them (A is its irqPin, B its compPin),
 // whether the firmware inverts the direction it decodes, and whether it's a gold knob (ContinuousEncoder, every edge
@@ -64,7 +64,7 @@ struct Encoder {
 	bool readA = false;
 	bool readB = false;
 };
-Encoder encoders[surface::kDelugeEncoders];
+Encoder encoders[front_panel::kEncoders];
 
 // Once the firmware has read both pins as they are, one pin changes, if a turn is under way or waiting.
 void advance(EncoderPins const& pins, Encoder& e) {
@@ -86,16 +86,10 @@ void advance(EncoderPins const& pins, Encoder& e) {
 
 void turn(DelugeEncoder encoder, int detents) {
 	const int index = int(encoder);
-	if (index < 0 || index >= surface::kDelugeEncoders) {
+	if (index < 0 || index >= front_panel::kEncoders) {
 		return;
 	}
 	encoders[index].queued.fetch_add(std::clamp(detents, -kMostDetents, kMostDetents), std::memory_order_relaxed);
-}
-
-void turn(surface::Output const& output) {
-	for (auto const& t : output.encoderTurns) {
-		turn(t.encoder, t.detents);
-	}
 }
 
 std::optional<uint16_t> read(uint8_t port, uint8_t pin) {

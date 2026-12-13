@@ -109,8 +109,6 @@ add_library(HostCommon OBJECT
 target_include_directories(HostCommon PUBLIC ${firmware_INCLUDES})
 # What the tests share in this directory: their leak checks, the display they read, the codec.
 target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-# The surface core's header, whose encoder turns the encoders' pins take (host_encoder_pins.h).
-target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../surface)
 target_compile_definitions(HostCommon PUBLIC IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
 target_compile_options(HostCommon PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(HostCommon PUBLIC CppUTestExt argon etl::etl)

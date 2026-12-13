@@ -1,17 +1,20 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
-add_executable(SurfaceTests surface_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp display_out_tests.cpp
-  hdmi_shared_tests.cpp surface_core.cpp surface_mapping.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp hdmi_shared.cpp)
+add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
+  display_out_tests.cpp hdmi_shared_tests.cpp surface_core.cpp surface_mapping.cpp ../firmware/front_panel.cpp
+  push2_display.cpp hdmi_mirror.cpp display_out.cpp hdmi_shared.cpp)
 target_link_libraries(SurfaceTests PRIVATE CppUTest)
-# The PIC link's framing, shared with the serial ports module (../firmware/pic_protocol.h, no firmware headers).
+# The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
+# (pic_protocol.h): no firmware headers.
 target_include_directories(SurfaceTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 # As the other unit tests build CppUTest: without its leak-checking operator new.
 target_compile_definitions(SurfaceTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
 set_target_properties(SurfaceTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME SurfaceTests COMMAND SurfaceTests)
-# The surface adapter: the core and its link to the PIC's plug in the serial ports module (../firmware/serial_ports.h),
-# for the executables that run the firmware, which link the module (the common host library).
+# The surface adapter: the core and the front panel over the PIC's plug in the serial ports module
+# (../firmware/serial_ports.h) and the encoders' pins (host_encoder_pins.h), for the executables that run the firmware,
+# which link both (the common host library).
 add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp surface_mapping.cpp push2_display.cpp
-  display_out.cpp hdmi_mirror.cpp hdmi_shared.cpp)
+  display_out.cpp hdmi_mirror.cpp hdmi_shared.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp)
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The surface adapter on the device: the link on a thread of its own, driving the Push 2's display through libusb

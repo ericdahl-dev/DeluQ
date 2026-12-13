@@ -1,5 +1,4 @@
 #include "surface_core.h"
-#include "pic_protocol.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -7,21 +6,14 @@
 namespace surface {
 
 namespace {
-// The PIC link's framing (pic_protocol.h)
-using pic_protocol::kNextPadOff;
-using pic_protocol::kSetColourForTwoColumns;
-using pic_protocol::kSetLedOff;
-using pic_protocol::kSetLedOn;
-using pic_protocol::messageLength;
+using front_panel::Pad;
 
 constexpr uint8_t kNoteOff = 0x80;
 constexpr uint8_t kNoteOn = 0x90;
 constexpr uint8_t kControlChange = 0xB0;
 constexpr int kDelugeRows = 8;
-constexpr uint8_t kNotPressed = 0xFF; ///< Not a pad byte (those are below 144)
+constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
-constexpr int kLedColumns = 9;      ///< NUM_LED_COLS (cpu_specific.h)
-constexpr int kLeds = kLedColumns * 4;
 /// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
 constexpr uint8_t kSysexHeader[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
 constexpr uint8_t kEndOfSysex = 0xF7;
@@ -36,26 +28,13 @@ std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 	return bytes;
 }
 
-/// The PIC's byte for a front-panel button (the firmware's button::fromCartesian(), hid/button.h).
-uint8_t buttonByte(mapping::DelugeButton b) {
-	return 9 * (b.y + 2 * kDelugeRows) + b.x;
-}
-
-/// The PIC's byte for a main-grid or sidebar pad (the firmware's Pad::toChar(), hid/matrix/pad.cpp).
-uint8_t padByte(int x, int y) {
-	uint8_t value = 9 * y + x / 2;
-	if (x % 2 == 1) {
-		value += 9 * kDelugeRows;
-	}
-	return value;
-}
 } // namespace
 
 Core::Core() {
-	std::fill(std::begin(pressedPadByte_), std::end(pressedPadByte_), kNotPressed);
+	std::fill(std::begin(pressedPad_), std::end(pressedPad_), kNotPressed);
 }
 
-Output Core::start() {
+Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
@@ -66,7 +45,7 @@ Output Core::start() {
 	}
 	for (int x = mapping::kMuteColumn; x <= mapping::kAuditionColumn; x++) {
 		for (int y = 0; y < kDelugeRows; y++) {
-			out.toPush.push_back(sidebarColorMessage(x, y));
+			out.toPush.push_back(sidebarColorMessage(shown, x, y));
 		}
 	}
 	return out;
@@ -118,29 +97,31 @@ void Core::setDelugePalette(Output& out) {
 	paletteSet_ = true;
 }
 
-Output Core::fromPush(MidiMessage message) {
+Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
 	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
 		int pad = message.data1 - mapping::kFirstPadNote;
-		uint8_t const here = padByte(windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns);
+		Pad const here{windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns};
 		if (type == kNoteOff) {
 			// Released where it was pressed, even if the window has moved since
-			out.toFirmware.push_back(kNextPadOff);
-			out.toFirmware.push_back(pressedPadByte_[pad] != kNotPressed ? pressedPadByte_[pad] : here);
-			pressedPadByte_[pad] = kNotPressed;
+			panel.release(pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here);
+			pressedPad_[pad] = kNotPressed;
 		}
 		else {
-			pressedPadByte_[pad] = here;
-			out.toFirmware.push_back(here);
+			pressedPad_[pad] = here;
+			panel.press(here);
 		}
 	}
 	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
+		Pad const pad{side->x, side->y};
 		if (message.data2 == 0) {
-			out.toFirmware.push_back(kNextPadOff);
+			panel.release(pad);
 		}
-		out.toFirmware.push_back(padByte(side->x, side->y));
+		else {
+			panel.press(pad);
+		}
 	}
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {
 		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
@@ -153,14 +134,16 @@ Output Core::fromPush(MidiMessage message) {
 		int const detents = pending / mapping::stepsPerDetent(message.data1);
 		pending -= detents * mapping::stepsPerDetent(message.data1);
 		if (detents != 0) {
-			out.encoderTurns.push_back({*encoder, detents});
+			panel.turn(*encoder, detents);
 		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
 		if (message.data2 == 0) {
-			out.toFirmware.push_back(kNextPadOff);
+			panel.release(*button);
 		}
-		out.toFirmware.push_back(buttonByte(*button));
+		else {
+			panel.press(*button);
+		}
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {
@@ -170,54 +153,38 @@ Output Core::fromPush(MidiMessage message) {
 		out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
 		for (int y = 0; y < kDelugeRows; y++) {
 			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
-				out.toPush.push_back(padColorMessage(x, y));
+				out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
 			}
 		}
 	}
 	return out;
 }
 
-MidiMessage Core::padColorMessage(int x, int y) const {
-	return {kNoteOn, uint8_t(mapping::kFirstPadNote + y * mapping::kPadColumns + x - windowLeft_), padColor_[x][y]};
+MidiMessage Core::padColorMessage(front_panel::Mirror const& shown, int x, int y) const {
+	auto const c = shown.pad({x, y});
+	return {kNoteOn, uint8_t(mapping::kFirstPadNote + y * mapping::kPadColumns + x - windowLeft_),
+	        mapping::paletteIndex(c.r, c.g, c.b)};
 }
 
-MidiMessage Core::sidebarColorMessage(int x, int y) const {
-	return {kControlChange, mapping::sidebarCC({x, y}), sidebarColor_[x - kMainGridColumns][y]};
+MidiMessage Core::sidebarColorMessage(front_panel::Mirror const& shown, int x, int y) const {
+	auto const c = shown.pad({x, y});
+	return {kControlChange, mapping::sidebarCC({x, y}), mapping::paletteIndex(c.r, c.g, c.b)};
 }
 
-Output Core::fromFirmware(std::span<const uint8_t> bytes) {
+Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown) {
 	Output out;
-	for (uint8_t byte : bytes) {
-		message_.push_back(byte);
-		uint8_t const first = message_[0];
-		if (message_.size() < messageLength(first)) {
-			continue;
+	for (Pad const pad : changes.pads) {
+		if (pad.x >= kMainGridColumns) {
+			out.toPush.push_back(sidebarColorMessage(shown, pad.x, pad.y));
 		}
-		if (first >= kSetColourForTwoColumns && first < kSetColourForTwoColumns + 9) {
-			int const leftColumn = 2 * (first - kSetColourForTwoColumns);
-			for (int i = 0; i < 2 * kDelugeRows; i++) {
-				int const x = leftColumn + i / kDelugeRows;
-				int const y = i % kDelugeRows;
-				uint8_t const* rgb = &message_[1 + 3 * i];
-				if (x >= kMainGridColumns) {
-					sidebarColor_[x - kMainGridColumns][y] = mapping::paletteIndex(rgb[0], rgb[1], rgb[2]);
-					out.toPush.push_back(sidebarColorMessage(x, y));
-					continue;
-				}
-				padColor_[x][y] = mapping::paletteIndex(rgb[0], rgb[1], rgb[2]);
-				if (x >= windowLeft_ && x < windowLeft_ + mapping::kPadColumns) {
-					out.toPush.push_back(padColorMessage(x, y));
-				}
-			}
+		else if (pad.x >= windowLeft_ && pad.x < windowLeft_ + mapping::kPadColumns) {
+			out.toPush.push_back(padColorMessage(shown, pad.x, pad.y));
 		}
-		else if (first >= kSetLedOff && first < kSetLedOn + kLeds) {
-			bool const on = first >= kSetLedOn;
-			int const led = first - (on ? kSetLedOn : kSetLedOff);
-			if (auto cc = mapping::pushButtonFor({led % kLedColumns, led / kLedColumns})) {
-				out.toPush.push_back({kControlChange, *cc, on ? mapping::litValue(*cc) : mapping::kLedOff});
-			}
+	}
+	for (auto const led : changes.leds) {
+		if (auto cc = mapping::pushButtonFor(led)) {
+			out.toPush.push_back({kControlChange, *cc, shown.led(led) ? mapping::litValue(*cc) : mapping::kLedOff});
 		}
-		message_.clear();
 	}
 	return out;
 }

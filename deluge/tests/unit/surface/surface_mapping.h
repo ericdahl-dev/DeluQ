@@ -1,11 +1,12 @@
 // Which Push 2 control is which Deluge control: every choice the surface adapter makes, in one place.
 #pragma once
 
+#include "front_panel.h"
 #include <cstdint>
 #include <optional>
 
 namespace surface {
-enum class DelugeEncoder; // surface_core.h
+using DelugeEncoder = front_panel::Encoder; ///< As surface_core.h has it
 }
 
 namespace surface::mapping {
@@ -36,9 +37,7 @@ std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 
 /// A Deluge front-panel button (and its LED), by its place in the button matrix (definitions_cxx.hpp,
 /// e.g. playButtonCoord).
-struct DelugeButton {
-	int x, y;
-};
+using DelugeButton = front_panel::Button;
 /// The Deluge button a Push 2 button (by CC) stands for, if any.
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
 /// The Push 2 button (CC) that stands for a Deluge button, if any.

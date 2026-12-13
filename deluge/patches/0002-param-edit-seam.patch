@@ -3,6 +3,9 @@ Purpose: adds View::modEncoderActionForParam(modelStackWithParam, offset), which
   an encoder offset through View::modEncoderAction_existentParam(), the code a gold-knob turn runs. So a Push 2 encoder
   bound to any parameter gets what a gold knob gets: per-step locks while steps are held, step automation over the
   held region, MIDI follow feedback, the value popup and the stutter exclusion (docs/push2-ux-spec.md, section 2.3).
+  While arrangement recording it first does what View::getModelStackWithParam() does for a gold knob: it calls
+  possiblyCloneForArrangementRecording() on the stack's clip and, if the clip was cloned into a take, finds the same
+  parameter again in the take (rewriting the host's stack, and the view's if it held that clip).
 Why not host-side: that code is private to View, and a gold knob reaches only the two parameters its knob mode puts on
   it. Calling AutoParam::setCurrentValueInResponseToUserInput() from the host would lose step locks, step automation
   and MIDI follow feedback, and copying them into the host would copy engine logic that upstream changes.
@@ -11,13 +14,15 @@ Files: none
 Ticket: hst9xoic
 Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_tests.cpp), which does not build
   without the seam: a seam turn moves a parameter as a gold-knob turn does; it leaves the gold knobs' indicators and
-  center holds alone; with a step held it locks the parameter on that step (fails if the seam sets the value directly)
+  center holds alone; with a step held it locks the parameter on that step (fails if the seam sets the value directly);
+  while arrangement recording it turns a take of the clip as a gold-knob turn does (fails without the clone call);
+  playing with record on it records automation (a characterization test: passes on the seam as first written)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a36023704b4ba5dc 100644
+index c4898c31cc8b40df36c01633b8d5d91a466be6c4..8dc7aef305a207de8b7465fa781815e24c7f2076 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
-@@ -828,6 +828,20 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
+@@ -828,6 +828,46 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
  	instrumentBeenEdited();
  }
  
@@ -29,8 +34,34 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a3602370
 +		copyModelStack(modelStackTempMemory, modelStackWithParam, sizeof(ModelStackWithThreeMainThings));
 +		auto* tempModelStack = (ModelStackWithThreeMainThings*)modelStackTempMemory;
 +		noteTailsAllowedBefore = modelStackWithParam->modControllable->allowNoteTails(tempModelStack->addSoundFlags());
++
++		// As getModelStackWithParam() does for a gold knob: arrangement recording records into a take of the clip,
++		// so the stack (and the view's, if it held the same clip) moves to the take, and the param is found again there
++		TimelineCounter* timelineCounterBefore = modelStackWithParam->getTimelineCounter();
++		ParamManager* paramManagerBefore = modelStackWithParam->paramManager;
++		auto* withTimelineCounter = (ModelStackWithTimelineCounter*)modelStackWithParam;
++		if (timelineCounterBefore->possiblyCloneForArrangementRecording(withTimelineCounter)) {
++			int32_t const collectionIndex = modelStackWithParam->summary - paramManagerBefore->summaries;
++			int32_t const paramId = modelStackWithParam->paramId;
++			withTimelineCounter->getTimelineCounter()->getActiveModControllable(withTimelineCounter);
++			if (activeModControllableModelStack.getTimelineCounterAllowNull() == timelineCounterBefore) {
++				copyModelStack(&activeModControllableModelStack, modelStackWithParam,
++				               sizeof(ModelStackWithThreeMainThings));
++			}
++			ParamManager* paramManager = modelStackWithParam->paramManager;
++			ParamCollectionSummary* summary =
++			    paramManager != nullptr ? &paramManager->summaries[collectionIndex] : nullptr;
++			modelStackWithParam = summary != nullptr && summary->paramCollection != nullptr
++			                          ? summary->paramCollection->getAutoParamFromId(
++			                              modelStackWithParam->addParamCollectionAndId(summary->paramCollection,
++			                                                                           summary, paramId),
++			                              true)
++			                          : nullptr;
++		}
 +	}
-+	modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
++	if (modelStackWithParam != nullptr && modelStackWithParam->autoParam != nullptr) {
++		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
++	}
 +	instrumentBeenEdited();
 +}
 +// DeluQ patch 0002 end
@@ -38,7 +69,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a3602370
  void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                               ModelStackWithAutoParam* modelStackWithParam) {
  	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
-@@ -910,8 +924,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -910,8 +950,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		    modelStackWithParam,
  		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
  		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
@@ -51,7 +82,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..63c7350902716847f832e994a3602370
  		return;
  	}
  
-@@ -945,7 +961,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -945,7 +987,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		}
  	}
  

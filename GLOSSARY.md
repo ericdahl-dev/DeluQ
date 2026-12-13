@@ -44,7 +44,7 @@ _Avoid_: host library (that's `HostCommon`, the host layer's own).
 **Encoders' pins**
 The host layer's stand-in for the Deluge's six rotary encoders as the firmware reads them: two quadrature pins each,
 A and B, on port 1 (`readInput()`), which `hid/encoders.cpp` polls and decodes. A turn asked for in detents (from any
-thread, e.g. a Push 2 encoder's from the surface core) walks the pins round the quadrature cycle, one pin change each
+thread, e.g. a Push 2 encoder's from the front panel) walks the pins round the quadrature cycle, one pin change each
 time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
 _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).
 
@@ -99,9 +99,19 @@ as the PIC sends them).
 _Avoid_: mock PIC, fake PIC.
 
 **Surface link**
-The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 at the far end of the PIC link. It
-holds the PIC's Plug and a surface core, and moves Push 2 MIDI, sysex and display frames to and from the firmware.
+The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 played as the Deluge's front panel.
+It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI, sysex and
+display frames to and from the firmware.
 _Avoid_: surface shim, bridge.
+
+**Front panel**
+The module that plays the Deluge's front panel in the Deluge's own terms (`front_panel::FrontPanel`,
+`unit/firmware/front_panel.h`): press and release a button or a pad, turn an encoder, and read the mirror. The seam
+between the surface core (Push 2 terms) and the firmware. Two adapters: `PicFrontPanel`, the one place the PIC's
+encoding lives, which queues presses and turns in one ordered queue and plays them through a `PicPort` (the real one,
+`PlugPort` in `front_panel_plug.h`, is the PIC's Plug and the encoders' pins); and the panel peer
+(`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
+_Avoid_: PIC emulator, front panel shim.
 
 **Display writer**
 What sends display frames to the Push 2 (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each frame whole,
@@ -189,8 +199,9 @@ runs.
 _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
 
 **Mirror**
-The front panel module's record of what the firmware sent back through the PIC link: pad colors, LEDs and OLED
-frames (docs/push2-ux-spec.md, section 2.4). The Push layout module and the stage 1 HDMI view read it.
+The front panel module's record of what the firmware sent back through the PIC link: pad colors (18x8, the sidebar
+included), LEDs, the gold knobs' indicators and the latest OLED frame (`front_panel::Mirror`;
+docs/push2-ux-spec.md, section 2.4). The Push layout module and the stage 1 HDMI view read it.
 _Avoid_: shadow state, the snapshot (that's engine state the surface API copies).
 
 **Macro**

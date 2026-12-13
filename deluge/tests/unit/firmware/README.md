@@ -32,7 +32,7 @@ registers and the interrupt controller, on the host clock, below), the serial po
 the drivers' stand-ins (`unbuilt_drivers.cpp`), the DSP and allocator ones, `host_services.cpp`, the encoders' pins
 (`host_encoder_pins.cpp`), the version and the parameter tests' allocator. The encoders' pins are what `readInput()`
 answers for the six encoders' quadrature pins: at rest, both low, unless a turn is asked for
-(`host_encoder_pins::turn()`, e.g. with a Push 2 encoder's turns from the surface core), which they make one pin change
+(`host_encoder_pins::turn()`, e.g. with a Push 2 encoder's turns from the front panel, `front_panel.h`), which they make one pin change
 each time the firmware has read both of that encoder's pins, four a detent. Only the headless profile builds
 `hid/encoders.cpp`, which polls them; the others never read them. The firmware's sources are compiled once:
 `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and `FirmwareMainLoop` (objects,

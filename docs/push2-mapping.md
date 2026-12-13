@@ -86,7 +86,7 @@ The Deluge's pads have no velocity: the PIC sends a press and a release only. (N
 | Main pad (x, y), x 8-15, while the right half shows | Pad note 36 + 8y + (x - 8) | |
 | Page to the left half | Left arrow, CC 44 | `kWindowLeftCC` in `surface_mapping.h`. |
 | Page to the right half | Right arrow, CC 45 | `kWindowRightCC`. |
-| Which half shows | Left/right arrow LEDs: the lit arrow points to the hidden half | `surface_core.cpp` repaints all 64 pads from the remembered colors on each page. |
+| Which half shows | Left/right arrow LEDs: the lit arrow points to the hidden half | `surface_core.cpp` repaints all 64 pads from the front panel's mirror on each page. |
 | Pad color (x, y) | Pad LED, Note On with a palette index (*Push doc*, "2.6.1 Setting LED Colors") | Only the visible half is sent. Colors go through a reprogrammed palette (entries 1-63, `delugeEntryColor()`, `paletteIndex()`). |
 
 A press held across a page change is released on the pad it was pressed on, not the pad now under the finger
@@ -99,7 +99,7 @@ exactly as on a Deluge, and the page only chooses which 8 of the 16 visible colu
 |---|---|---|
 | Audition column, x 17, row y | Scene-launch button CC 36 + y (CC 36 bottom, "scene 8"; CC 43 top, "scene 1") | *Push doc*, Appendix A. Same row as the pads beside it. |
 | Mute column, x 16, row y | Upper-row button CC 109 - y (button 1, CC 102, is the top row y 7; button 8, CC 109, is the bottom row y 0) | *Push doc*, Appendix A: "track 1 button above display" is CC 102. The column is laid on its side; see Conflicts. |
-| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done in `surface_core.cpp`: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in `sidebarColor_` and sent by `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. <!-- spelling: ok, a firmware identifier --> |
+| Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in the front panel's mirror (`front_panel.cpp`), sent by `surface_core.cpp`'s `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. <!-- spelling: ok, a firmware identifier --> |
 
 ### Front-panel buttons (20)
 
