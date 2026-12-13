@@ -270,6 +270,14 @@ sync
 check sync-apply-error-restores '[ $rc -gt 1 ] && grep -q "src" "$T/out" && [ "$(cat "$T/here/UPSTREAM")" = "$OLD" ] &&
 	[ -f "$T/here/deluge/src/a.cpp" ]'
 
+# apply refuses a patch it can't read (a path with whitespace) before touching the tree, as check does.
+fresh
+put "$T/here/deluge/src/a b.cpp" "x // DeluQ patch 0001: spaced"
+add_patch 0001-spaced
+put "$T/here/deluge/src/a.cpp" "trampled"
+ep apply "$T/up"
+check apply-whitespace-path-refused '[ $rc = 2 ] && grep -q "whitespace" "$T/out" && [ "$(cat "$T/here/deluge/src/a.cpp")" = trampled ]'
+
 # upstream-sync.sh: a conflict left unresolved (committed with its markers, the patch file not refreshed) doesn't wedge
 # the next sync: the patch no longer applies to its own base, so it is named as unresolved, exit 1, and the sync goes on.
 fresh

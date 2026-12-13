@@ -208,6 +208,8 @@ apply_series() {
 	scratch "$1"
 	at=$(cat UPSTREAM)
 	base=$(upgit rev-parse --verify "${2:-$at}^{commit}")
+	# Patches the scripts can't read are refused before the tree is touched.
+	for p in $(patches); do [ ! -f "$P/$p" ] || wellformed "$P/$p" >&2 || exit 2; done
 	# The series on its own base, in a scratch index: every patch's preimage blobs go into the scratch store, so
 	# git apply --3way finds them.
 	# A patch that doesn't replay on its own base is a conflict a person committed unresolved at the last sync: it is
