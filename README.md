@@ -164,9 +164,11 @@ header, run `check`, and commit the tree, `series` and the patch file together. 
 it and run `refresh <clone> NNNN`.
 
 **Resolving a patch conflict** on the upstream-sync branch, with a clone of upstream main: fix the markers in each
-`deluge/src` file the conflict names, keeping the patch's marker; run `scripts/engine-patches.sh refresh <clone> NNNN`
-for that patch (and `refresh <clone>` if a later patch touching the same file was left unrefreshed); run `check`; then
-commit the tree and the patch files, and push (never `--force`). A patch reported as not applied or already upstream
+`deluge/src` file the conflict names, keeping the patch's marker; run `scripts/engine-patches.sh refresh <clone>`, which
+rewrites every patch in order. A later patch the sync left in the old context (it touches a conflicted file) is
+reversed out of the tree three-way, from the series as it replays on the last sync's base (the newest earlier
+`UPSTREAM` in the harness's history it replays on), so the clone must hold that commit: a full blobless clone of main
+does, a depth-1 fetch doesn't. Run `check`; then commit the tree and the patch files, and push (never `--force`). A patch reported as not applied or already upstream
 is fixed by editing or removing it by hand (removing it from `series` too) and running `check`.
 
 If master changes a workflow file while a sync branch is open, merging it into upstream-sync may make GitHub refuse

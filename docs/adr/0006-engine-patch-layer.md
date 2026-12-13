@@ -308,7 +308,9 @@ The mechanism follows this ADR, with these differences in detail:
   is from. `apply` replays the series on that base in a scratch index first, so every preimage blob is in a scratch
   object store for `git apply --3way`, and refreshes each patch that applied cleanly when the base differs from
   `UPSTREAM`. The sync's mirror step moved into `apply`. A patch after a conflicted one is not refreshed if it touches
-  a conflicted file; `refresh` after resolving covers it.
+  a conflicted file; `refresh <clone>` after resolving rewrites it, reversing it out of the tree three-way from the
+  blobs of the series replayed on the last sync's base (the newest earlier `UPSTREAM` in the harness's history that it
+  replays on).
 - A hunk of a file the patch deletes outright needs no marker: there is nowhere to keep one.
 - A header field may continue on indented lines; `check` requires each field's first line to have a value.
 - Open question 5: the trivial patch's test is in HeadlessTests (`EnginePatches`), not SurfaceTests. SurfaceTests

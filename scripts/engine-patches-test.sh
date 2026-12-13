@@ -253,6 +253,28 @@ check refresh-rewrites-only-its-patch '[ $first = 1 ] && [ $rc = 0 ] && cmp -s "
 	grep -qx "+10 upstream // DeluQ patch 0001: a marked change" "$T/here/deluge/patches/0001-change-a.patch" &&
 	grep -qx "Subject: Patch 0001" "$T/here/deluge/patches/0001-change-a.patch" && here_commit && ep check "$T/up" && [ $rc = 0 ]'
 
+# refresh: two patches in one file (0001 line 10, 0002 line 12); upstream changes line 10, so 0001 conflicts and 0002,
+# merged next to the conflict, is left unrefreshed. After the conflict is resolved by hand, "refresh <clone>" rewrites
+# both, 0002's old context reversed out three-way from the blobs of the last sync's base, and check passes.
+fresh
+sed -i 's|^10$|10 // DeluQ patch 0001: one|' "$T/here/deluge/src/a.cpp"
+add_patch 0001-change-a
+sed -i 's|^12$|12 // DeluQ patch 0002: two|' "$T/here/deluge/src/a.cpp"
+add_patch 0002-change-a-again
+sed -i 's|^10$|10 upstream|' "$T/up/src/a.cpp"
+up_commit
+sync
+first=$rc
+here_commit
+seq 1 20 | sed -e 's|^10$|10 upstream // DeluQ patch 0001: one|' -e 's|^12$|12 // DeluQ patch 0002: two|' > "$T/here/deluge/src/a.cpp"
+ep refresh "$T/up"
+refreshed=$rc
+here_commit
+ep check "$T/up"
+check refresh-after-neighboring-conflict '[ $first = 1 ] && [ $refreshed = 0 ] && [ $rc = 0 ] &&
+	grep -qx "+10 upstream // DeluQ patch 0001: one" "$T/here/deluge/patches/0001-change-a.patch" &&
+	grep -qx " 10 upstream // DeluQ patch 0001: one" "$T/here/deluge/patches/0002-change-a-again.patch"'
+
 # new: "new <clone> NNNN-name" records the tree's uncommitted edits beyond the series as a new last patch, with an empty
 # header template that check rejects until it is filled in.
 fresh

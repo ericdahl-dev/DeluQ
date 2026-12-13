@@ -67,19 +67,19 @@ fetch() {
 # deluge/src and deluge/lib, with the series applied in order (only the patches before <patch>, if given; never those
 # listed in $T/skip). A patch that doesn't apply fails it (1), naming the patch, also in $T/failed-patch; a missing
 # upstream tree fails it with 2.
-expect() {
+expect() { # (its variables start with x: sh has no locals, and callers loop over p and d)
 	rm -f "$GIT_INDEX_FILE"
-	for d in src lib; do
-		t=$(upgit rev-parse -q --verify "$1:$d") || { echo "upstream $1 has no $d/ in the clone" >&2; return 2; }
-		git read-tree --prefix=deluge/$d/ "$t" || return 2
+	for xd in src lib; do
+		xt=$(upgit rev-parse -q --verify "$1:$xd") || { echo "upstream $1 has no $xd/ in the clone" >&2; return 2; }
+		git read-tree --prefix=deluge/$xd/ "$xt" || return 2
 	done
-	for p in $(patches); do
-		[ "$p" != "${2:-}" ] || break
-		! grep -qxF "$p" "$T/skip" 2> /dev/null || continue
-		fetch "$1" "$P/$p"
-		git apply --cached "$P/$p" 2> "$T/apply-errors" ||
-			{ echo "$P/$p: does not apply to upstream $1 plus the patches before it:" >&2; cat "$T/apply-errors" >&2
-				echo "$p" > "$T/failed-patch"; return 1; }
+	for xp in $(patches); do
+		[ "$xp" != "${2:-}" ] || break
+		! grep -qxF "$xp" "$T/skip" 2> /dev/null || continue
+		fetch "$1" "$P/$xp"
+		git apply --cached "$P/$xp" 2> "$T/apply-errors" ||
+			{ echo "$P/$xp: does not apply to upstream $1 plus the patches before it:" >&2; cat "$T/apply-errors" >&2
+				echo "$xp" > "$T/failed-patch"; return 1; }
 	done
 }
 
@@ -241,6 +241,23 @@ body() {
 	git diff-tree -p --full-index --no-renames "$1" "$2" -- deluge/src deluge/lib
 }
 
+# stale: puts the blobs of the patch files as they were last made into the scratch store, so a patch still in an older
+# context can be reversed three-way: the series is replayed, in its own index, on the newest UPSTREAM in the harness's
+# history that it replays on (the base of the last sync). Once per run; finding none is not an error here.
+stale() {
+	[ ! -e "$T/stale-done" ] || return 0
+	: > "$T/stale-done"
+	keep=$GIT_INDEX_FILE
+	export GIT_INDEX_FILE="$T/stale"
+	git log --format=%H -- UPSTREAM | while IFS= read -r c; do git show "$c:UPSTREAM" 2> /dev/null || :; done |
+		awk '!seen[$0]++' > "$T/bases"
+	while IFS= read -r b; do
+		upgit rev-parse -q --verify "$b^{commit}" > /dev/null || continue
+		! expect "$b" 2> /dev/null || break
+	done < "$T/bases"
+	export GIT_INDEX_FILE="$keep"
+}
+
 # refresh <upstream clone> [NNNN]: rewrites patch NNNN (each patch in turn, without NNNN) from the working tree,
 # quilt-style: the diff between upstream at UPSTREAM plus the patches before it, and the tree less the patches after it.
 refresh() {
@@ -253,8 +270,9 @@ refresh() {
 		# After it: the working tree, less the patches after it, reversed from the last.
 		worktree
 		for q in $(patches | awk -v p="$p" 'f; $0 == p { f = 1 }' | sed -n '1!G;h;$p'); do
-			git apply --cached -R "$P/$q" 2> "$T/apply-errors" ||
-				{ echo "$P/$q does not reverse out of the tree: refresh it first" >&2; cat "$T/apply-errors" >&2; exit 1; }
+			# A later patch still in an older context (left unrefreshed by a sync conflict) reverses out three-way.
+			git apply --cached -R "$P/$q" 2> /dev/null || { stale; git apply --cached -R --3way "$P/$q" > "$T/apply-errors" 2>&1; } ||
+				{ echo "$P/$q does not reverse out of the tree:" >&2; cat "$T/apply-errors" >&2; exit 1; }
 		done
 		after=$(git write-tree --missing-ok)
 		# Before it: upstream plus the patches before it.
