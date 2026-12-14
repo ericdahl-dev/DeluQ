@@ -60,12 +60,22 @@ public:
 		std::lock_guard lock(mutex_);
 		takePerWrite_ = n;
 	}
+	bool outputEmpty() override {
+		std::lock_guard lock(mutex_);
+		return !neverEmpties_;
+	}
+	/// A port whose output never goes out on the wire: what was written stays in its buffer.
+	void neverEmpties() {
+		std::lock_guard lock(mutex_);
+		neverEmpties_ = true;
+	}
 
 private:
 	std::mutex mutex_;
 	std::deque<Bytes> arrived_;
 	Bytes written_;
 	size_t takePerWrite_ = SIZE_MAX;
+	bool neverEmpties_ = false;
 };
 
 /// A port that passes everything to one the test keeps: the runner owns this, the test the port.
@@ -73,6 +83,7 @@ struct Borrowed : surface::MidiPort {
 	explicit Borrowed(FakePort& p) : port(p) {}
 	size_t read(std::span<uint8_t> into) override { return port.read(into); }
 	size_t write(std::span<uint8_t const> bytes) override { return port.write(bytes); }
+	bool outputEmpty() override { return port.outputEmpty(); }
 	FakePort& port;
 };
 
@@ -164,7 +175,8 @@ void answerUserModeAndIdentity(FakePort& port) {
 
 // The runner starts the link once the Push 2 has answered User mode and the identity request: the surface core reads palette entries 1 to 63 one at a
 // time, each asked for once the last one's reply has been read from the port, then sets them and reapplies the
-// palette. At the stop it puts each entry back as read, then reapplies, before it hands the Push 2 back to Live.
+// palette. At the stop it puts each entry back as read and reapplies, then blanks the pads, then hands the Push 2 back
+// to Live.
 TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	bootOnce();
 	FakePort port;
@@ -189,19 +201,25 @@ TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	Bytes const all = port.written();
 	auto const at = std::search(all.begin(), all.end(), putBack.begin(), putBack.end());
 	CHECK(at != all.end());
-	CHECK(std::search(at, all.end(), kLiveMode.begin(), kLiveMode.end()) != all.end()); // Live mode after it
+	Bytes const blank{0x90, 36, 0x00};
+	auto const blanked = std::search(at, all.end(), blank.begin(), blank.end());
+	CHECK(blanked != all.end()); // the pads blanked after it
+	CHECK(std::search(blanked, all.end(), kLiveMode.begin(), kLiveMode.end()) != all.end()); // Live mode last
 	CHECK_EQUAL(65, stats.sysexIn); // the 63 entries, the User mode reply and the identity reply
 }
 
 // A port whose buffer stays full takes nothing (rawmidi's write gives -EAGAIN): the runner never waits for it while it
-// runs, and at the stop waits a second at most. What never went out is counted unsent, none as sent.
+// runs, and at the stop waits 700 ms at most (the stop's one deadline: the board's guard kills 2 s after its SIGTERM). What never went out is counted unsent, none as sent.
 TEST(SurfaceRunnerMidi, MessagesAPortThatStaysFullNeverTakesAreCountedUnsentAtTheStop) {
 	bootOnce();
 	FakePort port;
 	port.takePerWrite(0);
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	auto const before = std::chrono::steady_clock::now();
 	auto const stats = runner.stop();
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	CHECK(took < 0.8);
 	CHECK(port.written().empty());
 	CHECK(stats.midiOutUnsent >= 1);
 	CHECK_EQUAL(0, stats.sysexOut);
@@ -340,6 +358,22 @@ TEST(SurfaceRunnerMidi, APaletteEntryWhoseReplyIsLostIsAskedForAgain) {
 	runner.stop();
 	CHECK(twice);
 	CHECK(next);
+}
+
+// The stop waits for what it wrote to go out on the wire (the palette put back, Live mode), not only into the port's
+// buffer, since closing the port could drop it, but within the same 700 ms deadline: a port whose output never goes out
+// holds the stop that long, and no longer.
+TEST(SurfaceRunnerMidi, TheStopWaitsForThePortToSendWhatItWroteUntilItsDeadline) {
+	bootOnce();
+	FakePort port;
+	port.neverEmpties();
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	auto const before = std::chrono::steady_clock::now();
+	runner.stop();
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	CHECK(took >= 0.6);
+	CHECK(took < 0.8);
 }
 
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the

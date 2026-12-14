@@ -49,6 +49,11 @@ public:
 		held_ = held;
 		flush();
 	}
+	/// The stop's last message (Live mode): queued even if the queue is full, so it is never dropped.
+	void sendLast(std::span<uint8_t const> message) {
+		queue_.push_back({{message.begin(), message.end()}, true});
+		flush();
+	}
 	/// A start command (User mode, the identity request): it goes ahead of everything held.
 	void sendCommand(std::span<uint8_t const> message) {
 		commands_.push_back({{message.begin(), message.end()}, true});
@@ -193,6 +198,8 @@ void makeThisThreadOrdinary() {
 }
 
 constexpr auto kPumpEvery = std::chrono::milliseconds(5);
+/// How long the stop waits, at most, for its messages to go out to the Push 2.
+constexpr double kStopDeadlineSeconds = 0.7;
 } // namespace
 
 Runner::~Runner() {
@@ -344,11 +351,17 @@ void Runner::run(Options options) {
 		}
 		if (midi) {
 			io.hold(false); // a start cut short: the stop's messages go out all the same
-			link.stop();    // the palette put back, the Push 2 blanked
-			io.sendSysex(kLiveMode); // last: the Push 2 back to Live, as Ableton expects to find it
-			// What waits goes out before the port closes (the palette, 63 sets of 17 bytes), for up to a second.
-			for (int i = 0; i < 1000 && !io.flush(); i++) {
+			link.stop();    // the palette put back, then the Push 2 blanked
+			io.sendLast(kLiveMode); // last, past the queue's bound: the Push 2 back to Live, as Ableton expects it
+			// What waits goes out, and out of the port's buffer onto the wire, before the port closes (closing could drop
+			// it), within one deadline for the whole stop: the board's guard kills the run 2 s after its SIGTERM.
+			double const deadline = nowSeconds() + kStopDeadlineSeconds;
+			bool sent = false;
+			while (!(sent = io.flush() && midi->outputEmpty()) && nowSeconds() < deadline) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
+			if (!sent) {
+				std::printf("Push 2 MIDI: stop cut short: %zu messages unsent\n", io.queued());
 			}
 			stats_.midiOutUnsent = io.queued();
 			stats_.midiOutDropped = io.queueFullDrops;

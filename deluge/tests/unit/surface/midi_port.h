@@ -16,6 +16,8 @@ public:
 	/// Offers bytes to send: how many the port took, which may be fewer than offered, or 0, when its buffer is full.
 	/// Never waits.
 	virtual size_t write(std::span<uint8_t const> bytes) = 0;
+	/// Whether everything written has gone out on the wire (the port's output buffer is empty). Never waits.
+	virtual bool outputEmpty() = 0;
 };
 
 } // namespace surface

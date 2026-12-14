@@ -11,14 +11,16 @@ constexpr char kUserPortName[] = "Push 2 User Port";
 
 class AlsaRawMidiPort : public MidiPort {
 public:
-	AlsaRawMidiPort(snd_rawmidi_t* in, snd_rawmidi_t* out) : in_(in), out_(out) {}
-	~AlsaRawMidiPort() override {
-		// What is still in the output buffer (the palette put back at a stop, say) goes before the port closes, unless
-		// writing has failed: a port that is gone would hold the drain up for seconds.
-		if (!writeFailed_) {
-			snd_rawmidi_nonblock(out_, 0);
-			snd_rawmidi_drain(out_);
+	AlsaRawMidiPort(snd_rawmidi_t* in, snd_rawmidi_t* out) : in_(in), out_(out) {
+		snd_rawmidi_params_t* params = nullptr;
+		snd_rawmidi_params_alloca(&params);
+		if (snd_rawmidi_params_current(out_, params) == 0) {
+			bufferSize_ = snd_rawmidi_params_get_buffer_size(params);
 		}
+	}
+	~AlsaRawMidiPort() override {
+		// No blocking drain here: the runner's stop waits, within its deadline, for outputEmpty() before it closes the
+		// port, and a drain on a port that is gone would hold the stop up for seconds.
 		snd_rawmidi_close(in_);
 		snd_rawmidi_close(out_);
 	}
@@ -35,6 +37,19 @@ public:
 			return 0;
 		}
 		return size_t(n);
+	}
+	/// Whether the output buffer holds nothing more: everything written has gone to the driver. Never waits. A port
+	/// that failed to write is taken as empty: nothing more will go.
+	bool outputEmpty() override {
+		if (writeFailed_) {
+			return true;
+		}
+		snd_rawmidi_status_t* status = nullptr;
+		snd_rawmidi_status_alloca(&status);
+		if (snd_rawmidi_status(out_, status) < 0) {
+			return true;
+		}
+		return snd_rawmidi_status_get_avail(status) >= bufferSize_;
 	}
 	size_t write(std::span<uint8_t const> bytes) override {
 		ssize_t const n = snd_rawmidi_write(out_, bytes.data(), bytes.size());
@@ -55,6 +70,7 @@ private:
 	snd_rawmidi_t* out_;
 	bool readFailed_ = false;
 	bool writeFailed_ = false;
+	size_t bufferSize_ = 4096; ///< The output buffer's size: avail equals it when the buffer is empty
 };
 
 /// The "hw:card,device,subdevice" of the first rawmidi subdevice whose name holds kUserPortName, or "".

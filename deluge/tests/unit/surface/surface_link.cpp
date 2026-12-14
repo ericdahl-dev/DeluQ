@@ -10,7 +10,15 @@ void Link::start() {
 }
 
 void Link::stop() {
-	route(core_.stop());
+	// The palette put back (sysex) before the pads and buttons are blanked: as Core::stop() says, whatever order
+	// route() takes for other output.
+	auto const out = core_.stop();
+	for (auto const& message : out.sysexToPush) {
+		push_.sendSysex(message);
+	}
+	for (auto const& message : out.toPush) {
+		push_.send(message);
+	}
 }
 
 void Link::fromPushSysex(std::span<uint8_t const> message) {
