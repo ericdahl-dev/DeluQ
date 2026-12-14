@@ -29,9 +29,11 @@ struct Rendering {
 	Instruments world;
 	ModelStackWithThreeMainThings* stack;
 	std::array<int16_t, kNumExpressionDimensions> mpe{};
-	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
-	std::array<StereoSample, 128> mix{};
-	std::array<int32_t, 256> reverb{};
+	// Aligned as the engine's own are: on ARM, at -O2, the model stack and the buffers are read with instructions that
+	// fault on a misaligned address (a bare char array here follows the 6 bytes of mpe).
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	alignas(CACHE_LINE_SIZE) std::array<StereoSample, 128> mix{};
+	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb{};
 
 	Rendering() {
 		// Setting the instruments up calls AudioEngine::routine(): locked meanwhile, as RenderSpike does.
