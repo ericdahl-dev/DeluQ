@@ -5,8 +5,13 @@
 # and its write position (uartItems[].txBufferWritePos) with plain stores, upstream code a host can't change without
 # an engine patch. The serial ports module (serial_ports.cpp) reads them from the plug's thread, judging each byte by
 # the positions read after it, as a seqlock's reader would (see its exchange()). Formally a data race; what the reads
-# can get wrong is caught there and counted as lost. Matched by the racing global's name only, so a race on anything
-# else, in the same functions included, is still reported.
+# can get wrong is caught there and counted as lost.
+#
+# These entries match by the racing global's name, so they hide EVERY race on uartItems, picTxBuffer and midiTxBuffer,
+# whatever field and whichever functions, not only the write position's. ThreadTests can't catch a new race on them.
+# That holds only under this rule: no plug-side code writes uartItems (or either ring). The plug's thread reads them;
+# only the firmware's thread writes (SerialPort::startPositionsAt() writes them for tests, unplugged, before any plug
+# thread runs). A race on anything else is still reported.
 race:uartItems
 race:picTxBuffer
 race:midiTxBuffer
