@@ -1,9 +1,11 @@
 #include "push2_rawmidi.h"
 #include <alsa/asoundlib.h>
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace surface {
 namespace {
@@ -17,6 +19,16 @@ public:
 		if (snd_rawmidi_params_current(out_, params) == 0) {
 			bufferSize_ = snd_rawmidi_params_get_buffer_size(params);
 		}
+		// One read right away, before anything is sent: the kernel starts taking a rawmidi port's input at its first
+		// read (rawmidi.c triggers the input substream there), and the USB MIDI driver drops what arrives before that
+		// (snd_usbmidi_input_data() checks input_triggered). The User mode reply, sent within a millisecond or two,
+		// could otherwise be lost, depending on when the first pump read (Dex 59jyduv9). What this read takes, if
+		// anything, is kept for the first read().
+		uint8_t bytes[256];
+		ssize_t const n = snd_rawmidi_read(in_, bytes, sizeof(bytes));
+		if (n > 0) {
+			early_.assign(bytes, bytes + n);
+		}
 	}
 	~AlsaRawMidiPort() override {
 		// No blocking drain here: the runner's stop waits, within its deadline, for outputEmpty() before it closes the
@@ -25,6 +37,12 @@ public:
 		snd_rawmidi_close(out_);
 	}
 	size_t read(std::span<uint8_t> into) override {
+		if (!early_.empty()) { // what the read at open took, first
+			size_t const n = std::min(into.size(), early_.size());
+			std::copy_n(early_.begin(), n, into.begin());
+			early_.erase(early_.begin(), early_.begin() + long(n));
+			return n;
+		}
 		if (readFailed_) {
 			return 0;
 		}
@@ -71,6 +89,7 @@ private:
 	bool readFailed_ = false;
 	bool writeFailed_ = false;
 	size_t bufferSize_ = 4096; ///< The output buffer's size: avail equals it when the buffer is empty
+	std::vector<uint8_t> early_; ///< Bytes the read at open took, for the first read()
 };
 
 /// The "hw:card,device,subdevice" of the first rawmidi subdevice whose name holds kUserPortName, or "".
@@ -125,13 +144,6 @@ std::unique_ptr<MidiPort> openPush2UserPort() {
 		std::fprintf(stderr, "Push 2 MIDI: can't open %s (%s); running without it\n", name.c_str(), snd_strerror(r));
 		return nullptr;
 	}
-	// One read right away, before anything is sent: the kernel starts taking a rawmidi port's input at its first read
-	// (rawmidi.c triggers the input substream there), and the USB MIDI driver drops what arrives before that
-	// (snd_usbmidi_input_data() checks input_triggered). The User mode reply, sent within a millisecond or two, could
-	// otherwise be lost, depending on when the first pump read (Dex 59jyduv9). Nothing can be waiting yet, so nothing is
-	// lost by reading now.
-	uint8_t none[1];
-	snd_rawmidi_read(in, none, sizeof(none));
 	std::printf("Push 2 MIDI: %s (%s) open\n", name.c_str(), kUserPortName);
 	return std::make_unique<AlsaRawMidiPort>(in, out);
 }
