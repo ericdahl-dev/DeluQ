@@ -18,10 +18,10 @@ Test: HeadlessTests, OutputMetersInTheSong (deluge/tests/unit/headless/output_me
   printed. InstrumentTests, OutputMeters: the meters themselves.
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..cb49c61f584ca2ab80e9a9e2f2fd32538e61461f 100644
+index 9c505b156aed1fec28b6ad31fa0c7744b11c136e..8d26a593c8a198ffeb7df359b39ad77386f941bb 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -2540,6 +2540,10 @@ void Song::deleteSoundsWhichWontSound() {
+@@ -2642,6 +2642,10 @@ void Song::deleteSoundsWhichWontSound() {
  	deleteAllBackedUpParamManagersWithClips();
  }
  
@@ -32,7 +32,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..cb49c61f584ca2ab80e9a9e2f2fd3253
  void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuffer, int32_t sideChainHitPending) {
  
  	// int32_t volumePostFX = getParamNeutralValue(params::GLOBAL_VOLUME_POST_FX);
-@@ -2556,10 +2560,20 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2658,10 +2662,20 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
  
  	AudioEngine::logAction("Start output render");
@@ -53,7 +53,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..cb49c61f584ca2ab80e9a9e2f2fd3253
  			continue;
  		}
  
-@@ -2573,12 +2587,22 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+@@ -2675,12 +2689,22 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
  				destination = deluge::usb_audio::trackBus(bus, outputBuffer.size());
  			}
  		}
