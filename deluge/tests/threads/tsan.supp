@@ -1,0 +1,12 @@
+# ThreadSanitizer suppressions for ThreadTests (scripts/thread-tests.sh). Keep this list short: each entry hides real
+# races, so each names the one known one it is for.
+#
+# The firmware's serial TX rings (RZA1/uart/sio_char.h): bufferPICUart() and bufferMIDIUart() write each ring's bytes
+# and its write position (uartItems[].txBufferWritePos) with plain stores, upstream code a host can't change without
+# an engine patch. The serial ports module (serial_ports.cpp) reads them from the plug's thread, judging each byte by
+# the positions read after it, as a seqlock's reader would (see its exchange()). Formally a data race; what the reads
+# can get wrong is caught there and counted as lost. Matched by the racing global's name only, so a race on anything
+# else, in the same functions included, is still reported.
+race:uartItems
+race:picTxBuffer
+race:midiTxBuffer

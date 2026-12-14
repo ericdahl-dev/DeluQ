@@ -24,9 +24,9 @@ host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
   (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
-- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests), and
-  `engine-patches.sh`, which owns the patch series (below, "Engine patches"), with its tests in
-  `engine-patches-test.sh`.
+- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
+  `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
+  patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
   `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.
@@ -42,6 +42,13 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
+
+- ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the surface runner and
+  the Push 2's display writer, built 64-bit with ThreadSanitizer (`deluge/tests/threads`). Fails on any data race but
+  the known one on the firmware's serial TX rings (`deluge/tests/threads/tsan.supp`). Under a minute:
+
+      ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
+        -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"
 
 ## HDMI kiosk
 
