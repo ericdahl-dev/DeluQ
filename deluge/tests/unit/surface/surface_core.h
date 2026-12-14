@@ -32,12 +32,30 @@ class Core {
 public:
 	Core();
 
-	/// When the Push 2 is (re)initialized (opened at boot or after being plugged back in): starts setting its palette to
-	/// the Deluge's colors and shows the sidebar's colors as the mirror has them.
+	/// When the Push 2 is (re)initialized (opened at boot or after being plugged back in): sends every pad and button
+	/// LED black, so nothing an earlier run or Ableton lit stays lit, then shows what the mirror holds (the window's
+	/// pads, the sidebar's colors, the lit LEDs, the window arrows), and starts setting its palette to the Deluge's
+	/// colors.
 	Output start(front_panel::Mirror const& shown);
 
-	/// At a clean exit: puts back the palette entries start() changed.
+	/// At a clean exit: puts back the palette entries start() changed (unless they were already the Deluge's when
+	/// read), then sends every pad and button LED black.
 	Output stop();
+
+	/// Whether the palette read at start already held the Deluge colors in every entry it changes: an earlier run
+	/// didn't stop cleanly and left them, so there is nothing of the Push 2's own to put back.
+	bool paletteAlreadyDelugeColors() const { return paletteAlreadyDeluge_; }
+	/// How many of the entries read (1-63) already held their Deluge colors in r, g and b.
+	int paletteEntriesAlreadyDeluge() const { return entriesAlreadyDeluge_; }
+
+	/// When the awaited palette reply hasn't come for a while: asks for that entry again, at most kPaletteRetries times
+	/// an entry, then gives the read up (the palette is left as it is).
+	Output retryPaletteRead();
+	/// The palette entry whose reply is awaited, or 0 for none.
+	uint8_t paletteEntryAwaited() const { return expectedEntry_; }
+	/// Whether the palette read was given up.
+	bool paletteReadGaveUp() const { return paletteReadGaveUp_; }
+	static constexpr int kPaletteRetries = 3;
 
 	/// A message from the Push 2: what it means on the Deluge is played on the panel.
 	Output fromPush(MidiMessage message, front_panel::FrontPanel& panel);
@@ -56,6 +74,10 @@ private:
 	MidiMessage sidebarColorMessage(front_panel::Mirror const& shown, int x, int y) const;
 	/// Sets entries 1-63 to the Deluge colors, keeping the white values read, then reapplies the palette.
 	void setDelugePalette(Output& out);
+	/// Every pad and every button with an LED black.
+	static void blank(Output& out);
+	/// The window's arrows lit as the window stands: the lit arrow shows which way there is more grid.
+	void windowArrows(Output& out) const;
 
 	static constexpr int kPushPads = 64;
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
@@ -65,6 +87,10 @@ private:
 	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none
 	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
+	bool paletteAlreadyDeluge_ = false; ///< Whether every entry read was already its Deluge color: none to put back
+	int entriesAlreadyDeluge_ = 0;      ///< Entries read that already held their Deluge colors
+	int retries_ = 0;                   ///< Times the awaited entry has been asked for again
+	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
 };
 
 /// The Push 2 display frame for an OLED image (128x48, 768 bytes as the firmware queues it): the 160 lines of 2048

@@ -357,7 +357,10 @@ bool TaskManager::yield(RunCondition until, Time timeout, bool returnOnIdle) {
 void TaskManager::start(Time duration) {
 	// set up os timer 0 as a free running timer
 
-	startClock();
+	// DeluQ patch 0005: only the first start() starts the clock, so a later one (the host's next slice) keeps it running
+	if (!running) {
+		startClock();
+	}
 	Time startTime = getSecondsFromStart();
 	if (duration != Time(0)) {
 		mustEndBefore = startTime + duration;
