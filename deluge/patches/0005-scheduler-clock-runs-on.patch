@@ -1,0 +1,32 @@
+Subject: Only the scheduler's first start() starts its clock, so the host's next slice keeps the system tick count running
+Purpose: TaskManager::start() called startClock() every time, which sets timer 0 back to 0. On the Deluge start() runs
+  once and never returns, so that never mattered. The host runs the scheduler in 0.1 s slices (host_main::run(), so a
+  SIGTERM can end a run cleanly, ticket 59jyduv9), and each slice set the raw tick count (getSystemTicks()) back to 0
+  ten times a second: MIDI's due times could stall, the render headroom counted phantom underruns, card and USB
+  timeouts were skewed. start() now starts the clock only if it isn't running; getSecondsFromStart() was already
+  monotonic across restarts.
+Why not host-side: the scheduler's end time is its only way out of start(), and each start() restarted the tick clock;
+  the host can't call start() again without it.
+Upstream: not proposed (upstream calls start() once; harmless there)
+Files: none
+Ticket: 59jyduv9
+Test: HeadlessTests, HeadlessCleanStop TheSystemTickCountNeverGoesBackAcrossTheMainLoopsSlices
+  (deluge/tests/unit/headless/clean_stop_tests.cpp): getSystemTicks() sampled every millisecond through 1 s of
+  host_main::run() never goes back (9 times without the patch)
+
+diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+index f73fb24b1e1e97f0fd53d1d525d9b181f5c48f0e..9781bf5a0e99c0d491eff3b34b461370016a2e3a 100644
+--- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
++++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+@@ -357,7 +357,10 @@ bool TaskManager::yield(RunCondition until, Time timeout, bool returnOnIdle) {
+ void TaskManager::start(Time duration) {
+ 	// set up os timer 0 as a free running timer
+ 
+-	startClock();
++	// DeluQ patch 0005: only the first start() starts the clock, so a later one (the host's next slice) keeps it running
++	if (!running) {
++		startClock();
++	}
+ 	Time startTime = getSecondsFromStart();
+ 	if (duration != Time(0)) {
+ 		mustEndBefore = startTime + duration;

@@ -2,11 +2,13 @@
 // OLED frame the firmware queues goes through the display seam (display_out.h) to the Push 2's display, where the last
 // one is sent again before the display's 2-second blackout, and to the HDMI mirror's shared memory (hdmi_shared.h), for
 // the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex quut810b) the runner talks to the
-// Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode and asks its identity, then starts
-// the link (the palette read and the sidebar's colors); each pump reads every byte that has arrived (midi_in.h) and
-// plays it on the link, and what the link sends goes to the port through a bounded queue, whole messages in order,
-// never waiting: what a full port won't take now goes at the next pump. At the stop the link puts the palette back. With no port, what the link sends the Push 2
-// over MIDI or sysex is dropped, and counted.
+// Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode and asks its identity, each command
+// after the last one's reply (or Options::replyTimeoutSeconds), as the Push 2 doc asks, then starts the link (every pad
+// and button LED blanked, then what the firmware shows, and the palette read); each pump reads every byte that has
+// arrived (midi_in.h) and plays it on the link, and what the link sends goes to the port through a bounded queue, whole
+// messages in order, never waiting: what a full port won't take now goes at the next pump. At the stop (Dex 59jyduv9)
+// the link puts the palette back and blanks the Push 2, and the runner sends it to Live mode, last, so Ableton finds it
+// as it expects. With no port, what the link sends the Push 2 over MIDI or sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
 // The Push 2's display writer runs on a thread of its own (display_thread.h, Dex l1efivvt), started from this one and so
@@ -51,6 +53,9 @@ public:
 		/// Opens the Push 2's MIDI port, on the runner's thread; null if it isn't there (none: the Push 2's User Port,
 		/// over ALSA rawmidi, openPush2UserPort()). The tests give a port of their own.
 		std::function<std::unique_ptr<MidiPort>()> openPush2Midi;
+		/// How long a command with a reply (User mode, the identity request) waits for it before the next one goes
+		/// anyway (Push 2 doc, General Command Format: one command at a time).
+		double replyTimeoutSeconds = 0.3;
 	};
 
 	/// What the run did, when it stopped.
@@ -68,6 +73,9 @@ public:
 		uint64_t midiOutDropped = 0; ///< Messages for the Push 2 dropped: its queue was full (a port full for long)
 		uint64_t midiOutUnsent = 0;  ///< Messages for the Push 2 still queued at the stop, after a second's wait
 		uint64_t midiInDropped = 0;  ///< Sysex messages from the Push 2 dropped: too long, or cut off
+		/// Messages for the Push 2 not sent because the start's commands weren't answered yet: the link's start shows
+		/// what they showed
+		uint64_t midiOutBeforeStart = 0;
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped

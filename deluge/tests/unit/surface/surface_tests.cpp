@@ -234,15 +234,76 @@ TEST(SurfaceSidebar, ASidebarColorLightsTheMatchingSceneOrUpperRowButton) {
 
 // start() is the core's "the Push 2 is (re)initialized": the I/O calls it each time the Push 2 is opened, at boot or
 // after it was plugged back in, and the Push 2's button LEDs then show nothing the core sent before. So start() sends
-// every sidebar color the mirror holds: the 16 sidebar buttons, mute (16, 2) red on CC 107 among them.
+// every sidebar color the mirror holds, mute (16, 2) red on CC 107 among them (after the blanking, SurfaceStartAndStop).
 TEST(SurfaceSidebar, StartSendsTheSidebarColorsTheMirrorHolds) {
 	Core core;
 	Mirror mirror;
 	twoColumnColors(mirror, 8, {{16, 2, 255, 0, 0}, {17, 5, 0, 255, 0}});
 	auto out = core.start(mirror);
-	CHECK_EQUAL(16, out.toPush.size());
 	CHECK(sent(out.toPush, {0xB0, 107, 48}));
 	CHECK(sent(out.toPush, {0xB0, 41, 12}));
+}
+
+TEST_GROUP(SurfaceStartAndStop){};
+
+namespace {
+/// The value each note (0x90) or control change (0xB0) was last sent with, -1 if it wasn't: what the Push 2 shows
+/// after the messages, in order.
+struct Shown {
+	int notes[128];
+	int ccs[128];
+	explicit Shown(std::vector<MidiMessage> const& messages) {
+		std::fill(std::begin(notes), std::end(notes), -1);
+		std::fill(std::begin(ccs), std::end(ccs), -1);
+		for (auto const& m : messages) {
+			if (m.status == 0x90) {
+				notes[m.data1] = m.data2;
+			}
+			else if (m.status == 0xB0) {
+				ccs[m.data1] = m.data2;
+			}
+		}
+	}
+};
+/// Every Push 2 button with an LED, by CC: Push 2 doc, Push2-map.json ("Buttons"), all 65 of them.
+constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 116, 88,  87,  90,  89,  86,  85,  102, 103,
+                                        104, 105, 106, 107, 108, 109, 20, 21, 22, 23, 24, 25, 26, 27, 43, 42, 41, 40,
+                                        39, 38, 37, 36, 30, 59, 52, 53, 110, 112, 111, 113, 28, 46, 47, 44, 45, 56, 57,
+                                        58, 31, 50, 51, 55, 54, 62, 63, 49, 48};
+} // namespace
+
+// Ticket 59jyduv9: on start the Push 2 shows no leftovers from earlier runs or Ableton. start() first sends every pad
+// (notes 36-99) and every button with an LED (Push2-map.json) black, 0, so a pad or button the firmware never lights
+// (the mod buttons, say, or the touch strip's neighbors) is dark, then shows what the mirror holds. Here the mirror is
+// dark: everything ends black but the right arrow, lit (white, 127) because the window starts at the left
+// (TheLitArrowShowsWhichWayThereIsMoreGrid).
+TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
+	Core core;
+	Shown const shown(core.start(kDark).toPush);
+	for (int note = 36; note <= 99; note++) {
+		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
+	}
+	for (uint8_t cc : kButtonsWithLeds) {
+		CHECK_EQUAL_TEXT(cc == 45 ? 127 : 0, shown.ccs[cc], "button CC");
+	}
+}
+
+// After the blanking, start() shows what the firmware has already shown: the window's pads from the mirror (pad (0, 0)
+// red, entry 48, note 36; (7, 7) green, entry 12, note 99), the lit play LED (PLAY (8, 3), CC 85, green 126), and the
+// arrows. Nothing waits for the firmware to show it again.
+TEST(SurfaceStartAndStop, StartShowsThePadsAndLedsTheMirrorHolds) {
+	Core core;
+	Mirror mirror;
+	mirror.pads[0][0] = {255, 0, 0};
+	mirror.pads[7][7] = {0, 255, 0};
+	mirror.leds[8][3] = true;
+	Shown const shown(core.start(mirror).toPush);
+	CHECK_EQUAL(48, shown.notes[36]);
+	CHECK_EQUAL(12, shown.notes[99]);
+	CHECK_EQUAL(0, shown.notes[37]);
+	CHECK_EQUAL(126, shown.ccs[85]);
+	CHECK_EQUAL(0, shown.ccs[44]);
+	CHECK_EQUAL(127, shown.ccs[45]);
 }
 
 TEST_GROUP(SurfaceButtons){};
@@ -591,6 +652,140 @@ TEST(SurfacePalette, AfterStopALateReplyOrASecondStopSendsNothing) {
 	}
 	CHECK_EQUAL(64, core.stop().sysexToPush.size());
 	CHECK(core.stop().sysexToPush.empty());
+}
+
+// Ticket 59jyduv9: on exit the Push 2 is blank. stop() sends every pad and every button with an LED black, after the
+// palette is put back (here nothing was read, so there is no palette to put back): the Push 2 shows nothing DeluQ
+// drew, whatever mode it goes to next.
+TEST(SurfacePalette, StopBlanksEveryPadAndButtonLed) {
+	Core core;
+	Mirror mirror;
+	mirror.pads[0][0] = {255, 0, 0};
+	mirror.leds[8][3] = true;
+	core.start(mirror);
+	Shown const shown(core.stop().toPush);
+	for (int note = 36; note <= 99; note++) {
+		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
+	}
+	for (uint8_t cc : kButtonsWithLeds) {
+		CHECK_EQUAL_TEXT(0, shown.ccs[cc], "button CC");
+	}
+}
+
+// An earlier run that didn't stop cleanly (killed, before this ticket) left DeluQ's colors in the palette: entry i
+// reads back as its Deluge color (surface_mapping: 16 r + 4 g + b by level, 0 40 120 255). Those aren't the Push 2's
+// own, so the core doesn't keep them to put back: it says so (the runner logs it) and stop() leaves the palette as it
+// is (a power cycle brings the stock colors back; the doc has no reset command), sending no Set and no reapply.
+TEST(SurfacePalette, APaletteThatAlreadyHoldsTheDelugeColorsIsNotPutBack) {
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		auto const* r = kLevelBytes[i / 16];
+		auto const* g = kLevelBytes[i / 4 % 4];
+		auto const* b = kLevelBytes[i % 4];
+		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
+	}
+	CHECK(core.paletteAlreadyDelugeColors());
+	CHECK(core.stop().sysexToPush.empty());
+}
+
+// One entry that isn't its Deluge color (entry 63 read as 254, 255, 255) makes it the Push 2's own palette: kept, and
+// put back at the stop.
+TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i < 63; i++) {
+		auto const* r = kLevelBytes[i / 16];
+		auto const* g = kLevelBytes[i / 4 % 4];
+		auto const* b = kLevelBytes[i % 4];
+		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
+	}
+	core.fromPushSysex(sysex({0x04, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0}));
+	CHECK_FALSE(core.paletteAlreadyDelugeColors());
+	auto out = core.stop();
+	CHECK_EQUAL(64, out.sysexToPush.size());
+	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
+}
+
+// A palette reply can be lost (Push 2 doc, General Command Format: "pending replies might be dropped"), and the read
+// waits for each before the next. retryPaletteRead() (the runner calls it when no reply has come for a while) asks for
+// the awaited entry again, at most 3 times for an entry; then the read gives up (nothing changed, nothing to put back,
+// paletteReadGaveUp() says so). A reply after a retry goes on as usual.
+TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
+	Core core;
+	core.start(kDark);
+	core.fromPushSysex(entryReply(1, 10, 20));
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	}
+	CHECK_FALSE(core.paletteReadGaveUp());
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK(core.paletteReadGaveUp());
+	CHECK(core.fromPushSysex(entryReply(2, 10, 20)).sysexToPush.empty()); // too late: the read is over
+	CHECK(core.stop().sysexToPush.empty());
+}
+
+TEST(SurfacePalette, AReplyAfterARetryGoesOnAndEachEntryGetsItsOwnRetries) {
+	Core core;
+	core.start(kDark);
+	core.retryPaletteRead();
+	core.retryPaletteRead();
+	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	}
+}
+
+// With no read under way (finished, or before start()), there is nothing to ask for again.
+TEST(SurfacePalette, ARetryWithNoReadUnderWaySendsNothing) {
+	Core core;
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK_FALSE(core.paletteReadGaveUp());
+}
+
+// A palette some of whose entries read back as their Deluge colors (here entries 1-30; 31-63 as entry i in r, g and b,
+// not their Deluge colors) is kept as the Push 2's own and put back, and the core counts the ones that matched (30)
+// for the runner to log: a mix may mean a killed run on another palette, worth a look.
+TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		if (i <= 30) {
+			auto const* r = kLevelBytes[i / 16];
+			auto const* g = kLevelBytes[i / 4 % 4];
+			auto const* b = kLevelBytes[i % 4];
+			core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
+		}
+		else {
+			core.fromPushSysex(entryReply(i, i, 0x7F));
+		}
+	}
+	CHECK_EQUAL(30, core.paletteEntriesAlreadyDeluge());
+	CHECK_FALSE(core.paletteAlreadyDelugeColors());
+	CHECK_EQUAL(64, core.stop().sysexToPush.size());
+}
+
+// A read given up doesn't stay given up: the Push 2 plugged back in (start() again) reads afresh, with its own retries.
+TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
+	Core core;
+	core.start(kDark);
+	for (int i = 0; i < 4; i++) {
+		core.retryPaletteRead();
+	}
+	CHECK(core.paletteReadGaveUp());
+	CHECK((core.start(kDark).sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	CHECK_FALSE(core.paletteReadGaveUp());
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	}
 }
 
 int main(int argc, char** argv) {
