@@ -680,7 +680,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
 	}
 	writer.writeAttribute("colourOffset", colourOffset);
 	if (section != 255) {
-		writer.writeAttribute("section", section);
+		// DeluQ patch 0003 begin: a section past a real Deluge's 23 is saved as deluqSection, which a Deluge skips,
+		// and the standard section field keeps 23, the last a Deluge has
+		writer.writeAttribute("section", std::min<int32_t>(section, kDelugeNumSections - 1));
+		if (section >= kDelugeNumSections) {
+			writer.writeAttribute("deluqSection", section);
+		}
+		// DeluQ patch 0003 end
 	}
 
 	// writer.writeTag("activeModFunction", modKnobMode);
@@ -726,9 +732,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
 	}
 
 	else if (!strcmp(tagName, "section")) {
-		section = reader.readTagOrAttributeValueInt();
-		section = std::min(section, (uint8_t)(kMaxNumSections - 1));
+		// DeluQ patch 0003 begin: deluqSection wins whichever comes first, and the standard field stays a Deluge's
+		uint8_t const standardSection = reader.readTagOrAttributeValueInt();
+		if (!sectionReadFromDeluqSection) {
+			section = std::min(standardSection, (uint8_t)(kDelugeNumSections - 1));
+		}
+		// DeluQ patch 0003 end
 	}
+
+	// DeluQ patch 0003 begin: a section past a real Deluge's 23 (see writeDataToFile())
+	else if (!strcmp(tagName, "deluqSection")) {
+		// Only a section past 23 counts; anything else leaves the standard field's value
+		int32_t const deluqSection = reader.readTagOrAttributeValueInt();
+		if (deluqSection >= kDelugeNumSections && deluqSection < kMaxNumSections) {
+			section = deluqSection;
+			sectionReadFromDeluqSection = true;
+		}
+	}
+	// DeluQ patch 0003 end
 
 	else if (!strcmp(tagName, "trackLength") || !strcmp(tagName, "length")) {
 		loopLength = reader.readTagOrAttributeValueInt();

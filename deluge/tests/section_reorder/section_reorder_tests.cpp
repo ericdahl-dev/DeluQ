@@ -31,20 +31,20 @@ uint8_t moved(uint8_t value, uint8_t first, uint8_t second) {
 
 void roundTrip(uint8_t first, uint8_t second, uint8_t armed) {
 	Song song{};
-	std::array<Clip, 50> clips{};
+	std::array<Clip, (2 * kMaxNumSections) + 2> clips{};
 	for (size_t index = 0; index < song.sections.size(); ++index) {
 		song.sections.at(index) = {.repeats = static_cast<int16_t>(static_cast<int>(index) - 1),
 		                           .midi_command = static_cast<int32_t>(100 + index),
-		                           .colour = static_cast<uint8_t>(23 - index)};
+		                           .colour = static_cast<uint8_t>(kMaxNumSections - 1 - index)};
 		clips.at(index * 2).section = static_cast<uint8_t>(index);
 		clips.at((index * 2) + 1).section = static_cast<uint8_t>(index);
 		song.sessionClips.clips.push_back(&clips.at(index * 2));
 		song.sessionClips.clips.push_back(&clips.at((index * 2) + 1));
 	}
-	clips.at(48).section = 254;
-	clips.at(49).section = 255;
-	song.sessionClips.clips.push_back(&clips.at(48));
-	song.sessionClips.clips.push_back(&clips.at(49));
+	clips.at(2 * kMaxNumSections).section = 254;
+	clips.at((2 * kMaxNumSections) + 1).section = 255;
+	song.sessionClips.clips.push_back(&clips.at(2 * kMaxNumSections));
+	song.sessionClips.clips.push_back(&clips.at((2 * kMaxNumSections) + 1));
 	song.sessionMacros = {{{.kind = SessionMacroKind::SECTION, .section = first},
 	                       {.kind = SessionMacroKind::SECTION, .section = second},
 	                       {.kind = SessionMacroKind::CLIP, .section = first},
@@ -164,12 +164,12 @@ void refocusViewport() {
 } // namespace
 
 int main() try {
-	for (uint8_t first = 0; first < 24; ++first) {
-		for (uint8_t second = 0; second < 24; ++second) {
+	for (uint8_t first = 0; first < kMaxNumSections; ++first) {
+		for (uint8_t second = 0; second < kMaxNumSections; ++second) {
 			if (first == second) {
 				continue;
 			}
-			for (uint8_t armed = 0; armed < 24; ++armed) {
+			for (uint8_t armed = 0; armed < kMaxNumSections; ++armed) {
 				roundTrip(first, second, armed);
 			}
 			roundTrip(first, second, 254);
@@ -179,7 +179,8 @@ int main() try {
 	successiveMoves();
 	reversedPreview();
 	refocusViewport();
-	std::cout << "Passed 14352 confirmed-placement scenarios, repeated undo/redo and successive moves\n";
+	std::cout << "Passed " << kMaxNumSections * (kMaxNumSections - 1) * (kMaxNumSections + 2)
+	          << " confirmed-placement scenarios, repeated undo/redo and successive moves\n";
 } catch (...) {
 	std::cerr << "Unexpected exception during section reorder test\n";
 	return 1;

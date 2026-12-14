@@ -1,5 +1,6 @@
 #ifndef DELUGE_SECTION_REORDER_TEST_MODEL_SONG_SONG_H
 #define DELUGE_SECTION_REORDER_TEST_MODEL_SONG_SONG_H
+#include "definitions_cxx.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,7 +29,7 @@ struct SessionMacro {
 struct Song {
 	int32_t songGridScrollY = 0;
 	ClipArray sessionClips;
-	std::array<Section, 24> sections{};
+	std::array<Section, kMaxNumSections> sections{};
 	std::array<SessionMacro, 8> sessionMacros{};
 };
 

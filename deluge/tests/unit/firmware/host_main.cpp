@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "host_stop.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
 #include "extern.h"
@@ -26,6 +27,7 @@
 #include "util/functions.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include <algorithm>
+#include <chrono>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -168,9 +170,10 @@ void boot() {
 
 // deluge_main() registers the tasks and starts the scheduler, which never returns; the host runs it for a while, with
 // the scheduler's own end time for testing (TaskManager::start(duration)), and registers the tasks only the first time.
+// A stop asked for meanwhile (host_stop.h: SIGTERM, SIGINT, SIGHUP) ends it early; it returns how long it ran.
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one.
-void run(double seconds) {
+double run(double seconds) {
 	static bool registered = false;
 	if (!registered) {
 		registerTasks();
@@ -179,7 +182,17 @@ void run(double seconds) {
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
 		registered = true;
 	}
-	taskManager.start(Time(seconds));
+	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its
+	// only way out, and each slice starts it again where its clock left off (TaskManager::getSecondsFromStart()).
+	constexpr double kSlice = 0.1;
+	auto const started = std::chrono::steady_clock::now();
+	auto ran = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
+	// A slice under a millisecond could be Time(0) to the scheduler, which means "run forever": never run one.
+	constexpr double kShortestSlice = 0.001;
+	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
+		taskManager.start(Time(std::min(kSlice, seconds - done)));
+	}
+	return ran();
 }
 
 AudioRoutineTiming audioRoutineTiming() {

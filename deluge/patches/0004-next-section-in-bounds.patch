@@ -14,10 +14,10 @@ Test: HeadlessTests, NextSection (deluge/tests/unit/headless/next_section_tests.
   lastSectionArmed is SECTION_OUT_OF_RANGE (both fail without the patch, arming section 24)
 
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index a8b9ee1b8231141c62603324b8743d119118d8e1..284de163b451fbd0d0053c211bf37d96e87d7347 100644
+index ac1f27f0394777fd3db9e1b0d53c26c261d8bd74..570fe15dab9ca5d46f55b0c8cb20ce35a6721c6d 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -175,7 +175,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
+@@ -177,7 +177,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
  	else if (currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid) {
  		if (oldSection < kMaxNumSections) {
  			int32_t newSection = SECTION_OUT_OF_RANGE;
@@ -27,7 +27,7 @@ index a8b9ee1b8231141c62603324b8743d119118d8e1..284de163b451fbd0d0053c211bf37d96
  				if (currentSong->sections[c].num_repetitions != LAUNCH_EXCLUSIVE) {
  					newSection = c;
  					break;
-@@ -184,8 +185,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
+@@ -186,8 +187,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
  			if (newSection != SECTION_OUT_OF_RANGE) {
  				userWantsToArmClipsToStartOrSolo(newSection, nullptr, true, false, false, numRepetitions, false);
  				lastSectionArmed = newSection;
