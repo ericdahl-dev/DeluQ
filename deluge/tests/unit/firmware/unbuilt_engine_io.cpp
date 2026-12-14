@@ -58,6 +58,9 @@ void startRender(bool /*routeTracks*/) {
 void fillInputRing(uint32_t /*rxPosition*/, size_t /*numSamples*/, size_t /*txQueued*/) {
 	unbuiltFirmware();
 }
+void afterRender() {
+	unbuiltFirmware();
+}
 int32_t* getInputRingStart(uint8_t /*input*/) {
 	unbuiltFirmware();
 }

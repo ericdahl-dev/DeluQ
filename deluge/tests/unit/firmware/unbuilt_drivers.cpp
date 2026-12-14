@@ -122,7 +122,8 @@ uint8_t resolveInput(uint8_t /*input*/) {
 std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 	unbuiltFirmware();
 }
-void sendToHost(std::span<const StereoSample> /*frames*/, int32_t const* /*txPosition*/, size_t /*renderOffset*/) {
+// Unreached: the audio engine sends to the host only while sendingToHost(), which no host profile is.
+void sendToHost(std::span<const StereoSample> /*frames*/, size_t /*renderOffset*/) {
 	unbuiltFirmware();
 }
 bool directMonitoring = true;
