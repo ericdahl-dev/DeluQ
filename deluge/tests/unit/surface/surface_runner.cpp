@@ -344,6 +344,11 @@ void Runner::run(Options options) {
 					std::printf("Push 2 palette already holds DeluQ's colors: an earlier run didn't stop cleanly; "
 					            "power-cycle the Push 2 for its stock colors\n");
 				}
+				else if (!paletteWarned && link.paletteEntriesAlreadyDeluge() > 0) {
+					paletteWarned = true; // some, not all: kept as the Push 2's own, but worth a look
+					std::printf("Push 2 palette: %d of 63 entries read back as DeluQ's colors; kept as the Push 2's own\n",
+					            link.paletteEntriesAlreadyDeluge());
+				}
 			}
 			link.pump();
 			displays.tick(nowSeconds());

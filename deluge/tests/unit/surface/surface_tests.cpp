@@ -750,6 +750,29 @@ TEST(SurfacePalette, ARetryWithNoReadUnderWaySendsNothing) {
 	CHECK_FALSE(core.paletteReadGaveUp());
 }
 
+// A palette some of whose entries read back as their Deluge colors (here entries 1-30; 31-63 as entry i in r, g and b,
+// not their Deluge colors) is kept as the Push 2's own and put back, and the core counts the ones that matched (30)
+// for the runner to log: a mix may mean a killed run on another palette, worth a look.
+TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		if (i <= 30) {
+			auto const* r = kLevelBytes[i / 16];
+			auto const* g = kLevelBytes[i / 4 % 4];
+			auto const* b = kLevelBytes[i % 4];
+			core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
+		}
+		else {
+			core.fromPushSysex(entryReply(i, i, 0x7F));
+		}
+	}
+	CHECK_EQUAL(30, core.paletteEntriesAlreadyDeluge());
+	CHECK_FALSE(core.paletteAlreadyDelugeColors());
+	CHECK_EQUAL(64, core.stop().sysexToPush.size());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

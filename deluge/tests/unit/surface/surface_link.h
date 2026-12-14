@@ -36,6 +36,8 @@ public:
 
 	/// As Core::paletteAlreadyDelugeColors().
 	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
+	/// As Core::paletteEntriesAlreadyDeluge().
+	int paletteEntriesAlreadyDeluge() const { return core_.paletteEntriesAlreadyDeluge(); }
 	/// As Core::retryPaletteRead(), its messages sent.
 	void retryPaletteRead() { route(core_.retryPaletteRead()); }
 	/// As Core::paletteEntryAwaited() and Core::paletteReadGaveUp().

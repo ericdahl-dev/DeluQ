@@ -127,14 +127,16 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 		}
 		expectedEntry_ = 0;
 		paletteRead_ = true;
-		paletteAlreadyDeluge_ = true;
+		// White is not compared: the Deluge colors keep the white values read (setDelugePalette()).
+		entriesAlreadyDeluge_ = 0;
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 			auto const c = mapping::delugeEntryColor(i);
 			auto const& e = savedEntry_[i];
-			if (e[0] + (e[1] << 7) != c.r || e[2] + (e[3] << 7) != c.g || e[4] + (e[5] << 7) != c.b) {
-				paletteAlreadyDeluge_ = false;
+			if (e[0] + (e[1] << 7) == c.r && e[2] + (e[3] << 7) == c.g && e[4] + (e[5] << 7) == c.b) {
+				entriesAlreadyDeluge_++;
 			}
 		}
+		paletteAlreadyDeluge_ = entriesAlreadyDeluge_ == mapping::kLastDelugeEntry - mapping::kFirstDelugeEntry + 1;
 		setDelugePalette(out);
 	}
 	return out;

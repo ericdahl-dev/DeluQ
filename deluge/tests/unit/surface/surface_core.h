@@ -45,6 +45,8 @@ public:
 	/// Whether the palette read at start already held the Deluge colors in every entry it changes: an earlier run
 	/// didn't stop cleanly and left them, so there is nothing of the Push 2's own to put back.
 	bool paletteAlreadyDelugeColors() const { return paletteAlreadyDeluge_; }
+	/// How many of the entries read (1-63) already held their Deluge colors in r, g and b.
+	int paletteEntriesAlreadyDeluge() const { return entriesAlreadyDeluge_; }
 
 	/// When the awaited palette reply hasn't come for a while: asks for that entry again, at most kPaletteRetries times
 	/// an entry, then gives the read up (the palette is left as it is).
@@ -86,6 +88,7 @@ private:
 	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 	bool paletteAlreadyDeluge_ = false; ///< Whether every entry read was already its Deluge color: none to put back
+	int entriesAlreadyDeluge_ = 0;      ///< Entries read that already held their Deluge colors
 	int retries_ = 0;                   ///< Times the awaited entry has been asked for again
 	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
 };
