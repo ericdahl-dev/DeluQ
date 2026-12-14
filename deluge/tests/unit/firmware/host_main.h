@@ -20,5 +20,8 @@ struct AudioRoutineTiming {
 AudioRoutineTiming audioRoutineTiming();
 void resetAudioRoutineTiming();
 // From any thread: the time the audio routine has taken in all, since the program started (never reset), in seconds.
+// The HDMI status line's AUDIO LOAD is its share of real time. The scheduler no longer runs the routine again whenever
+// it is idle (engine patch 0006), so this is the routine's scheduled calls only: its renders, and its checks for room
+// to render, at most one per back-off (8 samples), when the DMA hasn't moved on enough.
 double audioRoutineSeconds();
 } // namespace host_main
