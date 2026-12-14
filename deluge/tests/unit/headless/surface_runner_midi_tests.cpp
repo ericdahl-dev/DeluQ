@@ -283,6 +283,35 @@ TEST(SurfaceRunnerMidi, AtTheStopThePadsAreBlankedThenThePush2GoesBackToLive) {
 	CHECK(holds(atStop, {0x90, 36, 0x00}));
 }
 
+// What the firmware shows before the start's commands are answered isn't kept to send later: a slow start could fill the
+// queue with it and crowd out the link's own start (its palette read). The link's start shows the Push 2 what the
+// firmware shows anyway, after the blanking. Shift's LED lit meanwhile (B0 31 7F) goes out once, from the start, not
+// twice.
+TEST(SurfaceRunnerMidi, WhatTheFirmwareShowsBeforeTheStartIsAnsweredGoesOutOnceFromTheStart) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	CHECK(written(port, kUserMode));
+	PIC::setLEDOn(8);
+	PIC::flush();
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // pumps that take the LED from the PIC link
+	answerUserModeAndIdentity(port);
+	bool const asked = written(port, getEntry(1));
+	auto const stats = runner.stop();
+	PIC::setLEDOff(8);
+	PIC::flush();
+	Bytes const all = port.written();
+	Bytes const lit{0xB0, 0x31, 0x7F};
+	int times = 0;
+	for (auto at = all.begin(); (at = std::search(at, all.end(), lit.begin(), lit.end())) != all.end(); ++at) {
+		times++;
+	}
+	CHECK(asked);
+	CHECK_EQUAL(1, times);
+	CHECK(stats.midiOutBeforeStart >= 1);
+}
+
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the
 // runner starts and stops all the same, and the firmware runs on with nothing on the PIC link.
 TEST(SurfaceRunnerMidi, TheStatsSayWhetherThePortWasThere) {

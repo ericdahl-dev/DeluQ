@@ -73,6 +73,9 @@ public:
 		uint64_t midiOutDropped = 0; ///< Messages for the Push 2 dropped: its queue was full (a port full for long)
 		uint64_t midiOutUnsent = 0;  ///< Messages for the Push 2 still queued at the stop, after a second's wait
 		uint64_t midiInDropped = 0;  ///< Sysex messages from the Push 2 dropped: too long, or cut off
+		/// Messages for the Push 2 not sent because the start's commands weren't answered yet: the link's start shows
+		/// what they showed
+		uint64_t midiOutBeforeStart = 0;
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped

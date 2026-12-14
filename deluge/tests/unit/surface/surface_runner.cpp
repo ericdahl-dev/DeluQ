@@ -43,7 +43,8 @@ public:
 		frames++;
 		displays_.show(frame, nowSeconds());
 	}
-	/// While held, what the link sends waits in the queue, unsent, behind the start's commands (sendCommand()).
+	/// While held (the start's commands not answered yet), what the link sends is not sent, only counted: kept, it could
+	/// fill the queue and crowd out the link's own start, which shows the Push 2 what the firmware shows anyway.
 	void hold(bool held) {
 		held_ = held;
 		flush();
@@ -58,7 +59,7 @@ public:
 		if (!flushQueue(commands_, commandSent_)) {
 			return false;
 		}
-		return held_ || flushQueue(queue_, headSent_);
+		return flushQueue(queue_, headSent_);
 	}
 	size_t queued() const { return commands_.size() + queue_.size(); }
 
@@ -67,6 +68,7 @@ public:
 	uint64_t messagesOut = 0;
 	uint64_t sysexOut = 0;
 	uint64_t queueFullDrops = 0; ///< Messages that found the queue full
+	uint64_t beforeStart = 0;    ///< Messages not sent while held
 
 private:
 	struct Queued {
@@ -95,6 +97,10 @@ private:
 	void enqueue(std::span<uint8_t const> bytes, bool sysex) {
 		if (!midi_) {
 			dropped++;
+			return;
+		}
+		if (held_) {
+			beforeStart++;
 			return;
 		}
 		if (queue_.size() >= kMaxQueued) {
@@ -260,7 +266,7 @@ void Runner::run(Options options) {
 		// host should wait for the reply, if any is expected, of the previous command. Otherwise, pending replies might
 		// be dropped."): User mode, its reply, the identity request, its reply, then the link starts (the palette read,
 		// one entry at a time, and the Push 2 blanked and shown what the firmware shows). Until then what the link sends
-		// waits, held. A reply that hasn't come in options.replyTimeoutSeconds is given up on, with a line in the log.
+		// is held: not sent, only counted (the link's start shows it). A reply that hasn't come in options.replyTimeoutSeconds is given up on, with a line in the log.
 		enum class Starting { userMode, identity, started } starting = Starting::started;
 		double commandSentAt = 0;
 		if (midi) {
@@ -320,7 +326,7 @@ void Runner::run(Options options) {
 			std::this_thread::sleep_for(kPumpEvery);
 		}
 		if (midi) {
-			io.hold(false); // a start cut short: what the link sent meanwhile goes first
+			io.hold(false); // a start cut short: the stop's messages go out all the same
 			link.stop();    // the palette put back, the Push 2 blanked
 			io.sendSysex(kLiveMode); // last: the Push 2 back to Live, as Ableton expects to find it
 			// What waits goes out before the port closes (the palette, 63 sets of 17 bytes), for up to a second.
@@ -329,6 +335,7 @@ void Runner::run(Options options) {
 			}
 			stats_.midiOutUnsent = io.queued();
 			stats_.midiOutDropped = io.queueFullDrops;
+			stats_.midiOutBeforeStart = io.beforeStart;
 			stats_.midiIn = fromPush.messages;
 			stats_.sysexIn = fromPush.sysexes;
 			stats_.midiInDropped = parser.sysexDropped();
