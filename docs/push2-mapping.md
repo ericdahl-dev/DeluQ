@@ -272,7 +272,8 @@ to 3 times, then the read is given up and the palette left as it is.
   buttons in `doc/Push2-map.json`) black, so nothing an earlier run or Ableton lit stays lit, then what the firmware
   shows: the window's pads, the sidebar, the lit LEDs and the window arrows (`Core::start()`).
 - **Stop:** the palette entries put back as read, the palette reapplied, every pad and button LED black, then Set MIDI
-  Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last, all within 700 ms (out of the port's buffer, not only into it).
+  Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last, all within 700 ms: out of the port's buffer to the driver, whose transfers under way the port waits for as it
+  closes.
   SIGTERM (`systemctl stop` or `restart`, the run scripts' board
   pause), SIGINT and SIGHUP run this same stop (`host_stop.h`).
 - **A palette left by a run that didn't stop cleanly:** if every entry read already holds its Deluge color, it isn't

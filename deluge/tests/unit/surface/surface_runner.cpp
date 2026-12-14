@@ -358,8 +358,9 @@ void Runner::run(Options options) {
 			io.hold(false); // a start cut short: the stop's messages go out all the same
 			link.stop();    // the palette put back, then the Push 2 blanked
 			io.sendLast(kLiveMode); // last, past the queue's bound: the Push 2 back to Live, as Ableton expects it
-			// What waits goes out, and out of the port's buffer onto the wire, before the port closes (closing could drop
-			// it), within one deadline for the whole stop: the board's guard kills the run 2 s after its SIGTERM.
+			// What waits goes out, and out of the port's buffer to the driver, before the port closes (closing could drop
+			// it; the port then waits for the driver's transfers under way), within one deadline for the whole stop: the
+			// board's guard kills the run 2 s after its SIGTERM.
 			double const deadline = nowSeconds() + kStopDeadlineSeconds;
 			bool sent = false;
 			while (!(sent = io.flush() && midi->outputEmpty()) && nowSeconds() < deadline) {

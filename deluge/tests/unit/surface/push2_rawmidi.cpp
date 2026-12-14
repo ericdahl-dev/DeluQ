@@ -19,6 +19,13 @@ public:
 		if (snd_rawmidi_params_current(out_, params) == 0) {
 			bufferSize_ = snd_rawmidi_params_get_buffer_size(params);
 		}
+		else { // nothing written yet, so all of the buffer is free: its size (or 0, unknown: taken as empty)
+			snd_rawmidi_status_t* status = nullptr;
+			snd_rawmidi_status_alloca(&status);
+			if (snd_rawmidi_status(out_, status) == 0) {
+				bufferSize_ = snd_rawmidi_status_get_avail(status);
+			}
+		}
 		// One read right away, before anything is sent: the kernel starts taking a rawmidi port's input at its first
 		// read (rawmidi.c triggers the input substream there), and the USB MIDI driver drops what arrives before that
 		// (snd_usbmidi_input_data() checks input_triggered). The User mode reply, sent within a millisecond or two,
@@ -31,8 +38,14 @@ public:
 		}
 	}
 	~AlsaRawMidiPort() override {
-		// No blocking drain here: the runner's stop waits, within its deadline, for outputEmpty() before it closes the
-		// port, and a drain on a port that is gone would hold the stop up for seconds.
+		// The runner's stop waits, within its deadline, for outputEmpty(): the bytes have reached the driver, but its
+		// USB transfers may still be under way, and closing could cut the last of them (Live mode). So once the buffer
+		// was seen empty, one blocking drain, which then only waits for those transfers. Not if writing failed or the
+		// buffer never emptied: a port that is gone would hold the stop up for seconds.
+		if (emptySeen_ && !writeFailed_) {
+			snd_rawmidi_nonblock(out_, 0);
+			snd_rawmidi_drain(out_);
+		}
 		snd_rawmidi_close(in_);
 		snd_rawmidi_close(out_);
 	}
@@ -56,10 +69,11 @@ public:
 		}
 		return size_t(n);
 	}
-	/// Whether the output buffer holds nothing more: everything written has gone to the driver. Never waits. A port
-	/// that failed to write is taken as empty: nothing more will go.
+	/// Whether the output buffer holds nothing more: everything written has reached the driver (its USB transfers may
+	/// still be under way; the destructor's drain waits for them). Never waits. A port that failed to write, or whose
+	/// buffer size is unknown, is taken as empty: nothing more will go, or there is no telling.
 	bool outputEmpty() override {
-		if (writeFailed_) {
+		if (writeFailed_ || bufferSize_ == 0) {
 			return true;
 		}
 		snd_rawmidi_status_t* status = nullptr;
@@ -67,7 +81,9 @@ public:
 		if (snd_rawmidi_status(out_, status) < 0) {
 			return true;
 		}
-		return snd_rawmidi_status_get_avail(status) >= bufferSize_;
+		bool const empty = snd_rawmidi_status_get_avail(status) >= bufferSize_;
+		emptySeen_ = emptySeen_ || empty;
+		return empty;
 	}
 	size_t write(std::span<uint8_t const> bytes) override {
 		ssize_t const n = snd_rawmidi_write(out_, bytes.data(), bytes.size());
@@ -88,7 +104,8 @@ private:
 	snd_rawmidi_t* out_;
 	bool readFailed_ = false;
 	bool writeFailed_ = false;
-	size_t bufferSize_ = 4096; ///< The output buffer's size: avail equals it when the buffer is empty
+	size_t bufferSize_ = 0; ///< The output buffer's size: avail equals it when the buffer is empty; 0 unknown
+	bool emptySeen_ = false; ///< Whether outputEmpty() has found the buffer empty
 	std::vector<uint8_t> early_; ///< Bytes the read at open took, for the first read()
 };
 

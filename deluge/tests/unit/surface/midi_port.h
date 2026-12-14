@@ -16,7 +16,8 @@ public:
 	/// Offers bytes to send: how many the port took, which may be fewer than offered, or 0, when its buffer is full.
 	/// Never waits.
 	virtual size_t write(std::span<uint8_t const> bytes) = 0;
-	/// Whether everything written has gone out on the wire (the port's output buffer is empty). Never waits.
+	/// Whether everything written has left the port's output buffer for the driver. Never waits. (What the driver still
+	/// has in flight is the port's to wait for when it closes.)
 	virtual bool outputEmpty() = 0;
 };
 
