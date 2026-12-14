@@ -8,6 +8,8 @@ Purpose: With nothing due, TaskManager::start() ran the highest-priority task (t
   rerun, and a run that found nothing to do waits out its back-off (its earliest, ideal and latest call times move
   past it, so it neither runs again at once nor looks overdue and holds the other tasks off). The host's hook sleeps.
   With idleHook null (as on the Deluge, and every upstream test) the scheduler is upstream's, unchanged.
+  Not covered: yield()'s idle loop (a song loading, the audio recorder's screen, a held pad making a clip) still
+  polls without the hook, as upstream does; that is its own change if those waits matter.
 Why not host-side: the rerun and the immediate re-poll are inside TaskManager::start() and runTask(); the host only
   calls start() and has no way to tell the scheduler to wait, nor to see when the next task is due.
 Upstream: local-only (upstream's rerun is right for a bare-metal CPU with nothing else to run)
@@ -20,7 +22,7 @@ Test: UnitTests, Scheduler idleHookWaitsInsteadOfRerunningTheHighestPriorityTask
   firmware's thread is on the CPU 100% of 1 s of host_main::run() without the patch, 8% with it
 
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
-index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..12ecfa9b2c1e59cf7f4f8ab97da75148e9d034d0 100644
+index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..07b605f43f74be67a8c77f9c8d0be7c9c3823fd7 100644
 --- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
 +++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
 @@ -276,6 +276,16 @@ void TaskManager::runTask(TaskID id) {
@@ -40,7 +42,7 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..12ecfa9b2c1e59cf7f4f8ab97da75148
  			}
  		}
  		lastFinishTime = timeNow;
-@@ -383,11 +393,32 @@ void TaskManager::start(Time duration) {
+@@ -383,11 +393,33 @@ void TaskManager::start(Time duration) {
  				// couldn't find anything so here we go
  				printStats();
  			}
@@ -57,7 +59,8 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..12ecfa9b2c1e59cf7f4f8ab97da75148
  }
 +// DeluQ patch 0006 begin: how long the idle hook may wait
 +/// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
-+/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time, and 0 if one is already due.
++/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time (1 s ahead without one), and 0 if one
++/// is already due, which includes a task that is due but held off by a higher one.
 +double TaskManager::secondsUntilNextTaskIsDue() {
 +	Time now = getSecondsFromStart();
 +	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;
@@ -74,16 +77,17 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..12ecfa9b2c1e59cf7f4f8ab97da75148
  	disableTimer(0);
  	setTimerValue(0, 0);
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-index 296a426409db72826fa3e32a60563d8e8b7d3ffc..da7021b2f0eb03884451773cf323f0b7bbf56af0 100644
+index 296a426409db72826fa3e32a60563d8e8b7d3ffc..b8dca9bd6fe161f7095e548aa274c6a87e0ee4e3 100644
 --- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
 +++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-@@ -46,6 +46,13 @@ struct TaskManager {
+@@ -46,6 +46,14 @@ struct TaskManager {
  	[[nodiscard]] Time getAverageRunTimeForCurrentTask() const;
  	[[nodiscard]] Time getAverageRunTimeForTask(TaskID id) const;
  
 +	// DeluQ patch 0006 begin: an idle hook for a host with other threads to give the CPU to
 +	/// With nothing due, start() calls this, if set, with the seconds until the next task is due (never past start()'s
-+	/// end time), instead of running the highest-priority task again at once. Null keeps upstream's behavior.
++	/// end time, or 1 s when start() has none), instead of running the highest-priority task again at once. 0 can also
++	/// mean a task is due but held off. yield()'s idle loop doesn't call it. Null keeps upstream's behavior.
 +	void (*idleHook)(double secondsUntilDue){nullptr};
 +	double secondsUntilNextTaskIsDue();
 +	// DeluQ patch 0006 end

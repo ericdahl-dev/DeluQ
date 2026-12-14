@@ -406,7 +406,8 @@ void TaskManager::start(Time duration) {
 }
 // DeluQ patch 0006 begin: how long the idle hook may wait
 /// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
-/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time, and 0 if one is already due.
+/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time (1 s ahead without one), and 0 if one
+/// is already due, which includes a task that is due but held off by a higher one.
 double TaskManager::secondsUntilNextTaskIsDue() {
 	Time now = getSecondsFromStart();
 	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;

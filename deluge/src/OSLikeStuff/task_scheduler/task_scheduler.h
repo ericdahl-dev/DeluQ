@@ -48,7 +48,8 @@ struct TaskManager {
 
 	// DeluQ patch 0006 begin: an idle hook for a host with other threads to give the CPU to
 	/// With nothing due, start() calls this, if set, with the seconds until the next task is due (never past start()'s
-	/// end time), instead of running the highest-priority task again at once. Null keeps upstream's behavior.
+	/// end time, or 1 s when start() has none), instead of running the highest-priority task again at once. 0 can also
+	/// mean a task is due but held off. yield()'s idle loop doesn't call it. Null keeps upstream's behavior.
 	void (*idleHook)(double secondsUntilDue){nullptr};
 	double secondsUntilNextTaskIsDue();
 	// DeluQ patch 0006 end
