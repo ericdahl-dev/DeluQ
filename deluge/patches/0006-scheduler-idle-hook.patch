@@ -1,0 +1,93 @@
+Subject: An idle hook for the scheduler, so the host's main loop sleeps when nothing is due
+Purpose: With nothing due, TaskManager::start() ran the highest-priority task (the audio routine) again at once, and a
+  task that found nothing to do (ignoreForStats(), as the audio routine does when the DMA hasn't moved on) was due again
+  at once too. On the Deluge the CPU has nothing else to do, so that polling is free; on the UNO Q it kept one of the
+  four cores at 100% all the time (Dex 80wkw1k7), though the host plays the audio from its own ALSA thread. TaskManager
+  gains idleHook, a function pointer the host sets: with it set, the idle branch calls it with the seconds until the
+  next task is due (the earliest ideal call time of the runnable tasks, never past start()'s end time) instead of the
+  rerun, and a run that found nothing to do waits out its back-off (its earliest, ideal and latest call times move
+  past it, so it neither runs again at once nor looks overdue and holds the other tasks off). The host's hook sleeps.
+  With idleHook null (as on the Deluge, and every upstream test) the scheduler is upstream's, unchanged.
+Why not host-side: the rerun and the immediate re-poll are inside TaskManager::start() and runTask(); the host only
+  calls start() and has no way to tell the scheduler to wait, nor to see when the next task is due.
+Upstream: local-only (upstream's rerun is right for a bare-metal CPU with nothing else to run)
+Files: none
+Ticket: 80wkw1k7
+Test: UnitTests, Scheduler idleHookWaitsInsteadOfRerunningTheHighestPriorityTask, idleHookWaitEndsNoLaterThanTheNextTaskIsDue,
+  idleHookWaitEndsNoLaterThanTheSchedulersEndTime, withTheIdleHookATaskThatFoundNothingToDoWaitsOutItsBackOff and
+  withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers (deluge/tests/unit/scheduler_tests.cpp, mock clock);
+  HeadlessTests, HeadlessIdle TheMainLoopsThreadIdlesWhenNothingIsDue (deluge/tests/unit/headless/idle_tests.cpp): the
+  firmware's thread is on the CPU 100% of 1 s of host_main::run() without the patch, 8% with it
+
+diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..12ecfa9b2c1e59cf7f4f8ab97da75148e9d034d0 100644
+--- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
++++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+@@ -276,6 +276,16 @@ void TaskManager::runTask(TaskID id) {
+ 			}
+ 			else {
+ 				current_task->lastFinishTime = timeNow;
++				// DeluQ patch 0006 begin: with an idle hook, a run that found nothing to do waits out its back-off
++				// (upstream runs it again at once, polling, e.g. the audio routine before the DMA has moved on), and
++				// its ideal and latest call times move past that, so it doesn't look overdue and hold the others off
++				if (idleHook != nullptr) {
++					Time const earliest = timeNow + current_task->schedule.backOffPeriod;
++					current_task->earliestCallTime = earliest;
++					current_task->idealCallTime = std::max(current_task->idealCallTime, earliest);
++					current_task->latestCallTime = std::max(current_task->latestCallTime, earliest);
++				}
++				// DeluQ patch 0006 end
+ 			}
+ 		}
+ 		lastFinishTime = timeNow;
+@@ -383,11 +393,32 @@ void TaskManager::start(Time duration) {
+ 				// couldn't find anything so here we go
+ 				printStats();
+ 			}
++			// DeluQ patch 0006 begin: a host's idle hook waits until the next task is due instead
++			if (idleHook != nullptr) {
++				idleHook(secondsUntilNextTaskIsDue());
++				continue;
++			}
++			// DeluQ patch 0006 end
+ 			// run the highest pri task (which is audio) since it's always ready and we might as well
+ 			runHighestPriTask();
+ 		}
+ 	}
+ }
++// DeluQ patch 0006 begin: how long the idle hook may wait
++/// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
++/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time, and 0 if one is already due.
++double TaskManager::secondsUntilNextTaskIsDue() {
++	Time now = getSecondsFromStart();
++	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;
++	for (int i = 0; i < numActiveTasks; i++) {
++		Task& t = list[sortedList[i].task];
++		if (t.isRunnable() && t.idealCallTime < due) {
++			due = t.idealCallTime;
++		}
++	}
++	return due > now ? double(due - now) : 0.0;
++}
++// DeluQ patch 0006 end
+ void TaskManager::startClock() {
+ 	disableTimer(0);
+ 	setTimerValue(0, 0);
+diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
+index 296a426409db72826fa3e32a60563d8e8b7d3ffc..da7021b2f0eb03884451773cf323f0b7bbf56af0 100644
+--- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
++++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
+@@ -46,6 +46,13 @@ struct TaskManager {
+ 	[[nodiscard]] Time getAverageRunTimeForCurrentTask() const;
+ 	[[nodiscard]] Time getAverageRunTimeForTask(TaskID id) const;
+ 
++	// DeluQ patch 0006 begin: an idle hook for a host with other threads to give the CPU to
++	/// With nothing due, start() calls this, if set, with the seconds until the next task is due (never past start()'s
++	/// end time), instead of running the highest-priority task again at once. Null keeps upstream's behavior.
++	void (*idleHook)(double secondsUntilDue){nullptr};
++	double secondsUntilNextTaskIsDue();
++	// DeluQ patch 0006 end
++
+ private:
+ 	// All current tasks
+ 	// Not all entries are filled - removed entries have a null task handle

@@ -46,6 +46,13 @@ struct TaskManager {
 	[[nodiscard]] Time getAverageRunTimeForCurrentTask() const;
 	[[nodiscard]] Time getAverageRunTimeForTask(TaskID id) const;
 
+	// DeluQ patch 0006 begin: an idle hook for a host with other threads to give the CPU to
+	/// With nothing due, start() calls this, if set, with the seconds until the next task is due (never past start()'s
+	/// end time), instead of running the highest-priority task again at once. Null keeps upstream's behavior.
+	void (*idleHook)(double secondsUntilDue){nullptr};
+	double secondsUntilNextTaskIsDue();
+	// DeluQ patch 0006 end
+
 private:
 	// All current tasks
 	// Not all entries are filled - removed entries have a null task handle

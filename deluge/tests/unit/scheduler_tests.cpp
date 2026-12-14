@@ -291,3 +291,149 @@ TEST(Scheduler, yield_with_lock) {
 	mock().checkExpectations();
 };
 } // namespace
+
+// DeluQ patch 0006: the scheduler's idle hook (TaskManager::idleHook). A host that has other threads to give the CPU
+// to (the Linux host's ALSA player, its surface runner) sets it; with nothing due, the scheduler then calls it with how
+// long until the next task is due, instead of running the highest-priority task again at once.
+namespace idle_hook {
+int taskCalls = 0;
+int hookCalls = 0;
+double idled = 0; ///< All the hook's waits added up, in seconds
+/// The longest gap between two calls of each task, in seconds: a wait that ran past a task's due time shows here.
+double lastCall[2]{-1, -1};
+double longestGap[2]{0, 0};
+void called(int which) {
+	double const now = double(taskManager.getSecondsFromStart());
+	if (lastCall[which] >= 0) {
+		longestGap[which] = std::max(longestGap[which], now - lastCall[which]);
+	}
+	lastCall[which] = now;
+}
+void task() {
+	mock().actualCall("idle_hook_task");
+	taskCalls++;
+	called(0);
+	passMockTime(0.00005);
+}
+void fast() {
+	mock().actualCall("idle_hook_fast");
+	called(0);
+	passMockTime(0.00002);
+}
+void slow() {
+	mock().actualCall("idle_hook_slow");
+	called(1);
+	passMockTime(0.00003);
+}
+/// Waits as a host would: the mock clock moves on by the whole wait.
+void hook(double secondsUntilDue) {
+	hookCalls++;
+	CHECK(secondsUntilDue >= 0);
+	idled += secondsUntilDue;
+	passMockTime(secondsUntilDue);
+}
+void reset() {
+	taskCalls = 0;
+	hookCalls = 0;
+	idled = 0;
+	lastCall[0] = lastCall[1] = -1;
+	longestGap[0] = longestGap[1] = 0;
+}
+} // namespace idle_hook
+
+// With the hook set and one task due every millisecond, the scheduler runs it once a millisecond, not again whenever
+// its back-off has passed, and spends the time between in the hook: most of the 9.5 ms.
+TEST(Scheduler, idleHookWaitsInsteadOfRerunningTheHighestPriorityTask) {
+	mock().clear();
+	idle_hook::reset();
+	mock().expectNCalls(10, "idle_hook_task");
+	addRepeatingTask(idle_hook::task, 0, 0.0001, 0.001, 0.002, "idle hook task", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.start(0.0095);
+	mock().checkExpectations();
+	CHECK(idle_hook::hookCalls > 0);
+	CHECK(idle_hook::idled > 0.008);
+};
+
+// Without the hook the scheduler is upstream's: with nothing due it runs the highest-priority task again, as soon as
+// its back-off allows (every 0.1 ms here), many times more than its 1 ms target.
+TEST(Scheduler, withoutTheIdleHookTheHighestPriorityTaskRunsAgainWhileIdle) {
+	mock().clear();
+	idle_hook::reset();
+	mock().ignoreOtherCalls();
+	addRepeatingTask(idle_hook::task, 0, 0.0001, 0.001, 0.002, "idle hook task", RESOURCE_NONE);
+	taskManager.start(0.0095);
+	CHECK(idle_hook::taskCalls > 50);
+	CHECK_EQUAL(0, idle_hook::hookCalls);
+};
+
+// The hook's wait ends no later than the next task is due: with two tasks on different cadences (0.7 ms and 1.3 ms),
+// each keeps its cadence (no gap between two of its calls is longer than its target and a little), while the hook
+// still has most of the time.
+TEST(Scheduler, idleHookWaitEndsNoLaterThanTheNextTaskIsDue) {
+	mock().clear();
+	idle_hook::reset();
+	// 9.5 ms at 0.7 ms and at 1.3 ms: 14 and 8 calls, the first at once
+	mock().expectNCalls(14, "idle_hook_fast");
+	mock().expectNCalls(8, "idle_hook_slow");
+	addRepeatingTask(idle_hook::fast, 1, 0.0001, 0.0007, 0.0014, "fast", RESOURCE_NONE);
+	addRepeatingTask(idle_hook::slow, 2, 0.0001, 0.0013, 0.0026, "slow", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.start(0.0095);
+	mock().checkExpectations();
+	CHECK(idle_hook::longestGap[0] < 0.0007 + 0.00005);
+	CHECK(idle_hook::longestGap[1] < 0.0013 + 0.00005);
+	CHECK(idle_hook::idled > 0.008);
+};
+
+// The hook's wait never runs past the scheduler's own end time (start(duration)), so the host's slices end on time.
+TEST(Scheduler, idleHookWaitEndsNoLaterThanTheSchedulersEndTime) {
+	mock().clear();
+	idle_hook::reset();
+	mock().ignoreOtherCalls();
+	addRepeatingTask(idle_hook::task, 0, 0.0001, 0.010, 0.020, "idle hook task", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	double const began = double(taskManager.getSecondsFromStart());
+	taskManager.start(0.0035);
+	double const ended = double(taskManager.getSecondsFromStart());
+	CHECK(ended - began < 0.0036);
+	CHECK(idle_hook::idled > 0.003);
+};
+
+namespace idle_hook {
+void nothingToDo() {
+	mock().actualCall("idle_hook_nothing_to_do");
+	taskCalls++;
+	ignoreForStats(); // as the audio routine does when the DMA hasn't moved on enough for a render
+	passMockTime(0.00001);
+}
+} // namespace idle_hook
+
+// A task that found nothing to do (it called ignoreForStats(), as the audio routine does when there's too little to
+// render) is not due again at once: with the hook set it waits out its back-off (1 ms here) like any other run, and the
+// scheduler idles meanwhile. Upstream runs it again straight away, polling, which kept the host's thread busy.
+TEST(Scheduler, withTheIdleHookATaskThatFoundNothingToDoWaitsOutItsBackOff) {
+	mock().clear();
+	idle_hook::reset();
+	mock().expectNCalls(10, "idle_hook_nothing_to_do");
+	addRepeatingTask(idle_hook::nothingToDo, 0, 0.001, 0.002, 0.004, "nothing to do", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.start(0.0095);
+	mock().checkExpectations();
+	CHECK(idle_hook::idled > 0.008);
+};
+
+// ...and while it waits out that back-off, the tasks below it still run on time: its wait doesn't leave it looking
+// overdue (upstream's latest call time, left from its last real run), which would hold every other task off.
+TEST(Scheduler, withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers) {
+	mock().clear();
+	idle_hook::reset();
+	mock().expectNCalls(10, "idle_hook_nothing_to_do");
+	mock().expectNCalls(14, "idle_hook_fast");
+	addRepeatingTask(idle_hook::nothingToDo, 0, 0.001, 0.002, 0.004, "nothing to do", RESOURCE_NONE);
+	addRepeatingTask(idle_hook::fast, 5, 0.0001, 0.0007, 0.0014, "fast", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.start(0.0095);
+	mock().checkExpectations();
+	CHECK(idle_hook::longestGap[0] < 0.0007 + 0.00005);
+};
