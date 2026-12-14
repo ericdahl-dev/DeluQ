@@ -453,7 +453,11 @@ constexpr int32_t kNumericDisplayLength = 4;
 constexpr size_t kNumGoldKnobIndicatorLEDs = 4;
 constexpr int32_t kMaxGoldKnobIndicatorLEDValue = kMaxKnobPos / 4;
 
-constexpr int32_t kMaxNumSections = 24;
+// DeluQ patch 0003 begin: 64 sections; a real Deluge has 24, so what is past 23 is saved as deluqSection
+constexpr int32_t kMaxNumSections = 64;
+// The sections a real Deluge has: the standard section fields in a song file stay below this.
+constexpr int32_t kDelugeNumSections = 24;
+// DeluQ patch 0003 end
 
 constexpr int32_t kNumPhysicalModKnobs = 2;
 
