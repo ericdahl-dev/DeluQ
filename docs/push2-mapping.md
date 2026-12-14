@@ -265,13 +265,15 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
 
 Dex 59jyduv9. Each command with a reply waits for the reply before the next goes (*Push doc* "General Command Format":
 "Otherwise, pending replies might be dropped"), or for 300 ms at most: Set MIDI Mode to User, then the identity
-request, then the palette reads one entry at a time.
+request, then the palette reads one entry at a time. A palette entry whose reply doesn't come is asked for again, up
+to 3 times, then the read is given up and the palette left as it is.
 
 - **Start:** User mode, the identity request, then every pad (notes 36-99) and every button with an LED (the 65
   buttons in `doc/Push2-map.json`) black, so nothing an earlier run or Ableton lit stays lit, then what the firmware
   shows: the window's pads, the sidebar, the lit LEDs and the window arrows (`Core::start()`).
 - **Stop:** the palette entries put back as read, the palette reapplied, every pad and button LED black, then Set MIDI
-  Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last. SIGTERM (`systemctl stop` or `restart`, the run scripts' board
+  Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last, all within 700 ms (out of the port's buffer, not only into it).
+  SIGTERM (`systemctl stop` or `restart`, the run scripts' board
   pause), SIGINT and SIGHUP run this same stop (`host_stop.h`).
 - **A palette left by a run that didn't stop cleanly:** if every entry read already holds its Deluge color, it isn't
   kept to put back; the run logs one line, and the palette stays as it is at the stop. The doc lists only some stock
