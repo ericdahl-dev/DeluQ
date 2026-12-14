@@ -251,18 +251,23 @@ TEST(SurfaceRunnerMidi, EachCommandWaitsForThePreviousOnesReply) {
 }
 
 // A Push 2 that doesn't answer holds the start up for the reply timeout at most, each command: then the runner goes
-// on, the identity request and then the link.
+// on, the identity request and then the link. With a 50 ms timeout and no replies, the link's first message (Get entry
+// 1) comes after both waits (100 ms) and well before a second.
 TEST(SurfaceRunnerMidi, AReplyThatNeverComesIsWaitedForOnlyTheTimeout) {
 	bootOnce();
 	FakePort port;
 	surface::Runner runner;
 	auto options = midiOnly(port);
 	options.replyTimeoutSeconds = 0.05;
+	auto const before = std::chrono::steady_clock::now();
 	runner.start(options);
 	bool const link = written(port, getEntry(1));
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
 	runner.stop();
 	CHECK(link);
 	CHECK(holds(port.written(), kIdentityRequest));
+	CHECK(took >= 0.1);
+	CHECK(took < 0.3);
 }
 
 // Ticket 59jyduv9: at the stop the Push 2 is handed back to Live, Set MIDI Mode 0 (F0 00 21 1D 01 01 0A 00 F7), the
