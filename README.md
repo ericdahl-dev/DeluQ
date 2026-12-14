@@ -11,14 +11,14 @@ host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
   and nothing else (ADR 0006).
 - `deluge/patches/`: the engine patch series: `series` lists the patches in the order they apply (quilt's format), and
   each `NNNN-short-name.patch` is a header (Subject, Purpose, Why not host-side, Upstream, Files, Ticket, Test) and a
-  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 5 patches long:
+  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 6 patches long:
   `0001-deluq-patch-level` (defines `DELUQ_PATCH_LEVEL`, proving the mechanism), `0002-param-edit-seam`
   (`View::modEncoderActionForParam()`: the host turns any parameter as a gold knob turns its own),
-  `0004-next-section-in-bounds` (an upstream off-by-one in the grid layout's next section; to send upstream),
-  `0005-scheduler-clock-runs-on` (only the scheduler's first `start()` starts its clock, so the host's slices keep
-  the system tick count running) and `0006-scheduler-idle-hook` (with nothing due, the scheduler calls a hook the host
-  sets, which sleeps, in place of running the audio routine again at once). Each patch is paid for on every sync, so
-  keep this count in view.
+  `0003-more-sections` (64 sections, what is past 23 saved as `deluqSection`), `0004-next-section-in-bounds` (an
+  upstream off-by-one in the grid layout's next section; to send upstream), `0005-scheduler-clock-runs-on` (only the
+  scheduler's first `start()` starts its clock, so the host's slices keep the system tick count running) and
+  `0006-scheduler-idle-hook` (with nothing due, the scheduler calls a hook the host sets, which sleeps, in place of
+  running the audio routine again at once). Each patch is paid for on every sync, so keep this count in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
