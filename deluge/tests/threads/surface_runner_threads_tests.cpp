@@ -25,7 +25,16 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 using Clock = std::chrono::steady_clock;
 
-/// The Push 2's MIDI port: what the test gives arrives as one burst per read; everything written is kept.
+/// Push 2 doc, MIDI Mode and Device Inquiry: the User mode command, whose reply is the same message, and the identity
+/// request, with the doc's example reply (version 1.0, build 47).
+Bytes const kUserMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+Bytes const kIdentityRequest{0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+Bytes const kIdentityReply{0xF0, 0x7E, 0x01, 0x06, 0x02, 0x00, 0x21, 0x1D, 0x67, 0x32, 0x02, 0x00,
+                           0x01, 0x00, 0x2F, 0x00, 0x73, 0x4D, 0x1F, 0x08, 0x00, 0x01, 0xF7};
+
+/// The Push 2's MIDI port: what the test gives arrives as one burst per read; everything written is kept, and sent
+/// at once (its buffer always empty). It answers the runner's start as the Push 2 does: User mode once it is asked
+/// for, the identity once that is.
 class FakePort : public surface::MidiPort {
 public:
 	size_t read(std::span<uint8_t> into) override {
@@ -45,8 +54,17 @@ public:
 	size_t write(std::span<uint8_t const> bytes) override {
 		std::lock_guard lock(mutex_);
 		written_.insert(written_.end(), bytes.begin(), bytes.end());
+		if (!userModeAnswered_ && contains(kUserMode)) {
+			userModeAnswered_ = true;
+			arrived_.push_back(kUserMode);
+		}
+		if (!identityAnswered_ && contains(kIdentityRequest)) {
+			identityAnswered_ = true;
+			arrived_.push_back(kIdentityReply);
+		}
 		return bytes.size();
 	}
+	bool outputEmpty() override { return true; }
 	void arrive(Bytes burst) {
 		std::lock_guard lock(mutex_);
 		arrived_.push_back(std::move(burst));
@@ -63,9 +81,15 @@ public:
 	}
 
 private:
+	/// Whether needle is anywhere in what was written; the mutex held.
+	bool contains(Bytes const& needle) const {
+		return std::search(written_.begin(), written_.end(), needle.begin(), needle.end()) != written_.end();
+	}
 	std::mutex mutex_;
 	std::deque<Bytes> arrived_;
 	Bytes written_;
+	bool userModeAnswered_ = false;
+	bool identityAnswered_ = false;
 };
 
 /// The Push 2's display: counts the transfers written to it.
@@ -91,6 +115,7 @@ struct BorrowedPort : surface::MidiPort {
 	explicit BorrowedPort(FakePort& p) : port(p) {}
 	size_t read(std::span<uint8_t> into) override { return port.read(into); }
 	size_t write(std::span<uint8_t const> bytes) override { return port.write(bytes); }
+	bool outputEmpty() override { return port.outputEmpty(); }
 	FakePort& port;
 };
 struct BorrowedDisplay : surface::DisplaySink {
