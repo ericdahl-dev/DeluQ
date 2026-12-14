@@ -12,6 +12,7 @@
 #include <chrono>
 #include <csignal>
 #include <thread>
+#include <sys/wait.h>
 #include <unistd.h>
 
 namespace {
@@ -27,8 +28,24 @@ bool stopAsked() {
 }
 } // namespace
 
+namespace {
+/// Whether one of the stop signals waits, sent but not yet taken by the stop thread.
+bool stopSignalPending() {
+	sigset_t pending;
+	sigpending(&pending);
+	return sigismember(&pending, SIGTERM) || sigismember(&pending, SIGINT) || sigismember(&pending, SIGHUP);
+}
+} // namespace
+
 TEST_GROUP(HeadlessCleanStop) {
-	void teardown() override { host_stop::reset(); }
+	// A signal a test sent must be taken before the stop is forgotten, or it would ask the next test to stop.
+	void teardown() override {
+		for (int i = 0; i < 200 && stopSignalPending(); i++) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(20)); // the stop thread done with the last one
+		host_stop::reset();
+	}
 };
 
 TEST(HeadlessCleanStop, NoStopIsAskedForUntilASignalComes) {
@@ -59,9 +76,33 @@ TEST(HeadlessCleanStop, SighupAsksForACleanStop) {
 TEST(HeadlessCleanStop, ASecondSignalRightAfterTheFirstIsTheSameStop) {
 	kill(getpid(), SIGTERM);
 	CHECK(stopAsked());
-	kill(getpid(), SIGTERM);
+	kill(getpid(), SIGINT);
 	std::this_thread::sleep_for(std::chrono::milliseconds(100)); // time for the stop thread to take it
 	CHECK(host_stop::requested());
+	CHECK_EQUAL(SIGTERM, host_stop::signalNumber()); // still the stop the first one asked for
+}
+
+// A signal more than a second after the one that asked for the stop is a second stop: for a stop that hangs, it ends
+// the process at once, exit status 128 + the signal (143 for SIGTERM). In a child process, which takes the signals
+// with a stop thread of its own (fork() copies only the thread that called it).
+TEST(HeadlessCleanStop, ASignalMoreThanASecondAfterTheFirstEndsTheProcessAtOnce) {
+	pid_t const child = fork();
+	if (child == 0) {
+		host_stop::reset();
+		host_stop::install();
+		kill(getpid(), SIGTERM);
+		if (!stopAsked()) {
+			_exit(1);
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+		kill(getpid(), SIGTERM);
+		std::this_thread::sleep_for(std::chrono::seconds(2));
+		_exit(2); // not ended: the test fails
+	}
+	int status = 0;
+	waitpid(child, &status, 0);
+	CHECK(WIFEXITED(status));
+	CHECK_EQUAL(143, WEXITSTATUS(status));
 }
 
 // The main loop asked to run 10 s ends within a fraction of a second of the stop being asked for, and says how long it
