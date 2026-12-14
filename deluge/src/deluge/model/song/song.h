@@ -521,3 +521,15 @@ extern Song* preLoadedSong;
 // preLoadedSong is published while it is still being built (code that runs during loading looks at it), so a swap to it
 // must also wait for this, which the loader sets once the Song is complete. Cleared by doSongSwap().
 extern bool preLoadedSongIsComplete;
+
+// DeluQ patch 0007 begin: per-output meters
+namespace deluq {
+/// Called in Song::renderAudio() after each output renders into the mix, in the song's order (index 0 starts a render),
+/// with the mix as it was before the output rendered and as it is after: the output's contribution is the difference.
+/// An empty before: the output rendered nothing this time (after gives the render's length). Null (the default): no
+/// call and no copy. Runs on the audio routine: it must not wait or allocate.
+using OutputRenderedTap = void (*)(int32_t index, Output const& output, std::span<StereoSample const> before,
+                                   std::span<StereoSample const> after);
+extern OutputRenderedTap outputRenderedTap;
+} // namespace deluq
+// DeluQ patch 0007 end

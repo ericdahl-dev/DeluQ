@@ -1,0 +1,98 @@
+Subject: A tap after each output renders into the song's mix, for per-output meters
+Purpose: Song::renderAudio() renders every output additively into one mix, so the engine has a level for the whole mix
+  (AudioEngine::approxRMSLevel) and none per output, which the Push 2's Mix view and the HDMI output need (UX spec
+  2.5). A function pointer, deluq::outputRenderedTap (song.h), null by default, is called after each output renders,
+  in the song's order (index 0 starts a render), with the mix before and after: the output's contribution is the
+  difference. An output that renders nothing gets an empty before. When the tap is set, the mix is copied before each
+  output renders (one render's worth, a static buffer of SSI_TX_BUFFER_NUM_SAMPLES); when it is null the only cost is
+  one test per output. The mix itself is never written: audio is unchanged either way. The host's meters
+  (deluge/tests/unit/firmware/output_meters.h) sit behind it.
+Why not host-side: each output adds into the same mix inside Song::renderAudio()'s loop; the host only sees the mix
+  after every output and the song's effects, and cannot tell the outputs apart.
+Upstream: not proposed (a seam for DeluQ's meters)
+Files: none
+Ticket: 26g8ewx9
+Test: HeadlessTests, OutputMetersInTheSong (deluge/tests/unit/headless/output_meters_song_tests.cpp): a synth playing
+  a note rises on its meter while a kit and an audio output stay at zero, and what the tap sees each output add sums
+  exactly to the outputs' mix (fails without the patch: nothing reaches the tap); the cost per output and render is
+  printed. InstrumentTests, OutputMeters: the meters themselves.
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..cb49c61f584ca2ab80e9a9e2f2fd32538e61461f 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2540,6 +2540,10 @@ void Song::deleteSoundsWhichWontSound() {
+ 	deleteAllBackedUpParamManagersWithClips();
+ }
+ 
++// DeluQ patch 0007 begin: per-output meters
++deluq::OutputRenderedTap deluq::outputRenderedTap = nullptr;
++// DeluQ patch 0007 end
++
+ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuffer, int32_t sideChainHitPending) {
+ 
+ 	// int32_t volumePostFX = getParamNeutralValue(params::GLOBAL_VOLUME_POST_FX);
+@@ -2556,10 +2560,20 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
+ 
+ 	AudioEngine::logAction("Start output render");
++	// DeluQ patch 0007 begin: per-output meters
++	// The mix before each output renders, for the tap: one render's worth, as the audio engine renders.
++	static std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> mixBefore;
++	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
++	int32_t outputIndex = -1;
++	// DeluQ patch 0007 end
+ 	for (Output *output = firstOutput, *next; output; output = next) {
+ 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
+ 		next = output->next;
++		outputIndex++; // DeluQ patch 0007
+ 		if (!output->inValidState) {
++			if (tap) { // DeluQ patch 0007
++				tap(outputIndex, *output, {}, outputBuffer);
++			}
+ 			continue;
+ 		}
+ 
+@@ -2573,12 +2587,22 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
+ 				destination = deluge::usb_audio::trackBus(bus, outputBuffer.size());
+ 			}
+ 		}
++		// DeluQ patch 0007 begin: per-output meters
++		std::span<StereoSample const> before{};
++		if (tap && output->shouldRenderInSong()) {
++			std::copy(destination.begin(), destination.end(), mixBefore.begin());
++			before = std::span<StereoSample const>(mixBefore.data(), destination.size());
++		}
++		// DeluQ patch 0007 end
+ 		if (output->shouldRenderInSong()) {
+ 			// Holds off every interrupt except USB audio's, which can't wait for a render
+ 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
+ 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
+ 			                     !isClipActiveNow, isClipActiveNow);
+ 		}
++		if (tap) { // DeluQ patch 0007
++			tap(outputIndex, *output, before, destination);
++		}
+ #if DO_AUDIO_LOG
+ 		char buf[64];
+ 		snprintf(buf, sizeof(buf), "complete: %s", output->name.get());
+diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
+index 49fe0b8f634828fbc4c635b09f3ef809d6820648..e697dd0beef74c88d88f9f196f742761dd9a1d7d 100644
+--- a/deluge/src/deluge/model/song/song.h
++++ b/deluge/src/deluge/model/song/song.h
+@@ -521,3 +521,15 @@ extern Song* preLoadedSong;
+ // preLoadedSong is published while it is still being built (code that runs during loading looks at it), so a swap to it
+ // must also wait for this, which the loader sets once the Song is complete. Cleared by doSongSwap().
+ extern bool preLoadedSongIsComplete;
++
++// DeluQ patch 0007 begin: per-output meters
++namespace deluq {
++/// Called in Song::renderAudio() after each output renders into the mix, in the song's order (index 0 starts a render),
++/// with the mix as it was before the output rendered and as it is after: the output's contribution is the difference.
++/// An empty before: the output rendered nothing this time (after gives the render's length). Null (the default): no
++/// call and no copy. Runs on the audio routine: it must not wait or allocate.
++using OutputRenderedTap = void (*)(int32_t index, Output const& output, std::span<StereoSample const> before,
++                                   std::span<StereoSample const> after);
++extern OutputRenderedTap outputRenderedTap;
++} // namespace deluq
++// DeluQ patch 0007 end
