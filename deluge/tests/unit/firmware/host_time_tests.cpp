@@ -115,6 +115,31 @@ TEST(HostTime, TheMidiGateTimerCanBeReArmedFromItsHandler) {
 	CHECK_EQUAL(2, handlerCalls);
 }
 
+// Armed with TCNT already past TGRA, as a late re-arm can leave it, the timer counts up through 16 bits' wrap and on to
+// TGRA before it matches: from 200 with TGRA 100, 65,436 counts read TGRA (65,336 to wrap to 0, then 100) and the
+// 65,437th is the compare match.
+TEST(HostTime, AnInterruptTimerArmedPastItsMatchInterruptsAfterTheWrap) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	armMidiGateTimer(100);
+	*TCNT[TIMER_MIDI_GATE_OUTPUT] = 200;
+	host_time::step(ticksOf(65436, 64));
+	CHECK_EQUAL(100, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK_EQUAL(0, handlerCalls);
+	host_time::step(ticksOf(1, 64));
+	CHECK_EQUAL(1, handlerCalls);
+}
+
+// A backlog of several periods at once, as after a stall, flags one compare match and calls the handler once, the
+// count landing where the periods leave it: 250 counts from 0 at TGRA 100 are 101 to the match, 101 more to the next,
+// and 48 on.
+TEST(HostTime, ABacklogOfSeveralPeriodsCallsTheHandlerOnce) {
+	setupTimerWithInterruptHandler(TIMER_MIDI_GATE_OUTPUT, 64, midiGateTimerInterrupt, 5);
+	armMidiGateTimer(100);
+	host_time::step(ticksOf(250, 64));
+	CHECK_EQUAL(48, *TCNT[TIMER_MIDI_GATE_OUTPUT]);
+	CHECK_EQUAL(1, handlerCalls);
+}
+
 // An interrupt timer whose interrupt isn't enabled counts on through its compare match: it reads TGRA, not yet
 // flagged, for one count, then the compare match flags it as it clears to 0, and it counts up again, a period of
 // TGRA + 1 counts.
