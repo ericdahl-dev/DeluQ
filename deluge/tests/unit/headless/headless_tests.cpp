@@ -83,13 +83,20 @@ host_time::PublisherStats startedPublisher() {
 } // namespace
 
 // Start-up starts the running clocks' publisher (host_clock_real.cpp), at SCHED_FIFO 1 where the host allows it (ADR
-// 0003): this says which it got, and says so plainly if it's an ordinary thread, on which delayMS() may end early.
+// 0003): this says which it got, and says so plainly if it's an ordinary thread, on which delayMS() may end early. On
+// the board (a sound card named, HEADLESS_AUDIO) it must be real-time: the board's timing rests on it, and an ordinary
+// publisher there is a setup fault (no rtprio limit), not load. A PC without a card only says so.
 TEST(HeadlessTime, TheCounterPublisherSaysWhetherItIsRealTime) {
 	const host_time::PublisherStats stats = startedPublisher();
 	CHECK(stats.started);
 	printf("counter publisher real-time (SCHED_FIFO 1): %s\n", stats.realtime ? "yes" : "no");
 	if (!stats.realtime) {
 		printf("counter publisher NOT real-time: delayMS() may end early on a busy host\n");
+	}
+	char const* device = std::getenv("HEADLESS_AUDIO");
+	if (device != nullptr && *device != '\0') {
+		CHECK_TEXT(stats.realtime, "a sound card is named (HEADLESS_AUDIO), so this is the board: the publisher must "
+		                           "be real-time (SCHED_FIFO 1; check the rtprio limit)");
 	}
 }
 
@@ -226,22 +233,32 @@ TEST(HeadlessTime, TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfte
 	CHECK(poll.skipsAfterHoldOffs * 5 <= poll.afterHoldOffs);
 }
 
-// How far the slow counter lagged the host clock over a poll: the poll as runs of reads, in the order read, each the
-// counter's offset from host_time::now() / 1,024 and the microseconds polled at it.
+// How far the slow counter lagged the host clock over a poll: the poll as stretches of reads, in the order read, each
+// the counter's offset from host_time::now() / 1,024, when (on the monotonic clock, in microseconds) its first read
+// started and its last ended, and the microseconds polled in it. Reads the poller was held off for aren't polled, so a
+// stretch's polled time can be less than its span.
+struct Stretch {
+	uint16_t offset;
+	double start;
+	double end;
+	double polled;
+};
+using Runs = std::vector<Stretch>;
 struct SlowCounterLag {
 	double polled = 0;     // microseconds polled
-	double behind = 0;     // microseconds the counter was more than 8 counts behind
-	double longestRun = 0; // the longest stretch of polling, in microseconds, all of it more than 8 counts behind
+	double behind = 0;     // microseconds polled while the counter was more than 8 counts behind
+	double longestRun = 0; // the longest time, on the clock, from the start of a stretch more than 8 counts behind to
+	                       // the end of the last such stretch with none current between: held-off time included
 	int furthest = 0;      // the most counts behind
 };
 
 // The counter reads the host clock's ticks over 1,024 less those before it started, so each read's offset is that
 // start plus how far behind the counter is: least when it's current (to a count's rounding). Offsets are taken
 // relative to the commonest, through the 16 bits' wrap; behind is the excess over the least.
-static SlowCounterLag slowCounterLag(const std::vector<std::pair<uint16_t, double>>& runs) {
+static SlowCounterLag slowCounterLag(const Runs& runs) {
 	std::map<uint16_t, double> timeAtOffset;
-	for (auto& [offset, time] : runs) {
-		timeAtOffset[offset] += time;
+	for (const Stretch& stretch : runs) {
+		timeAtOffset[stretch.offset] += stretch.polled;
 	}
 	SlowCounterLag lag;
 	if (timeAtOffset.empty()) {
@@ -254,32 +271,41 @@ static SlowCounterLag slowCounterLag(const std::vector<std::pair<uint16_t, doubl
 	for (auto& [offset, time] : timeAtOffset) {
 		least = std::min(least, (int)(int16_t)(offset - commonest));
 	}
-	double run = 0;
-	for (auto& [offset, time] : runs) {
-		const int counts = (int16_t)(offset - commonest) - least;
-		lag.polled += time;
+	double runStart = -1; // the start of the run of stretches behind, or -1 if the last stretch was current
+	for (const Stretch& stretch : runs) {
+		const int counts = (int16_t)(stretch.offset - commonest) - least;
+		lag.polled += stretch.polled;
 		lag.furthest = std::max(lag.furthest, counts);
-		lag.behind += counts > 8 ? time : 0;
-		run = counts > 8 ? run + time : 0;
-		lag.longestRun = std::max(lag.longestRun, run);
+		if (counts > 8) {
+			lag.behind += stretch.polled;
+			runStart = runStart < 0 ? stretch.start : runStart;
+			lag.longestRun = std::max(lag.longestRun, stretch.end - runStart);
+		}
+		else {
+			runStart = -1;
+		}
 	}
 	return lag;
 }
 
-// The verdict on a poll: over a second polled, more than 8 counts behind under 5% of it, and never for 50 ms at a
-// time. The second bound is what finds a counter that stalls or drifts: it falls behind and stays behind, a stretch
-// as long as the rest of the poll. A publisher held off by load catches up in steps (ADR 0003), a few milliseconds
-// even on a shared CI runner, whose hypervisor holds off even a real-time thread: GitHub's runner was behind 1.06% of
-// a poll on 2026-12-13, the board 0.00-0.06%. 5% leaves the runner room and still fails an ordinary (not real-time)
-// publisher on the shared board, behind 13.8% of the time (ADR 0003).
+// The verdict on a poll: over a second polled, more than 8 counts behind under 5% of it, and never for 20 ms of the
+// clock at a time, held-off time included. The second bound is what finds a counter that stalls or drifts: it falls
+// behind and stays behind, a stretch as long as the rest of the poll. A publisher held off by load catches up in steps
+// (ADR 0003), a few milliseconds even on a shared CI runner, whose hypervisor holds off even a real-time thread:
+// GitHub's runner was behind 1.06% of a poll on 2026-12-13, the board 0.00-0.06%. 5% leaves the runner room and still
+// fails an ordinary (not real-time) publisher on the shared board, behind 13.8% of the time (ADR 0003). The longest
+// runs measured on 2026-12-13: the devvm 0.0-0.6 ms, with every CPU busy and the publisher not real-time 8.8-9.5 ms;
+// armhf under qemu 0.1-0.5 ms; GitHub's runner's catch-ups about 3 ms each. 20 ms is twice the worst of them.
+constexpr double kMostBehind = 0.05;      // of the time polled
+constexpr double kLongestRunUs = 20e3;    // on the clock
 static bool slowCounterKeepsUp(const SlowCounterLag& lag) {
-	return lag.polled > 1e6 && lag.behind < 0.05 * lag.polled && lag.longestRun < 50e3;
+	return lag.polled > 1e6 && lag.behind < kMostBehind * lag.polled && lag.longestRun < kLongestRunUs;
 }
 
 // delayMS() counts from the slow counter as it reads at its start, so a counter left behind the host clock makes it
 // return that much early: as a poller that keeps running reads it, the counter is more than 8 counts (~240 us) behind
-// the host clock only briefly, while the publisher catches up (slowCounterKeepsUp()). Polls 3 s, counting only reads the poller made within
-// 5 us of the one before (not its own hold-offs).
+// the host clock only briefly, while the publisher catches up (slowCounterKeepsUp()). Polls 3 s, counting only reads
+// the poller made within 5 us of the one before (not its own hold-offs).
 TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 	bootOnce();
 	auto microseconds = [] {
@@ -287,7 +313,7 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 		clock_gettime(CLOCK_MONOTONIC, &at);
 		return at.tv_sec * 1e6 + at.tv_nsec / 1e3;
 	};
-	std::vector<std::pair<uint16_t, double>> runs; // in order: an offset and the microseconds polled at it
+	Runs runs; // in order
 	runs.reserve(1 << 18);
 	const double end = microseconds() + 3e6;
 	double polledAt = microseconds();
@@ -297,11 +323,12 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 		at = microseconds();
 		if (at - polledAt <= 5) {
 			const auto offset = (uint16_t)(host / 1024 - count);
-			if (!runs.empty() && runs.back().first == offset) {
-				runs.back().second += at - polledAt;
+			if (!runs.empty() && runs.back().offset == offset) {
+				runs.back().end = at;
+				runs.back().polled += at - polledAt;
 			}
 			else {
-				runs.emplace_back(offset, at - polledAt);
+				runs.push_back({.offset = offset, .start = polledAt, .end = at, .polled = at - polledAt});
 			}
 		}
 	}
@@ -315,30 +342,36 @@ TEST(HeadlessTime, TheSlowCounterKeepsUpWithTheHostClock) {
 namespace {
 // Synthetic polls for the verdict: 3 s of reads, the counter current (offset 100) except where a profile says.
 constexpr double kCountUs = 1e6 / 32768; // a slow count: 1,024 host ticks, ~30.5 us
-using Runs = std::vector<std::pair<uint16_t, double>>;
+constexpr double kPollUs = 2.96e6;
 
-// A poll current all along but for bursts: each burst us long, the counter counts behind, every period us.
+// Adds a stretch polled for us microseconds at offset, starting where the last ended (after heldOffUs unpolled).
+void poll(Runs& runs, uint16_t offset, double us, double heldOffUs = 0) {
+	const double start = (runs.empty() ? 0 : runs.back().end) + heldOffUs;
+	runs.push_back({.offset = offset, .start = start, .end = start + us, .polled = us});
+}
+
+// A poll current all along but for bursts, spread evenly: in each, for burstUs, the counter is counts behind.
 Runs pollWithBursts(int bursts, double burstUs, int counts) {
 	Runs runs;
-	const double total = 2.96e6;
-	const double gap = (total - bursts * burstUs) / (bursts + 1);
+	const double gap = (kPollUs - bursts * burstUs) / (bursts + 1);
 	for (int b = 0; b < bursts; b++) {
-		runs.emplace_back(100, gap);
-		runs.emplace_back(100 + counts, burstUs);
+		poll(runs, 100, gap);
+		poll(runs, 100 + counts, burstUs);
 	}
-	runs.emplace_back(100, gap);
+	poll(runs, 100, gap);
 	return runs;
 }
 
 // A poll whose counter falls behind from atUs on by one count every usPerCount (a stall: one count each count, so
 // kCountUs), until untilUs, after which it stays that far behind.
 Runs pollFallingBehind(double atUs, double usPerCount, double untilUs) {
-	Runs runs{{100, atUs}};
+	Runs runs;
+	poll(runs, 100, atUs);
 	uint16_t offset = 100;
 	for (double at = atUs; at < untilUs; at += usPerCount) {
-		runs.emplace_back(++offset, usPerCount);
+		poll(runs, ++offset, usPerCount);
 	}
-	runs.emplace_back(offset, 2.96e6 - untilUs);
+	poll(runs, offset, kPollUs - untilUs);
 	return runs;
 }
 } // namespace
@@ -353,6 +386,32 @@ TEST(HeadlessTime, TheSlowCounterVerdictPassesACounterCurrentAllAlong) {
 // publisher's 10 catch-ups, so about 3 ms each. Load, not a fault: the counter caught up each time.
 TEST(HeadlessTime, TheSlowCounterVerdictPassesASharedRunnersShortCatchUps) {
 	CHECK(slowCounterKeepsUp(slowCounterLag(pollWithBursts(10, 3.14e3, 33))));
+}
+
+// A stall of 80 ms, the poller held off for the middle 40 ms of it (its reads then don't count): 40 ms polled behind,
+// but the counter behind for 80 ms of the clock, too long for a catch-up.
+TEST(HeadlessTime, TheSlowCounterVerdictFailsAStallThePollerWasHeldOffForHalfOf) {
+	Runs runs;
+	poll(runs, 100, 1e6);
+	poll(runs, 140, 20e3);
+	poll(runs, 140, 20e3, 40e3); // after 40 ms held off, no reads
+	poll(runs, 100, kPollUs - 1e6 - 40e3);
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(runs)));
+}
+
+// Each bound at its edge: behind for one stretch just under the longest run allowed, and just over; behind in 1 ms
+// catch-ups for just under the share of the poll allowed, and just over.
+TEST(HeadlessTime, TheSlowCounterVerdictPassesARunJustUnderItsBound) {
+	CHECK(slowCounterKeepsUp(slowCounterLag(pollWithBursts(1, 0.95 * kLongestRunUs, 33))));
+}
+TEST(HeadlessTime, TheSlowCounterVerdictFailsARunJustOverItsBound) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollWithBursts(1, 1.05 * kLongestRunUs, 33))));
+}
+TEST(HeadlessTime, TheSlowCounterVerdictPassesBehindJustUnderItsShare) {
+	CHECK(slowCounterKeepsUp(slowCounterLag(pollWithBursts(145, (kMostBehind - 0.001) * kPollUs / 145, 33))));
+}
+TEST(HeadlessTime, TheSlowCounterVerdictFailsBehindJustOverItsShare) {
+	CHECK_FALSE(slowCounterKeepsUp(slowCounterLag(pollWithBursts(145, (kMostBehind + 0.001) * kPollUs / 145, 33))));
 }
 
 // The host clock running on while the counter stands still for half a second.
