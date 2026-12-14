@@ -312,6 +312,31 @@ TEST(SurfaceRunnerMidi, WhatTheFirmwareShowsBeforeTheStartIsAnsweredGoesOutOnceF
 	CHECK(stats.midiOutBeforeStart >= 1);
 }
 
+// A palette reply that never comes (lost) doesn't end the read: after the reply timeout with no reply, the runner asks
+// for the same entry again (Get entry 1 written twice), and the reply to that goes on to entry 2.
+TEST(SurfaceRunnerMidi, APaletteEntryWhoseReplyIsLostIsAskedForAgain) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.05;
+	runner.start(options);
+	answerUserModeAndIdentity(port);
+	Bytes const get1 = getEntry(1);
+	bool twice = false;
+	for (int i = 0; i < 200 && !twice; i++) {
+		Bytes const all = port.written();
+		auto const first = std::search(all.begin(), all.end(), get1.begin(), get1.end());
+		twice = first != all.end() && std::search(first + 1, all.end(), get1.begin(), get1.end()) != all.end();
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	port.arrive(entryReply(1));
+	bool const next = written(port, getEntry(2));
+	runner.stop();
+	CHECK(twice);
+	CHECK(next);
+}
+
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the
 // runner starts and stops all the same, and the firmware runs on with nothing on the PIC link.
 TEST(SurfaceRunnerMidi, TheStatsSayWhetherThePortWasThere) {

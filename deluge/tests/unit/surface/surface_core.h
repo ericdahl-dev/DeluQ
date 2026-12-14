@@ -46,6 +46,15 @@ public:
 	/// didn't stop cleanly and left them, so there is nothing of the Push 2's own to put back.
 	bool paletteAlreadyDelugeColors() const { return paletteAlreadyDeluge_; }
 
+	/// When the awaited palette reply hasn't come for a while: asks for that entry again, at most kPaletteRetries times
+	/// an entry, then gives the read up (the palette is left as it is).
+	Output retryPaletteRead();
+	/// The palette entry whose reply is awaited, or 0 for none.
+	uint8_t paletteEntryAwaited() const { return expectedEntry_; }
+	/// Whether the palette read was given up.
+	bool paletteReadGaveUp() const { return paletteReadGaveUp_; }
+	static constexpr int kPaletteRetries = 3;
+
 	/// A message from the Push 2: what it means on the Deluge is played on the panel.
 	Output fromPush(MidiMessage message, front_panel::FrontPanel& panel);
 
@@ -77,6 +86,8 @@ private:
 	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
 	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
 	bool paletteAlreadyDeluge_ = false; ///< Whether every entry read was already its Deluge color: none to put back
+	int retries_ = 0;                   ///< Times the awaited entry has been asked for again
+	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
 };
 
 /// The Push 2 display frame for an OLED image (128x48, 768 bytes as the firmware queues it): the 160 lines of 2048

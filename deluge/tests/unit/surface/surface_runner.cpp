@@ -276,6 +276,8 @@ void Runner::run(Options options) {
 			commandSentAt = nowSeconds();
 		}
 		bool paletteWarned = false;
+		uint8_t lastAwaited = 0; // The palette entry awaited at the last pump, 0 for none
+		double awaitedSince = 0;  // When it was asked for (again)
 		plugged_.set_value(); // start() returns
 		double lastPump = 0;
 		while (!stopping_) {
@@ -314,6 +316,21 @@ void Runner::run(Options options) {
 					link.start(); // the Push 2 blanked, then shown what the firmware shows; the palette read
 					starting = Starting::started;
 					std::printf("Push 2 MIDI: surface link started\n");
+				}
+				// A palette reply lost: the same entry asked for again once no reply has come for the timeout, a few times
+				// (Core::retryPaletteRead()), then the read is given up, with a line in the log.
+				uint8_t const awaited = link.paletteEntryAwaited();
+				if (awaited != lastAwaited) {
+					lastAwaited = awaited;
+					awaitedSince = pumpAt;
+				}
+				else if (awaited != 0 && pumpAt - awaitedSince > options.replyTimeoutSeconds) {
+					link.retryPaletteRead();
+					awaitedSince = pumpAt;
+					if (link.paletteReadGaveUp()) {
+						std::printf("Push 2 MIDI: no reply for palette entry %d after %d tries; the palette is left as it is\n",
+						            awaited, Core::kPaletteRetries + 1);
+					}
 				}
 				if (!paletteWarned && link.paletteAlreadyDelugeColors()) {
 					paletteWarned = true;

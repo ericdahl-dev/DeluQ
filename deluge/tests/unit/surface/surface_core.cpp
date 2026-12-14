@@ -96,6 +96,21 @@ Output Core::stop() {
 	return out;
 }
 
+Output Core::retryPaletteRead() {
+	Output out;
+	if (expectedEntry_ == 0) {
+		return out;
+	}
+	if (retries_ >= kPaletteRetries) {
+		expectedEntry_ = 0; // a reply after this asks for nothing more, and nothing was changed to put back
+		paletteReadGaveUp_ = true;
+		return out;
+	}
+	retries_++;
+	out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
+	return out;
+}
+
 Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	Output out;
 	size_t const id = std::size(kSysexHeader);
@@ -104,6 +119,7 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	    && message[id + 1] <= mapping::kLastDelugeEntry && message[id + 1] == expectedEntry_) {
 		uint8_t const entry = message[id + 1];
 		std::copy_n(&message[id + 2], 8, savedEntry_[entry]);
+		retries_ = 0;
 		if (entry < mapping::kLastDelugeEntry) {
 			expectedEntry_ = entry + 1;
 			out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));

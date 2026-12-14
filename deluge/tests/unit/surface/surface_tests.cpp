@@ -709,6 +709,47 @@ TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
 }
 
+// A palette reply can be lost (Push 2 doc, General Command Format: "pending replies might be dropped"), and the read
+// waits for each before the next. retryPaletteRead() (the runner calls it when no reply has come for a while) asks for
+// the awaited entry again, at most 3 times for an entry; then the read gives up (nothing changed, nothing to put back,
+// paletteReadGaveUp() says so). A reply after a retry goes on as usual.
+TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
+	Core core;
+	core.start(kDark);
+	core.fromPushSysex(entryReply(1, 10, 20));
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	}
+	CHECK_FALSE(core.paletteReadGaveUp());
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK(core.paletteReadGaveUp());
+	CHECK(core.fromPushSysex(entryReply(2, 10, 20)).sysexToPush.empty()); // too late: the read is over
+	CHECK(core.stop().sysexToPush.empty());
+}
+
+TEST(SurfacePalette, AReplyAfterARetryGoesOnAndEachEntryGetsItsOwnRetries) {
+	Core core;
+	core.start(kDark);
+	core.retryPaletteRead();
+	core.retryPaletteRead();
+	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	}
+}
+
+// With no read under way (finished, or before start()), there is nothing to ask for again.
+TEST(SurfacePalette, ARetryWithNoReadUnderWaySendsNothing) {
+	Core core;
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, 10, i));
+	}
+	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK_FALSE(core.paletteReadGaveUp());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

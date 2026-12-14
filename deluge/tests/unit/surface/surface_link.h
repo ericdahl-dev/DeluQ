@@ -36,6 +36,11 @@ public:
 
 	/// As Core::paletteAlreadyDelugeColors().
 	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
+	/// As Core::retryPaletteRead(), its messages sent.
+	void retryPaletteRead() { route(core_.retryPaletteRead()); }
+	/// As Core::paletteEntryAwaited() and Core::paletteReadGaveUp().
+	uint8_t paletteEntryAwaited() const { return core_.paletteEntryAwaited(); }
+	bool paletteReadGaveUp() const { return core_.paletteReadGaveUp(); }
 
 	/// A message from the Push 2. What it means for the firmware goes at the next pump(): presses, releases and encoder
 	/// turns, in the order they came.
