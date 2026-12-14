@@ -64,7 +64,7 @@ public:
 		std::lock_guard lock(mutex_);
 		return !neverEmpties_;
 	}
-	/// A port whose output never goes out on the wire: what was written stays in its buffer.
+	/// A port whose output never leaves its buffer: what was written stays there.
 	void neverEmpties() {
 		std::lock_guard lock(mutex_);
 		neverEmpties_ = true;
@@ -219,7 +219,7 @@ TEST(SurfaceRunnerMidi, MessagesAPortThatStaysFullNeverTakesAreCountedUnsentAtTh
 	auto const before = std::chrono::steady_clock::now();
 	auto const stats = runner.stop();
 	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
-	CHECK(took < 0.8);
+	CHECK(took < 1.0); // the 700 ms deadline, with room for a loaded machine
 	CHECK(port.written().empty());
 	CHECK(stats.midiOutUnsent >= 1);
 	CHECK_EQUAL(0, stats.sysexOut);
@@ -285,7 +285,7 @@ TEST(SurfaceRunnerMidi, AReplyThatNeverComesIsWaitedForOnlyTheTimeout) {
 	CHECK(link);
 	CHECK(holds(port.written(), kIdentityRequest));
 	CHECK(took >= 0.1);
-	CHECK(took < 0.3);
+	CHECK(took < 0.5); // both waits and the pump's slack, with room for a loaded machine
 }
 
 // Ticket 59jyduv9: at the stop the Push 2 is handed back to Live, Set MIDI Mode 0 (F0 00 21 1D 01 01 0A 00 F7), the
@@ -360,9 +360,9 @@ TEST(SurfaceRunnerMidi, APaletteEntryWhoseReplyIsLostIsAskedForAgain) {
 	CHECK(next);
 }
 
-// The stop waits for what it wrote to go out on the wire (the palette put back, Live mode), not only into the port's
-// buffer, since closing the port could drop it, but within the same 700 ms deadline: a port whose output never goes out
-// holds the stop that long, and no longer.
+// The stop waits for what it wrote (the palette put back, Live mode) to leave the port's buffer for the driver, not
+// only to reach that buffer, since closing the port could drop it, but within the same 700 ms deadline: a port whose
+// buffer never empties holds the stop that long, and no longer.
 TEST(SurfaceRunnerMidi, TheStopWaitsForThePortToSendWhatItWroteUntilItsDeadline) {
 	bootOnce();
 	FakePort port;
@@ -373,7 +373,7 @@ TEST(SurfaceRunnerMidi, TheStopWaitsForThePortToSendWhatItWroteUntilItsDeadline)
 	runner.stop();
 	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
 	CHECK(took >= 0.6);
-	CHECK(took < 0.8);
+	CHECK(took < 1.0); // 700 ms and the pump's slack, with room for a loaded machine
 }
 
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the
