@@ -176,11 +176,21 @@ _Avoid_: surface thread (that's the thread, not the module), daemon.
 **Push MIDI port**
 The Push 2's User Port, the rawmidi port the surface runner talks MIDI on (`surface::MidiPort`, `midi_port.h`; the
 real one opened by name, `openPush2UserPort()`, `push2_rawmidi.h`), non-blocking both ways. The runner first puts the
-Push 2 in User mode (Push 2 doc, Set MIDI Mode), so its pads, buttons and encoders come out on this port only. What
+Push 2 in User mode (Push 2 doc, Set MIDI Mode), so its pads, buttons and encoders come out on this port only, and at
+the stop hands it back to Live mode. Commands with a reply go one at a time, each after the last one's reply (or a
+timeout), as the Push 2 doc asks: User mode, then the identity request, then the link's palette reads. What
 arrives is parsed by the **MIDI in parser** (`surface::MidiInParser`, `midi_in.h`): raw bytes, split anywhere, into
 three-byte messages and whole sysex messages. Env: `HEADLESS_PUSH2_MIDI=0` turns it off, `HEADLESS_PUSH2_LOG=1` prints
 each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order.
 _Avoid_: MIDI thread (it has none: the runner's thread reads it), Live Port (the Push 2's other port, unused).
+
+**Clean stop**
+How a run ends when it is asked to (Dex 59jyduv9): SIGTERM (`systemctl stop` or `restart` of the engine service, the
+run scripts' board pause and their guard), SIGINT (Ctrl-C) or SIGHUP asks for it (`host_stop.h`), the firmware's main
+loop returns within a tenth of a second, and the run ends as it does at the end of its time: the song stops, the sound
+card stops, and the surface runner puts back the palette, blanks the Push 2 and sends it to Live mode. A second signal
+while stopping ends the process at once.
+_Avoid_: graceful shutdown, kill (a kill skips all of it).
 
 **Half-grid paging**
 How the Push 2's 8x8 pads show the Deluge's main grid: one half at a time, 8 of its 16 columns, with a button that

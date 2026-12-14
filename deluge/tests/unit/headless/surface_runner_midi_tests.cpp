@@ -60,12 +60,22 @@ public:
 		std::lock_guard lock(mutex_);
 		takePerWrite_ = n;
 	}
+	bool outputEmpty() override {
+		std::lock_guard lock(mutex_);
+		return !neverEmpties_;
+	}
+	/// A port whose output never leaves its buffer: what was written stays there.
+	void neverEmpties() {
+		std::lock_guard lock(mutex_);
+		neverEmpties_ = true;
+	}
 
 private:
 	std::mutex mutex_;
 	std::deque<Bytes> arrived_;
 	Bytes written_;
 	size_t takePerWrite_ = SIZE_MAX;
+	bool neverEmpties_ = false;
 };
 
 /// A port that passes everything to one the test keeps: the runner owns this, the test the port.
@@ -73,6 +83,7 @@ struct Borrowed : surface::MidiPort {
 	explicit Borrowed(FakePort& p) : port(p) {}
 	size_t read(std::span<uint8_t> into) override { return port.read(into); }
 	size_t write(std::span<uint8_t const> bytes) override { return port.write(bytes); }
+	bool outputEmpty() override { return port.outputEmpty(); }
 	FakePort& port;
 };
 
@@ -146,16 +157,32 @@ Bytes entryReply(uint8_t entry) {
 	return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, entry, entry, 0, 0, 0, 0, 0, 0x7F, 0, 0xF7};
 }
 Bytes const kReapply{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x05, 0xF7};
+/// Push 2 doc, MIDI Mode: Set MIDI Mode (0A), 1 User, 0 Live. The reply is the same bytes: "MIDI mode set to User".
+Bytes const kUserMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+Bytes const kLiveMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+/// Push 2 doc, Device Inquiry: the identity request, and the doc's example reply (version 1.0, build 47).
+Bytes const kIdentityRequest{0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+Bytes const kIdentityReply{0xF0, 0x7E, 0x01, 0x06, 0x02, 0x00, 0x21, 0x1D, 0x67, 0x32, 0x02, 0x00,
+                           0x01, 0x00, 0x2F, 0x00, 0x73, 0x4D, 0x1F, 0x08, 0x00, 0x01, 0xF7};
+/// Answers as the Push 2 does: User mode once it is asked for, the identity once that is.
+void answerUserModeAndIdentity(FakePort& port) {
+	CHECK(written(port, kUserMode));
+	port.arrive(kUserMode);
+	CHECK(written(port, kIdentityRequest));
+	port.arrive(kIdentityReply);
+}
 } // namespace
 
-// The runner starts the link once the Push 2 is in User mode: the surface core reads palette entries 1 to 63 one at a
+// The runner starts the link once the Push 2 has answered User mode and the identity request: the surface core reads palette entries 1 to 63 one at a
 // time, each asked for once the last one's reply has been read from the port, then sets them and reapplies the
-// palette. At the stop it puts each entry back as read, then reapplies: the last bytes written.
+// palette. At the stop it puts each entry back as read and reapplies, then blanks the pads, then hands the Push 2 back
+// to Live.
 TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	bootOnce();
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port);
 	bool asked = true;
 	for (uint8_t entry = 1; entry <= 63 && asked; entry++) {
 		asked = written(port, getEntry(entry));
@@ -172,20 +199,27 @@ TEST(SurfaceRunnerMidi, ThePaletteIsReadOverThePortAndPutBackAtTheStop) {
 	}
 	putBack.insert(putBack.end(), kReapply.begin(), kReapply.end());
 	Bytes const all = port.written();
-	CHECK(all.size() >= putBack.size());
-	CHECK(std::equal(putBack.begin(), putBack.end(), all.end() - putBack.size()));
-	CHECK_EQUAL(63, stats.sysexIn);
+	auto const at = std::search(all.begin(), all.end(), putBack.begin(), putBack.end());
+	CHECK(at != all.end());
+	Bytes const blank{0x90, 36, 0x00};
+	auto const blanked = std::search(at, all.end(), blank.begin(), blank.end());
+	CHECK(blanked != all.end()); // the pads blanked after it
+	CHECK(std::search(blanked, all.end(), kLiveMode.begin(), kLiveMode.end()) != all.end()); // Live mode last
+	CHECK_EQUAL(65, stats.sysexIn); // the 63 entries, the User mode reply and the identity reply
 }
 
 // A port whose buffer stays full takes nothing (rawmidi's write gives -EAGAIN): the runner never waits for it while it
-// runs, and at the stop waits a second at most. What never went out is counted unsent, none as sent.
+// runs, and at the stop waits 700 ms at most (the stop's one deadline: the board's guard kills 2 s after its SIGTERM). What never went out is counted unsent, none as sent.
 TEST(SurfaceRunnerMidi, MessagesAPortThatStaysFullNeverTakesAreCountedUnsentAtTheStop) {
 	bootOnce();
 	FakePort port;
 	port.takePerWrite(0);
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	auto const before = std::chrono::steady_clock::now();
 	auto const stats = runner.stop();
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	CHECK(took < 1.0); // the 700 ms deadline, with room for a loaded machine
 	CHECK(port.written().empty());
 	CHECK(stats.midiOutUnsent >= 1);
 	CHECK_EQUAL(0, stats.sysexOut);
@@ -209,18 +243,137 @@ TEST(SurfaceRunnerMidi, APortThatTakesPartOfAMessageIsOfferedTheRest) {
 	CHECK(stats.sysexOut >= 1);
 }
 
-// Push 2 doc, Device Inquiry: the identity request, F0 7E 01 06 01 F7, goes right after User mode, so a run's log shows
-// the Push 2 answering over the port, before the link starts (the sidebar's colors, then the palette's first request).
-TEST(SurfaceRunnerMidi, AnIdentityRequestFollowsUserMode) {
+// Push 2 doc, General Command Format: "Before sending the next command the host should wait for the reply, if any is
+// expected, of the previous command. Otherwise, pending replies might be dropped." User mode has a reply, so the
+// identity request (F0 7E 01 06 01 F7) waits for it; the identity request has one too, so the link (the palette's
+// first request, Get entry 1) waits for that. Sent back to back, the Push 2 dropped replies (Dex 59jyduv9).
+TEST(SurfaceRunnerMidi, EachCommandWaitsForThePreviousOnesReply) {
 	bootOnce();
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	CHECK(written(port, kUserMode));
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // several pumps, no reply
+	bool const identityEarly = holds(port.written(), kIdentityRequest);
+	port.arrive(kUserMode);
+	bool const identity = written(port, kIdentityRequest);
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	bool const linkEarly = holds(port.written(), getEntry(1));
+	port.arrive(kIdentityReply);
+	bool const link = written(port, getEntry(1));
 	runner.stop();
-	Bytes const expected{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7, 0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
-	Bytes const written = port.written();
-	CHECK(written.size() >= expected.size());
-	CHECK(std::equal(expected.begin(), expected.end(), written.begin()));
+	CHECK_FALSE(identityEarly);
+	CHECK(identity);
+	CHECK_FALSE(linkEarly);
+	CHECK(link);
+}
+
+// A Push 2 that doesn't answer holds the start up for the reply timeout at most, each command: then the runner goes
+// on, the identity request and then the link. With a 50 ms timeout and no replies, the link's first message (Get entry
+// 1) comes after both waits (100 ms) and well before a second.
+TEST(SurfaceRunnerMidi, AReplyThatNeverComesIsWaitedForOnlyTheTimeout) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.05;
+	auto const before = std::chrono::steady_clock::now();
+	runner.start(options);
+	bool const link = written(port, getEntry(1));
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	runner.stop();
+	CHECK(link);
+	CHECK(holds(port.written(), kIdentityRequest));
+	CHECK(took >= 0.1);
+	CHECK(took < 0.5); // both waits and the pump's slack, with room for a loaded machine
+}
+
+// Ticket 59jyduv9: at the stop the Push 2 is handed back to Live, Set MIDI Mode 0 (F0 00 21 1D 01 01 0A 00 F7), the
+// last message written, after the pads are blanked (note 36 black, 90 24 00, among them). So Ableton finds it as it
+// left it, with no power cycle.
+TEST(SurfaceRunnerMidi, AtTheStopThePadsAreBlankedThenThePush2GoesBackToLive) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port);
+	size_t const before = port.written().size();
+	runner.stop();
+	Bytes const all = port.written();
+	Bytes const atStop(all.begin() + before, all.end());
+	CHECK(atStop.size() >= kLiveMode.size());
+	CHECK(std::equal(kLiveMode.begin(), kLiveMode.end(), atStop.end() - kLiveMode.size()));
+	CHECK(holds(atStop, {0x90, 36, 0x00}));
+}
+
+// What the firmware shows before the start's commands are answered isn't kept to send later: a slow start could fill the
+// queue with it and crowd out the link's own start (its palette read). The link's start shows the Push 2 what the
+// firmware shows anyway, after the blanking. Shift's LED lit meanwhile (B0 31 7F) goes out once, from the start, not
+// twice.
+TEST(SurfaceRunnerMidi, WhatTheFirmwareShowsBeforeTheStartIsAnsweredGoesOutOnceFromTheStart) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	CHECK(written(port, kUserMode));
+	PIC::setLEDOn(8);
+	PIC::flush();
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // pumps that take the LED from the PIC link
+	answerUserModeAndIdentity(port);
+	bool const asked = written(port, getEntry(1));
+	auto const stats = runner.stop();
+	PIC::setLEDOff(8);
+	PIC::flush();
+	Bytes const all = port.written();
+	Bytes const lit{0xB0, 0x31, 0x7F};
+	int times = 0;
+	for (auto at = all.begin(); (at = std::search(at, all.end(), lit.begin(), lit.end())) != all.end(); ++at) {
+		times++;
+	}
+	CHECK(asked);
+	CHECK_EQUAL(1, times);
+	CHECK(stats.midiOutBeforeStart >= 1);
+}
+
+// A palette reply that never comes (lost) doesn't end the read: after the reply timeout with no reply, the runner asks
+// for the same entry again (Get entry 1 written twice), and the reply to that goes on to entry 2.
+TEST(SurfaceRunnerMidi, APaletteEntryWhoseReplyIsLostIsAskedForAgain) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.05;
+	runner.start(options);
+	answerUserModeAndIdentity(port);
+	Bytes const get1 = getEntry(1);
+	bool twice = false;
+	for (int i = 0; i < 200 && !twice; i++) {
+		Bytes const all = port.written();
+		auto const first = std::search(all.begin(), all.end(), get1.begin(), get1.end());
+		twice = first != all.end() && std::search(first + 1, all.end(), get1.begin(), get1.end()) != all.end();
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	port.arrive(entryReply(1));
+	bool const next = written(port, getEntry(2));
+	runner.stop();
+	CHECK(twice);
+	CHECK(next);
+}
+
+// The stop waits for what it wrote (the palette put back, Live mode) to leave the port's buffer for the driver, not
+// only to reach that buffer, since closing the port could drop it, but within the same 700 ms deadline: a port whose
+// buffer never empties holds the stop that long, and no longer.
+TEST(SurfaceRunnerMidi, TheStopWaitsForThePortToSendWhatItWroteUntilItsDeadline) {
+	bootOnce();
+	FakePort port;
+	port.neverEmpties();
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	auto const before = std::chrono::steady_clock::now();
+	runner.stop();
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	CHECK(took >= 0.6);
+	CHECK(took < 1.0); // 700 ms and the pump's slack, with room for a loaded machine
 }
 
 // The run says whether the Push 2's MIDI port was there. With none (unplugged: the opener gives null and says why), the
@@ -246,6 +399,7 @@ TEST(SurfaceRunnerMidi, AnLedTheFirmwareLightsIsWrittenToThePort) {
 	FakePort port;
 	surface::Runner runner;
 	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port); // what the link sends waits until the start's commands are answered
 	PIC::setLEDOn(8);
 	PIC::flush();
 	bool const lit = written(port, {0xB0, 0x31, 0x7F});
@@ -264,7 +418,9 @@ TEST(SurfaceRunnerMidi, AMessageAFullPortWontTakeGoesOutWholeOnceItTakesBytesAga
 	FakePort port;
 	port.takePerWrite(0);
 	surface::Runner runner;
-	runner.start(midiOnly(port));
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.01; // the full port can't take the start's commands, so no reply comes
+	runner.start(options);
 	PIC::setLEDOn(8);
 	PIC::flush();
 	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // several pumps with the port full
