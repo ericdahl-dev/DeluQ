@@ -7,6 +7,8 @@
 #include "boot_once.h"
 #include "host_main.h"
 #include "host_stop.h"
+#include "scheduler_api.h"
+#include <cstdint>
 #include <chrono>
 #include <csignal>
 #include <thread>
@@ -83,4 +85,32 @@ TEST(HeadlessCleanStop, TheMainLoopEndsSoonAfterAStopIsAskedForAndSaysHowLongItR
 TEST(HeadlessCleanStop, WithNoStopTheMainLoopRunsTheTimeAskedFor) {
 	bootOnce();
 	DOUBLES_EQUAL(0.5, host_main::run(0.5), 0.05);
+}
+
+namespace {
+uint32_t lastTicks = 0;
+bool sampled = false;
+int ticksBackward = 0; ///< Samples of the system tick count that were behind the one before
+void sampleTicks() {
+	uint32_t const now = getSystemTicks();
+	if (sampled && int32_t(now - lastTicks) < 0) { // signed: the count wraps (scheduler_api.h)
+		ticksBackward++;
+	}
+	lastTicks = now;
+	sampled = true;
+}
+} // namespace
+
+// The main loop runs in slices so a stop can end it, but the firmware's system tick count (getSystemTicks(), timer 0
+// raw: MIDI's due times, the render headroom's underrun count, the card's and USB's timeouts) runs on across them, as
+// on the Deluge, where the scheduler starts once: sampled every millisecond through 1 s of slices, it never goes back.
+TEST(HeadlessCleanStop, TheSystemTickCountNeverGoesBackAcrossTheMainLoopsSlices) {
+	bootOnce();
+	sampled = false;
+	ticksBackward = 0;
+	TaskID const task = addRepeatingTask(&sampleTicks, 0, 0.0005, 0.001, 0.002, "tick sampler", RESOURCE_NONE);
+	host_main::run(1.0);
+	removeTask(task);
+	CHECK(sampled);
+	CHECK_EQUAL(0, ticksBackward);
 }
