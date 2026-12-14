@@ -18,6 +18,8 @@ void install();
 bool requested();
 /// The signal that asked for it, or 0.
 int signalNumber();
+/// Its name ("SIGTERM", "SIGINT", "SIGHUP"), or "no signal".
+char const* signalName();
 /// Forgets the stop asked for (the tests' own, so the next test runs as usual).
 void reset();
 } // namespace host_stop

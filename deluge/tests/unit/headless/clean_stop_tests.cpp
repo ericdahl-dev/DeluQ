@@ -50,12 +50,14 @@ TEST_GROUP(HeadlessCleanStop) {
 
 TEST(HeadlessCleanStop, NoStopIsAskedForUntilASignalComes) {
 	CHECK_FALSE(host_stop::requested());
+	STRCMP_EQUAL("no signal", host_stop::signalName());
 }
 
 TEST(HeadlessCleanStop, SigtermAsksForACleanStop) {
 	kill(getpid(), SIGTERM);
 	CHECK(stopAsked());
 	CHECK_EQUAL(SIGTERM, host_stop::signalNumber());
+	STRCMP_EQUAL("SIGTERM", host_stop::signalName()); // as the run's summary prints it
 }
 
 TEST(HeadlessCleanStop, SigintAsksForACleanStop) {

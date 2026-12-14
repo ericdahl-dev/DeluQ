@@ -71,6 +71,11 @@ int signalNumber() {
 	return asked.load(std::memory_order_relaxed);
 }
 
+char const* signalName() {
+	int const signal = signalNumber();
+	return signal == 0 ? "no signal" : nameOf(signal);
+}
+
 void reset() {
 	asked.store(0, std::memory_order_relaxed);
 }

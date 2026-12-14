@@ -488,6 +488,10 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		                     .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")});
 	}
 	loadHeadlessSong();
+	if (host_stop::requested()) { // asked to stop while the song loaded: nothing to play (the runner stops as it goes)
+		printf("\nstopped before the song played (%s)\n", host_stop::signalName());
+		return;
+	}
 	CHECK(host_audio::start(device));
 	playbackHandler.setupPlaybackUsingInternalClock();
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
@@ -531,6 +535,9 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	       ran, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
 	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
 	       100 * timing.seconds / ran, timing.worstSeconds * 1e6);
+	if (host_stop::requested()) {
+		printf("stopped early after %.1f s of %.0f (%s)\n", ran, seconds, host_stop::signalName());
+	}
 	CHECK(playing);
 	CHECK(timing.calls > 0);
 	CHECK(rendered >= (uint32_t)(0.95 * ran * 44100));
