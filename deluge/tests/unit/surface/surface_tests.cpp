@@ -773,6 +773,21 @@ TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
 	CHECK_EQUAL(64, core.stop().sysexToPush.size());
 }
 
+// A read given up doesn't stay given up: the Push 2 plugged back in (start() again) reads afresh, with its own retries.
+TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
+	Core core;
+	core.start(kDark);
+	for (int i = 0; i < 4; i++) {
+		core.retryPaletteRead();
+	}
+	CHECK(core.paletteReadGaveUp());
+	CHECK((core.start(kDark).sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	CHECK_FALSE(core.paletteReadGaveUp());
+	for (int i = 0; i < 3; i++) {
+		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	}
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

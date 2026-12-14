@@ -61,6 +61,8 @@ Output Core::start(front_panel::Mirror const& shown) {
 	}
 	else {
 		expectedEntry_ = mapping::kFirstDelugeEntry;
+		retries_ = 0; // a read afresh (the Push 2 plugged back in): its own retries, whatever the last one did
+		paletteReadGaveUp_ = false;
 		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	}
 	return out;
