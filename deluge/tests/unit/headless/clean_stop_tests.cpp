@@ -81,6 +81,17 @@ TEST(HeadlessCleanStop, TheMainLoopEndsSoonAfterAStopIsAskedForAndSaysHowLongItR
 	CHECK(ran >= 0.3);
 }
 
+// A time too short for the scheduler's clock is Time(0) to it, which means "run forever" (TaskManager::start()), and
+// the last slice of any run could be that short. A slice shorter than a millisecond is never run: run(1 ns) returns at
+// once (it hung before).
+TEST(HeadlessCleanStop, ATimeShorterThanAMillisecondRunsNoSlice) {
+	bootOnce();
+	auto const before = std::chrono::steady_clock::now();
+	host_main::run(1e-9);
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+	CHECK(took < 0.5);
+}
+
 // With no stop asked for, the main loop runs the time asked for.
 TEST(HeadlessCleanStop, WithNoStopTheMainLoopRunsTheTimeAskedFor) {
 	bootOnce();

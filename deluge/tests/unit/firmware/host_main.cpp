@@ -187,7 +187,9 @@ double run(double seconds) {
 	constexpr double kSlice = 0.1;
 	auto const started = std::chrono::steady_clock::now();
 	auto ran = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
-	for (double done = 0; done < seconds && !host_stop::requested(); done = ran()) {
+	// A slice under a millisecond could be Time(0) to the scheduler, which means "run forever": never run one.
+	constexpr double kShortestSlice = 0.001;
+	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
 		taskManager.start(Time(std::min(kSlice, seconds - done)));
 	}
 	return ran();
