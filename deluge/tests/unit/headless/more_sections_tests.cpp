@@ -248,10 +248,10 @@ TEST(MoreSections, AGridScrolledPastADelugesRowsKeepsItsScrollAndADelugeReadsIts
 }
 
 // The card's song, which uses nothing past section 23, saves byte for byte what the engine saved before this patch:
-// card/SAVED/PRE0003.XML, saved from the same song by the engine at master 3739632 plus patch 0004 (which changes no
-// saving), without patch 0003. That save is from an x86 build: upstream computes some saved values in floating point
-// (the reverb's roomSize, for one) and ARM rounds them differently, so on ARM the bytes differ before and after the
-// patch alike, and the check runs on x86 only. The test above (no deluq field, no section past 23) runs on both.
+// card/SAVED/PRE0003.XML, saved from the same song by upstream's engine at 39c906a, with no patch of the series. That
+// save is from an x86 build: upstream computes some saved values in floating point (the reverb's roomSize, for one) and
+// ARM rounds them differently, so on ARM the bytes differ before and after the patch alike, and the check runs on x86
+// only. The test above (no deluq field, no section past 23) runs on both.
 TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch) {
 #if defined(__arm__) || defined(__aarch64__)
 	return;
