@@ -2,6 +2,7 @@
 #pragma once
 
 #include "front_panel.h"
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -14,6 +15,13 @@ namespace surface::mapping {
 /// Push 2 pads: notes 36 (bottom left) to 99 (top right), rows of 8 upward.
 constexpr uint8_t kFirstPadNote = 36;
 constexpr int kPadColumns = 8;
+
+/// Every Push 2 button with an LED, by CC: the 65 buttons of the Push 2 doc's Push2-map.json ("Buttons"), in its
+/// order. The surface sends each one black at start and at exit, so nothing another run or Ableton lit stays lit.
+constexpr std::array<uint8_t, 65> kButtonsWithLeds = {
+    3,  9,  118, 119, 60,  61,  29,  35,  117, 116, 88,  87,  90,  89,  86, 85, 102, 103, 104, 105, 106, 107,
+    108, 109, 20, 21, 22, 23, 24, 25, 26, 27, 43, 42, 41, 40, 39, 38, 37, 36, 30, 59, 52, 53, 110, 112,
+    111, 113, 28, 46, 47, 44, 45, 56, 57, 58, 31, 50, 51, 55, 54, 62, 63, 49, 48};
 
 /// The arrow buttons that move the window across the main grid's 16 columns.
 /// Their LEDs are the window indicator: the lit arrow shows which way there is more grid.

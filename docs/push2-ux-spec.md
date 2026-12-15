@@ -1220,7 +1220,7 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 | Host settings and Setup view | host, M | ue7ubxax (pages), p2ds0jle (applies settings) | Shift + select for the Deluge's settings | quut810b |
 | Limits as settings | patch, M | `deluge/patches/`; Setup in ue7ubxax | `numSamplesLimit`, `cullVoices()`, `kMaxVoiceStartsPerRender` (`processing/engines/audio_engine.cpp`) | new ticket under 9mn33zse |
 | Per-output meters | patch, M | `deluge/patches/`; j0qwaow4 reads | output render loop, beside `approxRMSLevel` | new ticket |
-| More sections | patch, M | `deluge/patches/` | `kMaxNumSections` (`definitions_cxx.hpp:456`), `Clip::readTagFromFile()`, `session_view.cpp:2222` and `:1104` | new ticket |
+| More sections | patch, M | `deluge/patches/` | `kMaxNumSections` (`definitions_cxx.hpp:456`), `Clip::readTagFromFile()`, `session_view.cpp:2222` and `:1104` | 31dv34nm (patch 0003) |
 | Encoder pages in files | patch, M; host, M (editing UI) | `deluge/patches/`; ue7ubxax | `Sound::readTagFromFileOrError()` and its writer | new ticket |
 | Display text hook | patch, S (or host, S) | `deluge/patches/` or a host display wrapper; j0qwaow4 | the display's popup functions | new ticket |
 | HDMI stage 1 mirror | host, M | HDMI writer fed from the mirror and ue7ubxax's labels | mirror | fz63lskj |

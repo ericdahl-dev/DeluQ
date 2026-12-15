@@ -1,0 +1,349 @@
+Subject: More sections: 64, with what is past 23 saved as deluqSection
+Purpose: raises kMaxNumSections from the Deluge's 24 to 64, so Session has 64 sections (scenes): eight pages of eight
+  rows on the Push 2 instead of three (docs/push2-ux-spec.md section 2.5, decision D11). A song keeps a real Deluge's
+  fields for sections 0 to 23 and saves anything past 23 where a Deluge's loaders skip an unknown name (the clip
+  loader's and the song loader's unknown-name branches, and the sections array's): a clip's deluqSection attribute
+  (its section attribute keeps 23); a <deluqSection> element in the sections array for a section past 23 that holds
+  a repeat count, a color or a MIDI launch command (the standard section elements stay 24); a song-level
+  <deluqSessionMacros> list for a section macro past 23 (the macro's own section keeps 23: an unknown attribute on
+  <macro> would freeze a Deluge, whose macro read loop never skips one); and a song attribute deluqSongGridScrollY
+  for a grid scroll past a Deluge's furthest, 16 (songGridScrollY keeps 16). A deluqSection is used only if it is
+  24 to 63; otherwise the clamped standard value stands. The loader applies each in whichever order it comes. The
+  standard section is still clamped to 23 as upstream did, so a real Deluge's song loads as before. Sections 24 to
+  63 take the palette's 24 colors again in turn. Two editing behaviors change with the limit: cloning a clip moves it
+  to the next section modulo 64 (session_view.cpp, "newClip->section + 1"), so a clone of a section-23 clip lands in
+  24, not 0; and the Session grid scrolls through 64 rows (its scroll clamp, kMaxNumSections - kGridHeight).
+Why not host-side: kMaxNumSections is a constexpr that sizes Song::sections[] and bounds every section loop in the
+  engine; the host cannot move it. The fields past 23 must be read and written by the song and clip loaders.
+Upstream: local-only (64 sections and the deluq fields are DeluQ's; a Deluge has 24 by design)
+Files: adds a clip's deluqSection attribute, <deluqSection> elements in the sections array, a <deluqSessionMacros>
+  list and a deluqSongGridScrollY attribute, each only for something past section 23. On a real Deluge the clip and
+  the macro load in section 23, the grid opens at its furthest scroll, and the extra sections' repeat counts, colors
+  and MIDI commands are skipped. A section 0-23 whose color was moved past 23 in DeluQ saves that color index, which
+  a Deluge ignores (it keeps the section's default color). A song that uses nothing past section 23 saves the same
+  bytes as before.
+Ticket: 31dv34nm
+Test: HeadlessTests, MoreSections (deluge/tests/unit/headless/more_sections_tests.cpp). "As a Deluge reads it" renames
+  every deluq name to an unknown one, so the loaders' own skip paths run. A clip in section 40 is still in 40 after a
+  save and a load (fails at 23 without the patch), and in 23 as a Deluge reads it; deluqSection wins when it comes
+  before section; a deluqSection that is not 24-63 leaves the standard section; a song using nothing past 23 saves no
+  deluq field and the same bytes as before the patch (card/SAVED/PRE0003.XML); section 40's repeat count survives,
+  and a Deluge sees none; a <deluqSection> element below 24 leaves that section alone; sections 24-63 take the
+  palette's colors in turn; a macro for section 40 keeps it, and a Deluge reads one for 23 and still reads the next
+  macro and later song fields (it froze, a segfault on a PC, with the field on <macro>); a grid scrolled to 40 keeps
+  it, and a Deluge reads 16
+
+diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
+index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f15ab82cf 100644
+--- a/deluge/src/definitions_cxx.hpp
++++ b/deluge/src/definitions_cxx.hpp
+@@ -453,7 +453,11 @@ constexpr int32_t kNumericDisplayLength = 4;
+ constexpr size_t kNumGoldKnobIndicatorLEDs = 4;
+ constexpr int32_t kMaxGoldKnobIndicatorLEDValue = kMaxKnobPos / 4;
+ 
+-constexpr int32_t kMaxNumSections = 24;
++// DeluQ patch 0003 begin: 64 sections; a real Deluge has 24, so what is past 23 is saved as deluqSection
++constexpr int32_t kMaxNumSections = 64;
++// The sections a real Deluge has: the standard section fields in a song file stay below this.
++constexpr int32_t kDelugeNumSections = 24;
++// DeluQ patch 0003 end
+ 
+ constexpr int32_t kNumPhysicalModKnobs = 2;
+ 
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index cfd3d6879008ee05b2862b0f308d0eb423fe76da..2dcce4f20034be42ea2b227b207cf0b22da029dd 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -680,7 +680,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
+ 	}
+ 	writer.writeAttribute("colourOffset", colourOffset);
+ 	if (section != 255) {
+-		writer.writeAttribute("section", section);
++		// DeluQ patch 0003 begin: a section past a real Deluge's 23 is saved as deluqSection, which a Deluge skips,
++		// and the standard section field keeps 23, the last a Deluge has
++		writer.writeAttribute("section", std::min<int32_t>(section, kDelugeNumSections - 1));
++		if (section >= kDelugeNumSections) {
++			writer.writeAttribute("deluqSection", section);
++		}
++		// DeluQ patch 0003 end
+ 	}
+ 
+ 	// writer.writeTag("activeModFunction", modKnobMode);
+@@ -726,9 +732,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
+ 	}
+ 
+ 	else if (!strcmp(tagName, "section")) {
+-		section = reader.readTagOrAttributeValueInt();
+-		section = std::min(section, (uint8_t)(kMaxNumSections - 1));
++		// DeluQ patch 0003 begin: deluqSection wins whichever comes first, and the standard field stays a Deluge's
++		uint8_t const standardSection = reader.readTagOrAttributeValueInt();
++		if (!sectionReadFromDeluqSection) {
++			section = std::min(standardSection, (uint8_t)(kDelugeNumSections - 1));
++		}
++		// DeluQ patch 0003 end
++	}
++
++	// DeluQ patch 0003 begin: a section past a real Deluge's 23 (see writeDataToFile())
++	else if (!strcmp(tagName, "deluqSection")) {
++		// Only a section past 23 counts; anything else leaves the standard field's value
++		int32_t const deluqSection = reader.readTagOrAttributeValueInt();
++		if (deluqSection >= kDelugeNumSections && deluqSection < kMaxNumSections) {
++			section = deluqSection;
++			sectionReadFromDeluqSection = true;
++		}
+ 	}
++	// DeluQ patch 0003 end
+ 
+ 	else if (!strcmp(tagName, "trackLength") || !strcmp(tagName, "length")) {
+ 		loopLength = reader.readTagOrAttributeValueInt();
+diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
+index ab23ad98066c4c07ad05f6334df77687e8b2a9e8..d66f508799f025e0d1150cb93bf7436382f18151 100644
+--- a/deluge/src/deluge/model/clip/clip.h
++++ b/deluge/src/deluge/model/clip/clip.h
+@@ -174,6 +174,9 @@ public:
+ 
+ 	const ClipType type;
+ 	uint8_t section;
++	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it.
++	// It only matters while the clip is being loaded; nothing reads it afterward.
++	bool sectionReadFromDeluqSection = false;
+ 	ArmState armState;
+ 	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
+ 	bool exportStem;                     // Used by stem export to flag if this note row should be exported
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744b11c136e 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -142,7 +142,8 @@ using deluge::accidentals::AccidentalHandling;
+ 
+ RGB Section::getColour() const {
+ 	// Resolve the stored palette index, falling back safely if it is outside the palette.
+-	return defaultClipSectionColours[colour_index < kMaxNumSections ? colour_index : 0];
++	// DeluQ patch 0003: the palette has a real Deluge's 24 colors, which sections 24 to 63 take again in turn
++	return defaultClipSectionColours[colour_index < kMaxNumSections ? colour_index % kDelugeNumSections : 0];
+ }
+ 
+ namespace {
+@@ -1266,7 +1267,14 @@ weAreInArrangementEditorOrInClipInstance:
+ 
+ 	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
+ 	writer.writeAttribute("songGridScrollX", songGridScrollX);
+-	writer.writeAttribute("songGridScrollY", songGridScrollY);
++	// DeluQ patch 0003 begin: the standard scroll stays within a real Deluge's 24 sections; further down the 64,
++	// deluqSongGridScrollY (a song attribute, which a Deluge's song loader skips) has the scroll
++	constexpr int32_t kDelugeMaxGridScrollY = kDelugeNumSections - kDisplayHeight;
++	writer.writeAttribute("songGridScrollY", std::min<int32_t>(songGridScrollY, kDelugeMaxGridScrollY));
++	if (songGridScrollY > kDelugeMaxGridScrollY) {
++		writer.writeAttribute("deluqSongGridScrollY", songGridScrollY);
++	}
++	// DeluQ patch 0003 end
+ 	writer.writeAttribute("sessionLayout", sessionLayout);
+ 
+ 	writer.writeOpeningTagEnd();
+@@ -1328,7 +1336,16 @@ weAreInArrangementEditorOrInClipInstance:
+ 	writer.writeArrayEnding("instruments");
+ 	writer.writeArrayStart("sections");
+ 	for (int32_t s = 0; s < kMaxNumSections; s++) {
+-		writer.writeOpeningTagBeginning("section", true);
++		// DeluQ patch 0003 begin: the standard section elements stay a real Deluge's 24; a section past 23 is a
++		// deluqSection element, which a Deluge skips, written only if it holds anything a new song doesn't
++		bool const past23 = s >= kDelugeNumSections;
++		char const* const tag = past23 ? "deluqSection" : "section";
++		if (past23 && sections[s].num_repetitions == 0 && sections[s].colour_index == s
++		    && !sections[s].launchMIDICommand.containsSomething()) {
++			continue;
++		}
++		// DeluQ patch 0003 end
++		writer.writeOpeningTagBeginning(tag, true); // DeluQ patch 0003: the tag, section or deluqSection
+ 		writer.writeAttribute("id", s, false);
+ 		writer.writeAttribute("numRepeats", sections[s].num_repetitions, false);
+ 		// Persist the colour independently of the section ID so reordering survives a reload.
+@@ -1341,8 +1358,8 @@ weAreInArrangementEditorOrInClipInstance:
+ 			if (sections[s].launchMIDICommand.cable != nullptr) {
+ 				writer.writeOpeningTagEnd();
+ 				sections[s].launchMIDICommand.cable->writeReferenceToFile(writer, "midiCommandDevice");
+-				writer.writeClosingTag("section", true, true);
+-				continue; // We now don't need to close the tag.
++				writer.writeClosingTag(tag, true, true); // DeluQ patch 0003: the tag, section or deluqSection
++				continue;                                // We now don't need to close the tag.
+ 			}
+ 		}
+ 		writer.closeTag(true);
+@@ -1432,7 +1449,8 @@ weAreInArrangementEditorOrInClipInstance:
+ 			}
+ 			case SECTION:
+ 				writer.writeAttribute("kind", "section");
+-				writer.writeAttribute("section", m.section);
++				// DeluQ patch 0003: past a real Deluge's 23, section keeps 23 (deluqSessionMacros, below, has the section)
++				writer.writeAttribute("section", std::min<int32_t>(m.section, kDelugeNumSections - 1));
+ 				break;
+ 			case NO_MACRO:
+ 				break;
+@@ -1444,6 +1462,26 @@ weAreInArrangementEditorOrInClipInstance:
+ 		writer.writeArrayEnding("sessionMacros");
+ 	}
+ 
++	// DeluQ patch 0003 begin: each section macro past a real Deluge's 23, by its index. A song-level element, which a
++	// Deluge's song loader skips (an unknown attribute on <macro> would not be: its read loop never skips one)
++	bool anyMacroPast23 = false;
++	for (auto const& m : sessionMacros) {
++		anyMacroPast23 = anyMacroPast23 || (m.kind == SECTION && m.section >= kDelugeNumSections);
++	}
++	if (anyMacroPast23) {
++		writer.writeArrayStart("deluqSessionMacros");
++		for (int32_t y = 0; y < kDisplayHeight; y++) {
++			if (sessionMacros[y].kind == SECTION && sessionMacros[y].section >= kDelugeNumSections) {
++				writer.writeOpeningTagBeginning("macro", true);
++				writer.writeAttribute("index", y, false);
++				writer.writeAttribute("section", sessionMacros[y].section, false);
++				writer.closeTag(true);
++			}
++		}
++		writer.writeArrayEnding("deluqSessionMacros");
++	}
++	// DeluQ patch 0003 end
++
+ 	// Scale stuff
+ 	writer.writeOpeningTag("scales");
+ 	writer.writeTag("userScale", userScaleNotes.toBits());
+@@ -1471,6 +1509,9 @@ Error Song::readFromFile(Deserializer& reader) {
+ 	for (int32_t y = 0; y < 8; y++) {
+ 		sessionMacros[y].kind = NO_MACRO;
+ 	}
++	// DeluQ patch 0003: each section macro's section past 23, from deluqSessionMacros (0: none)
++	std::array<uint8_t, 8> deluqMacroSections{};
++	int32_t deluqGridScrollY = -1; // DeluQ patch 0003: from deluqSongGridScrollY (-1: none)
+ 
+ 	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
+ 
+@@ -1680,6 +1721,15 @@ unknownTag:
+ 				songGridScrollY = reader.readTagOrAttributeValueInt();
+ 				reader.exitTag("songGridScrollY");
+ 			}
++			// DeluQ patch 0003 begin: a scroll past a real Deluge's 24 sections, applied once the whole song is read
++			else if (!strcmp(tagName, "deluqSongGridScrollY")) {
++				int32_t const scroll = reader.readTagOrAttributeValueInt();
++				if (scroll > kDelugeNumSections - kDisplayHeight && scroll <= kMaxNumSections - kDisplayHeight) {
++					deluqGridScrollY = scroll;
++				}
++				reader.exitTag("deluqSongGridScrollY");
++			}
++			// DeluQ patch 0003 end
+ 
+ 			else if (!strcmp(tagName, "xZoomArrangementView")) {
+ 				xZoom[NAVIGATION_ARRANGEMENT] = reader.readTagOrAttributeValueInt();
+@@ -1943,6 +1993,39 @@ unknownTag:
+ 				reader.exitTag("sessionMacros");
+ 			}
+ 
++			// DeluQ patch 0003 begin: section macros past a real Deluge's 23, applied once the whole song is read
++			else if (!strcmp(tagName, "deluqSessionMacros")) {
++				reader.match('[');
++				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
++					if (!strcmp(tagName, "macro")) {
++						int32_t index = -1;
++						int32_t section = -1;
++						reader.match('{');
++						while (*(tagName = reader.readNextTagOrAttributeName())) {
++							if (!strcmp(tagName, "index")) {
++								index = reader.readTagOrAttributeValueInt();
++							}
++							else if (!strcmp(tagName, "section")) {
++								section = reader.readTagOrAttributeValueInt();
++							}
++							reader.exitTag(tagName);
++						}
++						if (index >= 0 && index < kDisplayHeight && section >= kDelugeNumSections
++						    && section < kMaxNumSections) {
++							deluqMacroSections[index] = section;
++						}
++						reader.match('}');
++						reader.exitTag("macro", true);
++					}
++					else {
++						reader.exitTag(tagName);
++					}
++				}
++				reader.match(']');
++				reader.exitTag("deluqSessionMacros");
++			}
++			// DeluQ patch 0003 end
++
+ 			else if (!strcmp(tagName, "scales")) {
+ 				reader.match('{');
+ 				while (*(tagName = reader.readNextTagOrAttributeName())) {
+@@ -1961,7 +2044,14 @@ unknownTag:
+ 				// Read in all the sections
+ 				reader.match('[');
+ 				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
+-					if (!strcmp(tagName, "section")) {
++					// DeluQ patch 0003 begin: a deluqSection element is a section past a real Deluge's 23
++					bool const deluqSection = !strcmp(tagName, "deluqSection");
++					char const* const sectionTag = deluqSection ? "deluqSection" : "section";
++					// A section element is for sections 0-23, a deluqSection element for 24-63 only
++					int32_t const idFirst = deluqSection ? kDelugeNumSections : 0;
++					int32_t const idLimit = deluqSection ? kMaxNumSections : kDelugeNumSections;
++					if (deluqSection || !strcmp(tagName, "section")) {
++						// DeluQ patch 0003 end
+ 
+ 						uint8_t id = 255;
+ 						MIDICable* cable = nullptr;
+@@ -2004,7 +2094,7 @@ unknownTag:
+ 							reader.exitTag(tagName); // exit undefined tag.
+ 						}
+ 
+-						if (id < kMaxNumSections) {
++						if (id >= idFirst && id < idLimit) { // DeluQ patch 0003: 0-23 for section, 24-63 for deluqSection
+ 							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
+ 							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
+ 							if (channel < IS_A_PC && note < 128) {
+@@ -2019,7 +2109,7 @@ unknownTag:
+ 							}
+ 						}
+ 						reader.match('}');               // leave values object
+-						reader.exitTag("section", true); // leave box.
++						reader.exitTag(sectionTag, true); // leave box. DeluQ patch 0003: section or deluqSection
+ 					}
+ 					else {
+ 						reader.exitTag(tagName);
+@@ -2163,6 +2253,18 @@ loadOutput:
+ 		}
+ 	}
+ 
++	// DeluQ patch 0003 begin: a section macro past 23 (deluqSessionMacros), whichever order the two lists came in
++	for (int32_t y = 0; y < 8; y++) {
++		if (deluqMacroSections[y] != 0 && sessionMacros[y].kind == SECTION) {
++			sessionMacros[y].section = deluqMacroSections[y];
++		}
++	}
++	// and a scroll past a real Deluge's 24 sections (deluqSongGridScrollY)
++	if (deluqGridScrollY >= 0) {
++		songGridScrollY = deluqGridScrollY;
++	}
++	// DeluQ patch 0003 end
++
+ 	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
+ 		// Basically, like all other "sync" type parameters, the file value and internal value are different for
+ 		// swingInterval. But unlike other ones, which get converted as we go, we do this one at the end once we
+@@ -4314,6 +4416,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
+ 
+ // Returns 0 if they're all full
+ int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {
++	// DeluQ patch 0003: the buffer must hold a flag for each of the 64 sections
++	static_assert(kMaxNumSections <= kShortStringBufferSize);
+ 	bool* sectionRepresented = (bool*)shortStringBuffer;
+ 	memset(sectionRepresented, 0, kMaxNumSections);
+ 
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index a8b9ee1b8231141c62603324b8743d119118d8e1..ac1f27f0394777fd3db9e1b0d53c26c261d8bd74 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -83,6 +83,8 @@ const Colour defaultClipSectionColours[] = {RGB::fromHue(102), // bright light b
+                                             pastel::yellow.forTail(),
+                                             green.forTail(),
+                                             magenta.forTail()};
++// DeluQ patch 0003: a color for each of a real Deluge's 24 sections; Section::getColour() reuses them past 23
++static_assert(std::size(defaultClipSectionColours) == kDelugeNumSections);
+ 
+ // Manual clip launch doesn't pre-arm an outgoing active audio clip when another clip is launching on the same output;
+ // doLaunch() stops it when the incoming clip takes that output. Section launch keeps the same pre-launch state for
