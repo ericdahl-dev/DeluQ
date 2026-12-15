@@ -51,7 +51,7 @@ index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f
  constexpr int32_t kNumPhysicalModKnobs = 2;
  
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index cfd3d6879008ee05b2862b0f308d0eb423fe76da..2dcce4f20034be42ea2b227b207cf0b22da029dd 100644
+index 841e453e1f60a03345970ad8cac0a6c98af0dc46..28e2b20945011cd7f01a1d9cb26080ac4dbc91f1 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
 @@ -680,7 +680,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
@@ -111,10 +111,10 @@ index ab23ad98066c4c07ad05f6334df77687e8b2a9e8..d66f508799f025e0d1150cb93bf74363
  	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
  	bool exportStem;                     // Used by stem export to flag if this note row should be exported
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744b11c136e 100644
+index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa40dd5c8a 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -142,7 +142,8 @@ using deluge::accidentals::AccidentalHandling;
+@@ -146,7 +146,8 @@ using deluge::accidentals::AccidentalHandling;
  
  RGB Section::getColour() const {
  	// Resolve the stored palette index, falling back safely if it is outside the palette.
@@ -124,7 +124,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  }
  
  namespace {
-@@ -1266,7 +1267,14 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1275,7 +1276,14 @@ weAreInArrangementEditorOrInClipInstance:
  
  	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
  	writer.writeAttribute("songGridScrollX", songGridScrollX);
@@ -140,7 +140,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  	writer.writeAttribute("sessionLayout", sessionLayout);
  
  	writer.writeOpeningTagEnd();
-@@ -1328,7 +1336,16 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1338,7 +1346,16 @@ weAreInArrangementEditorOrInClipInstance:
  	writer.writeArrayEnding("instruments");
  	writer.writeArrayStart("sections");
  	for (int32_t s = 0; s < kMaxNumSections; s++) {
@@ -158,7 +158,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  		writer.writeAttribute("id", s, false);
  		writer.writeAttribute("numRepeats", sections[s].num_repetitions, false);
  		// Persist the colour independently of the section ID so reordering survives a reload.
-@@ -1341,8 +1358,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1351,8 +1368,8 @@ weAreInArrangementEditorOrInClipInstance:
  			if (sections[s].launchMIDICommand.cable != nullptr) {
  				writer.writeOpeningTagEnd();
  				sections[s].launchMIDICommand.cable->writeReferenceToFile(writer, "midiCommandDevice");
@@ -169,7 +169,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  			}
  		}
  		writer.closeTag(true);
-@@ -1432,7 +1449,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1442,7 +1459,8 @@ weAreInArrangementEditorOrInClipInstance:
  			}
  			case SECTION:
  				writer.writeAttribute("kind", "section");
@@ -179,7 +179,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  				break;
  			case NO_MACRO:
  				break;
-@@ -1444,6 +1462,26 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1454,6 +1472,26 @@ weAreInArrangementEditorOrInClipInstance:
  		writer.writeArrayEnding("sessionMacros");
  	}
  
@@ -206,7 +206,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  	// Scale stuff
  	writer.writeOpeningTag("scales");
  	writer.writeTag("userScale", userScaleNotes.toBits());
-@@ -1471,6 +1509,9 @@ Error Song::readFromFile(Deserializer& reader) {
+@@ -1481,6 +1519,9 @@ Error Song::readFromFile(Deserializer& reader) {
  	for (int32_t y = 0; y < 8; y++) {
  		sessionMacros[y].kind = NO_MACRO;
  	}
@@ -216,7 +216,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  
  	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
  
-@@ -1680,6 +1721,15 @@ unknownTag:
+@@ -1690,6 +1731,15 @@ unknownTag:
  				songGridScrollY = reader.readTagOrAttributeValueInt();
  				reader.exitTag("songGridScrollY");
  			}
@@ -232,7 +232,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  
  			else if (!strcmp(tagName, "xZoomArrangementView")) {
  				xZoom[NAVIGATION_ARRANGEMENT] = reader.readTagOrAttributeValueInt();
-@@ -1943,6 +1993,39 @@ unknownTag:
+@@ -1953,6 +2003,39 @@ unknownTag:
  				reader.exitTag("sessionMacros");
  			}
  
@@ -272,7 +272,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -1961,7 +2044,14 @@ unknownTag:
+@@ -1971,7 +2054,14 @@ unknownTag:
  				// Read in all the sections
  				reader.match('[');
  				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
@@ -288,7 +288,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  
  						uint8_t id = 255;
  						MIDICable* cable = nullptr;
-@@ -2004,7 +2094,7 @@ unknownTag:
+@@ -2014,7 +2104,7 @@ unknownTag:
  							reader.exitTag(tagName); // exit undefined tag.
  						}
  
@@ -297,7 +297,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
  							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
  							if (channel < IS_A_PC && note < 128) {
-@@ -2019,7 +2109,7 @@ unknownTag:
+@@ -2029,7 +2119,7 @@ unknownTag:
  							}
  						}
  						reader.match('}');               // leave values object
@@ -306,7 +306,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  					}
  					else {
  						reader.exitTag(tagName);
-@@ -2163,6 +2253,18 @@ loadOutput:
+@@ -2178,6 +2268,18 @@ loadOutput:
  		}
  	}
  
@@ -325,7 +325,7 @@ index 049e0a8d5eef5937fa7c2b0c7f5a8df468f0738f..9c505b156aed1fec28b6ad31fa0c7744
  	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
  		// Basically, like all other "sync" type parameters, the file value and internal value are different for
  		// swingInterval. But unlike other ones, which get converted as we go, we do this one at the end once we
-@@ -4314,6 +4416,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
+@@ -4439,6 +4541,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
  
  // Returns 0 if they're all full
  int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {

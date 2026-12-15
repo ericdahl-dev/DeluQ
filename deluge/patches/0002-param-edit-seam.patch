@@ -19,10 +19,10 @@ Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_t
   playing with record on it records automation (a characterization test: passes on the seam as first written)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index c4898c31cc8b40df36c01633b8d5d91a466be6c4..8dc7aef305a207de8b7465fa781815e24c7f2076 100644
+index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6af2833415 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
-@@ -828,6 +828,46 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
+@@ -834,6 +834,46 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
  	instrumentBeenEdited();
  }
  
@@ -69,7 +69,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..8dc7aef305a207de8b7465fa781815e2
  void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                               ModelStackWithAutoParam* modelStackWithParam) {
  	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
-@@ -910,8 +950,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -919,8 +959,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		    modelStackWithParam,
  		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
  		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
@@ -82,7 +82,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..8dc7aef305a207de8b7465fa781815e2
  		return;
  	}
  
-@@ -945,7 +987,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -953,7 +995,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		}
  	}
  
@@ -94,7 +94,7 @@ index c4898c31cc8b40df36c01633b8d5d91a466be6c4..8dc7aef305a207de8b7465fa781815e2
  	// if you're updating a param's value while in the sound editor menu
  	// and it's the same param displayed in the automation editor open underneath
 diff --git a/deluge/src/deluge/gui/views/view.h b/deluge/src/deluge/gui/views/view.h
-index 38e98bbdd916974970348d43d1c46bd79ae9d901..05dac3715c80b8008613478b960d82be393f51bf 100644
+index f0fa0a39bd52df17fc0c59f76d1153225bcbefdd..63521dbaee3bb4fc4911930f1ce99ffdefbf56af 100644
 --- a/deluge/src/deluge/gui/views/view.h
 +++ b/deluge/src/deluge/gui/views/view.h
 @@ -71,6 +71,12 @@ public:

@@ -93,10 +93,23 @@ file(GLOB scheduler_SOURCES CONFIGURE_DEPENDS ${firmware}/../OSLikeStuff/task_sc
 deluge_firmware_library(FirmwareMainLoop OBJECT EXCLUDE_FROM_ALL
   ${firmware}/deluge.cpp ${scheduler_SOURCES} ${firmware}/hid/encoders.cpp)
 
+<<<<<<< harness
 # The common host library: what the tests give the firmware in place of its hardware and start-up, the same in every
 # profile: the stand-ins for the drivers, the DSP and the allocator's fast paths, the services every test uses, the
 # version and the parameter tests' allocator.
 add_library(HostCommon OBJECT
+=======
+# Builds the firmware with PARAMETER_RESOLVED_VERIFY, which checks every resolved render read against the parameter's
+# layers. The parameter tests then fail if any read mismatched.
+option(PARAMETER_TESTS_RESOLVED_VERIFY "Check every resolved render read in the tests built on the firmware" OFF)
+if(PARAMETER_TESTS_RESOLVED_VERIFY)
+  target_compile_definitions(HostedFirmware PUBLIC PARAMETER_RESOLVED_VERIFY)
+endif()
+
+# What the tests give the firmware in place of its hardware and start-up, linked into each test executable as objects
+# the firmware library's references resolve to: the stand-ins, the display, and the parameter tests' allocator.
+add_library(FirmwareHost OBJECT
+>>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
   host_services.cpp
   host_encoder_pins.cpp
   host_time.cpp
@@ -106,6 +119,7 @@ add_library(HostCommon OBJECT
   unbuilt_memory.cpp
   ${firmware_version}/version.cpp
   ../parameters/mocks/memory.cpp)
+<<<<<<< harness
 target_include_directories(HostCommon PUBLIC ${firmware_INCLUDES})
 # What the tests share in this directory: their leak checks, the display they read, the codec.
 target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -149,3 +163,12 @@ deluge_host_profile(HostEngineProfile
 deluge_host_profile(HostHeadlessProfile
   host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
   host_card.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+=======
+target_include_directories(FirmwareHost PUBLIC ${firmware_INCLUDES})
+# What the tests share in this directory: their leak checks, and what they set and read of the firmware.
+target_include_directories(FirmwareHost PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(FirmwareHost PUBLIC IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
+target_compile_options(FirmwareHost PRIVATE -ffunction-sections -fdata-sections)
+target_link_libraries(FirmwareHost PUBLIC HostedFirmware CppUTestExt argon etl::etl)
+set_target_properties(FirmwareHost PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+>>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
