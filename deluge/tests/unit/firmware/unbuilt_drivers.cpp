@@ -36,53 +36,17 @@ void usb_send_start_rohan(usb_utr_t* ptr, uint16_t pipe, uint8_t const* data, in
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
-<<<<<<< harness
 // The OLED's and CV's SPI link (drivers/rspi): the OLED's frames are the serial ports module's (serial_ports.cpp), the
 // CV messages the host profile's (unbuilt_hardware.cpp, host_hardware.cpp). The CV outputs' DAC is on the same link.
 // The host has none, and what's sent to it goes nowhere, as a device's settings reset sends each output's voltage
 // (FlashStorage::resetSettings()).
-=======
-// The OLED's and CV's link (drivers/oled/oled.c, RZA1/oled/oled_low_level.c).
-void enqueueOLEDFrame(const uint8_t* /*image*/) {
-	unbuiltFirmware();
-}
-void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
-	unbuiltFirmware();
-}
-// Sends the display's image down its link, which with no panel on it has nothing to send to.
-void oledRoutine() {
-}
-// The CV outputs' DAC is on the same link. The host has none, and what's sent to it goes nowhere, as a device's
-// settings reset sends each output's voltage (FlashStorage::resetSettings()).
->>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
 void R_RSPI_SendBasic32(uint8_t /*channel*/, uint32_t /*data*/) {
 }
 void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
 
-<<<<<<< harness
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
 // (serial_ports.cpp).
-=======
-// The serial ports: the PIC's, which drives the pads and LEDs, MIDI's and the debug one (drivers/uart/uart.c,
-// RZA1/uart/sio_char.c).
-uint8_t uartGetChar(int32_t /*item*/, char* /*readData*/) {
-	unbuiltFirmware();
-}
-int32_t uartGetTxBufferFullnessByItem(int32_t /*item*/) {
-	unbuiltFirmware();
-}
-// Nothing is connected to the serial ports, and what's written to one goes nowhere: its buffer is always empty, e.g.
-// for the MIDI a MIDI clip's knob sends (MidiEngine::sendSerialMidi()).
-int32_t uartGetTxBufferSpace(int32_t item) {
-	// The two buffers are the same size, for now.
-	return item == UART_ITEM_MIDI ? MIDI_TX_BUFFER_SIZE : PIC_TX_BUFFER_SIZE; // NOLINT(bugprone-branch-clone)
-}
-// Sends what's buffered down the port, which leaves it whether or not anything is on the other end.
-void uartFlushIfNotSending(int32_t item) {
-	uartItems[item].txBufferReadPos = uartItems[item].txBufferWritePos;
-}
->>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
 void uartPrint(char const* /*output*/) {
 	unbuiltFirmware();
 }

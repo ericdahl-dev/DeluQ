@@ -55,7 +55,6 @@ and headless profiles add or answer otherwise.
   drivers, the SD card below its file system, and ARM-only signal processing. Each function has the firmware's
   signature, declared by the firmware's own header, so a change to one stops the build; each variable its type and
   the value the firmware gives it.
-<<<<<<< harness
 - **What a stand-in does** (instrument profile). A question about the hardware is answered as the hardware answers
   with nothing connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio
   routine has nothing to render, no gate is scheduled and no voice starts: a note waits for a render to start it in.
@@ -78,30 +77,17 @@ and headless profiles add or answer otherwise.
   deluge_main()'s PIC handshake after the timers are set up: the module's answer waits the moment the request is
   flushed, and `boot()` aborts if it doesn't. `PIC::read()`'s own timeout works too, since the fast timer counts on
   the host clock: start-up's 0x8000 counts give up after 63 ms with nothing to read.
-=======
-- **What a stand-in does.** A question about the hardware is answered as the hardware answers with nothing
-  connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio routine has
-  nothing to render, no gate is scheduled and no voice starts, a note waiting for a render to start it in. What's
-  sent to hardware with nothing on the other end goes nowhere: what the display and the serial ports send, and what
-  the CV outputs' DAC and the output pins are given. The timers don't run, so the scheduler's clock and the timers'
-  registers read 0. Anything else fails the test which calls it, naming the function (`unbuilt.h`).
->>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
 - **Start-up.** Each runner first sets what the firmware's start-up sets before anything runs
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
   community features' defaults.
-<<<<<<< harness
 - **The display.** `test_display.cpp` (instrument and engine profiles) points the firmware's `display` at the tests'
-  own, as start-up points it at the OLED or seven-segment display: it keeps an error or popup for the test to read
-  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read.
-=======
-- **The display.** `host_services.cpp` points the firmware's `display` at the tests' own, as start-up points it at
-  the OLED or seven-segment display: it keeps an error, or a popup and its text, for the test to read and fails on
-  anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read.
+  own, as start-up points it at the OLED or seven-segment display: it keeps an error, or a popup and its text, for
+  the test to read and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can
+  be read.
 - **What a test sets and reads.** `firmware_host.h`: the error the display last showed, the last popup's text, no
   UI shown, a UI open over the root one as while a song is written, and playback running on the internal clock,
   ticks past its last event.
->>>>>>> upstream 39c906aef0146b6f128f192e1f2243eae83d423e
 - **Portability.** The firmware's sources build for the host as they are, but for three lines: `std::max` given
   both an `int32_t` and a `long` (`gui/ui/ui.cpp`), a header of the firmware's C library (`rhythm.h`), and the byte
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).
