@@ -122,8 +122,10 @@ uint32_t GeneralMemoryAllocator::shortenLeft(void* /*address*/, uint32_t /*amoun
                                              uint32_t /*numBytesToMoveRightIfSuccessful*/) {
 	return 0;
 }
-uint32_t GeneralMemoryAllocator::shortenRight(void* /*address*/, uint32_t /*newSize*/) {
-	return 0;
+// Declines too, and so returns the block's size unchanged, as MemoryRegion::shortenRight() does when it can't shorten:
+// it returns the new size, never 0 (ResizeableArray::shrinkAllocationToFit() takes it as the array's capacity).
+uint32_t GeneralMemoryAllocator::shortenRight(void* address, uint32_t /*newSize*/) {
+	return getAllocatedSize(address);
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 extern "C" void delugeDealloc(void* address) {
