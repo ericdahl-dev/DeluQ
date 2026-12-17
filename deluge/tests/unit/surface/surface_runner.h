@@ -19,6 +19,13 @@
 // replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
 // nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
 // there.
+//
+// The Push 2 plugged in late, or unplugged and plugged back (Dex drxaap06, Options::lookAgainSeconds; replug.h): this
+// thread looks for the display and the MIDI port again every second while either isn't there, never the firmware's
+// thread or the audio thread. A display found gets the image the firmware last showed. A port found gets the start
+// again: User mode, the identity request, then the link's start (the pads blanked and shown what the firmware shows,
+// the palette set). When the port goes, the link is stopped as far as the firmware goes (note repeat's pads released),
+// and what it sends is dropped until the port is back.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"
@@ -59,16 +66,22 @@ public:
 		/// How long a command with a reply (User mode, the identity request) waits for it before the next one goes
 		/// anyway (Push 2 doc, General Command Format: one command at a time).
 		double replyTimeoutSeconds = 0.3;
+		/// How often a Push 2 that isn't there is looked for again, its display and its MIDI port each: plugged in
+		/// late, or unplugged (a display that fails two frames running, a port that says it is gone) and plugged back.
+		/// 0: never, it is looked for once, at the start, and never let go of.
+		double lookAgainSeconds = 0;
 	};
 
 	/// What the run did, when it stopped.
 	struct Stats {
-		bool pushFound = false;
+		bool pushFound = false;      ///< Whether the Push 2's display was open at any time
+		uint32_t displayOpens = 0;   ///< How many times it was found and opened (more than 1: it was plugged back)
 		uint64_t firmwareFrames = 0; ///< OLED frames taken from the firmware and shown
 		uint64_t framesSent = 0;     ///< Frames that went to the display whole, repeats included
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
 		uint64_t framesReplaced = 0; ///< Firmware frames replaced by a newer one while the Push 2's display was busy
-		bool midiFound = false;      ///< Whether the Push 2's MIDI port was open
+		bool midiFound = false;      ///< Whether the Push 2's MIDI port was open at any time
+		uint32_t midiOpens = 0;      ///< How many times it was found and opened
 		uint64_t midiIn = 0;         ///< Channel messages from the Push 2
 		uint64_t sysexIn = 0;        ///< Sysex messages from the Push 2
 		uint64_t midiOut = 0;        ///< Channel messages sent to the Push 2 whole

@@ -43,6 +43,7 @@ add_executable(ThreadTests
   ${unit}/surface/push_screen_tests.cpp
   no_rawmidi.cpp
   ${unit}/headless/surface_runner_display_tests.cpp
+  ${unit}/headless/surface_runner_replug_tests.cpp
   surface_runner_threads_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
