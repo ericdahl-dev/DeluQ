@@ -1,0 +1,420 @@
+# DeluQ user manual
+
+DeluQ is the Synthstrom Deluge's firmware running on an Arduino UNO Q, played from an Ableton Push 2, heard through an
+Audient EVO 4, with a status screen on the board's HDMI output. This manual says what to plug in, what to press and
+what you should see, for what is built and merged today. What is planned but not built is listed at the end, under
+[Coming](#coming).
+
+You know the Push well and the Deluge a little. The short version: **the Push 2 is the Deluge's front panel.** The
+firmware underneath is a real Deluge. It thinks it has its own pads, buttons and knobs, and DeluQ plays the Push's
+controls into it as if they were those. So most of what you can do is what a Deluge does, reached from Push buttons
+that stand for Deluge buttons. Where a Push button stands for a Deluge button with a different name, the tables say
+which.
+
+Some features are marked "(not yet tried on the Push)" or "(not yet tried on the board)". Those pass the automated
+tests on a PC but nobody has played them on the real hardware yet. If one misbehaves, that is a bug to report, not
+something you did wrong.
+
+> **Keeping this manual current.** This manual describes `master`. Every pull request that changes what Eric can see
+> or do (the Push mapping, the Push or HDMI screens, the engine service, the songs on the card, the engine patches)
+> updates this file in the same pull request, or says why not on a line of its body: `no manual change: <reason>`.
+> CI's `manual` check enforces it (`scripts/manual-check.sh` lists exactly which files count). Describe only what is
+> merged and works; mark what has not been tried on the hardware; move items out of [Coming](#coming) when they land.
+
+## Contents
+
+1. [Start-up](#start-up)
+2. [The board and the engine service](#the-board-and-the-engine-service)
+3. [The Push 2](#the-push-2)
+4. [The HDMI screen](#the-hdmi-screen)
+5. [Songs and the card](#songs-and-the-card)
+6. [Known limits and quirks](#known-limits-and-quirks)
+7. [Troubleshooting](#troubleshooting)
+8. [Coming](#coming)
+
+## Start-up
+
+### What to plug in, and in which order
+
+1. **HDMI monitor** into the UNO Q, and switched on. **Do this before the board powers up.** A monitor plugged in after
+   boot stays blank (Dex x2wc6nsg); see [A blank HDMI screen](#a-blank-hdmi-screen) to recover.
+2. **Audient EVO 4** into the board over USB. The engine plays through it and won't play without it.
+3. **Push 2** into the board over USB, with the Push's own power supply connected.
+4. **Power** to the UNO Q.
+
+The Push 2 can also be plugged in later: see [the Push 2 is looked for only when a run starts](#the-push-2-is-looked-for-only-when-a-run-starts).
+
+### What you should see
+
+Measured on the board (PR #20): the engine is running about 15 s after power-up, and the HDMI screen shows DeluQ about
+25 s after power-up.
+
+- **HDMI screen:** first the page with no engine (ENGINE STARTING), then the Push 2's display mirrored at the top, with
+  the dashboard under it. See [The HDMI screen](#the-hdmi-screen).
+- **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
+  the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display.
+- **Sound:** the card's song starts playing by itself, through the EVO 4.
+
+The board boots straight into DeluQ: there is no desktop, no login and no keyboard needed.
+
+## The board and the engine service
+
+The engine is a system service on the board, `deluq-engine.service`. It starts at boot and plays the card's song with
+the Push 2 as its surface and the HDMI screen as its mirror.
+
+### Runs of 300 seconds
+
+The service plays in **runs of 300 s (5 minutes)**, then starts a fresh run about 5 s later. Each run is a fresh start
+of the engine:
+
+- The song is loaded again from the card and starts playing from the top. Anything you changed and didn't save is
+  gone.
+- The Push 2 goes dark and is handed back to Live mode at the end of a run, then set up again at the start of the next.
+  Note repeat is off again.
+- The HDMI screen shows ENGINE STARTING in the gap, and the mirror goes black.
+
+This is how the engine service works today: it shares the board with the developers' test runs, which take the board
+between two runs. Plan to play in 5-minute stretches.
+
+When a developer runs tests on the board, the service steps aside for them and comes back when they finish. You'll see
+the same gap, longer.
+
+### ENGINE STARTING and ENGINE NOT RUNNING
+
+These appear on the HDMI screen when no engine is publishing to it:
+
+| What you see | What it means |
+|---|---|
+| ENGINE STARTING, mirror black | The engine is gone for less than 20 s: the gap between two runs, boot, or a restart. Normal. Wait. |
+| ENGINE NOT RUNNING on a red band, mirror black | The engine has been gone for 20 s or more. Something is wrong: see [Troubleshooting](#troubleshooting). |
+
+### Getting back to the desktop
+
+The board normally boots into DeluQ only. To get the UNO Q's own desktop back, with the engine service stopped and
+removed:
+
+- From the development machine (omarchy-black), in the repo: `./hdmi-kiosk.sh desktop`
+- On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`
+
+The screen switches at once. To boot into DeluQ again: `./hdmi-kiosk.sh kiosk-only` from the development machine
+(it builds and copies the engine first). `./hdmi-kiosk.sh status` shows what is set up.
+
+To stop the engine for a while without leaving DeluQ: `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine`. It
+starts again at the next boot, or with `sudo systemctl start deluq-engine`. A stop is clean: the Push 2 gets its own
+colors back and goes back to Live mode.
+
+## The Push 2
+
+The Push 2 talks to the engine on its User Port. While DeluQ runs, the Push is in User mode; when a run ends cleanly
+it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards.
+
+Status on the hardware: the Push 2's display, its MIDI link and the palette have run on the board with the real Push
+(PRs #21, #28, #33). Eric's own playing session with the Push (Dex 11q8sne2) is still to come, so treat every control
+below as not yet signed off.
+
+### Views
+
+There is one set of Push controls everywhere, because the Push stands for the Deluge's front panel and the Deluge's
+own views (song, arranger, clip, keyboard) are the firmware's. You move between them as on a Deluge, with the buttons
+that stand for its view buttons: **Session** (the Deluge's song button), **Clip** (clip view) and **Note** (the
+Deluge's keyboard button). The Push's display shows the Deluge's OLED screen, so it tells you where you are.
+
+Two things change with the view:
+
+- **Note view** (the keyboard screen: a synth's keyboard, or a kit's drums layout) adds note repeat: see
+  [Note view: note repeat](#note-view-note-repeat).
+- What the pads, the scene buttons and the upper-row buttons mean is the Deluge view's own: see
+  [The pads](#the-pads) and [The sidebar](#the-sidebar-scene-and-upper-row-buttons).
+
+### The Push display
+
+The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
+That's all it shows today: no Push-style pages, names over the encoders or meters yet. The same picture is mirrored on
+the HDMI screen.
+
+### The pads
+
+The Deluge's grid is 16 columns wide and 8 rows high; the Push has 8 x 8 pads. **The Push shows half the Deluge grid
+at a time:** the left 8 columns or the right 8 columns.
+
+| Control | What it does |
+|---|---|
+| A pad | Presses that Deluge pad: plays a note, toggles a step, launches a clip, as the Deluge view does. A pad held while you switch halves is released where you pressed it. |
+| Left arrow | Shows the left half of the Deluge grid (columns 1-8). |
+| Right arrow | Shows the right half (columns 9-16). |
+
+- **Pad colors** are the Deluge's own pad colors, through a palette DeluQ loads into the Push. Dim Deluge colors stay
+  dim but visible.
+- **Arrow lights:** the lit arrow points to the half you can't see. Left half showing: the right arrow is lit.
+- **Velocity:** pads play at the Deluge's default velocity, as a Deluge's pads do, except with note repeat on (below).
+
+### The sidebar: scene and upper-row buttons
+
+The Deluge has two columns of pads to the right of its grid. On the Push they are buttons:
+
+| Control | Deluge pad | What it does |
+|---|---|---|
+| Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. Each sits on the same row as the pads beside it. |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. |
+
+Both rows light in the Deluge's colors for those pads.
+
+### Buttons
+
+Every Push button that stands for a Deluge button lights when the Deluge's LED for it is lit, and blinks when it
+blinks.
+
+| Push button | Deluge button | What it does |
+|---|---|---|
+| Play | PLAY | Starts and stops the song. Lit green while playing. |
+| Record | RECORD | Record, as on the Deluge. Lit red. |
+| Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held, Page Left and Right do nothing (below). |
+| Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
+| Clip | CLIP | Clip view. |
+| Note | KEYBOARD | The keyboard screen: Note view. |
+| Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
+| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. |
+| New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
+| Scale | SCALE | Scale mode. |
+| Layout | CROSS SCREEN | Cross-screen edit. |
+| Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
+| Automate | LEARN | The Deluge's learn button. |
+| Quantize | SYNC SCALING | Sync scaling. |
+| Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
+| Device | AFFECT ENTIRE | Affect entire. |
+| Lower-row button 3 (below the display) | SYNTH | Synth. |
+| Lower-row button 4 | KIT | Kit. |
+| Lower-row button 5 | MIDI | MIDI. |
+| Lower-row button 6 | CV | CV. |
+| Lower-row button 1 | Upper gold knob, pushed | Press of the upper gold knob. |
+| Lower-row button 2 | Lower gold knob, pushed | Press of the lower gold knob. |
+| Lower-row button 7 | Horizontal (X) encoder, pushed | Press of the X encoder. |
+| Lower-row button 8 | Vertical (Y) encoder, pushed | Press of the Y encoder. |
+| Master button | Select encoder, pushed | Press of the select knob: opens and confirms menus. |
+| Metronome | Tempo encoder, pushed | Press of the tempo knob. (The metronome itself is Shift + Tap Tempo.) |
+| Page Left | Horizontal encoder, one step left | See [Page Left and Page Right](#page-left-and-page-right). |
+| Page Right | Horizontal encoder, one step right | See [Page Left and Page Right](#page-left-and-page-right). |
+
+The lower-row buttons 1-8 light white when the Deluge LED they stand for is lit.
+
+Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
+at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting.
+
+### Encoders
+
+| Push encoder | Deluge knob | What it does |
+|---|---|---|
+| Track encoder 1 (leftmost) | Upper gold knob | Turns the upper gold knob: the parameter the song's current mod setting gives it. |
+| Track encoder 2 | Lower gold knob | Turns the lower gold knob. |
+| Track encoder 7 | Horizontal (X) encoder | Scrolls or zooms in time, edits a held step, as the Deluge's X knob does. |
+| Track encoder 8 | Vertical (Y) encoder | Scrolls rows up and down, transposes, as the Deluge's Y knob does. |
+| Master encoder | Select encoder | Menus and values. |
+| Tempo encoder | Tempo encoder | Tempo, one Deluge detent per Push click. Shift + turn sets swing. |
+
+The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
+starts the count again.
+
+### Page Left and Page Right
+
+(Not yet tried on the Push.) A press of Page Left or Page Right is one click of the Deluge's horizontal (X) encoder,
+left or right. What that moves depends on the view:
+
+| View | One press moves |
+|---|---|
+| Clip views, and song view in rows layout | One Deluge screen (16 columns at the current zoom) |
+| Arranger | One column |
+| Song view in grid layout | One track |
+| Keyboard screen and menus | Whatever the X knob does there |
+
+- **With Shift held** (the Push's Shift, or the Deluge's SHIFT light lit), Page Left and Right do nothing, because
+  Shift + X changes the clip's length. Track encoder 7 still works with Shift.
+- **With something held, Page edits,** as the X knob does: with a step held it changes the step's velocity, with an
+  audition button held its row's length, with a clip held in song view's grid it moves the clip's track.
+- Their lights stay dark.
+- Left and Right arrows still only switch halves of the grid; Page moves through time.
+
+### Note view: note repeat
+
+(Not yet tried on the Push.) In Note view (a synth's keyboard, or a kit's drums layout), Repeat turns note repeat on
+and off, and held pads play again and again at the rate on the scene buttons.
+
+| Control in Note view | What it does |
+|---|---|
+| Repeat | Note repeat on or off. Lit white while on. |
+| A pad, Repeat on | Plays at once, at the velocity you struck it, then again on every step of the rate while you hold it. |
+| Pressure on a held pad, Repeat on | The pad's later repeats play at that pressure. The Push's channel pressure (its default) counts only while one pad alone is held. |
+| Scene buttons, Repeat on | The rate, from the top: 1/4, 1/4t, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t. The chosen rate is lit white, the others dim. 1/16 at the start of each run. |
+| Shift held | Repeats pause: with Shift held a pad is a shortcut, not a note. |
+
+- **Timing:** repeats follow the song's tempo and swing. A press just ahead of a step (within a 64th note) counts as
+  that step, so you don't get a double.
+- **Song stopped:** repeats still run, at the song's tempo with no swing, from the first pad you held.
+- **Recording:** each repeat is recorded as a note, at the velocity it played, a tick shorter than its step.
+- **Repeat off with a pad held:** the note goes on sounding until you let go.
+- **Leaving Note view** ends the repeats; a pad still held needs a new press.
+- Outside Note view, the scene buttons are the audition column again and Repeat is TRIPLETS.
+
+### Controls that do nothing yet
+
+These Push controls do nothing today:
+
+| Push control | |
+|---|---|
+| Up and Down arrows | Do nothing yet. |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet. |
+| Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
+| Touching an encoder | Does nothing yet. |
+| Touch strip | Does nothing yet. |
+| Foot pedals | Do nothing yet. |
+| Mute, Solo, Stop Clip | Do nothing yet. |
+| Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
+| Select, Setup, User, Add Device, Add Track, Mix | Do nothing yet. |
+| Accent, Octave Up, Octave Down | Do nothing yet. |
+
+The Deluge's 8 parameter buttons beside its gold knobs have no Push button yet, so the gold knobs (track encoders 1
+and 2) control only the parameters the song starts with.
+
+## The HDMI screen
+
+The HDMI screen is read-only: nothing on it responds to touch or a mouse. It has two parts, the mirror at the top and
+the dashboard under it. A screen too short for both shows the mirror with one status line under it instead.
+
+(The dashboard has been on the board since 2026-12-17 and Eric has seen it there. Two things are still to check: what
+it costs the audio, and the mirror going black and coming back over an engine restart, Dex hwqon5c4. The mirror has
+been on the board since PR #12.)
+
+### The mirror
+
+The Push 2's display, scaled up: so the Deluge's OLED screen, in the middle. It goes black when there is no engine, so
+a frozen picture never looks alive.
+
+### The dashboard
+
+**Heading line:**
+
+| Where | What it shows |
+|---|---|
+| Left | The song's name. UNSAVED SONG if it has none, NO SONG if none is loaded. |
+| Right | The track last worked on: its kind and name, such as SYNTH 2 or KIT, or the track's own name. |
+
+**Tiles, left to right:**
+
+| Tile | Big value | Small line | Notes |
+|---|---|---|---|
+| BAR.BEAT | Bar and beat, such as 12.3; STOPPED; COUNT during a count-in | | The label gains "- RECORDING" while recording. |
+| BPM | The tempo | INT CLOCK or EXT CLOCK | |
+| (Loads) | LOAD: the audio engine's share of real time | CPU: the whole board's CPU use | With no engine, only the board's CPU. |
+| UNDERRUNS | How many times the sound card ran dry | SINCE START: since the engine's run started | Every underrun is an audible click or gap. |
+| OUTPUT | The output's peak level, in dBFS (0 is full scale), or -INF for silence | DBFS PEAK | CLIP when the output reached full scale. |
+
+**When tiles turn red:**
+
+- **UNDERRUNS fills red** for 30 s after the last underrun.
+- **OUTPUT fills red, showing CLIP,** for 10 s after the output reached full scale.
+- A red **number** under UNDERRUNS, on a plain tile, means underruns happened in this run, but more than 30 s ago.
+
+**Track meters,** along the bottom, one for each of the song's tracks (up to 64), each named underneath (numbers
+instead of names when there are too many to fit):
+
+- A meter shows what that track adds to the mix, before the song's effects and volume.
+- The scale runs from -48 dB (empty) to +6 dB (full). **0 dB** is where that track alone would clip the output with
+  the song's volume at its default. **Red** is over that.
+- MIDI and CV tracks have no meter, only the word MIDI or CV.
+
+## Songs and the card
+
+The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.img` on the board. Each run loads the
+song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
+two clips.
+
+You can load other songs, synths and kits from the card with Browse (the Deluge's LOAD), as on a Deluge, but the card
+holds only what the repo puts on it, and the next run loads HEADLESS.XML again.
+
+There is no tested way yet to put your own song on the card. For developers: the card image is built from the repo's
+`deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
+`SONGS/HEADLESS.XML` is the one the service plays. This has only been done with the built-in song.
+
+## Known limits and quirks
+
+| What happens | Ticket |
+|---|---|
+| A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
+| The engine restarts every 300 s: the song starts over, unsaved changes are lost, the Push goes dark for a moment. | (by design, for now) |
+| A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
+| Unplugging the Push 2 while holding a pad with note repeat on: the pad keeps repeating until the run ends. | xgxt6g5o |
+| Pads play at the default velocity when note repeat is off. | xgxt6g5o |
+| Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
+| Note repeat in songs at fine resolutions: a second recording pass can double a note as a flam, and a repeat right after a count-in can lose the first beat. | t0gljhe7 |
+| While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
+| Two pads on the same note each retrigger it. | (from PR #41) |
+| With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
+| The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
+| With Track Link on, a gold knob turn from the Push may do nothing where the clip lacks that parameter's patch cable (found by reading the code, not reproduced). | pr6zmkyu |
+| The Push looks for the Push 2 only when a run starts (below). | |
+
+### The Push 2 is looked for only when a run starts
+
+The engine opens the Push 2 at the start of each 300 s run. If the Push wasn't plugged in then, or was unplugged and
+plugged back during a run, it stays dark until the next run starts, at most 5 minutes later. The song plays on
+without it meanwhile.
+
+## Troubleshooting
+
+To read the engine's log, from the development machine:
+
+    ssh arduino@192.168.3.74 journalctl -u deluq-engine -n 60
+
+Each run ends with summary lines: whether the Push 2 was found (`push 2 display: found` or `NOT found`, `push 2 midi:
+User Port open` or `NOT found`), the underruns and the peak level.
+
+### No sound
+
+1. Look at the HDMI screen. ENGINE STARTING: wait 20 s. ENGINE NOT RUNNING: go to step 3.
+2. If the dashboard shows the song playing (BAR.BEAT moving) and OUTPUT shows a level, the engine is playing: check
+   the EVO 4's volume, its headphone or speaker output, and its cables.
+3. Check the EVO 4 is plugged into the board. Without it the engine can't play: each run ends a few seconds after it
+   starts, and the service tries again 5 s later. The log says `host_audio: open hw:EVO4: ...`.
+4. If BAR.BEAT says STOPPED, press Play.
+5. Still nothing: restart the service, `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`, or power-cycle
+   the board.
+
+### A blank HDMI screen
+
+- **Monitor plugged in after boot** (x2wc6nsg): the board didn't turn the output on. Power-cycle the board with the
+  monitor connected. Or, from the development machine, turn the output on and restart the kiosk:
+
+      ssh arduino@192.168.3.74 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
+
+  (The kiosk-only session starts the kiosk again by itself. This is the fix that worked by hand in x2wc6nsg.)
+- **Black mirror, but the dashboard shows text:** no engine. See ENGINE STARTING and ENGINE NOT RUNNING, above.
+- **Nothing at all, monitor on before boot:** check the monitor's input and cable, then power-cycle the board.
+
+### The Push 2 shows nothing
+
+1. Check the Push's power supply is connected and switched on, and its USB cable goes to the board.
+2. Wait for the next run (at most 5 minutes), or restart the service:
+   `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`. The Push is looked for only when a run starts.
+3. Check the log for `NOT found`.
+4. **Strange colors on the pads** after an earlier run that didn't stop cleanly: power-cycle the Push 2 once. Its own
+   palette comes back, and the next clean stop keeps it.
+
+## Coming
+
+Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). Nothing here works today.
+
+- **Touch strip:** swipe to scroll the sequencer's rows up and down outside Note view, pitch bend in Note view (Dex
+  0vla6e1z).
+- **Page Left and Right, stage 2:** one bar a press at any zoom, the arrows moving 8 columns at a time, Page lights
+  dim when you can scroll (Dex 00a6diln).
+- **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
+  track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
+- **Push Mix page:** volumes, pans and meters for the tracks on the Push display (Dex hkilmnqg).
+- **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
+- **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
+- **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing held pads when the
+  Push is unplugged (Dex xgxt6g5o).
+- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+- **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
+- **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
+- **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+- **Ableton Link tempo sync** (Dex 9dfi8ggz).
