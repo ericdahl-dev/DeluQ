@@ -417,7 +417,7 @@ void Runner::run(Options options) {
 					oledDue = true;
 				}
 			}
-			if (!mixShown && (newOled || std::exchange(oledDue, false))) {
+			if (!mixShown && (std::exchange(oledDue, false) || newOled)) {
 				if (screen) {
 					screen->show(oled);
 				}

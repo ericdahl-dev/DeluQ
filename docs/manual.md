@@ -152,8 +152,8 @@ mirror shows whatever the Push shows, so the Mix page too.
 | BPM | The tempo; EXT when following an outside clock. |
 | Right | Which tracks the 8 columns show, such as 9-16/24, when there are more than 8. |
 
-**Eight columns,** one for each track in the pads' window (the session grid's tracks, so the columns move with Page
-Left and Right and the window):
+**Eight columns,** one for each track, in the song view's grid order (tracks with a clip, the newest first), starting
+from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
 - **Top:** the track's grid number and kind (1 SYNTH, 2 KIT, 3 AUDIO, MIDI, CV), white for the track you're on.
 - **Meter:** what the track adds to the mix, -48 dB to +6 dB, 0 dB marked. The bar falls 20 dB a second; a line
