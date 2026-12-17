@@ -130,3 +130,42 @@ TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
 	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::copy));
 	CHECK_EQUAL(0xFFFF, snapshot.pixels[8 * 960 + 288]);
 }
+
+// The dashboard's data goes out ten times a second, apart from the levels and the heartbeat, which stay at four: each
+// publish asks the source once, so a track's peak covers the time since the last one. What the source leaves alone
+// stays as it was.
+TEST(HdmiSharedMirror, TheDashboardsDataIsPublishedTenTimesASecond) {
+	auto memory = zeroedMemory();
+	int asked = 0;
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; }, [&](hdmi::DashboardData& data) {
+		asked++;
+		if (asked == 1) {
+			data.status.bpm = 120;
+		}
+		data.peaks[3] = 100 * asked;
+	});
+	hdmi::MirrorSnapshot snapshot;
+	publisher.tick(10.0);
+	publisher.tick(10.05);
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
+	CHECK_EQUAL(1, snapshot.dashboards);
+	CHECK_EQUAL(100, snapshot.dashboard.peaks[3]);
+	publisher.tick(10.101);
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
+	CHECK_EQUAL(2, asked);
+	CHECK_EQUAL(2, snapshot.dashboards);
+	CHECK_EQUAL(200, snapshot.dashboard.peaks[3]);
+	DOUBLES_EQUAL(120, snapshot.dashboard.status.bpm, 1e-6);
+	DOUBLES_EQUAL(10.0, snapshot.heartbeat, 1e-9); // the levels' own quarter second isn't up
+}
+
+// Memory another version of the engine set up isn't read: version 1's magic was "DQM1".
+TEST(HdmiSharedMirror, AnotherVersionsMemoryIsntRead) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
+	publisher.tick(1.0);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot));
+	memory->magic = 0x44514D31;
+	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
+}

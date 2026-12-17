@@ -23,7 +23,8 @@ DPMS off. The desktop stays reachable: Escape or Q quits the kiosk.
 **Frames and figures reach the kiosk through shared memory, not in the engine's process.** The display seam
 (`DisplayOut`, `display_out.h`) has two adapters on the surface runner's thread: the Push 2's display (`DisplayWriter`)
 and the HDMI mirror's publisher (`hdmi::MirrorPublisher`), which writes each frame's pixels, the sound card's underruns
-and recent peak, the engine's PID and a heartbeat into `/dev/shm/deluq-hdmi-mirror`, under a sequence lock: one writer
+and recent peak, the engine's PID and a heartbeat into `/dev/shm/deluq-hdmi-mirror` (since version 2,
+`/dev/shm/deluq-hdmi-mirror-2`), under a sequence lock: one writer
 that never waits, readers that retry. The kiosk (`HdmiKiosk`, `hdmi_kiosk.cpp`) is a process of its own started by the
 desktop session; it maps the file read-mostly, computes the CPU figures from `/proc`, and says "ENGINE NOT RUNNING"
 when the heartbeat is over 2 s old or there is no file.
@@ -65,3 +66,31 @@ what it was so remove can put it back. Every file it writes carries a marker; re
   shared memory bus and cores. Redraw only what changes; stage 3's editor view must keep that in mind.
 - KMS/DRM would have saved X's CPU and the desktop's start-up, but would take the connector from the desktop. It
   stays an option if X costs too much.
+
+## Amendment, 2026-12-17: the dashboard (stage 2, Dex bypuh0jq)
+
+- **Beside the mirror, not a page of its own.** The HDMI screen has no input device, so a second page would need a
+  switch somewhere else. On 1920x1080 the mirror at full size (1920x320) leaves 750 lines free: it moves from the middle
+  to the top, and the dashboard (`hdmi_dashboard.h`) takes the rest in place of the status line. A screen with less than
+  a quarter of its width free under the mirror keeps stage 1's layout. The kiosk's redraw rate is no longer on the
+  screen; the engine's run still reports it from the shared memory.
+- **Shared memory version 2,** in the magic and in the file's name (`deluq-hdmi-mirror-2`). A kiosk and an engine of
+  different versions never map each other's file, so the kiosk says ENGINE NOT RUNNING. A new name and not the old file
+  resized: shrinking a file another process has mapped can kill that process (SIGBUS).
+- **The engine's state comes from a task on the firmware's scheduler** (`engine_status.h`), ten times a second at the
+  lowest priority, on the firmware's own thread, so no other thread reads the song. That thread renders the audio too:
+  the task allocates nothing, takes no lock and copies a bounded amount, under a sequence lock. `currentSong` is null
+  while an old song is torn down and is otherwise a whole song (a loading one is `preLoadedSong` until it is complete),
+  and the task doesn't run while another task waits on the card.
+- **The meters are engine patch 0007's** (`output_meters.h`), turned on by the headless session only when it publishes to
+  the kiosk. They cost a copy of the mix and a pass over it per track and render: about 1 us a track on the devvm, not
+  yet measured on the board. Their peaks start again when read, so they have one reader; the Push 2's Mix view will have
+  to share it.
+- **Ranked to be read across a room.** The play position is the largest figure. Red fills a tile only for what just went
+  wrong, an underrun (held 30 s) or a clipped output (10 s), so an old underrun count doesn't hide a new one. A count
+  lower than the last is another run of the engine; the kiosk's first count is taken as old.
+- **A missing engine is not a fault for 20 s.** The service restarts it every 300 s, and at boot the kiosk may be up
+  first: ENGINE STARTING, then ENGINE NOT RUNNING in red. The mirror is cleared meanwhile, so a dead engine's last
+  picture doesn't look alive.
+- **Redraws stay small.** Only the text that changed and the part of each meter that moved are sent, ten times a second
+  at most for the meters. Their cost to the engine on the board is not yet measured either.

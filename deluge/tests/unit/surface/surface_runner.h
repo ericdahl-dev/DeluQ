@@ -44,6 +44,8 @@ public:
 		bool hdmiMirror = false;
 		/// The engine's levels for the mirror's status line, asked for on the runner's thread (none: zeros).
 		std::function<hdmi::EngineLevels()> levels;
+		/// Fills in the HDMI dashboard's data, on the runner's thread (none: the kiosk shows no song or tracks).
+		hdmi::MirrorPublisher::DashboardSource dashboard;
 		/// Opens the Push 2's display, on the runner's thread; null if it isn't there (none: the Push 2's own, over
 		/// libusb, Push2UsbDisplay::open()). The tests give a display of their own.
 		std::function<std::unique_ptr<DisplaySink>()> openPush2Display;
