@@ -77,6 +77,15 @@ core, and everything real-time on it would stop meanwhile, the sound card's thre
 
 ## Measured on the UNO Q
 
-<!-- BOARD TABLE: to be filled in by lane 45gorohk: worst audio routine call, the thread's CPU and times
-     given up, HEADLESS_REALTIME=0 against 1. -->
-To be measured.
+300 s of the same song each, 2026-12-17, one binary (commit df554b0), with the Push 2's display and MIDI and the HDMI
+mirror. CPU over 240 s in mid-run. One run of each; the second pair was lost to a reboot of the board, so this does
+not yet show how much the worst call varies from run to run (as an ordinary thread: 824, 1739 and 4361 us in three
+runs when engine patch 0006 came in).
+
+| Firmware's thread | Underruns | Worst audio routine call | AUDIO LOAD | Board CPU | Engine process (of a core) |
+| --- | --- | --- | --- | --- | --- |
+| ordinary (`HEADLESS_REALTIME=0`) | 0 | 702 us | 5.7 % | 18.5 % | 49.0 % |
+| SCHED_FIFO 40 | 0 | 586 us | 5.7 % | 18.6 % | 49.9 % |
+
+The guard stepped in 0 times while the song played. HeadlessRealtime's spinning task on the board (commit 7c5304e) was
+made ordinary after 103 and 107 ms, and was real-time again 5 ms after it stopped.
