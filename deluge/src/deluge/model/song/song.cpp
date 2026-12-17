@@ -2642,6 +2642,10 @@ void Song::deleteSoundsWhichWontSound() {
 	deleteAllBackedUpParamManagersWithClips();
 }
 
+// DeluQ patch 0007 begin: per-output meters
+deluq::OutputRenderedTap deluq::outputRenderedTap = nullptr;
+// DeluQ patch 0007 end
+
 void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuffer, int32_t sideChainHitPending) {
 
 	// int32_t volumePostFX = getParamNeutralValue(params::GLOBAL_VOLUME_POST_FX);
@@ -2658,10 +2662,20 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
 
 	AudioEngine::logAction("Start output render");
+	// DeluQ patch 0007 begin: per-output meters
+	// The mix before each output renders, for the tap: one render's worth, as the audio engine renders.
+	static std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> mixBefore;
+	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
+	int32_t outputIndex = -1;
+	// DeluQ patch 0007 end
 	for (Output *output = firstOutput, *next; output; output = next) {
 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
 		next = output->next;
+		outputIndex++; // DeluQ patch 0007
 		if (!output->inValidState) {
+			if (tap) { // DeluQ patch 0007
+				tap(outputIndex, *output, {}, outputBuffer);
+			}
 			continue;
 		}
 
@@ -2675,11 +2689,21 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 				destination = deluge::usb_audio::trackBus(bus, outputBuffer.size());
 			}
 		}
+		// DeluQ patch 0007 begin: per-output meters
+		std::span<StereoSample const> before{};
+		if (tap && output->shouldRenderInSong()) {
+			std::copy(destination.begin(), destination.end(), mixBefore.begin());
+			before = std::span<StereoSample const>(mixBefore.data(), destination.size());
+		}
+		// DeluQ patch 0007 end
 		if (output->shouldRenderInSong()) {
 			// Holds off every interrupt except USB audio's, which can't wait for a render
 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
 			                     !isClipActiveNow, isClipActiveNow);
+		}
+		if (tap) { // DeluQ patch 0007
+			tap(outputIndex, *output, before, destination);
 		}
 #if DO_AUDIO_LOG
 		char buf[64];

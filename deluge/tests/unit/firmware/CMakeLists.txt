@@ -101,6 +101,7 @@ add_library(HostCommon OBJECT
   host_encoder_pins.cpp
   host_time.cpp
   serial_ports.cpp
+  output_meters.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
   unbuilt_memory.cpp
