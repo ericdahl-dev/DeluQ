@@ -357,6 +357,16 @@ TEST(NoteRepeat, LeavingNoteViewEndsTheRepeatsButNotTheReleases) {
 	CHECK(firmware.down.empty());
 }
 
+TEST(NoteRepeat, LeavingNoteViewAndLettingThePadGoBeforeTheNextRunStillEndsTheNote) {
+	repeater.press({0, 0}, 100);
+	runTo(30);
+	firmware.moment.noteView = false;
+	repeater.release({0, 0});
+	runTo(31);
+	CHECK_EQUAL(1, firmware.notesEnded);
+	CHECK(firmware.down.empty());
+}
+
 TEST(NoteRepeat, LeavingNoteViewWithNothingHeldEndsNoNotes) {
 	runTo(1);
 	firmware.moment.noteView = false;

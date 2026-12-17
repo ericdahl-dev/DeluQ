@@ -338,6 +338,19 @@ TEST(NoteRepeatInTheFirmware, NoteViewLeftWithAPadHeldLeavesNoNoteOnceItIsReleas
 	checkNothingIsHeld();
 }
 
+TEST(NoteRepeatInTheFirmware, NoteViewLeftAndThePadReleasedBetweenTwoPollsLeavesNoNote) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	tap(56);
+	send({0x90, kPad, 90});
+	advance(kSixteenth / 2);
+	changeRootUI(&instrumentClipView);
+	send({0x80, kPad, 0});
+	checkNothingIsHeld();
+}
+
 TEST(NoteRepeatInTheFirmware, TheEngineStoppingReleasesAHeldPad) {
 	if (!ready) {
 		return;

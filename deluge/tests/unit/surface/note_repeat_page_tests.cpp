@@ -95,6 +95,14 @@ TEST(NoteRepeatOnThePush2, OutsideNoteViewRepeatAndTheSceneButtonsStayTheDeluges
 	CHECK(firmware.played.empty());
 }
 
+TEST(NoteRepeatOnThePush2, ShiftIsStillTheDelugesWithRepeatOn) {
+	tap(56);
+	push({0xB0, 49, 127});
+	push({0xB0, 49, 0});
+	CHECK((panel.verbs
+	       == std::vector<Verb>{Verb::press(front_panel::Button{8, 0}), Verb::release(front_panel::Button{8, 0})}));
+}
+
 // Without a repeater (as every test of the core by itself has it) nothing changes.
 TEST(NoteRepeatOnThePush2, ACoreWithNoRepeaterHasNoNoteRepeat) {
 	surface::Core alone;

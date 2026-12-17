@@ -74,13 +74,7 @@ void Repeater::run(Port& port) {
 		return;
 	}
 	followClock(moment);
-	size_t const sent = sent_.load(std::memory_order_acquire);
-	for (size_t taken = taken_.load(std::memory_order_relaxed); taken != sent; taken++) {
-		if (!obey(ring_[taken % kRing], port, moment)) {
-			break;
-		}
-		taken_.store(taken + 1, std::memory_order_release);
-	}
+	// Before the commands: one may release the pad whose note is to be ended
 	if (!moment.noteView) {
 		if (wasNoteView_ && heldCount_ > 0) {
 			port.endNotes();
@@ -91,6 +85,13 @@ void Repeater::run(Port& port) {
 				forget(&held_[i]); // Its press would be another view's, and its release has been played
 			}
 		}
+	}
+	size_t const sent = sent_.load(std::memory_order_acquire);
+	for (size_t taken = taken_.load(std::memory_order_relaxed); taken != sent; taken++) {
+		if (!obey(ring_[taken % kRing], port, moment)) {
+			break;
+		}
+		taken_.store(taken + 1, std::memory_order_release);
 	}
 	wasNoteView_ = moment.noteView;
 	repeat(port, moment);
