@@ -58,7 +58,9 @@ core, and everything real-time on it would stop meanwhile, the sound card's thre
 
 ## Consequences
 
-- While the firmware polls for longer than 100 ms, it is as it was before this decision: ordinary, and preempted.
+- While the firmware polls for longer than 100 ms without blocking, it is as it was before this decision: ordinary,
+  and preempted. The kernel's count restarts at every real block, so a song load that blocks on the card can stay
+  real-time throughout.
 - It comes back only once the loop idles, so it stays ordinary while it catches up on what the spin held up. The guard
   can't tell a spin from work: more than 100 ms of overload without one idle gives real-time up too, when the audio
   routine needs it most.
@@ -78,7 +80,7 @@ core, and everything real-time on it would stop meanwhile, the sound card's thre
 ## Measured on the UNO Q
 
 300 s of the same song each, 2026-12-17, one binary (commit df554b0), with the Push 2's display and MIDI and the HDMI
-mirror. CPU over 240 s in mid-run. One run of each; the second pair was lost to a reboot of the board, so this does
+mirror. CPU over 240 s in mid-run. The second pair ran later the same day on 52ab0d6, without the CPU measurement. This does
 not yet show how much the worst call varies from run to run (as an ordinary thread: 824, 1739 and 4361 us in three
 runs when engine patch 0006 came in).
 
@@ -86,6 +88,8 @@ runs when engine patch 0006 came in).
 | --- | --- | --- | --- | --- | --- |
 | ordinary (`HEADLESS_REALTIME=0`) | 0 | 702 us | 5.7 % | 18.5 % | 49.0 % |
 | SCHED_FIFO 40 | 0 | 586 us | 5.7 % | 18.6 % | 49.9 % |
+| ordinary, second pair (52ab0d6) | 0 | 602 us | 5.5 % | not measured | not measured |
+| SCHED_FIFO 40, second pair (52ab0d6) | 0 | 536 us | 5.6 % | not measured | not measured |
 
 The guard stepped in 0 times while the song played. HeadlessRealtime's spinning task on the board (commit 7c5304e) was
 made ordinary after 103 and 107 ms, and was real-time again 5 ms after it stopped.
