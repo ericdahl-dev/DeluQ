@@ -11,7 +11,6 @@ constexpr int kUnitsWide = 480;          ///< The dashboard is laid out in units
 constexpr int kLeastUnitsHigh = 120;     ///< Less height than this and there is no dashboard
 constexpr double kFallDbPerPublish = 2;  ///< Ten publishes a second: 20 dB a second
 constexpr int kGridDb[] = {0, -12, -24, -36};
-constexpr int32_t kClippedPeak = 2145336164; ///< 0.999 of full scale
 constexpr double kMeterDbs = kMeterTopDb - kMeterBottomDb;
 
 std::string upper(std::string_view text) {
@@ -35,22 +34,6 @@ int dbHeight(double db, int pixels) {
 	return int(std::lround(std::clamp((db - kMeterBottomDb) / kMeterDbs, 0.0, 1.0) * pixels));
 }
 
-/// A track's name in this many characters: cut, but keeping a number at its end, which is often all that tells two
-/// tracks apart ("SYNTH 12" in 6 is "SYNT12").
-std::string shortened(std::string const& name, size_t characters) {
-	if (name.size() <= characters) {
-		return name;
-	}
-	size_t digits = 0;
-	while (digits < name.size() && std::isdigit(static_cast<unsigned char>(name[name.size() - 1 - digits]))) {
-		digits++;
-	}
-	if (digits >= characters) {
-		digits = 0;
-	}
-	return name.substr(0, characters - digits) + name.substr(name.size() - digits);
-}
-
 /// Whether any of a name shows in the kiosk's font.
 bool drawable(std::string const& name) {
 	return std::any_of(name.begin(), name.end(), hasGlyph);
@@ -59,20 +42,12 @@ bool drawable(std::string const& name) {
 
 Faults FaultWatch::update(Readings const& engine, double now) {
 	if (!engine.engineRunning) {
-		over_.reset(); // no output; the underruns' count shows whether the next engine is another run
+		clip_.reset(); // no output; the underruns' count shows whether the next engine is another run
 		return {};
 	}
-	if (underruns_ && engine.underruns > *underruns_) {
-		rose_ = now;
-	}
-	else if (underruns_ && engine.underruns < *underruns_) {
-		rose_.reset();
-	}
-	underruns_ = engine.underruns;
-	if (engine.outputPeak >= kClippedPeak) {
-		over_ = now;
-	}
-	return {.underrun = rose_ && now - *rose_ < kUnderrunHoldSeconds, .clip = over_ && now - *over_ < kClipHoldSeconds};
+	// An underrun is a fault for as long as the alarm lasts; the dashboard has no "past" of its own.
+	return {.underrun = underruns_.update(engine.underruns, now) == readout::Alert::alarm,
+	        .clip = clip_.update(engine.outputPeak, now)};
 }
 
 bool MirrorWatch::wants(bool engineRunning, uint64_t frames) const {
@@ -235,7 +210,7 @@ void Dashboard::drawLine(Line& line, std::string text, uint32_t color, Canvas co
 		scale--;
 	}
 	size_t const room = size_t(line.rect.width / scale + 1) / kCellWidth;
-	std::string const fits = shortened(text, room);
+	std::string const fits = readout::fitName(text, room);
 	int const spare = line.rect.width - textWidth(fits.size(), scale);
 	int const x = line.rect.x + (line.right ? spare : line.center ? spare / 2 : 0);
 	drawText(fits, scale, color, canvas.pixels, canvas.stride, x, line.rect.y + (line.rect.height - 7 * scale) / 2);
@@ -430,7 +405,7 @@ void Dashboard::drawMeters(DashboardReadings const& readings, Canvas const& canv
 			changes = &covered;
 		}
 		for (size_t i = 0; i < names.size(); i++) {
-			std::string text = plan.numbers ? std::to_string(i + 1) : shortened(names[i], plan.letters);
+			std::string text = plan.numbers ? std::to_string(i + 1) : readout::fitName(names[i], plan.letters);
 			drawLine(meters_[i].name, std::move(text), kTextColor, canvas, *changes);
 		}
 		names_ = std::move(names);

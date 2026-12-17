@@ -26,6 +26,16 @@ struct Track {
 	/// ("MIDI 3").
 	char name[31];
 	Kind kind;
+	/// Output::colour, the hue RGB::fromHue() takes (0 to 191): 0 until one is chosen, which the Session grid does when
+	/// it first draws the track.
+	int16_t hue;
+	/// In Arranger, the output is muted (Output::mutedInArrangementMode). Session has no mute of its own: always false.
+	bool muted;
+	/// Arranger: Output::soloingInArrangementMode. Session: its active clip's soloingInSessionMode.
+	bool soloed;
+	/// Session only: its active clip is off (Clip::activeIfNoSolo false), the clip status pad unlit. Arranger: false.
+	bool off;
+	uint8_t spare[3]; ///< No padding
 };
 
 /// Plain bytes, all zero when there is no song.
@@ -42,7 +52,23 @@ struct Status {
 	int32_t beat;       ///< 1 to 4; 0 when stopped or counting in
 	int32_t trackCount; ///< The song's outputs, which can be more than kMaxTracks
 	Track tracks[kMaxTracks];
+	/// Which of tracks is the current clip's output (current above), or -1: none, or past kMaxTracks.
+	int32_t currentTrack;
+	/// The Session grid's tracks, as SessionView::gridTrackFromIndex() orders them: outputs with an active clip, the
+	/// song's last first. Column g of the grid is tracks[grid[g]], for g below gridCount and kMaxTracks; kNotListed for
+	/// an output past kMaxTracks.
+	int32_t gridCount;
+	int32_t gridScroll; ///< Song::songGridScrollX: the grid column at the Deluge's left edge
+	uint8_t grid[kMaxTracks];
+	/// Playing the arrangement, or stopped after it (currentPlaybackMode is the arrangement): what mute, solo and off
+	/// mean comes from this, not from the view on the screen.
+	bool arranger;
+	bool anySolo; ///< A track soloed: Arranger, any output; Session, any clip
+	/// A UI is open over the view (the sound editor, a browser, a menu): the OLED shows it, not the view.
+	bool menu;
+	uint8_t spare;
 };
+constexpr uint8_t kNotListed = 0xFF;
 
 /// The engine's state now. Only on the firmware's thread.
 void collect(Status& status);

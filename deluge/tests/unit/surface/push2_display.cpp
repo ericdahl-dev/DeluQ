@@ -26,6 +26,12 @@ void DisplayWriter::show(OledImage oledImage, double now) {
 	send(now);
 }
 
+void DisplayWriter::show(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565, double now) {
+	frame_.draw(rgb565);
+	shown_ = true;
+	send(now);
+}
+
 std::optional<double> DisplayWriter::nextDue() const {
 	if (!shown_) {
 		return std::nullopt;
