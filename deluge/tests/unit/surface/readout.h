@@ -30,7 +30,7 @@ std::string fitName(std::string_view name, size_t characters);
 
 /// A meter's level and peak (Mix page design, section 5): up at once, down kFallDbPerSecond; the peak held kHoldSeconds
 /// then falling as fast; its number in whole dB rising at once and falling at most every kNumberSeconds; an over (above
-/// 0 dB) remembered, at its highest, for kOverSeconds after the last, counted only while it can be seen.
+/// 0 dB) remembered, at its highest, for kOverSeconds after the last, counted only while not covered (by the banner or the dock).
 class Ballistics {
 public:
 	static constexpr double kFallDbPerSecond = 20;

@@ -293,7 +293,7 @@ void Model::readouts(Input const& input, double now) {
 	span_ += input.seconds;
 	outputWindow_ = std::max(outputWindow_, input.outputPeak);
 	bool const clipping = clip_.update(input.outputPeak, now);
-	if (!readoutsStarted_ || now - readoutAt_ >= kReadoutSeconds) {
+	if (!readoutsStarted_ || now - readoutAt_ >= kReadoutSeconds - 1e-6) { // read ticks drift a hair
 		if (span_ > 0) {
 			int const percent = std::min(999, int(std::lround(100 * busy_ / span_)));
 			page_.load = {format("%d%%", percent), load_.update(percent)};
@@ -348,7 +348,12 @@ Column Model::column(Input const& input, int i) const {
 }
 
 Page const& Model::update(Input const& input, double now) {
-	if (!input.engine) {
+	// Before the engine's first song, STARTING for kNoSongSeconds (the start-up song may still be loading), then NO SONG.
+	if (input.engine && !input.status.song && !shown_.song && !songGone_) {
+		songGone_ = now;
+	}
+	bool const loading = input.engine && !input.status.song && !shown_.song && now - *songGone_ < kNoSongSeconds;
+	if (!input.engine || loading) {
 		Page starting;
 		starting.message = "STARTING";
 		starting.load = starting.underruns = starting.output = {"--", Alert::quiet};

@@ -488,3 +488,14 @@ TEST(MixPageModel, TheTransport) {
 	STRCMP_EQUAL("1000", page.bpm.c_str());
 }
 
+
+// Design, section 9: the engine up with no song yet (the start-up song still loading) says STARTING, not NO SONG, for
+// half a second: a song that comes in time never flashes NO SONG.
+TEST(MixPageModel, NoSongAtStartOnlyAfterHalfASecond) {
+	Model model;
+	Input none;
+	none.engine = true;
+	STRCMP_EQUAL("STARTING", model.update(none, 0).message.c_str());
+	STRCMP_EQUAL("STARTING", model.update(none, 0.4).message.c_str());
+	STRCMP_EQUAL("NO SONG", model.update(none, 0.65).message.c_str());
+}
