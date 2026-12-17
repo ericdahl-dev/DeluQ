@@ -36,6 +36,8 @@ add_executable(ThreadTests
   ${unit}/surface/display_thread.cpp ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp
   ${unit}/surface/hdmi_shm.cpp ${unit}/surface/push2_usb.cpp ${unit}/surface/surface_runner.cpp
   ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp
+  # Note repeat, with its tests (one on two threads): the repeater between the surface and the firmware.
+  ${unit}/firmware/note_repeat.cpp ${unit}/surface/note_repeat_page.cpp ${unit}/surface/note_repeat_tests.cpp
   ${unit}/surface/display_thread_tests.cpp
   no_rawmidi.cpp
   surface_runner_threads_tests.cpp)

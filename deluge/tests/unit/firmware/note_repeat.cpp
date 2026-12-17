@@ -1,0 +1,220 @@
+#include "note_repeat.h"
+#include <algorithm>
+
+namespace note_repeat {
+namespace {
+/// Each rate's steps in a half note: 1/4 is 2, 1/4t 3... Whole numbers, so steps of any length (1/32t at a coarse
+/// resolution is a fraction of a tick) are found without rounding one from another, and never drift.
+constexpr int kStepsPerHalfNote[kRates] = {2, 3, 4, 6, 8, 12, 16, 24};
+/// The swung tick count can come out a tick lower than it just was, where one half of a swung pair of notes is worked
+/// out from its start and the other from its end. The song jumping back (restarted, or the count-in over) is more.
+constexpr int64_t kTickJitter = 2;
+/// Runs a press waits (about 50 ms) for the firmware to release a pad the front panel pressed: its release is on the
+/// way over the PIC link, and after the press it would end the note.
+constexpr int kMaxPressWait = 50;
+
+int64_t floorDivide(int64_t a, int64_t b) {
+	int64_t const q = a / b;
+	return a % b != 0 && (a < 0) != (b < 0) ? q - 1 : q;
+}
+} // namespace
+
+int64_t Repeater::Grid::floor(int rate) const {
+	return floorDivide(tick * kStepsPerHalfNote[rate], 2 * int64_t(ticksPerQuarter));
+}
+int64_t Repeater::Grid::nearest(int rate) const {
+	return floorDivide(tick * kStepsPerHalfNote[rate] + ticksPerQuarter, 2 * int64_t(ticksPerQuarter));
+}
+int64_t Repeater::Grid::before(int rate) const {
+	return floorDivide(tick * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
+}
+
+bool Repeater::push(Command const& command) {
+	size_t const sent = sent_.load(std::memory_order_relaxed);
+	if (sent - taken_.load(std::memory_order_acquire) == kRing) {
+		return false;
+	}
+	ring_[sent % kRing] = command;
+	sent_.store(sent + 1, std::memory_order_release);
+	return true;
+}
+
+void Repeater::send(Command command) {
+	waiting_.push_back(command);
+	flush();
+}
+
+void Repeater::flush() {
+	while (!waiting_.empty() && push(waiting_.front())) {
+		waiting_.pop_front();
+	}
+}
+
+Repeater::Held* Repeater::find(Pad pad) {
+	auto const end = held_.begin() + heldCount_;
+	auto const it = std::find_if(held_.begin(), end, [pad](Held const& h) { return h.pad == pad; });
+	return it != end ? &*it : nullptr;
+}
+
+void Repeater::forget(Held* held) {
+	std::move(held + 1, held_.data() + heldCount_, held);
+	heldCount_--;
+}
+
+Repeater::Grid Repeater::grid(Moment const& moment) const {
+	return {moment.playing ? moment.tick : moment.tick - origin_, moment.ticksPerQuarter};
+}
+
+void Repeater::run(Port& port) {
+	Moment const moment = port.now();
+	if (moment.ticksPerQuarter <= 0) {
+		return;
+	}
+	followClock(moment);
+	size_t const sent = sent_.load(std::memory_order_acquire);
+	for (size_t taken = taken_.load(std::memory_order_relaxed); taken != sent; taken++) {
+		if (!obey(ring_[taken % kRing], port, moment)) {
+			break;
+		}
+		taken_.store(taken + 1, std::memory_order_release);
+	}
+	if (!moment.noteView) {
+		for (size_t i = 0; i < heldCount_; i++) {
+			held_[i].repeating = false;
+		}
+	}
+	repeat(port, moment);
+	inNoteView_.store(moment.noteView, std::memory_order_release);
+}
+
+void Repeater::followClock(Moment const& moment) {
+	bool const jumpedBack = moment.tick < lastTick_ - kTickJitter;
+	if (moment.playing != wasPlaying_ || (moment.playing && jumpedBack)) {
+		if (!moment.playing) {
+			origin_ = moment.tick; // The next repeat is a whole step after the stop
+		}
+		Grid const now = grid(moment);
+		for (size_t i = 0; i < heldCount_; i++) {
+			// The song's grid begins: a step exactly now, its first, is played
+			held_[i].step = moment.playing ? now.before(rate_) : now.floor(rate_);
+		}
+		lastTick_ = moment.tick;
+	}
+	lastTick_ = std::max(lastTick_, moment.tick);
+	wasPlaying_ = moment.playing;
+}
+
+bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
+	using Kind = Command::Kind;
+	Held* held = find(command.pad);
+	switch (command.kind) {
+	case Kind::on:
+		for (size_t i = 0; i < heldCount_ && command.value && !on_; i++) {
+			held_[i].repeating = true;
+			held_[i].step = grid(moment).nearest(rate_);
+		}
+		on_ = command.value;
+		return true;
+	case Kind::rate:
+		rate_ = std::min<int>(command.value, kRates - 1);
+		for (size_t i = 0; i < heldCount_; i++) {
+			held_[i].step = grid(moment).floor(rate_);
+		}
+		return true;
+	case Kind::press:
+	case Kind::adopt: {
+		bool const adopted = command.kind == Kind::adopt;
+		if (held != nullptr || heldCount_ == kMaxHeld) {
+			return true;
+		}
+		if (!adopted) {
+			if (port.isPressed(command.pad) && pressWaited_ < kMaxPressWait) {
+				pressWaited_++;
+				return false;
+			}
+			if (!port.play(command.pad, command.value)) {
+				return false;
+			}
+			pressWaited_ = 0;
+		}
+		if (heldCount_ == 0 && !moment.playing) {
+			origin_ = moment.tick; // With no song to be in time with, the first pad held starts the grid
+		}
+		held_[heldCount_++] = {.pad = command.pad,
+		                       .velocity = command.value,
+		                       .adopted = adopted,
+		                       .seen = !adopted,
+		                       .repeating = moment.mayRepeat,
+		                       .owesPress = false,
+		                       .step = grid(moment).nearest(rate_)};
+		return true;
+	}
+	case Kind::velocity:
+		if (held != nullptr) {
+			held->velocity = command.value;
+		}
+		return true;
+	case Kind::release:
+		if (held == nullptr) {
+			return true;
+		}
+		if (!held->adopted && !port.play(held->pad, 0)) {
+			return false;
+		}
+		forget(held);
+		return true;
+	case Kind::releaseAll:
+		while (heldCount_ > 0) {
+			Held& last = held_[heldCount_ - 1];
+			if (!last.adopted && !port.play(last.pad, 0)) {
+				return false;
+			}
+			heldCount_--;
+		}
+		on_ = false;
+		return true;
+	}
+	return true;
+}
+
+void Repeater::repeat(Port& port, Moment const& moment) {
+	int64_t const step = grid(moment).floor(rate_);
+	for (size_t i = 0; i < heldCount_; i++) {
+		Held& held = held_[i];
+		if (held.owesPress) {
+			held.owesPress = !port.play(held.pad, held.velocity);
+			continue;
+		}
+		bool const pressed = port.isPressed(held.pad);
+		held.seen |= pressed;
+		if (held.seen && !pressed) {
+			held.repeating = false; // Released some other way: nothing here may press it again
+		}
+		if (step <= held.step) {
+			continue;
+		}
+		held.step = step; // However many steps went by, one repeat: no burst after a late run or a pause
+		if (on_ && held.seen && held.repeating && moment.mayRepeat && port.play(held.pad, 0)) {
+			held.owesPress = !port.play(held.pad, held.velocity);
+		}
+	}
+}
+
+void Repeater::stop(Port& port) {
+	taken_.store(sent_.load(std::memory_order_acquire), std::memory_order_release);
+	for (size_t i = 0; i < heldCount_; i++) {
+		if (!held_[i].adopted) {
+			port.play(held_[i].pad, 0);
+		}
+	}
+	heldCount_ = 0;
+	on_ = false;
+	inNoteView_.store(false, std::memory_order_release);
+}
+
+Repeater& surfaceRepeater() {
+	static Repeater theRepeater;
+	return theRepeater;
+}
+
+} // namespace note_repeat

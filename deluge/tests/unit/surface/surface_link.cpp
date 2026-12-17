@@ -1,8 +1,9 @@
 #include "surface_link.h"
+#include "note_repeat.h"
 
 namespace surface {
 
-Link::Link(Push2Io& push) : push_(push) {
+Link::Link(Push2Io& push) : push_(push), core_(&note_repeat::surfaceRepeater()) {
 }
 
 void Link::start() {
