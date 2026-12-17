@@ -7,6 +7,7 @@
 #include "headless_song.h"
 #include "gui/views/session_view.h"
 #include "model/clip/clip.h"
+#include "model/time_signature.h"
 #include "storage/storage_manager.h"
 #include <cstdlib>
 #include <string>
@@ -149,6 +150,21 @@ TEST(MoreSections, ASectionPast23KeepsItsRepeatsThroughASaveAndALoadAndADelugeSe
 	CHECK_EQUAL(0, currentSong->sections[40].num_repetitions);
 }
 
+// A section past 23 whose only setting is its time signature keeps it through a save and a load.
+TEST(MoreSections, ASectionPast23KeepsItsTimeSignatureThroughASaveAndALoad) {
+	if (!cardIn()) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	auto const sevenEight = TimeSignature::parse("7/8:2+2+3");
+	CHECK(sevenEight.has_value());
+	currentSong->sections[40].timeSignature = sevenEight;
+	saveSongTo("SONGS/SECTIONS.XML");
+	loadSongFrom("SONGS/SECTIONS.XML");
+	CHECK(currentSong->sections[40].timeSignature == sevenEight);
+}
+
 // The Deluge's palette has a color for each of its 24 sections; sections 24 to 63 take them again in turn.
 TEST(MoreSections, SectionsPast23TakeThePalettesColorsAgainInTurn) {
 	if (!cardIn()) {
@@ -248,7 +264,7 @@ TEST(MoreSections, AGridScrolledPastADelugesRowsKeepsItsScrollAndADelugeReadsIts
 }
 
 // The card's song, which uses nothing past section 23, saves byte for byte what the engine saved before this patch:
-// card/SAVED/PRE0003.XML, saved from the same song by upstream's engine at 39c906a, with no patch of the series. That
+// card/SAVED/PRE0003.XML, saved from the same song by upstream's engine at a640848, with no patch of the series. That
 // save is from an x86 build: upstream computes some saved values in floating point (the reverb's roomSize, for one) and
 // ARM rounds them differently, so on ARM the bytes differ before and after the patch alike, and the check runs on x86
 // only. The test above (no deluq field, no section past 23) runs on both.

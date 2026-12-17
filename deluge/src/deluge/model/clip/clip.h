@@ -175,7 +175,9 @@ public:
 
 	const ClipType type;
 	uint8_t section;
-<<<<<<< ours
+	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it.
+	// It only matters while the clip is being loaded; nothing reads it afterward.
+	bool sectionReadFromDeluqSection = false;
 	/// This clip's own time signature, which it has instead of its section's. Kept by clones and by a clip copied
 	/// into the arrangement, which has no section.
 	std::optional<TimeSignature> timeSignatureOverride;
@@ -184,11 +186,6 @@ public:
 	[[nodiscard]] const TimeSignature& getEffectiveTimeSignature(const Song& song) const;
 	/// Takes the clip out of its section, as a clip only in the arrangement is, keeping the time signature it had.
 	void detachFromSection(Song& song);
-=======
-	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it.
-	// It only matters while the clip is being loaded; nothing reads it afterward.
-	bool sectionReadFromDeluqSection = false;
->>>>>>> theirs
 	ArmState armState;
 	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
 	bool exportStem;                     // Used by stem export to flag if this note row should be exported

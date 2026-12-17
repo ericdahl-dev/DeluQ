@@ -1,8 +1,10 @@
 // What the audio engine asks of the hardware it plays through, for the instrument profile, which builds no audio
-// engine (unbuilt_audio.cpp): the codec's DMA buffers and USB audio. Each
-// function has the firmware's signature and fails the test which calls it (unbuilt.h). The profiles that run the
-// engine answer as the hardware does with nothing connected (host_engine_io.cpp, host_audio_alsa.cpp).
+// engine (unbuilt_audio.cpp): the codec's DMA buffers and USB audio. Each function has the firmware's signature and
+// fails the test which calls it (unbuilt.h), but whether a USB audio session is active, which a test may set. The
+// profiles that run the engine answer as the hardware does with nothing connected (host_engine_io.cpp,
+// host_audio_alsa.cpp).
 #include "drivers/usb/usb_audio.h"
+#include "firmware_host.h"
 #include "unbuilt.h"
 
 extern "C" {
@@ -33,9 +35,10 @@ int32_t* getRxBufferStart() {
 int32_t* getRxBufferEnd() {
 	unbuiltFirmware();
 }
-// USB audio (drivers/usb/usb_audio.cpp).
+// USB audio (drivers/usb/usb_audio.cpp). A USB audio session is active only while a host has started one: none has,
+// unless a test starts a multitrack one (firmware_host.h).
 bool usbAudioActive(void) {
-	unbuiltFirmware();
+	return firmware_host::usbMultitrackSession();
 }
 }
 
@@ -44,7 +47,7 @@ uint8_t numInputs() {
 	unbuiltFirmware();
 }
 bool multitrackActive() {
-	unbuiltFirmware();
+	return firmware_host::usbMultitrackSession();
 }
 bool receivingFromHost() {
 	unbuiltFirmware();

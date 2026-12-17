@@ -179,7 +179,6 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
 	}
 	// grid mode - just go to the next section, no need to worry about what order they're in
 	else if (currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid) {
-<<<<<<< ours
 		bool loopSong = loopSongPlaybackAllowed();
 		bool sectionPopulated[kMaxNumSections] = {};
 		int32_t newSection = SECTION_OUT_OF_RANGE;
@@ -195,19 +194,13 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
 			});
 		}
 		else if (oldSection < kMaxNumSections) {
-			for (int32_t c = oldSection + 1; c <= kMaxNumSections; ++c) {
-=======
-		if (oldSection < kMaxNumSections) {
-			int32_t newSection = SECTION_OUT_OF_RANGE;
 			// DeluQ patch 0004: c < kMaxNumSections, not <=, so the search stays inside Song::sections[]
 			for (int32_t c = oldSection + 1; c < kMaxNumSections; ++c) {
->>>>>>> theirs
 				if (currentSong->sections[c].num_repetitions != LAUNCH_EXCLUSIVE) {
 					newSection = c;
 					break;
 				}
 			}
-<<<<<<< ours
 		}
 		if (newSection >= 0) {
 			userWantsToArmClipsToStartOrSolo(newSection, nullptr, true, false, false, numRepetitions, false);
@@ -215,13 +208,6 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
 			loopSongSelfWrapArmed = loopSong && newSection == oldSection;
 			lastSectionArmed = newSection;
 			return;
-=======
-			if (newSection != SECTION_OUT_OF_RANGE) {
-				userWantsToArmClipsToStartOrSolo(newSection, nullptr, true, false, false, numRepetitions, false);
-				lastSectionArmed = newSection;
-				return; // DeluQ patch 0004: with no next section, fall through and arm every clip to stop
-			}
->>>>>>> theirs
 		}
 	}
 

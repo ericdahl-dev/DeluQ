@@ -1360,7 +1360,7 @@ weAreInArrangementEditorOrInClipInstance:
 		bool const past23 = s >= kDelugeNumSections;
 		char const* const tag = past23 ? "deluqSection" : "section";
 		if (past23 && sections[s].num_repetitions == 0 && sections[s].colour_index == s
-		    && !sections[s].launchMIDICommand.containsSomething()) {
+		    && !sections[s].launchMIDICommand.containsSomething() && !sections[s].timeSignature.has_value()) {
 			continue;
 		}
 		// DeluQ patch 0003 end

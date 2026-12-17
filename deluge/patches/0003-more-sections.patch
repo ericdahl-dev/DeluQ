@@ -2,42 +2,42 @@ Subject: More sections: 64, with what is past 23 saved as deluqSection
 Purpose: raises kMaxNumSections from the Deluge's 24 to 64, so Session has 64 sections (scenes): eight pages of eight
   rows on the Push 2 instead of three (docs/push2-ux-spec.md section 2.5, decision D11). A song keeps a real Deluge's
   fields for sections 0 to 23 and saves anything past 23 where a Deluge's loaders skip an unknown name (the clip
-  loader's and the song loader's unknown-name branches, and the sections array's): a clip's deluqSection attribute
-  (its section attribute keeps 23); a <deluqSection> element in the sections array for a section past 23 that holds
-  a repeat count, a color or a MIDI launch command (the standard section elements stay 24); a song-level
+  loader's and the song loader's unknown-name branches, and the sections array's): a clip's deluqSection attribute (its
+  section attribute keeps 23); a <deluqSection> element in the sections array for a section past 23 that holds a repeat
+  count, a color, a time signature or a MIDI launch command (the standard section elements stay 24); a song-level
   <deluqSessionMacros> list for a section macro past 23 (the macro's own section keeps 23: an unknown attribute on
-  <macro> would freeze a Deluge, whose macro read loop never skips one); and a song attribute deluqSongGridScrollY
-  for a grid scroll past a Deluge's furthest, 16 (songGridScrollY keeps 16). A deluqSection is used only if it is
-  24 to 63; otherwise the clamped standard value stands. The loader applies each in whichever order it comes. The
-  standard section is still clamped to 23 as upstream did, so a real Deluge's song loads as before. Sections 24 to
-  63 take the palette's 24 colors again in turn. Two editing behaviors change with the limit: cloning a clip moves it
-  to the next section modulo 64 (session_view.cpp, "newClip->section + 1"), so a clone of a section-23 clip lands in
-  24, not 0; and the Session grid scrolls through 64 rows (its scroll clamp, kMaxNumSections - kGridHeight).
+  <macro> would freeze a Deluge, whose macro read loop never skips one); and a song attribute deluqSongGridScrollY for a
+  grid scroll past a Deluge's furthest, 16 (songGridScrollY keeps 16). A deluqSection is used only if it is 24 to 63;
+  otherwise the clamped standard value stands. The loader applies each in whichever order it comes. The standard section
+  is still clamped to 23 as upstream did, so a real Deluge's song loads as before. Sections 24 to 63 take the palette's
+  24 colors again in turn. Two editing behaviors change with the limit: cloning a clip moves it to the next section
+  modulo 64 (session_view.cpp, "newClip->section + 1"), so a clone of a section-23 clip lands in 24, not 0; and the
+  Session grid scrolls through 64 rows (its scroll clamp, kMaxNumSections - kGridHeight).
 Why not host-side: kMaxNumSections is a constexpr that sizes Song::sections[] and bounds every section loop in the
   engine; the host cannot move it. The fields past 23 must be read and written by the song and clip loaders.
 Upstream: local-only (64 sections and the deluq fields are DeluQ's; a Deluge has 24 by design)
-Files: adds a clip's deluqSection attribute, <deluqSection> elements in the sections array, a <deluqSessionMacros>
-  list and a deluqSongGridScrollY attribute, each only for something past section 23. On a real Deluge the clip and
-  the macro load in section 23, the grid opens at its furthest scroll, and the extra sections' repeat counts, colors
-  and MIDI commands are skipped. A section 0-23 whose color was moved past 23 in DeluQ saves that color index, which
-  a Deluge ignores (it keeps the section's default color). A song that uses nothing past section 23 saves the same
-  bytes as before.
+Files: adds a clip's deluqSection attribute, <deluqSection> elements in the sections array, a <deluqSessionMacros> list
+  and a deluqSongGridScrollY attribute, each only for something past section 23. On a real Deluge the clip and the macro
+  load in section 23, the grid opens at its furthest scroll, and the extra sections' repeat counts, colors, time
+  signatures and MIDI commands are skipped. A section 0-23 whose color was moved past 23 in DeluQ saves that color
+  index, which a Deluge ignores (it keeps the section's default color). A song that uses nothing past section 23 saves
+  the same bytes as before.
 Ticket: 31dv34nm
 Test: HeadlessTests, MoreSections (deluge/tests/unit/headless/more_sections_tests.cpp). "As a Deluge reads it" renames
   every deluq name to an unknown one, so the loaders' own skip paths run. A clip in section 40 is still in 40 after a
   save and a load (fails at 23 without the patch), and in 23 as a Deluge reads it; deluqSection wins when it comes
   before section; a deluqSection that is not 24-63 leaves the standard section; a song using nothing past 23 saves no
-  deluq field and the same bytes as before the patch (card/SAVED/PRE0003.XML); section 40's repeat count survives,
-  and a Deluge sees none; a <deluqSection> element below 24 leaves that section alone; sections 24-63 take the
-  palette's colors in turn; a macro for section 40 keeps it, and a Deluge reads one for 23 and still reads the next
-  macro and later song fields (it froze, a segfault on a PC, with the field on <macro>); a grid scrolled to 40 keeps
-  it, and a Deluge reads 16
+  deluq field and the same bytes as before the patch (card/SAVED/PRE0003.XML); section 40's repeat count survives, and a
+  Deluge sees none; a <deluqSection> element below 24 leaves that section alone; a section past 23 keeps its time
+  signature; sections 24-63 take the palette's colors in turn; a macro for section 40 keeps it, and a Deluge reads one
+  for 23 and still reads the next macro and later song fields (it froze, a segfault on a PC, with the field on <macro>);
+  a grid scrolled to 40 keeps it, and a Deluge reads 16
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
-index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f15ab82cf 100644
+index 78ee4905813d1127d95c694b8461e790c2e8e0e9..85a766f9189e9e67cb5fc446441c7c85764c0de2 100644
 --- a/deluge/src/definitions_cxx.hpp
 +++ b/deluge/src/definitions_cxx.hpp
-@@ -453,7 +453,11 @@ constexpr int32_t kNumericDisplayLength = 4;
+@@ -452,7 +452,11 @@ constexpr int32_t kNumericDisplayLength = 4;
  constexpr size_t kNumGoldKnobIndicatorLEDs = 4;
  constexpr int32_t kMaxGoldKnobIndicatorLEDValue = kMaxKnobPos / 4;
  
@@ -51,10 +51,10 @@ index 20348bdbbb05b9ef4ba42093ab165b7e56194a43..63bc0a034f9595dcb853576d7ebf3d9f
  constexpr int32_t kNumPhysicalModKnobs = 2;
  
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 841e453e1f60a03345970ad8cac0a6c98af0dc46..28e2b20945011cd7f01a1d9cb26080ac4dbc91f1 100644
+index 542af7e2a80dec6f6a20c18ba43864539a1b72e0..9a183d6fb2faa4ecdafc26b27eb28b4afe7580d7 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -680,7 +680,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -707,7 +707,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
  	}
  	writer.writeAttribute("colourOffset", colourOffset);
  	if (section != 255) {
@@ -69,7 +69,7 @@ index 841e453e1f60a03345970ad8cac0a6c98af0dc46..28e2b20945011cd7f01a1d9cb26080ac
  	}
  
  	// writer.writeTag("activeModFunction", modKnobMode);
-@@ -726,9 +732,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
+@@ -753,9 +759,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
  	}
  
  	else if (!strcmp(tagName, "section")) {
@@ -97,21 +97,21 @@ index 841e453e1f60a03345970ad8cac0a6c98af0dc46..28e2b20945011cd7f01a1d9cb26080ac
  	else if (!strcmp(tagName, "trackLength") || !strcmp(tagName, "length")) {
  		loopLength = reader.readTagOrAttributeValueInt();
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index ab23ad98066c4c07ad05f6334df77687e8b2a9e8..d66f508799f025e0d1150cb93bf7436382f18151 100644
+index 58147ffc6382186511760e63cffed2d0634f8252..57d8745b99b8f8632854d56272af167122fd01b3 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
-@@ -174,6 +174,9 @@ public:
+@@ -175,6 +175,9 @@ public:
  
  	const ClipType type;
  	uint8_t section;
 +	// DeluQ patch 0003: set once the file's deluqSection is read, so the standard section field can't overwrite it.
 +	// It only matters while the clip is being loaded; nothing reads it afterward.
 +	bool sectionReadFromDeluqSection = false;
- 	ArmState armState;
- 	bool activeIfNoSoloBeforeStemExport; // Used by stem export to restore previous state
- 	bool exportStem;                     // Used by stem export to flag if this note row should be exported
+ 	/// This clip's own time signature, which it has instead of its section's. Kept by clones and by a clip copied
+ 	/// into the arrangement, which has no section.
+ 	std::optional<TimeSignature> timeSignatureOverride;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa40dd5c8a 100644
+index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe7453ce4c 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -146,7 +146,8 @@ using deluge::accidentals::AccidentalHandling;
@@ -124,7 +124,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  }
  
  namespace {
-@@ -1275,7 +1276,14 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1280,7 +1281,14 @@ weAreInArrangementEditorOrInClipInstance:
  
  	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
  	writer.writeAttribute("songGridScrollX", songGridScrollX);
@@ -138,9 +138,9 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
 +	}
 +	// DeluQ patch 0003 end
  	writer.writeAttribute("sessionLayout", sessionLayout);
+ 	writer.writeAttribute("loopSong", loopSong);
  
- 	writer.writeOpeningTagEnd();
-@@ -1338,7 +1346,16 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1347,7 +1355,16 @@ weAreInArrangementEditorOrInClipInstance:
  	writer.writeArrayEnding("instruments");
  	writer.writeArrayStart("sections");
  	for (int32_t s = 0; s < kMaxNumSections; s++) {
@@ -150,7 +150,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
 +		bool const past23 = s >= kDelugeNumSections;
 +		char const* const tag = past23 ? "deluqSection" : "section";
 +		if (past23 && sections[s].num_repetitions == 0 && sections[s].colour_index == s
-+		    && !sections[s].launchMIDICommand.containsSomething()) {
++		    && !sections[s].launchMIDICommand.containsSomething() && !sections[s].timeSignature.has_value()) {
 +			continue;
 +		}
 +		// DeluQ patch 0003 end
@@ -158,7 +158,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  		writer.writeAttribute("id", s, false);
  		writer.writeAttribute("numRepeats", sections[s].num_repetitions, false);
  		// Persist the colour independently of the section ID so reordering survives a reload.
-@@ -1351,8 +1368,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1365,8 +1382,8 @@ weAreInArrangementEditorOrInClipInstance:
  			if (sections[s].launchMIDICommand.cable != nullptr) {
  				writer.writeOpeningTagEnd();
  				sections[s].launchMIDICommand.cable->writeReferenceToFile(writer, "midiCommandDevice");
@@ -169,7 +169,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  			}
  		}
  		writer.closeTag(true);
-@@ -1442,7 +1459,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1456,7 +1473,8 @@ weAreInArrangementEditorOrInClipInstance:
  			}
  			case SECTION:
  				writer.writeAttribute("kind", "section");
@@ -179,7 +179,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  				break;
  			case NO_MACRO:
  				break;
-@@ -1454,6 +1472,26 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1468,6 +1486,26 @@ weAreInArrangementEditorOrInClipInstance:
  		writer.writeArrayEnding("sessionMacros");
  	}
  
@@ -206,7 +206,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  	// Scale stuff
  	writer.writeOpeningTag("scales");
  	writer.writeTag("userScale", userScaleNotes.toBits());
-@@ -1481,6 +1519,9 @@ Error Song::readFromFile(Deserializer& reader) {
+@@ -1495,6 +1533,9 @@ Error Song::readFromFile(Deserializer& reader) {
  	for (int32_t y = 0; y < 8; y++) {
  		sessionMacros[y].kind = NO_MACRO;
  	}
@@ -216,7 +216,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  
  	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
  
-@@ -1690,6 +1731,15 @@ unknownTag:
+@@ -1713,6 +1754,15 @@ unknownTag:
  				songGridScrollY = reader.readTagOrAttributeValueInt();
  				reader.exitTag("songGridScrollY");
  			}
@@ -232,7 +232,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  
  			else if (!strcmp(tagName, "xZoomArrangementView")) {
  				xZoom[NAVIGATION_ARRANGEMENT] = reader.readTagOrAttributeValueInt();
-@@ -1953,6 +2003,39 @@ unknownTag:
+@@ -1982,6 +2032,39 @@ unknownTag:
  				reader.exitTag("sessionMacros");
  			}
  
@@ -272,7 +272,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -1971,7 +2054,14 @@ unknownTag:
+@@ -2000,7 +2083,14 @@ unknownTag:
  				// Read in all the sections
  				reader.match('[');
  				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
@@ -288,7 +288,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  
  						uint8_t id = 255;
  						MIDICable* cable = nullptr;
-@@ -2014,7 +2104,7 @@ unknownTag:
+@@ -2049,7 +2139,7 @@ unknownTag:
  							reader.exitTag(tagName); // exit undefined tag.
  						}
  
@@ -297,8 +297,8 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
  							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
  							if (channel < IS_A_PC && note < 128) {
-@@ -2029,7 +2119,7 @@ unknownTag:
- 							}
+@@ -2065,7 +2155,7 @@ unknownTag:
+ 							sections[id].timeSignature = timeSignature;
  						}
  						reader.match('}');               // leave values object
 -						reader.exitTag("section", true); // leave box.
@@ -306,7 +306,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  					}
  					else {
  						reader.exitTag(tagName);
-@@ -2178,6 +2268,18 @@ loadOutput:
+@@ -2214,6 +2304,18 @@ loadOutput:
  		}
  	}
  
@@ -325,7 +325,7 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
  		// Basically, like all other "sync" type parameters, the file value and internal value are different for
  		// swingInterval. But unlike other ones, which get converted as we go, we do this one at the end once we
-@@ -4439,6 +4541,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
+@@ -4480,6 +4582,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
  
  // Returns 0 if they're all full
  int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {
@@ -335,10 +335,10 @@ index 4922d6591ae5b0aab24fffb8a99319f1165d24ff..8915eff7e199063c312226f13c0e83fa
  	memset(sectionRepresented, 0, kMaxNumSections);
  
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index a8b9ee1b8231141c62603324b8743d119118d8e1..ac1f27f0394777fd3db9e1b0d53c26c261d8bd74 100644
+index 8c891cf52935fb2f3cd749cd677094c7a7837244..5ccf22650c2c7acd1891ec065b8df112bd6e354c 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -83,6 +83,8 @@ const Colour defaultClipSectionColours[] = {RGB::fromHue(102), // bright light b
+@@ -85,6 +85,8 @@ const Colour defaultClipSectionColours[] = {RGB::fromHue(102), // bright light b
                                              pastel::yellow.forTail(),
                                              green.forTail(),
                                              magenta.forTail()};
