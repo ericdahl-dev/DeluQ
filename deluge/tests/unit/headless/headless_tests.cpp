@@ -722,7 +722,6 @@ namespace encoders = deluge::hid::encoders;
 struct QuietPush : surface::Push2Io {
 	void send(surface::MidiMessage /*message*/) override {}
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override {}
 };
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
 // right (clockwise), 127-64 left. Each message goes through the link, and the pump plays the turns it asks for.

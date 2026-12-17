@@ -23,8 +23,7 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The Push 2 as the surface link sees it: frames go through the display seam; MIDI and sysex go to its MIDI port, or
-// are dropped if there is none. Messages for the port wait in a queue, in order, and go out whole: a port that takes
+// The Push 2 as the surface link sees it: MIDI and sysex go to its MIDI port, or are dropped if there is none. Messages for the port wait in a queue, in order, and go out whole: a port that takes
 // part of one (its buffer filling) gets the rest at the next flush(), so the wire never carries part of a message
 // followed by another. The queue is bounded; a message that finds it full is dropped and counted. Never waits.
 class PushIo : public Push2Io {
@@ -33,16 +32,12 @@ public:
 	/// times over.
 	static constexpr size_t kMaxQueued = 1024;
 
-	PushIo(DisplayOut& displays, MidiPort* midi) : displays_(displays), midi_(midi) {}
+	explicit PushIo(MidiPort* midi) : midi_(midi) {}
 	void send(MidiMessage message) override {
 		uint8_t const bytes[3] = {message.status, message.data1, message.data2};
 		enqueue(bytes, false);
 	}
 	void sendSysex(std::span<uint8_t const> message) override { enqueue(message, true); }
-	void sendDisplayFrame(std::span<uint8_t const> frame) override {
-		frames++;
-		displays_.show(frame, nowSeconds());
-	}
 	/// While held (the start's commands not answered yet), what the link sends is not sent, only counted: kept, it could
 	/// fill the queue and crowd out the link's own start, which shows the Push 2 what the firmware shows anyway.
 	void hold(bool held) {
@@ -69,7 +64,6 @@ public:
 	size_t queued() const { return commands_.size() + queue_.size(); }
 
 	uint64_t dropped = 0;        ///< No port: every message
-	uint64_t frames = 0;
 	uint64_t messagesOut = 0;
 	uint64_t sysexOut = 0;
 	uint64_t queueFullDrops = 0; ///< Messages that found the queue full
@@ -116,7 +110,6 @@ private:
 		flush();
 	}
 
-	DisplayOut& displays_;
 	MidiPort* midi_;
 	std::deque<Queued> commands_;
 	size_t commandSent_ = 0;
@@ -265,7 +258,7 @@ void Runner::run(Options options) {
 			displays.add(*publisher);
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}
-		PushIo io(displays, midi.get());
+		PushIo io(midi.get());
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
 		LinkFromPush fromPush(link, options.logPush2Midi);
@@ -350,7 +343,10 @@ void Runner::run(Options options) {
 					            link.paletteEntriesAlreadyDeluge());
 				}
 			}
-			link.pump();
+			if (link.pump()) {
+				stats_.firmwareFrames++;
+				displays.show(displayFrame(link.mirror().oled), nowSeconds());
+			}
 			displays.tick(nowSeconds());
 			std::this_thread::sleep_for(kPumpEvery);
 		}
@@ -378,7 +374,6 @@ void Runner::run(Options options) {
 			stats_.midiOut = io.messagesOut;
 			stats_.sysexOut = io.sysexOut;
 		}
-		stats_.firmwareFrames = io.frames;
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
 		if (writer) {
