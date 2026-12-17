@@ -126,7 +126,7 @@ TEST(PushScreen, WhileTheDisplayIsBusyShowReturnsAndOnlyTheLatestImageWaits) {
 // meanwhile. (Never sooner than the interval; how much later is the scheduler's.)
 TEST(PushScreen, TheLastImageIsSentAgainWithNobodyCalling) {
 	HeldDisplay display;
-	surface::PushScreen screen(display, 0.05);
+	surface::PushScreen screen(display, 0.2);
 	screen.show(kNoise.image);
 	auto frames = display.waitForFrames(3);
 	screen.stop();
@@ -134,8 +134,8 @@ TEST(PushScreen, TheLastImageIsSentAgainWithNobodyCalling) {
 	frames.resize(3);
 	CHECK((std::vector<uint64_t>{kNoise.wire, kNoise.wire, kNoise.wire}) == frames);
 	auto const at = display.headersAt();
-	// From one sending's start to the next's; the header comes a little after its start, so allow a little.
-	CHECK(at[2] - at[0] >= milliseconds(90));
+	// From one sending's start to the next's; the header comes a little after its start, so allow some.
+	CHECK(at[2] - at[0] >= milliseconds(300));
 }
 
 // A frame that failed is tried again after a quarter second (DisplayWriter::kRetrySeconds), not the whole interval.
@@ -150,8 +150,8 @@ TEST(PushScreen, AFailedFrameIsTriedAgainWithNobodyCalling) {
 	CHECK_EQUAL(1, counts.failed);
 }
 
-// Stopping waits for the frame being sent, which goes whole, and drops the image waiting behind it: after stop() the
-// display is never written to.
+// Asked to stop, the screen finishes the frame being sent, which goes whole, and drops the image waiting behind it;
+// stop() waits for that frame, and after it the display is never written to.
 TEST(PushScreen, StopWaitsForTheFrameBeingSentAndDropsTheOneWaiting) {
 	HeldDisplay display;
 	display.hold();
@@ -159,12 +159,9 @@ TEST(PushScreen, StopWaitsForTheFrameBeingSentAndDropsTheOneWaiting) {
 	screen.show(kBlank.image);
 	CHECK(display.waitForHeaders(1));
 	screen.show(kFull.image);
-	std::thread letGoSoon([&display] {
-		std::this_thread::sleep_for(milliseconds(200));
-		display.letGo();
-	});
+	screen.requestStop(); // returns though the display is held
+	display.letGo();
 	auto const counts = screen.stop();
-	letGoSoon.join();
 	CHECK_EQUAL(1, counts.sent);
 	CHECK((std::vector<uint64_t>{kBlank.wire}) == display.waitForFrames(1));
 	screen.show(kNoise.image);

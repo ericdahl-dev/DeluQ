@@ -355,6 +355,9 @@ void Runner::run(Options options) {
 			}
 			std::this_thread::sleep_for(kPumpEvery);
 		}
+		if (screen) {
+			screen->requestStop(); // no repeats while the MIDI below goes out, nor after Live mode; waited for after it
+		}
 		if (midi) {
 			io.hold(false); // a start cut short: the stop's messages go out all the same
 			link.stop();    // the palette put back, then the Push 2 blanked

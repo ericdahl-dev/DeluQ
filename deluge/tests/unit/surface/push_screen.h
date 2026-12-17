@@ -27,13 +27,16 @@ public:
 	/// as it needs.
 	void show(OledImage oledImage);
 
+	/// Asks the thread to stop and returns, never waiting for the display: the frame it is sending, if any, still goes
+	/// whole, and nothing after it (no repeat, no image still waiting, none shown later).
+	void requestStop();
+
 	struct Counts {
 		uint64_t sent;     ///< Frames sent whole, repeats included
 		uint64_t failed;   ///< Frames whose sending failed part way
 		uint64_t replaced; ///< Images replaced by a newer one before their sending began
 	};
-	/// Stops the thread and waits for it (for the frame it is sending, if any), and says what it did. An image still
-	/// waiting is dropped, as is any shown after this.
+	/// As requestStop(), then waits for the thread (for the frame it is sending, if any) and says what it did.
 	Counts stop();
 
 private:

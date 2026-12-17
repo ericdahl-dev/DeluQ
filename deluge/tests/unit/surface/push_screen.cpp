@@ -39,13 +39,17 @@ void PushScreen::show(OledImage oledImage) {
 	wake_.notify_one();
 }
 
+void PushScreen::requestStop() {
+	{
+		std::lock_guard lock(mutex_);
+		stopping_ = true;
+	}
+	wake_.notify_one();
+}
+
 PushScreen::Counts PushScreen::stop() {
+	requestStop();
 	if (thread_.joinable()) {
-		{
-			std::lock_guard lock(mutex_);
-			stopping_ = true;
-		}
-		wake_.notify_one();
 		thread_.join();
 	}
 	auto const [sent, failed] = writer_.counts();

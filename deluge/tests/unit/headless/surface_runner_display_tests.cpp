@@ -9,6 +9,8 @@ extern "C" {
 #include "display_pin.h"
 #include "hdmi_shm.h"
 #include "surface_runner.h"
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -18,6 +20,32 @@ struct BorrowedSink : surface::DisplaySink {
 	explicit BorrowedSink(surface::DisplaySink& s) : sink(s) {}
 	bool write(std::span<uint8_t const> transfer) override { return sink.write(transfer); }
 	surface::DisplaySink& sink;
+};
+
+/// A display that counts the frames begun (their headers).
+struct CountingSink : surface::DisplaySink {
+	bool write(std::span<uint8_t const> transfer) override {
+		begun += transfer.size() == surface::kDisplayFrameHeader.size() ? 1 : 0;
+		return true;
+	}
+	std::atomic<int> begun{0};
+};
+
+/// The Push 2's MIDI port with a driver that never finishes sending, so the runner's stop waits out its whole deadline;
+/// it notes how many frames the display had begun when the Live mode command came (Push 2 doc, MIDI Mode: mode 0).
+struct StuckPort : surface::MidiPort {
+	explicit StuckPort(CountingSink const& d) : display(d) {}
+	size_t read(std::span<uint8_t> /*into*/) override { return 0; }
+	size_t write(std::span<uint8_t const> bytes) override {
+		constexpr uint8_t kLive[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+		if (std::ranges::equal(bytes, kLive)) {
+			begunAtLiveMode = display.begun.load();
+		}
+		return bytes.size();
+	}
+	bool outputEmpty() override { return false; }
+	CountingSink const& display;
+	static inline std::atomic<int> begunAtLiveMode{-1}; ///< Static: the runner destroys the port before the test looks
 };
 } // namespace
 
@@ -58,4 +86,25 @@ TEST(SurfaceRunnerDisplay, EachOledImageQueuedReachesThePush2AndTheMirrorAsPinne
 		}
 		CHECK_TEXT(display_pin::hash(pixels) == pin.pixels, pin.name);
 	}
+}
+
+// Once the runner is stopping, the display gets no more repeats: at most the frame already begun when the Live mode
+// command goes, however long the MIDI port takes to finish (here the stop's whole 0.7 s deadline, at 100 repeats a
+// second). The Push 2 is Ableton's again by then.
+TEST(SurfaceRunnerDisplay, TheDisplayGetsNoRepeatsOnceTheRunnerIsStopping) {
+	CountingSink display;
+	StuckPort::begunAtLiveMode = -1;
+	surface::Runner runner;
+	runner.start({.repeatSeconds = 0.01,
+	              .openPush2Display = [&display] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(display)); },
+	              .push2Midi = true,
+	              .openPush2Midi = [&display] { return std::unique_ptr<surface::MidiPort>(new StuckPort(display)); }});
+	enqueueOLEDFrame(display_pin::pins()[0].image.data());
+	for (int i = 0; i < 2000 && display.begun < 3; i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	CHECK(display.begun >= 3);
+	runner.stop();
+	CHECK(StuckPort::begunAtLiveMode >= 0);
+	CHECK(display.begun - StuckPort::begunAtLiveMode <= 1);
 }
