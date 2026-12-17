@@ -23,6 +23,7 @@ std::vector<Allocation> allocations;
 size_t attempts = 0;
 size_t frees = 0;
 size_t fail_at = std::numeric_limits<size_t>::max();
+size_t fail_until = 0; // One past the last attempt to fail.
 uintptr_t addressValue(void const* address) {
 	// Comparing integer addresses avoids ordering unrelated allocation pointers.
 	// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -37,9 +38,14 @@ namespace parameter_test {
 void resetAllocator() {
 	attempts = frees = 0;
 	fail_at = std::numeric_limits<size_t>::max();
+	fail_until = 0;
 }
 void failAllocationAfter(size_t successful_attempts) {
+	failAllocationsAfter(successful_attempts, 1);
+}
+void failAllocationsAfter(size_t successful_attempts, size_t failures) {
 	fail_at = attempts + successful_attempts;
+	fail_until = fail_at + failures;
 }
 size_t allocationAttempts() {
 	return attempts;
@@ -69,7 +75,8 @@ GeneralMemoryAllocator::GeneralMemoryAllocator() : lock(false) {
 // NOLINTBEGIN(readability-convert-member-functions-to-static)
 void* GeneralMemoryAllocator::alloc(uint32_t requiredSize, bool /*mayUseOnChipRam*/, bool /*makeStealable*/,
                                     void* /*thingNotToStealFrom*/) {
-	if (attempts++ == fail_at) {
+	size_t attempt = attempts++;
+	if (attempt >= fail_at && attempt < fail_until) {
 		return nullptr;
 	}
 	try {
@@ -115,8 +122,10 @@ uint32_t GeneralMemoryAllocator::shortenLeft(void* /*address*/, uint32_t /*amoun
                                              uint32_t /*numBytesToMoveRightIfSuccessful*/) {
 	return 0;
 }
-uint32_t GeneralMemoryAllocator::shortenRight(void* /*address*/, uint32_t /*newSize*/) {
-	return 0;
+// Declines too, and so returns the block's size unchanged, as MemoryRegion::shortenRight() does when it can't shorten:
+// it returns the new size, never 0 (ResizeableArray::shrinkAllocationToFit() takes it as the array's capacity).
+uint32_t GeneralMemoryAllocator::shortenRight(void* address, uint32_t /*newSize*/) {
+	return getAllocatedSize(address);
 }
 // NOLINTEND(readability-convert-member-functions-to-static)
 extern "C" void delugeDealloc(void* address) {
@@ -126,6 +135,10 @@ extern "C" void delugeDealloc(void* address) {
 // The firmware's String takes its memory from here, and checks a string it copies is in it.
 void* GeneralMemoryAllocator::allocExternal(uint32_t size) {
 	return alloc(size, false, false, nullptr);
+}
+// And frees what it gave, e.g. the deluge::vector a selection's getOptions() returns.
+void GeneralMemoryAllocator::deallocExternal(void* address) {
+	dealloc(address);
 }
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 int32_t GeneralMemoryAllocator::getRegion(void* /*address*/) {
