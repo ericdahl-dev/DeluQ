@@ -4,15 +4,25 @@
 // while the booted song is set aside, as RenderSpike renders them.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "hdmi_dashboard.h"
 #include "instruments.h"
 #include "output_meters.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/source.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <span>
+
+// audio_engine.cpp's own, which its header doesn't declare.
+namespace AudioEngine {
+void renderAudio(size_t numSamples);
+extern std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> renderingMemory;
+} // namespace AudioEngine
 
 namespace {
 /// The booted song, set aside while a test's own instruments render, and put back after.
@@ -177,4 +187,36 @@ TEST(OutputMetersInTheSong, TheMetersCostPerOutputAndRender) {
 	printf("meters: %.2f us per output and render of 128 frames (render %.1f us plain, %.1f us metered, %d outputs)\n",
 	       perOutput, plain / kRenders * 1e6, metered / kRenders * 1e6, (int)output_meters::meters().outputs());
 	CHECK(perOutput < 20);
+}
+
+// The kiosk's meters put 0 dB where an output on its own, with the song's volume at its default, reaches full scale at
+// the codec (surface::hdmi::kMixFullScale). Measured through the engine's own render (AudioEngine::renderAudio(): the
+// song's volume, its compressor at rest), then its output stage (AudioEngine's doSomeOutputting()): times ONE_Q31 over
+// 2^32, then up AUDIO_OUTPUT_GAIN_DOUBLINGS (8), so 2^24 in its rendering buffer is full scale.
+TEST(OutputMetersInTheSong, MixFullScaleIsWhereTheCodecClips) {
+	Rendering song;
+	currentSong->paramManager.getUnpatchedParamSet()
+	    ->params[deluge::modulation::params::UNPATCHED_VOLUME]
+	    .setCurrentValueBasicForSetup(0);
+	int32_t const synth = Rendering::indexOf(song.world.synth);
+	song.play(60);
+	int32_t output = 0;
+	for (int block = 0; block < 400; block++) { // over a second: the compressor's volume eases in
+		if (block == 300) {
+			output_meters::meters().take(synth);
+			output = 0;
+		}
+		AudioEngine::renderAudio(128);
+		for (int i = 0; i < 128; i++) {
+			output = std::max(output, std::abs(AudioEngine::renderingMemory[i].l));
+		}
+	}
+	int32_t const mix = output_meters::meters().take(synth).peak;
+	CHECK(mix > 0);
+	CHECK(output > 0);
+	double const fullScale = double(mix) * (1 << 24) / output;
+	double const offDb = 20 * std::log10(fullScale / surface::hdmi::kMixFullScale);
+	printf("\nthe mix at full scale: %.0f (2^%.2f), %.2f dB from kMixFullScale, at %.1f dBFS\n", fullScale,
+	       std::log2(fullScale), offDb, 20 * std::log10(output / double(1 << 24)));
+	DOUBLES_EQUAL(0, offDb, 1);
 }

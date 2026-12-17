@@ -176,9 +176,9 @@ TEST(HdmiText, CharactersAdvanceACellAtATimeAtTheScale) {
 	CHECK(expected == lit(image));
 }
 
-// Every character the status line uses has a glyph: none of them comes out a blank cell. Lower case has none.
-TEST(HdmiText, EveryStatusLineCharacterHasAGlyph) {
-	for (char const c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.%-:/")) {
+// Every character the status line uses, and the others names on the dashboard have, has a glyph: none of them comes out a blank cell. Lower case has none.
+TEST(HdmiText, EveryCharacterTheKioskUsesHasAGlyph) {
+	for (char const c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.%-:/_+#&',!()")) {
 		std::vector<uint32_t> image(40 * 20, 0);
 		hdmi::drawText(std::string_view(&c, 1), 1, 0xFFFFFF, image, 40, 0, 0);
 		CHECK_TEXT(!lit(image).empty(), std::string(1, c).c_str());
@@ -199,4 +199,32 @@ TEST(HdmiCpu, TheBoardsBusyAndTotalTicksComeFromProcStatsFirstLine) {
 	CHECK_EQUAL(20, times->busy);
 	CHECK_EQUAL(65, times->total);
 	CHECK_FALSE(hdmi::boardCpuTimes("intr 1 2 3\n").has_value());
+}
+
+// The whole screen's picture: the border just outside the frame, the frame scaled where the layout puts it. On a screen
+// too small for the frame, its middle shows.
+TEST_GROUP(HdmiScreen){};
+
+TEST(HdmiScreen, AFrameGoesWhereTheLayoutPutsIt) {
+	std::vector<uint16_t> pixels(960 * 160);
+	pixels[0] = 0xFFFF;             // the top-left corner
+	pixels[80 * 960 + 480] = 0xFFFF; // the middle
+	std::vector<uint32_t> scaled;
+
+	hdmi::Layout const board = hdmi::layoutFor(1920, 1080);
+	std::vector<uint32_t> screen(1920 * 1080);
+	hdmi::drawBorder(board, screen, 1920);
+	hdmi::drawFrame(pixels, board, scaled, screen, 1920);
+	int const top = board.frame.y;
+	CHECK_EQUAL(0x303030, screen[size_t(top - 1) * 1920]);
+	CHECK_EQUAL(0xFFFFFF, screen[size_t(top) * 1920]);
+	CHECK_EQUAL(0xFFFFFF, screen[size_t(top + 1) * 1920 + 1]);
+	CHECK_EQUAL(0, screen[size_t(top + 2) * 1920 + 2]);
+	CHECK_EQUAL(0x303030, screen[size_t(top + 320) * 1920]);
+
+	hdmi::Layout const small = hdmi::layoutFor(640, 480);
+	std::vector<uint32_t> smallScreen(640 * 480);
+	hdmi::drawFrame(pixels, small, scaled, smallScreen, 640);
+	CHECK_EQUAL(0, smallScreen[size_t(small.frame.y) * 640]); // the corner is off the screen
+	CHECK_EQUAL(0xFFFFFF, smallScreen[size_t(small.frame.y + 80) * 640 + 320]);
 }

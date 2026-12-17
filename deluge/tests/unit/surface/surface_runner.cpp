@@ -261,7 +261,7 @@ void Runner::run(Options options) {
 		uint32_t kioskDrawsBefore = 0;
 		if (mirror) {
 			auto levels = options.levels ? options.levels : [] { return hdmi::EngineLevels{}; };
-			publisher.emplace(mirror->shared(), std::move(levels));
+			publisher.emplace(mirror->shared(), std::move(levels), options.dashboard);
 			displays.add(*publisher);
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}

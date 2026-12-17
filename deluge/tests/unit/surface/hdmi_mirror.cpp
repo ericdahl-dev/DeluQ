@@ -57,6 +57,16 @@ constexpr Glyph kFont[] = {
     {'-', {0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000}},
     {':', {0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000}},
     {'/', {0b00000, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b00000}},
+    // What names on the dashboard have besides.
+    {'_', {0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111}},
+    {'+', {0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000}},
+    {'#', {0b01010, 0b01010, 0b11111, 0b01010, 0b11111, 0b01010, 0b01010}},
+    {'&', {0b01100, 0b10010, 0b10100, 0b01000, 0b10101, 0b10010, 0b01101}},
+    {'\'', {0b01100, 0b00100, 0b01000, 0b00000, 0b00000, 0b00000, 0b00000}},
+    {',', {0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b00100, 0b01000}},
+    {'!', {0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00000, 0b00100}},
+    {'(', {0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010}},
+    {')', {0b01000, 0b00100, 0b00010, 0b00010, 0b00010, 0b00100, 0b01000}},
 };
 
 Glyph const* glyphFor(char c) {
@@ -123,6 +133,32 @@ void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t>
 		for (int dy = 1; dy < scale; dy++) {
 			std::copy_n(row, kFrameWidth * scale, row + size_t(dy) * stride);
 		}
+	}
+}
+
+void drawBorder(Layout const& layout, std::span<uint32_t> screen, int stride) {
+	constexpr uint32_t kBorderColor = 0x303030;
+	Rect const& frame = layout.frame;
+	int const rows = int(screen.size()) / stride;
+	int const left = std::max(0, frame.x - 2);
+	int const right = std::min(stride, frame.x + frame.width + 2);
+	int const bottom = std::min(rows, frame.y + frame.height + 2);
+	for (int y = std::max(0, frame.y - 2); y < bottom; y++) {
+		std::fill_n(&screen[size_t(y) * stride + left], right - left, kBorderColor);
+	}
+	for (int y = frame.y; y < frame.y + frame.height; y++) {
+		std::fill_n(&screen[size_t(y) * stride + frame.x], frame.width, 0u);
+	}
+}
+
+void drawFrame(std::span<uint16_t const> pixels, Layout const& layout, std::vector<uint32_t>& scaled,
+               std::span<uint32_t> screen, int stride) {
+	int const width = kFrameWidth * layout.scale;
+	scaled.resize(size_t(width) * kFrameHeight * layout.scale);
+	scaleFrame(pixels, layout.scale, scaled, width);
+	for (int row = 0; row < layout.frame.height; row++) {
+		std::copy_n(&scaled[size_t(layout.frameTop + row) * width + layout.frameLeft], layout.frame.width,
+		            &screen[size_t(layout.frame.y + row) * stride + layout.frame.x]);
 	}
 }
 

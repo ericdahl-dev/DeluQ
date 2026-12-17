@@ -45,6 +45,15 @@ Layout layoutFor(int screenWidth, int screenHeight);
 /// the pixels aren't 960x160 or out is too small.
 void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t> out, int stride);
 
+/// Draws the mirror's border into the whole screen's picture: dim, 2 pixels, just outside the frame, so the mirror's
+/// edges show while the Push 2's display is black.
+void drawBorder(Layout const& layout, std::span<uint32_t> screen, int stride);
+
+/// Draws a frame's pixels into the whole screen's picture where the layout puts them, scaled: all of it, or the part that
+/// fits a small screen. scaled is the caller's scratch space, kept between frames.
+void drawFrame(std::span<uint16_t const> pixels, Layout const& layout, std::vector<uint32_t>& scaled,
+               std::span<uint32_t> screen, int stride);
+
 /// What the status line says.
 struct Readings {
 	bool engineRunning;     ///< Whether an engine is publishing frames (its heartbeat is fresh)
@@ -58,7 +67,7 @@ struct Readings {
 /// The status line: upper case (the font has no lower case), at most kStatusColumns characters.
 std::string statusLine(Readings const& readings);
 
-/// Draws text in the built-in 5x7 font (upper case, digits, space and . % - : /; anything else is a blank cell) at
+/// Draws text in the built-in 5x7 font (upper case, digits, space and . % - : / _ + # & ' , ! ( ); anything else is a blank cell) at
 /// this scale, in this XRGB color, into out (stride pixels a row): character i's 6x8 cell has its top-left at
 /// (x + i * 6 * scale, y). Only lit font pixels are drawn; what falls outside out is skipped.
 void drawText(std::string_view text, int scale, uint32_t color, std::span<uint32_t> out, int stride, int x, int y);

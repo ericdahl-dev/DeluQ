@@ -12,6 +12,7 @@
 // engines from running at once.
 #pragma once
 #include "display_out.h"
+#include "engine_status.h"
 #include "hdmi_mirror.h"
 #include <atomic>
 #include <cstdint>
@@ -21,9 +22,20 @@
 
 namespace surface::hdmi {
 
-/// The shared memory's layout. Both sides are the same armhf build, so the layout is the same on both.
+/// What the dashboard shows of the engine beyond EngineLevels: its state (engine_status.h) and each track's level.
+struct DashboardData {
+	engine_status::Status status;
+	/// Each of status.tracks' loudest sample since the last publish, as a magnitude of what it adds to the song's mix
+	/// (output_meters.h; kMixFullScale in hdmi_dashboard.h is 0 dB).
+	int32_t peaks[engine_status::kMaxTracks];
+};
+
+/// The shared memory's layout, version 2. Both sides are the same armhf build, so the layout is the same on both. Raise
+/// kVersion with any change to it: the version is in the magic and in the file's name (hdmi_shm.h), so a kiosk and an
+/// engine of different versions never map each other's memory, and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kMagic = 0x44514D31; ///< "DQM1"
+	static constexpr uint32_t kVersion = 2;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM2"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
@@ -32,6 +44,8 @@ struct SharedMirror {
 	uint64_t underruns;              ///< The sound card's underruns
 	int32_t outputPeak;              ///< The loudest sample since the last publish, as a magnitude
 	double audioLoad;                ///< The audio routine's share of real time since the last publish, percent
+	uint64_t dashboards;             ///< Times the dashboard's data was published; 0: this engine publishes none
+	DashboardData dashboard;
 	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last frame (framePixels())
 	// The kiosk's own, written only by it, read by the engine's run for its report.
 	std::atomic<uint32_t> kioskDraws;            ///< Times the kiosk drew a new picture
@@ -46,18 +60,26 @@ struct EngineLevels {
 	double audioSeconds; ///< Time spent in the audio routine so far, seconds (only ever grows)
 };
 
-/// The display seam's HDMI adapter: puts each frame's pixels, and every kPublishSeconds the engine's levels and a
-/// heartbeat, in the shared memory. Never waits: the kiosk reads whenever it likes.
+/// The display seam's HDMI adapter: puts each frame's pixels, every kPublishSeconds the engine's levels and a heartbeat,
+/// and every kDashboardSeconds the dashboard's data (if it is given any) in the shared memory. Never waits: the kiosk reads whenever it likes.
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
-	MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels);
+	static constexpr double kDashboardSeconds = 0.1; ///< Often enough for the meters to look alive
+	/// Fills in the dashboard's data, on the publisher's thread; what it leaves alone stays as it last was.
+	using DashboardSource = std::function<void(DashboardData&)>;
+	MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels, DashboardSource dashboard = {});
 	void show(std::span<uint8_t const> frame, double now) override;
 	void tick(double now) override;
 
 private:
 	SharedMirror& shared_;
+	void publishDashboard(double now);
+
 	std::function<EngineLevels()> levels_;
+	DashboardSource dashboardSource_;
+	DashboardData dashboard_{};
+	double dashboardAt_ = -1e9;
 	bool published_ = false;
 	double publishedAt_ = 0;
 	double audioSecondsAt_ = 0; ///< levels_().audioSeconds at the last publish
@@ -70,6 +92,8 @@ struct MirrorSnapshot {
 	uint64_t underruns = 0;
 	int32_t outputPeak = 0;
 	double audioLoad = 0;
+	uint64_t dashboards = 0; ///< Times the dashboard's data was published
+	DashboardData dashboard{};
 	std::vector<uint16_t> pixels; ///< 960x160, or empty before the first frame read with Pixels::copy
 };
 

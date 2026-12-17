@@ -1,6 +1,6 @@
 #!/bin/sh
 # The HDMI kiosk on the UNO Q (Dex ticket fz63lskj, ADR 0007): the Push 2 display's frames scaled up on the board's
-# HDMI output, with a status line, in a fullscreen X11 window under the board's lightdm, Xorg and Xfce desktop.
+# HDMI output, with a dashboard, in a fullscreen X11 window under the board's lightdm, Xorg and Xfce desktop.
 #   ./hdmi-kiosk.sh install  cross-builds HdmiKiosk in the devvm (deluge-cross, build-cross-main, as headless-run.sh),
 #                            copies it and hdmi-kiosk-board.sh to the board's ~/deluq-kiosk, and runs
 #                            hdmi-kiosk-board.sh install there: autologin, blanking off, the kiosk started with the
@@ -18,7 +18,7 @@
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-2) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
