@@ -722,7 +722,6 @@ namespace encoders = deluge::hid::encoders;
 struct QuietPush : surface::Push2Io {
 	void send(surface::MidiMessage /*message*/) override {}
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override {}
 };
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
 // right (clockwise), 127-64 left. Each message goes through the link, and the pump plays the turns it asks for.
@@ -1051,7 +1050,7 @@ public:
 };
 } // namespace
 
-// Ticket l1efivvt: the Push 2's display writer on a thread of its own, so the surface runner's pump (presses, releases
+// Ticket l1efivvt: the Push screen on a thread of its own, so the surface runner's pump (presses, releases
 // and turns to the firmware, and what the firmware sends back over the PIC link) never waits on a display frame's USB
 // transfers. With a display that takes 200 ms a frame, sent again as often as it can be (a forced 60 fps), no two
 // pumps are more than 50 ms apart; with the writer on the pump's thread, they would be a frame's time apart. No Push 2

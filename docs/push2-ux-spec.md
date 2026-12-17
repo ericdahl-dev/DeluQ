@@ -202,8 +202,7 @@ slice (view, transport, tracks, parameters, set parameter, pad velocity) is M pl
 | Dex | Module | Owns |
 |---|---|---|
 | p2ds0jle | Front panel module, plus a mirror | Every input into the engine, in one ordered queue: PIC bytes, encoders' pins, and the command path. The mirror is its record of what the firmware sent back (pad colors, LEDs, OLED frames). It also fixes dropped Push encoder turns in `Link::route()` (`deluge/tests/unit/surface/surface_link.h:50`), which matters once 8 encoders carry parameters. The boot guard (section 2.8) lives here. |
-| 3m7kc3yg | Push screen module, on its own thread | Draws the 960x160 frame from the layout module's page and the snapshot, and hands it to the display writer. Draws the OLED dock when the layout asks for it. |
-| l1efivvt | Push display writer thread | Sends finished frames to the Push over USB; unchanged by this spec. |
+| 3m7kc3yg | Push screen module, on its own thread | Draws the 960x160 frame from the layout module's page and the snapshot, and sends it to the Push over USB, repeats included (`push_screen.h`). Draws the OLED dock when the layout asks for it. |
 | ue7ubxax | Push layout module | Per-view pages: soft-key labels and actions, encoder pages and banks, pad layouts, the palette and LED schemes. Pure host data and logic over the snapshot and the mirror. |
 | j0qwaow4 | Engine-state snapshot | The read side of the surface API, shared by the Push screen and HDMI. |
 
@@ -1190,7 +1189,7 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 | Boot guard | host, S | p2ds0jle; a flag in `host_main.cpp` | `RESET_SETTINGS` read loop, `host_main.cpp:97-131` | p2ds0jle, quut810b |
 | Stage 1 view inference with an uncertain mark | host, S | ue7ubxax | LEDs (section 3) | ue7ubxax |
 | Macros (section 2.7) | host, S each | p2ds0jle | PIC bytes, encoder pins | quut810b |
-| Display layout, header, touch overlay, popup banner, mini-map, OLED dock | host, M | 3m7kc3yg (drawing, own thread), ue7ubxax (what to draw); frames go to the display writer thread | OLED frames, snapshot | 3m7kc3yg, l1efivvt (the Push display writer thread) |
+| Display layout, header, touch overlay, popup banner, mini-map, OLED dock | host, M | 3m7kc3yg (drawing, own thread), ue7ubxax (what to draw) | OLED frames, snapshot | 3m7kc3yg |
 | Soft-key pages and labels, palette, LED schemes | host, M | ue7ubxax | snapshot view part | ue7ubxax |
 | Surface API task (scheduler registration, card routine deferral) | host, S | p2ds0jle, j0qwaow4 | `addRepeatingTask()` with `RESOURCE_SD_ROUTINE`; `sdRoutineLock` | p2ds0jle, j0qwaow4 |
 | Snapshot: view, transport, engine load, tracks | host, M | j0qwaow4 | `getRootUI()`, `getCurrentUI()`, `getCurrentOutputType()`, `PlaybackHandler`, `Song` outputs | j0qwaow4 |

@@ -27,6 +27,9 @@ and recent peak, the engine's PID and a heartbeat into `/dev/shm/deluq-hdmi-mirr
 that never waits, readers that retry. The kiosk (`HdmiKiosk`, `hdmi_kiosk.cpp`) is a process of its own started by the
 desktop session; it maps the file read-mostly, computes the CPU figures from `/proc`, and says "ENGINE NOT RUNNING"
 when the heartbeat is over 2 s old or there is no file.
+Amended 2026-12-17 (3m7kc3yg): the Push 2's display is no longer an adapter here. The Push screen (`push_screen.h`)
+draws and sends its own frames on its own thread; the mirror's publisher gets the same frame bytes as before, on the
+surface runner's thread.
 
 **The engine publishes only when asked** (`HEADLESS_HDMI_MIRROR=1`), as the Push 2's display is (`HEADLESS_PUSH2_DISPLAY=1`).
 Amended 2026-12-13 (Eric, ADR 0008): the headless session publishes by default; `HEADLESS_HDMI_MIRROR=0` turns it off.
