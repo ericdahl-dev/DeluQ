@@ -86,5 +86,11 @@ what it was so remove can put it back. Every file it writes carries a marker; re
   the kiosk. They cost a copy of the mix and a pass over it per track and render: about 1 us a track on the devvm, not
   yet measured on the board. Their peaks start again when read, so they have one reader; the Push 2's Mix view will have
   to share it.
+- **Ranked to be read across a room.** The play position is the largest figure. Red fills a tile only for what just went
+  wrong, an underrun (held 30 s) or a clipped output (10 s), so an old underrun count doesn't hide a new one. A count
+  lower than the last is another run of the engine; the kiosk's first count is taken as old.
+- **A missing engine is not a fault for 20 s.** The service restarts it every 300 s, and at boot the kiosk may be up
+  first: ENGINE STARTING, then ENGINE NOT RUNNING in red. The mirror is cleared meanwhile, so a dead engine's last
+  picture doesn't look alive.
 - **Redraws stay small.** Only the text that changed and the part of each meter that moved are sent, ten times a second
   at most for the meters. Their cost to the engine on the board is not yet measured either.
