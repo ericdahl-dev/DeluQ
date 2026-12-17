@@ -3,12 +3,18 @@
 #include "CppUTest/TestFailure.h"
 #include "CppUTest/TestPlugin.h"
 #include "CppUTest/TestResult.h"
+#include "CppUTest/TestHarness.h"
+#include "host_failure.h"
 #include "mocks/memory.h"
 #include "processing/engines/audio_engine.h"
 #include <cstdio>
 #include <cstdlib>
 
 namespace firmware_host {
+// In a test runner (each includes this file in the file its main() is in), a failure the host layer finds
+// (host_failure.h) fails the test that runs, as it did when the host layer called FAIL itself.
+inline const bool hostFailuresFailTheTest = (failureHook = [](char const* message) { FAIL(message); }, true);
+
 // A test destroys the song it makes, and with it the song's clips and instruments. Whatever the firmware has
 // allocated which a test began without is then a leak. Counted, not released: the firmware's global objects keep
 // allocations of their own. Each test starts with the allocator failing nothing (parameter_test::resetAllocator()).

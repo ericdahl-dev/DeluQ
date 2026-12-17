@@ -19,6 +19,7 @@ extern "C" {
 #include <ctime>
 #include <pthread.h>
 #include <sched.h>
+#include <string>
 #include <thread>
 
 namespace host_audio {
@@ -43,6 +44,7 @@ std::atomic<uint32_t> txFrame{0}; // the DMA's position in each ring, in frames
 std::atomic<uint32_t> rxFrame{0};
 
 std::atomic<bool> running{false};
+std::atomic<bool> cardLost{false}; // the card went away while playing (host_audio::lost())
 std::thread player;
 snd_pcm_t* pcm = nullptr;
 host_audio::Stats stats;
@@ -76,7 +78,12 @@ void play() {
 			continue;
 		}
 		if (n < 0) {
-			snd_pcm_recover(pcm, (int)n, 1);
+			// What ALSA can't recover from (the card unplugged: -ENODEV) ends the player: it would only spin here, a
+			// real-time thread on a card that is gone. The engine's session sees lost() and waits for the card.
+			if (snd_pcm_recover(pcm, (int)n, 1) < 0) {
+				cardLost.store(true, std::memory_order_relaxed);
+				break;
+			}
 			continue;
 		}
 		if (tap != nullptr) {
@@ -98,10 +105,29 @@ bool makeRealtime(int priority) {
 	return pthread_setschedparam(pthread_self(), SCHED_FIFO, &param) == 0;
 }
 
-bool start(char const* device) {
+namespace {
+// ALSA's own line on stderr for an error ("ALSA lib ... Cannot get card index for EVO4"), dropped: a caller that tries
+// again every few seconds (whyNot given) says it itself, once.
+void noAlsaLine(char const* /*file*/, int /*line*/, char const* /*function*/, int /*err*/, char const* /*format*/, ...) {
+}
+} // namespace
+
+bool start(char const* device, std::string* whyNot) {
+	if (whyNot != nullptr) {
+		snd_lib_error_set_handler(&noAlsaLine);
+	}
 	int err = snd_pcm_open(&pcm, device, SND_PCM_STREAM_PLAYBACK, 0);
+	if (whyNot != nullptr) {
+		snd_lib_error_set_handler(nullptr); // ALSA's own again
+	}
 	if (err < 0) {
-		std::fprintf(stderr, "host_audio: open %s: %s\n", device, snd_strerror(err));
+		if (whyNot != nullptr) {
+			*whyNot = snd_strerror(err);
+		}
+		else {
+			std::fprintf(stderr, "host_audio: open %s: %s\n", device, snd_strerror(err));
+		}
+		pcm = nullptr;
 		return false;
 	}
 	snd_pcm_hw_params_t* hw;
@@ -118,8 +144,15 @@ bool start(char const* device) {
 	snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer);
 	err = snd_pcm_hw_params(pcm, hw);
 	if (err < 0 || rate != (unsigned)kSampleRate || period != kPeriod) {
-		std::fprintf(stderr, "host_audio: %s won't take %d Hz in %lu-frame periods (%s)\n", device, kSampleRate,
-		             (unsigned long)kPeriod, err < 0 ? snd_strerror(err) : "got other values");
+		char const* const why = err < 0 ? snd_strerror(err) : "got other values";
+		if (whyNot != nullptr) {
+			*whyNot = std::string("won't take ") + std::to_string(kSampleRate) + " Hz in " + std::to_string(kPeriod)
+			          + "-frame periods: " + why;
+		}
+		else {
+			std::fprintf(stderr, "host_audio: %s won't take %d Hz in %lu-frame periods (%s)\n", device, kSampleRate,
+			             (unsigned long)kPeriod, why);
+		}
 		snd_pcm_close(pcm);
 		pcm = nullptr;
 		return false;
@@ -131,6 +164,7 @@ bool start(char const* device) {
 	}
 	stats = {};
 	meter.reset();
+	cardLost = false;
 	running = true;
 	player = std::thread(play);
 	return true;
@@ -141,7 +175,9 @@ void stop() {
 		return;
 	}
 	player.join();
-	snd_pcm_drain(pcm);
+	if (!cardLost.load(std::memory_order_relaxed)) {
+		snd_pcm_drain(pcm); // not on a card that is gone: there is nothing to wait for
+	}
 	snd_pcm_close(pcm);
 	pcm = nullptr;
 	if (tap != nullptr) {
@@ -150,12 +186,20 @@ void stop() {
 	}
 }
 
+bool lost() {
+	return cardLost.load(std::memory_order_relaxed);
+}
+
 Stats const& getStats() {
 	return stats;
 }
 
 Levels takeLevels() {
 	return meter.take();
+}
+
+uint64_t underruns() {
+	return meter.underruns();
 }
 } // namespace host_audio
 

@@ -2,8 +2,8 @@
 // an error, popup or console text the firmware shows, and how many notifications, for the test to read
 // (firmware_host.h), and fails the test on anything else shown. The headless profile's display is the firmware's own, which start-up makes
 // (host_main.cpp).
-#include "CppUTest/TestHarness.h"
 #include "firmware_host.h"
+#include "host_failure.h"
 #include "gui/l10n/l10n.h"
 #include "gui/l10n/language.h"
 #include "hid/display/display.h"
@@ -15,8 +15,7 @@
 // anything else shown fails the test.
 namespace {
 [[noreturn]] void unexpectedDisplay(char const* what) {
-	FAIL(what);
-	std::abort();
+	firmware_host::fail(what);
 }
 class TestDisplay final : public deluge::hid::Display {
 public:

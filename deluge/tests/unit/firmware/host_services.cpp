@@ -1,8 +1,7 @@
 // What every host profile gives the firmware of its own (the common host library): the C entry to the parameter tests'
 // allocator, the firmware's printf's output, what start-up sets before anything runs, and the failure a stand-in for
 // unbuilt firmware reports (unbuilt.h). The display the tests read is test_display.cpp's.
-#include "CppUTest/TestHarness.h"
-#include "leak_checks.h"
+#include "host_failure.h"
 #include "memory/general_memory_allocator.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "storage/flash_storage.h"
@@ -10,15 +9,29 @@
 #include "util/functions.h"
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
-// A firmware function which isn't built was called (unbuilt.h): the test reached code it doesn't cover.
-void unbuiltFirmware(std::source_location caller) {
-	SimpleString message("Unbuilt firmware function called: ");
-	message += caller.function_name();
-	std::fputs(message.asCharString(), stderr);
+namespace firmware_host {
+void startAsTheFirmwareDoes(); // leak_checks.h declares it for the runners
+
+FailureHook failureHook = nullptr;
+
+void fail(char const* message) {
+	std::fputs(message, stderr);
 	std::fputc('\n', stderr);
-	FAIL(message.asCharString());
+	std::fflush(stderr);
+	if (failureHook != nullptr) {
+		failureHook(message);
+	}
 	std::abort();
+}
+} // namespace firmware_host
+
+// A firmware function which isn't built was called (unbuilt.h): the test, or the program, reached code that isn't
+// there.
+void unbuiltFirmware(std::source_location caller) {
+	std::string const message = std::string("Unbuilt firmware function called: ") + caller.function_name();
+	firmware_host::fail(message.c_str());
 }
 
 // The firmware's allocator isn't built: the parameter tests' one stands in for it (../parameters/mocks/memory.cpp),
