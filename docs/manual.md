@@ -153,8 +153,42 @@ Two things change with the view:
 ### The Push display
 
 The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
-That's all it shows today: no Push-style pages, names over the encoders or meters yet. The same picture is mirrored on
-the HDMI screen.
+The same picture is mirrored on the HDMI screen. Press **Mix** for the Mix page instead.
+
+### The Mix page
+
+Press **Mix** (it lights) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
+Mix again, or any view button (Session, Clip, Note, Automate, Device, Browse, Setup), to go back to the OLED screen;
+the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge. The HDMI
+mirror shows whatever the Push shows, so the Mix page too.
+
+(Not yet tried on the real Push: legibility at arm's length, and what drawing it ten times a second costs the audio.)
+
+**Top line, left to right:**
+
+| Where | What it shows |
+|---|---|
+| Left | The song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
+| UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
+| OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |
+| Play icon, position | Play, record or stop, and bar.beat (STOP when stopped, COUNT during a count-in). |
+| BPM | The tempo; EXT when following an outside clock. |
+| Right | Which tracks the 8 columns show, such as 9-16/24, when there are more than 8. |
+
+**Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
+from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
+
+- **Top:** the track's grid number and kind (1 SYNTH, 2 KIT, 3 AUDIO, MIDI, CV), white for the track you're on.
+- **Meter:** what the track adds to the mix, -48 dB to +6 dB, 0 dB marked. The bar falls 20 dB a second; a line
+  holds the peak for 1.5 s, and the peak's number shows above it. Over 0 dB the number turns red with a + sign, for
+  3 s. MIDI and CV tracks have no meter.
+- **SOLO** and **MUTE** boxes: SOLO when the track is soloed. MUTE only in the arranger; in song view a track whose
+  clip is off is dimmed instead. When anything is soloed, the tracks that aren't are dimmed.
+- **Bottom:** the track's name, in its own color (9 characters at most, keeping a number at the end).
+
+**Popups:** a Deluge popup with text shows as a banner across the columns. A popup without text, or an open menu,
+shows the OLED screen itself in the middle of the page, over columns 4 and 5.
 
 ### The pads
 
@@ -292,7 +326,7 @@ These Push controls do nothing today:
 | Foot pedals | Do nothing yet. |
 | Mute, Solo, Stop Clip | Do nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
-| Select, Setup, User, Add Device, Add Track, Mix | Do nothing yet. |
+| Select, Setup, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
 The Deluge's 8 parameter buttons beside its gold knobs have no Push button yet, so the gold knobs (track encoders 1
@@ -333,7 +367,7 @@ a frozen picture never looks alive.
 
 **When tiles turn red:**
 
-- **UNDERRUNS fills red** for 30 s after the last underrun.
+- **UNDERRUNS fills red** for 30 s after the last underrun (the Mix page's own holds are shorter).
 - **OUTPUT fills red, showing CLIP,** for 10 s after the output reached full scale.
 - A red **number** under UNDERRUNS, on a plain tile, means underruns happened in this run, but more than 30 s ago.
 
@@ -431,7 +465,8 @@ Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). 
   dim when you can scroll (Dex 00a6diln).
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Push Mix page:** volumes, pans and meters for the tracks on the Push display (Dex hkilmnqg).
+- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display (the page
+  that shows meters and names is built: [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing held pads when the

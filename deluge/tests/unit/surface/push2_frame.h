@@ -27,12 +27,16 @@ public:
 	DisplayFrame();
 	/// The OLED image white on black, scaled up (mapping::kOledScale) and centered, in place of the last one.
 	void draw(OledImage oledImage);
+	/// A whole picture, 960x160 RGB565 (red in the top 5 bits) row by row, in place of the last one: the Mix page's
+	/// (push_mix_page.h). The display's own order has red in the bottom 5 bits; this swaps them.
+	void draw(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565);
 	std::span<uint8_t const, kDisplayFrameBytes> bytes() const {
 		return std::span<uint8_t const, kDisplayFrameBytes>(bytes_);
 	}
 
 private:
 	std::vector<uint8_t> bytes_; ///< Always kDisplayFrameBytes
+	bool picture_ = false;       ///< Whether a whole picture was drawn last: an OLED image then clears it first
 };
 
 /// The bytes of a new frame with this OLED image drawn on it.

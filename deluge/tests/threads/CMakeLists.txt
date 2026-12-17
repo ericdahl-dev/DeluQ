@@ -35,7 +35,8 @@ add_executable(ThreadTests
   # The surface adapter: the link, the runner on its thread and the Push screen on its own.
   ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/midi_in.cpp
   ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_frame.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/push_screen.cpp
-  ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp
+  ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp ${unit}/surface/font5x7.cpp
+  ${unit}/surface/readout.cpp ${unit}/surface/push_mix_page.cpp ${unit}/surface/engine_feed.cpp
   ${unit}/surface/hdmi_shm.cpp ${unit}/surface/push2_usb.cpp ${unit}/surface/surface_runner.cpp
   ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp
   # Note repeat, with its tests (one on two threads): the repeater between the surface and the firmware.

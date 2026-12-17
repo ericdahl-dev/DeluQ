@@ -22,14 +22,34 @@ private:
 };
 } // namespace
 
-MirrorPublisher::MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels, DashboardSource dashboard)
-    : shared_(shared), levels_(std::move(levels)), dashboardSource_(std::move(dashboard)) {
+void EngineReadings::add(EngineReadings const& later) {
+	if (!later.hasDashboard) {
+		underruns = later.underruns;
+		outputPeak = std::max(outputPeak, later.outputPeak);
+		audioSeconds += later.audioSeconds;
+		seconds += later.seconds;
+		return;
+	}
+	int32_t peaks[engine_status::kMaxTracks];
+	std::copy(std::begin(dashboard.peaks), std::end(dashboard.peaks), peaks);
+	dashboard = later.dashboard;
+	for (size_t i = 0; i < std::size(peaks); i++) {
+		dashboard.peaks[i] = std::max(peaks[i], later.dashboard.peaks[i]);
+	}
+	hasDashboard = later.hasDashboard;
+	underruns = later.underruns;
+	outputPeak = std::max(outputPeak, later.outputPeak);
+	audioSeconds += later.audioSeconds;
+	seconds += later.seconds;
+}
+
+MirrorPublisher::MirrorPublisher(SharedMirror& shared) : shared_(shared) {
 	Writing writing(shared_);
 	shared_.magic = SharedMirror::kMagic;
 	shared_.dashboards = 0; // an engine before this one may have published one, and this one might not
 }
 
-void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
+void MirrorPublisher::show(std::span<uint8_t const> frame, double /*now*/) {
 	auto const pixels = framePixels(frame);
 	if (pixels.empty()) {
 		return;
@@ -39,32 +59,43 @@ void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
 	shared_.frames++;
 }
 
-void MirrorPublisher::publishDashboard(double now) {
-	if (!dashboardSource_ || now - dashboardAt_ < kDashboardSeconds) {
-		return;
-	}
-	dashboardAt_ = now;
-	dashboardSource_(dashboard_);
+void MirrorPublisher::show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565, double /*now*/) {
 	Writing writing(shared_);
-	shared_.dashboard = dashboard_;
-	shared_.dashboards++;
+	for (size_t i = 0; i < rgb565.size(); i++) {
+		uint16_t const c = rgb565[i]; // to the Push's own order, as framePixels() gives it: red at the bottom
+		shared_.pixels[i] = uint16_t((c & 0x1F) << 11 | (c & 0x07E0) | c >> 11);
+	}
+	shared_.frames++;
+}
+
+void MirrorPublisher::readings(EngineReadings const& readings) {
+	if (levels_) {
+		levels_->add(readings);
+	}
+	else {
+		levels_ = readings;
+	}
+	if (readings.hasDashboard) {
+		Writing writing(shared_);
+		shared_.dashboard = readings.dashboard;
+		shared_.dashboards++;
+	}
 }
 
 void MirrorPublisher::tick(double now) {
-	publishDashboard(now);
 	if (published_ && now - publishedAt_ < kPublishSeconds) {
 		return;
 	}
-	EngineLevels const levels = levels_();
-	double const audioLoad = published_ ? 100 * (levels.audioSeconds - audioSecondsAt_) / (now - publishedAt_) : 0;
 	published_ = true;
 	publishedAt_ = now;
-	audioSecondsAt_ = levels.audioSeconds;
+	// No readings since the last publish: the underruns' count stays as it was (a 0 would read as a new run), no peak.
+	EngineReadings const levels = levels_.value_or(EngineReadings{.underruns = shared_.underruns});
+	levels_.reset();
 	Writing writing(shared_);
 	shared_.heartbeat = now;
 	shared_.underruns = levels.underruns;
 	shared_.outputPeak = levels.outputPeak;
-	shared_.audioLoad = audioLoad;
+	shared_.audioLoad = levels.audioLoad();
 }
 
 bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pixels) {

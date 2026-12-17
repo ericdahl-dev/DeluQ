@@ -9,6 +9,7 @@
 #include "note_repeat_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
+#include "popup_text.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
@@ -38,30 +39,32 @@ SoundCardKeeper::Card hostCard(std::string const& device) {
 	        .close = [] { host_audio::stop(); }};
 }
 
+// The surface runner's options, with its readers of the engine (surface_runner.h): the card's levels, the engine's
+// state and each track's peak, and the firmware's popup, for the HDMI dashboard and the Push 2's Mix page. All on the
+// runner's thread, never the song itself; the meters' peaks start again when taken, so EngineFeed (engine_feed.h) is
+// their one reader.
 surface::Runner::Options runnerOptions(Config const& config) {
-	return {.repeatSeconds = config.push2RefreshFps > 0 ? 1 / config.push2RefreshFps : 1.0,
-	        .push2Display = config.push2Display,
-	        .hdmiMirror = config.hdmiMirror,
-	        .levels =
-	            [] {
-		            const auto levels = host_audio::takeLevels();
-		            return surface::hdmi::EngineLevels{.underruns = levels.underruns,
-		                                               .outputPeak = levels.peak,
-		                                               .audioSeconds = host_main::audioRoutineSeconds()};
-	            },
-	        // The kiosk's dashboard: the engine's state and each track's peak. Never the song itself: this is the
-	        // runner's thread. The meters' peaks start again when taken, so this is their one reader.
-	        .dashboard =
-	            [](surface::hdmi::DashboardData& data) {
-		            static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
-		            engine_status::read(data.status);
-		            for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
-			            data.peaks[i] = output_meters::meters().take(i).peak;
-		            }
-	            },
-	        .push2Midi = config.push2Midi,
-	        .logPush2Midi = config.logPush2Midi,
-	        .lookAgainSeconds = config.push2LookAgainSeconds};
+	surface::Runner::Options options{.repeatSeconds = config.push2RefreshFps > 0 ? 1 / config.push2RefreshFps : 1.0,
+	                                 .push2Display = config.push2Display,
+	                                 .hdmiMirror = config.hdmiMirror,
+	                                 .push2Midi = config.push2Midi,
+	                                 .logPush2Midi = config.logPush2Midi,
+	                                 .lookAgainSeconds = config.push2LookAgainSeconds};
+	options.levels = [] {
+		const auto levels = host_audio::takeLevels();
+		return surface::hdmi::EngineLevels{.underruns = levels.underruns,
+		                                   .outputPeak = levels.peak,
+		                                   .audioSeconds = host_main::audioRoutineSeconds()};
+	};
+	options.dashboard = [](surface::hdmi::DashboardData& data) {
+		static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
+		data.statusRead = engine_status::read(data.status) || data.statusRead;
+		for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
+			data.peaks[i] = output_meters::meters().take(i).peak;
+		}
+	};
+	options.popup = [] { return popup_text::slot().read(); };
+	return options;
 }
 
 /// printf onto the end of a string.
@@ -140,7 +143,7 @@ Instance::Instance(Config config)
 		report_.stoppedBeforePlaying = true;
 		return;
 	}
-	if (config_.hdmiMirror) {
+	if (config_.push2Display || config_.hdmiMirror) { // the HDMI dashboard and the Push 2's Mix page read them
 		output_meters::install();
 		engine_status::install(); // it says why if it can't: the song plays on
 	}

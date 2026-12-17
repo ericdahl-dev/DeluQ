@@ -177,3 +177,32 @@ TEST(PushScreen, NothingIsSentBeforeTheFirstImage) {
 	CHECK_EQUAL(0, screen.stop().sent);
 	CHECK_EQUAL(0, display.headersAt().size());
 }
+
+namespace {
+/// The hash of the frame the display gets for a picture: the header, then its frame's bytes.
+uint64_t pictureWire(std::vector<uint16_t> const& picture) {
+	surface::DisplayFrame frame;
+	frame.draw(surface::PushScreen::Picture(picture.data(), picture.size()));
+	uint64_t h = display_pin::hash(surface::kDisplayFrameHeader);
+	return display_pin::hash(frame.bytes(), h);
+}
+} // namespace
+
+// A picture (the Mix page) goes as an image does; while the display is busy, the latest of an image and a picture waits
+// in place of the other.
+TEST(PushScreen, APictureShownReachesTheDisplayAndTheLatestOfAPictureAndAnImageWaits) {
+	std::vector<uint16_t> picture(960 * 160, 0xFACA);
+	HeldDisplay display;
+	display.hold();
+	surface::PushScreen screen(display, kNoRepeat);
+	screen.show(kBlank.image);
+	CHECK(display.waitForHeaders(1));
+	screen.show(surface::PushScreen::Picture(picture.data(), picture.size()));
+	screen.show(kNoise.image);
+	screen.show(surface::PushScreen::Picture(picture.data(), picture.size()));
+	display.letGo();
+	CHECK((std::vector<uint64_t>{kBlank.wire, pictureWire(picture)}) == display.waitForFrames(2));
+	auto const counts = screen.stop();
+	CHECK_EQUAL(2, counts.sent);
+	CHECK_EQUAL(2, counts.replaced);
+}
