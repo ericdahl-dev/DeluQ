@@ -25,38 +25,38 @@ Nothing in y 44-159 moves between the two versions.
 ## 2. Exact layout
 
 Positions are x, y, width, height in pixels. Text positions are the top left of the first glyph. "2x" is a 14-pixel-high
-glyph (section 3). Draw in the order listed, on black.
+glyph (section 3). Draw in the order listed, on black: status line, columns, then the popup or the dock.
 
 ### Status line
 
 | Element | x, y, w, h | Text |
 |---|---|---|
 | Song name | 4, 3, 334, 14 | 2x, white, left, 28 characters |
-| Audio load | box 346, 0, 85, 20 | labels AUDIO / LOAD 1x at (349, 2) and (349, 11); value 2x at (382, 3): `5%` |
+| Audio load | box 346, 0, 85, 20 | labels AUDIO / LOAD 1x at (349, 2) and (349, 11); value 2x at (382, 3): `5%`, a whole number, at most `999%` |
 | Underruns | box 434, 0, 75, 20 | UNDER / RUNS at (437, 2), (437, 11); value at (470, 3): `0`; 1000 and more: `1K+` |
 | Output | box 512, 0, 81, 20 | OUT / DBFS at (515, 2), (515, 11); value at (542, 3): `-12`, `-INF`, `CLIP` |
 | Play state | 606, 4, 12, 12 | playing: green triangle; recording: red disc; stopped: DIM square |
 | Position | 626, 3, 94, 14 | 2x, white: `12.3`; counting in: `COUNT`; stopped: `STOP`, DIM |
 | BPM | right edge 814, y 3 | 2x, white: `100.0`; from 999.95, no decimal |
 | Clock | 818, 10, 17, 7 | 1x, DIM: `BPM`, or `EXT` on an outside clock |
-| Bank | right edge 956, y 3 | 2x, TEXT: `9-12/12`. Only with more than 8 tracks |
+| Bank | right edge 956, y 3 | 2x, TEXT: `9-16/24`. Only when the window doesn't show every track. From track 100 on, the first number alone: `100/108` |
 
 ### Each track's column
 
 | Element | x, y, w, h | Notes |
 |---|---|---|
-| Number and type | X+10, 25, 106, 14 | 2x: `2 SYNTH`. DIM; white if selected. The number is the track's place in the song, from 1 |
+| Number and type | X+10, 25, 106, 14 | 2x: `2 SYNTH`. DIM; white if selected. The number is the track's place in the Session grid, from 1 |
 | Color bar | X+4, 44, 112, 4 | Track color |
+| Over mark | X+6, 51, 52, 20 | RED box, only after an over (section 5); the peak on it is then black |
 | Peak, in dB | X+10, 54, 46, 14 | 2x, TEXT: `-12`, `0`, `+3`. Nothing below -48 |
-| Over mark | X+6, 51, 52, 20 | RED box behind the peak, its text black |
+| `0` label | X+63, 60, 5, 7 | 1x, DIM |
+| Meter | X+76, 54, 32, 81 | TROUGH, then the level from the bottom (y 134) up |
+| Ticks | X+70, 4 x 1, at y 63, 81, 99, 117 | 0, -12, -24, -36 dB, DIM; the same rows are cut black through the meter, on top of the level |
+| Peak line | X+76, 135 - height, 32, 2 | White |
 | SOLO | box X+6, 94, 54, 20; text X+10, 97 | BLUE box, black 2x text. Only when soloed |
 | MUTE | box X+6, 117, 54, 20; text X+10, 120 | AMBER box, black 2x text. Only when muted |
-| `0` label | X+63, 60, 5, 7 | 1x, DIM |
-| Ticks | X+70, 4 x 1, at y 63, 81, 99, 117 | 0, -12, -24, -36 dB, DIM; the same rows are cut black through the meter |
-| Meter | X+76, 54, 32, 81 | TROUGH, then the level from the bottom (y 134) up |
-| Peak line | X+76, 135 - height, 32, 2 | White |
 | No meter | centered in X+76, w 32, y 86 and 95 | `NO` / `METER`, 1x, DIM: MIDI and CV. No trough, ticks or peak |
-| Name key | X+2, 140, 116, 20; text centered, y 143 | 2x, 9 characters. Selected: filled in the track color, black text. Others: 1-pixel outline in the color, white text |
+| Name key | X+2, 140, 116, 20; text centered, y 143 | 2x, 9 characters. Selected: filled in the track color, black text. Selected but dimmed (section 4): a 2-pixel outline in the full color, DIM text. Others: 1-pixel outline in the color, white text (dimmed: dimmed color, DIM text) |
 
 ## 3. Font
 
@@ -93,10 +93,12 @@ All are RGB565 values, so nothing shifts on the wire. Contrast is against black 
 | BLUE | 0x5D7F | #5AAEFF | 8.9 | SOLO |
 | TROUGH | 0x2124 | #212421 | 1.3 | Empty meter: decoration, the ticks carry the scale |
 
-**Track color.** `RGB::fromHue(output->colour)`, scaled so its largest channel is 255, then mixed toward white an eighth at
+**Track color.** `RGB::fromHue(output->colour)` (a raised cosine for each channel), scaled so its largest channel is 255, then mixed toward white an eighth at
 a time until it has 7:1 on black. Every one of the 192 hues then works as an outline, and as a fill under black text.
+Examples for the test: hue 0 is 0xFB0C, 32 is 0xFFE0, 45 is 0x47E0, 64 is 0x07E0, 150 is 0xAC1F.
 
-**Dimmed track color** (muted, or silenced by another track's solo): each channel times 3/5; the name is then DIM.
+**Dimmed track color**: each channel times 3/5, for the color bar and the name key's outline; the name is then DIM. A track
+is dimmed when it can't be heard: muted, its clip is off, or another track is soloed and it isn't.
 
 Color is never the only sign: MUTE, SOLO, CLIP and STOP are words, and an over has a `+`, a filled box and a position
 above the 0 tick. A red track's name key can look like an alarm, but alarms are only ever in the status line or on the
@@ -121,10 +123,11 @@ peak number.
 | Readout | Quiet (DIM) | Warning (AMBER box, black text) | Alarm (RED box, black text) |
 |---|---|---|---|
 | Audio load | under 70% | 70 to 89%; back to quiet under 65% | from 90%; back to warning under 85% |
-| Underruns | 0 | none | For 10 s after the count last rose. Then AMBER text without a box until the engine restarts |
+| Underruns | 0, or none for 60 s | none | For 10 s after the count last rose, then AMBER text without a box to 60 s. Then DIM again; the count stays |
 | Output | under full scale | none | `CLIP` for 3 s after the last sample at 0.999 of full scale |
 
-The boxes have fixed places, so nothing moves when one lights.
+The output value is `SharedMirror::outputPeak`, the louder channel, in whole dB, held 1.5 s and then down 20 dB a second,
+as the meters; under -60 it is `-INF`. The boxes have fixed places, so nothing moves when one lights.
 
 ## 7. Text that doesn't fit
 
@@ -153,17 +156,18 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 |---|---|---|
 | Normal | All of the above | [normal](push-mix-page/normal.png) |
 | Fewer than 8 tracks | Columns without a track are black | [few-tracks](push-mix-page/few-tracks.png) |
-| More than 8 | The 8 in the Push's window (spec 7.1), in the Session grid's order; the bank readout; numbers carry on from the bank before. The page follows the window, it has none of its own | [bank-long-names](push-mix-page/bank-long-names.png) |
+| More than 8 | The 8 in the Push's window (spec 7.1), in the Session grid's order, in Arranger too; the bank readout; numbers carry on from the bank before. The total is `SessionView::gridTrackCount()`. The page follows the window, it has none of its own | [bank-long-names](push-mix-page/bank-long-names.png) |
 | MIDI, CV | `NO METER`, so it never looks like a silent audio track. Mute and solo still show | [normal](push-mix-page/normal.png) |
 | Silent audio track | Empty meter with its ticks, no number | [stopped](push-mix-page/stopped.png) |
-| Muted, soloed | The word. Muted tracks and those another's solo silences are dimmed. Both can show at once. The selected key stays filled at full color | [muted-soloed](push-mix-page/muted-soloed.png) |
+| Muted, soloed | The word. Muted tracks and those another's solo silences are dimmed. Both words can show at once | [muted-soloed](push-mix-page/muted-soloed.png) |
+| Clip off (Session) | Dimmed, without MUTE. A song often has many clips off, and a wall of MUTE boxes would hide the rest | [clips-off](push-mix-page/clips-off.png) |
 | Clipping | Section 5 for a track, section 6 for the output | [clipping](push-mix-page/clipping.png) |
 | Underrun, high load | Section 6 | [underrun](push-mix-page/underrun.png) |
 | Stopped | DIM square and `STOP`, BPM stays. Meters keep falling and showing tails | [stopped](push-mix-page/stopped.png) |
 | No song | Health readouts and `NO SONG`, 3x, centered at y 81. Only after 0.5 s without one, so loading a song doesn't flash | [no-song](push-mix-page/no-song.png) |
-| Nothing from the engine yet | As no song, but `STARTING`, and `--` for the values | none |
-| Popup, with its text | Banner over y 44-71, full width: 2 px white frame, black inside, text 3x white at y 48. Peaks and the tops of the meters are hidden meanwhile, the rest keeps moving. Over and CLIP times wait while covered | [popup](push-mix-page/popup.png) |
-| Popup, before its text is available; Deluge menu | The OLED dock, 2x: frame 351, 44, 258, 96; image 352, 44, 256, 96 (the frame's top and bottom rows are the image's own first and last). It covers tracks 4 and 5 between their types and their names, and no other track's text or meter | [oled-dock](push-mix-page/oled-dock.png) (a stand-in image) |
+| Nothing from the engine yet | As no song, same size and place, but `STARTING`, and `--` for the values | none |
+| Popup, with its text | Banner over y 44-71, full width: 2 px white frame, black inside, text 3x white at y 48. Peaks and the tops of the meters are hidden meanwhile, the rest keeps moving. An over's 3 s wait while it is covered, so it is seen afterward; CLIP is never covered and never waits | [popup](push-mix-page/popup.png) |
+| Popup, before its text is available; Deluge menu | The OLED dock, 2x: image at 352, 44, 256, 96, then a white 1 px frame at 351, 44, 258, 96 over it, which replaces the image's first and last rows. It covers tracks 4 and 5 between their types and their names (their overs wait), 5 px of track 3's color bar and 3 px of track 6's boxes, but no other text or meter. It also covers NO SONG. While it is open no banner is drawn: the popup is already in the image | [oled-dock](push-mix-page/oled-dock.png) (a stand-in image) |
 
 ## 10. Data the page needs
 
@@ -176,7 +180,7 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | Track count, name, type | In the snapshot. Names are cut to 14 characters there, which can lose the number at the end |
 | Track peak | There (`DashboardData::peaks`). `Meters::take()` allows **one reader**: the dashboard and this page must share what one of them takes |
 | **Track color** | Missing: `Output::colour`, a hue |
-| **Muted, soloed** | Missing. In Session: the state of the track's active clip. In Arranger: `Output::mutedInArrangementMode`, `soloingInArrangementMode` |
+| **Muted, soloed** | Missing. Arranger: `Output::mutedInArrangementMode`, `soloingInArrangementMode`. Session has no mute of its own, only a clip that is on or off: off is the active clip's `activeIfNoSolo` false, soloed is its `soloingInSessionMode`. So MUTE shows only in Arranger |
 | **Which track is selected** | Missing as an index: the snapshot has only the current track's name and type |
 | **Grid order and window** | Missing: the snapshot lists outputs in `firstOutput` order; the Session grid shows them in the reverse, without outputs that have no active clip (`SessionView::gridTrackFromIndex()`), from `songGridScrollX` and the Push's window |
 | **Popup text** | Missing: the display text hook (5vwxh1vv) |
@@ -192,4 +196,5 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
    reads where a letter in an outline doesn't.
 5. **The track name once**, not three times, which makes room for 14 px text.
 6. **Type sizes**: the host's bitmap font (section 3).
-7. **Track colors are lightened** to 7:1: pure blue has 2.4:1 on black.
+7. **A popup is white on black in a frame**, not a white bar: 28 x 960 white pixels are a flash on a dark stage.
+8. **Track colors are lightened** to 7:1: pure blue has 2.4:1 on black.

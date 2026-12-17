@@ -45,11 +45,11 @@ def contrast(a, b):
 
 
 def from_hue(hue):
-    """RGB::fromHue (gui/colour/rgb.cpp) without its gamma: 192 hues, red 0, green 64, blue 128."""
+    """RGB::fromHue (gui/colour/rgb.cpp), scaled so its largest channel is 255: 192 hues, red 0, green 64, blue 128."""
     hue %= 192
     def channel(center):
         away = min(abs(hue - center), 192 - abs(hue - center))
-        return max(0, 64 - away) / 64
+        return (1 + math.cos(math.pi * away / 64)) / 2 if away < 64 else 0
     parts = [channel(0), channel(64), channel(128)]
     top = max(parts)
     return tuple(round(255 * p / top) for p in parts)
@@ -175,7 +175,7 @@ def status_line(s, p):
 def column(s, i, t, any_solo):
     x = i * COLUMN
     color = track_color(t["hue"])
-    quiet = t.get("mute") or (any_solo and not t.get("solo"))
+    quiet = t.get("mute") or t.get("off") or (any_solo and not t.get("solo"))
     shown = dimmed(color) if quiet else color
     s.text(x + 10, 25, f"{t['number']} {t['kind']}", 2, WHITE if t.get("selected") else DIM)
     s.fill(x + 4, 44, 112, 4, shown)
@@ -212,7 +212,11 @@ def column(s, i, t, any_solo):
         s.fill(x + 6, 117, 54, 20, AMBER)
         s.text(x + 10, 120, "MUTE", 2, BLACK)
     name = shortened(t["name"].upper(), 9).rstrip()
-    if t.get("selected"):
+    if t.get("selected") and quiet:
+        s.fill(x + 2, 140, 116, 20, color)
+        s.fill(x + 4, 142, 112, 16, BLACK)
+        s.center(x + 2, 143, 116, name, 2, DIM)
+    elif t.get("selected"):
         s.fill(x + 2, 140, 116, 20, color)
         s.center(x + 2, 143, 116, name, 2, BLACK)
     else:
@@ -261,9 +265,9 @@ def tracks():
     return [dict(number=i + 1, name=n, kind=k, hue=h, db=d, hold=u) for i, (n, k, h, d, u) in enumerate(rows)]
 
 
-def case(changes=None, only=8, **over):
+def case(changes=None, only=8, select=2, **over):
     ts = tracks()[:only]
-    ts[0]["selected"] = True
+    ts[select]["selected"] = True
     for i, change in (changes or {}).items():
         ts[i].update(change)
     return page({**BASE, "tracks": ts, **over})
@@ -277,10 +281,13 @@ def cases():
         "normal": case(),
         "muted-soloed": case({1: dict(solo=True), 3: dict(mute=True, db=None, hold=None),
                               0: dict(db=None, hold=None), 2: dict(db=None, hold=None),
-                              4: dict(db=None, hold=None), 6: dict(mute=True, db=None, hold=None)}),
+                              4: dict(db=None, hold=None), 6: dict(mute=True, db=None, hold=None)},
+                             select=3),
         "clipping": case({0: dict(db=2.4, hold=3, over=True), 1: dict(db=-4, hold=-2)}, out="CLIP",
-                         out_state="alarm"),
+                         out_state="alarm", select=0),
         "underrun": case(load="93%", load_state="alarm", underruns="3", under_state="alarm"),
+        "clips-off": case({1: dict(off=True, db=None, hold=None), 3: dict(off=True, db=None, hold=None),
+                           7: dict(off=True)}),
         "stopped": case(silent, state="stopped", position="STOP", out="-INF"),
         "few-tracks": case(only=3),
         "bank-long-names": page({**BASE, "song": "THE VERY LONG NAME OF A SONG 1", "position": "128.4",

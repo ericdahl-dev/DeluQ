@@ -23,6 +23,10 @@ class MixPage(unittest.TestCase):
         for hue in range(192):
             self.assertGreaterEqual(mix.contrast(mix.track_color(hue), mix.BLACK), 7, hue)
 
+    def test_track_colors_are_the_documents(self):
+        for hue, color in ((0, 0xFB0C), (32, 0xFFE0), (45, 0x47E0), (64, 0x07E0), (150, 0xAC1F)):
+            self.assertEqual(hex(mix.track_color(hue)), hex(color), hue)
+
     def test_every_glyph_used_exists(self):
         for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.%-+:/":
             self.assertIn(char, mix.FONT)
