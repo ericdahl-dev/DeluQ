@@ -33,6 +33,7 @@
 #include "model/scale/scale_change.h"
 #include "model/scale/scale_mapper.h"
 #include "model/sync.h"
+#include "model/time_signature.h"
 #include "model/timeline_counter.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_manager.h"
@@ -81,6 +82,9 @@ public:
 	int16_t num_repetitions = 0;
 	// Index into defaultClipSectionColours, so the colour can travel with the section when it's moved
 	uint8_t colour_index = 0;
+	// The time signature of this section's clips, unless a clip has its own (Clip::timeSignatureOverride). Unset, the
+	// section follows the song's (Song::timeSignature).
+	std::optional<TimeSignature> timeSignature;
 
 	// Resolve this section's colour independently of its current position in the song.
 	[[nodiscard]] RGB getColour() const;
@@ -255,6 +259,8 @@ public:
 	uint8_t swingInterval;
 
 	Section sections[kMaxNumSections];
+	// The song's time signature, which a section without its own, and a clip without its own outside a section, have.
+	TimeSignature timeSignature;
 
 	MusicalKey key;
 	std::bitset<NUM_PRESET_SCALES> disabledPresetScales;
@@ -264,6 +270,7 @@ public:
 	bool affectEntire;
 
 	SessionLayoutType sessionLayout = FlashStorage::defaultSessionLayout;
+	bool loopSong = false;
 	int32_t songGridScrollX = 0;
 	int32_t songGridScrollY = 0;
 	int32_t songViewYScroll;
@@ -445,6 +452,9 @@ public:
 	int32_t reverbSidechainAttack;
 	int32_t reverbSidechainRelease;
 	SyncLevel reverbSidechainSync;
+	// Where the reverb send bus goes: the Deluge's own reverb, or out to a multitrack USB bus or channel, numbered as a
+	// track's USB routing. Kept whether or not this USB session is multitrack
+	uint8_t reverbSendUSBRouting = 0;
 
 	// START ~ new Automation Arranger View Variables
 	int32_t lastSelectedParamID; // last selected Parameter to be edited in Automation Arranger View

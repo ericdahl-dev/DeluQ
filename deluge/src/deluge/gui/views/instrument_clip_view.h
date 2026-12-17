@@ -207,6 +207,9 @@ public:
 	void flashDefaultRootNote();
 	void selectEncoderAction(int8_t offset) override;
 	void doubleClipLengthAction();
+	/// In a time signature other than 4/4, lengthens a clip that isn't a whole number of bars long to the next whole
+	/// bar, leaving the new part empty. Returns whether it did (or would have, but for the maximum length).
+	bool lengthenToWholeBars();
 	void setSelectedDrum(Drum* drum, bool shouldRedrawStuff = true, Kit* selectedKit = nullptr,
 	                     bool shouldSendMidiFeedback = true);
 	bool isDrumAuditioned(Drum* drum);
@@ -379,6 +382,9 @@ public:
 
 	// public for velocity keyboard view to access
 	void enterDrumCreator(ModelStackWithNoteRow* modelStack, bool doRecording = false);
+	/// The drum creator's first part: gives the row a new drum and sets the sound editor up for it, before the
+	/// browser or the audio recorder opens. False if it couldn't
+	bool setUpDrumCreator(ModelStackWithNoteRow* modelStack, bool doRecording = false);
 
 	ModControllableAudio* getModControllableAudioOrNone() override;
 

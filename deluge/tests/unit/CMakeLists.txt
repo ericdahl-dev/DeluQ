@@ -94,6 +94,9 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/dsp/mic_velocity/echo_canceller.cpp
         ../../src/deluge/dsp/mic_velocity/velocity_map.cpp
         ../../src/deluge/dsp/mic_velocity/delay_finder.cpp
+        # For odd time signatures
+        ../../src/deluge/model/time_signature.cpp
+        ../../src/deluge/gui/views/bar_page_layout.cpp
 )
 
 add_executable(UnitTests
@@ -116,6 +119,7 @@ add_executable(UnitTests
         chord_tests.cpp
         time_tests.cpp
         clock_output_scheduler_tests.cpp
+        section_sequence_tests.cpp
         name_compare_tests.cpp
         default_name_tests.cpp
         encoder_acceleration_tests.cpp
@@ -135,6 +139,9 @@ add_executable(UnitTests
         mic_velocity_map_tests.cpp
         mic_velocity_delay_tests.cpp
         sample_folder_index_tests.cpp
+        time_signature_tests.cpp
+        bar_page_layout_tests.cpp
+        unipolar_cable_tests.cpp
 )
 add_test(NAME UnitTests
         COMMAND UnitTests)

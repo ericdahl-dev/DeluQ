@@ -3,19 +3,25 @@
 # classes are the firmware's, so what's tested includes how each passes MIDI input on.
 add_executable(InstrumentTests
   RunAllTests.cpp
+  arranger_view_tests.cpp
   automation_editor.cpp
   automation_region_tests.cpp
   automation_view_tests.cpp
+  menu_hierarchy_tests.cpp
   instrument_input_tests.cpp
   knob_value_tests.cpp
   note_recording_tests.cpp
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+<<<<<<< harness
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The sound card's levels as another thread reads them.
   ../firmware/host_audio_levels_tests.cpp)
+=======
+  odd_meter_grid_tests.cpp)
+>>>>>>> upstream a640848a54a4962c75599c3ce3afa0fb27ef6f29
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by

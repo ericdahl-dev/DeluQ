@@ -37,3 +37,7 @@ void firmware_host::startAsTheFirmwareDoes() {
 extern "C" void putchar_(char c) {
 	std::putchar(c);
 }
+bool& firmware_host::usbMultitrackSession() {
+	static bool multitrack = false;
+	return multitrack;
+}

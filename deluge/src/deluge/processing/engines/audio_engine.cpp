@@ -51,6 +51,7 @@
 #include "model/voice/voice_sample.h"
 #include "modulation/envelope.h"
 #include "modulation/patch/patch_cable_set.h"
+#include "modulation/patch/unipolar_cable.h"
 #include "processing/audio_output.h"
 #include "processing/engines/cv_engine.h"
 #include "processing/live/live_input_buffer.h"
@@ -548,6 +549,9 @@ void routineWithClusterLoading(bool mayProcessUserActionsBetween) {
 		logAction("call runRoutine() from routineWithClusterLoading()");
 		runRoutine();
 	}
+
+	// The routine above may have queued MIDI for USB devices - keep it going out on time
+	MidiEngine::serviceUSBWhileBusy();
 }
 
 void runRoutine() {
@@ -1170,7 +1174,8 @@ void renderAudio(size_t numSamples) {
 
 	numHopsEndedThisRoutineCall = 0;
 	usbInputsMonitoredByTrack = 0;
-	// Multitrack USB's track buses - except while exporting stems in real time, which need every track
+	// Multitrack USB's track buses, and the reverb send's routing to them - except while exporting stems in real time,
+	// which need every track, and the reverb
 	usb_audio::startRender(!stemExport.processStarted);
 
 	// Render audio for song
@@ -1208,7 +1213,7 @@ void renderAudioForStemExport(size_t numSamples) {
 
 	numHopsEndedThisRoutineCall = 0;
 	usbInputsMonitoredByTrack = 0;
-	usb_audio::startRender(false); // Every track goes in the stems
+	usb_audio::startRender(false); // Every track goes in the stems, and the reverb
 
 	// Render audio for song
 	if (currentSong != nullptr) {
@@ -1383,6 +1388,18 @@ int32_t mixInAndFindPeak(std::span<StereoSample const> source, std::span<StereoS
 	}
 	return peakValue;
 }
+
+// The reverb send goes to a multitrack USB bus or channel instead (Song::reverbSendUSBRouting), so nothing of the
+// reverb runs - nor its sidechain, which only ducks its output. Only called then, so it lives in SDRAM, costing no
+// internal RAM otherwise - not inlined, which would bring it back
+[[gnu::noinline]] PLACE_SDRAM_TEXT void sendReverbToHost(uint8_t routing, std::span<int32_t const> send) {
+	// The tail's dropped, as when the reverb stops by itself, so none is left to play if it's routed back
+	if (reverbRunning) {
+		reverb.clear();
+		reverbRunning = false;
+	}
+	usb_audio::mixReverbSend(routing, send);
+}
 } // namespace
 
 void feedReverbBackdoorForGrain(int index, q31_t value) {
@@ -1395,6 +1412,14 @@ void renderReverb(size_t numSamples) {
 	if (currentSong && mustUpdateReverbParamsBeforeNextRender) {
 		updateReverbParams();
 		mustUpdateReverbParamsBeforeNextRender = false;
+	}
+
+	// Only ever routed while multitrack's routing tracks, which it never is while exporting stems - and only while the
+	// host's collecting our audio, so the reverb isn't lost when nothing's listening
+	if (usb_audio::routingToTrackBuses && currentSong != nullptr && currentSong->reverbSendUSBRouting != 0
+	    && usb_audio::sendingToHost()) [[unlikely]] {
+		sendReverbToHost(currentSong->reverbSendUSBRouting, reverbBuffer);
+		return;
 	}
 
 	// Render the reverb sidechain
@@ -2039,11 +2064,17 @@ void registerSideChainHit(int32_t strength) {
 }
 
 PreviewVolume PreviewVolume::neutral() {
+	// The depth is in the old maths, as setupAsSample() gives it: convert it the same way for a unipolar default
+	Polarity polarity = PatchCable::getDefaultPolarity(PatchSource::VELOCITY);
+	int32_t depth = getParamFromUserValue(params::PATCH_CABLE, kSampleDrumVelocityCableUserValue);
+	if (polarity == Polarity::UNIPOLAR) {
+		depth = deluge::modulation::unipolar::legacyLinearAmount(depth, 0, paramRanges[params::LOCAL_VOLUME]);
+	}
 	return {
 	    .volumePostFX = getParamFromUserValue(params::GLOBAL_VOLUME_POST_FX, kDefaultSoundVolumeUserValue),
 	    .localVolume = 0,
-	    .velocityCableDepth = getParamFromUserValue(params::PATCH_CABLE, kSampleDrumVelocityCableUserValue),
-	    .velocityCablePolarity = PatchCable::getDefaultPolarity(PatchSource::VELOCITY),
+	    .velocityCableDepth = depth,
+	    .velocityCablePolarity = polarity,
 	};
 }
 
