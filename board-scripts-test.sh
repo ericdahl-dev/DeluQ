@@ -103,7 +103,7 @@ elif ! grep -q 'HEADLESS_TAIL' "$T/out.txt"; then echo "FAIL headless-tail-not-a
 else echo "PASS headless-tail-not-a-number"; fi
 
 # hdmi-kiosk.sh desktop and kiosk-only (1eik2uul): one command each, on the board, applied at once (lightdm restarts).
-# kiosk-only copies the engine (HeadlessTests and the card image) with the kiosk.
+# kiosk-only builds and copies the engine (deluq, drxaap06, and the card image) with the kiosk.
 # board_says <case> <script and args> <patterns...>
 board_says() {
 	c=$1; cmd=$2; shift 2
@@ -115,7 +115,7 @@ board_says() {
 	if [ -z "$bad" ]; then echo "PASS $c"; else echo "FAIL $c: ${bad#; }"; failed=1; fi
 }
 board_says kiosk-desktop "hdmi-kiosk.sh desktop" 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now'
-board_says kiosk-only "hdmi-kiosk.sh kiosk-only" 'mv -f [^;]*HeadlessTests[^;]*card\.img' 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now'
+board_says kiosk-only "hdmi-kiosk.sh kiosk-only" 'mv -f [^;]*\.new/deluq [^;]*card\.img' 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now'
 
 # p4g1abf1: deluq-engine.service (ADR 0008) holds the board's lock 300 s at a time. Each run script stops it, only if
 # it is active (or between two runs, activating), before it takes the board, and starts it again when it is done: after

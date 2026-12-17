@@ -10,8 +10,8 @@
 #   ./hdmi-kiosk.sh remove   hdmi-kiosk-board.sh remove on the board: the files install wrote are taken away, and
 #                            the board boots to the login screen with its old blanking again. ~/deluq-kiosk (the
 #                            executable, the board script, the log) stays; it says how to delete it.
-#   ./hdmi-kiosk.sh kiosk-only  (1eik2uul, ADR 0008) boots into DeluQ, not the desktop: as install, and HeadlessTests
-#                            and the card image (headless-run.sh's build) copied too, then hdmi-kiosk-board.sh
+#   ./hdmi-kiosk.sh kiosk-only  (1eik2uul, ADR 0008) boots into DeluQ, not the desktop: as install, and deluq (the
+#                            engine's program, drxaap06) and the card image built and copied too, then hdmi-kiosk-board.sh
 #                            kiosk-only now: a kiosk-only X session (no Xfce, no window manager) and the engine as a
 #                            system service (deluq-engine.service), shown at once (lightdm restarts). sshd is untouched.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
@@ -26,12 +26,12 @@ set -e
 cd "$(dirname "$0")"
 BOARD=arduino@192.168.3.74
 # build <targets...>: cross-builds them in the devvm (deluge-cross, build-cross-main, as headless-run.sh), stripped, and
-# for HeadlessTests the card image too.
+# for deluq the card image too.
 build() {
 	strip="arm-linux-gnueabihf-strip -o build-cross-main/HdmiKiosk.stripped build-cross-main/unit/surface/HdmiKiosk"
 	card=true
-	case "$*" in *HeadlessTests*)
-		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests"
+	case "$*" in *deluq*)
+		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq.stripped build-cross-main/unit/headless/deluq"
 		card="cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::"
 		;;
 	esac
@@ -45,7 +45,7 @@ copy() {
 	cmd=$1; shift
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
-	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|HeadlessTests\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
+	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 		-C "$PWD" hdmi-kiosk-board.sh |
 		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new &&
 			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ &&
@@ -58,8 +58,8 @@ install)
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
 	;;
 kiosk-only)
-	build HdmiKiosk HeadlessTests
-	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' HeadlessTests.stripped card.img
+	build HdmiKiosk deluq
+	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
 	;;
 desktop)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now'
@@ -68,9 +68,9 @@ remove)
 	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
 	# this very command line.
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
-	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only HeadlessTests and"
-	echo "card.img too). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log HeadlessTests card.img && cd && rmdir ~/deluq-kiosk'"
+	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq and card.img"
+	echo "too, and HeadlessTests from before deluq was the engine's program). To delete them:"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status'

@@ -36,11 +36,13 @@ for f in deluge/tests/unit/firmware/note_repeat.cpp deluge/tests/unit/firmware/n
 	deluge/tests/unit/firmware/front_panel.cpp deluge/tests/unit/firmware/popup_text.h \
 	deluge/tests/unit/firmware/engine_status.cpp deluge/tests/unit/firmware/output_meters.cpp \
 	hdmi-kiosk.sh hdmi-kiosk-board.sh deluge/patches/series deluge/patches/0007-output-meters.patch \
-	deluge/tests/unit/headless/card/SONGS/HEADLESS.XML; do
+	deluge/tests/unit/headless/card/SONGS/HEADLESS.XML deluge/tests/unit/headless/deluq_instance.cpp \
+	deluge/tests/unit/headless/deluq_main.cpp deluge/tests/unit/headless/sound_card_keeper.h; do
 	expect fail "$f without the manual" "" "$f"
 done
 expect pass "other host layer files" "" "deluge/tests/unit/firmware/host_time.cpp
 deluge/tests/unit/headless/note_repeat_tests.cpp
+deluge/tests/unit/headless/deluq_instance_tests.cpp
 docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch"
 S=deluge/tests/unit/surface/surface_core.cpp
 expect pass "the body says why, on a line of its own" "Fixes a race.
