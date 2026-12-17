@@ -32,7 +32,7 @@ add_executable(ThreadTests
   ${unit}/headless/pic_link_threads_tests.cpp
   # The surface adapter: the link, the runner on its thread and the display writer on its own.
   ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/midi_in.cpp
-  ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/display_out.cpp
+  ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_frame.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/display_out.cpp
   ${unit}/surface/display_thread.cpp ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp
   ${unit}/surface/hdmi_shm.cpp ${unit}/surface/push2_usb.cpp ${unit}/surface/surface_runner.cpp
   ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp

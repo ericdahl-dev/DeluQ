@@ -1,7 +1,10 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
   display_out_tests.cpp display_thread_tests.cpp hdmi_shared_tests.cpp midi_in_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
-  ../firmware/front_panel.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp display_thread.cpp hdmi_shared.cpp)
+  ../firmware/front_panel.cpp push2_frame.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp display_thread.cpp hdmi_shared.cpp)
+# hdmi_mirror_tests.cpp draws its frames with displayFrame(), which moved from surface_core.h to push2_frame.h (Dex
+# 3m7kc3yg); given here while another change (bypuh0jq) is open on that file. Its own #include can take this line's place.
+set_source_files_properties(hdmi_mirror_tests.cpp PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/push2_frame.h")
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
@@ -14,7 +17,7 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # The surface adapter: the core and the front panel over the PIC's plug in the serial ports module
 # (../firmware/serial_ports.h) and the encoders' pins (host_encoder_pins.h), for the executables that run the firmware,
 # which link both (the common host library).
-add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp push2_display.cpp
+add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp push2_frame.cpp push2_display.cpp
   display_out.cpp display_thread.cpp hdmi_mirror.cpp hdmi_shared.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp)
 target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # display_thread.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)

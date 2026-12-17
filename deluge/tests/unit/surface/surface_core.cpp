@@ -245,39 +245,4 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 	return out;
 }
 
-std::vector<uint8_t> displayFrame(std::span<const uint8_t, 768> oledImage) {
-	// Push 2 display (spike 01's push2_display_test.py): 960x160, lines of 2048 bytes (1920 pixel bytes, 128 filler),
-	// RGB565 little-endian, each line XORed with E7 F3 E7 FF repeating.
-	constexpr int kWidth = 960;
-	constexpr int kHeight = 160;
-	constexpr size_t kLineBytes = 2048;
-	constexpr uint8_t kMask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
-	// OLED: 128x48, 6 rows of 128 bytes, bit n of a byte the nth pixel down (Canvas::drawPixel()).
-	constexpr int kOledWidth = 128;
-	constexpr int kOledHeight = 48;
-	constexpr int kLeft = (kWidth - kOledWidth * mapping::kOledScale) / 2;
-	constexpr int kTop = (kHeight - kOledHeight * mapping::kOledScale) / 2;
-
-	std::vector<uint8_t> frame(kHeight * kLineBytes, 0);
-	for (int y = 0; y < kOledHeight; y++) {
-		for (int x = 0; x < kOledWidth; x++) {
-			if (!(oledImage[(y / 8) * kOledWidth + x] & (1 << (y % 8)))) {
-				continue;
-			}
-			for (int dy = 0; dy < mapping::kOledScale; dy++) {
-				for (int dx = 0; dx < mapping::kOledScale; dx++) {
-					size_t const i = (kTop + y * mapping::kOledScale + dy) * kLineBytes
-					                 + (kLeft + x * mapping::kOledScale + dx) * 2;
-					frame[i] = 0xFF; // white
-					frame[i + 1] = 0xFF;
-				}
-			}
-		}
-	}
-	for (size_t i = 0; i < frame.size(); i++) {
-		frame[i] ^= kMask[i % 4];
-	}
-	return frame;
-}
-
 } // namespace surface

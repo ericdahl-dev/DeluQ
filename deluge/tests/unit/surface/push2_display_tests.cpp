@@ -5,7 +5,6 @@
 #include "CppUTest/TestHarness.h"
 #include "display_pin.h"
 #include "push2_display.h"
-#include "surface_core.h"
 #include <vector>
 
 using surface::displayTransfers;

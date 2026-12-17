@@ -11,6 +11,7 @@
 #include "CppUTest/TestHarness.h"
 #include "midi_in.h"
 #include "panel_peer.h"
+#include "push2_frame.h"
 #include "surface_core.h"
 #include <algorithm>
 #include <iterator>

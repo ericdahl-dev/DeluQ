@@ -93,8 +93,4 @@ private:
 	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
 };
 
-/// The Push 2 display frame for an OLED image (128x48, 768 bytes as the firmware queues it): the 160 lines of 2048
-/// bytes sent after the frame header, mask applied.
-std::vector<uint8_t> displayFrame(std::span<const uint8_t, 768> oledImage);
-
 } // namespace surface

@@ -3,6 +3,7 @@
 // push2_display.h) and the HDMI mirror's shared memory (hdmi::MirrorPublisher, hdmi_shared.h). Used from the surface
 // runner's threads (the Push 2's on a thread of its own: display_thread.h), never the firmware's real-time one.
 #pragma once
+#include "push2_frame.h"
 #include <cstdint>
 #include <span>
 #include <vector>
