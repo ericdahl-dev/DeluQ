@@ -175,7 +175,7 @@ def status_line(s, p):
 def column(s, i, t, any_solo):
     x = i * COLUMN
     color = track_color(t["hue"])
-    quiet = t.get("mute") or t.get("off") or (any_solo and not t.get("solo"))
+    quiet = not t.get("solo") and (t.get("mute") or t.get("off") or any_solo)
     shown = dimmed(color) if quiet else color
     s.text(x + 10, 25, f"{t['number']} {t['kind']}", 2, WHITE if t.get("selected") else DIM)
     s.fill(x + 4, 44, 112, 4, shown)

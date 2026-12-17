@@ -98,7 +98,9 @@ a time until it has 7:1 on black. Every one of the 192 hues then works as an out
 Examples for the test: hue 0 is 0xFB0C, 32 is 0xFFE0, 45 is 0x47E0, 64 is 0x07E0, 150 is 0xAC1F.
 
 **Dimmed track color**: each channel times 3/5, for the color bar and the name key's outline; the name is then DIM. A track
-is dimmed when it can't be heard: muted, its clip is off, or another track is soloed and it isn't.
+is dimmed when the engine wouldn't play it: in Session, not `Song::isClipActive()` for its active clip; in Arranger, not
+`Song::isOutputActiveInArrangement()`. Solo wins over both: a soloed track is never dimmed, even muted or with its clip
+off.
 
 Color is never the only sign: MUTE, SOLO, CLIP and STOP are words, and an over has a `+`, a filled box and a position
 above the 0 tick. A red track's name key can look like an alarm, but alarms are only ever in the status line or on the
@@ -159,7 +161,7 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | More than 8 | The 8 in the Push's window (spec 7.1), in the Session grid's order, in Arranger too; the bank readout; numbers carry on from the bank before. The total is `SessionView::gridTrackCount()`. The page follows the window, it has none of its own | [bank-long-names](push-mix-page/bank-long-names.png) |
 | MIDI, CV | `NO METER`, so it never looks like a silent audio track. Mute and solo still show | [normal](push-mix-page/normal.png) |
 | Silent audio track | Empty meter with its ticks, no number | [stopped](push-mix-page/stopped.png) |
-| Muted, soloed | The word. Muted tracks and those another's solo silences are dimmed. Both words can show at once | [muted-soloed](push-mix-page/muted-soloed.png) |
+| Muted, soloed | The word. Muted tracks that aren't soloed, and those another's solo silences, are dimmed. Both words can show at once | [muted-soloed](push-mix-page/muted-soloed.png) |
 | Clip off (Session) | Dimmed, without MUTE. A song often has many clips off, and a wall of MUTE boxes would hide the rest | [clips-off](push-mix-page/clips-off.png) |
 | Clipping | Section 5 for a track, section 6 for the output | [clipping](push-mix-page/clipping.png) |
 | Underrun, high load | Section 6 | [underrun](push-mix-page/underrun.png) |
@@ -181,6 +183,7 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | Track peak | There (`DashboardData::peaks`). `Meters::take()` allows **one reader**: the dashboard and this page must share what one of them takes |
 | **Track color** | Missing: `Output::colour`, a hue |
 | **Muted, soloed** | Missing. Arranger: `Output::mutedInArrangementMode`, `soloingInArrangementMode`. Session has no mute of its own, only a clip that is on or off: off is the active clip's `activeIfNoSolo` false, soloed is its `soloingInSessionMode`. So MUTE shows only in Arranger |
+| **Session or Arranger** | Missing: whether `currentPlaybackMode` is `&arrangement`, playing or stopped. That, not the view on the screen, decides what mute, solo and dimming mean here |
 | **Which track is selected** | Missing as an index: the snapshot has only the current track's name and type |
 | **Grid order and window** | Missing: the snapshot lists outputs in `firstOutput` order; the Session grid shows them in the reverse, without outputs that have no active clip (`SessionView::gridTrackFromIndex()`), from `songGridScrollX` and the Push's window |
 | **Popup text** | Missing: the display text hook (5vwxh1vv) |
@@ -194,6 +197,7 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
    not two.
 4. **MUTE and SOLO as words, only when on**, not [M] and [S] boxes always: they aren't buttons, and at this size a word
    reads where a letter in an outline doesn't.
+   In Session a track turned off with the Mute button (spec 5.2) is dimmed, without the word (section 9).
 5. **The track name once**, not three times, which makes room for 14 px text.
 6. **Type sizes**: the host's bitmap font (section 3).
 7. **A popup is white on black in a frame**, not a white bar: 28 x 960 white pixels are a flash on a dark stage.

@@ -31,6 +31,14 @@ class MixPage(unittest.TestCase):
         for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.%-+:/":
             self.assertIn(char, mix.FONT)
 
+    def test_solo_beats_mute_and_clip_off(self):
+        for changes, bright in (({}, True), ({"mute": True}, False), ({"off": True}, False),
+                                ({"mute": True, "solo": True}, True), ({"off": True, "solo": True}, True)):
+            screen = mix.Screen()
+            mix.column(screen, 0, dict(number=1, name="PAD", kind="SYNTH", hue=64, **changes), "solo" in changes)
+            color = mix.track_color(64)
+            self.assertEqual(screen.px[44 * mix.W + 4], color if bright else mix.dimmed(color), changes)
+
     def test_each_column_draws_only_under_its_encoder(self):
         track = dict(number=64, name="ORCHESTRAL STR", kind="SYNTH", hue=0, db=6, hold=6, over=True, solo=True, mute=True)
         screen = mix.Screen()
