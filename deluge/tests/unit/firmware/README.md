@@ -19,7 +19,7 @@ them build in one build folder; `DELUGE_HOST_AUDIO_ENGINE` and `DELUGE_HOST_MAIN
 | --- | --- | --- | --- |
 | instrument | `InstrumentTests`, `ParameterTests` | nothing | audio engine, codec, USB audio, scheduler, the host clock stepped (`host_clock_stepped.cpp`: it stands still unless a test steps it), start-up, card, encoders; the tests' display |
 | engine | `RenderSpike` (`DELUGE_HOST_AUDIO_ENGINE`) | `audio_engine.cpp` | the codec is ALSA (`host_audio_alsa.cpp`), the host clock is real (`host_clock_real.cpp`), the scheduler's clock reads it (`host_system_clock.cpp`), the MIDI and gate output timer arms silently and never fires (nothing dispatches interrupts on the real clock), nothing connected over USB or serial; otherwise as instrument |
-| headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the host clock real, the timers set up as main.c does, the scheduler's clock on it (`host_clock.cpp`); the display is the firmware's own |
+| headless | `HeadlessTests` (`DELUGE_HOST_MAIN_LOOP`) | `audio_engine.cpp`, `deluge.cpp`, the task scheduler, `hid/encoders.cpp` | the hardware with nothing connected (`host_hardware.cpp`), the card a disk image (`host_card.cpp`), the host clock real, the timers set up as main.c does, the scheduler's clock on it (`host_clock.cpp`); the display is the firmware's own OLED, which also keeps its popups' text (`popup_display.cpp`) |
 
 `RenderSpike` always runs on the engine profile: the clock runs, the firmware's real audio engine is linked, and USB
 and the serial ports answer as with nothing connected. That is a deliberate change from the old build without
@@ -83,7 +83,13 @@ and headless profiles add or answer otherwise.
   community features' defaults.
 - **The display.** `test_display.cpp` (instrument and engine profiles) points the firmware's `display` at the tests'
   own, as start-up points it at the OLED or seven-segment display: it keeps an error or popup for the test to read
-  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read.
+  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read. The
+  headless profile's (`popup_display.h`) is a subclass of the firmware's OLED: it draws as the OLED does, and puts the
+  popup that shows, as text, in the popup part of the engine-state snapshot (`popup_text.h`), which any thread reads
+  without holding up the firmware's. Some of the firmware calls the OLED's static functions, past any subclass, so a
+  task on the scheduler asks the OLED every 15 ms what shows; a popup started that way is there with no text, for the
+  reader to show the OLED's picture instead. The console's messages and the boxes drawn into a view's own picture
+  aren't popups and aren't there.
 - **Portability.** The firmware's sources build for the host as they are, but for three lines: `std::max` given
   both an `int32_t` and a `long` (`gui/ui/ui.cpp`), a header of the firmware's C library (`rhythm.h`), and the byte
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).

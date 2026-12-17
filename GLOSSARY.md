@@ -229,7 +229,8 @@ _Avoid_: engine bridge, engine API (the engine's own functions are not it), the 
 **Engine-state snapshot**
 The surface API's read side (Dex j0qwaow4): a double-buffered copy of what the surface and HDMI show (view,
 transport, tracks, parameters, notes, levels and the rest), written by the surface API's task and read, latest
-complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
+complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both. The popup part is built
+(`popup_text::slot()`, Dex 5vwxh1vv); the rest isn't yet.
 _Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
 
 **Command path**

@@ -17,6 +17,7 @@
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "playback/mode/session.h"
+#include "popup_display.h"
 #include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
 #include "scheduler_api.h"
@@ -103,7 +104,7 @@ void boot() {
 	functionsInit();
 	currentPlaybackMode = &session;
 
-	display = new deluge::hid::display::OLED;
+	popup_display::install(); // the firmware's own OLED, with its popups' text for the drawing threads to read
 	deluge::hid::display::have_oled_screen = true;
 
 	init_crc_table();
@@ -196,6 +197,9 @@ double run(double seconds) {
 		removeTask(AudioEngine::routine_task_id);
 		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
+		// Less important than all of the firmware's own tasks, whose priorities stop short of 50: popup_display.h.
+		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
+		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		registered = true;
 	}
