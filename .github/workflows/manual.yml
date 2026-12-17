@@ -1,0 +1,36 @@
+# The manual check: a pull request that changes what Eric can see or do updates docs/manual.md, or says
+# "no manual change: <reason>" on a line of its body (scripts/manual-check.sh; CLAUDE.md, "The user manual").
+# Runs again when the body is edited, so adding that line clears it.
+name: manual
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manual:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: The check's tests
+        run: sh scripts/manual-check-test.sh
+
+      # The body comes in through an env var, never inlined into the script, so nothing in it runs.
+      - name: Manual updated, or a reason given
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" | sh scripts/manual-check.sh
