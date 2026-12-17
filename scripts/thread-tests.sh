@@ -8,7 +8,7 @@
 # which Docker's default seccomp profile refuses), or it stops with "unexpected memory mapping" on kernels that
 # randomize with more bits (vm.mmap_rnd_bits 32). The other way is the host's sysctl vm.mmap_rnd_bits=28.
 # Env: THREAD_TESTS_RUN (a command run in place of the built tests, to check this script), BUILD (build folder, default deluge/build-tsan), PC_DEPS (a folder of FetchContent sources, <name>-src, as for
-#   pc-suites.sh), JOBS (default: every CPU). Arguments go to the test runner (e.g. -sg DisplayThread, -v).
+#   pc-suites.sh), JOBS (default: every CPU). Arguments go to the test runner (e.g. -sg PushScreen, -v).
 # Exit status: 0 if it built, every test passed and TSan reported nothing; 66 if TSan reported a data race; 1 for any
 # other failure in the run (a failing test, or a TSan error that isn't a race); 2 if it didn't build.
 cd "$(dirname "$0")/.." || exit 2
