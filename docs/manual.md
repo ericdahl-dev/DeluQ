@@ -279,8 +279,9 @@ and 2) control only the parameters the song starts with.
 The HDMI screen is read-only: nothing on it responds to touch or a mouse. It has two parts, the mirror at the top and
 the dashboard under it. A screen too short for both shows the mirror with one status line under it instead.
 
-(The dashboard is not yet tried on the board: it is merged (PR #44) but no board run with it has been reported. The
-mirror has been on the board since PR #12.)
+(The dashboard has been on the board since 2026-12-17 and Eric has seen it there. Two things are still to check: what
+it costs the audio, and the mirror going black and coming back over an engine restart, Dex hwqon5c4. The mirror has
+been on the board since PR #12.)
 
 ### The mirror
 
