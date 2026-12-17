@@ -1,0 +1,154 @@
+// A DeluQ instance (Dex drxaap06, cv0q37ef): the firmware booted, the card's song loaded, the surface runner started
+// (the Push 2 and the HDMI mirror) and the sound card opened; then run(), which plays until its time is up or a clean
+// stop is asked for (host_stop.h); then stop(), which ends everything in order (the Push 2's palette put back, the
+// Push 2 handed to Live) and reports what happened. It is the composition that used to live in a test body
+// (HeadlessTests' HeadlessPlayback, which the engine service ran 300 s at a time). Now the engine service's program
+// (deluq, deluq_main.cpp) runs one until SIGTERM, and HeadlessPlayback is a test of one on the board. No test
+// framework here: what went wrong is in the report, for the caller to check or to log.
+//
+// While it runs:
+// - A sound card that isn't there is waited for (sound_card_keeper.h): the firmware runs on without sound, the Push 2
+//   and the HDMI screen work, and the song starts playing once the card is found; the same if the card goes away. An
+//   instance that must have its card (HeadlessPlayback's) doesn't run without one.
+// - The Push 2 is looked for again every second while it isn't there (surface_runner.h, lookAgainSeconds).
+// - Every logEverySeconds one status line goes to the log: the underruns, the worst audio routine call and the audio
+//   load, which HeadlessPlayback printed once at the end of its run.
+// - The song stopped (the Push 2's Play button) is nothing wrong: the instance runs on.
+// One at a time, on one thread, the firmware's: the sound card is looked for and the status line logged between two
+// slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
+#pragma once
+#include "host_audio.h"
+#include "host_main.h"
+#include "sound_card_keeper.h"
+#include "surface_runner.h"
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <string>
+
+namespace deluq {
+
+/// Starts the firmware (host_main::boot()), the first time it is called in the process.
+void bootOnce();
+
+/// Loads the card's song SONGS/HEADLESS.XML as a song chosen in the load-song UI is: whether it could (the card
+/// initialized and the load-song UI opened).
+bool loadCardSong();
+
+/// What an instance is made with. fromEnvironment() is the one place the HEADLESS_* variables it uses are read.
+struct Config {
+	/// The ALSA device the song plays through.
+	std::string audioDevice = "hw:EVO4";
+	/// How long run() plays; infinity: until a stop is asked for.
+	double seconds = std::numeric_limits<double>::infinity();
+	/// Whether a sound card that isn't there is waited for. If not, the instance doesn't run without one.
+	bool waitForSoundCard = true;
+	/// How long after a try for the sound card that failed the next one is.
+	double soundCardRetrySeconds = 5;
+	/// How often the status line is logged.
+	double logEverySeconds = 300;
+	/// The Push 2's display, its MIDI, and the HDMI mirror: as surface::Runner::Options has them.
+	bool push2Display = false;
+	bool push2Midi = false;
+	bool hdmiMirror = false;
+	bool logPush2Midi = false;
+	/// The Push 2 display's steady refresh rate, or 0 for once a second.
+	double push2RefreshFps = 0;
+	/// How often a Push 2 that isn't there is looked for again; 0: it is looked for once, at the start.
+	double push2LookAgainSeconds = 1;
+	/// The sound card (none: host_audio's, on audioDevice). The tests give a fake.
+	SoundCardKeeper::Card soundCard;
+	/// Where the instance's own lines go (none: stdout, a line each).
+	std::function<void(std::string const&)> log;
+
+	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
+	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS and
+	/// HEADLESS_HDMI_MIRROR (headless_env.h). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host
+	/// layer's own (host_card.cpp, host_realtime.cpp).
+	static Config fromEnvironment();
+};
+
+/// What an instance did, when it stopped.
+struct Report {
+	Config config;                     ///< What it was made with
+	bool songLoaded = false;           ///< Whether the card's song loaded; if not, nothing below happened
+	bool stoppedBeforePlaying = false; ///< A stop was asked for while the song loaded
+	bool soundCardStarted = false;     ///< Whether the sound card ever played
+	bool playing = false;              ///< Whether the song was playing when the main loop ended
+	double ran = 0;                    ///< How long the main loop ran, in seconds
+	uint64_t rendered = 0;             ///< Samples the engine rendered since the song started
+	host_main::AudioRoutineTiming timing{}; ///< The audio routine's calls over the whole run
+	host_audio::Stats audio{};         ///< The sound card's figures since it was last opened
+	uint64_t underruns = 0;            ///< The card's underruns over the whole run
+	unsigned soundCardOpens = 0;       ///< How many times the card was opened (more than once: it went away)
+	unsigned statusLines = 0;          ///< Status lines logged
+	surface::Runner::Stats shown{};    ///< The surface runner's figures
+	int stopSignal = 0;                ///< The signal that asked for the stop, or 0
+
+	/// The report as text, a few lines (what HeadlessPlayback printed at the end of a run).
+	std::string text() const;
+	/// The program's exit status: 0 unless the song couldn't be loaded or, for an instance that doesn't wait for the
+	/// sound card, the card didn't start. A stopped song, or underruns, are not failures of the program.
+	int exitStatus() const;
+};
+
+class Instance {
+public:
+	/// Boots the firmware (once in the process), starts the surface runner, loads the card's song and tries the sound
+	/// card. What didn't work is in the report; run() then returns at once.
+	explicit Instance(Config config);
+	/// As stop().
+	~Instance();
+	Instance(Instance const&) = delete;
+	Instance& operator=(Instance const&) = delete;
+
+	/// Runs the firmware's main loop on this thread for the config's time, or this one, or until a stop is asked for
+	/// (SIGTERM from systemctl stop, Ctrl-C). The song starts playing by itself once the sound card is there. Returns
+	/// how long it ran, in seconds.
+	double run();
+	double run(double seconds);
+
+	/// Ends the song, closes the sound card and stops the surface runner, which puts the Push 2's palette back and
+	/// hands it to Live. Returns the report; a second call only returns it again.
+	Report const& stop();
+
+private:
+	void housekeeping();
+	void count();
+	host_main::AudioRoutineTiming addTiming();
+	void log(std::string const& line) const;
+
+	Report report_;
+	Config const& config_ = report_.config;
+	surface::Runner surfaceRunner_;
+	SoundCardKeeper::Card card_;
+	SoundCardKeeper keeper_;
+	bool ready_ = false;         ///< The song is loaded and nothing stops run() from running
+	bool stopped_ = false;
+	bool runnerStarted_ = false;
+	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
+	bool noteRepeat_ = false;
+	bool playStarted_ = false;
+	uint32_t lastSample_ = 0;
+	uint64_t lastUnderruns_ = 0; ///< host_audio's count when last read: it starts again each time the card is opened
+	uint64_t periodUnderruns_ = 0;
+	double startedAt_ = 0;       ///< When run() first ran
+	double periodStartedAt_ = 0;
+};
+
+/// The figures of one status line.
+struct Figures {
+	double upSeconds;        ///< Since the main loop started
+	double periodSeconds;    ///< What the two figures below are over
+	bool songPlaying;
+	bool soundCardPlaying;
+	uint64_t underruns;      ///< Since the main loop started
+	uint64_t newUnderruns;   ///< In this period
+	double worstCallSeconds; ///< The longest audio routine call in this period
+	double audioSeconds;     ///< The time the audio routine took in this period
+};
+/// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %";
+/// with no sound card, "no sound card" after the song's state.
+std::string statusLine(Figures const& figures);
+
+} // namespace deluq

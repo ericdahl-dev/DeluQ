@@ -1,0 +1,371 @@
+#include "deluq_instance.h"
+#include "engine_status.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/ui.h"
+#include "headless_env.h"
+#include "host_realtime.h"
+#include "host_stop.h"
+#include "model/song/song.h"
+#include "note_repeat_engine.h"
+#include "output_meters.h"
+#include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
+#include "storage/storage_manager.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+
+// The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
+#undef printf
+#undef snprintf
+#undef vsnprintf
+
+extern Song* currentSong;
+
+namespace deluq {
+namespace {
+double nowSeconds() {
+	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+/// host_audio's sound card, for the keeper. A failed open's reason goes to the instance's log, not to stderr.
+SoundCardKeeper::Card hostCard(std::string const& device) {
+	return {.open = [device](std::string& whyNot) { return host_audio::start(device.c_str(), &whyNot); },
+	        .lost = [] { return host_audio::lost(); },
+	        .close = [] { host_audio::stop(); }};
+}
+
+surface::Runner::Options runnerOptions(Config const& config) {
+	return {.repeatSeconds = config.push2RefreshFps > 0 ? 1 / config.push2RefreshFps : 1.0,
+	        .push2Display = config.push2Display,
+	        .hdmiMirror = config.hdmiMirror,
+	        .levels =
+	            [] {
+		            const auto levels = host_audio::takeLevels();
+		            return surface::hdmi::EngineLevels{.underruns = levels.underruns,
+		                                               .outputPeak = levels.peak,
+		                                               .audioSeconds = host_main::audioRoutineSeconds()};
+	            },
+	        // The kiosk's dashboard: the engine's state and each track's peak. Never the song itself: this is the
+	        // runner's thread. The meters' peaks start again when taken, so this is their one reader.
+	        .dashboard =
+	            [](surface::hdmi::DashboardData& data) {
+		            static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
+		            engine_status::read(data.status);
+		            for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
+			            data.peaks[i] = output_meters::meters().take(i).peak;
+		            }
+	            },
+	        .push2Midi = config.push2Midi,
+	        .logPush2Midi = config.logPush2Midi,
+	        .lookAgainSeconds = config.push2LookAgainSeconds};
+}
+
+/// printf onto the end of a string.
+void add(std::string& text, char const* format, ...) {
+	char line[1024];
+	va_list arguments;
+	va_start(arguments, format);
+	std::vsnprintf(line, sizeof(line), format, arguments);
+	va_end(arguments);
+	text += line;
+}
+} // namespace
+
+void bootOnce() {
+	static bool booted = false;
+	if (!booted) {
+		host_main::boot();
+		booted = true;
+	}
+}
+
+bool loadCardSong() {
+	if (StorageManager::initSD() != Error::NONE) {
+		return false;
+	}
+	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
+	if (!openUI(&loadSongUI)) {
+		return false;
+	}
+	loadSongUI.performLoad();
+	return true;
+}
+
+Config Config::fromEnvironment() {
+	Config config;
+	if (char const* device = std::getenv("HEADLESS_AUDIO"); device != nullptr && device[0] != '\0') {
+		config.audioDevice = device;
+	}
+	if (double const seconds = envSeconds("HEADLESS_PLAY_SECONDS", 0); seconds > 0) {
+		config.seconds = seconds;
+	}
+	if (double const every = envSeconds("HEADLESS_LOG_SECONDS", 0); every > 0) {
+		config.logEverySeconds = every;
+	}
+	config.push2Display = envFlag("HEADLESS_PUSH2_DISPLAY");
+	config.push2Midi = push2MidiWanted();
+	config.hdmiMirror = hdmiMirrorWanted();
+	config.logPush2Midi = envFlag("HEADLESS_PUSH2_LOG");
+	config.push2RefreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
+	return config;
+}
+
+Instance::Instance(Config config)
+    : report_{.config = std::move(config)},
+      card_(report_.config.soundCard.open ? report_.config.soundCard : hostCard(report_.config.audioDevice)),
+      keeper_(report_.config.audioDevice, card_, report_.config.soundCardRetrySeconds,
+              [this](std::string const& line) { log(line); }) {
+	bootOnce();
+	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
+	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
+	// (hdmi_shm.h). With the Push 2 as the surface it talks MIDI too (its User Port: pads, buttons and encoders in, pad
+	// colors and LEDs out).
+	// Boot guard (docs/push2-ux-spec.md 2.8): bootOnce() above has run start-up's PIC read loop, the one that
+	// factory-resets on RESET_SETTINGS (byte 175, the select encoder's press: the Push 2's Master button), to its end
+	// before the runner plugs the link into the PIC: no Push 2 press can reach that loop here.
+	if (config_.push2Display || config_.hdmiMirror) {
+		surfaceRunner_.start(runnerOptions(config_));
+		runnerStarted_ = true;
+	}
+	report_.songLoaded = loadCardSong();
+	if (!report_.songLoaded) {
+		log("the card's song SONGS/HEADLESS.XML didn't load (HEADLESS_CARD names the card image)");
+		return;
+	}
+	if (host_stop::requested()) { // asked to stop while the song loaded: nothing to play
+		report_.stoppedBeforePlaying = true;
+		return;
+	}
+	if (config_.hdmiMirror) {
+		output_meters::install();
+		engine_status::install(); // it says why if it can't: the song plays on
+	}
+	if (!config_.waitForSoundCard) {
+		std::string whyNot;
+		cardOpen_ = card_.open(whyNot);
+		if (!cardOpen_) {
+			log("sound card " + config_.audioDevice + " not there (" + whyNot + ")");
+			return;
+		}
+	}
+	if (config_.push2Midi) {
+		note_repeat::install(); // The Push 2's note repeat
+		noteRepeat_ = true;
+	}
+	ready_ = true;
+	startedAt_ = periodStartedAt_ = nowSeconds();
+	housekeeping(); // a card that is there plays from the main loop's first slice
+}
+
+Instance::~Instance() {
+	stop();
+}
+
+void Instance::log(std::string const& line) const {
+	if (config_.log) {
+		config_.log(line);
+	}
+	else {
+		std::printf("%s\n", line.c_str());
+	}
+}
+
+host_main::AudioRoutineTiming Instance::addTiming() {
+	auto const timing = host_main::audioRoutineTiming();
+	report_.timing.calls += timing.calls;
+	report_.timing.seconds += timing.seconds;
+	report_.timing.worstSeconds = std::max(report_.timing.worstSeconds, timing.worstSeconds);
+	host_main::resetAudioRoutineTiming();
+	return timing;
+}
+
+void Instance::count() {
+	if (playStarted_) {
+		uint32_t const sample = AudioEngine::audioSampleTimer;
+		report_.rendered += uint32_t(sample - lastSample_); // the timer wraps (27 hours at 44.1 kHz)
+		lastSample_ = sample;
+	}
+	uint64_t const underruns = host_audio::underruns();
+	uint64_t const more = underruns >= lastUnderruns_ ? underruns - lastUnderruns_ : underruns;
+	lastUnderruns_ = underruns;
+	report_.underruns += more;
+	periodUnderruns_ += more;
+}
+
+// Between two slices of the main loop, on the firmware's thread: the sound card looked for, the song started once it
+// is there, and the status line when its period is over.
+void Instance::housekeeping() {
+	double const now = nowSeconds();
+	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	if (cardPlaying && !playStarted_) {
+		// The card's song plays by itself, from the firmware's own play button's code, as at every boot.
+		playbackHandler.setupPlaybackUsingInternalClock();
+		lastSample_ = AudioEngine::audioSampleTimer;
+		host_main::resetAudioRoutineTiming();
+		playStarted_ = true;
+		report_.soundCardStarted = true;
+	}
+	count();
+	if (now - periodStartedAt_ >= config_.logEverySeconds) {
+		auto const timing = addTiming();
+		log(statusLine({.upSeconds = now - startedAt_,
+		                .periodSeconds = now - periodStartedAt_,
+		                .songPlaying = playbackHandler.isEitherClockActive(),
+		                .soundCardPlaying = cardPlaying,
+		                .underruns = report_.underruns,
+		                .newUnderruns = periodUnderruns_,
+		                .worstCallSeconds = timing.worstSeconds,
+		                .audioSeconds = timing.seconds}));
+		report_.statusLines++;
+		periodStartedAt_ = now;
+		periodUnderruns_ = 0;
+	}
+}
+
+double Instance::run() {
+	return run(config_.seconds);
+}
+
+double Instance::run(double seconds) {
+	if (!ready_ || stopped_) {
+		return 0;
+	}
+	// A stop asked for (host_stop.h) ends the loop; stop() then ends the instance as it does at the end of its time.
+	double const ran = host_main::run(seconds, [this] { housekeeping(); });
+	report_.ran += ran;
+	return ran;
+}
+
+Report const& Instance::stop() {
+	if (stopped_) {
+		return report_;
+	}
+	stopped_ = true;
+	report_.stopSignal = host_stop::signalNumber();
+	if (ready_) {
+		addTiming();
+		report_.playing = playbackHandler.isEitherClockActive();
+	}
+	if (noteRepeat_) {
+		note_repeat::uninstall(); // Every pad it holds released
+	}
+	if (report_.playing) {
+		playbackHandler.endPlayback();
+	}
+	if (ready_) {
+		count();
+	}
+	report_.soundCardOpens = config_.waitForSoundCard ? keeper_.opens() : cardOpen_ ? 1 : 0;
+	keeper_.stop();
+	if (cardOpen_) {
+		card_.close();
+		cardOpen_ = false;
+	}
+	report_.audio = host_audio::getStats();
+	if (runnerStarted_) {
+		report_.shown = surfaceRunner_.stop();
+	}
+	output_meters::uninstall();
+	engine_status::uninstall();
+	return report_;
+}
+
+std::string Report::text() const {
+	std::string text;
+	if (!songLoaded) {
+		return "the card's song didn't load: nothing played\n";
+	}
+	if (stoppedBeforePlaying) {
+		add(text, "stopped before the song played (%s)\n", host_stop::signalName());
+		return text;
+	}
+	if (config.push2Display) {
+		add(text,
+		    "push 2 display: %s (opened %u times); %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED "
+		    "frames from the firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, "
+		    "%llu PIC bytes lost\n",
+		    shown.pushFound ? "found" : "NOT found", shown.displayOpens, (unsigned long long)shown.framesSent,
+		    shown.seconds, shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0,
+		    (unsigned long long)shown.framesFailed, (unsigned long long)shown.firmwareFrames,
+		    (unsigned long long)shown.framesReplaced, (unsigned long long)shown.midiDropped,
+		    (unsigned long long)shown.picBytesLost);
+		add(text,
+		    "push 2 midi: %s (opened %u times); in %llu messages, %llu sysex (%llu sysex dropped); out %llu messages, "
+		    "%llu sysex, %llu dropped (queue full), %llu unsent at the stop\n",
+		    !config.push2Midi ? "off" : shown.midiFound ? "User Port open" : "NOT found", shown.midiOpens,
+		    (unsigned long long)shown.midiIn, (unsigned long long)shown.sysexIn,
+		    (unsigned long long)shown.midiInDropped, (unsigned long long)shown.midiOut,
+		    (unsigned long long)shown.sysexOut, (unsigned long long)shown.midiOutDropped,
+		    (unsigned long long)shown.midiOutUnsent);
+		add(text, "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
+		    (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
+		    shown.worstPumpGapSeconds * 1e3);
+	}
+	if (config.hdmiMirror) {
+		add(text,
+		    "hdmi mirror: shared memory %s; %llu OLED frames from the firmware; the kiosk drew %u pictures in %.1f s "
+		    "(%.2f fps)\n",
+		    shown.mirrorOpen ? "open" : "NOT open", (unsigned long long)shown.firmwareFrames, shown.kioskDraws,
+		    shown.seconds, shown.seconds > 0 ? shown.kioskDraws / shown.seconds : 0.0);
+	}
+	if (!soundCardStarted) {
+		add(text, "sound card %s: never played\n", config.audioDevice.c_str());
+	}
+	double const peakDB = 20 * std::log10(std::max(audio.peak, 1) / 2147483647.0);
+	add(text,
+	    "song played %.1f s: engine rendered %llu samples (%.1f s), card played %zu periods, %llu underruns, peak %.1f "
+	    "dBFS%s\n",
+	    ran, (unsigned long long)rendered, rendered / 44100.0, audio.periods, (unsigned long long)underruns, peakDB,
+	    playing ? "" : "; the song was stopped at the end");
+	if (soundCardOpens > 1) {
+		add(text, "sound card: opened %u times (it went away); the periods and the peak are since the last\n",
+		    soundCardOpens);
+	}
+	add(text, "audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
+	    ran > 0 ? 100 * timing.seconds / ran : 0.0, timing.worstSeconds * 1e6);
+	if (auto const realtime = host_realtime::stats(); realtime.realtime) {
+		add(text,
+		    "firmware thread: SCHED_FIFO %d, gave it up %u times (spinning); other real-time threads made ordinary: "
+		    "%u\n",
+		    host_realtime::kFirmwarePriority, (unsigned)realtime.timesGivenUp, (unsigned)realtime.othersGivenUp);
+	}
+	else {
+		add(text, "firmware thread: ordinary, NOT real-time\n");
+	}
+	if (stopSignal != 0) {
+		if (std::isfinite(config.seconds)) {
+			add(text, "stopped early after %.1f s of %.0f (%s)\n", ran, config.seconds, host_stop::signalName());
+		}
+		else {
+			add(text, "stopped after %.1f s (%s)\n", ran, host_stop::signalName());
+		}
+	}
+	return text;
+}
+
+int Report::exitStatus() const {
+	if (!songLoaded) {
+		return 1;
+	}
+	if (!config.waitForSoundCard && !soundCardStarted && !stoppedBeforePlaying) {
+		return 1;
+	}
+	return 0;
+}
+
+std::string statusLine(Figures const& figures) {
+	char text[240];
+	std::snprintf(text, sizeof(text),
+	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%",
+	              figures.upSeconds, figures.songPlaying ? "playing" : "stopped",
+	              figures.soundCardPlaying ? "" : "no sound card, ", (unsigned long long)figures.underruns,
+	              (unsigned long long)figures.newUnderruns, figures.worstCallSeconds * 1e6,
+	              figures.periodSeconds > 0 ? 100 * figures.audioSeconds / figures.periodSeconds : 0.0);
+	return text;
+}
+
+} // namespace deluq
