@@ -1,0 +1,65 @@
+#!/bin/sh
+# The manual check: a pull request that changes what Eric can see or do on DeluQ updates docs/manual.md in the same
+# pull request, or says why not in its body, on a line of its own: "no manual change: <reason>" (CLAUDE.md, "The
+# user manual").
+# Input: the pull request's changed files, one a line, on stdin; its body in PR_BODY (an env var, never inlined into
+# the shell). Exit 0 passes, 1 fails and names the user-facing files that changed.
+# Usage: git diff --no-renames --name-only BASE...HEAD | PR_BODY=... sh scripts/manual-check.sh
+# Tests: scripts/manual-check-test.sh.
+
+# user_facing <path>: whether a change to this file can change what Eric sees or does. The one list of user-facing
+# files; keep it here, and say why beside each entry.
+#   deluge/tests/unit/surface/          the surface: the Push 2 mapping (surface_core, surface_mapping), note repeat's
+#                                       page, the Push screen, the HDMI mirror, dashboard and kiosk
+#   deluge/tests/unit/firmware/note_repeat*      note repeat's timing and recording
+#   deluge/tests/unit/firmware/front_panel*      how a Push press, release or turn reaches the firmware
+#   deluge/tests/unit/firmware/popup_*           the firmware's popup text, for the Push screen and HDMI
+#   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
+#   deluge/tests/unit/firmware/output_meters*    the HDMI dashboard's track meters
+#   hdmi-kiosk.sh, hdmi-kiosk-board.sh  the board's boot, the kiosk session and deluq-engine.service (its unit file is
+#                                       written by hdmi-kiosk-board.sh: there is no separate service file)
+#   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
+#                                       to deluge/src always comes with one; docs/patches/ is parked, not applied)
+#   deluge/tests/unit/headless/card/    the card image: the song the engine plays
+# Not user-facing: unit tests (*_tests.cpp, *-test.sh, *_test.py), build files (CMakeLists.txt), CI (.github/), ADRs
+# and research (docs/adr/, docs/research/), and the rest of the host layer and the scripts, which change how DeluQ is
+# built or run by a developer, not what a player sees. HeadlessPlayback, which the engine service runs, lives in
+# headless_tests.cpp among many tests, so it is left out too: a change to it that a player notices needs the manual
+# by hand.
+user_facing() {
+	case $1 in
+	*_tests.cpp | *-test.sh | *_test.py | */CMakeLists.txt) return 1 ;;
+	deluge/tests/unit/surface/*) return 0 ;;
+	deluge/tests/unit/firmware/note_repeat* | deluge/tests/unit/firmware/front_panel*) return 0 ;;
+	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
+	deluge/tests/unit/firmware/output_meters*) return 0 ;;
+	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
+	deluge/patches/*) return 0 ;;
+	deluge/tests/unit/headless/card/*) return 0 ;;
+	esac
+	return 1
+}
+
+files=$(cat)
+if printf '%s\n' "$files" | grep -qx 'docs/manual.md'; then
+	echo "manual check: docs/manual.md changed"
+	exit 0
+fi
+changed=$(printf '%s\n' "$files" | while IFS= read -r f; do [ -n "$f" ] && user_facing "$f" && echo "$f"; done)
+if [ -z "$changed" ]; then
+	echo "manual check: no user-facing files changed"
+	exit 0
+fi
+# The body's reason: a line that is "no manual change: <reason>" (any case, CR line ends dropped), with a reason that
+# isn't blank or the pull request template's own placeholder.
+reason=$(printf '%s\n' "${PR_BODY-}" | tr -d '\r' |
+	sed -n 's/^[[:space:]]*[Nn][Oo] [Mm][Aa][Nn][Uu][Aa][Ll] [Cc][Hh][Aa][Nn][Gg][Ee]:[[:space:]]*//p' |
+	sed 's/[[:space:]]*$//' | grep -v -x -e '' -e '<reason>' | head -n 1)
+if [ -n "$reason" ]; then
+	echo "manual check: no manual change: $reason"
+	exit 0
+fi
+echo "manual check: these change what Eric can see or do, and docs/manual.md didn't change:"
+printf '%s\n' "$changed" | sed 's/^/  /'
+echo "Update docs/manual.md in this pull request, or add a line to its body: no manual change: <why>"
+exit 1

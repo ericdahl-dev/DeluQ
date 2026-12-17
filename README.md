@@ -5,6 +5,9 @@ surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmw
 marked series of engine patches where the host layer can't do the job (ADR 0006, `deluge/patches/`). The port is the
 host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 
+**Using it:** [docs/manual.md](docs/manual.md), the user manual: what to plug in, what each Push 2 control does, and
+what the HDMI screen shows.
+
 ## Layout
 
 - `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/` at the SHA in `UPSTREAM`, plus the engine patch series,
@@ -140,6 +143,13 @@ cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` bu
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
 to the job summary. `RUN=0` builds without running.
+
+## CI: manual
+
+`.github/workflows/manual.yml` runs on every pull request, and again when its body is edited. It runs
+`scripts/manual-check-test.sh`, then `scripts/manual-check.sh` on the files the pull request changes: one that changes
+what Eric can see or do (the list is in the script) and not `docs/manual.md` fails, unless its body has a line
+`no manual change: <reason>` (CLAUDE.md, "The user manual").
 
 ## Nightly upstream sync
 
