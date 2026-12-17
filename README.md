@@ -1,5 +1,24 @@
 # DeluQ
 
+**The Synthstrom Deluge's firmware engine, headless on an Arduino UNO Q, played from an Ableton Push 2.**
+
+![An Ableton Push 2 running DeluQ, its display showing the Deluge screen and its pads lit](site/assets/push2.jpg)
+
+DeluQ runs the Deluge's own open-source firmware engine on a small Linux board, with no Deluge hardware. The Push 2 is
+its front panel, an Audient EVO 4 its audio, and an HDMI monitor shows a mirror of the Push's display and a dashboard.
+
+**Status: early.** The board boots into a playing song in about 15 seconds. The Push 2's display, its MIDI link and
+the pad colors have run with a real Push, and the HDMI dashboard runs on the board. Page Left and Right and note repeat
+pass the tests but are not yet tried on the Push, and the engine restarts every 300 seconds for now.
+
+- **Site:** https://ericdahl-dev.github.io/DeluQ/
+- **User manual:** [docs/manual.md](docs/manual.md) (also [on the site](https://ericdahl-dev.github.io/DeluQ/manual/)):
+  what to plug in, what each Push 2 control does, what works and what is coming.
+
+DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthstrom Audible or Ableton.
+
+## Development
+
 The Synthstrom Deluge firmware's engine, run headless on the Arduino UNO Q, with an Ableton Push 2 as the control
 surface and audio through an Audient EVO 4. The firmware is upstream DelugeFirmware `main` (ADR 0004), plus a small,
 marked series of engine patches where the host layer can't do the job (ADR 0006, `deluge/patches/`). The port is the
@@ -8,7 +27,7 @@ host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 **Using it:** [docs/manual.md](docs/manual.md), the user manual: what to plug in, what each Push 2 control does, and
 what the HDMI screen shows.
 
-## Layout
+### Layout
 
 - `deluge/src`, `deluge/lib`: upstream's `src/` and `lib/` at the SHA in `UPSTREAM`, plus the engine patch series,
   and nothing else (ADR 0006).
@@ -38,7 +57,7 @@ what the HDMI screen shows.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
   `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.
 
-## Builds go through the devvm
+### Builds go through the devvm
 
 Run the scripts from omarchy-black. Every build runs on the devvm (`ssh devvm-deluge-port-spike`, which sees this repo
 at the same path), in Docker: deluge-host or deluge-cross. Build folders are `deluge/build-*/` (gitignored). The board
@@ -58,7 +77,7 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"
 
-## HDMI kiosk
+### HDMI kiosk
 
 The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
 with a dashboard under it: the song and the track last worked on, the tempo, bar and beat, the audio routine's load, the
@@ -107,7 +126,7 @@ the HDMI screen has no input. A screen too short for both shows the mirror and a
 - Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
   board needs `libx11-6:armhf`.
 
-## CI: pc-suites
+### CI: pc-suites
 
 `.github/workflows/pc-suites.yml` runs on every push to master and every pull request, on a GitHub-hosted Ubuntu
 runner. It runs the scripts' tests (`scripts/upstream-sync-test.sh`, `scripts/engine-patches-test.sh`,
@@ -133,7 +152,7 @@ run saves what it used; the nightly sync only restores master's), and the summar
 
 This is a build check. The board suites are the test of the port.
 
-## CI: armhf-cross
+### CI: armhf-cross
 
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
@@ -144,14 +163,14 @@ through ccache, with its own cache kept the way pc-suites keeps its. Then the sa
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
 to the job summary. `RUN=0` builds without running.
 
-## CI: manual
+### CI: manual
 
 `.github/workflows/manual.yml` runs on every pull request, and again when its body is edited. It runs
 `scripts/manual-check-test.sh`, then `scripts/manual-check.sh` on the files the pull request changes: one that changes
 what Eric can see or do (the list is in the script) and not `docs/manual.md` fails, unless its body has a line
 `no manual change: <reason>` (CLAUDE.md, "The user manual").
 
-## Nightly upstream sync
+### Nightly upstream sync
 
 `.github/workflows/upstream-sync.yml` runs at 07:23 UTC every day, and by hand (workflow_dispatch). It compares
 `UPSTREAM` with upstream DelugeFirmware `main`. If upstream hasn't moved, it stops, unless upstream-sync is waiting
@@ -250,7 +269,7 @@ suites don't catch it. To resave it, on the upstream-sync branch, on the devvm:
    a patch bug, not a golden to resave.
 4. Commit the golden on upstream-sync and push (no force); the PC suites pass again.
 
-## Engine patches
+### Engine patches
 
 `scripts/engine-patches.sh` owns the series (ADR 0006). Every command takes a clone of upstream DelugeFirmware (it may
 be blobless; `check` works from a depth-1 fetch of `UPSTREAM`), and runs in the harness:

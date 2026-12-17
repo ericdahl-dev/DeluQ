@@ -1,3 +1,4 @@
 deluge/build-*/
 *.log
 .worktrees/
+_site/
