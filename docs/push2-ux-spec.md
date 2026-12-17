@@ -948,6 +948,30 @@ the song's playback ticks (`PlaybackHandler::getActualSwungTickCount()`, `playba
 follow tempo and swing, not a scheduler period. Repeats are ordinary pad presses through the command path, so
 recording captures them as notes. In other views Repeat is stutter while held (`beginStutter()`). host, M.
 
+As built (s8ei521a; stutter is not built yet, so in other views Repeat is still TRIPLETS):
+
+- **Velocity.** With Repeat on, a pad's first press plays at the velocity it was struck with, and its repeats at that or
+  at the pad's latest pressure. The Push's default channel pressure is one value for all pads, so it counts only while
+  one pad is held. A kit's drums layout takes a drum's velocity from where in the drum's pads it was struck, except at
+  the zoom of one pad a drum, as on the Deluge.
+- **First press.** It plays at once. A little ahead of a step (a 64th note, or half a step if that is less) it
+  stands for that step, which doesn't play again. Repeat turned on with a pad held counts the same way.
+- **Playback stopped.** Repeats run at the song's tempo, with no swing, from the first pad held. Starting the song puts
+  them on its grid, from its first step.
+- **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is. Record quantizing
+  applies to the first press, and to repeats only where the rate's steps are a multiple of its interval; triplets at
+  the default 1/32 are not, and are recorded on their own steps. While recording, the pad is released a tick (at 96 a
+  quarter note) before the step and pressed on it, so that recording past the loop's end doesn't cut short the notes of the pass before; a
+  repeat too late for that is skipped. In that tick the clip can start a note of its own on the same pitch, and then
+  the repeat is neither heard nor recorded until that note ends. Not recording, the pad is released and pressed on the
+  step, and repeats sound over the clip's notes.
+- **Repeat off** with a pad held: the note goes on until the pad is released. Leaving Note view ends the repeats; a pad
+  still held needs a new press.
+- **Path.** Presses and repeats with Repeat on reach the firmware through the repeater's own ring
+  (`firmware/note_repeat.h`), not through a command path ordered with the PIC bytes the other buttons and pads send. A
+  press waits, about 50 ms at most, for a release of its pad still on its way there.
+- Repeats pause while Shift is held: a pad is a shortcut then.
+
 ## 8. Every Push button
 
 Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; held or combined; tag and size; module.

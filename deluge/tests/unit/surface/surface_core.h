@@ -6,10 +6,17 @@
 
 #include "front_panel.h"
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
+namespace note_repeat {
+class Repeater;
+}
+
 namespace surface {
+
+class NoteRepeatPage;
 
 /// One three-byte MIDI message (note on/off, control change).
 struct MidiMessage {
@@ -30,7 +37,9 @@ struct Output {
 
 class Core {
 public:
-	Core();
+	/// repeater: what plays the pads of note repeat (note_repeat_page.h); none, and there is no note repeat.
+	explicit Core(note_repeat::Repeater* repeater = nullptr);
+	~Core();
 
 	/// When the Push 2 is (re)initialized (opened at boot or after being plugged back in): sends every pad and button
 	/// LED black, so nothing an earlier run or Ableton lit stays lit, then shows what the mirror holds (the window's
@@ -67,6 +76,7 @@ public:
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
 private:
+	std::unique_ptr<NoteRepeatPage> noteRepeat_;
 	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.
 	MidiMessage padColorMessage(front_panel::Mirror const& shown, int x, int y) const;
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the

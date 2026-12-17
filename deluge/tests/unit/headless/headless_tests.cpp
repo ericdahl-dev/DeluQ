@@ -6,6 +6,7 @@
 #include "headless_song.h"
 #include "host_main.h"
 #include "host_realtime.h"
+#include "note_repeat_engine.h"
 #include "host_stop.h"
 #include "leak_checks.h"
 #include "host_audio.h"
@@ -658,6 +659,9 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		return;
 	}
 	CHECK(host_audio::start(device));
+	if (withMidi) {
+		note_repeat::install(); // The Push 2's note repeat
+	}
 	playbackHandler.setupPlaybackUsingInternalClock();
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
 	host_main::resetAudioRoutineTiming();
@@ -667,6 +671,9 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const double ran = host_main::run(seconds);
 	const auto timing = host_main::audioRoutineTiming();
 	const bool playing = playbackHandler.isEitherClockActive();
+	if (withMidi) {
+		note_repeat::uninstall(); // Every pad it holds released
+	}
 	playbackHandler.endPlayback();
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
