@@ -232,7 +232,8 @@ kiosk-only)
 		WantedBy=multi-user.target
 		UNIT
 		$SUDO systemctl daemon-reload
-		$SUDO systemctl enable --now $UNIT
+		# enable --now leaves a running service as it is: restarted, so a redeploy runs the new deluq.
+		$SUDO systemctl enable $UNIT && $SUDO systemctl restart $UNIT
 	fi
 	restart_if_now "$2"
 	;;

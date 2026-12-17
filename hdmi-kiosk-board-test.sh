@@ -116,7 +116,10 @@ done
 # drxaap06: the engine's own program, which plays until the service stops it: no test runner, no run length.
 grep -qE 'HeadlessTests|HEADLESS_PLAY_SECONDS' "$T/$SERVICE" 2>/dev/null && bad="$bad; the service still runs a test, or for a set time"
 grep -qx 'daemon-reload' "$T/systemctl.log" 2>/dev/null || bad="$bad; no systemctl daemon-reload"
-grep -qx 'enable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not enabled and started"
+# enable --now leaves a service that is already running as it is: a redeploy would keep the old deluq. So it is
+# enabled, then restarted (which starts it if it isn't running).
+grep -qx 'enable deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not enabled"
+grep -qx 'restart deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not restarted (a redeploy keeps the old deluq)"
 grep -q 'restart lightdm' "$T/systemctl.log" 2>/dev/null && bad="$bad; restarted lightdm without being asked"
 check kiosk-only "$bad"
 
