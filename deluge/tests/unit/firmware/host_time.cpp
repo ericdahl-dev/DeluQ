@@ -51,7 +51,9 @@ constexpr uint8_t kTGFA = 0x01; // TSR: compare match A
 constexpr uint8_t kTGIEA = 0x01; // TIER: compare match A's interrupt
 
 // Counts a started interrupt timer on to the host clock. As main.c sets each one up, it clears at its compare match:
-// it reads TGRA, flagged, for one count, then 0, and counts on, a period of TGRA + 1 counts.
+// it reads TGRA for one count, then 0, and counts on, a period of TGRA + 1 counts. The MTU2's compare match comes at
+// the last state in which TCNT and TGRA match, so TGFA is flagged as the count after TGRA clears TCNT to 0, not as
+// TCNT reaches TGRA.
 void count(int t, uint64_t at) {
 	InterruptTimer& timer = interruptTimers[t];
 	const uint64_t ticks = timer.remainder + (at - timer.countedTo);
@@ -64,19 +66,16 @@ void count(int t, uint64_t at) {
 	if (counts == 0) {
 		return;
 	}
-	uint16_t from = *TCNT[t];
+	const uint16_t from = *TCNT[t];
 	const uint16_t match = *TGRA[t];
-	if (from == match) { // the count after the match clears it
-		from = 0;
-		counts--;
-	}
 	const uint64_t toMatch = (uint16_t)(match - from); // counts until it reads TGRA, through 16 bits' wrap
-	if (counts < toMatch) {
+	if (counts <= toMatch) {
 		*TCNT[t] = (uint16_t)(from + counts);
 		return;
 	}
+	// The count after TGRA is the compare match: it clears TCNT to 0 and flags it; then 1, 2, ... TGRA, 0, ...
 	*TSR[t] |= kTGFA;
-	*TCNT[t] = (uint16_t)((counts - toMatch + match) % (match + 1ULL)); // TGRA at the match, then 0, 1, ...
+	*TCNT[t] = (uint16_t)((counts - toMatch - 1) % (match + 1ULL));
 }
 } // namespace
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)

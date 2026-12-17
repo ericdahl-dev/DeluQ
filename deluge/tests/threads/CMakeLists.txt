@@ -1,0 +1,48 @@
+# ThreadTests: the host layer's threads under ThreadSanitizer, so a data race between them stops the run. A project of
+# its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
+# this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
+# sides), the surface adapter's runner (its thread, talking MIDI with the Push 2) and the Push 2's display writer (its
+# own thread). Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+cmake_minimum_required(VERSION 3.24)
+project(ThreadTests C CXX)
+if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "ThreadTests needs a 64-bit compiler: ThreadSanitizer has no 32-bit x86 runtime")
+endif ()
+
+# Everything built with TSan, the test framework too, so every access on every thread is seen.
+add_compile_options(-fsanitize=thread -O1 -g -fno-omit-frame-pointer)
+add_link_options(-fsanitize=thread)
+
+include(FetchContent)
+FetchContent_Declare(
+  CppUTest
+  GIT_REPOSITORY https://github.com/cpputest/cpputest.git
+  GIT_TAG eccbc2190c672e598c1dd2bf5e4295f5ba27aad1 # as ../unit
+)
+set(TESTS OFF CACHE BOOL "Switch off CppUTest Test build")
+set(CPPUTEST_MEM_LEAK_DETECTION_DISABLED ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(CppUTest)
+
+set(unit ${CMAKE_CURRENT_SOURCE_DIR}/../unit)
+set(src ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+add_executable(ThreadTests
+  ${unit}/RunAllTests.cpp
+  # The serial ports module, and its tests on two threads (shared with HeadlessTests).
+  ${unit}/firmware/serial_ports.cpp
+  ${unit}/headless/pic_link_threads_tests.cpp
+  # The surface adapter: the link, the runner on its thread and the display writer on its own.
+  ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/midi_in.cpp
+  ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/display_out.cpp
+  ${unit}/surface/display_thread.cpp ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp
+  ${unit}/surface/hdmi_shm.cpp ${unit}/surface/push2_usb.cpp ${unit}/surface/surface_runner.cpp
+  ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp
+  ${unit}/surface/display_thread_tests.cpp
+  no_rawmidi.cpp
+  surface_runner_threads_tests.cpp)
+target_include_directories(ThreadTests PRIVATE
+  ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
+  ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)
+target_compile_definitions(ThreadTests PRIVATE IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
+find_package(Threads REQUIRED)
+target_link_libraries(ThreadTests PRIVATE CppUTest Threads::Threads ${CMAKE_DL_LIBS})
+set_target_properties(ThreadTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

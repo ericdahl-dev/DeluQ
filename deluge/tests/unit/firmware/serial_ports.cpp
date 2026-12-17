@@ -184,7 +184,8 @@ public:
 	/// back twice without a read between reads that byte again once.
 	void putCharBack() { putBack_ = true; }
 
-	// The far end's side: the plug's thread only.
+	// The far end's side: the plug's thread only. It never writes uartItems or the TX rings: ThreadTests' suppressions
+	// (tests/threads/tsan.supp) hide every race on them, so a write from here would go unreported.
 
 	/// False if it was already plugged. Only one Plug gets it, even if two threads plug at once.
 	bool plug() {
