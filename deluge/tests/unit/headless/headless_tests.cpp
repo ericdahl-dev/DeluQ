@@ -11,6 +11,7 @@
 #include "host_stop.h"
 #include "leak_checks.h"
 #include "output_meters.h"
+#include "popup_text.h"
 #include "host_audio.h"
 #include "host_time.h"
 #include "host_encoder_pins.h"
@@ -598,6 +599,27 @@ TEST(HeadlessEnv, ThePush2TalksMidiWhenItIsTheSurfaceUnlessTurnedOff) {
 	});
 }
 
+// The surface runner's readers of the engine (surface_runner.h): the card's levels, the engine's state and each
+// track's peak, and the firmware's popup, for the HDMI dashboard and the Push 2's Mix page. All on the runner's thread,
+// never the song itself; the meters' peaks start again when taken, so EngineFeed (engine_feed.h) is their one reader.
+surface::Runner::Options engineReaders(surface::Runner::Options options) {
+	options.levels = [] {
+		const auto levels = host_audio::takeLevels();
+		return surface::hdmi::EngineLevels{.underruns = levels.underruns,
+		                                   .outputPeak = levels.peak,
+		                                   .audioSeconds = host_main::audioRoutineSeconds()};
+	};
+	options.dashboard = [](surface::hdmi::DashboardData& data) {
+		static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
+		data.statusRead = engine_status::read(data.status) || data.statusRead;
+		for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
+			data.peaks[i] = output_meters::meters().take(i).peak;
+		}
+	};
+	options.popup = [] { return popup_text::slot().read(); };
+	return options;
+}
+
 // The card's song SONGS/HEADLESS.XML (made from the firmware's own blank song, saved) is at 100 BPM, with two clips.
 // The firmware loads it as it does a song chosen in its load-song UI, which, as on the Deluge, opens on the card's song
 // nearest the name asked for.
@@ -643,33 +665,18 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const bool withDisplay = withPush2 || withMirror;
 	if (withDisplay) {
 		const double refreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
-		surfaceRunner.start({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0,
-		                     .push2Display = withPush2,
-		                     .hdmiMirror = withMirror,
-		                     .levels = [] {
-			                     const auto levels = host_audio::takeLevels();
-			                     return surface::hdmi::EngineLevels{.underruns = levels.underruns,
-			                                                        .outputPeak = levels.peak,
-			                                                        .audioSeconds = host_main::audioRoutineSeconds()};
-		                     },
-		                     // The kiosk's dashboard: the engine's state and each track's peak. Never the song itself: this
-		                     // is the runner's thread. The meters' peaks start again when taken, so this is their one reader.
-		                     .dashboard = [](surface::hdmi::DashboardData& data) {
-			                     static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
-			                     engine_status::read(data.status);
-			                     for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
-				                     data.peaks[i] = output_meters::meters().take(i).peak;
-			                     }
-		                     },
-		                     .push2Midi = withMidi,
-		                     .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")});
+		surfaceRunner.start(engineReaders({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0,
+		                                   .push2Display = withPush2,
+		                                   .hdmiMirror = withMirror,
+		                                   .push2Midi = withMidi,
+		                                   .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")}));
 	}
 	loadHeadlessSong();
 	if (host_stop::requested()) { // asked to stop while the song loaded: nothing to play (the runner stops as it goes)
 		printf("\nstopped before the song played (%s)\n", host_stop::signalName());
 		return;
 	}
-	if (withMirror) {
+	if (withDisplay) { // the HDMI dashboard and the Push 2's Mix page read them
 		output_meters::install();
 		engine_status::install(); // it says why if it can't: the song plays on
 	}

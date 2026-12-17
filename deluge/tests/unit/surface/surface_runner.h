@@ -18,10 +18,13 @@
 // frame comes through the serial ports module's latest-frame slot (ADR 0001), and a frame the display can't take yet is
 // replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
 // nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
-// there.
+// there. With Mix pressed on the Push 2 (Dex hkilmnqg), the display shows the host's Mix page (push_mix_page.h) instead of
+// the OLED: the runner draws it, ten times a second, from what the engine feed reads, and gives the same picture to the
+// Push screen and the HDMI mirror; a picture that didn't change isn't sent again.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"
+#include "popup_text.h"
 #include "push2_display.h"
 #include <atomic>
 #include <functional>
@@ -44,8 +47,12 @@ public:
 		bool hdmiMirror = false;
 		/// The engine's levels for the mirror's status line, asked for on the runner's thread (none: zeros).
 		std::function<hdmi::EngineLevels()> levels;
-		/// Fills in the HDMI dashboard's data, on the runner's thread (none: the kiosk shows no song or tracks).
+		/// Fills in the HDMI dashboard's data, on the runner's thread (none: the kiosk shows no song or tracks, and the
+		/// Mix page says STARTING). EngineFeed (engine_feed.h) is the one reader of it and of levels: both drawing paths
+		/// get what it reads.
 		hdmi::MirrorPublisher::DashboardSource dashboard;
+		/// The firmware's popup now, on the runner's thread, for the Mix page (none: no popup).
+		std::function<popup_text::State()> popup;
 		/// Opens the Push 2's display, on the runner's thread; null if it isn't there (none: the Push 2's own, over
 		/// libusb, Push2UsbDisplay::open()). The tests give a display of their own.
 		std::function<std::unique_ptr<DisplaySink>()> openPush2Display;
@@ -88,6 +95,7 @@ public:
 		double seconds = 0;          ///< From the display opening to the stop
 		bool mirrorOpen = false;     ///< Whether the HDMI mirror's shared memory was open
 		uint32_t kioskDraws = 0;     ///< Pictures the kiosk drew meanwhile (0 if no kiosk ran)
+		uint64_t mixPictures = 0;    ///< Mix page pictures that changed and were shown
 	};
 
 	Runner() = default;

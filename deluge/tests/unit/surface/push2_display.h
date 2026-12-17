@@ -48,6 +48,8 @@ public:
 
 	/// A new OLED image, at this time in seconds: its frame is drawn and sent.
 	void show(OledImage oledImage, double now);
+	/// A whole new picture (DisplayFrame::draw()), at this time in seconds: drawn and sent.
+	void show(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565, double now);
 
 	/// At this time in seconds: sends the last frame again if none has gone for repeatSeconds (kKeepAliveSeconds by
 	/// default), or kRetrySeconds after a failed one, since the Push 2 turns its display black when no frame arrives

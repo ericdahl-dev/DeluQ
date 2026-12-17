@@ -61,6 +61,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 		}
 	}
 	windowArrows(out);
+	out.toPush.push_back({kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
@@ -165,6 +166,21 @@ void Core::setDelugePalette(Output& out) {
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
+	if (type == kControlChange && message.data2 != 0) {
+		bool const mix = message.data1 == mapping::kMixCC;
+		bool const view = std::ranges::find(mapping::kViewButtons, message.data1) != mapping::kViewButtons.end();
+		if (mix || (view && mixShown_)) {
+			mixShown_ = mix && !mixShown_;
+			out.toPush.push_back(
+			    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
+		}
+		if (mix) {
+			return out; // the Deluge has no Mix
+		}
+	}
+	else if (type == kControlChange && message.data1 == mapping::kMixCC) {
+		return out; // its release
+	}
 	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
 		int pad = message.data1 - mapping::kFirstPadNote;

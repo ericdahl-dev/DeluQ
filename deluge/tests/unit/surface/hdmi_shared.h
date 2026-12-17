@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -28,14 +29,17 @@ struct DashboardData {
 	/// Each of status.tracks' loudest sample since the last publish, as a magnitude of what it adds to the song's mix
 	/// (output_meters.h; kMixFullScale in hdmi_dashboard.h is 0 dB).
 	int32_t peaks[engine_status::kMaxTracks];
+	/// Whether status has been read from the engine: until its task first publishes, status is all zeros, which isn't
+	/// "no song" (the Push's Mix page says STARTING meanwhile).
+	bool statusRead;
 };
 
-/// The shared memory's layout, version 2. Both sides are the same armhf build, so the layout is the same on both. Raise
+/// The shared memory's layout, version 3 (3: the Mix page's fields in engine_status::Status). Both sides are the same armhf build, so the layout is the same on both. Raise
 /// kVersion with any change to it: the version is in the magic and in the file's name (hdmi_shm.h), so a kiosk and an
 /// engine of different versions never map each other's memory, and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 2;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM2"
+	static constexpr uint32_t kVersion = 3;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM3"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
@@ -53,7 +57,23 @@ struct SharedMirror {
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free);
 
-/// The engine's levels, as the publisher asks for them each time it publishes.
+/// What came from the engine over some time.
+struct EngineReadings {
+	/// The engine's state as last read, and each track's loudest peak over the time . Only with a
+	/// dashboard source.
+	hdmi::DashboardData dashboard{};
+	bool hasDashboard = false;
+	uint64_t underruns = 0;  ///< The sound card's, as last read
+	int32_t outputPeak = 0;  ///< The loudest output sample over the time, as a magnitude
+	double audioSeconds = 0; ///< Time spent in the audio routine over the time
+	double seconds = 0;      ///< The time
+	/// The audio routine's share of the time, percent; 0 over no time.
+	double audioLoad() const { return seconds > 0 ? 100 * audioSeconds / seconds : 0; }
+	/// Later readings after these: the later state, the peaks the louder, the times added up.
+	void add(EngineReadings const& later);
+};
+
+/// The engine's levels, as EngineFeed (engine_feed.h) reads them.
 struct EngineLevels {
 	uint64_t underruns;
 	int32_t outputPeak; ///< The loudest sample since the last time asked
@@ -61,29 +81,28 @@ struct EngineLevels {
 };
 
 /// The display seam's HDMI adapter: puts each frame's pixels, every kPublishSeconds the engine's levels and a
-/// heartbeat, and every kDashboardSeconds the dashboard's data (if it is given any) in the shared memory. Never waits:
-/// the kiosk reads whenever it likes.
+/// heartbeat, and each time it is given readings (EngineFeed, engine_feed.h, ten times a second) the dashboard's data
+/// in the shared memory. Never waits: the kiosk reads whenever it likes.
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
 	static constexpr double kDashboardSeconds = 0.1; ///< Often enough for the meters to look alive
-	/// Fills in the dashboard's data, on the publisher's thread; what it leaves alone stays as it last was.
+	/// Fills in the dashboard's data; what it leaves alone stays as it last was. EngineFeed's source.
 	using DashboardSource = std::function<void(DashboardData&)>;
-	MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels, DashboardSource dashboard = {});
+	explicit MirrorPublisher(SharedMirror& shared);
 	void show(std::span<uint8_t const> frame, double now) override;
+	/// A whole picture, 960x160 RGB565 (red in the top 5 bits): the Mix page's, as the Push shows it.
+	void show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565, double now);
 	void tick(double now) override;
+	/// What came from the engine since the last readings: the dashboard's data is published at once; the levels are
+	/// kept for the next quarter second's publish, the peaks the loudest and the times added up.
+	void readings(EngineReadings const& readings);
 
 private:
 	SharedMirror& shared_;
-	void publishDashboard(double now);
-
-	std::function<EngineLevels()> levels_;
-	DashboardSource dashboardSource_;
-	DashboardData dashboard_{};
-	double dashboardAt_ = -1e9;
+	std::optional<EngineReadings> levels_; ///< The readings since the levels were last published
 	bool published_ = false;
 	double publishedAt_ = 0;
-	double audioSecondsAt_ = 0; ///< levels_().audioSeconds at the last publish
 };
 
 /// What the kiosk reads.

@@ -1,5 +1,6 @@
 #include "engine_status.h"
 #include "OSLikeStuff/scheduler_api.h"
+#include "gui/ui/ui.h"
 #include "model/clip/clip.h"
 #include "model/instrument/non_audio_instrument.h"
 #include "model/output.h"
@@ -80,6 +81,9 @@ void publish() {
 
 void collect(Status& status) {
 	std::memset(&status, 0, sizeof status);
+	// A UI over the view: getRootUI() is null while songs are swapped.
+	RootUI* const root = getRootUI();
+	status.menu = root != nullptr && getCurrentUI() != static_cast<UI*>(root);
 	// Null while the old song is torn down to make room for the next (deleteOldSongBeforeLoadingNew(), deluge.cpp);
 	// otherwise a whole song: one being loaded is preLoadedSong until it is complete (PlaybackHandler::doSongSwap()).
 	Song* const song = currentSong;
@@ -103,14 +107,45 @@ void collect(Status& status) {
 		status.bar = int32_t(ticks / barLength) + 1;
 		status.beat = int32_t(ticks % barLength / beatLength) + 1;
 	}
+	Output const* currentOutput = nullptr;
 	if (Clip const* const clip = song->getCurrentClip(); clip != nullptr && clip->output != nullptr) {
-		describe(*clip->output, status.current);
+		currentOutput = clip->output;
+		describe(*currentOutput, status.current);
 	}
+	status.arranger = currentPlaybackMode == &arrangement;
+	status.anySolo = status.arranger ? song->getAnyOutputsSoloingInArrangement() : song->getAnyClipsSoloing();
+	status.currentTrack = -1;
 	for (Output const* output = song->firstOutput; output != nullptr; output = output->next) {
 		if (status.trackCount < kMaxTracks) {
-			describe(*output, status.tracks[status.trackCount]);
+			Track& track = status.tracks[status.trackCount];
+			describe(*output, track);
+			track.hue = output->colour;
+			if (status.arranger) {
+				track.muted = output->mutedInArrangementMode;
+				track.soloed = output->soloingInArrangementMode;
+			}
+			else if (Clip const* const active = output->getActiveClip(); active != nullptr) {
+				track.soloed = active->soloingInSessionMode;
+				track.off = !active->activeIfNoSolo;
+			}
+			if (output == currentOutput) {
+				status.currentTrack = status.trackCount;
+			}
+		}
+		if (output->getActiveClip() != nullptr) {
+			status.gridCount++;
 		}
 		status.trackCount++;
+	}
+	// The grid's columns, as SessionView::gridTrackFromIndex() counts them: the song's last output with an active clip
+	// is column 0.
+	status.gridScroll = song->songGridScrollX;
+	int32_t index = 0;
+	int32_t column = status.gridCount;
+	for (Output const* output = song->firstOutput; output != nullptr; output = output->next, index++) {
+		if (output->getActiveClip() != nullptr && --column < kMaxTracks) {
+			status.grid[column] = index < kMaxTracks ? static_cast<uint8_t>(index) : kNotListed;
+		}
 	}
 }
 

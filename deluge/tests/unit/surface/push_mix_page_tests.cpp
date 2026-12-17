@@ -1,0 +1,490 @@
+// The Push 2's Mix page (push_mix_page.h) against its design (docs/ux/push-mix-page.md): what the model makes of the
+// engine's state over time, and where render() puts it. Expected values are the design's own numbers.
+#include "CppUTest/TestHarness.h"
+#include "push_mix_page.h"
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+using namespace surface::mix;
+namespace es = engine_status;
+
+namespace {
+/// A song with this many tracks, all synths, all in the Session grid in the song's order reversed (as the engine lists
+/// them), named T1, T2, ... by grid column.
+Input song(int tracks) {
+	Input in;
+	in.engine = true;
+	es::Status& s = in.status;
+	s.song = true;
+	std::strcpy(s.songName, "Night bus");
+	s.bpm = 100;
+	s.trackCount = tracks;
+	s.gridCount = tracks;
+	s.currentTrack = -1;
+	for (int g = 0; g < tracks && g < es::kMaxTracks; g++) {
+		int const t = tracks - 1 - g;
+		if (t >= es::kMaxTracks) {
+			s.grid[g] = es::kNotListed;
+			continue;
+		}
+		s.grid[g] = uint8_t(t);
+		std::snprintf(s.tracks[t].name, sizeof s.tracks[t].name, "T%d", g + 1);
+		s.tracks[t].kind = es::Kind::synth;
+		s.tracks[t].hue = 64;
+	}
+	return in;
+}
+es::Track& trackAt(Input& in, int column) {
+	return in.status.tracks[in.status.grid[column]];
+}
+/// A magnitude this many dB from the meters' 0 dB.
+int32_t mixAt(double db) {
+	return int32_t(readout::kMixFullScale * std::pow(10, db / 20));
+}
+
+struct Picture {
+	std::vector<uint16_t> pixels = std::vector<uint16_t>(kPixels);
+	std::array<uint8_t, 768> oled{};
+	explicit Picture(Page const& page) { render(page, oled, Pixels(pixels.data(), kPixels)); }
+	uint16_t at(int x, int y) const { return pixels[size_t(y) * 960 + x]; }
+	/// Whether anything but black is in this band of rows.
+	bool anyIn(int top, int bottom) const {
+		for (int y = top; y < bottom; y++) {
+			for (int x = 0; x < 960; x++) {
+				if (at(x, y) != color::black) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+};
+
+Column metered(uint16_t c = trackColor(64)) {
+	Column col;
+	col.shown = true;
+	col.heading = "1 SYNTH";
+	col.name = "BASS";
+	col.color = c;
+	col.metered = true;
+	return col;
+}
+} // namespace
+
+TEST_GROUP(MixPageLook){};
+
+// Design, section 4: the track colors' worked examples, and their dimmed form.
+TEST(MixPageLook, TrackColorsAreTheHueLightenedToSevenToOne) {
+	CHECK_EQUAL(0xFB0C, trackColor(0));
+	CHECK_EQUAL(0xFFE0, trackColor(32));
+	CHECK_EQUAL(0x47E0, trackColor(45));
+	CHECK_EQUAL(0x07E0, trackColor(64));
+	CHECK_EQUAL(0xAC1F, trackColor(150));
+	CHECK_EQUAL(trackColor(10), trackColor(202));
+	CHECK_EQUAL(0x9800, dimmed(0xF800)); // 255 * 3/5 = 153, 0x98 in red's top 5 bits
+}
+
+// Design, section 5: 1.5 pixels a dB from -48, so 0 dB is 72 pixels up.
+TEST(MixPageLook, MetersAreEvenInDecibels) {
+	CHECK_EQUAL(72, meterHeight(0));
+	CHECK_EQUAL(63, meterHeight(-6));
+	CHECK_EQUAL(54, meterHeight(-12));
+	CHECK_EQUAL(36, meterHeight(-24));
+	CHECK_EQUAL(18, meterHeight(-36));
+	CHECK_EQUAL(0, meterHeight(-60));
+	CHECK_EQUAL(81, meterHeight(20));
+}
+
+// Design, section 1: the status line in y 0-19, numbers and types in 20-43, meters and boxes in 44-139, names in
+// 140-159.
+TEST(MixPageLook, EachPartKeepsToItsBand) {
+	Page status;
+	status.song = "NIGHT BUS";
+	status.play = Play::playing;
+	status.position = "12.3";
+	status.bpm = "100.0";
+	status.load = {"95%", Alert::alarm};
+	status.bank = "9-16/24";
+	CHECK_TRUE(Picture(status).anyIn(0, 20));
+	CHECK_FALSE(Picture(status).anyIn(20, 160));
+
+	Page heading;
+	heading.columns[2] = metered();
+	heading.columns[2].name.clear();
+	heading.columns[2].color = color::black;
+	heading.columns[2].metered = false;
+	Picture const h(heading);
+	CHECK_TRUE(h.anyIn(25, 39));
+	CHECK_FALSE(h.anyIn(20, 25)); // above it, only the status line's labels (always drawn)
+	CHECK_FALSE(h.anyIn(39, 86));
+
+	Page names;
+	names.columns[0] = metered();
+	names.columns[0].heading.clear();
+	names.columns[0].metered = false;
+	Picture const n(names);
+	CHECK_EQUAL(trackColor(64), n.at(4, 44)); // the color bar, 4 high
+	CHECK_EQUAL(trackColor(64), n.at(115, 47));
+	CHECK_EQUAL(color::black, n.at(4, 48));
+	CHECK_EQUAL(trackColor(64), n.at(2, 140)); // the name key's outline
+	CHECK_EQUAL(trackColor(64), n.at(117, 159));
+	CHECK_EQUAL(color::black, n.at(1, 140));
+}
+
+// Design, section 5: green to -6 dB, amber to 0, red over it, whatever the level; the ticks cut through.
+TEST(MixPageLook, AMetersColorsGoByHeight) {
+	Page page;
+	page.columns[1] = metered();
+	page.columns[1].level = 81;
+	Picture const full(page);
+	int const x = 120 + 80;
+	CHECK_EQUAL(color::green, full.at(x, 134));
+	CHECK_EQUAL(color::green, full.at(x, 135 - 62));
+	CHECK_EQUAL(color::amber, full.at(x, 135 - 64));
+	CHECK_EQUAL(color::red, full.at(x, 135 - 73));
+	CHECK_EQUAL(color::black, full.at(x, 63)); // the 0 dB tick, cut through the level
+	CHECK_EQUAL(color::dim, full.at(120 + 70, 63));
+	page.columns[1].level = 10;
+	Picture const low(page);
+	CHECK_EQUAL(color::trough, low.at(x, 135 - 11));
+	CHECK_EQUAL(color::green, low.at(x, 135 - 10));
+}
+
+// Design, section 2: SOLO on a blue box, MUTE on an amber one, only when on; a dimmed track's outline is its dimmed
+// color.
+TEST(MixPageLook, MuteAndSoloAreWordsOnBoxes) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].soloed = true;
+	page.columns[1] = metered();
+	page.columns[1].muted = true;
+	page.columns[1].dimmed = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::blue, p.at(6, 94));
+	CHECK_EQUAL(color::black, p.at(6, 117));
+	CHECK_EQUAL(color::amber, p.at(126, 117));
+	CHECK_EQUAL(color::black, p.at(126, 94));
+	CHECK_EQUAL(dimmed(trackColor(64)), p.at(122, 140));
+	CHECK_EQUAL(dimmed(trackColor(64)), p.at(124, 44));
+}
+
+// Design, section 2: the selected track's key is filled with its color; selected but dimmed, a 2-pixel outline.
+TEST(MixPageLook, TheSelectedTracksKeyIsFilled) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].selected = true;
+	page.columns[1] = metered();
+	page.columns[1].selected = true;
+	page.columns[1].dimmed = true;
+	Picture const p(page);
+	CHECK_EQUAL(trackColor(64), p.at(10, 150));
+	CHECK_EQUAL(trackColor(64), p.at(123, 141)); // full color, 2 pixels
+	CHECK_EQUAL(color::black, p.at(130, 150));
+}
+
+// Design, section 6: quiet DIM text, a warning on amber, an alarm on red, an old underrun in amber text alone; each
+// box in its fixed place.
+TEST(MixPageLook, ReadoutsLightOnlyWhenSomethingIsWrong) {
+	Page page;
+	page.load = {"75%", Alert::warning};
+	page.underruns = {"2", Alert::past};
+	page.output = {"CLIP", Alert::alarm};
+	Picture const p(page);
+	CHECK_EQUAL(color::amber, p.at(346, 0));
+	CHECK_EQUAL(color::amber, p.at(430, 19));
+	CHECK_EQUAL(color::black, p.at(434, 0));
+	CHECK_EQUAL(color::red, p.at(512, 0));
+	CHECK_EQUAL(color::red, p.at(592, 19));
+	bool amberText = false;
+	for (int x = 437; x < 509; x++) {
+		for (int y = 2; y < 18; y++) {
+			amberText |= p.at(x, y) == color::amber;
+		}
+	}
+	CHECK_TRUE(amberText);
+	Page quiet;
+	quiet.load = {"5%", Alert::quiet};
+	Picture const q(quiet);
+	CHECK_EQUAL(color::black, q.at(346, 0));
+	CHECK_EQUAL(color::dim, q.at(349 + 1, 2)); // the A of AUDIO
+}
+
+// Design, section 9: a popup is a framed banner over y 44-71; the OLED dock wins over it, and covers the middle.
+TEST(MixPageLook, APopupIsABannerAndTheDockWinsOverIt) {
+	Page page;
+	page.columns[0] = metered();
+	page.popup = "FILTER FREQ: 32";
+	Picture const banner(page);
+	CHECK_EQUAL(color::white, banner.at(0, 44));
+	CHECK_EQUAL(color::white, banner.at(959, 71));
+	CHECK_EQUAL(color::black, banner.at(4, 46)); // over the color bar
+	page.dock = true;
+	Picture const dock(page);
+	CHECK_EQUAL(color::white, dock.at(351, 44));
+	CHECK_EQUAL(color::white, dock.at(608, 139));
+	CHECK(dock.at(0, 44) != color::white);
+	CHECK_EQUAL(trackColor(64), dock.at(4, 44)); // no banner
+}
+
+TEST_GROUP(MixPageModel){};
+
+// Before the engine says anything: STARTING, and -- for the values.
+TEST(MixPageModel, BeforeTheEngineItSaysStarting) {
+	Model model;
+	Page const& page = model.update(Input{}, 0);
+	STRCMP_EQUAL("STARTING", page.message.c_str());
+	STRCMP_EQUAL("--", page.load.value.c_str());
+	STRCMP_EQUAL("--", page.output.value.c_str());
+	CHECK_FALSE(page.columns[0].shown);
+}
+
+// The window's 8 grid columns, numbered from the grid's first; the bank only when not every track shows.
+TEST(MixPageModel, TheColumnsAreThePushsWindowOnTheGrid) {
+	Model model;
+	Input in = song(24);
+	in.window = 8;
+	Page const& page = model.update(in, 0);
+	STRCMP_EQUAL("9 SYNTH", page.columns[0].heading.c_str());
+	STRCMP_EQUAL("T9", page.columns[0].name.c_str());
+	STRCMP_EQUAL("T16", page.columns[7].name.c_str());
+	STRCMP_EQUAL("9-16/24", page.bank.c_str());
+	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
+
+	Input few = song(3);
+	Page const& small = model.update(few, 0.1);
+	CHECK_TRUE(small.columns[2].shown);
+	CHECK_FALSE(small.columns[3].shown);
+	STRCMP_EQUAL("", small.bank.c_str());
+
+	Input many = song(108);
+	many.status.gridScroll = 96;
+	many.window = 3;
+	Page const& far = model.update(many, 0.2);
+	STRCMP_EQUAL("100/108", far.bank.c_str());
+	CHECK_FALSE(far.columns[0].shown); // past the 64 tracks listed
+}
+
+// Design, section 4: muted (Arranger), off (Session) and silenced by another's solo are dimmed; a soloed track never
+// is, even muted; MUTE only for a mute.
+TEST(MixPageModel, SoloWinsOverMuteAndOff) {
+	Model model;
+	Input in = song(4);
+	trackAt(in, 0).muted = true;
+	trackAt(in, 1).off = true;
+	Page page = model.update(in, 0);
+	CHECK_TRUE(page.columns[0].dimmed);
+	CHECK_TRUE(page.columns[0].muted);
+	CHECK_TRUE(page.columns[1].dimmed);
+	CHECK_FALSE(page.columns[1].muted);
+	CHECK_FALSE(page.columns[2].dimmed);
+	in.status.anySolo = true;
+	trackAt(in, 0).soloed = true;
+	page = model.update(in, 0.1);
+	CHECK_FALSE(page.columns[0].dimmed);
+	CHECK_TRUE(page.columns[0].muted);
+	CHECK_TRUE(page.columns[0].soloed);
+	CHECK_TRUE(page.columns[2].dimmed);
+}
+
+// The current clip's track is selected; MIDI and CV have no meter.
+TEST(MixPageModel, SelectionAndMeters) {
+	Model model;
+	Input in = song(3);
+	in.status.currentTrack = in.status.grid[1];
+	trackAt(in, 2).kind = es::Kind::midi;
+	Page const& page = model.update(in, 0);
+	CHECK_FALSE(page.columns[0].selected);
+	CHECK_TRUE(page.columns[1].selected);
+	CHECK_TRUE(page.columns[0].metered);
+	CHECK_FALSE(page.columns[2].metered);
+	STRCMP_EQUAL("3 MIDI", page.columns[2].heading.c_str());
+}
+
+// Design, section 6: audio load amber from 70%, back to quiet under 65; red from 90%, back to amber under 85. It
+// changes at most four times a second.
+TEST(MixPageModel, AudioLoadWarnsWithHysteresis) {
+	Model model;
+	Input in = song(1);
+	double t = 0;
+	model.update(in, t);
+	auto at = [&](double percent) {
+		t += 0.25;
+		in.audioSeconds = 0.25 * percent / 100;
+		in.seconds = 0.25;
+		return model.update(in, t).load;
+	};
+	CHECK(Alert::quiet == at(69).alert);
+	Readout const seventy = at(70);
+	CHECK(Alert::warning == seventy.alert);
+	STRCMP_EQUAL("70%", seventy.value.c_str());
+	CHECK(Alert::warning == at(66).alert);
+	CHECK(Alert::quiet == at(64).alert);
+	CHECK(Alert::alarm == at(90).alert);
+	CHECK(Alert::alarm == at(86).alert);
+	CHECK(Alert::warning == at(84).alert);
+	// Between readouts nothing changes.
+	in.audioSeconds = 0.1;
+	in.seconds = 0.1;
+	t += 0.1;
+	STRCMP_EQUAL("84%", model.update(in, t).load.value.c_str());
+}
+
+// Design, section 6: underruns a red box for 10 s after the count rose, then amber text to 60 s, then quiet; the count
+// stays. The first count seen is old.
+TEST(MixPageModel, AnUnderrunIsAnAlarmThenAMemory) {
+	Model model;
+	Input in = song(1);
+	in.underruns = 5;
+	CHECK(Alert::quiet == model.update(in, 0).underruns.alert);
+	in.underruns = 6;
+	CHECK(Alert::alarm == model.update(in, 1).underruns.alert);
+	CHECK(Alert::alarm == model.update(in, 10.9).underruns.alert);
+	CHECK(Alert::past == model.update(in, 11.1).underruns.alert);
+	CHECK(Alert::past == model.update(in, 60.9).underruns.alert);
+	Readout const old = model.update(in, 61.1).underruns;
+	CHECK(Alert::quiet == old.alert);
+	STRCMP_EQUAL("6", old.value.c_str());
+	in.underruns = 1000;
+	STRCMP_EQUAL("1K+", model.update(in, 62).underruns.value.c_str());
+}
+
+// Design, section 6: CLIP for 3 s after a sample at 0.999 of full scale; otherwise the output's peak in whole dB, held,
+// -INF under -60.
+TEST(MixPageModel, TheOutputSaysClipForThreeSeconds) {
+	Model model;
+	Input in = song(1);
+	STRCMP_EQUAL("-INF", model.update(in, 0).output.value.c_str());
+	in.outputPeak = int32_t(2147483647.0 * std::pow(10, -12.0 / 20));
+	STRCMP_EQUAL("-12", model.update(in, 0.3).output.value.c_str());
+	in.outputPeak = readout::kClippedPeak;
+	Readout const clip = model.update(in, 0.4).output;
+	STRCMP_EQUAL("CLIP", clip.value.c_str());
+	CHECK(Alert::alarm == clip.alert);
+	in.outputPeak = 0;
+	STRCMP_EQUAL("CLIP", model.update(in, 3.3).output.value.c_str());
+	Readout const after = model.update(in, 3.5).output;
+	CHECK(Alert::quiet == after.alert);
+}
+
+// Design, section 5: up at once, down 20 dB a second; the peak held 1.5 s then falling; its number falling at most
+// twice a second.
+TEST(MixPageModel, MetersRiseAtOnceAndFallSlowly) {
+	Model model;
+	Input in = song(1);
+	in.peaks[0] = mixAt(-12);
+	Column c = model.update(in, 0).columns[0];
+	CHECK_EQUAL(54, c.level);
+	CHECK_EQUAL(54, c.hold);
+	STRCMP_EQUAL("-12", c.peak.c_str());
+	in.peaks[0] = 0;
+	c = model.update(in, 0.1).columns[0];
+	CHECK_EQUAL(meterHeight(-14), c.level); // 2 dB, 3 px an update
+	CHECK_EQUAL(54, c.hold);
+	c = model.update(in, 1.5).columns[0];
+	CHECK_EQUAL(54, c.hold);
+	c = model.update(in, 1.6).columns[0];
+	CHECK_EQUAL(meterHeight(-14), c.hold);
+	STRCMP_EQUAL("-14", c.peak.c_str());
+	c = model.update(in, 1.7).columns[0];
+	STRCMP_EQUAL("-14", c.peak.c_str()); // the number waits half a second to fall again
+	c = model.update(in, 2.1).columns[0];
+	STRCMP_EQUAL("-24", c.peak.c_str());
+	c = model.update(in, 5).columns[0];
+	STRCMP_EQUAL("", c.peak.c_str()); // nothing under -48
+	CHECK_EQUAL(0, c.level);
+}
+
+// Design, section 5: over 0 dB, the peak on a red box, with its sign, for 3 s after the last over; a popup covering it
+// makes it wait, so it is seen afterward.
+TEST(MixPageModel, AnOverShowsThreeSecondsUncovered) {
+	Model model;
+	Input in = song(1);
+	in.peaks[0] = mixAt(0.3);
+	Column c = model.update(in, 0).columns[0];
+	CHECK_TRUE(c.over);
+	STRCMP_EQUAL("+0", c.peak.c_str());
+	in.peaks[0] = 0;
+	in.popup.kind = popup_text::Kind::popup;
+	std::strcpy(in.popup.text.data(), "Saving");
+	for (double t = 0.1; t < 5; t += 0.1) {
+		model.update(in, t);
+	}
+	in.popup.kind = popup_text::Kind::none;
+	CHECK_TRUE(model.update(in, 5).columns[0].over);
+	CHECK_TRUE(model.update(in, 7.8).columns[0].over);
+	CHECK_FALSE(model.update(in, 8.1).columns[0].over);
+}
+
+// Design, section 9: popup text upper-cased on the banner, at most 52 characters; a popup with no text, or a menu,
+// docks the OLED instead.
+TEST(MixPageModel, APopupWithoutTextDocksTheOled) {
+	Model model;
+	Input in = song(2);
+	in.popup.kind = popup_text::Kind::notification;
+	std::strcpy(in.popup.text.data(), "Filter freq: 32");
+	Page page = model.update(in, 0);
+	STRCMP_EQUAL("FILTER FREQ: 32", page.popup.c_str());
+	CHECK_FALSE(page.dock);
+	std::memset(in.popup.text.data(), 'A', 60);
+	CHECK_EQUAL(52u, model.update(in, 0.1).popup.size());
+	in.popup.text.fill(0);
+	page = model.update(in, 0.2);
+	CHECK_TRUE(page.dock);
+	CHECK_TRUE(page.popup.empty());
+	in.popup.kind = popup_text::Kind::none;
+	in.status.menu = true;
+	CHECK_TRUE(model.update(in, 0.3).dock);
+	in.status.menu = false;
+	CHECK_FALSE(model.update(in, 0.4).dock);
+}
+
+// Design, section 9: a song gone for under 0.5 s still shows (loading doesn't flash); then NO SONG. A song never saved
+// is UNSAVED SONG.
+TEST(MixPageModel, NoSongOnlyAfterHalfASecond) {
+	Model model;
+	Input in = song(2);
+	model.update(in, 0);
+	Input none;
+	none.engine = true;
+	Page page = model.update(none, 0.1);
+	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
+	CHECK_TRUE(page.columns[0].shown);
+	page = model.update(none, 0.4);
+	STRCMP_EQUAL("NIGHT BUS", page.song.c_str());
+	page = model.update(none, 0.65);
+	STRCMP_EQUAL("NO SONG", page.message.c_str());
+	STRCMP_EQUAL("", page.song.c_str());
+	CHECK_FALSE(page.columns[0].shown);
+	CHECK(Play::none == page.play);
+	in.status.songName[0] = '\0';
+	page = model.update(in, 0.7);
+	STRCMP_EQUAL("", page.message.c_str());
+	STRCMP_EQUAL("UNSAVED SONG", page.song.c_str());
+}
+
+// The transport: playing, recording, counting in, stopped; BPM with a decimal under 999.95.
+TEST(MixPageModel, TheTransport) {
+	Model model;
+	Input in = song(1);
+	Page page = model.update(in, 0);
+	CHECK(Play::stopped == page.play);
+	STRCMP_EQUAL("STOP", page.position.c_str());
+	STRCMP_EQUAL("100.0", page.bpm.c_str());
+	in.status.playing = true;
+	in.status.bar = 12;
+	in.status.beat = 3;
+	in.status.externalClock = true;
+	page = model.update(in, 0.1);
+	CHECK(Play::playing == page.play);
+	STRCMP_EQUAL("12.3", page.position.c_str());
+	CHECK_TRUE(page.external);
+	in.status.recording = true;
+	in.status.countIn = true;
+	in.status.bpm = 999.96f;
+	page = model.update(in, 0.2);
+	CHECK(Play::recording == page.play);
+	STRCMP_EQUAL("COUNT", page.position.c_str());
+	STRCMP_EQUAL("1000", page.bpm.c_str());
+}
+

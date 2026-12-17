@@ -1,9 +1,11 @@
 #include "surface_runner.h"
+#include "engine_feed.h"
 #include "hdmi_shm.h"
 #include "midi_in.h"
 #include "push2_rawmidi.h"
 #include "push2_frame.h"
 #include "push2_usb.h"
+#include "push_mix_page.h"
 #include "push_screen.h"
 #include "surface_link.h"
 #include <algorithm>
@@ -12,6 +14,7 @@
 #include <cstdlib>
 #include <deque>
 #include <optional>
+#include <utility>
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
@@ -190,6 +193,41 @@ void makeThisThreadOrdinary() {
 	setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
 }
 
+// The Mix page as the runner draws it (push_mix_page.h): its model follows the engine all the time, so the page is
+// right the moment it is shown; its picture is drawn only while it shows, and passed on only when it changed.
+class MixPage {
+public:
+	MixPage() : picture_(mix::kPixels), shown_(mix::kPixels) {}
+	/// What the feed read for the Push since the last time, at now.
+	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, double now) {
+		mix::Input input;
+		input.engine = readings.hasDashboard && readings.dashboard.statusRead;
+		input.status = readings.dashboard.status;
+		std::copy(std::begin(readings.dashboard.peaks), std::end(readings.dashboard.peaks), input.peaks.begin());
+		input.underruns = readings.underruns;
+		input.outputPeak = readings.outputPeak;
+		input.audioSeconds = readings.audioSeconds;
+		input.seconds = readings.seconds;
+		input.popup = popup;
+		input.window = window;
+		model_.update(input, now);
+	}
+	/// The page drawn now, with the OLED for its dock, if it differs from the last one given out (or force).
+	std::optional<PushScreen::Picture> draw(OledImage oled, bool force) {
+		mix::render(model_.page(), oled, mix::Pixels(picture_.data(), mix::kPixels));
+		if (!force && picture_ == shown_) {
+			return std::nullopt;
+		}
+		shown_ = picture_;
+		return PushScreen::Picture(shown_.data(), shown_.size());
+	}
+
+private:
+	mix::Model model_;
+	std::vector<uint16_t> picture_; ///< Drawn into each time
+	std::vector<uint16_t> shown_;   ///< The last given out
+};
+
 constexpr auto kPumpEvery = std::chrono::milliseconds(5);
 /// How long the stop waits, at most, for its messages to go out to the Push 2.
 constexpr double kStopDeadlineSeconds = 0.7;
@@ -250,10 +288,22 @@ void Runner::run(Options options) {
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
 		if (mirror) {
-			auto levels = options.levels ? options.levels : [] { return hdmi::EngineLevels{}; };
-			publisher.emplace(mirror->shared(), std::move(levels), options.dashboard);
+			publisher.emplace(mirror->shared());
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}
+		EngineFeed feed(options.levels, options.dashboard); // the one reader of the engine's levels
+		MixPage mixPage;
+		bool mixShown = false; // what the display shows: the Mix page, or the OLED
+		bool oledDue = false;  // the OLED to be shown again: the Mix page just left
+		auto showPicture = [&](PushScreen::Picture picture, double now) {
+			stats_.mixPictures++;
+			if (screen) {
+				screen->show(picture);
+			}
+			if (publisher) {
+				publisher->show(picture, now); // the HDMI mirror shows what the Push shows
+			}
+		};
 		PushIo io(midi.get());
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
@@ -339,19 +389,45 @@ void Runner::run(Options options) {
 					            link.paletteEntriesAlreadyDeluge());
 				}
 			}
-			if (link.pump()) {
+			bool const newOled = link.pump();
+			if (newOled) {
 				stats_.firmwareFrames++;
-				auto const& oled = link.mirror().oled;
+			}
+			auto const& oled = link.mirror().oled;
+			double const now = nowSeconds();
+			if (feed.tick(now)) {
+				if (auto const readings = feed.take(EngineFeed::Reader::hdmi); readings && publisher) {
+					publisher->readings(*readings);
+				}
+				if (auto const readings = feed.take(EngineFeed::Reader::push)) {
+					mixPage.read(*readings, options.popup ? options.popup() : popup_text::State{}, link.windowLeft(), now);
+				}
+				if (mixShown && link.mixShown()) {
+					if (auto const picture = mixPage.draw(oled, false)) {
+						showPicture(*picture, now);
+					}
+				}
+			}
+			if (link.mixShown() != mixShown) { // Mix pressed: the page or the OLED at once
+				mixShown = link.mixShown();
+				if (mixShown) {
+					showPicture(*mixPage.draw(oled, true), now);
+				}
+				else {
+					oledDue = true;
+				}
+			}
+			if (!mixShown && (newOled || std::exchange(oledDue, false))) {
 				if (screen) {
 					screen->show(oled);
 				}
 				if (publisher) {
 					mirrorFrame.draw(oled);
-					publisher->show(mirrorFrame.bytes(), nowSeconds());
+					publisher->show(mirrorFrame.bytes(), now);
 				}
 			}
 			if (publisher) {
-				publisher->tick(nowSeconds());
+				publisher->tick(now);
 			}
 			std::this_thread::sleep_for(kPumpEvery);
 		}

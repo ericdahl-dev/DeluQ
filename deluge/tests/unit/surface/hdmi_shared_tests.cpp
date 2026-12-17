@@ -5,6 +5,7 @@
 #include "surface_core.h"
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace hdmi = surface::hdmi;
 
@@ -20,7 +21,7 @@ TEST_GROUP(HdmiSharedMirror){};
 // white block at (288, 8) (framePixels()), counted as the first frame.
 TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory);
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 
@@ -34,35 +35,32 @@ TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 	CHECK_EQUAL(0x0000, snapshot.pixels[8 * 960 + 291]);
 }
 
-// Ticks publish the engine's levels and a heartbeat at most every 0.25 s: the levels are asked for only then, so each
-// peak, and the audio routine's load, covers the time since the last publish. The first tick publishes at once, with no
-// load yet (there's no earlier publish to measure from).
+// Ticks publish the engine's levels and a heartbeat at most every 0.25 s: the readings given since the last publish,
+// the output's loudest peak and the audio load over their time. The first tick publishes at once, with nothing yet.
 TEST(HdmiSharedMirror, TicksPublishLevelsAndAHeartbeatEveryQuarterSecond) {
 	auto memory = zeroedMemory();
-	int asked = 0;
-	hdmi::MirrorPublisher publisher(*memory, [&] {
-		asked++;
-		return hdmi::EngineLevels{.underruns = uint64_t(asked), .outputPeak = 1000 * asked, .audioSeconds = 0.0125 * asked};
-	});
-
+	hdmi::MirrorPublisher publisher(*memory);
 	publisher.tick(10.0);
-	publisher.tick(10.1);
-	publisher.tick(10.2);
 	hdmi::MirrorSnapshot first;
 	CHECK(hdmi::readMirror(*memory, first));
+	publisher.readings({.underruns = 1, .outputPeak = 3000, .audioSeconds = 0.005, .seconds = 0.1});
+	publisher.tick(10.1);
+	publisher.readings({.underruns = 2, .outputPeak = 1000, .audioSeconds = 0.0075, .seconds = 0.15});
+	publisher.tick(10.2);
+	hdmi::MirrorSnapshot early;
+	CHECK(hdmi::readMirror(*memory, early));
 	publisher.tick(10.25);
 	hdmi::MirrorSnapshot second;
 	CHECK(hdmi::readMirror(*memory, second));
 
-	CHECK_EQUAL(2, asked);
 	DOUBLES_EQUAL(10.0, first.heartbeat, 1e-9);
-	CHECK_EQUAL(1, first.underruns);
-	CHECK_EQUAL(1000, first.outputPeak);
+	CHECK_EQUAL(0, first.outputPeak);
 	DOUBLES_EQUAL(0, first.audioLoad, 1e-9);
+	DOUBLES_EQUAL(10.0, early.heartbeat, 1e-9);
 	DOUBLES_EQUAL(10.25, second.heartbeat, 1e-9);
 	CHECK_EQUAL(2, second.underruns);
-	CHECK_EQUAL(2000, second.outputPeak);
-	DOUBLES_EQUAL(5, second.audioLoad, 1e-9); // 12.5 ms in the audio routine over the 0.25 s since the first publish
+	CHECK_EQUAL(3000, second.outputPeak);
+	DOUBLES_EQUAL(5, second.audioLoad, 1e-9); // 12.5 ms in the audio routine over 0.25 s
 }
 
 // Memory no engine has set up (a new, zeroed file) reads as nothing; so does memory caught mid-write (an odd sequence).
@@ -70,7 +68,7 @@ TEST(HdmiSharedMirror, NothingIsReadBeforeSetUpOrMidWrite) {
 	auto memory = zeroedMemory();
 	hdmi::MirrorSnapshot snapshot;
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory);
 	CHECK(hdmi::readMirror(*memory, snapshot));
 	memory->sequence.fetch_add(1);
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
@@ -92,7 +90,8 @@ TEST(HdmiSharedMirror, TheEngineIsRunningWhileItsHeartbeatIsUnderTwoSecondsOld) 
 TEST(HdmiSharedMirror, AnEngineKilledMidWriteDoesntSpoilTheNextOnesPublishing) {
 	auto memory = zeroedMemory();
 	memory->sequence.store(7); // the last engine died while writing
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{.underruns = 0, .outputPeak = 5}; });
+	hdmi::MirrorPublisher publisher(*memory);
+	publisher.readings({.underruns = 0, .outputPeak = 5});
 	publisher.tick(1.0);
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
@@ -103,7 +102,8 @@ TEST(HdmiSharedMirror, AnEngineKilledMidWriteDoesntSpoilTheNextOnesPublishing) {
 // showing that.
 TEST(HdmiSharedMirror, AFailedReadLeavesTheLastGoodSnapshot) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{.underruns = 4, .outputPeak = 9}; });
+	hdmi::MirrorPublisher publisher(*memory);
+	publisher.readings({.underruns = 4, .outputPeak = 9});
 	publisher.tick(1.0);
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
@@ -119,7 +119,7 @@ TEST(HdmiSharedMirror, AFailedReadLeavesTheLastGoodSnapshot) {
 // pixels as they were: the kiosk reads 30 times a second but copies a frame only when there is a new one.
 TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory);
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 	publisher.show(surface::displayFrame(image), 1.0);
@@ -131,38 +131,50 @@ TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
 	CHECK_EQUAL(0xFFFF, snapshot.pixels[8 * 960 + 288]);
 }
 
-// The dashboard's data goes out ten times a second, apart from the levels and the heartbeat, which stay at four: each
-// publish asks the source once, so a track's peak covers the time since the last one. What the source leaves alone
-// stays as it was.
-TEST(HdmiSharedMirror, TheDashboardsDataIsPublishedTenTimesASecond) {
+// The dashboard's data goes out with each readings given (ten times a second, EngineFeed), apart from the levels and
+// the heartbeat, which stay at four. Readings without a dashboard publish none.
+TEST(HdmiSharedMirror, TheDashboardsDataIsPublishedWithEachReadings) {
 	auto memory = zeroedMemory();
-	int asked = 0;
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; }, [&](hdmi::DashboardData& data) {
-		asked++;
-		if (asked == 1) {
-			data.status.bpm = 120;
-		}
-		data.peaks[3] = 100 * asked;
-	});
+	hdmi::MirrorPublisher publisher(*memory);
 	hdmi::MirrorSnapshot snapshot;
 	publisher.tick(10.0);
-	publisher.tick(10.05);
+	publisher.readings({});
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
+	CHECK_EQUAL(0, snapshot.dashboards);
+	hdmi::EngineReadings readings{.hasDashboard = true};
+	readings.dashboard.status.bpm = 120;
+	readings.dashboard.peaks[3] = 100;
+	publisher.readings(readings);
 	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
 	CHECK_EQUAL(1, snapshot.dashboards);
 	CHECK_EQUAL(100, snapshot.dashboard.peaks[3]);
-	publisher.tick(10.101);
+	DOUBLES_EQUAL(120, snapshot.dashboard.status.bpm, 1e-6);
+	readings.dashboard.peaks[3] = 200;
+	publisher.readings(readings);
+	publisher.tick(10.1);
 	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
-	CHECK_EQUAL(2, asked);
 	CHECK_EQUAL(2, snapshot.dashboards);
 	CHECK_EQUAL(200, snapshot.dashboard.peaks[3]);
-	DOUBLES_EQUAL(120, snapshot.dashboard.status.bpm, 1e-6);
 	DOUBLES_EQUAL(10.0, snapshot.heartbeat, 1e-9); // the levels' own quarter second isn't up
+}
+
+// A picture (the Mix page's, red on top) reaches the kiosk in the Push's own order, as a frame's pixels do.
+TEST(HdmiSharedMirror, APictureReachesTheReaderInThePushsOrder) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory);
+	std::vector<uint16_t> picture(960 * 160);
+	picture[5] = 0xF800;
+	publisher.show(std::span<uint16_t const, 960 * 160>(picture.data(), picture.size()), 1.0);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot));
+	CHECK_EQUAL(1, snapshot.frames);
+	CHECK_EQUAL(0x001F, snapshot.pixels[5]);
 }
 
 // Memory another version of the engine set up isn't read: version 1's magic was "DQM1".
 TEST(HdmiSharedMirror, AnotherVersionsMemoryIsntRead) {
 	auto memory = zeroedMemory();
-	hdmi::MirrorPublisher publisher(*memory, [] { return hdmi::EngineLevels{}; });
+	hdmi::MirrorPublisher publisher(*memory);
 	publisher.tick(1.0);
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
