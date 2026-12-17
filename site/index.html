@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en" data-type="product">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeluQ: the Deluge engine, headless on an Arduino UNO Q</title>
+<meta name="description" content="DeluQ runs the Synthstrom Deluge firmware's engine on an Arduino UNO Q, with an Ableton Push 2 as the front panel and an HDMI status screen. Unofficial, open source, GPL-3.0.">
+<meta name="page-type" content="product">
+<meta name="site-kind" content="tech">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DeluQ: the Deluge engine, headless on an Arduino UNO Q">
+<meta property="og:description" content="The Deluge's firmware engine on a small Linux board, played from an Ableton Push 2. Unofficial, open source.">
+<meta property="og:image" content="https://ericdahl-dev.github.io/DeluQ/assets/push2.jpg">
+<meta property="og:url" content="https://ericdahl-dev.github.io/DeluQ/">
+<link rel="canonical" href="https://ericdahl-dev.github.io/DeluQ/">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav__row">
+    <a class="mark" href="./" aria-label="DeluQ home"><span class="mark__grid" aria-hidden="true"></span>DeluQ</a>
+    <nav aria-label="Site">
+      <ul class="nav__links">
+        <li><a href="#status">Status</a></li>
+        <li><a href="#hardware">Hardware</a></li>
+        <li><a href="manual/">Manual</a></li>
+        <li><a href="https://github.com/ericdahl-dev/DeluQ">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero__grid">
+    <div class="hero__text" data-enter>
+      <p class="eyebrow">Unofficial open-source project</p>
+      <h1 id="hero-title">The Deluge engine, headless on an Arduino&nbsp;UNO&nbsp;Q</h1>
+      <p class="lede">DeluQ runs the Synthstrom Deluge's own firmware engine on a small Linux board. An Ableton Push&nbsp;2 is its front panel, an Audient EVO&nbsp;4 its audio, and an HDMI monitor its status screen.</p>
+      <p class="fact">The engine is running about 15 seconds after power-up, measured on the board.</p>
+      <div class="actions">
+        <a class="btn btn--solid" href="manual/">Read the manual</a>
+        <a class="btn btn--ghost" href="https://github.com/ericdahl-dev/DeluQ">See the code on GitHub</a>
+      </div>
+    </div>
+    <figure class="hero__photo photo" data-enter>
+      <img src="assets/push2.jpg" width="1400" height="1096"
+        alt="An Ableton Push 2 running DeluQ: the display shows the Deluge screen reading SYNTH 0, SECTION 1, the pads lit white and gray with one column brighter and four pads red.">
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="why" aria-labelledby="why-title">
+  <div class="wrap split">
+    <div class="split__text">
+      <h2 id="why-title">The Deluge's engine on a Linux board</h2>
+      <p>The Deluge's firmware is open source: synths, kits, a sampler, a sequencer and an arranger in one program. DeluQ takes that engine off the Deluge's board and runs it with no screen or pads of its own.</p>
+      <p>It is upstream's own code: the firmware at a pinned commit, synced nightly, plus seven small engine patches, each marked in the source.</p>
+      <p>The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows switch halves.</p>
+    </div>
+    <div class="grid-demo">
+      <div class="grid-demo__pads" id="pads" aria-hidden="true"></div>
+      <div class="grid-demo__control">
+        <button class="btn btn--small" type="button" id="pads-toggle">Pause the grid</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="screen" aria-labelledby="screen-title">
+  <div class="wrap">
+    <h2 id="screen-title">An HDMI status screen</h2>
+    <p class="section__lede">The board's HDMI output mirrors the Push's display, with a dashboard under it: song, tempo, bar and beat, audio load, CPU, underruns, output level and a meter for each track.</p>
+    <figure class="photo photo--wide">
+      <img src="assets/hdmi-dashboard.jpg" width="1600" height="867" loading="lazy"
+        alt="The DeluQ HDMI dashboard on a monitor: the Deluge screen mirrored at the top, then the song name HEADLESS, bar and beat 80.4, 100.0 BPM, load 6 percent, CPU 19 percent, 0 underruns, output -10 dBFS peak, and level meters for SYNTH 0 and SYNTH 1.">
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="hardware" aria-labelledby="hardware-title">
+  <div class="wrap">
+    <h2 id="hardware-title">The hardware list</h2>
+    <p class="section__lede">Four pieces, plugged in before the board powers up. The manual's start-up page gives the order.</p>
+    <ul class="cards">
+      <li class="card">
+        <h3>Arduino UNO Q</h3>
+        <p>The board. It runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ with no desktop.</p>
+      </li>
+      <li class="card">
+        <h3>Ableton Push 2</h3>
+        <p>The front panel, over USB with its own power supply. Pads, buttons, encoders and the display all talk to the engine.</p>
+      </li>
+      <li class="card">
+        <h3>Audient EVO 4</h3>
+        <p>The audio interface, over USB. The engine plays through it and does not start without it.</p>
+      </li>
+      <li class="card">
+        <h3>An HDMI monitor</h3>
+        <p>The status screen. Read-only: it takes no touch or mouse. Plug it in before power-up or it stays blank.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<!-- Status and Coming mirror docs/manual.md by hand: the manual check does not cover this file, so update them when the manual's status, limits or Coming list change. -->
+<section class="section" id="status" aria-labelledby="status-title">
+  <div class="wrap">
+    <h2 id="status-title">Status, as of the manual on master</h2>
+    <p class="section__lede">DeluQ is early. This is what the manual says works today, and what has passed the tests on a PC but not yet been played on the hardware.</p>
+    <div class="status">
+      <div class="status__col">
+        <h3><span class="dot dot--on" aria-hidden="true"></span>Running on the board</h3>
+        <ul>
+          <li>The engine service boots into the card's song and plays it through the EVO&nbsp;4.</li>
+          <li>The Push&nbsp;2 display, its MIDI link and the pad palette have run with a real Push.</li>
+          <li>Pads, scene and upper-row buttons, transport, view buttons and four track encoders map to Deluge controls.</li>
+          <li>The HDMI mirror and dashboard are on the board and have been seen there.</li>
+        </ul>
+      </div>
+      <div class="status__col">
+        <h3><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the Push</h3>
+        <ul>
+          <li>Page Left and Page Right as the Deluge's horizontal encoder.</li>
+          <li>Note repeat in Note view, with rates on the scene buttons.</li>
+          <li>A full playing session: no Push control is signed off yet.</li>
+        </ul>
+      </div>
+      <div class="status__col">
+        <h3><span class="dot dot--limit" aria-hidden="true"></span>Known limits</h3>
+        <ul>
+          <li>The engine restarts every 300 seconds: the song reloads and unsaved changes are lost.</li>
+          <li>Track encoders 3 to 6, the touch strip and many Push buttons do nothing yet.</li>
+          <li>A firmware error ends the engine; the service starts it again.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="more"><a class="link" href="manual/#known-limits-and-quirks">See every known limit in the manual</a></p>
+  </div>
+</section>
+
+<section class="section" id="coming" aria-labelledby="coming-title">
+  <div class="wrap">
+    <h2 id="coming-title">What comes next</h2>
+    <p class="section__lede">The first page the host draws itself on the Push display is designed: a Mix page with each track's name, level meter, mute and solo. It is not built yet.</p>
+    <figure class="render">
+      <img src="assets/push-mix-page.png" width="960" height="160" loading="lazy"
+        alt="Design render of the planned Push 2 Mix page: eight track columns named KIT, SYNTH, MIDI, AUDIO and CV, each with a level meter in its own color, under a status line with the song name, audio load, underruns, output level, position and tempo.">
+    </figure>
+    <ul class="coming">
+      <li>Native Push pages: soft keys per view, named parameters on all 8 track encoders.</li>
+      <li>The touch strip for scrolling rows and pitch bend.</li>
+      <li>Name entry on the Push for songs, sounds and kits.</li>
+      <li>Firmware errors shown on screen, with the engine kept running.</li>
+      <li>An HDMI help page with the controls for the view in use.</li>
+      <li>Ableton Link tempo sync.</li>
+    </ul>
+    <p class="more"><a class="link" href="manual/#coming">See the full list in the manual</a></p>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer__grid">
+    <div>
+      <p class="mark mark--footer"><span class="mark__grid" aria-hidden="true"></span>DeluQ</p>
+      <p class="footer__note">DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthstrom Audible or Ableton, nor by Arduino or Audient. Deluge is a product of Synthstrom Audible; Push is a product of Ableton.</p>
+    </div>
+    <ul class="footer__links">
+      <li><a href="manual/">User manual</a></li>
+      <li><a href="develop/">Developer notes</a></li>
+      <li><a href="https://github.com/ericdahl-dev/DeluQ">Source on GitHub</a></li>
+      <li><a href="https://github.com/SynthstromAudible/DelugeFirmware">Upstream Deluge firmware</a></li>
+    </ul>
+    <p class="footer__legal">Licensed under GPL-3.0, as the Deluge firmware it builds on. This site loads no trackers, scripts from other sites or web fonts.</p>
+  </div>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>
