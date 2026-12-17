@@ -6,8 +6,10 @@
 // ThreadTests (../../threads), under ThreadSanitizer.
 #include "CppUTest/TestHarness.h"
 extern "C" {
+#include "RZA1/uart/sio_char.h"
 #include "drivers/oled/oled.h"
 }
+#include "definitions.h"
 #include "display_pin.h"
 #include "surface_runner.h"
 #include <algorithm>
@@ -52,6 +54,11 @@ public:
 	void unplug() {
 		std::lock_guard lock(mutex_);
 		plugged_ = false;
+	}
+	/// Bytes from the Push 2 (a press), read by the runner at its next pump.
+	void arrive(Bytes burst) {
+		std::lock_guard lock(mutex_);
+		arrived_.push_back(std::move(burst));
 	}
 	/// As Runner::Options::openPush2Display and openPush2Midi: nothing while unplugged.
 	std::unique_ptr<surface::DisplaySink> openDisplay() {
@@ -163,6 +170,26 @@ surface::Runner::Options onUsb(FakeUsb& usb, double lookAgainSeconds = 0.02) {
 	        .lookAgainSeconds = lookAgainSeconds};
 }
 
+/// What the surface sent the firmware over the PIC link (the firmware's own reads), kept as it comes.
+class PicBytes {
+public:
+	PicBytes() { take(); } // what earlier runs left
+	/// Whether part has come, in order, reading what has arrived.
+	bool has(Bytes const& part) {
+		take();
+		return contains(bytes_, part);
+	}
+
+private:
+	void take() {
+		char byte = 0;
+		while (uartGetChar(UART_ITEM_PIC, &byte) != 0) {
+			bytes_.push_back(static_cast<uint8_t>(byte));
+		}
+	}
+	Bytes bytes_;
+};
+
 /// Waits up to 3 s for something to be so: whether it was.
 template <typename F>
 bool soon(F&& so) {
@@ -260,4 +287,24 @@ TEST(SurfaceRunnerReplug, ARunThatLooksOnceLeavesAPush2PluggedInLateAlone) {
 	CHECK_EQUAL(1, usb.midiLooks());
 	CHECK_FALSE(stats.pushFound);
 	CHECK_FALSE(stats.midiFound);
+}
+
+// The Push 2 unplugged while a pad is held (Dex drxaap06): its release never comes from it, so the runner releases it
+// to the firmware as the port goes, or the firmware holds the note forever. Note 36 is pad (0, 0) (surface_tests.cpp,
+// SurfacePads), whose PIC byte is 0 (Pad::toChar(), hid/matrix/pad.cpp: 9 * y + x / 2); a release is 252 (the next
+// byte is a release, pic_protocol.h) and then the pad's byte.
+TEST(SurfaceRunnerReplug, APadHeldWhenThePush2IsUnpluggedIsReleasedToTheFirmware) {
+	FakeUsb usb;
+	usb.plug();
+	surface::Runner runner;
+	runner.start(onUsb(usb));
+	CHECK(soon([&] { return contains(usb.written(), kFirstPadBlank); })); // the link started: presses go through
+	PicBytes pic;
+	usb.arrive({0x90, 36, 100});
+	CHECK(soon([&] { return pic.has({0}); }));
+	CHECK_FALSE(pic.has({252, 0}));
+	usb.unplug();
+	bool const released = soon([&] { return pic.has({252, 0}); });
+	runner.stop();
+	CHECK(released);
 }

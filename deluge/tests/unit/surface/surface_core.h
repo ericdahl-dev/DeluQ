@@ -72,6 +72,11 @@ public:
 	/// A whole sysex message from the Push 2, F0 to F7.
 	Output fromPushSysex(std::span<const uint8_t> message);
 
+	/// The Push 2 gone (unplugged) with presses held: each pad still held released (through note repeat first, as a
+	/// release from the Push 2 is), then each button and sidebar button still held, on the panel, so the firmware holds
+	/// none of them. None is held after it.
+	void releaseAll(front_panel::FrontPanel& panel);
+
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
@@ -100,6 +105,8 @@ private:
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
+	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
+	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
 	int encoderSteps_[front_panel::kEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none

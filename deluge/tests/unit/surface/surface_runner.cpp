@@ -445,6 +445,7 @@ void Runner::run(Options options) {
 				switch (midiPlug.step(pumpAt, midi && midi->gone())) {
 				case Replug::Step::close:
 					io.setPort(nullptr); // what the link sends from here on is dropped, and counted
+					link.portGone();     // every pad and button it held released to the firmware: none will come
 					link.stop();         // for the firmware's sake: note repeat off, every pad it holds released
 					sysexDroppedBefore += parser.sysexDropped();
 					midi.reset();
