@@ -30,7 +30,6 @@ struct Limit {
 	uint64_t soft;
 	uint64_t hard;
 };
-constexpr uint64_t kNoLimit = ~0ULL;
 bool readSpinLimit(Limit& limit) {
 	return syscall(SYS_prlimit64, 0, RLIMIT_RTTIME, nullptr, &limit) == 0;
 }
@@ -112,6 +111,9 @@ FirmwareThread::FirmwareThread() : earlierPolicy_(sched_getscheduler(0)) {
 	sched_param param{};
 	sched_getparam(0, &param);
 	earlierPriority_ = param.sched_priority;
+	if (firmwareThread != 0) { // made while another is real-time: that one's thread, guard and stats stay
+		return;
+	}
 	gotRealtime = false;
 	gaveUp = false;
 	timesGivenUp = 0;

@@ -38,11 +38,18 @@ bool mayBeRealtime() {
 	}).join();
 	return may;
 }
-/// Says why a test that needs real-time rights does nothing here.
+bool soundCardNamed() {
+	char const* const device = std::getenv("HEADLESS_AUDIO");
+	return device != nullptr && *device != '\0';
+}
+/// Says why a test that needs real-time rights does nothing here. With a sound card named it's the board, which must
+/// have them: the test fails.
 bool skippedWithoutRights() {
 	if (mayBeRealtime()) {
 		return false;
 	}
+	CHECK_TEXT(!soundCardNamed(), "a sound card is named (HEADLESS_AUDIO), so this is the board: it must allow real-time "
+	                              "threads (check the rtprio limit)");
 	std::printf("\nskipped: no real-time rights here (ulimit -r under 80)\n");
 	return true;
 }
@@ -125,14 +132,14 @@ bool watching = false;
 double monotonicSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-// For a second at most, so a guard that fails fails the test, not the host.
+// For 0.6 s at most, so a guard that fails fails the test, not the host.
 void spinUntilOrdinary() {
 	Spin& spin = spins[spinsDone];
 	double const start = monotonicSeconds();
 	do {
 		spin.ended = myScheduling();
 		spin.seconds = monotonicSeconds() - start;
-	} while (spin.ended.policy != SCHED_OTHER && spin.seconds < 1.0);
+	} while (spin.ended.policy != SCHED_OTHER && spin.seconds < 0.6);
 	spin.endedAt = monotonicSeconds();
 	watching = true;
 }
@@ -145,7 +152,7 @@ void watchForRealtime() {
 	Spin& spin = spins[spinsDone];
 	spin.afterIdling = myScheduling();
 	spin.secondsToComeBack = monotonicSeconds() - spin.endedAt;
-	if (spin.afterIdling.policy != SCHED_FIFO && spin.secondsToComeBack < 1.5) {
+	if (spin.afterIdling.policy != SCHED_FIFO && spin.secondsToComeBack < 1.0) {
 		return;
 	}
 	watching = false;
@@ -186,6 +193,8 @@ TEST(HeadlessRealtime, ATaskThatSpinsMakesTheThreadOrdinaryUntilTheLoopHasSleptE
 		return;
 	}
 	if (!hostLimitsRealtimeSpins()) {
+		CHECK_TEXT(!soundCardNamed(), "a sound card is named (HEADLESS_AUDIO), so this is the board: its kernel must send "
+		                              "SIGXCPU past RLIMIT_RTTIME");
 		std::printf("\nskipped: no SIGXCPU for a real-time thread past RLIMIT_RTTIME on this host (qemu-user?)\n");
 		return;
 	}
@@ -194,7 +203,7 @@ TEST(HeadlessRealtime, ATaskThatSpinsMakesTheThreadOrdinaryUntilTheLoopHasSleptE
 	watching = false;
 	TaskID const watcher = addRepeatingTask(&watchForRealtime, 10, 0.002, 0.005, 0.02, "watch", RESOURCE_NONE);
 	addOnceTask(&spinUntilOrdinary, 0, 0.01, "spin", RESOURCE_NONE);
-	host_main::run(2.5);
+	host_main::run(3.5); // two spins of 0.6 s and 1 s each to come back, at most
 	removeTask(watcher);
 	CHECK_EQUAL(2, spinsDone);
 	for (Spin const& spin : spins) {
@@ -226,7 +235,8 @@ TEST(HeadlessRealtime, WithoutPermissionTheMainLoopRunsOnAnOrdinaryThread) {
 		std::printf("\nskipped: CAP_SYS_NICE here, so real-time can't be forbidden\n");
 		return;
 	}
-	DOUBLES_EQUAL(0.2, ran, 0.05);
+	CHECK(ran >= 0.2);
+	CHECK(ran < 2.0); // it ended, however busy the host
 	CHECK_EQUAL(SCHED_OTHER, inTask.policy);
 	CHECK_FALSE(gotIt);
 }
@@ -238,4 +248,29 @@ TEST(HeadlessRealtime, TheEnvironmentCanTurnItOff) {
 	host_main::run(0.1);
 	CHECK_EQUAL(SCHED_OTHER, inTask.policy);
 	CHECK_FALSE(host_realtime::stats().realtime);
+}
+
+// One made while another is real-time (a run() from a task, say) leaves the thread, and the guard, to the one that has
+// it: a spin after it is still noticed, and the thread still real-time again after.
+namespace {
+void makeAndDropAnotherThenSpin() {
+	{ host_realtime::FirmwareThread const another; }
+	spinUntilOrdinary();
+}
+} // namespace
+
+TEST(HeadlessRealtime, ASecondOneInsideTheFirstChangesNothing) {
+	if (skippedWithoutRights() || !hostLimitsRealtimeSpins()) {
+		return;
+	}
+	spins = {};
+	spinsDone = spins.size() - 1; // one spin only
+	watching = false;
+	TaskID const watcher = addRepeatingTask(&watchForRealtime, 10, 0.002, 0.005, 0.02, "watch", RESOURCE_NONE);
+	addOnceTask(&makeAndDropAnotherThenSpin, 0, 0.01, "another", RESOURCE_NONE);
+	host_main::run(1.8);
+	removeTask(watcher);
+	CHECK_EQUAL(SCHED_OTHER, spins.back().ended.policy);
+	CHECK_EQUAL(SCHED_FIFO, spins.back().afterIdling.policy);
+	CHECK(host_realtime::stats().timesGivenUp >= 1);
 }

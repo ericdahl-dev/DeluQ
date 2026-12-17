@@ -68,7 +68,7 @@ _Avoid_: main thread (it is, but that says nothing), audio thread (the sound car
 What makes a real-time thread ordinary once it has used 100 ms of CPU without sleeping (RLIMIT_RTTIME and a SIGXCPU
 handler, `host_realtime.h`), so firmware code that polls can't hold every ordinary thread off its core. The firmware
 thread is real-time again from its next sleep in the main loop (ADR 0009).
-_Avoid_: watchdog (it ends nothing), throttling (the kernel's own real-time limit, a different one).
+_Avoid_: watchdog (it ends nothing), throttling (the kernel's own limits on real-time threads, different ones).
 
 **Interrupt dispatch**
 What stands in for the Deluge's interrupt controller (`host_time::dispatchInterrupts()`): it counts each interrupt

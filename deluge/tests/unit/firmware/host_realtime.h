@@ -19,7 +19,7 @@ constexpr int kFirmwarePriority = 40;
 constexpr uint64_t kSpinLimitMicroseconds = 100'000;
 
 /// The calling thread is the firmware's, real-time for as long as this lives; then it is as it was before. One at a
-/// time, made and destroyed on the same thread. Threads started from it are ordinary. Where real-time isn't permitted
+/// time, made and destroyed on the same thread; one made while another is real-time does nothing. Threads started from it are ordinary. Where real-time isn't permitted
 /// (no rtprio limit), or the guard can't be set up, the thread stays as it is, which is said once on stderr;
 /// HEADLESS_REALTIME=0 in the environment leaves it as it is too.
 class FirmwareThread {

@@ -51,21 +51,25 @@ rtprio limit):
 - Made real-time again without a sleep after it, the thread gets the signal at the next tick: its old count stands.
 
 Rejected: priority 70 (above the interrupt threads the firmware waits for); real-time with no guard (a song load would
-hold off the display, the surface and ssh on that core); relying on the kernel's real-time throttling (95% of each
-second: everything real-time on the core stops together, the sound card's thread too); patching `yield()` (ADR 0006).
+hold off the display, the surface and ssh on that core); relying on the kernel's own fallback (since about 6.12 the
+fair deadline server, which gives ordinary threads a starved core for about 50 ms of each second, not the older
+real-time throttling; the board's kernel has no CONFIG_RT_GROUP_SCHED, HZ 250): ordinary threads would get 5% of that
+core, and everything real-time on it would stop meanwhile, the sound card's thread too; patching `yield()` (ADR 0006).
 
 ## Consequences
 
 - While the firmware polls for longer than 100 ms, it is as it was before this decision: ordinary, and preempted.
-- It comes back only once the loop idles, so it stays ordinary while it catches up on what the spin held up.
+- It comes back only once the loop idles, so it stays ordinary while it catches up on what the spin held up. The guard
+  can't tell a spin from work: more than 100 ms of overload without one idle gives real-time up too, when the audio
+  routine needs it most.
 - The kernel lets an ordinary thread's sleep run up to 50 us over (its timer slack), a real-time one's not at all, so
   the idle loop woke about twice as often (9-10 % of a core at rest became 15-18 % on the devvm, HeadlessIdle). The
   idle hook adds the 50 us to a real-time thread's sleep, so it wakes about as often as it did as an ordinary one.
 - The limit is the whole process's. Another real-time thread of ours that spins 100 ms (the sound card's, the counter
   publisher) is made ordinary too, and **stays so**: nothing knows when it has recovered, and one that spins is broken
   already. `host_realtime::stats()` counts these apart, and the headless run prints them. The sound card's thread blocks
-  on the card every period, and the publisher sleeps every step; its spinning fallback takes about 10 us a step, so
-  at most ~95 ms for a whole wrap of the counter (ADR 0003).
+  on the card every period. The publisher sleeps every step; in its spinning fallback (ADR 0003), where a whole wrap of
+  the counter takes 94 ms or more, it sleeps once every 1000 steps (~10 ms), so it stays far from the limit.
 - On one CPU, `delayMS()` on the firmware's thread would hold off the counter publisher (FIFO 1) it waits for, until
   the guard steps in. On the UNO Q's four the kernel moves the publisher to another core.
 - The SIGXCPU handler stays installed after `run()`, so a signal still on its way can't end the process. It would also
