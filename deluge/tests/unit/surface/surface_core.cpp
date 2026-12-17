@@ -196,11 +196,20 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
+		if (*button == mapping::kShiftButton) {
+			shiftHeld_ = message.data2 != 0;
+		}
 		if (message.data2 == 0) {
 			panel.release(*button);
 		}
 		else {
 			panel.press(*button);
+		}
+	}
+	else if (type == kControlChange && (message.data1 == mapping::kPageRightCC || message.data1 == mapping::kPageLeftCC)
+	         && message.data2 != 0) {
+		if (!shiftHeld_ && !panel.mirror().led(mapping::kShiftButton)) {
+			panel.turn(DelugeEncoder::SCROLL_X, message.data1 == mapping::kPageRightCC ? 1 : -1);
 		}
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
