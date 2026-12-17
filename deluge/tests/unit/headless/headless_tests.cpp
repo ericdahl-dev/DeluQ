@@ -6,6 +6,7 @@
 #include "engine_status.h"
 #include "headless_song.h"
 #include "host_main.h"
+#include "host_realtime.h"
 #include "note_repeat_engine.h"
 #include "host_stop.h"
 #include "leak_checks.h"
@@ -723,6 +724,14 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	       ran, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
 	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
 	       100 * timing.seconds / ran, timing.worstSeconds * 1e6);
+	if (const auto realtime = host_realtime::stats(); realtime.realtime) {
+		printf("firmware thread: SCHED_FIFO %d, gave it up %u times (spinning); other real-time threads made ordinary: "
+		       "%u\n",
+		       host_realtime::kFirmwarePriority, (unsigned)realtime.timesGivenUp, (unsigned)realtime.othersGivenUp);
+	}
+	else {
+		printf("firmware thread: ordinary, NOT real-time\n");
+	}
 	if (host_stop::requested()) {
 		printf("stopped early after %.1f s of %.0f (%s)\n", ran, seconds, host_stop::signalName());
 	}

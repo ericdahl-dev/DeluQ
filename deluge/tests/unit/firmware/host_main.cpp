@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "host_realtime.h"
 #include "host_stop.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
@@ -89,12 +90,17 @@ void timedAudioRoutineTask() {
 // ahead into. The cap keeps the loop polling what no due time covers (conditional tasks, such as the card being ready)
 // and bounds what a late wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;
+// An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
+// the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
+constexpr double kTimerSlack = 0.000050;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
 	if (wait <= 0) {
 		return;
 	}
-	timespec const sleep{.tv_sec = 0, .tv_nsec = long(wait * 1e9)};
+	host_realtime::aboutToSleep();
+	double const slack = host_realtime::stats().realtime ? kTimerSlack : 0;
+	timespec const sleep{.tv_sec = 0, .tv_nsec = long((wait + slack) * 1e9)};
 	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
 }
 } // namespace
@@ -189,8 +195,9 @@ void boot() {
 // A stop asked for meanwhile (host_stop.h: SIGTERM, SIGINT, SIGHUP) ends it early; it returns how long it ran.
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
-// (idleUntilNextTaskIsDue()).
+// (idleUntilNextTaskIsDue()). While it runs, this thread is real-time where the host allows it (host_realtime.h).
 double run(double seconds) {
+	host_realtime::FirmwareThread const realtime;
 	static bool registered = false;
 	if (!registered) {
 		registerTasks();
