@@ -215,7 +215,8 @@ void Repeater::repeat(Port& port, Moment const& moment) {
 			held.released = on_ && held.seen && held.repeating && moment.mayRepeat && port.play(held.pad, 0);
 		}
 		// With repeat off meanwhile the note is only held again, at once
-		if (held.released && (step >= held.step || !on_) && moment.mayRepeat && port.play(held.pad, held.velocity)) {
+		if (held.released && (step >= held.step || !on_) && moment.mayRepeat
+		    && port.playRepeat(held.pad, held.velocity, kStepsPerHalfNote[rate_])) {
 			held.released = false;
 			held.step = std::max(held.step, step);
 		}

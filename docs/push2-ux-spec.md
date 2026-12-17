@@ -957,8 +957,9 @@ As built (s8ei521a; stutter is not built yet, so in other views Repeat is still 
 - **First press.** It plays at once. In the second half of a step it stands for the next step, which doesn't play again.
 - **Playback stopped.** Repeats run at the song's tempo, with no swing, from the first pad held. Starting the song puts
   them on its grid, from its first step.
-- **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is, record quantizing
-  included. The pad is released a tick before the step and pressed on it, so that recording past the loop's end doesn't
+- **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is. Record quantizing
+  applies to the first press, and to repeats only where the rate's steps are a multiple of its interval; triplets at
+  the default 1/32 are not, and are recorded on their own steps. The pad is released a tick before the step and pressed on it, so that recording past the loop's end doesn't
   cut short the notes of the pass before.
 - **Repeat off** with a pad held: the note goes on until the pad is released. Leaving Note view ends the repeats; a pad
   still held needs a new press.

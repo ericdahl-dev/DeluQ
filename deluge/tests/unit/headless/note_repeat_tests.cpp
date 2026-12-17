@@ -244,6 +244,53 @@ TEST(NoteRepeatInTheFirmware, APressJustAheadOfAStepIsRecordedOnItOnce) {
 	CHECK_EQUAL(48, row->notes.getElement(1)->pos);
 }
 
+// The Deluge's default record quantizing is 12 ticks, and 1/16t's steps are 16 apart: quantized, 16 and 32 would be
+// recorded at 12 and 36, and a later pass's could land on one another.
+TEST(NoteRepeatInTheFirmware, TripletRepeatsAreRecordedOnTheirOwnSteps) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 8;
+	tap(56);
+	tap(38); // 1/16t
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(100 * 276); // Tick 100: steps 16, 32... 96
+	send({0x80, kPad, 0});
+	tap(39); // 1/16 again
+	CHECK_EQUAL(7, row->notes.getNumElements());
+	for (int i = 0; i < 7; i++) {
+		DOUBLES_EQUAL(16 * i, row->notes.getElement(i)->pos, 1);
+	}
+	CHECK_EQUAL(8, FlashStorage::recordQuantizeLevel);
+}
+
+// A press itself is quantized as any is, and so are repeats whose steps the quantizing has.
+TEST(NoteRepeatInTheFirmware, TheFirstPressOfATripletRepeatIsStillQuantized) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 8;
+	tap(56);
+	tap(38); // 1/16t
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(3 * 276);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	send({0x80, kPad, 0});
+	tap(39);
+	CHECK_EQUAL(1, row->notes.getNumElements());
+	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+}
+
 TEST(NoteRepeatInTheFirmware, TwoPadsRepeatAtTheirOwnVelocities) {
 	if (!ready) {
 		return;

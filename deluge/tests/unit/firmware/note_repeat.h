@@ -38,6 +38,9 @@ public:
 	/// Presses the pad at this velocity (1-127), or releases it (0). False if the firmware can't take it now (the card
 	/// routine is running): it did nothing, and is asked again.
 	virtual bool play(Pad pad, int velocity) = 0;
+	/// Presses the pad again for a repeat, as play() does: one on the song's grid, whose steps are this many to a half
+	/// note, so a recording has it on its own step.
+	virtual bool playRepeat(Pad pad, int velocity, int /*stepsPerHalfNote*/) { return play(pad, velocity); }
 	/// Note view was left with pads held: ends their notes, which no release reaches from another view.
 	virtual void endNotes() = 0;
 };

@@ -14,6 +14,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
+#include "storage/flash_storage.h"
 
 namespace note_repeat {
 namespace {
@@ -51,6 +52,19 @@ public:
 		return taken;
 	}
 
+	bool playRepeat(Pad pad, int velocity, int stepsPerHalfNote) override {
+		// Record quantizing whose interval the steps are no multiple of (1/16t's 16 ticks by the default 12) would move
+		// repeats off their steps, some onto one another: those repeats, on the grid already, go without it.
+		uint8_t const level = FlashStorage::recordQuantizeLevel;
+		if (level != 0
+		    && 2 * int64_t(currentSong->getQuarterNoteLength()) % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
+			FlashStorage::recordQuantizeLevel = 0;
+		}
+		bool const taken = play(pad, velocity);
+		FlashStorage::recordQuantizeLevel = level;
+		return taken;
+	}
+
 	void endNotes() override {
 		// Only on the clip whose notes they are: the keyboard screen works on the current one
 		if (clip_ != nullptr && getCurrentClip() == clip_ && clip_->output != nullptr
@@ -71,6 +85,13 @@ private:
 	static bool mayRepeat() {
 		static uint32_t const kModes[] = {UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
 		return !Buttons::isShiftButtonPressed() && isUIModeWithinRange(kModes);
+	}
+
+	/// In ticks, as InstrumentClip::recordNoteOn() has it.
+	static int64_t recordQuantizeInterval() {
+		return int64_t(currentSong->tripletsOn ? 4 : 3)
+		       << (8 + currentSong->insideWorldTickMagnitude + currentSong->insideWorldTickMagnitudeOffsetFromBPM
+		           - FlashStorage::recordQuantizeLevel);
 	}
 
 	Clip* clip_ = nullptr; ///< The clip Note view was last on, only compared until it is the current one again
