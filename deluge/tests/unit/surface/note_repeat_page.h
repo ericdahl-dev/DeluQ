@@ -1,0 +1,54 @@
+// Note repeat as the Push 2 plays it (docs/push2-ux-spec.md 7.4): in Note view, Repeat turns it on and off, the scene
+// buttons choose the rate while it is on, and held pads go to the repeater (../firmware/note_repeat.h), with the
+// velocity they were struck at. The surface core asks it first about each pad and button, and about each LED it shows.
+#pragma once
+#include "note_repeat.h"
+#include "surface_core.h"
+#include <cstdint>
+
+namespace surface {
+
+class NoteRepeatPage {
+public:
+	/// With no repeater there is no note repeat: it takes nothing and shows nothing.
+	explicit NoteRepeatPage(note_repeat::Repeater* repeater);
+
+	/// A Push 2 button pressed or released: whether it was note repeat's, and not the Deluge's.
+	bool button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown);
+	/// A pad pressed or released: whether the repeater plays it, and not the front panel. A release goes where its
+	/// press went.
+	bool press(front_panel::Pad pad, uint8_t velocity);
+	bool release(front_panel::Pad pad);
+	/// Aftertouch: polyphonic, for one pad, or the channel's, which says which pad only while one alone is held.
+	void pressure(front_panel::Pad pad, uint8_t pressure);
+	void channelPressure(uint8_t pressure);
+
+	/// Whether note repeat shows something of its own on this Push 2 button's LED, instead of the Deluge's.
+	bool shows(uint8_t cc) const;
+	/// Each pump: follows the firmware in and out of Note view, and puts the LEDs right when that changes.
+	void refresh(Output& out, front_panel::Mirror const& shown);
+	/// The LEDs note repeat shows, all of them.
+	void show(Output& out) const;
+	/// The surface stops: every pad let go, and repeat off.
+	void stop();
+
+private:
+	enum class By : uint8_t { none, panel, adopted, repeater };
+	struct Held {
+		By by;
+		uint8_t velocity;
+	};
+	bool showsRates() const { return noteView_ && on_; }
+	/// After a change of what is shown: the LEDs note repeat has now, and the Deluge's on those it gave back.
+	void handOver(bool showedRepeat, bool showedRates, Output& out, front_panel::Mirror const& shown);
+
+	note_repeat::Repeater* repeater_;
+	bool on_ = false;
+	int rate_ = note_repeat::kDefaultRate;
+	bool noteView_ = false;       ///< As the LEDs show it: the firmware's at the last refresh
+	bool repeatTaken_ = false;    ///< Whether Repeat's press was taken here, so its release is too
+	bool sceneTaken_[note_repeat::kRates]{}; ///< The same for the scene buttons, by y
+	Held held_[front_panel::kColumns][front_panel::kRows]{};
+};
+
+} // namespace surface

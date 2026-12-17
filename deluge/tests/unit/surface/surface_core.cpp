@@ -1,4 +1,5 @@
 #include "surface_core.h"
+#include "note_repeat_page.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -10,7 +11,9 @@ using front_panel::Pad;
 
 constexpr uint8_t kNoteOff = 0x80;
 constexpr uint8_t kNoteOn = 0x90;
+constexpr uint8_t kPolyPressure = 0xA0;
 constexpr uint8_t kControlChange = 0xB0;
+constexpr uint8_t kChannelPressure = 0xD0;
 constexpr int kDelugeRows = 8;
 constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
@@ -30,9 +33,11 @@ std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 
 } // namespace
 
-Core::Core() {
+Core::Core(note_repeat::Repeater* repeater) : noteRepeat_(std::make_unique<NoteRepeatPage>(repeater)) {
 	std::fill(std::begin(pressedPad_), std::end(pressedPad_), kNotPressed);
 }
+
+Core::~Core() = default;
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
@@ -56,6 +61,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 		}
 	}
 	windowArrows(out);
+	noteRepeat_->show(out);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
 	}
@@ -85,6 +91,7 @@ void Core::windowArrows(Output& out) const {
 
 Output Core::stop() {
 	Output out;
+	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
@@ -164,13 +171,31 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		Pad const here{windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns};
 		if (type == kNoteOff || message.data2 == 0) { // MIDI 1.0: a note on with velocity 0 is a note off
 			// Released where it was pressed, even if the window has moved since
-			panel.release(pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here);
+			Pad const released = pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here;
+			if (!noteRepeat_->release(released)) {
+				panel.release(released);
+			}
 			pressedPad_[pad] = kNotPressed;
 		}
 		else {
 			pressedPad_[pad] = here;
-			panel.press(here);
+			if (!noteRepeat_->press(here, message.data2)) {
+				panel.press(here);
+			}
 		}
+	}
+	else if (type == kControlChange && noteRepeat_->button(message.data1, message.data2 != 0, out, panel.mirror())) {
+		// Note repeat's own, in Note view
+	}
+	else if (type == kPolyPressure && message.data1 >= mapping::kFirstPadNote
+	         && message.data1 < mapping::kFirstPadNote + kPushPads) {
+		Pad const pressed = pressedPad_[message.data1 - mapping::kFirstPadNote];
+		if (pressed != kNotPressed) {
+			noteRepeat_->pressure(pressed, message.data2);
+		}
+	}
+	else if (type == kChannelPressure) {
+		noteRepeat_->channelPressure(message.data1);
 	}
 	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
 		Pad const pad{side->x, side->y};
@@ -240,6 +265,9 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 	Output out;
 	for (Pad const pad : changes.pads) {
 		if (pad.x >= kMainGridColumns) {
+			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y}))) {
+				continue;
+			}
 			out.toPush.push_back(sidebarColorMessage(shown, pad.x, pad.y));
 		}
 		else if (pad.x >= windowLeft_ && pad.x < windowLeft_ + mapping::kPadColumns) {
@@ -247,10 +275,11 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 		}
 	}
 	for (auto const led : changes.leds) {
-		if (auto cc = mapping::pushButtonFor(led)) {
+		if (auto cc = mapping::pushButtonFor(led); cc && !noteRepeat_->shows(*cc)) {
 			out.toPush.push_back({kControlChange, *cc, shown.led(led) ? mapping::litValue(*cc) : mapping::kLedOff});
 		}
 	}
+	noteRepeat_->refresh(out, shown);
 	return out;
 }
 
