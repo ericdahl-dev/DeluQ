@@ -9,6 +9,7 @@
 #include "playback/playback_handler.h"
 #include "scheduler_api.h"
 #include "sound_card_keeper.h"
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -21,7 +22,7 @@
 namespace {
 /// A sound card that is plugged in or not, as the test says, and what the keeper did with it.
 struct FakeCard {
-	bool there = true;
+	std::atomic<bool> there = true; ///< The test's thread plugs it in while the firmware's thread looks for it
 	bool lost = false;
 	int opens = 0;  ///< Tries to open it
 	int closes = 0;
@@ -32,7 +33,7 @@ struct FakeCard {
 			            if (!there) {
 				            whyNot = "No such device"; // ALSA's words for ENODEV, as snd_strerror() gives them
 			            }
-			            return there;
+			            return there.load();
 		            },
 		        .lost = [this] { return lost; },
 		        .close = [this] { closes++; }};
@@ -307,7 +308,7 @@ TEST(DeluqInstance, WithNoSoundCardItWaitsAndPlaysOnceTheCardIsThere) {
 	o.soundCardRetrySeconds = 0.2;
 	std::thread plugger([this] {
 		std::this_thread::sleep_for(std::chrono::milliseconds(500));
-		card.there = true; // a plain bool the firmware's thread reads: the test's own, a moment's race it can bear
+		card.there = true;
 	});
 	auto const result = play(o);
 	plugger.join();
@@ -318,6 +319,41 @@ TEST(DeluqInstance, WithNoSoundCardItWaitsAndPlaysOnceTheCardIsThere) {
 	CHECK_EQUAL(1, said.with("not there"));
 	CHECK_EQUAL(1, said.with("found after"));
 	CHECK_EQUAL(0, result.exitStatus());
+}
+
+namespace {
+/// Play pressed while there is no sound card (the Push 2's Play button), with a setting of the song's playback that a
+/// fresh start of it puts back (playback_handler.cpp, setupPlayback(): stopOutputRecordingAtLoopEnd false).
+void playPressedWithASetting() {
+	playbackHandler.setupPlaybackUsingInternalClock();
+	playbackHandler.stopOutputRecordingAtLoopEnd = true;
+}
+} // namespace
+
+// Play pressed while the instance waits for its card: the song plays as it was started; the card's coming doesn't
+// start it again from the top (the setting the start left stays).
+TEST(DeluqInstance, ASongPlayingWhenTheCardComesIsNotStartedAgain) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	card.there = false;
+	auto o = options();
+	o.seconds = 1.0;
+	o.soundCardRetrySeconds = 0.2;
+	deluq::Instance instance(o);
+	addOnceTask(&playPressedWithASetting, 40, 0.1, "the test's play", RESOURCE_NONE); // on the firmware's thread
+	std::thread plugger([this] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		card.there = true;
+	});
+	instance.run();
+	plugger.join();
+	auto const result = instance.stop();
+	bool const kept = playbackHandler.stopOutputRecordingAtLoopEnd;
+	playbackHandler.stopOutputRecordingAtLoopEnd = false;
+	CHECK(result.soundCardStarted);
+	CHECK(result.playing);
+	CHECK(kept);
 }
 
 // A run that must have its card (HeadlessPlayback, a test of the card) ends at once without one, and says it didn't

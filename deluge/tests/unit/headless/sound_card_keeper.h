@@ -3,7 +3,7 @@
 // sound, and the keeper tries the card again every few seconds: at the start, and again if the card goes away while it
 // plays. It says so in the log when the card isn't there, when it is found, and now and then while it waits, not at
 // every try. Pure: the card is three functions (host_audio's, or a test's) and the time is given to it.
-// Used from one thread: the firmware's, between two slices of its main loop (engine_session.cpp).
+// Used from one thread: the firmware's, between two slices of its main loop (deluq_instance.cpp).
 #pragma once
 #include <cstdio>
 #include <functional>

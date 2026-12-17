@@ -192,6 +192,10 @@ void Instance::count() {
 		report_.rendered += uint32_t(sample - lastSample_); // the timer wraps (27 hours at 44.1 kHz)
 		lastSample_ = sample;
 	}
+	if (config_.waitForSoundCard && keeper_.opens() != lastOpens_) { // opened again: its count starts again at 0
+		lastOpens_ = keeper_.opens();
+		lastUnderruns_ = 0;
+	}
 	uint64_t const underruns = host_audio::underruns();
 	uint64_t const more = underruns >= lastUnderruns_ ? underruns - lastUnderruns_ : underruns;
 	lastUnderruns_ = underruns;
@@ -205,8 +209,11 @@ void Instance::housekeeping() {
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
 	if (cardPlaying && !playStarted_) {
-		// The card's song plays by itself, from the firmware's own play button's code, as at every boot.
-		playbackHandler.setupPlaybackUsingInternalClock();
+		// The card's song plays by itself, from the firmware's own play button's code, as at every boot; unless Play was
+		// pressed while the card was looked for: the song then plays on as it was started, not again from the top.
+		if (!playbackHandler.isEitherClockActive()) {
+			playbackHandler.setupPlaybackUsingInternalClock();
+		}
 		lastSample_ = AudioEngine::audioSampleTimer;
 		host_main::resetAudioRoutineTiming();
 		playStarted_ = true;

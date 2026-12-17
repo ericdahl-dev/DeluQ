@@ -1,5 +1,5 @@
 // What the headless runs read from the environment: lengths in seconds and flags. No test framework: the engine's
-// program (engine_main.cpp) reads them too.
+// program (deluq_main.cpp) reads them too.
 #pragma once
 #include <cstdlib>
 

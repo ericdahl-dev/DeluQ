@@ -130,6 +130,7 @@ private:
 	bool noteRepeat_ = false;
 	bool playStarted_ = false;
 	uint32_t lastSample_ = 0;
+	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again
 	uint64_t lastUnderruns_ = 0; ///< host_audio's count when last read: it starts again each time the card is opened
 	uint64_t periodUnderruns_ = 0;
 	double startedAt_ = 0;       ///< When run() first ran
