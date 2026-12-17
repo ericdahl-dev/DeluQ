@@ -1,0 +1,139 @@
+#include "note_repeat_engine.h"
+#include "definitions_cxx.hpp"
+#include "extern.h"
+#include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/sound_editor.h"
+#include "gui/ui/ui.h"
+#include "hid/buttons.h"
+#include "hid/display/screensaver.h"
+#include "hid/matrix/matrix_driver.h"
+#include "model/clip/clip.h"
+#include "model/output.h"
+#include "model/song/song.h"
+#include "note_repeat.h"
+#include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
+#include "scheduler_api.h"
+#include "storage/flash_storage.h"
+
+namespace note_repeat {
+namespace {
+
+class FirmwarePort : public Port {
+public:
+	Moment now() override {
+		freeTicks_ += double(uint32_t(AudioEngine::audioSampleTimer - lastSample_)) / currentSong->getTimePerTimerTickFloat();
+		lastSample_ = AudioEngine::audioSampleTimer;
+		bool const playing = playbackHandler.isEitherClockActive();
+		bool const noteView = inNoteView();
+		if (noteView) {
+			clip_ = getCurrentClip();
+		}
+		return {.noteView = noteView,
+		        .mayRepeat = mayRepeat(),
+		        .playing = playing,
+		        .tick = playing ? playbackHandler.getActualSwungTickCount() : int64_t(freeTicks_),
+		        .ticksPerQuarter = int32_t(currentSong->getQuarterNoteLength()),
+		        .recording = playing && playbackHandler.recording != RecordingMode::OFF};
+	}
+
+	bool isPressed(Pad pad) override { return matrixDriver.isPadPressed(pad.x, pad.y); }
+
+	bool play(Pad pad, int velocity) override {
+		if (sdRoutineLock) {
+			return false;
+		}
+		// As deluge.cpp's readButtonsAndPads() and sendPadOrButton() have it
+		deluge::hid::display::Screensaver::noteActivity();
+		bool const taken =
+		    matrixDriver.padAction(pad.x, pad.y, velocity) != ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+		if (velocity != 0) {
+			Buttons::ignoreCurrentShiftForSticky();
+		}
+		return taken;
+	}
+
+	bool playRepeat(Pad pad, int velocity, int stepsPerHalfNote) override {
+		// Record quantizing whose interval the steps are no multiple of (1/16t's 16 ticks by the default 12) would move
+		// repeats off their steps, some onto one another: those repeats, on the grid already, go without it.
+		uint8_t const level = FlashStorage::recordQuantizeLevel;
+		if (level != 0
+		    && 2 * int64_t(currentSong->getQuarterNoteLength()) % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
+			FlashStorage::recordQuantizeLevel = 0;
+		}
+		bool const taken = play(pad, velocity);
+		FlashStorage::recordQuantizeLevel = level;
+		return taken;
+	}
+
+	void endNotes() override {
+		// Only on the clip whose notes they are: the keyboard screen works on the current one
+		if (clip_ != nullptr && getCurrentClip() == clip_ && clip_->output != nullptr
+		    && clip_->output->getActiveClip() != nullptr) {
+			deluge::gui::keyboardScreen.exitAuditionMode();
+		}
+	}
+
+private:
+	/// The keyboard screen (a kit's drums layout is one of its layouts), also under the sound editor, which passes the
+	/// pads on to it.
+	static bool inNoteView() {
+		return getRootUI() == &deluge::gui::keyboardScreen
+		       && (getCurrentUI() == &deluge::gui::keyboardScreen || getCurrentUI() == &soundEditor);
+	}
+	/// Not while a pad is a shortcut (shift held), nor in any mode but those in which the keyboard screen plays notes:
+	/// the scale button held, say, makes a pad the root note.
+	static bool mayRepeat() {
+		static uint32_t const kModes[] = {UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
+		return !Buttons::isShiftButtonPressed() && isUIModeWithinRange(kModes);
+	}
+
+	/// In ticks, as InstrumentClip::recordNoteOn() has it.
+	static int64_t recordQuantizeInterval() {
+		return int64_t(currentSong->tripletsOn ? 4 : 3)
+		       << (8 + currentSong->insideWorldTickMagnitude + currentSong->insideWorldTickMagnitudeOffsetFromBPM
+		           - FlashStorage::recordQuantizeLevel);
+	}
+
+	Clip* clip_ = nullptr; ///< The clip Note view was last on, only compared until it is the current one again
+	double freeTicks_ = 0; ///< Ticks at the song's tempo as it was at each, unswung: the clock while none runs
+	uint32_t lastSample_ = AudioEngine::audioSampleTimer;
+};
+
+FirmwarePort& port() {
+	static FirmwarePort thePort;
+	return thePort;
+}
+
+int8_t task = -1;
+
+} // namespace
+
+void poll() {
+	static bool polling = false; // A pad played can reach the scheduler again (yield()), and so this
+	// While the card routine runs the firmware takes no pads, and may have no song
+	if (polling || sdRoutineLock || currentSong == nullptr) {
+		return;
+	}
+	polling = true;
+	surfaceRepeater().run(port());
+	polling = false;
+}
+
+void install() {
+	if (task < 0) {
+		// Just after the pads' own task (registerTasks(), deluge.cpp), and often enough for a repeat to fall within a tick
+		// or so of its step.
+		task = addRepeatingTask(&poll, 10, 0.0005, 0.001, 0.002, "note repeat", RESOURCE_NONE);
+	}
+}
+
+void uninstall() {
+	if (task >= 0) {
+		removeTask(task);
+		task = -1;
+	}
+	surfaceRepeater().stop(port());
+}
+
+} // namespace note_repeat

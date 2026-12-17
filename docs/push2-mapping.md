@@ -121,6 +121,7 @@ encoder itself is not. Their LEDs stay dark.
 |---|---|---|
 | Audition column, x 17, row y | Scene-launch button CC 36 + y (CC 36 bottom, "scene 8"; CC 43 top, "scene 1") | *Push doc*, Appendix A. Same row as the pads beside it. |
 | Mute column, x 16, row y | Upper-row button CC 109 - y (button 1, CC 102, is the top row y 7; button 8, CC 109, is the bottom row y 0) | *Push doc*, Appendix A: "track 1 button above display" is CC 102. The column is laid on its side; see Conflicts. |
+| Note view (the keyboard screen) | Repeat CC 56 turns note repeat on and off, instead of TRIPLETS. While it is on, the scene buttons are its rates, from the top (CC 43): 1/4, 1/4t, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t, the current one white and the others dim, instead of the audition column. | `note_repeat_page.h`; [push2-ux-spec.md](push2-ux-spec.md) 7.4. |
 | Sidebar LED colors | Scene and upper-row buttons are RGB (*Push doc*, "2.3 MIDI Mapping" figure) | Done: `PIC::setColourForTwoColumns()` colors for x 16-17 are kept in the front panel's mirror (`front_panel.cpp`), sent by `surface_core.cpp`'s `sidebarColorMessage()`, and `Core::start()` sends all 16 again. The 7t1js4ih status note "not stored yet" is out of date. <!-- spelling: ok, a firmware identifier --> |
 
 ### Front-panel buttons (20)
@@ -133,7 +134,7 @@ and CCs from the *Push doc* figure and Appendix A. All 20 are in `kButtons` in `
 | PLAY | 8, 3 | Play | 85 | RGB, lit green (126) | same |
 | RECORD | 8, 2 | Record | 86 | RGB, lit red (127) | same |
 | SHIFT | 8, 0 | Shift | 49 | white | same |
-| TRIPLETS | 8, 1 | Repeat | 56 | white | differs |
+| TRIPLETS | 8, 1 | Repeat (not in Note view: note repeat) | 56 | white | differs |
 | SESSION_VIEW (song) | 3, 1 | Session | 51 | white | close |
 | CLIP_VIEW | 3, 2 | Clip | 113 | white | same |
 | KEYBOARD | 3, 3 | Note | 50 | white | close |

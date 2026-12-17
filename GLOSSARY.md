@@ -245,8 +245,16 @@ _Avoid_: engine bridge, engine API (the engine's own functions are not it), the 
 **Engine-state snapshot**
 The surface API's read side (Dex j0qwaow4): a double-buffered copy of what the surface and HDMI show (view,
 transport, tracks, parameters, notes, levels and the rest), written by the surface API's task and read, latest
-complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
+complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both. The popup part is built
+(`popup_text::slot()`, Dex 5vwxh1vv); the rest isn't yet.
 _Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
+
+**Repeater**
+What plays held pads again and again at the note repeat rate (`unit/firmware/note_repeat.h`): the surface tells it what
+is held, and the firmware's thread polls it, pressing the pads through the firmware's own `matrixDriver.padAction()` at
+the velocity each was struck with (`note_repeat_engine.h`). An **adopted** pad is one pressed over the PIC link before
+Repeat went on: the Repeater plays it again, but its release comes over the PIC link.
+_Avoid_: arpeggiator (the Deluge has its own), note echo, stutter (Repeat held in the other views).
 
 **Command path**
 The surface API's write side (Dex p2ds0jle): commands such as set parameter, pad press with velocity, clip launch or
@@ -319,8 +327,8 @@ _Avoid_: scene (the Push's name for the same row), pattern.
 
 **OLED dock**
 The Deluge's 128x48 OLED image drawn on the Push display, at 2x in the content band (docs/push2-ux-spec.md, section
-4.3). It appears only in the Deluge menu view, for a firmware popup before the display text hook exists, and as a
-debug toggle in Setup; it is not part of normal play from stage 2.
+4.3). It appears only in the Deluge menu view, for a firmware popup until the screen draws the snapshot's popup text
+(and after that one with no text there), and as a debug toggle in Setup; it is not part of normal play from stage 2.
 _Avoid_: OLED mirror, screen copy.
 
 **Deluge menu view**
