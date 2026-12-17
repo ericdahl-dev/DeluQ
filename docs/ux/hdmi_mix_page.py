@@ -160,9 +160,9 @@ class Screen:
 
 # --- The header: the dashboard's information (section 4) ---
 TILES = {  # x, y of each health tile; 268 x 72
-    "load": (1364, 6), "cpu": (1640, 6), "underruns": (1364, 82), "output": (1640, 82)}
+    "load": (1352, 6), "cpu": (1628, 6), "underruns": (1352, 82), "output": (1628, 82)}
 TILE_W, TILE_H = 268, 72
-LABELS = {"load": ("LOAD",), "cpu": ("CPU",), "underruns": ("UNDER", "RUNS"), "output": ("OUT", "DBFS")}
+LABELS = {"load": ("LOAD",), "cpu": ("CPU",), "underruns": ("UNDER", "RUNS"), "output": ("OUT",)}
 
 
 def tile(s, name, value, state):
@@ -348,13 +348,15 @@ def strip(s, i, t, columns, rows, mode, any_solo):
     ly2, lh, lscale2 = tp["lower"]
     solo_word, mute_word = ("S", "M") if mode == "mini" else ("SOLO", "MUTE")
     box_w = (7 * sscale + 8 if mode == "mini" else min(left, width("SOLO", sscale) + 16))
-    if t.get("solo"):
+    def cut(top, height):  # a box the banner's or panel's edge would cut in two isn't drawn, nor its word
+        return s.cover is not None and top < s.cover < top + height
+    if t.get("solo") and not cut(y + sy, sh):
         s.fill(x, y + sy, box_w, sh, BLUE)
         s.center(x, y + sy + (sh - 7 * sscale) // 2, box_w, solo_word, sscale, BLACK, BLUE)
-    if t.get("mute"):
+    if t.get("mute") and not cut(y + ly2, lh):
         s.fill(x, y + ly2, box_w, lh, AMBER)
         s.center(x, y + ly2 + (lh - 7 * lscale2) // 2, box_w, mute_word, lscale2, BLACK, AMBER)
-    elif t.get("off") and mode != "mini":
+    elif t.get("off") and mode != "mini" and not t.get("mute"):
         word = "CLIP OFF" if mode in ("full", "half") else "OFF"
         if metered:
             s.text(x + 6, y + ly2 + (lh - 28) // 2, word, 4, DIM)

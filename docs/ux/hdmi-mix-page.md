@@ -50,7 +50,8 @@ Why:
 The panel: the Push's 960 x 160 picture at 2x, 1920 x 320, at y 184-503, with a 4 px white line above it (y 180) and
 under it (y 504). It covers the tops of the first row of strips; the rest keeps moving. It shows from the first update
 with `menu` set to the first without it. Overs wait while it shows, and a string its bottom edge would cut in two isn't
-drawn, as under the banner (section 8).
+drawn, nor a SOLO or MUTE box it would cut (in Arranger, a full strip's MUTE box at y 496-545), as under the banner
+(section 8).
 
 The panel is the one place on the screen with text under 28 px: it is the Push's own picture, whose 1x labels come out
 14 px. It is for reading a menu from close by, not across a room. Its top line also repeats the header (song, transport),
@@ -110,8 +111,9 @@ has an alarm box's shape: a 2 px WHITE frame, a 2 px black gap, then the track c
 doesn't read as an alarm (section 13). The popup banner is white on black inside a white frame, not a white bar, as on
 the Push.
 
-**MAGENTA** (0xF81F) appears only in the [needs-data](hdmi-mix-page/needs-data.png) picture, to mark what the engine
-doesn't give yet. It is never on the real screen; the test checks that no other picture has it.
+**MAGENTA** (0xF81F) appears only in the [needs-data](hdmi-mix-page/needs-data.png) and [popup](hdmi-mix-page/popup.png)
+pictures, to mark what the engine doesn't give yet. It is never on the real screen; the test checks that no picture other
+than these two has it.
 
 ## 5. The layout
 
@@ -134,7 +136,7 @@ Positions are x, y, width, height in pixels on the 1920 x 1080 screen; text posi
 | Play state | 628, 58; 56 x 56 | Playing: GREEN triangle. Recording: RED disc. Stopped: DIM square, 48 x 48 at 632, 62 |
 | Position | 700, 50; scale 11 | `12.3`, WHITE; `COUNT` while counting in; `STOP`, DIM, when stopped. 6 characters fit (bar 9999) |
 | BPM | 1104, 12 / 50 / 118 | `BPM` (scale 4, DIM), the tempo (scale 8, WHITE: `100.0`; from 999.95, no decimal), then `INT CLOCK` or `EXT CLOCK` (scale 4, DIM) |
-| Health tiles | 268 x 72 each: LOAD at 1364, 6; CPU at 1640, 6; UNDERRUNS at 1364, 82; OUTPUT at 1640, 82 | Label at the left in scale 4, at y+22 (`LOAD`, `CPU`) or y+6 and y+38 (`UNDER`/`RUNS`, `OUT`/`DBFS`); value at y+15, right-aligned 12 px from the tile's right edge, in scale 6. Quiet: 2 px LINE outline, DIM label, TEXT value. Section 7 for the others |
+| Health tiles | 268 x 72 each: LOAD at 1352, 6; CPU at 1628, 6; UNDERRUNS at 1352, 82; OUTPUT at 1628, 82 | Label at the left in scale 4, at y+22 (`LOAD`, `CPU`, `OUT`: the output's peak in dBFS) or y+6 and y+38 (`UNDER`/`RUNS`); value at y+15, right-aligned 12 px from the tile's right edge, in scale 6. Quiet: 2 px LINE outline, DIM label, TEXT value. Section 7 for the others |
 
 The tiles have fixed places, so nothing moves when one lights. `CPU` is the board's, which the kiosk reads from
 `/proc/stat` itself; it has no warning of its own (a question for Eric, section 13).
@@ -262,7 +264,7 @@ Five fields need data (section 11). [needs-data](hdmi-mix-page/needs-data.png) s
 would go: the section in the header in place of SELECTED, volume and pan in the full strips' left column (y 388-608), the
 OLED image docked at 4x (520 x 200 with its frame) over the mix, and a 6 px bar over the eight strips the Push's window
 shows (with 8 tracks, all of them). The fifth, the popup's text, is in the [popup](hdmi-mix-page/popup.png) picture, also
-marked. No other picture has magenta; the test checks it.
+marked. No picture other than these two has magenta; the test checks it.
 
 ## 10. States
 
