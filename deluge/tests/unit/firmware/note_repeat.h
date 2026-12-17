@@ -82,8 +82,8 @@ private:
 		bool adopted;     ///< Pressed on the front panel, which releases it
 		bool seen;        ///< Whether the firmware has had it down
 		bool repeating;   ///< Whether it plays again: not once Note view is left, nor if its press was no note
-		bool owesPress;   ///< Released for a repeat whose press the firmware couldn't take yet
-		int64_t step;     ///< The last grid step it played at
+		bool released;    ///< Released for a repeat, at step, whose press is still to come
+		int64_t step;     ///< The last grid step it played at, or is to be pressed at
 	};
 	/// Where the song is on the rate's grid.
 	struct Grid {
@@ -91,6 +91,7 @@ private:
 		int32_t ticksPerQuarter;
 		int64_t floor(int rate) const;
 		int64_t nearest(int rate) const; ///< Halfway goes to the later step
+		int64_t soon(int rate) const;    ///< The step begun by the next tick
 		int64_t before(int rate) const;  ///< The last step wholly before now: one exactly now is still to come
 	};
 
@@ -99,6 +100,8 @@ private:
 	/// Does what a command says; false if it has to wait.
 	bool obey(Command const& command, Port& port, Moment const& moment);
 	void followClock(Moment const& moment);
+	/// The song's grid is another one now: each pad's next repeat is the step after this one.
+	void countFrom(int64_t step);
 	void repeat(Port& port, Moment const& moment);
 	Held* find(Pad pad);
 	void forget(Held* held);

@@ -141,8 +141,8 @@ constexpr uint8_t kPad = 36 + 8 * 6 + 3;      // Pad (3, 6): a note the clip has
 constexpr uint8_t kOtherPad = 36 + 8 * 6 + 5; // Pad (5, 6)
 } // namespace
 
-// Recording with no quantizing writes each repeat as a note where it was played: at its step, as long as the time to
-// the next one, at the velocity struck. And with swing on the sixteenths (50 + 16 = 66 %) the steps are swung: of each
+// Recording with no quantizing writes each repeat as a note where it was played: at its step, a tick shorter than the
+// time to the next one, at the velocity struck. And with swing on the sixteenths (50 + 16 = 66 %) the steps are swung: of each
 // pair's 13230 samples the second sixteenth starts 0.66 * 13230 = 8732 in.
 TEST(NoteRepeatInTheFirmware, RepeatsAreRecordedOnTheSongsSwungGrid) {
 	if (!ready) {
@@ -187,13 +187,39 @@ TEST(NoteRepeatInTheFirmware, RepeatsAreRecordedOnTheSongsSwungGrid) {
 		CHECK_EQUAL(90, notes[i]->velocity);
 	}
 	DOUBLES_EQUAL(2, notes[0]->pos, 1); // 1000 samples in, at 1.32 * 275.6 samples a tick
-	CHECK_EQUAL(24, notes[0]->pos + notes[0]->length);
+	CHECK_EQUAL(23, notes[0]->pos + notes[0]->length);
 	CHECK_EQUAL(24, notes[1]->pos);
-	CHECK_EQUAL(24, notes[1]->length);
+	CHECK_EQUAL(23, notes[1]->length);
 	CHECK_EQUAL(48, notes[2]->pos);
-	CHECK_EQUAL(24, notes[2]->length);
+	CHECK_EQUAL(23, notes[2]->length);
 	CHECK_EQUAL(72, notes[3]->pos);
 	DOUBLES_EQUAL(11, notes[3]->length, 1); // 24000 - 21962 samples, at 0.68 * 275.6 a tick
+	checkNothingIsHeld();
+}
+
+// Held past the loop's end, each repeat falls on the note the last pass recorded there: that note must not be cut short.
+TEST(NoteRepeatInTheFirmware, RepeatsRecordedOverASecondPassKeepTheirLengths) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	int const steps = clip->loopLength / 24;
+	NoteRow* row = clip->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(2 * steps * kSixteenth + kSixteenth / 2);
+	send({0x80, kPad, 0});
+	CHECK_EQUAL(steps, row->notes.getNumElements());
+	for (int i = 1; i < steps; i++) { // The first is the one let go of
+		CHECK_EQUAL(24 * i, row->notes.getElement(i)->pos);
+		CHECK_EQUAL(23, row->notes.getElement(i)->length);
+	}
+	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
 	checkNothingIsHeld();
 }
 
@@ -254,9 +280,9 @@ TEST(NoteRepeatInTheFirmware, WithTheSongStoppedRepeatsRunFromThePressAtItsTempo
 	advance(500);
 	send({0x90, kPad, 90});
 	send({0xA0, kPad, 50});
-	advance(kSixteenth - 10 * kStep);
+	advance(kSixteenth - 20 * kStep); // Before the release a tick (276 samples) ahead of the repeat
 	CHECK_EQUAL(90, soundingVelocity());
-	advance(20 * kStep);
+	advance(30 * kStep);
 	CHECK_EQUAL(50, soundingVelocity());
 	send({0x80, kPad, 0});
 	checkNothingIsHeld();

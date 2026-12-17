@@ -76,9 +76,10 @@ TEST(NoteRepeat, AHeldPadPlaysAtOnceThenOnEverySixteenthUntilItIsReleased) {
 	runTo(50);
 	repeater.release({2, 3});
 	runTo(200);
-	// Each repeat ends the note and starts it again, so the pad is down between them.
+	// Each repeat ends the note a tick before its step, so a note recorded at the step in the loop's last pass isn't
+	// the one ended, and starts it again on the step.
 	CHECK((firmware.played
-	       == std::vector<Played>{{5, 2, 3, 100}, {24, 2, 3, 0}, {24, 2, 3, 100}, {48, 2, 3, 0}, {48, 2, 3, 100}, {50, 2, 3, 0}}));
+	       == std::vector<Played>{{5, 2, 3, 100}, {23, 2, 3, 0}, {24, 2, 3, 100}, {47, 2, 3, 0}, {48, 2, 3, 100}, {50, 2, 3, 0}}));
 }
 
 TEST(NoteRepeat, WithRepeatOffAPadPlaysOnce) {
@@ -146,6 +147,74 @@ TEST(NoteRepeat, ALateRunPlaysOneRepeatNotABurstAndTheNextIsOnTheGrid) {
 	CHECK((Ticks{0, 77, 96} == presses(0, 0)));
 }
 
+// Between a repeat's release, a tick before its step, and its press on the step.
+TEST(NoteRepeat, APadLetGoJustBeforeItsRepeatIsNotPressedAgain) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	repeater.release({0, 0});
+	runTo(50);
+	CHECK((firmware.played == std::vector<Played>{{0, 0, 0, 100}, {23, 0, 0, 0}}));
+}
+
+TEST(NoteRepeat, RepeatTurnedOffJustBeforeARepeatHoldsTheNoteAgainAtOnce) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	repeater.setOn(false);
+	runTo(100);
+	CHECK((firmware.played == std::vector<Played>{{0, 0, 0, 100}, {23, 0, 0, 0}, {23, 0, 0, 100}}));
+	repeater.release({0, 0});
+	runTo(101);
+	CHECK(firmware.down.empty());
+}
+
+TEST(NoteRepeat, NoteViewLeftJustBeforeARepeatNeverPressesThePadAgain) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	firmware.moment.noteView = false;
+	repeater.setOn(false);
+	runTo(30);
+	firmware.moment.noteView = true;
+	repeater.setOn(true);
+	runTo(60);
+	repeater.release({0, 0});
+	runTo(61);
+	CHECK((firmware.played == std::vector<Played>{{0, 0, 0, 100}, {23, 0, 0, 0}}));
+}
+
+TEST(NoteRepeat, ShiftHeldJustBeforeARepeatPlaysItOnceLetGo) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	firmware.moment.mayRepeat = false;
+	runTo(30);
+	firmware.moment.mayRepeat = true;
+	runTo(50);
+	CHECK((Ticks{0, 30, 48} == presses(0, 0)));
+}
+
+TEST(NoteRepeat, ARepeatsPressTheFirmwareCantTakeYetIsPlayedOnceItCan) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	firmware.takesPads = false;
+	runTo(26);
+	firmware.takesPads = true;
+	runTo(50);
+	CHECK((Ticks{0, 26, 48} == presses(0, 0)));
+}
+
+TEST(NoteRepeat, ANewRateJustBeforeARepeatLeavesNoLongGap) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(23);
+	repeater.setRate(2); // 1/8: no step at 24
+	runTo(50);
+	CHECK((Ticks{0, 23, 48} == presses(0, 0)));
+}
+
 // Pressed a little ahead of a step, the press is that step's: the step doesn't play again right after it.
 TEST(NoteRepeat, APressInAStepsLastHalfIsTheNextStepsOwnHitPlayedEarly) {
 	firmware.moment.tick = 12;
@@ -174,12 +243,12 @@ TEST(NoteRepeat, EachHeldPadRepeatsAtItsOwnVelocityInStepWithTheOthers) {
 	CHECK((firmware.played
 	       == std::vector<Played>{{0, 0, 0, 30},
 	                              {4, 1, 0, 110},
-	                              {24, 0, 0, 0},
+	                              {23, 0, 0, 0},
+	                              {23, 1, 0, 0},
 	                              {24, 0, 0, 30},
-	                              {24, 1, 0, 0},
 	                              {24, 1, 0, 110},
 	                              {24, 0, 0, 0},
-	                              {48, 1, 0, 0},
+	                              {47, 1, 0, 0},
 	                              {48, 1, 0, 110}}));
 }
 
@@ -191,7 +260,7 @@ TEST(NoteRepeat, PressureChangesTheVelocityOfThatPadsNextRepeats) {
 	repeater.setVelocity({0, 0}, 90);
 	firmware.played.clear();
 	runTo(24);
-	CHECK((firmware.played == std::vector<Played>{{24, 0, 0, 0}, {24, 0, 0, 90}, {24, 1, 0, 0}, {24, 1, 0, 40}}));
+	CHECK((firmware.played == std::vector<Played>{{23, 0, 0, 0}, {23, 1, 0, 0}, {24, 0, 0, 90}, {24, 1, 0, 40}}));
 }
 
 TEST(NoteRepeat, ANewRateTakesOverFromItsNextStep) {
@@ -234,7 +303,7 @@ TEST(NoteRepeat, AnAdoptedPadRepeatsOnceTheFirmwareHasItDownAndItsReleaseIsNotPl
 	CHECK(firmware.played.empty());
 	firmware.down.insert({0, 0});
 	runTo(50);
-	CHECK((firmware.played == std::vector<Played>{{48, 0, 0, 0}, {48, 0, 0, 70}}));
+	CHECK((firmware.played == std::vector<Played>{{47, 0, 0, 0}, {48, 0, 0, 70}}));
 	repeater.release({0, 0});
 	runTo(100);
 	CHECK_EQUAL(2u, firmware.played.size());
@@ -443,5 +512,9 @@ TEST(NoteRepeat, PressesFromAnotherThreadAllArriveAndAllAreReleased) {
 	}
 	done = true;
 	surface.join();
+	for (int i = 0; i < 100; i++) { // A repeat's release counts above too, so some commands may still wait
+		repeater.flush();
+		jumpTo(firmware.moment.tick + 1);
+	}
 	CHECK(firmware.down.empty());
 }

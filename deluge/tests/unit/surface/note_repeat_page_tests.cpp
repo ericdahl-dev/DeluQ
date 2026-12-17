@@ -109,12 +109,12 @@ TEST(NoteRepeatOnThePush2, TheSceneButtonsChooseTheRateWhileRepeatIsOn) {
 	tap(56);
 	tap(37); // 1/32: 12 ticks
 	push({0x90, 36, 100});
-	at(11);
+	at(10);
 	CHECK_EQUAL(1u, firmware.played.size());
 	at(12);
 	CHECK_EQUAL(3u, firmware.played.size());
 	tap(43); // 1/4: 96 ticks
-	at(95);
+	at(94);
 	CHECK_EQUAL(3u, firmware.played.size());
 	at(96);
 	CHECK_EQUAL(5u, firmware.played.size());
