@@ -11,7 +11,8 @@ its front panel, an Audient EVO 4 its audio, and an HDMI monitor shows a mirror 
 
 **Status: early.** The engine is running about 15 seconds after power-up and plays the card's song. The Push 2's display, its MIDI link and
 the pad colors have run with a real Push, and the HDMI dashboard runs on the board. Page Left and Right and note repeat
-pass the tests but are not yet tried on the Push, and the engine restarts every 300 seconds for now.
+pass the tests but are not yet tried on the Push. The engine now plays until it is stopped, and finds a Push 2 or an
+EVO 4 plugged in late; that too passes the tests and is not yet tried on the board.
 
 - **Site:** https://ericdahl-dev.github.io/DeluQ/
 - **User manual:** [docs/manual.md](docs/manual.md) (also [on the site](https://ericdahl-dev.github.io/DeluQ/manual/)):
