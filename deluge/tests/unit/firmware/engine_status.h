@@ -2,10 +2,10 @@
 // without ever touching the song: the song's name, the current clip's output, the tempo, the play position and the
 // outputs' names, in the song's order, as output_meters.h numbers them.
 //
-// A task on the firmware's own scheduler collects it, ten times a second, at the lowest priority. That is the firmware's
-// thread, which renders the audio too, so collecting allocates nothing, takes no lock and waits for nobody: bounded
-// copies into a fixed-size struct, published under a sequence lock (one writer that never waits, readers that retry).
-// No firmware headers: the HDMI kiosk and SurfaceTests use Status too.
+// A task on the firmware's own scheduler collects it, ten times a second, at the lowest priority. That is the
+// firmware's thread, which renders the audio too, so collecting allocates nothing, takes no lock and waits for nobody:
+// bounded copies into a fixed-size struct, published under a sequence lock (one writer that never waits, readers that
+// retry). No firmware headers: the HDMI kiosk and SurfaceTests use Status too.
 #pragma once
 #include <cstdint>
 
@@ -21,9 +21,10 @@ constexpr char const* kindName(Kind kind) {
 }
 
 struct Track {
-	/// As the Deluge names it, cut to fit; with its kind before a name that is only a number ("SYNTH 0"), and its channel
-	/// for an output with no name of its own ("MIDI 3").
-	char name[15];
+	/// As the Deluge names it, cut to fit (the kiosk cuts it to its screen, so this keeps what tells two apart); with
+	/// its kind before a name that is only a number ("SYNTH 0"), and its channel for an output with no name of its own
+	/// ("MIDI 3").
+	char name[31];
 	Kind kind;
 };
 
@@ -32,12 +33,13 @@ struct Status {
 	bool song;          ///< Whether there is a song (not while one is being replaced)
 	bool playing;
 	bool recording;     ///< Playing, and recording
+	bool countIn;       ///< Playing, but only counting in to a recording: the song hasn't started, and has no position
 	bool externalClock; ///< Playing to a clock from outside, not the engine's own
-	char songName[32];  ///< Empty for a song never saved
+	char songName[64];  ///< Empty for a song never saved
 	Track current;      ///< The current clip's output: the one last worked on
 	float bpm;
-	int32_t bar;        ///< From 1, in bars of 4 beats as the Deluge counts them; 0 when stopped
-	int32_t beat;       ///< 1 to 4; 0 when stopped
+	int32_t bar;        ///< From 1, in bars of 4 beats as the Deluge counts them; 0 when stopped or counting in
+	int32_t beat;       ///< 1 to 4; 0 when stopped or counting in
 	int32_t trackCount; ///< The song's outputs, which can be more than kMaxTracks
 	Track tracks[kMaxTracks];
 };

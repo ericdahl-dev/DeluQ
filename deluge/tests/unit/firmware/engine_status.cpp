@@ -7,9 +7,13 @@
 #include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstdio>
 #include <cstring>
+#include <tuple>
+#include <type_traits>
 
 namespace engine_status {
 namespace {
@@ -19,9 +23,12 @@ constexpr double kInterval = 0.1;
 // Its longest interval (below) is 1 s: past that the scheduler runs it even ahead of the audio routine.
 
 // The published state, under a sequence lock as the HDMI mirror's is (surface/hdmi_shared.h): odd while being written,
-// 0 before anything is.
+// 0 before anything is. In words, each a relaxed atomic, so a read that meets a write is no data race, only thrown
+// away.
+static_assert(std::is_trivially_copyable_v<Status> && sizeof(Status) % sizeof(uint32_t) == 0);
+using Words = std::array<uint32_t, sizeof(Status) / sizeof(uint32_t)>;
 std::atomic<uint32_t> sequence{0};
-Status published{};
+std::array<std::atomic<uint32_t>, std::tuple_size_v<Words>> published{};
 Status collected{}; ///< The task's own, so the lock is odd only for a copy
 TaskID task = -1;
 
@@ -40,7 +47,8 @@ void describe(Output const& output, Track& track) {
 	track.kind = kindOf(output.type);
 	char const* const name = output.name.get();
 	if (name[0] == '\0' && (track.kind == Kind::midi || track.kind == Kind::cv)) {
-		// Past the 16 MIDI channels are the MPE zones and the like, and past the CV outputs both at once: the kind alone.
+		// Past the 16 MIDI channels are the MPE zones and the like, and past the CV outputs both at once: the kind
+		// alone.
 		int const channel = static_cast<NonAudioInstrument const&>(output).getChannel();
 		if (channel < (track.kind == Kind::midi ? 16 : 2)) {
 			snprintf(track.name, sizeof track.name, "%s %d", kindName(track.kind), channel + 1);
@@ -59,10 +67,13 @@ void describe(Output const& output, Track& track) {
 
 void publish() {
 	collect(collected);
+	Words const words = std::bit_cast<Words>(collected);
 	uint32_t const at = sequence.load(std::memory_order_relaxed);
 	sequence.store(at + 1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
-	std::memcpy(&published, &collected, sizeof published);
+	for (size_t i = 0; i < words.size(); i++) {
+		published[i].store(words[i], std::memory_order_relaxed);
+	}
 	sequence.store(at + 2, std::memory_order_release);
 }
 } // namespace
@@ -80,8 +91,10 @@ void collect(Status& status) {
 	status.bpm = song->calculateBPM(playbackHandler.getTimePerInternalTickFloat()); // follows a clock from outside
 	status.playing = playbackHandler.isEitherClockActive();
 	status.recording = playbackHandler.isCurrentlyRecording();
+	// Its ticks stay behind if playing stops during one. After it, the clock starts again from 0 with the song.
+	status.countIn = status.playing && playbackHandler.ticksLeftInCountIn != 0;
 	status.externalClock = playbackHandler.isExternalClockActive();
-	if (status.playing) {
+	if (status.playing && !status.countIn) {
 		int64_t const position = currentPlaybackMode == &arrangement ? arrangement.getLivePos()
 		                                                             : playbackHandler.getActualSwungTickCount();
 		int64_t const barLength = std::max<int64_t>(song->getBarLength(), 1);
@@ -134,11 +147,13 @@ bool read(Status& status) {
 		if (before & 1) {
 			continue;
 		}
-		Status copy;
-		std::memcpy(&copy, &published, sizeof copy);
+		Words words;
+		for (size_t i = 0; i < words.size(); i++) {
+			words[i] = published[i].load(std::memory_order_relaxed);
+		}
 		std::atomic_thread_fence(std::memory_order_acquire);
 		if (sequence.load(std::memory_order_relaxed) == before) {
-			status = copy;
+			std::memcpy(&status, words.data(), sizeof status);
 			return true;
 		}
 	}

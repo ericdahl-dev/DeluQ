@@ -653,6 +653,7 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		                     // The kiosk's dashboard: the engine's state and each track's peak. Never the song itself: this
 		                     // is the runner's thread. The meters' peaks start again when taken, so this is their one reader.
 		                     .dashboard = [](surface::hdmi::DashboardData& data) {
+			                     static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
 			                     engine_status::read(data.status);
 			                     for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
 				                     data.peaks[i] = output_meters::meters().take(i).peak;

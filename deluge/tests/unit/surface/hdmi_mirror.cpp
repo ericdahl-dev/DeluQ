@@ -177,6 +177,10 @@ std::string statusLine(Readings const& readings) {
 	return line;
 }
 
+bool hasGlyph(char c) {
+	return glyphFor(c) != nullptr;
+}
+
 void drawText(std::string_view text, int scale, uint32_t color, std::span<uint32_t> out, int stride, int x, int y) {
 	int const rows = int(out.size()) / stride;
 	for (size_t i = 0; i < text.size(); i++) {

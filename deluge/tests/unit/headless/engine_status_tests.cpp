@@ -5,7 +5,9 @@
 #include "engine_status.h"
 #include "headless_song.h"
 #include "host_main.h"
+#include "instruments.h"
 #include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -73,4 +75,159 @@ TEST(EngineStatus, TheSchedulerPublishesItForOtherThreads) {
 	STRCMP_EQUAL("SECOND", status.songName);
 	engine_status::uninstall();
 	CHECK_FALSE(engine_status::read(status));
+}
+
+namespace {
+// The engine's clock set playing from the song's start, the audio routine not running: time is the samples a test adds.
+// What it changes is put back at the end.
+struct ClockByHand {
+	uint8_t const state = playbackHandler.playbackState;
+	uint32_t const samples = AudioEngine::audioSampleTimer;
+	ClockByHand() {
+		playbackHandler.lastTimerTickActioned = 0;
+		playbackHandler.lastSwungTickActioned = 0;
+		playbackHandler.nextTimerTickScheduled = INT32_MAX;
+		playbackHandler.swungTicksTilNextEvent = INT32_MAX;
+		playbackHandler.timeLastTimerTickBig = uint64_t(samples) << 32;
+		playbackHandler.ticksLeftInCountIn = 0;
+		playbackHandler.recording = RecordingMode::OFF;
+		playbackHandler.playbackState = PLAYBACK_SWITCHED_ON | PLAYBACK_CLOCK_INTERNAL_ACTIVE;
+	}
+	~ClockByHand() {
+		playbackHandler.playbackState = state;
+		playbackHandler.ticksLeftInCountIn = 0;
+		playbackHandler.recording = RecordingMode::OFF;
+		playbackHandler.nextTimerTickScheduled = 0;
+		playbackHandler.lastTimerTickActioned = 0;
+		playbackHandler.swungTicksTilNextEvent = 0;
+		AudioEngine::audioSampleTimer = samples;
+	}
+	void at(double seconds) { AudioEngine::audioSampleTimer = samples + uint32_t(seconds * 44100); }
+};
+
+// The instrument tests' song (a synth, a kit, an audio output), the booted one set aside.
+struct SongAside {
+	Song* const booted;
+	SongAside() : booted((bootOnce(), currentSong)) { AudioEngine::audioRoutineLocked = true; }
+	~SongAside() {
+		currentSong = booted;
+		AudioEngine::audioRoutineLocked = false;
+	}
+};
+
+void checkPosition(int bar, int beat) {
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK_TRUE(status.playing);
+	LONGS_EQUAL(bar, status.bar);
+	LONGS_EQUAL(beat, status.beat);
+}
+} // namespace
+
+// The card's song is at 100 BPM: a beat is 0.6 s and a bar 2.4 s.
+TEST(EngineStatus, ThePlayPositionFollowsTheClock) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	ClockByHand clock;
+	checkPosition(1, 1);
+	clock.at(0.55);
+	checkPosition(1, 1);
+	clock.at(0.65);
+	checkPosition(1, 2);
+	clock.at(2.35);
+	checkPosition(1, 4);
+	clock.at(2.45);
+	checkPosition(2, 1);
+	clock.at(24.0 + 1.25); // ten bars and two beats on
+	checkPosition(11, 3);
+}
+
+// Counting in to a recording, the clock runs, then starts again from 0 with the song (PlaybackHandler's
+// ticksLeftInCountIn): until then there is no position.
+TEST(EngineStatus, ACountInHasNoPosition) {
+	bootOnce();
+	ClockByHand clock;
+	playbackHandler.recording = RecordingMode::NORMAL;
+	playbackHandler.ticksLeftInCountIn = 96;
+	clock.at(0.7);
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK_TRUE(status.playing);
+	CHECK_TRUE(status.countIn);
+	CHECK_EQUAL(0, status.bar);
+	CHECK_EQUAL(0, status.beat);
+	playbackHandler.ticksLeftInCountIn = 0;
+	engine_status::collect(status);
+	CHECK_FALSE(status.countIn);
+	CHECK_TRUE(status.recording);
+	CHECK_EQUAL(1, status.bar);
+	// Stopped during a count-in, its ticks stay: it is over all the same.
+	playbackHandler.ticksLeftInCountIn = 96;
+	playbackHandler.playbackState = 0;
+	engine_status::collect(status);
+	CHECK_FALSE(status.countIn);
+}
+
+// The task goes on publishing while a song loads over the last (loading yields to the scheduler), and then has the new
+// one.
+TEST(EngineStatus, ASongLoadsWithTheTaskInstalled) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	loadHeadlessSong();
+	currentSong->name.set("BEFORE");
+	CHECK_TRUE(engine_status::install());
+	engine_status::Status status{};
+	CHECK_TRUE(engine_status::read(status));
+	STRCMP_EQUAL("BEFORE", status.songName);
+	for (int load = 0; load < 3; load++) {
+		loadHeadlessSong();
+	}
+	host_main::run(0.25);
+	CHECK_TRUE(engine_status::read(status));
+	STRCMP_EQUAL("HEADLESS", status.songName);
+	CHECK_EQUAL(2, status.trackCount);
+}
+
+// The current clip's output, and names: an output of MIDI channel 3 has none but that; a long one keeps its end, where
+// its number is.
+TEST(EngineStatus, NamesTheCurrentTrackMidiChannelsAndLongPresets) {
+	SongAside aside;
+	Instruments world;
+	world.synth->name.set("Analog Strings Ensemble 2");
+	MIDIInstrument* const midi = create<MIDIInstrument>();
+	midi->setChannel(2);
+	currentSong->addOutput(midi);
+	currentSong->setCurrentClip(world.synth_clip);
+	engine_status::Status status{};
+	engine_status::collect(status);
+	currentSong->setCurrentClip(nullptr);
+	STRCMP_EQUAL("Analog Strings Ensemble 2", status.current.name);
+	CHECK(status.current.kind == engine_status::Kind::synth);
+	CHECK_EQUAL(4, status.trackCount);
+	int found = 0;
+	for (int i = 0; i < status.trackCount; i++) {
+		engine_status::Track const& track = status.tracks[i];
+		found += track.kind == engine_status::Kind::midi && std::strcmp(track.name, "MIDI 3") == 0;
+	}
+	CHECK_EQUAL(1, found);
+}
+
+// Past 64 outputs the rest are counted, not listed.
+TEST(EngineStatus, CountsMoreOutputsThanItLists) {
+	SongAside aside;
+	Instruments world;
+	for (int i = 0; i < 70; i++) {
+		MIDIInstrument* const midi = create<MIDIInstrument>();
+		midi->setChannel(i % 16);
+		currentSong->addOutput(midi);
+	}
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK_EQUAL(73, status.trackCount);
+	CHECK(status.tracks[engine_status::kMaxTracks - 1].kind != engine_status::Kind::none);
 }

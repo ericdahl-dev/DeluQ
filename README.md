@@ -64,7 +64,8 @@ the HDMI screen has no input. A screen too short for both shows the mirror and a
 - A track's meter is what the track adds to the mix, before the song's effects and volume; 0 dB is where it would clip
   the output on its own with the song's volume at its default. Red is over that. MIDI and CV tracks stay empty.
 - To see the page with no board: build `HdmiPageShot` (target in `deluge/tests/unit/surface`) and run
-  `HdmiPageShot out.ppm [tracks] [playing|long|alerts|off]`. It draws made-up readings with the kiosk's own code.
+  `HdmiPageShot out.ppm [tracks] [playing|long|alerts|off] [width height]`. It draws
+  made-up readings with the kiosk's own code.
 - After a change to the shared memory's layout, deploy the kiosk and the engine together (`./hdmi-kiosk.sh kiosk-only`
   does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.
 

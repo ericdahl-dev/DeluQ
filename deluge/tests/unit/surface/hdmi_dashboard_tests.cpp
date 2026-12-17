@@ -20,7 +20,8 @@ void setTrack(engine_status::Track& track, char const* name, Kind kind) {
 // An engine playing at bar 3, beat 2, with this many tracks, all silent.
 hdmi::DashboardReadings playing(int tracks) {
 	hdmi::DashboardReadings r;
-	r.engine = {.engineRunning = true, .audioLoad = 5.2, .boardCpu = 29.4, .underruns = 0, .outputPeak = 1 << 29, .fps = 0};
+	r.engine = {
+	    .engineRunning = true, .audioLoad = 5.2, .boardCpu = 29.4, .underruns = 0, .outputPeak = 1 << 29, .fps = 0};
 	r.published = 1;
 	auto& status = r.data.status;
 	status.song = status.playing = true;
@@ -176,7 +177,8 @@ TEST(HdmiDashboard, EveryPixelThatChangesIsInAPartItReturns) {
 	auto const step = [&] {
 		for (auto const& r : screen.draw(readings)) {
 			for (int y = r.y; y < r.y + r.height; y++) {
-				std::copy_n(&screen.pixels[size_t(y) * Screen::width + r.x], r.width, &sent[size_t(y) * Screen::width + r.x]);
+				size_t const at = size_t(y) * Screen::width + r.x;
+				std::copy_n(&screen.pixels[at], r.width, &sent[at]);
 			}
 		}
 		CHECK(sent == screen.pixels);
@@ -208,8 +210,8 @@ TEST(HdmiDashboard, ANewBeatRedrawsOnlyThePosition) {
 	CHECK(area(changed) < screen.page.dashboard.width * screen.page.dashboard.height / 20);
 }
 
-// A meter jumps up to a louder level at once, and falls 2 dB with each publish (20 dB a second), however often the kiosk
-// draws in between.
+// A meter jumps up to a louder level at once, and falls 2 dB with each publish (20 dB a second), however often the
+// kiosk draws in between.
 TEST(HdmiDashboard, AMeterRisesAtOnceAndFallsWithEachPublish) {
 	Screen screen;
 	auto readings = playing(1);
@@ -250,7 +252,6 @@ TEST(HdmiDashboard, AMeterOverFullScaleIsRedAboveZeroDb) {
 
 // Every number of tracks a song can have fits on the screen, each with its meter; past 64 the first 64 show.
 TEST(HdmiDashboard, AnyNumberOfTracksFits) {
-	int previous = 0;
 	for (int tracks : {0, 1, 2, 8, 16, 33, 64}) {
 		Screen screen;
 		for (auto const& rect : screen.draw(playing(tracks))) {
@@ -261,8 +262,6 @@ TEST(HdmiDashboard, AnyNumberOfTracksFits) {
 		std::fill(std::begin(readings.data.peaks), std::end(readings.data.peaks), hdmi::kMixFullScale / 4);
 		int const bars = int(screen.draw(readings).size());
 		CHECK_EQUAL(tracks, bars);
-		CHECK(bars >= previous);
-		previous = bars;
 	}
 	Screen screen;
 	auto readings = playing(70);
@@ -270,4 +269,105 @@ TEST(HdmiDashboard, AnyNumberOfTracksFits) {
 	readings.published++;
 	std::fill(std::begin(readings.data.peaks), std::end(readings.data.peaks), hdmi::kMixFullScale);
 	CHECK_EQUAL(64, screen.draw(readings).size());
+}
+
+// Another name under one meter redraws that name: not the meters, which go on where they stood.
+TEST(HdmiDashboard, RenamingATrackRedrawsOnlyItsName) {
+	Screen screen;
+	auto readings = playing(8);
+	std::fill_n(readings.data.peaks, 8, hdmi::kMixFullScale / 2);
+	screen.draw(readings);
+	setTrack(readings.data.status.tracks[2], "PAD", Kind::synth);
+	auto const before = screen.pixels;
+	auto const changed = screen.draw(readings);
+	CHECK_EQUAL(1, changed.size());
+	CHECK(changed[0].height < 40);
+	CHECK(changed[0].width <= Screen::width / 8);
+	CHECK(before != screen.pixels);
+}
+
+// A track added makes room by laying the meters out again: one part, the whole of them, with the tracks that were
+// there standing where they stood.
+TEST(HdmiDashboard, AddingATrackKeepsTheOthersLevels) {
+	Screen screen;
+	auto readings = playing(2);
+	readings.data.peaks[0] = readings.data.peaks[1] = hdmi::kMixFullScale / 2;
+	screen.draw(readings);
+	readings = playing(3); // the new track first, as the firmware adds one
+	setTrack(readings.data.status.tracks[0], "NEW", Kind::kit);
+	setTrack(readings.data.status.tracks[1], "T1", Kind::synth);
+	setTrack(readings.data.status.tracks[2], "T2", Kind::synth);
+	readings.published = 2; // silent now: the two old meters have fallen 2 dB
+	CHECK_EQUAL(1, screen.draw(readings).size());
+
+	Screen fresh;
+	auto same = readings;
+	same.published = 1;
+	same.data.peaks[1] = same.data.peaks[2] = int32_t(hdmi::kMixFullScale / 2 * 0.794328); // 2 dB down
+	fresh.draw(same);
+	int differing = 0;
+	for (size_t i = 0; i < screen.pixels.size(); i++) {
+		differing += screen.pixels[i] != fresh.pixels[i];
+	}
+	CHECK(differing <= 2 * 2 * 700); // a row or two of two meters, from rounding
+}
+
+// The picture built up draw by draw, meters falling, names and tracks changing, is what one draw of the last state
+// makes.
+TEST(HdmiDashboard, ThePictureBuiltUpIsTheOneDrawnAtOnce) {
+	Screen screen;
+	auto readings = playing(8);
+	for (int step = 0; step < 60; step++) {
+		readings.published++;
+		for (int i = 0; i < 8; i++) {
+			readings.data.peaks[i] = step < 20 ? hdmi::kMixFullScale / 100 * ((step * 37 + i * 53) % 160) : 0;
+		}
+		if (step == 10) {
+			setTrack(readings.data.status.tracks[4], "A MUCH LONGER NAME 7", Kind::synth); // smaller text for all
+		}
+		if (step == 15) {
+			setTrack(readings.data.status.tracks[4], "T5", Kind::synth);
+			readings.data.status.trackCount = 7;
+		}
+		screen.draw(readings);
+	}
+	Screen fresh;
+	fresh.draw(readings); // silent: every meter has fallen to nothing
+	CHECK(screen.pixels == fresh.pixels);
+}
+
+// Counting in, the engine's clock runs but the song hasn't started: no position yet.
+TEST(HdmiDashboard, ACountInHasNoPosition) {
+	auto readings = playing(2);
+	readings.data.status.countIn = true;
+	readings.data.status.recording = true;
+	CHECK((hdmi::tilesFor(readings)[1] == hdmi::Tile{"BAR.BEAT", "--", "COUNT IN"}));
+}
+
+// Two long names that differ only in the number at their end stay apart, under the meters and in the heading.
+TEST(HdmiDashboard, LongNamesKeepTheNumberAtTheirEnd) {
+	auto const drawn = [](char const* name) {
+		Screen screen;
+		auto readings = playing(16);
+		setTrack(readings.data.status.tracks[0], name, Kind::synth);
+		screen.draw(readings);
+		return screen.pixels;
+	};
+	CHECK(drawn("Analog Strings 1") != drawn("Analog Strings 2"));
+	CHECK(drawn("Analog Strings 1") == drawn("Analog Strings 1"));
+}
+
+// A name the font can't draw at all would leave a meter with nothing under it: its number instead.
+TEST(HdmiDashboard, ANameWithNothingToDrawIsTheTracksNumber) {
+	auto const drawn = [](char const* name) {
+		Screen screen;
+		auto readings = playing(4);
+		setTrack(readings.data.status.tracks[2], name, Kind::synth);
+		screen.draw(readings);
+		return screen.pixels;
+	};
+	CHECK(drawn("\xE3\x83\x89") == drawn("3"));
+	auto readings = playing(4);
+	setTrack(readings.data.status.current, "\xE3\x83\x89", Kind::synth);
+	STRCMP_EQUAL("SYNTH", hdmi::headingFor(readings).track.c_str());
 }

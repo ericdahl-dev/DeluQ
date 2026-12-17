@@ -72,6 +72,9 @@ std::string statusLine(Readings const& readings);
 /// (x + i * 6 * scale, y). Only lit font pixels are drawn; what falls outside out is skipped.
 void drawText(std::string_view text, int scale, uint32_t color, std::span<uint32_t> out, int stride, int x, int y);
 
+/// Whether the font draws this character at all (upper case, digits and the punctuation above; not a space).
+bool hasGlyph(char c);
+
 /// The whole board's CPU time from /proc/stat's text, in clock ticks: busy (all but idle and iowait) and total, from
 /// its first line ("cpu  user nice system idle iowait irq softirq steal ..."). None if that line isn't there.
 struct CpuTimes {

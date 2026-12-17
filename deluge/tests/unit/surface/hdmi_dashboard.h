@@ -1,8 +1,8 @@
 // The HDMI kiosk's dashboard (Dex bypuh0jq, HDMI stage 2): what the engine is doing, large enough to read across a
-// room, in the part of the screen under the Push 2's mirror. The song and the track last worked on; tiles for the tempo,
-// play position, audio load, board CPU, underruns and output level; and a level meter for each of the song's tracks.
-// Read-only. Pure, like hdmi_mirror.h: it draws into the kiosk's picture and says which parts changed, which is all the
-// kiosk sends to the screen (ADR 0007: a busy picture costs the engine through the shared memory bus).
+// room, in the part of the screen under the Push 2's mirror. The song and the track last worked on; tiles for the
+// tempo, play position, audio load, board CPU, underruns and output level; and a level meter for each of the song's
+// tracks. Read-only. Pure, like hdmi_mirror.h: it draws into the kiosk's picture and says which parts changed, which is
+// all the kiosk sends to the screen (ADR 0007: a busy picture costs the engine through the shared memory bus).
 #pragma once
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
@@ -55,11 +55,11 @@ struct Heading {
 };
 Heading headingFor(DashboardReadings const& readings);
 
-/// The mix level that plays at full scale (0 dBFS) on its own with the song's volume at its default and its compressor at
-/// rest: where the meters' 0 dB is. Measured through the engine's own render and output stage by HeadlessTests
-/// (MixFullScaleIsWhereTheCodecClips), 25 dB below the mix's own 2^31. It adds up: the song's volume halves the mix, the
-/// master compressor's make-up gain (its base gain and the post-FX volume) takes it to 0.146 of what it was, and 2^24
-/// after that is full scale (audio_engine.cpp: halved, then up AUDIO_OUTPUT_GAIN_DOUBLINGS, 8).
+/// The mix level that plays at full scale (0 dBFS) on its own with the song's volume at its default and its compressor
+/// at rest: where the meters' 0 dB is. Measured through the engine's own render and output stage by HeadlessTests
+/// (MixFullScaleIsWhereTheCodecClips), 25 dB below the mix's own 2^31. It adds up: the song's volume halves the mix,
+/// the master compressor's make-up gain (its base gain and the post-FX volume) takes it to 0.146 of what it was, and
+/// 2^24 after that is full scale (audio_engine.cpp: halved, then up AUDIO_OUTPUT_GAIN_DOUBLINGS, 8).
 constexpr int32_t kMixFullScale = 114800000;
 constexpr double kMeterBottomDb = -48; ///< An empty meter
 constexpr double kMeterTopDb = 6;      ///< A full one: over 0 dB it is kAlertColor
@@ -97,7 +97,19 @@ private:
 		void fill(Rect rect, uint32_t color) const;
 	};
 	void drawLine(Line& line, std::string text, uint32_t color, Canvas const& canvas, std::vector<Rect>& changed);
-	void layOutMeters(DashboardReadings const& readings, int tracks, Canvas const& canvas, std::vector<Rect>& changed);
+	/// How the meters are laid out: another layout, and all of them are drawn again.
+	struct Plan {
+		int tracks = 0;
+		int scale = 1;       ///< The names' text
+		size_t letters = 0;  ///< What fits under a meter
+		bool numbers = false; ///< The tracks' numbers, not their names: too many tracks for names
+		bool operator==(Plan const&) const = default;
+	};
+	int columnWidth(int tracks) const;
+	Plan planFor(std::vector<std::string> const& names) const;
+	/// Draws the empty meters' part of the page for this plan: the scale and a column per track. Tracks that were there
+	/// before keep their levels.
+	void layOutMeters(Plan const& plan, std::vector<std::string> const& names, Canvas const& canvas);
 	void drawMeter(Meter& meter, int height, Canvas const& canvas, std::vector<Rect>& changed);
 	uint32_t meterPixel(int y, int height) const;
 
@@ -108,7 +120,8 @@ private:
 	Rect meterArea_{};
 	int barTop_ = 0, barHeight_ = 0;
 	std::vector<Meter> meters_;
-	std::vector<std::string> names_; ///< The tracks the meters are laid out for
+	Plan plan_;
+	std::vector<std::string> names_; ///< The tracks' names, as last drawn
 	uint64_t published_ = 0;
 	bool drawn_ = false; ///< Whether the lines between the parts are
 };

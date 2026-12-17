@@ -1,5 +1,5 @@
-// The HDMI kiosk's page as an image, with made-up readings, drawn by the kiosk's own code (hdmi_dashboard.h): for looking
-// at the layout with no board, no X and no engine.
+// The HDMI kiosk's page as an image, with made-up readings, drawn by the kiosk's own code (hdmi_dashboard.h): for
+// looking at the layout with no board, no X and no engine.
 //   HdmiPageShot <out.ppm> [tracks, default 8] [playing | long | alerts | off, default playing] [width height]
 #include "hdmi_dashboard.h"
 #include "surface_core.h"
@@ -22,7 +22,8 @@ struct Named {
 constexpr Named kUsual[] = {{"TR-808", Kind::kit},     {"Sub Bass", Kind::synth}, {"SYNTH 12", Kind::synth},
                             {"Rhodes", Kind::synth},   {"Pad", Kind::synth},      {"MIDI 3", Kind::midi},
                             {"Vox", Kind::audio},      {"CV 1", Kind::cv}};
-constexpr Named kLong[] = {{"Wobbly Analog_B", Kind::synth}, {"Vinyl Drums (2)", Kind::kit}, {"Choir & Strings", Kind::synth}};
+constexpr Named kLong[] = {
+    {"Wobbly Analog_B", Kind::synth}, {"Vinyl Drums (2)", Kind::kit}, {"Choir & Strings", Kind::synth}};
 
 // The Push 2's display as the surface makes it from an OLED picture: text, drawn in the kiosk's font.
 std::vector<uint16_t> sampleMirror() {
@@ -59,11 +60,17 @@ int main(int argc, char** argv) {
 	}
 
 	hdmi::DashboardReadings r;
-	r.engine = {.engineRunning = what != "off", .audioLoad = 5.2, .boardCpu = 29.7, .underruns = 0, .outputPeak = 1 << 29, .fps = 0};
+	r.engine = {.engineRunning = what != "off",
+	            .audioLoad = 5.2,
+	            .boardCpu = 29.7,
+	            .underruns = 0,
+	            .outputPeak = 1 << 29,
+	            .fps = 0};
 	r.published = 1;
 	auto& status = r.data.status;
 	status.song = status.playing = true;
-	std::snprintf(status.songName, sizeof status.songName, "%s", what == "long" ? "Slow Train To Nowhere (Take 12)" : "Night Bus");
+	char const* const song = what == "long" ? "Slow Train To Nowhere (Take 12)" : "Night Bus";
+	std::snprintf(status.songName, sizeof status.songName, "%s", song);
 	status.bpm = 100;
 	status.bar = 12;
 	status.beat = 3;

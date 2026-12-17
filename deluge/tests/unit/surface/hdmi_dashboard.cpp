@@ -50,6 +50,11 @@ std::string shortened(std::string const& name, size_t characters) {
 	}
 	return name.substr(0, characters - digits) + name.substr(name.size() - digits);
 }
+
+/// Whether any of a name shows in the kiosk's font.
+bool drawable(std::string const& name) {
+	return std::any_of(name.begin(), name.end(), hasGlyph);
+}
 } // namespace
 
 Page pageFor(int screenWidth, int screenHeight) {
@@ -83,10 +88,13 @@ std::array<Tile, kTiles> tilesFor(DashboardReadings const& readings) {
 	if (readings.published > 0 && status.song) {
 		tiles[0].value = format(status.bpm < 999.95F ? "%.1f" : "%.0f", double(status.bpm));
 		tiles[0].note = status.externalClock ? "EXT CLOCK" : "INT CLOCK";
-		if (status.playing) {
+		if (status.playing && !status.countIn) {
 			tiles[1].value = format("%d.%d", int(status.bar), int(status.beat));
 		}
-		tiles[1].note = !status.playing ? "STOPPED" : status.recording ? "RECORDING" : "PLAYING";
+		tiles[1].note = !status.playing    ? "STOPPED"
+		                : status.countIn   ? "COUNT IN"
+		                : status.recording ? "RECORDING"
+		                                   : "PLAYING";
 	}
 	tiles[2].value = format("%.0f%%", engine.audioLoad);
 	tiles[4].value = format("%llu", (unsigned long long)engine.underruns);
@@ -113,9 +121,15 @@ Heading headingFor(DashboardReadings const& readings) {
 	if (!status.song) {
 		return {"NO SONG", ""};
 	}
-	std::string const song = status.songName[0] ? upper(status.songName) : "UNSAVED SONG";
+	std::string song = status.songName[0] ? upper(status.songName) : "UNSAVED SONG";
+	if (!drawable(song)) {
+		song = "SONG";
+	}
 	std::string const kind = engine_status::kindName(status.current.kind);
 	std::string const name = upper(status.current.name);
+	if (!drawable(name)) {
+		return {song, kind};
+	}
 	return {song, name.starts_with(kind) ? name : kind + " " + name};
 }
 
@@ -127,11 +141,13 @@ Dashboard::Dashboard(Rect area) : area_(area), unit_(std::max(1, area.width / kU
 	int const u = unit_;
 	int const margin = 4 * u;
 	int y = area.y + 3 * u;
-	// The song's name at most two thirds of the width, the track's the rest.
+	// The song's name at most three fifths of the width, the track's the rest.
 	int const inner = area.width - 2 * margin;
 	int const songWidth = inner * 3 / 5;
 	song_ = {.rect = {area.x + margin, y, songWidth, 21 * u}, .scale = 3 * u};
-	track_ = {.rect = {area.x + margin + songWidth + margin, y, inner - songWidth - margin, 21 * u}, .scale = 2 * u, .right = true};
+	track_ = {.rect = {area.x + margin + songWidth + margin, y, inner - songWidth - margin, 21 * u},
+	          .scale = 2 * u,
+	          .right = true};
 	y += 24 * u;
 	int const tileWidth = area.width / kTiles;
 	int const valueScale = std::max(1, (tileWidth - 8 * u) / (5 * kCellWidth)); // "120.0" nearly fills a tile
@@ -165,12 +181,12 @@ void Dashboard::drawLine(Line& line, std::string text, uint32_t color, Canvas co
 	canvas.fill(line.rect, 0);
 	// Shrunk to fit, at the same middle; cut if it doesn't fit even at the dashboard's smallest size.
 	int scale = line.scale;
-	int const least = std::min(line.scale, std::max(1, unit_ / 2));
+	int const least = std::min(line.scale, unit_);
 	while (scale > least && textWidth(text.size(), scale) > line.rect.width) {
 		scale--;
 	}
 	size_t const room = size_t(line.rect.width / scale + 1) / kCellWidth;
-	std::string_view const fits = std::string_view(text).substr(0, room);
+	std::string const fits = shortened(text, room);
 	int const spare = line.rect.width - textWidth(fits.size(), scale);
 	int const x = line.rect.x + (line.right ? spare : line.center ? spare / 2 : 0);
 	drawText(fits, scale, color, canvas.pixels, canvas.stride, x, line.rect.y + (line.rect.height - 7 * scale) / 2);
@@ -179,58 +195,77 @@ void Dashboard::drawLine(Line& line, std::string text, uint32_t color, Canvas co
 	changed.push_back(line.rect);
 }
 
-void Dashboard::layOutMeters(DashboardReadings const& readings, int tracks, Canvas const& canvas,
-                             std::vector<Rect>& changed) {
+int Dashboard::columnWidth(int tracks) const {
+	return std::min((area_.width - 24 * unit_) / tracks, 72 * unit_);
+}
+
+Dashboard::Plan Dashboard::planFor(std::vector<std::string> const& names) const {
 	int const u = unit_;
+	Plan plan{.tracks = int(names.size()), .scale = u, .letters = 0, .numbers = false};
+	if (names.empty()) {
+		return plan;
+	}
+	int const column = columnWidth(plan.tracks);
+	int const room = column - std::min(column / 8, 3 * u); // a gap between names that fill theirs
+	// Names at the largest size that fits them all, or cut at the smallest; numbers if even 4 letters don't fit.
+	size_t longest = 1;
+	for (auto const& name : names) {
+		longest = std::max(longest, name.size());
+	}
+	int const least = std::max(1, u * 3 / 4);
+	while (plan.scale > least && textWidth(longest, plan.scale) > room) {
+		plan.scale--;
+	}
+	plan.letters = size_t(room / plan.scale + 1) / kCellWidth;
+	plan.numbers = plan.letters < 4;
+	if (plan.numbers) {
+		plan.letters = plan.tracks > 9 ? 2 : 1;
+		for (plan.scale = u; plan.scale > 1 && textWidth(plan.letters, plan.scale) > room;) {
+			plan.scale--;
+		}
+	}
+	return plan;
+}
+
+void Dashboard::layOutMeters(Plan const& plan, std::vector<std::string> const& names, Canvas const& canvas) {
+	int const u = unit_;
+	std::vector<Meter> before = std::move(meters_);
+	meters_.assign(size_t(plan.tracks), {});
 	canvas.fill(meterArea_, 0);
-	meters_.assign(size_t(tracks), {});
-	changed.push_back(meterArea_);
-	if (tracks == 0) {
+	if (plan.tracks == 0) {
 		return;
 	}
-	canvas.fill({area_.x, meterArea_.y, area_.width, std::max(1, u / 2)}, kLineColor);
+	int const thin = std::max(1, u / 2);
+	canvas.fill({area_.x, meterArea_.y, area_.width, thin}, kLineColor);
 	// The scale: dB labels at the left, lines through every meter (meterPixel()).
 	int const left = 20 * u;
-	int const smallText = std::max(1, u * 3 / 4);
+	int const labelScale = std::max(1, u * 3 / 4);
 	for (int const db : kGridDb) {
 		std::string const label = std::to_string(db);
 		int const y = barTop_ + barHeight_ - dbHeight(db, barHeight_);
-		drawText(label, smallText, kTextColor, canvas.pixels, canvas.stride,
-		         area_.x + left - 3 * u - textWidth(label.size(), smallText), y - 7 * smallText / 2);
-		canvas.fill({area_.x + left, y - std::max(1, u / 2), area_.width - left - 4 * u, std::max(1, u / 2)}, kLineColor);
+		drawText(label, labelScale, kTextColor, canvas.pixels, canvas.stride,
+		         area_.x + left - 3 * u - textWidth(label.size(), labelScale), y - 7 * labelScale / 2);
+		canvas.fill({area_.x + left, y - thin, area_.width - left - 4 * u, thin}, kLineColor);
 	}
-	int const column = std::min((area_.width - left - 4 * u) / tracks, 72 * u);
+	int const column = columnWidth(plan.tracks);
 	int const gap = std::max(1, std::min(column / 4, 4 * u));
-	int const textRoom = column - std::min(column / 8, 3 * u); // a gap between names that fill theirs
-	// Names at the largest size that fits them all, or cut at the smallest; numbers if even 4 letters don't fit.
-	size_t longest = 1;
-	for (int i = 0; i < tracks; i++) {
-		longest = std::max(longest, std::string_view(readings.data.status.tracks[i].name).size());
-	}
-	int scale = u;
-	while (scale > smallText && textWidth(longest, scale) > textRoom) {
-		scale--;
-	}
-	size_t const letters = size_t(textRoom / scale + 1) / kCellWidth;
-	bool const numbers = letters < 4;
-	if (numbers) {
-		size_t const digits = tracks > 9 ? 2 : 1;
-		for (scale = u; scale > 1 && textWidth(digits, scale) > textRoom;) {
-			scale--;
-		}
-	}
-	for (int i = 0; i < tracks; i++) {
-		Meter& meter = meters_[size_t(i)];
-		int const x = area_.x + left + i * column;
+	std::vector<bool> taken(before.size());
+	for (size_t i = 0; i < meters_.size(); i++) {
+		Meter& meter = meters_[i];
+		int const x = area_.x + left + int(i) * column;
 		meter.bar = {x, barTop_, column - gap, barHeight_};
-		meter.name = {.rect = {x, barTop_ + barHeight_ + 3 * u, column - 1, 7 * u}, .scale = scale};
-		for (int row = 0; row < barHeight_; row++) {
-			canvas.fill({x, barTop_ + barHeight_ - 1 - row, column - gap, 1}, meterPixel(row, 0));
+		meter.name = {.rect = {x, barTop_ + barHeight_ + 3 * u, column - 1, 7 * u}, .scale = plan.scale};
+		for (size_t old = 0; old < before.size(); old++) {
+			if (!taken[old] && names_[old] == names[i]) {
+				taken[old] = true;
+				meter.level = before[old].level;
+				meter.height = before[old].height;
+				break;
+			}
 		}
-		std::string const text =
-		    numbers ? std::to_string(i + 1) : shortened(upper(readings.data.status.tracks[i].name), letters);
-		std::vector<Rect> covered; // by meterArea_
-		drawLine(meter.name, text, kTextColor, canvas, covered);
+		for (int row = 0; row < barHeight_; row++) {
+			canvas.fill({x, barTop_ + barHeight_ - 1 - row, column - gap, 1}, meterPixel(row, meter.height));
+		}
 	}
 }
 
@@ -289,10 +324,24 @@ std::vector<Rect> Dashboard::draw(DashboardReadings const& readings, std::span<u
 	                       : 0;
 	std::vector<std::string> names;
 	for (int i = 0; i < tracks; i++) {
-		names.emplace_back(status.tracks[i].name);
+		std::string name = upper(status.tracks[i].name);
+		names.push_back(drawable(name) ? std::move(name) : std::to_string(i + 1));
 	}
+	// Laid out again, the meters are one changed part; what is drawn in it below is covered by that.
+	std::vector<Rect> covered;
+	std::vector<Rect>* changes = &changed;
 	if (names != names_) {
-		layOutMeters(readings, tracks, canvas, changed);
+		Plan const plan = planFor(names);
+		if (plan != plan_) {
+			layOutMeters(plan, names, canvas);
+			plan_ = plan;
+			changed.push_back(meterArea_);
+			changes = &covered;
+		}
+		for (size_t i = 0; i < names.size(); i++) {
+			std::string text = plan.numbers ? std::to_string(i + 1) : shortened(names[i], plan.letters);
+			drawLine(meters_[i].name, std::move(text), kTextColor, canvas, *changes);
+		}
 		names_ = std::move(names);
 	}
 	if (readings.published != published_) {
@@ -301,7 +350,7 @@ std::vector<Rect> Dashboard::draw(DashboardReadings const& readings, std::span<u
 		for (int i = 0; i < tracks; i++) {
 			Meter& meter = meters_[size_t(i)];
 			meter.level = std::max({double(meterHeight(readings.data.peaks[i], barHeight_)), meter.level - fall, 0.0});
-			drawMeter(meter, int(std::lround(meter.level)), canvas, changed);
+			drawMeter(meter, int(std::lround(meter.level)), canvas, *changes);
 		}
 	}
 	return changed;

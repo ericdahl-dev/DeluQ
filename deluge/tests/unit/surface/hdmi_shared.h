@@ -60,8 +60,9 @@ struct EngineLevels {
 	double audioSeconds; ///< Time spent in the audio routine so far, seconds (only ever grows)
 };
 
-/// The display seam's HDMI adapter: puts each frame's pixels, every kPublishSeconds the engine's levels and a heartbeat,
-/// and every kDashboardSeconds the dashboard's data (if it is given any) in the shared memory. Never waits: the kiosk reads whenever it likes.
+/// The display seam's HDMI adapter: puts each frame's pixels, every kPublishSeconds the engine's levels and a
+/// heartbeat, and every kDashboardSeconds the dashboard's data (if it is given any) in the shared memory. Never waits:
+/// the kiosk reads whenever it likes.
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
