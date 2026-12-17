@@ -89,13 +89,17 @@ void timedAudioRoutineTask() {
 // ahead into. The cap keeps the loop polling what no due time covers (conditional tasks, such as the card being ready)
 // and bounds what a late wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;
+// An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
+// the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
+constexpr double kTimerSlack = 0.000050;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
 	if (wait <= 0) {
 		return;
 	}
 	host_realtime::aboutToSleep();
-	timespec const sleep{.tv_sec = 0, .tv_nsec = long(wait * 1e9)};
+	double const slack = host_realtime::stats().realtime ? kTimerSlack : 0;
+	timespec const sleep{.tv_sec = 0, .tv_nsec = long((wait + slack) * 1e9)};
 	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
 }
 } // namespace

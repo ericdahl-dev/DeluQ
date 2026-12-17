@@ -58,9 +58,9 @@ second: everything real-time on the core stops together, the sound card's thread
 
 - While the firmware polls for longer than 100 ms, it is as it was before this decision: ordinary, and preempted.
 - It comes back only once the loop idles, so it stays ordinary while it catches up on what the spin held up.
-- **The idle loop wakes more often**: the kernel lets an ordinary thread's sleep run up to 50 us over (its timer slack),
-  a real-time one's not at all. On the devvm, with no sound card, the firmware's thread went from 9-10 % of a core to
-  15-18 % at rest (HeadlessIdle). To be weighed on the board, below.
+- The kernel lets an ordinary thread's sleep run up to 50 us over (its timer slack), a real-time one's not at all, so
+  the idle loop woke about twice as often (9-10 % of a core at rest became 15-18 % on the devvm, HeadlessIdle). The
+  idle hook adds the 50 us to a real-time thread's sleep, so it wakes about as often as it did as an ordinary one.
 - The limit is the whole process's. Another real-time thread of ours that spins 100 ms (the sound card's, the counter
   publisher) is made ordinary too, and **stays so**: nothing knows when it has recovered, and one that spins is broken
   already. `host_realtime::stats()` counts these apart, and the headless run prints them. The sound card's thread blocks
