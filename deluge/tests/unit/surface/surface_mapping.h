@@ -27,6 +27,9 @@ constexpr std::array<uint8_t, 65> kButtonsWithLeds = {
 /// Their LEDs are the window indicator: the lit arrow shows which way there is more grid.
 constexpr uint8_t kWindowLeftCC = 44;  ///< Push 2 arrow left
 constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
+/// The page buttons: a press is one detent of the X encoder, which in the clip views is one Deluge screen.
+constexpr uint8_t kPageLeftCC = 62;  ///< Earlier
+constexpr uint8_t kPageRightCC = 63; ///< Later
 /// The sidebar. Scene buttons, CC 36 (scene 8, bottom) to 43 (scene 1, top): the audition column, y = CC - 36.
 /// Upper-row buttons (above the display), CC 102 (track 1) to 109 (track 8): the mute column, track n on the row of
 /// scene n, so y = 109 - CC.
@@ -46,6 +49,8 @@ std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 /// A Deluge front-panel button (and its LED), by its place in the button matrix (definitions_cxx.hpp,
 /// e.g. playButtonCoord).
 using DelugeButton = front_panel::Button;
+/// SHIFT (shiftButtonCoord): while it is held the page buttons do nothing, as Shift + X turn changes the clip's length.
+constexpr DelugeButton kShiftButton{8, 0};
 /// The Deluge button a Push 2 button (by CC) stands for, if any.
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
 /// The Push 2 button (CC) that stands for a Deluge button, if any.

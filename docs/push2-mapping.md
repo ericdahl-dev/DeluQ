@@ -93,6 +93,28 @@ A press held across a page change is released on the pad it was pressed on, not 
 (fixed in 7t1js4ih). Paging is not the Deluge's own horizontal scroll: the x encoder still moves through time,
 exactly as on a Deluge, and the page only chooses which 8 of the 16 visible columns are on the Push.
 
+### Page Left and Page Right (moving through time)
+
+| Deluge | Push 2 | Notes |
+|---|---|---|
+| `scrollX`, one detent left (earlier) | Page Left, CC 62 | `kPageLeftCC` in `surface_mapping.h`. |
+| `scrollX`, one detent right (later) | Page Right, CC 63 | `kPageRightCC`. |
+
+A press is one detent of the X encoder, so it does what that does in the view that is up. The release does nothing, and
+the half that shows stays the same.
+
+- Clip views, and Session in rows layout: one Deluge screen (16 columns at the current zoom,
+  `TimelineView::horizontalEncoderAction()`).
+- Arranger: one column (`ArrangerView::horizontalScrollOneSquare()`). Session in grid layout: one track
+  (`SessionView::gridHandleScroll()`).
+- Keyboard view and menus: whatever the layout or the menu item does with the X encoder.
+- With something held, it edits, as the X encoder does: a step held changes its velocity, an audition pad held its row's
+  length, a clip held in Session's grid moves its track.
+
+This is stage 1 of docs/push2-ux-spec.md: one bar at any zoom needs an engine scroll command. Both are blocked while the
+Push's Shift button is down or the Deluge's SHIFT LED is lit, because Shift + X turn changes the clip's length; the X
+encoder itself is not. Their LEDs stay dark.
+
 ### Sidebar
 
 | Deluge | Push 2 | Notes |
@@ -169,7 +191,6 @@ Holding select (here, the master button) at boot is the Deluge's factory reset (
 | Push 2 control | Number |
 |---|---|
 | Up and down arrows | CC 46, 47 |
-| Page Left, Page Right | CC 62, 63 |
 | Track encoders 3-6 | CC 73-76 |
 | Swing encoder | CC 15 |
 | Encoder touches | Notes 0-10 |
@@ -191,8 +212,8 @@ as an engine patch that turns the limit into a runtime setting (ADR 0006), gener
   pushes + 6 encoders = **184** (56 besides the main pads). The code maps all but the 8 mod buttons: **176**.
 - Deluge outputs mapped by the code: 144 pad colors, 20 button LEDs, the OLED. Not mapped: the 8 mod LEDs and the 8
   gold knob indicator LEDs.
-- Push 2 controls the code uses: 64 pads, 6 encoders and 44 buttons: 8 scene-launch, 8 upper-row, 8 lower-row,
-  2 arrows, the 16 front-panel buttons not on the lower row, master, metronome.
+- Push 2 controls the code uses: 64 pads, 6 encoders and 46 buttons: 8 scene-launch, 8 upper-row, 8 lower-row,
+  2 arrows, 2 page buttons, the 16 front-panel buttons not on the lower row, master, metronome.
 
 ## Conflicts
 
