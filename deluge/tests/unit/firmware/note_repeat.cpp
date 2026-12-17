@@ -22,8 +22,10 @@ int64_t floorDivide(int64_t a, int64_t b) {
 int64_t Repeater::Grid::floor(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate], 2 * int64_t(ticksPerQuarter));
 }
-int64_t Repeater::Grid::nearest(int rate) const {
-	return floorDivide(tick * kStepsPerHalfNote[rate] + ticksPerQuarter, 2 * int64_t(ticksPerQuarter));
+int64_t Repeater::Grid::played(int rate) const {
+	// Half a step, and a 64th (a sixteenth of a quarter note), both in ticks * kStepsPerHalfNote
+	int64_t const early = std::min<int64_t>(ticksPerQuarter, int64_t(ticksPerQuarter) * kStepsPerHalfNote[rate] / 16);
+	return floorDivide(tick * kStepsPerHalfNote[rate] + early, 2 * int64_t(ticksPerQuarter));
 }
 int64_t Repeater::Grid::soon(int rate) const {
 	return Grid{tick + 1, ticksPerQuarter}.floor(rate);
@@ -127,7 +129,7 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 		for (size_t i = 0; i < heldCount_ && command.value && !on_; i++) {
 			held_[i].repeating = true;
 			if (!held_[i].released) {
-				held_[i].step = grid(moment).nearest(rate_);
+				held_[i].step = grid(moment).played(rate_);
 			}
 		}
 		on_ = command.value;
@@ -164,7 +166,7 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 		                       .seen = !adopted,
 		                       .repeating = moment.mayRepeat,
 		                       .released = false,
-		                       .step = grid(moment).nearest(rate_)};
+		                       .step = grid(moment).played(rate_)};
 		return true;
 	}
 	case Kind::velocity:

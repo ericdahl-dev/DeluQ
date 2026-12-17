@@ -954,7 +954,8 @@ As built (s8ei521a; stutter is not built yet, so in other views Repeat is still 
   at the pad's latest pressure. The Push's default channel pressure is one value for all pads, so it counts only while
   one pad is held. A kit's drums layout takes a drum's velocity from where in the drum's pads it was struck, except at
   the zoom of one pad a drum, as on the Deluge.
-- **First press.** It plays at once. In the second half of a step it stands for the next step, which doesn't play again.
+- **First press.** It plays at once. A little ahead of a step (a 64th note, or half a step if that is less) it
+  stands for that step, which doesn't play again. Repeat turned on with a pad held counts the same way.
 - **Playback stopped.** Repeats run at the song's tempo, with no swing, from the first pad held. Starting the song puts
   them on its grid, from its first step.
 - **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is. Record quantizing

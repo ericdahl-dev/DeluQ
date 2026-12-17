@@ -93,7 +93,8 @@ private:
 		int64_t tick;
 		int32_t ticksPerQuarter;
 		int64_t floor(int rate) const;
-		int64_t nearest(int rate) const; ///< Halfway goes to the later step
+		/// The step a press now counts as: the next one if it is at most a 64th ahead, and half a step, else floor().
+		int64_t played(int rate) const;
 		int64_t soon(int rate) const;    ///< The step begun by the next tick
 		int64_t before(int rate) const;  ///< The last step wholly before now: one exactly now is still to come
 	};

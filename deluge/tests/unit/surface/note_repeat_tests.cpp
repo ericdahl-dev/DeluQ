@@ -215,21 +215,56 @@ TEST(NoteRepeat, ANewRateJustBeforeARepeatLeavesNoLongGap) {
 	CHECK((Ticks{0, 23, 48} == presses(0, 0)));
 }
 
-// Pressed a little ahead of a step, the press is that step's: the step doesn't play again right after it.
-TEST(NoteRepeat, APressInAStepsLastHalfIsTheNextStepsOwnHitPlayedEarly) {
-	firmware.moment.tick = 12;
+// Pressed a little ahead of a step (a 64th at most: 6 ticks), the press is that step's: the step doesn't play again
+// right after it.
+TEST(NoteRepeat, APressJustAheadOfAStepIsThatStepsOwnHitPlayedEarly) {
+	firmware.moment.tick = 18;
 	repeater.setOn(true);
 	repeater.press({0, 0}, 100);
 	runTo(50);
-	CHECK((Ticks{12, 48} == presses(0, 0)));
+	CHECK((Ticks{18, 48} == presses(0, 0)));
 }
 
-TEST(NoteRepeat, APressInAStepsFirstHalfIsFollowedByTheNextStep) {
-	firmware.moment.tick = 11;
+TEST(NoteRepeat, APressFurtherAheadOfAStepIsFollowedByThatStep) {
+	firmware.moment.tick = 17;
 	repeater.setOn(true);
 	repeater.press({0, 0}, 100);
 	runTo(50);
-	CHECK((Ticks{11, 24, 48} == presses(0, 0)));
+	CHECK((Ticks{17, 24, 48} == presses(0, 0)));
+}
+
+// At 1/4 half a step is an eighth note: far too long for a press to stand for the next step.
+TEST(NoteRepeat, AtASlowRateAPressIsStillOnlyASixtyFourthEarly) {
+	repeater.setRate(0);
+	repeater.setOn(true);
+	firmware.moment.tick = 60;
+	repeater.press({0, 0}, 100);
+	runTo(91);
+	repeater.press({1, 0}, 100);
+	runTo(200);
+	CHECK((Ticks{60, 96, 192} == presses(0, 0)));
+	CHECK((Ticks{91, 192} == presses(1, 0)));
+}
+
+// At 1/32t (8 ticks) half a step is less than a 64th.
+TEST(NoteRepeat, AtAFastRateAPressIsAtMostHalfAStepEarly) {
+	repeater.setRate(7);
+	repeater.setOn(true);
+	firmware.moment.tick = 3;
+	repeater.press({0, 0}, 100);
+	runTo(4);
+	repeater.press({1, 0}, 100);
+	runTo(16);
+	CHECK((Ticks{3, 8, 16} == presses(0, 0)));
+	CHECK((Ticks{4, 16} == presses(1, 0)));
+}
+
+TEST(NoteRepeat, RepeatTurnedOnWellAheadOfAStepPlaysThatStep) {
+	repeater.press({0, 0}, 100);
+	runTo(14);
+	repeater.setOn(true);
+	runTo(50);
+	CHECK((Ticks{0, 24, 48} == presses(0, 0)));
 }
 
 TEST(NoteRepeat, EachHeldPadRepeatsAtItsOwnVelocityInStepWithTheOthers) {
