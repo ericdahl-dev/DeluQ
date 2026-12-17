@@ -23,7 +23,8 @@ struct Told {
 // static, outlives it. NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
 constinit Told told{};
 
-void tell(Kind kind, PopupType type, bool persistent, std::string_view text, std::optional<std::string_view> value = {}) {
+void tell(Kind kind, PopupType type, bool persistent, std::string_view text,
+          std::optional<std::string_view> value = {}) {
 	told = {.kind = kind, .type = type, .state = {.persistent = persistent}};
 	told.state.append(text);
 	if (value.has_value() && !value->empty()) {
@@ -55,7 +56,9 @@ State now() {
 		kind = OLED::isWorkingAnimationPresent() ? Kind::working : Kind::notification;
 	}
 	if (told.kind != kind || told.type != type) {
-		told = {}; // another popup took its place, past the display: no text is better than the wrong one
+		// Another popup took its place, past the display: no text is better than the wrong one. One of the same type
+		// isn't noticed here: only freezeWithError() shows one so (below).
+		told = {};
 	}
 	State state = told.state;
 	state.kind = kind;
@@ -120,6 +123,7 @@ public:
 		frozen.append(text);
 		popup_text::slot().put(frozen);
 		OLED::freezeWithError(text);
+		told = {}; // it ends by showing a popup of its own, past the display
 		publish();
 	}
 };

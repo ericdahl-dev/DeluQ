@@ -101,7 +101,6 @@ TEST(PopupText, TwoReadersGetWholeStatesWhileTheFirmwareWrites) {
 	};
 	std::array<Seen, 2> seen;
 	auto reader = [&](Seen& mine) {
-		reading++;
 		for (bool last = false; !last;) {
 			last = done.load(std::memory_order_acquire); // then one read more: the last state put
 			State const state = slot.read();
@@ -114,6 +113,9 @@ TEST(PopupText, TwoReadersGetWholeStatesWhileTheFirmwareWrites) {
 			mine.older += state.changes < mine.newest ? 1 : 0;
 			mine.newest = state.changes;
 			mine.reads++;
+			if (mine.reads == 1) {
+				reading++; // the writer waits for this, so each reads before the first state and after the last
+			}
 		}
 	};
 	std::thread screen(reader, std::ref(seen[0]));

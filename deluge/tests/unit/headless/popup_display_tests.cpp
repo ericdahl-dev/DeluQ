@@ -41,6 +41,10 @@ TEST_GROUP(PopupDisplay) {
 	}
 	void teardown() override { clear(); }
 	static void clear() {
+		if (display->have7SEG()) {
+			deluge::hid::display::swapDisplayType(); // a test that failed with the emulation on
+			aMoment();
+		}
 		display->removeWorkingAnimation();
 		display->cancelPopup();
 		aMoment();
@@ -62,6 +66,13 @@ TEST(PopupDisplay, ANewTextReplacesTheOneThatShows) {
 	display->displayPopup("Swing: 51", 3, false, 255, 1, PopupType::SWING);
 	STRCMP_EQUAL("Swing: 51", shown().text.data());
 	CHECK(shown().changes != first);
+}
+
+TEST(PopupDisplay, APopupThatStaysTheSameIsNoChange) {
+	display->popupText("Held");
+	uint32_t const first = shown().changes;
+	aMoment();
+	CHECK_EQUAL(first, shown().changes);
 }
 
 TEST(PopupDisplay, APopupIsGoneOnceItTimesOut) {
@@ -168,6 +179,17 @@ TEST(PopupDisplay, TheAnimationStartedPastTheDisplayHasNoText) {
 	STRCMP_EQUAL("", shown().text.data());
 }
 
+// The animation's timer keeps the strip up, and the OLED can't say which of the two it drew last.
+TEST(PopupDisplay, ANotificationOverTheAnimationHasNoText) {
+	display->displayLoadingAnimationText("Loading");
+	display->displayNotification("Attack", "25");
+	aMoment();
+	CHECK(shown().kind == Kind::working);
+	STRCMP_EQUAL("", shown().text.data());
+	display->removeLoadingAnimation();
+	CHECK(shown().kind == Kind::none);
+}
+
 // The OLED keeps a popup, such as an error as a file is read, over the animation.
 TEST(PopupDisplay, APopupThatShowsStaysWhenLoadingStarts) {
 	display->displayPopup("Can't read file");
@@ -197,6 +219,8 @@ TEST(PopupDisplay, PopupsAreReadAgainAfterTheSevenSegmentEmulation) {
 	deluge::hid::display::swapDisplayType();
 	CHECK(display->haveOLED());
 	aMoment();
+	CHECK(shown().kind == Kind::popup); // the OLED held it all along, but its text is gone
+	STRCMP_EQUAL("", shown().text.data());
 	display->displayPopup("Back");
 	STRCMP_EQUAL("Back", shown().text.data());
 }

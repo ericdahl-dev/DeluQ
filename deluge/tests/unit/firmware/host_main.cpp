@@ -197,7 +197,7 @@ double run(double seconds) {
 		removeTask(AudioEngine::routine_task_id);
 		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
-		// Less important than all of the firmware's own tasks, whose priorities stop short of 50: popup_display.h.
+		// Less important than all of the firmware's own repeating tasks, whose priorities stop short of 50: popup_display.h.
 		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;

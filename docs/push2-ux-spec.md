@@ -1223,7 +1223,7 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 | Per-output meters | patch, M | `deluge/patches/`; j0qwaow4 reads | output render loop, beside `approxRMSLevel` | new ticket |
 | More sections | patch, M | `deluge/patches/` | `kMaxNumSections` (`definitions_cxx.hpp:456`), `Clip::readTagFromFile()`, `session_view.cpp:2222` and `:1104` | 31dv34nm (patch 0003) |
 | Encoder pages in files | patch, M; host, M (editing UI) | `deluge/patches/`; ue7ubxax | `Sound::readTagFromFileOrError()` and its writer | new ticket |
-| Display text hook | patch, S (or host, S) | `deluge/patches/` or a host display wrapper; j0qwaow4 | the display's popup functions | new ticket |
+| Display text hook (built) | host, S | `popup_display.h` | the OLED display's virtual functions | 5vwxh1vv |
 | HDMI stage 1 mirror | host, M | HDMI writer fed from the mirror and ue7ubxax's labels | mirror | fz63lskj |
 | HDMI stage 2 dashboard | host, M | HDMI writer over j0qwaow4 | snapshot transport, engine load, levels | bypuh0jq |
 | HDMI stage 3 editor | host, L | HDMI writer over j0qwaow4 | snapshot notes, automation nodes, waveform, parameters | dfz2pbc5 |

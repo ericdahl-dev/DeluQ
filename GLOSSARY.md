@@ -304,8 +304,8 @@ _Avoid_: scene (the Push's name for the same row), pattern.
 
 **OLED dock**
 The Deluge's 128x48 OLED image drawn on the Push display, at 2x in the content band (docs/push2-ux-spec.md, section
-4.3). It appears only in the Deluge menu view, for a firmware popup before the display text hook exists, and as a
-debug toggle in Setup; it is not part of normal play from stage 2.
+4.3). It appears only in the Deluge menu view, for a firmware popup until the screen draws the snapshot's popup text
+(and after that one with no text there), and as a debug toggle in Setup; it is not part of normal play from stage 2.
 _Avoid_: OLED mirror, screen copy.
 
 **Deluge menu view**
