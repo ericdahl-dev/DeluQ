@@ -100,8 +100,8 @@ _Avoid_: mock PIC, fake PIC.
 
 **Surface link**
 The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 played as the Deluge's front panel.
-It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI, sysex and
-display frames to and from the firmware.
+It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI and sysex
+to and from the firmware. It says when the firmware has shown a new OLED image; it doesn't draw it.
 _Avoid_: surface shim, bridge.
 
 **Front panel**
@@ -113,26 +113,30 @@ encoding lives, which queues presses and turns in one ordered queue and plays th
 (`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
 _Avoid_: PIC emulator, front panel shim.
 
+**Push screen**
+What keeps the Push 2's display showing the OLED (`surface::PushScreen`, `unit/surface/push_screen.h`): an OLED image
+in, and on a thread of its own it draws the frame, sends it and sends it again when it's due, so the surface runner's
+pump never waits on USB. An image shown while the display is busy waits in a latest-image slot, replaced by a newer one
+(and counted). Its sink on the device is the display's bulk endpoint through libusb (`surface::DisplaySink`,
+`push2_usb.h`).
+_Avoid_: display thread, render thread, display driver.
+
 **Display writer**
-What sends display frames to the Push 2 (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each frame whole,
-as the documented 16-byte header then 20 bulk transfers of 16 KB, a failed transfer ending that frame, and the last
-frame sent again after a second with nothing new, since the Push 2 turns its display black after 2 seconds without
-one. Its sink on the device is the display's bulk endpoint through libusb (`push2_usb.h`).
+The Push screen's work without its thread or clock (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each
+frame whole, as the documented 16-byte header then 20 bulk transfers of 16 KB, a failed transfer ending that frame, and
+the last frame sent again after a second with nothing new, since the Push 2 turns its display black after 2 seconds
+without one. It's told the time, and says when it next has something to send. Only the Push screen uses it.
 _Avoid_: display driver, renderer.
 
-**Display seam**
-Where the surface link's display frames go (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame, as
-`displayFrame()` makes it, and a tick every few milliseconds. Two adapters: the display writer (the Push 2) and the
-mirror publisher (HDMI). `DisplayFanOut` passes each frame to both.
-_Avoid_: frame bus, display pipeline.
+**Display frame**
+The Push 2 display's 327,680 bytes for one picture, mask applied (`surface::DisplayFrame`,
+`unit/surface/push2_frame.h`): the one place the format is written. The Push screen and the surface runner, for the HDMI
+mirror, each keep one and draw each OLED image on it.
 
-**Display thread**
-A display on a thread of its own (`surface::DisplayThread`, `unit/surface/display_thread.h`): the display seam's
-adapter that hands each frame and tick to another display on its own thread, so the thread that shows a frame never
-waits on that display. A frame shown while the display is busy waits in a latest-frame slot, replaced by a newer one
-(and counted); ticks keep only the latest time. The surface runner puts the display writer on one, so the pump never
-waits on the Push 2's USB transfers (Dex l1efivvt).
-_Avoid_: render thread, display worker.
+**Display seam**
+Where display frames go besides the Push 2 (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame's bytes,
+and a tick every few milliseconds, from the surface runner's thread. One adapter: the mirror publisher (HDMI).
+_Avoid_: frame bus, display pipeline.
 
 **Mirror publisher**
 The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
@@ -169,7 +173,7 @@ _Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
-ticking the display seam; the display writer runs on a display thread of its own. With the MIDI port open, each pump
+handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, each pump
 first reads the Push MIDI port and plays what came on the link. A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 

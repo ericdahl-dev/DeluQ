@@ -40,7 +40,6 @@ namespace {
 struct SilentPush : surface::Push2Io {
 	void send(surface::MidiMessage /*message*/) override {}
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override {}
 };
 constexpr int kSixteenth = 6615; ///< Samples in a 1/16 of the card's song
 constexpr int kStep = 32;        ///< Samples the tests move the song at once

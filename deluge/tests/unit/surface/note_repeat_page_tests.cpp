@@ -103,6 +103,15 @@ TEST(NoteRepeatOnThePush2, ShiftIsStillTheDelugesWithRepeatOn) {
 	       == std::vector<Verb>{Verb::press(front_panel::Button{8, 0}), Verb::release(front_panel::Button{8, 0})}));
 }
 
+// Page Right (CC 63) turns nothing while Shift is held, with Repeat on too.
+TEST(NoteRepeatOnThePush2, PageRightStillTurnsNothingWhileShiftIsHeldWithRepeatOn) {
+	tap(56);
+	push({0xB0, 49, 127});
+	push({0xB0, 63, 127});
+	push({0xB0, 63, 0});
+	CHECK((panel.verbs == std::vector<Verb>{Verb::press(front_panel::Button{8, 0})}));
+}
+
 // Without a repeater (as every test of the core by itself has it) nothing changes.
 TEST(NoteRepeatOnThePush2, ACoreWithNoRepeaterHasNoNoteRepeat) {
 	surface::Core alone;

@@ -30,13 +30,10 @@ void Link::fromPush(MidiMessage message) {
 	route(core_.fromPush(message, panel_));
 }
 
-void Link::pump() {
+bool Link::pump() {
 	auto const changes = panel_.pump();
 	route(core_.fromPanel(changes, panel_.mirror()));
-	if (changes.oled) {
-		auto const shown = displayFrame(panel_.mirror().oled);
-		push_.sendDisplayFrame(shown);
-	}
+	return changes.oled;
 }
 
 uint64_t Link::picBytesLost() const {

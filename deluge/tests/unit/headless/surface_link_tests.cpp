@@ -42,21 +42,16 @@ namespace {
 struct RecordedPush : surface::Push2Io {
 	std::vector<surface::MidiMessage> messages;
 	std::vector<std::vector<uint8_t>> sysex;
-	std::vector<std::vector<uint8_t>> frames;
 	void send(surface::MidiMessage message) override { messages.push_back(message); }
 	void sendSysex(std::span<uint8_t const> message) override { sysex.emplace_back(message.begin(), message.end()); }
-	void sendDisplayFrame(std::span<uint8_t const> frame) override { frames.emplace_back(frame.begin(), frame.end()); }
 };
 
-/// The Push 2 as a timed run sees it: how many messages and display frames the adapter sent, none of them kept (a
-/// display frame is 327,680 bytes, too much to copy on the surface thread while the firmware's timing is measured).
+/// The Push 2 as a timed run sees it: how many messages the adapter sent, none of them kept.
 struct CountedPush : surface::Push2Io {
 	size_t messages = 0;
 	size_t sysex = 0;
-	size_t frames = 0;
 	void send(surface::MidiMessage /*message*/) override { messages++; }
 	void sendSysex(std::span<uint8_t const> /*message*/) override { sysex++; }
-	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override { frames++; }
 };
 
 /// Calls its function when it goes out of scope, a failing check's exit included.
@@ -195,18 +190,18 @@ TEST(SurfaceLink, PicBytesWrittenOverBeforeThePumpAreCountedLost) {
 	CHECK_EQUAL(1100u - (PIC_TX_BUFFER_SIZE - 1), link.picBytesLost());
 }
 
-// An OLED frame the firmware queues is shown on the Push 2's display, as the surface core draws it (displayFrame(),
-// SurfaceDisplay's tests): the top left pixel lit (bit 0 of byte 0, Canvas::drawPixel()).
-TEST(SurfaceLink, AnOledFrameTheFirmwareQueuesIsShownOnThePush2) {
+// The pump that takes an OLED frame the firmware queued says there's a new image, which the mirror then holds; the next
+// says there's none. (What the Push 2's display gets for it: surface_runner_display_tests.cpp.)
+TEST(SurfaceLink, APumpSaysWhetherTheFirmwareShowedANewOledImage) {
 	bootOnce();
 	RecordedPush push;
 	surface::Link link(push);
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 	enqueueOLEDFrame(image.data());
-	link.pump();
-	CHECK_EQUAL(1, push.frames.size());
-	CHECK(push.frames[0] == surface::displayFrame(image));
+	CHECK(link.pump());
+	CHECK(link.mirror().oled == image);
+	CHECK_FALSE(link.pump());
 }
 
 // When the Push 2 is opened the link starts it as the surface core does: it reads the first palette entry it will
@@ -313,8 +308,9 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	std::atomic<Ask> ask{Ask::nothing};
 	std::atomic<int> asksPumped{0}; // Each press or release the surface thread has pumped to the firmware
 	std::atomic<std::thread::id> pumpedOn{};
+	std::atomic<size_t> oledImages{0};
 	CountedPush push; // The surface thread's only, until it's joined
-	std::thread surfaceThread([&ask, &asksPumped, &pumpedOn, &push, padNote] {
+	std::thread surfaceThread([&ask, &asksPumped, &pumpedOn, &oledImages, &push, padNote] {
 		surface::Link link(push);
 		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
 		for (;;) {
@@ -328,7 +324,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 			if (asked == Ask::release) {
 				link.fromPush({0x80, padNote, 0});
 			}
-			link.pump();
+			oledImages += link.pump() ? 1 : 0;
 			pumpedOn = std::this_thread::get_id();
 			if (asked != Ask::nothing) {
 				asksPumped++;
@@ -399,8 +395,8 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	printf("audio routine from the press: %llu calls, %.1f %% of real time, worst call %.0f us; link pumped on the "
 	       "surface thread, not the firmware's\n",
 	       (unsigned long long)timing.calls, 100 * timing.seconds / pressSeconds, timing.worstSeconds * 1e6);
-	printf("the link sent the Push 2 %zu messages, %zu sysex and %zu display frames\n", push.messages, push.sysex,
-	       push.frames);
+	printf("the link sent the Push 2 %zu messages, %zu sysex, and the firmware showed %zu OLED images\n", push.messages, push.sysex,
+	       oledImages.load());
 	CHECK(pumpedOn.load() != std::thread::id{});
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
 	CHECK_EQUAL(notesBefore + 1, pressedRow->notes.getNumElements());
