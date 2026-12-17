@@ -85,6 +85,7 @@ void runningClocksStarted() {
 		while (true) {
 			const uint64_t to = now();
 			bool spinning = false;
+			int spunSteps = 0;
 			for (bool first = true;; first = false) {
 				const uint64_t step = largestPublishingStep();
 				published = nextPublished(published, to, step);
@@ -96,7 +97,10 @@ void runningClocksStarted() {
 					publisherCatchUps.fetch_add(1, std::memory_order_relaxed);
 				}
 				const uint64_t from = now();
-				if (spinning) {
+				// A whole wrap spun through is ~94 ms or more on the CPU, near the 100 ms at which the spin guard would make
+				// this thread ordinary for good (host_realtime.h): one sleep every 1000 spun steps (~10 ms) sets its count
+				// back to zero.
+				if (spinning && ++spunSteps % 1000 != 0) {
 					while (now() - from < tenMicrosecondsOfTicks) {
 					}
 					continue;

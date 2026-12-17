@@ -89,6 +89,11 @@ export HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1 HEADLESS_TAIL=200
 expect headless-push2-midi-off-log-on "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_PUSH2_MIDI=0 HEADLESS_PUSH2_LOG=1' \
 	'tail -200;'
 unset HEADLESS_PUSH2_MIDI HEADLESS_PUSH2_LOG HEADLESS_TAIL
+# The firmware's thread is real-time unless HEADLESS_REALTIME=0 (ADR 0009), to compare the two on the board.
+expect headless-realtime-default "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_REALTIME=1 '
+export HEADLESS_REALTIME=0
+expect headless-realtime-off "headless-run.sh -sg HeadlessPlayback" 0 'HEADLESS_REALTIME=0 '
+unset HEADLESS_REALTIME
 # HEADLESS_TAIL goes into the board's command line: anything but a number stops the script before it sends anything.
 rm -f "$T/board.log"
 if HEADLESS_TAIL='40; touch /tmp/x' PATH=$T/bin:$PATH sh headless-run.sh -sg HeadlessPlayback > "$T/out.txt" 2>&1; then

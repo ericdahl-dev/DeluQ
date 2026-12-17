@@ -1,4 +1,5 @@
 #include "surface_core.h"
+#include "note_repeat_page.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -10,7 +11,9 @@ using front_panel::Pad;
 
 constexpr uint8_t kNoteOff = 0x80;
 constexpr uint8_t kNoteOn = 0x90;
+constexpr uint8_t kPolyPressure = 0xA0;
 constexpr uint8_t kControlChange = 0xB0;
+constexpr uint8_t kChannelPressure = 0xD0;
 constexpr int kDelugeRows = 8;
 constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
@@ -30,9 +33,11 @@ std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 
 } // namespace
 
-Core::Core() {
+Core::Core(note_repeat::Repeater* repeater) : noteRepeat_(std::make_unique<NoteRepeatPage>(repeater)) {
 	std::fill(std::begin(pressedPad_), std::end(pressedPad_), kNotPressed);
 }
+
+Core::~Core() = default;
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
@@ -56,6 +61,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 		}
 	}
 	windowArrows(out);
+	noteRepeat_->show(out);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
 	}
@@ -85,6 +91,7 @@ void Core::windowArrows(Output& out) const {
 
 Output Core::stop() {
 	Output out;
+	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
@@ -164,13 +171,31 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		Pad const here{windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns};
 		if (type == kNoteOff || message.data2 == 0) { // MIDI 1.0: a note on with velocity 0 is a note off
 			// Released where it was pressed, even if the window has moved since
-			panel.release(pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here);
+			Pad const released = pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here;
+			if (!noteRepeat_->release(released)) {
+				panel.release(released);
+			}
 			pressedPad_[pad] = kNotPressed;
 		}
 		else {
 			pressedPad_[pad] = here;
-			panel.press(here);
+			if (!noteRepeat_->press(here, message.data2)) {
+				panel.press(here);
+			}
 		}
+	}
+	else if (type == kControlChange && noteRepeat_->button(message.data1, message.data2 != 0, out, panel.mirror())) {
+		// Note repeat's own, in Note view
+	}
+	else if (type == kPolyPressure && message.data1 >= mapping::kFirstPadNote
+	         && message.data1 < mapping::kFirstPadNote + kPushPads) {
+		Pad const pressed = pressedPad_[message.data1 - mapping::kFirstPadNote];
+		if (pressed != kNotPressed) {
+			noteRepeat_->pressure(pressed, message.data2);
+		}
+	}
+	else if (type == kChannelPressure) {
+		noteRepeat_->channelPressure(message.data1);
 	}
 	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
 		Pad const pad{side->x, side->y};
@@ -196,11 +221,20 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
+		if (*button == mapping::kShiftButton) {
+			shiftHeld_ = message.data2 != 0;
+		}
 		if (message.data2 == 0) {
 			panel.release(*button);
 		}
 		else {
 			panel.press(*button);
+		}
+	}
+	else if (type == kControlChange && (message.data1 == mapping::kPageRightCC || message.data1 == mapping::kPageLeftCC)
+	         && message.data2 != 0) {
+		if (!shiftHeld_ && !panel.mirror().led(mapping::kShiftButton)) {
+			panel.turn(DelugeEncoder::SCROLL_X, message.data1 == mapping::kPageRightCC ? 1 : -1);
 		}
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
@@ -231,6 +265,9 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 	Output out;
 	for (Pad const pad : changes.pads) {
 		if (pad.x >= kMainGridColumns) {
+			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y}))) {
+				continue;
+			}
 			out.toPush.push_back(sidebarColorMessage(shown, pad.x, pad.y));
 		}
 		else if (pad.x >= windowLeft_ && pad.x < windowLeft_ + mapping::kPadColumns) {
@@ -238,46 +275,12 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 		}
 	}
 	for (auto const led : changes.leds) {
-		if (auto cc = mapping::pushButtonFor(led)) {
+		if (auto cc = mapping::pushButtonFor(led); cc && !noteRepeat_->shows(*cc)) {
 			out.toPush.push_back({kControlChange, *cc, shown.led(led) ? mapping::litValue(*cc) : mapping::kLedOff});
 		}
 	}
+	noteRepeat_->refresh(out, shown);
 	return out;
-}
-
-std::vector<uint8_t> displayFrame(std::span<const uint8_t, 768> oledImage) {
-	// Push 2 display (spike 01's push2_display_test.py): 960x160, lines of 2048 bytes (1920 pixel bytes, 128 filler),
-	// RGB565 little-endian, each line XORed with E7 F3 E7 FF repeating.
-	constexpr int kWidth = 960;
-	constexpr int kHeight = 160;
-	constexpr size_t kLineBytes = 2048;
-	constexpr uint8_t kMask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
-	// OLED: 128x48, 6 rows of 128 bytes, bit n of a byte the nth pixel down (Canvas::drawPixel()).
-	constexpr int kOledWidth = 128;
-	constexpr int kOledHeight = 48;
-	constexpr int kLeft = (kWidth - kOledWidth * mapping::kOledScale) / 2;
-	constexpr int kTop = (kHeight - kOledHeight * mapping::kOledScale) / 2;
-
-	std::vector<uint8_t> frame(kHeight * kLineBytes, 0);
-	for (int y = 0; y < kOledHeight; y++) {
-		for (int x = 0; x < kOledWidth; x++) {
-			if (!(oledImage[(y / 8) * kOledWidth + x] & (1 << (y % 8)))) {
-				continue;
-			}
-			for (int dy = 0; dy < mapping::kOledScale; dy++) {
-				for (int dx = 0; dx < mapping::kOledScale; dx++) {
-					size_t const i = (kTop + y * mapping::kOledScale + dy) * kLineBytes
-					                 + (kLeft + x * mapping::kOledScale + dx) * 2;
-					frame[i] = 0xFF; // white
-					frame[i + 1] = 0xFF;
-				}
-			}
-		}
-	}
-	for (size_t i = 0; i < frame.size(); i++) {
-		frame[i] ^= kMask[i % 4];
-	}
-	return frame;
 }
 
 } // namespace surface

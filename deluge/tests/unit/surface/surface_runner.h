@@ -1,23 +1,24 @@
 // The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. Each
-// OLED frame the firmware queues goes through the display seam (display_out.h) to the Push 2's display, where the last
-// one is sent again before the display's 2-second blackout, and to the HDMI mirror's shared memory (hdmi_shared.h), for
-// the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex quut810b) the runner talks to the
-// Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode and asks its identity, each command
-// after the last one's reply (or Options::replyTimeoutSeconds), as the Push 2 doc asks, then starts the link (every pad
-// and button LED blanked, then what the firmware shows, and the palette read); each pump reads every byte that has
-// arrived (midi_in.h) and plays it on the link, and what the link sends goes to the port through a bounded queue, whole
-// messages in order, never waiting: what a full port won't take now goes at the next pump. At the stop (Dex 59jyduv9)
-// the link puts the palette back and blanks the Push 2, and the runner sends it to Live mode, last, so Ableton finds it
-// as it expects. With no port, what the link sends the Push 2 over MIDI or sysex is dropped, and counted.
+// OLED image the firmware queues goes to the Push screen (push_screen.h), which draws it on the Push 2's display and
+// sends the last one again before the display's 2-second blackout, and, as the same frame, to the HDMI mirror's shared
+// memory (hdmi_shared.h), for the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex
+// quut810b) the runner talks to the Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode
+// and asks its identity, each command after the last one's reply (or Options::replyTimeoutSeconds), as the Push 2 doc
+// asks, then starts the link (every pad and button LED blanked, then what the firmware shows, and the palette read);
+// each pump reads every byte that has arrived (midi_in.h) and plays it on the link, and what the link sends goes to the
+// port through a bounded queue, whole messages in order, never waiting: what a full port won't take now goes at the
+// next pump. At the stop (Dex 59jyduv9) the link puts the palette back and blanks the Push 2, and the runner sends it
+// to Live mode, last, so Ableton finds it as it expects. With no port, what the link sends the Push 2 over MIDI or
+// sysex is dropped, and counted.
 //
 // The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
-// The Push 2's display writer runs on a thread of its own (display_thread.h, Dex l1efivvt), started from this one and so
+// The Push screen works on a thread of its own (push_screen.h, Dex l1efivvt, 3m7kc3yg), started from this one and so
 // ordinary too: a frame's USB transfers (about 17 ms) never hold up the pump, which plays the Push 2's presses to the
-// firmware and drains what the firmware sends over the PIC link every 5 ms.
-// It never makes the firmware wait: the OLED frame comes through the serial ports module's latest-frame slot (ADR
-// 0001), and a frame the display can't take yet is replaced by the next. A Push 2 that isn't there costs one log line
-// (display and MIDI each); the firmware runs on with nothing connected to the PIC link. With the HDMI mirror on, the
-// link is plugged in whether or not the Push 2 is there.
+// firmware and drains what the firmware sends over the PIC link every 5 ms. It never makes the firmware wait: the OLED
+// frame comes through the serial ports module's latest-frame slot (ADR 0001), and a frame the display can't take yet is
+// replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
+// nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
+// there.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"
@@ -35,7 +36,7 @@ class Runner {
 public:
 	struct Options {
 		/// How long after the last frame went it is sent again with no new one: 1 s keeps the image up; shorter gives a
-		/// steady refresh rate (DisplayWriter).
+		/// steady refresh rate (PushScreen).
 		double repeatSeconds = 1.0;
 		/// Whether to drive the Push 2's display.
 		bool push2Display = true;
@@ -43,6 +44,8 @@ public:
 		bool hdmiMirror = false;
 		/// The engine's levels for the mirror's status line, asked for on the runner's thread (none: zeros).
 		std::function<hdmi::EngineLevels()> levels;
+		/// Fills in the HDMI dashboard's data, on the runner's thread (none: the kiosk shows no song or tracks).
+		hdmi::MirrorPublisher::DashboardSource dashboard;
 		/// Opens the Push 2's display, on the runner's thread; null if it isn't there (none: the Push 2's own, over
 		/// libusb, Push2UsbDisplay::open()). The tests give a display of their own.
 		std::function<std::unique_ptr<DisplaySink>()> openPush2Display;

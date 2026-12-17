@@ -58,6 +58,18 @@ publisher** is its thread that writes the running clocks' counters every 100 us,
 hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
 _Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
 
+**Firmware thread**
+The thread that calls `host_main::run()`: the firmware's scheduler and every task of it, the audio routine among them.
+SCHED_FIFO 40 while the main loop runs, between the sound card's thread (80) and the counter publisher (1), where the
+host allows it (`host_realtime.h`, ADR 0009).
+_Avoid_: main thread (it is, but that says nothing), audio thread (the sound card's).
+
+**Spin guard**
+What makes a real-time thread ordinary once it has used 100 ms of CPU without sleeping (RLIMIT_RTTIME and a SIGXCPU
+handler, `host_realtime.h`), so firmware code that polls can't hold every ordinary thread off its core. The firmware
+thread is real-time again from its next sleep in the main loop (ADR 0009).
+_Avoid_: watchdog (it ends nothing), throttling (the kernel's own limits on real-time threads, different ones).
+
 **Interrupt dispatch**
 What stands in for the Deluge's interrupt controller (`host_time::dispatchInterrupts()`): it counts each interrupt
 timer the firmware has started on to the host clock and calls the handler registered for each one that is due and
@@ -100,8 +112,8 @@ _Avoid_: mock PIC, fake PIC.
 
 **Surface link**
 The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 played as the Deluge's front panel.
-It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI, sysex and
-display frames to and from the firmware.
+It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI and sysex
+to and from the firmware. It says when the firmware has shown a new OLED image; it doesn't draw it.
 _Avoid_: surface shim, bridge.
 
 **Front panel**
@@ -113,39 +125,55 @@ encoding lives, which queues presses and turns in one ordered queue and plays th
 (`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
 _Avoid_: PIC emulator, front panel shim.
 
+**Push screen**
+What keeps the Push 2's display showing the OLED (`surface::PushScreen`, `unit/surface/push_screen.h`): an OLED image
+in, and on a thread of its own it draws the frame, sends it and sends it again when it's due, so the surface runner's
+pump never waits on USB. An image shown while the display is busy waits in a latest-image slot, replaced by a newer one
+(and counted). Its sink on the device is the display's bulk endpoint through libusb (`surface::DisplaySink`,
+`push2_usb.h`).
+_Avoid_: display thread, render thread, display driver.
+
 **Display writer**
-What sends display frames to the Push 2 (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each frame whole,
-as the documented 16-byte header then 20 bulk transfers of 16 KB, a failed transfer ending that frame, and the last
-frame sent again after a second with nothing new, since the Push 2 turns its display black after 2 seconds without
-one. Its sink on the device is the display's bulk endpoint through libusb (`push2_usb.h`).
+The Push screen's work without its thread or clock (`surface::DisplayWriter`, `unit/surface/push2_display.h`): each
+frame whole, as the documented 16-byte header then 20 bulk transfers of 16 KB, a failed transfer ending that frame, and
+the last frame sent again after a second with nothing new, since the Push 2 turns its display black after 2 seconds
+without one. It's told the time, and says when it next has something to send. Only the Push screen uses it.
 _Avoid_: display driver, renderer.
 
-**Display seam**
-Where the surface link's display frames go (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame, as
-`displayFrame()` makes it, and a tick every few milliseconds. Two adapters: the display writer (the Push 2) and the
-mirror publisher (HDMI). `DisplayFanOut` passes each frame to both.
-_Avoid_: frame bus, display pipeline.
+**Display frame**
+The Push 2 display's 327,680 bytes for one picture, mask applied (`surface::DisplayFrame`,
+`unit/surface/push2_frame.h`): the one place the format is written. The Push screen and the surface runner, for the HDMI
+mirror, each keep one and draw each OLED image on it.
 
-**Display thread**
-A display on a thread of its own (`surface::DisplayThread`, `unit/surface/display_thread.h`): the display seam's
-adapter that hands each frame and tick to another display on its own thread, so the thread that shows a frame never
-waits on that display. A frame shown while the display is busy waits in a latest-frame slot, replaced by a newer one
-(and counted); ticks keep only the latest time. The surface runner puts the display writer on one, so the pump never
-waits on the Push 2's USB transfers (Dex l1efivvt).
-_Avoid_: render thread, display worker.
+**Display seam**
+Where display frames go besides the Push 2 (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame's bytes,
+and a tick every few milliseconds, from the surface runner's thread. One adapter: the mirror publisher (HDMI).
+_Avoid_: frame bus, display pipeline.
 
 **Mirror publisher**
 The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
-pixels, and four times a second the sound card's levels and a heartbeat, into the HDMI mirror's shared memory
-(`/dev/shm/deluq-hdmi-mirror`) under a sequence lock. It never waits for the kiosk (ADR 0007).
+pixels, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
+the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-2`: the layout's version is in the name) under a sequence
+lock. It never waits for the kiosk (ADR 0007).
 _Avoid_: HDMI writer, HDMI driver.
 
 **HDMI kiosk**
-The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes, scaled up, with a
-status line (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A process of its own, started at boot by the kiosk-only
-session (or, after `hdmi-kiosk.sh desktop`, by the desktop session); it never opens the Push 2, the sound card or the
+The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes: the mirror, scaled
+up, and the dashboard under it, or a status line on a short screen (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A
+process of its own, started at boot by the kiosk-only session (or, after `hdmi-kiosk.sh desktop`, by the desktop session); it never opens the Push 2, the sound card or the
 board lock (ADR 0007, ADR 0008).
-_Avoid_: HDMI display, dashboard (that's stage 2), screen.
+_Avoid_: HDMI display, dashboard (that's the part under the mirror), screen.
+
+**Dashboard**
+The part of the HDMI kiosk's page under the mirror (`surface::hdmi::Dashboard`, `unit/surface/hdmi_dashboard.h`): the
+song, the track last worked on, tempo, position, loads, underruns, output level and a meter per track. Read-only.
+_Avoid_: status page, stats screen.
+
+**Engine status**
+The engine's state as another thread reads it without touching the song (`engine_status`,
+`unit/firmware/engine_status.h`): collected ten times a second by a task on the firmware's scheduler, published under a
+sequence lock. A first, small slice of what the snapshot will hold.
+_Avoid_: snapshot (that's the surface API's, below), song info.
 
 **Kiosk-only session**
 The X session the UNO Q boots into after `hdmi-kiosk.sh kiosk-only` (lightdm's `deluq-kiosk` session,
@@ -169,7 +197,7 @@ _Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
-ticking the display seam; the display writer runs on a display thread of its own. With the MIDI port open, each pump
+handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, each pump
 first reads the Push MIDI port and plays what came on the link. A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
@@ -229,8 +257,16 @@ _Avoid_: engine bridge, engine API (the engine's own functions are not it), the 
 **Engine-state snapshot**
 The surface API's read side (Dex j0qwaow4): a double-buffered copy of what the surface and HDMI show (view,
 transport, tracks, parameters, notes, levels and the rest), written by the surface API's task and read, latest
-complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
+complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both. The popup part is built
+(`popup_text::slot()`, Dex 5vwxh1vv); the rest isn't yet.
 _Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
+
+**Repeater**
+What plays held pads again and again at the note repeat rate (`unit/firmware/note_repeat.h`): the surface tells it what
+is held, and the firmware's thread polls it, pressing the pads through the firmware's own `matrixDriver.padAction()` at
+the velocity each was struck with (`note_repeat_engine.h`). An **adopted** pad is one pressed over the PIC link before
+Repeat went on: the Repeater plays it again, but its release comes over the PIC link.
+_Avoid_: arpeggiator (the Deluge has its own), note echo, stutter (Repeat held in the other views).
 
 **Command path**
 The surface API's write side (Dex p2ds0jle): commands such as set parameter, pad press with velocity, clip launch or
@@ -303,8 +339,8 @@ _Avoid_: scene (the Push's name for the same row), pattern.
 
 **OLED dock**
 The Deluge's 128x48 OLED image drawn on the Push display, at 2x in the content band (docs/push2-ux-spec.md, section
-4.3). It appears only in the Deluge menu view, for a firmware popup before the display text hook exists, and as a
-debug toggle in Setup; it is not part of normal play from stage 2.
+4.3). It appears only in the Deluge menu view, for a firmware popup until the screen draws the snapshot's popup text
+(and after that one with no text there), and as a debug toggle in Setup; it is not part of normal play from stage 2.
 _Avoid_: OLED mirror, screen copy.
 
 **Deluge menu view**

@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "host_realtime.h"
 #include "host_stop.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
@@ -17,6 +18,7 @@
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "playback/mode/session.h"
+#include "popup_display.h"
 #include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
 #include "scheduler_api.h"
@@ -88,12 +90,17 @@ void timedAudioRoutineTask() {
 // ahead into. The cap keeps the loop polling what no due time covers (conditional tasks, such as the card being ready)
 // and bounds what a late wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;
+// An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
+// the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
+constexpr double kTimerSlack = 0.000050;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
 	if (wait <= 0) {
 		return;
 	}
-	timespec const sleep{.tv_sec = 0, .tv_nsec = long(wait * 1e9)};
+	host_realtime::aboutToSleep();
+	double const slack = host_realtime::stats().realtime ? kTimerSlack : 0;
+	timespec const sleep{.tv_sec = 0, .tv_nsec = long((wait + slack) * 1e9)};
 	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
 }
 } // namespace
@@ -103,7 +110,7 @@ void boot() {
 	functionsInit();
 	currentPlaybackMode = &session;
 
-	display = new deluge::hid::display::OLED;
+	popup_display::install(); // the firmware's own OLED, with its popups' text for the drawing threads to read
 	deluge::hid::display::have_oled_screen = true;
 
 	init_crc_table();
@@ -188,14 +195,18 @@ void boot() {
 // A stop asked for meanwhile (host_stop.h: SIGTERM, SIGINT, SIGHUP) ends it early; it returns how long it ran.
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
-// (idleUntilNextTaskIsDue()).
+// (idleUntilNextTaskIsDue()). While it runs, this thread is real-time where the host allows it (host_realtime.h).
 double run(double seconds) {
+	host_realtime::FirmwareThread const realtime;
 	static bool registered = false;
 	if (!registered) {
 		registerTasks();
 		removeTask(AudioEngine::routine_task_id);
 		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
+		// Less important than all of the firmware's own repeating tasks, whose priorities stop short of 50: popup_display.h.
+		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
+		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		registered = true;
 	}

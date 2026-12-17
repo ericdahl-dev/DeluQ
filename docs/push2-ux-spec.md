@@ -154,8 +154,8 @@ is one snapshot, not one for the Push and another for HDMI.
 | Settings | Non-parameter settings on a page (oscillator type, filter mode, arp mode, polyphony, unison) with their option names | The sound editor's menu items (`gui/menu_item/*`) read with a sound editor context set | host, L (risk below) |
 | Notes | Note rows and notes in a window around what the Push shows, plus the whole clip for HDMI: pitch or drum, position, length, velocity, probability, iterance, fill | `InstrumentClip` note rows (`model/clip/instrument_clip.h`), `NoteRow` | host, M |
 | Waveform | A min and max summary of the current audio clip's sample, in columns | `WaveformRenderer` (`gui/waveform/waveform_renderer.h`) and its sample cache | host, M |
-| Levels | Master level; per-output levels | Master: `AudioEngine::approxRMSLevel` (`processing/engines/audio_engine.h:266`). Per output: the "per-output meters" patch (section 2.5, 0007, Dex 26g8ewx9), read through `output_meters::meters()` (`deluge/tests/unit/firmware/output_meters.h`) | host, S (master); patch, M (per output) |
-| Popups | The text of the firmware's current popup, so the screen draws it natively | the "display text hook" patch, or a host wrapper of the display (section 2.5) | patch, S |
+| Levels | Master level; per-output levels | Master: `AudioEngine::approxRMSLevel` (`processing/engines/audio_engine.h:266`). Per output: the "per-output meters" patch (section 2.5, 0007, Dex 26g8ewx9), read through `output_meters::meters()` (`deluge/tests/unit/firmware/output_meters.h`). Its peaks have one reader, the HDMI dashboard's publisher today (bypuh0jq); the Mix view shares that or reads the smoothed level | host, S (master); patch, M (per output) |
+| Popups | The text of the firmware's current popup, so the screen draws it natively | the display text hook (section 2.5, built, Dex 5vwxh1vv): the host's own OLED display, read through `popup_text::slot()` (`deluge/tests/unit/firmware/popup_text.h`) | host, S |
 
 **Write side: the command path (Dex p2ds0jle).** The front panel module owns every input into the engine: PIC bytes,
 the encoders' pins, and commands that the same task executes in queue order:
@@ -202,8 +202,7 @@ slice (view, transport, tracks, parameters, set parameter, pad velocity) is M pl
 | Dex | Module | Owns |
 |---|---|---|
 | p2ds0jle | Front panel module, plus a mirror | Every input into the engine, in one ordered queue: PIC bytes, encoders' pins, and the command path. The mirror is its record of what the firmware sent back (pad colors, LEDs, OLED frames). It also fixes dropped Push encoder turns in `Link::route()` (`deluge/tests/unit/surface/surface_link.h:50`), which matters once 8 encoders carry parameters. The boot guard (section 2.8) lives here. |
-| 3m7kc3yg | Push screen module, on its own thread | Draws the 960x160 frame from the layout module's page and the snapshot, and hands it to the display writer. Draws the OLED dock when the layout asks for it. |
-| l1efivvt | Push display writer thread | Sends finished frames to the Push over USB; unchanged by this spec. |
+| 3m7kc3yg | Push screen module, on its own thread | Draws the 960x160 frame from the layout module's page and the snapshot, and sends it to the Push over USB, repeats included (`push_screen.h`). Draws the OLED dock when the layout asks for it. |
 | ue7ubxax | Push layout module | Per-view pages: soft-key labels and actions, encoder pages and banks, pad layouts, the palette and LED schemes. Pure host data and logic over the snapshot and the mirror. |
 | j0qwaow4 | Engine-state snapshot | The read side of the surface API, shared by the Push screen and HDMI. |
 
@@ -219,7 +218,7 @@ Numbers are assigned when each patch is made (`engine-patches.sh new`); 0001 is 
 | Per-output meters (0007, built) | A level per track for the Mix view and HDMI | `deluq::outputRenderedTap`, called in `Song::renderAudio()` after each output renders with the mix before and after; the host's `output_meters` turns each output's contribution into a peak and a smoothed level that a drawing thread takes | proposed | none | patch, M |
 | More sections | More than 24 sections (scenes) in Session | `kMaxNumSections` (`definitions_cxx.hpp:456`, sizes `Song::sections[]`) is raised to 64 | local-only | `deluqSection` on a clip whose section is 24 or higher (section 2.6) | patch, M |
 | Encoder pages in files | A sound's own encoder pages saved with it (section 6.4) | The sound loader and writer call a host-filled callback for a `deluqEncoderPages` child element | local-only | `deluqEncoderPages` in `<sound>` and in a kit drum's sound | patch, M |
-| Display text hook | Popup text reaches the snapshot so the Push draws it natively | A callback from the display's popup functions | local-only | none | patch, S; host, S instead if the host can install its own wrapper of the firmware's `display` object (to check) |
+| Display text hook (built, no patch needed) | Popup text reaches the snapshot so the Push draws it natively | None: the host makes the firmware's `display` object itself, a subclass of its OLED (`popup_display.h`), and a task catches what the firmware shows or takes away past it | host | none | host, S |
 
 Generic patches go upstream as pull requests in upstream's style (ADR 0006, "Generic first goes upstream"); the series
 carries them until they merge.
@@ -306,7 +305,7 @@ dropped until released. host, S; p2ds0jle. Test: the Master button held from lin
 | 2. Snapshot and parameters | View, transport, engine load, tracks and parameters in the snapshot; set parameter through the parameter-edit seam; the 8 named encoders in every view; step locks; native Device banks for parameters; Mix volumes and pans; the Session track grid and track select; exact view tracking; HDMI dashboard (bypuh0jq) | host: M (snapshot first slice), M (set parameter caller), M (pages and banks), M (Session grid and Mix); patch: S (seam) | j0qwaow4, p2ds0jle, ue7ubxax |
 | 3. Playing | Pad velocity on keyboard and audition pads; polyphonic pressure (with the Push's aftertouch-mode sysex) and touch strip bend; Accent; note repeat; sustain pedal; Push pad curve | host: S (velocity), M (pressure and bend), M (note repeat), S (Accent, pedal) | p2ds0jle, ue7ubxax |
 | 4. Editing | Native settings on Device pages; held-note editing (Note page) and struck velocity for sequencer steps; notes, automation and waveform in the snapshot; native file list and name entry; HDMI stage 3 (dfz2pbc5) | host: L (settings), L (note edit), M (notes), M (waveform), M (file list), M (name entry) | j0qwaow4, p2ds0jle, ue7ubxax |
-| 5. Engine patches | Limits as settings; per-output meters; more sections; encoder pages in files; display text hook | patch: M, M, M, M, S | `deluge/patches/` |
+| 5. Engine patches | Limits as settings; per-output meters; more sections; encoder pages in files; display text hook (host, no patch) | patch: M, M, M, M; host: S | `deluge/patches/` |
 
 Stage 2 needs ADR 0006's mechanism (9mn33zse slice 2) for the seam. Stage 5's patches are independent of each other
 and of stages 3-4; limits and meters can start as soon as the mechanism exists. The Push is playable after stage 1 and
@@ -380,9 +379,10 @@ host, S.
 is shown, the mini-map is hidden under it. host, S.
 
 **Popups.** The firmware's popups are drawn natively as a banner at the top of the content band (y 44-71, full
-width), from the snapshot's popup text (needs the display text hook, section 2.5). Until then, a popup opens the OLED
-dock for as long as the OLED image differs from before the popup. The surface's own short messages ("not available
-here", "not yet", a macro that timed out) use the same banner for 1.5 s. host, S; patch, S for native text.
+width), from the snapshot's popup text (the display text hook, section 2.5, built; the drawing isn't yet). Until it's
+drawn, a popup opens the OLED dock for as long as the OLED image differs from before the popup. A popup whose text is
+empty in the snapshot opens the dock too: the firmware drew it past the host's display. The surface's own short
+messages ("not available here", "not yet", a macro that timed out) use the same banner for 1.5 s. host, S.
 
 ### 4.2 Colors
 
@@ -399,7 +399,7 @@ frame. It appears in three cases only:
    setting with no native control yet, the file browser before stage 4, a rename keyboard before stage 4). The
    snapshot's view part tells the layout module which UIs are native. In stage 1, before the snapshot, the dock is
    always shown, at the right (x 704-959).
-2. **A popup** before the display text hook exists (section 4.1).
+2. **A popup** until the screen draws the snapshot's popup text, and after that one with no text there (section 4.1).
 3. **Debug**: a Setup toggle shows the OLED at 1x (128 x 48) in the content band's top-right corner (x 824-951,
    y 48-95) in every view.
 
@@ -948,6 +948,30 @@ the song's playback ticks (`PlaybackHandler::getActualSwungTickCount()`, `playba
 follow tempo and swing, not a scheduler period. Repeats are ordinary pad presses through the command path, so
 recording captures them as notes. In other views Repeat is stutter while held (`beginStutter()`). host, M.
 
+As built (s8ei521a; stutter is not built yet, so in other views Repeat is still TRIPLETS):
+
+- **Velocity.** With Repeat on, a pad's first press plays at the velocity it was struck with, and its repeats at that or
+  at the pad's latest pressure. The Push's default channel pressure is one value for all pads, so it counts only while
+  one pad is held. A kit's drums layout takes a drum's velocity from where in the drum's pads it was struck, except at
+  the zoom of one pad a drum, as on the Deluge.
+- **First press.** It plays at once. A little ahead of a step (a 64th note, or half a step if that is less) it
+  stands for that step, which doesn't play again. Repeat turned on with a pad held counts the same way.
+- **Playback stopped.** Repeats run at the song's tempo, with no swing, from the first pad held. Starting the song puts
+  them on its grid, from its first step.
+- **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is. Record quantizing
+  applies to the first press, and to repeats only where the rate's steps are a multiple of its interval; triplets at
+  the default 1/32 are not, and are recorded on their own steps. While recording, the pad is released a tick (at 96 a
+  quarter note) before the step and pressed on it, so that recording past the loop's end doesn't cut short the notes of the pass before; a
+  repeat too late for that is skipped. In that tick the clip can start a note of its own on the same pitch, and then
+  the repeat is neither heard nor recorded until that note ends. Not recording, the pad is released and pressed on the
+  step, and repeats sound over the clip's notes.
+- **Repeat off** with a pad held: the note goes on until the pad is released. Leaving Note view ends the repeats; a pad
+  still held needs a new press.
+- **Path.** Presses and repeats with Repeat on reach the firmware through the repeater's own ring
+  (`firmware/note_repeat.h`), not through a command path ordered with the PIC bytes the other buttons and pads send. A
+  press waits, about 50 ms at most, for a release of its pad still on its way there.
+- Repeats pause while Shift is held: a pad is a shortcut then.
+
 ## 8. Every Push button
 
 Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; held or combined; tag and size; module.
@@ -1189,13 +1213,13 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 | Boot guard | host, S | p2ds0jle; a flag in `host_main.cpp` | `RESET_SETTINGS` read loop, `host_main.cpp:97-131` | p2ds0jle, quut810b |
 | Stage 1 view inference with an uncertain mark | host, S | ue7ubxax | LEDs (section 3) | ue7ubxax |
 | Macros (section 2.7) | host, S each | p2ds0jle | PIC bytes, encoder pins | quut810b |
-| Display layout, header, touch overlay, popup banner, mini-map, OLED dock | host, M | 3m7kc3yg (drawing, own thread), ue7ubxax (what to draw); frames go to the display writer thread | OLED frames, snapshot | 3m7kc3yg, l1efivvt (the Push display writer thread) |
+| Display layout, header, touch overlay, popup banner, mini-map, OLED dock | host, M | 3m7kc3yg (drawing, own thread), ue7ubxax (what to draw) | OLED frames, snapshot | 3m7kc3yg |
 | Soft-key pages and labels, palette, LED schemes | host, M | ue7ubxax | snapshot view part | ue7ubxax |
 | Surface API task (scheduler registration, card routine deferral) | host, S | p2ds0jle, j0qwaow4 | `addRepeatingTask()` with `RESOURCE_SD_ROUTINE`; `sdRoutineLock` | p2ds0jle, j0qwaow4 |
 | Snapshot: view, transport, engine load, tracks | host, M | j0qwaow4 | `getRootUI()`, `getCurrentUI()`, `getCurrentOutputType()`, `PlaybackHandler`, `Song` outputs | j0qwaow4 |
 | Snapshot: parameters | host, M | j0qwaow4 | `params::getParamDisplayName()`, `ModControllable::getParamFromModEncoder()`, `AutoParam` values | j0qwaow4 |
 | Snapshot: levels | host, S (master); patch, M (per output) | j0qwaow4 | `AudioEngine::approxRMSLevel`; per-output meters patch | j0qwaow4 |
-| Snapshot: popups | patch, S (or host, S) | j0qwaow4 | display text hook | j0qwaow4 |
+| Snapshot: popups (built) | host, S | `popup_text.h`, `popup_display.h` | the OLED display's virtual functions | 5vwxh1vv |
 | Snapshot: settings | host, L | j0qwaow4 | sound editor menu items | j0qwaow4 |
 | Snapshot: notes, automation nodes, waveform | host, M each | j0qwaow4 | `InstrumentClip`, `NoteRow`, `AutoParam` nodes, `WaveformRenderer` | j0qwaow4, dfz2pbc5 |
 | Parameter-edit seam | patch, S | `deluge/patches/` | public wrapper of `View::modEncoderAction_existentParam()` | new ticket under 9mn33zse |
@@ -1222,7 +1246,7 @@ its own display do most things alone, and HDMI views follow and expand the Push'
 | Per-output meters | patch, M | `deluge/patches/`; j0qwaow4 reads | output render loop, beside `approxRMSLevel` | new ticket |
 | More sections | patch, M | `deluge/patches/` | `kMaxNumSections` (`definitions_cxx.hpp:456`), `Clip::readTagFromFile()`, `session_view.cpp:2222` and `:1104` | 31dv34nm (patch 0003) |
 | Encoder pages in files | patch, M; host, M (editing UI) | `deluge/patches/`; ue7ubxax | `Sound::readTagFromFileOrError()` and its writer | new ticket |
-| Display text hook | patch, S (or host, S) | `deluge/patches/` or a host display wrapper; j0qwaow4 | the display's popup functions | new ticket |
+| Display text hook (built) | host, S | `popup_display.h` | the OLED display's virtual functions | 5vwxh1vv |
 | HDMI stage 1 mirror | host, M | HDMI writer fed from the mirror and ue7ubxax's labels | mirror | fz63lskj |
 | HDMI stage 2 dashboard | host, M | HDMI writer over j0qwaow4 | snapshot transport, engine load, levels | bypuh0jq |
 | HDMI stage 3 editor | host, L | HDMI writer over j0qwaow4 | snapshot notes, automation nodes, waveform, parameters | dfz2pbc5 |

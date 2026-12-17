@@ -3,10 +3,14 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "engine_status.h"
 #include "headless_song.h"
 #include "host_main.h"
+#include "host_realtime.h"
+#include "note_repeat_engine.h"
 #include "host_stop.h"
 #include "leak_checks.h"
+#include "output_meters.h"
 #include "host_audio.h"
 #include "host_time.h"
 #include "host_encoder_pins.h"
@@ -648,6 +652,15 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 			                                                        .outputPeak = levels.peak,
 			                                                        .audioSeconds = host_main::audioRoutineSeconds()};
 		                     },
+		                     // The kiosk's dashboard: the engine's state and each track's peak. Never the song itself: this
+		                     // is the runner's thread. The meters' peaks start again when taken, so this is their one reader.
+		                     .dashboard = [](surface::hdmi::DashboardData& data) {
+			                     static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
+			                     engine_status::read(data.status);
+			                     for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
+				                     data.peaks[i] = output_meters::meters().take(i).peak;
+			                     }
+		                     },
 		                     .push2Midi = withMidi,
 		                     .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")});
 	}
@@ -656,7 +669,14 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 		printf("\nstopped before the song played (%s)\n", host_stop::signalName());
 		return;
 	}
+	if (withMirror) {
+		output_meters::install();
+		engine_status::install(); // it says why if it can't: the song plays on
+	}
 	CHECK(host_audio::start(device));
+	if (withMidi) {
+		note_repeat::install(); // The Push 2's note repeat
+	}
 	playbackHandler.setupPlaybackUsingInternalClock();
 	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
 	host_main::resetAudioRoutineTiming();
@@ -666,10 +686,15 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	const double ran = host_main::run(seconds);
 	const auto timing = host_main::audioRoutineTiming();
 	const bool playing = playbackHandler.isEitherClockActive();
+	if (withMidi) {
+		note_repeat::uninstall(); // Every pad it holds released
+	}
 	playbackHandler.endPlayback();
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
 	const auto shown = withDisplay ? surfaceRunner.stop() : surface::Runner::Stats{};
+	output_meters::uninstall();
+	engine_status::uninstall();
 	if (withPush2) {
 		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
 		       "firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, %llu PIC bytes "
@@ -699,6 +724,14 @@ TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
 	       ran, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
 	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
 	       100 * timing.seconds / ran, timing.worstSeconds * 1e6);
+	if (const auto realtime = host_realtime::stats(); realtime.realtime) {
+		printf("firmware thread: SCHED_FIFO %d, gave it up %u times (spinning); other real-time threads made ordinary: "
+		       "%u\n",
+		       host_realtime::kFirmwarePriority, (unsigned)realtime.timesGivenUp, (unsigned)realtime.othersGivenUp);
+	}
+	else {
+		printf("firmware thread: ordinary, NOT real-time\n");
+	}
 	if (host_stop::requested()) {
 		printf("stopped early after %.1f s of %.0f (%s)\n", ran, seconds, host_stop::signalName());
 	}
@@ -722,7 +755,6 @@ namespace encoders = deluge::hid::encoders;
 struct QuietPush : surface::Push2Io {
 	void send(surface::MidiMessage /*message*/) override {}
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-	void sendDisplayFrame(std::span<uint8_t const> /*frame*/) override {}
 };
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
 // right (clockwise), 127-64 left. Each message goes through the link, and the pump plays the turns it asks for.
@@ -1051,7 +1083,7 @@ public:
 };
 } // namespace
 
-// Ticket l1efivvt: the Push 2's display writer on a thread of its own, so the surface runner's pump (presses, releases
+// Ticket l1efivvt: the Push screen on a thread of its own, so the surface runner's pump (presses, releases
 // and turns to the firmware, and what the firmware sends back over the PIC link) never waits on a display frame's USB
 // transfers. With a display that takes 200 ms a frame, sent again as often as it can be (a forced 60 fps), no two
 // pumps are more than 50 ms apart; with the writer on the pump's thread, they would be a frame's time apart. No Push 2

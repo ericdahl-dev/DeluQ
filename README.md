@@ -47,9 +47,10 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 
-- ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the surface runner and
-  the Push 2's display writer, built 64-bit with ThreadSanitizer (`deluge/tests/threads`). Fails on any data race but
-  the known one on the firmware's serial TX rings (`deluge/tests/threads/tsan.supp`). Under a minute:
+- ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the snapshot's popup
+  text, the surface runner and the Push screen (the Push 2's display), built 64-bit with ThreadSanitizer
+  (`deluge/tests/threads`). Fails on any data race but the known one on the firmware's serial TX rings
+  (`deluge/tests/threads/tsan.supp`). Under a minute:
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"
@@ -57,7 +58,22 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 ## HDMI kiosk
 
 The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
-with a status line: the audio routine's load, the board's CPU, underruns, output level, and the window's redraw rate.
+with a dashboard under it: the song and the track last worked on, the tempo, bar and beat, the audio routine's load, the
+board's CPU, underruns, output level, and a level meter for each track (the first 64). It is all one page, always shown:
+the HDMI screen has no input. A screen too short for both shows the mirror and a one-line status instead.
+
+- A track's meter is what the track adds to the mix, before the song's effects and volume; 0 dB is where it would clip
+  the output on its own with the song's volume at its default. Red is over that. MIDI and CV tracks have none, only
+  their kind.
+- A red tile is something that just went wrong: an underrun in the last 30 s, or a clipped output in the last 10 s. A red
+  number under UNDERRUNS is older ones.
+- With no engine the mirror is black and the page says ENGINE STARTING for 20 s (the engine service restarts it every
+  300 s), then ENGINE NOT RUNNING on a red band.
+- To see the page with no board: build `HdmiPageShot` (target in `deluge/tests/unit/surface`) and run
+  `HdmiPageShot out.ppm [tracks] [state] [width height]`. It draws made-up
+  readings with the kiosk's own code; the states are listed at the top of `hdmi_page_shot.cpp`.
+- After a change to the shared memory's layout, deploy the kiosk and the engine together (`./hdmi-kiosk.sh kiosk-only`
+  does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.
 
 - `./hdmi-kiosk.sh kiosk-only` boots the board into DeluQ, not the desktop (ADR 0008): it cross-builds `HdmiKiosk` and
   `HeadlessTests`, copies them, the card image and `hdmi-kiosk-board.sh` to the board's `~/deluq-kiosk`, and switches
@@ -75,7 +91,7 @@ with a status line: the audio routine's load, the board's CPU, underruns, output
   and the engine talks MIDI with it on its User Port (pads, buttons and encoders in; pad colors, LEDs and the palette
   out; GLOSSARY "Push MIDI port"). `HEADLESS_PUSH2_MIDI=0` turns the MIDI off; `HEADLESS_PUSH2_LOG=1` prints each
   message from the Push 2 but channel pressure; `HEADLESS_TAIL=200` shows more of a `headless-run.sh` run's output
-  than its last 40 lines.
+  than its last 40 lines. `HEADLESS_REALTIME=0` leaves the firmware's thread ordinary (ADR 0009), to compare.
 - The engine publishes frames to the kiosk unless told not to: `./headless-run.sh -sg HeadlessPlayback` mirrors;
   `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
   takes the board's lock.

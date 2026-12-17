@@ -102,6 +102,7 @@ add_library(HostCommon OBJECT
   host_time.cpp
   serial_ports.cpp
   output_meters.cpp
+  popup_text.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
   unbuilt_memory.cpp
@@ -158,5 +159,5 @@ deluge_host_profile(HostEngineProfile
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image and the display the firmware's own.
 deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
+  host_card.cpp note_repeat_engine.cpp popup_display.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
