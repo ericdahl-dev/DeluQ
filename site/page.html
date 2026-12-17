@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} | DeluQ</title>
+<meta name="description" content="{{description}}">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:image" content="https://ericdahl-dev.github.io/DeluQ/assets/push2.jpg">
+<link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav__row">
+    <a class="mark" href="../" aria-label="DeluQ home"><span class="mark__grid" aria-hidden="true"></span>DeluQ</a>
+    <nav aria-label="Site">
+      <ul class="nav__links">
+        <li><a href="../#status">Status</a></li>
+        <li><a href="../manual/" data-nav="manual">Manual</a></li>
+        <li><a href="../develop/" data-nav="develop">Developers</a></li>
+        <li><a href="https://github.com/ericdahl-dev/DeluQ">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap doc">
+  <nav class="toc" aria-label="Contents">
+    <details open>
+      <summary>Contents</summary>
+      {{toc}}
+    </details>
+  </nav>
+  <main id="main" class="prose">
+    {{content}}
+    <p class="doc__source">This page is built from <a href="{{source_url}}">{{source}}</a> on master each time it changes.</p>
+  </main>
+</div>
+
+<footer class="footer">
+  <div class="wrap footer__grid">
+    <div>
+      <p class="mark mark--footer"><span class="mark__grid" aria-hidden="true"></span>DeluQ</p>
+      <p class="footer__note">DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthstrom Audible or Ableton, nor by Arduino or Audient. Deluge is a product of Synthstrom Audible; Push is a product of Ableton.</p>
+    </div>
+    <ul class="footer__links">
+      <li><a href="../">DeluQ home</a></li>
+      <li><a href="../manual/">User manual</a></li>
+      <li><a href="../develop/">Developer notes</a></li>
+      <li><a href="https://github.com/ericdahl-dev/DeluQ">Source on GitHub</a></li>
+    </ul>
+    <p class="footer__legal">Licensed under GPL-3.0, as the Deluge firmware it builds on. This site loads no trackers, scripts from other sites or web fonts.</p>
+  </div>
+</footer>
+<script>
+  // On a phone the contents start closed; on a wide screen they are a sidebar, always open.
+  if (window.matchMedia('(max-width: 1023px)').matches) document.querySelector('.toc details').removeAttribute('open');
+</script>
+</body>
+</html>

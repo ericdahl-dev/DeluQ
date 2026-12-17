@@ -5,7 +5,7 @@
     python3 docs/ux/push_mix_page.py --contrast prints the contrast of every color pair
     python3 docs/ux/push_mix_page_test.py       checks the rules below against the design's worked examples
 
-Standard library only. The glyphs are the host's own (kFont in deluge/tests/unit/surface/hdmi_mirror.cpp), read from
+Standard library only. The glyphs are the host's own (kFont in deluge/tests/unit/surface/font5x7.cpp), read from
 its source, and every color goes through RGB565, so a render shows the pixels the display can show.
 """
 import math
@@ -17,7 +17,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "push-mix-page"
-FONT_SOURCE = HERE.parents[1] / "deluge/tests/unit/surface/hdmi_mirror.cpp"
+FONT_SOURCE = HERE.parents[1] / "deluge/tests/unit/surface/font5x7.cpp"
 W, H, COLUMN = 960, 160, 120
 
 # --- Colors, as RGB565 (section "Colors") ---

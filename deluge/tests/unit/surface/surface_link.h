@@ -56,6 +56,10 @@ public:
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
 	uint64_t picBytesLost() const;
 
+	/// As Core::mixShown() and Core::windowLeft().
+	bool mixShown() const { return core_.mixShown(); }
+	int windowLeft() const { return core_.windowLeft(); }
+
 	/// The front panel as the firmware last showed it.
 	front_panel::Mirror const& mirror() const;
 

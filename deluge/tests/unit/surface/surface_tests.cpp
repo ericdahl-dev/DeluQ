@@ -850,6 +850,42 @@ TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
 	}
 }
 
+TEST_GROUP(SurfaceMix){};
+
+// push2-ux-spec section 3: Mix (CC 112) is latched, tap in, tap out, and lit while the Mix page shows; the Deluge has
+// no Mix, so it presses nothing there. Any other view button leaves the page, and still goes to the Deluge: Session
+// (CC 51) is SESSION_VIEW, (3, 1).
+TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.mixShown());
+	Shown on(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	core.fromPush({0xB0, 112, 0}, panel);
+	CHECK_TRUE(core.mixShown());
+	CHECK(on.ccs[112] > 0);
+	CHECK(panel.verbs.empty());
+	Shown off(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	CHECK_FALSE(core.mixShown());
+	CHECK_EQUAL(0, off.ccs[112]);
+	core.fromPush({0xB0, 112, 127}, panel);
+	Shown left(core.fromPush({0xB0, 51, 127}, panel).toPush);
+	CHECK_FALSE(core.mixShown());
+	CHECK_EQUAL(0, left.ccs[112]);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{3, 1})}));
+}
+
+// The Push 2 restarted (start()) while the page shows: Mix's LED is lit again after the blanking. And the window's
+// place, which the page follows.
+TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	CHECK(Shown(core.start(kDark).toPush).ccs[112] > 0);
+	CHECK_EQUAL(0, core.windowLeft());
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+}
+
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
 }
