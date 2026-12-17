@@ -104,6 +104,30 @@ TEST(NoteRepeat, RecordingARepeatWhoseReleaseCameTooLateIsSkipped) {
 	CHECK((presses(0, 0) == Ticks{0, 48}));
 }
 
+// At a finer resolution a tick is shorter than the time between two runs (384 a quarter note: 1.6 ms at 100 BPM), and
+// recording still plays every step: 1/16 is 96 ticks here, the runs 3 ticks apart and none a tick before a step.
+TEST(NoteRepeat, RecordingAtAFineResolutionPlaysEveryStep) {
+	firmware.moment.ticksPerQuarter = 384;
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	for (int64_t tick = 1; tick < 300; tick += 3) {
+		jumpTo(tick);
+	}
+	CHECK((presses(0, 0) == Ticks{1, 97, 193, 289}));
+}
+
+// A pad released for its repeat as the count-in ends, the next run a tick into the song: it plays then, not a whole
+// step later.
+TEST(NoteRepeat, TheFirstStepAfterTheCountInIsPlayedWhenItsRunIsLate) {
+	repeater.setRate(0);
+	repeater.setOn(true);
+	firmware.moment.tick = 300;
+	repeater.press({0, 0}, 100);
+	runTo(383);
+	jumpTo(1);
+	CHECK((presses(0, 0) == Ticks{300, 1}));
+}
+
 // An adopted pad let go just before its repeat, its release here held up behind another pad's waiting press: pressed
 // again now, nothing would ever release it.
 TEST(NoteRepeat, AnAdoptedPadIsNotPressedAgainWhileACommandWaits) {

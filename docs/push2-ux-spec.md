@@ -960,8 +960,8 @@ As built (s8ei521a; stutter is not built yet, so in other views Repeat is still 
   them on its grid, from its first step.
 - **Recording.** Each repeat is a note a tick shorter than the step, recorded as any pad press is. Record quantizing
   applies to the first press, and to repeats only where the rate's steps are a multiple of its interval; triplets at
-  the default 1/32 are not, and are recorded on their own steps. While recording, the pad is released a tick before the
-  step and pressed on it, so that recording past the loop's end doesn't cut short the notes of the pass before; a
+  the default 1/32 are not, and are recorded on their own steps. While recording, the pad is released a tick (at 96 a
+  quarter note) before the step and pressed on it, so that recording past the loop's end doesn't cut short the notes of the pass before; a
   repeat too late for that is skipped. In that tick the clip can start a note of its own on the same pitch, and then
   the repeat is neither heard nor recorded until that note ends. Not recording, the pad is released and pressed on the
   step, and repeats sound over the clip's notes.

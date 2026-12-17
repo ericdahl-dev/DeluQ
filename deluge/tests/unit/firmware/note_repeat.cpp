@@ -29,7 +29,8 @@ int64_t Repeater::Grid::played(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate] + early, 2 * int64_t(ticksPerQuarter));
 }
 int64_t Repeater::Grid::soon(int rate) const {
-	return Grid{tick + 1, ticksPerQuarter}.floor(rate);
+	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
+	return Grid{tick + std::max(1, ticksPerQuarter / 96), ticksPerQuarter}.floor(rate);
 }
 int64_t Repeater::Grid::before(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
@@ -120,7 +121,7 @@ void Repeater::followClock(Moment const& moment) {
 				continue;
 			}
 			int64_t const step = moment.playing ? now.before(rate_) : now.floor(rate_);
-			held.step = held.released ? step + 1 : step;
+			held.step = held.released ? now.floor(rate_) : step; // One released is pressed at once
 			held.opens = moment.playing;
 		}
 		lastTick_ = moment.tick;
