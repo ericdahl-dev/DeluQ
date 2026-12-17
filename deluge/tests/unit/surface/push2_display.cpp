@@ -31,9 +31,15 @@ void DisplayWriter::show(std::span<uint8_t const> frame, double now) {
 	send(now);
 }
 
+std::optional<double> DisplayWriter::nextDue() const {
+	if (last_.empty()) {
+		return std::nullopt;
+	}
+	return lastTriedAt_ + (lastFailed_ ? std::min(repeatSeconds_, kRetrySeconds) : repeatSeconds_);
+}
+
 void DisplayWriter::tick(double now) {
-	double const wait = lastFailed_ ? std::min(repeatSeconds_, kRetrySeconds) : repeatSeconds_;
-	if (!last_.empty() && now - lastTriedAt_ >= wait) {
+	if (auto const due = nextDue(); due && now >= *due) {
 		send(now);
 	}
 }

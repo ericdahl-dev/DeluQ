@@ -5,6 +5,7 @@
 #include "CppUTest/TestHarness.h"
 #include "display_pin.h"
 #include "push2_display.h"
+#include <algorithm>
 #include <vector>
 
 using surface::displayTransfers;
@@ -110,6 +111,14 @@ TEST(SurfaceDisplayWriter, TheBytesSentForAnImageAreTheDocumentedOnes) {
 	}
 	CHECK_EQUAL(3, sink.frames().size());
 	CHECK_EQUAL(0, sink.misplaced());
+}
+
+// A frame drawn on again holds the new image only, byte for byte: nothing of the last one shows through.
+TEST(SurfaceDisplayWire, AFrameDrawnOnAgainHoldsOnlyTheNewImage) {
+	surface::DisplayFrame frame;
+	frame.draw(display_pin::noise());
+	frame.draw(display_pin::filled(0x00));
+	CHECK(std::ranges::equal(surface::displayFrame(display_pin::filled(0x00)), frame.bytes()));
 }
 
 // A write that fails mid-frame ends that frame: none of its other chunks are sent, and the next frame starts with a
@@ -240,6 +249,26 @@ TEST(SurfaceDisplayWriter, AFailedFrameIsTriedAgainAfterAQuarterSecond) {
 	CHECK_EQUAL(1, writer.counts().sent);
 	writer.tick(1.25);
 	CHECK_EQUAL(2, writer.counts().sent);
+}
+
+// When the writer next has something to send, for a thread that sleeps until then: nothing before the first frame, the
+// repeat interval after a frame that went, and the sooner retry after one that failed. A tick at that time sends.
+TEST(SurfaceDisplayWriter, SaysWhenItNextHasSomethingToSend) {
+	RecordingSink sink;
+	sink.failAt = 21 + 3; // the second frame fails at its third chunk
+	surface::DisplayWriter writer(sink);
+	CHECK_FALSE(writer.nextDue().has_value());
+
+	writer.show(frameWithPixelAt(0), 10.0);
+	CHECK_EQUAL(11.0, writer.nextDue().value_or(0));
+
+	writer.show(frameWithPixelAt(1), 10.5);
+	CHECK_EQUAL(1, writer.counts().failed);
+	CHECK_EQUAL(10.75, writer.nextDue().value_or(0));
+
+	writer.tick(10.75);
+	CHECK_EQUAL(2, writer.counts().sent);
+	CHECK_EQUAL(11.75, writer.nextDue().value_or(0));
 }
 
 // Push 2 doc: "All other header formats or data message sizes are reserved". The device's sink refuses any transfer

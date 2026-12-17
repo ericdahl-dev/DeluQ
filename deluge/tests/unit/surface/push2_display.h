@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -50,6 +51,9 @@ public:
 	/// Called often (every few ms), at this time in seconds: sends the last frame again if none has gone for
 	/// repeatSeconds (kKeepAliveSeconds by default), or kRetrySeconds after a failed one, since the Push 2 turns its display black when no frame arrives within 2 seconds.
 	void tick(double now) override;
+
+	/// When tick() next sends something, in seconds: none before the first frame.
+	std::optional<double> nextDue() const;
 
 	static constexpr double kKeepAliveSeconds = 1.0;
 	/// After a frame failed part way, how soon the last frame is tried again (or the repeat interval, if shorter).
