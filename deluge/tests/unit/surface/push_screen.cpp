@@ -1,6 +1,7 @@
 #include "push_screen.h"
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace surface {
 namespace {
@@ -17,7 +18,8 @@ Clock::time_point atSeconds(double seconds) {
 } // namespace
 
 PushScreen::PushScreen(DisplaySink& sink, double repeatSeconds)
-    : writer_(sink, repeatSeconds), thread_([this] { run(); }) {
+    : writer_(sink, repeatSeconds), waitingPicture_(size_t(kDisplayWidth) * kDisplayHeight),
+      thread_([this] { run(); }) {
 }
 
 PushScreen::~PushScreen() {
@@ -30,11 +32,26 @@ void PushScreen::show(OledImage oledImage) {
 		if (stopping_) {
 			return;
 		}
-		std::ranges::copy(oledImage, waiting_.begin());
-		if (imageWaiting_) {
+		std::ranges::copy(oledImage, waitingImage_.begin());
+		if (waiting_ != Waiting::none) {
 			replaced_++;
 		}
-		imageWaiting_ = true;
+		waiting_ = Waiting::image;
+	}
+	wake_.notify_one();
+}
+
+void PushScreen::show(Picture picture) {
+	{
+		std::lock_guard lock(mutex_);
+		if (stopping_) {
+			return;
+		}
+		std::ranges::copy(picture, waitingPicture_.begin());
+		if (waiting_ != Waiting::none) {
+			replaced_++;
+		}
+		waiting_ = Waiting::picture;
 	}
 	wake_.notify_one();
 }
@@ -59,9 +76,10 @@ PushScreen::Counts PushScreen::stop() {
 
 void PushScreen::run() {
 	std::array<uint8_t, 768> image;
+	std::vector<uint16_t> picture(waitingPicture_.size());
 	std::unique_lock lock(mutex_);
 	while (true) {
-		auto const woken = [this] { return stopping_ || imageWaiting_; };
+		auto const woken = [this] { return stopping_ || waiting_ != Waiting::none; };
 		if (auto const due = writer_.nextDue()) {
 			wake_.wait_until(lock, atSeconds(*due), woken);
 		}
@@ -71,14 +89,19 @@ void PushScreen::run() {
 		if (stopping_) {
 			return;
 		}
-		bool const showing = imageWaiting_;
-		if (showing) {
-			image = waiting_;
-			imageWaiting_ = false;
+		Waiting const showing = std::exchange(waiting_, Waiting::none);
+		if (showing == Waiting::image) {
+			image = waitingImage_;
+		}
+		else if (showing == Waiting::picture) {
+			picture.swap(waitingPicture_); // the slot gets the last one's buffer: no allocation
 		}
 		lock.unlock();
-		if (showing) {
+		if (showing == Waiting::image) {
 			writer_.show(image, nowSeconds());
+		}
+		else if (showing == Waiting::picture) {
+			writer_.show(Picture(picture.data(), picture.size()), nowSeconds());
 		}
 		else {
 			writer_.tick(nowSeconds());

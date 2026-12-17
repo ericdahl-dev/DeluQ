@@ -3,9 +3,12 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "engine_status.h"
+#include "gui/views/session_view.h"
+#include <vector>
 #include "headless_song.h"
 #include "host_main.h"
 #include "instruments.h"
+#include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include <cstdlib>
@@ -230,4 +233,98 @@ TEST(EngineStatus, CountsMoreOutputsThanItLists) {
 	engine_status::collect(status);
 	CHECK_EQUAL(73, status.trackCount);
 	CHECK(status.tracks[engine_status::kMaxTracks - 1].kind != engine_status::Kind::none);
+}
+
+// The Session grid's columns, as SessionView::gridTrackFromIndex() has them: outputs with an active clip, the song's
+// last first; an output with no clip isn't in the grid. And which of the tracks is the current clip's.
+TEST(EngineStatus, ListsTheSessionGridsColumnsAndTheCurrentTrack) {
+	SongAside aside;
+	Instruments world; // a synth, a kit and an audio output, each with its clip
+	MIDIInstrument* const midi = create<MIDIInstrument>();
+	currentSong->addOutput(midi); // no clip
+	currentSong->songGridScrollX = 1;
+	currentSong->setCurrentClip(world.kit_clip);
+	engine_status::Status status{};
+	engine_status::collect(status);
+	currentSong->setCurrentClip(nullptr);
+	currentSong->songGridScrollX = 0;
+	CHECK_EQUAL(4, status.trackCount);
+	CHECK_EQUAL(3, status.gridCount);
+	CHECK_EQUAL(1, status.gridScroll);
+	// SessionView::gridTrackFromIndex(): column 0 is the song's last output with an active clip, and so on back.
+	int index = 0;
+	std::vector<int> withClips; // the tracks' indexes, in the song's order
+	for (Output const* output = currentSong->firstOutput; output != nullptr; output = output->next, index++) {
+		if (output->getActiveClip() != nullptr) {
+			withClips.push_back(index);
+		}
+	}
+	CHECK_EQUAL(3, withClips.size());
+	for (int g = 0; g < 3; g++) {
+		CHECK_EQUAL(withClips[2 - g], status.grid[g]);
+	}
+	CHECK(status.currentTrack >= 0);
+	CHECK(status.tracks[status.currentTrack].kind == engine_status::Kind::kit);
+}
+
+// Session: a clip's status pad off is "off", not muted; a soloed clip is soloed, and the song has one.
+TEST(EngineStatus, InSessionAClipOffIsOffAndASoloedClipSoloed) {
+	SongAside aside;
+	Instruments world;
+	world.synth->colour = 150;
+	world.synth_clip->activeIfNoSolo = false;
+	world.kit_clip->soloingInSessionMode = true;
+	currentSong->anyClipsSoloing = true;
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK_FALSE(status.arranger);
+	CHECK_TRUE(status.anySolo);
+	int checked = 0;
+	for (int i = 0; i < status.trackCount; i++) {
+		engine_status::Track const& track = status.tracks[i];
+		CHECK_FALSE(track.muted);
+		if (track.kind == engine_status::Kind::synth) {
+			CHECK_EQUAL(150, track.hue);
+			CHECK_TRUE(track.off);
+			CHECK_FALSE(track.soloed);
+			checked++;
+		}
+		else if (track.kind == engine_status::Kind::kit) {
+			CHECK_FALSE(track.off);
+			CHECK_TRUE(track.soloed);
+			checked++;
+		}
+	}
+	CHECK_EQUAL(2, checked);
+}
+
+// Arranger: the outputs' own mute and solo; the clips' are Session's and don't count.
+TEST(EngineStatus, InArrangerTheOutputsMuteAndSoloCount) {
+	SongAside aside;
+	Instruments world;
+	world.synth_clip->activeIfNoSolo = false; // Session's, not shown here
+	world.synth->mutedInArrangementMode = true;
+	world.kit->soloingInArrangementMode = true;
+	currentSong->anyOutputsSoloingInArrangement = true;
+	PlaybackMode* const mode = currentPlaybackMode;
+	currentPlaybackMode = &arrangement;
+	engine_status::Status status{};
+	engine_status::collect(status);
+	currentPlaybackMode = mode;
+	CHECK_TRUE(status.arranger);
+	CHECK_TRUE(status.anySolo);
+	for (int i = 0; i < status.trackCount; i++) {
+		engine_status::Track const& track = status.tracks[i];
+		CHECK_FALSE(track.off);
+		CHECK_EQUAL(track.kind == engine_status::Kind::synth, track.muted);
+		CHECK_EQUAL(track.kind == engine_status::Kind::kit, track.soloed);
+	}
+}
+
+// With the view on the screen and nothing over it, no menu.
+TEST(EngineStatus, NoMenuOverTheView) {
+	bootOnce();
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK_FALSE(status.menu);
 }

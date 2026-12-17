@@ -72,6 +72,12 @@ public:
 	/// A whole sysex message from the Push 2, F0 to F7.
 	Output fromPushSysex(std::span<const uint8_t> message);
 
+	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
+	/// button off.
+	bool mixShown() const { return mixShown_; }
+	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
+	int windowLeft() const { return windowLeft_; }
+
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
@@ -91,6 +97,7 @@ private:
 
 	static constexpr int kPushPads = 64;
 	bool shiftHeld_ = false; ///< Whether the Push 2's Shift button is down
+	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each

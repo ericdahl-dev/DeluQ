@@ -61,7 +61,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 ## 3. Font
 
 One font: the host's own 5x7 capitals in a 6-pixel cell, `kFont` and `drawText()` in
-`deluge/tests/unit/surface/hdmi_mirror.cpp`. **No new font is needed.**
+`deluge/tests/unit/surface/font5x7.cpp` (it was in `hdmi_mirror.cpp`). **No new font is needed.**
 
 | Size | Height on the Push | Used for |
 |---|---|---|
@@ -134,7 +134,7 @@ as the meters; under -60 it is `-INF`. The boxes have fixed places, so nothing m
 ## 7. Text that doesn't fit
 
 - **Track name**: 9 characters. Longer: cut, but a number at the end stays (`FIELD REC 128` is `FIELD 128`), the dashboard's
-  `shortened()`. Spaces at the cut go. Never made smaller, never scrolled. Two names cut alike still have their numbers.
+  `readout::fitName()`. Spaces at the cut go. Never made smaller, never scrolled. Two names cut alike still have their numbers.
 - **Song name**: the first 28 characters. Never saved: `UNSAVED SONG`.
 - **Popup**: the first 52 characters.
 

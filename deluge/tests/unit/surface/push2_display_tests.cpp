@@ -4,6 +4,7 @@
 // Interface Protocol, and spike 01's push2_display_test.py, which drew color bars on the Push 2 from the UNO Q.
 #include "CppUTest/TestHarness.h"
 #include "display_pin.h"
+#include "hdmi_mirror.h"
 #include "push2_display.h"
 #include <algorithm>
 #include <vector>
@@ -104,6 +105,27 @@ TEST(SurfaceDisplayWriter, TheBytesSentForAnImageAreTheDocumentedOnes) {
 TEST(SurfaceDisplayWire, AFrameDrawnOnAgainHoldsOnlyTheNewImage) {
 	surface::DisplayFrame frame;
 	frame.draw(display_pin::noise());
+	frame.draw(display_pin::filled(0x00));
+	CHECK(std::ranges::equal(surface::displayFrame(display_pin::filled(0x00)), frame.bytes()));
+}
+
+// A whole picture (the Mix page's, RGB565 with red on top) goes on the wire in the display's own order, red at the
+// bottom (hdmi::framePixels() reads it back); an OLED image drawn after it holds that image alone.
+TEST(SurfaceDisplayWire, APictureGoesOnTheWireWithRedAtTheBottom) {
+	std::vector<uint16_t> picture(size_t(surface::kDisplayWidth) * surface::kDisplayHeight);
+	picture[0] = 0xF800;          // red
+	picture[1] = 0x001F;          // blue
+	picture[2] = 0x07E0;          // green
+	picture.back() = 0xFACA;      // the page's RED
+	surface::DisplayFrame frame;
+	frame.draw(std::span<uint16_t const, 960 * 160>(picture.data(), picture.size()));
+	auto const pixels = surface::hdmi::framePixels(frame.bytes());
+	CHECK_EQUAL(0x001F, pixels[0]);
+	CHECK_EQUAL(0xF800, pixels[1]);
+	CHECK_EQUAL(0x07E0, pixels[2]);
+	CHECK_EQUAL(0x0000, pixels[3]);
+	CHECK_EQUAL(0x52DF, pixels.back()); // 0xFACA: red 31, green 22, blue 10
+	CHECK_EQUAL(0xE7, frame.bytes()[1920]); // a line's filler stays black, masked
 	frame.draw(display_pin::filled(0x00));
 	CHECK(std::ranges::equal(surface::displayFrame(display_pin::filled(0x00)), frame.bytes()));
 }

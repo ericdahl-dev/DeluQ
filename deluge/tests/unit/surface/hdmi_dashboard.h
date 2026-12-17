@@ -6,6 +6,7 @@
 #pragma once
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
+#include "readout.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -57,9 +58,8 @@ public:
 	Faults update(Readings const& engine, double now);
 
 private:
-	std::optional<uint64_t> underruns_;
-	std::optional<double> rose_; ///< When the count last did
-	std::optional<double> over_; ///< When the output last was
+	readout::UnderrunWatch underruns_{kUnderrunHoldSeconds, kUnderrunHoldSeconds};
+	readout::ClipWatch clip_{kClipHoldSeconds};
 };
 
 /// Which frame the mirror shows: the engine's latest, and none while there is no engine, so that a dead one's last
@@ -100,12 +100,8 @@ struct Heading {
 };
 Heading headingFor(DashboardReadings const& readings);
 
-/// The mix level that plays at full scale (0 dBFS) on its own with the song's volume at its default and its compressor
-/// at rest: where the meters' 0 dB is. Measured through the engine's own render and output stage by HeadlessTests
-/// (MixFullScaleIsWhereTheCodecClips), 25 dB below the mix's own 2^31. It adds up: the song's volume halves the mix,
-/// the master compressor's make-up gain (its base gain and the post-FX volume) takes it to 0.146 of what it was, and
-/// 2^24 after that is full scale (audio_engine.cpp: halved, then up AUDIO_OUTPUT_GAIN_DOUBLINGS, 8).
-constexpr int32_t kMixFullScale = 114800000;
+/// A track meter's 0 dB (readout.h).
+constexpr int32_t kMixFullScale = readout::kMixFullScale;
 constexpr double kMeterBottomDb = -48; ///< An empty meter
 constexpr double kMeterTopDb = 6;      ///< A full one: over 0 dB it is kAlertColor
 /// How far up a meter this many pixels high this sample magnitude reaches: in dB, evenly, from bottom to top.
