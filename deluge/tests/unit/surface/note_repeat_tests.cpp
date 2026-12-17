@@ -37,6 +37,8 @@ struct TestFirmware : note_repeat::Port {
 		played.push_back({moment.tick, pad.x, pad.y, velocity});
 		return true;
 	}
+	int notesEnded = 0;
+	void endNotes() override { notesEnded++; }
 };
 } // namespace
 
@@ -277,12 +279,20 @@ TEST(NoteRepeat, LeavingNoteViewEndsTheRepeatsButNotTheReleases) {
 	firmware.moment.noteView = false;
 	runTo(60);
 	CHECK_FALSE(repeater.inNoteView());
+	CHECK_EQUAL(1, firmware.notesEnded);
 	firmware.moment.noteView = true; // Back, with the pad still held: it needs a new press
 	runTo(100);
 	CHECK((Ticks{0, 24} == presses(0, 0)));
 	repeater.release({0, 0});
 	runTo(101);
 	CHECK(firmware.down.empty());
+}
+
+TEST(NoteRepeat, LeavingNoteViewWithNothingHeldEndsNoNotes) {
+	runTo(1);
+	firmware.moment.noteView = false;
+	runTo(2);
+	CHECK_EQUAL(0, firmware.notesEnded);
 }
 
 // Shift held, say: a pad pressed now is a shortcut.

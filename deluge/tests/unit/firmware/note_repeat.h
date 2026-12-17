@@ -38,6 +38,8 @@ public:
 	/// Presses the pad at this velocity (1-127), or releases it (0). False if the firmware can't take it now (the card
 	/// routine is running): it did nothing, and is asked again.
 	virtual bool play(Pad pad, int velocity) = 0;
+	/// Note view was left with pads held: ends their notes, which no release reaches from another view.
+	virtual void endNotes() = 0;
 };
 
 class Repeater {
@@ -118,6 +120,7 @@ private:
 	bool wasPlaying_ = false;
 	int64_t lastTick_ = 0;
 	int64_t origin_ = 0;  ///< The tick the grid starts from while the song is stopped
+	bool wasNoteView_ = false;
 	int pressWaited_ = 0; ///< Runs the press at the ring's front has waited for the front panel's release of its pad
 };
 

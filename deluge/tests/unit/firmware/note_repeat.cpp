@@ -79,10 +79,14 @@ void Repeater::run(Port& port) {
 		taken_.store(taken + 1, std::memory_order_release);
 	}
 	if (!moment.noteView) {
+		if (wasNoteView_ && heldCount_ > 0) {
+			port.endNotes();
+		}
 		for (size_t i = 0; i < heldCount_; i++) {
 			held_[i].repeating = false;
 		}
 	}
+	wasNoteView_ = moment.noteView;
 	repeat(port, moment);
 	inNoteView_.store(moment.noteView, std::memory_order_release);
 }

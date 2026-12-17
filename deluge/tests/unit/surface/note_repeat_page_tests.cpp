@@ -28,6 +28,7 @@ struct Firmware : note_repeat::Port {
 		played.push_back({pad, velocity});
 		return true;
 	}
+	void endNotes() override {}
 };
 using Played = std::vector<std::pair<Pad, int>>;
 } // namespace
