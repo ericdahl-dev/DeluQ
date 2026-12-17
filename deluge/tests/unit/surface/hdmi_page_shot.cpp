@@ -2,7 +2,7 @@
 // looking at the layout with no board, no X and no engine.
 //   HdmiPageShot <out.ppm> [tracks, default 8] [playing | long | alerts | off, default playing] [width height]
 #include "hdmi_dashboard.h"
-#include "surface_core.h"
+#include "push2_frame.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

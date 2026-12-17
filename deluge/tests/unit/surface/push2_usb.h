@@ -5,7 +5,7 @@
 // What it does to the device, and nothing more (spike 01's rules): finds 2982:1967, opens it, claims interface 0 (the
 // display's), sends bulk transfers on endpoint 0x01, and at the end releases the interface and closes the device. No
 // control transfers, no configuration change, no kernel driver detached: interface 0 has none (the Push 2's MIDI is
-// its other interfaces, which the ALSA driver keeps). What it sends is only what DisplayWriter gives it: whole frames,
+// its other interfaces, which the ALSA driver keeps). What it sends is only what the Push screen gives it: whole frames,
 // each the documented header then 16 KB chunks.
 #pragma once
 #include "push2_display.h"

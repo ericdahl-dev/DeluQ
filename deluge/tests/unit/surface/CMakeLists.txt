@@ -1,8 +1,8 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
-  display_out_tests.cpp display_thread_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
-  ../firmware/front_panel.cpp push2_display.cpp hdmi_mirror.cpp display_out.cpp display_thread.cpp hdmi_shared.cpp
-  hdmi_dashboard.cpp)
+  push_screen_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp surface_core.cpp midi_in.cpp
+  surface_mapping.cpp ../firmware/front_panel.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp
+  hdmi_shared.cpp hdmi_dashboard.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
@@ -15,9 +15,9 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # The surface adapter: the core and the front panel over the PIC's plug in the serial ports module
 # (../firmware/serial_ports.h) and the encoders' pins (host_encoder_pins.h), for the executables that run the firmware,
 # which link both (the common host library).
-add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp push2_display.cpp
-  display_out.cpp display_thread.cpp hdmi_mirror.cpp hdmi_shared.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp)
-target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # display_thread.cpp
+add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp push2_frame.cpp push2_display.cpp
+  push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp)
+target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # push_screen.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The surface adapter on the device: the link on a thread of its own, driving the Push 2's display through libusb
@@ -31,8 +31,7 @@ target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} a
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The kiosk's page with made-up readings, drawn by the kiosk's own code into an image file (PPM): for looking at it with
 # no X and no board.
-add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_dashboard.cpp hdmi_mirror.cpp push2_display.cpp
-  surface_core.cpp surface_mapping.cpp)
+add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_dashboard.cpp hdmi_mirror.cpp push2_frame.cpp)
 target_include_directories(HdmiPageShot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(HdmiPageShot PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The HDMI kiosk (hdmi_kiosk.cpp): its own executable, a fullscreen X11 window showing the frames the HDMI mirror
