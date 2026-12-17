@@ -1,6 +1,6 @@
 #!/bin/sh
 # The suites on a PC: configure deluge/tests for this x86-64 Linux host as CI builds it (no options: 32-bit, -m32), with
-# the audio engine and the main loop on, build the five suites' executables, run those a PC with no sound card can run,
+# the audio engine and the main loop on, build the six suites' executables, run those a PC with no sound card can run,
 # and write a short markdown summary (one line per suite: PASS/FAIL and CppUTest's count line) for a job summary or a
 # pull request. The board suites (suites-run.sh) are still the test of the port; this is the build check CI can do.
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
@@ -11,6 +11,8 @@
 #                  TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the UNO Q's
 #                  core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the container with
 #                  --cap-add SYS_NICE --ulimit rtprio=95.
+#   SectionReorder deluge/tests/section_reorder (ninja target section_reorder_tests): every section move's undo/redo
+#                  round trip, 266,112 scenarios at 64 sections. Not CppUTest: its "Passed N ..." line is its count line.
 # Runs inside deluge-host (cross/Dockerfile.host: gcc-multilib, 32-bit ALSA, dosfstools, mtools). On the devvm:
 #   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u \$(id -u):\$(id -g) \
 #     -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
@@ -26,7 +28,8 @@ cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
-TARGETS="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests"
+SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests SectionReorder"
+TARGETS=$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/')
 failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
@@ -82,11 +85,12 @@ exe() {
 	case $1 in
 	SurfaceTests) echo "$BUILD/unit/surface/$1" ;; ParameterTests) echo "$BUILD/unit/parameters/$1" ;;
 	InstrumentTests) echo "$BUILD/unit/instruments/$1" ;; RenderSpike) echo "$BUILD/unit/render_spike/$1" ;;
-	HeadlessTests) echo "$BUILD/unit/headless/$1" ;;
+	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; SectionReorder) echo "$BUILD/section_reorder/section_reorder_tests" ;;
 	esac
 }
 
-# run <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, CppUTest's count line, and the note.
+# run <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or
+# SectionReorder's "Passed N ..."), and the note.
 run() {
 	t=$1; note=$2; shift 3
 	v=""; while [ "$1" != -- ]; do v="$v $1"; shift; done; shift
@@ -94,7 +98,7 @@ run() {
 	if [ ! -x "$(exe $t)" ]; then say "- $t: FAIL (not built)"; failed=1; return; fi
 	s=$(date +%s)
 	env HOME=/tmp $v timeout -s KILL 600 "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
-	counts=$(grep -E '^(OK|Errors) \(' "$out" | tail -1)
+	counts=$(grep -E '^(OK|Errors) \(|^Passed [0-9]+ ' "$out" | tail -1)
 	# A run of no tests (all filtered out, say) is no pass.
 	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -q '^OK (0 tests'; then verdict=PASS
 	else verdict="FAIL (exit $rc)"; failed=1; fi
@@ -103,7 +107,7 @@ run() {
 }
 
 if [ "${RUN:-1}" = 0 ]; then
-	for t in $TARGETS; do
+	for t in $SUITES; do
 		if [ -x "$(exe $t)" ]; then say "- $t: BUILT, not run"; else say "- $t: FAIL (not built)"; failed=1; fi
 	done
 	say ""
@@ -127,6 +131,7 @@ if mkfs.fat -C -F 32 -n DELUGE "$BUILD/card.img" 65536 > /dev/null && mcopy -s -
 	run HeadlessTests "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt" \
 		-- HEADLESS_CARD="$BUILD/card.img" -- -xn OnThePublishersCoreAfterAHoldOff
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
+run SectionReorder "" -- --
 say ""
 say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log, suite-<name>.txt)."
 exit $failed

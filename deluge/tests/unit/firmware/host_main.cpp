@@ -81,6 +81,21 @@ void timedAudioRoutineTask() {
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 }
+// The scheduler's idle hook (TaskManager::idleHook, engine patch 0006): with nothing due, the firmware's thread sleeps
+// until the next task is due, for at most kLongestIdle, instead of running the audio routine again at once. On the
+// Deluge that rerun is free: the CPU has nothing else to do. Here it kept one of the UNO Q's cores busy all the time,
+// and the audio is played by the ALSA player's thread anyway (host_audio_alsa.cpp), from the ring the routine renders
+// ahead into. The cap keeps the loop polling what no due time covers (conditional tasks, such as the card being ready)
+// and bounds what a late wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
+constexpr double kLongestIdle = 0.000180;
+void idleUntilNextTaskIsDue(double secondsUntilDue) {
+	double const wait = std::min(secondsUntilDue, kLongestIdle);
+	if (wait <= 0) {
+		return;
+	}
+	timespec const sleep{.tv_sec = 0, .tv_nsec = long(wait * 1e9)};
+	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
+}
 } // namespace
 
 void boot() {
@@ -172,7 +187,8 @@ void boot() {
 // the scheduler's own end time for testing (TaskManager::start(duration)), and registers the tasks only the first time.
 // A stop asked for meanwhile (host_stop.h: SIGTERM, SIGINT, SIGHUP) ends it early; it returns how long it ran.
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
-// registerTasks() gives it; it takes the same slot back, the first free one.
+// registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
+// (idleUntilNextTaskIsDue()).
 double run(double seconds) {
 	static bool registered = false;
 	if (!registered) {
@@ -180,6 +196,7 @@ double run(double seconds) {
 		removeTask(AudioEngine::routine_task_id);
 		AudioEngine::routine_task_id = addRepeatingTask(&timedAudioRoutineTask, 0, 8 / 44100., 64 / 44100.,
 		                                                128 / 44100., "audio  routine", RESOURCE_NONE);
+		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		registered = true;
 	}
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its

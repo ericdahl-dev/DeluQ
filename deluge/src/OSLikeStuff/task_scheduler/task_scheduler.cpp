@@ -276,6 +276,16 @@ void TaskManager::runTask(TaskID id) {
 			}
 			else {
 				current_task->lastFinishTime = timeNow;
+				// DeluQ patch 0006 begin: with an idle hook, a run that found nothing to do waits out its back-off
+				// (upstream runs it again at once, polling, e.g. the audio routine before the DMA has moved on), and
+				// its ideal and latest call times move past that, so it doesn't look overdue and hold the others off
+				if (idleHook != nullptr) {
+					Time const earliest = timeNow + current_task->schedule.backOffPeriod;
+					current_task->earliestCallTime = earliest;
+					current_task->idealCallTime = std::max(current_task->idealCallTime, earliest);
+					current_task->latestCallTime = std::max(current_task->latestCallTime, earliest);
+				}
+				// DeluQ patch 0006 end
 			}
 		}
 		lastFinishTime = timeNow;
@@ -383,11 +393,33 @@ void TaskManager::start(Time duration) {
 				// couldn't find anything so here we go
 				printStats();
 			}
+			// DeluQ patch 0006 begin: a host's idle hook waits until the next task is due instead
+			if (idleHook != nullptr) {
+				idleHook(secondsUntilNextTaskIsDue());
+				continue;
+			}
+			// DeluQ patch 0006 end
 			// run the highest pri task (which is audio) since it's always ready and we might as well
 			runHighestPriTask();
 		}
 	}
 }
+// DeluQ patch 0006 begin: how long the idle hook may wait
+/// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
+/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time (1 s ahead without one), and 0 if one
+/// is already due, which includes a task that is due but held off by a higher one.
+double TaskManager::secondsUntilNextTaskIsDue() {
+	Time now = getSecondsFromStart();
+	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;
+	for (int i = 0; i < numActiveTasks; i++) {
+		Task& t = list[sortedList[i].task];
+		if (t.isRunnable() && t.idealCallTime < due) {
+			due = t.idealCallTime;
+		}
+	}
+	return due > now ? double(due - now) : 0.0;
+}
+// DeluQ patch 0006 end
 void TaskManager::startClock() {
 	disableTimer(0);
 	setTimerValue(0, 0);
