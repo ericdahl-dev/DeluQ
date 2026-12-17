@@ -1,0 +1,73 @@
+/* The landing page's own CSS, on top of the tasteskill kit in assets/kit (never edited). The manual pages use
+   style.css instead. Fonts are served from this site: Chivo and Chivo Mono, SIL Open Font License
+   (assets/fonts/OFL-*.txt). */
+
+@font-face {
+  font-family: "Chivo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(assets/fonts/chivo-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "Chivo Mono";
+  font-style: normal;
+  font-weight: 400 500;
+  font-display: swap;
+  src: url(assets/fonts/chivo-mono-latin.woff2) format("woff2");
+}
+
+/* Light screens: white-signal-red, the light palette of the same deal. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --p-bg: #ffffff; --p-surface: #f2f2f2; --p-ink: #0a0a0a; --p-muted: #6b6b6b;
+    --p-accent: #d92b21; --p-accent-ink: #ffffff; --p-action: #d92b21; --p-action-ink: #ffffff;
+    --p-inv-bg: #141414; --p-inv-surface: #1f1f1f; --p-inv-ink: #ffffff; --p-inv-muted: #a3a3a3;
+    --p-inv-accent: #ff5a4f; --p-inv-accent-ink: #141414; --p-inv-action: #ff5a4f; --p-inv-action-ink: #141414;
+  }
+}
+
+.nav__logo .nav__mark { width: 28px; height: 28px; border-radius: 6px; }
+
+/* The Deluge grid with the Push's half outlined (site.js draws it) */
+.grid-demo { padding: var(--s-6); display: flex; flex-direction: column; justify-content: center; gap: var(--s-6); background: var(--surface); }
+.grid-demo__pads { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; position: relative; }
+.grid-demo__pads span { aspect-ratio: 1; border-radius: 3px; background: color-mix(in srgb, var(--ink) 14%, var(--surface)); transition: background-color .12s; }
+.grid-demo__pads span.note { background: color-mix(in srgb, #ff3b30 70%, var(--surface)); }
+.grid-demo__pads span.head { background: color-mix(in srgb, var(--ink) 80%, var(--surface)); }
+.grid-demo__pads span.note.head { background: #ff3b30; }
+.grid-demo__pads::after {
+  content: ""; position: absolute; top: -6px; bottom: -6px; left: -6px; width: calc(50% + 4px);
+  border: 2px solid var(--accent); border-radius: 6px; pointer-events: none;
+  transition: transform .5s cubic-bezier(.4, 0, .2, 1);
+}
+.grid-demo__pads.right::after { transform: translateX(calc(100% - 4px)); }
+.grid-demo__control { display: flex; }
+
+.why__row { margin-top: var(--s-8); }
+
+/* The hardware rows, each with its interface glyph */
+.parts { list-style: none; margin: var(--s-4) 0 0; padding: 0; }
+.parts li { display: flex; gap: var(--s-4); align-items: flex-start; padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.parts img { flex: none; width: 24px; height: 24px; margin-top: 2px; }
+@media (prefers-color-scheme: dark) { .parts img { filter: invert(1); } }
+.parts h3 { font-size: var(--t-body); font-weight: 500; margin: 0 0 var(--s-1); }
+.parts p { margin: 0; }
+.hardware__map { min-height: 420px; display: flex; align-items: center; }
+.hardware__map .dg { width: 100%; }
+
+/* Status */
+.status__group h3 { display: flex; align-items: center; gap: var(--s-3); font-size: var(--t-body); font-weight: 500; margin: 0 0 var(--s-2); }
+.status__group ul { margin: 0; padding-left: 1.1em; }
+.status__group li + li { margin-top: var(--s-1); }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dot--on { background: #3ad15c; }
+.dot--wait { background: #f0b64a; }
+.dot--limit { background: var(--accent); }
+
+/* Coming */
+.render { background: #000; }
+.render img { width: 100%; height: auto; image-rendering: pixelated; }
+.coming { margin: 0; padding-left: 1.1em; columns: 2; column-gap: var(--gutter, 24px); }
+.coming li { break-inside: avoid; margin-bottom: var(--s-2); }
+@media (max-width: 1023px) { .coming { columns: 1; } }

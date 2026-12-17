@@ -152,7 +152,7 @@ def main():
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    for name in ("index.html", "style.css", "site.js"):
+    for name in ("index.html", "home.css", "style.css", "site.js"):
         shutil.copy2(SITE / name, out / name)
     shutil.copytree(SITE / "assets", out / "assets")
     (out / ".nojekyll").write_text("")
