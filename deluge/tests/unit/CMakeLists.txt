@@ -48,6 +48,7 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/util/lookuptables.cpp
         ../../src/deluge/util/waves.cpp
         ../../src/deluge/modulation/lfo.cpp
+        ../../src/deluge/modulation/params/param_value.cpp
         # For value scaling
         ../../src/deluge/gui/menu_item/value_scaling.cpp
         # For scale tests
@@ -82,7 +83,7 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/model/midi/message.cpp
         ../../src/deluge/io/midi/midi_queue.cpp
         # For integer formatting tests
-        ../../src/deluge/util/cfunctions.c
+        ../../src/deluge/util/format_integer.c
         # For FFT magnitude tests
         ../../src/deluge/util/fast_pythag.cpp
         # For note parameter lock tests
@@ -93,6 +94,9 @@ file(GLOB_RECURSE deluge_SOURCES
         ../../src/deluge/dsp/mic_velocity/echo_canceller.cpp
         ../../src/deluge/dsp/mic_velocity/velocity_map.cpp
         ../../src/deluge/dsp/mic_velocity/delay_finder.cpp
+        # For odd time signatures
+        ../../src/deluge/model/time_signature.cpp
+        ../../src/deluge/gui/views/bar_page_layout.cpp
 )
 
 add_executable(UnitTests
@@ -105,6 +109,7 @@ add_executable(UnitTests
         scale_tests.cpp
         accidentals_tests.cpp
         value_scaling_tests.cpp
+        parameter_value_tests.cpp
         clip_iterator_tests.cpp
         function_tests.cpp
         int_to_string_tests.cpp
@@ -114,6 +119,7 @@ add_executable(UnitTests
         chord_tests.cpp
         time_tests.cpp
         clock_output_scheduler_tests.cpp
+        section_sequence_tests.cpp
         name_compare_tests.cpp
         default_name_tests.cpp
         encoder_acceleration_tests.cpp
@@ -133,6 +139,9 @@ add_executable(UnitTests
         mic_velocity_map_tests.cpp
         mic_velocity_delay_tests.cpp
         sample_folder_index_tests.cpp
+        time_signature_tests.cpp
+        bar_page_layout_tests.cpp
+        unipolar_cable_tests.cpp
 )
 add_test(NAME UnitTests
         COMMAND UnitTests)

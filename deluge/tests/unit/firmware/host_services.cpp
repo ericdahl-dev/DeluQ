@@ -1,6 +1,8 @@
 // What every host profile gives the firmware of its own (the common host library): the C entry to the parameter tests'
 // allocator, the firmware's printf's output, what start-up sets before anything runs, and the failure a stand-in for
-// unbuilt firmware reports (unbuilt.h). The display the tests read is test_display.cpp's.
+// unbuilt firmware reports (unbuilt.h), and whether a USB host has started a multitrack session (firmware_host.h). The
+// display the tests read is test_display.cpp's.
+#include "firmware_host.h"
 #include "host_failure.h"
 #include "memory/general_memory_allocator.h"
 #include "model/settings/runtime_feature_settings.h"
@@ -49,4 +51,9 @@ void firmware_host::startAsTheFirmwareDoes() {
 // The firmware's printf (lib/printf.c) writes each character through putchar_; the host's is its standard output.
 extern "C" void putchar_(char c) {
 	std::putchar(c);
+}
+// No USB host is connected, so none has started a multitrack session, unless a test says so.
+bool& firmware_host::usbMultitrackSession() {
+	static bool multitrack = false;
+	return multitrack;
 }

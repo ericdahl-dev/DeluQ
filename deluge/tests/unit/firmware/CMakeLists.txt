@@ -109,12 +109,22 @@ add_library(HostCommon OBJECT
   ${firmware_version}/version.cpp
   ../parameters/mocks/memory.cpp)
 target_include_directories(HostCommon PUBLIC ${firmware_INCLUDES})
-# What the tests share in this directory: their leak checks, the display they read, the codec.
+# What the tests share in this directory: their leak checks, what they set and read of the firmware, the codec.
 target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(HostCommon PUBLIC IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
 target_compile_options(HostCommon PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(HostCommon PUBLIC CppUTestExt argon etl::etl)
 set_target_properties(HostCommon PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+
+# Builds the firmware with PARAMETER_RESOLVED_VERIFY, which checks every resolved render read against the parameter's
+# layers. The parameter tests then fail if any read mismatched. On every library which compiles the firmware's headers,
+# so they agree on them.
+option(PARAMETER_TESTS_RESOLVED_VERIFY "Check every resolved render read in the tests built on the firmware" OFF)
+if (PARAMETER_TESTS_RESOLVED_VERIFY)
+  foreach (library HostedFirmware FirmwareAudioEngine FirmwareMainLoop HostCommon)
+    target_compile_definitions(${library} PUBLIC PARAMETER_RESOLVED_VERIFY)
+  endforeach ()
+endif ()
 
 # deluge_host_profile(<name> <host sources>... [FIRMWARE <firmware object libraries>...] [LIBS <libraries>...]): a host
 # profile, which a test executable links (target_link_libraries(<test> PRIVATE <name>)) to get, as objects, the

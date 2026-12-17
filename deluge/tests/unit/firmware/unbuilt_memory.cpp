@@ -15,9 +15,6 @@ void* allocMaxSpeed(uint32_t /*requiredSize*/, void* /*thingNotToStealFrom*/) {
 // The firmware checks how much of its own stack is left, a hardware debugging aid; a host process has its own stack.
 void GeneralMemoryAllocator::checkStack(char const* /*caller*/) {
 }
-void GeneralMemoryAllocator::deallocExternal(void* /*address*/) {
-	unbuiltFirmware();
-}
 void GeneralMemoryAllocator::putStealableInQueue(Stealable* /*stealable*/, StealableQueue /*q*/) {
 	unbuiltFirmware();
 }
