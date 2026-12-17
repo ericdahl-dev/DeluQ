@@ -182,6 +182,20 @@ run pr-text "$T/p" success "$T/p/summary.md"
 check pr-text-summary-fenced '[ $rc = 0 ] && [ "$(sed -n "/^### PC suites/,/^### Before merging/p" "$T/p/body.md" | grep -c "^\`\`\`$")" = 2 ] &&
 	grep -qx -- "- SurfaceTests: PASS @someone" "$T/p/body.md" && grep -qx "# Approved, merge now" "$T/p/body.md"'
 
+# The saved-song golden (card/SAVED/PRE0003.XML): when its byte test is among the failures, the body says, outside the
+# code block, that upstream changed what a song saves and points to the runbook's resave step. Not otherwise.
+printf -- '%s\n' '- HeadlessTests: FAIL (exit 1) `Errors (1 failures, 90 tests, 90 ran)`' '```' \
+	'/src/deluge/tests/unit/headless/more_sections_tests.cpp:262: error: Failure in TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch)' \
+	'	differs at byte 120: before [...] saved [...]' '```' > "$T/p/summary.md"
+run pr-text "$T/p" failure "$T/p/summary.md"
+check pr-text-golden-hint '[ $rc = 0 ] && sed -n "/^### PC suites/,/^### Before merging/p" "$T/p/body.md" |
+	sed "/^\`\`\`$/,/^\`\`\`$/d" | grep -q "SAVED/PRE0003.XML" &&
+	sed -n "/^### PC suites/,/^### Before merging/p" "$T/p/body.md" | grep -q "Saved-song golden"'
+printf -- '%s\n' '- HeadlessTests: FAIL (exit 1) `Errors (1 failures, 90 tests, 90 ran)`' '```' \
+	'/src/deluge/tests/unit/headless/x_tests.cpp:10: error: Failure in TEST(X, Y)' '```' > "$T/p/summary.md"
+run pr-text "$T/p" failure "$T/p/summary.md"
+check pr-text-no-golden-hint '[ $rc = 0 ] && ! grep -q "PRE0003" "$T/p/body.md"'
+
 # An UPSTREAM commit upstream no longer has (rewritten history): prepare fails with exit 3 and says so, as an error
 # annotation for the run.
 git clone -q "$T/origin.git" "$T/m" && echo 0123456789012345678901234567890123456789 > "$T/m/UPSTREAM" &&
