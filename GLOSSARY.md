@@ -140,16 +140,28 @@ _Avoid_: frame bus, display pipeline.
 
 **Mirror publisher**
 The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
-pixels, and four times a second the sound card's levels and a heartbeat, into the HDMI mirror's shared memory
-(`/dev/shm/deluq-hdmi-mirror`) under a sequence lock. It never waits for the kiosk (ADR 0007).
+pixels, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
+the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-2`: the layout's version is in the name) under a sequence
+lock. It never waits for the kiosk (ADR 0007).
 _Avoid_: HDMI writer, HDMI driver.
 
 **HDMI kiosk**
-The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes, scaled up, with a
-status line (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A process of its own, started at boot by the kiosk-only
-session (or, after `hdmi-kiosk.sh desktop`, by the desktop session); it never opens the Push 2, the sound card or the
+The fullscreen X11 window on the UNO Q's HDMI output that shows what the mirror publisher publishes: the mirror, scaled
+up, and the dashboard under it, or a status line on a short screen (`HdmiKiosk`, `unit/surface/hdmi_kiosk.cpp`). A
+process of its own, started at boot by the kiosk-only session (or, after `hdmi-kiosk.sh desktop`, by the desktop session); it never opens the Push 2, the sound card or the
 board lock (ADR 0007, ADR 0008).
-_Avoid_: HDMI display, dashboard (that's stage 2), screen.
+_Avoid_: HDMI display, dashboard (that's the part under the mirror), screen.
+
+**Dashboard**
+The part of the HDMI kiosk's page under the mirror (`surface::hdmi::Dashboard`, `unit/surface/hdmi_dashboard.h`): the
+song, the track last worked on, tempo, position, loads, underruns, output level and a meter per track. Read-only.
+_Avoid_: status page, stats screen.
+
+**Engine status**
+The engine's state as another thread reads it without touching the song (`engine_status`,
+`unit/firmware/engine_status.h`): collected ten times a second by a task on the firmware's scheduler, published under a
+sequence lock. A first, small slice of what the snapshot will hold.
+_Avoid_: snapshot (that's the surface API's, below), song info.
 
 **Kiosk-only session**
 The X session the UNO Q boots into after `hdmi-kiosk.sh kiosk-only` (lightdm's `deluq-kiosk` session,

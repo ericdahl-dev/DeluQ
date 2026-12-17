@@ -30,7 +30,8 @@ public:
 	/// before and after the output rendered into it. An empty before: the output rendered nothing (after gives the
 	/// render's length).
 	void rendered(int32_t index, std::span<StereoSample const> before, std::span<StereoSample const> after);
-	/// From any thread: the output's levels, its peak then starting again from silence.
+	/// From any thread: the output's levels, its peak then starting again from silence. One reader at a time, or each
+	/// misses peaks the other took: today the HDMI dashboard's (headless_tests.cpp, HeadlessPlayback).
 	Level take(int32_t index);
 	/// From any thread: how many outputs the last whole render had.
 	int32_t outputs() const { return outputs_.load(std::memory_order_relaxed); }

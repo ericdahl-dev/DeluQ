@@ -22,10 +22,11 @@ private:
 };
 } // namespace
 
-MirrorPublisher::MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels)
-    : shared_(shared), levels_(std::move(levels)) {
+MirrorPublisher::MirrorPublisher(SharedMirror& shared, std::function<EngineLevels()> levels, DashboardSource dashboard)
+    : shared_(shared), levels_(std::move(levels)), dashboardSource_(std::move(dashboard)) {
 	Writing writing(shared_);
 	shared_.magic = SharedMirror::kMagic;
+	shared_.dashboards = 0; // an engine before this one may have published one, and this one might not
 }
 
 void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
@@ -38,7 +39,19 @@ void MirrorPublisher::show(std::span<uint8_t const> frame, double now) {
 	shared_.frames++;
 }
 
+void MirrorPublisher::publishDashboard(double now) {
+	if (!dashboardSource_ || now - dashboardAt_ < kDashboardSeconds) {
+		return;
+	}
+	dashboardAt_ = now;
+	dashboardSource_(dashboard_);
+	Writing writing(shared_);
+	shared_.dashboard = dashboard_;
+	shared_.dashboards++;
+}
+
 void MirrorPublisher::tick(double now) {
+	publishDashboard(now);
 	if (published_ && now - publishedAt_ < kPublishSeconds) {
 		return;
 	}
@@ -65,6 +78,8 @@ bool readMirror(SharedMirror const& shared, MirrorSnapshot& snapshot, Pixels pix
 	read.underruns = shared.underruns;
 	read.outputPeak = shared.outputPeak;
 	read.audioLoad = shared.audioLoad;
+	read.dashboards = shared.dashboards;
+	read.dashboard = shared.dashboard;
 	if (pixels == Pixels::copy && read.frames > 0) {
 		snapshot.pixels.resize(kFrameWidth * kFrameHeight); // part-written if the read fails; never shown then
 		std::memcpy(snapshot.pixels.data(), shared.pixels, sizeof shared.pixels);

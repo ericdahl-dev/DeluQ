@@ -1,12 +1,15 @@
 // The HDMI kiosk: a fullscreen X11 window on the UNO Q's HDMI output (DP-1) showing the Push 2 display frames the
-// engine publishes (hdmi_shm.h), scaled up, with a status line under them: the audio routine's load, the board's CPU,
-// the sound card's underruns and output level, and this window's redraw rate. A process of its own, started by the
-// desktop session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or the board lock, so the
-// suites run as before while it shows "ENGINE NOT RUNNING". Escape or Q quits it, leaving the desktop.
+// engine publishes (hdmi_shm.h), scaled up, with the dashboard under them (hdmi_dashboard.h: the song, tempo, position,
+// loads, underruns, output level and a meter per track), or, on a screen too short for it, a status line. A process of
+// its own, started by the desktop session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or
+// the board lock, so the suites run as before while it shows "ENGINE NOT RUNNING" and no mirror. Escape or Q quits it,
+// leaving the desktop.
 //
-// Thin, checked on the board: what it draws is hdmi_mirror.h's (pure, tested in SurfaceTests). It redraws only what
-// changed, at most HDMI_KIOSK_FPS times a second (default 30): the frame when a new one arrives, the status line when
-// its text changes. HDMI_KIOSK_STRESS=1 sends the whole frame every time instead, to measure a busy display's cost.
+// Thin, checked on the board: what it draws is hdmi_mirror.h's and hdmi_dashboard.h's (pure, tested in SurfaceTests;
+// HdmiPageShot draws the same page into a file). It redraws only what changed, at most HDMI_KIOSK_FPS times a second
+// (default 30): the frame when a new one arrives, the texts and meters that differ. HDMI_KIOSK_STRESS=1 sends the whole
+// frame every time instead, to measure a busy display's cost.
+#include "hdmi_dashboard.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
 #include "hdmi_shm.h"
@@ -40,9 +43,6 @@ std::string readFile(std::string const& path) {
 	text << file.rdbuf();
 	return text.str();
 }
-
-constexpr uint32_t kTextColor = 0xC8C8C8;
-constexpr uint32_t kBorderColor = 0x303030;
 
 // The board's CPU, from /proc/stat, over the time since the last update.
 class CpuMeter {
@@ -125,26 +125,20 @@ int main() {
 	XImage* image = XCreateImage(display, visual, 24, ZPixmap, 0, reinterpret_cast<char*>(pixels), unsigned(width),
 	                             unsigned(height), 32, 0);
 	std::span<uint32_t> canvas(pixels, size_t(width) * height);
-	hdmi::Layout const layout = hdmi::layoutFor(width, height);
+	hdmi::Page const page = hdmi::pageFor(width, height);
+	hdmi::Layout const& layout = page.mirror;
 	auto const put = [&](hdmi::Rect r) {
 		if (r.width <= 0 || r.height <= 0) {
 			return;
 		}
 		XPutImage(display, window, gc, image, r.x, r.y, r.x, r.y, unsigned(r.width), unsigned(r.height));
 	};
-	// A dim border just outside the frame, so the mirror's edges show while the Push 2 display is black.
-	int const borderLeft = std::max(0, layout.frame.x - 2);
-	int const borderRight = std::min(width, layout.frame.x + layout.frame.width + 2);
-	int const borderBottom = std::min(height, layout.frame.y + layout.frame.height + 2);
-	for (int y = std::max(0, layout.frame.y - 2); y < borderBottom; y++) {
-		std::fill_n(&pixels[size_t(y) * width + borderLeft], borderRight - borderLeft, kBorderColor);
+	hdmi::drawBorder(layout, canvas, width);
+	std::vector<uint32_t> scaled; // drawFrame()'s scratch space
+	std::optional<hdmi::Dashboard> dashboard; // under the mirror, or the status line if there's no room for one
+	if (page.dashboard.height > 0) {
+		dashboard.emplace(page.dashboard);
 	}
-	for (int y = layout.frame.y; y < layout.frame.y + layout.frame.height; y++) {
-		std::fill_n(&pixels[size_t(y) * width + layout.frame.x], layout.frame.width, 0u);
-	}
-	// The frame scaled whole, then the part the layout shows copied into the picture (all of it on the board's screen).
-	int const scaledWidth = hdmi::kFrameWidth * layout.scale;
-	std::vector<uint32_t> scaled(size_t(scaledWidth) * hdmi::kFrameHeight * layout.scale);
 
 	char const* fpsSetting = std::getenv("HDMI_KIOSK_FPS");
 	double const maxFps = fpsSetting && std::atof(fpsSetting) > 0 ? std::atof(fpsSetting) : 30;
@@ -153,8 +147,9 @@ int main() {
 	hdmi::MirrorSnapshot snapshot; // the last good read
 	bool haveSnapshot = false;
 	CpuMeter cpu;
-	uint64_t shownFrames = UINT64_MAX;
+	hdmi::MirrorWatch mirrorWatch;
 	std::string shownStatus;
+	hdmi::DashboardReadings dashboardReadings;
 	double fps = 0;
 	int drawsThisSecond = 0;
 	double secondStarted = nowSeconds();
@@ -191,7 +186,8 @@ int main() {
 			lastTriedOpen = now;
 			mirror = hdmi::MappedMirror::open();
 		}
-		// The figures every time; the pixels only for a new frame. A failed read keeps the last good one.
+		// The figures every time; the pixels only for a new frame, and only a running engine's. A failed read keeps the
+		// last good one.
 		bool newFrame = false;
 		if (mirror) {
 			bool read = false;
@@ -199,7 +195,7 @@ int main() {
 				read = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::skip);
 			}
 			haveSnapshot = haveSnapshot || read;
-			if (read && snapshot.frames > 0 && snapshot.frames != shownFrames) {
+			if (read && mirrorWatch.wants(hdmi::engineRunning(snapshot, now), snapshot.frames)) {
 				for (int tries = 0; tries < 4 && !newFrame; tries++) {
 					newFrame = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::copy);
 				}
@@ -216,31 +212,42 @@ int main() {
 		                          .underruns = running ? snapshot.underruns : 0,
 		                          .outputPeak = running ? snapshot.outputPeak : 0,
 		                          .fps = fps};
-		std::string const text = hdmi::statusLine(readings);
 
 		bool drew = false;
 		if (stress) {
 			put(layout.frame);
 			drew = true;
 		}
-		if (newFrame && !snapshot.pixels.empty()) {
-			shownFrames = snapshot.frames;
-			hdmi::scaleFrame(snapshot.pixels, layout.scale, scaled, scaledWidth);
-			for (int row = 0; row < layout.frame.height; row++) {
-				std::copy_n(&scaled[size_t(layout.frameTop + row) * scaledWidth + layout.frameLeft], layout.frame.width,
-				            &pixels[size_t(layout.frame.y + row) * width + layout.frame.x]);
+		if (mirrorWatch.clears(running)) {
+			for (int y = layout.frame.y; y < layout.frame.y + layout.frame.height; y++) {
+				std::fill_n(&pixels[size_t(y) * width + layout.frame.x], layout.frame.width, 0u);
 			}
 			put(layout.frame);
 			drew = true;
 		}
-		if (text != shownStatus) {
+		if (running && newFrame && !snapshot.pixels.empty()) {
+			mirrorWatch.shown(snapshot.frames);
+			hdmi::drawFrame(snapshot.pixels, layout, scaled, canvas, width);
+			put(layout.frame);
+			drew = true;
+		}
+		if (dashboard) {
+			dashboardReadings.engine = readings;
+			dashboardReadings.published = snapshot.dashboards;
+			dashboardReadings.data = snapshot.dashboard;
+			for (hdmi::Rect const& changed : dashboard->draw(dashboardReadings, now, canvas, width)) {
+				put(changed);
+				drew = true;
+			}
+		}
+		else if (std::string const text = hdmi::statusLine(readings); text != shownStatus) {
 			shownStatus = text;
 			hdmi::Rect const band = layout.status;
 			for (int y = band.y; y < band.y + band.height; y++) {
 				std::fill_n(&pixels[size_t(y) * width + band.x], band.width, 0u);
 			}
 			int const textWidth = int(text.size()) * hdmi::kCellWidth * layout.textScale;
-			hdmi::drawText(text, layout.textScale, kTextColor, canvas, width, std::max(0, (width - textWidth) / 2),
+			hdmi::drawText(text, layout.textScale, hdmi::kTextColor, canvas, width, std::max(0, (width - textWidth) / 2),
 			               band.y);
 			put(band);
 			drew = true;
