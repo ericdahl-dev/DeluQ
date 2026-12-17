@@ -1,8 +1,8 @@
 # ThreadTests: the host layer's threads under ThreadSanitizer, so a data race between them stops the run. A project of
 # its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
 # this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
-# sides), the surface adapter's runner (its thread, talking MIDI with the Push 2) and the Push screen (its
-# own thread). Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+# sides), the snapshot's popup text, the surface adapter's runner (its thread, talking MIDI with the Push 2) and the
+# Push screen (its own thread). Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
 cmake_minimum_required(VERSION 3.24)
 project(ThreadTests C CXX)
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -30,6 +30,8 @@ add_executable(ThreadTests
   # The serial ports module, and its tests on two threads (shared with HeadlessTests).
   ${unit}/firmware/serial_ports.cpp
   ${unit}/headless/pic_link_threads_tests.cpp
+  # The snapshot's popup text, and its tests (shared with HeadlessTests).
+  ${unit}/firmware/popup_text.cpp ${unit}/headless/popup_text_tests.cpp
   # The surface adapter: the link, the runner on its thread and the Push screen on its own.
   ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/midi_in.cpp
   ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_frame.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/push_screen.cpp
