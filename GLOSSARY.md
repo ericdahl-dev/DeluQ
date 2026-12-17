@@ -232,6 +232,13 @@ transport, tracks, parameters, notes, levels and the rest), written by the surfa
 complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
 _Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
 
+**Repeater**
+What plays held pads again and again at the note repeat rate (`unit/firmware/note_repeat.h`): the surface tells it what
+is held, and the firmware's thread polls it, pressing the pads through the firmware's own `matrixDriver.padAction()` at
+the velocity each was struck with (`note_repeat_engine.h`). An **adopted** pad is one pressed over the PIC link before
+Repeat went on: the Repeater plays it again, but its release comes over the PIC link.
+_Avoid_: arpeggiator (the Deluge has its own), note echo, stutter (Repeat held in the other views).
+
 **Command path**
 The surface API's write side (Dex p2ds0jle): commands such as set parameter, pad press with velocity, clip launch or
 select track, which the front panel module queues in order with PIC bytes and encoder pin turns, so a command never
