@@ -1,0 +1,58 @@
+#!/bin/sh
+# Checks manual-check.sh: a pull request whose changed files (one a line, on stdin) include user-facing behavior fails
+# unless docs/manual.md changed too, or its body (PR_BODY) has a line "no manual change: <reason>".
+# Needs only sh.
+# Usage: scripts/manual-check-test.sh
+cd "$(dirname "$0")" || exit 1
+CHECK=$PWD/manual-check.sh
+failed=0
+
+# expect <pass|fail> <name> <PR body> <changed files, one a line>
+expect() {
+	want=$1 name=$2 body=$3 files=$4
+	if printf '%s\n' "$files" | PR_BODY=$body sh "$CHECK" > /dev/null 2>&1; then got=pass; else got=fail; fi
+	if [ "$got" = "$want" ]; then
+		echo "ok: $name"
+	else
+		echo "FAIL: $name (wanted $want, got $got)"
+		failed=1
+	fi
+}
+
+expect fail "a surface change without the manual" "" "deluge/tests/unit/surface/surface_core.cpp"
+expect pass "a surface change with the manual" "" "deluge/tests/unit/surface/surface_core.cpp
+docs/manual.md"
+expect pass "only unit tests, CI, ADRs and research" "" "deluge/tests/unit/surface/surface_tests.cpp
+deluge/tests/unit/surface/note_repeat_page_tests.cpp
+deluge/tests/unit/surface/CMakeLists.txt
+.github/workflows/pc-suites.yml
+docs/adr/0009-firmware-thread-priority.md
+docs/research/fm1-engines-as-soft-synths.md
+hdmi-kiosk-board-test.sh
+scripts/pc-suites.sh
+README.md"
+expect pass "no files at all" "" ""
+for f in deluge/tests/unit/firmware/note_repeat.cpp deluge/tests/unit/firmware/note_repeat_engine.h \
+	deluge/tests/unit/firmware/front_panel.cpp deluge/tests/unit/firmware/popup_text.h \
+	deluge/tests/unit/firmware/engine_status.cpp deluge/tests/unit/firmware/output_meters.cpp \
+	hdmi-kiosk.sh hdmi-kiosk-board.sh deluge/patches/series deluge/patches/0007-output-meters.patch \
+	deluge/tests/unit/headless/card/SONGS/HEADLESS.XML; do
+	expect fail "$f without the manual" "" "$f"
+done
+expect pass "other host layer files" "" "deluge/tests/unit/firmware/host_time.cpp
+deluge/tests/unit/headless/note_repeat_tests.cpp
+docs/patches/0001-d_string-refcount-4-bytes-on-64-bit.patch"
+S=deluge/tests/unit/surface/surface_core.cpp
+expect pass "the body says why, on a line of its own" "Fixes a race.
+
+no manual change: internal refactor, nothing a player sees" "$S"
+expect pass "the body says why, with CRLF line ends, as GitHub sends them" "$(printf 'Fixes a race.\r\nNo manual change: refactor only\r\n')" "$S"
+expect fail "the line with no reason" "no manual change:" "$S"
+expect fail "the line with only spaces for a reason" "no manual change:   " "$S"
+expect fail "the template's placeholder left as it is" "no manual change: <reason>" "$S"
+expect fail "the words inside another line, such as the template's checkbox" \
+	"- [ ] docs/manual.md updated, or a line no manual change: why" "$S"
+expect fail "the phrase quoted in prose" "I wrote no manual change: here" "$S"
+
+[ $failed = 0 ] && echo "manual-check-test: all passed" || echo "manual-check-test: FAILED"
+exit $failed
