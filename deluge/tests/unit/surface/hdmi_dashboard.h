@@ -56,11 +56,11 @@ struct Heading {
 Heading headingFor(DashboardReadings const& readings);
 
 /// The mix level that plays at full scale (0 dBFS) on its own with the song's volume at its default and its compressor at
-/// rest: where the meters' 0 dB is. The mix is halved by the song's volume (Song::renderAudio(): 2^26, as
-/// processReverbSendAndVolume() applies it), times 0.603 in the master compressor's make-up gain (e^1.35 of
-/// renderSongFX()'s 167763968), and 2^24 after that is full scale (audio_engine.cpp: halved, then up
-/// AUDIO_OUTPUT_GAIN_DOUBLINGS, 8). HeadlessTests (MixFullScaleIsWhereTheCodecClips) measures it through the engine.
-constexpr int32_t kMixFullScale = 55700000;
+/// rest: where the meters' 0 dB is. Measured through the engine's own render and output stage by HeadlessTests
+/// (MixFullScaleIsWhereTheCodecClips), 25 dB below the mix's own 2^31. It adds up: the song's volume halves the mix, the
+/// master compressor's make-up gain (its base gain and the post-FX volume) takes it to 0.146 of what it was, and 2^24
+/// after that is full scale (audio_engine.cpp: halved, then up AUDIO_OUTPUT_GAIN_DOUBLINGS, 8).
+constexpr int32_t kMixFullScale = 114800000;
 constexpr double kMeterBottomDb = -48; ///< An empty meter
 constexpr double kMeterTopDb = 6;      ///< A full one: over 0 dB it is kAlertColor
 /// How far up a meter this many pixels high this sample magnitude reaches: in dB, evenly, from bottom to top.

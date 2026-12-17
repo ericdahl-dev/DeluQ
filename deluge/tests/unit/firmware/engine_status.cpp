@@ -43,17 +43,17 @@ void describe(Output const& output, Track& track) {
 		// Past the 16 MIDI channels are the MPE zones and the like, and past the CV outputs both at once: the kind alone.
 		int const channel = static_cast<NonAudioInstrument const&>(output).getChannel();
 		if (channel < (track.kind == Kind::midi ? 16 : 2)) {
-			std::snprintf(track.name, sizeof track.name, "%s %d", kindName(track.kind), channel + 1);
+			snprintf(track.name, sizeof track.name, "%s %d", kindName(track.kind), channel + 1);
 		}
 		else {
-			std::snprintf(track.name, sizeof track.name, "%s", kindName(track.kind));
+			snprintf(track.name, sizeof track.name, "%s", kindName(track.kind));
 		}
 	}
 	else if (name[std::strspn(name, "0123456789")] == '\0') { // a number, or nothing
-		std::snprintf(track.name, sizeof track.name, "%s%s%s", kindName(track.kind), name[0] ? " " : "", name);
+		snprintf(track.name, sizeof track.name, "%s%s%s", kindName(track.kind), name[0] ? " " : "", name);
 	}
 	else {
-		std::snprintf(track.name, sizeof track.name, "%s", name);
+		snprintf(track.name, sizeof track.name, "%s", name);
 	}
 }
 
@@ -76,7 +76,7 @@ void collect(Status& status) {
 		return;
 	}
 	status.song = true;
-	std::snprintf(status.songName, sizeof status.songName, "%s", song->name.get());
+	snprintf(status.songName, sizeof status.songName, "%s", song->name.get());
 	status.bpm = song->calculateBPM(playbackHandler.getTimePerInternalTickFloat()); // follows a clock from outside
 	status.playing = playbackHandler.isEitherClockActive();
 	status.recording = playbackHandler.isCurrentlyRecording();
