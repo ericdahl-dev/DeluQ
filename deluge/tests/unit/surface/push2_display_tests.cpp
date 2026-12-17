@@ -3,6 +3,7 @@
 // Source for the expected values: Ableton's "Push 2 MIDI and Display Interface Manual" ("the Push 2 doc"), Display
 // Interface Protocol, and spike 01's push2_display_test.py, which drew color bars on the Push 2 from the UNO Q.
 #include "CppUTest/TestHarness.h"
+#include "display_pin.h"
 #include "push2_display.h"
 #include "surface_core.h"
 #include <vector>
@@ -98,6 +99,18 @@ TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
 		sent.insert(sent.end(), sink.transfers[i].begin(), sink.transfers[i].end());
 	}
 	CHECK(frame == sent);
+}
+
+// The bytes sent for an image, header and all, are those the documented format gives (display_pin.h).
+TEST(SurfaceDisplayWriter, TheBytesSentForAnImageAreTheDocumentedOnes) {
+	display_pin::HashingSink sink;
+	surface::DisplayWriter writer(sink);
+	for (auto const& pin : display_pin::pins()) {
+		writer.show(surface::displayFrame(pin.image), 0.0);
+		CHECK_TEXT(sink.frames().back() == pin.wire, pin.name);
+	}
+	CHECK_EQUAL(3, sink.frames().size());
+	CHECK_EQUAL(0, sink.misplaced());
 }
 
 // A write that fails mid-frame ends that frame: none of its other chunks are sent, and the next frame starts with a

@@ -38,6 +38,7 @@ add_executable(ThreadTests
   ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp
   ${unit}/surface/display_thread_tests.cpp
   no_rawmidi.cpp
+  ${unit}/headless/surface_runner_display_tests.cpp
   surface_runner_threads_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
