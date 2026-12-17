@@ -1,8 +1,8 @@
-// The surface runner (surface_runner.h) on its thread and the Push 2's display writer on its own, while this thread
+// The surface runner (surface_runner.h) on its thread and the Push screen (push_screen.h) on its own, while this thread
 // plays the firmware: it lights LEDs and reads presses over the PIC link through the firmware's own C functions
 // (serial ports module) and queues OLED frames, all at once. Under ThreadSanitizer (scripts/thread-tests.sh) a data
 // race between any two of the three threads stops the run. The Push 2's MIDI port and display are fakes the test keeps,
-// locked: the runner's thread uses the port, the display writer's the display.
+// locked: the runner's thread uses the port, the Push screen's the display.
 #include "CppUTest/TestHarness.h"
 extern "C" {
 #include "RZA1/cpu_specific.h" // the host's: no uncached mirror, for bufferPICUart()
@@ -134,8 +134,8 @@ void firmwareSetsLed(uint8_t led, bool on) {
 TEST_GROUP(SurfaceRunnerThreads){};
 
 // For half a second the firmware (this thread) queues OLED frames and lights and puts out shift's LED (index 8), while
-// the Push 2 presses and releases shift (CC 49, B0 31 7F and B0 31 00): the frames reach the display, on the display
-// writer's thread; every LED change reaches the port, as the Push 2's shift lit and unlit; and the presses reach the
+// the Push 2 presses and releases shift (CC 49, B0 31 7F and B0 31 00): the frames reach the display, on the Push
+// screen's thread; every LED change reaches the port, as the Push 2's shift lit and unlit; and the presses reach the
 // firmware's reads of the PIC link.
 TEST(SurfaceRunnerThreads, TheFirmwareThePush2AndItsDisplayAllAtOnce) {
 	FakePort port;

@@ -1,7 +1,7 @@
 // The surface adapter: the Push 2 played as the Deluge's front panel. It holds the front panel over the PIC link and
 // the encoders' pins (../firmware/front_panel.h, through the PIC's Plug: front_panel_plug.h) and a surface core, and
-// moves what each side says to the other. Its Push 2 side is the I/O given to it (USB MIDI and the display's bulk
-// endpoint on the device, a recording in the tests).
+// moves what each side says to the other. Its Push 2 side is the I/O given to it (USB MIDI on the device, a recording in
+// the tests). The OLED image is not moved: pump() says when there is a new one, and mirror() holds it.
 // Used from one thread, not the firmware's real-time one: it allocates.
 #pragma once
 #include "front_panel.h"
@@ -12,15 +12,13 @@
 
 namespace surface {
 
-/// What carries the adapter's messages to the Push 2.
+/// What carries the adapter's messages to the Push 2: MIDI and sysex.
 class Push2Io {
 public:
 	virtual ~Push2Io() = default;
 	virtual void send(MidiMessage message) = 0;
 	/// A whole sysex message, F0 to F7.
 	virtual void sendSysex(std::span<uint8_t const> message) = 0;
-	/// A display frame: the 160 lines of 2048 bytes that follow the frame header (displayFrame()).
-	virtual void sendDisplayFrame(std::span<uint8_t const> frame) = 0;
 };
 
 class Link {
@@ -51,8 +49,9 @@ public:
 	/// A whole sysex message from the Push 2, F0 to F7.
 	void fromPushSysex(std::span<uint8_t const> message);
 
-	/// Plays what waits on the front panel, and passes what the firmware showed on it since to the Push 2.
-	void pump();
+	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2. Returns
+	/// whether the firmware has shown a new OLED image since the last pump: mirror().oled is the latest.
+	bool pump();
 
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
 	uint64_t picBytesLost() const;

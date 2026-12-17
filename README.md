@@ -48,8 +48,8 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 
 - ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the surface runner and
-  the Push 2's display writer, built 64-bit with ThreadSanitizer (`deluge/tests/threads`). Fails on any data race but
-  the known one on the firmware's serial TX rings (`deluge/tests/threads/tsan.supp`). Under a minute:
+  the Push screen (the Push 2's display), built 64-bit with ThreadSanitizer (`deluge/tests/threads`). Fails on any data
+  race but the known one on the firmware's serial TX rings (`deluge/tests/threads/tsan.supp`). Under a minute:
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"

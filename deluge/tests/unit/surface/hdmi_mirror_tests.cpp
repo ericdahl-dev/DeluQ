@@ -1,9 +1,9 @@
 // The HDMI mirror's pure parts (hdmi_mirror.h): the Push 2 display frames as pixels, scaled for HDMI, and the status
-// line. Source for the frame format: displayFrame() (surface_core.cpp) and the Push 2 doc's Display Interface Protocol:
+// line. Source for the frame format: displayFrame() (push2_frame.cpp) and the Push 2 doc's Display Interface Protocol:
 // 960x160, lines of 2048 bytes (1920 pixel bytes, 128 filler), RGB565 little-endian, XORed with E7 F3 E7 FF repeating.
 #include "CppUTest/TestHarness.h"
 #include "hdmi_mirror.h"
-#include "surface_core.h"
+#include "push2_frame.h"
 #include <array>
 #include <string>
 #include <string_view>

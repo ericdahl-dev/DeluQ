@@ -80,6 +80,7 @@ private:
 	void windowArrows(Output& out) const;
 
 	static constexpr int kPushPads = 64;
+	bool shiftHeld_ = false; ///< Whether the Push 2's Shift button is down
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
@@ -92,9 +93,5 @@ private:
 	int retries_ = 0;                   ///< Times the awaited entry has been asked for again
 	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
 };
-
-/// The Push 2 display frame for an OLED image (128x48, 768 bytes as the firmware queues it): the 160 lines of 2048
-/// bytes sent after the frame header, mask applied.
-std::vector<uint8_t> displayFrame(std::span<const uint8_t, 768> oledImage);
 
 } // namespace surface

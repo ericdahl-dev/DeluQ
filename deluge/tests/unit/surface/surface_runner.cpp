@@ -1,11 +1,10 @@
 #include "surface_runner.h"
-#include "display_out.h"
-#include "display_thread.h"
 #include "hdmi_shm.h"
 #include "midi_in.h"
 #include "push2_rawmidi.h"
-#include "push2_display.h"
+#include "push2_frame.h"
 #include "push2_usb.h"
+#include "push_screen.h"
 #include "surface_link.h"
 #include <algorithm>
 #include <chrono>
@@ -23,26 +22,22 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The Push 2 as the surface link sees it: frames go through the display seam; MIDI and sysex go to its MIDI port, or
-// are dropped if there is none. Messages for the port wait in a queue, in order, and go out whole: a port that takes
-// part of one (its buffer filling) gets the rest at the next flush(), so the wire never carries part of a message
-// followed by another. The queue is bounded; a message that finds it full is dropped and counted. Never waits.
+// The Push 2 as the surface link sees it: MIDI and sysex go to its MIDI port, or are dropped if there is none. Messages
+// for the port wait in a queue, in order, and go out whole: a port that takes part of one (its buffer filling) gets the
+// rest at the next flush(), so the wire never carries part of a message followed by another. The queue is bounded; a
+// message that finds it full is dropped and counted. Never waits.
 class PushIo : public Push2Io {
 public:
 	/// Messages the queue holds at most: a whole palette (63 sets and a reapply) and a window repaint (64 pads) many
 	/// times over.
 	static constexpr size_t kMaxQueued = 1024;
 
-	PushIo(DisplayOut& displays, MidiPort* midi) : displays_(displays), midi_(midi) {}
+	explicit PushIo(MidiPort* midi) : midi_(midi) {}
 	void send(MidiMessage message) override {
 		uint8_t const bytes[3] = {message.status, message.data1, message.data2};
 		enqueue(bytes, false);
 	}
 	void sendSysex(std::span<uint8_t const> message) override { enqueue(message, true); }
-	void sendDisplayFrame(std::span<uint8_t const> frame) override {
-		frames++;
-		displays_.show(frame, nowSeconds());
-	}
 	/// While held (the start's commands not answered yet), what the link sends is not sent, only counted: kept, it could
 	/// fill the queue and crowd out the link's own start, which shows the Push 2 what the firmware shows anyway.
 	void hold(bool held) {
@@ -69,7 +64,6 @@ public:
 	size_t queued() const { return commands_.size() + queue_.size(); }
 
 	uint64_t dropped = 0;        ///< No port: every message
-	uint64_t frames = 0;
 	uint64_t messagesOut = 0;
 	uint64_t sysexOut = 0;
 	uint64_t queueFullDrops = 0; ///< Messages that found the queue full
@@ -116,7 +110,6 @@ private:
 		flush();
 	}
 
-	DisplayOut& displays_;
 	MidiPort* midi_;
 	std::deque<Queued> commands_;
 	size_t commandSent_ = 0;
@@ -249,23 +242,19 @@ void Runner::run(Options options) {
 	stats_.midiFound = midi != nullptr;
 	double const started = nowSeconds();
 	{
-		DisplayFanOut displays;
-		std::optional<DisplayWriter> writer;
-		std::optional<DisplayThread> pushThread; // the writer on a thread of its own: the pump never waits on its USB
+		std::optional<PushScreen> screen; // its thread is ordinary too, started from this one
 		if (display) {
-			writer.emplace(*display, options.repeatSeconds);
-			pushThread.emplace(*writer);
-			displays.add(*pushThread);
+			screen.emplace(*display, options.repeatSeconds);
 		}
+		DisplayFrame mirrorFrame; // what the HDMI mirror is given, drawn on again for each image
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
 		if (mirror) {
 			auto levels = options.levels ? options.levels : [] { return hdmi::EngineLevels{}; };
 			publisher.emplace(mirror->shared(), std::move(levels));
-			displays.add(*publisher);
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}
-		PushIo io(displays, midi.get());
+		PushIo io(midi.get());
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
 		LinkFromPush fromPush(link, options.logPush2Midi);
@@ -350,9 +339,24 @@ void Runner::run(Options options) {
 					            link.paletteEntriesAlreadyDeluge());
 				}
 			}
-			link.pump();
-			displays.tick(nowSeconds());
+			if (link.pump()) {
+				stats_.firmwareFrames++;
+				auto const& oled = link.mirror().oled;
+				if (screen) {
+					screen->show(oled);
+				}
+				if (publisher) {
+					mirrorFrame.draw(oled);
+					publisher->show(mirrorFrame.bytes(), nowSeconds());
+				}
+			}
+			if (publisher) {
+				publisher->tick(nowSeconds());
+			}
 			std::this_thread::sleep_for(kPumpEvery);
+		}
+		if (screen) {
+			screen->requestStop(); // no repeats while the MIDI below goes out, nor after Live mode; waited for after it
 		}
 		if (midi) {
 			io.hold(false); // a start cut short: the stop's messages go out all the same
@@ -378,14 +382,13 @@ void Runner::run(Options options) {
 			stats_.midiOut = io.messagesOut;
 			stats_.sysexOut = io.sysexOut;
 		}
-		stats_.firmwareFrames = io.frames;
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
-		if (writer) {
-			stats_.framesReplaced = pushThread->framesReplaced();
-			pushThread.reset(); // waits for the frame it is sending: the writer's counts are final
-			stats_.framesSent = writer->counts().sent;
-			stats_.framesFailed = writer->counts().failed;
+		if (screen) {
+			auto const counts = screen->stop(); // waits for the frame it is sending
+			stats_.framesSent = counts.sent;
+			stats_.framesFailed = counts.failed;
+			stats_.framesReplaced = counts.replaced;
 		}
 		if (mirror) {
 			stats_.kioskDraws = mirror->shared().kioskDraws.load(std::memory_order_relaxed) - kioskDrawsBefore;
