@@ -26,6 +26,7 @@ struct Moment {
 	bool playing;            ///< Whether the song's clock runs
 	int64_t tick;            ///< The song's swung tick while it does; else a count running on at the song's tempo
 	int32_t ticksPerQuarter; ///< Ticks in a quarter note
+	bool recording;          ///< Whether the song is being recorded into
 };
 
 /// The firmware, as run() sees it. Used from the firmware's thread only.
@@ -86,6 +87,7 @@ private:
 		bool seen;        ///< Whether the firmware has had it down
 		bool repeating;   ///< Whether it plays again: not once Note view is left, nor if its press was no note
 		bool released;    ///< Released for a repeat, at step, whose press is still to come
+		bool opens;       ///< Whether the song's clock began just now: a step exactly now is played, however recorded
 		int64_t step;     ///< The last grid step it played at, or is to be pressed at
 	};
 	/// Where the song is on the rate's grid.
@@ -126,6 +128,7 @@ private:
 	int64_t lastTick_ = 0;
 	int64_t origin_ = 0;  ///< The tick the grid starts from while the song is stopped
 	bool wasNoteView_ = false;
+	bool blocked_ = false; ///< Whether a command at the ring's front still waits, and those behind it
 	int pressWaited_ = 0; ///< Runs the press at the ring's front has waited for the front panel's release of its pad
 };
 

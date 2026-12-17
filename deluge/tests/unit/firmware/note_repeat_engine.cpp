@@ -33,7 +33,8 @@ public:
 		        .mayRepeat = mayRepeat(),
 		        .playing = playing,
 		        .tick = playing ? playbackHandler.getActualSwungTickCount() : int64_t(freeTicks_),
-		        .ticksPerQuarter = int32_t(currentSong->getQuarterNoteLength())};
+		        .ticksPerQuarter = int32_t(currentSong->getQuarterNoteLength()),
+		        .recording = playing && playbackHandler.recording != RecordingMode::OFF};
 	}
 
 	bool isPressed(Pad pad) override { return matrixDriver.isPadPressed(pad.x, pad.y); }

@@ -1,5 +1,6 @@
 #include "note_repeat.h"
 #include <algorithm>
+#include <utility>
 
 namespace note_repeat {
 namespace {
@@ -89,8 +90,10 @@ void Repeater::run(Port& port) {
 		}
 	}
 	size_t const sent = sent_.load(std::memory_order_acquire);
+	blocked_ = false;
 	for (size_t taken = taken_.load(std::memory_order_relaxed); taken != sent; taken++) {
 		if (!obey(ring_[taken % kRing], port, moment)) {
+			blocked_ = true;
 			break;
 		}
 		taken_.store(taken + 1, std::memory_order_release);
@@ -118,6 +121,7 @@ void Repeater::followClock(Moment const& moment) {
 			}
 			int64_t const step = moment.playing ? now.before(rate_) : now.floor(rate_);
 			held.step = held.released ? step + 1 : step;
+			held.opens = moment.playing;
 		}
 		lastTick_ = moment.tick;
 	}
@@ -170,6 +174,7 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 		                       .seen = !adopted,
 		                       .repeating = moment.mayRepeat,
 		                       .released = false,
+		                       .opens = false,
 		                       .step = grid(moment).played(rate_)};
 		return true;
 	}
@@ -201,8 +206,9 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 	return true;
 }
 
-// A repeat releases its pad a tick before the step and presses it on the step. Both on the step would spoil a recording
-// held past the loop's end: the release would end the note the last pass recorded there, not the one before it.
+// A repeat releases its pad on the step and presses it again at once, so the firmware never starts a note of the clip's
+// in the pad's place. Recording, it releases the pad a tick before: on the step, the release would end the note the
+// loop's last pass recorded there, not the one before it. A run too late for that plays no repeat: the note goes on.
 void Repeater::repeat(Port& port, Moment const& moment) {
 	int64_t const step = grid(moment).floor(rate_);
 	int64_t const soon = grid(moment).soon(rate_);
@@ -214,14 +220,20 @@ void Repeater::repeat(Port& port, Moment const& moment) {
 			if (held.seen && !pressed) {
 				held.repeating = false; // Released some other way: nothing here may press it again
 			}
-			if (soon <= held.step) {
+			bool const opens = std::exchange(held.opens, false);
+			int64_t const due = moment.recording ? soon : step;
+			if (due <= held.step) {
 				continue;
 			}
-			held.step = soon; // However many steps went by, one repeat: no burst after a late run or a pause
-			held.released = on_ && held.seen && held.repeating && moment.mayRepeat && port.play(held.pad, 0);
+			bool const tooLate = moment.recording && step > held.step && !opens;
+			// However many steps went by, one repeat: no burst after a late run or a pause
+			held.step = tooLate ? step : due;
+			held.released = !tooLate && on_ && held.seen && held.repeating && moment.mayRepeat && port.play(held.pad, 0);
 		}
 		// With repeat off meanwhile the note is only held again, at once
-		if (held.released && (step >= held.step || !on_) && moment.mayRepeat
+		// An adopted pad's release may be among the commands that wait, and already played by the front panel
+		bool const mayBeLetGo = held.adopted && blocked_;
+		if (held.released && (step >= held.step || !on_) && moment.mayRepeat && !mayBeLetGo
 		    && port.playRepeat(held.pad, held.velocity, kStepsPerHalfNote[rate_])) {
 			held.released = false;
 			held.step = std::max(held.step, step);

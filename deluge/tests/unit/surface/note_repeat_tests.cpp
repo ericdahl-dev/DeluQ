@@ -23,7 +23,7 @@ struct Played {
 
 /// The firmware as the tests play it.
 struct TestFirmware : note_repeat::Port {
-	Moment moment{.noteView = true, .mayRepeat = true, .playing = true, .tick = 0, .ticksPerQuarter = 96};
+	Moment moment{.noteView = true, .mayRepeat = true, .playing = true, .tick = 0, .ticksPerQuarter = 96, .recording = true};
 	bool takesPads = true;
 	std::vector<Played> played;
 	std::set<std::pair<int, int>> down;
@@ -80,6 +80,45 @@ TEST(NoteRepeat, AHeldPadPlaysAtOnceThenOnEverySixteenthUntilItIsReleased) {
 	// the one ended, and starts it again on the step.
 	CHECK((firmware.played
 	       == std::vector<Played>{{5, 2, 3, 100}, {23, 2, 3, 0}, {24, 2, 3, 100}, {47, 2, 3, 0}, {48, 2, 3, 100}, {50, 2, 3, 0}}));
+}
+
+// With nothing recorded the pad is down all the time but at the step itself: let go before it, a note the clip has at
+// the step would play in the pad's place.
+TEST(NoteRepeat, NotRecordingARepeatReleasesAndPressesOnTheStep) {
+	firmware.moment.recording = false;
+	repeater.setOn(true);
+	repeater.press({2, 3}, 100);
+	runTo(30);
+	CHECK((firmware.played == std::vector<Played>{{0, 2, 3, 100}, {24, 2, 3, 0}, {24, 2, 3, 100}}));
+}
+
+// Recording, a run so late that it missed the tick before the step plays no repeat there: released on the step, the pad
+// would cut the note an earlier pass recorded at it. The next step is played as ever.
+TEST(NoteRepeat, RecordingARepeatWhoseReleaseCameTooLateIsSkipped) {
+	repeater.setOn(true);
+	repeater.press({0, 0}, 100);
+	runTo(22);
+	jumpTo(25);
+	CHECK((firmware.played == std::vector<Played>{{0, 0, 0, 100}}));
+	runTo(50);
+	CHECK((presses(0, 0) == Ticks{0, 48}));
+}
+
+// An adopted pad let go just before its repeat, its release here held up behind another pad's waiting press: pressed
+// again now, nothing would ever release it.
+TEST(NoteRepeat, AnAdoptedPadIsNotPressedAgainWhileACommandWaits) {
+	firmware.down = {{0, 0}, {1, 0}};
+	repeater.setOn(true);
+	repeater.adopt({0, 0}, 70);
+	runTo(23); // Released for its repeat at 24
+	repeater.press({1, 0}, 90); // Waits: the front panel hasn't released it yet
+	repeater.release({0, 0});
+	runTo(24);
+	firmware.down.erase({1, 0});
+	runTo(30);
+	CHECK_FALSE(firmware.down.contains({0, 0}));
+	CHECK(presses(0, 0).empty());
+	CHECK_EQUAL(1u, presses(1, 0).size());
 }
 
 TEST(NoteRepeat, WithRepeatOffAPadPlaysOnce) {
@@ -139,6 +178,7 @@ TEST(NoteRepeat, AfterADayOfPlayingRepeatsAreStillOnTheGrid) {
 
 // The poll can come late (a long render, the card): the late steps are one repeat, and the next is on the grid again.
 TEST(NoteRepeat, ALateRunPlaysOneRepeatNotABurstAndTheNextIsOnTheGrid) {
+	firmware.moment.recording = false;
 	repeater.setOn(true);
 	repeater.press({0, 0}, 100);
 	jumpTo(0);

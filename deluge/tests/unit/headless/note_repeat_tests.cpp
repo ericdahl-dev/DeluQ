@@ -222,6 +222,43 @@ TEST(NoteRepeatInTheFirmware, RepeatsRecordedOverASecondPassKeepTheirLengths) {
 	checkNothingIsHeld();
 }
 
+// A long note in the clip on the pad's own pitch, the song only playing: the pad's repeats sound over it, as the pad
+// held would. (The firmware starts no note of the clip's on a row a pad holds, and takes no pad on a row whose note it has
+// started.)
+TEST(NoteRepeatInTheFirmware, RepeatsSoundOverALongNoteInTheClip) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 0;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(kSixteenth);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(4 * kSixteenth);
+	send({0x80, kPad, 0});
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	CHECK_EQUAL(1, row->notes.getNumElements());
+	DOUBLES_EQUAL(24, row->notes.getElement(0)->pos, 1);
+	DOUBLES_EQUAL(96, row->notes.getElement(0)->length, 2);
+
+	tap(56);
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	advance(kSixteenth / 2);
+	for (uint8_t velocity = 50; velocity < 53; velocity++) { // Each repeat at the pressure just before it
+		send({0xA0, kPad, velocity});
+		advance(kSixteenth);
+		CHECK_EQUAL(velocity, soundingVelocity());
+	}
+	send({0x80, kPad, 0});
+	checkNothingIsHeld();
+}
+
 // With the Deluge's own record quantizing (1/32 here, 12 ticks), a pad pressed a little before a step records on it, and
 // only once.
 TEST(NoteRepeatInTheFirmware, APressJustAheadOfAStepIsRecordedOnItOnce) {
