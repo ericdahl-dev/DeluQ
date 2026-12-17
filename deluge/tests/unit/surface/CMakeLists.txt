@@ -2,9 +2,6 @@
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
   push_screen_tests.cpp hdmi_shared_tests.cpp midi_in_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp)
-# hdmi_mirror_tests.cpp draws its frames with displayFrame(), which moved from surface_core.h to push2_frame.h (Dex
-# 3m7kc3yg); given here while another change (bypuh0jq) is open on that file. Its own #include can take this line's place.
-set_source_files_properties(hdmi_mirror_tests.cpp PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/push2_frame.h")
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module

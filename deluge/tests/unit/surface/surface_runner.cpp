@@ -22,9 +22,10 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// The Push 2 as the surface link sees it: MIDI and sysex go to its MIDI port, or are dropped if there is none. Messages for the port wait in a queue, in order, and go out whole: a port that takes
-// part of one (its buffer filling) gets the rest at the next flush(), so the wire never carries part of a message
-// followed by another. The queue is bounded; a message that finds it full is dropped and counted. Never waits.
+// The Push 2 as the surface link sees it: MIDI and sysex go to its MIDI port, or are dropped if there is none. Messages
+// for the port wait in a queue, in order, and go out whole: a port that takes part of one (its buffer filling) gets the
+// rest at the next flush(), so the wire never carries part of a message followed by another. The queue is bounded; a
+// message that finds it full is dropped and counted. Never waits.
 class PushIo : public Push2Io {
 public:
 	/// Messages the queue holds at most: a whole palette (63 sets and a reapply) and a window repaint (64 pads) many
