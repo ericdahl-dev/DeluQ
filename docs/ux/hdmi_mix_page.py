@@ -23,6 +23,8 @@ BLACK, WHITE, TEXT, DIM, TROUGH, LINE = push.BLACK, push.WHITE, push.TEXT, push.
 GREEN, AMBER, RED, BLUE = push.GREEN, push.AMBER, push.RED, push.BLUE
 MAGENTA = 0xF81F  # Only in the needs-data picture: marks what the engine doesn't give yet. Never on the real screen.
 MIN_SCALE = 4     # 28 px: the smallest text anywhere on the screen (section 3)
+BANNER_H = 92     # the popup banner: y 176-267
+PANEL_TOP, PANEL_BOTTOM = 180, 508  # the menu panel with its white lines
 
 # --- Layout (section 2) ---
 HEADER_H = 160          # y 0-159; a 2 px rule at y 160
@@ -60,7 +62,7 @@ TEMPLATES = {
                  lower=(320, 50, 5), meter=(144, 60, 68, 702), key=(800, 92), name_lines=2, ticks=(0, -12, -24, -36)),
     "half": dict(head=4, bar=40, peak_label=56, peak=(88, 6), level_label=140, level=(172, 5), solo=(222, 44, 4),
                  lower=(272, 44, 4), meter=(144, 56, 68, 324), key=(392, 48), name_lines=1, ticks=(0, -12, -24, -36)),
-    "quarter": dict(head=None, bar=None, peak_label=None, peak=(48, 6), level_label=None, level=(98, 4),
+    "quarter": dict(head=None, bar=None, peak_label=None, peak=(48, 6), level_label=None, level=(100, 4),
                     solo=(134, 36, 4), lower=(176, 36, 4), meter=(144, 48, 68, 162), key=(0, 40), name_lines=1,
                     ticks=(0, -12, -24, -36)),
     "mini": dict(head=None, bar=None, peak_label=None, peak=(84, 4), level_label=None, level=None, solo=(128, 36, 4),
@@ -110,6 +112,7 @@ class Screen:
         self.px = [BLACK] * (W * H)
         self.texts = []   # (x, y, text, scale, color, on): every string drawn, for the test
         self.box = None   # while a strip draws: nothing may fall outside it
+        self.cover = None  # the bottom edge of the banner or panel: a string it would cut in two isn't drawn
 
     def _inside(self, x, y, w, h):
         assert x >= 0 and y >= 0 and x + w <= W and y + h <= H, ("off screen", x, y, w, h)
@@ -138,6 +141,8 @@ class Screen:
 
     def text(self, x, y, text, scale, c, on=BLACK):
         text = text.upper()
+        if self.cover is not None and y < self.cover < y + 7 * scale:
+            return
         self._inside(x, y, width(text, scale), 7 * scale)
         self.texts.append((x, y, text, scale, c, on))
         for i, char in enumerate(text):
@@ -154,9 +159,9 @@ class Screen:
 
 
 # --- The header: the dashboard's information (section 4) ---
-TILES = {  # x, y of each health tile; 272 x 68
-    "load": (1352, 8), "cpu": (1628, 8), "underruns": (1352, 84), "output": (1628, 84)}
-TILE_W, TILE_H = 268, 68
+TILES = {  # x, y of each health tile; 268 x 72
+    "load": (1364, 6), "cpu": (1640, 6), "underruns": (1364, 82), "output": (1640, 82)}
+TILE_W, TILE_H = 268, 72
 LABELS = {"load": ("LOAD",), "cpu": ("CPU",), "underruns": ("UNDER", "RUNS"), "output": ("OUT", "DBFS")}
 
 
@@ -171,11 +176,11 @@ def tile(s, name, value, state):
         s.frame(x, y, TILE_W, TILE_H, LINE, 2)
     lines = LABELS[name]
     if len(lines) == 1:
-        s.text(x + 10, y + 20, lines[0], 4, label, on)
+        s.text(x + 10, y + 22, lines[0], 4, label, on)
     else:
-        s.text(x + 10, y + 4, lines[0], 4, label, on)
-        s.text(x + 10, y + 36, lines[1], 4, label, on)
-    s.right(x + TILE_W - 12, y + 13, value, 6, color, on)
+        s.text(x + 10, y + 6, lines[0], 4, label, on)
+        s.text(x + 10, y + 38, lines[1], 4, label, on)
+    s.right(x + TILE_W - 12, y + 15, value, 6, color, on)
 
 
 def header(s, p):
@@ -266,7 +271,10 @@ def name_lines(name, lines, characters):
         first, rest = name[:characters], name[characters:]
     else:
         rest = " ".join(words)
-    return [first, push.shortened(rest.strip(), characters).rstrip()]
+    rest = rest.strip()
+    if len(rest) > characters and not rest[-1].isdigit() and " " in rest[:characters + 1]:
+        rest = rest[:characters + 1].rsplit(" ", 1)[0]  # whole words only, when there's no number to keep
+    return [first, push.shortened(rest, characters).rstrip()]
 
 
 def strip(s, i, t, columns, rows, mode, any_solo):
@@ -294,9 +302,10 @@ def strip(s, i, t, columns, rows, mode, any_solo):
     else:
         label_lines = name_lines(t["name"], tp["name_lines"], fits(0, w - 8, 4))
     if selected:
-        s.fill(x, y + ky, w, kh, color)
+        s.frame(x, y + ky, w, kh, WHITE, 2)
+        s.fill(x + 4, y + ky + 4, w - 8, kh - 8, color)
         if quiet:
-            s.fill(x + 3, y + ky + 3, w - 6, kh - 6, BLACK)
+            s.fill(x + 7, y + ky + 7, w - 14, kh - 14, BLACK)
         ink, on = (DIM, BLACK) if quiet else (BLACK, color)
     else:
         s.frame(x, y + ky, w, kh, shown, 2)
@@ -323,7 +332,7 @@ def strip(s, i, t, columns, rows, mode, any_solo):
         if tp["peak_label"] is not None:
             s.text(x + 6, y + tp["peak_label"], "PEAK", 4, DIM)
         if t.get("over") and not t.get("covered"):
-            s.fill(x, y + py - 6, mx - 12, 7 * pscale + 12, RED)
+            s.fill(x, y + py - 4, mx - 12, 7 * pscale + 8, RED)
             s.text(x + 6, y + py, text, pscale, BLACK, RED)
         else:  # silence: a dash, so an empty place never looks broken
             s.text(x + 6, y + py, text or "--", pscale, TEXT if text else DIM)
@@ -346,17 +355,24 @@ def strip(s, i, t, columns, rows, mode, any_solo):
         s.fill(x, y + ly2, box_w, lh, AMBER)
         s.center(x, y + ly2 + (lh - 7 * lscale2) // 2, box_w, mute_word, lscale2, BLACK, AMBER)
     elif t.get("off") and mode != "mini":
-        s.text(x + 6, y + ly2 + (lh - 28) // 2, "CLIP OFF" if mode in ("full", "half") else "OFF", 4, DIM)
+        word = "CLIP OFF" if mode in ("full", "half") else "OFF"
+        if metered:
+            s.text(x + 6, y + ly2 + (lh - 28) // 2, word, 4, DIM)
+        else:
+            s.center(x, y + ly2 + (lh - 28) // 2, w, word, 4, DIM)
     s.box = None
 
 
 def scale_labels(s, rows, mode, used):
-    """The meters' dB scale at the left of each row that has a track, on their ticks."""
+    """The meters' dB scale at the left, on their ticks: full strips only, and not 0, which would sit in the peak
+    number's row and read as part of it. Elsewhere the tick cuts carry the scale."""
+    if mode != "full":
+        return
     _, my, _, mh = TEMPLATES[mode]["meter"]
     for r in range(used):
         _, y, _, _ = strip_rect(r, 1, rows)
         bottom = y + my + mh
-        for tick in TEMPLATES[mode]["ticks"]:
+        for tick in TEMPLATES[mode]["ticks"][1:]:
             ty = bottom - meter_height(tick, mh)
             s.right(SCALE_RIGHT, ty - 14, str(tick), 4, DIM)
 
@@ -372,7 +388,7 @@ def message(s, text, color, band=None):
 
 def popup(s, text):
     """The banner: over the tops of the strips, white frame, black inside, white text (section 7)."""
-    y, h = MIX_Y, 104
+    y, h = MIX_Y, BANNER_H
     scale = 10 if width(text, 10) <= W - 96 else 8
     text = text[:fits(0, W - 96, scale)]
     s.fill(24, y, W - 48, h, WHITE)
@@ -413,12 +429,16 @@ def page(p):
     scale_labels(s, rows, mode, -(-min(len(tracks), 64) // columns))
     any_solo = any(t.get("solo") for t in tracks)
     covered = bool(p.get("popup") or p.get("menu"))
+    s.cover = MIX_Y + BANNER_H if p.get("popup") else PANEL_BOTTOM if p.get("menu") else None
     for i, t in enumerate(tracks[:64]):
         if covered and t.get("over"):
             t = dict(t, covered=True)
         strip(s, i, t, columns, rows, mode, any_solo)
+    s.cover = None
     if p.get("popup"):
         popup(s, p["popup"])
+        # The banner's text isn't in shared memory yet (section 11): the picture says so.
+        s.right(W - 48, MIX_Y + (BANNER_H - 28) // 2, "NEEDS DATA", 4, MAGENTA)
     if p.get("menu"):
         menu_panel(s)
     if p.get("future"):
@@ -438,8 +458,10 @@ def future(s):
         s.text(x + 10, y + 436, "-6.0", 4, MAGENTA)
         s.text(x + 10, y + 488, "PAN", 4, MAGENTA)
         s.text(x + 10, y + 524, "L12", 4, MAGENTA)
-    s.dashed(STRIP_X, MIX_Y + 388, 3 * 224, 220, MAGENTA)
-    s.text(STRIP_X + 16, MIX_Y + 568, "NEEDS DATA: VOLUME, PAN", 4, MAGENTA)
+    s.dashed(STRIP_X + 4, MIX_Y + 388, 128, 260, MAGENTA)
+    s.fill(STRIP_X + 7, MIX_Y + 572, 122, 72, BLACK)
+    s.text(STRIP_X + 12, MIX_Y + 576, "NEEDS", 4, MAGENTA)
+    s.text(STRIP_X + 12, MIX_Y + 612, "DATA", 4, MAGENTA)
     # The OLED, docked, at 4x
     ox, oy = 1000, MIX_Y + 300
     s.fill(ox, oy, 520, 200, BLACK)
@@ -449,7 +471,7 @@ def future(s):
     s.dashed(ox - 12, oy - 12, 544, 224, MAGENTA)
     s.text(ox - 12, oy + 224, "NEEDS DATA: OLED IMAGE", 4, MAGENTA)
     # The Push's window: a bar over the 8 strips the Push shows
-    s.fill(STRIP_X + 2 * 224 + 4, MIX_Y - 12, 8 * 224 - 2 * 224 - 8, 6, MAGENTA)
+    s.fill(STRIP_X + 4, MIX_Y - 12, 8 * 224 - 8, 6, MAGENTA)
 
 
 # --- The cases (section 10) ---
@@ -482,6 +504,7 @@ def case(n=8, changes=None, select=2, **over):
     ts = tracks(n)
     if select is not None:
         ts[select]["selected"] = True
+        over.setdefault("current", ts[select]["name"])
     for i, change in (changes or {}).items():
         ts[i].update(change)
     return page({**BASE, "tracks": ts, "track_count": over.pop("track_count", n), **over})
@@ -491,24 +514,25 @@ def cases():
     silent = {i: dict(db=None, hold=None) for i in range(8)}
     return {
         "normal": case(),
-        "few-tracks": case(3, current="SYNTH 12"),
-        "tracks-16": case(16, {9: dict(off=True, db=None, hold=None)}, select=10, current="PERC LOOP",
+        "few-tracks": case(3),
+        "tracks-16": case(16, {9: dict(off=True, db=None, hold=None)}, select=10,
                           load="74%", load_state="warn"),
-        "tracks-32": case(32, {3: dict(over=True, db=1.2, hold=2)}, select=12, current="STRINGS"),
-        "tracks-48": case(48, select=20, current="FX RISER 1", track_count=50),
+        "tracks-32": case(32, {3: dict(over=True, db=1.2, hold=2)}, select=12),
+        "tracks-48": case(48, select=30, track_count=50),
         "solo-mute-arranger": case(8, {1: dict(solo=True), 3: dict(mute=True, db=None, hold=None),
                                        0: dict(db=None, hold=None), 2: dict(db=None, hold=None),
                                        4: dict(db=None, hold=None), 6: dict(mute=True, solo=True)},
-                                   select=3, arranger=True, current="RHODES MK2"),
+                                   select=3, arranger=True),
         "clips-off-session": case(8, {1: dict(off=True, db=None, hold=None), 3: dict(off=True, db=None, hold=None),
                                       7: dict(off=True)}),
         "clipping": case(8, {0: dict(db=2.4, hold=3, over=True), 1: dict(db=-4, hold=-2)}, out="CLIP",
-                         out_state="alarm", select=0, current="TR-808"),
+                         out_state="alarm", select=0),
         "overload": case(8, load="93%", load_state="alarm", underruns="3", under_state="alarm"),
         "underrun-past": case(8, underruns="3", under_state="past", load="66%", load_state="warn"),
         "recording-long-names": case(8, song="THE VERY LONG NAME OF A SONG 1", position="128.4", bpm="174.5",
                                      external=True, state="recording"),
-        "stopped": case(8, silent, state="stopped", position="STOP", out="-INF"),
+        "stopped": case(8, {**silent, 0: dict(db=-31, hold=-19), 1: dict(db=-38, hold=-27),
+                            6: dict(db=-35, hold=-22)}, state="stopped", position="STOP", out="-INF"),
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": []}),
         "popup": case(8, {0: dict(db=2.4, hold=3, over=True)}, popup="FILTER FREQ: 32", select=0),
         "menu": case(8, menu=True),

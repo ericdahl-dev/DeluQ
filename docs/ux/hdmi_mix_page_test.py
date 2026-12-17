@@ -14,6 +14,8 @@ class HdmiMixPage(unittest.TestCase):
         self.assertEqual(len(CASES), 18)
 
     def test_no_text_is_smaller_than_the_minimum(self):
+        # Every string the screen draws. The menu panel is the one exception (section 2): it copies the Push's own
+        # picture as pixels, whose smallest text is 14 px, and is not drawn as text here.
         for name, screen in CASES.items():
             for x, y, text, scale, color, on in screen.texts:
                 self.assertGreaterEqual(scale, hdmi.MIN_SCALE, (name, text))
@@ -30,9 +32,9 @@ class HdmiMixPage(unittest.TestCase):
                 if color != hdmi.MAGENTA:
                     self.assertGreaterEqual(push.contrast(color, on), 4.5, (name, text, hex(color), hex(on)))
 
-    def test_magenta_only_in_the_needs_data_picture(self):
+    def test_magenta_only_where_something_needs_data(self):
         for name, screen in CASES.items():
-            if name != "needs-data":
+            if name not in ("needs-data", "popup"):
                 self.assertNotIn(hdmi.MAGENTA, screen.px, name)
 
     def test_plans(self):
@@ -74,10 +76,19 @@ class HdmiMixPage(unittest.TestCase):
             self.assertEqual(hdmi.underrun_alert(seconds), alert, seconds)
 
     def test_long_names_wrap_in_full_strips_and_keep_their_number(self):
-        self.assertEqual(hdmi.name_lines("RHODES MK2 STAGE", 2, 9), ["RHODES", "MK2 STAGE"])
-        self.assertEqual(hdmi.name_lines("FIELD RECORDING 128", 2, 9), ["FIELD", "RECORD128"])
-        self.assertEqual(hdmi.name_lines("SUB BASS", 2, 9), ["SUB BASS"])
-        self.assertEqual(hdmi.name_lines("FIELD REC 128", 1, 9), ["FIELD 128"])
+        room = hdmi.fits(0, 216 - 8, 4)
+        self.assertEqual(room, 8)
+        self.assertEqual(hdmi.name_lines("RHODES MK2 STAGE", 2, room), ["RHODES", "MK2"])
+        self.assertEqual(hdmi.name_lines("FIELD RECORDING 128", 2, room), ["FIELD", "RECOR128"])
+        self.assertEqual(hdmi.name_lines("SUB BASS", 2, room), ["SUB BASS"])
+        self.assertEqual(hdmi.name_lines("FIELD REC 128", 1, room), ["FIELD128"])
+
+    def test_selected_name_in_header_is_the_selected_tracks(self):
+        for n, select in ((8, 2), (16, 10), (48, 30), (8, 0)):
+            ts = hdmi.tracks(n)
+            screen = hdmi.case(n, select=select)
+            header = [text for x, y, text, scale, color, on in screen.texts if y == 116 and color == hdmi.TEXT]
+            self.assertEqual(header, [push.shortened(ts[select]["name"].upper(), 10).rstrip()], (n, select))
 
 
 if __name__ == "__main__":
