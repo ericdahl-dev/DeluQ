@@ -17,10 +17,8 @@ TEST_GROUP(SurfaceDisplayWire){};
 // is 20 chunks. A blank OLED image's frame is all mask (E7 F3 E7 FF repeating, displayFrame()): the chunks carry it as
 // it is, so the mask is applied once, not again (twice would give zeros).
 TEST(SurfaceDisplayWire, AFrameIsTheHeaderThenTwentyChunksOf16KBAsGiven) {
-	uint8_t const blank[768] = {};
-	auto const frame = surface::displayFrame(blank);
-
-	auto const transfers = displayTransfers(frame);
+	surface::DisplayFrame const blank;
+	auto const transfers = displayTransfers(blank.bytes());
 
 	CHECK_EQUAL(21, transfers.size());
 	std::vector<uint8_t> const header(transfers[0].begin(), transfers[0].end());
@@ -38,24 +36,13 @@ TEST(SurfaceDisplayWire, AFrameIsTheHeaderThenTwentyChunksOf16KBAsGiven) {
 		}
 		return all;
 	}();
-	CHECK(frame == sent);
+	CHECK(std::ranges::equal(blank.bytes(), sent));
 	uint8_t const mask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
 	for (size_t i = 0; i < sent.size(); i++) {
 		if (sent[i] != mask[i % 4]) {
 			FAIL("a blank frame's byte is not the mask: masked twice, or not at all");
 		}
 	}
-}
-
-// Push 2 doc: "All other header formats or data message sizes are reserved ... may compromise the device function". A
-// frame of any other size is never sent, not even its header.
-TEST(SurfaceDisplayWire, AFrameOfAnyOtherSizeSendsNothing) {
-	std::vector<uint8_t> const short_(327680 - 1, 0);
-	std::vector<uint8_t> const long_(327680 + 16384, 0);
-
-	CHECK_EQUAL(0, displayTransfers(short_).size());
-	CHECK_EQUAL(0, displayTransfers(long_).size());
-	CHECK_EQUAL(0, displayTransfers({}).size());
 }
 
 namespace {
@@ -75,10 +62,10 @@ bool isHeader(std::vector<uint8_t> const& transfer) {
 	return transfer == std::vector<uint8_t>{0xFF, 0xCC, 0xAA, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 }
 
-std::vector<uint8_t> frameWithPixelAt(int x) {
-	uint8_t oled[768] = {};
+display_pin::Image imageWithPixelAt(int x) {
+	display_pin::Image oled{};
 	oled[x] = 0x01;
-	return surface::displayFrame(oled);
+	return oled;
 }
 } // namespace
 
@@ -88,9 +75,9 @@ TEST_GROUP(SurfaceDisplayWriter){};
 TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
 	RecordingSink sink;
 	surface::DisplayWriter writer(sink);
-	auto const frame = frameWithPixelAt(0);
+	auto const image = imageWithPixelAt(0);
 
-	writer.show(frame, 0.0);
+	writer.show(image, 0.0);
 
 	CHECK_EQUAL(21, sink.transfers.size());
 	CHECK(isHeader(sink.transfers[0]));
@@ -98,7 +85,7 @@ TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
 	for (size_t i = 1; i < sink.transfers.size(); i++) {
 		sent.insert(sent.end(), sink.transfers[i].begin(), sink.transfers[i].end());
 	}
-	CHECK(frame == sent);
+	CHECK(surface::displayFrame(image) == sent);
 }
 
 // The bytes sent for an image, header and all, are those the documented format gives (display_pin.h).
@@ -106,7 +93,7 @@ TEST(SurfaceDisplayWriter, TheBytesSentForAnImageAreTheDocumentedOnes) {
 	display_pin::HashingSink sink;
 	surface::DisplayWriter writer(sink);
 	for (auto const& pin : display_pin::pins()) {
-		writer.show(surface::displayFrame(pin.image), 0.0);
+		writer.show(pin.image, 0.0);
 		CHECK_TEXT(sink.frames().back() == pin.wire, pin.name);
 	}
 	CHECK_EQUAL(3, sink.frames().size());
@@ -128,10 +115,10 @@ TEST(SurfaceDisplayWriter, AFailedWriteEndsTheFrameAndTheNextStartsWithAHeader) 
 	sink.failAt = 5; // the header and chunks 1-4 go, chunk 5 fails
 	surface::DisplayWriter writer(sink);
 
-	writer.show(frameWithPixelAt(0), 0.0);
+	writer.show(imageWithPixelAt(0), 0.0);
 	CHECK_EQUAL(6, sink.transfers.size());
 
-	writer.show(frameWithPixelAt(1), 0.1);
+	writer.show(imageWithPixelAt(1), 0.1);
 	CHECK_EQUAL(6 + 21, sink.transfers.size());
 	CHECK(isHeader(sink.transfers[6]));
 }
@@ -142,8 +129,7 @@ TEST(SurfaceDisplayWriter, AFailedWriteEndsTheFrameAndTheNextStartsWithAHeader) 
 TEST(SurfaceDisplayWriter, TheLastFrameIsSentAgainAfterASecondWithNoNewOne) {
 	RecordingSink sink;
 	surface::DisplayWriter writer(sink);
-	auto const frame = frameWithPixelAt(0);
-	writer.show(frame, 10.0);
+	writer.show(imageWithPixelAt(0), 10.0);
 
 	writer.tick(10.5);
 	CHECK_EQUAL(21, sink.transfers.size());
@@ -176,8 +162,8 @@ TEST(SurfaceDisplayWriter, CountsFramesSentWholeAndFramesThatFailed) {
 	sink.failAt = 21 + 3; // the second frame fails at its third chunk
 	surface::DisplayWriter writer(sink);
 
-	writer.show(frameWithPixelAt(0), 0.0);
-	writer.show(frameWithPixelAt(1), 0.1);
+	writer.show(imageWithPixelAt(0), 0.0);
+	writer.show(imageWithPixelAt(1), 0.1);
 	writer.tick(1.1);
 
 	CHECK_EQUAL(2, writer.counts().sent);
@@ -189,32 +175,12 @@ TEST(SurfaceDisplayWriter, CountsFramesSentWholeAndFramesThatFailed) {
 TEST(SurfaceDisplayWriter, AShorterRepeatIntervalSendsTheLastFrameAgainSooner) {
 	RecordingSink sink;
 	surface::DisplayWriter writer(sink, 0.1);
-	writer.show(frameWithPixelAt(0), 0.0);
+	writer.show(imageWithPixelAt(0), 0.0);
 
 	writer.tick(0.05);
 	CHECK_EQUAL(1, writer.counts().sent);
 	writer.tick(0.1);
 	CHECK_EQUAL(2, writer.counts().sent);
-}
-
-// A frame shown that isn't a whole display frame is rejected: nothing of it is sent, not even a header, and it doesn't
-// replace the last good frame, which the keep-alive goes on sending.
-TEST(SurfaceDisplayWriter, AWrongSizeFrameIsRejectedAndTheLastGoodOneIsKept) {
-	RecordingSink sink;
-	surface::DisplayWriter writer(sink);
-	auto const good = frameWithPixelAt(0);
-	std::vector<uint8_t> const short_(327680 - 2048, 0);
-
-	writer.show(good, 0.0);
-	writer.show(short_, 0.5);
-	CHECK_EQUAL(21, sink.transfers.size());
-
-	writer.tick(1.0);
-	CHECK_EQUAL(42, sink.transfers.size());
-	CHECK(isHeader(sink.transfers[21]));
-	CHECK(sink.transfers[22] == sink.transfers[1]);
-	CHECK_EQUAL(2, writer.counts().sent);
-	CHECK_EQUAL(1, writer.counts().rejected);
 }
 
 // A failure on the header itself sends none of the frame's chunks.
@@ -223,7 +189,7 @@ TEST(SurfaceDisplayWriter, AFailedHeaderSendsNoneOfTheFrame) {
 	sink.failAt = 0;
 	surface::DisplayWriter writer(sink);
 
-	writer.show(frameWithPixelAt(0), 0.0);
+	writer.show(imageWithPixelAt(0), 0.0);
 
 	CHECK_EQUAL(1, sink.transfers.size());
 	CHECK_EQUAL(0, writer.counts().sent);
@@ -236,7 +202,7 @@ TEST(SurfaceDisplayWriter, AFailedFrameIsTriedAgainAfterAQuarterSecond) {
 	RecordingSink sink;
 	sink.failAt = 3;
 	surface::DisplayWriter writer(sink);
-	writer.show(frameWithPixelAt(0), 0.0);
+	writer.show(imageWithPixelAt(0), 0.0);
 	CHECK_EQUAL(1, writer.counts().failed);
 
 	writer.tick(0.2);
@@ -259,10 +225,10 @@ TEST(SurfaceDisplayWriter, SaysWhenItNextHasSomethingToSend) {
 	surface::DisplayWriter writer(sink);
 	CHECK_FALSE(writer.nextDue().has_value());
 
-	writer.show(frameWithPixelAt(0), 10.0);
+	writer.show(imageWithPixelAt(0), 10.0);
 	CHECK_EQUAL(11.0, writer.nextDue().value_or(0));
 
-	writer.show(frameWithPixelAt(1), 10.5);
+	writer.show(imageWithPixelAt(1), 10.5);
 	CHECK_EQUAL(1, writer.counts().failed);
 	CHECK_EQUAL(10.75, writer.nextDue().value_or(0));
 

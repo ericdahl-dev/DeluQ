@@ -1050,7 +1050,7 @@ public:
 };
 } // namespace
 
-// Ticket l1efivvt: the Push 2's display writer on a thread of its own, so the surface runner's pump (presses, releases
+// Ticket l1efivvt: the Push screen on a thread of its own, so the surface runner's pump (presses, releases
 // and turns to the firmware, and what the firmware sends back over the PIC link) never waits on a display frame's USB
 // transfers. With a display that takes 200 ms a frame, sent again as often as it can be (a forced 60 fps), no two
 // pumps are more than 50 ms apart; with the writer on the pump's thread, they would be a frame's time apart. No Push 2
