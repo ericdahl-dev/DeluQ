@@ -82,8 +82,8 @@
   <div class="wrap"><div class="hero-text hero__in">
     <div class="hero__head">
       <div>
-        <h1 id="hero-h">The Deluge engine on an Arduino UNO&nbsp;Q</h1>
-        <p class="hero__lead">DeluQ, an unofficial open-source project, runs the Synthstrom Deluge's own firmware engine on a small Linux board, played from an Ableton Push&nbsp;2. The engine is running about 15 seconds after power-up.</p>
+        <h1 id="hero-h">The Deluge engine on a UNO&nbsp;Q</h1>
+        <p class="hero__lead">DeluQ runs the Synthstrom Deluge's firmware engine on an Arduino UNO&nbsp;Q, played from an Ableton Push&nbsp;2. It is running about 15 seconds after power-up. Unofficial, open source.</p>
       </div>
       <div class="btn-row">
         <a class="btn btn--primary" href="manual/">Read the manual<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
@@ -91,7 +91,7 @@
       </div>
     </div>
     <div class="hero__stage">
-      <img src="assets/push2.jpg" srcset="assets/push2-800.jpg 800w, assets/push2.jpg 1400w" sizes="100vw" width="1400" height="1109" style="--ly-pos: 50% 78%" fetchpriority="high"
+      <img src="assets/push2.jpg" width="1400" height="1109" style="--ly-pos: 50% 78%" fetchpriority="high"
         alt="An Ableton Push 2 running DeluQ: the pads lit white and gray, one column brighter, and four pads red.">
     </div>
   </div></div>
@@ -102,11 +102,10 @@
     <div class="grid grid--top">
       <div class="span-5 stack-4">
         <h2 id="why-h">The Deluge engine, off the Deluge's board</h2>
-        <p>The Deluge's firmware is open source: synths, kits, a sampler, a sequencer and an arranger in one program. DeluQ runs that engine with no screen or pads of its own.</p>
-        <p>It is upstream's own code at a pinned commit, synced nightly, plus seven small engine patches, each marked in the source.</p>
-        <p>The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows switch halves.</p>
+        <p>The Deluge's open-source firmware holds synths, kits, a sampler, a sequencer and an arranger. DeluQ runs that engine with no screen or pads of its own: upstream's code at a pinned commit, synced nightly, plus seven small engine patches, each marked in the source.</p>
+        <p class="why__push">The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows switch halves.</p>
       </div>
-      <div class="span-7 start-6 frame grid-demo" data-grid-demo>
+      <div class="span-6 start-7 frame grid-demo" data-grid-demo>
         <div class="grid-demo__pads" id="pads" role="img" aria-label="The Deluge's 16 by 8 pad grid with a playhead moving across it; an outline marks the 8 by 8 half the Push 2 shows, and moves to the other half as the playhead crosses."></div>
         <div class="grid-demo__control">
           <button class="btn btn--secondary" type="button" id="pads-toggle">Play the pad grid</button>
@@ -120,48 +119,45 @@
 </section>
 
 <section class="section ground-inverse" id="screen" aria-labelledby="screen-h">
-  <div class="wrap">
-    <div class="grid grid--top">
-      <div class="span-5 stack-4">
-        <h2 id="screen-h">The UNO&nbsp;Q's HDMI status screen</h2>
-        <p>The board's HDMI output mirrors the Push's display, with a dashboard under it: song, tempo, bar and beat, audio load, CPU, underruns, output level and a meter for each track.</p>
-        <p>It is read-only: it takes no touch or mouse.</p>
-      </div>
-      <div class="span-7 start-6 frame frame--photo">
-        <img class="frame__img" src="assets/hdmi-dashboard.jpg" srcset="assets/hdmi-dashboard-800.jpg 800w, assets/hdmi-dashboard.jpg 1600w" sizes="(min-width: 1024px) 740px, 100vw" width="1600" height="878" loading="lazy"
-          alt="The DeluQ HDMI dashboard on a monitor: the Deluge screen mirrored at the top, then the song name HEADLESS, bar and beat 80.4, 100.0 BPM, load 6 percent, CPU 19 percent, 0 underruns, output -10 dBFS peak, and level meters for SYNTH 0 and SYNTH 1.">
-      </div>
+  <div class="wrap stack-6">
+    <div class="section-head">
+      <h2 id="screen-h">The UNO&nbsp;Q's HDMI status screen</h2>
+      <p>The board's HDMI output mirrors the Push's display, with a dashboard under it: song, tempo, bar and beat, audio load, CPU, underruns, output level and a meter for each track. It takes no touch or mouse.</p>
+    </div>
+    <div class="frame frame--photo screen__shot">
+      <img class="frame__img" src="assets/hdmi-dashboard.jpg" width="1600" height="878" loading="lazy"
+        alt="The DeluQ HDMI dashboard on a monitor: the song name HEADLESS, bar and beat 80.4, 100.0 BPM, load 6 percent, CPU 19 percent, 0 underruns, output -10 dBFS peak, and level meters for SYNTH 0 and SYNTH 1.">
     </div>
   </div>
 </section>
 
-<section class="section" id="hardware" aria-labelledby="hardware-h">
+<section class="section g2m" id="hardware" aria-labelledby="hardware-h">
   <div class="wrap">
     <div class="grid grid--top">
       <div class="span-5 stack-4">
         <h2 id="hardware-h">The DeluQ hardware: four parts</h2>
         <p>Plugged in before the board powers up. The manual's start-up page gives the order.</p>
         <ul class="parts">
-          <li><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24"><div><h3>Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
-          <li><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24"><div><h3>Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
-          <li><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24"><div><h3>Audient EVO&nbsp;4</h3><p>The audio interface, over USB. The engine does not start without it.</p></div></li>
-          <li><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24"><div><h3>HDMI monitor</h3><p>The status screen. Plug it in before power-up or it stays blank.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24">Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24">Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. The engine does not start without it.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen. Plug it in before power-up or it stays blank.</p></div></li>
         </ul>
       </div>
-      <div class="span-7 start-6 panel hardware__map">
-        <div class="dg" data-diagram><script type="application/json">{"layout": "hub", "alt": "The Arduino UNO Q in the middle, connected to the Ableton Push 2, the Audient EVO 4 and an HDMI monitor.", "center": {"label": "Arduino UNO Q", "icon": "ui:cpu"}, "spokes": [{"label": "Push 2", "icon": "ui:grid-3x3"}, {"label": "EVO 4", "icon": "ui:audio-lines"}, {"label": "HDMI monitor", "icon": "ui:monitor"}]}</script></div>
+      <div class="span-6 start-7 panel hardware__map">
+        <div class="dg" data-diagram data-dg-still><script type="application/json">{"layout": "hub", "alt": "The Arduino UNO Q in the middle, connected to the Ableton Push 2, the Audient EVO 4 and an HDMI monitor.", "center": {"label": "Arduino UNO Q", "icon": "ui:cpu"}, "spokes": [{"label": "Push 2", "icon": "ui:grid-3x3"}, {"label": "EVO 4", "icon": "ui:audio-lines"}, {"label": "HDMI monitor", "icon": "ui:monitor"}]}</script></div>
       </div>
     </div>
   </div>
 </section>
 
-<section class="section" id="status" aria-labelledby="status-h">
+<section class="section g2m" id="status" aria-labelledby="status-h">
   <div class="wrap">
     <div class="grid grid--top">
-      <div class="span-5 stack-4 status">
-        <h2 id="status-h">DeluQ status, from the manual</h2>
+      <div class="span-5 stack-4 status status__a">
+        <h2 id="status-h">DeluQ's status</h2>
         <div class="status__group">
-          <h3><span class="dot dot--on" aria-hidden="true"></span>Running on the board</h3>
+          <h3><span class="dot dot--on" aria-hidden="true"></span>Running on the UNO&nbsp;Q board</h3>
           <ul>
             <li>The engine service boots into the card's song and plays it through the EVO&nbsp;4.</li>
             <li>The Push&nbsp;2 display, its MIDI link and the pad palette have run with a real Push.</li>
@@ -177,8 +173,11 @@
             <li>A full playing session: no Push control is signed off yet.</li>
           </ul>
         </div>
+      </div>
+      <div class="status__rest">
+      <div class="span-5 stack-4 status status__b">
         <div class="status__group">
-          <h3><span class="dot dot--limit" aria-hidden="true"></span>Known limits</h3>
+          <h3><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
           <ul>
             <li>The engine restarts every 300 seconds: the song reloads and unsaved changes are lost.</li>
             <li>Track encoders 3 to 6, the touch strip and many Push buttons do nothing yet.</li>
@@ -187,31 +186,32 @@
         </div>
         <p><a class="link" href="manual/#known-limits-and-quirks">See every known limit in the manual</a></p>
       </div>
-      <div class="span-7 start-6 frame frame--photo">
+      <div class="span-6 start-7 frame frame--photo status__shot">
         <img class="frame__img" src="assets/push2-display.jpg" width="900" height="675" loading="lazy"
           alt="The Push 2's display running DeluQ, reading SYNTH 0, SECTION 1, under eight encoders with their lights green.">
+      </div>
       </div>
     </div>
   </div>
 </section>
 
 <section class="section" id="coming" aria-labelledby="coming-h">
-  <div class="wrap stack-6">
+  <div class="wrap stack-5">
     <div class="section-head">
       <h2 id="coming-h">The Push Mix page, and what comes next</h2>
       <p>Press Mix and the Push display shows each track's name, level meter, solo and mute in place of the Deluge screen. It is built, but not yet tried on a real Push.</p>
     </div>
     <div class="frame render">
-      <img class="frame__img" src="assets/push-mix-page-2x.png" width="1920" height="320" loading="lazy"
+      <img src="assets/push-mix-page-2x.png" width="1920" height="320" loading="lazy"
         alt="Render of the Push 2 Mix page from its design: eight track columns named KIT, SYNTH, MIDI, AUDIO and CV, each with a level meter in its own color, under a status line with the song name, audio load, underruns, output level, position and tempo.">
     </div>
     <ul class="coming">
       <li>The Mix page, more: volumes and pans on the encoders, track selection from the buttons under the display.</li>
       <li>Native Push pages: soft keys per view, named parameters on all 8 track encoders.</li>
       <li>The touch strip for scrolling rows and pitch bend.</li>
-      <li>Name entry on the Push for songs, sounds and kits.</li>
-      <li>Firmware errors shown on screen, with the engine kept running.</li>
-      <li>Ableton Link tempo sync.</li>
+      <li class="coming__more">Name entry on the Push for songs, sounds and kits.</li>
+      <li class="coming__more">Firmware errors shown on screen, with the engine kept running.</li>
+      <li class="coming__more">Ableton Link tempo sync.</li>
     </ul>
     <p><a class="link" href="manual/#the-mix-page">Read about the Mix page in the manual</a></p>
   </div>
@@ -219,7 +219,7 @@
 
 </main>
 
-<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+<footer class="footer closing footer--dark g2m" id="contact" aria-labelledby="close-h">
   <div class="wrap">
     <div class="closing__cta close--word">
       <div class="section-head--split">
