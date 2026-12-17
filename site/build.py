@@ -9,7 +9,8 @@ from them:
 - README.md, its "## Development" section -> develop/index.html
 
 Links between the pages are rewritten to the site's own pages; other repo-relative links go to
-the file on GitHub. The build fails on a link to an anchor that does not exist on its page.
+the file on GitHub. The build fails on a link to an anchor that does not exist, on its own page
+or on another of the site's pages.
 
 Needs markdown-it-py (pinned in site/requirements.txt). Run from anywhere:
     python3 site/build.py [out_dir]
@@ -130,6 +131,19 @@ def write_page(out, page, title, description, toc, body, src, nav_current):
     check_anchors(text, f"{page}/index.html")
     (out / page).mkdir(parents=True, exist_ok=True)
     (out / page / "index.html").write_text(text)
+    return text
+
+
+def check_cross_links(page_html, name, pages):
+    """Links into another built page (manual/#x, ../manual/#x) must name an id that page has."""
+    bad = []
+    for folder, target_html in pages.items():
+        ids = set(re.findall(r'\sid="([^"]+)"', target_html))
+        for frag in re.findall(rf'href="(?:\.\./)?{folder}/#([^"]+)"', page_html):
+            if frag not in ids:
+                bad.append(f"{folder}/#{frag}")
+    if bad:
+        sys.exit(f"{name}: links to missing anchors: {', '.join(sorted(set(bad)))}")
 
 
 def main():
@@ -148,7 +162,8 @@ def main():
     # The manual's own contents list: the page's sidebar takes its place.
     manual = re.sub(r"^## Contents\n.*?(?=^## )", "", manual, count=1, flags=re.M | re.S)
     title, toc, body = render(manual, "docs/manual.md", "manual")
-    write_page(out, "manual", title or "DeluQ user manual",
+    built = {}
+    built["manual"] = write_page(out, "manual", title or "DeluQ user manual",
                "The DeluQ user manual: what to plug in, what each Push 2 control does, and what the HDMI screen shows.",
                toc, body, "docs/manual.md", "manual")
 
@@ -160,9 +175,13 @@ def main():
     end = re.search(r"^## ", rest, re.M)
     dev = "# DeluQ developer notes\n\n" + (rest[: end.start()] if end else rest)
     title, toc, body = render(dev, "README.md", "develop", shift=1)
-    write_page(out, "develop", title,
+    built["develop"] = write_page(out, "develop", title,
                "DeluQ developer notes: the repo's layout, builds, the HDMI kiosk, CI, the nightly upstream sync and the engine patches.",
                toc, body, "README.md", "develop")
+
+    check_cross_links((SITE / "index.html").read_text(), "index.html", built)
+    for page, text in built.items():
+        check_cross_links(text, f"{page}/index.html", built)
 
     print(f"built {out}")
 

@@ -32,7 +32,6 @@
   function set(on) {
     if (!toggle) return;
     toggle.textContent = on ? 'Pause the grid' : 'Play the grid';
-    toggle.setAttribute('aria-pressed', on ? 'false' : 'true');
   }
 
   draw();
