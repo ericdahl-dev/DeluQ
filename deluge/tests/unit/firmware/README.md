@@ -83,17 +83,17 @@ and headless profiles add or answer otherwise.
   community features' defaults.
 - **The display.** `test_display.cpp` (instrument and engine profiles) points the firmware's `display` at the tests'
   own, as start-up points it at the OLED or seven-segment display: it keeps an error or popup for the test to read
-  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read. The
-  headless profile's (`popup_display.h`) is a subclass of the firmware's OLED: it draws as the OLED does, and puts the
-  popup that shows, as text, in the popup part of the engine-state snapshot (`popup_text.h`), which any thread reads
-  without holding up the firmware's. Some of the firmware calls the OLED's static functions, past any subclass, so a
-  task on the scheduler asks the OLED every 15 ms what shows; a popup started that way is there with no text, for the
-  reader to show the OLED's picture instead. The console's messages and the boxes drawn into a view's own picture
-  aren't popups and aren't there.
+  and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can be read.
 - **Portability.** The firmware's sources build for the host as they are, but for three lines: `std::max` given
   both an `int32_t` and a `long` (`gui/ui/ui.cpp`), a header of the firmware's C library (`rhythm.h`), and the byte
   swaps, which are ARM instructions on the device and the compiler's builtins elsewhere (`util/functions.h`).
   `model/sync.cpp` is built without `IN_UNIT_TESTS`, which would switch it to the unit tests' mocks.
+- **The headless display.** The headless profile's display (`popup_display.h`) is a subclass of the firmware's OLED: it
+  draws as the OLED does, and puts the popup that shows, as text, in the popup part of the engine-state snapshot
+  (`popup_text.h`), which any thread reads without holding up the firmware's. Some of the firmware calls the OLED's
+  static functions, past any subclass, so a task on the scheduler asks the OLED every 15 ms what shows; a popup
+  started that way is there with no text, for the reader to show the OLED's picture instead. The console's messages
+  and the boxes drawn into a view's own picture aren't popups and aren't there.
 - **Host headers.** `host/` has the headers the firmware takes from its hardware layer: interrupt masking which
   does nothing (no interrupt preempts on the host), the chip's memory map without the uncached mirror of its memory,
   which a host doesn't have, the timers with their registers in the host's memory, and NEON intrinsics from SIMDe.
