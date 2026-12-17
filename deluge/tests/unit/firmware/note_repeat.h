@@ -104,8 +104,6 @@ private:
 	/// Does what a command says; false if it has to wait.
 	bool obey(Command const& command, Port& port, Moment const& moment);
 	void followClock(Moment const& moment);
-	/// The song's grid is another one now: each pad's next repeat is the step after this one.
-	void countFrom(int64_t step);
 	void repeat(Port& port, Moment const& moment);
 	Held* find(Pad pad);
 	void forget(Held* held);

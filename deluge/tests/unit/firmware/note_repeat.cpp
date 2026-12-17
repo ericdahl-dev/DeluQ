@@ -108,17 +108,21 @@ void Repeater::followClock(Moment const& moment) {
 		}
 		Grid const now = grid(moment);
 		// The song's grid begins: a step exactly now, its first, is played
-		countFrom(moment.playing ? now.before(rate_) : now.floor(rate_));
+		bool const restarted = moment.playing && wasPlaying_; // As the count-in's end does
+		int64_t const last = Grid{lastTick_, moment.ticksPerQuarter}.floor(rate_);
+		for (size_t i = 0; i < heldCount_; i++) {
+			Held& held = held_[i];
+			if (restarted && !held.released && held.step > last) {
+				held.step = now.floor(rate_); // Pressed early for the step that is the first one now
+				continue;
+			}
+			int64_t const step = moment.playing ? now.before(rate_) : now.floor(rate_);
+			held.step = held.released ? step + 1 : step;
+		}
 		lastTick_ = moment.tick;
 	}
 	lastTick_ = std::max(lastTick_, moment.tick);
 	wasPlaying_ = moment.playing;
-}
-
-void Repeater::countFrom(int64_t step) {
-	for (size_t i = 0; i < heldCount_; i++) {
-		held_[i].step = held_[i].released ? step + 1 : step;
-	}
 }
 
 bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {

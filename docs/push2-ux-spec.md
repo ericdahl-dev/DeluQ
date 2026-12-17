@@ -964,6 +964,9 @@ As built (s8ei521a; stutter is not built yet, so in other views Repeat is still 
   cut short the notes of the pass before.
 - **Repeat off** with a pad held: the note goes on until the pad is released. Leaving Note view ends the repeats; a pad
   still held needs a new press.
+- **Path.** Presses and repeats with Repeat on reach the firmware through the repeater's own ring
+  (`firmware/note_repeat.h`), not through a command path ordered with the PIC bytes the other buttons and pads send. A
+  press waits, about 50 ms at most, for a release of its pad still on its way there.
 - Repeats pause while Shift is held: a pad is a shortcut then.
 
 ## 8. Every Push button

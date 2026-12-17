@@ -476,6 +476,17 @@ TEST(NoteRepeat, WhenTheSongJumpsBackTheGridGoesOnFromThere) {
 	CHECK((Ticks{340, 360, 0, 24} == presses(0, 0)));
 }
 
+// Pressed just before the count-in ends, the press is the song's first step played early.
+TEST(NoteRepeat, APressJustBeforeTheSongJumpsBackIsItsFirstStep) {
+	repeater.setOn(true);
+	firmware.moment.tick = 379;
+	repeater.press({0, 0}, 100);
+	runTo(383);
+	firmware.moment.tick = 0;
+	runTo(50);
+	CHECK((Ticks{379, 24, 48} == presses(0, 0)));
+}
+
 TEST(NoteRepeat, ATickCountATickLowerThanItJustWasRepeatsNothingTwice) {
 	repeater.setOn(true);
 	repeater.press({0, 0}, 100);
