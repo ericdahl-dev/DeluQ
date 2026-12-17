@@ -26,9 +26,9 @@ host layer and tests around it. Public repo: ericdahl-dev/DeluQ.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
   (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
-- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests), and
-  `engine-patches.sh`, which owns the patch series (below, "Engine patches"), with its tests in
-  `engine-patches-test.sh`.
+- `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
+  `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
+  patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
   `docs/push2-ux-spec.md` (mockups in `docs/ux/`): the Push-native interaction design, proposed.
@@ -44,6 +44,13 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
+
+- ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the surface runner and
+  the Push 2's display writer, built 64-bit with ThreadSanitizer (`deluge/tests/threads`). Fails on any data race but
+  the known one on the firmware's serial TX rings (`deluge/tests/threads/tsan.supp`). Under a minute:
+
+      ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
+        -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"
 
 ## HDMI kiosk
 
@@ -89,7 +96,7 @@ it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
-(x86-64, -m32) with the audio engine and main loop on, the five suites' executables built, and those a PC can run run.
+(x86-64, -m32) with the audio engine and main loop on, the six suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
 
@@ -99,6 +106,9 @@ run saves what it used; the nightly sync only restores master's), and the summar
 - HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
   would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
   gets real-time rights for the timing tests.
+- SectionReorder (`deluge/tests/section_reorder`, ninja target `section_reorder_tests`): run. Every section move's
+  undo/redo round trip against a mock song, 266,112 scenarios at 64 sections. Not CppUTest: its `Passed N ...` line is
+  its count line.
 
 This is a build check. The board suites are the test of the port.
 
@@ -107,11 +117,11 @@ This is a build check. The board suites are the test of the port.
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
-runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the five suites
+runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the six suites
 cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
-(binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM; each step's results go to the job summary.
-`RUN=0` builds without running.
+(binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
+to the job summary. `RUN=0` builds without running.
 
 ## Nightly upstream sync
 
@@ -188,6 +198,29 @@ upstream-sync (or delete the branch, so the next run starts fresh from master).
 
 If a sync conflicts, resolve the markers on upstream-sync, commit, and push (no force). The next nightly run merges
 master in and carries on from there. An engine patch conflict is resolved the same way, plus a refresh (below).
+
+**The saved-song golden.** `deluge/tests/unit/headless/card/SAVED/PRE0003.XML` is the card's song as the engine saved
+it before engine patch 0003, byte for byte: upstream's `firmwareVersion` and every field upstream saves.
+`ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch` (HeadlessTests, `more_sections_tests.cpp`) checks
+that the song, which uses nothing past section 23, still saves those bytes. So a sync that changes what upstream saves
+(a new field, a changed default, a new version string) fails that test until the golden is resaved, and the sync pull
+request says so under "PC suites". The test is x86-only (ARM rounds some saved floats differently), so the board
+suites don't catch it. To resave it, on the upstream-sync branch, on the devvm:
+
+1. Build and run the PC suites (above, "Builds go through the devvm"), so `deluge/build-pc` holds HeadlessTests and
+   the card image.
+2. Run that test alone, so nothing else saves over the song, then copy the song it saved off the card image:
+
+       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp \
+         -e HEADLESS_CARD=/src/deluge/build-pc/card.img -v \$PWD:/src -w /src deluge-host sh -c \
+         'deluge/build-pc/unit/headless/HeadlessTests -sg MoreSections \
+            -sn ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch;
+          mcopy -o -i deluge/build-pc/card.img ::SONGS/SECTIONS.XML deluge/tests/unit/headless/card/SAVED/PRE0003.XML'"
+
+3. Check `git diff` on the golden before committing it. It must hold no `deluq` name, and each change must be
+   upstream's (in the compare link's song-saving code), not the patch series'. A change you can't trace to upstream is
+   a patch bug, not a golden to resave.
+4. Commit the golden on upstream-sync and push (no force); the PC suites pass again.
 
 ## Engine patches
 

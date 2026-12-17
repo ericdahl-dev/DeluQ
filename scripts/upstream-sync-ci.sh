@@ -19,8 +19,9 @@
 #     Runs no git, so the workflow can run it, from a copy made before the build, after upstream's code has run in the
 #     checkout. Writes <out dir>/title.txt and body.md for the pull request: upstream old and new SHAs (linked), upstream's
 #     commits, conflicts (engine patch conflicts under their own heading), the engine patch check's output if it failed
-#     (<out dir>/check-failed.txt, written by the workflow), the PC suite results, and the board checklist line. A
-#     conflict, a failed check or a failed PC suite run puts [failing] in the title and says what failed.
+#     (<out dir>/check-failed.txt, written by the workflow), the PC suite results (with a hint to resave the saved-song
+#     golden, card/SAVED/PRE0003.XML, if its byte test failed), and the board checklist line. A conflict, a failed check
+#     or a failed PC suite run puts [failing] in the title and says what failed.
 #
 #   publish <out dir>
 #     In a checkout of master with every origin branch fetched, GH_TOKEN set: pushes the bundle's upstream-sync to
@@ -174,6 +175,11 @@ pr_text() {
 		if [ -n "$summary" ] && [ -s "$summary" ]; then echo '```'; tr -d '`' < "$summary"; echo '```'
 		else echo "No results: the PC suite run ended $outcome."; fi
 		echo
+		# The saved-song golden's byte test failing most likely means upstream changed what a song saves.
+		if [ -n "$summary" ] && grep -qF ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch "$summary" 2> /dev/null; then
+			echo "**Saved-song golden:** \`ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch\` failed, which most likely means upstream changed what a song saves. Check the difference is upstream's, then resave \`deluge/tests/unit/headless/card/SAVED/PRE0003.XML\` on this branch (README.md, \"Nightly upstream sync\", \"The saved-song golden\")."
+			echo
+		fi
 		echo "### Before merging"
 		echo
 		echo "- [ ] Board: all five suites pass natively on the UNO Q (run by hand)"

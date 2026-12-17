@@ -6,7 +6,10 @@
 #   qemu step, say, where everything is already built) gets no hit-rate line, not "0 of 0".
 # - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file and -O2 (as suites-run.sh builds for
 #   the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
-#   RUN=0 nothing runs. Needs only sh.
+#   RUN=0 nothing runs.
+# - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
+#   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
+# Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
 PC=$PWD/pc-suites.sh
@@ -17,9 +20,12 @@ mkdir "$T/bin"
 # Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4 (or $T/ccache.stats, if
 # there); mkfs.fat and mcopy do nothing.
 printf '#!/bin/sh\necho "$*" >> "%s/cmake.args"\n' "$T" > "$T/bin/cmake"
-# ninja -C <build> ...: writes each suite as a stand-in that logs its name, RENDER_VOICES and arguments, and passes.
+# ninja -C <build> ...: logs its arguments, and writes each suite as a stand-in that logs its name, RENDER_VOICES and
+# arguments, and passes. section_reorder_tests prints its own line ("Passed N ..."), or $T/reorder.out and its exit
+# status $T/reorder.rc, if there.
 cat > "$T/bin/ninja" << EOF
 #!/bin/sh
+echo "\$*" >> "$T/ninja.args"
 for e in unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instruments/InstrumentTests \\
 	unit/render_spike/RenderSpike unit/headless/HeadlessTests; do
 	mkdir -p "\$2/\${e%/*}"
@@ -27,6 +33,10 @@ for e in unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instrumen
 		> "\$2/\$e"
 	chmod +x "\$2/\$e"
 done
+mkdir -p "\$2/section_reorder"
+printf '#!/bin/sh\\necho "section_reorder_tests \$*" >> "%s/runs"\\nif [ -f "%s/reorder.out" ]; then cat "%s/reorder.out"; exit \$(cat "%s/reorder.rc"); fi\\necho "Passed 266112 confirmed-placement scenarios, repeated undo/redo and successive moves"\\n' \\
+	"$T" "$T" "$T" "$T" > "\$2/section_reorder/section_reorder_tests"
+chmod +x "\$2/section_reorder/section_reorder_tests"
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/mkfs.fat"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/mcopy"
@@ -42,7 +52,7 @@ EOF
 chmod +x "$T/bin/"*
 
 # pc <case>: runs pc-suites.sh with the stand-ins, in a fresh build folder ($T/<case>); the summary in $T/<case>/summary.md.
-pc() { rm -f "$T/cmake.args" "$T/ccache.args" "$T/runs"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
+pc() { rm -f "$T/cmake.args" "$T/ccache.args" "$T/runs" "$T/ninja.args"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
 
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
@@ -72,7 +82,19 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests " ]'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests section_reorder_tests " ]'
+
+# SectionReorder: built, run, its own line as its count line.
+check reorder-built 'grep -q " section_reorder_tests" "$T/ninja.args"'
+check reorder-pass 'grep -q "^- SectionReorder: PASS \`Passed 266112 confirmed-placement scenarios" "$T/pc/summary.md"'
+printf 'section 3 armed 7: undo left the wrong order\n' > "$T/reorder.out"; echo 1 > "$T/reorder.rc"
+check reorder-failure-fails '! BUILD="$T/reorder-fails" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+check reorder-failure-in-summary 'grep -q "^- SectionReorder: FAIL (exit 1)" "$T/reorder-fails/summary.md" &&
+	grep -q "undo left the wrong order" "$T/reorder-fails/summary.md"'
+# Exit 0 without its "Passed" line (it stopped early, say) is no pass.
+: > "$T/reorder.out"; echo 0 > "$T/reorder.rc"
+check reorder-no-line-fails '! BUILD="$T/reorder-silent" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
@@ -80,11 +102,11 @@ check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
-check armhf-runs-all-five '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests " ]'
+check armhf-runs-all-six '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests section_reorder_tests " ]'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'
-check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 5 ]'
+check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 6 ]'
 check build-only-passes 'TOOLCHAIN=/src/cross/armhf.cmake RUN=0 BUILD="$T/again" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 
 # The build folder's default, from the repository's root: run on a copy of the script so nothing lands in the checkout.
