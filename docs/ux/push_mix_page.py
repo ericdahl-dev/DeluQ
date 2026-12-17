@@ -45,7 +45,7 @@ def contrast(a, b):
 
 
 def from_hue(hue):
-    """RGB::fromHue (gui/colour/rgb.cpp), scaled so its largest channel is 255: 192 hues, red 0, green 64, blue 128."""
+    """RGB::fromHue() of the engine, scaled so its largest channel is 255: 192 hues, red 0, green 64, blue 128."""
     hue %= 192
     def channel(center):
         away = min(abs(hue - center), 192 - abs(hue - center))

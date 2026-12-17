@@ -93,7 +93,7 @@ All are RGB565 values, so nothing shifts on the wire. Contrast is against black 
 | BLUE | 0x5D7F | #5AAEFF | 8.9 | SOLO |
 | TROUGH | 0x2124 | #212421 | 1.3 | Empty meter: decoration, the ticks carry the scale |
 
-**Track color.** `RGB::fromHue(output->colour)` (a raised cosine for each channel), scaled so its largest channel is 255, then mixed toward white an eighth at
+**Track color.** `RGB::fromHue()` of the output's hue (section 10) (a raised cosine for each channel), scaled so its largest channel is 255, then mixed toward white an eighth at
 a time until it has 7:1 on black. Every one of the 192 hues then works as an outline, and as a fill under black text.
 Examples for the test: hue 0 is 0xFB0C, 32 is 0xFFE0, 45 is 0x47E0, 64 is 0x07E0, 150 is 0xAC1F.
 
@@ -181,7 +181,7 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | Audio load, underruns, output peak | There, in `SharedMirror`, for the HDMI kiosk |
 | Track count, name, type | In the snapshot. Names are cut to 14 characters there, which can lose the number at the end |
 | Track peak | There (`DashboardData::peaks`). `Meters::take()` allows **one reader**: the dashboard and this page must share what one of them takes |
-| **Track color** | Missing: `Output::colour`, a hue |
+| **Track color** | Missing: the output's hue, the `int16_t` after `soloingInArrangementMode` in `model/output.h` (0: not chosen yet, the Session grid then gives it one) |
 | **Muted, soloed** | Missing. Arranger: `Output::mutedInArrangementMode`, `soloingInArrangementMode`. Session has no mute of its own, only a clip that is on or off: off is the active clip's `activeIfNoSolo` false, soloed is its `soloingInSessionMode`. So MUTE shows only in Arranger |
 | **Session or Arranger** | Missing: whether `currentPlaybackMode` is `&arrangement`, playing or stopped. That, not the view on the screen, decides what mute, solo and dimming mean here |
 | **Which track is selected** | Missing as an index: the snapshot has only the current track's name and type |
