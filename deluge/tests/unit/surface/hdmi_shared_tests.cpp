@@ -181,3 +181,17 @@ TEST(HdmiSharedMirror, AnotherVersionsMemoryIsntRead) {
 	memory->magic = 0x44514D31;
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
 }
+
+// A publish with no readings since the last one keeps the underruns' count: a 0 would read as a new run, and the next
+// count as fresh underruns.
+TEST(HdmiSharedMirror, APublishWithNoReadingsKeepsTheUnderrunsCount) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory);
+	publisher.readings({.underruns = 7, .outputPeak = 9});
+	publisher.tick(1.0);
+	publisher.tick(1.25);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot));
+	CHECK_EQUAL(7, snapshot.underruns);
+	CHECK_EQUAL(0, snapshot.outputPeak);
+}

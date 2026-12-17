@@ -26,8 +26,8 @@ constexpr std::array<uint8_t, 65> kButtonsWithLeds = {
 /// Mix (Dex hkilmnqg): shows the host's Mix page on the display in place of the OLED, and back (latched, push2-ux-spec
 /// section 3). Not the Deluge's: it presses nothing there.
 constexpr uint8_t kMixCC = 112;
-/// The view buttons (push2-ux-spec section 3) besides Mix: any of them leaves the Mix page, and still goes to the Deluge
-/// as it always does. Session, Clip, Note, Automate, Device, Browse, Setup.
+/// The view buttons (push2-ux-spec section 3) besides Mix: any of them leaves the Mix page, and still goes to the
+/// Deluge as it always does. Session, Clip, Note, Automate, Device, Browse, Setup.
 constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
 
 /// The arrow buttons that move the window across the main grid's 16 columns.

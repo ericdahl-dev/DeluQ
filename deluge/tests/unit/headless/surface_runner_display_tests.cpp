@@ -148,14 +148,16 @@ TEST(SurfaceRunnerDisplay, TheDisplayGetsNoRepeatsOnceTheRunnerIsStopping) {
 }
 
 // Mix (CC 112, push2-ux-spec section 3): the display shows the Mix page in place of the OLED, and so does the HDMI
-// mirror; a page that didn't change isn't sent again (the repeat aside, 1 s here). Session (CC 51), a view button,
+// mirror; a page that didn't change isn't sent again. Session (CC 51), a view button,
 // brings the OLED back at once. With no engine state the page says STARTING, which doesn't change.
 TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBringsItBack) {
-	auto const& pin = display_pin::pins()[2];
+	auto const pins = display_pin::pins(); // by value: a reference into the call's result would dangle
+	auto const& pin = pins[2];
 	display_pin::HashingSink sink;
 	PlayedPort port;
 	surface::Runner runner;
-	runner.start({.hdmiMirror = true,
+	runner.start({.repeatSeconds = 3600, // no repeats: every frame here is one the runner chose to send
+	              .hdmiMirror = true,
 	              .openPush2Display = [&sink] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(sink)); },
 	              .push2Midi = true,
 	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedPlayedPort(port)); }});

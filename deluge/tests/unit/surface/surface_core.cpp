@@ -61,7 +61,8 @@ Output Core::start(front_panel::Mirror const& shown) {
 		}
 	}
 	windowArrows(out);
-	out.toPush.push_back({kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
+	out.toPush.push_back(
+	    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors

@@ -212,6 +212,8 @@ public:
 		input.window = window;
 		model_.update(input, now);
 	}
+	/// Whether the page shows the OLED in its dock.
+	bool docked() const { return model_.page().dock; }
 	/// The page drawn now, with the OLED for its dock, if it differs from the last one given out (or force).
 	std::optional<PushScreen::Picture> draw(OledImage oled, bool force) {
 		mix::render(model_.page(), oled, mix::Pixels(picture_.data(), mix::kPixels));
@@ -395,17 +397,19 @@ void Runner::run(Options options) {
 			}
 			auto const& oled = link.mirror().oled;
 			double const now = nowSeconds();
-			if (feed.tick(now)) {
+			bool const read = feed.tick(now);
+			if (read) {
 				if (auto const readings = feed.take(EngineFeed::Reader::hdmi); readings && publisher) {
 					publisher->readings(*readings);
 				}
 				if (auto const readings = feed.take(EngineFeed::Reader::push)) {
 					mixPage.read(*readings, options.popup ? options.popup() : popup_text::State{}, link.windowLeft(), now);
 				}
-				if (mixShown && link.mixShown()) {
-					if (auto const picture = mixPage.draw(oled, false)) {
-						showPicture(*picture, now);
-					}
+			}
+			// Drawn with each reading, and with each new OLED while the page docks it (a menu's scrolling keeps up).
+			if (mixShown && link.mixShown() && (read || (newOled && mixPage.docked()))) {
+				if (auto const picture = mixPage.draw(oled, false)) {
+					showPicture(*picture, now);
 				}
 			}
 			if (link.mixShown() != mixShown) { // Mix pressed: the page or the OLED at once

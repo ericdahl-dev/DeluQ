@@ -1,6 +1,7 @@
 #include "push_mix_page.h"
 #include "font5x7.h"
 #include <algorithm>
+#include <cstring>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -382,7 +383,7 @@ Page const& Model::update(Input const& input, double now) {
 	page_.dock = textless || input.status.menu;
 	page_.popup.clear();
 	if (!page_.dock && popup.kind != popup_text::Kind::none) {
-		std::string text = upper(std::string_view(popup.text.data()));
+		std::string text = upper(std::string_view(popup.text.data(), strnlen(popup.text.data(), popup.text.size())));
 		std::replace(text.begin(), text.end(), '\n', ' ');
 		page_.popup = text.substr(0, kPopupCharacters);
 	}

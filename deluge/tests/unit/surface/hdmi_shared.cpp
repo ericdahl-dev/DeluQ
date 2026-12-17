@@ -23,6 +23,13 @@ private:
 } // namespace
 
 void EngineReadings::add(EngineReadings const& later) {
+	if (!later.hasDashboard) {
+		underruns = later.underruns;
+		outputPeak = std::max(outputPeak, later.outputPeak);
+		audioSeconds += later.audioSeconds;
+		seconds += later.seconds;
+		return;
+	}
 	int32_t peaks[engine_status::kMaxTracks];
 	std::copy(std::begin(dashboard.peaks), std::end(dashboard.peaks), peaks);
 	dashboard = later.dashboard;
@@ -81,7 +88,8 @@ void MirrorPublisher::tick(double now) {
 	}
 	published_ = true;
 	publishedAt_ = now;
-	EngineReadings const levels = levels_.value_or(EngineReadings{});
+	// No readings since the last publish: the underruns' count stays as it was (a 0 would read as a new run), no peak.
+	EngineReadings const levels = levels_.value_or(EngineReadings{.underruns = shared_.underruns});
 	levels_.reset();
 	Writing writing(shared_);
 	shared_.heartbeat = now;

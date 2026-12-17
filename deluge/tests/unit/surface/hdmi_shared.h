@@ -34,9 +34,10 @@ struct DashboardData {
 	bool statusRead;
 };
 
-/// The shared memory's layout, version 3 (3: the Mix page's fields in engine_status::Status). Both sides are the same armhf build, so the layout is the same on both. Raise
-/// kVersion with any change to it: the version is in the magic and in the file's name (hdmi_shm.h), so a kiosk and an
-/// engine of different versions never map each other's memory, and the kiosk says ENGINE NOT RUNNING.
+/// The shared memory's layout, version 3 (3: the Mix page's fields in engine_status::Status). Both sides are the same
+/// armhf build, so the layout is the same on both. Raise kVersion with any change to it: the version is in the magic
+/// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
+/// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
 	static constexpr uint32_t kVersion = 3;
 	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM3"
@@ -59,7 +60,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free);
 
 /// What came from the engine over some time.
 struct EngineReadings {
-	/// The engine's state as last read, and each track's loudest peak over the time . Only with a
+	/// The engine's state as last read, and each track's loudest peak over the time. Only with a
 	/// dashboard source.
 	hdmi::DashboardData dashboard{};
 	bool hasDashboard = false;
@@ -86,7 +87,6 @@ struct EngineLevels {
 class MirrorPublisher : public DisplayOut {
 public:
 	static constexpr double kPublishSeconds = 0.25;
-	static constexpr double kDashboardSeconds = 0.1; ///< Often enough for the meters to look alive
 	/// Fills in the dashboard's data; what it leaves alone stays as it last was. EngineFeed's source.
 	using DashboardSource = std::function<void(DashboardData&)>;
 	explicit MirrorPublisher(SharedMirror& shared);

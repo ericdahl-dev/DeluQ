@@ -18,9 +18,9 @@
 // frame comes through the serial ports module's latest-frame slot (ADR 0001), and a frame the display can't take yet is
 // replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
 // nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
-// there. With Mix pressed on the Push 2 (Dex hkilmnqg), the display shows the host's Mix page (push_mix_page.h) instead of
-// the OLED: the runner draws it, ten times a second, from what the engine feed reads, and gives the same picture to the
-// Push screen and the HDMI mirror; a picture that didn't change isn't sent again.
+// there. With Mix pressed on the Push 2 (Dex hkilmnqg), the display shows the host's Mix page (push_mix_page.h)
+// instead of the OLED: the runner draws it, ten times a second, from what the engine feed reads, and gives the same
+// picture to the Push screen and the HDMI mirror; a picture that didn't change isn't sent again.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"

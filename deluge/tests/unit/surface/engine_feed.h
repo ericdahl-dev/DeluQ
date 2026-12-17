@@ -17,7 +17,7 @@ class EngineFeed {
 public:
 	enum class Reader : uint8_t { hdmi, push };
 	static constexpr int kReaders = 2;
-	/// How often the sources are read: often enough for meters to look alive (MirrorPublisher::kDashboardSeconds).
+	/// How often the sources are read: often enough for meters to look alive (as the HDMI dashboard's were).
 	static constexpr double kReadSeconds = 0.1;
 
 	/// The engine's levels and the dashboard's data, as the runner's options give them: with no levels source the

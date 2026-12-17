@@ -5,8 +5,9 @@
 // the OLED's picture docked in the middle while the Deluge shows something the host can't draw.
 //
 // Two parts, both pure: Model turns what the engine says over time (Input, ten times a second) into what the page
-// shows now (Page: the meters' fall and hold, the readouts' warnings and how long they last); render() draws a Page into
-// a 960x160 RGB565 picture. The Push screen (push_screen.h) runs both on its own thread, never the firmware's.
+// shows now (Page: the meters' fall and hold, the readouts' warnings and how long they last); render() draws a Page
+// into a 960x160 RGB565 picture. The surface runner (surface_runner.h) runs both on its own thread, never the
+// firmware's, and gives the picture to the Push screen and the HDMI mirror.
 #pragma once
 #include "engine_status.h"
 #include "popup_text.h"

@@ -263,6 +263,7 @@ TEST(EngineStatus, ListsTheSessionGridsColumnsAndTheCurrentTrack) {
 	for (int g = 0; g < 3; g++) {
 		CHECK_EQUAL(withClips[2 - g], status.grid[g]);
 	}
+	CHECK(status.currentTrack >= 0);
 	CHECK(status.tracks[status.currentTrack].kind == engine_status::Kind::kit);
 }
 
