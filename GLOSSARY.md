@@ -233,7 +233,8 @@ _Avoid_: engine bridge, engine API (the engine's own functions are not it), the 
 **Engine-state snapshot**
 The surface API's read side (Dex j0qwaow4): a double-buffered copy of what the surface and HDMI show (view,
 transport, tracks, parameters, notes, levels and the rest), written by the surface API's task and read, latest
-complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both.
+complete copy, by the Push screen thread and the HDMI writer. There is one, shared by both. The popup part is built
+(`popup_text::slot()`, Dex 5vwxh1vv); the rest isn't yet.
 _Avoid_: state cache, model mirror, the mirror (that's the firmware's output, not the engine's state).
 
 **Command path**
@@ -307,8 +308,8 @@ _Avoid_: scene (the Push's name for the same row), pattern.
 
 **OLED dock**
 The Deluge's 128x48 OLED image drawn on the Push display, at 2x in the content band (docs/push2-ux-spec.md, section
-4.3). It appears only in the Deluge menu view, for a firmware popup before the display text hook exists, and as a
-debug toggle in Setup; it is not part of normal play from stage 2.
+4.3). It appears only in the Deluge menu view, for a firmware popup until the screen draws the snapshot's popup text
+(and after that one with no text there), and as a debug toggle in Setup; it is not part of normal play from stage 2.
 _Avoid_: OLED mirror, screen copy.
 
 **Deluge menu view**
