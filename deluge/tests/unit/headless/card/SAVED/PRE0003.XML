@@ -28,7 +28,8 @@
 	distortionMode="smooth"
 	songGridScrollX="0"
 	songGridScrollY="0"
-	sessionLayout="0">
+	sessionLayout="0"
+	loopSong="0">
 	<modeNotes>
 		<modeNote>0</modeNote>
 		<modeNote>2</modeNote>
@@ -177,11 +178,11 @@
 				noteForDrum="255" />
 			<presetPatchCables
 				volume.velocity="1073741800"
-				volume.aftertouch="708669588"
+				volume.aftertouch="354334794"
 				lpfFrequency.y="429496720" />
 			<presetPatchCablePolarities
 				volume.velocity="bipolar"
-				volume.aftertouch="unipolar"
+				volume.aftertouch="unipolar2"
 				lpfFrequency.y="bipolar" />
 			<presetPatchedParams
 				oscAVolume="2147483647"
@@ -345,11 +346,11 @@
 				noteForDrum="255" />
 			<presetPatchCables
 				volume.velocity="1073741800"
-				volume.aftertouch="708669588"
+				volume.aftertouch="354334794"
 				lpfFrequency.y="429496720" />
 			<presetPatchCablePolarities
 				volume.velocity="bipolar"
-				volume.aftertouch="unipolar"
+				volume.aftertouch="unipolar2"
 				lpfFrequency.y="bipolar" />
 			<presetPatchedParams
 				oscAVolume="2147483647"
@@ -550,8 +551,8 @@
 					<patchCable
 						source="aftertouch"
 						destination="volume"
-						polarity="unipolar"
-						amountLayered="1:2A3D7094" />
+						polarity="unipolar2"
+						amountLayered="1:151EB84A" />
 					<patchCable
 						source="y"
 						destination="lpfFrequency"
@@ -728,8 +729,8 @@
 					<patchCable
 						source="aftertouch"
 						destination="volume"
-						polarity="unipolar"
-						amountLayered="1:2A3D7094" />
+						polarity="unipolar2"
+						amountLayered="1:151EB84A" />
 					<patchCable
 						source="y"
 						destination="lpfFrequency"
