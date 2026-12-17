@@ -1,7 +1,7 @@
 // The Push 2 surface adapter's core, through its public functions, played against the front panel's test peer
 // (panel_peer.h): Push 2 MIDI in, front-panel verbs out (press, release, turn); what the front panel's mirror says
-// changed in, Push 2 MIDI out; an OLED frame in, a Push 2 display frame out. The PIC's encoding of those verbs and
-// changes is the front panel's (front_panel_tests.cpp).
+// changed in, Push 2 MIDI out. And the Push 2 display frame drawn from an OLED image (push2_frame.h). The PIC's encoding
+// of those verbs and changes is the front panel's (front_panel_tests.cpp).
 //
 // Sources for the expected values:
 // - Push 2: Ableton's "Push 2 MIDI and Display Interface Manual",
@@ -11,6 +11,7 @@
 #include "CppUTest/TestHarness.h"
 #include "midi_in.h"
 #include "panel_peer.h"
+#include "push2_frame.h"
 #include "surface_core.h"
 #include <algorithm>
 #include <iterator>
