@@ -3,3 +3,5 @@
 0003-more-sections.patch
 0004-next-section-in-bounds.patch
 0005-scheduler-clock-runs-on.patch
+0006-scheduler-idle-hook.patch
+0007-output-meters.patch

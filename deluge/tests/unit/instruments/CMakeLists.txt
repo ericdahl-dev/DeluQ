@@ -18,7 +18,9 @@ add_executable(InstrumentTests
   ../firmware/host_time_tests.cpp
   # The sound card's levels as another thread reads them.
   ../firmware/host_audio_levels_tests.cpp
-  odd_meter_grid_tests.cpp)
+  odd_meter_grid_tests.cpp
+  # Each output's level in the song's mix (engine patch 0007).
+  output_meters_tests.cpp)
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by

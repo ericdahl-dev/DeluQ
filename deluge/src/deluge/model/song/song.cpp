@@ -2709,6 +2709,10 @@ void Song::deleteSoundsWhichWontSound() {
 	deleteAllBackedUpParamManagersWithClips();
 }
 
+// DeluQ patch 0007 begin: per-output meters
+deluq::OutputRenderedTap deluq::outputRenderedTap = nullptr;
+// DeluQ patch 0007 end
+
 void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuffer, int32_t sideChainHitPending) {
 
 	// int32_t volumePostFX = getParamNeutralValue(params::GLOBAL_VOLUME_POST_FX);
@@ -2724,15 +2728,29 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, this);
 
 	AudioEngine::logAction("Start output render");
+	// DeluQ patch 0007 begin: per-output meters
+	// The mix before each output renders, for the tap: one render's worth, as the audio engine renders.
+	static std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> mixBefore;
+	deluq::OutputRenderedTap const tap = (outputBuffer.size() <= mixBefore.size()) ? deluq::outputRenderedTap : nullptr;
+	int32_t outputIndex = -1;
+	// DeluQ patch 0007 end
 	for (Output *output = firstOutput, *next; output; output = next) {
 		// Read alongside inValidState (same cache line): rendering this Output often evicts it
 		next = output->next;
+		outputIndex++; // DeluQ patch 0007
 		if (!output->inValidState) {
+			if (tap) { // DeluQ patch 0007
+				tap(outputIndex, *output, {}, outputBuffer);
+			}
 			continue;
 		}
 
 		bool isClipActiveNow =
 		    (output->getActiveClip() && isClipActive(output->getActiveClip()->getClipBeingRecordedFrom()));
+		// DeluQ patch 0007 begin: per-output meters: the mix (or the output's bus) before and after it renders
+		std::span<StereoSample const> before{};
+		std::span<StereoSample> after = outputBuffer;
+		// DeluQ patch 0007 end
 		if (output->shouldRenderInSong()) {
 			// A track routed to multitrack USB renders into its bus instead of the main mix - or, for a single
 			// channel, into a buffer that's then folded to mono into it. Never while multitrack's off
@@ -2744,6 +2762,12 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 					destination = deluge::usb_audio::trackDestination(usbRouting, outputBuffer.size());
 				}
 			}
+			// DeluQ patch 0007 begin: per-output meters
+			if (tap) {
+				std::copy(destination.begin(), destination.end(), mixBefore.begin());
+				before = std::span<StereoSample const>(mixBefore.data(), destination.size());
+			}
+			// DeluQ patch 0007 end
 			// Holds off every interrupt except USB audio's, which can't wait for a render
 			InterruptMaskGuard guard{RENDER_INTERRUPT_MASK};
 			output->renderOutput(modelStack, destination, reverbBuffer, volumePostFX >> 1, sideChainHitPending,
@@ -2751,6 +2775,10 @@ void Song::renderAudio(std::span<StereoSample> outputBuffer, int32_t* reverbBuff
 			if (deluge::usb_audio::isMonoRouting(usbRouting)) [[unlikely]] {
 				deluge::usb_audio::mixToMonoChannel(usbRouting, destination);
 			}
+			after = destination; // DeluQ patch 0007
+		}
+		if (tap) { // DeluQ patch 0007
+			tap(outputIndex, *output, before, after);
 		}
 #if DO_AUDIO_LOG
 		char buf[64];
