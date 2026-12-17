@@ -58,6 +58,18 @@ publisher** is its thread that writes the running clocks' counters every 100 us,
 hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
 _Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
 
+**Firmware thread**
+The thread that calls `host_main::run()`: the firmware's scheduler and every task of it, the audio routine among them.
+SCHED_FIFO 40 while the main loop runs, between the sound card's thread (80) and the counter publisher (1), where the
+host allows it (`host_realtime.h`, ADR 0009).
+_Avoid_: main thread (it is, but that says nothing), audio thread (the sound card's).
+
+**Spin guard**
+What makes a real-time thread ordinary once it has used 100 ms of CPU without sleeping (RLIMIT_RTTIME and a SIGXCPU
+handler, `host_realtime.h`), so firmware code that polls can't hold every ordinary thread off its core. The firmware
+thread is real-time again from its next sleep in the main loop (ADR 0009).
+_Avoid_: watchdog (it ends nothing), throttling (the kernel's own real-time limit, a different one).
+
 **Interrupt dispatch**
 What stands in for the Deluge's interrupt controller (`host_time::dispatchInterrupts()`): it counts each interrupt
 timer the firmware has started on to the host clock and calls the handler registered for each one that is due and

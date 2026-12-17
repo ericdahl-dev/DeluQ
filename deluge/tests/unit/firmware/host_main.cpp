@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "host_realtime.h"
 #include "host_stop.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
@@ -93,6 +94,7 @@ void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	if (wait <= 0) {
 		return;
 	}
+	host_realtime::aboutToSleep();
 	timespec const sleep{.tv_sec = 0, .tv_nsec = long(wait * 1e9)};
 	clock_nanosleep(CLOCK_MONOTONIC, 0, &sleep, nullptr);
 }
@@ -188,8 +190,9 @@ void boot() {
 // A stop asked for meanwhile (host_stop.h: SIGTERM, SIGINT, SIGHUP) ends it early; it returns how long it ran.
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
-// (idleUntilNextTaskIsDue()).
+// (idleUntilNextTaskIsDue()). While it runs, this thread is real-time where the host allows it (host_realtime.h).
 double run(double seconds) {
+	host_realtime::FirmwareThread const realtime;
 	static bool registered = false;
 	if (!registered) {
 		registerTasks();

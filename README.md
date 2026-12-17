@@ -75,7 +75,7 @@ with a status line: the audio routine's load, the board's CPU, underruns, output
   and the engine talks MIDI with it on its User Port (pads, buttons and encoders in; pad colors, LEDs and the palette
   out; GLOSSARY "Push MIDI port"). `HEADLESS_PUSH2_MIDI=0` turns the MIDI off; `HEADLESS_PUSH2_LOG=1` prints each
   message from the Push 2 but channel pressure; `HEADLESS_TAIL=200` shows more of a `headless-run.sh` run's output
-  than its last 40 lines.
+  than its last 40 lines. `HEADLESS_REALTIME=0` leaves the firmware's thread ordinary (ADR 0009), to compare.
 - The engine publishes frames to the kiosk unless told not to: `./headless-run.sh -sg HeadlessPlayback` mirrors;
   `HEADLESS_HDMI_MIRROR=0` turns it off. With no engine running the kiosk says ENGINE NOT RUNNING. The kiosk never
   takes the board's lock.
