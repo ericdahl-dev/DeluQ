@@ -1,6 +1,8 @@
 // The HDMI kiosk's page as an image, with made-up readings, drawn by the kiosk's own code (hdmi_dashboard.h): for
 // looking at the layout with no board, no X and no engine.
-//   HdmiPageShot <out.ppm> [tracks, default 8] [playing | long | alerts | off, default playing] [width height]
+//   HdmiPageShot <out.ppm> [tracks, default 8] [state, default playing] [width height]
+// States: playing, stopped, long (names), silent (an audio track, beside a MIDI one), starting and off (no engine),
+// underrun, underrun-old, clip, faults (both, recording on an external clock).
 #include "hdmi_dashboard.h"
 #include "push2_frame.h"
 #include <algorithm>
@@ -48,7 +50,7 @@ void name(engine_status::Track& track, Named const& as) {
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::fprintf(stderr, "usage: %s <out.ppm> [tracks] [playing|long|alerts|off] [width height]\n", argv[0]);
+		std::fprintf(stderr, "usage: %s <out.ppm> [tracks] [state] [width height]\n", argv[0]);
 		return 2;
 	}
 	int const tracks = argc > 2 ? std::atoi(argv[2]) : 8;
@@ -60,7 +62,8 @@ int main(int argc, char** argv) {
 	}
 
 	hdmi::DashboardReadings r;
-	r.engine = {.engineRunning = what != "off",
+	bool const engine = what != "off" && what != "starting";
+	r.engine = {.engineRunning = engine,
 	            .audioLoad = 5.2,
 	            .boardCpu = 29.7,
 	            .underruns = 0,
@@ -82,20 +85,38 @@ int main(int argc, char** argv) {
 		r.data.peaks[i] = !audible ? 0 : int32_t(hdmi::kMixFullScale * std::pow(10, db / 20));
 	}
 	status.current = status.tracks[0];
-	if (what == "alerts") {
+	if (what == "stopped") {
+		status.playing = false;
+		std::fill(std::begin(r.data.peaks), std::end(r.data.peaks), 0);
+		r.engine.outputPeak = 0;
+	}
+	if (what == "silent" && tracks >= 2) {
+		name(status.tracks[0], {"Vox", Kind::audio});
+		name(status.tracks[1], {"MIDI 3", Kind::midi});
+		r.data.peaks[0] = r.data.peaks[1] = 0;
+	}
+	if (what == "underrun-old") {
 		r.engine.underruns = 12;
+	}
+	bool const underrun = what == "underrun" || what == "faults";
+	if (what == "clip" || what == "faults") {
 		r.engine.outputPeak = INT32_MAX;
 		r.data.peaks[0] = hdmi::kMixFullScale / 2 * 3;
-		status.externalClock = status.recording = true;
 	}
+	status.externalClock = status.recording = what == "faults";
 
 	std::vector<uint32_t> picture(size_t(width) * height);
 	hdmi::Page const page = hdmi::pageFor(width, height);
 	std::vector<uint32_t> scaled;
 	hdmi::drawBorder(page.mirror, picture, width);
-	hdmi::drawFrame(sampleMirror(), page.mirror, scaled, picture, width);
+	if (engine) {
+		hdmi::drawFrame(sampleMirror(), page.mirror, scaled, picture, width);
+	}
 	if (page.dashboard.height > 0) {
-		hdmi::Dashboard(page.dashboard).draw(r, picture, width);
+		hdmi::Dashboard dashboard(page.dashboard);
+		dashboard.draw(r, 0, picture, width);
+		r.engine.underruns += underrun ? 12 : 0;
+		dashboard.draw(r, what == "off" ? hdmi::kStartingSeconds : 1, picture, width);
 	}
 
 	std::FILE* file = std::fopen(argv[1], "wb");

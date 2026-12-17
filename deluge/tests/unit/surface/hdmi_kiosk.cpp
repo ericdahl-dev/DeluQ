@@ -1,12 +1,14 @@
 // The HDMI kiosk: a fullscreen X11 window on the UNO Q's HDMI output (DP-1) showing the Push 2 display frames the
 // engine publishes (hdmi_shm.h), scaled up, with the dashboard under them (hdmi_dashboard.h: the song, tempo, position,
-// loads, underruns, output level and a meter per track), or, on a screen too short for it, a status line. A process of its own, started by the
-// desktop session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or the board lock, so the
-// suites run as before while it shows "ENGINE NOT RUNNING". Escape or Q quits it, leaving the desktop.
+// loads, underruns, output level and a meter per track), or, on a screen too short for it, a status line. A process of
+// its own, started by the desktop session at login (hdmi-kiosk-board.sh): it never opens the Push 2, the sound card or
+// the board lock, so the suites run as before while it shows "ENGINE NOT RUNNING" and no mirror. Escape or Q quits it,
+// leaving the desktop.
 //
 // Thin, checked on the board: what it draws is hdmi_mirror.h's and hdmi_dashboard.h's (pure, tested in SurfaceTests;
 // HdmiPageShot draws the same page into a file). It redraws only what changed, at most HDMI_KIOSK_FPS times a second
-// (default 30): the frame when a new one arrives, the texts and meters that differ. HDMI_KIOSK_STRESS=1 sends the whole frame every time instead, to measure a busy display's cost.
+// (default 30): the frame when a new one arrives, the texts and meters that differ. HDMI_KIOSK_STRESS=1 sends the whole
+// frame every time instead, to measure a busy display's cost.
 #include "hdmi_dashboard.h"
 #include "hdmi_mirror.h"
 #include "hdmi_shared.h"
@@ -145,7 +147,7 @@ int main() {
 	hdmi::MirrorSnapshot snapshot; // the last good read
 	bool haveSnapshot = false;
 	CpuMeter cpu;
-	uint64_t shownFrames = UINT64_MAX;
+	hdmi::MirrorWatch mirrorWatch;
 	std::string shownStatus;
 	hdmi::DashboardReadings dashboardReadings;
 	double fps = 0;
@@ -184,7 +186,8 @@ int main() {
 			lastTriedOpen = now;
 			mirror = hdmi::MappedMirror::open();
 		}
-		// The figures every time; the pixels only for a new frame. A failed read keeps the last good one.
+		// The figures every time; the pixels only for a new frame, and only a running engine's. A failed read keeps the
+		// last good one.
 		bool newFrame = false;
 		if (mirror) {
 			bool read = false;
@@ -192,7 +195,7 @@ int main() {
 				read = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::skip);
 			}
 			haveSnapshot = haveSnapshot || read;
-			if (read && snapshot.frames > 0 && snapshot.frames != shownFrames) {
+			if (read && mirrorWatch.wants(hdmi::engineRunning(snapshot, now), snapshot.frames)) {
 				for (int tries = 0; tries < 4 && !newFrame; tries++) {
 					newFrame = hdmi::readMirror(mirror->shared(), snapshot, hdmi::Pixels::copy);
 				}
@@ -215,8 +218,15 @@ int main() {
 			put(layout.frame);
 			drew = true;
 		}
-		if (newFrame && !snapshot.pixels.empty()) {
-			shownFrames = snapshot.frames;
+		if (mirrorWatch.clears(running)) {
+			for (int y = layout.frame.y; y < layout.frame.y + layout.frame.height; y++) {
+				std::fill_n(&pixels[size_t(y) * width + layout.frame.x], layout.frame.width, 0u);
+			}
+			put(layout.frame);
+			drew = true;
+		}
+		if (running && newFrame && !snapshot.pixels.empty()) {
+			mirrorWatch.shown(snapshot.frames);
 			hdmi::drawFrame(snapshot.pixels, layout, scaled, canvas, width);
 			put(layout.frame);
 			drew = true;
@@ -225,7 +235,7 @@ int main() {
 			dashboardReadings.engine = readings;
 			dashboardReadings.published = snapshot.dashboards;
 			dashboardReadings.data = snapshot.dashboard;
-			for (hdmi::Rect const& changed : dashboard->draw(dashboardReadings, canvas, width)) {
+			for (hdmi::Rect const& changed : dashboard->draw(dashboardReadings, now, canvas, width)) {
 				put(changed);
 				drew = true;
 			}
