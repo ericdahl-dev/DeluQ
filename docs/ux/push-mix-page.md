@@ -61,7 +61,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 ## 3. Font
 
 One font: the host's own 5x7 capitals in a 6-pixel cell, `kFont` and `drawText()` in
-`deluge/tests/unit/surface/hdmi_mirror.cpp`. **No new font is needed.**
+`deluge/tests/unit/surface/font5x7.cpp` (it was in `hdmi_mirror.cpp`). **No new font is needed.**
 
 | Size | Height on the Push | Used for |
 |---|---|---|
