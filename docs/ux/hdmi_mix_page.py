@@ -3,6 +3,8 @@
 
     python3 docs/ux/hdmi_mix_page.py                  writes docs/ux/hdmi-mix-page/*.png, 1920x1080 each
     python3 docs/ux/hdmi_mix_page.py --sheet PATH     also writes a half-scale contact sheet of every case to PATH
+    python3 docs/ux/hdmi_mix_page.py --bands PATH     also writes each case's band checksums as C++ (the build's
+                                                      pixel test: deluge/tests/unit/surface/hdmi_mix_page_bands.inc)
     python3 docs/ux/hdmi_mix_page_test.py             checks the rules against the design
 
 Standard library only. It reuses the Push Mix page's renderer (push_mix_page.py) for the host's 5x7 glyphs, the
@@ -595,6 +597,27 @@ def contact_sheet(screens, path):
     push.png(Path(path), sheet_w, len(rows), rows)
 
 
+BAND = 8  # rows a checksum covers
+
+
+def bands(screens, path):
+    """Each case's picture as a CRC-32 (zlib's) of every BAND rows' 24-bit RGB bytes, top to bottom: the C++ page's
+    pixel test (hdmi_mix_page_tests.cpp) draws the same cases and compares band by band. needs-data is design only."""
+    import zlib
+    out = ["// Made by docs/ux/hdmi_mix_page.py --bands: each reference picture's CRC-32 of every %d rows' RGB bytes." % BAND,
+           "// Don't edit: run it again after changing the design's renderer.", ""]
+    for name, s in screens.items():
+        if name == "needs-data":
+            continue
+        rows = list(palette_rows(s))
+        crcs = [zlib.crc32(b"".join(rows[y:y + BAND])) for y in range(0, H, BAND)]
+        out.append('{"%s", {' % name)
+        for i in range(0, len(crcs), 8):
+            out.append("    " + " ".join("0x%08Xu," % c for c in crcs[i:i + 8]))
+        out.append("}},")
+    Path(path).write_text("\n".join(out) + "\n")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     screens = cases()
@@ -602,3 +625,5 @@ if __name__ == "__main__":
         push.png(OUT / f"{name}.png", W, H, palette_rows(s))
     if "--sheet" in sys.argv:
         contact_sheet(screens, sys.argv[sys.argv.index("--sheet") + 1])
+    if "--bands" in sys.argv:
+        bands(screens, sys.argv[sys.argv.index("--bands") + 1])

@@ -2,7 +2,11 @@
 // makes of the shared memory over time, where the painter puts it, and which rectangles it says changed. Expected
 // values are the design's own numbers and its reference renderer's (docs/ux/hdmi_mix_page.py and its test).
 #include "CppUTest/TestHarness.h"
+#include "font5x7.h"
 #include "hdmi_mix_page.h"
+#include "hdmi_mix_page_cases.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -470,4 +474,260 @@ TEST(HdmiMixPageModel, OversWaitWhileCovered) {
 	v = model.update(s, true, 5, 5);
 	CHECK(v.strips[0].over);
 	STRCMP_EQUAL("+3", v.strips[0].peakText.c_str());
+}
+
+// --- The painter (seams 2 and 4) ---
+namespace {
+namespace cases = page::cases;
+
+struct Reference {
+	char const* name;
+	uint32_t bands[1080 / 8];
+};
+Reference const kReferences[] = {
+#include "hdmi_mix_page_bands.inc"
+};
+
+/// zlib's CRC-32, as the reference's checksums are made.
+uint32_t crc32(uint32_t crc, uint8_t const* data, size_t size) {
+	static auto const table = [] {
+		std::array<uint32_t, 256> t{};
+		for (uint32_t n = 0; n < 256; n++) {
+			uint32_t c = n;
+			for (int k = 0; k < 8; k++) {
+				c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+			}
+			t[n] = c;
+		}
+		return t;
+	}();
+	crc = ~crc;
+	for (size_t i = 0; i < size; i++) {
+		crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+	}
+	return ~crc;
+}
+
+struct Picture {
+	std::vector<uint32_t> px = std::vector<uint32_t>(size_t(page::kWidth) * page::kHeight);
+	std::vector<page::Drawn> texts;
+	std::vector<hdmi::Rect> meters;
+	/// A fresh painter's whole picture of a case.
+	explicit Picture(cases::Case const& c) {
+		page::Painter painter;
+		painter.log(&texts);
+		painter.draw(c.view, c.push, px);
+		meters = painter.meters();
+	}
+	Picture() = default;
+	uint32_t band(int b) const {
+		std::vector<uint8_t> rgb;
+		rgb.reserve(8 * 1920 * 3);
+		for (size_t i = size_t(b) * 8 * 1920; i < size_t(b + 1) * 8 * 1920; i++) {
+			rgb.push_back(uint8_t(px[i] >> 16));
+			rgb.push_back(uint8_t(px[i] >> 8));
+			rgb.push_back(uint8_t(px[i]));
+		}
+		return crc32(0, rgb.data(), rgb.size());
+	}
+};
+
+/// The bands of the reference picture this case's picture differs in, but those excluded: the menu's panel shows the
+/// Push's picture, which the reference draws with a stand-in for the OLED (rows 184-503: bands 23 to 62).
+std::string differingBands(std::string const& name, Picture const& p) {
+	for (Reference const& r : kReferences) {
+		if (name != r.name) {
+			continue;
+		}
+		std::string out;
+		for (int b = 0; b < 1080 / 8; b++) {
+			bool const excluded = name == "menu" && b >= 23 && b <= 62;
+			if (!excluded && p.band(b) != r.bands[b]) {
+				out += " y" + std::to_string(b * 8);
+			}
+		}
+		return out;
+	}
+	return "no reference";
+}
+
+double luminance(uint16_t c) {
+	uint32_t const rgb = hdmi::xrgb(c);
+	auto linear = [](uint32_t v) {
+		double const s = v / 255.0;
+		return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+	};
+	return 0.2126 * linear(rgb >> 16 & 0xFF) + 0.7152 * linear(rgb >> 8 & 0xFF) + 0.0722 * linear(rgb & 0xFF);
+}
+double contrast(uint16_t a, uint16_t b) {
+	double const la = luminance(a), lb = luminance(b);
+	return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+} // namespace
+
+TEST_GROUP(HdmiMixPagePixels){};
+
+// Seam 2: each state of section 10, drawn from the reference's numbers, is the reference picture
+// (docs/ux/hdmi-mix-page/*.png) pixel for pixel, compared as CRC-32s of every 8 rows (hdmi_mix_page_bands.inc, made by
+// hdmi_mix_page.py --bands). The menu's panel is excluded: it is the Push's own picture.
+TEST(HdmiMixPagePixels, EachStateIsTheReferencePicture) {
+	CHECK_EQUAL(17, cases::names().size());
+	for (std::string const& name : cases::names()) {
+		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::straight(name)))).c_str());
+	}
+}
+
+// Seam 2, through the kiosk's model: shared memory fed over made-up time (HdmiPageShot's states) draws the same
+// pictures.
+TEST(HdmiMixPagePixels, TheModelOverTimeDrawsTheReferencePictures) {
+	for (std::string const& name : cases::names()) {
+		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::throughModel(name)))).c_str());
+	}
+}
+
+TEST_GROUP(HdmiMixPageText){};
+
+// Section 3: nothing under scale 4 (28 px), and every character drawn has a glyph; section 4: every string reads on
+// what it is drawn on, at least 4.5:1. The reference's tests, over every state and 64 tracks.
+TEST(HdmiMixPageText, TextIsLargeEnoughHasGlyphsAndReads) {
+	std::vector<cases::Case> all;
+	for (std::string const& name : cases::names()) {
+		all.push_back(cases::straight(name));
+	}
+	all.push_back(cases::straight("normal", 64, 63, 70));
+	for (cases::Case const& c : all) {
+		Picture const p(c);
+		CHECK(!p.texts.empty());
+		for (page::Drawn const& d : p.texts) {
+			CHECK_TEXT(d.scale >= page::kMinScale, d.text.c_str());
+			for (char const ch : d.text) {
+				CHECK_TEXT(ch == ' ' || hdmi::hasGlyph(ch), d.text.c_str());
+			}
+			CHECK_TEXT(contrast(d.color, d.on) >= 4.5, d.text.c_str());
+		}
+	}
+}
+
+// Section 5: no string in a strip runs into a meter (CLIP OFF at scale 4 would), and every one is inside its strip.
+TEST(HdmiMixPageText, NoStripTextRunsIntoAMeterOrOutOfItsStrip) {
+	std::vector<cases::Case> all;
+	for (std::string const& name : cases::names()) {
+		all.push_back(cases::straight(name));
+	}
+	all.push_back(cases::straight("normal", 64, 63, 70));
+	all.push_back(cases::straight("tracks-48", 33, 0, 33));
+	for (cases::Case const& c : all) {
+		Picture const p(c);
+		page::Plan const plan = page::planFor(c.view.places);
+		for (page::Drawn const& d : p.texts) {
+			if (!d.inStrip) {
+				continue;
+			}
+			int const w = surface::font::width(d.text.size(), d.scale), h = 7 * d.scale;
+			for (hdmi::Rect const& m : p.meters) {
+				bool const apart = d.x + w <= m.x || m.x + m.width <= d.x || d.y + h <= m.y || m.y + m.height <= d.y;
+				CHECK_TEXT(apart, d.text.c_str());
+			}
+			bool inside = false;
+			for (int i = 0; i < c.view.places; i++) {
+				hdmi::Rect const r = page::stripRect(i, plan);
+				inside = inside || (d.x >= r.x + 4 && d.y >= r.y && d.x + w <= r.x + r.width - 4 && d.y + h <= r.y + r.height);
+			}
+			CHECK_TEXT(inside, d.text.c_str());
+		}
+	}
+}
+
+// Section 5: CLIP OFF beside a meter is two lines, CLIP at the MUTE box's top (y 176 + 320) and OFF 36 px under it.
+TEST(HdmiMixPageText, ClipOffReadsBesideAMeter) {
+	Picture const p(cases::straight("clips-off-session"));
+	bool clip = false, off = false;
+	for (page::Drawn const& d : p.texts) {
+		clip = clip || (d.text == "CLIP" && d.y == 176 + 320);
+		off = off || (d.text == "OFF" && d.y == 176 + 356);
+	}
+	CHECK(clip);
+	CHECK(off);
+}
+
+TEST_GROUP(HdmiMixPageRedraws){};
+
+// Section 12 (ADR 0007): a page drawn again unchanged draws nothing and sends nothing.
+TEST(HdmiMixPageRedraws, AnUnchangedPageDrawsNothing) {
+	for (std::string const& name : cases::names()) {
+		cases::Case const c = cases::straight(name);
+		std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+		page::Painter painter;
+		CHECK(!painter.draw(c.view, c.push, px).empty());
+		std::vector<uint32_t> const before = px;
+		CHECK_TEXT(painter.draw(c.view, c.push, px).empty(), name.c_str());
+		CHECK(before == px);
+	}
+}
+
+// Section 12: a meter that moves touches only its own rectangle, and only the rows between its old and new heights
+// and the peak line's old and new rows; a peak number only its own place.
+TEST(HdmiMixPageRedraws, AMeterChangeTouchesOnlyItsRows) {
+	cases::Case c = cases::straight("normal");
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.draw(c.view, c.push, px);
+	c.view.strips[1].level = -20; // was -11: 117 rows lower
+	std::vector<hdmi::Rect> rects = painter.draw(c.view, c.push, px);
+	hdmi::Rect const meter{104 + 224 + 4 + 140, 176 + 60, 68, 702};
+	CHECK_EQUAL(1, rects.size());
+	CHECK((hdmi::Rect{meter.x, 938 - page::meterHeight(-11, 702), 68, 117} == rects[0]));
+	c.view.strips[1].peak = -10;
+	c.view.strips[1].peakText = "-10";
+	rects = painter.draw(c.view, c.push, px);
+	CHECK_EQUAL(3, rects.size()); // the line's old rows, its new ones, and the number
+	for (size_t i = 0; i < 2; i++) {
+		CHECK(rects[i].x == meter.x && rects[i].width == 68 && rects[i].height == 3);
+	}
+	CHECK((hdmi::Rect{104 + 224 + 4, 176 + 92, 132, 57} == rects[2]));
+}
+
+// Section 12: drawn change by change, the picture is what a fresh draw makes of the last page: the banner and panel
+// coming and going, a layout change, the engine going and coming back.
+TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
+	char const* const sequence[] = {"normal",         "popup",          "normal",           "menu",
+	                                "popup",          "tracks-16",      "engine-starting",  "tracks-48",
+	                                "clipping",       "no-song",        "menu",             "solo-mute-arranger",
+	                                "engine-not-running", "recording-long-names", "stopped", "few-tracks"};
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	for (char const* name : sequence) {
+		cases::Case const c = cases::straight(name);
+		painter.draw(c.view, c.push, px);
+		Picture const fresh(c);
+		CHECK_TEXT(fresh.px == px, name);
+	}
+}
+
+// Section 12: what changed is sent, and only that: after each change the rectangles given cover every pixel that
+// differs from the picture before.
+TEST(HdmiMixPageRedraws, TheRectanglesGivenCoverEveryPixelChanged) {
+	char const* const sequence[] = {"normal", "popup", "normal", "menu", "normal", "clipping", "stopped", "tracks-16",
+	                                "tracks-32"};
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	for (char const* name : sequence) {
+		cases::Case const c = cases::straight(name);
+		std::vector<uint32_t> const before = px;
+		std::vector<hdmi::Rect> const rects = painter.draw(c.view, c.push, px);
+		int uncovered = 0;
+		for (int y = 0; y < page::kHeight; y++) {
+			for (int x = 0; x < page::kWidth; x++) {
+				size_t const i = size_t(y) * page::kWidth + x;
+				if (before[i] == px[i]) {
+					continue;
+				}
+				bool const sent = std::any_of(rects.begin(), rects.end(), [&](hdmi::Rect const& r) {
+					return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+				});
+				uncovered += !sent;
+			}
+		}
+		CHECK_EQUAL_TEXT(0, uncovered, name);
+	}
 }

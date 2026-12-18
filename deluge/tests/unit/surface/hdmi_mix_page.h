@@ -136,8 +136,6 @@ public:
 	/// Every meter drawn, for the tests: x, y, w, h.
 	std::vector<Rect> const& meters() const { return meters_; }
 
-	struct Unit;
-
 private:
 	std::vector<Drawn>* log_ = nullptr;
 	std::vector<Rect> meters_;
