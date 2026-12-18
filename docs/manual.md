@@ -327,7 +327,12 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 - **Timing:** repeats follow the song's tempo and swing. A press just ahead of a step (within a 64th note) counts as
   that step, so you don't get a double.
 - **Song stopped:** repeats still run, at the song's tempo with no swing, from the first pad you held.
-- **Recording:** each repeat is recorded as a note, at the velocity it played, a tick shorter than its step.
+- **Recording:** each repeat is recorded as a note on its own step, at the velocity it played, whatever the record
+  quantizing (except 1/32t in a song coarser than 96 ticks a quarter note, whose steps aren't a whole number of ticks).
+  It ends at least a 96th of a quarter note, or 3 ms, before the next step (at a fast tempo, or with heavy swing), but
+  never more than half a step before it. Held past the loop's end, a repeat lands on the note the last pass put there,
+  so you get no flam, at any song resolution. A pad held as the song starts records its first beat at the start.
+  (Tested in the engine's own tests, including songs at 384 ticks a quarter note; not yet tried on the Push.)
 - **Repeat off with a pad held:** the note goes on sounding until you let go.
 - **Leaving Note view** ends the repeats; a pad still held needs a new press.
 - Outside Note view, the scene buttons are the audition column again and Repeat is TRIPLETS.
@@ -421,7 +426,6 @@ There is no tested way yet to put your own song on the card. For developers: the
 | Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Note repeat's pads are released.) | xgxt6g5o |
 | Pads play at the default velocity when note repeat is off. | xgxt6g5o |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
-| Note repeat in songs at fine resolutions: a second recording pass can double a note as a flam, and a repeat right after a count-in can lose the first beat. | t0gljhe7 |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
