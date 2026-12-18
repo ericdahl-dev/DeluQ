@@ -2,3 +2,6 @@ deluge/build-*/
 *.log
 .worktrees/
 _site/
+
+# design-taste gate state (local only)
+.taste-skill/
