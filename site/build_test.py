@@ -225,5 +225,15 @@ class Head(unittest.TestCase):
         self.assertEqual(data["codeRepository"], build.REPO_URL)
 
 
+class GoogleVerification(unittest.TestCase):
+    def test_verification_file_lands_at_the_site_root(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([sys.executable, str(Path(__file__).parent / "build.py"), d], check=True,
+                           capture_output=True)
+            f = Path(d) / "googlee236977f9e6a5a2b.html"
+            self.assertEqual(f.read_text(), "google-site-verification: googlee236977f9e6a5a2b.html")
+
+
 if __name__ == "__main__":
     unittest.main()
