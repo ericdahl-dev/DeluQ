@@ -2,7 +2,9 @@
 
 The design for the UNO Q's 1920 x 1080 HDMI screen after the Push 2 Mix page (Dex h7kcfnoi). Eric saw the Push Mix
 page in track colors and said: "I think there's room for the dashboard info and a larger more detailed mix page." This
-is that screen. It is a design only: nothing here is built, and Eric sees the pictures before any C++ is written.
+is that screen. **Status: approved by Eric on 2026-12-17 (section 13) and being built (Dex h7kcfnoi).** Sections 1 to
+12 are the design; section 13 is what was decided; section 14 is for whoever builds it: the seams, the data, the rules
+that are easy to get wrong, and the C++ that already exists.
 
 The pictures are made by [hdmi_mix_page.py](hdmi_mix_page.py) (standard library only). It reuses the Push page's
 renderer, [push_mix_page.py](push_mix_page.py), for the host's 5x7 glyphs, the RGB565 colors and the track colors, so
@@ -25,11 +27,11 @@ for a Mix page in track colors that shows more than the Push can:
 - SOLO, MUTE and CLIP OFF as words, the track's number, type and full name (two lines when the strip is wide);
 - Session or Arranger, the selected track, and how many tracks there are, beside the song.
 
-## 2. The mirror: recommendation
+## 2. The mirror: decided
 
-**Recommendation: take the permanent Push mirror off the HDMI screen. Show the Push's picture only while the Deluge has
-a menu open, as a panel over the top of the mix.** Later, when the engine gives it, show only the Deluge's OLED image,
-docked at 4x, instead of the whole Push picture.
+**Decided (Eric, 2026-12-17): the permanent Push mirror is off the HDMI screen. The Push's picture shows only while the
+Deluge has a menu open, as a panel over the top of the mix.** Later, when the engine gives it, only the Deluge's OLED
+image shows, docked at 4x, instead of the whole Push picture.
 
 Why:
 
@@ -47,11 +49,17 @@ Why:
    on which Push page is up (docked at 2x on the Mix page, at 3x centered on the others), and the kiosk can't tell which.
    The clean version needs the OLED image itself (768 bytes) in `SharedMirror`: **needs data** (section 11).
 
-The panel: the Push's 960 x 160 picture at 2x, 1920 x 320, at y 184-503, with a 4 px white line above it (y 180) and
-under it (y 504). It covers the tops of the first row of strips; the rest keeps moving. It shows from the first update
-with `menu` set to the first without it. Overs wait while it shows, and a string its bottom edge would cut in two isn't
-drawn, nor a SOLO or MUTE box it would cut (in Arranger, a full strip's MUTE box at y 496-545), as under the banner
-(section 8).
+The panel: the Push's 960 x 160 picture (`SharedMirror::pixels`) at 2x, 1920 x 320, at x 0-1919, y 184-503, with a
+4 px WHITE line above it (y 180-183) and under it (y 504-507). Its whole rectangle is x 0, y 180, 1920 x 328. It covers
+the tops of the first row of strips and the dB scale labels beside them; the rest keeps moving. It shows while either:
+
+- `Status::menu` is set, or
+- the popup (section 8) is showing but has no text (`kind` not `none`, `text` empty): the firmware drew it in a way the
+  host can't read, so the Push docks the OLED's picture, and the Push's picture is the only copy of it.
+
+Overs wait while it shows (every track's `Ballistics` is updated `covered`), and a string its bottom edge (y 508) would
+cut in two isn't drawn, nor a SOLO or MUTE box it would cut (in Arranger, a full strip's MUTE box at y 496-545), as under
+the banner (section 8).
 
 The panel is the one place on the screen with text under 28 px: it is the Push's own picture, whose 1x labels come out
 14 px. It is for reading a menu from close by, not across a room. Its top line also repeats the header (song, transport),
@@ -111,9 +119,15 @@ has an alarm box's shape: a 2 px WHITE frame, a 2 px black gap, then the track c
 doesn't read as an alarm (section 13). The popup banner is white on black inside a white frame, not a white bar, as on
 the Push.
 
-**MAGENTA** (0xF81F) appears only in the [needs-data](hdmi-mix-page/needs-data.png) and [popup](hdmi-mix-page/popup.png)
-pictures, to mark what the engine doesn't give yet. It is never on the real screen; the test checks that no picture other
-than these two has it.
+**MAGENTA** (0xF81F) appears only in the [needs-data](hdmi-mix-page/needs-data.png) picture, to mark what the engine
+doesn't give yet. It is never on the real screen; the test checks that no other picture has it. (The popup picture had
+it until popup text was chosen as the first field to build: it comes in `SharedMirror` version 4, section 11.)
+
+On the kiosk's 32-bit picture an RGB565 color is widened by repeating its top bits, as `hdmi_mirror.cpp` already does
+for the Push's frame: red `r << 3 | r >> 2`, green `g << 2 | g >> 4`, blue `b << 3 | b >> 2`. That gives the "Shown as"
+column. Use the Push page's constants (`surface::mix::color`, `trackColor()`, `dimmed()`), not the old dashboard's
+`kTextColor`, `kLineColor` and `kAlertColor`, which are other grays and another red. LINE (0x4208) isn't in
+`mix::color` yet: add it there.
 
 ## 5. The layout
 
@@ -129,17 +143,17 @@ Positions are x, y, width, height in pixels on the 1920 x 1080 screen; text posi
 
 | Element | Where | What |
 |---|---|---|
-| Song | 24, 16; scale 6, WHITE | The song's name, at most 16 characters (cut keeping a number at the end, `readout::fitName()`). UNSAVED SONG if it has none. NO SONG, DIM, if none is loaded |
-| Mode and count | 24, 76; scale 4, DIM | `SESSION - 8 TRACKS` or `ARRANGER - 8 TRACKS`. When the song has outputs that aren't in the grid: `SESSION - 48/50 TRACKS` (section 6) |
-| Selected | 24, 116; scale 4 | `SELECTED` in DIM, then the current track's name in TEXT, at most 10 characters |
+| Song | 24, 16; scale 6, WHITE | The song's name in capitals, at most 16 characters (`readout::fitName()`: cut keeping a number at the end). UNSAVED SONG if it has none. NO SONG, DIM, if none is loaded |
+| Mode and count | 24, 76; scale 4, DIM | `SESSION - 8 TRACKS` or `ARRANGER - 8 TRACKS` (`1 TRACK` for one). The first number is the strips drawn (section 6), the second `Status::trackCount`; when they differ: `SESSION - 48/50 TRACKS`. Not shown with no song |
+| Selected | 24, 116; scale 4 | `SELECTED` in DIM; then at x 240 the current track's name (`Status::current.name`, capitals, `fitName()` to 10) in TEXT. Neither shows when `Status::current.kind` is `none` or with no song |
 | Bar.beat label | 628, 12; scale 4, DIM | `BAR.BEAT`; while recording, `RECORDING` in RED after it at x 860 |
 | Play state | 628, 58; 56 x 56 | Playing: GREEN triangle. Recording: RED disc. Stopped: DIM square, 48 x 48 at 632, 62 |
-| Position | 700, 50; scale 11 | `12.3`, WHITE; `COUNT` while counting in; `STOP`, DIM, when stopped. 6 characters fit (bar 9999) |
+| Position | 700, 50; scale 11 | `12.3`, WHITE; `COUNT`, WHITE, while counting in; `STOP`, DIM, when stopped. 6 characters fit (bar 9999). The play state and position follow the Push's `Model::update()`: not playing is stopped; playing and recording is recording (also while counting in to a recording) |
 | BPM | 1104, 12 / 50 / 118 | `BPM` (scale 4, DIM), the tempo (scale 8, WHITE: `100.0`; from 999.95, no decimal), then `INT CLOCK` or `EXT CLOCK` (scale 4, DIM) |
-| Health tiles | 268 x 72 each: LOAD at 1352, 6; CPU at 1628, 6; UNDERRUNS at 1352, 82; OUTPUT at 1628, 82 | Label at the left in scale 4, at y+22 (`LOAD`, `CPU`, `OUT`: the output's peak in dBFS) or y+6 and y+38 (`UNDER`/`RUNS`); value at y+15, right-aligned 12 px from the tile's right edge, in scale 6. Quiet: 2 px LINE outline, DIM label, TEXT value. Section 7 for the others |
+| Health tiles | 268 x 72 each: LOAD at 1352, 6; CPU at 1628, 6; UNDERRUNS at 1352, 82; OUTPUT at 1628, 82 | Label 10 px in from the tile's left, in scale 4, at y+22 (`LOAD`, `CPU`, `OUT`: the output's peak in dBFS) or y+6 and y+38 (`UNDER`/`RUNS`); value at y+15, right-aligned 12 px from the tile's right edge, in scale 6. Quiet: 2 px LINE outline, DIM label, TEXT value. Section 7 for the others. Values as on the Push: LOAD `5%` (at most `999%`), CPU `19%`, UNDERRUNS the count (`1K+` from 1000), OUT whole dBFS, `-INF` under -60, or `CLIP` |
 
 The tiles have fixed places, so nothing moves when one lights. `CPU` is the board's, which the kiosk reads from
-`/proc/stat` itself; it has no warning of its own (a question for Eric, section 13).
+`/proc/stat` itself; it has no warning of its own (decided, section 13).
 
 ### The strips: how many, and how big
 
@@ -152,6 +166,8 @@ on the Push. A row is one Push bank of 8 up to 32 tracks, so bank 2 on the Push 
 | 9-16 | 8 columns, 2 rows | 224 x 444 | half |
 | 17-32 | 8 columns, 4 rows | 224 x 218 | quarter |
 | 33-64 | 16 columns, 4 rows | 112 x 218 | mini |
+
+The template is chosen by the number of places, `min(gridCount, 64)`, not by `trackCount`.
 
 Strip i's box: x = 104 + (i mod columns) x width, y = 176 + (i div columns) x (height + 8). Its contents are drawn 4 px
 inside its left and right edges, so strips have an 8 px gap. With fewer tracks than places, the rest is black, and the
@@ -179,39 +195,56 @@ px wide). Meter positions are x, y, w, h.
 | LEVEL label | 6, 160 | 6, 140 | none | none |
 | Level value | 6, 196; scale 6 | 6, 172; scale 5 | 6, 100; scale 4, DIM | none |
 | SOLO box | 0, 260; 131 x 50; text scale 5 | 0, 222; 108 x 44; scale 4 | 0, 134; 108 x 36 | 0, 128; 36 x 36, `S` |
-| MUTE box, or CLIP OFF | 0, 320; as SOLO | 0, 272 | 0, 176 | 0, 170, `M`; no CLIP OFF |
+| MUTE box, or CLIP OFF | 0, 320; as SOLO | 0, 272; as SOLO | 0, 176; as SOLO; `OFF`, not `CLIP OFF` | 0, 170, `M`; no CLIP OFF |
 | Meter | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
-| Ticks | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24 |
+| Ticks | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24; 1 px |
 | Name key | 0, 800; 216 x 92; two lines | 0, 392; 216 x 48 | 0, 0; 216 x 40: `2 SUB BA` | 0, 0; 104 x 40: `33` |
 | Name under the key | | | | 0, 46: 4 characters, TEXT |
 
 Room left in a full strip's left column, y 388-608, is where volume and pan go when the engine gives them (section 11).
+
+The dB scale labels: scale 4, DIM, right-aligned to x 92, each at y = its tick's row - 14, beside each full strip row
+that has a track. A tick's row is the meter's bottom minus the tick's meter height (below), and its cut is that row and
+the one under it (2 px), or that row alone (1 px).
 
 **Name key**: a 2 px outline in the track color (dimmed when the track is), the name centered in scale 4, WHITE (DIM when
 dimmed). The selected track's key, unlike the Push's, is framed: 2 px WHITE outside, 2 px black, then filled in the track
 color with black text (selected but dimmed: a 3 px band of the color inside the frame, black inside it, DIM text). Names fit
 8 characters a line (9 would touch the frame). In full strips a name longer than 8 wraps at a space onto a second line;
 the second line keeps whole words when it has no number at its end (`RHODES MK2 STAGE` is `RHODES` / `MK2`), and is
-otherwise cut keeping its number (`FIELD RECORDING 128` is `FIELD` / `RECOR128`). Elsewhere a name is one line, cut keeping
-its number (`readout::fitName()`). In quarter keys the number comes first and the name gets what is left (`2 SUB BA`);
-the type doesn't fit as well. Never scrolled.
+otherwise cut keeping its number (`FIELD RECORDING 128` is `FIELD` / `RECOR128`). A first word longer than 8 is cut at 8,
+and the rest of the name is the second line. The reference renderer's `name_lines()` is the rule, and its test's
+examples are the C++ test's. Elsewhere a name is one line, cut keeping its number (`readout::fitName()`). In quarter
+keys the number comes first and the name gets what is left (`2 SUB BA`): (216 - 16 - width(number and a space) + 4) / 24
+characters, so 6 after a one-digit number and 5 after two. The type doesn't fit as well. In mini strips the key has the
+number only, and the name, `fitName()` to 4, is under it at y 46, centered, TEXT (DIM when dimmed). Lines in a key are
+36 px apart, the block centered in the key. Never scrolled.
 
 **Meter**: TROUGH, then the level from the bottom: GREEN to -6 dB, AMBER -6 to 0, RED above 0, by height. The tick rows
 are cut black through it. The peak line is 3 px WHITE (2 px in quarter and mini), not drawn under its own thickness. Even
 in dB from -48 to +6, as on the Push and today's dashboard: height = floor((dB + 48) x pixels / 54 + 0.5).
 
-**Peak and level numbers**: the peak is `readout::Ballistics`' held number (whole dB, rising at once, falling at most
-twice a second); the level is where the meter stands now, in whole dB, at most 4 changes a second so it can be read.
-Silence: `--` in DIM, so an empty strip never looks broken. An over (above 0 dB, `Ballistics::Shown::over`) puts the
-peak, with its `+`, in black on a RED box 4 px larger than the number all round, until 3 s after the last over.
+**Peak and level numbers**: the peak is `readout::Ballistics`' held number (`Shown::number`: whole dB, rising at once,
+falling at most twice a second); the level is where the meter stands now (`Shown::level`), in whole dB, changing at most
+every 0.25 s, up or down, so it can be read. `Ballistics` has no level number of its own: the screen keeps one per track
+(section 14). Both round as `Ballistics` does (`std::nearbyint`, halves to even), show `+` above 0, and are `--` in DIM
+below -48 dB or for silence, so an empty strip never looks broken. An over (`Ballistics::Shown::over`, set for 3 s after
+the last sample above 0 dB) shows `+` and the over's dB, in black on a RED box from x 0 to 8 px short of the meter (132 px
+wide in full, half and quarter strips, 70 in mini ones) and 4 px above and below the number. While the banner or the panel
+shows, overs wait: no box, the peak number plain, and `update(..., covered = true)` for every track.
 
 **MIDI and CV**: no meter, no numbers. `NO` / `METER` in DIM, centered in the strip at the meter's middle (in mini
 strips, the type, `MIDI` or `CV`). SOLO, MUTE and CLIP OFF still show.
 
 **SOLO, MUTE, CLIP OFF**: SOLO is a BLUE box with black text. MUTE is an AMBER box with black text, and only in Arranger.
-CLIP OFF is DIM text without a box, and only in Session (the active clip is off: `Track::off`), in the same place as MUTE,
-since the two never both apply; centered in a strip with no meter, as `NO METER` is. A dimmed track is one the engine wouldn't play (muted, clip off, or silenced by another's
-solo; solo wins over all of them), exactly as on the Push. Its meter still shows its tail.
+The boxes are `width(word) + 16` wide (131 in full strips, 108 in half and quarter ones), 36 x 36 in mini strips, the word
+centered. CLIP OFF is DIM text without a box, and only in Session (the active clip is off: `Track::off`), in the same
+place as MUTE, since the two never both apply. At scale 4 `CLIP OFF` is 188 px, wider than the 132 px left of the meter,
+so beside a meter it is two lines, `CLIP` at the MUTE box's top and `OFF` 36 px under it (full: y 320 and 356; half:
+y 272 and 308), at x 6. In a strip with no meter it is one line, centered in the strip, vertically centered in the MUTE
+box's place. Quarter strips say `OFF`, one line. The test checks that no string in a strip runs into its meter. A dimmed
+track is one the engine wouldn't play (muted, clip off, or silenced by another's solo; solo wins over all of them),
+exactly as on the Push (`!soloed && (muted || off || anySolo)`). Its meter still shows its tail.
 
 ## 6. Which tracks
 
@@ -221,7 +254,8 @@ solo; solo wins over all of them), exactly as on the Push. Its meter still shows
   `gridCount`), the header's count says so: `48/50 TRACKS`. They are rare, and showing them in another order would make
   the strips disagree with the Push.
 - An output past the 64 the engine lists (`kNotListed` in the grid) has no name or meter to show; it is counted in the
-  same way (`64/70 TRACKS`). No strip is drawn for it.
+  same way (`64/70 TRACKS`). No strip is drawn for it: strip i is always grid column i, so its place is left black, as
+  the Push leaves its column black. Grid columns past 64 aren't shown.
 - The track numbers are grid columns from 1, as on the Push's headers, so `9` here is the first track of the Push's
   second bank.
 
@@ -238,8 +272,11 @@ The rules are `readout.h`'s, shared with the Push page, with the holds Eric appr
 
 Decision: the HDMI screen keeps the 30 s and 10 s holds that Eric approved for today's dashboard (the Push uses 10 s and
 3 s), and gains the Push's amber "past" until 60 s in place of today's red number that stays all run: red is for alarms
-only. That is `readout::UnderrunWatch(30, 60)` and `readout::ClipWatch(10)`. Whether the two screens should share one set
-of holds is a question for Eric (section 13). The test checks these thresholds.
+only. That is `readout::UnderrunWatch(30, 60)` and `readout::ClipWatch(10)`. Eric kept the two sets of holds apart
+(section 13). The "past" step is the underruns' only: CLIP has none, as `ClipWatch` gives a yes or no. Today's
+`hdmi::FaultWatch` uses `UnderrunWatch(30, 30)` (no past); the new page doesn't use `FaultWatch`. The test checks these
+thresholds. The load and the output's level change at most every 0.25 s, and the output's level falls as a `Ballistics`
+does, as the Push's `Model::readouts()` does: reuse that rule, not a new one.
 
 A track's over (section 5) is separate: 3 s, as on the Push, because many tracks can be over at once and a long hold would
 paint the screen red.
@@ -248,23 +285,39 @@ paint the screen red.
 
 **Popup banner**: x 24-1895, y 176-267: a 4 px WHITE frame, black inside, the text centered in WHITE, scale 10 (scale 8
 when longer than 30 characters; cut at 38). It covers the tops of the first row of strips: in a full strip, the PEAK
-label. A string that the banner's bottom edge would cut in two (a half strip's peak, a mini strip's peak) isn't drawn
-while it shows, so no number is ever seen half-covered; the Push hides its peaks under its banner the same way. While it
-shows, overs wait, and are seen afterward. CLIP in the header is never covered. It shows for as long as the engine's popup
-does, with no timeout of its own.
+label. A string that the banner's bottom edge (y 268) would cut in two (a half strip's peak, a mini strip's peak) isn't
+drawn while it shows, so no number is ever seen half-covered; the Push hides its peaks under its banner the same way.
+While it shows, overs wait, and are seen afterward. CLIP in the header is never covered. It shows for as long as the
+engine's popup does, with no timeout of its own.
 
-The banner **needs data**: the popup's text isn't in shared memory yet (section 11). Until it is, the HDMI screen shows
-no popup, and the [popup](hdmi-mix-page/popup.png) picture says `NEEDS DATA` in magenta at the banner's right.
+The text comes from `popup_text::State` in `SharedMirror` version 4 (section 11), mapped as the Push's
+`Model::update()` maps it, so the two screens show the same popup:
 
-**Menu panel**: section 2. While it is open no banner is drawn: the popup is in the picture.
+| `State` | HDMI screen |
+|---|---|
+| `kind` is `none` | No banner |
+| `kind` not `none`, `text` empty | No banner: the menu panel (section 2) |
+| `kind` not `none`, text | The banner: the text in capitals (`std::toupper` on each byte), each `\n` a space, spaces at the end dropped, then cut: 30 characters or fewer at scale 10, otherwise scale 8 and at most 38 characters, cut with nothing added |
+| `persistent`, `truncated`, `type` | Not used |
+| `changes` | Redraw the banner when it differs from the one drawn (or `kind` or the text does) |
+
+All four kinds (`popup`, `notification`, `working`, `freeze`) are shown the same way. A character the font has no glyph
+for leaves its cell blank, as `font::draw()` does; the firmware's popups are ASCII.
+
+Which overlay wins: the engine's state first (ENGINE STARTING and ENGINE NOT RUNNING have no banner and no panel; the
+popup in the shared memory is then stale), then the panel (`menu`, or a popup with no text), then the banner. Never both.
+They show with no song too (a song loading can say so); they don't reach the NO SONG message at y 582. The header is
+the same under all of them.
+
+**Menu panel**: section 2. While it is open no banner is drawn: the popup is in the Push's picture.
 
 ## 9. The needs-data picture
 
-Five fields need data (section 11). [needs-data](hdmi-mix-page/needs-data.png) shows, in magenta, where four of them
-would go: the section in the header in place of SELECTED, volume and pan in the full strips' left column (y 388-608), the
-OLED image docked at 4x (520 x 200 with its frame) over the mix, and a 6 px bar over the eight strips the Push's window
-shows (with 8 tracks, all of them). The fifth, the popup's text, is in the [popup](hdmi-mix-page/popup.png) picture, also
-marked. No picture other than these two has magenta; the test checks it.
+Four fields still need data (section 11); popup text, the fifth, is built now. [needs-data](hdmi-mix-page/needs-data.png)
+shows, in magenta, where the four would go: the section in the header in place of SELECTED, volume and pan in the full
+strips' left column (y 388-608), the OLED image docked at 4x (520 x 200 with its frame) over the mix, and a 6 px bar over
+the eight strips the Push's window shows (with 8 tracks, all of them). None of the four is built in this lane. No other
+picture has magenta; the test checks it.
 
 ## 10. States
 
@@ -276,16 +329,16 @@ marked. No picture other than these two has magenta; the test checks it.
 | 32 tracks | Quarter strips, 4 rows; here with one track over | [tracks-32](hdmi-mix-page/tracks-32.png) |
 | 32+ tracks | Mini strips, 16 a row; 48 of 50 outputs in the grid | [tracks-48](hdmi-mix-page/tracks-48.png) |
 | Solo and mute | Arranger: SOLO and MUTE words; muted, and silenced by another's solo, dimmed; soloed and muted shows both and isn't dimmed | [solo-mute-arranger](hdmi-mix-page/solo-mute-arranger.png) |
-| Clips off | Session: CLIP OFF in DIM, dimmed, no MUTE | [clips-off-session](hdmi-mix-page/clips-off-session.png) |
+| Clips off | Session: CLIP OFF in DIM (two lines beside a meter), dimmed, no MUTE | [clips-off-session](hdmi-mix-page/clips-off-session.png) |
 | Clipping | A track's over box; OUTPUT `CLIP` in RED | [clipping](hdmi-mix-page/clipping.png) |
 | Overload | LOAD and UNDERRUNS alarms | [overload](hdmi-mix-page/overload.png) |
 | After an underrun | UNDERRUNS in AMBER without a fill; LOAD still a warning on its way down | [underrun-past](hdmi-mix-page/underrun-past.png) |
 | Recording, long names | RED disc and RECORDING, a long song name cut keeping its number, EXT CLOCK | [recording-long-names](hdmi-mix-page/recording-long-names.png) |
 | Stopped | DIM square and STOP, BPM stays; meters keep falling and show their tails with peaks held (tracks 1, 2 and 7); silence is `--` | [stopped](hdmi-mix-page/stopped.png) |
-| No song | NO SONG in the header and, scale 12, in the middle of the mix; health stays. Only after 0.5 s without a song, so a load doesn't flash | [no-song](hdmi-mix-page/no-song.png) |
-| Popup | **Needs data** (section 11): not shown until the popup's text is in `SharedMirror`. Then the banner (section 8) | [popup](hdmi-mix-page/popup.png) |
+| No song | NO SONG, DIM, in the header and, scale 12, TEXT, centered at y 582 in the mix; no mode, selected or transport; health stays. Only after 0.5 s without a song, so a load doesn't flash (the Push's `kNoSongSeconds`); until then the last song stays | [no-song](hdmi-mix-page/no-song.png) |
+| Popup | The banner (section 8), from `SharedMirror` version 4; overs wait (track 1's +3 is plain) | [popup](hdmi-mix-page/popup.png) |
 | Menu open | The Push's picture at 2x over the top row | [menu](hdmi-mix-page/menu.png) |
-| ENGINE STARTING | No engine for less than 20 s: scale 12 DIM in the middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
+| ENGINE STARTING | No engine for less than 20 s, or an engine whose state hasn't been read yet (`DashboardData::statusRead` false): scale 12 DIM in the middle; nothing in the header's left and middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
 | ENGINE NOT RUNNING | 20 s or more: black text on a RED band, y 546-701, full width | [engine-not-running](hdmi-mix-page/engine-not-running.png) |
 | Needs data | Section 9 | [needs-data](hdmi-mix-page/needs-data.png) |
 
@@ -294,8 +347,8 @@ the screen.
 
 ## 11. Data
 
-What the screen reads is the kiosk's: `SharedMirror` (version 3), with `DashboardData` (`engine_status::Status` and each
-track's peak), plus the board's CPU from `/proc/stat`.
+What the screen reads is the kiosk's: `SharedMirror` (version 4 with this build; 3 before it), with `DashboardData`
+(`engine_status::Status`, each track's peak and, from version 4, the popup), plus the board's CPU from `/proc/stat`.
 
 | Field | State |
 |---|---|
@@ -310,15 +363,16 @@ track's peak), plus the board's CPU from `/proc/stat`.
 | Board CPU | There: the kiosk's own |
 | A menu is open | There: `Status::menu` |
 | The Push's picture | There: `SharedMirror::pixels` |
-| **Popup text** | **Needs data**: `popup_text::State` in `SharedMirror`. It is in the engine (the Push page has it) but not in shared memory |
+| Popup text | **Built now** (Eric's choice, 2026-12-17): `DashboardData::popup`, a `popup_text::State`, in `SharedMirror` version 4 (section 14) |
 | **OLED image** | **Needs data**: the 768-byte `OledImage` in `SharedMirror`, for the 4x dock (section 2) |
 | **Section** | **Needs data**: each track's active clip's `Clip::section`, as an `int8_t` in `Track`. The header shows `SECTION n` when every playing clip has the same one |
 | **Volume, pan** | **Needs data**: each output's volume and pan, in `Track` |
 | **The Push's window** | **Needs data**: the grid column the Push's 8 start at, in `SharedMirror`, written by the surface runner |
 
-Each needs-data field above grows `SharedMirror`, so it needs `kVersion` raised to 4 (a kiosk and an engine of different
-versions never map each other's memory). Until they come, the screen is built without them: no banner, the Push picture
-for menus, no section, volume, pan or window bar.
+Each field grows `SharedMirror`, so each raises `kVersion` (a kiosk and an engine of different versions never map each
+other's memory, and the kiosk says ENGINE NOT RUNNING). Popup text takes it to 4. The four left are built later, each
+raising it again; until then the screen has no OLED dock (the Push picture for menus), and no section, volume, pan or
+window bar.
 
 ## 12. Redraws
 
@@ -333,27 +387,130 @@ fixed rectangle, and the kiosk draws and sends only the rectangles whose content
 | Banner, panel | When the engine's state changes | It changed; the panel's picture when `frames` moves on |
 | A change of template (tracks crossing 8, 16 or 32) | | The whole mix area once |
 
+The redraw units, each cleared to black (or its fill) and drawn whole when anything in it changes:
+
+| Unit | Rectangle |
+|---|---|
+| Song; mode and count; selected | x 24-603, at y 16 (42 high), y 76 and y 116 (28 high) |
+| Bar.beat label and RECORDING | 628, 12, 476 x 28 (RECORDING ends at x 1072) |
+| Play state | 628, 58, 56 x 56 |
+| Position | 700, 50, 385 x 77 (6 characters at scale 11) |
+| BPM, tempo, clock | 1104, 12, 240 x 134 |
+| Each health tile | Its 268 x 72 |
+| Each strip's meter | The meter's rectangle (section 5); only rows between the old and new heights, and the peak line's old and new rows, need sending |
+| Each strip's peak number with its over box | x 0 to 8 px short of the meter, the box's height |
+| Each strip's level number | x 0 to 8 px short of the meter, the number's height |
+| Each strip's other contents | The strip's box, less its meter: number and type, color bar, labels, words, key |
+| dB scale labels | x 0-103, the mix area's height |
+| Banner | 24, 176, 1872 x 92 |
+| Panel | 0, 180, 1920 x 328 |
+| ENGINE NOT RUNNING band, messages | The whole mix area |
+
+When the banner or panel goes, everything under it is drawn again: every strip whose box it crossed, and the scale
+labels. A string or box it would cut is drawn again then too.
+
 While playing, the meters are most of it: 8 strips' meters are 8 x 68 x 702 px, but only the rows between the old and
 new heights change.
 
-## 13. Questions for Eric
+## 13. Decisions
 
-1. **Mirror**: take the permanent mirror off, and show the Push's picture only while a menu is open (section 2)? Or keep
-   a small one somewhere?
-2. **Holds**: keep this screen's 30 s underrun and 10 s CLIP (approved for today's dashboard), or use the Push's 10 s and
-   3 s on both screens?
-3. **CLIP OFF**: on the Push a clip that's off only dims its track. Here there is room to say CLIP OFF in quiet text as
-   well. Keep it?
-4. **Level number**: is the live level worth its place beside the peak, or would the peak alone be calmer?
-5. **CPU**: should the board's CPU warn too, like LOAD, or stay quiet?
-6. **Next data**: which needs-data field first: popup text, OLED image, section, volume and pan, or the Push's window?
-7. **Selected key**: here it is framed in white so a red or pink track's key never looks like an alarm box. The Push
-   fills it plainly. Keep the frame here, and should the Push have it too?
+Asked of Eric with the pictures; answered 2026-12-17. Where Eric left a question to the build lane, the lane kept the
+design.
 
-### Eric's answers (2026-12-17)
+1. **Mirror**: decided by Eric. The permanent mirror is off; the Push's picture shows only while a menu is open
+   (section 2).
+2. **Holds**: decided by Eric. This screen keeps its longer holds, 30 s underrun alarm and 10 s CLIP, then the amber
+   "past" for underruns until 60 s (section 7). The Push keeps its 10 s and 3 s.
+3. **CLIP OFF**: decided by the lane: keep the quiet CLIP OFF text, which says why a track is dimmed. It is two lines
+   beside a meter (section 5), since one line ran into the meter in the first pictures.
+4. **Level number**: decided by the lane: keep the live level number beside the peak, at most 4 changes a second.
+5. **CPU**: decided by the lane: the board's CPU stays quiet, with no warning. LOAD is the engine's own measure and the
+   one that predicts underruns.
+6. **Next data**: decided by Eric: popup text first, built in this lane (sections 8 and 11). OLED image, section, volume
+   and pan, and the Push's window stay needs data.
+7. **Selected key**: decided by the lane: keep the white-framed selected key here, so a red or pink track's key never
+   looks like an alarm box. Whether the Push gets it too is not this lane's: it is a Push page change.
 
-- Mirror: drop the permanent mirror; show the Push picture only while a menu is open (as designed).
-- Holds: HDMI keeps the longer holds, 30 s underrun red and 10 s CLIP, then amber "past" until 60 s (as designed).
-- First needs-data field: popup text.
-- Build after Eric has tried the Push Mix page on the board, so what he learns there feeds in.
-- Questions 3 to 5 and 7 (CLIP OFF text, live level number, CPU warning, white-framed key) are left to the build lane's judgment, unless the Push check says otherwise.
+Eric also tried the Push Mix page on the board (2026-12-17): names, level numbers and dimmed tracks all read well, so the
+palette stays as it is.
+
+## 14. Building it
+
+For the developer building it test-first (Dex h7kcfnoi). Nothing in this section changes what Eric sees; it says how.
+
+### Seams
+
+Proposed, as the Push page is split (`push_mix_page.h`: a pure `Model` and a pure `render()`). Confirm before the first
+test.
+
+1. **The page's model** (`hdmi_mix_page.h`, say `surface::hdmi::mix::Model`): given what the kiosk read (the
+   `MirrorSnapshot`, the board's CPU, whether the engine runs) and the time, what the screen shows, with no pixels:
+   template, strips with their words and numbers, header texts, tile alerts, banner text or panel, message. Catches every
+   rule with time in it (holds, the level number's 0.25 s, overs waiting, NO SONG after 0.5 s, ENGINE STARTING's 20 s),
+   the popup mapping, overlay precedence and the counts. Misses pixels.
+2. **The page's drawing**: a page drawn into a 1920 x 1080 XRGB canvas, returning the rectangles it changed. Catches
+   positions, colors, the cut rule under the banner and panel, nothing outside its strip, and that an unchanged page
+   draws nothing. Misses timing.
+3. **`SharedMirror` version 4**: what `MirrorPublisher` publishes, `readMirror()` reads back, with the popup
+   (`hdmi_shared_tests.cpp`); and that `EngineReadings::add()` keeps the later popup.
+4. **`HdmiPageShot`**: not a test, a look. It draws each state of section 10 with the kiosk's own code, to set beside
+   the reference pictures.
+
+The reference renderer's numbers are the source for expected values (its test's examples, the template table): not the
+C++ code's own arithmetic.
+
+### Popup text in `SharedMirror` version 4
+
+- `DashboardData` gains `popup_text::State popup;` (`hdmi_shared.h` includes `popup_text.h`; it is standard C++ only).
+  `SharedMirror::kVersion` becomes 4, so `kMagic` is "DQM4".
+- The engine's dashboard source (`deluge/tests/unit/headless/deluq_instance.cpp`, where it fills `status` and
+  `statusRead`) also sets `data.popup = popup_text::slot().read();`. It then rides through `EngineFeed`,
+  `EngineReadings::add()` (the later dashboard wins, as `status` does) and `MirrorPublisher` under the sequence lock, as
+  `status` does. Nothing new on the firmware's thread.
+- It is read 10 times a second, so a popup shorter than 0.1 s may not reach the HDMI screen. The Push reads it at its
+  own redraw. Accepted.
+- Deploy the engine and the kiosk together: a version 3 engine and a version 4 kiosk never map each other's memory, and
+  the screen says ENGINE NOT RUNNING.
+
+### What already exists, and what doesn't
+
+| Named here | In the code |
+|---|---|
+| `readout::UnderrunWatch(30, 60)`, `readout::ClipWatch(10)`, `LoadAlert`, `Alert::past` | As named (`readout.h`) |
+| `readout::Ballistics`, `Shown::level`, `peak`, `number`, `over`; `update(db, now, covered)` | As named. 3 s over, 0.5 s number fall, 1.5 s hold |
+| `readout::fitName()`, `kMixFullScale`, `decibels()` | As named. `hdmi::kMixFullScale` is the same constant |
+| `surface::mix::trackColor()`, `dimmed()`, `color::*` | As named, in `push_mix_page.h`: RGB565 |
+| `engine_status::Status`: `menu`, `arranger`, `anySolo`, `grid`, `gridCount`, `trackCount`, `currentTrack`, `current`; `Track::muted`, `soloed`, `off`, `hue`, `kind`, `name`; `kNotListed` | As named (`engine_status.h`) |
+| `MirrorWatch`, `kStartingSeconds`, `engineRunning()`, `readMirror()`, `boardCpuTimes()` | As named (`hdmi_dashboard.h`, `hdmi_shared.h`, `hdmi_mirror.h`) |
+| A level number at most every 0.25 s | **Not there**: `Ballistics` throttles only its peak number. New, in the page's model |
+| Meter height in pixels from dB for any meter height | **Not there**: `mix::meterHeight(double db)` is the Push's 81 px only; `hdmi::meterHeight(int32_t peak, int pixels)` takes a magnitude. New: floor((clamp(dB, -48, 6) + 48) x pixels / 54 + 0.5) |
+| RGB565 to the kiosk's XRGB | Inside `hdmi_mirror.cpp`'s frame scaling, not a function of its own. Make it one and use it in both |
+| LINE, 0x4208 | Not in `mix::color`: add it |
+| `hdmi::FaultWatch`, `Dashboard`, `tilesFor()`, `headingFor()`, `pageFor()` | Today's dashboard. The new page replaces `Dashboard` in the kiosk; remove what nothing uses any more, with its tests |
+| The Push page's popup mapping | `mix::Model::update()`, inline. Worth pulling into one function both pages call, so they can't drift |
+
+### The kiosk
+
+- The new page is drawn for a 1920 x 1080 screen, the board's (ADR 0007). On any other size the kiosk keeps today's
+  mirror with its status line (`layoutFor()`), as it does now on a screen too short for the dashboard.
+- It reads the Push's pixels (`Pixels::copy`) only while the panel shows; otherwise `Pixels::skip`, as now when the
+  frame hasn't moved on.
+- The board's CPU is the kiosk's own, as now, read 4 times a second.
+
+### `HdmiPageShot`
+
+Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `tracks-16`, `tracks-32`,
+`tracks-48`, `solo-mute-arranger`, `clips-off-session`, `clipping`, `overload`, `underrun-past`,
+`recording-long-names`, `stopped`, `no-song`, `popup`, `menu`, `engine-starting`, `engine-not-running`, with the same
+made-up tracks and readings as `cases()` in `hdmi_mix_page.py`. A state with time in it is drawn by feeding the model
+over made-up time: `underrun-past` 40 s after the count rose, `clipping` 1 s after the clip, `no-song` 1 s after the song
+went, `engine-not-running` 20 s after the engine went, `stopped` 2 s after the transport stopped (tails falling, peaks
+held). `menu` needs a Push picture: draw one with the Push page's `render()` with its dock. The width and height
+arguments go: the page is 1920 x 1080. The output is looked at beside the reference picture, not compared pixel for
+pixel: the triangle, the disc and a rounding may differ by a pixel.
+
+### Also in the pull request
+
+- `docs/manual.md`, "The HDMI screen": the new screen, replacing the mirror-and-dashboard text, marked untried on the
+  board until Eric has seen it there (the `manual` check enforces it).
+- `README.md`'s `HdmiPageShot` lines: the new states.
