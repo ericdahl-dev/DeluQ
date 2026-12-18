@@ -136,7 +136,9 @@ removed:
 The screen switches at once. To boot into DeluQ again: `./hdmi-kiosk.sh kiosk-only` from the development machine
 (it builds and copies the engine first). `./hdmi-kiosk.sh status` shows what is set up.
 
-To stop the engine for a while without leaving DeluQ: `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine`. It
+In the commands below, set `<board>` to your board's address or hostname.
+
+To stop the engine for a while without leaving DeluQ: `ssh arduino@<board> sudo systemctl stop deluq-engine`. It
 starts again at the next boot, or with `sudo systemctl start deluq-engine`. A stop is clean: the Push 2 gets its own
 colors back and goes back to Live mode.
 
@@ -470,7 +472,7 @@ There is no tested way yet to put your own song on the card. For developers: the
 
 To read the engine's log, from the development machine:
 
-    ssh arduino@192.168.3.74 journalctl -u deluq-engine -n 60
+    ssh arduino@<board> journalctl -u deluq-engine -n 60
 
 What to look for:
 
@@ -489,7 +491,7 @@ What to look for:
 3. Check the EVO 4 is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
    HDMI screen shows STOP, and the log says `sound card hw:EVO4 not there`. Plug it in; the song starts by itself.
 4. If BAR.BEAT says STOP, press Play.
-5. Still nothing: restart the service, `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`, or power-cycle
+5. Still nothing: restart the service, `ssh arduino@<board> sudo systemctl restart deluq-engine`, or power-cycle
    the board.
 
 ### A blank HDMI screen
@@ -497,7 +499,7 @@ What to look for:
 - **Monitor plugged in after boot** (x2wc6nsg): the board didn't turn the output on. Power-cycle the board with the
   monitor connected. Or, from the development machine, turn the output on and restart the kiosk:
 
-      ssh arduino@192.168.3.74 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
+      ssh arduino@<board> 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
 
   (The kiosk-only session starts the kiosk again by itself. This is the fix that worked by hand in x2wc6nsg.)
 - **ENGINE STARTING or ENGINE NOT RUNNING in the middle:** no engine. See ENGINE STARTING and ENGINE NOT RUNNING, above.
@@ -508,7 +510,7 @@ What to look for:
 1. Check the Push's power supply is connected and switched on, and its USB cable goes to the board.
 2. Wait a few seconds: the engine looks for the Push every second. Unplug its USB cable and plug it back.
 3. Check the log for `Push 2 display: found` and `Push 2 MIDI: found`. If they never come, restart the service
-   (`ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`; this loads the song afresh).
+   (`ssh arduino@<board> sudo systemctl restart deluq-engine`; this loads the song afresh).
 4. **Strange colors on the pads** after an earlier run that didn't stop cleanly: power-cycle the Push 2 once. Its own
    palette comes back, and the next clean stop keeps it.
 
