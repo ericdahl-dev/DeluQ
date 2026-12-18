@@ -287,6 +287,9 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
+With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
+of the track, as one change that undo takes back (not yet tried on the Push).
+
 ### Page Left and Page Right
 
 (Not yet tried on the Push.) A press of Page Left or Page Right is one click of the Deluge's horizontal (X) encoder,
@@ -422,7 +425,6 @@ There is no tested way yet to put your own song on the card. For developers: the
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
-| With Track Link on, a gold knob turn from the Push may do nothing where the clip lacks that parameter's patch cable (found by reading the code, not reproduced). | pr6zmkyu |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 
 ## Troubleshooting

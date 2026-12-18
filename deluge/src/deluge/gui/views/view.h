@@ -71,7 +71,8 @@ public:
 	void setModLedStates();
 	int32_t getModKnobMode();
 	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
-	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam (its autoParam set) by
+	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam (its autoParam set, or
+	// null for a Track Link route the clip lacks, which the turn creates in every clip as a gold knob's does) by
 	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
 	// feedback apply as they do to a gold knob's parameter.
 	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
