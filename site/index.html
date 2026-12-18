@@ -106,9 +106,11 @@
         <p class="why__push">The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows switch halves.</p>
       </div>
       <div class="span-6 start-7 frame grid-demo" data-grid-demo>
+        <div class="grid-demo__in">
         <div class="grid-demo__pads" id="pads" role="img" aria-label="The Deluge's 16 by 8 pad grid with a playhead moving across it; an outline marks the 8 by 8 half the Push 2 shows, and moves to the other half as the playhead crosses."></div>
         <div class="grid-demo__control">
           <button class="btn btn--secondary" type="button" id="pads-toggle">Play the pad grid</button>
+        </div>
         </div>
       </div>
     </div>
@@ -125,8 +127,11 @@
       <p>The board's HDMI output mirrors the Push's display, with a dashboard under it: song, tempo, bar and beat, audio load, CPU, underruns, output level and a meter for each track. It takes no touch or mouse.</p>
     </div>
     <div class="frame frame--photo screen__shot">
-      <img class="frame__img" src="assets/hdmi-dashboard.jpg" width="1600" height="878" loading="lazy"
+      <picture class="frame__img">
+        <source media="(max-width: 639px)" srcset="assets/hdmi-dashboard-phone.jpg" width="530" height="520">
+        <img src="assets/hdmi-dashboard.jpg" width="1600" height="878" loading="lazy"
         alt="The DeluQ HDMI dashboard on a monitor: the song name HEADLESS, bar and beat 80.4, 100.0 BPM, load 6 percent, CPU 19 percent, 0 underruns, output -10 dBFS peak, and level meters for SYNTH 0 and SYNTH 1.">
+      </picture>
     </div>
   </div>
 </section>
@@ -145,7 +150,7 @@
         </ul>
       </div>
       <div class="span-6 start-7 panel hardware__map">
-        <div class="dg" data-diagram data-dg-still><script type="application/json">{"layout": "hub", "alt": "The Arduino UNO Q in the middle, connected to the Ableton Push 2, the Audient EVO 4 and an HDMI monitor.", "center": {"label": "Arduino UNO Q", "icon": "ui:cpu"}, "spokes": [{"label": "Push 2", "icon": "ui:grid-3x3"}, {"label": "EVO 4", "icon": "ui:audio-lines"}, {"label": "HDMI monitor", "icon": "ui:monitor"}]}</script></div>
+        <div class="dg" data-diagram data-dg-still><script type="application/json">{"layout": "hub", "alt": "The Arduino UNO Q in the middle, connected to the Ableton Push 2, the Audient EVO 4 and an HDMI monitor.", "center": {"label": "Arduino UNO Q", "icon": "ui:cpu", "kindCompact": "core-pill"}, "spokes": [{"label": "Push 2", "icon": "ui:grid-3x3", "kindCompact": "pill"}, {"label": "EVO 4", "icon": "ui:audio-lines", "kindCompact": "pill"}, {"label": "HDMI monitor", "icon": "ui:monitor", "kindCompact": "pill"}]}</script></div>
       </div>
     </div>
   </div>
