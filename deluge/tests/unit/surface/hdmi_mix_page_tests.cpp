@@ -444,6 +444,32 @@ TEST(HdmiMixPageModel, NoSongOnlyAfterHalfASecond) {
 	CHECK(page::Message::noSong == fresh.update(s, true, 5, 0.5).message);
 }
 
+// Section 10: an engine that restarts starts with no song shown: the song before it went isn't shown again while the
+// new engine has none (it is starting for 0.5 s, then NO SONG), nor does an old song's going count toward the 0.5 s.
+TEST(HdmiMixPageModel, AnEngineRestartForgetsTheSongShown) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	CHECK(page::Message::none == model.update(s, true, 5, 0).message);
+	model.update(s, false, 5, 1);
+	s.dashboard.status = {};
+	publish(s);
+	page::View v = model.update(s, true, 5, 2);
+	CHECK(page::Message::starting == v.message);
+	STRCMP_EQUAL("", v.song.c_str());
+	CHECK(page::Message::starting == model.update(s, true, 5, 2.4).message);
+	CHECK(page::Message::noSong == model.update(s, true, 5, 2.5).message);
+
+	page::Model gone; // a song gone just before the engine went: its time doesn't carry over
+	hdmi::MirrorSnapshot t = song(8);
+	gone.update(t, true, 5, 0);
+	t.dashboard.status = {};
+	publish(t);
+	gone.update(t, true, 5, 0.1);
+	gone.update(t, false, 5, 0.2);
+	publish(t);
+	CHECK(page::Message::starting == gone.update(t, true, 5, 30).message);
+}
+
 // Section 8: the popup's text in the shared memory is the banner; a menu, or a popup with no text, is the panel, which
 // wins over a banner; neither shows while the engine is starting or not running (the popup is then stale). With no
 // song they still show.
@@ -470,7 +496,7 @@ TEST(HdmiMixPageModel, OverlaysComeFromThePopupAndTheMenu) {
 	v = model.update(s, true, 5, 1.6);
 	CHECK(page::Message::noSong == v.message);
 	CHECK(v.panel);
-	v = model.update(s, false, 5, 1.1);
+	v = model.update(s, false, 5, 1.7);
 	CHECK(page::Message::starting == v.message);
 	CHECK_FALSE(v.panel);
 	CHECK_FALSE(v.banner.has_value());

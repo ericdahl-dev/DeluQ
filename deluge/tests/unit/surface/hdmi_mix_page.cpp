@@ -193,6 +193,8 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 		clip_.reset();
 		heartbeat_.reset();
 		dashboards_.reset();
+		shown_ = {}; // an engine that comes back starts with no song shown
+		songGone_.reset();
 		return v;
 	}
 	goneSince_.reset();
