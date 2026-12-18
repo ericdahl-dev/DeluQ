@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DeluQ: the Deluge engine, headless on an Arduino UNO Q</title>
+<title>DeluQ: the Deluge firmware headless on an Arduino UNO Q, played from a Push 2</title>
 <meta name="description" content="DeluQ runs the Synthstrom Deluge firmware's engine on an Arduino UNO Q, with an Ableton Push 2 as the front panel and an HDMI status screen. Unofficial, open source, GPL-3.0.">
 <meta name="page-type" content="product">
 <meta name="site-kind" content="tech">
@@ -11,13 +11,26 @@
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
-<meta property="og:title" content="DeluQ: the Deluge engine, headless on an Arduino UNO Q">
+<meta property="og:title" content="DeluQ: the Deluge firmware headless on an Arduino UNO Q, played from a Push 2">
 <meta property="og:description" content="The Deluge's firmware engine on a small Linux board, played from an Ableton Push 2. Unofficial, open source.">
 <meta property="og:image" content="https://ericdahl-dev.github.io/DeluQ/assets/hdmi-mix-page.png">
+<meta property="og:image:width" content="1920">
+<meta property="og:image:height" content="1080">
+<meta property="og:image:alt" content="DeluQ's HDMI screen as its code draws it: the song, the transport and the engine's health along the top, and a strip for each of 8 tracks.">
+<meta property="og:site_name" content="DeluQ">
 <meta property="og:url" content="https://ericdahl-dev.github.io/DeluQ/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://ericdahl-dev.github.io/DeluQ/">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="alternate" type="text/markdown" href="manual.md" title="The DeluQ user manual, Markdown">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "SoftwareSourceCode", "name": "DeluQ",
+ "description": "An unofficial, open-source port of the Synthstrom Deluge firmware's engine to run headless on an Arduino UNO Q, played from an Ableton Push 2.",
+ "url": "https://ericdahl-dev.github.io/DeluQ/",
+ "codeRepository": "https://github.com/ericdahl-dev/DeluQ",
+ "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+ "isBasedOn": "https://github.com/SynthstromAudible/DelugeFirmware"}
+</script>
 <link rel="preload" href="assets/fonts/chivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="assets/kit/system.css">
 <link rel="stylesheet" href="assets/kit/ui/cards.css">
@@ -256,7 +269,7 @@
           <a class="nav__logo" href="#top"><img class="nav__mark" src="assets/icon.svg" alt="" width="28" height="28">DeluQ</a>
           <p class="footer__lede">DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthstrom Audible or Ableton, nor by Arduino or Audient. Deluge is a product of Synthstrom Audible; Push is a product of Ableton.</p>
         </div>
-        <div class="span-3 start-7 footer__col"><h3>Read</h3><ul><li><a href="manual/">User manual</a></li><li><a href="develop/">Developer notes</a></li></ul></div>
+        <div class="span-3 start-7 footer__col"><h3>Read</h3><ul><li><a href="manual/">User manual</a></li><li><a href="develop/">Developer notes</a></li><li><a href="llms.txt">llms.txt</a></li></ul></div>
         <div class="span-3 start-10 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/ericdahl-dev/DeluQ">DeluQ on GitHub</a></li><li><a href="https://github.com/SynthstromAudible/DelugeFirmware">Upstream Deluge firmware</a></li></ul></div>
       </div>
       <div class="footer__legal">

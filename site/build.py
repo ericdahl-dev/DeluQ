@@ -33,6 +33,9 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 REPO_URL = "https://github.com/ericdahl-dev/DeluQ"
+SITE_URL = "https://ericdahl-dev.github.io/DeluQ/"
+UNOFFICIAL = ("DeluQ is an unofficial project. It is not affiliated with or endorsed by Synthstrom Audible or "
+              "Ableton, nor by Arduino or Audient.")
 
 # Repo files that are pages on this site: path -> page folder.
 PAGES = {
@@ -121,10 +124,14 @@ def check_anchors(page_html, name):
         sys.exit(f"{name}: links to missing anchors: {', '.join(missing)}")
 
 
-def write_page(out, page, title, description, toc, body, src, nav_current):
+def fill_template(page, title, description, toc, body, src, nav_current, head_title, alternate=""):
+    """site/page.html filled in for one page; head_title is the <title>, title the page's own heading."""
     template = (SITE / "page.html").read_text()
     text = (
-        template.replace("{{title}}", html.escape(title))
+        template.replace("{{head_title}}", html.escape(head_title or title))
+        .replace("{{title}}", html.escape(title))
+        .replace("{{url}}", f"{SITE_URL}{page}/")
+        .replace("{{alternate}}", alternate)
         .replace("{{description}}", html.escape(description))
         .replace("{{toc}}", toc_html(toc))
         .replace("{{content}}", body)
@@ -132,11 +139,63 @@ def write_page(out, page, title, description, toc, body, src, nav_current):
         .replace("{{source}}", src)
         .replace(f'data-nav="{nav_current}"', 'aria-current="page"')
     )
-    text = re.sub(r'\sdata-nav="[^"]*"', "", text)
+    return re.sub(r'\sdata-nav="[^"]*"', "", text)
+
+
+def write_page(out, page, title, description, toc, body, src, nav_current, head_title, alternate=""):
+    text = fill_template(page, title, description, toc, body, src, nav_current, head_title, alternate)
     check_anchors(text, f"{page}/index.html")
     (out / page).mkdir(parents=True, exist_ok=True)
     (out / page / "index.html").write_text(text)
     return text
+
+
+def absolute(href, page):
+    """A link as rewrite_href() gives it for page, made absolute, for a file read on its own."""
+    if href.startswith("#"):
+        return f"{SITE_URL}{page}/{href}"
+    if href.startswith("./"):
+        return f"{SITE_URL}{page}/{href[2:]}"
+    if href.startswith("../"):
+        return SITE_URL + href[3:]
+    return href
+
+
+MD_LINK = re.compile(r"(!?\[[^\]]*\]\()([^)\s]+)(\))")
+
+
+def manual_markdown(text):
+    """docs/manual.md as the site serves it raw (manual.md): every link absolute, so it reads on its own."""
+    return MD_LINK.sub(
+        lambda m: m.group(1) + absolute(rewrite_href(m.group(2), "docs/manual.md", "manual"), "manual") + m.group(3),
+        text)
+
+
+def llms_txt(manual_text, toc):
+    """llms.txt: the manual's first paragraph as the summary, the unofficial note, and links to the pages and the
+    manual's sections, all from the manual, so it never drifts."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", manual_text) if p.strip()]
+    first = next(p for p in paragraphs if not p.startswith(("#", ">", "|", "-", "1.")))
+    summary = " ".join(re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", first).split())
+    lines = [
+        "# DeluQ", "", f"> {summary}", "", UNOFFICIAL, "",
+        "## Docs", "",
+        f"- [User manual, Markdown]({SITE_URL}manual.md): what to plug in, what each Push 2 control does, and what "
+        "the HDMI screen shows",
+        f"- [User manual]({SITE_URL}manual/)",
+        f"- [Developer notes]({SITE_URL}develop/)",
+        f"- [Source on GitHub]({REPO_URL})", "",
+        "## Manual sections", "",
+    ]
+    lines += [f"- [{text}]({SITE_URL}manual/#{slug})" for level, slug, text in toc if level == 2 and slug != "contents"]
+    return "\n".join(lines) + "\n"
+
+
+def sitemap_xml(pages):
+    """sitemap.xml for the site's pages ("" for the home page, "manual/", ...)."""
+    urls = "".join(f"  <url><loc>{html.escape(SITE_URL + p)}</loc></url>\n" for p in pages)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
 
 
 ROADMAP_MARKER = "<!-- roadmap -->"
@@ -286,13 +345,19 @@ def main():
     check_anchors(index, "index.html")
     (out / "index.html").write_text(index)
 
+    # The manual, raw, with absolute links, for readers that take Markdown (llms.txt points at it).
+    (out / "manual.md").write_text(manual_markdown(manual))
     # The manual's own contents list: the page's sidebar takes its place.
     manual = re.sub(r"^## Contents\n.*?(?=^## )", "", manual, count=1, flags=re.M | re.S)
     title, toc, body = render(manual, "docs/manual.md", "manual")
     built = {}
     built["manual"] = write_page(out, "manual", title or "DeluQ user manual",
-               "The DeluQ user manual: what to plug in, what each Push 2 control does, and what the HDMI screen shows.",
-               toc, body, "docs/manual.md", "manual")
+               "How to use DeluQ, the Synthstrom Deluge firmware on an Arduino UNO Q: what to plug in, what each Ableton "
+               "Push 2 control does, and what the HDMI screen shows.",
+               toc, body, "docs/manual.md", "manual",
+               "DeluQ manual: the Synthstrom Deluge firmware with a Push 2",
+               '<link rel="alternate" type="text/markdown" href="../manual.md">')
+    (out / "llms.txt").write_text(llms_txt(manual, toc))
 
     readme = (ROOT / "README.md").read_text()
     m = re.search(r"^## Development\s*$", readme, re.M)
@@ -304,7 +369,9 @@ def main():
     title, toc, body = render(dev, "README.md", "develop", shift=1)
     built["develop"] = write_page(out, "develop", title,
                "DeluQ developer notes: the repo's layout, builds, the HDMI kiosk, CI, the nightly upstream sync and the engine patches.",
-               toc, body, "README.md", "develop")
+               toc, body, "README.md", "develop",
+               "DeluQ developer notes: the Deluge firmware on an Arduino UNO Q")
+    (out / "sitemap.xml").write_text(sitemap_xml(["", "manual/", "develop/"]))
 
     check_cross_links(index, "index.html", built)
     for page, text in built.items():
