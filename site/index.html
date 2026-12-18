@@ -54,8 +54,9 @@
      mark: the project's own icon. Palette graphite-safety-orange (dark; white-signal-red, from the same deal,
      for light screens): the Push's near-black body with one hot accent.
      moments: marquee-row in #why (the parts of the Deluge's firmware the engine brings).
-     Status and Coming mirror docs/manual.md by hand: the manual check does not cover this file, so update them
-     when the manual's status, limits or Coming list change. -->
+     Status mirrors docs/manual.md by hand: the manual check does not cover this file, so update it when the
+     manual's status or limits change. The roadmap is not written here: site/build.py puts the manual's Coming
+     list in place of the roadmap marker below, so it always matches the manual. -->
 <body>
 <header class="nav nav--split">
   <div class="wrap nav__bar">
@@ -64,6 +65,7 @@
       <div class="nav__item"><a class="nav__link" href="#screen">Screen</a></div>
       <div class="nav__item"><a class="nav__link" href="#hardware">Hardware</a></div>
       <div class="nav__item"><a class="nav__link" href="#status">Status</a></div>
+      <div class="nav__item"><a class="nav__link" href="#roadmap">Roadmap</a></div>
       <div class="nav__item"><a class="nav__link" href="develop/">Code</a></div>
     </nav>
     <a class="nav__logo" href="#top"><img class="nav__mark" src="assets/icon.svg" alt="" width="28" height="28">DeluQ</a>
@@ -145,7 +147,7 @@
         <ul class="parts">
           <li><div><h3><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24">Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24">Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
-          <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. The engine does not start without it.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. Without it the engine runs silent; plug it in and the song starts within 5 seconds.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen. Plug it in before power-up or it stays blank.</p></div></li>
         </ul>
       </div>
@@ -204,22 +206,36 @@
 <section class="section" id="coming" aria-labelledby="coming-h">
   <div class="wrap stack-5">
     <div class="section-head">
-      <h2 id="coming-h">The Push Mix page, and what comes next</h2>
+      <h2 id="coming-h">The Push Mix page, built and tried</h2>
       <p>Press Mix and the Push display shows each track's name, level meter, solo and mute in place of the Deluge screen. It is built, and has been tried on a real Push.</p>
     </div>
-    <div class="frame render">
+    <div class="frame render coming__shot fill">
       <img src="assets/push-mix-page-2x.png" width="1920" height="320" loading="lazy"
         alt="Render of the Push 2 Mix page from its design: eight track columns named KIT, SYNTH, MIDI, AUDIO and CV, each with a level meter in its own color, under a status line with the song name, audio load, underruns, output level, position and tempo.">
     </div>
-    <ul class="coming">
-      <li>The Mix page, more: volumes and pans on the encoders, track selection from the buttons under the display.</li>
-      <li>Native Push pages: soft keys per view, named parameters on all 8 track encoders.</li>
-      <li>The touch strip for scrolling rows and pitch bend.</li>
-      <li class="coming__more">Name entry on the Push for songs, sounds and kits.</li>
-      <li class="coming__more">Firmware errors shown on screen, with the engine kept running.</li>
-      <li class="coming__more">Ableton Link tempo sync.</li>
-    </ul>
     <p><a class="link" href="manual/#the-mix-page">Read about the Mix page in the manual</a></p>
+  </div>
+</section>
+
+<section class="section g2" id="roadmap" aria-labelledby="roadmap-h">
+  <div class="wrap">
+    <div class="group stack-5">
+      <div class="section-head">
+        <h2 id="roadmap-h">DeluQ's roadmap: planned, not built yet</h2>
+        <p>Nothing on this list works today, and none of it has a date. Next up is a large Mix page for the HDMI screen: every track's level in its own color. It is designed and being built; this is its design render with 16 tracks.</p>
+      </div>
+      <div class="frame render roadmap__shot fill">
+        <img src="assets/hdmi-mix-page-design.png" width="1920" height="1080" loading="lazy"
+          alt="Design render of the planned HDMI Mix page: the song NIGHT BUS at bar 12.3 and 100 BPM, and 16 track columns, each with its peak and level, a green meter and its name boxed in the track's color.">
+      </div>
+    </div>
+    <div class="group stack-5">
+      <div class="roadmap__lead">
+        <p>The list below is the manual's own Coming list, copied here each time the site is built.</p>
+        <p><a class="link" href="manual/#coming">Read the Coming list in the manual</a></p>
+      </div>
+      <!-- roadmap -->
+    </div>
   </div>
 </section>
 

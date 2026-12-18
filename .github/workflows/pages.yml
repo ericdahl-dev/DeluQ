@@ -29,6 +29,7 @@ jobs:
         run: |
           python3 -m venv /tmp/site-venv
           /tmp/site-venv/bin/pip install --quiet --require-hashes --only-binary=:all: -r site/requirements.txt
+          /tmp/site-venv/bin/python site/build_test.py
           /tmp/site-venv/bin/python site/build.py _site
 
       - name: Upload the site

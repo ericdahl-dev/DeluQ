@@ -476,7 +476,10 @@ What to look for:
 
 ## Coming
 
-Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). Nothing here works today.
+Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
+here works today. The features for later have no plan or date yet.
+
+### Push 2
 
 - **Touch strip:** swipe to scroll the sequencer's rows up and down outside Note view, pitch bend in Note view (Dex
   0vla6e1z).
@@ -490,8 +493,21 @@ Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). 
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing other held pads
   when the Push is unplugged (Dex xgxt6g5o).
-- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+
+### HDMI screen features
+
+- **HDMI dashboard plus a large Mix page:** all tracks with levels in track colors, parameter popups as a banner, the
+  Push picture only while a menu is open. Designed, being built (Dex h7kcfnoi).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
-- **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
+
+### Sound and engine
+
+- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+
+### Features for later
+
+- **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
+- **FM-1 synth engines:** synth engines from FM-1 custom firmwares, such as a Minimoog, a 303 and a Juno, played from
+  Deluge MIDI tracks (Dex sxaamdpx).
