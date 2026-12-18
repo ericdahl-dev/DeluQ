@@ -14,6 +14,7 @@
 #include "display_out.h"
 #include "engine_status.h"
 #include "hdmi_mirror.h"
+#include "popup_text.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -32,15 +33,18 @@ struct DashboardData {
 	/// Whether status has been read from the engine: until its task first publishes, status is all zeros, which isn't
 	/// "no song" (the Push's Mix page says STARTING meanwhile).
 	bool statusRead;
+	/// The firmware's popup now (popup_text.h), for the HDMI screen's banner (version 4).
+	popup_text::State popup;
 };
 
-/// The shared memory's layout, version 3 (3: the Mix page's fields in engine_status::Status). Both sides are the same
+/// The shared memory's layout, version 4 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// DashboardData). Both sides are the same
 /// armhf build, so the layout is the same on both. Raise kVersion with any change to it: the version is in the magic
 /// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
 /// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 3;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM3"
+	static constexpr uint32_t kVersion = 4;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM4"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
