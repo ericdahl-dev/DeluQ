@@ -439,6 +439,19 @@ The engine and the screen share their data through a file whose layout changed w
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
+### Screenshots of the HDMI screen
+
+From a computer that reaches the board over ssh, in the repository:
+
+```sh
+scripts/hdmi-shot.sh                  # saves hdmi-YYYYMMDD-HHMMSS.png in the current folder
+scripts/hdmi-shot.sh -o mix.png       # or wherever -o says
+```
+
+It reads the board's screen exactly as the monitor shows it and saves a 1920 x 1080 PNG on the computer. It only reads:
+the sound keeps playing (tried on the board, with no underruns), and nothing needs installing on either side beyond
+python3. `BOARD=user@host` picks another board.
+
 ## Songs and the card
 
 The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.img` on the board. Each run loads the
