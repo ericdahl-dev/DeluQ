@@ -341,7 +341,7 @@ picture has magenta; the test checks it.
 | Popup | The banner (section 8), from `SharedMirror` version 4; overs wait (track 1's +3 is plain) | [popup](hdmi-mix-page/popup.png) |
 | Menu open | The Push's picture at 2x over the top row, while `Status::menu` is set or a popup has no text (section 2) | [menu](hdmi-mix-page/menu.png) |
 | Menu with no song | NO SONG with the panel over it: the browser open, loading a song (section 8) | [no-song-menu](hdmi-mix-page/no-song-menu.png) |
-| ENGINE STARTING | No engine for less than 20 s, or an engine whose state hasn't been read yet (`DashboardData::statusRead` false): scale 12 DIM in the middle; nothing in the header's left and middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
+| ENGINE STARTING | No engine for less than 20 s, or an engine whose state hasn't been read yet (`DashboardData::statusRead` false; an engine that publishes no dashboard, `SharedMirror::dashboards` 0, so stays ENGINE STARTING for as long as it runs): scale 12 DIM in the middle; nothing in the header's left and middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
 | ENGINE NOT RUNNING | 20 s or more: black text on a RED band, y 546-701, full width | [engine-not-running](hdmi-mix-page/engine-not-running.png) |
 | Needs data | Section 9 | [needs-data](hdmi-mix-page/needs-data.png) |
 

@@ -366,7 +366,7 @@ the board**: Dex h7kcfnoi.)
 | Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
 | Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
 | Under that | SELECTED and the name of the track you're on. |
-| BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. |
+| BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3 (smaller from bar 10000, so it fits); COUNT during a count-in, STOP when stopped. |
 | BPM | The tempo, and INT CLOCK or EXT CLOCK. |
 | LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | CPU | The whole board's CPU use. It never warns: LOAD is the one that predicts clicks. |

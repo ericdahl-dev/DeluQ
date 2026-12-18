@@ -178,7 +178,8 @@ int main() {
 				exposed = true;
 			}
 			// The screen changed size (a monitor plugged in later, a new mode): start again with a new layout.
-			if (event.type == ConfigureNotify && DisplayWidth(display, screen) != width) {
+			if (event.type == ConfigureNotify
+			    && (DisplayWidth(display, screen) != width || DisplayHeight(display, screen) != height)) {
 				std::fprintf(stderr, "hdmi kiosk: the screen is now %dx%d: starting again\n", DisplayWidth(display, screen),
 				             DisplayHeight(display, screen));
 				return 3; // kiosk-session.sh starts it again

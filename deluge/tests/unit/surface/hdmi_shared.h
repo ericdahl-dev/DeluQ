@@ -20,6 +20,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace surface::hdmi {
@@ -61,6 +62,12 @@ struct SharedMirror {
 	std::atomic<uint32_t> kioskFpsHundredths;    ///< The kiosk's redraw rate lately, in hundredths of a frame a second
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free);
+// The layout across processes: the engine copies DashboardData in and the kiosk out under the sequence lock, so it must
+// be plain bytes; the popup's size is fixed so a change to it is a version change. No total sizes: they differ between
+// the PC's tests and the board.
+static_assert(std::is_trivially_copyable_v<DashboardData>);
+static_assert(std::is_standard_layout_v<SharedMirror>);
+static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
 
 /// What came from the engine over some time.
 struct EngineReadings {
