@@ -60,7 +60,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 			}
 		}
 	}
-	windowArrows(out);
+	scrollLeds(out, false);
 	out.toPush.push_back(
 	    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
@@ -85,10 +85,26 @@ void Core::blank(Output& out) {
 	}
 }
 
-void Core::windowArrows(Output& out) const {
+void Core::scrollLeds(Output& out, bool changed) {
 	bool const atLeft = windowLeft_ == 0;
-	out.toPush.push_back({kControlChange, mapping::kWindowLeftCC, atLeft ? mapping::kLedOff : mapping::kLedOn});
-	out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
+	bool const lit[4] = {!atLeft || possible_.earlierScreen, atLeft || possible_.laterScreen, possible_.earlierBar,
+	                     possible_.laterBar};
+	constexpr uint8_t kCCs[4] = {mapping::kWindowLeftCC, mapping::kWindowRightCC, mapping::kPageLeftCC,
+	                             mapping::kPageRightCC};
+	for (int i = 0; i < 4; i++) {
+		uint8_t const value = lit[i] ? mapping::kLedDim : mapping::kLedOff;
+		if (!changed || value != scrollLedsSent_[i]) {
+			out.toPush.push_back({kControlChange, kCCs[i], value});
+			scrollLedsSent_[i] = value;
+		}
+	}
+}
+
+Output Core::scrollable(scroll_command::Possible possible) {
+	Output out;
+	possible_ = possible;
+	scrollLeds(out, true);
+	return out;
 }
 
 Output Core::stop() {
@@ -273,8 +289,18 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {
-		windowLeft_ = message.data1 == mapping::kWindowRightCC ? mapping::kPadColumns : 0;
-		windowArrows(out);
+		// One continuous motion (docs/push2-ux-spec.md 7.1): within the Deluge's screen the window moves; past its
+		// edge the firmware scrolls a screen that way, if it can, and the window shows that screen's other half
+		bool const right = message.data1 == mapping::kWindowRightCC;
+		bool const atEdge = windowLeft_ == (right ? mapping::kPadColumns : 0);
+		if (atEdge && !(right ? possible_.laterScreen : possible_.earlierScreen)) {
+			return out;
+		}
+		if (atEdge) {
+			panel.scroll(front_panel::Scroll::screen, right ? 1 : -1);
+		}
+		windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
+		scrollLeds(out, true);
 		for (int y = 0; y < kDelugeRows; y++) {
 			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
 				out.toPush.push_back(padColorMessage(panel.mirror(), x, y));

@@ -379,3 +379,28 @@ TEST(ScrollCommand, TheArrangerSaysWhichWaysItCanScroll) {
 	runFirmware();
 	CHECK((scroll_command::possible() == Possible{true, false, true, false}));
 }
+
+// Left and Right (CC 44, 45) make one continuous motion (docs/push2-ux-spec.md 7.1): Right from the window's right half
+// scrolls the clip view a screen later, 16 columns, and shows its left half; Left from the left half a screen back. At
+// 48 ticks a column a screen is 768 ticks, two bars.
+TEST(ScrollCommand, TheArrowsScrollTheClipViewAScreenPastTheDelugesEdge) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 48);
+	runFirmware(); // The surface learns a screen later is there
+	press(45);
+	CHECK_EQUAL(8, link->windowLeft());
+	CHECK_EQUAL(0, clipScroll());
+	press(45);
+	CHECK_EQUAL(0, link->windowLeft());
+	CHECK_EQUAL(768, clipScroll());
+	press(45);
+	press(45); // The clip's last screen: nothing later
+	CHECK_EQUAL(8, link->windowLeft());
+	CHECK_EQUAL(768, clipScroll());
+	press(44);
+	press(44);
+	CHECK_EQUAL(8, link->windowLeft());
+	CHECK_EQUAL(0, clipScroll());
+}

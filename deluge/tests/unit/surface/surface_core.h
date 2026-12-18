@@ -5,6 +5,7 @@
 #pragma once
 
 #include "front_panel.h"
+#include "scroll_command.h"
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -83,6 +84,11 @@ public:
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
+	/// Which ways the firmware says the view can scroll (scroll_command.h): the Page buttons' LEDs, dim where a bar
+	/// that way is there, and the arrows', dim where there is more grid that way, the next screen included. Sends what
+	/// changed. Where the arrows move the window past the Deluge's screen comes from this too.
+	Output scrollable(scroll_command::Possible possible);
+
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
@@ -97,12 +103,17 @@ private:
 	void setDelugePalette(Output& out);
 	/// Every pad and every button with an LED black.
 	static void blank(Output& out);
-	/// The window's arrows lit as the window stands: the lit arrow shows which way there is more grid.
-	void windowArrows(Output& out) const;
+	/// The arrows' and Page buttons' LEDs as the window and possible_ stand: all of them, or (changed) those that
+	/// changed since last sent.
+	void scrollLeds(Output& out, bool changed);
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
+	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
+	/// firmware has said anything: the window at the left, only Right dim.
+	uint8_t scrollLedsSent_[4]{0, 16, 0, 0};
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released

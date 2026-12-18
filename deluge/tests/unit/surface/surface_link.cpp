@@ -1,5 +1,6 @@
 #include "surface_link.h"
 #include "note_repeat.h"
+#include "scroll_command.h"
 
 namespace surface {
 
@@ -33,6 +34,7 @@ void Link::fromPush(MidiMessage message) {
 bool Link::pump() {
 	auto const changes = panel_.pump();
 	route(core_.fromPanel(changes, panel_.mirror()));
+	route(core_.scrollable(scroll_command::possible()));
 	return changes.oled;
 }
 

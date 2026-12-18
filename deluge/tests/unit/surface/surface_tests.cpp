@@ -203,19 +203,66 @@ bool sent(std::vector<MidiMessage> const& messages, MidiMessage wanted) {
 }
 } // namespace
 
-// The lit arrow shows which way there is more grid. Push 2 doc, LEDs: a button's LED is a control change to its CC,
-// value = palette index; the arrows are CC 44 (left) and 45 (right); the white palette's 127 is white, 0 black.
-TEST(SurfaceWindow, TheLitArrowShowsWhichWayThereIsMoreGrid) {
+// A lit arrow shows which way there is more grid (docs/push2-ux-spec.md 9.2: "Left/Right: dim when there are more
+// columns that way"). Push 2 doc, LEDs: a button's LED is a control change to its CC, value = palette index; the
+// arrows are CC 44 (left) and 45 (right); in the default white palette 16 is dark gray (dim), 0 black. Before the
+// firmware says it can scroll, the screens left and right of the Deluge's are not there.
+TEST(SurfaceWindow, ADimArrowShowsWhichWayThereIsMoreGrid) {
 	Core core;
 	PanelPeer panel;
 	auto right = core.fromPush({0xB0, 45, 127}, panel);
-	CHECK(sent(right.toPush, {0xB0, 44, 127}));
+	CHECK(sent(right.toPush, {0xB0, 44, 16}));
 	CHECK(sent(right.toPush, {0xB0, 45, 0}));
 
 	auto left = core.fromPush({0xB0, 44, 127}, panel);
 	CHECK(sent(left.toPush, {0xB0, 44, 0}));
-	CHECK(sent(left.toPush, {0xB0, 45, 127}));
-	CHECK(panel.verbs.empty()); // Moving the window plays nothing on the Deluge
+	CHECK(sent(left.toPush, {0xB0, 45, 16}));
+	CHECK(panel.verbs.empty()); // Moving the window within the Deluge's screen plays nothing on the Deluge
+}
+
+// Left and Right make one continuous motion (docs/push2-ux-spec.md 7.1): Right from the right half scrolls the engine
+// a screen later, through the scroll command, and shows that screen's left half; Left from the left half a screen
+// earlier, showing its right half. 1-8, 9-16, 17-24...
+TEST(SurfaceWindow, PastTheDelugesScreenTheArrowsScrollItAScreen) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1), Verb::scroll(Scroll::screen, -1)}));
+}
+
+// Where the firmware can't scroll a screen that way (the clip's end or start, Session's grid, a menu) the window stops
+// at the Deluge's screen's edge, its arrow dark.
+TEST(SurfaceWindow, AtTheEndTheWindowStops) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// The arrows' LEDs follow what the firmware says: at the window's left half, Left is dim when a screen earlier is
+// there; at its right half, Right is dim when a screen later is. Only what changes is sent.
+TEST(SurfaceWindow, TheArrowsShowTheScreensTheFirmwareCanScrollTo) {
+	Core core;
+	PanelPeer panel;
+	auto earlier = core.scrollable({.earlierScreen = true});
+	CHECK(sent(earlier.toPush, {0xB0, 44, 16}));
+	CHECK_FALSE(sent(earlier.toPush, {0xB0, 45, 16})); // Unchanged: the window's right half was already there
+	auto moved = core.fromPush({0xB0, 45, 127}, panel);
+	CHECK(sent(moved.toPush, {0xB0, 45, 0}));
+	auto later = core.scrollable({.earlierScreen = true, .laterScreen = true});
+	CHECK(sent(later.toPush, {0xB0, 45, 16}));
+	CHECK(core.scrollable({.earlierScreen = true, .laterScreen = true}).toPush.empty());
 }
 
 TEST_GROUP(SurfaceSidebar){};
@@ -300,8 +347,8 @@ constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 1
 // Ticket 59jyduv9: on start the Push 2 shows no leftovers from earlier runs or Ableton. start() first sends every pad
 // (notes 36-99) and every button with an LED (Push2-map.json) black, 0, so a pad or button the firmware never lights
 // (the mod buttons, say, or the touch strip's neighbors) is dark, then shows what the mirror holds. Here the mirror is
-// dark: everything ends black but the right arrow, lit (white, 127) because the window starts at the left
-// (TheLitArrowShowsWhichWayThereIsMoreGrid).
+// dark: everything ends black but the right arrow, dim (dark gray, 16) because the window starts at the left
+// (ADimArrowShowsWhichWayThereIsMoreGrid).
 TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 	Core core;
 	Shown const shown(core.start(kDark).toPush);
@@ -309,7 +356,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
 	}
 	for (uint8_t cc : kButtonsWithLeds) {
-		CHECK_EQUAL_TEXT(cc == 45 ? 127 : 0, shown.ccs[cc], "button CC");
+		CHECK_EQUAL_TEXT(cc == 45 ? 16 : 0, shown.ccs[cc], "button CC");
 	}
 }
 
@@ -328,7 +375,7 @@ TEST(SurfaceStartAndStop, StartShowsThePadsAndLedsTheMirrorHolds) {
 	CHECK_EQUAL(0, shown.notes[37]);
 	CHECK_EQUAL(126, shown.ccs[85]);
 	CHECK_EQUAL(0, shown.ccs[44]);
-	CHECK_EQUAL(127, shown.ccs[45]);
+	CHECK_EQUAL(16, shown.ccs[45]);
 }
 
 TEST_GROUP(SurfaceButtons){};
@@ -882,4 +929,29 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
+}
+
+TEST_GROUP(SurfacePageLeds){};
+
+// docs/push2-ux-spec.md 9.2: "Page Left/Right: dim when scrolling is possible", by a bar, as the firmware says
+// (scroll_command.h); off when not. Page Left is CC 62, Page Right CC 63; 16 is the white palette's dark gray. Only what
+// changes is sent.
+TEST(SurfacePageLeds, PageLedsAreDimWhenABarThatWayIsThere) {
+	Core core;
+	auto out = core.scrollable({.laterBar = true});
+	CHECK(sent(out.toPush, {0xB0, 63, 16}));
+	CHECK_FALSE(sent(out.toPush, {0xB0, 62, 16}));
+	out = core.scrollable({.earlierBar = true});
+	CHECK(sent(out.toPush, {0xB0, 62, 16}));
+	CHECK(sent(out.toPush, {0xB0, 63, 0}));
+	CHECK(core.scrollable({.earlierBar = true}).toPush.empty());
+}
+
+// start() blanks every button, then shows the Page LEDs as the firmware last said.
+TEST(SurfacePageLeds, StartShowsThePageLedsAsTheyStand) {
+	Core core;
+	core.scrollable({.earlierBar = true, .laterBar = true});
+	Shown const shown(core.start(kDark).toPush);
+	CHECK_EQUAL(16, shown.ccs[62]);
+	CHECK_EQUAL(16, shown.ccs[63]);
 }
