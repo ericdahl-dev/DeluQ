@@ -215,7 +215,7 @@ TEST(NoteRepeatInTheFirmware, RepeatsAreRecordedOnTheSongsSwungGrid) {
 }
 
 // With heavy swing (50 + 40 = 90 %) the ticks before each pair's second step go by in 55 samples, and the repeater's
-// runs, at their slowest, are 2 ms (96 samples here) apart: each repeat is still released ahead of its step, and
+// runs, at their slowest, are about 2 ms (96 samples here) apart: each repeat is still released ahead of its step, and
 // recorded.
 TEST(NoteRepeatInTheFirmware, RepeatsAreAllRecordedWithHeavySwing) {
 	if (!ready) {
@@ -407,7 +407,7 @@ TEST(NoteRepeatInTheFirmware, TripletRepeatsRecordedOverASecondPassAtAFineResolu
 	openNoteView();
 	fineResolution();
 	FlashStorage::recordQuantizeLevel = 8;
-	pollEvery = 3 * kStep; // About 2 ms, the longest the firmware's scheduler leaves between them: more than a tick
+	pollEvery = 3 * kStep; // 2.2 ms, about the longest the firmware's scheduler leaves between them: more than a tick
 	tap(56);
 	tap(38); // 1/16t: 64 ticks, 6 to the clip's 384
 	playbackHandler.recordButtonPressed();

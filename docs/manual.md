@@ -324,8 +324,8 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
   that step, so you don't get a double.
 - **Song stopped:** repeats still run, at the song's tempo with no swing, from the first pad you held.
 - **Recording:** each repeat is recorded as a note on its own step, whatever the record quantizing, at the velocity it
-  played. It is a tick shorter than its step, or about 3 ms shorter where ticks are shorter than that (a fast tempo, or
-  heavy swing). Held past the loop's end, a repeat lands on the note the last pass put there, so you get no flam, at
+  played. It ends a 96th of a quarter note before the next step (about 6 ms at 100 BPM), and at least 3 ms before it
+  (at a fast tempo, or with heavy swing). Held past the loop's end, a repeat lands on the note the last pass put there, so you get no flam, at
   any song resolution. A pad held as the song starts records its first beat at the start. (Tested in the engine's own
   tests, including songs at 384 ticks a quarter note; not yet tried on the Push.)
 - **Repeat off with a pad held:** the note goes on sounding until you let go.
