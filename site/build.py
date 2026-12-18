@@ -260,11 +260,15 @@ def parse_coming(manual_text):
     return groups
 
 
+DESC_LINE = 60  # about the characters a roadmap column's line holds at 1440
+
+
 def split_columns(groups):
     """Where the roadmap's groups split into its two columns: the index of the first group in the right one,
-    chosen so the taller column (a group counts its items plus one for its name) is as short as it can be.
-    Groups keep the manual's order."""
-    weights = [len(items) + 1 for _, items in groups]
+    chosen so the taller column is as short as it can be. A group counts one line for its name and, for each item,
+    one for its title and one for every DESC_LINE characters of its description (shown at 1280 and wider), so a
+    group of long items weighs what it takes on the page. Groups keep the manual's order."""
+    weights = [1 + sum(1 + len(desc) // DESC_LINE for _, desc in items) for _, items in groups]
     if len(groups) < 2:
         return len(groups)
     return min(range(1, len(groups)), key=lambda k: max(sum(weights[:k]), sum(weights[k:])))
@@ -329,7 +333,7 @@ def main():
     out.mkdir(parents=True)
 
     # googlee….html: Google Search Console's ownership file (Eric, 2026-12-17); it must stay at the root.
-    for name in ("home.css", "style.css", "site.js", "googlee236977f9e6a5a2b.html"):
+    for name in ("home.css", "style.css", "site.js", "404.html", "googlee236977f9e6a5a2b.html"):
         shutil.copy2(SITE / name, out / name)
     shutil.copytree(SITE / "assets", out / "assets")
     (out / ".nojekyll").write_text("")

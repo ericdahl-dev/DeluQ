@@ -30,6 +30,7 @@ jobs:
           sh scripts/upstream-sync-ci-test.sh
           sh scripts/pc-suites-test.sh
           sh suites-board-test.sh
+          sh scripts/hdmi-shot-test.sh
 
       # deluge/src and deluge/lib are upstream at UPSTREAM plus deluge/patches/series, every patch marked and described
       # (docs/adr/0006-engine-patch-layer.md). Upstream fetched blobless at depth 1: only patched files' blobs are read.

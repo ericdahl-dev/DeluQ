@@ -405,8 +405,9 @@ the song, the transport and the engine's health along the top, and under them a 
 with its meter, its peak and level as numbers, SOLO, MUTE and CLIP OFF, and its name. A monitor of any other size shows
 the Push 2's display, scaled up, with one status line under it instead.
 
-(This screen is built and drawn the same as the design's pictures, `docs/ux/hdmi-mix-page/`, but **not yet tried on
-the board**: Dex h7kcfnoi.)
+(This screen is built and drawn the same as the design's pictures, `docs/ux/hdmi-mix-page/`, and runs on the board:
+seen in a screen grab on 2026-12-17, Dex h7kcfnoi. The layout changes since that grab, bar.beat shrinking from bar 1000,
+TRACK n headings and wide strips for 1 to 4 tracks, are **not yet tried on the board**: Dex cyi2n3jn.)
 
 ### The top
 
@@ -415,7 +416,7 @@ the board**: Dex h7kcfnoi.)
 | Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
 | Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
 | Under that | SELECTED and the name of the track you're on. |
-| BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3 (smaller from bar 10000, so it fits); COUNT during a count-in, STOP when stopped. |
+| BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. From bar 1000 it is a step smaller (1070.1), and smaller again from bar 10000, so it always ends well before the BPM and the two never read as one number. |
 | BPM | The tempo, and INT CLOCK or EXT CLOCK. |
 | LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | CPU | The whole board's CPU use. It never warns: LOAD is the one that predicts clicks. |
@@ -427,18 +428,23 @@ A tile is quiet, gray in an outline, while all is well. Every underrun is an aud
 ### The strips
 
 One strip for each track in the song view's grid, left to right in its order (tracks with a clip), in the arranger
-too, numbered from 1 as on the Push's Mix page, so 9 is the first track of the Push's second bank. Up to 8 tracks they
-are tall, with names on two lines; 9 to 16 in two rows; 17 to 32 in four rows of 8; 33 to 64 in four rows of 16, with
-only the number in the colored box and 4 letters of the name under it.
+too, numbered from 1 as on the Push's Mix page, so 9 is the first track of the Push's second bank. With 1 to 4 tracks
+the strips are wide, twice the width, with larger numbers and names; 5 to 8 tracks are tall, with names on two lines;
+9 to 16 in two rows; 17 to 32 in four rows of 8; 33 to 64 in four rows of 16, with only the number in the colored box
+and 4 letters of the name under it. Up to 8 tracks the row is centered, so the black is shared on both sides.
 
-- **Top:** the track's number and kind (3 SYNTH), white for the track you're on, and a bar in the track's color.
+- **Top:** the track's number and kind (3 SYNTH), white for the track you're on, and a bar in the track's color. When
+  the name starts with the kind, as the Deluge's own names do (SYNTH 0, MIDI 3, CV 1), it says TRACK and the number
+  instead (TRACK 3), so the strip's number and the name's never read as swapped. The Push's Mix page still says
+  3 SYNTH there.
 - **PEAK** (large): the loudest the track has been lately, in whole dB, held for 1.5 s and then falling. Over 0 dB it
   has a + and sits on a red box, for 3 s after the last over.
 - **LEVEL:** where the meter stands now, in whole dB, changing at most four times a second so you can read it. `--`
   means silence.
 - **Meter:** what the track adds to the mix, before the song's effects and volume. Green to -6 dB, amber to 0 dB, red
   over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
-  0, -12, -24 and -36 dB (labeled at the left beside tall strips). A white line holds the peak.
+  0, -12, -24 and -36 dB (labeled at the left of the first strip beside tall and wide strips; beside wide strips only
+  -24 and -36). A white line holds the peak.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
@@ -463,6 +469,19 @@ Browse is readable on the screen while you pick a song.
 The engine and the screen share their data through a file whose layout changed with this screen (version 4): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
+
+### Screenshots of the HDMI screen
+
+From a computer that reaches the board over ssh, in the repository:
+
+```sh
+scripts/hdmi-shot.sh                  # saves hdmi-YYYYMMDD-HHMMSS.png in the current folder
+scripts/hdmi-shot.sh -o mix.png       # or wherever -o says
+```
+
+It reads the board's screen exactly as the monitor shows it and saves a 1920 x 1080 PNG on the computer. It only reads:
+the sound keeps playing (tried on the board, with no underruns), and nothing needs installing on either side beyond
+python3 (and the board's libX11, which its screen already uses). `BOARD=user@host` picks another board.
 
 ## Songs and the card
 
@@ -545,8 +564,9 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display (the page
-  that shows meters and names is built: [The Mix page](#the-mix-page)).
+- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display, TRACK n
+  headings over the Deluge's own names as on the HDMI screen (the page that shows meters and names is built:
+  [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views, releasing other held pads when the Push is unplugged (Dex

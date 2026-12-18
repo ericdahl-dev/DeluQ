@@ -35,12 +35,18 @@ SCALE_RIGHT = 92         # the dB labels' right edge
 STRIP_X = 104            # the first strip's left edge; strips fill x 104-1895
 MIX_W = 1792
 GAP = 8                  # between rows, and between strips (4 px inside each edge)
+POSITION_X, BPM_X = 700, 1104
+POSITION_GAP = 48        # at least this between the position and the BPM: more than the widest gap inside a position
+POSITION_ROOM = BPM_X - POSITION_GAP - POSITION_X  # 356 px: the position's place (section 5)
 METER_BOTTOM_DB, METER_TOP_DB = -48, 6
 
 
 def plan(tracks):
-    """(columns, rows, template) for this many tracks: one Push bank of 8 a row up to 32, then 16 a row."""
+    """(columns, rows, template) for this many places: wide strips to 4 (5 x 448 px would pass the 1792 px mix area),
+    then one Push bank of 8 a row up to 32, then 16 a row."""
     tracks = min(tracks, 64)
+    if tracks <= 4:
+        return 4, 1, "wide"
     if tracks <= 8:
         return 8, 1, "full"
     if tracks <= 16:
@@ -50,16 +56,21 @@ def plan(tracks):
     return 16, 4, "mini"
 
 
-def strip_rect(i, columns, rows):
-    """The strip's box: x, y, w, h. Strip i is grid column i: left to right, then the next row."""
+def strip_rect(i, columns, rows, places=None):
+    """The strip's box: x, y, w, h. Strip i is grid column i: left to right, then the next row. One row with fewer
+    places than columns is centered: it moves right by half the empty columns."""
     w = MIX_W // columns
     h = (MIX_H - (rows - 1) * GAP) // rows
-    return STRIP_X + (i % columns) * w, MIX_Y + (i // columns) * (h + GAP), w, h
+    shift = (columns - places) * w // 2 if rows == 1 and places is not None and places < columns else 0
+    return STRIP_X + shift + (i % columns) * w, MIX_Y + (i // columns) * (h + GAP), w, h
 
 
 # Each template's parts, relative to the strip's top left. Meter: x, y, w, h. Left column: where the numbers and words
 # go. Text sizes are the font's scale (7 px a step).
 TEMPLATES = {
+    "wide": dict(head=4, head_scale=5, bar=40, peak_label=60, peak=(96, 10), level_label=200, level=(236, 9),
+                 solo=(330, 60, 6), lower=(402, 60, 6), meter=(212, 60, 200, 702), key=(800, 92), name_lines=2,
+                 name_scale=5, ticks=(0, -12, -24, -36), labels=(-24, -36)),
     "full": dict(head=4, bar=40, peak_label=60, peak=(96, 7), level_label=160, level=(196, 6), solo=(260, 50, 5),
                  lower=(320, 50, 5), meter=(144, 60, 68, 702), key=(800, 92), name_lines=2, ticks=(0, -12, -24, -36)),
     "half": dict(head=4, bar=40, peak_label=56, peak=(88, 6), level_label=140, level=(172, 5), solo=(222, 44, 4),
@@ -83,10 +94,10 @@ def width(text, scale):
     return push.width(text, scale)
 
 
-def fit_scale(text, base, room):
-    """The largest scale, at most base, at which text is no wider than room (at least 1)."""
+def fit_scale(text, base, room, least=1):
+    """The largest scale, at most base, at which text is no wider than room (at least least)."""
     scale = base
-    while scale > 1 and width(text, scale) > room:
+    while scale > least and width(text, scale) > room:
         scale -= 1
     return scale
 
@@ -229,12 +240,13 @@ def header(s, p):
                 s.fill(628 + 28 - round(half), 58 + i, 2 * round(half), 1, RED)
         elif state == "stopped":
             s.fill(632, 62, 48, 48, DIM)
-        scale = fit_scale(p["position"], 11, 385)  # a bar past 9999 shrinks, on the same bottom line (section 5)
-        s.text(700, 50 + 7 * (11 - scale), p["position"], scale, DIM if state == "stopped" else WHITE)
-        s.text(1104, 12, "BPM", 4, DIM)
+        # Bar 1000 on shrinks to keep its gap to the BPM, on the same bottom line, y 127 (section 5)
+        scale = fit_scale(p["position"], 11, POSITION_ROOM, MIN_SCALE)
+        s.text(POSITION_X, 50 + 7 * (11 - scale), p["position"], scale, DIM if state == "stopped" else WHITE)
+        s.text(BPM_X, 12, "BPM", 4, DIM)
         scale = fit_scale(p["bpm"], 8, 240)
-        s.text(1104, 50 + 7 * (8 - scale), p["bpm"], scale, WHITE)
-        s.text(1104, 118, "EXT CLOCK" if p.get("external") else "INT CLOCK", 4, DIM)
+        s.text(BPM_X, 50 + 7 * (8 - scale), p["bpm"], scale, WHITE)
+        s.text(BPM_X, 118, "EXT CLOCK" if p.get("external") else "INT CLOCK", 4, DIM)
     # Health
     dash = "--"
     running = engine == "running"
@@ -266,12 +278,12 @@ def meter(s, x, y, w, h, t, mode):
         if lit > low:
             top = min(lit, high)
             s.fill(x, bottom - top, w, top - low, c)
-    cut = 2 if mode in ("full", "half") else 1
+    cut = 2 if mode in ("wide", "full", "half") else 1
     for tick in TEMPLATES[mode]["ticks"]:
         ty = bottom - meter_height(tick, h)
         s.fill(x, ty, w, cut, BLACK)
     up = meter_height(t.get("hold"), h)
-    line = 3 if mode in ("full", "half") else 2
+    line = 3 if mode in ("wide", "full", "half") else 2
     if up >= line:
         s.fill(x, bottom - up, w, line, WHITE)
 
@@ -294,8 +306,16 @@ def name_lines(name, lines, characters):
     return [first, push.shortened(rest, characters).rstrip()]
 
 
-def strip(s, i, t, columns, rows, mode, any_solo):
-    x, y, w, h = strip_rect(i, columns, rows)
+def heading(number, kind, name):
+    """The strip's heading: its grid column and type (`1 KIT`), or `TRACK 1` when the name's first word is the type
+    (a default name, `SYNTH 0`), so a number above a number never reads as swapped (section 13)."""
+    if name.upper().split(" ")[0] == kind:
+        return f"TRACK {number}"
+    return f"{number} {kind}"
+
+
+def strip(s, i, t, columns, rows, mode, any_solo, places=None):
+    x, y, w, h = strip_rect(i, columns, rows, places)
     x, w = x + GAP // 2, w - GAP  # 4 px inside each edge
     s.box = (x, y, w, h)
     tp = TEMPLATES[mode]
@@ -306,7 +326,8 @@ def strip(s, i, t, columns, rows, mode, any_solo):
     metered = t["kind"] not in ("MIDI", "CV")
     # Heading: number and type (full, half)
     if tp["head"] is not None:
-        s.text(x + 6, y + tp["head"], f'{t["number"]} {t["kind"]}', 4, WHITE if selected else DIM)
+        s.text(x + 6, y + tp["head"], heading(t["number"], t["kind"], t["name"]), tp.get("head_scale", 4),
+               WHITE if selected else DIM)
         s.fill(x, y + tp["bar"], w, 8, shown)
     # Name key
     ky, kh = tp["key"]
@@ -317,7 +338,9 @@ def strip(s, i, t, columns, rows, mode, any_solo):
         room = fits(0, w - 16 - width(number + " ", 4), 4)
         label_lines = [number + " " + push.shortened(t["name"].upper(), room).rstrip()]
     else:
-        label_lines = name_lines(t["name"], tp["name_lines"], fits(0, w - 8, 4))
+        label_lines = name_lines(t["name"], tp["name_lines"], fits(0, w - 8, tp.get("name_scale", 4)))
+    name_scale = tp.get("name_scale", 4)
+    pitch = 7 * name_scale + 8  # 36 at scale 4
     if selected:
         s.frame(x, y + ky, w, kh, WHITE, 2)
         s.fill(x + 4, y + ky + 4, w - 8, kh - 8, color)
@@ -327,9 +350,9 @@ def strip(s, i, t, columns, rows, mode, any_solo):
     else:
         s.frame(x, y + ky, w, kh, shown, 2)
         ink, on = (DIM if quiet else WHITE), BLACK
-    first = y + ky + (kh - (len(label_lines) * 36 - 8)) // 2
+    first = y + ky + (kh - (len(label_lines) * pitch - 8)) // 2
     for n, line in enumerate(label_lines):
-        s.center(x, first + n * 36, w, line, 4, ink, on)
+        s.center(x, first + n * pitch, w, line, name_scale, ink, on)
     if mode == "mini":  # the name, cut to 4, under the number
         s.center(x, y + 46, w, push.shortened(t["name"].upper(), 4).rstrip(), 4, DIM if quiet else TEXT)
     # Meter, or why there is none
@@ -378,6 +401,8 @@ def strip(s, i, t, columns, rows, mode, any_solo):
         # box's top and OFF 36 px under it. Quarter strips say OFF. Without a meter it is one line, centered.
         if mode == "quarter":
             lines = ["OFF"]
+        elif mode == "wide":  # 188 px: one line fits the 200 px left of a wide strip's meter
+            lines = ["CLIP OFF"]
         elif metered:
             lines = ["CLIP", "OFF"]
         else:
@@ -391,18 +416,20 @@ def strip(s, i, t, columns, rows, mode, any_solo):
     s.box = None
 
 
-def scale_labels(s, rows, mode, used):
-    """The meters' dB scale at the left, on their ticks: full strips only, and not 0, which would sit in the peak
-    number's row and read as part of it. Elsewhere the tick cuts carry the scale."""
-    if mode != "full":
+def scale_labels(s, columns, rows, mode, used, places):
+    """The meters' dB scale at the left of the first strip, on their ticks: full and wide strips only, and not 0,
+    which would sit in the peak number's row and read as part of it (nor -12 beside wide strips: their level's row). Elsewhere the tick cuts carry the scale. The
+    labels' right edge is 12 px left of the first strip's box: x 92 when the row is full."""
+    if mode not in ("full", "wide"):
         return
     _, my, _, mh = TEMPLATES[mode]["meter"]
+    right = strip_rect(0, columns, rows, places)[0] - (STRIP_X - SCALE_RIGHT)
     for r in range(used):
-        _, y, _, _ = strip_rect(r, 1, rows)
+        _, y, _, _ = strip_rect(r * columns, columns, rows, places)
         bottom = y + my + mh
-        for tick in TEMPLATES[mode]["ticks"][1:]:
+        for tick in TEMPLATES[mode].get("labels", TEMPLATES[mode]["ticks"][1:]):
             ty = bottom - meter_height(tick, mh)
-            s.right(SCALE_RIGHT, ty - 14, str(tick), 4, DIM)
+            s.right(right, ty - 14, str(tick), 4, DIM)
 
 
 def message(s, text, color, band=None):
@@ -454,15 +481,16 @@ def page(p):
         overlays(s, p)  # a menu with no song (the browser, loading one) still shows (section 8)
         return s
     tracks = p["tracks"]
-    columns, rows, mode = plan(len(tracks))
-    scale_labels(s, rows, mode, -(-min(len(tracks), 64) // columns))
+    places = min(len(tracks), 64)
+    columns, rows, mode = plan(places)
+    scale_labels(s, columns, rows, mode, -(-places // columns), places)
     any_solo = any(t.get("solo") for t in tracks)
     covered = bool(p.get("popup") or p.get("menu"))
     s.cover = MIX_Y + BANNER_H if p.get("popup") else PANEL_BOTTOM if p.get("menu") else None
     for i, t in enumerate(tracks[:64]):
         if covered and t.get("over"):
             t = dict(t, covered=True)
-        strip(s, i, t, columns, rows, mode, any_solo)
+        strip(s, i, t, columns, rows, mode, any_solo, places)
     s.cover = None
     overlays(s, p)
     if p.get("future"):
@@ -547,6 +575,13 @@ def cases():
     return {
         "normal": case(),
         "few-tracks": case(3),
+        "one-track": case(1, select=0),
+        "four-tracks": case(4, select=1),
+        # The first live grab (song HEADLESS): two synths with default names, the song's last output in column 1
+        "two-tracks": case(2, {0: dict(name="SYNTH 1", kind="SYNTH", hue=0, db=-16, hold=-15),
+                               1: dict(name="SYNTH 0", kind="SYNTH", hue=0, db=-16, hold=-13)}, select=1,
+                           song="HEADLESS", current="SYNTH 0", position="1070.1", bpm="100.0", load="8%",
+                           cpu="43%", out="-11"),
         "tracks-16": case(16, {9: dict(off=True, db=None, hold=None)}, select=10,
                           load="74%", load_state="warn"),
         "tracks-32": case(32, {3: dict(over=True, db=1.2, hold=2)}, select=12),

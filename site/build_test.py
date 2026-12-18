@@ -133,6 +133,13 @@ class RoadmapHtml(unittest.TestCase):
         self.assertEqual(build.split_columns(groups(1, 1, 9)), 2)
         self.assertEqual(build.split_columns(groups(4)), 1)
 
+    def test_split_weighs_long_descriptions(self):
+        # By count (6 | 3 | 3 | 4 lines) the split would come after the second group (9 | 7), but the second
+        # group's items run five lines each, so the left column takes only the first group
+        item = lambda n: ("t", "x" * n)
+        groups = [("a", [item(120)] * 5), ("b", [item(300)] * 2), ("c", [item(60)] * 2), ("d", [item(60)] * 3)]
+        self.assertEqual(build.split_columns(groups), 1)
+
     def test_text_escaped(self):
         page = build.roadmap_html([("A & B", [("<x>", "")])])
         self.assertIn("A &amp; B", page)
@@ -233,6 +240,31 @@ class GoogleVerification(unittest.TestCase):
                            capture_output=True)
             f = Path(d) / "googlee236977f9e6a5a2b.html"
             self.assertEqual(f.read_text(), "google-site-verification: googlee236977f9e6a5a2b.html")
+
+
+
+class NotFoundPage(unittest.TestCase):
+    """GitHub Pages serves _site/404.html for any missing path, at any depth, so its links must not be relative."""
+
+    @classmethod
+    def setUpClass(cls):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([sys.executable, str(Path(__file__).parent / "build.py"), d], check=True,
+                           capture_output=True)
+            cls.page = (Path(d) / "404.html").read_text()
+
+    def test_says_no_song_as_the_hdmi_screen_does(self):
+        self.assertIn("NO SONG", self.page)
+
+    def test_links_home_and_manual_from_any_depth(self):
+        self.assertIn('href="/DeluQ/"', self.page)
+        self.assertIn('href="/DeluQ/manual/"', self.page)
+        self.assertIn('href="/DeluQ/style.css"', self.page)
+        self.assertNotIn('href="../', self.page)
+
+    def test_keeps_the_unofficial_note(self):
+        self.assertIn("DeluQ is an unofficial project.", self.page)
 
 
 if __name__ == "__main__":
