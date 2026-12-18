@@ -6,6 +6,7 @@
 #include "note_repeat.h"
 #include "panel_peer.h"
 #include "surface_core.h"
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <set>
@@ -279,4 +280,100 @@ TEST(NoteRepeatOnThePush2, TheSurfaceStoppingReleasesThePadsAndBlanksTheLeds) {
 	CHECK_EQUAL(4u, firmware.played.size());
 	CHECK_EQUAL(0, leds[56]);
 	CHECK_EQUAL(0, leds[39]);
+}
+
+// The touch strip in Note view (docs/push2-ux-spec.md 7.3): a pitch bend, not the rows. Push 2 doc, "2.10 Touch Strip":
+// touched is note on 12, velocity 127, released 0; the position is pitch bend, 0xE0, low 7 bits first.
+TEST_GROUP(TouchStripInNoteView) {
+	note_repeat::Repeater repeater;
+	Firmware firmware;
+	front_panel::PanelPeer panel;
+	surface::Core core{&repeater};
+	std::optional<int> bend; ///< The last bend asked for
+
+	void setup() override {
+		repeater.run(firmware);
+		take(core.fromPanel({}, panel.shown));
+	}
+	surface::Output take(surface::Output out) {
+		if (out.bend) {
+			bend = out.bend;
+		}
+		return out;
+	}
+	surface::Output push(MidiMessage message) {
+		auto out = take(core.fromPush(message, panel));
+		repeater.run(firmware);
+		return out;
+	}
+	surface::Output pump() {
+		repeater.run(firmware);
+		return take(core.fromPanel({}, panel.shown));
+	}
+	void touch(bool on) { push({0x90, 12, uint8_t(on ? 127 : 0)}); }
+	void at(int position) { push({0xE0, uint8_t(position & 0x7F), uint8_t(position >> 7)}); }
+	static std::vector<uint8_t> config(uint8_t flags) {
+		return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x17, flags, 0xF7};
+	}
+};
+
+// The strip's position is the bend, as the Push 2 sends it (the top, 16320, is 0x40 0x7F); no row scrolls.
+TEST(TouchStripInNoteView, ThePositionBendsTheInstrument) {
+	touch(true);
+	at(16320);
+	CHECK(bend == 16320);
+	at(4096);
+	CHECK(bend == 4096);
+	CHECK(panel.verbs.empty());
+}
+
+// Letting go springs the bend back to the center, 8192.
+TEST(TouchStripInNoteView, LettingGoCentersTheBend) {
+	touch(true);
+	at(16320);
+	touch(false);
+	CHECK(bend == 8192);
+}
+
+// Note repeat (7.4) is left alone: with Repeat on and a pad held, bending and letting go of the strip plays nothing
+// more and nothing less than the pad alone, and nothing reaches the front panel.
+TEST(TouchStripInNoteView, BendingLeavesNoteRepeatAlone) {
+	push({0xB0, 56, 127});
+	push({0xB0, 56, 0});
+	push({0x90, 36 + 2, 93}); // Pad (2, 0)
+	firmware.moment.tick = 24;
+	repeater.run(firmware);
+	auto const playedBefore = firmware.played;
+	touch(true);
+	at(16320);
+	at(0);
+	touch(false);
+	CHECK((firmware.played == playedBefore));
+	firmware.moment.tick = 48;
+	repeater.run(firmware);
+	CHECK((firmware.played == Played{{{2, 0}, 93}, {{2, 0}, 0}, {{2, 0}, 93}, {{2, 0}, 0}, {{2, 0}, 93}}));
+	CHECK(bend == 8192);
+	CHECK(panel.verbs.empty());
+}
+
+// The firmware leaving Note view with the bend held: the bend centered, and the strip set for scrolling (0x03).
+// Back in Note view, its default mode (0x68), the Push 2's own bend display.
+TEST(TouchStripInNoteView, LeavingNoteViewCentersAHeldBendAndSetsTheStripForScrolling) {
+	touch(true);
+	at(16320);
+	firmware.moment.noteView = false;
+	auto const left = pump();
+	CHECK(bend == 8192);
+	CHECK(std::ranges::find(left.sysexToPush, config(0x03)) != left.sysexToPush.end());
+	firmware.moment.noteView = true;
+	auto const back = pump();
+	CHECK(std::ranges::find(back.sysexToPush, config(0x68)) != back.sysexToPush.end());
+}
+
+// The Push 2 unplugged with the bend held: it is centered, as no release will come.
+TEST(TouchStripInNoteView, APush2GoneCentersAHeldBend) {
+	touch(true);
+	at(0);
+	take(core.releaseAll(panel));
+	CHECK(bend == 8192);
 }

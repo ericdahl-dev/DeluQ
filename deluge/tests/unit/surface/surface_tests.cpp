@@ -669,6 +669,14 @@ Bytes sysex(Bytes const& idAndArguments) {
 Bytes entryReply(uint8_t index, uint8_t level, uint8_t white) {
 	return sysex({0x04, index, level, 0, level, 0, level, 0, white, 0});
 }
+// The palette's sysex in what the core sends, in order: Set, Get and Reapply (IDs 0x03, 0x04, 0x05), without the touch
+// strip's (SurfaceTouchStrip).
+std::vector<Bytes> paletteOf(surface::Output const& out) {
+	std::vector<Bytes> palette;
+	std::ranges::copy_if(out.sysexToPush, std::back_inserter(palette),
+	                     [](Bytes const& m) { return m.size() > 6 && m[6] >= 0x03 && m[6] <= 0x05; });
+	return palette;
+}
 } // namespace
 
 // The doc gives only some default palette entries ("Default Color Palettes (subset)") and says to read the rest with
@@ -677,8 +685,8 @@ Bytes entryReply(uint8_t index, uint8_t level, uint8_t white) {
 // start asks for entry 1, and entry 1's reply asks for entry 2.
 TEST(SurfacePalette, StartupReadsEachEntryItWillChangeOneAtATime) {
 	Core core;
-	CHECK((core.start(kDark).sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
-	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	CHECK((paletteOf(core.start(kDark)) == std::vector<Bytes>{sysex({0x04, 1})}));
+	CHECK((paletteOf(core.fromPushSysex(entryReply(1, 10, 20))) == std::vector<Bytes>{sysex({0x04, 2})}));
 }
 
 // Once entry 63 is read, every entry 1-63 is set to its Deluge color, then the palette is reapplied once (Push 2 doc,
@@ -695,12 +703,12 @@ TEST(SurfacePalette, StartupSetsEachEntryToItsDelugeColorThenReappliesOnce) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
 	auto out = core.fromPushSysex(entryReply(63, 10, 63));
-	CHECK_EQUAL(64, out.sysexToPush.size());
-	CHECK((out.sysexToPush[47] == sysex({0x03, 48, 0x7F, 1, 0, 0, 0, 0, 48, 0})));
-	CHECK((out.sysexToPush[20] == sysex({0x03, 21, 0x28, 0, 0x28, 0, 0x28, 0, 21, 0})));
-	CHECK((out.sysexToPush[41] == sysex({0x03, 42, 0x78, 0, 0x78, 0, 0x78, 0, 42, 0})));
-	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7F, 1, 0x7F, 1, 0x7F, 1, 63, 0})));
-	CHECK((out.sysexToPush[63] == sysex({0x05})));
+	CHECK_EQUAL(64, paletteOf(out).size());
+	CHECK((paletteOf(out)[47] == sysex({0x03, 48, 0x7F, 1, 0, 0, 0, 0, 48, 0})));
+	CHECK((paletteOf(out)[20] == sysex({0x03, 21, 0x28, 0, 0x28, 0, 0x28, 0, 21, 0})));
+	CHECK((paletteOf(out)[41] == sysex({0x03, 42, 0x78, 0, 0x78, 0, 0x78, 0, 42, 0})));
+	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 0x7F, 1, 0x7F, 1, 0x7F, 1, 63, 0})));
+	CHECK((paletteOf(out)[63] == sysex({0x05})));
 }
 
 // The Set for each entry 1-63 carries the levels 0 40 120 255, entry 16 r + 4 g + b by level. As Set LED Color
@@ -718,7 +726,7 @@ TEST(SurfacePalette, TheSetForEachEntryCarriesTheLevels0And40And120And255) {
 		auto const* r = kLevelBytes[i / 16];
 		auto const* g = kLevelBytes[i / 4 % 4];
 		auto const* b = kLevelBytes[i % 4];
-		CHECK((out.sysexToPush[i - 1] == sysex({0x03, i, r[0], r[1], g[0], g[1], b[0], b[1], i, 0})));
+		CHECK((paletteOf(out)[i - 1] == sysex({0x03, i, r[0], r[1], g[0], g[1], b[0], b[1], i, 0})));
 	}
 }
 
@@ -755,10 +763,10 @@ TEST(SurfacePalette, ShutdownSetsEachEntryBackAsReadThenReappliesOnce) {
 		core.fromPushSysex(entryReply(i, i, i));
 	}
 	auto out = core.stop();
-	CHECK_EQUAL(64, out.sysexToPush.size());
-	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0x7F, 1, 0x10, 0, 0x20, 1, 0x30, 0})));
-	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
-	CHECK((out.sysexToPush[63] == sysex({0x05})));
+	CHECK_EQUAL(64, paletteOf(out).size());
+	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 0x7F, 1, 0x10, 0, 0x20, 1, 0x30, 0})));
+	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
+	CHECK((paletteOf(out)[63] == sysex({0x05})));
 }
 
 // Stopped before startup changed the palette (here only entry 1 was read), there is nothing to put back: setting the
@@ -767,7 +775,7 @@ TEST(SurfacePalette, ShutdownBeforeThePaletteWasSetLeavesItAlone) {
 	Core core;
 	core.start(kDark);
 	core.fromPushSysex(entryReply(1, 10, 20));
-	CHECK(core.stop().sysexToPush.empty());
+	CHECK(paletteOf(core.stop()).empty());
 }
 
 // The white value's high bit is carried both ways: entry 1 is read with w 200, 48 1 (200 - 128 = 72 = 0x48, high bit
@@ -781,12 +789,12 @@ TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
 	auto out = core.fromPushSysex(entryReply(63, 10, 63));
-	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 0x48, 1})));
+	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 0x48, 1})));
 	for (int k = 0; k < 63; k++) {
-		CHECK_EQUAL(0x03, out.sysexToPush[k][6]);
-		CHECK_EQUAL(k + 1, out.sysexToPush[k][7]);
+		CHECK_EQUAL(0x03, paletteOf(out)[k][6]);
+		CHECK_EQUAL(k + 1, paletteOf(out)[k][7]);
 	}
-	CHECK((core.stop().sysexToPush[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
+	CHECK((paletteOf(core.stop())[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
 }
 
 // After start() asks for entry 1, only entry 1's reply counts. Ignored, each sending nothing: a reply for an entry not
@@ -795,17 +803,17 @@ TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 TEST(SurfacePalette, AReplyIsTakenOnlyForTheEntryAskedFor) {
 	Core core;
 	core.start(kDark);
-	CHECK(core.fromPushSysex(entryReply(2, 10, 20)).sysexToPush.empty());
-	CHECK(core.fromPushSysex(entryReply(0, 10, 20)).sysexToPush.empty());
-	CHECK(core.fromPushSysex(entryReply(64, 10, 20)).sysexToPush.empty());
-	CHECK(core.fromPushSysex(sysex({0x04, 1, 10, 0, 10, 0, 10, 0, 20})).sysexToPush.empty());
+	CHECK(paletteOf(core.fromPushSysex(entryReply(2, 10, 20))).empty());
+	CHECK(paletteOf(core.fromPushSysex(entryReply(0, 10, 20))).empty());
+	CHECK(paletteOf(core.fromPushSysex(entryReply(64, 10, 20))).empty());
+	CHECK(paletteOf(core.fromPushSysex(sysex({0x04, 1, 10, 0, 10, 0, 10, 0, 20}))).empty());
 	Bytes otherMaker = entryReply(1, 10, 20);
 	otherMaker[3] = 0x1E;
-	CHECK(core.fromPushSysex(otherMaker).sysexToPush.empty());
+	CHECK(paletteOf(core.fromPushSysex(otherMaker)).empty());
 	Bytes unterminated = entryReply(1, 10, 20);
 	unterminated.back() = 0x00;
-	CHECK(core.fromPushSysex(unterminated).sysexToPush.empty());
-	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	CHECK(paletteOf(core.fromPushSysex(unterminated)).empty());
+	CHECK((paletteOf(core.fromPushSysex(entryReply(1, 10, 20))) == std::vector<Bytes>{sysex({0x04, 2})}));
 }
 
 // The Push 2 opened again without a power cycle still holds the Deluge colors, so reading it again would save those as
@@ -818,12 +826,12 @@ TEST(SurfacePalette, ALaterStartSetsThePaletteWithoutReadingItAgain) {
 		core.fromPushSysex(entryReply(i, i, i));
 	}
 	auto again = core.start(kDark);
-	CHECK_EQUAL(64, again.sysexToPush.size());
-	CHECK((again.sysexToPush[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 1, 0})));
-	CHECK((again.sysexToPush[63] == sysex({0x05})));
+	CHECK_EQUAL(64, paletteOf(again).size());
+	CHECK((paletteOf(again)[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 1, 0})));
+	CHECK((paletteOf(again)[63] == sysex({0x05})));
 	auto out = core.stop();
-	CHECK((out.sysexToPush[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));
-	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
+	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));
+	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
 }
 
 // stop() ends the palette work: a reply that arrives after it (here entry 1's, stop() having come mid-read) asks for
@@ -832,15 +840,15 @@ TEST(SurfacePalette, AfterStopALateReplyOrASecondStopSendsNothing) {
 	Core reading;
 	reading.start(kDark);
 	reading.stop();
-	CHECK(reading.fromPushSysex(entryReply(1, 10, 20)).sysexToPush.empty());
+	CHECK(paletteOf(reading.fromPushSysex(entryReply(1, 10, 20))).empty());
 
 	Core core;
 	core.start(kDark);
 	for (uint8_t i = 1; i <= 63; i++) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
-	CHECK_EQUAL(64, core.stop().sysexToPush.size());
-	CHECK(core.stop().sysexToPush.empty());
+	CHECK_EQUAL(64, paletteOf(core.stop()).size());
+	CHECK(paletteOf(core.stop()).empty());
 }
 
 // Ticket 59jyduv9: on exit the Push 2 is blank. stop() sends every pad and every button with an LED black, after the
@@ -876,7 +884,7 @@ TEST(SurfacePalette, APaletteThatAlreadyHoldsTheDelugeColorsIsNotPutBack) {
 		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
 	}
 	CHECK(core.paletteAlreadyDelugeColors());
-	CHECK(core.stop().sysexToPush.empty());
+	CHECK(paletteOf(core.stop()).empty());
 }
 
 // One entry that isn't its Deluge color (entry 63 read as 254, 255, 255) makes it the Push 2's own palette: kept, and
@@ -894,8 +902,8 @@ TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 	core.fromPushSysex(sysex({0x04, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0}));
 	CHECK_FALSE(core.paletteAlreadyDelugeColors());
 	auto out = core.stop();
-	CHECK_EQUAL(64, out.sysexToPush.size());
-	CHECK((out.sysexToPush[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
+	CHECK_EQUAL(64, paletteOf(out).size());
+	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
 }
 
 // A palette reply can be lost (Push 2 doc, General Command Format: "pending replies might be dropped"), and the read
@@ -907,13 +915,13 @@ TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
 	core.start(kDark);
 	core.fromPushSysex(entryReply(1, 10, 20));
 	for (int i = 0; i < 3; i++) {
-		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+		CHECK((paletteOf(core.retryPaletteRead()) == std::vector<Bytes>{sysex({0x04, 2})}));
 	}
 	CHECK_FALSE(core.paletteReadGaveUp());
-	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK(paletteOf(core.retryPaletteRead()).empty());
 	CHECK(core.paletteReadGaveUp());
-	CHECK(core.fromPushSysex(entryReply(2, 10, 20)).sysexToPush.empty()); // too late: the read is over
-	CHECK(core.stop().sysexToPush.empty());
+	CHECK(paletteOf(core.fromPushSysex(entryReply(2, 10, 20))).empty()); // too late: the read is over
+	CHECK(paletteOf(core.stop()).empty());
 }
 
 TEST(SurfacePalette, AReplyAfterARetryGoesOnAndEachEntryGetsItsOwnRetries) {
@@ -921,21 +929,21 @@ TEST(SurfacePalette, AReplyAfterARetryGoesOnAndEachEntryGetsItsOwnRetries) {
 	core.start(kDark);
 	core.retryPaletteRead();
 	core.retryPaletteRead();
-	CHECK((core.fromPushSysex(entryReply(1, 10, 20)).sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+	CHECK((paletteOf(core.fromPushSysex(entryReply(1, 10, 20))) == std::vector<Bytes>{sysex({0x04, 2})}));
 	for (int i = 0; i < 3; i++) {
-		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 2})}));
+		CHECK((paletteOf(core.retryPaletteRead()) == std::vector<Bytes>{sysex({0x04, 2})}));
 	}
 }
 
 // With no read under way (finished, or before start()), there is nothing to ask for again.
 TEST(SurfacePalette, ARetryWithNoReadUnderWaySendsNothing) {
 	Core core;
-	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK(paletteOf(core.retryPaletteRead()).empty());
 	core.start(kDark);
 	for (uint8_t i = 1; i <= 63; i++) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
-	CHECK(core.retryPaletteRead().sysexToPush.empty());
+	CHECK(paletteOf(core.retryPaletteRead()).empty());
 	CHECK_FALSE(core.paletteReadGaveUp());
 }
 
@@ -959,7 +967,7 @@ TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
 	}
 	CHECK_EQUAL(30, core.paletteEntriesAlreadyDeluge());
 	CHECK_FALSE(core.paletteAlreadyDelugeColors());
-	CHECK_EQUAL(64, core.stop().sysexToPush.size());
+	CHECK_EQUAL(64, paletteOf(core.stop()).size());
 }
 
 // A read given up doesn't stay given up: the Push 2 plugged back in (start() again) reads afresh, with its own retries.
@@ -970,10 +978,10 @@ TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
 		core.retryPaletteRead();
 	}
 	CHECK(core.paletteReadGaveUp());
-	CHECK((core.start(kDark).sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+	CHECK((paletteOf(core.start(kDark)) == std::vector<Bytes>{sysex({0x04, 1})}));
 	CHECK_FALSE(core.paletteReadGaveUp());
 	for (int i = 0; i < 3; i++) {
-		CHECK((core.retryPaletteRead().sysexToPush == std::vector<Bytes>{sysex({0x04, 1})}));
+		CHECK((paletteOf(core.retryPaletteRead()) == std::vector<Bytes>{sysex({0x04, 1})}));
 	}
 }
 
@@ -1040,4 +1048,74 @@ TEST(SurfacePageLeds, StartShowsThePageLedsAsTheyStand) {
 
 int main(int argc, char** argv) {
 	return CommandLineTestRunner::RunAllTests(argc, argv);
+}
+
+TEST_GROUP(SurfaceTouchStrip) {
+	Core core;
+	PanelPeer panel;
+	/// Push 2 doc, "2.10 Touch Strip": touched is note on, note 12, velocity 127; released velocity 0. The position is
+	/// pitch bend, 0xE0, the low 7 bits first: 0x00 0x40 is the center, 8192; an eighth of the strip is 2048, 0x00 0x10.
+	surface::Output touch(bool on) { return core.fromPush({0x90, 12, uint8_t(on ? 127 : 0)}, panel); }
+	surface::Output at(int position) {
+		return core.fromPush({0xE0, uint8_t(position & 0x7F), uint8_t(position >> 7)}, panel);
+	}
+	static Bytes config(uint8_t flags) { return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x17, flags, 0xF7}; }
+	/// Set Touch Strip LEDs (Push 2 doc, ID 0x19), one LED lit full (7), or none for -1: byte k holds LEDs 2k and 2k + 1.
+	static Bytes point(int led) {
+		Bytes bytes{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x19};
+		for (int k = 0; k < 16; k++) {
+			bytes.push_back(uint8_t((2 * k == led ? 7 : 0) | (2 * k + 1 == led ? 7 << 3 : 0)));
+		}
+		bytes.push_back(0xF7);
+		return bytes;
+	}
+	static bool has(surface::Output const& out, Bytes const& message) {
+		return std::ranges::find(out.sysexToPush, message) != out.sysexToPush.end();
+	}
+};
+
+// Outside Note view a swipe up the strip is the Y encoder's detents up (front_panel.h's turn, as Push 2 track encoder
+// 8 gives them), one for each eighth moved from where the finger landed. The touch itself presses nothing.
+TEST(SurfaceTouchStrip, OutsideNoteViewASwipeIsTheYEncodersDetents) {
+	touch(true);
+	at(8192);
+	at(8192 + 2048);
+	at(8192 + 3 * 2048);
+	touch(false);
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, 1), Verb::turn(DelugeEncoder::SCROLL_Y, 2)}));
+}
+
+// Down is detents down; outside Note view the strip bends nothing.
+TEST(SurfaceTouchStrip, ASwipeDownIsDetentsDownAndNoBend) {
+	touch(true);
+	at(16320);
+	auto const out = at(16320 - 2048);
+	CHECK_FALSE(out.bend.has_value());
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, -1)}));
+}
+
+// At start the strip is set for scrolling (Push 2 doc, Touch Strip Configuration, 0x03: the host lights the LEDs by
+// sysex, pitch bend sent), its LEDs dark until the firmware says where the view is; at stop its default (0x68) is back.
+TEST(SurfaceTouchStrip, StartSetsTheStripForScrollingAndStopPutsItsDefaultBack) {
+	auto const started = core.start(kDark);
+	CHECK(has(started, config(0x03)));
+	CHECK(has(started, point(-1)));
+	CHECK(has(core.stop(), config(0x68)));
+}
+
+// Where the firmware says the view is among its rows lights one LED: 4 rows below and 4 above is the middle, LED 15.
+// Said again unchanged, nothing is sent.
+TEST(SurfaceTouchStrip, TheRowPlaceLightsOneLedOnTheStrip) {
+	core.start(kDark);
+	CHECK((core.rowPlace(touch_strip_command::RowPlace{4, 4}).sysexToPush == std::vector<Bytes>{point(15)}));
+	CHECK(core.rowPlace(touch_strip_command::RowPlace{4, 4}).sysexToPush.empty());
+}
+
+// With 1 row above, a swipe up three eighths turns the Y encoder 1 detent, not 3 the firmware would refuse whole.
+TEST(SurfaceTouchStrip, ASwipeStaysWithinTheRowsTheFirmwareSays) {
+	core.rowPlace(touch_strip_command::RowPlace{6, 1});
+	touch(true);
+	at(0);
+	at(3 * 2048);
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, 1)}));
 }

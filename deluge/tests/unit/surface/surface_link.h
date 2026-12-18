@@ -34,7 +34,7 @@ public:
 	void stop();
 
 	/// The Push 2's port gone (unplugged): as Core::releaseAll(), on the panel, so the firmware holds no press of it.
-	void portGone() { core_.releaseAll(panel_); }
+	void portGone() { route(core_.releaseAll(panel_)); }
 
 	/// As Core::paletteAlreadyDelugeColors().
 	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
@@ -54,7 +54,8 @@ public:
 	void fromPushSysex(std::span<uint8_t const> message);
 
 	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2, and
-	/// which ways it says the view can scroll (Core::scrollable()); moves a held arrow on (Core::tick()). Returns
+	/// which ways it says the view can scroll (Core::scrollable()) and where among its rows (Core::rowPlace()); moves a
+	/// held arrow on (Core::tick()). A touch strip bend goes to the firmware as it is asked for (touch_strip_command.h). Returns
 	/// whether the firmware has shown a new OLED image since the last pump: mirror().oled is the latest.
 	bool pump();
 

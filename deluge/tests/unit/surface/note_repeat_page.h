@@ -23,6 +23,8 @@ public:
 	void pressure(front_panel::Pad pad, uint8_t pressure);
 	void channelPressure(uint8_t pressure);
 
+	/// Whether the firmware is in Note view, as the repeater last saw it; never with no repeater.
+	bool inNoteView() const { return repeater_ != nullptr && repeater_->inNoteView(); }
 	/// Whether note repeat shows something of its own on this Push 2 button's LED, instead of the Deluge's.
 	bool shows(uint8_t cc) const;
 	/// Each pump: follows the firmware in and out of Note view, and puts the LEDs right when that changes.

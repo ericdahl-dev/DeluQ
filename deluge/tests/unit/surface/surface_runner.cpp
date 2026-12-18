@@ -149,14 +149,15 @@ bool isIdentityReply(std::span<uint8_t const> m) {
 	return m.size() == 23 && m[1] == 0x7E && m[3] == 0x06 && m[4] == 0x02 && m[5] == 0x00 && m[6] == 0x21 && m[7] == 0x1D;
 }
 
-// What the Push 2 sends, parsed, played on the link; each message but channel pressure printed first, if asked (from this thread, the
+// What the Push 2 sends, parsed, played on the link; each message but channel pressure and pitch bend printed first, if asked (from this thread, the
 // runner's, never the audio thread).
 class LinkFromPush : public MidiInSink {
 public:
 	LinkFromPush(Link& link, bool log) : link_(link), log_(log) {}
 	void message(MidiMessage message) override {
 		messages++;
-		if (log_ && (message.status & 0xF0) != 0xD0) { // not channel pressure: a held pad sends a stream of it
+		// Not channel pressure nor the touch strip's position: a held pad and a moving finger send streams of them
+		if (log_ && (message.status & 0xF0) != 0xD0 && (message.status & 0xF0) != 0xE0) {
 			std::printf("push 2 in: %02X %02X %02X\n", message.status, message.data1, message.data2);
 		}
 		link_.fromPush(message);

@@ -1,6 +1,7 @@
 #include "surface_link.h"
 #include "note_repeat.h"
 #include "scroll_command.h"
+#include "touch_strip_command.h"
 #include <chrono>
 
 namespace surface {
@@ -43,6 +44,7 @@ bool Link::pump() {
 	if (!scrollWaiting) {
 		route(core_.scrollable(scroll_command::possible()));
 	}
+	route(core_.rowPlace(touch_strip_command::place()));
 	route(core_.tick(now, panel_));
 	return changes.oled;
 }
@@ -76,6 +78,9 @@ front_panel::Mirror const& Link::mirror() const {
 }
 
 void Link::route(Output const& out) {
+	if (out.bend) {
+		touch_strip_command::askBend(*out.bend);
+	}
 	for (auto const& message : out.toPush) {
 		push_.send(message);
 	}
