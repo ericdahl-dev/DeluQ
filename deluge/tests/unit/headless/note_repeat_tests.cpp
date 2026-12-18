@@ -12,11 +12,14 @@
 #include "note_repeat.h"
 #include "note_repeat_engine.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "hid/led/pad_leds.h"
 #include "hid/matrix/matrix_driver.h"
 #include "model/clip/instrument_clip.h"
+#include "model/song/song.h"
 #include "model/drum/drum.h"
 #include "model/instrument/melodic_instrument.h"
 #include "model/note/note.h"
@@ -43,6 +46,11 @@ struct SilentPush : surface::Push2Io {
 };
 constexpr int kSixteenth = 6615; ///< Samples in a 1/16 of the card's song
 constexpr int kStep = 32;        ///< Samples the tests move the song at once
+} // namespace
+
+namespace {
+constexpr uint8_t kPad = 36 + 8 * 6 + 3;      // Pad (3, 6): a note the clip has none of
+constexpr uint8_t kOtherPad = 36 + 8 * 6 + 5; // Pad (5, 6)
 } // namespace
 
 TEST_GROUP(NoteRepeatInTheFirmware) {
@@ -151,12 +159,40 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		CHECK_FALSE(synth()->isAnyAuditioningHappening());
 		CHECK_FALSE(isUIModeActive(UI_MODE_AUDITIONING));
 	}
+	/// Note view on the song's first clip, a pad held, then Note view on its second clip (another synth), through song
+	/// view, the pad still held: the first synth's note ends with the view, nothing repeats on the second, and the
+	/// release leaves nothing held on either.
+	void changeClipWithAPadHeld(bool repeatOn) {
+		openNoteView();
+		if (repeatOn) {
+			tap(56);
+		}
+		playbackHandler.setupPlaybackUsingInternalClock();
+		advance(100);
+		send({0x90, kPad, 90});
+		MelodicInstrument* first = synth();
+		CHECK(first->isAnyAuditioningHappening());
+		advance(kSixteenth * 3 / 2);
+		changeRootUI(&sessionView);
+		advance(kSixteenth);
+		CHECK_FALSE(first->isAnyAuditioningHappening());
+		Clip* second = currentSong->sessionClips.getClipAtIndex(0) == getCurrentClip()
+		                   ? currentSong->sessionClips.getClipAtIndex(1)
+		                   : currentSong->sessionClips.getClipAtIndex(0);
+		currentSong->setCurrentClip(second);
+		changeRootUI(&deluge::gui::keyboardScreen);
+		advance(kSixteenth / 2);
+		CHECK(note_repeat::surfaceRepeater().inNoteView());
+		CHECK(synth() != first);
+		advance(2 * kSixteenth);
+		CHECK_FALSE(synth()->isAnyAuditioningHappening());
+		CHECK_FALSE(first->isAnyAuditioningHappening());
+		send({0x80, kPad, 0});
+		advance(kSixteenth);
+		checkNothingIsHeld();
+		CHECK_FALSE(first->isAnyAuditioningHappening());
+	}
 };
-
-namespace {
-constexpr uint8_t kPad = 36 + 8 * 6 + 3;      // Pad (3, 6): a note the clip has none of
-constexpr uint8_t kOtherPad = 36 + 8 * 6 + 5; // Pad (5, 6)
-} // namespace
 
 // Recording with no quantizing writes each repeat as a note where it was played: at its step, a tick shorter than the
 // time to the next one, at the velocity struck. And with swing on the sixteenths (50 + 16 = 66 %) the steps are swung: of each
@@ -709,3 +745,174 @@ TEST(NoteRepeatInTheFirmware, AKitsDrumsRepeatInTheDrumsLayout) {
 	}
 	currentSong = booted;
 }
+
+// Repeat off, Note view's pads reach the firmware through the repeater's ring, not with the PIC bytes: Shift, pressed
+// over the PIC link, still makes a pad a shortcut.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffShiftAndAPadStillOpenTheSoundEditor) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	send({0xB0, 49, 127});
+	send({0x90, 36 + 6, 100}); // Pad (6, 0): the sound's volume
+	CHECK(getCurrentUI() == &soundEditor);
+	CHECK_FALSE(synth()->isAnyAuditioningHappening());
+	send({0x80, 36 + 6, 0});
+	send({0xB0, 49, 0});
+	soundEditor.exitCompletely();
+	checkNothingIsHeld();
+}
+
+TEST(NoteRepeatInTheFirmware, WithRepeatOffNoteViewLeftWithAPadHeldLeavesNoNoteOnceItIsReleased) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	send({0x90, kPad, 100});
+	advance(kSixteenth);
+	changeRootUI(&instrumentClipView);
+	advance(kSixteenth);
+	CHECK_FALSE(synth()->isAnyAuditioningHappening());
+	send({0x80, kPad, 0});
+	advance(kSixteenth);
+	checkNothingIsHeld();
+}
+
+TEST(NoteRepeatInTheFirmware, WithRepeatOffTheSurfaceStoppingReleasesAHeldPad) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	send({0x90, kPad, 100});
+	CHECK_EQUAL(1, padsDown());
+	link->stop();
+	note_repeat::poll();
+	checkNothingIsHeld();
+}
+
+// A pad pressed as a count-in starts (the Deluge has no count-in with a pad already held) and held through it, the song
+// recording: each step after it is recorded once, the first at the clip's start.
+TEST(NoteRepeatInTheFirmware, APadHeldThroughACountInRecordsEachStepOnce) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 0;
+	playbackHandler.countInBars = 1;
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	CHECK(playbackHandler.ticksLeftInCountIn > 0);
+	advance(1000);
+	send({0x90, kPad, 90});
+	int const note = synth()->notesAuditioned.begin()->first;
+	while (playbackHandler.ticksLeftInCountIn > 0) {
+		advance(kStep);
+	}
+	advance(kSixteenth * 7 / 2); // Steps 0, 24, 48 and 72
+	send({0x80, kPad, 0});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(4, row->notes.getNumElements());
+	for (int i = 0; i < 4; i++) {
+		CHECK_EQUAL(24 * i, row->notes.getElement(i)->pos);
+		CHECK_EQUAL(90, row->notes.getElement(i)->velocity);
+	}
+	checkNothingIsHeld();
+}
+
+// Following a MIDI clock (24 a quarter note: 4 of the song's ticks each, every 1102.5 samples at 100 BPM) that comes a
+// little early or late, the repeats keep to the song's steps, recorded once each.
+TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJitters) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 0;
+	bool const clockWas = playbackHandler.midiInClockEnabled;
+	playbackHandler.midiInClockEnabled = true;
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.startMessageReceived();
+	CHECK(playbackHandler.isExternalClockActive());
+	int const jitter[] = {0, 60, -50, 25, -70, 40};
+	uint32_t const start = AudioEngine::audioSampleTimer;
+	int clocks = 0;
+	NoteRow* row = nullptr;
+	int note = -1;
+	auto clockUntil = [&](uint32_t samples) {
+		while (AudioEngine::audioSampleTimer - start < samples) {
+			if (int64_t(AudioEngine::audioSampleTimer - start) >= int64_t(clocks * 11025 / 10 + jitter[clocks % 6] + 100)) {
+				playbackHandler.clockMessageReceived(0);
+				clocks++;
+			}
+			advance(kStep);
+		}
+	};
+	clockUntil(500);
+	send({0x90, kPad, 90});
+	note = synth()->notesAuditioned.begin()->first;
+	clockUntil(500 + 4 * kSixteenth + kSixteenth / 2); // Steps 24... 96 after the press
+	send({0x80, kPad, 0});
+	row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(5, row->notes.getNumElements());
+	for (int i = 0; i < row->notes.getNumElements(); i++) {
+		DOUBLES_EQUAL(24 * i, row->notes.getElement(i)->pos, i == 0 ? 3 : 0);
+	}
+	playbackHandler.endPlayback();
+	playbackHandler.midiInClockEnabled = clockWas;
+	checkNothingIsHeld();
+}
+
+// The synth's arpeggiator on: each repeat is a press the arpeggiator takes, at its velocity, and once the pad is
+// released the arpeggiator no longer holds its note. (The clip's own notes go through the arpeggiator too.)
+TEST(NoteRepeatInTheFirmware, RepeatsPlayThroughTheArpeggiatorAndLeaveItsNoteOff) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	clip->arpSettings.mode = ArpMode::ARP;
+	clip->arpSettings.updatePresetFromCurrentSettings();
+	tap(56);
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	int const note = synth()->notesAuditioned.begin()->first;
+	auto arpHolds = [&] {
+		auto& notes = synth()->arpeggiator.notes;
+		for (int i = 0; i < notes.getNumElements(); i++) {
+			if (static_cast<ArpNote*>(notes.getElementAddress(i))->inputCharacteristics[0] == note) {
+				return true;
+			}
+		}
+		return false;
+	};
+	CHECK(arpHolds());
+	advance(kSixteenth / 2);
+	for (uint8_t velocity = 50; velocity < 53; velocity++) {
+		send({0xA0, kPad, velocity});
+		advance(kSixteenth);
+		CHECK_EQUAL(velocity, soundingVelocity());
+		CHECK(arpHolds());
+	}
+	send({0x80, kPad, 0});
+	CHECK_FALSE(arpHolds());
+	advance(2 * kSixteenth);
+	CHECK_FALSE(arpHolds());
+	checkNothingIsHeld();
+}
+
+TEST(NoteRepeatInTheFirmware, AClipChangedWithAPadHeldLeavesNoNoteWithRepeatOn) {
+	if (ready) {
+		changeClipWithAPadHeld(true);
+	}
+}
+
+TEST(NoteRepeatInTheFirmware, AClipChangedWithAPadHeldLeavesNoNoteWithRepeatOff) {
+	if (ready) {
+		changeClipWithAPadHeld(false);
+	}
+}
+
