@@ -13,6 +13,9 @@ constexpr int64_t kTickJitter = 2;
 /// Runs a press waits (about 50 ms) for the firmware to release a pad the front panel pressed: its release is on the
 /// way over the PIC link, and after the press it would end the note.
 constexpr int kMaxPressWait = 50;
+/// The least time a repeat is released ahead of its step while recording: more than the 2 ms the firmware's scheduler
+/// leaves between runs at most (note_repeat_engine.cpp), so one always falls in it.
+constexpr int64_t kLeadMicroseconds = 3000;
 
 int64_t floorDivide(int64_t a, int64_t b) {
 	int64_t const q = a / b;
@@ -29,11 +32,23 @@ int64_t Repeater::Grid::played(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate] + early, 2 * int64_t(ticksPerQuarter));
 }
 int64_t Repeater::Grid::soon(int rate) const {
-	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
-	return Grid{tick + std::max(1, ticksPerQuarter / 96), ticksPerQuarter}.floor(rate);
+	return Grid{tick + lead(rate), ticksPerQuarter}.floor(rate);
 }
 int64_t Repeater::Grid::before(int rate) const {
-	return floorDivide(tick * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
+	// A step begun less than a tick (at 96 a quarter note) ago is still to come: at a finer resolution the first run
+	// after the song starts may see it a tick or two in
+	return floorDivide((tick - aTick() + 1) * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
+}
+int64_t Repeater::Grid::aTick() const {
+	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
+	return std::max(1, ticksPerQuarter / 96);
+}
+int64_t Repeater::Grid::lead(int rate) const {
+	int64_t const ticks = tickMicroseconds > 0 ? (kLeadMicroseconds + tickMicroseconds - 1) / tickMicroseconds : 0;
+	// Never more than half a step: with the most swing a step's ticks can go by in less than 3 ms, and a longer lead
+	// would release the pad for a step after the next one, skipping those between
+	int64_t const halfAStep = ticksPerQuarter / kStepsPerHalfNote[rate];
+	return std::max(aTick(), std::min(ticks, halfAStep));
 }
 
 bool Repeater::push(Command const& command) {
@@ -69,7 +84,7 @@ void Repeater::forget(Held* held) {
 }
 
 Repeater::Grid Repeater::grid(Moment const& moment) const {
-	return {moment.playing ? moment.tick : moment.tick - origin_, moment.ticksPerQuarter};
+	return {moment.playing ? moment.tick : moment.tick - origin_, moment.ticksPerQuarter, moment.tickMicroseconds};
 }
 
 void Repeater::run(Port& port) {

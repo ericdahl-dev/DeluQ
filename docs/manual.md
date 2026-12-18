@@ -288,6 +288,10 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
+With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
+of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
+(Master button in clip view), under Actions, then Track Link.
+
 ### Page Left and Page Right
 
 (Not yet tried on the Push.) A press of Page Left or Page Right is one click of the Deluge's horizontal (X) encoder,
@@ -324,7 +328,12 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 - **Timing:** repeats follow the song's tempo and swing. A press just ahead of a step (within a 64th note) counts as
   that step, so you don't get a double.
 - **Song stopped:** repeats still run, at the song's tempo with no swing, from the first pad you held.
-- **Recording:** each repeat is recorded as a note, at the velocity it played, a tick shorter than its step.
+- **Recording:** each repeat is recorded as a note on its own step, at the velocity it played, whatever the record
+  quantizing (except 1/32t in a song coarser than 96 ticks a quarter note, whose steps aren't a whole number of ticks).
+  It ends at least a 96th of a quarter note, or 3 ms, before the next step (at a fast tempo, or with heavy swing), but
+  never more than half a step before it. Held past the loop's end, a repeat lands on the note the last pass put there,
+  so you get no flam, at any song resolution. A pad held as the song starts records its first beat at the start.
+  (Tested in the engine's own tests, including songs at 384 ticks a quarter note; not yet tried on the Push.)
 - **Repeat off with a pad held:** the note goes on sounding until you let go.
 - **Leaving Note view** ends the repeats; a pad still held needs a new press.
 - Outside Note view, the scene buttons are the audition column again and Repeat is TRIPLETS.
@@ -437,12 +446,10 @@ There is no tested way yet to put your own song on the card. For developers: the
 | Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Note repeat's pads are released.) | xgxt6g5o |
 | Pads play at the default velocity when note repeat is off. | xgxt6g5o |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
-| Note repeat in songs at fine resolutions: a second recording pass can double a note as a flam, and a repeat right after a count-in can lose the first beat. | t0gljhe7 |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
-| With Track Link on, a gold knob turn from the Push may do nothing where the clip lacks that parameter's patch cable (found by reading the code, not reproduced). | pr6zmkyu |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 
 ## Troubleshooting
@@ -493,7 +500,10 @@ What to look for:
 
 ## Coming
 
-Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). Nothing here works today.
+Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
+here works today. The features for later have no plan or date yet.
+
+### Push 2
 
 - **Touch strip:** swipe to scroll the sequencer's rows up and down outside Note view, pitch bend in Note view (Dex
   0vla6e1z).
@@ -507,11 +517,23 @@ Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). 
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing other held pads
   when the Push is unplugged (Dex xgxt6g5o).
-- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+
+### HDMI screen features
+
 - **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
   the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
-  page shows. Each needs data the engine doesn't give the screen yet.
+  page shows. Each needs data the engine doesn't give the screen yet (the screen itself is built:
+  [The HDMI screen](#the-hdmi-screen)).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
-- **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
+
+### Sound and engine
+
+- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+
+### Features for later
+
+- **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
+- **FM-1 synth engines:** synth engines from FM-1 custom firmwares, such as a Minimoog, a 303 and a Juno, played from
+  Deluge MIDI tracks (Dex sxaamdpx).

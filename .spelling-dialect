@@ -7,3 +7,8 @@ acknowledgement
 # Upstream DelugeFirmware's code and the port code built against its names (British spellings such as colour come
 # from upstream's identifiers). See docs/adr/0004 and README.md, "Nightly upstream sync".
 path: deluge/
+
+# The tasteskill kit the landing page loads, copied unchanged (its checker fails on an edited copy), and the
+# fonts' own license files.
+path: site/assets/kit/
+path: site/assets/fonts/

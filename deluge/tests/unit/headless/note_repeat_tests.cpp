@@ -49,6 +49,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 	SilentPush push;
 	std::unique_ptr<surface::Link> link;
 	uint8_t quantizeWas = 0;
+	uint8_t countInWas = 0;
 	bool ready = false;
 
 	void setup() override {
@@ -57,6 +58,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		}
 		bootOnce();
 		quantizeWas = FlashStorage::recordQuantizeLevel;
+		countInWas = playbackHandler.countInBars;
 		link = std::make_unique<surface::Link>(push);
 		note_repeat::install();
 		ready = true;
@@ -74,6 +76,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		AudioEngine::killAllVoices(); // Never rendered, so never over; and the count of starts, for the tests after
 		AudioEngine::voices_started_this_render = 0;
 		FlashStorage::recordQuantizeLevel = quantizeWas;
+		playbackHandler.countInBars = countInWas;
 	}
 
 	/// The card's song, in Note view on its synth clip, entered with the Push 2's Note button (CC 50).
@@ -101,7 +104,10 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		send({0xB0, cc, 127});
 		send({0xB0, cc, 0});
 	}
-	void advance(int samples) {
+	int pollEvery = kStep; ///< Samples between polls in advance(): a multiple of kStep
+	int sincePoll = 0;
+	/// Moves the song on, polling the repeater every pollEvery samples, or (polling false) not at all.
+	void advance(int samples, bool polling = true) {
 		for (int done = 0; done < samples; done += kStep) {
 			for (size_t left = kStep; left > 0;) {
 				size_t window = left;
@@ -110,8 +116,20 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 				AudioEngine::audioSampleTimer += window;
 				left -= window;
 			}
-			note_repeat::poll();
+			sincePoll += kStep;
+			if (polling && sincePoll >= pollEvery) {
+				note_repeat::poll();
+				sincePoll = 0;
+			}
 		}
+	}
+	/// The song at four times the card's resolution, 384 ticks a quarter note, at the same 100 BPM: a tick is 69
+	/// samples, so polls a millisecond apart are more than a tick apart. Its clip, 384 ticks long, is a quarter note.
+	static void fineResolution() {
+		currentSong->insideWorldTickMagnitude += 2;
+		currentSong->setTimePerTimerTick(currentSong->timePerTimerTickBig / 4, false);
+		CHECK_EQUAL(384u, currentSong->getQuarterNoteLength());
+		CHECK_EQUAL(96u, currentSong->getSixteenthNoteLength());
 	}
 	static MelodicInstrument* synth() { return static_cast<MelodicInstrument*>(getCurrentInstrumentClip()->output); }
 	/// The velocity the note now held was last played at, or 0 with none held.
@@ -193,6 +211,67 @@ TEST(NoteRepeatInTheFirmware, RepeatsAreRecordedOnTheSongsSwungGrid) {
 	CHECK_EQUAL(23, notes[2]->length);
 	CHECK_EQUAL(72, notes[3]->pos);
 	DOUBLES_EQUAL(11, notes[3]->length, 1); // 24000 - 21962 samples, at 0.68 * 275.6 a tick
+	checkNothingIsHeld();
+}
+
+// With heavy swing (50 + 40 = 90 %) the ticks before each pair's second step go by in 55 samples, and the repeater's
+// runs, at their slowest, are about 2 ms (96 samples here) apart: each repeat is still released ahead of its step, and
+// recorded.
+TEST(NoteRepeatInTheFirmware, RepeatsAreAllRecordedWithHeavySwing) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 0;
+	currentSong->swingAmount = 40;
+	currentSong->swingInterval = 6; // 24 ticks: 1/16, at this song's resolution
+	pollEvery = 3 * kStep;
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(7 * 2 * kSixteenth + 12500); // Past step 15, at 0.9 * 13230 = 11907 into the eighth pair
+	send({0x80, kPad, 0});
+	CHECK_EQUAL(16, row->notes.getNumElements());
+	for (int i = 0; i < 16; i++) {
+		CHECK_EQUAL(24 * i, row->notes.getElement(i)->pos);
+	}
+	checkNothingIsHeld();
+}
+
+// With heavy swing (50 + 47 = 97 %) at 384 a quarter note, the second sixteenth of each pair has 96 ticks of 94 us:
+// three 1/32t steps of 3 ms. 3 ms of those ticks is a whole step: each repeat is still released only near the end of
+// its step, so it is recorded, and it lasts about half its step or more.
+TEST(NoteRepeatInTheFirmware, RepeatsKeepTheirStepsWithHeavySwingAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	FlashStorage::recordQuantizeLevel = 0;
+	currentSong->swingAmount = 47;
+	currentSong->swingInterval = 4; // 96 ticks: 1/16, at 384 a quarter note
+	tap(56);
+	tap(36); // 1/32t: 32 ticks
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(2 * kSixteenth + 300); // Past step 6, the second pair's start
+	send({0x80, kPad, 0});
+	tap(39); // 1/16 again
+	CHECK_EQUAL(7, row->notes.getNumElements());
+	for (int i = 0; i < 7; i++) {
+		CHECK_EQUAL(32 * i, row->notes.getElement(i)->pos);
+	}
+	for (int i = 0; i < 6; i++) { // The last is the one let go of. Half a step, less a tick or two for the runs
+		CHECK(row->notes.getElement(i)->length >= 14);
+	}
 	checkNothingIsHeld();
 }
 
@@ -325,6 +404,97 @@ TEST(NoteRepeatInTheFirmware, TheFirstPressOfATripletRepeatIsStillQuantized) {
 	tap(39);
 	CHECK_EQUAL(1, row->notes.getNumElements());
 	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+}
+
+// A pad held with the song stopped, the song then started recording: its first beat is recorded at the song's start,
+// even if the repeater first sees the song a tick in.
+TEST(NoteRepeatInTheFirmware, APadHeldAsTheSongStartsRecordsTheFirstBeatAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	tap(56);
+	send({0x90, kPad, 90});
+	advance(1000);
+	int const note = synth()->notesAuditioned.begin()->first;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100, false);
+	CHECK_EQUAL(1, playbackHandler.getActualSwungTickCount());
+	advance(kSixteenth * 3 / 2); // Steps 0 and 96
+	send({0x80, kPad, 0});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(2, row->notes.getNumElements());
+	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+	CHECK_EQUAL(96, row->notes.getElement(1)->pos);
+}
+
+// At 384 a quarter note a repeat is pressed up to a tick or two after its step, as the polls fall. Held over the loop's
+// end, a 1/16t repeat (no record quantizing) must still land on the note the first pass recorded there, not beside it.
+TEST(NoteRepeatInTheFirmware, TripletRepeatsRecordedOverASecondPassAtAFineResolutionAreNotDoubled) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	FlashStorage::recordQuantizeLevel = 8;
+	pollEvery = 3 * kStep; // 2.2 ms, about the longest the firmware's scheduler leaves between them: more than a tick
+	tap(56);
+	tap(38); // 1/16t: 64 ticks, 6 to the clip's 384
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(2 * 4 * kSixteenth + kSixteenth / 2); // Two passes
+	send({0x80, kPad, 0});
+	tap(39); // 1/16 again
+	CHECK_EQUAL(6, row->notes.getNumElements());
+	for (int i = 0; i < 6; i++) {
+		CHECK_EQUAL(64 * i, row->notes.getElement(i)->pos);
+	}
+	checkNothingIsHeld();
+}
+
+// A pad pressed in a count-in's last moments is recorded at the clip's start. Its repeat there, the repeater first
+// seeing the song a tick in, falls on that note, not beside it.
+TEST(NoteRepeatInTheFirmware, APadPressedJustBeforeTheCountInEndsIsRecordedOnceAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	FlashStorage::recordQuantizeLevel = 8;
+	playbackHandler.countInBars = 1;
+	tap(56);
+	tap(38); // 1/16t: 64 ticks
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	CHECK(playbackHandler.ticksLeftInCountIn > 0);
+	while (playbackHandler.getTimeLeftInCountIn() > 2205) { // 50 ms
+		advance(kStep);
+	}
+	send({0x90, kPad, 90});
+	int const note = synth()->notesAuditioned.begin()->first;
+	while (playbackHandler.getTimeLeftInCountIn() > 4 * kStep) {
+		advance(kStep);
+	}
+	while (playbackHandler.ticksLeftInCountIn > 0 || playbackHandler.getActualSwungTickCount() < 1) {
+		advance(kStep, false);
+	}
+	CHECK_EQUAL(1, playbackHandler.getActualSwungTickCount());
+	advance(4410 * 3 / 2); // Steps 0 and 64
+	send({0x80, kPad, 0});
+	tap(39);
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(2, row->notes.getNumElements());
+	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+	CHECK_EQUAL(64, row->notes.getElement(1)->pos);
+	checkNothingIsHeld();
 }
 
 TEST(NoteRepeatInTheFirmware, TwoPadsRepeatAtTheirOwnVelocities) {

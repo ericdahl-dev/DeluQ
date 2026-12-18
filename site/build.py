@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Build the DeluQ GitHub Pages site into a folder (default _site).
 
-The landing page (site/index.html) is hand-built and copied as it is. The manual and the
+The landing page (site/index.html) is hand-built, but its roadmap is not: the build reads the
+manual's "## Coming" list (groups as ### headings, items as bullets with a bold lead) and puts it
+in place of the page's <!-- roadmap --> marker, with the Dex task IDs left out. The manual and the
 developer notes are rendered from the repo's markdown at build time, so the site never drifts
 from them:
 
 - docs/manual.md          -> manual/index.html
 - README.md, its "## Development" section -> develop/index.html
+- docs/manual.md, its "## Coming" list -> the landing page's roadmap
+
+The roadmap's parser has its tests in site/build_test.py (python3 site/build_test.py).
 
 Links between the pages are rewritten to the site's own pages; other repo-relative links go to
 the file on GitHub. The build fails on a link to an anchor that does not exist, on its own page
@@ -134,6 +139,118 @@ def write_page(out, page, title, description, toc, body, src, nav_current):
     return text
 
 
+ROADMAP_MARKER = "<!-- roadmap -->"
+# A Dex reference: "(Dex 0vla6e1z)", "(Dex jgxd6vmf, yl3gthpd)" or "(Dex h7kcfnoi; a note)", which keeps the note.
+DEX_REF = re.compile(r"\s*\(Dex [a-z0-9]+(?:,\s*[a-z0-9]+)*(?:;\s*([^)]*))?\)")
+
+
+def strip_dex(text):
+    """Text with its Dex references dropped (a note after a semicolon stays, in parentheses)."""
+    return DEX_REF.sub(lambda m: f" ({m.group(1).strip()})" if m.group(1) else "", text).strip()
+
+
+def parse_coming(manual_text):
+    """The manual's "## Coming" list as [(group, [(title, description), ...]), ...].
+
+    Groups are its ### headings; items are its "- **Title:** description" bullets, wrapped lines
+    joined. The title loses its trailing ":" or ","; the description loses its Dex references, and is
+    "" when nothing but those followed the title. Raises ValueError when the section is missing, has
+    no groups, has a group with no items, or has a bullet outside a group or with no bold lead.
+    """
+    m = re.search(r"^## Coming[ \t]*$", manual_text, re.M)
+    if not m:
+        raise ValueError("no '## Coming' section")
+    rest = manual_text[m.end():]
+    end = re.search(r"^## ", rest, re.M)
+    section = rest[: end.start()] if end else rest
+
+    groups, item = [], None
+
+    def close_item():
+        nonlocal item
+        if item is not None:
+            lead = re.match(r"\*\*(.+?)\*\*(.*)$", item, re.S)
+            if not lead:
+                raise ValueError(f"Coming item with no bold lead: {item[:60]!r}")
+            title = lead.group(1).strip().rstrip(":,").strip()
+            desc = strip_dex(lead.group(2)).lstrip(":,").strip()
+            if re.fullmatch(r"[.;:,]*", desc):
+                desc = ""
+            groups[-1][1].append((title, desc))
+            item = None
+
+    for line in section.splitlines():
+        if line.startswith("### "):
+            close_item()
+            groups.append((line[4:].strip(), []))
+        elif line.startswith("- "):
+            close_item()
+            if not groups:
+                raise ValueError(f"Coming item before any ### group: {line[:60]!r}")
+            item = line[2:].strip()
+        elif item is not None and line.strip():
+            item += " " + line.strip()
+        else:
+            close_item()
+    close_item()
+    if not groups:
+        raise ValueError("'## Coming' has no ### groups")
+    for name, items in groups:
+        if not items:
+            raise ValueError(f"Coming group {name!r} has no items")
+    return groups
+
+
+def split_columns(groups):
+    """Where the roadmap's groups split into its two columns: the index of the first group in the right one,
+    chosen so the taller column (a group counts its items plus one for its name) is as short as it can be.
+    Groups keep the manual's order."""
+    weights = [len(items) + 1 for _, items in groups]
+    if len(groups) < 2:
+        return len(groups)
+    return min(range(1, len(groups)), key=lambda k: max(sum(weights[:k]), sum(weights[k:])))
+
+
+def roadmap_html(groups):
+    """The landing page's roadmap: its groups in two columns on the page's split lines, each group's name and
+    count over its items. Links in an item that point into the manual go to the manual's page."""
+    md = MarkdownIt("commonmark", {"html": False})
+
+    def inline(text):
+        tokens = md.parseInline(text)
+        for tok in tokens:
+            for child in tok.children or []:
+                if child.type == "link_open":
+                    href = child.attrGet("href")
+                    href = "manual/" + href if href.startswith("#") else rewrite_href(href, "docs/manual.md", "")
+                    child.attrSet("href", href.removeprefix("../"))
+        return md.renderer.render(tokens, md.options, {})
+
+    def group_html(name, items):
+        later = " roadmap__group--later" if "later" in name.lower() else ""
+        out = [f'<div class="roadmap__group{later}">',
+               f'<div class="roadmap__name"><h3>{html.escape(name)}</h3>'
+               f'<span class="roadmap__count" aria-label="{len(items)} items">{len(items)}</span></div>',
+               '<ul class="roadmap__items">']
+        for title, desc in items:
+            body = f"<strong>{html.escape(title)}</strong>"
+            if desc:
+                body += f"<span>{inline(desc[0].upper() + desc[1:])}</span>"
+            out.append(f"<li>{body}</li>")
+        out.append("</ul></div>")
+        return "\n".join(out)
+
+    k = split_columns(groups)
+    cols = [("span-5", groups[:k]), ("span-6 start-7", groups[k:])]
+    out = ['<div class="grid grid--top roadmap">']
+    for cls, part in cols:
+        out.append(f'<div class="{cls} roadmap__col">')
+        out.extend(group_html(name, items) for name, items in part)
+        out.append("</div>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
 def check_cross_links(page_html, name, pages):
     """Links into another built page (manual/#x, ../manual/#x) must name an id that page has."""
     bad = []
@@ -152,13 +269,23 @@ def main():
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    for name in ("index.html", "style.css", "site.js"):
+    for name in ("home.css", "style.css", "site.js"):
         shutil.copy2(SITE / name, out / name)
     shutil.copytree(SITE / "assets", out / "assets")
     (out / ".nojekyll").write_text("")
-    check_anchors((SITE / "index.html").read_text(), "index.html")
 
     manual = (ROOT / "docs/manual.md").read_text()
+    index = (SITE / "index.html").read_text()
+    if index.count(ROADMAP_MARKER) != 1:
+        sys.exit(f"site/index.html: needs exactly one {ROADMAP_MARKER} marker")
+    try:
+        groups = parse_coming(manual)
+    except ValueError as e:
+        sys.exit(f"docs/manual.md: {e}")
+    index = index.replace(ROADMAP_MARKER, roadmap_html(groups))
+    check_anchors(index, "index.html")
+    (out / "index.html").write_text(index)
+
     # The manual's own contents list: the page's sidebar takes its place.
     manual = re.sub(r"^## Contents\n.*?(?=^## )", "", manual, count=1, flags=re.M | re.S)
     title, toc, body = render(manual, "docs/manual.md", "manual")
@@ -179,11 +306,11 @@ def main():
                "DeluQ developer notes: the repo's layout, builds, the HDMI kiosk, CI, the nightly upstream sync and the engine patches.",
                toc, body, "README.md", "develop")
 
-    check_cross_links((SITE / "index.html").read_text(), "index.html", built)
+    check_cross_links(index, "index.html", built)
     for page, text in built.items():
         check_cross_links(text, f"{page}/index.html", built)
 
-    print(f"built {out}")
+    print(f"built {out} (roadmap: {', '.join(f'{n} {len(i)}' for n, i in groups)})")
 
 
 if __name__ == "__main__":
