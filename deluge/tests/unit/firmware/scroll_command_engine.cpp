@@ -81,6 +81,9 @@ ActionResult scroll(Scroll unit, int direction) {
 		}
 		return ActionResult::DEALT_WITH;
 	}
+	if (unit == Scroll::screen) {
+		return ui->horizontalEncoderAction(direction); // The view's own detent: a screen, as far as it goes
+	}
 	// A turn of no detents: the view's own checks (the card, its locks) and what any scroll ends in it, without moving
 	ActionResult const result = ui->horizontalEncoderAction(0);
 	if (result == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
@@ -97,19 +100,34 @@ ActionResult scroll(Scroll unit, int direction) {
 	return result;
 }
 
-} // namespace
+/// Which ways the view that is up can scroll now, as scroll() would.
+Possible possibleNow() {
+	UI* ui = getCurrentUI();
+	if (Buttons::isShiftButtonPressed()) {
+		return {};
+	}
+	if (ui == &arrangerView && !somethingHeld()) {
+		// ArrangerView::horizontalScrollOneSquare()'s limits: from 0 to one column past the end
+		int32_t const zoom = currentSong->xZoom[NAVIGATION_ARRANGEMENT];
+		int32_t const from = currentSong->xScroll[NAVIGATION_ARRANGEMENT];
+		int32_t const furthest =
+		    std::clamp<int32_t>(int32_t(arrangerView.getMaxLength()) - 1 + zoom, 0, kMaxSequenceLength - zoom * kDisplayWidth)
+		    / zoom * zoom;
+		return {from > 0, from < furthest, from > 0, from < furthest};
+	}
+	TimelineView* view = scrollingView(ui);
+	if (view == nullptr) {
+		return {};
+	}
+	int const navSysId = view->getNavSysId();
+	int32_t const from = currentSong->xScroll[navSysId];
+	int32_t const end = int32_t(view->getMaxLength());
+	return {from > 0, from + barTicks(navSysId) < end, from > 0,
+	        from + int32_t(currentSong->xZoom[navSysId]) * kDisplayWidth < end};
+}
 
-void poll() {
-	static bool polling = false; // Rendering the view can reach the scheduler again, and so this
-	if (polling || sdRoutineLock || currentSong == nullptr || getCurrentUI() == nullptr) {
-		return;
-	}
-	// After the presses and releases asked for before it, and the last scroll's or zoom's animation, during which the
-	// views ignore the X encoder
-	if (serial_ports::picBytesWaiting() > 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL)
-	    || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
-		return;
-	}
+/// Takes the first scroll that waits, if any.
+void takeOne() {
 	if (Buttons::isShiftButtonPressed()) {
 		// Held or sticky: Shift + Page does nothing (Shift + X turn would change the clip's length), so what waits is
 		// dropped, not kept for after
@@ -123,15 +141,33 @@ void poll() {
 		if (asked == 0) {
 			continue;
 		}
-		polling = true;
 		int const direction = asked > 0 ? 1 : -1;
 		if (scroll(unit, direction) != ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
 			waiting[int(unit)].fetch_sub(direction, std::memory_order_relaxed);
 		}
-		polling = false;
 		return; // One at a time: the next after this one's animation
 	}
 }
+
+} // namespace
+
+void poll() {
+	static bool polling = false; // Rendering the view can reach the scheduler again, and so this
+	if (polling || sdRoutineLock || currentSong == nullptr || getCurrentUI() == nullptr) {
+		return;
+	}
+	// After the presses and releases asked for before it, and the last scroll's or zoom's animation, during which the
+	// views ignore the X encoder
+	if (serial_ports::picBytesWaiting() > 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL)
+	    || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
+		return;
+	}
+	polling = true;
+	takeOne();
+	publish(possibleNow());
+	polling = false;
+}
+
 
 void install() {
 	if (task < 0) {

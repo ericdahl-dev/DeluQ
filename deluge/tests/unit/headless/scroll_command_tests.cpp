@@ -20,6 +20,7 @@
 #include "model/output.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
+#include "scroll_command.h"
 #include "scroll_command_engine.h"
 #include "surface_link.h"
 #include <cstdlib>
@@ -319,4 +320,62 @@ TEST(ScrollCommand, InSessionsGridAPageDoesNotScrollTime) {
 	changeRootUI(&sessionView);
 	press(kPageRight);
 	CHECK_EQUAL(0, clipScroll());
+}
+
+// What the firmware says is possible, for the buttons' LEDs (docs/push2-ux-spec.md 9.2): a 4-bar clip at 24 ticks a
+// column, where a screen is a bar. At the start only later; a bar on, both ways; on the last bar only earlier.
+TEST(ScrollCommand, TheClipViewSaysWhichWaysItCanScroll) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	openClipView(4, 24);
+	runFirmware();
+	CHECK((scroll_command::possible() == Possible{false, true, false, true}));
+	press(kPageRight);
+	CHECK((scroll_command::possible() == Possible{true, true, true, true}));
+	press(kPageRight);
+	press(kPageRight);
+	CHECK_EQUAL(3 * kBar, clipScroll());
+	CHECK((scroll_command::possible() == Possible{true, false, true, false}));
+}
+
+// Zoomed out, 48 ticks a column, a screen is two bars: on the third of four bars a bar later is still there, a screen
+// later isn't.
+TEST(ScrollCommand, AScreenLaterCanBePastTheEndWhereABarIsNot) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	openClipView(4, 48);
+	currentSong->xScroll[NAVIGATION_CLIP] = 2 * kBar;
+	runFirmware();
+	CHECK((scroll_command::possible() == Possible{true, true, true, false}));
+}
+
+// Session's grid doesn't scroll in time: nothing is possible.
+TEST(ScrollCommand, SessionsGridSaysItCanScrollNeitherWay) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeGrid;
+	changeRootUI(&sessionView);
+	runFirmware();
+	CHECK((scroll_command::possible() == scroll_command::Possible{}));
+}
+
+// The Arranger: two bars at 96 ticks a column; from the start, later; at its last position (one column past the end,
+// 768), only earlier.
+TEST(ScrollCommand, TheArrangerSaysWhichWaysItCanScroll) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	openArranger(2, 96);
+	runFirmware();
+	CHECK((scroll_command::possible() == Possible{false, true, false, true}));
+	currentSong->xScroll[NAVIGATION_ARRANGEMENT] = 2 * kBar;
+	runFirmware();
+	CHECK((scroll_command::possible() == Possible{true, false, true, false}));
 }
