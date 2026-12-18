@@ -1,6 +1,6 @@
 // The Push 2 surface adapter's core: the Push 2 played as the Deluge's front panel. Pure, no I/O: Push 2 MIDI in
-// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's mirror
-// says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
+// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's
+// mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
 // messages to and from the Push 2 is not here.
 #pragma once
 

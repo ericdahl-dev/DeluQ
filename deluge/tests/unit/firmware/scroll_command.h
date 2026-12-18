@@ -1,7 +1,7 @@
 // The scroll command (docs/push2-ux-spec.md 7.1): the view that is up scrolled by a bar at any zoom (Page Left and
 // Right), or by a screen (Left and Right from the edge of the Push 2's window). No front-panel control of the Deluge
-// does that, so it is a command of the host's own. Two threads meet here. Whoever plays the surface asks for scrolls, on
-// any thread, without blocking; the running firmware takes them on its own thread (scroll_command_engine.h), and
+// does that, so it is a command of the host's own. Two threads meet here. Whoever plays the surface asks for scrolls,
+// on any thread, without blocking; the running firmware takes them on its own thread (scroll_command_engine.h), and
 // publishes which ways the view can scroll, which the surface shows on the buttons' LEDs. No firmware headers.
 #pragma once
 #include "front_panel.h"

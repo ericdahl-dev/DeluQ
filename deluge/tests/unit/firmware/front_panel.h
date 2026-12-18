@@ -107,8 +107,8 @@ public:
 };
 
 /// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
-/// one queue, in order, until pump(): a turn or a scroll never overtakes a press asked for before it, and waits while the
-/// firmware's PIC buffer is full. Used from one thread.
+/// one queue, in order, until pump(): a turn or a scroll never overtakes a press asked for before it, and waits while
+/// the firmware's PIC buffer is full. Used from one thread.
 class PicFrontPanel : public FrontPanel {
 public:
 	explicit PicFrontPanel(PicPort& port);
@@ -139,7 +139,8 @@ private:
 	void read(uint8_t byte, Changes& changes);
 
 	PicPort& port_;
-	std::deque<std::variant<uint8_t, Turn, ScrollBy>> waiting_; ///< Verbs not yet sent: PIC bytes, turns, scrolls, in order
+	/// Verbs not yet sent, in order: PIC bytes, turns and scrolls
+	std::deque<std::variant<uint8_t, Turn, ScrollBy>> waiting_;
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	Mirror mirror_;
 	uint64_t picBytesLost_ = 0;

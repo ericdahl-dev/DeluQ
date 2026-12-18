@@ -970,8 +970,8 @@ int main(int argc, char** argv) {
 TEST_GROUP(SurfacePageLeds){};
 
 // docs/push2-ux-spec.md 9.2: "Page Left/Right: dim when scrolling is possible", by a bar, as the firmware says
-// (scroll_command.h); off when not. Page Left is CC 62, Page Right CC 63; 16 is the white palette's dark gray. Only what
-// changes is sent.
+// (scroll_command.h); off when not. Page Left is CC 62, Page Right CC 63; 16 is the white palette's dark gray. Only
+// what changes is sent.
 TEST(SurfacePageLeds, PageLedsAreDimWhenABarThatWayIsThere) {
 	Core core;
 	auto out = core.scrollable({.laterBar = true});

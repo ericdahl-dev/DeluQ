@@ -1,5 +1,5 @@
-// The scroll command (scroll_command.h) in the running firmware: Page Left and Right on the Push 2 (CC 62 and 63, Push 2
-// doc, MIDI Implementation Chart) go through the surface link, and the scroll command's task on the firmware's own
+// The scroll command (scroll_command.h) in the running firmware: Page Left and Right on the Push 2 (CC 62 and 63,
+// Push 2 doc, MIDI Implementation Chart) go through the surface link, and the scroll command's task on the firmware's own
 // scheduler (scroll_command_engine.h) scrolls the view that is up: one bar a press at any zoom (docs/push2-ux-spec.md
 // 7.1, Q3). Needs the card's song (HEADLESS_CARD), which opens in clip view on a synth clip at 96 ticks a quarter
 // note: a bar is 384 ticks. Nothing plays and no pad of the grid is pressed, so no synth renders.

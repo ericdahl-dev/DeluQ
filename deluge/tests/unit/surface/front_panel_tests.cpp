@@ -148,7 +148,8 @@ TEST(FrontPanelPresses, AScrollWaitsItsTurnBehindThePressesBeforeIt) {
 	CHECK(port.sent.empty());
 	port.room = 10;
 	panel.pump();
-	CHECK((port.sent == std::vector<Sent>{uint8_t(152), Scrolled{front_panel::Scroll::bar, 1}, uint8_t(252), uint8_t(152)}));
+	CHECK((port.sent
+	       == std::vector<Sent>{uint8_t(152), Scrolled{front_panel::Scroll::bar, 1}, uint8_t(252), uint8_t(152)}));
 }
 
 TEST_GROUP(FrontPanelEncoders){};

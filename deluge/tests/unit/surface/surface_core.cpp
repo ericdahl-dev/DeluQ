@@ -288,7 +288,8 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		// With Shift on, the firmware takes it as nothing (scroll_command_engine.h)
 		panel.scroll(front_panel::Scroll::bar, message.data1 == mapping::kPageRightCC ? 1 : -1);
 	}
-	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)) {
+	else if (type == kControlChange
+	         && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)) {
 		if (message.data2 == 0) {
 			if (heldArrow_ == message.data1) {
 				heldArrow_ = 0;
