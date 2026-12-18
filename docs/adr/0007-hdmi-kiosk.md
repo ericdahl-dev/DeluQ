@@ -94,3 +94,17 @@ what it was so remove can put it back. Every file it writes carries a marker; re
   picture doesn't look alive.
 - **Redraws stay small.** Only the text that changed and the part of each meter that moved are sent, ten times a second
   at most for the meters. Their cost to the engine on the board is not yet measured either.
+
+## Amendment, 2026-12-17: the HDMI screen replaces the mirror and dashboard (Dex h7kcfnoi)
+
+- **No permanent mirror on the board's screen (Eric, 2026-12-17; design `docs/ux/hdmi-mix-page.md`, section 13).** On
+  1920x1080 the kiosk draws its own page (`hdmi_mix_page.h`): a header with the dashboard's information and a Mix page
+  in track colors, up to 64 strips. The Push 2's picture shows only while the Deluge has a menu open (or a popup the
+  host can't read as text), at 2x over the top of the strips; the kiosk copies its pixels only then. Other screen sizes
+  keep stage 1's mirror with its status line. `hdmi_dashboard.h`'s Dashboard is gone.
+- **Shared memory version 4** (`deluq-hdmi-mirror-4`, magic DQM4): `DashboardData` gains the firmware's popup
+  (`popup_text::State`), read by the engine's dashboard source on the surface runner's thread and published with the
+  state under the sequence lock. Nothing new on the firmware's or the audio threads.
+- **Redraws stay small,** as above: the page is split into fixed units (header texts, tiles, each strip's meter rows,
+  numbers and the rest, the banner, the panel) and the kiosk sends only the rectangles of units whose contents changed;
+  the whole mix area only on a change of layout or message. Its cost on the board is not yet measured.

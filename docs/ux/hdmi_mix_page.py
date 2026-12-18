@@ -3,6 +3,8 @@
 
     python3 docs/ux/hdmi_mix_page.py                  writes docs/ux/hdmi-mix-page/*.png, 1920x1080 each
     python3 docs/ux/hdmi_mix_page.py --sheet PATH     also writes a half-scale contact sheet of every case to PATH
+    python3 docs/ux/hdmi_mix_page.py --bands PATH     also writes each case's band checksums as C++ (the build's
+                                                      pixel test: deluge/tests/unit/surface/hdmi_mix_page_bands.inc)
     python3 docs/ux/hdmi_mix_page_test.py             checks the rules against the design
 
 Standard library only. It reuses the Push Mix page's renderer (push_mix_page.py) for the host's 5x7 glyphs, the
@@ -81,6 +83,14 @@ def width(text, scale):
     return push.width(text, scale)
 
 
+def fit_scale(text, base, room):
+    """The largest scale, at most base, at which text is no wider than room (at least 1)."""
+    scale = base
+    while scale > 1 and width(text, scale) > room:
+        scale -= 1
+    return scale
+
+
 def fits(characters, room, scale):
     """How many characters fit in room pixels at this scale."""
     return max(0, (room + scale) // (6 * scale))
@@ -111,6 +121,8 @@ class Screen:
     def __init__(self):
         self.px = [BLACK] * (W * H)
         self.texts = []   # (x, y, text, scale, color, on): every string drawn, for the test
+        self.strip_texts = []  # the same, for the strings drawn inside a strip
+        self.meters = []  # x, y, w, h of every meter drawn
         self.box = None   # while a strip draws: nothing may fall outside it
         self.cover = None  # the bottom edge of the banner or panel: a string it would cut in two isn't drawn
 
@@ -145,6 +157,8 @@ class Screen:
             return
         self._inside(x, y, width(text, scale), 7 * scale)
         self.texts.append((x, y, text, scale, c, on))
+        if self.box:
+            self.strip_texts.append((x, y, text, scale, c, on))
         for i, char in enumerate(text):
             for row, bits in enumerate(FONT.get(char, [0] * 7)):
                 for col in range(5):
@@ -215,9 +229,11 @@ def header(s, p):
                 s.fill(628 + 28 - round(half), 58 + i, 2 * round(half), 1, RED)
         elif state == "stopped":
             s.fill(632, 62, 48, 48, DIM)
-        s.text(700, 50, p["position"], 11, DIM if state == "stopped" else WHITE)
+        scale = fit_scale(p["position"], 11, 385)  # a bar past 9999 shrinks, on the same bottom line (section 5)
+        s.text(700, 50 + 7 * (11 - scale), p["position"], scale, DIM if state == "stopped" else WHITE)
         s.text(1104, 12, "BPM", 4, DIM)
-        s.text(1104, 50, p["bpm"], 8, WHITE)
+        scale = fit_scale(p["bpm"], 8, 240)
+        s.text(1104, 50 + 7 * (8 - scale), p["bpm"], scale, WHITE)
         s.text(1104, 118, "EXT CLOCK" if p.get("external") else "INT CLOCK", 4, DIM)
     # Health
     dash = "--"
@@ -241,6 +257,7 @@ def level_text(db):
 def meter(s, x, y, w, h, t, mode):
     """The meter: trough, level by its dB zone, ticks cut through, the peak line."""
     bottom = y + h
+    s.meters.append((x, y, w, h))
     s.fill(x, y, w, h, TROUGH)
     lit = meter_height(t.get("db"), h)
     zones = ((METER_BOTTOM_DB, -6, GREEN), (-6, 0, AMBER), (0, METER_TOP_DB, RED))
@@ -357,11 +374,20 @@ def strip(s, i, t, columns, rows, mode, any_solo):
         s.fill(x, y + ly2, box_w, lh, AMBER)
         s.center(x, y + ly2 + (lh - 7 * lscale2) // 2, box_w, mute_word, lscale2, BLACK, AMBER)
     elif t.get("off") and mode != "mini" and not t.get("mute"):
-        word = "CLIP OFF" if mode in ("full", "half") else "OFF"
-        if metered:
-            s.text(x + 6, y + ly2 + (lh - 28) // 2, word, 4, DIM)
+        # CLIP OFF is 188 px at scale 4: beside a full or half strip's meter it takes two lines, CLIP at the MUTE
+        # box's top and OFF 36 px under it. Quarter strips say OFF. Without a meter it is one line, centered.
+        if mode == "quarter":
+            lines = ["OFF"]
+        elif metered:
+            lines = ["CLIP", "OFF"]
         else:
-            s.center(x, y + ly2 + (lh - 28) // 2, w, word, 4, DIM)
+            lines = ["CLIP OFF"]
+        top = y + ly2 if len(lines) == 2 else y + ly2 + (lh - 28) // 2
+        for n, word in enumerate(lines):
+            if metered:
+                s.text(x + 6, top + 36 * n, word, 4, DIM)
+            else:
+                s.center(x, top + 36 * n, w, word, 4, DIM)
     s.box = None
 
 
@@ -389,7 +415,7 @@ def message(s, text, color, band=None):
 
 
 def popup(s, text):
-    """The banner: over the tops of the strips, white frame, black inside, white text (section 7)."""
+    """The banner: over the tops of the strips, white frame, black inside, white text (section 8)."""
     y, h = MIX_Y, BANNER_H
     scale = 10 if width(text, 10) <= W - 96 else 8
     text = text[:fits(0, W - 96, scale)]
@@ -399,7 +425,7 @@ def popup(s, text):
 
 
 def menu_panel(s):
-    """While a menu is open: the Push's own picture at 2x, as today's mirror, over the top of the mix (section 8)."""
+    """While a menu is open: the Push's own picture at 2x, as today's mirror, over the top of the mix (section 2)."""
     frame = push.case(dock=True)
     top = MIX_Y + 8
     s.fill(0, top - 4, W, 4, WHITE)
@@ -425,6 +451,7 @@ def page(p):
         return s
     if p["state"] == "nosong":
         message(s, "NO SONG", TEXT)
+        overlays(s, p)  # a menu with no song (the browser, loading one) still shows (section 8)
         return s
     tracks = p["tracks"]
     columns, rows, mode = plan(len(tracks))
@@ -437,15 +464,18 @@ def page(p):
             t = dict(t, covered=True)
         strip(s, i, t, columns, rows, mode, any_solo)
     s.cover = None
-    if p.get("popup"):
-        popup(s, p["popup"])
-        # The banner's text isn't in shared memory yet (section 11): the picture says so.
-        s.right(W - 48, MIX_Y + (BANNER_H - 28) // 2, "NEEDS DATA", 4, MAGENTA)
-    if p.get("menu"):
-        menu_panel(s)
+    overlays(s, p)
     if p.get("future"):
         future(s)
     return s
+
+
+def overlays(s, p):
+    """The banner or the panel, over the strips or over NO SONG (section 8)."""
+    if p.get("popup"):
+        popup(s, p["popup"])  # its text comes in SharedMirror version 4 (section 11)
+    if p.get("menu"):
+        menu_panel(s)
 
 
 def future(s):
@@ -538,6 +568,7 @@ def cases():
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": []}),
         "popup": case(8, {0: dict(db=2.4, hold=3, over=True)}, popup="FILTER FREQ: 32", select=0),
         "menu": case(8, menu=True),
+        "no-song-menu": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [], "menu": True}),
         "engine-starting": page({**BASE, "engine": "starting", "tracks": []}),
         "engine-not-running": page({**BASE, "engine": "off", "cpu": "4%", "tracks": []}),
         "needs-data": case(8, future=True, select=2),
@@ -583,6 +614,27 @@ def contact_sheet(screens, path):
     push.png(Path(path), sheet_w, len(rows), rows)
 
 
+BAND = 8  # rows a checksum covers
+
+
+def bands(screens, path):
+    """Each case's picture as a CRC-32 (zlib's) of every BAND rows' 24-bit RGB bytes, top to bottom: the C++ page's
+    pixel test (hdmi_mix_page_tests.cpp) draws the same cases and compares band by band. needs-data is design only."""
+    import zlib
+    out = ["// Made by docs/ux/hdmi_mix_page.py --bands: each reference picture's CRC-32 of every %d rows' RGB bytes." % BAND,
+           "// Don't edit: run it again after changing the design's renderer.", ""]
+    for name, s in screens.items():
+        if name == "needs-data":
+            continue
+        rows = list(palette_rows(s))
+        crcs = [zlib.crc32(b"".join(rows[y:y + BAND])) for y in range(0, H, BAND)]
+        out.append('{"%s", {' % name)
+        for i in range(0, len(crcs), 8):
+            out.append("    " + " ".join("0x%08Xu," % c for c in crcs[i:i + 8]))
+        out.append("}},")
+    Path(path).write_text("\n".join(out) + "\n")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     screens = cases()
@@ -590,3 +642,5 @@ if __name__ == "__main__":
         push.png(OUT / f"{name}.png", W, H, palette_rows(s))
     if "--sheet" in sys.argv:
         contact_sheet(screens, sys.argv[sys.argv.index("--sheet") + 1])
+    if "--bands" in sys.argv:
+        bands(screens, sys.argv[sys.argv.index("--bands") + 1])

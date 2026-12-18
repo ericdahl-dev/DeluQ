@@ -155,6 +155,15 @@ desktop_files() {
 	DESKTOP
 }
 
+# The shared memory of the layout before version 4, left by an engine from before the HDMI screen's dashboard: nothing
+# reads it now. Only that one name; an engine still running keeps its mapping.
+stale_mirror() {
+	old=$ROOT/dev/shm/deluq-hdmi-mirror-3
+	if [ -e "$old" ]; then
+		$SUDO rm -f "$old" && echo "removed $old (an older engine's)" || echo "left $old: couldn't remove it"
+	fi
+}
+
 restart_if_now() {
 	if [ "$1" = now ]; then
 		$SUDO systemctl restart lightdm
@@ -167,14 +176,17 @@ restart_if_now() {
 case "$1" in
 install)
 	desktop_files
+	stale_mirror
 	;;
 desktop)
 	drop_kiosk_only
 	desktop_files
+	stale_mirror
 	restart_if_now "$2"
 	;;
 kiosk-only)
 	desktop_files
+	stale_mirror
 	lightdm "autologin-session=deluq-kiosk"
 	put "$ONLY" "" 755 <<-'SH'
 	#!/bin/sh

@@ -260,6 +260,15 @@ uint16_t dimmed(uint16_t rgb565) {
 	return to565(c.r * 3 / 5, c.g * 3 / 5, c.b * 3 / 5);
 }
 
+std::string popupText(popup_text::State const& popup, size_t characters) {
+	if (popup.kind == popup_text::Kind::none) {
+		return {};
+	}
+	std::string text = upper(std::string_view(popup.text.data(), strnlen(popup.text.data(), popup.text.size())));
+	std::replace(text.begin(), text.end(), '\n', ' ');
+	return text.substr(0, characters);
+}
+
 int meterHeight(double db) {
 	double const clamped = std::clamp(db, kMeterBottomDb, kMeterTopDb);
 	return std::clamp(int(std::floor((clamped - kMeterBottomDb) * 1.5 + 0.5)), 0, kMeterPixels);
@@ -381,12 +390,7 @@ Page const& Model::update(Input const& input, double now) {
 	popup_text::State const& popup = input.popup;
 	bool const textless = popup.kind != popup_text::Kind::none && popup.text[0] == '\0';
 	page_.dock = textless || input.status.menu;
-	page_.popup.clear();
-	if (!page_.dock && popup.kind != popup_text::Kind::none) {
-		std::string text = upper(std::string_view(popup.text.data(), strnlen(popup.text.data(), popup.text.size())));
-		std::replace(text.begin(), text.end(), '\n', ' ');
-		page_.popup = text.substr(0, kPopupCharacters);
-	}
+	page_.popup = page_.dock ? std::string() : popupText(popup, kPopupCharacters);
 	std::array<bool, engine_status::kMaxTracks> covered{};
 	int const first = firstColumn(input, status);
 	for (int i = 0; i < kColumns; i++) {

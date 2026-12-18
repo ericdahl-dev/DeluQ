@@ -1,134 +1,125 @@
-// The HDMI kiosk's page as an image, with made-up readings, drawn by the kiosk's own code (hdmi_dashboard.h): for
-// looking at the layout with no board, no X and no engine.
-//   HdmiPageShot <out.ppm> [tracks, default 8] [state, default playing] [width height]
-// States: playing, stopped, long (names), silent (an audio track, beside a MIDI one), starting and off (no engine),
-// underrun, underrun-old, clip, faults (both, recording on an external clock).
-#include "hdmi_dashboard.h"
-#include "push2_frame.h"
+// The HDMI screen's states (docs/ux/hdmi-mix-page.md, section 10) as images, drawn by the kiosk's own code
+// (hdmi_mix_page.h): for looking at the page with no board, no X and no engine, beside the design's pictures
+// (docs/ux/hdmi-mix-page/*.png).
+//   HdmiPageShot <folder> [state...]
+// writes <folder>/<state>.png, 1920 x 1080, for each state named, or all of them: normal, few-tracks, tracks-16,
+// tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping, overload, underrun-past,
+// recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting, engine-not-running. Each is
+// the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
+// are uncompressed.
+#include "hdmi_mix_page.h"
+#include "hdmi_mix_page_cases.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
-namespace hdmi = surface::hdmi;
-using engine_status::Kind;
+namespace page = surface::hdmi::mixpage;
 
 namespace {
-struct Named {
-	char const* name;
-	Kind kind;
-};
-constexpr Named kUsual[] = {{"TR-808", Kind::kit},     {"Sub Bass", Kind::synth}, {"SYNTH 12", Kind::synth},
-                            {"Rhodes", Kind::synth},   {"Pad", Kind::synth},      {"MIDI 3", Kind::midi},
-                            {"Vox", Kind::audio},      {"CV 1", Kind::cv}};
-constexpr Named kLong[] = {
-    {"Wobbly Analog_B", Kind::synth}, {"Vinyl Drums (2)", Kind::kit}, {"Choir & Strings", Kind::synth}};
-
-// The Push 2's display as the surface makes it from an OLED picture: text, drawn in the kiosk's font.
-std::vector<uint16_t> sampleMirror() {
-	constexpr int width = 128, height = 48;
-	std::vector<uint32_t> oled(width * height);
-	hdmi::drawText("SONG VIEW", 2, 1, oled, width, 10, 8);
-	hdmi::drawText("100.0 BPM", 1, 1, oled, width, 36, 32);
-	std::array<uint8_t, 768> image{};
-	for (int y = 0; y < height; y++) {
-		for (int x = 0; x < width; x++) {
-			image[size_t(y / 8 * width + x)] |= uint8_t(oled[size_t(y * width + x)] << (y % 8));
+uint32_t crc(uint32_t c, uint8_t const* data, size_t size) {
+	static auto const table = [] {
+		std::array<uint32_t, 256> t{};
+		for (uint32_t n = 0; n < 256; n++) {
+			uint32_t v = n;
+			for (int k = 0; k < 8; k++) {
+				v = v & 1 ? 0xEDB88320u ^ (v >> 1) : v >> 1;
+			}
+			t[n] = v;
 		}
+		return t;
+	}();
+	c = ~c;
+	for (size_t i = 0; i < size; i++) {
+		c = table[(c ^ data[i]) & 0xFF] ^ (c >> 8);
 	}
-	return hdmi::framePixels(surface::displayFrame(image));
+	return ~c;
 }
 
-void name(engine_status::Track& track, Named const& as) {
-	std::snprintf(track.name, sizeof track.name, "%s", as.name);
-	track.kind = as.kind;
+void put32(std::vector<uint8_t>& out, uint32_t v) {
+	for (int shift = 24; shift >= 0; shift -= 8) {
+		out.push_back(uint8_t(v >> shift));
+	}
+}
+
+void chunk(std::FILE* file, char const* kind, std::vector<uint8_t> const& data) {
+	std::vector<uint8_t> out;
+	put32(out, uint32_t(data.size()));
+	out.insert(out.end(), kind, kind + 4);
+	out.insert(out.end(), data.begin(), data.end());
+	put32(out, crc(0, out.data() + 4, out.size() - 4));
+	std::fwrite(out.data(), 1, out.size(), file);
+}
+
+/// An RGB PNG of 0x00RRGGBB pixels, its zlib stream in stored (uncompressed) blocks: no zlib needed.
+bool writePng(std::string const& path, std::vector<uint32_t> const& px, int w, int h) {
+	std::vector<uint8_t> raw;
+	raw.reserve(size_t(h) * (1 + 3 * size_t(w)));
+	for (int y = 0; y < h; y++) {
+		raw.push_back(0); // filter: none
+		for (int x = 0; x < w; x++) {
+			uint32_t const p = px[size_t(y) * w + x];
+			raw.push_back(uint8_t(p >> 16));
+			raw.push_back(uint8_t(p >> 8));
+			raw.push_back(uint8_t(p));
+		}
+	}
+	std::vector<uint8_t> z = {0x78, 0x01};
+	for (size_t at = 0; at < raw.size(); at += 65535) {
+		size_t const n = std::min<size_t>(65535, raw.size() - at);
+		z.push_back(at + n == raw.size() ? 1 : 0);
+		z.push_back(uint8_t(n));
+		z.push_back(uint8_t(n >> 8));
+		z.push_back(uint8_t(~n));
+		z.push_back(uint8_t(~n >> 8));
+		z.insert(z.end(), raw.begin() + long(at), raw.begin() + long(at + n));
+	}
+	uint32_t a = 1, b = 0; // Adler-32
+	for (uint8_t const v : raw) {
+		a = (a + v) % 65521;
+		b = (b + a) % 65521;
+	}
+	put32(z, b << 16 | a);
+	std::FILE* file = std::fopen(path.c_str(), "wb");
+	if (file == nullptr) {
+		std::perror(path.c_str());
+		return false;
+	}
+	std::fwrite("\x89PNG\r\n\x1a\n", 1, 8, file);
+	std::vector<uint8_t> header;
+	put32(header, uint32_t(w));
+	put32(header, uint32_t(h));
+	header.insert(header.end(), {8, 2, 0, 0, 0});
+	chunk(file, "IHDR", header);
+	chunk(file, "IDAT", z);
+	chunk(file, "IEND", {});
+	return std::fclose(file) == 0;
 }
 } // namespace
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::fprintf(stderr, "usage: %s <out.ppm> [tracks] [state] [width height]\n", argv[0]);
+		std::fprintf(stderr, "usage: %s <folder> [state...]\n", argv[0]);
 		return 2;
 	}
-	int const tracks = argc > 2 ? std::atoi(argv[2]) : 8;
-	std::string const what = argc > 3 ? argv[3] : "playing";
-	int const width = argc > 5 ? std::atoi(argv[4]) : 1920;
-	int const height = argc > 5 ? std::atoi(argv[5]) : 1080;
-	if (width < 1 || height < 1) {
-		return 2;
+	std::vector<std::string> states(argv + 2, argv + argc);
+	if (states.empty()) {
+		states = page::cases::names();
 	}
-
-	hdmi::DashboardReadings r;
-	bool const engine = what != "off" && what != "starting";
-	r.engine = {.engineRunning = engine,
-	            .audioLoad = 5.2,
-	            .boardCpu = 29.7,
-	            .underruns = 0,
-	            .outputPeak = 1 << 29,
-	            .fps = 0};
-	r.published = 1;
-	auto& status = r.data.status;
-	status.song = status.playing = true;
-	char const* const song = what == "long" ? "Slow Train To Nowhere (Take 12)" : "Night Bus";
-	std::snprintf(status.songName, sizeof status.songName, "%s", song);
-	status.bpm = 100;
-	status.bar = 12;
-	status.beat = 3;
-	status.trackCount = tracks;
-	for (int i = 0; i < std::min(tracks, engine_status::kMaxTracks); i++) {
-		name(status.tracks[i], what == "long" ? kLong[i % std::size(kLong)] : kUsual[i % std::size(kUsual)]);
-		double const db = -4 - 5 * (i * 7 % 8);
-		bool const audible = status.tracks[i].kind != Kind::midi && status.tracks[i].kind != Kind::cv;
-		r.data.peaks[i] = !audible ? 0 : int32_t(hdmi::kMixFullScale * std::pow(10, db / 20));
+	std::vector<std::string> const known = page::cases::names();
+	for (std::string const& state : states) {
+		if (std::find(known.begin(), known.end(), state) == known.end()) {
+			std::fprintf(stderr, "no state %s\n", state.c_str());
+			return 2;
+		}
+		page::cases::Case const c = page::cases::throughModel(state);
+		std::vector<uint32_t> picture(size_t(page::kWidth) * page::kHeight);
+		page::Painter painter;
+		painter.draw(c.view, c.push, picture);
+		if (!writePng(std::string(argv[1]) + "/" + state + ".png", picture, page::kWidth, page::kHeight)) {
+			return 1;
+		}
 	}
-	status.current = status.tracks[0];
-	if (what == "stopped") {
-		status.playing = false;
-		std::fill(std::begin(r.data.peaks), std::end(r.data.peaks), 0);
-		r.engine.outputPeak = 0;
-	}
-	if (what == "silent" && tracks >= 2) {
-		name(status.tracks[0], {"Vox", Kind::audio});
-		name(status.tracks[1], {"MIDI 3", Kind::midi});
-		r.data.peaks[0] = r.data.peaks[1] = 0;
-	}
-	if (what == "underrun-old") {
-		r.engine.underruns = 12;
-	}
-	bool const underrun = what == "underrun" || what == "faults";
-	if (what == "clip" || what == "faults") {
-		r.engine.outputPeak = INT32_MAX;
-		r.data.peaks[0] = hdmi::kMixFullScale / 2 * 3;
-	}
-	status.externalClock = status.recording = what == "faults";
-
-	std::vector<uint32_t> picture(size_t(width) * height);
-	hdmi::Page const page = hdmi::pageFor(width, height);
-	std::vector<uint32_t> scaled;
-	hdmi::drawBorder(page.mirror, picture, width);
-	if (engine) {
-		hdmi::drawFrame(sampleMirror(), page.mirror, scaled, picture, width);
-	}
-	if (page.dashboard.height > 0) {
-		hdmi::Dashboard dashboard(page.dashboard);
-		dashboard.draw(r, 0, picture, width);
-		r.engine.underruns += underrun ? 12 : 0;
-		dashboard.draw(r, what == "off" ? hdmi::kStartingSeconds : 1, picture, width);
-	}
-
-	std::FILE* file = std::fopen(argv[1], "wb");
-	if (file == nullptr) {
-		std::perror(argv[1]);
-		return 1;
-	}
-	std::fprintf(file, "P6\n%d %d\n255\n", width, height);
-	for (uint32_t const p : picture) {
-		uint8_t const rgb[3] = {uint8_t(p >> 16), uint8_t(p >> 8), uint8_t(p)};
-		std::fwrite(rgb, 1, 3, file);
-	}
-	std::fclose(file);
 	return 0;
 }

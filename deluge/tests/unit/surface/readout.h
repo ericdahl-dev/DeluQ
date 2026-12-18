@@ -1,5 +1,5 @@
 // How the engine's levels read on a screen, in dB and seconds, with no pixels (Dex hkilmnqg): the rules the Push's Mix
-// page (push_mix_page.h) and the HDMI dashboard (hdmi_dashboard.h) share, so the two say the same thing. A meter that
+// page (push_mix_page.h) and the HDMI screen (hdmi_mix_page.h) share, so the two say the same thing. A meter that
 // rises at once and falls slowly, with a peak held and an over remembered; the audio load's warnings; how long an
 // underrun and a clipped output are news; a name cut to fit. Each view turns these into its own pixels. Pure.
 #pragma once

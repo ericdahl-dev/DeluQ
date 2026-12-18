@@ -14,11 +14,13 @@
 #include "display_out.h"
 #include "engine_status.h"
 #include "hdmi_mirror.h"
+#include "popup_text.h"
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace surface::hdmi {
@@ -27,20 +29,23 @@ namespace surface::hdmi {
 struct DashboardData {
 	engine_status::Status status;
 	/// Each of status.tracks' loudest sample since the last publish, as a magnitude of what it adds to the song's mix
-	/// (output_meters.h; kMixFullScale in hdmi_dashboard.h is 0 dB).
+	/// (output_meters.h; readout::kMixFullScale is 0 dB).
 	int32_t peaks[engine_status::kMaxTracks];
 	/// Whether status has been read from the engine: until its task first publishes, status is all zeros, which isn't
 	/// "no song" (the Push's Mix page says STARTING meanwhile).
 	bool statusRead;
+	/// The firmware's popup now (popup_text.h), for the HDMI screen's banner (version 4).
+	popup_text::State popup;
 };
 
-/// The shared memory's layout, version 3 (3: the Mix page's fields in engine_status::Status). Both sides are the same
+/// The shared memory's layout, version 4 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// DashboardData). Both sides are the same
 /// armhf build, so the layout is the same on both. Raise kVersion with any change to it: the version is in the magic
 /// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
 /// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 3;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM3"
+	static constexpr uint32_t kVersion = 4;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM4"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
@@ -57,6 +62,12 @@ struct SharedMirror {
 	std::atomic<uint32_t> kioskFpsHundredths;    ///< The kiosk's redraw rate lately, in hundredths of a frame a second
 };
 static_assert(std::atomic<uint32_t>::is_always_lock_free);
+// The layout across processes: the engine copies DashboardData in and the kiosk out under the sequence lock, so it must
+// be plain bytes; the popup's size is fixed so a change to it is a version change. No total sizes: they differ between
+// the PC's tests and the board.
+static_assert(std::is_trivially_copyable_v<DashboardData>);
+static_assert(std::is_standard_layout_v<SharedMirror>);
+static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
 
 /// What came from the engine over some time.
 struct EngineReadings {
