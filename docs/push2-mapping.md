@@ -93,7 +93,8 @@ A press held across a page change is released on the pad it was pressed on, not 
 (fixed in 7t1js4ih). Within the Deluge's screen the arrows only choose which 8 of its 16 columns are on the Push;
 past its edge they scroll it a screen through the scroll command (`scroll_command.h`, 00a6diln), one continuous
 motion: 1-8, 9-16, 17-24 (docs/push2-ux-spec.md 7.1). That is the view's own X encoder detent, in the clip views, the
-automation editor, Session's rows layout and the Arranger; elsewhere the window stops at the screen's edge. Held, an
+automation editor on a clip, Session's rows layout and the Arranger; elsewhere (the Arranger's automation, Session's
+grid, menus) the window stops at the screen's edge. Held, an
 arrow moves on by itself, 0.4 s after the press and then every 0.15 s. The x encoder still moves through time, exactly
 as on a Deluge.
 
@@ -105,8 +106,17 @@ as on a Deluge.
 | One bar later | Page Right, CC 63 | `kPageRightCC`. |
 
 A press is the scroll command's bar (`scroll_command.h`, `scroll_command_engine.cpp`, 00a6diln): one bar at any zoom,
-or one column where a column is longer than a bar, in the clip views, the automation editor, Session's rows layout and
-the Arranger. It stops where the X encoder's scrolling does. The release does nothing, and the window stays where it is.
+or one column where a column is longer than a bar, in the clip views, a clip's automation editor, Session's rows layout
+and the Arranger. A bar is the clip's time signature's (3/4: 288 ticks); where the grid lays a time signature out a bar
+a page (`BarPageLayout`), a press goes to the next bar's page, or the next page where a page holds several bars, as the
+X encoder does. From a position between bar lines (after an arrow's screen, zoomed in) a press goes to the next bar
+line. It stops where the X encoder's scrolling does. The release does nothing, and the window stays where it is.
+
+What is pressed after a Page or an arrow's screen waits on the Push side until the firmware has taken the scroll
+(within one of its polls, or after the last scroll's animation), so a pad pressed just after Page is the pad's own
+press, not a held pad turning Page into a velocity edit. A scroll the firmware doesn't take within 0.5 s (a song
+loading) is given up, and what waits behind it goes on. A screen the firmware doesn't scroll (the clip's end, Shift on)
+puts the window back where the arrow found it.
 
 - With something held, it is one X encoder detent, as a turn of it is (Eric, 2026-12-17): a step held changes its
   velocity (the first press shows it, the next changes it), an audition pad held its row's length, the X encoder's

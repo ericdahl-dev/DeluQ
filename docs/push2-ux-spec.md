@@ -883,13 +883,16 @@ The engine keeps its 16-column views. The Push shows 8 columns of them. Left and
   engine one screen forward (16 columns) and shows its left half; moving left from the left half does the reverse.
   The player sees steps 1-8, 9-16, 17-24, and so on, with no halves to think about. Held, an arrow moves on by
   itself (after 0.4 s, then every 0.15 s). The engine scroll is the scroll command's screen (the view's own X
-  encoder detent), in the clip views, the automation editor, Session's rows layout and the Arranger; elsewhere
-  (Session's grid, menus) the window stops at the Deluge screen's edge. host, S.
+  encoder detent), in the clip views, a clip's automation editor, Session's rows layout and the Arranger; elsewhere
+  (the Arranger's automation, Session's grid, menus) the window stops at the Deluge screen's edge. A screen the
+  firmware doesn't scroll puts the window back. host, S.
 - **Shift + Left / Right** move by one column in Session (the track window) and by one step in the step views. host,
   M (needs the scroll command, stage 2).
 - **Page Left / Right** (CC 62, 63) move by one bar at any zoom (a column, where a column is longer than a bar),
-  through the scroll command (`scroll_command.h`), in the clip views, the automation editor, Session's rows layout
-  and the Arranger. It stops where the X encoder's scrolling does. With a pad, an audition pad or an encoder's push
+  through the scroll command (`scroll_command.h`), in the clip views, a clip's automation editor, Session's rows
+  layout and the Arranger. A bar is the clip's time signature's; where the grid lays bars out a page each
+  (`BarPageLayout`), a press goes to the next bar's page, as the X encoder does. It stops where the X encoder's
+  scrolling does. What is pressed after it waits until the firmware has taken it (given up after 0.5 s). With a pad, an audition pad or an encoder's push
   held, a press is one X encoder detent, as a turn of it is (in a clip view with a step held: that note's velocity).
   Where time doesn't scroll (Session's grid, menus) a press is also one X encoder detent, as in stage 1. With the
   firmware's Shift on (held or sticky) a press does nothing: Shift + X turn would change the clip's length.

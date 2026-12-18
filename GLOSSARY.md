@@ -295,9 +295,10 @@ _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a comma
 **Scroll command**
 The first command of the command path (Dex 00a6diln, `unit/firmware/scroll_command.h`): the view that is up scrolled
 a bar at any zoom (Page Left/Right) or a screen (Left/Right past the edge of the Push's window), which no Deluge
-control does. The surface asks for it through the front panel, in order with the presses before it; a task on the
-firmware's scheduler takes it (`scroll_command_engine.h`), and publishes which ways the view can scroll, for the
-buttons' LEDs. The firmware's own Shift, held or sticky, drops it.
+control does. The surface asks for it through the front panel, in order with the presses before it, and sends nothing
+after it until it is taken (or given up, after 0.5 s); a task on the firmware's scheduler takes it
+(`scroll_command_engine.h`), and publishes which ways the view can scroll, for the buttons' LEDs, and the screens it
+didn't scroll, for the window to move back. The firmware's own Shift, held or sticky, drops it.
 _Avoid_: page turn, X turn (stage 1's way: an X encoder detent, a screen).
 
 **Mirror**
