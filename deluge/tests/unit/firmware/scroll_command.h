@@ -12,13 +12,86 @@ namespace scroll_command {
 
 using front_panel::Scroll;
 
-/// Scrolls asked for and not yet taken, by unit (Scroll), later less earlier: opposite ones cancel.
-inline std::atomic<int> waiting[2]{0, 0};
+/// Whether the firmware's task takes scrolls (scroll_command_engine.h, install()): with none, ask() takes nothing.
+inline std::atomic<bool> installed{false};
 
-/// Asks for one scroll of this unit, later (direction 1) or earlier (-1). From any thread, without blocking. Bytes
-/// already queued for the firmware on the PIC link (a Shift press, say) are read before it is taken.
-inline void ask(Scroll unit, int direction) {
-	waiting[int(unit)].fetch_add(direction, std::memory_order_release);
+/// The one scroll asked for and not yet taken: 0 for none, else 1 + unit * 2 + (direction > 0), with kTaking added
+/// once the firmware has claimed it. One at a time: the front panel sends nothing after a scroll until it is taken
+/// (front_panel.h), so no scroll waits behind another, and nothing asked for after it is read before it.
+inline std::atomic<uint8_t> asked{0};
+inline constexpr uint8_t kTaking = 0x80;
+
+/// Screens asked for that weren't scrolled (the view's end, a view that doesn't scroll, Shift on, given up waiting),
+/// ever, earlier and later: the surface moved its window for each, and moves it back.
+inline std::atomic<uint32_t> screensRefused[2]{0, 0}; ///< [0] earlier, [1] later
+
+/// Asks for one scroll of this unit, later (direction 1) or earlier (-1). From the front panel's thread, after the
+/// PIC bytes asked for before it are queued: the firmware, which reads asked before the PIC link, then sees them. False,
+/// asking nothing, if nothing takes scrolls or one still waits.
+inline bool ask(Scroll unit, int direction) {
+	if (!installed.load(std::memory_order_acquire)) {
+		return false;
+	}
+	uint8_t expected = 0;
+	return asked.compare_exchange_strong(expected, uint8_t(1 + int(unit) * 2 + (direction > 0 ? 1 : 0)),
+	                                     std::memory_order_acq_rel);
+}
+
+/// From any thread: whether a scroll asked for waits to be taken.
+inline bool pending() {
+	return asked.load(std::memory_order_acquire) != 0;
+}
+
+/// A scroll asked for, as its unit and direction.
+struct Asked {
+	Scroll unit;
+	int direction;
+};
+inline Asked decode(uint8_t what) {
+	what &= uint8_t(~kTaking);
+	return {Scroll((what - 1) / 2), (what - 1) % 2 != 0 ? 1 : -1};
+}
+
+/// Counts a screen not scrolled, for the surface to move its window back.
+inline void refused(uint8_t what) {
+	Asked const a = decode(what);
+	if (a.unit == Scroll::screen) {
+		screensRefused[a.direction > 0 ? 1 : 0].fetch_add(1, std::memory_order_release);
+	}
+}
+
+/// The firmware's thread: the scroll asked for and not yet claimed, or 0. Read before the PIC link: the bytes asked
+/// for before it are then there to read.
+inline uint8_t waitingAsk() {
+	uint8_t const what = asked.load(std::memory_order_acquire);
+	return (what & kTaking) != 0 ? 0 : what;
+}
+
+/// The firmware's thread: claims the scroll waitingAsk() gave, so the surface no longer gives up on it (cancel()).
+/// False if the surface gave up on it first.
+inline bool claim(uint8_t what) {
+	return asked.compare_exchange_strong(what, uint8_t(what | kTaking), std::memory_order_acq_rel);
+}
+
+/// The firmware's thread: the scroll claimed is done, scrolled or not. Publish possible() first: settled() then
+/// means it is up to date.
+inline void finish(bool scrolled) {
+	uint8_t const what = asked.load(std::memory_order_acquire);
+	if (!scrolled) {
+		refused(what);
+	}
+	asked.store(0, std::memory_order_release);
+}
+
+/// The surface's thread: gives up on a scroll the firmware hasn't claimed (it can't take scrolls now: a song loading,
+/// no view up), so what waits behind it on the front panel goes on. Counted as refused. False if claimed, or none.
+inline bool cancel() {
+	uint8_t what = waitingAsk();
+	if (what == 0 || !asked.compare_exchange_strong(what, 0, std::memory_order_acq_rel)) {
+		return false;
+	}
+	refused(what);
+	return true;
 }
 
 /// Which ways the view that is up can scroll now, by a bar and by a screen. All false where it can't scroll at all
@@ -38,12 +111,6 @@ inline std::atomic<uint8_t> possibleBits{0};
 inline void publish(Possible p) {
 	possibleBits.store(uint8_t(p.earlierBar | p.laterBar << 1 | p.earlierScreen << 2 | p.laterScreen << 3),
 	                   std::memory_order_release);
-}
-
-/// From any thread: whether every scroll asked for has been taken (or dropped), and what possible() says is as it
-/// stands after them. The firmware publishes before it marks a scroll taken.
-inline bool settled() {
-	return waiting[0].load(std::memory_order_acquire) == 0 && waiting[1].load(std::memory_order_acquire) == 0;
 }
 
 /// From any thread: which ways the view could scroll when the firmware last said.

@@ -30,6 +30,8 @@ add_executable(ThreadTests
   # The serial ports module, and its tests on two threads (shared with HeadlessTests).
   ${unit}/firmware/serial_ports.cpp
   ${unit}/headless/pic_link_threads_tests.cpp
+  # The scroll command's ordering against the PIC link, on two threads (shared with HeadlessTests).
+  ${unit}/headless/scroll_command_threads_tests.cpp
   # The snapshot's popup text, and its tests (shared with HeadlessTests).
   ${unit}/firmware/popup_text.cpp ${unit}/headless/popup_text_tests.cpp
   # The surface adapter: the link, the runner on its thread and the Push screen on its own.

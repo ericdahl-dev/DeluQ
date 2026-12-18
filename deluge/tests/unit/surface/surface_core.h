@@ -6,6 +6,7 @@
 
 #include "front_panel.h"
 #include "scroll_command.h"
+#include "surface_mapping.h"
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -87,9 +88,14 @@ public:
 	/// Which ways the firmware says the view can scroll (scroll_command.h): the Page buttons' LEDs, dim where a bar
 	/// that way is there, and the arrows', dim where there is more grid that way, the next screen included. Sends what
 	/// changed. Where the arrows move the window past the Deluge's screen comes from this too. Call it only with what the
-	/// firmware said after the scrolls asked for (scroll_command::settled()): after asking for a screen, the core takes
-	/// none to be there past it until told.
+	/// firmware said after the scrolls asked for (no scroll waiting: PicFrontPanel::scrollWaiting()): after asking for a
+	/// screen, the core takes none to be there past it until told.
 	Output scrollable(scroll_command::Possible possible);
+
+	/// Screens asked for that the firmware didn't scroll (scroll_command::screensRefused), earlier and later, since the
+	/// last call: the window had moved on to the next screen's half at once, and moves back, as if the arrow had
+	/// stopped at the edge.
+	Output screensRefused(uint32_t earlier, uint32_t later, front_panel::FrontPanel& panel);
 
 	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by
 	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released.
@@ -116,6 +122,8 @@ private:
 	void scrollLeds(Output& out, bool changed);
 	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
 	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
+	/// The pads in the window, as the mirror has them.
+	void paintWindow(Output& out, front_panel::FrontPanel& panel) const;
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
@@ -125,7 +133,7 @@ private:
 	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
 	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
 	/// firmware has said anything: the window at the left, only Right dim.
-	uint8_t scrollLedsSent_[4]{0, 16, 0, 0};
+	uint8_t scrollLedsSent_[4]{mapping::kLedOff, mapping::kLedDim, mapping::kLedOff, mapping::kLedOff};
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released

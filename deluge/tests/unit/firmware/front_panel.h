@@ -103,12 +103,16 @@ public:
 	/// The latest OLED frame the firmware queued since the last take, if any.
 	virtual bool takeFrame(OledFrame& frame) = 0;
 	virtual void turn(Encoder encoder, int detents) = 0;
-	virtual void scroll(Scroll unit, int direction) = 0;
+	/// Asks the firmware for a scroll. True if it was asked for and the firmware hasn't taken it yet: until
+	/// scrollPending() is false, nothing after it is sent. False if the firmware won't take it (nothing takes scrolls).
+	virtual bool scroll(Scroll unit, int direction) = 0;
+	virtual bool scrollPending() const = 0;
 };
 
 /// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
 /// one queue, in order, until pump(): a turn or a scroll never overtakes a press asked for before it, and waits while
-/// the firmware's PIC buffer is full. Used from one thread.
+/// the firmware's PIC buffer is full. What follows a scroll waits until the firmware has taken it, so the firmware
+/// reads nothing asked for after a scroll before it. Used from one thread.
 class PicFrontPanel : public FrontPanel {
 public:
 	explicit PicFrontPanel(PicPort& port);
@@ -123,6 +127,9 @@ public:
 
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
 	Changes pump();
+
+	/// Whether a scroll waits: in the queue, or asked for and not yet taken by the firmware.
+	bool scrollWaiting() const;
 
 	/// Bytes the firmware sent that were written over before pump() drained them, since the panel was made.
 	uint64_t picBytesLost() const { return picBytesLost_; }

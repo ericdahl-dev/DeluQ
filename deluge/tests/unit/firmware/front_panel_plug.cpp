@@ -17,8 +17,12 @@ void PlugPort::turn(Encoder encoder, int detents) {
 	host_encoder_pins::turn(encoder, detents);
 }
 
-void PlugPort::scroll(Scroll unit, int direction) {
-	scroll_command::ask(unit, direction);
+bool PlugPort::scroll(Scroll unit, int direction) {
+	return scroll_command::ask(unit, direction);
+}
+
+bool PlugPort::scrollPending() const {
+	return scroll_command::pending();
 }
 
 } // namespace front_panel

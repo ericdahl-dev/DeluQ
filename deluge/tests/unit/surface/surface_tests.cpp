@@ -304,16 +304,50 @@ TEST(SurfaceWindow, AHeldArrowMovesOnUntilReleased) {
 	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1)}));
 }
 
-// The Push 2 gone with an arrow held: releaseAll() stops its repeat.
+// The Push 2 gone with an arrow held: releaseAll() stops its repeat. Only time goes by after it.
 TEST(SurfaceWindow, AHeldArrowStopsWhenThePushGoes) {
 	Core core;
 	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
 	core.fromPush({0xB0, 45, 127}, panel);
 	core.tick(10.0, panel);
 	core.releaseAll(panel);
-	core.fromPush({0xB0, 44, 127}, panel); // Back to the left half: a repeat of Right would move it again
-	core.fromPush({0xB0, 44, 0}, panel);
 	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// stop() at a clean exit: a held arrow's repeat ends with it.
+TEST(SurfaceWindow, AHeldArrowStopsAtStop) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.tick(10.0, panel);
+	core.stop();
+	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// A screen the firmware took without scrolling (screensRefused()): the window had moved on to the next screen's half
+// at once, and moves back, its pads and LEDs with it, as if the arrow had stopped at the edge.
+TEST(SurfaceWindow, ARefusedScreenMovesTheWindowBack) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	auto const out = core.screensRefused(0, 1, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK_FALSE(out.toPush.empty()); // The window's pads
+	core.fromPush({0xB0, 44, 127}, panel); // To the left half, within the screen
+	core.fromPush({0xB0, 44, 127}, panel); // A screen earlier
+	CHECK_EQUAL(8, core.windowLeft());
+	core.screensRefused(1, 0, panel);
 	CHECK_EQUAL(0, core.windowLeft());
 }
 
@@ -979,10 +1013,6 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 	CHECK_EQUAL(8, core.windowLeft());
 }
 
-int main(int argc, char** argv) {
-	return CommandLineTestRunner::RunAllTests(argc, argv);
-}
-
 TEST_GROUP(SurfacePageLeds){};
 
 // docs/push2-ux-spec.md 9.2: "Page Left/Right: dim when scrolling is possible", by a bar, as the firmware says
@@ -1006,4 +1036,8 @@ TEST(SurfacePageLeds, StartShowsThePageLedsAsTheyStand) {
 	Shown const shown(core.start(kDark).toPush);
 	CHECK_EQUAL(16, shown.ccs[62]);
 	CHECK_EQUAL(16, shown.ccs[63]);
+}
+
+int main(int argc, char** argv) {
+	return CommandLineTestRunner::RunAllTests(argc, argv);
 }

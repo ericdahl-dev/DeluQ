@@ -33,13 +33,35 @@ void Link::fromPush(MidiMessage message) {
 }
 
 bool Link::pump() {
+	double const now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 	auto const changes = panel_.pump();
 	route(core_.fromPanel(changes, panel_.mirror()));
-	if (scroll_command::settled()) { // Else what the firmware says is from before a scroll asked for
+	// Read before the screens refused: the firmware counts a refusal before it marks the scroll taken
+	bool const scrollWaiting = panel_.scrollWaiting();
+	scrollsTaken(now);
+	// Else what the firmware says is from before a scroll asked for, or one still queued behind a full PIC buffer
+	if (!scrollWaiting) {
 		route(core_.scrollable(scroll_command::possible()));
 	}
-	route(core_.tick(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), panel_));
+	route(core_.tick(now, panel_));
 	return changes.oled;
+}
+
+void Link::scrollsTaken(double now) {
+	if (!scroll_command::pending()) {
+		scrollAskedAt_ = -1;
+	}
+	else if (scrollAskedAt_ < 0) {
+		scrollAskedAt_ = now;
+	}
+	else if (now - scrollAskedAt_ > kScrollGiveUpAfter && scroll_command::cancel()) {
+		scrollAskedAt_ = -1;
+	}
+	uint32_t const earlier = scroll_command::screensRefused[0].load(std::memory_order_acquire);
+	uint32_t const later = scroll_command::screensRefused[1].load(std::memory_order_acquire);
+	route(core_.screensRefused(earlier - refusedSeen_[0], later - refusedSeen_[1], panel_));
+	refusedSeen_[0] = earlier;
+	refusedSeen_[1] = later;
 }
 
 uint64_t Link::picBytesLost() const {

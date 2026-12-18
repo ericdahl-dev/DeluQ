@@ -109,6 +109,7 @@ Output Core::scrollable(scroll_command::Possible possible) {
 
 Output Core::stop() {
 	Output out;
+	heldArrow_ = 0;
 	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
@@ -319,11 +320,27 @@ void Core::moveWindow(bool right, Output& out, front_panel::FrontPanel& panel) {
 	}
 	windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
 	scrollLeds(out, true);
+	paintWindow(out, panel);
+}
+
+void Core::paintWindow(Output& out, front_panel::FrontPanel& panel) const {
 	for (int y = 0; y < kDelugeRows; y++) {
 		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
 			out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
 		}
 	}
+}
+
+Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::FrontPanel& panel) {
+	Output out;
+	if (earlier == 0 && later == 0) {
+		return out;
+	}
+	// One screen waits at a time (scroll_command.h), so the last refused is the one the window moved for
+	windowLeft_ = later != 0 ? mapping::kPadColumns : 0;
+	scrollLeds(out, true);
+	paintWindow(out, panel);
+	return out;
 }
 
 Output Core::tick(double now, front_panel::FrontPanel& panel) {

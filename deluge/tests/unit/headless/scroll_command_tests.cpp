@@ -9,22 +9,33 @@
 #include "host_main.h"
 #include "gui/ui/ui.h"
 #include "gui/views/arranger_view.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "hid/buttons.h"
+#include "memory/general_memory_allocator.h"
+#include "model/clip/audio_clip.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
+#include "model/model_stack.h"
 #include "model/output.h"
+#include "model/song/song.h"
+#include "processing/audio_output.h"
+#include "model/time_signature.h"
+#include "modulation/params/param.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "scroll_command.h"
 #include "scroll_command_engine.h"
 #include "surface_link.h"
+#include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <thread>
 
 namespace {
 constexpr uint8_t kPageLeft = 62;
@@ -421,4 +432,173 @@ TEST(ScrollCommand, QuickArrowsStopAtTheLastScreen) {
 	runFirmware();
 	CHECK_EQUAL(768, clipScroll());
 	CHECK_EQUAL(8, link->windowLeft());
+}
+
+// What follows a Page press waits until the firmware has taken it (front_panel.h): a pad pressed at once after Page is
+// read after the scroll, so Page scrolls a bar and is no velocity edit of a pad held.
+TEST(ScrollCommand, APadPressedJustAfterAPageComesAfterIt) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0xB0, kPageRight, 127});
+	link->fromPush({0xB0, kPageRight, 0});
+	link->fromPush({0x90, 36, 100});
+	runFirmware();
+	link->fromPush({0x90, 36, 0});
+	runFirmware();
+	CHECK_EQUAL(kBar, clipScroll());
+}
+
+// A pad held, Page twice, and the pad released at once after: the Pages are read while the pad is down, so they edit
+// its velocity (WithAPadHeldAPageEditsItsVelocity), and the release comes after them.
+TEST(ScrollCommand, APadReleasedJustAfterAPageComesAfterIt) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0x90, 36, 100});
+	runFirmware();
+	int const before = firstStepVelocity();
+	for (int i = 0; i < 2; i++) {
+		link->fromPush({0xB0, kPageRight, 127});
+		link->fromPush({0xB0, kPageRight, 0});
+	}
+	link->fromPush({0x90, 36, 0});
+	runFirmware();
+	CHECK_EQUAL(before + 1, firstStepVelocity());
+	CHECK_EQUAL(0, clipScroll());
+}
+
+// A clip in 3/4 (Clip::timeSignatureOverride): a bar is 288 ticks, and the grid lays the clip out a bar a page
+// (BarPageLayout, bar_page_layout.h): at 24 ticks a column a bar is 12 columns, its page's last 4 grey. Page moves a
+// 3/4 bar, onto each bar's page; on the last of 4 bars there is none later.
+TEST(ScrollCommand, InThreeFourAPageIsAThreeFourBar) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	constexpr int32_t kThreeFour = 288;
+	openClipView(3, 24); // 1152 ticks: four 3/4 bars
+	getCurrentClip()->timeSignatureOverride = TimeSignature{.beats = 3, .unit = 4};
+	runFirmware();
+	press(kPageRight);
+	CHECK_EQUAL(kThreeFour, clipScroll());
+	press(kPageRight);
+	press(kPageRight);
+	CHECK_EQUAL(3 * kThreeFour, clipScroll());
+	CHECK((scroll_command::possible() == Possible{true, false, true, false}));
+	press(kPageRight);
+	CHECK_EQUAL(3 * kThreeFour, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(2 * kThreeFour, clipScroll());
+	getCurrentClip()->timeSignatureOverride.reset();
+}
+
+// Zoomed out in 3/4, 48 ticks a column, two bars fit on a page and a page starts every other bar: Page moves to the
+// next page, two bars, as the X encoder does, not into the middle of one.
+TEST(ScrollCommand, InThreeFourZoomedOutAPageIsTheNextPage) {
+	if (!ready) {
+		return;
+	}
+	constexpr int32_t kThreeFour = 288;
+	openClipView(6, 48); // 2304 ticks: eight 3/4 bars
+	getCurrentClip()->timeSignatureOverride = TimeSignature{.beats = 3, .unit = 4};
+	runFirmware();
+	press(kPageRight);
+	CHECK_EQUAL(2 * kThreeFour, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(0, clipScroll());
+	getCurrentClip()->timeSignatureOverride.reset();
+}
+
+// A screen the firmware takes without scrolling (here the clip view moved to its last screen behind the surface's
+// back): the surface had moved its window to the next screen's left half, and moves it back.
+TEST(ScrollCommand, AScreenRefusedMovesTheWindowBack) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 48);
+	runFirmware();
+	press(45);
+	CHECK_EQUAL(8, link->windowLeft());
+	currentSong->xScroll[NAVIGATION_CLIP] = 768;
+	press(45);
+	CHECK_EQUAL(768, clipScroll());
+	CHECK_EQUAL(8, link->windowLeft());
+}
+
+// The automation editor on the synth clip's volume: Page moves a bar, as in the clip view.
+TEST(ScrollCommand, InTheAutomationEditorAPageIsOneBar) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	Clip* clip = getCurrentClip();
+	clip->lastSelectedParamKind = deluge::modulation::params::Kind::PATCHED;
+	clip->lastSelectedParamID = deluge::modulation::params::LOCAL_VOLUME;
+	getCurrentInstrumentClip()->lastSelectedOutputType = clip->output->type; // Else opening it resets the param
+	automationView.onArrangerView = false;
+	changeRootUI(&automationView);
+	CHECK(automationView.inAutomationEditor());
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(45);
+	press(45);
+	CHECK_EQUAL(2 * kBar, clipScroll());
+	clip->lastSelectedParamID = deluge::modulation::params::kNoParamID;
+}
+
+// A scroll the firmware doesn't take (here its task doesn't run: a song loading would do the same) is given up after
+// Link::kScrollGiveUpAfter, so a pad pressed after it isn't held back for good: it reaches the firmware, the view
+// unscrolled.
+TEST(ScrollCommand, AScrollNotTakenIsGivenUpAndWhatFollowsGoesOn) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	runFirmware();
+	link->fromPush({0xB0, kPageRight, 127});
+	link->fromPush({0xB0, kPageRight, 0});
+	link->fromPush({0x90, 36, 100});
+	link->pump();
+	CHECK(scroll_command::pending());
+	std::this_thread::sleep_for(std::chrono::duration<double>(surface::Link::kScrollGiveUpAfter + 0.1));
+	link->pump();
+	CHECK_FALSE(scroll_command::pending());
+	runFirmware();
+	CHECK(isUIModeActive(UI_MODE_NOTES_PRESSED));
+	CHECK_EQUAL(0, clipScroll());
+	link->fromPush({0x90, 36, 0});
+	runFirmware();
+}
+
+// An audio clip, empty, as a new one is (SessionView::createNewAudioClip()), 4 bars long, in its own view at 24 ticks
+// a column: Page moves a bar and the arrows a screen, as in a synth's clip view.
+TEST(ScrollCommand, InAnAudioClipAPageIsOneBarAndTheArrowsAScreen) {
+	if (!ready) {
+		return;
+	}
+	openClipView(1, 24);
+	AudioOutput* audio = currentSong->createNewAudioOutput(nullptr);
+	CHECK(audio != nullptr);
+	void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(AudioClip));
+	CHECK(memory != nullptr);
+	auto* clip = new (memory) AudioClip(); // The song's, which frees it with the song
+	clip->loopLength = 4 * kBar;
+	char stackMemory[MODEL_STACK_MAX_SIZE];
+	ModelStack* stack = setupModelStackWithSong(stackMemory, currentSong);
+	CHECK(clip->setOutput(stack->addTimelineCounter(clip), audio) == Error::NONE);
+	CHECK(currentSong->sessionClips.insertClipAtIndex(clip, 0) == Error::NONE);
+	audio->setActiveClip(stack->addTimelineCounter(clip), PgmChangeSend::NEVER);
+	currentSong->setCurrentClip(clip);
+	changeRootUI(&audioClipView);
+	runFirmware();
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(45);
+	press(45);
+	CHECK_EQUAL(2 * kBar, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(kBar, clipScroll());
 }
