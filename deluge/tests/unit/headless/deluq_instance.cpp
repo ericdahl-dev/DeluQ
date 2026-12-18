@@ -7,6 +7,7 @@
 #include "host_stop.h"
 #include "model/song/song.h"
 #include "note_repeat_engine.h"
+#include "scroll_command_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -158,6 +159,7 @@ Instance::Instance(Config config)
 	}
 	if (config_.push2Midi) {
 		note_repeat::install(); // The Push 2's note repeat
+		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		noteRepeat_ = true;
 	}
 	ready_ = true;
@@ -263,6 +265,7 @@ Report const& Instance::stop() {
 	}
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
+		scroll_command::uninstall();
 	}
 	if (report_.playing) {
 		playbackHandler.endPlayback();

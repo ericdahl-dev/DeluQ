@@ -56,6 +56,10 @@ private:
 /// version request was answered before it reads the answer.
 size_t picRepliesWaiting();
 
+/// How many bytes wait for the firmware to read on the PIC link: the PIC chip's own answers, a byte it put back, and
+/// what the plug has queued (its thread only).
+size_t picBytesWaiting();
+
 /// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
 /// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of
 /// lost bytes is left as it is.

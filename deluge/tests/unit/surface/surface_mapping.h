@@ -30,11 +30,11 @@ constexpr uint8_t kMixCC = 112;
 /// Deluge as it always does. Session, Clip, Note, Automate, Device, Browse, Setup.
 constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
 
-/// The arrow buttons that move the window across the main grid's 16 columns.
-/// Their LEDs are the window indicator: the lit arrow shows which way there is more grid.
+/// The arrow buttons that move the window across the main grid's 16 columns, and past them a screen at a time.
+/// Their LEDs are the window indicator: a dim arrow shows which way there is more grid.
 constexpr uint8_t kWindowLeftCC = 44;  ///< Push 2 arrow left
 constexpr uint8_t kWindowRightCC = 45; ///< Push 2 arrow right
-/// The page buttons: a press is one detent of the X encoder, which in the clip views is one Deluge screen.
+/// The page buttons: a press is a bar later or earlier at any zoom (the scroll command, ../firmware/scroll_command.h).
 constexpr uint8_t kPageLeftCC = 62;  ///< Earlier
 constexpr uint8_t kPageRightCC = 63; ///< Later
 /// The sidebar. Scene buttons, CC 36 (scene 8, bottom) to 43 (scene 1, top): the audition column, y = CC - 36.
@@ -56,8 +56,6 @@ std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 /// A Deluge front-panel button (and its LED), by its place in the button matrix (definitions_cxx.hpp,
 /// e.g. playButtonCoord).
 using DelugeButton = front_panel::Button;
-/// SHIFT (shiftButtonCoord): while it is held the page buttons do nothing, as Shift + X turn changes the clip's length.
-constexpr DelugeButton kShiftButton{8, 0};
 /// The Deluge button a Push 2 button (by CC) stands for, if any.
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
 /// The Push 2 button (CC) that stands for a Deluge button, if any.
@@ -73,6 +71,9 @@ constexpr int kOledScale = 3;
 
 /// A white button LED's palette index: 127 white, 0 black (Push 2 doc, Default Color Palettes).
 constexpr uint8_t kLedOn = 127;
+/// A white button LED dim: the default white palette's 16, dark gray (Push 2 doc, Default Color Palettes). Entry 16 is
+/// one of those reprogrammed with Deluge colors, but only in r, g and b: its white value is kept.
+constexpr uint8_t kLedDim = 16;
 constexpr uint8_t kLedOff = 0;
 /// The value that lights a Push 2 button (by CC) for a lit Deluge LED: on an RGB button (Push 2 doc, MIDI Mapping
 /// figure) a stock RGB palette entry, on a white button kLedOn.
