@@ -288,7 +288,8 @@ The smooth Push encoders take about 8 steps for one Deluge detent, about 26 dete
 starts the count again.
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
-of the track, as one change that undo takes back (not yet tried on the Push).
+of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
+(Master button in clip view), under Actions, then Track Link.
 
 ### Page Left and Page Right
 

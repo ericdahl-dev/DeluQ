@@ -348,13 +348,14 @@ void turnMissingCable(TurnedBy by) {
 	view.modEncoderActionForParam(cable, 3);
 }
 
-CableTurn missingCableTurnedBy(TurnedBy by, bool trackLink) {
+// With Track Link on.
+CableTurn missingCableTurnedBy(TurnedBy by) {
 	openTheCardsSongInClipView();
 	Clip* clip = getCurrentInstrumentClip();
 	Clip* other = addClipOfTheSameSynth(clip);
 	int32_t const clipIndex = currentSong->sessionClips.getIndexForClip(clip);
 	int32_t const otherIndex = currentSong->sessionClips.getIndexForClip(other);
-	clip->output->trackLink = trackLink;
+	clip->output->trackLink = true;
 	actionLogger.deleteAllLogs();
 	auto read = [&] { return CableInBothClips{cableKnobPos(clip), cableKnobPos(other)}; };
 	expectCable(kNoCable, kNoCable, read(), "before");
@@ -393,11 +394,67 @@ TEST(ParamEditSeam, ASeamTurnWithTrackLinkCreatesAMissingCableInEveryClipAsAGold
 		return;
 	}
 	for (TurnedBy const by : {TurnedBy::GOLD_KNOB, TurnedBy::SEAM}) {
-		CableTurn const turn = missingCableTurnedBy(by, true);
+		CableTurn const turn = missingCableTurnedBy(by);
 		bool const seam = by == TurnedBy::SEAM;
 		expectCable(-61, -61, turn.after, seam ? "seam: after" : "gold knob: after");
 		expectCable(kNoCable, kNoCable, turn.undone, seam ? "seam: undone" : "gold knob: undone");
 		expectCable(-61, -61, turn.redone, seam ? "seam: redone" : "gold knob: redone");
 		expectCable(-61, -61, turn.loaded, seam ? "seam: loaded" : "gold knob: loaded");
 	}
+}
+
+namespace {
+// The missing cable's knob position in the take a turn while arrangement recording made of the synth clip, in the
+// session clip itself and in the other session clip of the synth, read before recording ends.
+struct CableInATake {
+	int32_t takesMade;
+	int32_t take;
+	int32_t clip;
+	int32_t other;
+};
+
+// With Track Link on, turns the missing cable by 3 while arrangement recording, and reads what it did.
+CableInATake missingCableTurnedWhileArrangementRecordingBy(TurnedBy by) {
+	openTheCardsSongInClipView();
+	Clip* clip = getCurrentInstrumentClip();
+	Clip* other = addClipOfTheSameSynth(clip);
+	clip->output->trackLink = true;
+	int32_t const takesBefore = currentSong->arrangementOnlyClips.getNumElements();
+
+	Recording recording(RecordingMode::ARRANGEMENT);
+	turnMissingCable(by);
+
+	CableInATake turned{currentSong->arrangementOnlyClips.getNumElements() - takesBefore, kNoCable, kNoCable, kNoCable};
+	for (int32_t i = 0; i < currentSong->arrangementOnlyClips.getNumElements(); i++) {
+		Clip* take = currentSong->arrangementOnlyClips.getClipAtIndex(i);
+		if (take->beingRecordedFromClip == clip) {
+			turned.take = cableKnobPos(take);
+		}
+	}
+	turned.clip = cableKnobPos(clip);
+	turned.other = cableKnobPos(other);
+	return turned;
+}
+} // namespace
+
+// While arrangement recording with Track Link on, a gold knob turned to a patch cable the clip lacks creates it in the
+// take of the clip alone: the take records automation, and an edit that records automation isn't linked
+// (ParamCollection::getLinkedOutput() is null, so Output::linkedEditCreatesRoute() is false). A seam turn does the
+// same: one take, the cable 3 up from none (-61) in it, and neither session clip of the synth given the cable. (A
+// characterization test: passes on the seam as fixed for pr6zmkyu, whose take lookup creates the cable.)
+TEST(ParamEditSeam, ASeamTurnWithTrackLinkWhileArrangementRecordingCreatesAMissingCableAsAGoldKnobTurnDoes) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	CableInATake const byGoldKnob = missingCableTurnedWhileArrangementRecordingBy(TurnedBy::GOLD_KNOB);
+	CHECK(byGoldKnob.takesMade >= 1);
+	LONGS_EQUAL_TEXT(-61, byGoldKnob.take, "gold knob: take");
+	LONGS_EQUAL_TEXT(kNoCable, byGoldKnob.clip, "gold knob: clip");
+	LONGS_EQUAL_TEXT(kNoCable, byGoldKnob.other, "gold knob: other clip");
+	LONGS_EQUAL_TEXT(1, byGoldKnob.takesMade, "gold knob: takes made");
+	CableInATake const bySeam = missingCableTurnedWhileArrangementRecordingBy(TurnedBy::SEAM);
+	LONGS_EQUAL_TEXT(byGoldKnob.takesMade, bySeam.takesMade, "seam: takes made");
+	LONGS_EQUAL_TEXT(byGoldKnob.take, bySeam.take, "seam: take");
+	LONGS_EQUAL_TEXT(byGoldKnob.clip, bySeam.clip, "seam: clip");
+	LONGS_EQUAL_TEXT(byGoldKnob.other, bySeam.other, "seam: other clip");
 }
