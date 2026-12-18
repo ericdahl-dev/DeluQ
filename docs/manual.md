@@ -67,19 +67,25 @@ the Push 2 as its surface and the HDMI screen as its mirror.
 
 ### It plays until it is stopped
 
-The service runs the engine's own program, `deluq`, which **plays until the service is stopped** (not yet tried on the
-board; until this change the engine restarted every 300 s). Nothing restarts by itself any more:
+The service runs the engine's own program, `deluq`, which **plays until the service is stopped**. Tried on the board
+(2026-12-17): the start-up song played through the EVO 4 with the pads lit, and over 300 s the engine did not restart
+(the service's restart count stayed 0). Until this change the engine restarted every 300 s. Nothing restarts by itself
+any more:
 
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
-- The Push 2 stays set up. It only goes dark, and back to Live mode, when the service stops.
-- Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again.
+- The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
+  Live connected it has nothing to show. It does not return to a stock Ableton screen or its usual colors. Starting the
+  service again lights it up (tried on the board).
+- Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again (tried on the
+  board: Play stopped the song, and Play again started it, with the engine still running).
 
 The engine starts afresh (the card's song loaded again, unsaved changes gone) only when the board boots, when the
 service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
 
 Every 300 s the engine writes one status line to its log, for example
-`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %`. See
+`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %`. On the board it read
+`worst audio call 513 us, audio load 6.8 %` at 300 s. See
 [Troubleshooting](#troubleshooting) for how to read the log.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
@@ -93,13 +99,20 @@ and the song starts playing by itself within 5 s. The same happens if the EVO 4 
 song stands still where it was, and goes on from there when the card is back. The log says `sound card hw:EVO4 not
 there` (or `gone`), and `found` when it is back.
 
+Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
+plugged back in the sound came back within a few seconds. The log read `sound card hw:EVO4 gone` and then `found after
+10 s`, with 2 underruns around the unplug, which is expected. Booting with no EVO 4 plugged in has not been tried.
+
 ### Plugging the Push 2 in late, or back
 
-The engine looks for the Push 2 every second while it isn't there (not yet tried on the board). Plug it in after the
-engine has started, or unplug it and plug it back, and within a second or two its pads and buttons light up and its
-display shows the Deluge's screen again, as at start-up. The song plays on meanwhile.
+The engine looks for the Push 2 every second while it isn't there. Plug it in after the engine has started, or
+unplug it and plug it back, and within a second or two its pads and buttons light up and its display shows the
+Deluge's screen again, as at start-up. The song plays on meanwhile. Tried on the board: unplugging the Push's USB for
+5 s and plugging it back brought back the pads, their colors and the screen, with the song still playing. Plugging it
+in late (after the engine started with no Push) has not been tried.
 
-While the Push is unplugged, note repeat is switched off and the pads it was repeating are released. Other pads or
+While the Push is unplugged, note repeat is switched off and the pads it was repeating are released (tried on the
+board: pulling the cable while holding a repeating pad stopped the repeats, with no stuck note). Other pads or
 buttons you were holding when you pulled the cable may stay held for the firmware: press and release them once the Push
 is back.
 
@@ -162,7 +175,9 @@ Mix again, or any view button (Session, Clip, Note, Automate, Device, Browse, Se
 the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge. The HDMI
 mirror shows whatever the Push shows, so the Mix page too.
 
-(Not yet tried on the real Push: legibility at arm's length, and what drawing it ten times a second costs the audio.)
+Tried on the real Push and the HDMI screen (2026-12-17): Mix showed the colored page on both, the track names, the
+level numbers and the dimmed tracks were readable from the playing position, and pressing Mix again went back to the
+Deluge screen. (Not yet tried: what drawing the page ten times a second costs the audio, measured on its own.)
 
 **Top line, left to right:**
 
@@ -293,8 +308,9 @@ left or right. What that moves depends on the view:
 
 ### Note view: note repeat
 
-(Not yet tried on the Push.) In Note view (a synth's keyboard, or a kit's drums layout), Repeat turns note repeat on
-and off, and held pads play again and again at the rate on the scene buttons.
+(Tried on the Push in Note view, on a synth: Repeat lit white, and a held pad repeated in time with the song. The
+kit's drums layout and the other rates have not been tried.) In Note view (a synth's keyboard, or a kit's drums
+layout), Repeat turns note repeat on and off, and held pads play again and again at the rate on the scene buttons.
 
 | Control in Note view | What it does |
 |---|---|
@@ -469,8 +485,8 @@ Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). 
   that shows meters and names is built: [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
-- **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing held pads when the
-  Push is unplugged (Dex xgxt6g5o).
+- **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing other held pads
+  when the Push is unplugged (Dex xgxt6g5o).
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
