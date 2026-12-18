@@ -220,8 +220,9 @@ at a time:** an 8-column window onto it.
   dim but visible.
 - **Arrows, continuous** (not yet tried on the Push): Left and Right move through the whole clip 8 columns at a
   time, not only between the two halves of one screen. A held arrow repeats after 0.4 s, then every 0.15 s, until you
-  let go. At the clip's start or end, and in song view's grid and in menus, the window stops at the edge of the
-  Deluge's screen.
+  let go. At the clip's start or end, and in song view's grid, the Arranger's automation editor and menus, the window
+  stops at the edge of the Deluge's screen. If the engine doesn't scroll a screen (Shift on, the clip's end), the
+  window goes back where it was.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
 - **Velocity:** pads play at the Deluge's default velocity, as a Deluge's pads do, except with note repeat on (below).
@@ -298,13 +299,16 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 
 ### Page Left and Page Right
 
-(Not yet tried on the Push.) Page Left and Page Right move the view one bar back or forward a press, at any zoom.
-Where one column is longer than a bar (zoomed far out), a press moves one column. Paging stops where the X knob's
-scrolling stops, at the clip's start and end.
+(Not yet tried on the Push.) Page Left and Page Right move the view one bar back or forward a press, at any zoom,
+in the clip's own time signature (a 3/4 clip pages by 3/4 bars). If the view starts between bar lines, for example
+after an arrow moved it a screen while zoomed in, a press goes to the next bar line. Zoomed out, where one screen holds
+several bars, a press goes to the next screen's page, as the X knob does there. Paging stops where the X knob's
+scrolling stops, at the clip's start and end. In the Arranger and song view's rows, a bar is a 4/4 bar.
 
 | View | One press moves |
 |---|---|
-| Clip views, the automation editor, song view in rows layout, Arranger | One bar (or one column, zoomed far out) |
+| Clip views (synth, kit, audio), the automation editor, song view in rows layout, Arranger | One bar (or one page, zoomed far out) |
+| The Arranger's automation editor | One X knob click |
 | Song view in grid layout | One track, as the X knob does |
 | Keyboard screen and menus | Whatever the X knob does there |
 
@@ -314,6 +318,9 @@ scrolling stops, at the clip's start and end.
 - **With something held, Page edits,** as the X knob does: with a step held the first press shows its velocity and
   the next changes it, with an audition button held it changes its row's length, with a clip held in song view's grid
   it moves the clip's track. With the X knob's push held (lower-row button 7), Page zooms.
+- **Presses after a Page wait their turn:** a pad or button pressed just after Page or an arrow that scrolls a
+  screen is sent once the engine has moved the view, a few milliseconds later, so the order you pressed them in is
+  kept. If the engine doesn't take the move within half a second (during a song load, say), it is dropped.
 - **Page lights:** dim when there is a bar to move to that way, dark when not. They are also dark wherever Page acts
   as an X knob click (something held, song view's grid, menus), though the button still works there.
 
