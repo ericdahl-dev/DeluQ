@@ -166,7 +166,8 @@ Two things change with the view:
 ### The Push display
 
 The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
-The HDMI screen shows this picture only while the Deluge has a menu open (see [The HDMI screen](#the-hdmi-screen)).
+The HDMI screen on the board's 1920 x 1080 monitor shows this picture only while the Deluge has a menu open (see
+[The HDMI screen](#the-hdmi-screen)); a monitor of another size mirrors it all the time.
 Press **Mix** for the Mix page instead.
 
 ### The Mix page
@@ -356,7 +357,7 @@ with its meter, its peak and level as numbers, SOLO, MUTE and CLIP OFF, and its 
 the Push 2's display, scaled up, with one status line under it instead.
 
 (This screen is built and drawn the same as the design's pictures, `docs/ux/hdmi-mix-page/`, but **not yet tried on
-the board**: Dex h7kcfnoi. Until it has been, the old screen's notes don't apply to it either.)
+the board**: Dex h7kcfnoi.)
 
 ### The top
 
@@ -392,7 +393,7 @@ only the number in the colored box and 4 letters of the name under it.
 - **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
-- MIDI and CV tracks have no meter: they say NO METER.
+- MIDI and CV tracks have no meter: they say NO METER (in the smallest strips, MIDI or CV).
 
 ### Popups and menus
 

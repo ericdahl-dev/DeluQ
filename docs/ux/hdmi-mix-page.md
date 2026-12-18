@@ -515,7 +515,8 @@ As built, the pictures are also compared pixel for pixel, in SurfaceTests (`Hdmi
 both straight from the reference's numbers and through the Model over made-up time, has the same CRC-32 for every 8
 rows as the reference picture (`hdmi_mix_page.py --bands` writes them to `hdmi_mix_page_bands.inc`; run it again after
 changing the renderer). The triangle and the disc are the renderer's own formulas, so no tolerance is needed. One
-exclusion: the menu's panel (rows 184-503), which is the Push's own picture where the reference draws a stand-in.
+exclusion: in the menu's panel both sides draw a stand-in Push picture with SWING 50 in the OLED dock, and the
+reference's SWING sits at an odd x (451) that the Push's 2x OLED pixels can't reach: rows 296-327 (912 pixels differ).
 
 ### Also in the pull request
 
