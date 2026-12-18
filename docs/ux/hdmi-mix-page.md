@@ -290,14 +290,15 @@ drawn while it shows, so no number is ever seen half-covered; the Push hides its
 While it shows, overs wait, and are seen afterward. CLIP in the header is never covered. It shows for as long as the
 engine's popup does, with no timeout of its own.
 
-The text comes from `popup_text::State` in `SharedMirror` version 4 (section 11), mapped as the Push's
-`Model::update()` maps it, so the two screens show the same popup:
+The text comes from `popup_text::State` in `SharedMirror` version 4 (section 11). Which popups show, and as what text,
+is the Push's rule (`mix::Model::update()`); only the cut differs, since each screen has its own width (the Push cuts at
+52, `kPopupCharacters`; this one at 38). So the two screens show the same text, cut to each one's width:
 
 | `State` | HDMI screen |
 |---|---|
 | `kind` is `none` | No banner |
 | `kind` not `none`, `text` empty | No banner: the menu panel (section 2) |
-| `kind` not `none`, text | The banner: the text in capitals (`std::toupper` on each byte), each `\n` a space, spaces at the end dropped, then cut: 30 characters or fewer at scale 10, otherwise scale 8 and at most 38 characters, cut with nothing added |
+| `kind` not `none`, text | The banner, its text made in this order: 1. capitals (`std::toupper` on each byte); 2. each `\n` a space; 3. spaces at the end dropped; 4. the scale: 10 if 30 characters or fewer, otherwise 8; 5. at scale 8, cut to 38, with nothing added; 6. spaces at the end dropped again |
 | `persistent`, `truncated`, `type` | Not used |
 | `changes` | Redraw the banner when it differs from the one drawn (or `kind` or the text does) |
 
@@ -337,7 +338,7 @@ picture has magenta; the test checks it.
 | Stopped | DIM square and STOP, BPM stays; meters keep falling and show their tails with peaks held (tracks 1, 2 and 7); silence is `--` | [stopped](hdmi-mix-page/stopped.png) |
 | No song | NO SONG, DIM, in the header and, scale 12, TEXT, centered at y 582 in the mix; no mode, selected or transport; health stays. Only after 0.5 s without a song, so a load doesn't flash (the Push's `kNoSongSeconds`); until then the last song stays | [no-song](hdmi-mix-page/no-song.png) |
 | Popup | The banner (section 8), from `SharedMirror` version 4; overs wait (track 1's +3 is plain) | [popup](hdmi-mix-page/popup.png) |
-| Menu open | The Push's picture at 2x over the top row | [menu](hdmi-mix-page/menu.png) |
+| Menu open | The Push's picture at 2x over the top row, while `Status::menu` is set or a popup has no text (section 2) | [menu](hdmi-mix-page/menu.png) |
 | ENGINE STARTING | No engine for less than 20 s, or an engine whose state hasn't been read yet (`DashboardData::statusRead` false): scale 12 DIM in the middle; nothing in the header's left and middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
 | ENGINE NOT RUNNING | 20 s or more: black text on a RED band, y 546-701, full width | [engine-not-running](hdmi-mix-page/engine-not-running.png) |
 | Needs data | Section 9 | [needs-data](hdmi-mix-page/needs-data.png) |
@@ -487,7 +488,9 @@ C++ code's own arithmetic.
 | RGB565 to the kiosk's XRGB | Inside `hdmi_mirror.cpp`'s frame scaling, not a function of its own. Make it one and use it in both |
 | LINE, 0x4208 | Not in `mix::color`: add it |
 | `hdmi::FaultWatch`, `Dashboard`, `tilesFor()`, `headingFor()`, `pageFor()` | Today's dashboard. The new page replaces `Dashboard` in the kiosk; remove what nothing uses any more, with its tests |
-| The Push page's popup mapping | `mix::Model::update()`, inline. Worth pulling into one function both pages call, so they can't drift |
+| The Push page's popup mapping | `mix::Model::update()`, inline, cutting at 52 without trimming. Worth pulling into one function both pages call, so they can't drift, with the cut length a parameter (52 there, 38 here). Trimming the Push's text too is a Push page change, not this lane's |
+| `MappedMirror::kName` | `"/deluq-hdmi-mirror-3"`, with a `static_assert` on `kVersion == 3` (`hdmi_shm.h`): version 4 needs `"/deluq-hdmi-mirror-4"` |
+| `HdmiPageShot`'s CMake target | Builds without `push_mix_page.cpp`, which the `menu` state needs for the Push picture: add it |
 
 ### The kiosk
 
