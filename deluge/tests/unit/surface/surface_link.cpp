@@ -17,6 +17,9 @@ void Link::stop() {
 	// The palette put back (sysex) before the pads and buttons are blanked: as Core::stop() says, whatever order
 	// route() takes for other output.
 	auto const out = core_.stop();
+	if (out.bend) {
+		touch_strip_command::askBend(*out.bend); // A bend held is centered
+	}
 	for (auto const& message : out.sysexToPush) {
 		push_.sendSysex(message);
 	}

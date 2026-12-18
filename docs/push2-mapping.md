@@ -143,7 +143,8 @@ clockwise; the knob stays for single rows. A swipe asks for no more rows than th
 In Note view the position bends the instrument of the clip that is up as a MIDI keyboard's pitch wheel on its channel
 does: `MelodicInstrument::processParamFromInputMIDIChannel(CC_NUMBER_PITCH_BEND, ...)` (X_PITCH_BEND in its expression
 parameters, which the voices scale by the sound's main bend range, recorded when recording), or every drum of a kit at
-the main range's level (`Kit::receivedPitchBendForDrum()`, `MIDIMatchType::CHANNEL`). Not
+the main range's level (`Kit::receivedPitchBendForDrum()`, `MIDIMatchType::CHANNEL`). The center goes to the instrument
+that was bent, even if another clip is up by then, and a clean stop with the bend held centers it too. Not
 `polyphonicExpressionEventPossiblyToRecord()`: the voices scale its per-finger value by the MPE bend range, 48
 semitones by default (`model/voice/voice.cpp`). Letting go sends the center. A change of view with the finger down ends
 the swipe or bend (a held bend is centered); the finger counts again once lifted and put down.

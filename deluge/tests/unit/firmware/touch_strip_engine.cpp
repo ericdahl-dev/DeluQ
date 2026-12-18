@@ -20,22 +20,29 @@ namespace {
 
 int8_t task = -1;
 
-/// The instrument of the clip that is up bent as a MIDI keyboard's pitch wheel on its channel bends it: a melodic
-/// instrument's X_PITCH_BEND in its expression parameters (MelodicInstrument::receivedPitchBend(), MIDIMatchType::CHANNEL),
-/// which its voices scale by the sound's main bend range, recorded when recording; a kit's every drum at the main bend
-/// range's level (Kit::receivedPitchBendForKit()). Not the per-finger polyphonic expression
+/// The instrument last bent off the center, until it is centered: the center goes to it, whatever clip is up by then.
+Output* bent = nullptr;
+
+/// Whether this output is still one of the song's (a clip change may have replaced or deleted the one bent).
+bool inSong(Output const* output) {
+	for (Output* o = currentSong->firstOutput; o != nullptr; o = o->next) {
+		if (o == output) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/// An instrument bent as a MIDI keyboard's pitch wheel on its channel bends it: a melodic instrument's X_PITCH_BEND in
+/// its expression parameters (MelodicInstrument::receivedPitchBend(), MIDIMatchType::CHANNEL), which its voices scale
+/// by the sound's main bend range, recorded when recording; a kit's every drum at the main bend range's level
+/// (Kit::receivedPitchBendForKit()). Not the per-finger polyphonic expression
 /// (polyphonicExpressionEventPossiblyToRecord()): its voices scale that by the MPE bend range, 48 semitones by default.
-void bend(int value) {
-	if (currentSong == nullptr) {
-		return;
-	}
-	Clip* clip = getCurrentClip();
-	if (clip == nullptr || clip->type != ClipType::INSTRUMENT || clip->output == nullptr) {
-		return;
-	}
+/// Through the output's active clip.
+void bendOutput(Output* output, int value) {
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithTimelineCounter* modelStack = currentSong->setupModelStackWithCurrentClip(modelStackMemory);
-	Output* output = clip->output;
+	ModelStackWithTimelineCounter* modelStack =
+	    setupModelStackWithTimelineCounter(modelStackMemory, currentSong, output->getActiveClip());
 	auto const lsb = uint8_t(value & 0x7F);
 	auto const msb = uint8_t(value >> 7);
 	if (output->type == OutputType::KIT) {
@@ -52,25 +59,50 @@ void bend(int value) {
 	}
 }
 
+/// The instrument of the clip that is up bent to this; the center to the one bent, if another was.
+void bend(int value) {
+	if (currentSong == nullptr) {
+		bent = nullptr;
+		return;
+	}
+	if (bent != nullptr && !inSong(bent)) {
+		bent = nullptr;
+	}
+	Clip* clip = getCurrentClip();
+	Output* up = clip != nullptr && clip->type == ClipType::INSTRUMENT ? clip->output : nullptr;
+	if (bent != nullptr && (value == kCenter || bent != up)) {
+		bendOutput(bent, kCenter);
+		bent = nullptr;
+	}
+	if (value != kCenter && up != nullptr) {
+		bendOutput(up, value);
+		bent = up;
+	}
+}
+
+/// How far the surface's swipe reaches between two places: its clamp needs the rows exactly only this near.
+constexpr int kReach = 8;
+
 /// Rows the view could scroll from where it is this way (1 up, -1 down), as InstrumentClipView::scrollVertical_limit()
 /// lets the Y encoder: a kit's rows from 1 - kDisplayHeight to its last row; a melodic clip's while its notes stay in
-/// range (InstrumentClip::isScrollWithinRange()), at most kMaxRows.
+/// range (InstrumentClip::isScrollWithinRange()), counted exactly up to kReach, and past that taken from where notes 0
+/// and 127 are (the LED's point only needs the proportion), so a poll costs at most kReach checks a way.
 int rowsThatWay(InstrumentClip* clip, int direction) {
-	constexpr int kMaxRows = 256;
 	if (clip->output->type == OutputType::KIT) {
 		return direction > 0 ? std::max<int>(clip->getNumNoteRows() - 1 - clip->yScroll, 0)
 		                     : std::max<int>(clip->yScroll - (1 - kDisplayHeight), 0);
 	}
-	int rows = 0;
-	while (rows < kMaxRows) {
+	for (int rows = 0; rows < kReach; rows++) {
 		int32_t const amount = direction * (rows + 1);
 		int32_t const yNote = clip->getYNoteFromYDisplay(direction > 0 ? kDisplayHeight - 1 + amount : amount, currentSong);
 		if (!clip->isScrollWithinRange(amount, yNote)) {
-			break;
+			return rows;
 		}
-		rows++;
 	}
-	return rows;
+	int32_t const far = direction > 0
+	                        ? clip->getYVisualFromYNote(127, currentSong) - (clip->yScroll + kDisplayHeight - 1)
+	                        : clip->yScroll - clip->getYVisualFromYNote(0, currentSong);
+	return std::max<int>(far, kReach);
 }
 
 /// Where the view that is up stands among its rows: a clip's rows in the clip view; nothing elsewhere.
@@ -101,6 +133,7 @@ void poll() {
 }
 
 void install() {
+	takeBend(); // One asked for while uninstalled is stale
 	if (task < 0) {
 		// Often enough for a bend to feel smooth; not while the card is busy
 		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "touch strip", RESOURCE_SD | RESOURCE_SD_ROUTINE);
@@ -113,6 +146,7 @@ void uninstall() {
 		task = -1;
 	}
 	takeBend();
+	bent = nullptr; // The song it was in may go before the next install
 	publishPlace(std::nullopt);
 }
 

@@ -23,6 +23,7 @@
 #include "surface_link.h"
 #include "touch_strip_command.h"
 #include "touch_strip_engine.h"
+#include <climits>
 #include <cstdlib>
 #include <memory>
 
@@ -89,17 +90,18 @@ TEST_GROUP(TouchStripInTheFirmware) {
 		CHECK(getRootUI() == &deluge::gui::keyboardScreen);
 		CHECK(note_repeat::surfaceRepeater().inNoteView());
 	}
-	/// The synth's pitch bend as it stands: X_PITCH_BEND in its clip's expression parameters.
+	/// The synth's pitch bend as it stands: X_PITCH_BEND in its clip's expression parameters, which a bend makes; none
+	/// (0) before that.
 	static int32_t synthBend() {
 		ExpressionParamSet* expression = getCurrentInstrumentClip()->paramManager.getExpressionParamSet();
-		CHECK(expression != nullptr);
-		return expression->getExpressionValue(X_PITCH_BEND);
+		return expression != nullptr ? expression->getExpressionValue(X_PITCH_BEND) : 0;
 	}
 };
 
 // In Note view the strip at the top bends the synth all the way up: the 14-bit value less the center, as a 32-bit
-// parameter value ((16320 - 8192) << 18), the same a MIDI keyboard's pitch wheel at the top gives
-// (MelodicInstrument::receivedPitchBend()). Letting go puts it back to none.
+// parameter value, (16320 - 8192) << 18 = 0x7F000000, the same a MIDI keyboard's pitch wheel at the top gives
+// (MelodicInstrument::receivedPitchBend()); the bottom, 0, is -8192 << 18, the least there is. Letting go puts it back
+// to none.
 TEST(TouchStripInTheFirmware, InNoteViewTheStripBendsTheSynthAndLettingGoPutsItBack) {
 	if (!ready) {
 		return;
@@ -107,9 +109,9 @@ TEST(TouchStripInTheFirmware, InNoteViewTheStripBendsTheSynthAndLettingGoPutsItB
 	openNoteView();
 	touch(true);
 	at(kTop);
-	CHECK_EQUAL(int32_t(uint32_t(kTop - kCenter) << 18), synthBend());
+	CHECK_EQUAL(0x7F000000, synthBend());
 	at(0);
-	CHECK_EQUAL(int32_t(uint32_t(0 - kCenter) << 18), synthBend());
+	CHECK_EQUAL(INT32_MIN, synthBend());
 	touch(false);
 	CHECK_EQUAL(0, synthBend());
 }
@@ -159,4 +161,58 @@ TEST(TouchStripInTheFirmware, OutsideNoteViewASwipeScrollsTheClipsRows) {
 	CHECK(after.has_value());
 	CHECK_EQUAL(before->below + 1, after->below);
 	CHECK_EQUAL(before->above - 1, after->above);
+}
+
+// The engine stopped cleanly with the bend held (Link::stop()): the center is asked for, so the sound isn't left bent.
+TEST(TouchStripInTheFirmware, StoppingWithTheBendHeldAsksForTheCenter) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	touch(true);
+	at(kTop);
+	link->stop();
+	CHECK_EQUAL(kCenter, touch_strip_command::bendAsked.load());
+	touch_strip_command::poll();
+	CHECK_EQUAL(0, synthBend());
+}
+
+// The clip changed with the bend held (Note view stays up, on the kit's drums layout): letting go centers the synth
+// that was bent, not the kit now up, whose drums were never bent.
+TEST(TouchStripInTheFirmware, LettingGoAfterAClipChangeCentersTheInstrumentThatWasBent) {
+	if (!ready) {
+		return;
+	}
+	Song* const booted = currentSong;
+	{
+		Instruments world;
+		AudioEngine::audioRoutineLocked = false;
+		currentSong->setCurrentClip(world.synth_clip);
+		setRootUILowLevel(&deluge::gui::keyboardScreen);
+		getCurrentUI()->opened();
+		runFirmware();
+		CHECK(note_repeat::surfaceRepeater().inNoteView());
+		touch(true);
+		at(kTop);
+		CHECK_EQUAL(0x7F000000, world.synth_clip->paramManager.getExpressionParamSet()->getExpressionValue(X_PITCH_BEND));
+		currentSong->setCurrentClip(world.kit_clip);
+		touch(false);
+		CHECK_EQUAL(0, world.synth_clip->paramManager.getExpressionParamSet()->getExpressionValue(X_PITCH_BEND));
+		CHECK_EQUAL(0, world.drum->lastExpressionInputsReceived[BEND_RANGE_MAIN][X_PITCH_BEND]);
+		setRootUILowLevel(&instrumentClipView);
+	}
+	currentSong = booted;
+}
+
+// A bend asked for while the task was uninstalled is dropped by the next install(), not applied then.
+TEST(TouchStripInTheFirmware, ABendAskedWhileUninstalledIsDroppedAtInstall) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	touch_strip_command::uninstall();
+	touch_strip_command::askBend(kTop);
+	touch_strip_command::install();
+	touch_strip_command::poll();
+	CHECK_EQUAL(0, synthBend());
 }
