@@ -269,7 +269,10 @@ std::vector<uint16_t> pushPicture() {
 	p.position = "12.3";
 	p.bpm = "100.0";
 	p.dock = true;
-	std::vector<Track> const ts = tracks(8);
+	std::vector<Track> ts = tracks(8);
+	ts[3].name = "RHODES"; // the Push design's own names (push_mix_page.py's tracks())
+	ts[4].name = "PAD";
+	ts[6].name = "VOX";
 	for (size_t i = 0; i < ts.size(); i++) {
 		mix::Column& c = p.columns[i];
 		c.shown = true;
@@ -282,14 +285,14 @@ std::vector<uint16_t> pushPicture() {
 		c.hold = ts[i].hold ? mix::meterHeight(*ts[i].hold) : 0;
 		c.peak = decibels(ts[i].hold);
 	}
-	// The OLED: SWING and 50, as the reference's stand-in, in the host's font.
+	// The OLED: SWING and 50, as the reference's stand-in (on the Push at 2x: here at half its size), in the host's font.
 	std::array<uint8_t, 768> oled{};
 	auto plot = [&](int x, int y) {
 		if (x >= 0 && x < 128 && y >= 0 && y < 48) {
 			oled[size_t(y / 8 * 128 + x)] |= uint8_t(1 << (y % 8));
 		}
 	};
-	font::draw("SWING", 2, 64 - font::width(5, 2) / 2, 6, plot);
+	font::draw("SWING", 1, 64 - font::width(5, 1) / 2, 6, plot);
 	font::draw("50", 2, 64 - font::width(2, 2) / 2, 20, plot);
 	std::vector<uint16_t> picture(mix::kPixels);
 	mix::render(p, OledImage(oled), mix::Pixels(picture.data(), mix::kPixels));

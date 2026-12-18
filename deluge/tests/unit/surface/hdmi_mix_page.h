@@ -133,7 +133,7 @@ public:
 	std::vector<Rect> draw(View const& view, std::span<uint16_t const> push, std::span<uint32_t> canvas);
 	/// Every string drawn from now on is added to log (none: not kept).
 	void log(std::vector<Drawn>* log) { log_ = log; }
-	/// Every meter drawn, for the tests: x, y, w, h.
+	/// Every meter the last draw() drew whole, for the tests: x, y, w, h.
 	std::vector<Rect> const& meters() const { return meters_; }
 
 private:

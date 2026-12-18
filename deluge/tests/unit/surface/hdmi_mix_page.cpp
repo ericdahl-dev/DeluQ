@@ -639,6 +639,7 @@ void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 
 std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push, std::span<uint32_t> canvas) {
 	std::vector<Rect> changed;
+	meters_.clear();
 	if (canvas.size() < size_t(kWidth) * kHeight) {
 		return changed;
 	}

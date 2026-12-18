@@ -532,8 +532,9 @@ struct Picture {
 	}
 };
 
-/// The bands of the reference picture this case's picture differs in, but those excluded: the menu's panel shows the
-/// Push's picture, which the reference draws with a stand-in for the OLED (rows 184-503: bands 23 to 62).
+/// The bands of the reference picture this case's picture differs in, but those excluded: in the menu's panel the
+/// reference's stand-in OLED word SWING sits at an odd x (451) the Push's 2x OLED grid can't reach (rows 296-327: bands
+/// 37 to 40).
 std::string differingBands(std::string const& name, Picture const& p) {
 	for (Reference const& r : kReferences) {
 		if (name != r.name) {
@@ -541,7 +542,7 @@ std::string differingBands(std::string const& name, Picture const& p) {
 		}
 		std::string out;
 		for (int b = 0; b < 1080 / 8; b++) {
-			bool const excluded = name == "menu" && b >= 23 && b <= 62;
+			bool const excluded = name == "menu" && b >= 37 && b <= 40;
 			if (!excluded && p.band(b) != r.bands[b]) {
 				out += " y" + std::to_string(b * 8);
 			}
@@ -569,7 +570,7 @@ TEST_GROUP(HdmiMixPagePixels){};
 
 // Seam 2: each state of section 10, drawn from the reference's numbers, is the reference picture
 // (docs/ux/hdmi-mix-page/*.png) pixel for pixel, compared as CRC-32s of every 8 rows (hdmi_mix_page_bands.inc, made by
-// hdmi_mix_page.py --bands). The menu's panel is excluded: it is the Push's own picture.
+// hdmi_mix_page.py --bands). In the menu's panel, the rows of the OLED stand-in's SWING are excluded.
 TEST(HdmiMixPagePixels, EachStateIsTheReferencePicture) {
 	CHECK_EQUAL(17, cases::names().size());
 	for (std::string const& name : cases::names()) {
@@ -730,4 +731,15 @@ TEST(HdmiMixPageRedraws, TheRectanglesGivenCoverEveryPixelChanged) {
 		}
 		CHECK_EQUAL_TEXT(0, uncovered, name);
 	}
+}
+
+// The meters a draw lists are that draw's only: the kiosk draws for as long as it runs, so nothing piles up.
+TEST(HdmiMixPageRedraws, TheMetersListedAreThoseOfTheLastDraw) {
+	cases::Case const c = cases::straight("normal");
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.draw(c.view, c.push, px);
+	CHECK_EQUAL(6, painter.meters().size());
+	painter.draw(c.view, c.push, px);
+	CHECK_EQUAL(0, painter.meters().size());
 }
