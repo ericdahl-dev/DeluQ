@@ -12,6 +12,7 @@ public:
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) override;
 	bool takeFrame(OledFrame& frame) override;
 	void turn(Encoder encoder, int detents) override;
+	void scroll(Scroll unit, int direction) override;
 
 private:
 	serial_ports::Plug pic_{serial_ports::Item::pic};

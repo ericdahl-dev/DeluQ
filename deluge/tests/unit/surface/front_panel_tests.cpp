@@ -22,13 +22,19 @@ using front_panel::Rgb;
 namespace {
 using Bytes = std::vector<uint8_t>;
 
-/// What the panel sent the firmware, a PIC byte or an encoder turn, in order.
+/// What the panel sent the firmware, a PIC byte, an encoder turn or a scroll, in order.
 struct Turned {
 	Encoder encoder;
 	int detents;
 	bool operator==(Turned const&) const = default;
 };
-using Sent = std::variant<uint8_t, Turned>;
+/// A scroll command (front_panel::FrontPanel::scroll()).
+struct Scrolled {
+	front_panel::Scroll unit;
+	int direction;
+	bool operator==(Scrolled const&) const = default;
+};
+using Sent = std::variant<uint8_t, Turned, Scrolled>;
 
 struct FakePort : PicPort {
 	std::vector<Sent> sent;          ///< What reached the firmware, in order
@@ -59,6 +65,7 @@ struct FakePort : PicPort {
 		return true;
 	}
 	void turn(Encoder encoder, int detents) override { sent.emplace_back(Turned{encoder, detents}); }
+	void scroll(front_panel::Scroll unit, int direction) override { sent.emplace_back(Scrolled{unit, direction}); }
 
 	Bytes bytes() const {
 		Bytes b;
@@ -125,6 +132,23 @@ TEST(FrontPanelPresses, NothingIsSentBeforeThePump) {
 	panel.press(Button{8, 3});
 	panel.turn(Encoder::TEMPO, 1);
 	CHECK(port.sent.empty());
+}
+
+// A scroll keeps its place among the presses, so the firmware knows of a Shift pressed before it: SHIFT is {8, 0}
+// (shiftButtonCoord), byte 9 * 16 + 8 = 152, its release 252 then 152. With no room for the press, the scroll waits
+// behind it.
+TEST(FrontPanelPresses, AScrollWaitsItsTurnBehindThePressesBeforeIt) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.room = 0;
+	panel.press(Button{8, 0});
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.release(Button{8, 0});
+	panel.pump();
+	CHECK(port.sent.empty());
+	port.room = 10;
+	panel.pump();
+	CHECK((port.sent == std::vector<Sent>{uint8_t(152), Scrolled{front_panel::Scroll::bar, 1}, uint8_t(252), uint8_t(152)}));
 }
 
 TEST_GROUP(FrontPanelEncoders){};

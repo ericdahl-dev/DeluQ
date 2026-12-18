@@ -1,5 +1,6 @@
 #include "front_panel_plug.h"
 #include "host_encoder_pins.h"
+#include "scroll_command.h"
 
 namespace front_panel {
 
@@ -14,6 +15,10 @@ bool PlugPort::takeFrame(OledFrame& frame) {
 
 void PlugPort::turn(Encoder encoder, int detents) {
 	host_encoder_pins::turn(encoder, detents);
+}
+
+void PlugPort::scroll(Scroll unit, int direction) {
+	scroll_command::ask(unit, direction);
 }
 
 } // namespace front_panel
