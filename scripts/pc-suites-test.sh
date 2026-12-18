@@ -86,6 +86,8 @@ check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceT
 
 # SectionReorder: built, run, its own line as its count line.
 check reorder-built 'grep -q " section_reorder_tests" "$T/ninja.args"'
+# The engine service's program (drxaap06) is built with the suites, so a break in it stops CI; it is not run.
+check deluq-built 'grep -q " deluq" "$T/ninja.args"'
 check reorder-pass 'grep -q "^- SectionReorder: PASS \`Passed 266112 confirmed-placement scenarios" "$T/pc/summary.md"'
 printf 'section 3 armed 7: undo left the wrong order\n' > "$T/reorder.out"; echo 1 > "$T/reorder.rc"
 check reorder-failure-fails '! BUILD="$T/reorder-fails" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'

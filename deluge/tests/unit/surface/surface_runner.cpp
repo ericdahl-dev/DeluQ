@@ -7,8 +7,10 @@
 #include "push2_usb.h"
 #include "push_mix_page.h"
 #include "push_screen.h"
+#include "replug.h"
 #include "surface_link.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -36,6 +38,14 @@ public:
 	static constexpr size_t kMaxQueued = 1024;
 
 	explicit PushIo(MidiPort* midi) : midi_(midi) {}
+	/// The Push 2's MIDI port has gone (null), or is back: what waited for the old one is forgotten, with the hold.
+	void setPort(MidiPort* midi) {
+		midi_ = midi;
+		commands_.clear();
+		queue_.clear();
+		commandSent_ = headSent_ = 0;
+		held_ = false;
+	}
 	void send(MidiMessage message) override {
 		uint8_t const bytes[3] = {message.status, message.data1, message.data2};
 		enqueue(bytes, false);
@@ -59,6 +69,9 @@ public:
 	}
 	/// Offers the port what waits, in order, as much as it takes now: whether everything that may go has gone.
 	bool flush() {
+		if (!midi_) {
+			return true;
+		}
 		if (!flushQueue(commands_, commandSent_)) {
 			return false;
 		}
@@ -167,6 +180,11 @@ public:
 			link_.fromPushSysex(message);
 		}
 	}
+	/// A new port: no reply has come on it yet.
+	void forgetReplies() {
+		modeReply = -1;
+		identityReply.clear();
+	}
 	int modeReply = -1;                 ///< The mode the last Set MIDI Mode reply said, or -1 for none yet
 	std::vector<uint8_t> identityReply; ///< The identity reply, whole, once it has come
 	uint64_t messages = 0;
@@ -185,6 +203,30 @@ void readAll(MidiPort& port, MidiInParser& parser, MidiInSink& sink) {
 	}
 }
 
+
+/// The Push 2's display, watched: whether it has stopped taking frames. The Push screen's thread writes through it;
+/// the runner's thread asks. Two frames failed running (each fails at its first failed transfer, and is tried again a
+/// quarter of a second later) is a display that is gone: unplugged, or switched off.
+class WatchedSink : public DisplaySink {
+public:
+	explicit WatchedSink(std::unique_ptr<DisplaySink> sink) : sink_(std::move(sink)) {}
+	bool write(std::span<uint8_t const> transfer) override {
+		bool const went = sink_->write(transfer);
+		if (went) {
+			failedRunning_.store(0, std::memory_order_relaxed);
+		}
+		else {
+			failedRunning_.fetch_add(1, std::memory_order_relaxed);
+		}
+		return went;
+	}
+	bool gone() const { return failedRunning_.load(std::memory_order_relaxed) >= kGoneAfter; }
+	static constexpr int kGoneAfter = 2;
+
+private:
+	std::unique_ptr<DisplaySink> sink_;
+	std::atomic<int> failedRunning_{0};
+};
 
 // This thread an ordinary one, below the audio thread, even if it was started from a real-time one.
 void makeThisThreadOrdinary() {
@@ -264,28 +306,58 @@ Runner::Stats Runner::stop() {
 
 void Runner::run(Options options) {
 	makeThisThreadOrdinary();
-	std::unique_ptr<DisplaySink> display;
+	// The Push 2's display and MIDI port, each looked for now, and again while it isn't there (replug.h). The first
+	// look says why it found nothing; the looks after it say nothing.
+	Replug displayPlug(options.lookAgainSeconds);
+	Replug midiPlug(options.lookAgainSeconds);
+	auto const openDisplay = [&options](bool quiet) -> std::unique_ptr<WatchedSink> {
+		std::unique_ptr<DisplaySink> sink =
+		    options.openPush2Display ? options.openPush2Display() : Push2UsbDisplay::open(quiet);
+		return sink ? std::make_unique<WatchedSink>(std::move(sink)) : nullptr;
+	};
+	auto const openMidi = [&options](bool quiet) {
+		return options.openPush2Midi ? options.openPush2Midi() : openPush2UserPort(quiet);
+	};
+	double const started = nowSeconds();
+	std::unique_ptr<WatchedSink> display;
 	if (options.push2Display) {
-		display = options.openPush2Display ? options.openPush2Display() : Push2UsbDisplay::open();
+		display = openDisplay(false);
+		displayPlug.opened(display != nullptr, started);
 	}
 	auto mirror = options.hdmiMirror ? hdmi::MappedMirror::create() : nullptr;
 	std::unique_ptr<MidiPort> midi;
 	if (options.push2Midi) {
-		midi = options.openPush2Midi ? options.openPush2Midi() : openPush2UserPort();
+		midi = openMidi(false);
+		midiPlug.opened(midi != nullptr, started);
 	}
-	if (!display && !mirror && !midi) {
+	bool const lookingAgain = options.lookAgainSeconds > 0 && (options.push2Display || options.push2Midi);
+	if (!display && !mirror && !midi && !lookingAgain) {
 		plugged_.set_value();
 		return; // open() and create() said why; the PIC link stays with nothing connected
 	}
+	if (lookingAgain && ((options.push2Display && !display) || (options.push2Midi && !midi))) {
+		std::printf("Push 2: not all there; looked for again every %.0f s\n", options.lookAgainSeconds);
+	}
 	stats_.pushFound = display != nullptr;
+	stats_.displayOpens = display ? 1 : 0;
 	stats_.mirrorOpen = mirror != nullptr;
 	stats_.midiFound = midi != nullptr;
-	double const started = nowSeconds();
+	stats_.midiOpens = midi ? 1 : 0;
 	{
 		std::optional<PushScreen> screen; // its thread is ordinary too, started from this one
 		if (display) {
 			screen.emplace(*display, options.repeatSeconds);
 		}
+		// The screen stopped (it waits for the frame it is sending), and what it did counted.
+		auto const closeScreen = [&] {
+			if (screen) {
+				auto const counts = screen->stop();
+				stats_.framesSent += counts.sent;
+				stats_.framesFailed += counts.failed;
+				stats_.framesReplaced += counts.replaced;
+				screen.reset();
+			}
+		};
 		DisplayFrame mirrorFrame; // what the HDMI mirror is given, drawn on again for each image
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
@@ -309,19 +381,24 @@ void Runner::run(Options options) {
 		PushIo io(midi.get());
 		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
+		uint64_t sysexDroppedBefore = 0; // by the parsers of ports that have gone
 		LinkFromPush fromPush(link, options.logPush2Midi);
 		// The start, one command at a time (Push 2 doc, General Command Format: "Before sending the next command the
 		// host should wait for the reply, if any is expected, of the previous command. Otherwise, pending replies might
 		// be dropped."): User mode, its reply, the identity request, its reply, then the link starts (the palette read,
 		// one entry at a time, and the Push 2 blanked and shown what the firmware shows). Until then what the link sends
 		// is held: not sent, only counted (the link's start shows it). A reply that hasn't come in options.replyTimeoutSeconds is given up on, with a line in the log.
+		// A port found later (the Push 2 plugged in late, or back) gets the same start.
 		enum class Starting { userMode, identity, started } starting = Starting::started;
 		double commandSentAt = 0;
-		if (midi) {
+		auto const beginStart = [&] {
 			io.hold(true);
 			io.sendCommand(kUserMode);
 			starting = Starting::userMode;
 			commandSentAt = nowSeconds();
+		};
+		if (midi) {
+			beginStart();
 		}
 		bool paletteWarned = false;
 		uint8_t lastAwaited = 0; // The palette entry awaited at the last pump, 0 for none
@@ -335,6 +412,66 @@ void Runner::run(Options options) {
 			}
 			lastPump = pumpAt;
 			stats_.pumps++;
+			// The Push 2 unplugged, or plugged in (late, or back): its display, then its MIDI port.
+			if (options.push2Display) {
+				switch (displayPlug.step(pumpAt, display && display->gone())) {
+				case Replug::Step::close:
+					closeScreen();
+					display.reset();
+					displayPlug.closed(pumpAt);
+					std::printf("Push 2 display: gone; looked for again every %.0f s\n", options.lookAgainSeconds);
+					break;
+				case Replug::Step::open:
+					display = openDisplay(true);
+					displayPlug.opened(display != nullptr, pumpAt);
+					if (display) {
+						stats_.pushFound = true;
+						stats_.displayOpens++;
+						screen.emplace(*display, options.repeatSeconds);
+						if (mixShown) { // the Mix page it showed: drawn again, as it may not change for a while
+							screen->show(*mixPage.draw(link.mirror().oled, true));
+						}
+						else if (stats_.firmwareFrames > 0) {
+							screen->show(link.mirror().oled); // what the firmware last showed: it won't draw it again
+						}
+						std::printf("Push 2 display: found\n");
+					}
+					break;
+				case Replug::Step::none:
+					break;
+				}
+			}
+			if (options.push2Midi) {
+				switch (midiPlug.step(pumpAt, midi && midi->gone())) {
+				case Replug::Step::close:
+					io.setPort(nullptr); // what the link sends from here on is dropped, and counted
+					link.portGone();     // every pad and button it held released to the firmware: none will come
+					link.stop();         // for the firmware's sake: note repeat off, every pad it holds released
+					sysexDroppedBefore += parser.sysexDropped();
+					midi.reset();
+					starting = Starting::started;
+					lastAwaited = 0;
+					midiPlug.closed(pumpAt);
+					std::printf("Push 2 MIDI: gone; looked for again every %.0f s\n", options.lookAgainSeconds);
+					break;
+				case Replug::Step::open:
+					midi = openMidi(true);
+					midiPlug.opened(midi != nullptr, pumpAt);
+					if (midi) {
+						stats_.midiFound = true;
+						stats_.midiOpens++;
+						parser = MidiInParser{};
+						fromPush.forgetReplies();
+						paletteWarned = false;
+						io.setPort(midi.get());
+						beginStart();
+						std::printf("Push 2 MIDI: found\n");
+					}
+					break;
+				case Replug::Step::none:
+					break;
+				}
+			}
 			if (midi) {
 				io.flush(); // what a full port held back last time
 				readAll(*midi, parser, fromPush);
@@ -445,31 +582,28 @@ void Runner::run(Options options) {
 			// What waits goes out, and out of the port's buffer to the driver, before the port closes (closing could drop
 			// it; the port then waits for the driver's transfers under way), within one deadline for the whole stop: the
 			// board's guard kills the run 2 s after its SIGTERM.
+			// A port that is gone is not waited for.
 			double const deadline = nowSeconds() + kStopDeadlineSeconds;
 			bool sent = false;
-			while (!(sent = io.flush() && midi->outputEmpty()) && nowSeconds() < deadline) {
+			while (!(sent = io.flush() && midi->outputEmpty()) && !midi->gone() && nowSeconds() < deadline) {
 				std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			}
 			if (!sent) {
 				std::printf("Push 2 MIDI: stop cut short: %zu messages unsent\n", io.queued());
 			}
 			stats_.midiOutUnsent = io.queued();
-			stats_.midiOutDropped = io.queueFullDrops;
-			stats_.midiOutBeforeStart = io.beforeStart;
-			stats_.midiIn = fromPush.messages;
-			stats_.sysexIn = fromPush.sysexes;
-			stats_.midiInDropped = parser.sysexDropped();
-			stats_.midiOut = io.messagesOut;
-			stats_.sysexOut = io.sysexOut;
 		}
+		// Whatever ports there were (one that went and never came back, too)
+		stats_.midiOutDropped = io.queueFullDrops;
+		stats_.midiOutBeforeStart = io.beforeStart;
+		stats_.midiIn = fromPush.messages;
+		stats_.sysexIn = fromPush.sysexes;
+		stats_.midiInDropped = sysexDroppedBefore + parser.sysexDropped();
+		stats_.midiOut = io.messagesOut;
+		stats_.sysexOut = io.sysexOut;
 		stats_.midiDropped = io.dropped;
 		stats_.picBytesLost = link.picBytesLost();
-		if (screen) {
-			auto const counts = screen->stop(); // waits for the frame it is sending
-			stats_.framesSent = counts.sent;
-			stats_.framesFailed = counts.failed;
-			stats_.framesReplaced = counts.replaced;
-		}
+		closeScreen(); // waits for the frame it is sending
 		if (mirror) {
 			stats_.kioskDraws = mirror->shared().kioskDraws.load(std::memory_order_relaxed) - kioskDrawsBefore;
 		}

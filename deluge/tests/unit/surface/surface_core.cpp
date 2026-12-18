@@ -107,6 +107,24 @@ Output Core::stop() {
 	return out;
 }
 
+void Core::releaseAll(front_panel::FrontPanel& panel) {
+	for (auto& pressed : pressedPad_) {
+		if (pressed != kNotPressed && !noteRepeat_->release(pressed)) {
+			panel.release(pressed);
+		}
+		pressed = kNotPressed;
+	}
+	for (auto const& button : heldButtons_) {
+		panel.release(button);
+	}
+	heldButtons_.clear();
+	for (auto const& pad : heldSidebar_) {
+		panel.release(pad);
+	}
+	heldSidebar_.clear();
+	shiftHeld_ = false;
+}
+
 Output Core::retryPaletteRead() {
 	Output out;
 	if (expectedEntry_ == 0) {
@@ -216,10 +234,12 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
 		Pad const pad{side->x, side->y};
+		std::erase(heldSidebar_, pad);
 		if (message.data2 == 0) {
 			panel.release(pad);
 		}
 		else {
+			heldSidebar_.push_back(pad);
 			panel.press(pad);
 		}
 	}
@@ -241,10 +261,12 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		if (*button == mapping::kShiftButton) {
 			shiftHeld_ = message.data2 != 0;
 		}
+		std::erase(heldButtons_, *button);
 		if (message.data2 == 0) {
 			panel.release(*button);
 		}
 		else {
+			heldButtons_.push_back(*button);
 			panel.press(*button);
 		}
 	}

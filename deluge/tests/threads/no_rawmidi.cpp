@@ -4,7 +4,7 @@
 
 namespace surface {
 
-std::unique_ptr<MidiPort> openPush2UserPort() {
+std::unique_ptr<MidiPort> openPush2UserPort(bool /*quiet*/) {
 	return nullptr;
 }
 

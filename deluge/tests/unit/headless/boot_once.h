@@ -1,11 +1,8 @@
-// Start-up happens once, as on the Deluge; each test that needs the firmware started asks for it.
+// Start-up happens once, as on the Deluge; each test that needs the firmware started asks for it. The DeluQ instance
+// (deluq_instance.h) boots through the same function, so a test and an instance in one process boot once between them.
 #pragma once
-#include "host_main.h"
+#include "deluq_instance.h"
 
 inline void bootOnce() {
-	static bool booted = false;
-	if (!booted) {
-		host_main::boot();
-		booted = true;
-	}
+	deluq::bootOnce();
 }

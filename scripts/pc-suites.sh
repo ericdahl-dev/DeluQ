@@ -29,7 +29,9 @@ if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
 SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests SectionReorder"
-TARGETS=$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/')
+# deluq: the engine service's program (deluge/tests/unit/headless/deluq_main.cpp), built here so a break in it stops
+# CI; not a suite, and not run (it plays until it is stopped).
+TARGETS="$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/') deluq"
 failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }

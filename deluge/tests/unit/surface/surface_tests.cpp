@@ -127,6 +127,29 @@ Changes led(Mirror& mirror, Button button, bool on) {
 }
 } // namespace
 
+// The Push 2 gone (unplugged) while a pad, a button and a sidebar button are held (Dex drxaap06): no release will
+// come from it, so each is released on the panel, or the firmware holds them forever. Pad (3, 2) is note 55
+// (SurfacePads), PLAY (8, 3) is CC 85 (SurfaceButtons), scene 3 (CC 41) is sidebar pad (17, 5) (SurfaceSidebar).
+// What was already released is not released again, and a second release of everything releases nothing.
+TEST(SurfacePads, APush2GoneReleasesEveryPadAndButtonStillHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0xB0, 85, 127}, panel);
+	core.fromPush({0xB0, 41, 127}, panel);
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0x80, 36, 0}, panel); // pad (0, 0) pressed and released: not held
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK_EQUAL(3, panel.verbs.size());
+	CHECK(std::ranges::find(panel.verbs, Verb::release(Pad{3, 2})) != panel.verbs.end());
+	CHECK(std::ranges::find(panel.verbs, Verb::release(Button{8, 3})) != panel.verbs.end());
+	CHECK(std::ranges::find(panel.verbs, Verb::release(Pad{17, 5})) != panel.verbs.end());
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK(panel.verbs.empty());
+}
+
 TEST_GROUP(SurfacePadColors){};
 
 // Push 2 doc, LEDs: a pad's color is a note on, velocity = palette index. Black is entry 0; red (255, 0, 0) the

@@ -11,7 +11,6 @@
 #include "host_stop.h"
 #include "leak_checks.h"
 #include "output_meters.h"
-#include "popup_text.h"
 #include "host_audio.h"
 #include "host_time.h"
 #include "host_encoder_pins.h"
@@ -599,27 +598,6 @@ TEST(HeadlessEnv, ThePush2TalksMidiWhenItIsTheSurfaceUnlessTurnedOff) {
 	});
 }
 
-// The surface runner's readers of the engine (surface_runner.h): the card's levels, the engine's state and each
-// track's peak, and the firmware's popup, for the HDMI dashboard and the Push 2's Mix page. All on the runner's thread,
-// never the song itself; the meters' peaks start again when taken, so EngineFeed (engine_feed.h) is their one reader.
-surface::Runner::Options engineReaders(surface::Runner::Options options) {
-	options.levels = [] {
-		const auto levels = host_audio::takeLevels();
-		return surface::hdmi::EngineLevels{.underruns = levels.underruns,
-		                                   .outputPeak = levels.peak,
-		                                   .audioSeconds = host_main::audioRoutineSeconds()};
-	};
-	options.dashboard = [](surface::hdmi::DashboardData& data) {
-		static_assert(engine_status::kMaxTracks == output_meters::kMaxOutputs);
-		data.statusRead = engine_status::read(data.status) || data.statusRead;
-		for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
-			data.peaks[i] = output_meters::meters().take(i).peak;
-		}
-	};
-	options.popup = [] { return popup_text::slot().read(); };
-	return options;
-}
-
 // The card's song SONGS/HEADLESS.XML (made from the firmware's own blank song, saved) is at 100 BPM, with two clips.
 // The firmware loads it as it does a song chosen in its load-song UI, which, as on the Deluge, opens on the card's song
 // nearest the name asked for.
@@ -643,110 +621,33 @@ TEST(HeadlessSong, LoadsTheSongsTempoAndClips) {
 TEST_GROUP(HeadlessPlayback){};
 
 TEST(HeadlessPlayback, PlaysTheSongAudiblyWithNoUnderruns) {
-	char const* device = std::getenv("HEADLESS_AUDIO");
-	if (device == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
+	if (std::getenv("HEADLESS_AUDIO") == nullptr || std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	const double seconds = envSeconds("HEADLESS_PLAY_SECONDS", 60);
-	bootOnce();
-	// HEADLESS_PUSH2_DISPLAY=1: the Push 2's display shows the firmware's OLED meanwhile (surface_runner.h), from
-	// before the song loads, so the frames its loading draws reach it. HEADLESS_PUSH2_REFRESH_FPS sends the last frame
-	// again at that rate, to load the USB as a busy display would (default: once a second, to keep the image up).
-	// The same frames, and the card's levels, go to the HDMI kiosk's shared memory (hdmi_shm.h), unless
-	// HEADLESS_HDMI_MIRROR=0. With the Push 2 as the surface it talks MIDI too (its User Port: pads, buttons and encoders
-	// in, pad colors and LEDs out), unless HEADLESS_PUSH2_MIDI=0; HEADLESS_PUSH2_LOG=1 prints each message from it.
-	// Boot guard (docs/push2-ux-spec.md 2.8): bootOnce() above has run start-up's PIC read loop, the one that
-	// factory-resets on RESET_SETTINGS (byte 175, the select encoder's press: the Push 2's Master button), to its end
-	// before the runner plugs the link into the PIC: no Push 2 press can reach that loop here.
-	surface::Runner surfaceRunner;
-	const bool withPush2 = envFlag("HEADLESS_PUSH2_DISPLAY");
-	const bool withMidi = push2MidiWanted();
-	const bool withMirror = hdmiMirrorWanted();
-	const bool withDisplay = withPush2 || withMirror;
-	if (withDisplay) {
-		const double refreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
-		surfaceRunner.start(engineReaders({.repeatSeconds = refreshFps > 0 ? 1 / refreshFps : 1.0,
-		                                   .push2Display = withPush2,
-		                                   .hdmiMirror = withMirror,
-		                                   .push2Midi = withMidi,
-		                                   .logPush2Midi = envFlag("HEADLESS_PUSH2_LOG")}));
-	}
-	loadHeadlessSong();
-	if (host_stop::requested()) { // asked to stop while the song loaded: nothing to play (the runner stops as it goes)
-		printf("\nstopped before the song played (%s)\n", host_stop::signalName());
+	// A DeluQ instance (deluq_instance.h), as the engine service's program runs one, from the same environment
+	// variables: HEADLESS_PUSH2_DISPLAY=1 for the Push 2 as the surface (its display and, unless HEADLESS_PUSH2_MIDI=0,
+	// its MIDI; HEADLESS_PUSH2_LOG=1 prints each message from it; HEADLESS_PUSH2_REFRESH_FPS sends the last frame again
+	// at that rate, to load the USB as a busy display would), the HDMI mirror unless HEADLESS_HDMI_MIRROR=0. Unlike the
+	// service's, this one runs for a set time and must have its sound card: the card is what the test is of.
+	auto config = deluq::Config::fromEnvironment();
+	config.seconds = envSeconds("HEADLESS_PLAY_SECONDS", 60);
+	config.waitForSoundCard = false;
+	deluq::Instance instance(config);
+	// A stop asked for (SIGTERM from the run scripts' board pause, Ctrl-C: host_stop.h) ends the song early; the
+	// instance then stops as it does at the end of its time, and the checks below go by the time it ran.
+	instance.run();
+	auto const report = instance.stop();
+	printf("\n%s", report.text().c_str());
+	CHECK(report.songLoaded);
+	if (report.stoppedBeforePlaying) {
 		return;
 	}
-	if (withDisplay) { // the HDMI dashboard and the Push 2's Mix page read them
-		output_meters::install();
-		engine_status::install(); // it says why if it can't: the song plays on
-	}
-	CHECK(host_audio::start(device));
-	if (withMidi) {
-		note_repeat::install(); // The Push 2's note repeat
-	}
-	playbackHandler.setupPlaybackUsingInternalClock();
-	const uint32_t samplesBefore = AudioEngine::audioSampleTimer;
-	host_main::resetAudioRoutineTiming();
-	// A stop asked for (SIGTERM from systemctl stop or restart, Ctrl-C: host_stop.h) ends the song early; the run then
-	// stops as it does at the end of its time, so the surface runner puts the Push 2's palette back and hands it to
-	// Live, and the checks below go by the time it ran.
-	const double ran = host_main::run(seconds);
-	const auto timing = host_main::audioRoutineTiming();
-	const bool playing = playbackHandler.isEitherClockActive();
-	if (withMidi) {
-		note_repeat::uninstall(); // Every pad it holds released
-	}
-	playbackHandler.endPlayback();
-	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
-	host_audio::stop();
-	const auto shown = withDisplay ? surfaceRunner.stop() : surface::Runner::Stats{};
-	output_meters::uninstall();
-	engine_status::uninstall();
-	if (withPush2) {
-		printf("\npush 2 display: %s; %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED frames from the "
-		       "firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, %llu PIC bytes "
-		       "lost\npush 2 midi: %s; in %llu messages, %llu sysex (%llu sysex dropped); out %llu messages, %llu sysex, "
-		       "%llu dropped (queue full), %llu unsent at the stop\nsurface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
-		       shown.pushFound ? "found" : "NOT found", (unsigned long long)shown.framesSent, shown.seconds,
-		       shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0, (unsigned long long)shown.framesFailed,
-		       (unsigned long long)shown.firmwareFrames, (unsigned long long)shown.framesReplaced,
-		       (unsigned long long)shown.midiDropped, (unsigned long long)shown.picBytesLost,
-		       !withMidi ? "off" : shown.midiFound ? "User Port open" : "NOT found", (unsigned long long)shown.midiIn,
-		       (unsigned long long)shown.sysexIn, (unsigned long long)shown.midiInDropped,
-		       (unsigned long long)shown.midiOut, (unsigned long long)shown.sysexOut,
-		       (unsigned long long)shown.midiOutDropped, (unsigned long long)shown.midiOutUnsent,
-		       (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
-		       shown.worstPumpGapSeconds * 1e3);
-	}
-	if (withMirror) {
-		printf("\nhdmi mirror: shared memory %s; %llu OLED frames from the firmware; the kiosk drew %u pictures in %.1f s "
-		       "(%.2f fps)\n",
-		       shown.mirrorOpen ? "open" : "NOT open", (unsigned long long)shown.firmwareFrames, shown.kioskDraws,
-		       shown.seconds, shown.seconds > 0 ? shown.kioskDraws / shown.seconds : 0.0);
-	}
-	auto const& stats = host_audio::getStats();
-	const double peakDB = 20 * std::log10(std::max(stats.peak, 1) / 2147483647.0);
-	printf("\nsong played %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns, peak "
-	       "%.1f dBFS\n",
-	       ran, rendered, rendered / 44100.0, stats.periods, stats.underruns, peakDB);
-	printf("audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
-	       100 * timing.seconds / ran, timing.worstSeconds * 1e6);
-	if (const auto realtime = host_realtime::stats(); realtime.realtime) {
-		printf("firmware thread: SCHED_FIFO %d, gave it up %u times (spinning); other real-time threads made ordinary: "
-		       "%u\n",
-		       host_realtime::kFirmwarePriority, (unsigned)realtime.timesGivenUp, (unsigned)realtime.othersGivenUp);
-	}
-	else {
-		printf("firmware thread: ordinary, NOT real-time\n");
-	}
-	if (host_stop::requested()) {
-		printf("stopped early after %.1f s of %.0f (%s)\n", ran, seconds, host_stop::signalName());
-	}
-	CHECK(playing);
-	CHECK(timing.calls > 0);
-	CHECK(rendered >= (uint32_t)(0.95 * ran * 44100));
-	CHECK_EQUAL(0, stats.underruns);
-	CHECK(peakDB > -40);
+	CHECK(report.soundCardStarted);
+	CHECK(report.playing);
+	CHECK(report.timing.calls > 0);
+	CHECK(report.rendered >= (uint64_t)(0.95 * report.ran * 44100));
+	CHECK_EQUAL(0, (int)report.underruns);
+	CHECK(20 * std::log10(std::max(report.audio.peak, 1) / 2147483647.0) > -40);
 }
 
 // A Push 2 encoder turn, through the surface link (surface_link.h: the surface core and the front panel, which turns

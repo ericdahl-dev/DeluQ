@@ -10,8 +10,11 @@ if (DELUGE_HOST_MAIN_LOOP)
   # idle_tests.cpp: the main loop sleeps when nothing is due (engine patch 0006).
   # realtime_tests.cpp: the main loop's thread is real-time, with a guard against spinning (ADR 0009).
   # popup_text_tests.cpp, popup_display_tests.cpp: the firmware's popups as text in the snapshot (popup_text.h).
+  # deluq_instance.cpp: the DeluQ instance (boot, song, sound card, surface, run, stop), which deluq below runs and
+  # HeadlessPlayback tests; deluq_instance_tests.cpp: it, the sound card keeper and the status line.
+  # surface_runner_replug_tests.cpp: the Push 2 plugged in late, or unplugged and plugged back (ThreadTests runs it too).
   # resizeable_array_tests.cpp: the firmware's ResizeableArray on the host's allocator, which never shortens a block.
-  add_executable(HeadlessTests headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
+  add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
@@ -22,4 +25,12 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+  # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one
+  # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It
+  # still links CppUTest's library, which the profile's allocator stand-in (../parameters/mocks/memory.cpp) calls on a
+  # bad free; its runner never runs here.
+  add_executable(deluq deluq_main.cpp deluq_instance.cpp)
+  target_link_libraries(deluq PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
+  target_link_options(deluq PRIVATE -Wl,--gc-sections)
+  set_target_properties(deluq PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endif ()

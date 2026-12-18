@@ -21,11 +21,12 @@
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
 #                                       to deluge/src always comes with one; docs/patches/ is parked, not applied)
 #   deluge/tests/unit/headless/card/    the card image: the song the engine plays
+#   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
+#                                       instance it runs: how long it plays, what it does with no sound card, what
+#                                       it logs
 # Not user-facing: unit tests (*_tests.cpp, *-test.sh, *_test.py), build files (CMakeLists.txt), CI (.github/), ADRs
 # and research (docs/adr/, docs/research/), and the rest of the host layer and the scripts, which change how DeluQ is
-# built or run by a developer, not what a player sees. HeadlessPlayback, which the engine service runs, lives in
-# headless_tests.cpp among many tests, so it is left out too: a change to it that a player notices needs the manual
-# by hand.
+# built or run by a developer, not what a player sees.
 user_facing() {
 	case $1 in
 	*_tests.cpp | *-test.sh | *_test.py | */CMakeLists.txt) return 1 ;;
@@ -36,6 +37,7 @@ user_facing() {
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
+	deluge/tests/unit/headless/deluq_* | deluge/tests/unit/headless/sound_card_keeper*) return 0 ;;
 	esac
 	return 1
 }

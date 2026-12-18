@@ -1,8 +1,8 @@
 # Sourced, not run: the engine service steps aside while a run script holds the board (Dex p4g1abf1). ADR 0008's
-# deluq-engine.service plays HeadlessPlayback at boot, 300 s at a time under the board's lock (~/deluge-run/.board.lock),
-# so a run script waiting for the lock waited up to 5 minutes. headless-run.sh, suites-run.sh, engine-run.sh and
+# deluq-engine.service holds the board's lock (~/deluge-run/.board.lock) for as long as it runs: until it is stopped,
+# since drxaap06 (it was 300 s at a time, so a run script waiting for the lock waited up to 5 minutes). headless-run.sh, suites-run.sh, engine-run.sh and
 # spike-run.sh call board_pause just before they take the board: if the service is active (or activating, in the 5 s
-# between two of its runs) it is stopped, and started again when the script ends, however it ends: done, failed
+# before systemd starts it again) it is stopped, and started again when the script ends, however it ends: done, failed
 # (set -e), or stopped with Ctrl-C (INT), TERM or HUP. A service that wasn't active, or isn't installed, is left as it
 # is. The stop waits for the engine to let go of the lock.
 # Needs sudo without a password on the board for systemctl (sudo -n: without it, the run waits for the lock as before).

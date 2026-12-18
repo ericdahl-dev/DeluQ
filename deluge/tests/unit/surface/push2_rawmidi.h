@@ -16,7 +16,8 @@ namespace surface {
 
 /// Opens the rawmidi subdevice whose name holds "Push 2 User Port" (ALSA names it "Ableton Push 2 User Port"; on the
 /// UNO Q, hw:1,0,1 today, but the card's number is looked up, not assumed), for input and output, non-blocking. Null
-/// if there is none or it won't open: one line on stderr says why.
-std::unique_ptr<MidiPort> openPush2UserPort();
+/// if there is none or it won't open: one line on stderr says why, unless quiet (the surface runner looking again for
+/// a Push 2 that isn't there, every second).
+std::unique_ptr<MidiPort> openPush2UserPort(bool quiet = false);
 
 } // namespace surface

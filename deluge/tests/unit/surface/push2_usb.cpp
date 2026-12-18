@@ -76,26 +76,31 @@ struct Push2UsbDisplay::Libusb {
 	}
 };
 
-std::unique_ptr<Push2UsbDisplay> Push2UsbDisplay::open() {
+std::unique_ptr<Push2UsbDisplay> Push2UsbDisplay::open(bool quiet) {
+	// quiet: the lines below are a first look's; a look again says nothing (the runner says when it is found).
+	auto const say = [quiet](char const* why, char const* detail = "") {
+		if (!quiet) {
+			std::fprintf(stderr, "Push 2 display: %s%s; running without it\n", why, detail);
+		}
+	};
 	auto usb = Libusb::load();
 	if (!usb) {
-		std::fprintf(stderr, "Push 2 display: libusb not available (libusb-1.0.so.0); running without it\n");
+		say("libusb not available (libusb-1.0.so.0)");
 		return nullptr;
 	}
 	libusb_context* context = nullptr;
 	if (int const r = usb->init(&context); r != 0) {
-		std::fprintf(stderr, "Push 2 display: libusb won't start (%s); running without it\n", usb->errorName(r));
+		say("libusb won't start: ", usb->errorName(r));
 		return nullptr;
 	}
 	libusb_device_handle* device = usb->openDevice(context, kVendor, kProduct);
 	if (device == nullptr) {
-		std::fprintf(stderr, "Push 2 display: no Push 2 (USB 2982:1967) found or it can't be opened; running without it\n");
+		say("no Push 2 (USB 2982:1967) found or it can't be opened");
 		usb->exit(context);
 		return nullptr;
 	}
 	if (int const r = usb->claimInterface(device, kDisplayInterface); r != 0) {
-		std::fprintf(stderr, "Push 2 display: can't claim its interface 0 (%s, in use?); running without it\n",
-		             usb->errorName(r));
+		say("can't claim its interface 0 (in use?): ", usb->errorName(r));
 		usb->close(device);
 		usb->exit(context);
 		return nullptr;

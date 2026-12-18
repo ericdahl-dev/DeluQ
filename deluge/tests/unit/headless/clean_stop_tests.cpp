@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <chrono>
 #include <csignal>
+#include <limits>
 #include <thread>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -139,6 +140,36 @@ TEST(HeadlessCleanStop, ATimeShorterThanAMillisecondRunsNoSlice) {
 TEST(HeadlessCleanStop, WithNoStopTheMainLoopRunsTheTimeAskedFor) {
 	bootOnce();
 	DOUBLES_EQUAL(0.5, host_main::run(0.5), 0.05);
+}
+
+// With no time limit (infinity: the engine service's program, Dex drxaap06) the main loop runs until a stop is asked
+// for, and ends soon after it.
+TEST(HeadlessCleanStop, WithNoTimeLimitTheMainLoopRunsUntilAStopIsAskedFor) {
+	bootOnce();
+	std::thread asker([] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(400));
+		kill(getpid(), SIGTERM);
+	});
+	double const ran = host_main::run(std::numeric_limits<double>::infinity());
+	asker.join();
+	CHECK(ran >= 0.4);
+	CHECK(ran < 1.0);
+}
+
+// Between its slices (a tenth of a second each) the main loop calls back, on its own thread: where the DeluQ instance
+// looks for the sound card and logs its status line. Half a second is five slices.
+TEST(HeadlessCleanStop, TheMainLoopCallsBackBetweenItsSlicesOnItsOwnThread) {
+	bootOnce();
+	int calls = 0;
+	bool sameThread = true;
+	auto const loopThread = std::this_thread::get_id();
+	host_main::run(0.5, [&] {
+		calls++;
+		sameThread = sameThread && std::this_thread::get_id() == loopThread;
+	});
+	CHECK(calls >= 4);
+	CHECK(calls <= 6);
+	CHECK(sameThread);
 }
 
 namespace {

@@ -21,8 +21,9 @@ namespace surface {
 class Push2UsbDisplay : public DisplaySink {
 public:
 	/// The Push 2's display, opened and its interface claimed; null, with one line on stderr saying why, if there's no
-	/// Push 2 or it can't be opened (in use by another program, no access).
-	static std::unique_ptr<Push2UsbDisplay> open();
+	/// Push 2 or it can't be opened (in use by another program, no access). quiet: no line (the surface runner looking
+	/// again for a Push 2 that isn't there, every second).
+	static std::unique_ptr<Push2UsbDisplay> open(bool quiet = false);
 	~Push2UsbDisplay() override;
 	Push2UsbDisplay(Push2UsbDisplay const&) = delete;
 	Push2UsbDisplay& operator=(Push2UsbDisplay const&) = delete;
