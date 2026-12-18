@@ -30,9 +30,10 @@ add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cp
 # The Push 2's MIDI over ALSA rawmidi (push2_rawmidi.cpp): linked by name, as the host layer links ALSA.
 target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} asound)
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
-# The kiosk's page with made-up readings, drawn by the kiosk's own code into an image file (PPM): for looking at it with
-# no X and no board.
-add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_dashboard.cpp hdmi_mirror.cpp font5x7.cpp readout.cpp push2_frame.cpp)
+# The HDMI screen's states (docs/ux/hdmi-mix-page.md, section 10), drawn by the kiosk's own code into PNG files, for
+# looking at with no X and no board: HdmiPageShot <folder> [state...].
+add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp push_mix_page.cpp
+  hdmi_mirror.cpp font5x7.cpp readout.cpp)
 target_include_directories(HdmiPageShot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(HdmiPageShot PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The Push 2 Mix page's design cases, drawn by its own render() into image files (PPM), to compare with the design's
@@ -47,7 +48,8 @@ include(CheckIncludeFileCXX)
 unset(DELUGE_HAVE_XLIB CACHE) # checked afresh each configure: a build folder may outlive an image without Xlib
 check_include_file_cxx(X11/Xlib.h DELUGE_HAVE_XLIB)
 if (DELUGE_HAVE_XLIB)
-  add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp hdmi_dashboard.cpp hdmi_mirror.cpp font5x7.cpp readout.cpp hdmi_shared.cpp hdmi_shm.cpp)
+  add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp hdmi_dashboard.cpp hdmi_mix_page.cpp push_mix_page.cpp hdmi_mirror.cpp font5x7.cpp
+    readout.cpp hdmi_shared.cpp hdmi_shm.cpp)
   target_include_directories(HdmiKiosk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware) # engine_status.h's plain struct
   target_link_libraries(HdmiKiosk PRIVATE X11)
   set_target_properties(HdmiKiosk PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

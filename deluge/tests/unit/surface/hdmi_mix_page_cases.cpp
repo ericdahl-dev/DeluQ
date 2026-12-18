@@ -290,7 +290,7 @@ std::vector<uint16_t> pushPicture() {
 		}
 	};
 	font::draw("SWING", 2, 64 - font::width(5, 2) / 2, 6, plot);
-	font::draw("50", 4, 64 - font::width(2, 4) / 2, 20, plot);
+	font::draw("50", 2, 64 - font::width(2, 2) / 2, 20, plot);
 	std::vector<uint16_t> picture(mix::kPixels);
 	mix::render(p, OledImage(oled), mix::Pixels(picture.data(), mix::kPixels));
 	for (uint16_t& px : picture) {
