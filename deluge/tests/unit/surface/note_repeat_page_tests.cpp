@@ -77,7 +77,20 @@ TEST(NoteRepeatOnThePush2, RepeatTurnsItOnAndAPadIsPlayedAtItsVelocityAndRepeate
 	CHECK(panel.verbs.empty());
 }
 
-TEST(NoteRepeatOnThePush2, WithRepeatOffPadsGoToTheFrontPanelAsEver) {
+// The PIC link carries no velocity: in Note view a pad goes to the firmware at the velocity struck, through the
+// repeater, which with Repeat off plays it once and holds it until it is released.
+TEST(NoteRepeatOnThePush2, WithRepeatOffAPadInNoteViewPlaysAtItsStruckVelocityWithNoRepeats) {
+	push({0x90, 36, 93});
+	at(24);
+	at(48);
+	push({0x80, 36, 0});
+	CHECK((firmware.played == Played{{{0, 0}, 93}, {{0, 0}, 0}}));
+	CHECK(panel.verbs.empty());
+}
+
+TEST(NoteRepeatOnThePush2, WithRepeatOffPadsOutsideNoteViewGoToTheFrontPanelAsEver) {
+	firmware.moment.noteView = false;
+	pump();
 	push({0x90, 36, 93});
 	push({0x80, 36, 0});
 	CHECK((panel.verbs == std::vector<Verb>{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
@@ -172,9 +185,15 @@ TEST(NoteRepeatOnThePush2, APadPressedWithRepeatOnIsReleasedByTheRepeaterAfterRe
 	CHECK(panel.verbs.empty());
 }
 
+// A pad pressed before Note view was (as the repeater last saw it) goes to the front panel: Repeat turned on in Note
+// view repeats it, and its release still goes to the front panel.
 TEST(NoteRepeatOnThePush2, APadHeldWhenRepeatGoesOnRepeatsAndIsReleasedOnTheFrontPanel) {
+	firmware.moment.noteView = false;
+	pump();
 	push({0x90, 36, 80});
 	firmware.down.insert({0, 0}); // The front panel's press has reached the firmware
+	firmware.moment.noteView = true;
+	pump();
 	tap(56);
 	at(24);
 	CHECK((firmware.played == Played{{{0, 0}, 0}, {{0, 0}, 80}}));

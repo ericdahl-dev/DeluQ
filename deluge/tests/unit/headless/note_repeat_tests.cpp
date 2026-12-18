@@ -557,7 +557,33 @@ TEST(NoteRepeatInTheFirmware, RepeatTurnedOffHoldsTheNoteUntilThePadIsReleased) 
 	checkNothingIsHeld();
 }
 
-// A pad pressed over the PIC link, repeat then turned on: its release comes over the PIC link too.
+// The card's synth plays the front panel's pads at its default velocity, 64. With Repeat off a Push 2 pad in Note view
+// still plays, and records, at the velocity struck: once, held until it is released.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffAPadPlaysAndRecordsAtItsStruckVelocity) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	CHECK_EQUAL(64, synth()->defaultVelocity);
+	FlashStorage::recordQuantizeLevel = 0;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(kSixteenth / 2);
+	send({0x90, kPad, 100});
+	CHECK_EQUAL(100, soundingVelocity());
+	CHECK_EQUAL(1, padsDown());
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(3 * kSixteenth);
+	CHECK_EQUAL(100, soundingVelocity());
+	send({0x80, kPad, 0});
+	CHECK_EQUAL(1, row->notes.getNumElements());
+	CHECK_EQUAL(100, row->notes.getElement(0)->velocity);
+	checkNothingIsHeld();
+}
+
+// A pad pressed with Repeat off, repeat then turned on: it repeats, and its release ends it. (A pad pressed before Note
+// view went over the PIC link, and is adopted: the surface tests have it.)
 TEST(NoteRepeatInTheFirmware, APadHeldBeforeRepeatWentOnRepeatsAndIsReleased) {
 	if (!ready) {
 		return;
@@ -567,7 +593,7 @@ TEST(NoteRepeatInTheFirmware, APadHeldBeforeRepeatWentOnRepeatsAndIsReleased) {
 	CHECK_EQUAL(1, padsDown());
 	tap(56);
 	advance(kSixteenth * 3 / 2);
-	CHECK_EQUAL(90, soundingVelocity()); // As struck: the front panel's press played at the instrument's default
+	CHECK_EQUAL(90, soundingVelocity()); // As struck
 	send({0x80, kPad, 0});
 	checkNothingIsHeld();
 	advance(2 * kSixteenth);

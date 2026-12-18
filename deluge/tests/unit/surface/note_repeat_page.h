@@ -1,6 +1,6 @@
 // Note repeat as the Push 2 plays it (docs/push2-ux-spec.md 7.4): in Note view, Repeat turns it on and off, the scene
-// buttons choose the rate while it is on, and held pads go to the repeater (../firmware/note_repeat.h), with the
-// velocity they were struck at. The surface core asks it first about each pad and button, and about each LED it shows.
+// buttons choose the rate while it is on, and pads go to the repeater (../firmware/note_repeat.h), with the velocity
+// they were struck at, Repeat on or off: the PIC link carries none (7.3). The surface core asks it first about each pad and button, and about each LED it shows.
 #pragma once
 #include "note_repeat.h"
 #include "surface_core.h"
@@ -15,8 +15,8 @@ public:
 
 	/// A Push 2 button pressed or released: whether it was note repeat's, and not the Deluge's.
 	bool button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown);
-	/// A pad pressed or released: whether the repeater plays it, and not the front panel. A release goes where its
-	/// press went.
+	/// A pad pressed or released: whether the repeater plays it (in Note view, Repeat on or off), and not the front
+	/// panel. A release goes where its press went.
 	bool press(front_panel::Pad pad, uint8_t velocity);
 	bool release(front_panel::Pad pad);
 	/// Aftertouch: polyphonic, for one pad, or the channel's, which says which pad only while one alone is held.

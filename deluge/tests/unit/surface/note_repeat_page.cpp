@@ -73,12 +73,14 @@ bool NoteRepeatPage::press(front_panel::Pad pad, uint8_t velocity) {
 	if (repeater_ == nullptr) {
 		return false;
 	}
-	bool const repeats = on_ && repeater_->inNoteView();
-	held_[pad.x][pad.y] = {repeats ? By::repeater : By::panel, velocity};
-	if (repeats) {
+	// In Note view, Repeat on or off: the repeater presses the pad at the velocity struck, which the PIC link can't
+	// carry, and repeats it only while Repeat is on
+	bool const taken = repeater_->inNoteView();
+	held_[pad.x][pad.y] = {taken ? By::repeater : By::panel, velocity};
+	if (taken) {
 		repeater_->press(pad, velocity);
 	}
-	return repeats;
+	return taken;
 }
 
 bool NoteRepeatPage::release(front_panel::Pad pad) {

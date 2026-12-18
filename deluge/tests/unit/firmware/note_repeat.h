@@ -53,7 +53,8 @@ public:
 	/// Off, held pads stop repeating and go on sounding until they are released.
 	void setOn(bool on) { send({Command::Kind::on, {}, uint8_t(on)}); }
 	void setRate(int rate) { send({Command::Kind::rate, {}, uint8_t(rate)}); }
-	/// Presses the pad at this velocity (1-127), then repeats it while it is held and repeat is on.
+	/// Presses the pad at this velocity (1-127), then repeats it while it is held and repeat is on. With repeat off it is
+	/// only held: so Note view's pads play at the velocity struck, which the PIC link can't carry.
 	void press(Pad pad, uint8_t velocity) { send({Command::Kind::press, pad, velocity}); }
 	/// Repeats a pad that was pressed on the front panel, not here: its release goes to the front panel too.
 	void adopt(Pad pad, uint8_t velocity) { send({Command::Kind::adopt, pad, velocity}); }
