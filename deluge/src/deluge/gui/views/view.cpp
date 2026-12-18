@@ -867,7 +867,12 @@ void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam
 			                          : nullptr;
 		}
 	}
-	if (modelStackWithParam != nullptr && modelStackWithParam->autoParam != nullptr) {
+	// As modEncoderAction() does: a linked edit of a route this clip lacks goes to the shared baseline, which creates
+	// the route where needed (Track Link)
+	if (modelStackWithParam != nullptr
+	    && (modelStackWithParam->autoParam != nullptr
+	        || Output::linkedEditCreatesRoute(modelStackWithParam,
+	                                          (modLength != 0u) && modelStackWithParam->timelineCounterIsSet()))) {
 		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
 	}
 	instrumentBeenEdited();
