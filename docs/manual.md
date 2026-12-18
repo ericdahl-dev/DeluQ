@@ -229,11 +229,12 @@ at a time:** an 8-column window onto it.
   window goes back where it was.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
-- **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout) a pad plays, and records, at the velocity
-  you strike it, Repeat on or off. Elsewhere pads play at the Deluge's default velocity, as a Deluge's pads do: the
-  clip view's audition column is on the scene buttons, which have no velocity. A kit's drums layout takes a drum's
-  velocity from where in its pads you strike it, except at the zoom of one pad a drum, as on the Deluge. (Tested in the
-  engine's own tests; not yet tried on the Push.)
+- **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
+  and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
+  the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the
+  Deluge (not tested here). Elsewhere pads play at the Deluge's default velocity, as a Deluge's pads do: the clip
+  view's audition column is on the scene buttons, which have no velocity. A pad you press just after Shift is still a
+  shortcut.
 
 ### The sidebar: scene and upper-row buttons
 
