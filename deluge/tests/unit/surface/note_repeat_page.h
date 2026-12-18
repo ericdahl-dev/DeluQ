@@ -1,6 +1,7 @@
 // Note repeat as the Push 2 plays it (docs/push2-ux-spec.md 7.4): in Note view, Repeat turns it on and off, the scene
 // buttons choose the rate while it is on, and pads go to the repeater (../firmware/note_repeat.h), with the velocity
-// they were struck at, Repeat on or off: the PIC link carries none (7.3). The surface core asks it first about each pad and button, and about each LED it shows.
+// they were struck at, Repeat on or off: the PIC link carries none (7.3). The surface core asks it first about each pad
+// and button, and about each LED it shows.
 #pragma once
 #include "note_repeat.h"
 #include "surface_core.h"
@@ -16,12 +17,14 @@ public:
 	/// A Push 2 button pressed or released: whether it was note repeat's, and not the Deluge's.
 	bool button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown);
 	/// A pad pressed or released: whether the repeater plays it (in Note view, Repeat on or off), and not the front
-	/// panel. A release goes where its press went.
-	bool press(front_panel::Pad pad, uint8_t velocity);
-	bool release(front_panel::Pad pad);
+	/// panel. A release goes where its press went. What goes to the repeater goes in turn with what was asked of the
+	/// front panel before it (FrontPanel::inTurn()), so a pad never reaches the firmware ahead of a button pressed or
+	/// released before it.
+	bool press(front_panel::Pad pad, uint8_t velocity, front_panel::FrontPanel& panel);
+	bool release(front_panel::Pad pad, front_panel::FrontPanel& panel);
 	/// Aftertouch: polyphonic, for one pad, or the channel's, which says which pad only while one alone is held.
-	void pressure(front_panel::Pad pad, uint8_t pressure);
-	void channelPressure(uint8_t pressure);
+	void pressure(front_panel::Pad pad, uint8_t pressure, front_panel::FrontPanel& panel);
+	void channelPressure(uint8_t pressure, front_panel::FrontPanel& panel);
 
 	/// Whether the firmware is in Note view, as the repeater last saw it; never with no repeater.
 	bool inNoteView() const { return repeater_ != nullptr && repeater_->inNoteView(); }

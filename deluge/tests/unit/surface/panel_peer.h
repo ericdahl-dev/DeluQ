@@ -33,6 +33,8 @@ struct PanelPeer : FrontPanel {
 	void release(Pad p) override { verbs.push_back(Verb::release(p)); }
 	void turn(Encoder e, int detents) override { verbs.push_back(Verb::turn(e, detents)); }
 	void scroll(Scroll unit, int direction) override { verbs.push_back(Verb::scroll(unit, direction)); }
+	/// At once: the peer sends nothing anywhere, so nothing can be overtaken.
+	void inTurn(std::function<void()> then) override { then(); }
 	Mirror const& mirror() const override { return shown; }
 };
 

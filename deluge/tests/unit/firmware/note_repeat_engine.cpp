@@ -15,6 +15,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
+#include "serial_ports.h"
 #include "storage/flash_storage.h"
 #include <algorithm>
 
@@ -42,6 +43,8 @@ public:
 	}
 
 	bool isPressed(Pad pad) override { return matrixDriver.isPadPressed(pad.x, pad.y); }
+
+	bool picPending() override { return serial_ports::picBytesWaiting() > 0; }
 
 	bool play(Pad pad, int velocity) override {
 		if (sdRoutineLock) {

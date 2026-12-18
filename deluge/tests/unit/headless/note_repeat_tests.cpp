@@ -12,6 +12,7 @@
 #include "note_repeat.h"
 #include "note_repeat_engine.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/keyboard/layout/velocity_drums.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
@@ -31,6 +32,11 @@
 #include <cstdlib>
 #include <memory>
 #include <vector>
+
+// The kit's drums layout (keyboard_screen.cpp).
+namespace deluge::gui::ui::keyboard {
+extern layout::KeyboardLayoutVelocityDrums keyboard_layout_velocity_drums;
+}
 
 // The buttons-and-pads task (deluge.cpp's registerTasks()).
 void readButtonsAndPadsOnce();
@@ -58,6 +64,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 	std::unique_ptr<surface::Link> link;
 	uint8_t quantizeWas = 0;
 	uint8_t countInWas = 0;
+	bool midiClockWas = false;
 	bool ready = false;
 
 	void setup() override {
@@ -67,6 +74,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		bootOnce();
 		quantizeWas = FlashStorage::recordQuantizeLevel;
 		countInWas = playbackHandler.countInBars;
+		midiClockWas = playbackHandler.midiInClockEnabled;
 		link = std::make_unique<surface::Link>(push);
 		note_repeat::install();
 		ready = true;
@@ -85,6 +93,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		AudioEngine::voices_started_this_render = 0;
 		FlashStorage::recordQuantizeLevel = quantizeWas;
 		playbackHandler.countInBars = countInWas;
+		playbackHandler.midiInClockEnabled = midiClockWas;
 	}
 
 	/// The card's song, in Note view on its synth clip, entered with the Push 2's Note button (CC 50).
@@ -701,9 +710,11 @@ TEST(NoteRepeatInTheFirmware, TheFirmwaresSchedulerPollsTheRepeater) {
 	openNoteView();
 	tap(56);
 	link->fromPush({0x90, kPad, 90});
+	link->pump(); // A pad goes to the repeater in turn with the front panel's verbs, at the pump
 	host_main::run(0.1);
 	CHECK_EQUAL(90, soundingVelocity());
 	link->fromPush({0x80, kPad, 0});
+	link->pump();
 	host_main::run(0.1);
 	checkNothingIsHeld();
 }
@@ -746,20 +757,68 @@ TEST(NoteRepeatInTheFirmware, AKitsDrumsRepeatInTheDrumsLayout) {
 	currentSong = booted;
 }
 
-// Repeat off, Note view's pads reach the firmware through the repeater's ring, not with the PIC bytes: Shift, pressed
-// over the PIC link, still makes a pad a shortcut.
-TEST(NoteRepeatInTheFirmware, WithRepeatOffShiftAndAPadStillOpenTheSoundEditor) {
+// Repeat off, Note view's pads reach the firmware through the repeater's ring, polled every millisecond or so, while
+// the firmware reads the PIC link's bytes every 5-10 ms. Shift then a pad, in one pump, the firmware's own scheduler
+// running them from each phase of its tasks: the pad never overtakes Shift, so it is the sound editor's shortcut.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffAPadRightAfterShiftIsAShortcutAtEveryPhase) {
 	if (!ready) {
 		return;
 	}
 	openNoteView();
-	send({0xB0, 49, 127});
-	send({0x90, 36 + 6, 100}); // Pad (6, 0): the sound's volume
-	CHECK(getCurrentUI() == &soundEditor);
-	CHECK_FALSE(synth()->isAnyAuditioningHappening());
-	send({0x80, 36 + 6, 0});
-	send({0xB0, 49, 0});
-	soundEditor.exitCompletely();
+	host_main::run(0.1);
+	int notes = 0;
+	for (int i = 0; i < 20; i++) {
+		host_main::run(0.0005 * (i + 1));
+		link->fromPush({0xB0, 49, 127});
+		link->fromPush({0x90, 36 + 6, 100}); // Pad (6, 0): the sound's volume
+		link->pump();
+		host_main::run(0.05);
+		bool const editor = getCurrentUI() == &soundEditor;
+		notes += !editor;
+		link->fromPush({0x80, 36 + 6, 0});
+		link->fromPush({0xB0, 49, 0});
+		link->pump();
+		host_main::run(0.05);
+		if (editor) {
+			soundEditor.exitCompletely();
+			host_main::run(0.05);
+		}
+	}
+	CHECK_EQUAL(0, notes);
+	checkNothingIsHeld();
+}
+
+// And the other way: Shift let go then a pad, in one pump, plays the note, never the shortcut.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffAPadRightAfterShiftIsLetGoPlaysAtEveryPhase) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	host_main::run(0.1);
+	int shortcuts = 0;
+	for (int i = 0; i < 20; i++) {
+		link->fromPush({0xB0, 49, 127});
+		link->pump();
+		host_main::run(0.05);
+		host_main::run(0.0005 * (i + 1));
+		link->fromPush({0xB0, 49, 0});
+		link->fromPush({0x90, 36 + 6, 100});
+		link->pump();
+		host_main::run(0.05);
+		bool const editor = getCurrentUI() == &soundEditor;
+		shortcuts += editor;
+		if (!editor) {
+			CHECK_EQUAL(100, soundingVelocity());
+		}
+		link->fromPush({0x80, 36 + 6, 0});
+		link->pump();
+		host_main::run(0.05);
+		if (editor) {
+			soundEditor.exitCompletely();
+			host_main::run(0.05);
+		}
+	}
+	CHECK_EQUAL(0, shortcuts);
 	checkNothingIsHeld();
 }
 
@@ -829,7 +888,6 @@ TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJitters) {
 	}
 	openNoteView();
 	FlashStorage::recordQuantizeLevel = 0;
-	bool const clockWas = playbackHandler.midiInClockEnabled;
 	playbackHandler.midiInClockEnabled = true;
 	tap(56);
 	playbackHandler.recordButtonPressed();
@@ -861,7 +919,6 @@ TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJitters) {
 		DOUBLES_EQUAL(24 * i, row->notes.getElement(i)->pos, i == 0 ? 3 : 0);
 	}
 	playbackHandler.endPlayback();
-	playbackHandler.midiInClockEnabled = clockWas;
 	checkNothingIsHeld();
 }
 
@@ -875,7 +932,6 @@ TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJittersAtAFineReso
 	openNoteView();
 	fineResolution();
 	FlashStorage::recordQuantizeLevel = 0;
-	bool const clockWas = playbackHandler.midiInClockEnabled;
 	playbackHandler.midiInClockEnabled = true;
 	tap(56);
 	playbackHandler.recordButtonPressed();
@@ -907,12 +963,12 @@ TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJittersAtAFineReso
 		CHECK_EQUAL(96 * i, row->notes.getElement(i)->pos);
 	}
 	playbackHandler.endPlayback();
-	playbackHandler.midiInClockEnabled = clockWas;
 	checkNothingIsHeld();
 }
 
-// The synth's arpeggiator on: each repeat is a press the arpeggiator takes, at its velocity, and once the pad is
-// released the arpeggiator no longer holds its note. (The clip's own notes go through the arpeggiator too.)
+// The synth's arpeggiator on: each repeat is a press the arpeggiator takes, at its velocity (the pressure just before
+// it), and once the pad is released the arpeggiator no longer holds its note. (The clip's own notes go through the
+// arpeggiator too.)
 TEST(NoteRepeatInTheFirmware, RepeatsPlayThroughTheArpeggiatorAndLeaveItsNoteOff) {
 	if (!ready) {
 		return;
@@ -926,27 +982,28 @@ TEST(NoteRepeatInTheFirmware, RepeatsPlayThroughTheArpeggiatorAndLeaveItsNoteOff
 	advance(100);
 	send({0x90, kPad, 90});
 	int const note = synth()->notesAuditioned.begin()->first;
-	auto arpHolds = [&] {
+	/// The velocity the arpeggiator holds the pad's note at, or 0 if it doesn't hold it
+	auto arpVelocity = [&] {
 		auto& notes = synth()->arpeggiator.notes;
 		for (int i = 0; i < notes.getNumElements(); i++) {
-			if (static_cast<ArpNote*>(notes.getElementAddress(i))->inputCharacteristics[0] == note) {
-				return true;
+			auto const* arpNote = static_cast<ArpNote*>(notes.getElementAddress(i));
+			if (arpNote->inputCharacteristics[0] == note) {
+				return int(arpNote->velocity);
 			}
 		}
-		return false;
+		return 0;
 	};
-	CHECK(arpHolds());
+	CHECK_EQUAL(90, arpVelocity());
 	advance(kSixteenth / 2);
 	for (uint8_t velocity = 50; velocity < 53; velocity++) {
 		send({0xA0, kPad, velocity});
 		advance(kSixteenth);
-		CHECK_EQUAL(velocity, soundingVelocity());
-		CHECK(arpHolds());
+		CHECK_EQUAL(velocity, arpVelocity());
 	}
 	send({0x80, kPad, 0});
-	CHECK_FALSE(arpHolds());
+	CHECK_EQUAL(0, arpVelocity());
 	advance(2 * kSixteenth);
-	CHECK_FALSE(arpHolds());
+	CHECK_EQUAL(0, arpVelocity());
 	checkNothingIsHeld();
 }
 
@@ -962,3 +1019,34 @@ TEST(NoteRepeatInTheFirmware, AClipChangedWithAPadHeldLeavesNoNoteWithRepeatOff)
 	}
 }
 
+
+// The same kit, at the zoom of one pad a drum, Repeat off: a drum struck at 100 plays at 100 (the drums layout's own
+// velocity for it), not the kit's default.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffAKitsDrumPlaysAtItsStruckVelocity) {
+	if (!ready) {
+		return;
+	}
+	Song* const booted = currentSong;
+	{
+		Instruments world;
+		AudioEngine::audioRoutineLocked = false;
+		currentSong->setCurrentClip(world.kit_clip);
+		setRootUILowLevel(&deluge::gui::keyboardScreen);
+		getCurrentUI()->opened();
+		world.kit_clip->keyboardState.drums.zoom_level = 0; // A pad a drum
+		note_repeat::poll();
+		link->pump();
+		send({0x90, 36, 100});
+		CHECK(world.drum->auditioned);
+		auto const& pressed = deluge::gui::ui::keyboard::keyboard_layout_velocity_drums.getNotesState();
+		CHECK_EQUAL(1, pressed.count);
+		CHECK(world.kit->defaultVelocity != 100);
+		CHECK_EQUAL(100, pressed.notes[0].velocity);
+		send({0x80, 36, 0});
+		CHECK_FALSE(world.drum->auditioned);
+		CHECK_EQUAL(0, padsDown());
+		note_repeat::uninstall();
+		setRootUILowLevel(&instrumentClipView);
+	}
+	currentSong = booted;
+}
