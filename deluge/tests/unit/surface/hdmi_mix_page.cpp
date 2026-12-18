@@ -1,6 +1,7 @@
 #include "hdmi_mix_page.h"
 #include "font5x7.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -351,9 +352,12 @@ struct Parts {
 	int line; ///< The peak line's rows
 	int headScale = 4;
 	int nameScale = 4; ///< The key's lines, 7 x scale + 8 apart
+	std::array<int, 3> labels{-12, -24, -36}; ///< The dB scale labels beside full and wide rows: not 0 (the peak's row)
+	int labelCount = 3;
 };
 constexpr Parts kParts[5] = {
-    {4, 40, 60, 96, 10, 200, 236, 9, 330, 60, 6, 402, 60, 6, 212, 60, 200, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3, 5, 5},
+    {4, 40, 60, 96, 10, 200, 236, 9, 330, 60, 6, 402, 60, 6, 212, 60, 200, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3, 5, 5,
+     {-24, -36}, 2}, // wide: not -12, in the level number's row
     {4, 40, 60, 96, 7, 160, 196, 6, 260, 50, 5, 320, 50, 5, 144, 60, 68, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3},
     {4, 40, 56, 88, 6, 140, 172, 5, 222, 44, 4, 272, 44, 4, 144, 56, 68, 324, 392, 48, 1, {0, -12, -24, -36}, 4, 2, 3},
     {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2},
@@ -789,14 +793,12 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	Rect const labelsRect{0, kMixY, firstX, kMixHeight};
 	if (strips && due(format("labels %d %d %d", int(plan.kind), view.places > 0, firstX) + covering)) {
 		clear(labelsRect);
-		bool const wide = plan.kind == Template::wide;
-		if ((wide || plan.kind == Template::full) && view.places > 0) {
-			int const bottom = kMixY + 60 + 702; // the full and wide meters' rows are the same
-			for (int const tick : {-12, -24, -36}) {
-				if (!(wide && tick == -12)) {
-					s.right(firstX - (kMixX - kScaleRight), bottom - meterHeight(tick, 702) - 14, format("%d", tick), 4,
-					        color::dim);
-				}
+		Parts const& p = kParts[int(plan.kind)];
+		if ((plan.kind == Template::wide || plan.kind == Template::full) && view.places > 0) {
+			int const bottom = kMixY + p.my + p.mh;
+			for (int k = 0; k < p.labelCount; k++) {
+				s.right(firstX - (kMixX - kScaleRight), bottom - meterHeight(p.labels[k], p.mh) - 14,
+				        format("%d", p.labels[k]), 4, color::dim);
 			}
 		}
 		changed.push_back(labelsRect);

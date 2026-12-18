@@ -87,6 +87,27 @@ TEST(HdmiMixPageLayout, OneRowIsCentered) {
 	}
 }
 
+// Section 5: a wide strip's key, at scale 5, takes 14 characters a line. The reference's
+// test_wide_names_fit_14_characters_a_line.
+TEST(HdmiMixPageLayout, WideNamesFitFourteenCharactersALine) {
+	CHECK((std::vector<std::string>{"RHODES MK2", "STAGE"} == page::nameLines("RHODES MK2 STAGE", 2, 14)));
+	CHECK((std::vector<std::string>{"FIELD", "RECORDING 128"} == page::nameLines("FIELD RECORDING 128", 2, 14)));
+	page::cases::Case c = page::cases::straight("two-tracks");
+	c.view.strips[0].name = "FIELD RECORDING 128";
+	std::vector<page::Drawn> texts;
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.log(&texts);
+	painter.draw(c.view, c.push, px);
+	bool first = false, second = false;
+	for (page::Drawn const& d : texts) {
+		first = first || (d.text == "FIELD" && d.scale == 5);
+		second = second || (d.text == "RECORDING 128" && d.scale == 5);
+	}
+	CHECK(first);
+	CHECK(second);
+}
+
 // Section 5, "Heading": the grid column and the type, or TRACK n when the name's first whole word (capitals) is the
 // type, so a number over a number (1 SYNTH over SYNTH 0) never reads as swapped. The reference's
 // test_heading_says_track_when_the_name_starts_with_the_type.
