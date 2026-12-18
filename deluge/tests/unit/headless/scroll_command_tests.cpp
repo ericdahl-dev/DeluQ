@@ -622,3 +622,68 @@ TEST(ScrollCommand, InSessionsRowsTheArrowsScrollAScreen) {
 	CHECK_EQUAL(kBar, clipScroll()); // The longest clip ends at 2 bars
 	CHECK_EQUAL(8, link->windowLeft());
 }
+
+// Quick Page presses, each waiting for the last one's animation: each scroll is timed from its own ask, so none is
+// given up though all of them together take longer than Link::kScrollGiveUpAfter (wall-clock time, as on the Push).
+TEST(ScrollCommand, ChainedScrollsAreEachTimedFromTheirOwnAsk) {
+	if (!ready) {
+		return;
+	}
+	openClipView(6, 24);
+	runFirmware();
+	for (int i = 0; i < 4; i++) {
+		link->fromPush({0xB0, kPageRight, 127});
+		link->fromPush({0xB0, kPageRight, 0});
+	}
+	auto const start = std::chrono::steady_clock::now();
+	for (int i = 0; i < 80; i++) {
+		link->pump();
+		host_main::run(0.01);
+		AudioEngine::audioSampleTimer += 441 * 2;
+		std::this_thread::sleep_for(std::chrono::milliseconds(15));
+	}
+	runFirmware();
+	CHECK(std::chrono::steady_clock::now() - start
+	      > std::chrono::duration<double>(surface::Link::kScrollGiveUpAfter));
+	CHECK_EQUAL(4 * kBar, clipScroll());
+}
+
+// 7/8 at 96 ticks a column: a bar (336 ticks) isn't a whole number of columns, so the grid has no bar page layout and a
+// position is a whole column. Page Right goes on to the column at or after each bar line, never back where it was.
+TEST(ScrollCommand, InSevenEightAPageGoesOnWhereABarIsNotWholeColumns) {
+	if (!ready) {
+		return;
+	}
+	using scroll_command::Possible;
+	openClipView(4, 96); // 1536 ticks
+	getCurrentClip()->timeSignatureOverride = TimeSignature{.beats = 7, .unit = 8};
+	runFirmware();
+	press(kPageRight);
+	CHECK_EQUAL(384, clipScroll());
+	CHECK(scroll_command::possible().laterBar);
+	press(kPageRight);
+	CHECK_EQUAL(672, clipScroll());
+	press(kPageRight);
+	CHECK_EQUAL(1056, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(960, clipScroll()); // The column at or before the bar line before (1008)
+}
+
+// A screen asked for when nothing takes scrolls (the firmware's task gone, as at a clean stop): the window, moved on at
+// once, goes back.
+TEST(ScrollCommand, AScreenNothingTakesMovesTheWindowBack) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	runFirmware();
+	press(45);
+	CHECK_EQUAL(8, link->windowLeft());
+	scroll_command::uninstall();
+	link->fromPush({0xB0, 45, 127});
+	link->fromPush({0xB0, 45, 0});
+	link->pump();
+	link->pump();
+	CHECK_EQUAL(8, link->windowLeft());
+	CHECK_EQUAL(0, clipScroll());
+}

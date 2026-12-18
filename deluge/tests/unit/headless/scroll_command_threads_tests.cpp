@@ -28,8 +28,8 @@ TEST_GROUP(ScrollCommandThreads) {
 };
 
 // A press and release, then a scroll, over and over, all asked for at once as a quick player would: when the firmware
-// sees each scroll asked for, the bytes asked for before it are there to read (read, or waiting on the link), and none
-// asked for after it has been sent.
+// takes each scroll by its rule (scroll_command::takeable()), the bytes asked for before it have all been read, and
+// none asked for after it has been sent.
 TEST(ScrollCommandThreads, AScrollIsTakenAfterTheBytesBeforeItAndBeforeTheBytesAfterIt) {
 	constexpr uint32_t kRounds = 2000;
 	constexpr uint32_t kBytesARound = 3; // A button's press, and its release (kNextPadOff and the button)
@@ -59,7 +59,8 @@ TEST(ScrollCommandThreads, AScrollIsTakenAfterTheBytesBeforeItAndBeforeTheBytesA
 		}
 	};
 	while (taken < kRounds) {
-		uint8_t const what = scroll_command::waitingAsk(); // First, then the link
+		// The engine's rule (scroll_command_engine.cpp, takeOne()): taken once every byte before it is read
+		uint8_t const what = scroll_command::takeable(serial_ports::picBytesWaiting);
 		if (what == 0) {
 			if (done.load(std::memory_order_acquire) && !scroll_command::pending()) {
 				break; // Scrolls lost: the check below says so
@@ -68,7 +69,7 @@ TEST(ScrollCommandThreads, AScrollIsTakenAfterTheBytesBeforeItAndBeforeTheBytesA
 			continue;
 		}
 		uint32_t const before = (taken + 1) * kBytesARound;
-		tooEarly += read + serial_ports::picBytesWaiting() < before ? 1 : 0;
+		tooEarly += read < before ? 1 : 0;
 		for (int i = 0; i < 20; i++) {
 			std::this_thread::yield(); // A view's animation still running, say: the surface has time to send more
 		}

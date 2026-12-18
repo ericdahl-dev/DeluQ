@@ -21,21 +21,13 @@ inline std::atomic<bool> installed{false};
 inline std::atomic<uint8_t> asked{0};
 inline constexpr uint8_t kTaking = 0x80;
 
+/// Scrolls asked for, ever: the surface times each from its own ask (surface_link.cpp), not from the first of a run of
+/// them asked one after another.
+inline std::atomic<uint32_t> asks{0};
+
 /// Screens asked for that weren't scrolled (the view's end, a view that doesn't scroll, Shift on, given up waiting),
 /// ever, earlier and later: the surface moved its window for each, and moves it back.
 inline std::atomic<uint32_t> screensRefused[2]{0, 0}; ///< [0] earlier, [1] later
-
-/// Asks for one scroll of this unit, later (direction 1) or earlier (-1). From the front panel's thread, after the
-/// PIC bytes asked for before it are queued: the firmware, which reads asked before the PIC link, then sees them. False,
-/// asking nothing, if nothing takes scrolls or one still waits.
-inline bool ask(Scroll unit, int direction) {
-	if (!installed.load(std::memory_order_acquire)) {
-		return false;
-	}
-	uint8_t expected = 0;
-	return asked.compare_exchange_strong(expected, uint8_t(1 + int(unit) * 2 + (direction > 0 ? 1 : 0)),
-	                                     std::memory_order_acq_rel);
-}
 
 /// From any thread: whether a scroll asked for waits to be taken.
 inline bool pending() {
@@ -60,11 +52,45 @@ inline void refused(uint8_t what) {
 	}
 }
 
+/// The code asked holds for a scroll.
+inline uint8_t encode(Scroll unit, int direction) {
+	return uint8_t(1 + int(unit) * 2 + (direction > 0 ? 1 : 0));
+}
+
+/// Asks for one scroll of this unit, later (direction 1) or earlier (-1). From the front panel's thread, after the
+/// PIC bytes asked for before it are queued: the firmware, which reads asked before the PIC link, then sees them. False,
+/// asking nothing, if nothing takes scrolls (the firmware's task not installed) or one still waits: a screen is then
+/// counted refused, for the surface's window to go back.
+inline bool ask(Scroll unit, int direction) {
+	uint8_t const what = encode(unit, direction);
+	uint8_t expected = 0;
+	if (!installed.load(std::memory_order_acquire)
+	    || !asked.compare_exchange_strong(expected, what, std::memory_order_acq_rel)) {
+		refused(what);
+		return false;
+	}
+	asks.fetch_add(1, std::memory_order_release);
+	return true;
+}
+
 /// The firmware's thread: the scroll asked for and not yet claimed, or 0. Read before the PIC link: the bytes asked
 /// for before it are then there to read.
 inline uint8_t waitingAsk() {
 	uint8_t const what = asked.load(std::memory_order_acquire);
 	return (what & kTaking) != 0 ? 0 : what;
+}
+
+/// The firmware's thread: the scroll asked for, if the firmware can take it now as far as the PIC link goes, or 0. What
+/// was asked is read first, then the link: the bytes asked for before it were queued before it was asked, so they show
+/// in bytesWaiting() (serial_ports::picBytesWaiting()), and nothing after it is queued until it is taken
+/// (front_panel.h). Taken once they're all read.
+template <typename BytesWaiting>
+uint8_t takeable(BytesWaiting bytesWaiting) {
+	uint8_t const what = waitingAsk();
+	if (what == 0 || bytesWaiting() > 0) {
+		return 0;
+	}
+	return what;
 }
 
 /// The firmware's thread: claims the scroll waitingAsk() gave, so the surface no longer gives up on it (cancel()).

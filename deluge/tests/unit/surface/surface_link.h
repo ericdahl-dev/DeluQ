@@ -83,6 +83,7 @@ private:
 	front_panel::PlugPort port_;
 	front_panel::PicFrontPanel panel_{port_};
 	double scrollAskedAt_ = -1; ///< When the scroll waiting was first seen waiting, or -1
+	uint32_t asksSeen_ = 0;      ///< scroll_command::asks when scrollAskedAt_ was set
 	/// scroll_command::screensRefused as last seen: earlier, later
 	uint32_t refusedSeen_[2]{scroll_command::screensRefused[0].load(), scroll_command::screensRefused[1].load()};
 };

@@ -336,7 +336,10 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 	if (earlier == 0 && later == 0) {
 		return out;
 	}
-	// One screen waits at a time (scroll_command.h), so the last refused is the one the window moved for
+	// One screen waits at a time (scroll_command.h), so the last refused is the one the window moved for. Set outright:
+	// an arrow pressed meanwhile, its screen still queued behind the gate (front_panel.h), was moved for as if the
+	// refused one had scrolled, and its screen, if taken, leaves the window on the half it moved to, a screen off from
+	// where the presses add up to. Rare (an arrow pressed within a poll of a refused screen); the next arrow shows it.
 	windowLeft_ = later != 0 ? mapping::kPadColumns : 0;
 	scrollLeds(out, true);
 	paintWindow(out, panel);

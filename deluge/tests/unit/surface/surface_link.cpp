@@ -48,11 +48,14 @@ bool Link::pump() {
 }
 
 void Link::scrollsTaken(double now) {
+	// Each scroll timed from its own ask: one taken and the next asked within one pump is a new ask, not the old one
+	uint32_t const asks = scroll_command::asks.load(std::memory_order_acquire);
 	if (!scroll_command::pending()) {
 		scrollAskedAt_ = -1;
 	}
-	else if (scrollAskedAt_ < 0) {
+	else if (scrollAskedAt_ < 0 || asks != asksSeen_) {
 		scrollAskedAt_ = now;
+		asksSeen_ = asks;
 	}
 	else if (now - scrollAskedAt_ > kScrollGiveUpAfter && scroll_command::cancel()) {
 		scrollAskedAt_ = -1;

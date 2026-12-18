@@ -21,6 +21,12 @@
 #include <algorithm>
 #include <cstdlib>
 
+namespace deluge::gui {
+/// Set while a view's X encoder turn runs (timeline_view.cpp), which can pre-render waveforms for the new navigation:
+/// no scroll then, as the view's own turn refuses one.
+extern bool horizontalEncoderActionLock;
+} // namespace deluge::gui
+
 namespace scroll_command {
 namespace {
 
@@ -92,7 +98,9 @@ int32_t target(TimelineView* view, Scroll unit, int direction) {
 	int32_t const bar = std::max<int32_t>(signature ? int32_t(signature->barLength(fourFour)) : fourFour, zoom);
 	// The bar line after from, or the one before it
 	int32_t to = direction > 0 ? (from / bar + 1) * bar : std::max<int32_t>(from - 1, 0) / bar * bar;
-	to = to / zoom * zoom; // A scroll position is a whole column
+	// A scroll position is a whole column: on past the bar line later, back before it earlier, so a bar that isn't a
+	// whole number of columns (7/8 at 96 ticks a column) never lands back where it was
+	to = direction > 0 ? (to + zoom - 1) / zoom * zoom : to / zoom * zoom;
 	if (layout.active()) {
 		int32_t const page = layout.pageStartContaining(from);
 		if (layout.pageStartContaining(std::max<int32_t>(to, 0)) != std::max<int32_t>(to, 0)) {
@@ -139,7 +147,7 @@ ActionResult scroll(Scroll unit, int direction) {
 		}
 		return ActionResult::DEALT_WITH;
 	}
-	if (pendingUIRenderingLock) {
+	if (pendingUIRenderingLock || deluge::gui::horizontalEncoderActionLock) {
 		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // As TimelineView::horizontalEncoderAction() has it
 	}
 	int const navSysId = view->getNavSysId();
@@ -178,16 +186,10 @@ Possible possibleNow() {
 
 /// Takes the scroll asked for, if one is and the firmware can take it now.
 void takeOne() {
-	// What was asked first, then the PIC link: the bytes asked for before it were queued before it was asked, so they
-	// show here. Nothing after it is queued until it is taken (front_panel.h).
-	uint8_t const what = waitingAsk();
-	if (what == 0) {
-		return;
-	}
-	// After the presses and releases asked for before it, and the last scroll's or zoom's animation, during which the
-	// views ignore the X encoder
-	if (serial_ports::picBytesWaiting() > 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL)
-	    || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
+	// After the presses and releases asked for before it (takeable()), and the last scroll's or zoom's animation,
+	// during which the views ignore the X encoder
+	uint8_t const what = takeable(serial_ports::picBytesWaiting);
+	if (what == 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
 		return;
 	}
 	if (Buttons::isShiftButtonPressed()) {
@@ -205,7 +207,9 @@ void takeOne() {
 	UI* ui = getCurrentUI();
 	int32_t const before = position(ui);
 	if (scroll(unit, direction) == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
-		asked.store(what, std::memory_order_release); // Unclaimed, for the next poll
+		// Unclaimed, for the next poll. Safe as a plain store: while the claim bit is set, cancel() can't change asked,
+		// and the surface asks nothing new
+		asked.store(what, std::memory_order_release);
 		return;
 	}
 	publish(possibleNow());
@@ -252,6 +256,9 @@ void uninstall() {
 	}
 	publish({});
 	cancel(); // Dropped: what waits behind it on the front panel goes on
+	// A scroll the surface asked for just as installed went false (between its check and its CAS) is dropped by the
+	// store below without being counted refused: the front panel goes on at once (pending() is false), and only a
+	// screen's window stays where the arrow moved it. Were the store missed, Link::kScrollGiveUpAfter would recover.
 	asked.store(0, std::memory_order_release);
 }
 
