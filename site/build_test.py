@@ -133,6 +133,13 @@ class RoadmapHtml(unittest.TestCase):
         self.assertEqual(build.split_columns(groups(1, 1, 9)), 2)
         self.assertEqual(build.split_columns(groups(4)), 1)
 
+    def test_split_weighs_long_descriptions(self):
+        # By count (6 | 3 | 3 | 4 lines) the split would come after the second group (9 | 7), but the second
+        # group's items run five lines each, so the left column takes only the first group
+        item = lambda n: ("t", "x" * n)
+        groups = [("a", [item(120)] * 5), ("b", [item(300)] * 2), ("c", [item(60)] * 2), ("d", [item(60)] * 3)]
+        self.assertEqual(build.split_columns(groups), 1)
+
     def test_text_escaped(self):
         page = build.roadmap_html([("A & B", [("<x>", "")])])
         self.assertIn("A &amp; B", page)
