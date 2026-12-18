@@ -14,6 +14,7 @@ constexpr uint8_t kNoteOn = 0x90;
 constexpr uint8_t kPolyPressure = 0xA0;
 constexpr uint8_t kControlChange = 0xB0;
 constexpr uint8_t kChannelPressure = 0xD0;
+constexpr uint8_t kPitchBend = 0xE0;
 constexpr int kDelugeRows = 8;
 constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
@@ -64,6 +65,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 	out.toPush.push_back(
 	    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
+	apply(strip_.start(inNoteView()), out, nullptr);
 	if (paletteRead_) {
 		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
 	}
@@ -112,6 +114,7 @@ Output Core::stop() {
 	heldArrow_ = 0;
 	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
+	stripHeld_.clear(); // The strip's default mode goes back below
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 			auto const& e = savedEntry_[i];
@@ -120,11 +123,56 @@ Output Core::stop() {
 		out.sysexToPush.push_back(sysex({kReapplyPalette}));
 	}
 	paletteSet_ = false;
+	apply(strip_.stop(), out, nullptr);
 	blank(out);
 	return out;
 }
 
-void Core::releaseAll(front_panel::FrontPanel& panel) {
+Output Core::rowPlace(std::optional<touch_strip_command::RowPlace> place) {
+	Output out;
+	// While a swipe goes on the strip counts the rows it asked for itself, and takes only what the firmware says anew;
+	// let go, it takes the firmware's afresh, so a swipe the firmware didn't scroll for (Shift held) leaves no drift
+	if (place != place_ || !strip_.touched()) {
+		place_ = place;
+		apply(strip_.place(place), out, nullptr);
+	}
+	return out;
+}
+
+bool Core::inNoteView() const {
+	return noteRepeat_->inNoteView();
+}
+
+void Core::followView(Output& out) {
+	apply(strip_.view(inNoteView()), out, nullptr);
+}
+
+void Core::apply(TouchStrip::Effect const& effect, Output& out, front_panel::FrontPanel* panel) {
+	if (effect.rows != 0 && panel != nullptr) {
+		panel->turn(DelugeEncoder::SCROLL_Y, effect.rows);
+	}
+	if (effect.bend) {
+		out.bend = effect.bend;
+	}
+	for (auto const& message : effect.sysex) {
+		if (expectedEntry_ == 0) {
+			out.sysexToPush.push_back(message);
+			continue;
+		}
+		constexpr size_t kId = std::size(kSysexHeader);
+		auto const same = std::ranges::find_if(stripHeld_, [&](auto const& held) { return held[kId] == message[kId]; });
+		same != stripHeld_.end() ? (void)(*same = message) : stripHeld_.push_back(message);
+	}
+}
+
+void Core::sendStripHeld(Output& out) {
+	out.sysexToPush.insert(out.sysexToPush.end(), stripHeld_.begin(), stripHeld_.end());
+	stripHeld_.clear();
+}
+
+Output Core::releaseAll(front_panel::FrontPanel& panel) {
+	Output out;
+	apply(strip_.touched(false), out, nullptr);
 	for (auto& pressed : pressedPad_) {
 		if (pressed != kNotPressed && !noteRepeat_->release(pressed)) {
 			panel.release(pressed);
@@ -140,6 +188,7 @@ void Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	heldArrow_ = 0;
+	return out;
 }
 
 Output Core::retryPaletteRead() {
@@ -150,6 +199,7 @@ Output Core::retryPaletteRead() {
 	if (retries_ >= kPaletteRetries) {
 		expectedEntry_ = 0; // a reply after this asks for nothing more, and nothing was changed to put back
 		paletteReadGaveUp_ = true;
+		sendStripHeld(out);
 		return out;
 	}
 	retries_++;
@@ -184,6 +234,7 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 		}
 		paletteAlreadyDeluge_ = entriesAlreadyDeluge_ == mapping::kLastDelugeEntry - mapping::kFirstDelugeEntry + 1;
 		setDelugePalette(out);
+		sendStripHeld(out);
 	}
 	return out;
 }
@@ -217,7 +268,14 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	else if (type == kControlChange && message.data1 == mapping::kMixCC) {
 		return out; // its release
 	}
-	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
+	if ((type == kNoteOn || type == kNoteOff || type == kPitchBend)
+	    && (type == kPitchBend || message.data1 == TouchStrip::kTouchNote)) {
+		followView(out); // A view left since the last pump ends the swipe or bend before this counts
+		apply(type == kPitchBend ? strip_.moved(message.data1 | message.data2 << 7)
+		                         : strip_.touched(type == kNoteOn && message.data2 != 0),
+		      out, &panel);
+	}
+	else if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
 		int pad = message.data1 - mapping::kFirstPadNote;
 		Pad const here{windowLeft_ + pad % mapping::kPadColumns, pad / mapping::kPadColumns};
@@ -391,6 +449,7 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 		}
 	}
 	noteRepeat_->refresh(out, shown);
+	followView(out);
 	return out;
 }
 

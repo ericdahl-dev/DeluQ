@@ -7,8 +7,10 @@
 #include "front_panel.h"
 #include "scroll_command.h"
 #include "surface_mapping.h"
+#include "touch_strip.h"
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -35,6 +37,9 @@ using DelugeEncoder = front_panel::Encoder;
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
 	std::vector<std::vector<uint8_t>> sysexToPush; ///< Whole sysex messages for the Push 2, F0 to F7, in order
+	/// A pitch bend for the instrument of the clip that is up (touch_strip_command.h), 14 bits: the touch strip's in Note
+	/// view, the center when it is let go
+	std::optional<int> bend;
 };
 
 class Core {
@@ -68,6 +73,10 @@ public:
 	bool paletteReadGaveUp() const { return paletteReadGaveUp_; }
 	static constexpr int kPaletteRetries = 3;
 
+	/// Where the firmware says the view is among its rows (touch_strip_command.h), as often as it likes: the touch strip
+	/// takes it for its LEDs and to keep a swipe within the rows, during a swipe only when it changes.
+	Output rowPlace(std::optional<touch_strip_command::RowPlace> place);
+
 	/// A message from the Push 2: what it means on the Deluge is played on the panel.
 	Output fromPush(MidiMessage message, front_panel::FrontPanel& panel);
 
@@ -76,8 +85,8 @@ public:
 
 	/// The Push 2 gone (unplugged) with presses held: each pad still held released (through note repeat first, as a
 	/// release from the Push 2 is), then each button and sidebar button still held, on the panel, so the firmware holds
-	/// none of them. None is held after it.
-	void releaseAll(front_panel::FrontPanel& panel);
+	/// none of them. None is held after it. A touch strip bend held is centered.
+	Output releaseAll(front_panel::FrontPanel& panel);
 
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
@@ -108,6 +117,14 @@ public:
 
 private:
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
+	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
+	bool inNoteView() const;
+	/// What the touch strip asks for: rows as the Y encoder's detents on the panel, the rest into out.
+	void apply(TouchStrip::Effect const& effect, Output& out, front_panel::FrontPanel* panel);
+	/// The touch strip told of a change of view, if the firmware's changed since it was last told.
+	void followView(Output& out);
+	/// The touch strip's sysex held while a palette reply is awaited, sent: the latest of each command, in order.
+	void sendStripHeld(Output& out);
 	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.
 	MidiMessage padColorMessage(front_panel::Mirror const& shown, int x, int y) const;
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
@@ -131,6 +148,11 @@ private:
 	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
 	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held
 	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
+	TouchStrip strip_;
+	std::optional<touch_strip_command::RowPlace> place_; ///< Where the firmware last said the view is
+	/// The touch strip's sysex that came while a palette reply was awaited (Push 2 doc, General Command Format: replies
+	/// may be dropped otherwise), the latest of each command, in the order first held
+	std::vector<std::vector<uint8_t>> stripHeld_;
 	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
 	/// firmware has said anything: the window at the left, only Right dim.
 	uint8_t scrollLedsSent_[4]{mapping::kLedOff, mapping::kLedDim, mapping::kLedOff, mapping::kLedOff};

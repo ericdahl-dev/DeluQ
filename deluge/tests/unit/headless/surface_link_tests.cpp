@@ -204,14 +204,29 @@ TEST(SurfaceLink, APumpSaysWhetherTheFirmwareShowedANewOledImage) {
 	CHECK_FALSE(link.pump());
 }
 
+namespace {
+/// The palette's sysex among those sent (Push 2 doc: Set 03, Get 04, Reapply 05), without the touch strip's
+/// (configuration 17, LEDs 19; SurfaceTouchStrip in the surface tests).
+std::vector<std::vector<uint8_t>> paletteOf(std::vector<std::vector<uint8_t>> const& sent) {
+	std::vector<std::vector<uint8_t>> palette;
+	for (auto const& m : sent) {
+		if (m.size() > 6 && m[6] >= 0x03 && m[6] <= 0x05) {
+			palette.push_back(m);
+		}
+	}
+	return palette;
+}
+} // namespace
+
 // When the Push 2 is opened the link starts it as the surface core does: it reads the first palette entry it will
 // change (Push 2 doc, Get LED Color Palette Entry: F0 00 21 1D 01 01, 04, the index, F7; entry 1, surface_mapping.h).
 TEST(SurfaceLink, StartingThePush2ReadsItsPalette) {
 	RecordedPush push;
 	surface::Link link(push);
 	link.start();
-	CHECK_EQUAL(1, push.sysex.size());
-	CHECK((push.sysex[0] == std::vector<uint8_t>{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, 0x01, 0xF7}));
+	auto const palette = paletteOf(push.sysex);
+	CHECK_EQUAL(1, palette.size());
+	CHECK((palette[0] == std::vector<uint8_t>{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, 0x01, 0xF7}));
 }
 
 namespace {
@@ -232,13 +247,15 @@ TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) 
 	for (uint8_t entry = 1; entry <= 63; entry++) {
 		link.fromPushSysex(paletteReply(entry));
 	}
-	CHECK_EQUAL(1 + 62 + 63 + 1, push.sysex.size()); // the first ask, the next 62, the 63 sets and a reapply
-	CHECK_EQUAL(0x05, push.sysex.back()[6]);
+	auto const started = paletteOf(push.sysex);
+	CHECK_EQUAL(1 + 62 + 63 + 1, started.size()); // the first ask, the next 62, the 63 sets and a reapply
+	CHECK_EQUAL(0x05, started.back()[6]);
 	push.sysex.clear();
 	link.stop();
-	CHECK_EQUAL(63 + 1, push.sysex.size());
-	CHECK_EQUAL(0x03, push.sysex.front()[6]);
-	CHECK_EQUAL(0x05, push.sysex.back()[6]);
+	auto const stopped = paletteOf(push.sysex);
+	CHECK_EQUAL(63 + 1, stopped.size());
+	CHECK_EQUAL(0x03, stopped.front()[6]);
+	CHECK_EQUAL(0x05, stopped.back()[6]);
 }
 
 // A Push 2 pad press played through the surface link sounds, with the firmware running as it does on the device: its

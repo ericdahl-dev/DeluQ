@@ -128,6 +128,34 @@ puts the window back where the arrow found it.
 Their LEDs are dim (white palette 16) where a bar that way is there, as the firmware publishes it, and dark otherwise:
 also where a press is an X encoder detent.
 
+### Touch strip (rows and pitch bend)
+
+| Deluge | Push 2 | Notes |
+|---|---|---|
+| `scrollY` detents (outside Note view) | Touch strip: touch note 12, position as pitch bend (0xE0) | `touch_strip.h`, 0vla6e1z. |
+| The instrument's pitch bend (Note view) | The same | `touch_strip_command.h`, `touch_strip_engine.cpp`. |
+
+The strip sends note 12 (velocity 127 touched, 0 released) and its position as 14-bit pitch bend, 0 at the bottom to
+16320 at the top, only the top 8 bits used (*Push doc*, "2.10 Touch Strip"). Outside Note view a swipe, counted from
+where the finger lands, is one Y encoder detent an eighth of the strip (2048), up for up, as track encoder 8 turned
+clockwise; the knob stays for single rows. A swipe asks for no more rows than the firmware says the view has that way
+(`InstrumentClipView::scrollVertical_limit()` refuses a turn past the edge whole), and comes back at once from the edge.
+In Note view the position bends the instrument of the clip that is up as a MIDI keyboard's pitch wheel on its channel
+does: `MelodicInstrument::processParamFromInputMIDIChannel(CC_NUMBER_PITCH_BEND, ...)` (X_PITCH_BEND in its expression
+parameters, which the voices scale by the sound's main bend range, recorded when recording), or every drum of a kit at
+the main range's level (`Kit::receivedPitchBendForDrum()`, `MIDIMatchType::CHANNEL`). The center goes to the instrument
+that was bent, even if another clip is up by then, and a clean stop with the bend held centers it too. Not
+`polyphonicExpressionEventPossiblyToRecord()`: the voices scale its per-finger value by the MPE bend range, 48
+semitones by default (`model/voice/voice.cpp`). Letting go sends the center. A change of view with the finger down ends
+the swipe or bend (a held bend is centered); the finger counts again once lifted and put down.
+
+Its mode is set by Set Touch Strip Configuration (`F0 00 21 1D 01 01 17 <flags> F7`): in Note view `68`, the default
+(the Push 2 lights a point and returns it to the center: its own bend display); elsewhere `03` (the host lights the
+LEDs, by sysex), and Set Touch Strip LEDs (`F0 00 21 1D 01 01 19` + 16 bytes, two LEDs a byte, `F7`) lights one LED of
+31, full white (7), where the clip view stands among its rows: LED round(30 x below / (below + above)), the rows the
+view can still scroll down and up, which the firmware publishes. Other views: all dark. At a clean stop the mode is put
+back to `68`.
+
 ### Sidebar
 
 | Deluge | Push 2 | Notes |
@@ -208,7 +236,6 @@ Holding select (here, the master button) at boot is the Deluge's factory reset (
 | Track encoders 3-6 | CC 73-76 |
 | Swing encoder | CC 15 |
 | Encoder touches | Notes 0-10 |
-| Touch strip | Pitch bend, touch note 12 (*Push doc*, "2.10 Touch Strip") |
 | Pedals | CC 64, 69 (*Push doc*, "2.11 Pedals") |
 | Mute, Solo, Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete | CC 60, 61, 29, 35, 117, 88, 90, 118 |
 | Select, Setup, User, Add Device, Add Track, Mix, Accent, Octave Up, Octave Down | CC 48, 30, 59, 52, 53, 112, 57, 55, 54 |
@@ -305,8 +332,10 @@ to 3 times, then the read is given up and the palette left as it is.
 
 - **Start:** User mode, the identity request, then every pad (notes 36-99) and every button with an LED (the 65
   buttons in `doc/Push2-map.json`) black, so nothing an earlier run or Ableton lit stays lit, then what the firmware
-  shows: the window's pads, the sidebar, the lit LEDs and the window arrows (`Core::start()`).
-- **Stop:** the palette entries put back as read, the palette reapplied, every pad and button LED black, then Set MIDI
+  shows: the window's pads, the sidebar, the lit LEDs and the window arrows, and the touch strip's mode for the view
+  (`Core::start()`).
+- **Stop:** the palette entries put back as read, the palette reapplied, the touch strip's default mode put back
+  (`F0 00 21 1D 01 01 17 68 F7`), every pad and button LED black, then Set MIDI
   Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last, all within 700 ms: out of the port's buffer to the driver, whose transfers under way the port waits for as it
   closes.
   SIGTERM (`systemctl stop` or `restart`, the run scripts' board

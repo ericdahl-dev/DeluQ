@@ -35,7 +35,7 @@ add_executable(ThreadTests
   # The snapshot's popup text, and its tests (shared with HeadlessTests).
   ${unit}/firmware/popup_text.cpp ${unit}/headless/popup_text_tests.cpp
   # The surface adapter: the link, the runner on its thread and the Push screen on its own.
-  ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/midi_in.cpp
+  ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/touch_strip.cpp ${unit}/surface/midi_in.cpp
   ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_frame.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/push_screen.cpp
   ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp ${unit}/surface/font5x7.cpp
   ${unit}/surface/readout.cpp ${unit}/surface/push_mix_page.cpp ${unit}/surface/engine_feed.cpp
