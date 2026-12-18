@@ -11,7 +11,7 @@ CASES = hdmi.cases()
 class HdmiMixPage(unittest.TestCase):
     def test_every_case_draws_inside_its_places(self):
         # Screen asserts on every fill and string: on the screen, and inside its strip while a strip draws.
-        self.assertEqual(len(CASES), 21)
+        self.assertEqual(len(CASES), 22)
 
     def test_no_text_is_smaller_than_the_minimum(self):
         # Every string the screen draws. The menu panel is the one exception (section 2): it copies the Push's own
@@ -75,11 +75,41 @@ class HdmiMixPage(unittest.TestCase):
 
     def test_db_labels_follow_the_first_strip(self):
         # Right-aligned 12 px left of the first strip's box, on the full strips' tick rows (the wide meter's are the same).
-        for n, right in ((1, 764), (2, 540), (3, 316), (4, 92), (6, 316), (8, 92)):
+        # Wide rows leave out -12: it would sit in the wide level number's row (y 412-475) and read as "-12 -16".
+        for n, right, rows in ((1, 764, (612, 768)), (2, 540, (612, 768)), (3, 316, (612, 768)), (4, 92, (612, 768)),
+                               (6, 316, (456, 612, 768)), (8, 92, (456, 612, 768))):
             screen = hdmi.case(n, select=0)
             labels = sorted((y, x + hdmi.width(text, scale)) for x, y, text, scale, color, on in screen.texts
-                            if text in ("-12", "-24", "-36") and x < 1000)
-            self.assertEqual(labels, [(456, right), (612, right), (768, right)], n)
+                            if text in ("-12", "-24", "-36") and x + hdmi.width(text, scale) == right)
+            self.assertEqual(labels, [(y, right) for y in rows], n)
+
+    def test_no_db_label_sits_in_a_strip_strings_row(self):
+        for name, screen in CASES.items():
+            labels = [t for t in screen.texts if t[2] in ("-12", "-24", "-36") and t not in screen.strip_texts]
+            for lx, ly, ltext, lscale, *_ in labels:
+                lright = lx + hdmi.width(ltext, lscale)
+                for x, y, text, scale, *_ in screen.strip_texts:
+                    near = x - lright < 40 and lx - (x + hdmi.width(text, scale)) < 40
+                    rows_meet = not (y + 7 * scale <= ly or ly + 7 * lscale <= y)
+                    self.assertFalse(near and rows_meet, (name, ltext, text, x, y))
+
+    def test_each_wide_meter_is_nearest_its_own_peak(self):
+        # With the widest peak (3 characters, 170 px at scale 10): the meter's left edge is 32 px from its own peak
+        # and its right edge 46 px from the next strip's.
+        for n in (1, 2, 3, 4):
+            screen = hdmi.case(n, {i: dict(db=-16, hold=-15) for i in range(n)}, select=0)
+            name = n
+            peaks = [(x, x + hdmi.width(text, scale)) for x, y, text, scale, *_ in screen.strip_texts
+                     if y == hdmi.MIX_Y + 96]
+            meters = sorted(m[0] for m in screen.meters)
+            mw = screen.meters[0][2]
+            self.assertEqual(len(peaks), len(meters), name)
+            for i, (mx, (px, pright)) in enumerate(zip(meters, sorted(peaks))):
+                own = mx - pright
+                for j, (ox, oright) in enumerate(sorted(peaks)):
+                    if j != i:
+                        other = ox - (mx + mw) if ox >= mx else mx - oright
+                        self.assertLess(own, other, (name, i, j))
 
     def test_wide_strip_parts(self):
         # Two tracks: strip 1's box is x 552, so its parts start at x 556 (section 5's wide column).
@@ -89,7 +119,7 @@ class HdmiMixPage(unittest.TestCase):
         self.assertIn((562, 236, "PEAK", 4), texts)      # 6, 60
         self.assertIn((562, 376, "LEVEL", 4), texts)     # 6, 200
         self.assertIn((562, 412, "-16", 9), texts)       # level: 6, 236; scale 9
-        self.assertIn((852, 236, 136, 702), screen.meters)  # meter: 296, 60, 136, 702
+        self.assertIn((764, 236, 200, 702), screen.meters)  # meter: 208, 60, 200, 702
         self.assertIn((673, 1004, "SYNTH 1", 5), texts)  # key at 0, 800, 440 x 92: one line, scale 5, centered
 
     def test_wide_strip_worst_strings_stay_clear_of_the_meter(self):

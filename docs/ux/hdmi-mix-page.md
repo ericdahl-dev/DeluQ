@@ -191,7 +191,7 @@ the dB scale labels are drawn only beside rows that have a track.
 | 8 | 104 and on |
 
 Why wide strips to 4: at 448 px, 4 strips fill the 1792 px mix area and 5 would not fit. With 1 to 4 tracks the strips are
-twice as wide, the meter twice as wide (136 px), the peak 70 px high and the level 63 px: by section 3's rule the peak
+twice as wide, the meter nearly three times as wide (200 px), the peak 70 px high and the level 63 px: by section 3's rule the peak
 reads to about 3.9 m (a full strip's, 2.7 m) and the level to 3.5 m (2.3 m), and the name gets 14 characters a line. The
 peak stays at scale 10 so it is never larger than bar.beat (scale 10 from bar 1000), which stays the largest thing on the
 screen. The height doesn't grow: 702 px is already the most the mix area
@@ -200,7 +200,8 @@ centered, the meters sit under the header's bar.beat, and the black is even on b
 overlapping, and the renderer refuses to draw anything outside its strip.
 
 The dB scale is labeled only beside full and wide strips (their meters have the same rows), and without `0`: a label in the peak number's row would read as part of
-it (`0 -3`). The 0 dB tick is also where the meter turns red. In half, quarter and mini strips the tick cuts carry the
+it (`0 -3`). Beside wide strips `-12` is left out too: its row (y 456-483) is the wide level number's (y 412-474), and
+it would read as `-12 -16`; the tick cut still carries -12. The 0 dB tick is also where the meter turns red. In half, quarter and mini strips the tick cuts carry the
 scale, at the same dB everywhere.
 
 Why rows and not narrower strips: at 16 or 32 across, a strip is 112 or 56 px wide, which fits 4 or 2 characters of
@@ -221,22 +222,24 @@ Offsets are from the strip's top left after the 4 px inset (so x 0 is the strip'
 | Level value | 6, 236; scale 9 | 6, 196; scale 6 | 6, 172; scale 5 | 6, 100; scale 4, DIM | none |
 | SOLO box | 0, 330; 154 x 60; text scale 6 | 0, 260; 131 x 50; text scale 5 | 0, 222; 108 x 44; scale 4 | 0, 134; 108 x 36 | 0, 128; 36 x 36, `S` |
 | MUTE box, or CLIP OFF | 0, 402; as SOLO; `CLIP OFF` one line | 0, 320; as SOLO | 0, 272; as SOLO | 0, 176; as SOLO; `OFF`, not `CLIP OFF` | 0, 170, `M`; no CLIP OFF |
-| Meter | 296, 60, 136, 702 (13 px a dB) | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
+| Meter | 208, 60, 200, 702 (13 px a dB) | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
 | Ticks | 0, -12, -24, -36 dB; 2 px cuts | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24; 1 px |
 | Name key | 0, 800; 440 x 92; two lines, scale 5, 14 characters | 0, 800; 216 x 92; two lines | 0, 392; 216 x 48 | 0, 0; 216 x 40: `2 SUB BA` | 0, 0; 104 x 40: `33` |
 | Name under the key | | | | | 0, 46: 4 characters, TEXT |
 
-The wide meter has the full meter's rows (same y, same height), so the tick rows and the dB labels are the same. The
-widest strings beside a wide meter: a peak of 3 characters (`-47`, `+12`) at scale 10 is 170 px, x 6-176; the level at
-scale 9, 153 px; `CLIP OFF` at scale 4, 188 px; all clear of the meter at x 296. The over box is 288 px wide (x 0 to 8 px
-short of the meter), 78 high (y 92-169).
+The wide meter has the full meter's rows (same y, same height), so the tick rows are the same. It sits at x 208-407, so
+it belongs to its own numbers: with the widest peak (3 characters) it is 32 px from its own peak and 46 px from the next
+strip's (the 32 px left at its right, the 8 px gap and the next strip's 6 px). A 224 px meter would end 22 px from the
+next strip's peak and read as that strip's. The widest strings beside a wide meter: a peak of 3 characters (`-47`,
+`+12`) at scale 10 is 170 px, x 6-176; the level at scale 9, 153 px; `CLIP OFF` at scale 4, 188 px, x 6-194; all clear
+of the meter at x 208. The over box is 200 px wide (x 0 to 8 px short of the meter), 78 high (y 92-169).
 
-Room left in a full strip's left column, y 388-608, and a wide strip's, y 474-788, is where volume and pan go when the
+Room left in a full strip's left column, y 388-608, and a wide strip's, x 0-199, y 474-788, is where volume and pan go when the
 engine gives them (section 11).
 
 The dB scale labels: scale 4, DIM, right-aligned 12 px left of the first strip's box (x 92 when the row is full; with 2
-wide strips, x 540), each at y = its tick's row - 14 (y 456, 612, 768), beside each full or wide strip row that has a
-track. A tick's row is the meter's bottom minus the tick's meter height (below), and its cut is that row and
+wide strips, x 540), each at y = its tick's row - 14 (y 456, 612, 768; beside wide strips only 612 and 768), beside each
+full or wide strip row that has a track. A tick's row is the meter's bottom minus the tick's meter height (below), and its cut is that row and
 the one under it (2 px), or that row alone (1 px).
 
 **Name key**: a 2 px outline in the track color (dimmed when the track is), the name centered in scale 4, WHITE (DIM when
@@ -278,7 +281,7 @@ strips, the type, `MIDI` or `CV`). SOLO, MUTE and CLIP OFF still show.
 The boxes are `width(word) + 16` wide (131 in full strips, 108 in half and quarter ones), 36 x 36 in mini strips, the word
 centered. CLIP OFF is DIM text without a box, and only in Session (the active clip is off: `Track::off`), in the same
 place as MUTE, since the two never both apply. At scale 4 `CLIP OFF` is 188 px, wider than the 132 px left of a full or
-half strip's meter, so beside such a meter it is two lines (a wide strip's 288 px takes it on one line, at x 6,
+half strip's meter, so beside such a meter it is two lines (a wide strip's 200 px takes it on one line, at x 6,
 vertically centered in the MUTE box's place), `CLIP` at the MUTE box's top and `OFF` 36 px under it (full: y 320 and 356; half:
 y 272 and 308), at x 6. In a strip with no meter it is one line, centered in the strip, vertically centered in the MUTE
 box's place. Quarter strips say `OFF`, one line. The test checks that no string in a strip runs into its meter. A dimmed
@@ -366,7 +369,8 @@ picture has magenta; the test checks it.
 |---|---|---|
 | Normal, 8 tracks | All of section 5, full strips; `TRACK 3`, `TRACK 6` and `TRACK 8` over default names | [normal](hdmi-mix-page/normal.png) |
 | Few tracks | Wide strips, centered: the 3rd at x 1224; the header says 3 TRACKS; `TRACK 3` over the default-named SYNTH 12 | [few-tracks](hdmi-mix-page/few-tracks.png) |
-| One track | One wide strip in the middle, x 776; the dB labels beside it; `1 TRACK` | [one-track](hdmi-mix-page/one-track.png) |
+| One track | One wide strip in the middle, x 776; the dB labels beside it (-24 and -36: no -12 beside wide strips); `1 TRACK` | [one-track](hdmi-mix-page/one-track.png) |
+| Four tracks | The widest wide row: 4 strips filling x 104-1895, the dB labels at x 92 | [four-tracks](hdmi-mix-page/four-tracks.png) |
 | Two tracks | The first live grab redrawn (song HEADLESS): two synths named SYNTH 1 and SYNTH 0 under `TRACK 1` and `TRACK 2`, the second selected; bar 1070.1 at scale 10, ending at x 1050, 54 px clear of 100.0 BPM (48 is the least) | [two-tracks](hdmi-mix-page/two-tracks.png) |
 | 16 tracks | Half strips, 2 rows; here with the load at a warning | [tracks-16](hdmi-mix-page/tracks-16.png) |
 | 32 tracks | Quarter strips, 4 rows; here with one track over | [tracks-32](hdmi-mix-page/tracks-32.png) |
@@ -442,8 +446,8 @@ The redraw units, each cleared to black (or its fill) and drawn whole when anyth
 | BPM, tempo, clock | 1104, 12, 240 x 134 |
 | Each health tile | Its 268 x 72 |
 | Each strip's meter | The meter's rectangle (section 5); only rows between the old and new heights, and the peak line's old and new rows, need sending |
-| Each strip's peak number with its over box | x 0 to 8 px short of the meter, the box's height |
-| Each strip's level number | x 0 to 8 px short of the meter, the number's height |
+| Each strip's peak number with its over box | x 0 to 8 px short of the meter (200 px in wide strips, 132 in full), the box's height |
+| Each strip's level number | x 0 to 8 px short of the meter (200 px in wide strips), the number's height |
 | Each strip's other contents | The strip's box, less its meter: heading, color bar, labels, words, key |
 | dB scale labels | x 0 to the first strip's box (x 0-103 when the row is full; 0-551 with 2 wide strips), the mix area's height |
 | Banner | 24, 176, 1872 x 92 |
@@ -561,7 +565,7 @@ C++ code's own arithmetic.
 
 ### `HdmiPageShot`
 
-Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `one-track`, `two-tracks`,
+Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `one-track`, `four-tracks`, `two-tracks`,
 `tracks-16`, `tracks-32`,
 `tracks-48`, `solo-mute-arranger`, `clips-off-session`, `clipping`, `overload`, `underrun-past`,
 `recording-long-names`, `stopped`, `no-song`, `popup`, `menu`, `no-song-menu`, `engine-starting`,
@@ -575,9 +579,9 @@ arguments go: the page is 1920 x 1080. The output is looked at beside the refere
 After the first live grab (section 13, 8-10) the renderer changed: the position's place (356 px, `POSITION_GAP` 48,
 floor scale 4), `plan()` (wide to 4 places), `strip_rect()` (a single row centered: it takes the places), the `wide`
 row of `TEMPLATES` (with `head_scale` and `name_scale`, and key lines `7 x scale + 8` apart), `heading()`, the dB labels'
-right edge (12 px left of the first strip), and CLIP OFF on one line in wide strips. Every picture with a default name in
-a full or half heading changed, so `hdmi_mix_page_bands.inc` must be written again (`--bands`), and `one-track` and
-`two-tracks` added to `HdmiPageShot` and `HdmiMixPagePixels`.
+right edge (12 px left of the first strip; no -12 label beside wide strips, the template's `labels`), and CLIP OFF on one line in wide strips. Every picture with a default name in
+a full or half heading changed, so `hdmi_mix_page_bands.inc` must be written again (`--bands`), and `one-track`,
+`four-tracks` and `two-tracks` added to `HdmiPageShot` and `HdmiMixPagePixels`.
 
 As built, the pictures are also compared pixel for pixel, in SurfaceTests (`HdmiMixPagePixels`): every state, drawn
 both straight from the reference's numbers and through the Model over made-up time, has the same CRC-32 for every 8

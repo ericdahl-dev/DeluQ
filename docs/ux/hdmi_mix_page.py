@@ -69,8 +69,8 @@ def strip_rect(i, columns, rows, places=None):
 # go. Text sizes are the font's scale (7 px a step).
 TEMPLATES = {
     "wide": dict(head=4, head_scale=5, bar=40, peak_label=60, peak=(96, 10), level_label=200, level=(236, 9),
-                 solo=(330, 60, 6), lower=(402, 60, 6), meter=(300, 60, 136, 702), key=(800, 92), name_lines=2,
-                 name_scale=5, ticks=(0, -12, -24, -36)),
+                 solo=(330, 60, 6), lower=(402, 60, 6), meter=(212, 60, 200, 702), key=(800, 92), name_lines=2,
+                 name_scale=5, ticks=(0, -12, -24, -36), labels=(-24, -36)),
     "full": dict(head=4, bar=40, peak_label=60, peak=(96, 7), level_label=160, level=(196, 6), solo=(260, 50, 5),
                  lower=(320, 50, 5), meter=(144, 60, 68, 702), key=(800, 92), name_lines=2, ticks=(0, -12, -24, -36)),
     "half": dict(head=4, bar=40, peak_label=56, peak=(88, 6), level_label=140, level=(172, 5), solo=(222, 44, 4),
@@ -401,7 +401,7 @@ def strip(s, i, t, columns, rows, mode, any_solo, places=None):
         # box's top and OFF 36 px under it. Quarter strips say OFF. Without a meter it is one line, centered.
         if mode == "quarter":
             lines = ["OFF"]
-        elif mode == "wide":  # 188 px: one line fits the 282 px left of a wide strip's meter
+        elif mode == "wide":  # 188 px: one line fits the 200 px left of a wide strip's meter
             lines = ["CLIP OFF"]
         elif metered:
             lines = ["CLIP", "OFF"]
@@ -418,7 +418,7 @@ def strip(s, i, t, columns, rows, mode, any_solo, places=None):
 
 def scale_labels(s, columns, rows, mode, used, places):
     """The meters' dB scale at the left of the first strip, on their ticks: full and wide strips only, and not 0,
-    which would sit in the peak number's row and read as part of it. Elsewhere the tick cuts carry the scale. The
+    which would sit in the peak number's row and read as part of it (nor -12 beside wide strips: their level's row). Elsewhere the tick cuts carry the scale. The
     labels' right edge is 12 px left of the first strip's box: x 92 when the row is full."""
     if mode not in ("full", "wide"):
         return
@@ -427,7 +427,7 @@ def scale_labels(s, columns, rows, mode, used, places):
     for r in range(used):
         _, y, _, _ = strip_rect(r * columns, columns, rows, places)
         bottom = y + my + mh
-        for tick in TEMPLATES[mode]["ticks"][1:]:
+        for tick in TEMPLATES[mode].get("labels", TEMPLATES[mode]["ticks"][1:]):
             ty = bottom - meter_height(tick, mh)
             s.right(right, ty - 14, str(tick), 4, DIM)
 
@@ -576,6 +576,7 @@ def cases():
         "normal": case(),
         "few-tracks": case(3),
         "one-track": case(1, select=0),
+        "four-tracks": case(4, select=1),
         # The first live grab (song HEADLESS): two synths with default names, the song's last output in column 1
         "two-tracks": case(2, {0: dict(name="SYNTH 1", kind="SYNTH", hue=0, db=-16, hold=-15),
                                1: dict(name="SYNTH 0", kind="SYNTH", hue=0, db=-16, hold=-13)}, select=1,
