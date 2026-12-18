@@ -40,6 +40,12 @@ inline void publish(Possible p) {
 	                   std::memory_order_release);
 }
 
+/// From any thread: whether every scroll asked for has been taken (or dropped), and what possible() says is as it
+/// stands after them. The firmware publishes before it marks a scroll taken.
+inline bool settled() {
+	return waiting[0].load(std::memory_order_acquire) == 0 && waiting[1].load(std::memory_order_acquire) == 0;
+}
+
 /// From any thread: which ways the view could scroll when the firmware last said.
 inline Possible possible() {
 	uint8_t const b = possibleBits.load(std::memory_order_acquire);

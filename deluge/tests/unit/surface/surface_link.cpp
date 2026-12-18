@@ -35,7 +35,9 @@ void Link::fromPush(MidiMessage message) {
 bool Link::pump() {
 	auto const changes = panel_.pump();
 	route(core_.fromPanel(changes, panel_.mirror()));
-	route(core_.scrollable(scroll_command::possible()));
+	if (scroll_command::settled()) { // Else what the firmware says is from before a scroll asked for
+		route(core_.scrollable(scroll_command::possible()));
+	}
 	route(core_.tick(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), panel_));
 	return changes.oled;
 }

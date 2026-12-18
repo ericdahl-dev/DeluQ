@@ -250,6 +250,22 @@ TEST(SurfaceWindow, AtTheEndTheWindowStops) {
 	CHECK(panel.verbs.empty());
 }
 
+// Having asked for a screen later, the core takes no screen past it to be there until the firmware says so, so presses
+// quicker than the firmware's scroll don't ask for one past the end. The way back is there.
+TEST(SurfaceWindow, AfterAScreenTheNextIsNotThereUntilTheFirmwareSays) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
+	for (int i = 0; i < 4; i++) {
+		core.fromPush({0xB0, 45, 127}, panel);
+	}
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1), Verb::scroll(Scroll::screen, -1)}));
+}
+
 // The arrows' LEDs follow what the firmware says: at the window's left half, Left is dim when a screen earlier is
 // there; at its right half, Right is dim when a screen later is. Only what changes is sent.
 TEST(SurfaceWindow, TheArrowsShowTheScreensTheFirmwareCanScrollTo) {

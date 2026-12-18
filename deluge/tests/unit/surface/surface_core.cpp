@@ -313,6 +313,9 @@ void Core::moveWindow(bool right, Output& out, front_panel::FrontPanel& panel) {
 	}
 	if (atEdge) {
 		panel.scroll(front_panel::Scroll::screen, right ? 1 : -1);
+		// Until the firmware says otherwise (scrollable()): a screen back is there, another one on may not be
+		(right ? possible_.laterScreen : possible_.earlierScreen) = false;
+		(right ? possible_.earlierScreen : possible_.laterScreen) = true;
 	}
 	windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
 	scrollLeds(out, true);

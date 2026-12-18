@@ -131,8 +131,9 @@ void takeOne() {
 	if (Buttons::isShiftButtonPressed()) {
 		// Held or sticky: Shift + Page does nothing (Shift + X turn would change the clip's length), so what waits is
 		// dropped, not kept for after
+		publish(possibleNow());
 		for (auto& w : waiting) {
-			w.store(0, std::memory_order_relaxed);
+			w.store(0, std::memory_order_release);
 		}
 		return;
 	}
@@ -143,7 +144,8 @@ void takeOne() {
 		}
 		int const direction = asked > 0 ? 1 : -1;
 		if (scroll(unit, direction) != ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
-			waiting[int(unit)].fetch_sub(direction, std::memory_order_relaxed);
+			publish(possibleNow()); // Before it is marked taken: settled() then means possible() is up to date
+			waiting[int(unit)].fetch_sub(direction, std::memory_order_release);
 		}
 		return; // One at a time: the next after this one's animation
 	}

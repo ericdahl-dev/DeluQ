@@ -86,7 +86,9 @@ public:
 
 	/// Which ways the firmware says the view can scroll (scroll_command.h): the Page buttons' LEDs, dim where a bar
 	/// that way is there, and the arrows', dim where there is more grid that way, the next screen included. Sends what
-	/// changed. Where the arrows move the window past the Deluge's screen comes from this too.
+	/// changed. Where the arrows move the window past the Deluge's screen comes from this too. Call it only with what the
+	/// firmware said after the scrolls asked for (scroll_command::settled()): after asking for a screen, the core takes
+	/// none to be there past it until told.
 	Output scrollable(scroll_command::Possible possible);
 
 	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by

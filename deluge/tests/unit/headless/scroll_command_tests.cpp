@@ -404,3 +404,21 @@ TEST(ScrollCommand, TheArrowsScrollTheClipViewAScreenPastTheDelugesEdge) {
 	CHECK_EQUAL(8, link->windowLeft());
 	CHECK_EQUAL(0, clipScroll());
 }
+
+// Arrows pressed faster than the firmware takes them: the surface asks for no screen past the last one on the strength
+// of what the firmware said before the first scroll. Four presses on a two-screen clip end on the last screen's right
+// half.
+TEST(ScrollCommand, QuickArrowsStopAtTheLastScreen) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 48);
+	runFirmware();
+	for (int i = 0; i < 4; i++) {
+		link->fromPush({0xB0, 45, 127});
+		link->fromPush({0xB0, 45, 0});
+	}
+	runFirmware();
+	CHECK_EQUAL(768, clipScroll());
+	CHECK_EQUAL(8, link->windowLeft());
+}
