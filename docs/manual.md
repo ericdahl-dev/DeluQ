@@ -542,8 +542,9 @@ here works today. The features for later have no plan or date yet.
   0vla6e1z).
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display (the page
-  that shows meters and names is built: [The Mix page](#the-mix-page)).
+- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display, TRACK n
+  headings over the Deluge's own names as on the HDMI screen (the page that shows meters and names is built:
+  [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing other held pads
