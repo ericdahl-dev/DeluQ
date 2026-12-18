@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -86,6 +87,9 @@ public:
 	/// Scrolls the view that is up by one unit, later (direction 1) or earlier (-1): the one verb no control of the
 	/// Deluge's has (scroll_command.h).
 	virtual void scroll(Scroll unit, int direction) = 0;
+	/// Calls then() once every verb asked for before it has gone to the firmware's side: so what then() sends the
+	/// firmware another way (note repeat's ring) doesn't overtake them. Never from the firmware's thread.
+	virtual void inTurn(std::function<void()> then) = 0;
 	virtual Mirror const& mirror() const = 0;
 };
 
@@ -123,6 +127,8 @@ public:
 	void release(Pad pad) override;
 	void turn(Encoder encoder, int detents) override;
 	void scroll(Scroll unit, int direction) override;
+	/// At pump(), once the bytes before it are queued for the firmware and a scroll before it has been taken.
+	void inTurn(std::function<void()> then) override;
 	Mirror const& mirror() const override { return mirror_; }
 
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
@@ -146,8 +152,8 @@ private:
 	void read(uint8_t byte, Changes& changes);
 
 	PicPort& port_;
-	/// Verbs not yet sent, in order: PIC bytes, turns and scrolls
-	std::deque<std::variant<uint8_t, Turn, ScrollBy>> waiting_;
+	/// Verbs not yet sent, in order: PIC bytes, turns, scrolls and calls in turn
+	std::deque<std::variant<uint8_t, Turn, ScrollBy, std::function<void()>>> waiting_;
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	Mirror mirror_;
 	uint64_t picBytesLost_ = 0;

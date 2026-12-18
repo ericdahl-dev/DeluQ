@@ -39,6 +39,8 @@ struct TestFirmware : note_repeat::Port {
 	}
 	int notesEnded = 0;
 	void endNotes() override { notesEnded++; }
+	bool picBytes = false; ///< Whether PIC bytes wait for the firmware to read
+	bool picPending() override { return picBytes; }
 };
 } // namespace
 
@@ -637,4 +639,46 @@ TEST(NoteRepeat, PressesFromAnotherThreadAllArriveAndAllAreReleased) {
 		jumpTo(firmware.moment.tick + 1);
 	}
 	CHECK(firmware.down.empty());
+}
+
+// A press or release waits while PIC bytes wait for the firmware to read (a Shift pressed or let go just before it may be
+// among them), and goes once they're read.
+TEST(NoteRepeat, APressAndAReleaseWaitForThePicBytesBeforeThem) {
+	firmware.picBytes = true;
+	repeater.press({2, 3}, 100);
+	jumpTo(1);
+	jumpTo(2);
+	CHECK(firmware.played.empty());
+	firmware.picBytes = false;
+	jumpTo(3);
+	CHECK((firmware.played == std::vector<Played>{{3, 2, 3, 100}}));
+	firmware.picBytes = true;
+	repeater.release({2, 3});
+	jumpTo(4);
+	CHECK_EQUAL(1u, firmware.played.size());
+	firmware.picBytes = false;
+	jumpTo(5);
+	CHECK((firmware.played.back() == Played{5, 2, 3, 0}));
+}
+
+// PIC bytes that keep coming (the firmware not reading them: a song loading) hold a press up only about 50 runs.
+TEST(NoteRepeat, PicBytesHoldAPressUpOnlySoLong) {
+	firmware.picBytes = true;
+	repeater.press({2, 3}, 100);
+	for (int tick = 1; tick <= 60; tick++) {
+		jumpTo(tick);
+	}
+	CHECK_EQUAL(1u, firmware.played.size());
+}
+
+// A pad pressed as a shortcut (Shift held, Repeat off) and kept held, Shift then let go and Repeat turned on: it was no
+// note, so it isn't pressed again (in the sound editor that would be the shortcut again).
+TEST(NoteRepeat, RepeatTurnedOnDoesNotRepeatAPadPressedAsAShortcut) {
+	firmware.moment.mayRepeat = false;
+	repeater.press({6, 0}, 100);
+	jumpTo(1);
+	firmware.moment.mayRepeat = true;
+	repeater.setOn(true);
+	runTo(60);
+	CHECK((presses(6, 0) == Ticks{1}));
 }

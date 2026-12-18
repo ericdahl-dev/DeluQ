@@ -69,39 +69,41 @@ bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::
 	return true;
 }
 
-bool NoteRepeatPage::press(front_panel::Pad pad, uint8_t velocity) {
+bool NoteRepeatPage::press(front_panel::Pad pad, uint8_t velocity, front_panel::FrontPanel& panel) {
 	if (repeater_ == nullptr) {
 		return false;
 	}
-	bool const repeats = on_ && repeater_->inNoteView();
-	held_[pad.x][pad.y] = {repeats ? By::repeater : By::panel, velocity};
-	if (repeats) {
-		repeater_->press(pad, velocity);
+	// In Note view, Repeat on or off: the repeater presses the pad at the velocity struck, which the PIC link can't
+	// carry, and repeats it only while Repeat is on
+	bool const taken = repeater_->inNoteView();
+	held_[pad.x][pad.y] = {taken ? By::repeater : By::panel, velocity};
+	if (taken) {
+		panel.inTurn([repeater = repeater_, pad, velocity] { repeater->press(pad, velocity); });
 	}
-	return repeats;
+	return taken;
 }
 
-bool NoteRepeatPage::release(front_panel::Pad pad) {
+bool NoteRepeatPage::release(front_panel::Pad pad, front_panel::FrontPanel& panel) {
 	By const by = held_[pad.x][pad.y].by;
 	held_[pad.x][pad.y] = {};
 	if (by == By::repeater || by == By::adopted) {
-		repeater_->release(pad);
+		panel.inTurn([repeater = repeater_, pad] { repeater->release(pad); });
 	}
 	return by == By::repeater;
 }
 
-void NoteRepeatPage::pressure(front_panel::Pad pad, uint8_t pressure) {
+void NoteRepeatPage::pressure(front_panel::Pad pad, uint8_t pressure, front_panel::FrontPanel& panel) {
 	Held& held = held_[pad.x][pad.y];
 	if (held.by == By::none || pressure == 0) { // 0 comes as the finger lifts: no velocity to play at
 		return;
 	}
 	held.velocity = pressure;
 	if (held.by != By::panel) {
-		repeater_->setVelocity(pad, pressure);
+		panel.inTurn([repeater = repeater_, pad, pressure] { repeater->setVelocity(pad, pressure); });
 	}
 }
 
-void NoteRepeatPage::channelPressure(uint8_t value) {
+void NoteRepeatPage::channelPressure(uint8_t value, front_panel::FrontPanel& panel) {
 	int count = 0;
 	front_panel::Pad only{};
 	for (int x = 0; x < front_panel::kColumns; x++) {
@@ -113,7 +115,7 @@ void NoteRepeatPage::channelPressure(uint8_t value) {
 		}
 	}
 	if (count == 1) {
-		pressure(only, value);
+		pressure(only, value, panel);
 	}
 }
 

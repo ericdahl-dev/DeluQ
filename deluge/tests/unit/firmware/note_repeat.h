@@ -45,6 +45,9 @@ public:
 	virtual bool playRepeat(Pad pad, int velocity, int /*stepsPerHalfNote*/) { return play(pad, velocity); }
 	/// Note view was left with pads held: ends their notes, which no release reaches from another view.
 	virtual void endNotes() = 0;
+	/// Whether PIC bytes wait for the firmware to read: a button pressed or released before a pad here may still be
+	/// among them, and the pad mustn't overtake it (a pad after Shift is a shortcut).
+	virtual bool picPending() { return false; }
 };
 
 class Repeater {
@@ -53,7 +56,8 @@ public:
 	/// Off, held pads stop repeating and go on sounding until they are released.
 	void setOn(bool on) { send({Command::Kind::on, {}, uint8_t(on)}); }
 	void setRate(int rate) { send({Command::Kind::rate, {}, uint8_t(rate)}); }
-	/// Presses the pad at this velocity (1-127), then repeats it while it is held and repeat is on.
+	/// Presses the pad at this velocity (1-127), then repeats it while it is held and repeat is on. With repeat off it is
+	/// only held: so Note view's pads play at the velocity struck, which the PIC link can't carry.
 	void press(Pad pad, uint8_t velocity) { send({Command::Kind::press, pad, velocity}); }
 	/// Repeats a pad that was pressed on the front panel, not here: its release goes to the front panel too.
 	void adopt(Pad pad, uint8_t velocity) { send({Command::Kind::adopt, pad, velocity}); }
@@ -86,6 +90,7 @@ private:
 		uint8_t velocity;
 		bool adopted;     ///< Pressed on the front panel, which releases it
 		bool seen;        ///< Whether the firmware has had it down
+		bool note;        ///< Whether its press played a note, not a shortcut (Shift held): only a note repeats
 		bool repeating;   ///< Whether it plays again: not once Note view is left, nor if its press was no note
 		bool released;    ///< Released for a repeat, at step, whose press is still to come
 		bool opens;       ///< Whether the song's clock began just now: a step exactly now is played, however recorded
@@ -110,6 +115,8 @@ private:
 
 	void send(Command command);
 	bool push(Command const& command);
+	/// Whether a press or release has to wait (a run more) for the PIC bytes the firmware has still to read.
+	bool waitForPic(Port& port);
 	/// Does what a command says; false if it has to wait.
 	bool obey(Command const& command, Port& port, Moment const& moment);
 	void followClock(Moment const& moment);
@@ -137,6 +144,7 @@ private:
 	bool wasNoteView_ = false;
 	bool blocked_ = false; ///< Whether a command at the ring's front still waits, and those behind it
 	int pressWaited_ = 0; ///< Runs the press at the ring's front has waited for the front panel's release of its pad
+	int picWaited_ = 0;   ///< Runs the press or release at the ring's front has waited for the PIC bytes before it
 };
 
 /// The one the surface plays and the firmware polls (note_repeat_engine.h).

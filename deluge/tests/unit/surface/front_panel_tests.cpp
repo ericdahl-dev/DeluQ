@@ -191,6 +191,49 @@ TEST(FrontPanelPresses, AScrollBehindAFullBufferIsWaiting) {
 	CHECK(panel.scrollWaiting());
 }
 
+// A call in turn (note repeat's pads, which reach the firmware through the repeater's ring) comes at the pump, once the
+// bytes asked for before it are queued for the firmware, and before those asked for after it: Shift (152) before it,
+// a pad (0) after.
+TEST(FrontPanelPresses, ACallInTurnComesOnceTheBytesBeforeItAreQueued) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	std::vector<Sent> sentAtCall;
+	bool called = false;
+	panel.press(Button{8, 0});
+	panel.inTurn([&] {
+		called = true;
+		sentAtCall = port.sent;
+	});
+	panel.press(Pad{0, 0});
+	CHECK_FALSE(called);
+	panel.pump();
+	CHECK(called);
+	CHECK((sentAtCall == std::vector<Sent>{uint8_t(152)}));
+	CHECK((port.bytes() == Bytes{152, 0}));
+}
+
+// Behind a press the firmware has no room for, or a scroll it hasn't taken, a call in turn waits.
+TEST(FrontPanelPresses, ACallInTurnWaitsBehindAFullBufferAndAScroll) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	int calls = 0;
+	port.room = 0;
+	port.takesAtOnce = false;
+	panel.press(Button{8, 0});
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.inTurn([&] { calls++; });
+	panel.pump();
+	CHECK_EQUAL(0, calls);
+	port.room = 10;
+	panel.pump();
+	CHECK_EQUAL(0, calls); // The scroll is asked for, not taken
+	port.scrollWaits = false;
+	panel.pump();
+	CHECK_EQUAL(1, calls);
+	panel.pump();
+	CHECK_EQUAL(1, calls);
+}
+
 TEST_GROUP(FrontPanelEncoders){};
 
 // A turn goes to the encoders' pins as it was asked for.

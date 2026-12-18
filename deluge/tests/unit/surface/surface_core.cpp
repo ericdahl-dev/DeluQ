@@ -174,7 +174,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	Output out;
 	apply(strip_.touched(false), out, nullptr);
 	for (auto& pressed : pressedPad_) {
-		if (pressed != kNotPressed && !noteRepeat_->release(pressed)) {
+		if (pressed != kNotPressed && !noteRepeat_->release(pressed, panel)) {
 			panel.release(pressed);
 		}
 		pressed = kNotPressed;
@@ -282,14 +282,14 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		if (type == kNoteOff || message.data2 == 0) { // MIDI 1.0: a note on with velocity 0 is a note off
 			// Released where it was pressed, even if the window has moved since
 			Pad const released = pressedPad_[pad] != kNotPressed ? pressedPad_[pad] : here;
-			if (!noteRepeat_->release(released)) {
+			if (!noteRepeat_->release(released, panel)) {
 				panel.release(released);
 			}
 			pressedPad_[pad] = kNotPressed;
 		}
 		else {
 			pressedPad_[pad] = here;
-			if (!noteRepeat_->press(here, message.data2)) {
+			if (!noteRepeat_->press(here, message.data2, panel)) {
 				panel.press(here);
 			}
 		}
@@ -301,11 +301,11 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	         && message.data1 < mapping::kFirstPadNote + kPushPads) {
 		Pad const pressed = pressedPad_[message.data1 - mapping::kFirstPadNote];
 		if (pressed != kNotPressed) {
-			noteRepeat_->pressure(pressed, message.data2);
+			noteRepeat_->pressure(pressed, message.data2, panel);
 		}
 	}
 	else if (type == kChannelPressure) {
-		noteRepeat_->channelPressure(message.data1);
+		noteRepeat_->channelPressure(message.data1, panel);
 	}
 	else if (auto side = type == kControlChange ? mapping::sidebarPadFor(message.data1) : std::nullopt) {
 		Pad const pad{side->x, side->y};

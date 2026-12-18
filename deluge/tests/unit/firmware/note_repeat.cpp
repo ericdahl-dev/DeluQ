@@ -11,7 +11,8 @@ constexpr int kStepsPerHalfNote[kRates] = {2, 3, 4, 6, 8, 12, 16, 24};
 /// out from its start and the other from its end. The song jumping back (restarted, or the count-in over) is more.
 constexpr int64_t kTickJitter = 2;
 /// Runs a press waits (about 50 ms) for the firmware to release a pad the front panel pressed: its release is on the
-/// way over the PIC link, and after the press it would end the note.
+/// way over the PIC link, and after the press it would end the note. And runs a press or release waits for the
+/// firmware to read the PIC bytes that wait (it reads them every 5-10 ms), since a button before it may be among them.
 constexpr int kMaxPressWait = 50;
 /// The least time a repeat is released ahead of its step while recording: more than the 2 ms the firmware's scheduler
 /// leaves between runs at most (note_repeat_engine.cpp), so one always falls in it.
@@ -145,13 +146,22 @@ void Repeater::followClock(Moment const& moment) {
 	wasPlaying_ = moment.playing;
 }
 
+bool Repeater::waitForPic(Port& port) {
+	if (port.picPending() && picWaited_ < kMaxPressWait) {
+		picWaited_++;
+		return true;
+	}
+	picWaited_ = 0;
+	return false;
+}
+
 bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 	using Kind = Command::Kind;
 	Held* held = find(command.pad);
 	switch (command.kind) {
 	case Kind::on:
 		for (size_t i = 0; i < heldCount_ && command.value && !on_; i++) {
-			held_[i].repeating = true;
+			held_[i].repeating = held_[i].note;
 			if (!held_[i].released) {
 				held_[i].step = grid(moment).played(rate_);
 			}
@@ -172,6 +182,9 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 			return true;
 		}
 		if (!adopted) {
+			if (waitForPic(port)) {
+				return false;
+			}
 			if (port.isPressed(command.pad) && pressWaited_ < kMaxPressWait) {
 				pressWaited_++;
 				return false;
@@ -188,6 +201,7 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 		                       .velocity = command.value,
 		                       .adopted = adopted,
 		                       .seen = !adopted,
+		                       .note = moment.mayRepeat,
 		                       .repeating = moment.mayRepeat,
 		                       .released = false,
 		                       .opens = false,
@@ -203,7 +217,7 @@ bool Repeater::obey(Command const& command, Port& port, Moment const& moment) {
 		if (held == nullptr) {
 			return true;
 		}
-		if (!held->adopted && !held->released && !port.play(held->pad, 0)) {
+		if (!held->adopted && !held->released && (waitForPic(port) || !port.play(held->pad, 0))) {
 			return false;
 		}
 		forget(held);

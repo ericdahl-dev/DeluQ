@@ -3,6 +3,7 @@
 #include "pic_protocol.h"
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace front_panel {
 namespace {
@@ -59,6 +60,10 @@ void PicFrontPanel::scroll(Scroll unit, int direction) {
 	waiting_.emplace_back(ScrollBy{unit, direction});
 }
 
+void PicFrontPanel::inTurn(std::function<void()> then) {
+	waiting_.emplace_back(std::move(then));
+}
+
 Changes PicFrontPanel::pump() {
 	Changes changes;
 	std::array<uint8_t, 256> fromFirmware{};
@@ -85,6 +90,12 @@ Changes PicFrontPanel::pump() {
 		while (!gated && !full && !waiting_.empty() && !std::holds_alternative<uint8_t>(waiting_.front())) {
 			if (auto const* turn = std::get_if<Turn>(&waiting_.front())) {
 				port_.turn(turn->encoder, turn->detents);
+			}
+			else if (auto* then = std::get_if<std::function<void()>>(&waiting_.front())) {
+				auto const call = std::move(*then);
+				waiting_.pop_front(); // First: what it calls may ask for more
+				call();
+				continue;
 			}
 			else {
 				auto const scroll = std::get<ScrollBy>(waiting_.front());
