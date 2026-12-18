@@ -138,6 +138,7 @@ void Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(pad);
 	}
 	heldSidebar_.clear();
+	heldArrow_ = 0;
 }
 
 Output Core::retryPaletteRead() {
@@ -287,25 +288,51 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		// With Shift on, the firmware takes it as nothing (scroll_command_engine.h)
 		panel.scroll(front_panel::Scroll::bar, message.data1 == mapping::kPageRightCC ? 1 : -1);
 	}
-	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
-	         && message.data2 != 0) {
-		// One continuous motion (docs/push2-ux-spec.md 7.1): within the Deluge's screen the window moves; past its
-		// edge the firmware scrolls a screen that way, if it can, and the window shows that screen's other half
-		bool const right = message.data1 == mapping::kWindowRightCC;
-		bool const atEdge = windowLeft_ == (right ? mapping::kPadColumns : 0);
-		if (atEdge && !(right ? possible_.laterScreen : possible_.earlierScreen)) {
-			return out;
-		}
-		if (atEdge) {
-			panel.scroll(front_panel::Scroll::screen, right ? 1 : -1);
-		}
-		windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
-		scrollLeds(out, true);
-		for (int y = 0; y < kDelugeRows; y++) {
-			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
-				out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
+	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)) {
+		if (message.data2 == 0) {
+			if (heldArrow_ == message.data1) {
+				heldArrow_ = 0;
 			}
 		}
+		else {
+			heldArrow_ = message.data1;
+			repeatAt_ = -1; // The next tick() starts the clock
+			moveWindow(message.data1 == mapping::kWindowRightCC, out, panel);
+		}
+	}
+	return out;
+}
+
+void Core::moveWindow(bool right, Output& out, front_panel::FrontPanel& panel) {
+	// One continuous motion (docs/push2-ux-spec.md 7.1): within the Deluge's screen the window moves; past its edge the
+	// firmware scrolls a screen that way, if it can, and the window shows that screen's other half
+	bool const atEdge = windowLeft_ == (right ? mapping::kPadColumns : 0);
+	if (atEdge && !(right ? possible_.laterScreen : possible_.earlierScreen)) {
+		return;
+	}
+	if (atEdge) {
+		panel.scroll(front_panel::Scroll::screen, right ? 1 : -1);
+	}
+	windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
+	scrollLeds(out, true);
+	for (int y = 0; y < kDelugeRows; y++) {
+		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
+			out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
+		}
+	}
+}
+
+Output Core::tick(double now, front_panel::FrontPanel& panel) {
+	Output out;
+	if (heldArrow_ == 0) {
+		return out;
+	}
+	if (repeatAt_ < 0) {
+		repeatAt_ = now + kArrowRepeatDelay;
+	}
+	else if (now >= repeatAt_) {
+		repeatAt_ = now + kArrowRepeatEvery;
+		moveWindow(heldArrow_ == mapping::kWindowRightCC, out, panel);
 	}
 	return out;
 }

@@ -265,6 +265,42 @@ TEST(SurfaceWindow, TheArrowsShowTheScreensTheFirmwareCanScrollTo) {
 	CHECK(core.scrollable({.earlierScreen = true, .laterScreen = true}).toPush.empty());
 }
 
+// The Push 2 sends an arrow's press once and its release once (Push 2 doc, Buttons: 127, then 0). Held, an arrow
+// moves on by itself, as a key repeats: after Core::kArrowRepeatDelay, then every Core::kArrowRepeatEvery, as tick()
+// sees the time go by, until it is released.
+TEST(SurfaceWindow, AHeldArrowMovesOnUntilReleased) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.tick(10.0, panel); // The first time seen since the press
+	core.tick(10.0 + Core::kArrowRepeatDelay - 0.01, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.tick(10.0 + Core::kArrowRepeatDelay + 0.01, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	core.tick(10.0 + Core::kArrowRepeatDelay + Core::kArrowRepeatEvery + 0.02, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 45, 0}, panel);
+	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1)}));
+}
+
+// The Push 2 gone with an arrow held: releaseAll() stops its repeat.
+TEST(SurfaceWindow, AHeldArrowStopsWhenThePushGoes) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.tick(10.0, panel);
+	core.releaseAll(panel);
+	core.fromPush({0xB0, 44, 127}, panel); // Back to the left half: a repeat of Right would move it again
+	core.fromPush({0xB0, 44, 0}, panel);
+	core.tick(20.0, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+}
+
 TEST_GROUP(SurfaceSidebar){};
 
 // Push 2 doc, MIDI Implementation Chart: CC 43 is "scene 1 button" (top) down to CC 36 "scene 8 button"; CC 102-109

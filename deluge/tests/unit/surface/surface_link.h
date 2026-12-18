@@ -52,7 +52,8 @@ public:
 	/// A whole sysex message from the Push 2, F0 to F7.
 	void fromPushSysex(std::span<uint8_t const> message);
 
-	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2. Returns
+	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2, and
+	/// which ways it says the view can scroll (Core::scrollable()); moves a held arrow on (Core::tick()). Returns
 	/// whether the firmware has shown a new OLED image since the last pump: mirror().oled is the latest.
 	bool pump();
 

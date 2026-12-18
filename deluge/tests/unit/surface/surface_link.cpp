@@ -1,6 +1,7 @@
 #include "surface_link.h"
 #include "note_repeat.h"
 #include "scroll_command.h"
+#include <chrono>
 
 namespace surface {
 
@@ -35,6 +36,7 @@ bool Link::pump() {
 	auto const changes = panel_.pump();
 	route(core_.fromPanel(changes, panel_.mirror()));
 	route(core_.scrollable(scroll_command::possible()));
+	route(core_.tick(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), panel_));
 	return changes.oled;
 }
 

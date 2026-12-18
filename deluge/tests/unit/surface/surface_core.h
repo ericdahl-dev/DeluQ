@@ -89,6 +89,12 @@ public:
 	/// changed. Where the arrows move the window past the Deluge's screen comes from this too.
 	Output scrollable(scroll_command::Possible possible);
 
+	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by
+	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released.
+	Output tick(double now, front_panel::FrontPanel& panel);
+	static constexpr double kArrowRepeatDelay = 0.4;
+	static constexpr double kArrowRepeatEvery = 0.15;
+
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
@@ -106,10 +112,14 @@ private:
 	/// The arrows' and Page buttons' LEDs as the window and possible_ stand: all of them, or (changed) those that
 	/// changed since last sent.
 	void scrollLeds(Output& out, bool changed);
+	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
+	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
+	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held
 	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
 	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
 	/// firmware has said anything: the window at the left, only Right dim.
