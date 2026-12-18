@@ -6,6 +6,8 @@ Purpose: adds View::modEncoderActionForParam(modelStackWithParam, offset), which
   While arrangement recording it first does what View::getModelStackWithParam() does for a gold knob: it calls
   possiblyCloneForArrangementRecording() on the stack's clip and, if the clip was cloned into a take, finds the same
   parameter again in the take (rewriting the host's stack, and the view's if it held that clip).
+  A parameter the clip lacks is turned too where a gold knob's would be: a Track Link edit of a patch cable or MIDI
+  route the clip lacks, which the shared baseline creates in every clip (Output::linkedEditCreatesRoute()).
 Why not host-side: that code is private to View, and a gold knob reaches only the two parameters its knob mode puts on
   it. Calling AutoParam::setCurrentValueInResponseToUserInput() from the host would lose step locks, step automation
   and MIDI follow feedback, and copying them into the host would copy engine logic that upstream changes.
@@ -16,13 +18,16 @@ Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_t
   without the seam: a seam turn moves a parameter as a gold-knob turn does; it leaves the gold knobs' indicators and
   center holds alone; with a step held it locks the parameter on that step (fails if the seam sets the value directly);
   while arrangement recording it turns a take of the clip as a gold-knob turn does (fails without the clone call);
-  playing with record on it records automation (a characterization test: passes on the seam as first written)
+  playing with record on it records automation (a characterization test: passes on the seam as first written); with
+  Track Link on, a turn of a patch cable the clip lacks creates it in every clip of the synth as a gold-knob turn does
+  (fails if the seam skips a missing cable: Output::linkedEditCreatesRoute(), ticket pr6zmkyu); and while arrangement
+  recording with Track Link on it creates that cable in the take alone, as a gold-knob turn does (characterization)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6af2833415 100644
+index a535c5519bc9a43f518ea0fbf299902045c281f9..9a76598f2c14f8c51f9f71a7764c17a695082831 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
-@@ -834,6 +834,46 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
+@@ -834,6 +834,51 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
  	instrumentBeenEdited();
  }
  
@@ -59,7 +64,12 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6a
 +			                          : nullptr;
 +		}
 +	}
-+	if (modelStackWithParam != nullptr && modelStackWithParam->autoParam != nullptr) {
++	// As modEncoderAction() does: a linked edit of a route this clip lacks goes to the shared baseline, which creates
++	// the route where needed (Track Link)
++	if (modelStackWithParam != nullptr
++	    && (modelStackWithParam->autoParam != nullptr
++	        || Output::linkedEditCreatesRoute(modelStackWithParam,
++	                                          (modLength != 0u) && modelStackWithParam->timelineCounterIsSet()))) {
 +		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
 +	}
 +	instrumentBeenEdited();
@@ -69,7 +79,7 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6a
  void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                               ModelStackWithAutoParam* modelStackWithParam) {
  	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
-@@ -919,8 +959,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -919,8 +964,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		    modelStackWithParam,
  		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
  		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
@@ -82,7 +92,7 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6a
  		return;
  	}
  
-@@ -953,7 +995,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -953,7 +1000,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		}
  	}
  
@@ -94,16 +104,18 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..74495450693f8070b2abed8460377f6a
  	// if you're updating a param's value while in the sound editor menu
  	// and it's the same param displayed in the automation editor open underneath
 diff --git a/deluge/src/deluge/gui/views/view.h b/deluge/src/deluge/gui/views/view.h
-index f0fa0a39bd52df17fc0c59f76d1153225bcbefdd..63521dbaee3bb4fc4911930f1ce99ffdefbf56af 100644
+index f0fa0a39bd52df17fc0c59f76d1153225bcbefdd..7a044e1aba2a5f53caf56e32d70c7a7ae632c945 100644
 --- a/deluge/src/deluge/gui/views/view.h
 +++ b/deluge/src/deluge/gui/views/view.h
-@@ -71,6 +71,12 @@ public:
+@@ -71,6 +71,14 @@ public:
  	void setModLedStates();
  	int32_t getModKnobMode();
  	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
-+	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam (its autoParam set) by
-+	// offset knob positions, through the code a gold-knob turn runs, so step locks, step automation and MIDI follow
-+	// feedback apply as they do to a gold knob's parameter.
++	// DeluQ patch 0002: the parameter-edit seam: turns the parameter in modelStackWithParam by offset knob positions,
++	// through the code a gold-knob turn runs, so step locks, step automation and MIDI follow feedback apply as they do
++	// to a gold knob's parameter. Its autoParam may be null only for a Track Link route the clip lacks
++	// (Output::linkedEditCreatesRoute()), which the turn creates in every clip as a gold knob's does; any other
++	// parameter the host looks up with creation, or the turn does nothing.
 +	void modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam, int32_t offset);
 +	// DeluQ patch 0002: what the seam passes for whichModEncoder: no gold knob, so no knob's indicator or center hold.
 +	static constexpr int32_t kNoModEncoder = -1;

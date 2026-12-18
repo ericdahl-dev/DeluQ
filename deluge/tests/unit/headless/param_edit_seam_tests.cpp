@@ -9,6 +9,7 @@
 #include "gui/views/view.h"
 #include "hid/encoders.h"
 #include "hid/led/indicator_leds.h"
+#include "model/action/action_logger.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/note/note.h"
@@ -17,9 +18,12 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "modulation/patch/patch_cable_set.h"
 #include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
+#include "processing/sound/sound.h"
+#include "storage/storage_manager.h"
 #include <cstdlib>
 
 namespace params = deluge::modulation::params;
@@ -270,4 +274,187 @@ TEST(ParamEditSeam, ASeamTurnWhilePlayingWithRecordOnRecordsAutomation) {
 		}
 		CHECK_TEXT(automated, seam ? "by the seam" : "by the gold knob");
 	}
+}
+
+namespace {
+// A patch cable the card's synth clip doesn't have: LFO 1 to pan.
+int32_t missingCable() {
+	ParamDescriptor pan;
+	pan.setToHaveParamOnly(params::LOCAL_PAN);
+	return PatchCableSet::getParamId(pan, PatchSource::LFO_GLOBAL_1);
+}
+
+constexpr int32_t kNoCable = -1000;
+
+// The knob position of the missing cable's strength in clip (a cable's is -64 at no modulation), or kNoCable while the
+// clip doesn't have it.
+int32_t cableKnobPos(Clip* clip) {
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* three = setupModelStackWithThreeMainThingsButNoNoteRow(
+	    memory, currentSong, clip->output->toModControllable(), clip, &clip->paramManager);
+	ModelStackWithAutoParam* cable = three->getPatchCableAutoParamFromId(missingCable(), false);
+	return cable->autoParam != nullptr ? knobPosOf(cable) : kNoCable;
+}
+
+// A second session clip of the synth, a copy of clip, after the others.
+Clip* addClipOfTheSameSynth(Clip* clip) {
+	CHECK(currentSong->sessionClips.ensureEnoughSpaceAllocated(1));
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* stack = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(clip);
+	CHECK(clip->clone(stack) == Error::NONE);
+	auto* copy = static_cast<Clip*>(stack->getTimelineCounter());
+	currentSong->sessionClips.insertClipAtIndex(copy, currentSong->sessionClips.getNumElements());
+	return copy;
+}
+
+// The missing cable's knob position in the clip turned and in the other clip of the same synth.
+struct CableInBothClips {
+	int32_t turned;
+	int32_t other;
+};
+
+// What turning the missing cable by 3 does: right after, after an undo, after a redo, and in the song saved after the
+// turn and loaded again.
+struct CableTurn {
+	CableInBothClips after;
+	CableInBothClips undone;
+	CableInBothClips redone;
+	CableInBothClips loaded;
+};
+
+void expectCable(int32_t turned, int32_t other, CableInBothClips const& cable, char const* when) {
+	LONGS_EQUAL_TEXT(turned, cable.turned, when);
+	LONGS_EQUAL_TEXT(other, cable.other, when);
+}
+
+enum class TurnedBy { GOLD_KNOB, SEAM };
+
+// Turns the missing cable by 3 in the freshly loaded song's synth clip: with the upper gold knob, assigned to it, or
+// with the seam, on a stack the host looked up without creating the cable.
+void turnMissingCable(TurnedBy by) {
+	if (by == TurnedBy::GOLD_KNOB) {
+		auto* sound = static_cast<Sound*>(
+		    static_cast<ModControllableAudio*>(view.activeModControllableModelStack.modControllable));
+		*sound->getModKnobMode() = 1;
+		sound->modKnobs[1][1].paramDescriptor.setToHaveParamAndSource(params::LOCAL_PAN, PatchSource::LFO_GLOBAL_1);
+		view.modEncoderAction(1, 3);
+		return;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	copyModelStack(memory, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+	auto* cable = reinterpret_cast<ModelStackWithThreeMainThings*>(memory)->getPatchCableAutoParamFromId(
+	    missingCable(), false);
+	CHECK(cable->autoParam == nullptr);
+	view.modEncoderActionForParam(cable, 3);
+}
+
+// With Track Link on.
+CableTurn missingCableTurnedBy(TurnedBy by) {
+	openTheCardsSongInClipView();
+	Clip* clip = getCurrentInstrumentClip();
+	Clip* other = addClipOfTheSameSynth(clip);
+	int32_t const clipIndex = currentSong->sessionClips.getIndexForClip(clip);
+	int32_t const otherIndex = currentSong->sessionClips.getIndexForClip(other);
+	clip->output->trackLink = true;
+	actionLogger.deleteAllLogs();
+	auto read = [&] { return CableInBothClips{cableKnobPos(clip), cableKnobPos(other)}; };
+	expectCable(kNoCable, kNoCable, read(), "before");
+
+	CableTurn turn{};
+	turnMissingCable(by);
+	turn.after = read();
+
+	char const* path = "SONGS/CABLE.XML";
+	f_unlink(path);
+	CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+	currentSong->writeToFile();
+	CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n",
+	                                            "\n</song>\n")
+	      == Error::NONE);
+
+	actionLogger.undo();
+	turn.undone = read();
+	actionLogger.redo();
+	turn.redone = read();
+
+	currentSong->setSongFullPath(path);
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
+	turn.loaded = {cableKnobPos(currentSong->sessionClips.getClipAtIndex(clipIndex)),
+	               cableKnobPos(currentSong->sessionClips.getClipAtIndex(otherIndex))};
+	return turn;
+}
+} // namespace
+
+// With Track Link on, a gold knob turned to a patch cable the clip lacks creates it in every clip of the synth, as one
+// undoable change (Output::linkedEditCreatesRoute()). A seam turn does the same: from no cable, 3 up is knob position
+// -61 (a cable's -64 is no modulation) in both clips, an undo takes the cable from both, and the saved song has it.
+TEST(ParamEditSeam, ASeamTurnWithTrackLinkCreatesAMissingCableInEveryClipAsAGoldKnobTurnDoes) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	for (TurnedBy const by : {TurnedBy::GOLD_KNOB, TurnedBy::SEAM}) {
+		CableTurn const turn = missingCableTurnedBy(by);
+		bool const seam = by == TurnedBy::SEAM;
+		expectCable(-61, -61, turn.after, seam ? "seam: after" : "gold knob: after");
+		expectCable(kNoCable, kNoCable, turn.undone, seam ? "seam: undone" : "gold knob: undone");
+		expectCable(-61, -61, turn.redone, seam ? "seam: redone" : "gold knob: redone");
+		expectCable(-61, -61, turn.loaded, seam ? "seam: loaded" : "gold knob: loaded");
+	}
+}
+
+namespace {
+// The missing cable's knob position in the take a turn while arrangement recording made of the synth clip, in the
+// session clip itself and in the other session clip of the synth, read before recording ends.
+struct CableInATake {
+	int32_t takesMade;
+	int32_t take;
+	int32_t clip;
+	int32_t other;
+};
+
+// With Track Link on, turns the missing cable by 3 while arrangement recording, and reads what it did.
+CableInATake missingCableTurnedWhileArrangementRecordingBy(TurnedBy by) {
+	openTheCardsSongInClipView();
+	Clip* clip = getCurrentInstrumentClip();
+	Clip* other = addClipOfTheSameSynth(clip);
+	clip->output->trackLink = true;
+	int32_t const takesBefore = currentSong->arrangementOnlyClips.getNumElements();
+
+	Recording recording(RecordingMode::ARRANGEMENT);
+	turnMissingCable(by);
+
+	CableInATake turned{currentSong->arrangementOnlyClips.getNumElements() - takesBefore, kNoCable, kNoCable, kNoCable};
+	for (int32_t i = 0; i < currentSong->arrangementOnlyClips.getNumElements(); i++) {
+		Clip* take = currentSong->arrangementOnlyClips.getClipAtIndex(i);
+		if (take->beingRecordedFromClip == clip) {
+			turned.take = cableKnobPos(take);
+		}
+	}
+	turned.clip = cableKnobPos(clip);
+	turned.other = cableKnobPos(other);
+	return turned;
+}
+} // namespace
+
+// While arrangement recording with Track Link on, a gold knob turned to a patch cable the clip lacks creates it in the
+// take of the clip alone: the take records automation, and an edit that records automation isn't linked
+// (ParamCollection::getLinkedOutput() is null, so Output::linkedEditCreatesRoute() is false). A seam turn does the
+// same: one take, the cable 3 up from none (-61) in it, and neither session clip of the synth given the cable. (A
+// characterization test: passes on the seam as fixed for pr6zmkyu, whose take lookup creates the cable.)
+TEST(ParamEditSeam, ASeamTurnWithTrackLinkWhileArrangementRecordingCreatesAMissingCableAsAGoldKnobTurnDoes) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	CableInATake const byGoldKnob = missingCableTurnedWhileArrangementRecordingBy(TurnedBy::GOLD_KNOB);
+	CHECK(byGoldKnob.takesMade >= 1);
+	LONGS_EQUAL_TEXT(-61, byGoldKnob.take, "gold knob: take");
+	LONGS_EQUAL_TEXT(kNoCable, byGoldKnob.clip, "gold knob: clip");
+	LONGS_EQUAL_TEXT(kNoCable, byGoldKnob.other, "gold knob: other clip");
+	LONGS_EQUAL_TEXT(1, byGoldKnob.takesMade, "gold knob: takes made");
+	CableInATake const bySeam = missingCableTurnedWhileArrangementRecordingBy(TurnedBy::SEAM);
+	LONGS_EQUAL_TEXT(byGoldKnob.takesMade, bySeam.takesMade, "seam: takes made");
+	LONGS_EQUAL_TEXT(byGoldKnob.take, bySeam.take, "seam: take");
+	LONGS_EQUAL_TEXT(byGoldKnob.clip, bySeam.clip, "seam: clip");
+	LONGS_EQUAL_TEXT(byGoldKnob.other, bySeam.other, "seam: other clip");
 }

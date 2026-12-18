@@ -1,6 +1,6 @@
 // The Deluge grid on the landing page: a 16 x 8 grid with a playhead, and the half the Push
-// shows outlined, switching halves as the playhead crosses. Decoration only (aria-hidden).
-// No network calls, nothing stored.
+// shows outlined, switching halves as the playhead crosses. It holds still until the pointer is on it
+// or its button is pressed. No network calls, nothing stored.
 (function () {
   var pads = document.getElementById('pads');
   var toggle = document.getElementById('pads-toggle');
@@ -19,7 +19,8 @@
   }
   notes.forEach(function (n) { cells[n[0] * cols + n[1]].classList.add('note'); });
 
-  var step = 0, timer = null;
+  var demo = pads.closest('[data-grid-demo]');
+  var step = 0, timer = null, held = false;
   function draw() {
     for (var r = 0; r < rows; r++) {
       for (var c = 0; c < cols; c++) cells[r * cols + c].classList.toggle('head', c === step);
@@ -31,11 +32,17 @@
   function pause() { clearInterval(timer); timer = null; set(false); }
   function set(on) {
     if (!toggle) return;
-    toggle.textContent = on ? 'Pause the grid' : 'Play the grid';
+    toggle.textContent = on ? 'Pause the pad grid' : 'Play the pad grid';
   }
 
   draw();
+  set(false);
   var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (still) set(false); else play();
-  if (toggle) toggle.addEventListener('click', function () { timer ? pause() : play(); });
+  if (demo && !still) {
+    demo.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse' && !held) play(); });
+    demo.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && !held) pause(); });
+  }
+  if (toggle) toggle.addEventListener('click', function () {
+    if (timer) { held = false; pause(); } else { held = true; play(); }
+  });
 })();
