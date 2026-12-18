@@ -509,8 +509,13 @@ made-up tracks and readings as `cases()` in `hdmi_mix_page.py`. A state with tim
 over made-up time: `underrun-past` 40 s after the count rose, `clipping` 1 s after the clip, `no-song` 1 s after the song
 went, `engine-not-running` 20 s after the engine went, `stopped` 2 s after the transport stopped (tails falling, peaks
 held). `menu` needs a Push picture: draw one with the Push page's `render()` with its dock. The width and height
-arguments go: the page is 1920 x 1080. The output is looked at beside the reference picture, not compared pixel for
-pixel: the triangle, the disc and a rounding may differ by a pixel.
+arguments go: the page is 1920 x 1080. The output is looked at beside the reference picture.
+
+As built, the pictures are also compared pixel for pixel, in SurfaceTests (`HdmiMixPagePixels`): every state, drawn
+both straight from the reference's numbers and through the Model over made-up time, has the same CRC-32 for every 8
+rows as the reference picture (`hdmi_mix_page.py --bands` writes them to `hdmi_mix_page_bands.inc`; run it again after
+changing the renderer). The triangle and the disc are the renderer's own formulas, so no tolerance is needed. One
+exclusion: the menu's panel (rows 184-503), which is the Push's own picture where the reference draws a stand-in.
 
 ### Also in the pull request
 
