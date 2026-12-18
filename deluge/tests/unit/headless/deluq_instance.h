@@ -127,7 +127,7 @@ private:
 	bool stopped_ = false;
 	bool runnerStarted_ = false;
 	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
-	bool noteRepeat_ = false;
+	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool playStarted_ = false;
 	uint32_t lastSample_ = 0;
 	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again

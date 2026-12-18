@@ -9,7 +9,12 @@
 #include "host_main.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
+#include "hid/buttons.h"
 #include "model/clip/clip.h"
+#include "model/clip/instrument_clip.h"
+#include "model/note/note.h"
+#include "model/note/note_row.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "scroll_command_engine.h"
 #include "surface_link.h"
@@ -75,6 +80,17 @@ TEST_GROUP(ScrollCommand) {
 		runFirmware();
 	}
 	static int32_t clipScroll() { return currentSong->xScroll[NAVIGATION_CLIP]; }
+	/// The velocity of the clip's first note at the start of its loop, or -1 with none.
+	static int firstStepVelocity() {
+		InstrumentClip* clip = getCurrentInstrumentClip();
+		for (int32_t i = 0; i < clip->noteRows.getNumElements(); i++) {
+			NoteRow* row = clip->noteRows.getElement(i);
+			if (row->notes.getNumElements() > 0 && row->notes.getElement(0)->pos == 0) {
+				return row->notes.getElement(0)->velocity;
+			}
+		}
+		return -1;
+	}
 };
 
 // The song's own zoom, 24 ticks a column: a bar is the 16 columns on screen. The test the ticket asks for: CC 63
@@ -154,4 +170,88 @@ TEST(ScrollCommand, TwoQuickPressesAreTwoBars) {
 	press(kPageRight);
 	runFirmware();
 	CHECK_EQUAL(2 * kBar, clipScroll());
+}
+
+// Shift + X turn changes a clip's length (ClipView::horizontalEncoderAction()): with Shift (CC 49) held, a page does
+// neither that nor scroll, even pressed at once after it; released, the pages scroll again. The firmware's own shift
+// decides, not the surface (docs/push2-ux-spec.md, macro rule 4).
+TEST(ScrollCommand, WithShiftHeldAPageDoesNothing) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0xB0, 49, 127});
+	press(kPageRight);
+	CHECK_EQUAL(0, clipScroll());
+	CHECK_EQUAL(4 * kBar, getCurrentClip()->loopLength);
+	link->fromPush({0xB0, 49, 0});
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+}
+
+// Sticky shift: a tap of Shift leaves it on with the button up (Buttons::commandToggleShift()), and with the
+// LightShiftLed setting off its LED stays dark (deluge.cpp). The page is blocked by the shift itself, which the SHIFT
+// LED the surface sees doesn't show.
+TEST(ScrollCommand, WithShiftStuckAndItsLedDarkAPageDoesNothing) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	auto const stickyBefore = runtimeFeatureSettings.get(RuntimeFeatureSettingType::ShiftIsSticky);
+	auto const ledBefore = runtimeFeatureSettings.get(RuntimeFeatureSettingType::LightShiftLed);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::ShiftIsSticky, RuntimeFeatureStateToggle::On);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::LightShiftLed, RuntimeFeatureStateToggle::Off);
+	link->fromPush({0xB0, 49, 127});
+	link->fromPush({0xB0, 49, 0});
+	runFirmware();
+	bool const stuck = Buttons::isShiftButtonPressed();
+	bool const ledLit = link->mirror().led({8, 0});
+	press(kPageRight);
+	int32_t const scroll = clipScroll();
+	Buttons::clearShiftSticky();
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::ShiftIsSticky, stickyBefore);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::LightShiftLed, ledBefore);
+	CHECK(stuck);
+	CHECK_FALSE(ledLit);
+	CHECK_EQUAL(0, scroll);
+	CHECK_EQUAL(4 * kBar, getCurrentClip()->loopLength);
+}
+
+// With a pad held a page is one X encoder detent, as it was in stage 1 and as the X encoder's turn is (Eric,
+// 2026-12-17): in the clip view the first detent shows a held step's velocity and the next changes it, by one
+// (InstrumentClipView::horizontalEncoderAction(), adjustVelocity(): it changes the note only while its popup shows),
+// and nothing scrolls. Push 2 pad note 36 is the Deluge's pad (0, 0): the clip's first step, on an empty step a note
+// made by the press.
+TEST(ScrollCommand, WithAPadHeldAPageEditsItsVelocity) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0x90, 36, 100});
+	runFirmware();
+	int const before = firstStepVelocity();
+	link->fromPush({0xB0, kPageRight, 127});
+	link->fromPush({0xB0, kPageRight, 0});
+	press(kPageRight);
+	int const after = firstStepVelocity();
+	link->fromPush({0x90, 36, 0});
+	runFirmware();
+	CHECK(before > 0);
+	CHECK_EQUAL(before + 1, after);
+	CHECK_EQUAL(0, clipScroll());
+}
+
+// With the X encoder's push held (CC 26, surface_mapping.cpp) a page is a detent of it too: right halves the ticks a
+// column (TimelineView::horizontalEncoderAction()), and nothing scrolls.
+TEST(ScrollCommand, WithTheXEncoderHeldAPageZoomsAsADetentDoes) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0xB0, 26, 127});
+	press(kPageRight);
+	link->fromPush({0xB0, 26, 0});
+	runFirmware();
+	CHECK_EQUAL(12, currentSong->xZoom[NAVIGATION_CLIP]);
+	CHECK_EQUAL(0, clipScroll());
 }

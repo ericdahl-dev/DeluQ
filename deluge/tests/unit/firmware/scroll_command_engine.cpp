@@ -28,8 +28,14 @@ int32_t barTicks(int navSysId) {
 
 /// The view that is up, if it scrolls in time now with nothing held (TimelineView::horizontalEncoderAction()'s scroll):
 /// the clip views, the automation editor and Session's rows layout.
+/// Whether a pad, an audition pad or an encoder's push is held: an X encoder turn then edits, zooms or shifts, and a
+/// Page press does the same (Eric, 2026-12-17).
+bool somethingHeld() {
+	return !isNoUIModeActive() || Buttons::isButtonPressed(deluge::hid::button::Y_ENC);
+}
+
 TimelineView* scrollingView(UI* ui) {
-	if (!isNoUIModeActive() || Buttons::isButtonPressed(deluge::hid::button::Y_ENC)) {
+	if (somethingHeld()) {
 		return nullptr; // Something is held: a turn edits, zooms or shifts
 	}
 	if (ui == &sessionView) {
@@ -60,6 +66,9 @@ ActionResult scroll(Scroll unit, int direction) {
 	UI* ui = getCurrentUI();
 	TimelineView* view = scrollingView(ui);
 	if (view == nullptr) {
+		if (unit == Scroll::bar && somethingHeld()) {
+			return ui->horizontalEncoderAction(direction); // Edits, zooms or shifts, as an X encoder detent does
+		}
 		return ActionResult::DEALT_WITH;
 	}
 	// A turn of no detents: the view's own checks (the card, its locks) and what any scroll ends in it, without moving
@@ -89,6 +98,14 @@ void poll() {
 	// views ignore the X encoder
 	if (serial_ports::picBytesWaiting() > 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL)
 	    || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
+		return;
+	}
+	if (Buttons::isShiftButtonPressed()) {
+		// Held or sticky: Shift + Page does nothing (Shift + X turn would change the clip's length), so what waits is
+		// dropped, not kept for after
+		for (auto& w : waiting) {
+			w.store(0, std::memory_order_relaxed);
+		}
 		return;
 	}
 	for (Scroll const unit : {Scroll::bar, Scroll::screen}) {
