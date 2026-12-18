@@ -267,5 +267,25 @@ class NotFoundPage(unittest.TestCase):
         self.assertIn("DeluQ is an unofficial project.", self.page)
 
 
+
+class PatchCount(unittest.TestCase):
+    def test_counts_the_series_skipping_blanks_and_comments(self):
+        self.assertEqual(build.patch_count("0001-a.patch\n# a note\n\n0002-b.patch\n"), 2)
+
+    def test_says_small_counts_in_words(self):
+        self.assertEqual(build.count_words(8), "eight")
+        self.assertEqual(build.count_words(12), "12")
+
+    def test_home_page_takes_the_count_from_the_series(self):
+        import subprocess, tempfile
+        n = build.patch_count((build.ROOT / "deluge/patches/series").read_text())
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run([sys.executable, str(Path(__file__).parent / "build.py"), d], check=True,
+                           capture_output=True)
+            home = (Path(d) / "index.html").read_text()
+        self.assertNotIn(build.PATCH_COUNT_MARKER, home)
+        self.assertIn(f"plus {build.count_words(n)} small engine patches", home)
+
+
 if __name__ == "__main__":
     unittest.main()
