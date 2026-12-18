@@ -101,7 +101,8 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		send({0xB0, cc, 127});
 		send({0xB0, cc, 0});
 	}
-	void advance(int samples) {
+	/// Moves the song on, polling the repeater every kStep samples, or (polling false) not at all.
+	void advance(int samples, bool polling = true) {
 		for (int done = 0; done < samples; done += kStep) {
 			for (size_t left = kStep; left > 0;) {
 				size_t window = left;
@@ -110,8 +111,18 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 				AudioEngine::audioSampleTimer += window;
 				left -= window;
 			}
-			note_repeat::poll();
+			if (polling) {
+				note_repeat::poll();
+			}
 		}
+	}
+	/// The song at four times the card's resolution, 384 ticks a quarter note, at the same 100 BPM: a tick is 69
+	/// samples, so polls a millisecond apart are more than a tick apart. Its clip, 384 ticks long, is a quarter note.
+	static void fineResolution() {
+		currentSong->insideWorldTickMagnitude += 2;
+		currentSong->setTimePerTimerTick(currentSong->timePerTimerTickBig / 4, false);
+		CHECK_EQUAL(384u, currentSong->getQuarterNoteLength());
+		CHECK_EQUAL(96u, currentSong->getSixteenthNoteLength());
 	}
 	static MelodicInstrument* synth() { return static_cast<MelodicInstrument*>(getCurrentInstrumentClip()->output); }
 	/// The velocity the note now held was last played at, or 0 with none held.
@@ -325,6 +336,31 @@ TEST(NoteRepeatInTheFirmware, TheFirstPressOfATripletRepeatIsStillQuantized) {
 	tap(39);
 	CHECK_EQUAL(1, row->notes.getNumElements());
 	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+}
+
+// A pad held with the song stopped, the song then started recording: its first beat is recorded at the song's start, even
+// if the repeater first sees the song a tick in.
+TEST(NoteRepeatInTheFirmware, APadHeldAsTheSongStartsRecordsTheFirstBeatAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	tap(56);
+	send({0x90, kPad, 90});
+	advance(1000);
+	int const note = synth()->notesAuditioned.begin()->first;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100, false);
+	CHECK_EQUAL(1, playbackHandler.getActualSwungTickCount());
+	advance(kSixteenth * 3 / 2); // Steps 0 and 96
+	send({0x80, kPad, 0});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(2, row->notes.getNumElements());
+	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
+	CHECK_EQUAL(96, row->notes.getElement(1)->pos);
 }
 
 TEST(NoteRepeatInTheFirmware, TwoPadsRepeatAtTheirOwnVelocities) {

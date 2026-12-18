@@ -29,11 +29,16 @@ int64_t Repeater::Grid::played(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate] + early, 2 * int64_t(ticksPerQuarter));
 }
 int64_t Repeater::Grid::soon(int rate) const {
-	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
-	return Grid{tick + std::max(1, ticksPerQuarter / 96), ticksPerQuarter}.floor(rate);
+	return Grid{tick + aTick(), ticksPerQuarter}.floor(rate);
 }
 int64_t Repeater::Grid::before(int rate) const {
-	return floorDivide(tick * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
+	// A step begun less than a tick (at 96 a quarter note) ago is still to come: at a finer resolution the first run
+	// after the song starts may see it a tick or two in
+	return floorDivide((tick - aTick() + 1) * kStepsPerHalfNote[rate] - 1, 2 * int64_t(ticksPerQuarter));
+}
+int64_t Repeater::Grid::aTick() const {
+	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
+	return std::max(1, ticksPerQuarter / 96);
 }
 
 bool Repeater::push(Command const& command) {

@@ -98,7 +98,9 @@ private:
 		/// The step a press now counts as: the next one if it is at most a 64th ahead, and half a step, else floor().
 		int64_t played(int rate) const;
 		int64_t soon(int rate) const;    ///< The step begun by a tick from now (at 96 a quarter note)
-		int64_t before(int rate) const;  ///< The last step wholly before now: one exactly now is still to come
+		/// The last step wholly before now: one begun less than a tick (at 96 a quarter note) ago is still to come
+		int64_t before(int rate) const;
+		int64_t aTick() const; ///< A tick at 96 a quarter note, in the song's ticks: at least one
 	};
 
 	void send(Command command);
