@@ -865,6 +865,52 @@ TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJitters) {
 	checkNothingIsHeld();
 }
 
+// The same at 384 a quarter note (a clock is 16 of its ticks, the clip a quarter note) with the clock up to 300
+// samples early or late: the song's tick count can step back more than a tick as the tempo it works out swings, and
+// the repeats still keep to their steps, once each, over two passes.
+TEST(NoteRepeatInTheFirmware, RepeatsFollowAnExternalClockThatJittersAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	FlashStorage::recordQuantizeLevel = 0;
+	bool const clockWas = playbackHandler.midiInClockEnabled;
+	playbackHandler.midiInClockEnabled = true;
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.startMessageReceived();
+	CHECK(playbackHandler.isExternalClockActive());
+	int const jitter[] = {0, 300, -300, 150, -250, 200};
+	uint32_t const start = AudioEngine::audioSampleTimer;
+	int clocks = 0;
+	NoteRow* row = nullptr;
+	int note = -1;
+	auto clockUntil = [&](uint32_t samples) {
+		while (AudioEngine::audioSampleTimer - start < samples) {
+			if (int64_t(AudioEngine::audioSampleTimer - start) >= int64_t(clocks * 11025 / 10 + jitter[clocks % 6] + 100)) {
+				playbackHandler.clockMessageReceived(0);
+				clocks++;
+			}
+			advance(kStep);
+		}
+	};
+	clockUntil(500);
+	send({0x90, kPad, 90});
+	note = synth()->notesAuditioned.begin()->first;
+	clockUntil(500 + 6 * kSixteenth + kSixteenth / 2); // Steps 96, 192 and 288, then 0... 192 on the second pass
+	send({0x80, kPad, 0});
+	row = getCurrentInstrumentClip()->getNoteRowForYNote(note);
+	CHECK(row != nullptr);
+	CHECK_EQUAL(4, row->notes.getNumElements());
+	for (int i = 0; i < row->notes.getNumElements(); i++) {
+		CHECK_EQUAL(96 * i, row->notes.getElement(i)->pos);
+	}
+	playbackHandler.endPlayback();
+	playbackHandler.midiInClockEnabled = clockWas;
+	checkNothingIsHeld();
+}
+
 // The synth's arpeggiator on: each repeat is a press the arpeggiator takes, at its velocity, and once the pad is
 // released the arpeggiator no longer holds its note. (The clip's own notes go through the arpeggiator too.)
 TEST(NoteRepeatInTheFirmware, RepeatsPlayThroughTheArpeggiatorAndLeaveItsNoteOff) {

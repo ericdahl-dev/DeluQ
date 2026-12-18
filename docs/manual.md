@@ -343,7 +343,7 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 |---|---|
 | Repeat | Note repeat on or off. Lit white while on. |
 | A pad, Repeat on | Plays at once, at the velocity you struck it, then again on every step of the rate while you hold it. |
-| A pad, Repeat off | Plays once, at the velocity you struck it, until you let go. |
+| A pad, Repeat off | Plays once, at the velocity you struck it, until you let go. (Not yet tried on the Push.) |
 | Pressure on a held pad, Repeat on | The pad's later repeats play at that pressure. The Push's channel pressure (its default) counts only while one pad alone is held. |
 | Scene buttons, Repeat on | The rate, from the top: 1/4, 1/4t, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t. The chosen rate is lit white, the others dim. 1/16 each time the engine starts. |
 | Shift held | Repeats pause: with Shift held a pad is a shortcut, not a note. |
@@ -483,7 +483,7 @@ There is no tested way yet to put your own song on the card. For developers: the
 |---|---|
 | A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
 | A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
-| Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Pads held in Note view are released.) | xgxt6g5o |
+| Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Pads held in Note view are released: tried on the board with Repeat on; with Repeat off, only in the engine's own tests.) | xgxt6g5o |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
