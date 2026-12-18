@@ -28,7 +28,7 @@ namespace surface::hdmi {
 struct DashboardData {
 	engine_status::Status status;
 	/// Each of status.tracks' loudest sample since the last publish, as a magnitude of what it adds to the song's mix
-	/// (output_meters.h; kMixFullScale in hdmi_dashboard.h is 0 dB).
+	/// (output_meters.h; readout::kMixFullScale is 0 dB).
 	int32_t peaks[engine_status::kMaxTracks];
 	/// Whether status has been read from the engine: until its task first publishes, status is all zeros, which isn't
 	/// "no song" (the Push's Mix page says STARTING meanwhile).

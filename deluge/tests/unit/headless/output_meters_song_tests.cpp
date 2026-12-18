@@ -4,7 +4,7 @@
 // while the booted song is set aside, as RenderSpike renders them.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
-#include "hdmi_dashboard.h"
+#include "readout.h"
 #include "instruments.h"
 #include "output_meters.h"
 #include "processing/engines/audio_engine.h"
@@ -212,7 +212,7 @@ TEST(OutputMetersInTheSong, TheMetersCostPerOutputAndRender) {
 }
 
 // The kiosk's meters put 0 dB where an output on its own, with the song's volume at its default, reaches full scale at
-// the codec (surface::hdmi::kMixFullScale). Measured through the engine's own render (AudioEngine::renderAudio(): the
+// the codec (readout::kMixFullScale). Measured through the engine's own render (AudioEngine::renderAudio(): the
 // song's volume, its compressor at rest), then its output stage (AudioEngine's doSomeOutputting()): times ONE_Q31 over
 // 2^32, then up AUDIO_OUTPUT_GAIN_DOUBLINGS (8), so 2^24 in its rendering buffer is full scale.
 TEST(OutputMetersInTheSong, MixFullScaleIsWhereTheCodecClips) {
@@ -237,7 +237,7 @@ TEST(OutputMetersInTheSong, MixFullScaleIsWhereTheCodecClips) {
 	CHECK(mix > 0);
 	CHECK(output > 0);
 	double const fullScale = double(mix) * (1 << 24) / output;
-	double const offDb = 20 * std::log10(fullScale / surface::hdmi::kMixFullScale);
+	double const offDb = 20 * std::log10(fullScale / readout::kMixFullScale);
 	printf("\nthe mix at full scale: %.0f (2^%.2f), %.2f dB from kMixFullScale, at %.1f dBFS\n", fullScale,
 	       std::log2(fullScale), offDb, 20 * std::log10(output / double(1 << 24)));
 	DOUBLES_EQUAL(0, offDb, 1);
