@@ -27,6 +27,7 @@ struct Moment {
 	int64_t tick;            ///< The song's swung tick while it does; else a count running on at the song's tempo
 	int32_t ticksPerQuarter; ///< Ticks in a quarter note
 	bool recording;          ///< Whether the song is being recorded into
+	int32_t tickMicroseconds = 0; ///< How long the song's tick lasts now, swung, in microseconds; 0 if not known
 };
 
 /// The firmware, as run() sees it. Used from the firmware's thread only.
@@ -94,13 +95,16 @@ private:
 	struct Grid {
 		int64_t tick;
 		int32_t ticksPerQuarter;
+		int32_t tickMicroseconds = 0; ///< As Moment has it
 		int64_t floor(int rate) const;
 		/// The step a press now counts as: the next one if it is at most a 64th ahead, and half a step, else floor().
 		int64_t played(int rate) const;
-		int64_t soon(int rate) const;    ///< The step begun by a tick from now (at 96 a quarter note)
+		int64_t soon(int rate) const;    ///< The step begun by lead() from now
 		/// The last step wholly before now: one begun less than a tick (at 96 a quarter note) ago is still to come
 		int64_t before(int rate) const;
 		int64_t aTick() const; ///< A tick at 96 a quarter note, in the song's ticks: at least one
+		/// aTick(), or more where the ticks go by faster (a fast tempo, the short half of a swung pair): at least 3 ms
+		int64_t lead() const;
 	};
 
 	void send(Command command);

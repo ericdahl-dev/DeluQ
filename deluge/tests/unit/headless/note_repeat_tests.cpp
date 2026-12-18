@@ -214,6 +214,34 @@ TEST(NoteRepeatInTheFirmware, RepeatsAreRecordedOnTheSongsSwungGrid) {
 	checkNothingIsHeld();
 }
 
+// With heavy swing (50 + 40 = 90 %) the ticks before each pair's second step go by in 55 samples, and the repeater's
+// runs, at their slowest, are 2 ms (96 samples here) apart: each repeat is still released ahead of its step, and
+// recorded.
+TEST(NoteRepeatInTheFirmware, RepeatsAreAllRecordedWithHeavySwing) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	FlashStorage::recordQuantizeLevel = 0;
+	currentSong->swingAmount = 40;
+	currentSong->swingInterval = 6; // 24 ticks: 1/16, at this song's resolution
+	pollEvery = 3 * kStep;
+	tap(56);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(7 * 2 * kSixteenth + 12500); // Past step 15, at 0.9 * 13230 = 11907 into the eighth pair
+	send({0x80, kPad, 0});
+	CHECK_EQUAL(16, row->notes.getNumElements());
+	for (int i = 0; i < 16; i++) {
+		CHECK_EQUAL(24 * i, row->notes.getElement(i)->pos);
+	}
+	checkNothingIsHeld();
+}
+
 // Held past the loop's end, each repeat falls on the note the last pass recorded there: that note must not be cut short.
 TEST(NoteRepeatInTheFirmware, RepeatsRecordedOverASecondPassKeepTheirLengths) {
 	if (!ready) {
@@ -345,8 +373,8 @@ TEST(NoteRepeatInTheFirmware, TheFirstPressOfATripletRepeatIsStillQuantized) {
 	CHECK_EQUAL(0, row->notes.getElement(0)->pos);
 }
 
-// A pad held with the song stopped, the song then started recording: its first beat is recorded at the song's start, even
-// if the repeater first sees the song a tick in.
+// A pad held with the song stopped, the song then started recording: its first beat is recorded at the song's start,
+// even if the repeater first sees the song a tick in.
 TEST(NoteRepeatInTheFirmware, APadHeldAsTheSongStartsRecordsTheFirstBeatAtAFineResolution) {
 	if (!ready) {
 		return;
@@ -370,8 +398,8 @@ TEST(NoteRepeatInTheFirmware, APadHeldAsTheSongStartsRecordsTheFirstBeatAtAFineR
 	CHECK_EQUAL(96, row->notes.getElement(1)->pos);
 }
 
-// At 384 a quarter note a repeat is pressed up to a tick or two after its step, as the polls fall. Held over the loop's end, a
-// 1/16t repeat (no record quantizing) must still land on the note the first pass recorded there, not a tick before it.
+// At 384 a quarter note a repeat is pressed up to a tick or two after its step, as the polls fall. Held over the loop's
+// end, a 1/16t repeat (no record quantizing) must still land on the note the first pass recorded there, not beside it.
 TEST(NoteRepeatInTheFirmware, TripletRepeatsRecordedOverASecondPassAtAFineResolutionAreNotDoubled) {
 	if (!ready) {
 		return;
@@ -398,8 +426,8 @@ TEST(NoteRepeatInTheFirmware, TripletRepeatsRecordedOverASecondPassAtAFineResolu
 	checkNothingIsHeld();
 }
 
-// A pad pressed in a count-in's last moments is recorded at the clip's start. Its repeat there, the repeater first seeing
-// the song a tick in, falls on that note, not beside it.
+// A pad pressed in a count-in's last moments is recorded at the clip's start. Its repeat there, the repeater first
+// seeing the song a tick in, falls on that note, not beside it.
 TEST(NoteRepeatInTheFirmware, APadPressedJustBeforeTheCountInEndsIsRecordedOnceAtAFineResolution) {
 	if (!ready) {
 		return;

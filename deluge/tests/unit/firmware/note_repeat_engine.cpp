@@ -16,6 +16,7 @@
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "storage/flash_storage.h"
+#include <algorithm>
 
 namespace note_repeat {
 namespace {
@@ -30,12 +31,14 @@ public:
 		if (noteView) {
 			clip_ = getCurrentClip();
 		}
+		int64_t const tick = playing ? playbackHandler.getActualSwungTickCount() : int64_t(freeTicks_);
 		return {.noteView = noteView,
 		        .mayRepeat = mayRepeat(),
 		        .playing = playing,
-		        .tick = playing ? playbackHandler.getActualSwungTickCount() : int64_t(freeTicks_),
+		        .tick = tick,
 		        .ticksPerQuarter = int32_t(currentSong->getQuarterNoteLength()),
-		        .recording = playing && playbackHandler.recording != RecordingMode::OFF};
+		        .recording = playing && playbackHandler.recording != RecordingMode::OFF,
+		        .tickMicroseconds = tickMicroseconds(playing, tick)};
 	}
 
 	bool isPressed(Pad pad) override { return matrixDriver.isPadPressed(pad.x, pad.y); }
@@ -57,16 +60,16 @@ public:
 	bool playRepeat(Pad pad, int velocity, int stepsPerHalfNote) override {
 		int64_t const halfNote = 2 * int64_t(currentSong->getQuarterNoteLength());
 		if (halfNote % stepsPerHalfNote == 0) {
-			// Recorded on its own step, whatever the record quantizing (engine patch 0008). The runs fall a tick or two
-			// after it at a fine resolution (384 a quarter note): there, a second pass would miss the note the first one
-			// recorded, and add one beside it.
+			// Recorded on its own step, whatever the record quantizing (engine patch 0008). The runs fall a tick or
+			// two after it at a fine resolution (384 a quarter note): there, a second pass would miss the note the
+			// first one recorded, and add one beside it.
 			InstrumentClip::recordQuantizeIntervalOverride = int32_t(halfNote / stepsPerHalfNote);
 			bool const taken = play(pad, velocity);
 			InstrumentClip::recordQuantizeIntervalOverride = 0;
 			return taken;
 		}
-		// A step a fraction of a tick long (1/32t at the coarsest resolution). Record quantizing whose interval the steps
-		// are no multiple of would move repeats off their steps, some onto one another: those repeats go without it.
+		// A step a fraction of a tick long (1/32t at the coarsest resolutions). Record quantizing whose interval the
+		// steps are no multiple of would move repeats off their steps, some onto one another: those go without it.
 		uint8_t const level = FlashStorage::recordQuantizeLevel;
 		if (level != 0 && halfNote % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
 			FlashStorage::recordQuantizeLevel = 0;
@@ -96,6 +99,19 @@ private:
 	static bool mayRepeat() {
 		static uint32_t const kModes[] = {UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
 		return !Buttons::isShiftButtonPressed() && isUIModeWithinRange(kModes);
+	}
+
+	/// How long the song's tick lasts now. Swung, a pair of steps' first half has longer ticks and its second shorter,
+	/// as PlaybackHandler::getNumSwungTicksInSinceLastTimerTick() has them.
+	static int32_t tickMicroseconds(bool playing, int64_t tick) {
+		double samples =
+		    playing ? playbackHandler.getTimePerInternalTickFloat() : currentSong->getTimePerTimerTickFloat();
+		if (playing && currentSong->hasAnySwing()) {
+			int64_t const half = int64_t(3) << std::max(9 - int(currentSong->swingInterval), 0);
+			bool const firstHalf = (tick % (2 * half) + 2 * half) % (2 * half) < half;
+			samples *= double(50 + (firstHalf ? currentSong->swingAmount : -currentSong->swingAmount)) / 50;
+		}
+		return int32_t(samples * 1e6 / kSampleRate);
 	}
 
 	/// In ticks, as InstrumentClip::recordNoteOn() has it.
