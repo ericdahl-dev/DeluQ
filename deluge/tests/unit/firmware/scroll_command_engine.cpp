@@ -6,6 +6,7 @@
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/bar_page_layout.h"
+#include "gui/views/clip_navigation_timeline_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "gui/views/timeline_view.h"
@@ -26,6 +27,12 @@ namespace {
 using deluge::gui::BarPageLayout;
 
 int8_t task = -1;
+
+/// What a scroll by hand ends, as the X encoder's (ClipNavigationTimelineView::horizontalEncoderAction()): a clip view
+/// following a linear recording as it extends stops following, and stays where it was scrolled to.
+struct ByHand : ClipNavigationTimelineView {
+	static void endFollowingRecording() { xScrollBeforeFollowingAutoExtendingLinearRecording = -1; }
+};
 
 /// Whether a pad, an audition pad or an encoder's push is held: an X encoder turn then edits, zooms or shifts, and a
 /// Page press does the same (Eric, 2026-12-17).
@@ -138,6 +145,7 @@ ActionResult scroll(Scroll unit, int direction) {
 	int const navSysId = view->getNavSysId();
 	int32_t const from = currentSong->xScroll[navSysId];
 	int32_t const to = std::max<int32_t>(target(view, unit, direction), 0);
+	ByHand::endFollowingRecording();
 	if (within(view, from, to, direction)) {
 		int32_t const columns = std::abs(to - from) / int32_t(currentSong->xZoom[navSysId]);
 		view->initiateXScroll(to, std::clamp<int32_t>(columns, 1, kDisplayWidth));

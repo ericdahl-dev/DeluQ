@@ -602,3 +602,23 @@ TEST(ScrollCommand, InAnAudioClipAPageIsOneBarAndTheArrowsAScreen) {
 	press(kPageLeft);
 	CHECK_EQUAL(kBar, clipScroll());
 }
+
+// Session's rows layout at 24 ticks a column: past the right half the arrows scroll the clips a screen (16 columns, a
+// bar), and stop where the longest clip ends.
+TEST(ScrollCommand, InSessionsRowsTheArrowsScrollAScreen) {
+	if (!ready) {
+		return;
+	}
+	openClipView(2, 24);
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	changeRootUI(&sessionView);
+	runFirmware();
+	press(45);
+	press(45);
+	CHECK_EQUAL(kBar, clipScroll());
+	CHECK_EQUAL(0, link->windowLeft());
+	press(45);
+	press(45);
+	CHECK_EQUAL(kBar, clipScroll()); // The longest clip ends at 2 bars
+	CHECK_EQUAL(8, link->windowLeft());
+}
