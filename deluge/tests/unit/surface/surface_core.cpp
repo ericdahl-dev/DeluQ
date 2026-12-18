@@ -122,7 +122,6 @@ void Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(pad);
 	}
 	heldSidebar_.clear();
-	shiftHeld_ = false;
 }
 
 Output Core::retryPaletteRead() {
@@ -258,9 +257,6 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
-		if (*button == mapping::kShiftButton) {
-			shiftHeld_ = message.data2 != 0;
-		}
 		std::erase(heldButtons_, *button);
 		if (message.data2 == 0) {
 			panel.release(*button);
@@ -272,9 +268,8 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kPageRightCC || message.data1 == mapping::kPageLeftCC)
 	         && message.data2 != 0) {
-		if (!shiftHeld_ && !panel.mirror().led(mapping::kShiftButton)) {
-			panel.turn(DelugeEncoder::SCROLL_X, message.data1 == mapping::kPageRightCC ? 1 : -1);
-		}
+		// With Shift on, the firmware takes it as nothing (scroll_command_engine.h)
+		panel.scroll(front_panel::Scroll::bar, message.data1 == mapping::kPageRightCC ? 1 : -1);
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
 	         && message.data2 != 0) {

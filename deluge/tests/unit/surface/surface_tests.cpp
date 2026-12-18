@@ -23,6 +23,7 @@ using front_panel::Mirror;
 using front_panel::Pad;
 using front_panel::PanelPeer;
 using front_panel::Rgb;
+using front_panel::Scroll;
 using front_panel::Verb;
 using surface::Core;
 using surface::DelugeEncoder;
@@ -433,63 +434,33 @@ TEST(SurfaceEncoders, AValueOfZeroSendsNoTurn) {
 
 TEST_GROUP(SurfacePageButtons){};
 
-// Push 2 doc, MIDI Implementation Chart: CC 63 is the "page right button". docs/push2-ux-spec.md, "Page Left / Right",
-// stage 1: a press is one X encoder detent, which moves one Deluge screen. TimelineView::horizontalEncoderAction()
-// (timeline_view.cpp) adds the offset to the scroll position, so a positive detent is later in time.
-TEST(SurfacePageButtons, PageRightIsOneHorizontalDetentLaterInTime) {
+// Push 2 doc, MIDI Implementation Chart: CC 63 is the "page right button", CC 62 the "page left button". A press is
+// one bar later or earlier at any zoom (docs/push2-ux-spec.md 7.1), through the scroll command: how far a bar is, and
+// what the view does with it, is the firmware's (HeadlessTests' ScrollCommand). Push 2 doc, Buttons: a release is
+// value 0; the press was the whole scroll, so the release sends nothing.
+TEST(SurfacePageButtons, APressIsOneBarAndTheReleaseSendsNothing) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
-}
-
-// CC 62 is the "page left button": one detent the other way, earlier in time.
-TEST(SurfacePageButtons, PageLeftIsOneHorizontalDetentEarlierInTime) {
-	Core core;
-	PanelPeer panel;
-	core.fromPush({0xB0, 62, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, -1)}));
-}
-
-// Push 2 doc, Buttons: a button releases with value 0. The press was the whole detent, so the release sends nothing.
-TEST(SurfacePageButtons, ReleasingAPageButtonSendsNothing) {
-	Core core;
-	PanelPeer panel;
 	core.fromPush({0xB0, 63, 0}, panel);
+	core.fromPush({0xB0, 62, 127}, panel);
 	core.fromPush({0xB0, 62, 0}, panel);
-	CHECK(panel.verbs.empty());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::bar, 1), Verb::scroll(Scroll::bar, -1)}));
 }
 
-// docs/push2-ux-spec.md, macro rule 4: page turns are blocked while Shift is held, because Shift + X turn changes the
-// clip's length (ClipView::horizontalEncoderAction()). Shift is CC 49, the Deluge's SHIFT (8, 0) (shiftButtonCoord,
-// definitions_cxx.hpp), and still reaches the panel; so does the X encoder itself (CC 77, 8 steps left, value 120, a
-// detent), whose Shift turn is wanted. After the release the page buttons turn again.
-TEST(SurfacePageButtons, PageButtonsAreBlockedWhileShiftIsHeld) {
+// The firmware's own shift decides what Shift + Page does (it does nothing: Shift + X turn would change the clip's
+// length), so the surface sends the scroll whatever it saw of Shift: CC 49 held, or the SHIFT LED (8, 0) lit by the
+// firmware's sticky shift. Shift itself still reaches the panel.
+TEST(SurfacePageButtons, ShiftIsLeftToTheFirmware) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 49, 127}, panel);
 	core.fromPush({0xB0, 63, 127}, panel);
-	core.fromPush({0xB0, 62, 127}, panel);
-	core.fromPush({0xB0, 77, 120}, panel);
 	core.fromPush({0xB0, 49, 0}, panel);
-	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs
-	       == Verbs{Verb::press(Button{8, 0}), Verb::turn(DelugeEncoder::SCROLL_X, -1), Verb::release(Button{8, 0}),
-	                Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
-}
-
-// The firmware's sticky shift stays on with the button up (Buttons::commandToggleShift(), buttons.cpp) and, with the
-// LightShiftLed community setting on, lights the SHIFT LED (deluge.cpp): a lit SHIFT LED blocks the page buttons too.
-TEST(SurfacePageButtons, PageButtonsAreBlockedWhileTheShiftLedIsLit) {
-	Core core;
-	PanelPeer panel;
 	panel.shown.leds[8][0] = true;
-	core.fromPush({0xB0, 63, 127}, panel);
 	core.fromPush({0xB0, 62, 127}, panel);
-	CHECK(panel.verbs.empty());
-	panel.shown.leds[8][0] = false;
-	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
+	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 0}), Verb::scroll(Scroll::bar, 1), Verb::release(Button{8, 0}),
+	                            Verb::scroll(Scroll::bar, -1)}));
 }
 
 TEST_GROUP(SurfaceDisplay){};

@@ -1,5 +1,5 @@
 // The Push 2 surface adapter's core: the Push 2 played as the Deluge's front panel. Pure, no I/O: Push 2 MIDI in
-// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn); what the front panel's mirror
+// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's mirror
 // says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
 // messages to and from the Push 2 is not here.
 #pragma once
@@ -101,7 +101,6 @@ private:
 	void windowArrows(Output& out) const;
 
 	static constexpr int kPushPads = 64;
-	bool shiftHeld_ = false; ///< Whether the Push 2's Shift button is down
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
