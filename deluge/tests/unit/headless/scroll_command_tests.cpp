@@ -1,0 +1,157 @@
+// The scroll command (scroll_command.h) in the running firmware: Page Left and Right on the Push 2 (CC 62 and 63, Push 2
+// doc, MIDI Implementation Chart) go through the surface link, and the scroll command's task on the firmware's own
+// scheduler (scroll_command_engine.h) scrolls the view that is up: one bar a press at any zoom (docs/push2-ux-spec.md
+// 7.1, Q3). Needs the card's song (HEADLESS_CARD), which opens in clip view on a synth clip at 96 ticks a quarter
+// note: a bar is 384 ticks. Nothing plays and no pad of the grid is pressed, so no synth renders.
+#include "CppUTest/TestHarness.h"
+#include "boot_once.h"
+#include "headless_song.h"
+#include "host_main.h"
+#include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "model/clip/clip.h"
+#include "processing/engines/audio_engine.h"
+#include "scroll_command_engine.h"
+#include "surface_link.h"
+#include <cstdlib>
+#include <memory>
+
+namespace {
+constexpr uint8_t kPageLeft = 62;
+constexpr uint8_t kPageRight = 63;
+constexpr int32_t kBar = 384;
+
+struct SilentPush : surface::Push2Io {
+	void send(surface::MidiMessage /*message*/) override {}
+	void sendSysex(std::span<uint8_t const> /*message*/) override {}
+};
+} // namespace
+
+TEST_GROUP(ScrollCommand) {
+	SilentPush push;
+	std::unique_ptr<surface::Link> link;
+	bool ready = false;
+
+	void setup() override {
+		if (std::getenv("HEADLESS_CARD") == nullptr) {
+			return;
+		}
+		bootOnce();
+		link = std::make_unique<surface::Link>(push);
+		scroll_command::install();
+		ready = true;
+	}
+	void teardown() override {
+		if (!ready) {
+			return;
+		}
+		scroll_command::uninstall();
+		link.reset();
+	}
+
+	/// The card's song in clip view, its clip this many bars long, at this many ticks a column, scrolled to the start.
+	void openClipView(int bars, int32_t ticksAColumn) {
+		loadHeadlessSong();
+		CHECK(getRootUI() == &instrumentClipView);
+		currentSong->setClipLength(getCurrentClip(), bars * kBar, nullptr);
+		currentSong->xZoom[NAVIGATION_CLIP] = ticksAColumn;
+		currentSong->xScroll[NAVIGATION_CLIP] = 0;
+	}
+	/// Plays what waits on the link, and runs the firmware long enough to take it and finish a scroll's animation. The
+	/// firmware's UI timers, which the animation runs on, count the samples played, and with no sound card none are: the
+	/// count is moved on here, as the card would move it. (Not run(): that is CppUTest's own, Utest::run().)
+	void runFirmware() {
+		for (int i = 0; i < 40; i++) {
+			link->pump(); // Also drains the pads' colors, which the animation waits to have room for
+			host_main::run(0.01);
+			AudioEngine::audioSampleTimer += 441 * 2;
+		}
+		link->pump();
+		CHECK_FALSE(isUIModeActive(UI_MODE_HORIZONTAL_SCROLL));
+	}
+	void press(uint8_t cc) {
+		link->fromPush({0xB0, cc, 127});
+		link->fromPush({0xB0, cc, 0});
+		runFirmware();
+	}
+	static int32_t clipScroll() { return currentSong->xScroll[NAVIGATION_CLIP]; }
+};
+
+// The song's own zoom, 24 ticks a column: a bar is the 16 columns on screen. The test the ticket asks for: CC 63
+// scrolls a view.
+TEST(ScrollCommand, PageRightAndLeftScrollTheClipViewABar) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(kPageRight);
+	CHECK_EQUAL(2 * kBar, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(kBar, clipScroll());
+}
+
+// Zoomed in, 6 ticks a column, the screen is a quarter of a bar: a press is still a bar.
+TEST(ScrollCommand, ZoomedInAPageIsStillOneBar) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 6);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(0, clipScroll());
+}
+
+// Zoomed out, 48 ticks a column, the screen is two bars: a press is still a bar.
+TEST(ScrollCommand, ZoomedOutAPageIsStillOneBar) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 48);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(kPageRight);
+	CHECK_EQUAL(2 * kBar, clipScroll());
+}
+
+// 768 ticks a column: a column is two bars, and a scroll position is a whole column.
+TEST(ScrollCommand, WhereAColumnIsLongerThanABarAPageIsOneColumn) {
+	if (!ready) {
+		return;
+	}
+	openClipView(64, 768);
+	press(kPageRight);
+	CHECK_EQUAL(768, clipScroll());
+}
+
+// Later stops on the clip's last bar, as the X encoder stops on its last screen; earlier stops at the start, also from
+// a position within the first bar.
+TEST(ScrollCommand, AClipsEndsStopThePages) {
+	if (!ready) {
+		return;
+	}
+	openClipView(2, 6);
+	press(kPageRight);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	currentSong->xScroll[NAVIGATION_CLIP] = 96;
+	press(kPageLeft);
+	CHECK_EQUAL(0, clipScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(0, clipScroll());
+}
+
+// Presses faster than the scroll's animation are all taken, one after another.
+TEST(ScrollCommand, TwoQuickPressesAreTwoBars) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	link->fromPush({0xB0, kPageRight, 127});
+	link->fromPush({0xB0, kPageRight, 0});
+	press(kPageRight);
+	runFirmware();
+	CHECK_EQUAL(2 * kBar, clipScroll());
+}
