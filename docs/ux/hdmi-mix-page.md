@@ -349,3 +349,11 @@ new heights change.
 6. **Next data**: which needs-data field first: popup text, OLED image, section, volume and pan, or the Push's window?
 7. **Selected key**: here it is framed in white so a red or pink track's key never looks like an alarm box. The Push
    fills it plainly. Keep the frame here, and should the Push have it too?
+
+### Eric's answers (2026-12-17)
+
+- Mirror: drop the permanent mirror; show the Push picture only while a menu is open (as designed).
+- Holds: HDMI keeps the longer holds, 30 s underrun red and 10 s CLIP, then amber "past" until 60 s (as designed).
+- First needs-data field: popup text.
+- Build after Eric has tried the Push Mix page on the board, so what he learns there feeds in.
+- Questions 3 to 5 and 7 (CLIP OFF text, live level number, CPU warning, white-framed key) are left to the build lane's judgment, unless the Push check says otherwise.
