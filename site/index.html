@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="DeluQ: the Deluge engine, headless on an Arduino UNO Q">
 <meta property="og:description" content="The Deluge's firmware engine on a small Linux board, played from an Ableton Push 2. Unofficial, open source.">
-<meta property="og:image" content="https://ericdahl-dev.github.io/DeluQ/assets/push2.jpg">
+<meta property="og:image" content="https://ericdahl-dev.github.io/DeluQ/assets/hdmi-mix-page.png">
 <meta property="og:url" content="https://ericdahl-dev.github.io/DeluQ/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://ericdahl-dev.github.io/DeluQ/">
@@ -93,8 +93,8 @@
       </div>
     </div>
     <div class="hero__stage">
-      <img src="assets/push2.jpg" width="1400" height="1109" style="--ly-pos: 50% 78%" fetchpriority="high"
-        alt="An Ableton Push 2 running DeluQ: the pads lit white and gray, one column brighter, and four pads red.">
+      <img class="hero__render" src="assets/hdmi-mix-page.png" width="1920" height="1080" fetchpriority="high"
+        alt="DeluQ's HDMI screen as its code draws it: the song NIGHT BUS at bar 12.3 and 100 BPM, the engine's load, CPU, underruns and output, and a strip for each of 8 tracks with its peak, level, meter and name in the track's color.">
     </div>
   </div></div>
 </section>
@@ -104,8 +104,8 @@
     <div class="grid grid--top">
       <div class="span-5 stack-4">
         <h2 id="why-h">The Deluge engine, off the Deluge's board</h2>
-        <p>The Deluge's open-source firmware holds synths, kits, a sampler, a sequencer and an arranger. DeluQ runs that engine with no screen or pads of its own: upstream's code at a pinned commit, synced nightly, plus seven small engine patches, each marked in the source.</p>
-        <p class="why__push">The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows switch halves.</p>
+        <p>The Deluge's open-source firmware holds synths, kits, a sampler, a sequencer and an arranger. DeluQ runs that engine with no screen or pads of its own: upstream's code at a pinned commit, synced nightly, plus eight small engine patches, each marked in the source.</p>
+        <p class="why__push">The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows move them through the clip 8 columns at a time.</p>
       </div>
       <div class="span-6 start-7 frame grid-demo" data-grid-demo>
         <div class="grid-demo__in">
@@ -125,14 +125,14 @@
 <section class="section ground-inverse" id="screen" aria-labelledby="screen-h">
   <div class="wrap stack-6">
     <div class="section-head">
-      <h2 id="screen-h">The UNO&nbsp;Q's HDMI status screen</h2>
-      <p>The board's HDMI output mirrors the Push's display, with a dashboard under it: song, tempo, bar and beat, audio load, CPU, underruns, output level and a meter for each track. It takes no touch or mouse.</p>
+      <h2 id="screen-h">DeluQ's HDMI screen, a strip for every track</h2>
+      <p>On a 1920 by 1080 monitor, the song, the transport and the engine's health run along the top, with a strip for each track under them: its meter, peak and level, solo and mute, and its name in the track's color. While the Deluge has a menu open, the Push's display shows across the strips. It takes no touch or mouse. The screen's own code draws this picture; it is built, and not yet tried on the board.</p>
     </div>
-    <div class="frame frame--photo screen__shot">
+    <div class="frame render screen__render fill">
       <picture class="frame__img">
-        <source media="(max-width: 639px)" srcset="assets/hdmi-dashboard-phone.jpg" width="530" height="520">
-        <img src="assets/hdmi-dashboard.jpg" width="1600" height="878" loading="lazy"
-        alt="The DeluQ HDMI dashboard on a monitor: the song name HEADLESS, bar and beat 80.4, 100.0 BPM, load 6 percent, CPU 19 percent, 0 underruns, output -10 dBFS peak, and level meters for SYNTH 0 and SYNTH 1.">
+        <source media="(max-width: 639px)" srcset="assets/hdmi-screen-16-tracks-phone.png" width="1000" height="1080">
+        <img src="assets/hdmi-screen-16-tracks.png" width="1920" height="1080" loading="lazy"
+        alt="The HDMI screen with 16 tracks, as its code draws it: two rows of 8 strips, each with its peak, level, meter and name, and the LOAD tile amber at 74 percent.">
       </picture>
     </div>
   </div>
@@ -148,7 +148,7 @@
           <li><div><h3><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24">Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24">Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. Without it the engine runs silent; plug it in and the song starts within 5 seconds.</p></div></li>
-          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen. Plug it in before power-up or it stays blank.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen: at 1920 by 1080 it shows a strip for each track, and any other size mirrors the Push's display. Plug it in before power-up or it stays blank.</p></div></li>
         </ul>
       </div>
       <div class="span-6 start-7 panel hardware__map">
@@ -170,14 +170,14 @@
             <li>The Push&nbsp;2 display, MIDI link, pad palette and Mix page run on a real Push.</li>
             <li>Pads, scene and upper-row buttons, transport, view buttons and four track encoders map to Deluge controls; note repeat plays on a synth.</li>
             <li>The Push&nbsp;2 and EVO&nbsp;4 come back when replugged; the song plays on.</li>
-            <li>The HDMI mirror, dashboard and Mix page show on the board.</li>
           </ul>
         </div>
         <div class="status__group">
           <h3><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
           <ul>
-            <li>Page Left and Page Right as the Deluge's horizontal encoder.</li>
-            <li>Note repeat on a kit or at other rates, a Push&nbsp;2 plugged in late, a boot with no EVO&nbsp;4.</li>
+            <li>Paging with Page Left, Page Right and the arrows.</li>
+            <li>Note repeat on a kit, at other rates or while recording; a Push&nbsp;2 plugged in late; a boot with no EVO&nbsp;4.</li>
+            <li>The HDMI screen's track strips.</li>
             <li>A full playing session: no Push control is signed off yet.</li>
           </ul>
         </div>
@@ -195,8 +195,8 @@
         <p><a class="link" href="manual/#known-limits-and-quirks">See every known limit in the manual</a></p>
       </div>
       <div class="span-6 start-7 frame frame--photo status__shot">
-        <img class="frame__img" src="assets/push2-display.jpg" width="900" height="675" loading="lazy"
-          alt="The Push 2's display running DeluQ, reading SYNTH 0, SECTION 1, under eight encoders with their lights green.">
+        <img class="frame__img" src="assets/hdmi-screen-menu.png" width="1920" height="1080" loading="lazy"
+          alt="The HDMI screen while the Deluge shows a popup, as its code draws it: the Push 2's own picture, its Mix page with SWING 50 over it, twice its size across the top of the track strips.">
       </div>
       </div>
     </div>
@@ -211,7 +211,7 @@
     </div>
     <div class="frame render coming__shot fill">
       <img src="assets/push-mix-page-2x.png" width="1920" height="320" loading="lazy"
-        alt="Render of the Push 2 Mix page from its design: eight track columns named KIT, SYNTH, MIDI, AUDIO and CV, each with a level meter in its own color, under a status line with the song name, audio load, underruns, output level, position and tempo.">
+        alt="The Push 2 Mix page as its code draws it: eight track columns named KIT, SYNTH, MIDI, AUDIO and CV, each with a level meter in its own color, under a status line with the song name, audio load, underruns, output level, position and tempo.">
     </div>
     <p><a class="link" href="manual/#the-mix-page">Read about the Mix page in the manual</a></p>
   </div>
@@ -222,11 +222,11 @@
     <div class="group stack-5">
       <div class="section-head">
         <h2 id="roadmap-h">DeluQ's roadmap: planned, not built yet</h2>
-        <p>Nothing on this list works today, and none of it has a date. Just built, and not yet tried on the board: a large Mix page for the HDMI screen, every track's level in its own color. This picture is drawn by the screen's own code, with 8 tracks.</p>
+        <p>Nothing on this list works today, and none of it has a date. The picture is a design, not built: the HDMI screen with what it still needs from the engine marked in magenta, the playing section in the header, each track's volume and pan, and the Deluge's screen docked for a popup.</p>
       </div>
       <div class="frame render roadmap__shot fill">
-        <img src="assets/hdmi-mix-page.png" width="1920" height="1080" loading="lazy"
-          alt="The HDMI Mix page as the screen's code draws it: the song NIGHT BUS at bar 12.3 and 100 BPM, the engine's load, CPU, underruns and output, and 8 track strips, each with its peak and level, a green meter and its name boxed in the track's color.">
+        <img src="assets/hdmi-screen-more-design.png" width="1920" height="1080" loading="lazy"
+          alt="A design for the HDMI screen, not built: the parts it still needs marked in magenta, SECTION 2 in the header, volume and pan in three strips, and a SWING 50 popup in a docked box.">
       </div>
     </div>
     <div class="group stack-5">
