@@ -25,6 +25,7 @@ for a Mix page in track colors that shows more than the Push can:
 - up to 64 tracks at once, where the Push shows 8;
 - each track's peak and its live level as numbers, not only as a meter;
 - SOLO, MUTE and CLIP OFF as words, the track's number, type and full name (two lines when the strip is wide);
+- with 1 to 4 tracks, strips twice as wide with larger numbers, centered (section 5);
 - Session or Arranger, the selected track, and how many tracks there are, beside the song.
 
 ## 2. The mirror: decided
@@ -58,7 +59,8 @@ the tops of the first row of strips and the dB scale labels beside them; the res
   host can't read, so the Push docks the OLED's picture, and the Push's picture is the only copy of it.
 
 Overs wait while it shows (every track's `Ballistics` is updated `covered`), and a string its bottom edge (y 508) would
-cut in two isn't drawn, nor a SOLO or MUTE box it would cut (in Arranger, a full strip's MUTE box at y 496-545), as under
+cut in two isn't drawn, nor a SOLO or MUTE box it would cut (in Arranger, a full strip's MUTE box at y 496-545; a wide strip's SOLO box at
+y 506-565), as under
 the banner (section 8).
 
 The panel is the one place on the screen with text under 28 px: it is the Push's own picture, whose 1x labels come out
@@ -74,11 +76,12 @@ high.
 | Scale | Height | Used for |
 |---|---|---|
 | 12 | 84 px | ENGINE STARTING, ENGINE NOT RUNNING, NO SONG |
-| 11 | 77 px | Bar.beat: the largest thing on the screen while playing |
-| 10, 8 | 70, 56 px | Popup banner (10; 8 when the text is longer than 30 characters); BPM (8) |
+| 11 | 77 px | Bar.beat to bar 999: the largest thing on the screen while playing |
+| 10, 8 | 70, 56 px | Popup banner (10; 8 when the text is longer than 30 characters); BPM (8); bar.beat from bar 1000 (10), from bar 10000 (8); a track's peak in wide strips (10: never larger than bar.beat to bar 9999) |
+| 9 | 63 px | Level in wide strips |
 | 7 | 49 px | A track's peak, in full strips |
-| 6 | 42 px | Song name, health values, peak in half and quarter strips, level in full strips |
-| 5 | 35 px | Level in half strips; SOLO and MUTE in full strips |
+| 6 | 42 px | Song name, health values, peak in half and quarter strips, level in full strips; SOLO and MUTE in wide strips |
+| 5 | 35 px | Level in half strips; SOLO and MUTE in full strips; the heading and the name in wide strips |
 | 4 | 28 px | **The smallest anywhere.** Labels, names, track numbers and types, tick labels, peak in mini strips |
 
 Nothing is drawn below scale 4 (28 px), the size of today's dashboard labels, which Eric found fine from his seat. The
@@ -148,7 +151,7 @@ Positions are x, y, width, height in pixels on the 1920 x 1080 screen; text posi
 | Selected | 24, 116; scale 4 | `SELECTED` in DIM; then at x 240 the current track's name (`Status::current.name`, capitals, `fitName()` to 10) in TEXT. Neither shows when `Status::current.kind` is `none` or with no song |
 | Bar.beat label | 628, 12; scale 4, DIM | `BAR.BEAT`; while recording, `RECORDING` in RED after it at x 860 |
 | Play state | 628, 58; 56 x 56 | Playing: GREEN triangle. Recording: RED disc. Stopped: DIM square, 48 x 48 at 632, 62 |
-| Position | 700, 50; scale 11 | `12.3`, WHITE; `COUNT`, WHITE, while counting in; `STOP`, DIM, when stopped. 6 characters fit (bar 9999). A longer one (bar 10000 on) is drawn at the largest scale at which it fits the 385 px place, `(6n - 1) x scale <= 385`, on the same bottom line (y 127): `12345.1` at scale 9, y 64. The play state and position follow the Push's `Model::update()`: not playing is stopped; playing and recording is recording (also while counting in to a recording) |
+| Position | 700, 50; scale 11 | `12.3`, WHITE; `COUNT`, WHITE, while counting in; `STOP`, DIM, when stopped. Its place is x 700-1055, 356 px: it ends **48 px short of the BPM** (x 1104), whatever the bar and the tempo. 5 characters fit at scale 11 (bar 999, `COUNT`, `STOP`). A longer one is drawn at the largest scale at which it fits, `(6n - 1) x scale <= 356`, never under scale 4, on the same bottom line (y 127, so y = 127 - 7 x scale): `1070.1` and `9999.4` at scale 10 (y 57), `10000.1` and `99999.4` at scale 8 (y 71), `100000.1` at 7. So bar 999 to bar 1000 is the first step down, and the most common size in a long song (Eric's HEADLESS sits at bar 1070) is scale 10, 70 px. The BPM is left-aligned at x 1104, so its value never changes the gap: `100.0`, `999.9`, `1000` and `99999` give the same scale. Why 48 px: in the first live grab, `1070.1` at scale 11 ended 19 px from `100.0`, and the ink gap between the two (38 px with the `1`'s blank columns) was smaller than the gap inside the position after its point (`.` then `1`: 4 blank font columns, 44 px), so the screen read `1070.1100.0`. 48 px is more than that widest inside gap at any scale up to 11, so the gap between the fields is always the widest on the line (one character cell of the BPM's scale 8 too). The play state and position follow the Push's `Model::update()`: not playing is stopped; playing and recording is recording (also while counting in to a recording) |
 | BPM | 1104, 12 / 50 / 118 | `BPM` (scale 4, DIM), the tempo (scale 8, WHITE: `100.0`; from 999.95, no decimal; held to 0 - 99999, a NaN shown as 0.0, so at most 5 characters, 232 px; anything wider is drawn as the position is, at the largest scale that fits its 240 px, bottom line y 106), then `INT CLOCK` or `EXT CLOCK` (scale 4, DIM) |
 | Health tiles | 268 x 72 each: LOAD at 1352, 6; CPU at 1628, 6; UNDERRUNS at 1352, 82; OUTPUT at 1628, 82 | Label 10 px in from the tile's left, in scale 4, at y+22 (`LOAD`, `CPU`, `OUT`: the output's peak in dBFS) or y+6 and y+38 (`UNDER`/`RUNS`); value at y+15, right-aligned 12 px from the tile's right edge, in scale 6. Quiet: 2 px LINE outline, DIM label, TEXT value. Section 7 for the others. Values as on the Push: LOAD `5%` (at most `999%`), CPU `19%`, UNDERRUNS the count (`1K+` from 1000), OUT whole dBFS, `-INF` under -60, or `CLIP` |
 
@@ -162,20 +165,43 @@ on the Push. A row is one Push bank of 8 up to 32 tracks, so bank 2 on the Push 
 
 | Tracks | Strips | Strip size | Template |
 |---|---|---|---|
-| 1-8 | 8 columns, 1 row | 224 x 896 | full |
+| 1-4 | 4 columns, 1 row, centered | 448 x 896 | wide |
+| 5-8 | 8 columns, 1 row, centered | 224 x 896 | full |
 | 9-16 | 8 columns, 2 rows | 224 x 444 | half |
 | 17-32 | 8 columns, 4 rows | 224 x 218 | quarter |
 | 33-64 | 16 columns, 4 rows | 112 x 218 | mini |
 
 The template is chosen by the number of places, `min(gridCount, 64)`, not by `trackCount`.
 
-Strip i's box: x = 104 + (i mod columns) x width, y = 176 + (i div columns) x (height + 8). Its contents are drawn 4 px
-inside its left and right edges, so strips have an 8 px gap. With fewer tracks than places, the rest is black, and the
-dB scale labels are drawn only beside rows that have a track. The test checks that 64 strips fit on the screen without
+Strip i's box: x = 104 + shift + (i mod columns) x width, y = 176 + (i div columns) x (height + 8). With one row
+(1 to 8 places) and fewer places than columns, the row is centered: shift = (columns - places) x width / 2, so the black
+is shared on both sides; otherwise shift is 0. Its contents are drawn 4 px inside its left and right edges, so strips
+have an 8 px gap. Past 8 places, rows fill left to right and the rest is black (a kNotListed place is still a place), and
+the dB scale labels are drawn only beside rows that have a track.
+
+| Places | Strip boxes (x; all at y 176, 896 high) |
+|---|---|
+| 1 | 776 (448 wide) |
+| 2 | 552, 1000 |
+| 3 | 328, 776, 1224 |
+| 4 | 104, 552, 1000, 1448 |
+| 5 | 440, 664, 888, 1112, 1336 (224 wide) |
+| 6 | 328 and on, every 224 |
+| 7 | 216 and on |
+| 8 | 104 and on |
+
+Why wide strips to 4: at 448 px, 4 strips fill the 1792 px mix area and 5 would not fit. With 1 to 4 tracks the strips are
+twice as wide, the meter nearly three times as wide (200 px), the peak 70 px high and the level 63 px: by section 3's rule the peak
+reads to about 3.9 m (a full strip's, 2.7 m) and the level to 3.5 m (2.3 m), and the name gets 14 characters a line. The
+peak stays at scale 10 so it is never larger than bar.beat (scale 10 from bar 1000), which stays the largest thing on the
+screen. The height doesn't grow: 702 px is already the most the mix area
+allows. Why centered: with 2 tracks (the first live grab) the strips sat at the left and the right two-thirds was black;
+centered, the meters sit under the header's bar.beat, and the black is even on both sides. The test checks that 64 strips fit on the screen without
 overlapping, and the renderer refuses to draw anything outside its strip.
 
-The dB scale is labeled only beside full strips, and without `0`: a label in the peak number's row would read as part of
-it (`0 -3`). The 0 dB tick is also where the meter turns red. In half, quarter and mini strips the tick cuts carry the
+The dB scale is labeled only beside full and wide strips (their meters have the same rows), and without `0`: a label in the peak number's row would read as part of
+it (`0 -3`). Beside wide strips `-12` is left out too: its row (y 456-483) is the wide level number's (y 412-474), and
+it would read as `-12 -16`; the tick cut still carries -12. The 0 dB tick is also where the meter turns red. In half, quarter and mini strips the tick cuts carry the
 scale, at the same dB everywhere.
 
 Why rows and not narrower strips: at 16 or 32 across, a strip is 112 or 56 px wide, which fits 4 or 2 characters of
@@ -183,34 +209,43 @@ scale-4 name. Two rows of 8 keep names whole to 16 tracks, and four rows of 8 to
 
 ### The strip templates
 
-Offsets are from the strip's top left after the 4 px inset (so x 0 is the strip's x + 4, and the strip is 216 or 104
-px wide). Meter positions are x, y, w, h.
+Offsets are from the strip's top left after the 4 px inset (so x 0 is the strip's x + 4, and the strip is 440, 216 or
+104 px wide). Meter positions are x, y, w, h.
 
-| Element | full (216 x 896) | half (216 x 444) | quarter (216 x 218) | mini (104 x 218) |
-|---|---|---|---|---|
-| Number and type | 6, 4; scale 4: `3 SYNTH`, DIM; WHITE if selected | 6, 4 | number and name in the key, no type | number only, in the key |
-| Color bar | 0, 40; 216 x 8 | 0, 40 | none: the key's outline | none |
-| PEAK label | 6, 60 | 6, 56 | none | none |
-| Peak value | 6, 96; scale 7 | 6, 88; scale 6 | 6, 48; scale 6 | 6, 84; scale 4 |
-| LEVEL label | 6, 160 | 6, 140 | none | none |
-| Level value | 6, 196; scale 6 | 6, 172; scale 5 | 6, 100; scale 4, DIM | none |
-| SOLO box | 0, 260; 131 x 50; text scale 5 | 0, 222; 108 x 44; scale 4 | 0, 134; 108 x 36 | 0, 128; 36 x 36, `S` |
-| MUTE box, or CLIP OFF | 0, 320; as SOLO | 0, 272; as SOLO | 0, 176; as SOLO; `OFF`, not `CLIP OFF` | 0, 170, `M`; no CLIP OFF |
-| Meter | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
-| Ticks | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24; 1 px |
-| Name key | 0, 800; 216 x 92; two lines | 0, 392; 216 x 48 | 0, 0; 216 x 40: `2 SUB BA` | 0, 0; 104 x 40: `33` |
-| Name under the key | | | | 0, 46: 4 characters, TEXT |
+| Element | wide (440 x 896) | full (216 x 896) | half (216 x 444) | quarter (216 x 218) | mini (104 x 218) |
+|---|---|---|---|---|---|
+| Heading: number and type | 6, 4; scale 5 | 6, 4; scale 4: `3 SYNTH`, or `TRACK 3` (below), DIM; WHITE if selected | 6, 4 | number and name in the key, no type | number only, in the key |
+| Color bar | 0, 40; 440 x 8 | 0, 40; 216 x 8 | 0, 40 | none: the key's outline | none |
+| PEAK label | 6, 60 | 6, 60 | 6, 56 | none | none |
+| Peak value | 6, 96; scale 10 | 6, 96; scale 7 | 6, 88; scale 6 | 6, 48; scale 6 | 6, 84; scale 4 |
+| LEVEL label | 6, 200 | 6, 160 | 6, 140 | none | none |
+| Level value | 6, 236; scale 9 | 6, 196; scale 6 | 6, 172; scale 5 | 6, 100; scale 4, DIM | none |
+| SOLO box | 0, 330; 154 x 60; text scale 6 | 0, 260; 131 x 50; text scale 5 | 0, 222; 108 x 44; scale 4 | 0, 134; 108 x 36 | 0, 128; 36 x 36, `S` |
+| MUTE box, or CLIP OFF | 0, 402; as SOLO; `CLIP OFF` one line | 0, 320; as SOLO | 0, 272; as SOLO | 0, 176; as SOLO; `OFF`, not `CLIP OFF` | 0, 170, `M`; no CLIP OFF |
+| Meter | 208, 60, 200, 702 (13 px a dB) | 140, 60, 68, 702 (13 px a dB) | 140, 56, 68, 324 (6) | 140, 48, 68, 162 (3) | 78, 84, 22, 126 (2.3) |
+| Ticks | 0, -12, -24, -36 dB; 2 px cuts | 0, -12, -24, -36 dB; 2 px cuts | the same | the same, 1 px | 0, -24; 1 px |
+| Name key | 0, 800; 440 x 92; two lines, scale 5, 14 characters | 0, 800; 216 x 92; two lines | 0, 392; 216 x 48 | 0, 0; 216 x 40: `2 SUB BA` | 0, 0; 104 x 40: `33` |
+| Name under the key | | | | | 0, 46: 4 characters, TEXT |
 
-Room left in a full strip's left column, y 388-608, is where volume and pan go when the engine gives them (section 11).
+The wide meter has the full meter's rows (same y, same height), so the tick rows are the same. It sits at x 208-407, so
+it belongs to its own numbers: with the widest peak (3 characters) it is 32 px from its own peak and 46 px from the next
+strip's (the 32 px left at its right, the 8 px gap and the next strip's 6 px). A 224 px meter would end 22 px from the
+next strip's peak and read as that strip's. The widest strings beside a wide meter: a peak of 3 characters (`-47`,
+`+12`) at scale 10 is 170 px, x 6-176; the level at scale 9, 153 px; `CLIP OFF` at scale 4, 188 px, x 6-194; all clear
+of the meter at x 208. The over box is 200 px wide (x 0 to 8 px short of the meter), 78 high (y 92-169).
 
-The dB scale labels: scale 4, DIM, right-aligned to x 92, each at y = its tick's row - 14, beside each full strip row
-that has a track. A tick's row is the meter's bottom minus the tick's meter height (below), and its cut is that row and
+Room left in a full strip's left column, y 388-608, and a wide strip's, x 0-199, y 474-788, is where volume and pan go when the
+engine gives them (section 11).
+
+The dB scale labels: scale 4, DIM, right-aligned 12 px left of the first strip's box (x 92 when the row is full; with 2
+wide strips, x 540), each at y = its tick's row - 14 (y 456, 612, 768; beside wide strips only 612 and 768), beside each
+full or wide strip row that has a track. A tick's row is the meter's bottom minus the tick's meter height (below), and its cut is that row and
 the one under it (2 px), or that row alone (1 px).
 
 **Name key**: a 2 px outline in the track color (dimmed when the track is), the name centered in scale 4, WHITE (DIM when
 dimmed). The selected track's key, unlike the Push's, is framed: 2 px WHITE outside, 2 px black, then filled in the track
 color with black text (selected but dimmed: a 3 px band of the color inside the frame, black inside it, DIM text). Names fit
-8 characters a line (9 would touch the frame). In full strips a name longer than 8 wraps at a space onto a second line;
+8 characters a line (9 would touch the frame); in wide strips, at scale 5, 14, with lines 43 px apart (7 x scale + 8). In full strips a name longer than 8 wraps at a space onto a second line;
 the second line keeps whole words when it has no number at its end (`RHODES MK2 STAGE` is `RHODES` / `MK2`), and is
 otherwise cut keeping its number (`FIELD RECORDING 128` is `FIELD` / `RECOR128`). A first word longer than 8 is cut at 8,
 and the rest of the name is the second line. The reference renderer's `name_lines()` is the rule, and its test's
@@ -219,6 +254,12 @@ keys the number comes first and the name gets what is left (`2 SUB BA`): (216 - 
 characters, so 6 after a one-digit number and 5 after two. The type doesn't fit as well. In mini strips the key has the
 number only, and the name, `fitName()` to 4, is under it at y 46, centered, TEXT (DIM when dimmed). Lines in a key are
 36 px apart, the block centered in the key. Never scrolled.
+
+**Heading**: the grid column's number and the track's type, `1 KIT`, except when the name's first word is the type
+(`SYNTH 0`, `MIDI 3`, `CV 1`: the names the Deluge gives an unnamed output), when it is `TRACK 1`. A default name says
+its type already, and a number over a number (`1 SYNTH` over `SYNTH 0`) reads as swapped (section 13). The match is the
+whole first word, in capitals (`SYNTHWAVE` keeps `3 SYNTH`). `TRACK 16` is 188 px, inside a half strip's 210. The
+reference's `heading()` is the rule. Quarter and mini keys keep the number first and then the name, unchanged.
 
 **Meter**: TROUGH, then the level from the bottom: GREEN to -6 dB, AMBER -6 to 0, RED above 0, by height. The tick rows
 are cut black through it. The peak line is 3 px WHITE (2 px in quarter and mini), not drawn under its own thickness. Even
@@ -239,8 +280,9 @@ strips, the type, `MIDI` or `CV`). SOLO, MUTE and CLIP OFF still show.
 **SOLO, MUTE, CLIP OFF**: SOLO is a BLUE box with black text. MUTE is an AMBER box with black text, and only in Arranger.
 The boxes are `width(word) + 16` wide (131 in full strips, 108 in half and quarter ones), 36 x 36 in mini strips, the word
 centered. CLIP OFF is DIM text without a box, and only in Session (the active clip is off: `Track::off`), in the same
-place as MUTE, since the two never both apply. At scale 4 `CLIP OFF` is 188 px, wider than the 132 px left of the meter,
-so beside a meter it is two lines, `CLIP` at the MUTE box's top and `OFF` 36 px under it (full: y 320 and 356; half:
+place as MUTE, since the two never both apply. At scale 4 `CLIP OFF` is 188 px, wider than the 132 px left of a full or
+half strip's meter, so beside such a meter it is two lines (a wide strip's 200 px takes it on one line, at x 6,
+vertically centered in the MUTE box's place), `CLIP` at the MUTE box's top and `OFF` 36 px under it (full: y 320 and 356; half:
 y 272 and 308), at x 6. In a strip with no meter it is one line, centered in the strip, vertically centered in the MUTE
 box's place. Quarter strips say `OFF`, one line. The test checks that no string in a strip runs into its meter. A dimmed
 track is one the engine wouldn't play (muted, clip off, or silenced by another's solo; solo wins over all of them),
@@ -325,8 +367,11 @@ picture has magenta; the test checks it.
 
 | State | What shows | Picture |
 |---|---|---|
-| Normal, 8 tracks | All of section 5, full strips | [normal](hdmi-mix-page/normal.png) |
-| Few tracks | Strips at the left, black after them; the header says 3 TRACKS | [few-tracks](hdmi-mix-page/few-tracks.png) |
+| Normal, 8 tracks | All of section 5, full strips; `TRACK 3`, `TRACK 6` and `TRACK 8` over default names | [normal](hdmi-mix-page/normal.png) |
+| Few tracks | Wide strips, centered: the 3rd at x 1224; the header says 3 TRACKS; `TRACK 3` over the default-named SYNTH 12 | [few-tracks](hdmi-mix-page/few-tracks.png) |
+| One track | One wide strip in the middle, x 776; the dB labels beside it (-24 and -36: no -12 beside wide strips); `1 TRACK` | [one-track](hdmi-mix-page/one-track.png) |
+| Four tracks | The widest wide row: 4 strips filling x 104-1895, the dB labels at x 92 | [four-tracks](hdmi-mix-page/four-tracks.png) |
+| Two tracks | The first live grab redrawn (song HEADLESS): two synths named SYNTH 1 and SYNTH 0 under `TRACK 1` and `TRACK 2`, the second selected; bar 1070.1 at scale 10, ending at x 1050, 54 px clear of 100.0 BPM (48 is the least) | [two-tracks](hdmi-mix-page/two-tracks.png) |
 | 16 tracks | Half strips, 2 rows; here with the load at a warning | [tracks-16](hdmi-mix-page/tracks-16.png) |
 | 32 tracks | Quarter strips, 4 rows; here with one track over | [tracks-32](hdmi-mix-page/tracks-32.png) |
 | 32+ tracks | Mini strips, 16 a row; 48 of 50 outputs in the grid | [tracks-48](hdmi-mix-page/tracks-48.png) |
@@ -388,7 +433,7 @@ fixed rectangle, and the kiosk draws and sends only the rectangles whose content
 | Position, play state, names, colors, words, selection | 10 times a second | It changed |
 | LOAD, OUTPUT, CPU | 4 times a second | It changed |
 | Banner, panel | When the engine's state changes | It changed; the panel's picture when `frames` moves on |
-| A change of template (tracks crossing 8, 16 or 32) | | The whole mix area once |
+| A change of template (places crossing 4, 8, 16 or 32), or of the places while there is one row (1 to 8: the row is centered, so every strip moves) | | The whole mix area once |
 
 The redraw units, each cleared to black (or its fill) and drawn whole when anything in it changes:
 
@@ -397,14 +442,14 @@ The redraw units, each cleared to black (or its fill) and drawn whole when anyth
 | Song; mode and count; selected | x 24-603, at y 16 (42 high), y 76 and y 116 (28 high) |
 | Bar.beat label and RECORDING | 628, 12, 476 x 28 (RECORDING ends at x 1072) |
 | Play state | 628, 58, 56 x 56 |
-| Position | 700, 50, 385 x 77 (6 characters at scale 11) |
+| Position | 700, 50, 356 x 77: the place, x 700-1055, 48 px short of the BPM; a smaller scale's text sits on its bottom line, y 127 |
 | BPM, tempo, clock | 1104, 12, 240 x 134 |
 | Each health tile | Its 268 x 72 |
 | Each strip's meter | The meter's rectangle (section 5); only rows between the old and new heights, and the peak line's old and new rows, need sending |
-| Each strip's peak number with its over box | x 0 to 8 px short of the meter, the box's height |
-| Each strip's level number | x 0 to 8 px short of the meter, the number's height |
-| Each strip's other contents | The strip's box, less its meter: number and type, color bar, labels, words, key |
-| dB scale labels | x 0-103, the mix area's height |
+| Each strip's peak number with its over box | x 0 to 8 px short of the meter (200 px in wide strips, 132 in full), the box's height |
+| Each strip's level number | x 0 to 8 px short of the meter (200 px in wide strips), the number's height |
+| Each strip's other contents | The strip's box, less its meter: heading, color bar, labels, words, key |
+| dB scale labels | x 0 to the first strip's box (x 0-103 when the row is full; 0-551 with 2 wide strips), the mix area's height |
 | Banner | 24, 176, 1872 x 92 |
 | Panel | 0, 180, 1920 x 328 |
 | ENGINE NOT RUNNING band, messages | The whole mix area |
@@ -433,6 +478,22 @@ design.
    and pan, and the Push's window stay needs data.
 7. **Selected key**: decided by the lane: keep the white-framed selected key here, so a red or pink track's key never
    looks like an alarm box. Whether the Push gets it too is not this lane's: it is a Push page change.
+8. **Bar.beat and BPM** (the first live grab, 2026-12-17): `1070.1` at scale 11 ran into `100.0` and read as one
+   number. Decided by the lane: the position ends at least 48 px before the BPM (section 5), so bars 1000-9999 show at
+   scale 10 and 10000 on at 8.
+9. **Heading and name** (the same grab): song HEADLESS has two synths whose preset names are only numbers, so the engine
+   names them `SYNTH 1` and `SYNTH 0` (`engine_status.cpp` `describe()`), and the Session grid puts the song's last
+   output first (`SessionView::gridTrackFromIndex`): strip 1 is SYNTH 1, strip 2 is SYNTH 0. Real names, not a bug. But
+   `1 SYNTH` over `SYNTH 1` and `2 SYNTH` over `SYNTH 0` read as swapped numbers. Dropping only the type (`2` over
+   `SYNTH 0`) would still read so. Decided by the lane: when the name's first word is the type, the heading is
+   `TRACK n` (section 5), which says what the number is and leaves the name's number as part of a name; other tracks keep
+   `1 KIT`, since there the type says something the name doesn't. Quarter and mini keys keep `2 SYNTH0`: the number
+   comes first in the same string, as in a list, with no second line to pair it with. **Note for the Push page (not this
+   lane's change)**: the Push's heading (`push_mix_page.py`, `f"{number} {kind}"` at scale 2) has the same pair and should
+   follow, with the same `heading()` rule, so the two screens keep saying the same thing; `TRACK 1` is 7 characters, as
+   `1 SYNTH` is. Until it does, the Push says `1 SYNTH` where this screen says `TRACK 1`.
+10. **Few tracks** (the same grab): with 2 tracks the right two-thirds was black. Decided by the lane: 1 to 4 tracks use
+    wide strips (448 px, a template of their own), and any single row is centered (section 5).
 
 Eric also tried the Push Mix page on the board (2026-12-17): names, level numbers and dimmed tracks all read well, so the
 palette stays as it is.
@@ -504,7 +565,8 @@ C++ code's own arithmetic.
 
 ### `HdmiPageShot`
 
-Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `tracks-16`, `tracks-32`,
+Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `one-track`, `four-tracks`, `two-tracks`,
+`tracks-16`, `tracks-32`,
 `tracks-48`, `solo-mute-arranger`, `clips-off-session`, `clipping`, `overload`, `underrun-past`,
 `recording-long-names`, `stopped`, `no-song`, `popup`, `menu`, `no-song-menu`, `engine-starting`,
 `engine-not-running`, with the same
@@ -513,6 +575,13 @@ over made-up time: `underrun-past` 40 s after the count rose, `clipping` 1 s aft
 went (`no-song-menu` the same, with `Status::menu` set), `engine-not-running` 20 s after the engine went, `stopped` 2 s after the transport stopped (tails falling, peaks
 held). `menu` needs a Push picture: draw one with the Push page's `render()` with its dock. The width and height
 arguments go: the page is 1920 x 1080. The output is looked at beside the reference picture.
+
+After the first live grab (section 13, 8-10) the renderer changed: the position's place (356 px, `POSITION_GAP` 48,
+floor scale 4), `plan()` (wide to 4 places), `strip_rect()` (a single row centered: it takes the places), the `wide`
+row of `TEMPLATES` (with `head_scale` and `name_scale`, and key lines `7 x scale + 8` apart), `heading()`, the dB labels'
+right edge (12 px left of the first strip; no -12 label beside wide strips, the template's `labels`), and CLIP OFF on one line in wide strips. Every picture with a default name in
+a full or half heading changed, so `hdmi_mix_page_bands.inc` must be written again (`--bands`), and `one-track`,
+`four-tracks` and `two-tracks` added to `HdmiPageShot` and `HdmiMixPagePixels`.
 
 As built, the pictures are also compared pixel for pixel, in SurfaceTests (`HdmiMixPagePixels`): every state, drawn
 both straight from the reference's numbers and through the Model over made-up time, has the same CRC-32 for every 8

@@ -31,23 +31,29 @@ constexpr int kHeight = 1080;
 constexpr int kMinScale = 4; ///< 28 px: the smallest text drawn, but in the panel (the Push's own picture)
 
 // --- The layout (section 5) ---
-enum class Template : uint8_t { full, half, quarter, mini };
+enum class Template : uint8_t { wide, full, half, quarter, mini };
 /// How the strips are laid out for this many places: columns, rows, and each strip's template.
 struct Plan {
 	int columns = 8;
 	int rows = 1;
 	Template kind = Template::full;
+	int places = 8; ///< Laid out: one row with fewer than its columns is centered
 	bool operator==(Plan const&) const = default;
 };
-/// The plan for this many places (min(gridCount, 64)): 1-8 full, 9-16 half, 17-32 quarter, 33-64 mini.
+/// The plan for this many places (min(gridCount, 64)): 0-4 wide, 5-8 full, 9-16 half, 17-32 quarter, 33-64 mini.
 Plan planFor(int places);
-/// Strip i's box (grid column i), before its contents' 4 px inset each side.
+/// Strip i's box (grid column i), before its contents' 4 px inset each side. One row with fewer places than columns is
+/// centered: it moves right by half the empty columns.
 Rect stripRect(int i, Plan const& plan);
 /// Pixels lit of a meter this many pixels tall by a level in dB: floor((clamp(dB, -48, 6) + 48) x pixels / 54 + 0.5).
 int meterHeight(double db, int pixels);
 /// A track's name (capitals) in at most this many lines of this many characters: whole words where they fit, the
 /// last line cut keeping its number (readout::fitName()); the reference renderer's name_lines().
 std::vector<std::string> nameLines(std::string_view name, int lines, size_t characters);
+/// A full, half or wide strip's heading: its grid column and type (`1 KIT`), or `TRACK 1` when the name's first whole
+/// word, in capitals, is the type (a default name, `SYNTH 0`), so a number over a number never reads as swapped; the
+/// reference renderer's heading().
+std::string heading(int number, engine_status::Kind kind, std::string_view name);
 
 // --- The overlays (sections 2 and 8) ---
 struct Banner {
