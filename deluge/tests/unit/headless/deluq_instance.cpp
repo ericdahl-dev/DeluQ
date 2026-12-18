@@ -63,6 +63,7 @@ surface::Runner::Options runnerOptions(Config const& config) {
 		for (int32_t i = 0; i < engine_status::kMaxTracks; i++) {
 			data.peaks[i] = output_meters::meters().take(i).peak;
 		}
+		data.popup = popup_text::slot().read(); // for the HDMI screen's banner (SharedMirror version 4)
 	};
 	options.popup = [] { return popup_text::slot().read(); };
 	return options;

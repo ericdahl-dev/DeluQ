@@ -11,7 +11,7 @@ CASES = hdmi.cases()
 class HdmiMixPage(unittest.TestCase):
     def test_every_case_draws_inside_its_places(self):
         # Screen asserts on every fill and string: on the screen, and inside its strip while a strip draws.
-        self.assertEqual(len(CASES), 18)
+        self.assertEqual(len(CASES), 19)
 
     def test_no_text_is_smaller_than_the_minimum(self):
         # Every string the screen draws. The menu panel is the one exception (section 2): it copies the Push's own
@@ -34,8 +34,23 @@ class HdmiMixPage(unittest.TestCase):
 
     def test_magenta_only_where_something_needs_data(self):
         for name, screen in CASES.items():
-            if name not in ("needs-data", "popup"):
+            if name != "needs-data":
                 self.assertNotIn(hdmi.MAGENTA, screen.px, name)
+
+    def test_no_strip_text_runs_into_a_meter(self):
+        # CLIP OFF at scale 4 is 188 px: on one line it would run over a full or half strip's meter (x 140).
+        for name, screen in CASES.items():
+            for x, y, text, scale, color, on in screen.strip_texts:
+                w, h = hdmi.width(text, scale), 7 * scale
+                for mx, my, mw, mh in screen.meters:
+                    apart = x + w <= mx or mx + mw <= x or y + h <= my or my + mh <= y
+                    self.assertTrue(apart, (name, text, x, y, (mx, my, mw, mh)))
+
+    def test_clip_off_reads_beside_a_meter(self):
+        screen = CASES["clips-off-session"]
+        words = [(text, y) for x, y, text, scale, color, on in screen.strip_texts if text in ("CLIP", "OFF", "CLIP OFF")]
+        self.assertIn(("CLIP", hdmi.MIX_Y + 320), words)
+        self.assertIn(("OFF", hdmi.MIX_Y + 356), words)
 
     def test_plans(self):
         for tracks, expected in ((1, (8, 1, "full")), (8, (8, 1, "full")), (9, (8, 2, "half")), (16, (8, 2, "half")),

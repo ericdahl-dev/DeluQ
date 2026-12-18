@@ -4,6 +4,7 @@
 #include "hdmi_shared.h"
 #include "surface_core.h"
 #include <array>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -194,4 +195,44 @@ TEST(HdmiSharedMirror, APublishWithNoReadingsKeepsTheUnderrunsCount) {
 	CHECK(hdmi::readMirror(*memory, snapshot));
 	CHECK_EQUAL(7, snapshot.underruns);
 	CHECK_EQUAL(0, snapshot.outputPeak);
+}
+
+// Version 4 (HDMI screen design, section 14): the firmware's popup rides with the dashboard's data, so the kiosk can
+// draw its banner. What the publisher is given reaches the reader whole.
+TEST(HdmiSharedMirror, ThePopupReachesTheReaderWithTheDashboard) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory);
+	hdmi::EngineReadings readings{.hasDashboard = true};
+	readings.dashboard.popup.kind = popup_text::Kind::notification;
+	readings.dashboard.popup.changes = 7;
+	std::strcpy(readings.dashboard.popup.text.data(), "Filter freq: 32");
+	publisher.readings(readings);
+	hdmi::MirrorSnapshot snapshot;
+	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
+	CHECK(popup_text::Kind::notification == snapshot.dashboard.popup.kind);
+	CHECK_EQUAL(7, snapshot.dashboard.popup.changes);
+	STRCMP_EQUAL("Filter freq: 32", snapshot.dashboard.popup.text.data());
+}
+
+// Version 3's memory (no popup) isn't read by a version 4 kiosk: its magic was "DQM3", and the file has another name.
+TEST(HdmiSharedMirror, VersionThreesMemoryIsntRead) {
+	auto memory = zeroedMemory();
+	hdmi::MirrorPublisher publisher(*memory);
+	CHECK(hdmi::readMirror(*memory, *std::make_unique<hdmi::MirrorSnapshot>()));
+	memory->magic = 0x44514D33;
+	hdmi::MirrorSnapshot snapshot;
+	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
+	CHECK_EQUAL(0x44514D34u, hdmi::SharedMirror::kMagic);
+}
+
+// Readings added up keep the later popup, as they keep the later state: the publisher shows what is up now.
+TEST(HdmiSharedMirror, AddedReadingsKeepTheLaterPopup) {
+	hdmi::EngineReadings earlier{.hasDashboard = true};
+	earlier.dashboard.popup.kind = popup_text::Kind::popup;
+	std::strcpy(earlier.dashboard.popup.text.data(), "Saving");
+	hdmi::EngineReadings later{.hasDashboard = true};
+	later.dashboard.popup.kind = popup_text::Kind::none;
+	earlier.add(later);
+	CHECK(popup_text::Kind::none == earlier.dashboard.popup.kind);
+	STRCMP_EQUAL("", earlier.dashboard.popup.text.data());
 }
