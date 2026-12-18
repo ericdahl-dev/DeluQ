@@ -83,6 +83,14 @@ def width(text, scale):
     return push.width(text, scale)
 
 
+def fit_scale(text, base, room):
+    """The largest scale, at most base, at which text is no wider than room (at least 1)."""
+    scale = base
+    while scale > 1 and width(text, scale) > room:
+        scale -= 1
+    return scale
+
+
 def fits(characters, room, scale):
     """How many characters fit in room pixels at this scale."""
     return max(0, (room + scale) // (6 * scale))
@@ -221,9 +229,11 @@ def header(s, p):
                 s.fill(628 + 28 - round(half), 58 + i, 2 * round(half), 1, RED)
         elif state == "stopped":
             s.fill(632, 62, 48, 48, DIM)
-        s.text(700, 50, p["position"], 11, DIM if state == "stopped" else WHITE)
+        scale = fit_scale(p["position"], 11, 385)  # a bar past 9999 shrinks, on the same bottom line (section 5)
+        s.text(700, 50 + 7 * (11 - scale), p["position"], scale, DIM if state == "stopped" else WHITE)
         s.text(1104, 12, "BPM", 4, DIM)
-        s.text(1104, 50, p["bpm"], 8, WHITE)
+        scale = fit_scale(p["bpm"], 8, 240)
+        s.text(1104, 50 + 7 * (8 - scale), p["bpm"], scale, WHITE)
         s.text(1104, 118, "EXT CLOCK" if p.get("external") else "INT CLOCK", 4, DIM)
     # Health
     dash = "--"

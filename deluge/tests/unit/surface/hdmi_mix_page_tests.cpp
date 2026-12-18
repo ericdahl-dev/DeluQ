@@ -261,6 +261,29 @@ TEST(HdmiMixPageModel, TheHeaderSaysTheSongModeCountAndSelection) {
 	STRCMP_EQUAL("COUNT", model.update(s, true, 5, 0.3).position.c_str());
 }
 
+// Section 5: the tempo shown is held to 0 - 99999 (five digits: at scale 8, 232 px of BPM's 240), whatever the engine
+// says; a bar past 9999 is shown as it is (the Painter shrinks it).
+TEST(HdmiMixPageModel, TheTempoShownStaysInItsPlace) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	es::Status& st = s.dashboard.status;
+	st.bar = 12345;
+	st.beat = 1;
+	st.bpm = 1e9f;
+	page::View v = model.update(s, true, 5, 0);
+	STRCMP_EQUAL("12345.1", v.position.c_str());
+	STRCMP_EQUAL("99999", v.bpm.c_str());
+	st.bpm = -5;
+	publish(s);
+	STRCMP_EQUAL("0.0", model.update(s, true, 5, 0.1).bpm.c_str());
+	st.bpm = std::nanf("");
+	publish(s);
+	STRCMP_EQUAL("0.0", model.update(s, true, 5, 0.2).bpm.c_str());
+	st.bpm = 999.94f;
+	publish(s);
+	STRCMP_EQUAL("999.9", model.update(s, true, 5, 0.3).bpm.c_str());
+}
+
 // Section 6: strip i is grid column i (at most 64); an output past the 64 listed has no strip, its place black; a
 // dimmed track is one the engine wouldn't play: !soloed && (muted || off || anySolo).
 TEST(HdmiMixPageModel, StripsAreTheGridsColumns) {
@@ -707,6 +730,44 @@ TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
 		Picture const fresh(c);
 		CHECK_TEXT(fresh.px == px, name);
 	}
+}
+
+// Section 5: a position or a tempo too wide for its place at its scale is drawn at the largest scale that fits, on the
+// same bottom line, so nothing runs past its place and nothing is left behind when it narrows again.
+TEST(HdmiMixPageRedraws, ALongPositionOrTempoShrinksToItsPlace) {
+	cases::Case c = cases::straight("normal");
+	c.view.position = "12345.1"; // at scale 11, 451 px: past the 385 px place, into BPM's
+	c.view.bpm = "120000";       // at scale 8, 280 px: past the 240 px place
+	std::vector<page::Drawn> texts;
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.log(&texts);
+	painter.draw(c.view, c.push, px);
+	auto find = [&](std::string const& text) {
+		for (page::Drawn const& d : texts) {
+			if (d.text == text) {
+				return d;
+			}
+		}
+		FAIL(text.c_str());
+		return page::Drawn{};
+	};
+	page::Drawn const position = find("12345.1"), bpm = find("120000");
+	CHECK_EQUAL(9, position.scale);
+	CHECK_EQUAL(700, position.x);
+	CHECK_EQUAL(50 + 77 - 7 * 9, position.y);
+	CHECK(surface::font::width(7, 9) <= 385);
+	CHECK_EQUAL(6, bpm.scale);
+	CHECK_EQUAL(1104, bpm.x);
+	CHECK_EQUAL(50 + 56 - 7 * 6, bpm.y);
+	CHECK(surface::font::width(6, 6) <= 240);
+
+	c.view.position = "10000.1"; // the first bar too wide at 11: drawn at 9, then back to 12.3 at 11
+	painter.draw(c.view, c.push, px);
+	c.view.position = "12.3";
+	c.view.bpm = "100.0";
+	painter.draw(c.view, c.push, px);
+	CHECK(Picture(c).px == px);
 }
 
 // Section 8: with no song, the banner and the panel still come and go over NO SONG, which stays whole.

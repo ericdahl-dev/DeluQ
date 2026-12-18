@@ -283,7 +283,8 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 	v.position = status.countIn  ? std::string("COUNT")
 	             : status.playing ? format("%d.%d", (int)status.bar, (int)status.beat)
 	                              : std::string("STOP");
-	v.bpm = status.bpm >= 999.95f ? format("%.0f", status.bpm) : format("%.1f", status.bpm);
+	float const bpm = status.bpm >= 0 ? std::min(status.bpm, 99999.f) : 0.f; // NaN too: five digits at most
+	v.bpm = bpm >= 999.95f ? format("%.0f", bpm) : format("%.1f", bpm);
 	v.external = status.externalClock;
 	for (int g = 0; g < v.places; g++) {
 		v.strips[size_t(g)] = strip(g, covered);
@@ -306,6 +307,15 @@ constexpr int kPanelBottom = 508;
 constexpr Rect kLabelsRect{0, 176, 104, 896};
 constexpr int kScaleRight = 92;
 constexpr int kTileWidth = 268, kTileHeight = 72;
+
+/// The largest scale, at most base, at which text is no wider than room (at least 1): the position and the tempo.
+int fitScale(std::string_view text, int base, int room) {
+	int scale = base;
+	while (scale > 1 && font::width(text.size(), scale) > room) {
+		scale--;
+	}
+	return scale;
+}
 
 int floorDiv(int a, int b) {
 	return a / b - ((a % b != 0) && ((a < 0) != (b < 0)));
@@ -689,13 +699,16 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	header(kPlayRect, format("%d", int(view.play)), [&] { drawPlay(s, view.play); });
 	header(kPositionRect, transport ? view.position + format("/%d", int(view.play)) : "", [&] {
 		if (transport) {
-			s.text(700, 50, view.position, 11, view.play == mix::Play::stopped ? color::dim : color::white);
+			int const scale = fitScale(view.position, 11, kPositionRect.width); // on the same bottom line (section 5)
+			s.text(700, 50 + 7 * (11 - scale), view.position, scale,
+			       view.play == mix::Play::stopped ? color::dim : color::white);
 		}
 	});
 	header(kBpmRect, transport ? view.bpm + (view.external ? "/ext" : "/int") : "", [&] {
 		if (transport) {
 			s.text(1104, 12, "BPM", 4, color::dim);
-			s.text(1104, 50, view.bpm, 8, color::white);
+			int const scale = fitScale(view.bpm, 8, kBpmRect.width);
+			s.text(1104, 50 + 7 * (8 - scale), view.bpm, scale, color::white);
 			s.text(1104, 118, view.external ? "EXT CLOCK" : "INT CLOCK", 4, color::dim);
 		}
 	});

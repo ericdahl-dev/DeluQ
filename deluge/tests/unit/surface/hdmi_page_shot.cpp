@@ -5,7 +5,8 @@
 // writes <folder>/<state>.png, 1920 x 1080, for each state named, or all of them: normal, few-tracks, tracks-16,
 // tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping, overload, underrun-past,
 // recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting, engine-not-running. Each is
-// the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs are uncompressed.
+// the kiosk's Model fed made-up shared memory over made-up time (hdmi_mix_page_cases.h), then its Painter. The PNGs
+// are uncompressed.
 #include "hdmi_mix_page.h"
 #include "hdmi_mix_page_cases.h"
 #include <algorithm>
