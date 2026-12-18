@@ -82,21 +82,24 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 
 ### HDMI kiosk
 
-The board boots into a fullscreen window on its HDMI output (ADR 0007) that mirrors the Push 2's display, scaled up,
-with a dashboard under it: the song and the track last worked on, the tempo, bar and beat, the audio routine's load, the
-board's CPU, underruns, output level, and a level meter for each track (the first 64). It is all one page, always shown:
-the HDMI screen has no input. A screen too short for both shows the mirror and a one-line status instead.
+The board boots into a fullscreen window on its HDMI output (ADR 0007). On the board's 1920 x 1080 monitor it is the
+HDMI screen (`hdmi_mix_page.h`; the design: `docs/ux/hdmi-mix-page.md`): a header with the song, Session or Arranger and
+the track count, the selected track, bar.beat, BPM and four health tiles (load, the board's CPU, underruns, output),
+and a Mix page in track colors with a strip for each track (up to 64) in the Session grid's order. The popup's text is a
+banner over the strips; while the Deluge has a menu open, the Push 2's picture shows over them at 2x. The HDMI screen
+has no input. A monitor of any other size shows the Push 2's display, scaled up, with a one-line status instead.
 
 - A track's meter is what the track adds to the mix, before the song's effects and volume; 0 dB is where it would clip
-  the output on its own with the song's volume at its default. Red is over that. MIDI and CV tracks have none, only
-  their kind.
-- A red tile is something that just went wrong: an underrun in the last 30 s, or a clipped output in the last 10 s. A red
-  number under UNDERRUNS is older ones.
-- With no engine the mirror is black and the page says ENGINE STARTING for 20 s (boot, or a restart of the engine
-  service), then ENGINE NOT RUNNING on a red band.
+  the output on its own with the song's volume at its default. MIDI and CV tracks have none.
+- The health tiles fill only when something is wrong: LOAD amber from 70% and red from 90%; UNDERRUNS red for 30 s after
+  one, then amber text until 60 s; OUT says CLIP on red for 10 s.
+- With no engine the page says ENGINE STARTING for 20 s (boot, or a restart of the engine service), then ENGINE NOT
+  RUNNING on a red band.
 - To see the page with no board: build `HdmiPageShot` (target in `deluge/tests/unit/surface`) and run
-  `HdmiPageShot out.ppm [tracks] [state] [width height]`. It draws made-up
-  readings with the kiosk's own code; the states are listed at the top of `hdmi_page_shot.cpp`.
+  `HdmiPageShot <folder> [state...]`. It writes each of the design's states (normal, few-tracks, tracks-16, tracks-32,
+  tracks-48, solo-mute-arranger, clips-off-session, clipping, overload, underrun-past, recording-long-names, stopped,
+  no-song, popup, menu, engine-starting, engine-not-running) as `<folder>/<state>.png`, drawn by the kiosk's own code
+  from made-up shared memory over made-up time, to set beside `docs/ux/hdmi-mix-page/`.
 - After a change to the shared memory's layout, deploy the kiosk and the engine together (`./hdmi-kiosk.sh kiosk-only`
   does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.
 

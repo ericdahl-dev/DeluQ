@@ -52,8 +52,8 @@ itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-
 Measured on the board (PR #20): the engine is running about 15 s after power-up, and the HDMI screen shows DeluQ about
 25 s after power-up.
 
-- **HDMI screen:** first the page with no engine (ENGINE STARTING), then the Push 2's display mirrored at the top, with
-  the dashboard under it. See [The HDMI screen](#the-hdmi-screen).
+- **HDMI screen:** first ENGINE STARTING, then the song, the transport and the engine's health along the top, and a
+  meter strip for each track under it. See [The HDMI screen](#the-hdmi-screen).
 - **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
   the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display.
 - **Sound:** the card's song starts playing by itself, through the EVO 4.
@@ -63,7 +63,7 @@ The board boots straight into DeluQ: there is no desktop, no login and no keyboa
 ## The board and the engine service
 
 The engine is a system service on the board, `deluq-engine.service`. It starts at boot and plays the card's song with
-the Push 2 as its surface and the HDMI screen as its mirror.
+the Push 2 as its surface and the HDMI screen showing what it does.
 
 ### It plays until it is stopped
 
@@ -122,8 +122,8 @@ These appear on the HDMI screen when no engine is publishing to it:
 
 | What you see | What it means |
 |---|---|
-| ENGINE STARTING, mirror black | The engine is gone for less than 20 s: boot, or a restart. Normal. Wait. |
-| ENGINE NOT RUNNING on a red band, mirror black | The engine has been gone for 20 s or more. Something is wrong: see [Troubleshooting](#troubleshooting). |
+| ENGINE STARTING | The engine is gone for less than 20 s: boot, or a restart. Normal. Wait. |
+| ENGINE NOT RUNNING on a red band | The engine has been gone for 20 s or more. Something is wrong: see [Troubleshooting](#troubleshooting). |
 
 ### Getting back to the desktop
 
@@ -166,14 +166,14 @@ Two things change with the view:
 ### The Push display
 
 The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
-The same picture is mirrored on the HDMI screen. Press **Mix** for the Mix page instead.
+The HDMI screen shows this picture only while the Deluge has a menu open (see [The HDMI screen](#the-hdmi-screen)).
+Press **Mix** for the Mix page instead.
 
 ### The Mix page
 
 Press **Mix** (it lights) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
 Mix again, or any view button (Session, Clip, Note, Automate, Device, Browse, Setup), to go back to the OLED screen;
-the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge. The HDMI
-mirror shows whatever the Push shows, so the Mix page too.
+the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge.
 
 Tried on the real Push and the HDMI screen (2026-12-17): Mix showed the colored page on both, the track names, the
 level numbers and the dimmed tracks were readable from the playing position, and pressing Mix again went back to the
@@ -350,50 +350,68 @@ and 2) control only the parameters the song starts with.
 
 ## The HDMI screen
 
-The HDMI screen is read-only: nothing on it responds to touch or a mouse. It has two parts, the mirror at the top and
-the dashboard under it. A screen too short for both shows the mirror with one status line under it instead.
+The HDMI screen is read-only: nothing on it responds to touch or a mouse. On the board's 1920 x 1080 monitor it shows
+the song, the transport and the engine's health along the top, and under them a strip for each track, in track colors,
+with its meter, its peak and level as numbers, SOLO, MUTE and CLIP OFF, and its name. A monitor of any other size shows
+the Push 2's display, scaled up, with one status line under it instead.
 
-(The dashboard has been on the board since 2026-12-17 and Eric has seen it there. Two things are still to check: what
-it costs the audio, and the mirror going black and coming back over an engine restart, Dex hwqon5c4. The mirror has
-been on the board since PR #12.)
+(This screen is built and drawn the same as the design's pictures, `docs/ux/hdmi-mix-page/`, but **not yet tried on
+the board**: Dex h7kcfnoi. Until it has been, the old screen's notes don't apply to it either.)
 
-### The mirror
-
-The Push 2's display, scaled up: so the Deluge's OLED screen, in the middle. It goes black when there is no engine, so
-a frozen picture never looks alive.
-
-### The dashboard
-
-**Heading line:**
+### The top
 
 | Where | What it shows |
 |---|---|
-| Left | The song's name. UNSAVED SONG if it has none, NO SONG if none is loaded. |
-| Right | The track last worked on: its kind and name, such as SYNTH 2 or KIT, or the track's own name. |
+| Top left | The song's name (16 characters at most, keeping a number at the end). UNSAVED SONG if it has none. NO SONG if none is loaded, after half a second, so loading a song doesn't flash it. |
+| Under it | SESSION or ARRANGER, and how many tracks: SESSION - 8 TRACKS. 48/50 TRACKS when some tracks have no clip in the song view's grid (they have no strip). |
+| Under that | SELECTED and the name of the track you're on. |
+| BAR.BEAT | A green play triangle, a red record dot (and RECORDING), or a gray stop square; then the bar and beat, large, such as 12.3; COUNT during a count-in, STOP when stopped. |
+| BPM | The tempo, and INT CLOCK or EXT CLOCK. |
+| LOAD | The audio engine's share of real time. Fills amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
+| CPU | The whole board's CPU use. It never warns: LOAD is the one that predicts clicks. |
+| UNDER RUNS | How many times the sound card ran dry (1K+ from 1000). Fills red for 30 s after one, then shows amber until 60 s after it. |
+| OUT | The output's peak in dBFS, or -INF. CLIP, filled red, for 10 s after the output reached full scale. |
 
-**Tiles, left to right:**
+A tile is quiet, gray in an outline, while all is well. Every underrun is an audible click or gap.
 
-| Tile | Big value | Small line | Notes |
-|---|---|---|---|
-| BAR.BEAT | Bar and beat, such as 12.3; STOPPED; COUNT during a count-in | | The label gains "- RECORDING" while recording. |
-| BPM | The tempo | INT CLOCK or EXT CLOCK | |
-| (Loads) | LOAD: the audio engine's share of real time | CPU: the whole board's CPU use | With no engine, only the board's CPU. |
-| UNDERRUNS | How many times the sound card ran dry | SINCE START: since the engine's run started | Every underrun is an audible click or gap. |
-| OUTPUT | The output's peak level, in dBFS (0 is full scale), or -INF for silence | DBFS PEAK | CLIP when the output reached full scale. |
+### The strips
 
-**When tiles turn red:**
+One strip for each track in the song view's grid, left to right in its order (tracks with a clip), in the arranger
+too, numbered from 1 as on the Push's Mix page, so 9 is the first track of the Push's second bank. Up to 8 tracks they
+are tall, with names on two lines; 9 to 16 in two rows; 17 to 32 in four rows of 8; 33 to 64 in four rows of 16, with
+only the number in the colored box and 4 letters of the name under it.
 
-- **UNDERRUNS fills red** for 30 s after the last underrun (the Mix page's own holds are shorter).
-- **OUTPUT fills red, showing CLIP,** for 10 s after the output reached full scale.
-- A red **number** under UNDERRUNS, on a plain tile, means underruns happened in this run, but more than 30 s ago.
+- **Top:** the track's number and kind (3 SYNTH), white for the track you're on, and a bar in the track's color.
+- **PEAK** (large): the loudest the track has been lately, in whole dB, held for 1.5 s and then falling. Over 0 dB it
+  has a + and sits on a red box, for 3 s after the last over.
+- **LEVEL:** where the meter stands now, in whole dB, changing at most four times a second so you can read it. `--`
+  means silence.
+- **Meter:** what the track adds to the mix, before the song's effects and volume. Green to -6 dB, amber to 0 dB, red
+  over 0 dB, which is where that track alone would clip the output with the song's volume at its default. Cuts mark
+  0, -12, -24 and -36 dB (labeled at the left beside tall strips). A white line holds the peak.
+- **SOLO** on blue, and **MUTE** on amber (in the arranger only). In the song view a track whose clip is off says
+  CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
+- **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
+- MIDI and CV tracks have no meter: they say NO METER.
 
-**Track meters,** along the bottom, one for each of the song's tracks (up to 64), each named underneath (numbers
-instead of names when there are too many to fit):
+### Popups and menus
 
-- A meter shows what that track adds to the mix, before the song's effects and volume.
-- The scale runs from -48 dB (empty) to +6 dB (full). **0 dB** is where that track alone would clip the output with
-  the song's volume at its default. **Red** is over that.
-- MIDI and CV tracks have no meter, only the word MIDI or CV.
+- A Deluge popup with text (a value you're turning, LOADING, SAVING) shows as a white-framed banner across the top of
+  the strips, for as long as the Deluge shows it. The red over boxes wait under it.
+- While the Deluge has a menu open (the sound editor, Browse, settings), or shows a popup the screen can't read as
+  text, the Push 2's own picture shows, twice its size, across the top of the strips: the only copy of the menu.
+
+### No engine, no song
+
+ENGINE STARTING for the first 20 s without an engine, then ENGINE NOT RUNNING on a red band (see
+[ENGINE STARTING and ENGINE NOT RUNNING](#engine-starting-and-engine-not-running)). The board's CPU still shows. With
+an engine and no song, NO SONG in the middle.
+
+### After a change to the screen
+
+The engine and the screen share their data through a file whose layout changed with this screen (version 4): deploy
+both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
+and the screen says ENGINE NOT RUNNING.
 
 ## Songs and the card
 
@@ -443,11 +461,11 @@ What to look for:
 ### No sound
 
 1. Look at the HDMI screen. ENGINE STARTING: wait 20 s. ENGINE NOT RUNNING: go to step 3.
-2. If the dashboard shows the song playing (BAR.BEAT moving) and OUTPUT shows a level, the engine is playing: check
+2. If the HDMI screen shows the song playing (BAR.BEAT moving) and OUT shows a level, the engine is playing: check
    the EVO 4's volume, its headphone or speaker output, and its cables.
 3. Check the EVO 4 is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
-   dashboard shows STOPPED, and the log says `sound card hw:EVO4 not there`. Plug it in; the song starts by itself.
-4. If BAR.BEAT says STOPPED, press Play.
+   HDMI screen shows STOP, and the log says `sound card hw:EVO4 not there`. Plug it in; the song starts by itself.
+4. If BAR.BEAT says STOP, press Play.
 5. Still nothing: restart the service, `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`, or power-cycle
    the board.
 
@@ -459,7 +477,7 @@ What to look for:
       ssh arduino@192.168.3.74 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
 
   (The kiosk-only session starts the kiosk again by itself. This is the fix that worked by hand in x2wc6nsg.)
-- **Black mirror, but the dashboard shows text:** no engine. See ENGINE STARTING and ENGINE NOT RUNNING, above.
+- **ENGINE STARTING or ENGINE NOT RUNNING in the middle:** no engine. See ENGINE STARTING and ENGINE NOT RUNNING, above.
 - **Nothing at all, monitor on before boot:** check the monitor's input and cable, then power-cycle the board.
 
 ### The Push 2 shows nothing
@@ -488,6 +506,9 @@ Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list). 
 - **Note repeat follow-ups:** struck velocity with Repeat off, stutter in other views, releasing other held pads
   when the Push is unplugged (Dex xgxt6g5o).
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+- **HDMI screen, more:** the Deluge's OLED screen docked on its own in place of the whole Push picture for menus;
+  the playing section in the header; each track's volume and pan in its strip; a bar over the 8 strips the Push's Mix
+  page shows. Each needs data the engine doesn't give the screen yet.
 - **HDMI help page:** the controls for the view in use, from this manual (Dex n8a3drey).
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
