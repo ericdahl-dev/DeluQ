@@ -8,12 +8,16 @@
 #include "headless_song.h"
 #include "host_main.h"
 #include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "hid/buttons.h"
 #include "model/clip/clip.h"
+#include "model/clip/clip_instance.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
+#include "model/output.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "scroll_command_engine.h"
@@ -80,6 +84,19 @@ TEST_GROUP(ScrollCommand) {
 		runFirmware();
 	}
 	static int32_t clipScroll() { return currentSong->xScroll[NAVIGATION_CLIP]; }
+	static int32_t arrangerScroll() { return currentSong->xScroll[NAVIGATION_ARRANGEMENT]; }
+	/// The Arranger, its arrangement one instance of the clip this many bars long, at this many ticks a column.
+	void openArranger(int bars, int32_t ticksAColumn) {
+		openClipView(1, 24);
+		Clip* clip = getCurrentClip();
+		int32_t const index = clip->output->clipInstances.insertAtKey(0);
+		ClipInstance* instance = clip->output->clipInstances.getElement(index);
+		instance->clip = clip;
+		instance->length = bars * kBar;
+		currentSong->xZoom[NAVIGATION_ARRANGEMENT] = ticksAColumn;
+		currentSong->xScroll[NAVIGATION_ARRANGEMENT] = 0;
+		changeRootUI(&arrangerView);
+	}
 	/// The velocity of the clip's first note at the start of its loop, or -1 with none.
 	static int firstStepVelocity() {
 		InstrumentClip* clip = getCurrentInstrumentClip();
@@ -253,5 +270,53 @@ TEST(ScrollCommand, WithTheXEncoderHeldAPageZoomsAsADetentDoes) {
 	link->fromPush({0xB0, 26, 0});
 	runFirmware();
 	CHECK_EQUAL(12, currentSong->xZoom[NAVIGATION_CLIP]);
+	CHECK_EQUAL(0, clipScroll());
+}
+
+// The Arranger, whose X encoder scrolls one column a detent (ArrangerView::horizontalScrollOneSquare()): 96 ticks a
+// column, so a bar is 4 of them. It stops one column past the arrangement's end: two bars, 768 ticks, so on 768.
+TEST(ScrollCommand, InTheArrangerAPageIsOneBarUpToTheSongsEnd) {
+	if (!ready) {
+		return;
+	}
+	openArranger(2, 96);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, arrangerScroll());
+	press(kPageRight);
+	press(kPageRight);
+	CHECK_EQUAL(2 * kBar, arrangerScroll());
+	press(kPageLeft);
+	CHECK_EQUAL(kBar, arrangerScroll());
+	press(kPageLeft);
+	press(kPageLeft);
+	CHECK_EQUAL(0, arrangerScroll());
+	changeRootUI(&sessionView);
+}
+
+// Session's rows layout scrolls its clips in time, as far as the longest one goes.
+TEST(ScrollCommand, InSessionsRowsAPageIsOneBar) {
+	if (!ready) {
+		return;
+	}
+	openClipView(3, 6);
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	changeRootUI(&sessionView);
+	press(kPageRight);
+	CHECK_EQUAL(kBar, clipScroll());
+	press(kPageRight);
+	press(kPageRight);
+	CHECK_EQUAL(2 * kBar, clipScroll());
+}
+
+// Session's grid has tracks across, not time: a page there is an X encoder detent, as in stage 1
+// (SessionView::gridHandleScroll()), and leaves the clips' scroll alone.
+TEST(ScrollCommand, InSessionsGridAPageDoesNotScrollTime) {
+	if (!ready) {
+		return;
+	}
+	openClipView(4, 24);
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeGrid;
+	changeRootUI(&sessionView);
+	press(kPageRight);
 	CHECK_EQUAL(0, clipScroll());
 }

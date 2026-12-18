@@ -2,6 +2,7 @@
 #include "definitions_cxx.hpp"
 #include "extern.h"
 #include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
@@ -64,10 +65,19 @@ TimelineView* scrollingView(UI* ui) {
 /// One scroll of this unit in the view that is up: direction 1 later, -1 earlier.
 ActionResult scroll(Scroll unit, int direction) {
 	UI* ui = getCurrentUI();
+	if (ui == &arrangerView && !somethingHeld()) {
+		// Its X encoder scrolls a column a detent, within its own limits (ArrangerView::horizontalScrollOneSquare())
+		int32_t const columns = unit == Scroll::bar ? barTicks(NAVIGATION_ARRANGEMENT)
+		                                                  / int32_t(currentSong->xZoom[NAVIGATION_ARRANGEMENT])
+		                                            : kDisplayWidth;
+		return ui->horizontalEncoderAction(direction * columns);
+	}
 	TimelineView* view = scrollingView(ui);
 	if (view == nullptr) {
-		if (unit == Scroll::bar && somethingHeld()) {
-			return ui->horizontalEncoderAction(direction); // Edits, zooms or shifts, as an X encoder detent does
+		// A held pad or push, Session's grid (tracks across, not time), a menu: a page is an X encoder detent, as the
+		// view has it (stage 1's page). The arrows' screen has no meaning there.
+		if (unit == Scroll::bar) {
+			return ui->horizontalEncoderAction(direction);
 		}
 		return ActionResult::DEALT_WITH;
 	}
