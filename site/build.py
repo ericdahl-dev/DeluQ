@@ -199,6 +199,18 @@ def sitemap_xml(pages):
 
 
 ROADMAP_MARKER = "<!-- roadmap -->"
+PATCH_COUNT_MARKER = "<!-- patch-count -->"
+NUMBER_WORDS = "zero one two three four five six seven eight nine ten".split()
+
+
+def patch_count(series_text):
+    """How many engine patches deluge/patches/series lists: its lines, less blanks and # comments."""
+    return sum(1 for line in series_text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+
+
+def count_words(n):
+    """A count as the home page's prose writes it: a word up to ten, digits above."""
+    return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else str(n)
 # A Dex reference: "(Dex 0vla6e1z)", "(Dex jgxd6vmf, yl3gthpd)" or "(Dex h7kcfnoi; a note)", which keeps the note.
 DEX_REF = re.compile(r"\s*\(Dex [a-z0-9]+(?:,\s*[a-z0-9]+)*(?:;\s*([^)]*))?\)")
 
@@ -347,6 +359,10 @@ def main():
     except ValueError as e:
         sys.exit(f"docs/manual.md: {e}")
     index = index.replace(ROADMAP_MARKER, roadmap_html(groups))
+    # The patch count follows the series, so the home page can't drift from it
+    if index.count(PATCH_COUNT_MARKER) != 1:
+        sys.exit(f"site/index.html: needs exactly one {PATCH_COUNT_MARKER} marker")
+    index = index.replace(PATCH_COUNT_MARKER, count_words(patch_count((ROOT / "deluge/patches/series").read_text())))
     check_anchors(index, "index.html")
     (out / "index.html").write_text(index)
 

@@ -11,15 +11,16 @@ controls into it as if they were those. So most of what you can do is what a Del
 that stand for Deluge buttons. Where a Push button stands for a Deluge button with a different name, the tables say
 which.
 
+DeluQ is an unofficial project, not affiliated with or endorsed by Synthstrom Audible, Ableton, Arduino or Audient.
+Like the Deluge firmware it builds on, it is licensed under GPL-3.0. Its engine is upstream DelugeFirmware's code at a
+pinned commit, plus DeluQ's small engine patches, each marked in the source; the patches are listed in
+[deluge/patches/](https://github.com/ericdahl-dev/DeluQ/tree/master/deluge/patches). Every night a job checks upstream
+for new commits and, when there are any, opens a pull request to move the pin, which is merged by hand after the board
+tests pass.
+
 Some features are marked "(not yet tried on the Push)" or "(not yet tried on the board)". Those pass the automated
 tests on a PC but nobody has played them on the real hardware yet. If one misbehaves, that is a bug to report, not
 something you did wrong.
-
-> **Keeping this manual current.** This manual describes `master`. Every pull request that changes what Eric can see
-> or do (the Push mapping, the Push or HDMI screens, the engine service, the songs on the card, the engine patches)
-> updates this file in the same pull request, or says why not on a line of its body: `no manual change: <reason>`.
-> CI's `manual` check enforces it (`scripts/manual-check.sh` lists exactly which files count). Describe only what is
-> merged and works; mark what has not been tried on the hardware; move items out of [Coming](#coming) when they land.
 
 ## Contents
 
@@ -31,6 +32,7 @@ something you did wrong.
 6. [Known limits and quirks](#known-limits-and-quirks)
 7. [Troubleshooting](#troubleshooting)
 8. [Coming](#coming)
+9. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -587,3 +589,11 @@ here works today. The features for later have no plan or date yet.
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
 - **FM-1 synth engines:** synth engines from FM-1 custom firmwares, such as a Minimoog, a 303 and a Juno, played from
   Deluge MIDI tracks (Dex sxaamdpx).
+
+## Keeping this manual current
+
+This manual describes `master`. Every pull request that changes what Eric can see
+or do (the Push mapping, the Push or HDMI screens, the engine service, the songs on the card, the engine patches)
+updates this file in the same pull request, or says why not on a line of its body: `no manual change: <reason>`.
+CI's `manual` check enforces it (`scripts/manual-check.sh` lists exactly which files count). Describe only what is
+merged and works; mark what has not been tried on the hardware; move items out of [Coming](#coming) when they land.
