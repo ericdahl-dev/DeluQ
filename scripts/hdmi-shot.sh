@@ -25,7 +25,8 @@ done
 [ -n "$out" ] || out=hdmi-$(date +%Y%m%d-%H%M%S).png
 ppm=$(mktemp)
 trap 'rm -f "$ppm"' EXIT
-if ! ssh "$BOARD" 'DISPLAY=:0 XAUTHORITY=/home/arduino/.Xauthority nice python3 -' < "$here/hdmi-grab.py" > "$ppm"; then
+trap 'exit 130' INT TERM HUP
+if ! ssh "$BOARD" 'DISPLAY=:0 XAUTHORITY=$HOME/.Xauthority nice python3 -' < "$here/hdmi-grab.py" > "$ppm"; then
 	echo "hdmi-shot: the grab on $BOARD failed" >&2
 	exit 1
 fi

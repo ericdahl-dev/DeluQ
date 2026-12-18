@@ -456,7 +456,7 @@ scripts/hdmi-shot.sh -o mix.png       # or wherever -o says
 
 It reads the board's screen exactly as the monitor shows it and saves a 1920 x 1080 PNG on the computer. It only reads:
 the sound keeps playing (tried on the board, with no underruns), and nothing needs installing on either side beyond
-python3. `BOARD=user@host` picks another board.
+python3 (and the board's libX11, which its screen already uses). `BOARD=user@host` picks another board.
 
 ## Songs and the card
 
