@@ -4,7 +4,7 @@
 
 **The Synthstrom Deluge's firmware engine, headless on an Arduino UNO Q, played from an Ableton Push 2.**
 
-![An Ableton Push 2 running DeluQ, its display showing the Deluge screen and its pads lit](site/assets/push2.jpg)
+![DeluQ's HDMI screen as its code draws it: the song, the transport and the engine's health along the top, and a strip for each of 8 tracks](site/assets/hdmi-mix-page.png)
 
 DeluQ runs the Deluge's own open-source firmware engine on a small Linux board, with no Deluge hardware. The Push 2 is
 its front panel, an Audient EVO 4 its audio, and an HDMI monitor shows a mirror of the Push's display and a dashboard.

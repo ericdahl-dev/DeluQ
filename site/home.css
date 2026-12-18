@@ -79,18 +79,25 @@
    the hardware map and the HDMI shot are sized to keep their sections at one */
 @media (min-width: 640px) and (max-width: 1023px) {
   #status { --h: 2; }
-  #status .status__shot { --ratio: 110%; }
+  #status .status__shot { --ratio: 56.25%; }
   .hardware__map { --p-h: 360px; min-height: 360px; }
-  #screen .screen__shot { --ratio: 70%; }
   .why__row { margin-top: var(--s-5); }
 }
 
-/* The pictures' frames: each photograph's own ratio; the HDMI shot is cut to the dashboard under the mirror */
-.screen__shot { --ratio: 34%; }
-.screen__shot picture > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
-.status__shot { --ratio: 75%; }
-/* a phone gets its own crop of the dashboard (hdmi-dashboard-phone.jpg): bar and beat and the two track meters, whole */
-@media (max-width: 639px) { .screen__shot { --ratio: 98.1%; } .screen__shot picture > img { object-position: 50% 50%; } }
+/* The pictures' frames: each photograph's own ratio */
+.status__shot { --ratio: 56.25%; background: #000; }
+.status__shot > img { object-fit: contain; image-rendering: pixelated; }
+/* The hero's render: the HDMI screen whole, in black, its pixels kept sharp */
+.hero__stage > img.hero__render { object-fit: contain; background: #000; image-rendering: pixelated; }
+/* The HDMI screen's render: whole, in black, down to its section's foot; a phone gets its own crop of the first four
+   strips (hdmi-screen-16-tracks-phone.png), whole */
+.screen__render picture { position: absolute; inset: 0; }
+.screen__render picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+@media (max-width: 1023px) {
+  main > .section > .wrap .screen__render.fill { flex: none; min-height: 0; }
+  .frame.screen__render { --ratio: 56.25%; }
+}
+@media (max-width: 639px) { .frame.screen__render { --ratio: 108%; } }
 
 /* Status: the words in two blocks beside the photograph (on a phone, two screens: the first two groups, then the
    limits with the photograph) */
@@ -108,6 +115,7 @@
   .status__rest { display: flex; flex-direction: column; gap: var(--s-6); }
   #hardware .hardware__map { align-self: start; }
   #status .status__shot { --ratio: 100%; }
+  #status .status__shot > img { object-fit: cover; object-position: 70% 50%; }
 }
 
 /* Status */
