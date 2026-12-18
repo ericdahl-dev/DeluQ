@@ -139,5 +139,91 @@ class RoadmapHtml(unittest.TestCase):
         self.assertIn("&lt;x&gt;", page)
 
 
+MANUAL = """# DeluQ user manual
+
+DeluQ is the Synthstrom Deluge's firmware on an [Arduino UNO Q](https://example.org/q), played from a Push 2.
+
+> A note for contributors.
+
+## Contents
+
+1. [Start-up](#start-up)
+
+## Start-up
+
+See [No sound](#no-sound), the [script](../scripts/manual-check.sh) and the [notes](../README.md#development).
+
+## No sound
+
+Check the card.
+"""
+
+
+class MarkdownCopy(unittest.TestCase):
+    def setUp(self):
+        self.md = build.manual_markdown(MANUAL)
+
+    def test_title_kept(self):
+        self.assertTrue(self.md.startswith("# DeluQ user manual\n"))
+
+    def test_every_link_is_absolute(self):
+        import re
+        for href in re.findall(r"\]\(([^)]+)\)", self.md):
+            self.assertRegex(href, r"^https://", href)
+
+    def test_anchors_go_to_the_manual_page(self):
+        self.assertIn(f"]({build.SITE_URL}manual/#no-sound)", self.md)
+
+    def test_site_pages_and_repo_files(self):
+        self.assertIn(f"]({build.SITE_URL}develop/#development)", self.md)
+        self.assertIn(f"]({build.REPO_URL}/blob/master/scripts/manual-check.sh)", self.md)
+
+
+class LlmsTxt(unittest.TestCase):
+    def setUp(self):
+        _, toc, _ = build.render(MANUAL, "docs/manual.md", "manual")
+        self.txt = build.llms_txt(MANUAL, toc)
+
+    def test_title_and_summary_from_the_manual(self):
+        lines = self.txt.splitlines()
+        self.assertEqual(lines[0], "# DeluQ")
+        self.assertIn("> DeluQ is the Synthstrom Deluge's firmware on an Arduino UNO Q, played from a Push 2.", lines)
+
+    def test_unofficial_note(self):
+        self.assertIn("not affiliated with or endorsed by Synthstrom Audible", self.txt)
+
+    def test_links_to_the_markdown_copy_and_each_section(self):
+        self.assertIn(f"({build.SITE_URL}manual.md)", self.txt)
+        self.assertIn(f"[Start-up]({build.SITE_URL}manual/#start-up)", self.txt)
+        self.assertIn(f"[No sound]({build.SITE_URL}manual/#no-sound)", self.txt)
+        self.assertNotIn("Contents", self.txt)
+
+
+class Sitemap(unittest.TestCase):
+    def test_every_page_listed_and_well_formed(self):
+        import xml.etree.ElementTree as ET
+        xml = build.sitemap_xml(["", "manual/", "develop/"])
+        root = ET.fromstring(xml)
+        ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+        locs = [e.text for e in root.iter(ns + "loc")]
+        self.assertEqual(locs, [build.SITE_URL, build.SITE_URL + "manual/", build.SITE_URL + "develop/"])
+
+
+class Head(unittest.TestCase):
+    def test_template_page_has_its_canonical(self):
+        page = build.fill_template("manual", "T", "D", "", "", "docs/manual.md", "manual", "")
+        self.assertIn(f'<link rel="canonical" href="{build.SITE_URL}manual/">', page)
+        self.assertIn(f'<meta property="og:url" content="{build.SITE_URL}manual/">', page)
+        self.assertNotIn("{{", page)
+
+    def test_home_json_ld_parses(self):
+        import json, re
+        index = (build.SITE / "index.html").read_text()
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', index, re.S)
+        self.assertEqual(len(blocks), 1)
+        data = json.loads(blocks[0])
+        self.assertEqual(data["codeRepository"], build.REPO_URL)
+
+
 if __name__ == "__main__":
     unittest.main()
