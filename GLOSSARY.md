@@ -120,9 +120,10 @@ _Avoid_: surface shim, bridge.
 The module that plays the Deluge's front panel in the Deluge's own terms (`front_panel::FrontPanel`,
 `unit/firmware/front_panel.h`): press and release a button or a pad, turn an encoder, and read the mirror. The seam
 between the surface core (Push 2 terms) and the firmware. Two adapters: `PicFrontPanel`, the one place the PIC's
-encoding lives, which queues presses and turns in one ordered queue and plays them through a `PicPort` (the real one,
-`PlugPort` in `front_panel_plug.h`, is the PIC's Plug and the encoders' pins); and the panel peer
-(`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
+encoding lives, which queues presses, turns and scrolls (the scroll command) in one ordered queue and plays them
+through a `PicPort` (the real one, `PlugPort` in `front_panel_plug.h`, is the PIC's Plug, the encoders' pins and the
+scroll command); and the panel peer (`unit/surface/panel_peer.h`), which records the verbs for the surface core's
+tests.
 _Avoid_: PIC emulator, front panel shim.
 
 **Push screen**
@@ -290,6 +291,15 @@ select track, which the front panel module queues in order with PIC bytes and en
 overtakes a press sent before it, and which the surface API's task executes. Commands wait while the card routine
 runs.
 _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
+
+**Scroll command**
+The first command of the command path (Dex 00a6diln, `unit/firmware/scroll_command.h`): the view that is up scrolled
+a bar at any zoom (Page Left/Right) or a screen (Left/Right past the edge of the Push's window), which no Deluge
+control does. The surface asks for it through the front panel, in order with the presses before it, and sends nothing
+after it until it is taken (or given up, after 0.5 s); a task on the firmware's scheduler takes it
+(`scroll_command_engine.h`), and publishes which ways the view can scroll, for the buttons' LEDs, and the screens it
+didn't scroll, for the window to move back. The firmware's own Shift, held or sticky, drops it.
+_Avoid_: page turn, X turn (stage 1's way: an X encoder detent, a screen).
 
 **Mirror**
 The front panel module's record of what the firmware sent back through the PIC link: pad colors (18x8, the sidebar

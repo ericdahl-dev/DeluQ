@@ -103,13 +103,15 @@ TEST(NoteRepeatOnThePush2, ShiftIsStillTheDelugesWithRepeatOn) {
 	       == std::vector<Verb>{Verb::press(front_panel::Button{8, 0}), Verb::release(front_panel::Button{8, 0})}));
 }
 
-// Page Right (CC 63) turns nothing while Shift is held, with Repeat on too.
-TEST(NoteRepeatOnThePush2, PageRightStillTurnsNothingWhileShiftIsHeldWithRepeatOn) {
+// Page Right (CC 63) with Shift held goes to the firmware as it is, Shift first, with Repeat on too: the firmware's
+// shift makes it nothing (scroll_command_engine.h).
+TEST(NoteRepeatOnThePush2, PageRightWithShiftHeldStillGoesToTheFirmwareWithRepeatOn) {
 	tap(56);
 	push({0xB0, 49, 127});
 	push({0xB0, 63, 127});
 	push({0xB0, 63, 0});
-	CHECK((panel.verbs == std::vector<Verb>{Verb::press(front_panel::Button{8, 0})}));
+	CHECK((panel.verbs == std::vector<Verb>{Verb::press(front_panel::Button{8, 0}),
+	                                        Verb::scroll(front_panel::Scroll::bar, 1)}));
 }
 
 // Without a repeater (as every test of the core by itself has it) nothing changes.

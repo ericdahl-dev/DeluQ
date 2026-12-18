@@ -1,10 +1,12 @@
 // The Push 2 surface adapter's core: the Push 2 played as the Deluge's front panel. Pure, no I/O: Push 2 MIDI in
-// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn); what the front panel's mirror
-// says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
+// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's
+// mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
 // messages to and from the Push 2 is not here.
 #pragma once
 
 #include "front_panel.h"
+#include "scroll_command.h"
+#include "surface_mapping.h"
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -83,6 +85,24 @@ public:
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
+	/// Which ways the firmware says the view can scroll (scroll_command.h): the Page buttons' LEDs, dim where a bar
+	/// that way is there, and the arrows', dim where there is more grid that way, the next screen included. Sends what
+	/// changed. Where the arrows move the window past the Deluge's screen comes from this too. Call it only with what the
+	/// firmware said after the scrolls asked for (no scroll waiting: PicFrontPanel::scrollWaiting()): after asking for a
+	/// screen, the core takes none to be there past it until told.
+	Output scrollable(scroll_command::Possible possible);
+
+	/// Screens asked for that the firmware didn't scroll (scroll_command::screensRefused), earlier and later, since the
+	/// last call: the window had moved on to the next screen's half at once, and moves back, as if the arrow had
+	/// stopped at the edge.
+	Output screensRefused(uint32_t earlier, uint32_t later, front_panel::FrontPanel& panel);
+
+	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by
+	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released.
+	Output tick(double now, front_panel::FrontPanel& panel);
+	static constexpr double kArrowRepeatDelay = 0.4;
+	static constexpr double kArrowRepeatEvery = 0.15;
+
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
@@ -97,13 +117,23 @@ private:
 	void setDelugePalette(Output& out);
 	/// Every pad and every button with an LED black.
 	static void blank(Output& out);
-	/// The window's arrows lit as the window stands: the lit arrow shows which way there is more grid.
-	void windowArrows(Output& out) const;
+	/// The arrows' and Page buttons' LEDs as the window and possible_ stand: all of them, or (changed) those that
+	/// changed since last sent.
+	void scrollLeds(Output& out, bool changed);
+	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
+	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
+	/// The pads in the window, as the mirror has them.
+	void paintWindow(Output& out, front_panel::FrontPanel& panel) const;
 
 	static constexpr int kPushPads = 64;
-	bool shiftHeld_ = false; ///< Whether the Push 2's Shift button is down
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
+	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
+	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held
+	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
+	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
+	/// firmware has said anything: the window at the left, only Right dim.
+	uint8_t scrollLedsSent_[4]{mapping::kLedOff, mapping::kLedDim, mapping::kLedOff, mapping::kLedOff};
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released

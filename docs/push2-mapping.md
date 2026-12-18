@@ -84,36 +84,49 @@ The Deluge's pads have no velocity: the PIC sends a press and a release only. (N
 |---|---|---|
 | Main pad (x, y), x 0-7, while the left half shows | Pad note 36 + 8y + x | Push row 0 (bottom) is Deluge y 0 (*Push doc*, "2.8 Pads"). |
 | Main pad (x, y), x 8-15, while the right half shows | Pad note 36 + 8y + (x - 8) | |
-| Page to the left half | Left arrow, CC 44 | `kWindowLeftCC` in `surface_mapping.h`. |
-| Page to the right half | Right arrow, CC 45 | `kWindowRightCC`. |
-| Which half shows | Left/right arrow LEDs: the lit arrow points to the hidden half | `surface_core.cpp` repaints all 64 pads from the front panel's mirror on each page. |
+| 8 columns earlier | Left arrow, CC 44 | `kWindowLeftCC` in `surface_mapping.h`. From the left half: the scroll command's screen earlier, its right half shown. |
+| 8 columns later | Right arrow, CC 45 | `kWindowRightCC`. From the right half: the scroll command's screen later, its left half shown. |
+| Where there is more grid | Left/right arrow LEDs: dim (white palette 16) where there is more that way, the next screen included | `surface_core.cpp` repaints all 64 pads from the front panel's mirror on each move. |
 | Pad color (x, y) | Pad LED, Note On with a palette index (*Push doc*, "2.6.1 Setting LED Colors") | Only the visible half is sent. Colors go through a reprogrammed palette (entries 1-63, `delugeEntryColor()`, `paletteIndex()`). |
 
 A press held across a page change is released on the pad it was pressed on, not the pad now under the finger
-(fixed in 7t1js4ih). Paging is not the Deluge's own horizontal scroll: the x encoder still moves through time,
-exactly as on a Deluge, and the page only chooses which 8 of the 16 visible columns are on the Push.
+(fixed in 7t1js4ih). Within the Deluge's screen the arrows only choose which 8 of its 16 columns are on the Push;
+past its edge they scroll it a screen through the scroll command (`scroll_command.h`, 00a6diln), one continuous
+motion: 1-8, 9-16, 17-24 (docs/push2-ux-spec.md 7.1). That is the view's own X encoder detent, in the clip views, the
+automation editor on a clip, Session's rows layout and the Arranger; elsewhere (the Arranger's automation, Session's
+grid, menus) the window stops at the screen's edge. Held, an
+arrow moves on by itself, 0.4 s after the press and then every 0.15 s. The x encoder still moves through time, exactly
+as on a Deluge.
 
 ### Page Left and Page Right (moving through time)
 
 | Deluge | Push 2 | Notes |
 |---|---|---|
-| `scrollX`, one detent left (earlier) | Page Left, CC 62 | `kPageLeftCC` in `surface_mapping.h`. |
-| `scrollX`, one detent right (later) | Page Right, CC 63 | `kPageRightCC`. |
+| One bar earlier | Page Left, CC 62 | `kPageLeftCC` in `surface_mapping.h`. |
+| One bar later | Page Right, CC 63 | `kPageRightCC`. |
 
-A press is one detent of the X encoder, so it does what that does in the view that is up. The release does nothing, and
-the half that shows stays the same.
+A press is the scroll command's bar (`scroll_command.h`, `scroll_command_engine.cpp`, 00a6diln): one bar at any zoom,
+or one column where a column is longer than a bar, in the clip views, a clip's automation editor, Session's rows layout
+and the Arranger. A bar is the clip's time signature's (3/4: 288 ticks); where the grid lays a time signature out a bar
+a page (`BarPageLayout`), a press goes to the next bar's page, or the next page where a page holds several bars, as the
+X encoder does. From a position between bar lines (after an arrow's screen, zoomed in) a press goes to the next bar
+line. It stops where the X encoder's scrolling does. The release does nothing, and the window stays where it is.
 
-- Clip views, and Session in rows layout: one Deluge screen (16 columns at the current zoom,
-  `TimelineView::horizontalEncoderAction()`).
-- Arranger: one column (`ArrangerView::horizontalScrollOneSquare()`). Session in grid layout: one track
-  (`SessionView::gridHandleScroll()`).
-- Keyboard view and menus: whatever the layout or the menu item does with the X encoder.
-- With something held, it edits, as the X encoder does: a step held changes its velocity, an audition pad held its row's
-  length, a clip held in Session's grid moves its track.
+What is pressed after a Page or an arrow's screen waits on the Push side until the firmware has taken the scroll
+(within one of its polls, or after the last scroll's animation), so a pad pressed just after Page is the pad's own
+press, not a held pad turning Page into a velocity edit. A scroll the firmware doesn't take within 0.5 s (a song
+loading) is given up, and what waits behind it goes on. A screen the firmware doesn't scroll (the clip's end, Shift on)
+puts the window back where the arrow found it.
 
-This is stage 1 of docs/push2-ux-spec.md: one bar at any zoom needs an engine scroll command. Both are blocked while the
-Push's Shift button is down or the Deluge's SHIFT LED is lit, because Shift + X turn changes the clip's length; the X
-encoder itself is not. Their LEDs stay dark.
+- With something held, it is one X encoder detent, as a turn of it is (Eric, 2026-12-17): a step held changes its
+  velocity (the first press shows it, the next changes it), an audition pad held its row's length, the X encoder's
+  push held zooms.
+- Session in grid layout, keyboard view and menus: one X encoder detent, whatever the view does with it, as in stage 1.
+- With the firmware's Shift on, held or sticky: nothing, because Shift + X turn changes the clip's length. The
+  firmware's own shift state decides (`Buttons::isShiftButtonPressed()`), not the SHIFT LED.
+
+Their LEDs are dim (white palette 16) where a bar that way is there, as the firmware publishes it, and dark otherwise:
+also where a press is an X encoder detent.
 
 ### Sidebar
 

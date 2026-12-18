@@ -274,9 +274,10 @@ pins (read every 1 ms, four pin changes a detent, `host_encoder_pins`). The two 
 2. Wait for a turn's walk to finish before the release that ends a press and turn.
 3. Never leave a Deluge button held. Virtual presses are reference-counted with the real ones.
 4. The Push Shift is the real Shift. No macro presses the X encoder or SAVE while the user holds Shift unless the
-   Shift gesture is wanted (with Shift held, an X push doubles the clip, `InstrumentClipView::buttonAction()`). In
-   stage 1, X turns from Page Left/Right are blocked while Shift is held, because Shift + X turn changes the clip's
-   length (`ClipView::horizontalEncoderAction()`).
+   Shift gesture is wanted (with Shift held, an X push doubles the clip, `InstrumentClipView::buttonAction()`). Page
+   Left/Right do nothing while the firmware's Shift is on, held or sticky, because Shift + X turn changes the clip's
+   length (`ClipView::horizontalEncoderAction()`): the scroll command reads the firmware's own shift state
+   (`Buttons::isShiftButtonPressed()`), not the SHIFT LED.
 5. Space horizontal-menu presses by 140 ms (`HorizontalMenu::buttonAction()`, `gui/menu_item/horizontal_menu.cpp`).
 
 Macros that remain after stage 2: Delete (clip, kit row), Duplicate (copy and paste notes, clone a clip), Fixed
@@ -880,13 +881,22 @@ The engine keeps its 16-column views. The Push shows 8 columns of them. Left and
 
 - **Left / Right** (CC 44, 45) move the Push's window by 8 columns. Moving right from the right half scrolls the
   engine one screen forward (16 columns) and shows its left half; moving left from the left half does the reverse.
-  The player sees steps 1-8, 9-16, 17-24, and so on, with no halves to think about. host, S (stage 1 uses an X
-  encoder detent for the engine scroll; stage 2 a scroll command).
+  The player sees steps 1-8, 9-16, 17-24, and so on, with no halves to think about. Held, an arrow moves on by
+  itself (after 0.4 s, then every 0.15 s). The engine scroll is the scroll command's screen (the view's own X
+  encoder detent), in the clip views, a clip's automation editor, Session's rows layout and the Arranger; elsewhere
+  (the Arranger's automation, Session's grid, menus) the window stops at the Deluge screen's edge. A screen the
+  firmware doesn't scroll puts the window back. host, S.
 - **Shift + Left / Right** move by one column in Session (the track window) and by one step in the step views. host,
   M (needs the scroll command, stage 2).
-- **Page Left / Right** (CC 62, 63) move by one bar at any zoom, through the scroll command (stage 2, host, M). In
-  stage 1 they send one X encoder detent, which moves one Deluge screen (16 columns at the current zoom,
-  `TimelineView::horizontalEncoderAction()`).
+- **Page Left / Right** (CC 62, 63) move by one bar at any zoom (a column, where a column is longer than a bar),
+  through the scroll command (`scroll_command.h`), in the clip views, a clip's automation editor, Session's rows
+  layout and the Arranger. A bar is the clip's time signature's; where the grid lays bars out a page each
+  (`BarPageLayout`), a press goes to the next bar's page, as the X encoder does. It stops where the X encoder's
+  scrolling does. What is pressed after it waits until the firmware has taken it (given up after 0.5 s). With a pad, an audition pad or an encoder's push
+  held, a press is one X encoder detent, as a turn of it is (in a clip view with a step held: that note's velocity).
+  Where time doesn't scroll (Session's grid, menus) a press is also one X encoder detent, as in stage 1. With the
+  firmware's Shift on (held or sticky) a press does nothing: Shift + X turn would change the clip's length.
+  host, M.
 - **Up / Down** (CC 46, 47) move by one row. **Octave Up / Down** by an octave (12 rows chromatic, 7 in scale mode;
   in kits, 8 rows). host, S.
 - The mini-map on the display shows the Push's window inside the engine's screen.
@@ -1014,7 +1024,7 @@ Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; h
 | Octave Up / Down (55 / 54) | Up or down an octave (section 7.1) | | | host, S | ue7ubxax |
 | Up / Down (46 / 47) | One row | Shift + Y (Deluge) | | host, S | p2ds0jle |
 | Left / Right (44 / 45) | 8 columns (section 7.1) | One column | | host, S; host, M | ue7ubxax, p2ds0jle |
-| Page Left / Right (62 / 63) | One bar (stage 2); one Deluge screen (stage 1) | Clip length (Shift + X turn) | Select held: zoom | host, S; host, M | p2ds0jle |
+| Page Left / Right (62 / 63) | One bar at any zoom (section 7.1) | Nothing | A pad held: one X encoder detent (a step's velocity); Select held: zoom | host, S; host, M | p2ds0jle, 00a6diln |
 | Master button (28) | SELECT_ENC (select press) | Deluge settings menu | Touch an encoder + Master: open that setting (section 6.1). Boot guard | host, S | p2ds0jle |
 | Scene 1-8 (43-36) | Section launch (Session grid); audition (clip views, Arranger); repeat rate (Note view, Repeat on) | | Mute held: the mute column | host, S | ue7ubxax |
 | Upper row 1-8 (102-109) | Section 5 | | | host, S-M | ue7ubxax |
