@@ -3,6 +3,8 @@
 // values are the design's own numbers and its reference renderer's (docs/ux/hdmi_mix_page.py and its test).
 #include "CppUTest/TestHarness.h"
 #include "hdmi_mix_page.h"
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -129,4 +131,343 @@ TEST(HdmiMixPageLayout, ThePanelShowsForAMenuOrATextlessPopup) {
 	CHECK(page::panelFor(popup, false));
 	std::strcpy(popup.text.data(), "Loading");
 	CHECK_FALSE(page::panelFor(popup, false));
+}
+
+namespace {
+namespace es = engine_status;
+
+/// A magnitude this many dB from the meters' 0 dB.
+int32_t mixAt(double db) {
+	return int32_t(readout::kMixFullScale * std::pow(10, db / 20));
+}
+
+/// What the kiosk reads of an engine playing a song with this many tracks, all synths, grid column g being track g,
+/// named T1, T2, ...; published once (dashboards 1, heartbeat 1).
+hdmi::MirrorSnapshot song(int tracks) {
+	hdmi::MirrorSnapshot s;
+	s.heartbeat = 1;
+	s.dashboards = 1;
+	s.dashboard.statusRead = true;
+	es::Status& st = s.dashboard.status;
+	st.song = st.playing = true;
+	std::strcpy(st.songName, "Night bus");
+	st.bpm = 100;
+	st.bar = 12;
+	st.beat = 3;
+	st.trackCount = st.gridCount = tracks;
+	st.currentTrack = -1;
+	for (int g = 0; g < tracks && g < es::kMaxTracks; g++) {
+		st.grid[g] = uint8_t(g);
+		std::snprintf(st.tracks[g].name, sizeof st.tracks[g].name, "T%d", g + 1);
+		st.tracks[g].kind = es::Kind::synth;
+		st.tracks[g].hue = 64;
+	}
+	return s;
+}
+
+/// The next publish of everything: a new heartbeat and dashboard.
+void publish(hdmi::MirrorSnapshot& s) {
+	s.heartbeat += 0.25;
+	s.dashboards++;
+}
+} // namespace
+
+TEST_GROUP(HdmiMixPageModel){};
+
+// Section 10: with no engine, ENGINE STARTING for 20 s (the engine restarts, or the kiosk is up first), then ENGINE NOT
+// RUNNING; nothing in the header's left and middle, "--" for every engine value, the board's CPU still shown.
+TEST(HdmiMixPageModel, WithoutAnEngineStartingThenNotRunningAfterTwentySeconds) {
+	page::Model model;
+	hdmi::MirrorSnapshot none;
+	page::View v = model.update(none, false, 19.4, 100);
+	CHECK(page::Message::starting == v.message);
+	STRCMP_EQUAL("", v.song.c_str());
+	CHECK(mix::Play::none == v.play);
+	STRCMP_EQUAL("--", v.load.value.c_str());
+	STRCMP_EQUAL("--", v.underruns.value.c_str());
+	STRCMP_EQUAL("--", v.output.value.c_str());
+	STRCMP_EQUAL("19%", v.cpu.value.c_str());
+	CHECK(page::Message::starting == model.update(none, false, 19, 119.9).message);
+	CHECK(page::Message::notRunning == model.update(none, false, 19, 120).message);
+	CHECK_FALSE(model.view().banner.has_value());
+	CHECK_FALSE(model.view().panel);
+}
+
+// Section 10: an engine whose state hasn't been read yet (statusRead false, or no dashboard published) is starting, for
+// as long as that lasts.
+TEST(HdmiMixPageModel, AnEngineWhoseStateIsntReadYetIsStarting) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.statusRead = false;
+	CHECK(page::Message::starting == model.update(s, true, 5, 0).message);
+	CHECK(page::Message::starting == model.update(s, true, 5, 60).message);
+	STRCMP_EQUAL("--", model.view().load.value.c_str());
+	s.dashboard.statusRead = true;
+	CHECK(page::Message::none == model.update(s, true, 5, 60.1).message);
+}
+
+// Section 5, the header: the song cut keeping its number, Session or Arranger with the strips drawn and the tracks,
+// the selected track's name cut to 10, the transport as on the Push.
+TEST(HdmiMixPageModel, TheHeaderSaysTheSongModeCountAndSelection) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	es::Status& st = s.dashboard.status;
+	std::strcpy(st.songName, "The very long name of a song 1");
+	std::strcpy(st.tracks[3].name, "Rhodes MK2 Stage");
+	st.current = st.tracks[3];
+	st.currentTrack = 3;
+	page::View v = model.update(s, true, 5, 0);
+	STRCMP_EQUAL("THE VERY LONG N1", v.song.c_str());
+	STRCMP_EQUAL("SESSION - 8 TRACKS", v.mode.c_str());
+	STRCMP_EQUAL("RHODES MK2", v.selected.c_str());
+	CHECK(mix::Play::playing == v.play);
+	STRCMP_EQUAL("12.3", v.position.c_str());
+	STRCMP_EQUAL("100.0", v.bpm.c_str());
+	CHECK(v.strips[3].selected);
+	CHECK_FALSE(v.strips[2].selected);
+
+	st.songName[0] = '\0';
+	st.arranger = true;
+	st.trackCount = 1;
+	st.gridCount = 1;
+	st.current.kind = es::Kind::none;
+	st.recording = st.externalClock = true;
+	st.bpm = 174.5f;
+	publish(s);
+	v = model.update(s, true, 5, 0.1);
+	STRCMP_EQUAL("UNSAVED SONG", v.song.c_str());
+	STRCMP_EQUAL("ARRANGER - 1 TRACK", v.mode.c_str());
+	STRCMP_EQUAL("", v.selected.c_str());
+	CHECK(mix::Play::recording == v.play);
+	CHECK(v.external);
+	STRCMP_EQUAL("174.5", v.bpm.c_str());
+
+	st.playing = st.recording = false;
+	st.trackCount = 50;
+	st.gridCount = 48;
+	publish(s);
+	v = model.update(s, true, 5, 0.2);
+	STRCMP_EQUAL("ARRANGER - 48/50 TRACKS", v.mode.c_str());
+	CHECK(mix::Play::stopped == v.play);
+	STRCMP_EQUAL("STOP", v.position.c_str());
+	CHECK_EQUAL(48, v.places);
+
+	st.playing = st.countIn = true;
+	publish(s);
+	STRCMP_EQUAL("COUNT", model.update(s, true, 5, 0.3).position.c_str());
+}
+
+// Section 6: strip i is grid column i (at most 64); an output past the 64 listed has no strip, its place black; a
+// dimmed track is one the engine wouldn't play: !soloed && (muted || off || anySolo).
+TEST(HdmiMixPageModel, StripsAreTheGridsColumns) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(70);
+	es::Status& st = s.dashboard.status;
+	st.grid[0] = 5;
+	st.grid[5] = 0;
+	st.grid[2] = es::kNotListed;
+	st.tracks[1].muted = true;
+	st.tracks[3].off = true;
+	st.tracks[6].kind = es::Kind::midi;
+	page::View v = model.update(s, true, 5, 0);
+	CHECK_EQUAL(64, v.places);
+	CHECK(v.strips[0].shown);
+	CHECK_EQUAL(1, v.strips[0].number);
+	STRCMP_EQUAL("T6", v.strips[0].name.c_str());
+	CHECK_FALSE(v.strips[2].shown);
+	CHECK(v.strips[63].shown);
+	CHECK(v.strips[1].dimmed);
+	CHECK(v.strips[3].dimmed);
+	CHECK(v.strips[3].off);
+	CHECK_FALSE(v.strips[4].dimmed);
+	CHECK_FALSE(v.strips[6].metered);
+	CHECK(v.strips[4].metered);
+	CHECK_EQUAL(mix::trackColor(64), v.strips[4].color);
+
+	st.tracks[4].soloed = true;
+	st.tracks[1].soloed = true;
+	st.anySolo = true;
+	publish(s);
+	v = model.update(s, true, 5, 0.1);
+	CHECK(v.strips[4].soloed);
+	CHECK_FALSE(v.strips[4].dimmed);
+	CHECK_FALSE(v.strips[1].dimmed); // soloed wins over muted
+	CHECK(v.strips[7].dimmed);
+}
+
+// Section 5: the peak is Ballistics' held number; the level is where the meter stands, in whole dB, changing at most
+// every 0.25 s, up or down. Silence (or under -48 dB) is no number ("--").
+TEST(HdmiMixPageModel, TheLevelNumberChangesAtMostFourTimesASecond) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(1);
+	s.dashboard.peaks[0] = mixAt(-10);
+	page::View v = model.update(s, true, 5, 0);
+	STRCMP_EQUAL("-10", v.strips[0].levelText.c_str());
+	STRCMP_EQUAL("-10", v.strips[0].peakText.c_str());
+	DOUBLES_EQUAL(-10, v.strips[0].level, 0.01);
+	s.dashboard.peaks[0] = mixAt(-4);
+	publish(s);
+	v = model.update(s, true, 5, 0.1);
+	STRCMP_EQUAL("-10", v.strips[0].levelText.c_str()); // 0.1 s since it changed
+	STRCMP_EQUAL("-4", v.strips[0].peakText.c_str());    // a peak rises at once
+	DOUBLES_EQUAL(-4, v.strips[0].level, 0.01);           // the meter too
+	publish(s);
+	v = model.update(s, true, 5, 0.25);
+	STRCMP_EQUAL("-4", v.strips[0].levelText.c_str());
+	s.dashboard.peaks[0] = mixAt(2.4);
+	publish(s);
+	v = model.update(s, true, 5, 0.3);
+	STRCMP_EQUAL("-4", v.strips[0].levelText.c_str());
+	STRCMP_EQUAL("+2", v.strips[0].peakText.c_str());
+	CHECK(v.strips[0].over);
+	s.dashboard.peaks[0] = 0;
+	publish(s);
+	v = model.update(s, true, 5, 3.0);
+	STRCMP_EQUAL("", v.strips[0].levelText.c_str()); // fallen to silence
+	model.update(s, true, 5, 3.1);                   // no new publish: the meters wait for one
+	CHECK(model.view().strips[0].level < -48);
+}
+
+// Section 7: LOAD warns from 70% (quiet again under 65) and alarms from 90% (a warning again under 85), the readout's
+// rules; the value as on the Push, at most 999%.
+TEST(HdmiMixPageModel, LoadWarnsAndAlarmsWithHysteresis) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(1);
+	struct Step {
+		double load;
+		char const* value;
+		readout::Alert alert;
+	};
+	double now = 0;
+	for (Step const step : {Step{69, "69%", page::Alert::quiet}, Step{70, "70%", page::Alert::warning},
+	                        Step{66, "66%", page::Alert::warning}, Step{64, "64%", page::Alert::quiet},
+	                        Step{90, "90%", page::Alert::alarm}, Step{86, "86%", page::Alert::alarm},
+	                        Step{84, "84%", page::Alert::warning}, Step{1500, "999%", page::Alert::alarm}}) {
+		s.audioLoad = step.load;
+		publish(s);
+		page::View const& v = model.update(s, true, 5, now += 0.25);
+		STRCMP_EQUAL(step.value, v.load.value.c_str());
+		CHECK(step.alert == v.load.alert);
+	}
+}
+
+// Section 7: an underrun is an alarm for 30 s after the count last rose, then AMBER ("past") until 60 s, then quiet;
+// the count stays. The first count seen is old.
+TEST(HdmiMixPageModel, AnUnderrunIsAnAlarmForThirtySecondsThenPastUntilSixty) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(1);
+	s.underruns = 2;
+	CHECK(page::Alert::quiet == model.update(s, true, 5, 0).underruns.alert);
+	STRCMP_EQUAL("2", model.view().underruns.value.c_str());
+	s.underruns = 3;
+	publish(s);
+	CHECK(page::Alert::alarm == model.update(s, true, 5, 10).underruns.alert);
+	CHECK(page::Alert::alarm == model.update(s, true, 5, 39.9).underruns.alert);
+	CHECK(page::Alert::past == model.update(s, true, 5, 40).underruns.alert);
+	CHECK(page::Alert::past == model.update(s, true, 5, 69.9).underruns.alert);
+	CHECK(page::Alert::quiet == model.update(s, true, 5, 70).underruns.alert);
+	STRCMP_EQUAL("3", model.view().underruns.value.c_str());
+	s.underruns = 1000;
+	publish(s);
+	STRCMP_EQUAL("1K+", model.update(s, true, 5, 71).underruns.value.c_str());
+}
+
+// Section 7: OUTPUT is the output's peak in whole dBFS, falling as a meter's does, -INF under -60; CLIP, an alarm, for
+// 10 s after the last sample at 0.999 of full scale.
+TEST(HdmiMixPageModel, TheOutputSaysClipForTenSeconds) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(1);
+	s.outputPeak = int32_t(readout::kOutputFullScale * std::pow(10, -12 / 20.0));
+	STRCMP_EQUAL("-12", model.update(s, true, 5, 0).output.value.c_str());
+	CHECK(page::Alert::quiet == model.view().output.alert);
+	s.outputPeak = readout::kClippedPeak;
+	publish(s);
+	model.update(s, true, 5, 1);
+	STRCMP_EQUAL("CLIP", model.view().output.value.c_str());
+	CHECK(page::Alert::alarm == model.view().output.alert);
+	s.outputPeak = 0;
+	publish(s);
+	STRCMP_EQUAL("CLIP", model.update(s, true, 5, 10.9).output.value.c_str());
+	publish(s);
+	STRCMP_EQUAL("-INF", model.update(s, true, 5, 11).output.value.c_str());
+}
+
+// Section 10: a song gone shows NO SONG only after 0.5 s (a load doesn't flash), the last song staying until then; at
+// the engine's start, with no song yet, it is starting meanwhile.
+TEST(HdmiMixPageModel, NoSongOnlyAfterHalfASecond) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	model.update(s, true, 5, 0);
+	s.dashboard.status = {};
+	publish(s);
+	page::View v = model.update(s, true, 5, 1);
+	CHECK(page::Message::none == v.message);
+	STRCMP_EQUAL("NIGHT BUS", v.song.c_str());
+	v = model.update(s, true, 5, 1.5);
+	CHECK(page::Message::noSong == v.message);
+	STRCMP_EQUAL("NO SONG", v.song.c_str());
+	CHECK(v.songDim);
+	STRCMP_EQUAL("", v.mode.c_str());
+	CHECK(mix::Play::none == v.play);
+	CHECK_FALSE(v.strips[0].shown);
+
+	page::Model fresh;
+	CHECK(page::Message::starting == fresh.update(s, true, 5, 0).message);
+	CHECK(page::Message::starting == fresh.update(s, true, 5, 0.4).message);
+	CHECK(page::Message::noSong == fresh.update(s, true, 5, 0.5).message);
+}
+
+// Section 8: the popup's text in the shared memory is the banner; a menu, or a popup with no text, is the panel, which
+// wins over a banner; neither shows while the engine is starting or not running (the popup is then stale). With no
+// song they still show.
+TEST(HdmiMixPageModel, OverlaysComeFromThePopupAndTheMenu) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.popup.kind = popup_text::Kind::notification;
+	std::strcpy(s.dashboard.popup.text.data(), "Filter freq: 32");
+	page::View v = model.update(s, true, 5, 0);
+	CHECK(v.banner.has_value());
+	STRCMP_EQUAL("FILTER FREQ: 32", v.banner->text.c_str());
+	CHECK_FALSE(v.panel);
+	s.dashboard.status.menu = true;
+	s.frames = 9;
+	publish(s);
+	v = model.update(s, true, 5, 0.1);
+	CHECK(v.panel);
+	CHECK_EQUAL(9, v.frames);
+	CHECK_FALSE(v.banner.has_value());
+	s.dashboard.status = {};
+	s.dashboard.status.menu = true; // a menu with no song: the browser, loading one
+	publish(s);
+	model.update(s, true, 5, 1);
+	v = model.update(s, true, 5, 1.6);
+	CHECK(page::Message::noSong == v.message);
+	CHECK(v.panel);
+	v = model.update(s, false, 5, 1.1);
+	CHECK(page::Message::starting == v.message);
+	CHECK_FALSE(v.panel);
+	CHECK_FALSE(v.banner.has_value());
+}
+
+// Sections 5 and 8: while the banner or the panel shows, overs wait: no box, the peak number plain, and the over's
+// 3 s don't run; seen afterward.
+TEST(HdmiMixPageModel, OversWaitWhileCovered) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.popup.kind = popup_text::Kind::popup;
+	std::strcpy(s.dashboard.popup.text.data(), "Saving");
+	s.dashboard.peaks[0] = mixAt(3);
+	page::View v = model.update(s, true, 5, 0);
+	CHECK_FALSE(v.strips[0].over);
+	STRCMP_EQUAL("+3", v.strips[0].peakText.c_str());
+	s.dashboard.peaks[0] = 0;
+	for (double t = 0.1; t < 5; t += 0.1) {
+		publish(s);
+		model.update(s, true, 5, t);
+	}
+	s.dashboard.popup = {};
+	publish(s);
+	v = model.update(s, true, 5, 5);
+	CHECK(v.strips[0].over);
+	STRCMP_EQUAL("+3", v.strips[0].peakText.c_str());
 }
