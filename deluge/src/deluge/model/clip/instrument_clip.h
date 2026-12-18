@@ -235,6 +235,9 @@ public:
 	Error beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int32_t buttonPressLatency) override;
 	void recordEarlyNotes(ModelStackWithTimelineCounter* modelStack);
 	static int32_t getRecordQuantizeInterval(Song* song);
+	/// While not 0, the ticks recording quantizes a note on to, whatever the record quantizing setting: a repeat's own
+	/// step, as note repeat presses its pad. DeluQ patch 0008
+	static int32_t recordQuantizeIntervalOverride;
 	Clip* cloneAsNewOverdub(ModelStackWithTimelineCounter* modelStack, OverDubType newOverdubNature) override;
 	bool isAbandonedOverdub() override;
 	void quantizeLengthForArrangementRecording(ModelStackWithTimelineCounter* modelStack, int32_t lengthSoFar,

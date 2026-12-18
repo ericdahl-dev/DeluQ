@@ -8,6 +8,7 @@
 #include "hid/display/screensaver.h"
 #include "hid/matrix/matrix_driver.h"
 #include "model/clip/clip.h"
+#include "model/clip/instrument_clip.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "note_repeat.h"
@@ -54,11 +55,20 @@ public:
 	}
 
 	bool playRepeat(Pad pad, int velocity, int stepsPerHalfNote) override {
-		// Record quantizing whose interval the steps are no multiple of (1/16t's 16 ticks by the default 12) would move
-		// repeats off their steps, some onto one another: those repeats, on the grid already, go without it.
+		int64_t const halfNote = 2 * int64_t(currentSong->getQuarterNoteLength());
+		if (halfNote % stepsPerHalfNote == 0) {
+			// Recorded on its own step, whatever the record quantizing (engine patch 0008). The runs fall a tick or two
+			// after it at a fine resolution (384 a quarter note): there, a second pass would miss the note the first one
+			// recorded, and add one beside it.
+			InstrumentClip::recordQuantizeIntervalOverride = int32_t(halfNote / stepsPerHalfNote);
+			bool const taken = play(pad, velocity);
+			InstrumentClip::recordQuantizeIntervalOverride = 0;
+			return taken;
+		}
+		// A step a fraction of a tick long (1/32t at the coarsest resolution). Record quantizing whose interval the steps
+		// are no multiple of would move repeats off their steps, some onto one another: those repeats go without it.
 		uint8_t const level = FlashStorage::recordQuantizeLevel;
-		if (level != 0
-		    && 2 * int64_t(currentSong->getQuarterNoteLength()) % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
+		if (level != 0 && halfNote % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
 			FlashStorage::recordQuantizeLevel = 0;
 		}
 		bool const taken = play(pad, velocity);

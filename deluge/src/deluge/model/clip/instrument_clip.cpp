@@ -4442,8 +4442,13 @@ ModelStackWithNoteRow* InstrumentClip::duplicateModelStackForClipBeingRecordedFr
 
 extern int16_t zeroMPEValues[kNumExpressionDimensions];
 
+int32_t InstrumentClip::recordQuantizeIntervalOverride = 0; // DeluQ patch 0008
+
 // The number of sequencer ticks recording quantizes notes to, or 0 if it doesn't
 int32_t InstrumentClip::getRecordQuantizeInterval(Song* song) {
+	if (recordQuantizeIntervalOverride != 0) { // DeluQ patch 0008
+		return recordQuantizeIntervalOverride;
+	}
 	if (!FlashStorage::recordQuantizeLevel) {
 		return 0;
 	}
@@ -4480,7 +4485,7 @@ void InstrumentClip::recordNoteOn(ModelStackWithNoteRow* modelStack, int32_t vel
 
 		bool quantizedLater = false;
 
-		if (FlashStorage::recordQuantizeLevel) {
+		if (getRecordQuantizeInterval(modelStack->song) != 0) { // DeluQ patch 0008: or the override's
 			// Number of sequencer ticks we're quantizing to.
 			const int32_t quantizeInterval = getRecordQuantizeInterval(modelStack->song);
 			auto offset = static_cast<int32_t>(unquantizedPos % quantizeInterval);
