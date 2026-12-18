@@ -1,0 +1,401 @@
+// A DeluQ instance (deluq_instance.h, Dex drxaap06): what deluq, the engine service's program, does from the song's
+// load to the clean stop, and its two parts that need no firmware: the sound card keeper (sound_card_keeper.h), which
+// waits for a card that isn't there, and the status line the instance logs every period.
+// The sound card here is a fake (ALSA's is host_audio's, checked on the board): it opens or it doesn't, as the test
+// says, and plays nothing, so the engine renders nothing (as on a PC with no card).
+#include "CppUTest/TestHarness.h"
+#include "deluq_instance.h"
+#include "host_stop.h"
+#include "playback/playback_handler.h"
+#include "scheduler_api.h"
+#include "sound_card_keeper.h"
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <limits>
+#include <string>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+/// A sound card that is plugged in or not, as the test says, and what the keeper did with it.
+struct FakeCard {
+	std::atomic<bool> there = true; ///< The test's thread plugs it in while the firmware's thread looks for it
+	bool lost = false;
+	int opens = 0;  ///< Tries to open it
+	int closes = 0;
+	SoundCardKeeper::Card card() {
+		return {.open =
+		            [this](std::string& whyNot) {
+			            opens++;
+			            if (!there) {
+				            whyNot = "No such device"; // ALSA's words for ENODEV, as snd_strerror() gives them
+			            }
+			            return there.load();
+		            },
+		        .lost = [this] { return lost; },
+		        .close = [this] { closes++; }};
+	}
+};
+
+struct Lines {
+	std::vector<std::string> lines;
+	std::function<void(std::string const&)> log() {
+		return [this](std::string const& line) { lines.push_back(line); };
+	}
+	int with(char const* part) const {
+		int n = 0;
+		for (auto const& line : lines) {
+			n += line.find(part) != std::string::npos ? 1 : 0;
+		}
+		return n;
+	}
+};
+} // namespace
+
+TEST_GROUP(SoundCardKeeper){};
+
+// A card that is there is opened at the first tick, and nothing is said: the card's own line (host_audio's) says it.
+TEST(SoundCardKeeper, ACardThatIsThereIsOpenedAtOnce) {
+	FakeCard card;
+	Lines said;
+	SoundCardKeeper keeper("hw:EVO4", card.card(), 5, said.log());
+	CHECK_FALSE(keeper.playing());
+	CHECK(keeper.tick(100.0));
+	CHECK(keeper.playing());
+	CHECK_EQUAL(1, card.opens);
+	CHECK(keeper.tick(100.1)); // and left alone from then on
+	CHECK_EQUAL(1, card.opens);
+	CHECK_EQUAL(0, (int)said.lines.size());
+}
+
+// No EVO 4: the keeper tries again every 5 s, no sooner, and says so once, with ALSA's reason, not at every try.
+TEST(SoundCardKeeper, AMissingCardIsTriedAgainEveryPeriodAndSaidOnce) {
+	FakeCard card;
+	card.there = false;
+	Lines said;
+	SoundCardKeeper keeper("hw:EVO4", card.card(), 5, said.log());
+	CHECK_FALSE(keeper.tick(0.0));
+	CHECK_EQUAL(1, card.opens);
+	CHECK_FALSE(keeper.tick(0.1));
+	CHECK_FALSE(keeper.tick(4.9));
+	CHECK_EQUAL(1, card.opens);
+	CHECK_FALSE(keeper.tick(5.0));
+	CHECK_EQUAL(2, card.opens);
+	CHECK_FALSE(keeper.tick(10.0));
+	CHECK_EQUAL(3, card.opens);
+	CHECK_EQUAL(1, (int)said.lines.size());
+	STRCMP_EQUAL("sound card hw:EVO4 not there (No such device): trying again every 5 s; the engine runs on without "
+	             "sound",
+	             said.lines[0].c_str());
+}
+
+// Still no card a long time later: one more line every 60 tries (5 minutes at 5 s), so the log shows it is still
+// waiting without filling up.
+TEST(SoundCardKeeper, AStillMissingCardIsSaidAgainEverySixtyTries) {
+	FakeCard card;
+	card.there = false;
+	Lines said;
+	SoundCardKeeper keeper("hw:EVO4", card.card(), 5, said.log());
+	for (int i = 0; i <= 60; i++) {
+		keeper.tick(i * 5.0);
+	}
+	CHECK_EQUAL(61, card.opens);
+	CHECK_EQUAL(2, (int)said.lines.size());
+	STRCMP_EQUAL("sound card hw:EVO4 still not there after 300 s (No such device)", said.lines[1].c_str());
+}
+
+// The card plugged in while the keeper waits: found at the next try, and said.
+TEST(SoundCardKeeper, ACardPluggedInLaterIsFoundAtTheNextTry) {
+	FakeCard card;
+	card.there = false;
+	Lines said;
+	SoundCardKeeper keeper("hw:EVO4", card.card(), 5, said.log());
+	keeper.tick(0.0);
+	keeper.tick(5.0);
+	card.there = true;
+	CHECK_FALSE(keeper.tick(7.0)); // not before the next try is due
+	CHECK(keeper.tick(10.0));
+	CHECK(keeper.playing());
+	CHECK_EQUAL(2, (int)said.lines.size());
+	STRCMP_EQUAL("sound card hw:EVO4 found after 10 s", said.lines[1].c_str());
+}
+
+// The card unplugged while it plays: closed, said, and waited for like one that was never there.
+TEST(SoundCardKeeper, ACardThatGoesAwayIsClosedAndWaitedFor) {
+	FakeCard card;
+	Lines said;
+	SoundCardKeeper keeper("hw:EVO4", card.card(), 5, said.log());
+	CHECK(keeper.tick(0.0));
+	card.lost = true;
+	card.there = false;
+	CHECK_FALSE(keeper.tick(20.0));
+	CHECK_EQUAL(1, card.closes);
+	CHECK_FALSE(keeper.playing());
+	CHECK_EQUAL(1, (int)said.lines.size());
+	STRCMP_EQUAL("sound card hw:EVO4 gone: trying again every 5 s; the engine runs on without sound",
+	             said.lines[0].c_str());
+	CHECK_FALSE(keeper.tick(21.0)); // not tried at once
+	CHECK_EQUAL(1, card.opens);
+	CHECK_FALSE(keeper.tick(25.0));
+	CHECK_EQUAL(2, card.opens);
+	card.there = true;
+	card.lost = false;
+	CHECK(keeper.tick(30.0));
+	STRCMP_EQUAL("sound card hw:EVO4 found after 10 s", said.lines.back().c_str());
+	CHECK_EQUAL(2, (int)keeper.opens());
+}
+
+// The stop closes a card that is open, once, and none that isn't.
+TEST(SoundCardKeeper, TheStopClosesAnOpenCardOnly) {
+	FakeCard there;
+	SoundCardKeeper open("hw:EVO4", there.card(), 5, [](std::string const&) {});
+	open.tick(0.0);
+	open.stop();
+	open.stop();
+	CHECK_EQUAL(1, there.closes);
+	CHECK_FALSE(open.playing());
+
+	FakeCard missing;
+	missing.there = false;
+	SoundCardKeeper waiting("hw:EVO4", missing.card(), 5, [](std::string const&) {});
+	waiting.tick(0.0);
+	waiting.stop();
+	CHECK_EQUAL(0, missing.closes);
+}
+
+TEST_GROUP(EngineStatusLine){};
+
+// The figures HeadlessPlayback printed at the end of a run, as one line: the worst audio routine call and the
+// routine's share of real time are the period's (300 s on the board), the underruns the run's, with the period's new
+// ones beside them. Worked by hand: 15 s of audio routine in 300 s is 5.0 %; 0.000312 s is 312 us.
+TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
+	STRCMP_EQUAL("engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %",
+	             deluq::statusLine({.upSeconds = 300.2,
+	                                         .periodSeconds = 300,
+	                                         .songPlaying = true,
+	                                         .soundCardPlaying = true,
+	                                         .underruns = 0,
+	                                         .newUnderruns = 0,
+	                                         .worstCallSeconds = 0.000312,
+	                                         .audioSeconds = 15})
+	                 .c_str());
+	STRCMP_EQUAL("engine up 86400 s: song stopped, 7 underruns (2 new), worst audio call 4361 us, audio load 12.5 %",
+	             deluq::statusLine({.upSeconds = 86400,
+	                                         .periodSeconds = 300,
+	                                         .songPlaying = false,
+	                                         .soundCardPlaying = true,
+	                                         .underruns = 7,
+	                                         .newUnderruns = 2,
+	                                         .worstCallSeconds = 0.004361,
+	                                         .audioSeconds = 37.5})
+	                 .c_str());
+}
+
+// With no sound card the line says so: its figures are of an engine that renders nothing.
+TEST(EngineStatusLine, SaysWhenThereIsNoSoundCard) {
+	STRCMP_EQUAL("engine up 600 s: song stopped, no sound card, 0 underruns (0 new), worst audio call 20 us, audio "
+	             "load 0.1 %",
+	             deluq::statusLine({.upSeconds = 600,
+	                                         .periodSeconds = 300,
+	                                         .songPlaying = false,
+	                                         .soundCardPlaying = false,
+	                                         .underruns = 0,
+	                                         .newUnderruns = 0,
+	                                         .worstCallSeconds = 0.00002,
+	                                         .audioSeconds = 0.3})
+	                 .c_str());
+}
+
+// The instance itself, on the firmware: the card's song, a fake sound card, no Push 2 and no HDMI mirror.
+TEST_GROUP(DeluqInstance) {
+	FakeCard card;
+	Lines said;
+	deluq::Config options() {
+		return {.soundCard = card.card(), .log = said.log()};
+	}
+	/// An instance made, run for its config's time or until a stop, and stopped: its report.
+	static deluq::Report play(deluq::Config const& config) {
+		deluq::Instance instance(config);
+		instance.run();
+		return instance.stop();
+	}
+	// As HeadlessCleanStop's: a signal a test sent is taken before the stop is forgotten.
+	void teardown() override {
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		host_stop::reset();
+	}
+};
+
+namespace {
+/// Asks for a stop, as systemctl stop does, after this long.
+std::thread sigtermAfter(std::chrono::milliseconds wait) {
+	return std::thread([wait] {
+		std::this_thread::sleep_for(wait);
+		kill(getpid(), SIGTERM);
+	});
+}
+void stopTheSong() {
+	playbackHandler.endPlayback();
+}
+} // namespace
+
+// With no time limit (the engine service's way), the instance plays until a stop is asked for, then stops cleanly: the
+// song ended, the sound card closed, and an exit status of 0.
+TEST(DeluqInstance, ItPlaysUntilAStopIsAskedFor) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.seconds = std::numeric_limits<double>::infinity();
+	deluq::Instance instance(o);
+	auto asker = sigtermAfter(std::chrono::milliseconds(600)); // once the song is loaded
+	instance.run();
+	asker.join();
+	auto const result = instance.stop();
+	CHECK(result.songLoaded);
+	CHECK(result.soundCardStarted);
+	CHECK(result.playing); // the song played until the stop
+	CHECK(result.ran >= 0.5);
+	CHECK(result.ran < 1.5);
+	CHECK_FALSE(playbackHandler.isEitherClockActive()); // and the stop ended it
+	CHECK_EQUAL(1, card.closes);
+	CHECK_EQUAL(0, result.exitStatus());
+}
+
+// Given a time (HEADLESS_PLAY_SECONDS, as HeadlessPlayback runs it), it plays that long.
+TEST(DeluqInstance, GivenATimeItPlaysThatLong) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.seconds = 0.4;
+	auto const result = play(o);
+	DOUBLES_EQUAL(0.4, result.ran, 0.1);
+	CHECK(result.playing);
+}
+
+// The song stopped (the Push 2's Play button) is an engine doing what it was told: the instance runs on, and ends with
+// no failure. (HeadlessPlayback's own check that the song still played failed the run.)
+TEST(DeluqInstance, ASongThatIsStoppedIsNoFailure) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.seconds = std::numeric_limits<double>::infinity();
+	deluq::Instance instance(o);
+	addOnceTask(&stopTheSong, 40, 0.2, "the test's stop", RESOURCE_NONE); // on the firmware's thread, as a press is
+	auto asker = sigtermAfter(std::chrono::milliseconds(600));
+	instance.run();
+	asker.join();
+	auto const result = instance.stop();
+	CHECK_FALSE(result.playing);
+	CHECK(result.ran >= 0.5); // it ran on after the song stopped
+	CHECK_EQUAL(0, result.exitStatus());
+}
+
+// No EVO 4 at the start: the instance doesn't end (the service used to start again every 5 s). The firmware runs, the
+// card is tried again, and the song starts playing once the card is there.
+TEST(DeluqInstance, WithNoSoundCardItWaitsAndPlaysOnceTheCardIsThere) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	card.there = false;
+	auto o = options();
+	o.seconds = 1.0;
+	o.soundCardRetrySeconds = 0.2;
+	std::thread plugger([this] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		card.there = true;
+	});
+	auto const result = play(o);
+	plugger.join();
+	DOUBLES_EQUAL(1.0, result.ran, 0.15); // it ran the whole time, card or no card
+	CHECK(card.opens >= 3);
+	CHECK(result.soundCardStarted);
+	CHECK(result.playing);
+	CHECK_EQUAL(1, said.with("not there"));
+	CHECK_EQUAL(1, said.with("found after"));
+	CHECK_EQUAL(0, result.exitStatus());
+}
+
+namespace {
+/// Play pressed while there is no sound card (the Push 2's Play button), with a setting of the song's playback that a
+/// fresh start of it puts back (playback_handler.cpp, setupPlayback(): stopOutputRecordingAtLoopEnd false).
+void playPressedWithASetting() {
+	playbackHandler.setupPlaybackUsingInternalClock();
+	playbackHandler.stopOutputRecordingAtLoopEnd = true;
+}
+} // namespace
+
+// Play pressed while the instance waits for its card: the song plays as it was started; the card's coming doesn't
+// start it again from the top (the setting the start left stays).
+TEST(DeluqInstance, ASongPlayingWhenTheCardComesIsNotStartedAgain) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	card.there = false;
+	auto o = options();
+	o.seconds = 1.0;
+	o.soundCardRetrySeconds = 0.2;
+	deluq::Instance instance(o);
+	addOnceTask(&playPressedWithASetting, 40, 0.1, "the test's play", RESOURCE_NONE); // on the firmware's thread
+	std::thread plugger([this] {
+		std::this_thread::sleep_for(std::chrono::milliseconds(500));
+		card.there = true;
+	});
+	instance.run();
+	plugger.join();
+	auto const result = instance.stop();
+	bool const kept = playbackHandler.stopOutputRecordingAtLoopEnd;
+	playbackHandler.stopOutputRecordingAtLoopEnd = false;
+	CHECK(result.soundCardStarted);
+	CHECK(result.playing);
+	CHECK(kept);
+}
+
+// A run that must have its card (HeadlessPlayback, a test of the card) ends at once without one, and says it didn't
+// start.
+TEST(DeluqInstance, ARunThatDoesNotWaitEndsAtOnceWithNoSoundCard) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	card.there = false;
+	auto o = options();
+	o.seconds = 5;
+	o.waitForSoundCard = false;
+	auto const result = play(o);
+	CHECK_FALSE(result.soundCardStarted);
+	CHECK(result.ran < 0.5);
+	CHECK_EQUAL(1, card.opens);
+}
+
+// Every period (300 s on the board; 0.2 s here) the instance logs one status line.
+TEST(DeluqInstance, ItLogsAStatusLineEveryPeriod) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.seconds = 0.9;
+	o.logEverySeconds = 0.2;
+	auto const result = play(o);
+	int const lines = said.with("engine up ");
+	CHECK(lines >= 3);
+	CHECK(lines <= 4);
+	CHECK_EQUAL(lines, said.with("song playing, 0 underruns (0 new), worst audio call "));
+	CHECK_EQUAL(lines, (int)result.statusLines);
+}
+
+// And none before the first period is over: a short run logs no status line.
+TEST(DeluqInstance, ARunShorterThanThePeriodLogsNoStatusLine) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.seconds = 0.3;
+	auto const result = play(o);
+	CHECK_EQUAL(0, said.with("engine up "));
+	CHECK_EQUAL(0, (int)result.statusLines);
+}

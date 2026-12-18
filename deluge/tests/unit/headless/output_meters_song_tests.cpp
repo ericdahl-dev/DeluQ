@@ -22,14 +22,22 @@
 namespace AudioEngine {
 void renderAudio(size_t numSamples);
 extern std::array<StereoSample, SSI_TX_BUFFER_NUM_SAMPLES> renderingMemory;
+extern StereoSample* renderingBufferOutputPos; // what of the last render the codec hasn't been given yet
+extern StereoSample* renderingBufferOutputEnd;
 } // namespace AudioEngine
 
 namespace {
-/// The booted song, set aside while a test's own instruments render, and put back after.
+/// The booted song, set aside while a test's own instruments render, and put back after. What the engine rendered
+/// meanwhile with no sound card playing (AudioEngine::renderAudio(), or a routine() while the instruments are set up)
+/// is dropped: left waiting for the codec, the next audio routine would play it first, ahead of anything it renders
+/// (doSomeOutputting() before renderAudio()), and the next test to play through a card would hear this test's note.
 struct BootedSongAside {
 	Song* booted;
 	BootedSongAside() : booted((bootOnce(), currentSong)) { AudioEngine::audioRoutineLocked = true; }
-	~BootedSongAside() { currentSong = booted; }
+	~BootedSongAside() {
+		currentSong = booted;
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
+	}
 };
 
 // The firmware's own synth, kit and audio output (instruments.h), with the synth's oscillators made sines: the blank
@@ -92,7 +100,21 @@ struct Rendering {
 
 TEST_GROUP(OutputMetersInTheSong) {
 	void setup() override { output_meters::install(); }
-	void teardown() override { output_meters::uninstall(); }
+	void teardown() override {
+		output_meters::uninstall();
+		// Each test leaves the engine as it found it: nothing it rendered still waiting for the codec, which the next
+		// audio routine would play first (doSomeOutputting() before it renders), and no tail in the engine's own
+		// effects, so a render of the booted song, stopped, is silent.
+		CHECK_EQUAL(0, AudioEngine::renderingBufferOutputEnd - AudioEngine::renderingBufferOutputPos);
+		AudioEngine::renderAudio(128);
+		int32_t loudest = 0;
+		for (int i = 0; i < 128; i++) {
+			loudest = std::max({loudest, std::abs(AudioEngine::renderingMemory[i].l),
+			                    std::abs(AudioEngine::renderingMemory[i].r)});
+		}
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // this check's own render
+		CHECK_EQUAL(0, loudest);
+	}
 };
 
 // With a note held on the synth, the synth's meter rises; the kit's and the audio output's, which play nothing, read

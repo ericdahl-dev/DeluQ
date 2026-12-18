@@ -182,10 +182,26 @@ window manager (ADR 0008).
 _Avoid_: kiosk mode (ambiguous with ADR 0007's kiosk over the desktop).
 
 **Engine service**
-`deluq-engine.service` on the UNO Q: the engine started at boot, as HeadlessTests' HeadlessPlayback with the Push 2
-display and the HDMI mirror, 300 s at a time under the board lock, started again after each (ADR 0008). A stand-in
-until the headless session (yuzvpi87) gives the engine a real run loop.
-_Avoid_: engine daemon (there is none yet).
+`deluq-engine.service` on the UNO Q: the engine started at boot, as `deluq` (a DeluQ instance) with the Push 2 and the
+HDMI mirror, under the board lock, playing until the service is stopped (ADR 0008, amended for drxaap06).
+_Avoid_: engine daemon.
+
+**DeluQ instance**
+The engine put together and run (`deluq::Instance`, `unit/headless/deluq_instance.h`): the firmware booted, the card's
+song loaded, the sound card kept open (the sound card keeper), the surface runner started, then `run()` until its time
+is up or a clean stop is asked for, then `stop()`, which gives a report. `deluq` (`deluq_main.cpp`), the engine
+service's program, runs one until SIGTERM; HeadlessPlayback tests one on the board.
+_Avoid_: headless session, engine session.
+
+**Sound card keeper**
+What keeps the sound card open for a DeluQ instance (`SoundCardKeeper`, `unit/headless/sound_card_keeper.h`): it tries
+the card at the start and every 5 s while it isn't there or after it went away, from the firmware's thread between two
+slices of the main loop, while the firmware runs on without sound.
+
+**Replug**
+When the surface runner looks for the Push 2's display or MIDI port, and when it lets one go (`surface::Replug`,
+`unit/surface/replug.h`): at once, then every second while it isn't there; a device that is gone is closed and looked
+for again. On the surface runner's thread.
 
 **Level meter**
 The sound card's underruns and recent peak as another thread reads them while the codec's player plays

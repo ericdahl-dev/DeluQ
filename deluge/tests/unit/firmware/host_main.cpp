@@ -196,7 +196,7 @@ void boot() {
 // The audio routine's task is then registered again, timed (timedAudioRoutineTask()), at the priority and intervals
 // registerTasks() gives it; it takes the same slot back, the first free one. With nothing due, the scheduler sleeps
 // (idleUntilNextTaskIsDue()). While it runs, this thread is real-time where the host allows it (host_realtime.h).
-double run(double seconds) {
+double run(double seconds, std::function<void()> const& betweenSlices) {
 	host_realtime::FirmwareThread const realtime;
 	static bool registered = false;
 	if (!registered) {
@@ -219,6 +219,9 @@ double run(double seconds) {
 	constexpr double kShortestSlice = 0.001;
 	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
 		taskManager.start(Time(std::min(kSlice, seconds - done)));
+		if (betweenSlices) {
+			betweenSlices();
+		}
 	}
 	return ran();
 }

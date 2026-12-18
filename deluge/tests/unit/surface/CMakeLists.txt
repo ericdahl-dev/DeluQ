@@ -1,6 +1,6 @@
 # The Push 2 surface adapter's core (pure, no I/O, no firmware sources): it builds wherever CppUTest does.
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
-  push_screen_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp note_repeat_tests.cpp note_repeat_page_tests.cpp note_repeat_page.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
+  push_screen_tests.cpp replug_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp note_repeat_tests.cpp note_repeat_page_tests.cpp note_repeat_page.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp ../firmware/note_repeat.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp hdmi_dashboard.cpp font5x7.cpp readout.cpp readout_tests.cpp
   push_mix_page.cpp push_mix_page_tests.cpp engine_feed.cpp engine_feed_tests.cpp)
 find_package(Threads REQUIRED)

@@ -2,13 +2,18 @@
 // without its hardware set-up, then the firmware's own task scheduler (OSLikeStuff/task_scheduler) in this thread.
 #pragma once
 #include <cstdint>
+#include <functional>
 
 namespace host_main {
 // Starts the firmware as deluge_main() does, without the hardware: settings, the audio engine, the blank song.
 void boot();
 // Runs the firmware's tasks (deluge.cpp's registerTasks()) on its task scheduler, in this thread, for this long, or
 // until a stop is asked for (host_stop.h), within a tenth of a second of it. Returns how long it ran, in seconds.
-double run(double seconds);
+// With no time limit (infinity: the engine service's way, Dex drxaap06) only a stop ends it.
+// betweenSlices, if given, is called on this thread after each tenth of a second of the loop, with no task running:
+// the place for the host's own housekeeping beside the firmware (the sound card looked for again, a line in the log).
+// It must be short: the audio routine waits for it.
+double run(double seconds, std::function<void()> const& betweenSlices = nullptr);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:
 // how many calls, their total, and the longest one, in seconds of the host's monotonic clock.

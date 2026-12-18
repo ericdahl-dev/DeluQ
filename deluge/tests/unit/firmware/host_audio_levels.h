@@ -29,6 +29,9 @@ public:
 		return {.underruns = underruns_.load(std::memory_order_relaxed),
 		        .peak = peak_.exchange(0, std::memory_order_relaxed)};
 	}
+	/// From any thread: the underruns since the meter was reset, the peak left as it is (a second reader's: the
+	/// engine's status line, Dex drxaap06).
+	uint64_t underruns() const { return underruns_.load(std::memory_order_relaxed); }
 	/// Before playing starts.
 	void reset() {
 		underruns_.store(0, std::memory_order_relaxed);

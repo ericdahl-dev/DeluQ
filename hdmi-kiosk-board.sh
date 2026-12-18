@@ -12,10 +12,11 @@
 #   kiosk-only  (1eik2uul, ADR 0008) boots into DeluQ, not the desktop: lightdm logs the user into the deluq-kiosk
 #            session (deluq-kiosk.desktop in /usr/share/xsessions, kiosk-only-session.sh): X with blanking off and the
 #            kiosk alone, started again whenever it ends; no Xfce, no window manager, no App Lab, no light-locker. The
-#            engine starts at boot as a system service (deluq-engine.service: HeadlessTests' HeadlessPlayback from
-#            ~/deluq-kiosk, with the Push 2 display and the HDMI mirror, 300 s at a time under the board's lock, so a
-#            run waiting for the lock gets the board between two), enabled and started now. install's files are
-#            written too, so desktop is one step back. sshd is never touched.
+#            engine starts at boot as a system service (deluq-engine.service: deluq, the engine's own program, from
+#            ~/deluq-kiosk, with the Push 2 display and the HDMI mirror, playing until the service is stopped, drxaap06;
+#            it holds the board's lock meanwhile, and the run scripts stop the service while they run, board-pause.sh),
+#            enabled and started now. install's files are written too, so desktop is one step back. sshd is never
+#            touched.
 #   desktop  back from kiosk-only, in one command: the engine's service stopped and removed, the kiosk-only session
 #            removed, and the rest as install leaves it (the desktop with the kiosk over it; Escape shows the desktop).
 #   remove   puts xfwm4's compositing back as it was, stops the engine's service, and takes away exactly the files
@@ -205,12 +206,13 @@ kiosk-only)
 	else
 		put "$SERVICE" "$SUDO" 644 <<-UNIT
 		$MARK
-		# The DeluQ engine at boot (1eik2uul, ADR 0008): the firmware headless, HeadlessTests' HeadlessPlayback, playing
-		# the card's song through the EVO 4 with the Push 2 display and the HDMI mirror, 300 s at a time and started
-		# again. Each run holds the board's lock, so a run script waiting for it gets the board between two; to keep
-		# the board: sudo systemctl stop $UNIT (it starts again at the next boot).
+		# The DeluQ engine at boot (1eik2uul, ADR 0008; drxaap06): the firmware headless, as its own program, deluq,
+		# playing the card's song through the EVO 4 with the Push 2 display and the HDMI mirror until the service is
+		# stopped (a clean stop: the Push 2 gets its colors back). It holds the board's lock while it runs; the run
+		# scripts stop the service while they run. To keep the board: sudo systemctl stop $UNIT (it starts again at the
+		# next boot). If it ends by itself (a crash), systemd starts it again 5 s later.
 		[Unit]
-		Description=DeluQ engine (HeadlessPlayback with the Push 2 display and the HDMI mirror)
+		Description=DeluQ engine (deluq with the Push 2 and the HDMI mirror)
 		After=sound.target
 		[Service]
 		User=$KUSER
@@ -218,20 +220,20 @@ kiosk-only)
 		Environment=HOME=/tmp
 		Environment=HEADLESS_AUDIO=hw:EVO4
 		Environment=HEADLESS_CARD=$DIR/card.img
-		Environment=HEADLESS_PLAY_SECONDS=300
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1
 		LimitRTPRIO=95
 		LimitMEMLOCK=infinity
 		LimitCORE=0
-		ExecStart=/usr/bin/flock $LOCK $DIR/HeadlessTests -v -sg HeadlessPlayback
+		ExecStart=/usr/bin/flock $LOCK $DIR/deluq
 		Restart=always
 		RestartSec=5
 		[Install]
 		WantedBy=multi-user.target
 		UNIT
 		$SUDO systemctl daemon-reload
-		$SUDO systemctl enable --now $UNIT
+		# enable --now leaves a running service as it is: restarted, so a redeploy runs the new deluq.
+		$SUDO systemctl enable $UNIT && $SUDO systemctl restart $UNIT
 	fi
 	restart_if_now "$2"
 	;;

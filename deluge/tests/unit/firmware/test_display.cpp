@@ -2,8 +2,8 @@
 // an error, popup or console text the firmware shows, and how many notifications, for the test to read
 // (firmware_host.h), and fails the test on anything else shown. The headless profile's display is the firmware's own, which start-up makes
 // (host_main.cpp).
-#include "CppUTest/TestHarness.h"
 #include "firmware_host.h"
+#include "host_failure.h"
 #include "gui/l10n/l10n.h"
 #include "gui/l10n/language.h"
 #include "hid/display/display.h"
@@ -15,8 +15,7 @@
 // anything else shown fails the test.
 namespace {
 [[noreturn]] void unexpectedDisplay(char const* what) {
-	FAIL(what);
-	std::abort();
+	firmware_host::fail(what);
 }
 class TestDisplay final : public deluge::hid::Display {
 public:
@@ -28,12 +27,12 @@ public:
 		display = this;
 	}
 	size_t getNumBrowserAndMenuLines() override { unexpectedDisplay("getNumBrowserAndMenuLines"); }
-	void displayPopup(char const* /*newText*/, int8_t /*numFlashes*/, bool /*alignRight*/, uint8_t /*drawDot*/,
+	void displayPopup(char const* newText, int8_t /*numFlashes*/, bool /*alignRight*/, uint8_t /*drawDot*/,
 	                  int32_t /*blinkSpeed*/, PopupType type) override {
-		popup = type;
+		show(newText, type);
 	}
-	void popupText(char const* /*text*/, PopupType type) override { popup = type; }
-	void popupTextTemporary(char const* /*text*/, PopupType type) override { popup = type; }
+	void popupText(char const* text, PopupType type) override { show(text, type); }
+	void popupTextTemporary(char const* text, PopupType type) override { show(text, type); }
 	void cancelPopup() override { popup.reset(); }
 	void freezeWithError(char const* text) override { unexpectedDisplay(text); }
 	bool isLayerCurrentlyOnTop(NumericLayer* /*layer*/) override { unexpectedDisplay("isLayerCurrentlyOnTop"); }
@@ -53,8 +52,15 @@ public:
 	Error shown = Error::NONE;
 	int32_t notifications = 0;
 	std::string console;
-	// The type of the popup showing, if any.
+	// The type of the popup showing, if any, and the last popup's text.
 	std::optional<PopupType> popup;
+	std::string popup_text;
+
+private:
+	void show(char const* text, PopupType type) {
+		popup = type;
+		popup_text = text != nullptr ? text : "";
+	}
 };
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
 TestDisplay test_display;
@@ -68,4 +74,7 @@ int32_t& firmware_host::notificationsShown() {
 }
 std::string& firmware_host::consoleTextShown() {
 	return test_display.console;
+}
+std::string& firmware_host::popupTextShown() {
+	return test_display.popup_text;
 }

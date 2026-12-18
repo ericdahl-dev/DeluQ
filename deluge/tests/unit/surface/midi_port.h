@@ -19,6 +19,10 @@ public:
 	/// Whether everything written has left the port's output buffer for the driver. Never waits. (What the driver still
 	/// has in flight is the port's to wait for when it closes.)
 	virtual bool outputEmpty() = 0;
+	/// Whether the port has stopped working for good (the Push 2 unplugged or switched off: ALSA's read or write gave
+	/// an error that isn't "nothing now"). The surface runner then closes it and looks for the Push 2 again. Never
+	/// waits.
+	virtual bool gone() { return false; }
 };
 
 } // namespace surface

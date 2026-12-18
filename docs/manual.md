@@ -38,11 +38,14 @@ something you did wrong.
 
 1. **HDMI monitor** into the UNO Q, and switched on. **Do this before the board powers up.** A monitor plugged in after
    boot stays blank (Dex x2wc6nsg); see [A blank HDMI screen](#a-blank-hdmi-screen) to recover.
-2. **Audient EVO 4** into the board over USB. The engine plays through it and won't play without it.
+2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
+   waits for it: see [No sound card](#no-sound-card).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
 
-The Push 2 can also be plugged in later: see [the Push 2 is looked for only when a run starts](#the-push-2-is-looked-for-only-when-a-run-starts).
+The Push 2 and the EVO 4 can also be plugged in later, or unplugged and plugged back: the engine finds them again by
+itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-or-back) and
+[No sound card](#no-sound-card).
 
 ### What you should see
 
@@ -62,22 +65,43 @@ The board boots straight into DeluQ: there is no desktop, no login and no keyboa
 The engine is a system service on the board, `deluq-engine.service`. It starts at boot and plays the card's song with
 the Push 2 as its surface and the HDMI screen as its mirror.
 
-### Runs of 300 seconds
+### It plays until it is stopped
 
-The service plays in **runs of 300 s (5 minutes)**, then starts a fresh run about 5 s later. Each run is a fresh start
-of the engine:
+The service runs the engine's own program, `deluq`, which **plays until the service is stopped** (not yet tried on the
+board; until this change the engine restarted every 300 s). Nothing restarts by itself any more:
 
-- The song is loaded again from the card and starts playing from the top. Anything you changed and didn't save is
-  gone.
-- The Push 2 goes dark and is handed back to Live mode at the end of a run, then set up again at the start of the next.
-  Note repeat is off again.
-- The HDMI screen shows ENGINE STARTING in the gap, and the mirror goes black.
+- The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
+  runs. Save as on a Deluge to keep them past that.
+- The Push 2 stays set up. It only goes dark, and back to Live mode, when the service stops.
+- Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again.
 
-This is how the engine service works today: it shares the board with the developers' test runs, which take the board
-between two runs. Plan to play in 5-minute stretches.
+The engine starts afresh (the card's song loaded again, unsaved changes gone) only when the board boots, when the
+service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
 
-When a developer runs tests on the board, the service steps aside for them and comes back when they finish. You'll see
-the same gap, longer.
+Every 300 s the engine writes one status line to its log, for example
+`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %`. See
+[Troubleshooting](#troubleshooting) for how to read the log.
+
+When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
+engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
+
+### No sound card
+
+With no EVO 4 plugged in, the engine runs on without sound (not yet tried on the board): the Push 2 and the HDMI
+screen work, the song is loaded but stopped, and the engine tries the sound card again every 5 s. Plug the EVO 4 in
+and the song starts playing by itself within 5 s. The same happens if the EVO 4 is unplugged while the song plays: the
+song stands still where it was, and goes on from there when the card is back. The log says `sound card hw:EVO4 not
+there` (or `gone`), and `found` when it is back.
+
+### Plugging the Push 2 in late, or back
+
+The engine looks for the Push 2 every second while it isn't there (not yet tried on the board). Plug it in after the
+engine has started, or unplug it and plug it back, and within a second or two its pads and buttons light up and its
+display shows the Deluge's screen again, as at start-up. The song plays on meanwhile.
+
+While the Push is unplugged, note repeat is switched off and the pads it was repeating are released. Other pads or
+buttons you were holding when you pulled the cable may stay held for the firmware: press and release them once the Push
+is back.
 
 ### ENGINE STARTING and ENGINE NOT RUNNING
 
@@ -85,7 +109,7 @@ These appear on the HDMI screen when no engine is publishing to it:
 
 | What you see | What it means |
 |---|---|
-| ENGINE STARTING, mirror black | The engine is gone for less than 20 s: the gap between two runs, boot, or a restart. Normal. Wait. |
+| ENGINE STARTING, mirror black | The engine is gone for less than 20 s: boot, or a restart. Normal. Wait. |
 | ENGINE NOT RUNNING on a red band, mirror black | The engine has been gone for 20 s or more. Something is wrong: see [Troubleshooting](#troubleshooting). |
 
 ### Getting back to the desktop
@@ -105,7 +129,7 @@ colors back and goes back to Live mode.
 
 ## The Push 2
 
-The Push 2 talks to the engine on its User Port. While DeluQ runs, the Push is in User mode; when a run ends cleanly
+The Push 2 talks to the engine on its User Port. While DeluQ runs, the Push is in User mode; when the engine stops cleanly
 it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards.
 
 Status on the hardware: the Push 2's display, its MIDI link and the palette have run on the board with the real Push
@@ -277,7 +301,7 @@ and off, and held pads play again and again at the rate on the scene buttons.
 | Repeat | Note repeat on or off. Lit white while on. |
 | A pad, Repeat on | Plays at once, at the velocity you struck it, then again on every step of the rate while you hold it. |
 | Pressure on a held pad, Repeat on | The pad's later repeats play at that pressure. The Push's channel pressure (its default) counts only while one pad alone is held. |
-| Scene buttons, Repeat on | The rate, from the top: 1/4, 1/4t, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t. The chosen rate is lit white, the others dim. 1/16 at the start of each run. |
+| Scene buttons, Repeat on | The rate, from the top: 1/4, 1/4t, 1/8, 1/8t, 1/16, 1/16t, 1/32, 1/32t. The chosen rate is lit white, the others dim. 1/16 each time the engine starts. |
 | Shift held | Repeats pause: with Shift held a pad is a shortcut, not a note. |
 
 - **Timing:** repeats follow the song's tempo and swing. A press just ahead of a step (within a 64th note) counts as
@@ -362,7 +386,7 @@ song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from 
 two clips.
 
 You can load other songs, synths and kits from the card with Browse (the Deluge's LOAD), as on a Deluge, but the card
-holds only what the repo puts on it, and the next run loads HEADLESS.XML again.
+holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
 There is no tested way yet to put your own song on the card. For developers: the card image is built from the repo's
 `deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
@@ -373,9 +397,8 @@ There is no tested way yet to put your own song on the card. For developers: the
 | What happens | Ticket |
 |---|---|
 | A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
-| The engine restarts every 300 s: the song starts over, unsaved changes are lost, the Push goes dark for a moment. | (by design, for now) |
 | A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
-| Unplugging the Push 2 while holding a pad with note repeat on: the pad keeps repeating until the run ends. | xgxt6g5o |
+| Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Note repeat's pads are released.) | xgxt6g5o |
 | Pads play at the default velocity when note repeat is off. | xgxt6g5o |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | Note repeat in songs at fine resolutions: a second recording pass can double a note as a flam, and a repeat right after a count-in can lose the first beat. | t0gljhe7 |
@@ -384,13 +407,7 @@ There is no tested way yet to put your own song on the card. For developers: the
 | With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | With Track Link on, a gold knob turn from the Push may do nothing where the clip lacks that parameter's patch cable (found by reading the code, not reproduced). | pr6zmkyu |
-| The Push looks for the Push 2 only when a run starts (below). | |
-
-### The Push 2 is looked for only when a run starts
-
-The engine opens the Push 2 at the start of each 300 s run. If the Push wasn't plugged in then, or was unplugged and
-plugged back during a run, it stays dark until the next run starts, at most 5 minutes later. The song plays on
-without it meanwhile.
+| A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 
 ## Troubleshooting
 
@@ -398,16 +415,22 @@ To read the engine's log, from the development machine:
 
     ssh arduino@192.168.3.74 journalctl -u deluq-engine -n 60
 
-Each run ends with summary lines: whether the Push 2 was found (`push 2 display: found` or `NOT found`, `push 2 midi:
-User Port open` or `NOT found`), the underruns and the peak level.
+What to look for:
+
+- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %`: the status line,
+  one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't there.
+- `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
+- `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
+- When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,
+  `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level.
 
 ### No sound
 
 1. Look at the HDMI screen. ENGINE STARTING: wait 20 s. ENGINE NOT RUNNING: go to step 3.
 2. If the dashboard shows the song playing (BAR.BEAT moving) and OUTPUT shows a level, the engine is playing: check
    the EVO 4's volume, its headphone or speaker output, and its cables.
-3. Check the EVO 4 is plugged into the board. Without it the engine can't play: each run ends a few seconds after it
-   starts, and the service tries again 5 s later. The log says `host_audio: open hw:EVO4: ...`.
+3. Check the EVO 4 is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
+   dashboard shows STOPPED, and the log says `sound card hw:EVO4 not there`. Plug it in; the song starts by itself.
 4. If BAR.BEAT says STOPPED, press Play.
 5. Still nothing: restart the service, `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`, or power-cycle
    the board.
@@ -426,9 +449,9 @@ User Port open` or `NOT found`), the underruns and the peak level.
 ### The Push 2 shows nothing
 
 1. Check the Push's power supply is connected and switched on, and its USB cable goes to the board.
-2. Wait for the next run (at most 5 minutes), or restart the service:
-   `ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`. The Push is looked for only when a run starts.
-3. Check the log for `NOT found`.
+2. Wait a few seconds: the engine looks for the Push every second. Unplug its USB cable and plug it back.
+3. Check the log for `Push 2 display: found` and `Push 2 MIDI: found`. If they never come, restart the service
+   (`ssh arduino@192.168.3.74 sudo systemctl restart deluq-engine`; this loads the song afresh).
 4. **Strange colors on the pads** after an earlier run that didn't stop cleanly: power-cycle the Push 2 once. Its own
    palette comes back, and the next clean stop keeps it.
 

@@ -42,7 +42,7 @@ public:
 		// USB transfers may still be under way, and closing could cut the last of them (Live mode). So once the buffer
 		// was seen empty, one blocking drain, which then only waits for those transfers. Not if writing failed or the
 		// buffer never emptied: a port that is gone would hold the stop up for seconds.
-		if (emptySeen_ && !writeFailed_) {
+		if (emptySeen_ && !writeFailed_ && !readFailed_) {
 			snd_rawmidi_nonblock(out_, 0);
 			snd_rawmidi_drain(out_);
 		}
@@ -63,7 +63,7 @@ public:
 		if (n < 0) {
 			if (n != -EAGAIN) {
 				readFailed_ = true;
-				std::fprintf(stderr, "Push 2 MIDI: reading failed (%s); nothing more is read this run\n", snd_strerror(int(n)));
+				std::fprintf(stderr, "Push 2 MIDI: reading failed (%s); the port is taken as gone\n", snd_strerror(int(n)));
 			}
 			return 0;
 		}
@@ -85,6 +85,9 @@ public:
 		emptySeen_ = emptySeen_ || empty;
 		return empty;
 	}
+	/// A read or a write failed with something other than "nothing now" (-EAGAIN): -ENODEV, once the Push 2 is
+	/// unplugged.
+	bool gone() override { return readFailed_ || writeFailed_; }
 	size_t write(std::span<uint8_t const> bytes) override {
 		ssize_t const n = snd_rawmidi_write(out_, bytes.data(), bytes.size());
 		if (n < 0) {
@@ -148,17 +151,21 @@ std::string findUserPort() {
 }
 } // namespace
 
-std::unique_ptr<MidiPort> openPush2UserPort() {
+std::unique_ptr<MidiPort> openPush2UserPort(bool quiet) {
 	std::string const name = findUserPort();
 	if (name.empty()) {
-		std::fprintf(stderr, "Push 2 MIDI: no rawmidi port named \"%s\" found; running without it\n", kUserPortName);
+		if (!quiet) {
+			std::fprintf(stderr, "Push 2 MIDI: no rawmidi port named \"%s\" found; running without it\n", kUserPortName);
+		}
 		return nullptr;
 	}
 	snd_rawmidi_t* in = nullptr;
 	snd_rawmidi_t* out = nullptr;
 	int const r = snd_rawmidi_open(&in, &out, name.c_str(), SND_RAWMIDI_NONBLOCK);
 	if (r < 0) {
-		std::fprintf(stderr, "Push 2 MIDI: can't open %s (%s); running without it\n", name.c_str(), snd_strerror(r));
+		if (!quiet) {
+			std::fprintf(stderr, "Push 2 MIDI: can't open %s (%s); running without it\n", name.c_str(), snd_strerror(r));
+		}
 		return nullptr;
 	}
 	std::printf("Push 2 MIDI: %s (%s) open\n", name.c_str(), kUserPortName);

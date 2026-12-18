@@ -619,33 +619,6 @@ uint8_t hexToByte(char const* firstChar) {
 	return value;
 }
 
-// May give wrong result for -2147483648
-int32_t stringToInt(char const* __restrict__ string) {
-	uint32_t number = 0;
-	bool isNegative = (*string == '-');
-	if (isNegative) {
-		string++;
-	}
-
-	while (*string >= '0' && *string <= '9') {
-		number *= 10;
-		number += (*string - '0');
-		string++;
-	}
-
-	if (isNegative) {
-		if (number >= 2147483648) {
-			return -2147483648;
-		}
-		else {
-			return -(int32_t)number;
-		}
-	}
-	else {
-		return number;
-	}
-}
-
 int32_t stringToUIntOrError(char const* __restrict__ mem) {
 	uint32_t number = 0;
 	while (*mem) {
@@ -909,8 +882,6 @@ char const* fxTypeToString(ModFXType fxType) {
 	case ModFXType::CHORUS:
 		return "chorus";
 
-	case ModFXType::CHORUS_STEREO:
-		return "StereoChorus";
 	case ModFXType::GRAIN:
 		return "grainFX";
 	case ModFXType::TRIO:
@@ -938,7 +909,7 @@ ModFXType stringToFXType(char const* string) {
 		return ModFXType::CHORUS;
 	}
 	else if (!strcmp(string, "StereoChorus")) {
-		return ModFXType::CHORUS_STEREO;
+		return ModFXType::CHORUS; // Stereo chorus was removed as it was identical to chorus
 	}
 	else if (!strcmp(string, "grainFX")) {
 		return ModFXType::GRAIN;
@@ -1881,8 +1852,8 @@ bool doesFilenameFitPrefixFormat(char const* fileName, char const* filePrefix, i
 		return false;
 	}
 
-	int32_t dotPos = (uint32_t)dotAddress - (uint32_t)fileName;
-	if (dotPos < prefixLength + 3) {
+	auto dot_pos = static_cast<int32_t>(dotAddress - fileName);
+	if (dot_pos < prefixLength + 3) {
 		return false;
 	}
 
@@ -1946,7 +1917,6 @@ Error fatfsErrorToDelugeError(FatFS::Error result) {
 	}
 }
 
-char miscStringBuffer[kFilenameBufferSize] __attribute__((aligned(CACHE_LINE_SIZE)));
 char shortStringBuffer[kShortStringBufferSize] __attribute__((aligned(CACHE_LINE_SIZE)));
 
 float sigmoidLikeCurve(const float x, const float xMax, const float softening) {

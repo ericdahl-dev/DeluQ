@@ -66,3 +66,20 @@ Measured on the board, 2026-12-13 (three desktop boots, two kiosk-only; CPU over
   again when they end, on failure and Ctrl-C too (`board-pause.sh`), so they no longer wait for it.
 - If arduino's last login session ended, logind could remove the mirror's shared memory (`RemoveIPC`); the kiosk-only
   session keeps a session open, so this needs the session to end.
+
+## Amended: the engine's own program, playing until stopped (Eric, 2026-12-17, Dex drxaap06)
+
+The service no longer runs HeadlessTests' HeadlessPlayback 300 s at a time. Each restart loaded the song again (unsaved
+work lost), darkened the Push 2, was the only time a Push 2 plugged in late was found, failed the run if the song had
+been stopped, and with no EVO 4 came every 5 s. Eric chose "run until stopped".
+
+- The service runs `deluq` (`deluge/tests/unit/headless/deluq_main.cpp`): one DeluQ instance
+  (`deluq_instance.h`) with no test runner, which plays until SIGTERM and then stops cleanly. `Restart=always` stays,
+  for a crash.
+- It holds the board's lock for as long as it runs. Nothing waits for a gap any more: the run scripts already stop the
+  service while they run (`board-pause.sh`, p4g1abf1), and that is now the only way they get the board.
+- A missing sound card is waited for, the firmware running on; the Push 2 is looked for again every second, from the
+  surface runner's thread; a stopped song is no failure; the run's figures are one log line every 300 s.
+- The host layer's own failures (an unbuilt firmware function called) no longer call CppUTest's FAIL directly but a
+  hook the test runners set (`host_failure.h`), so a program that isn't a test can run the host layer. `deluq` still
+  links CppUTest's library: the allocator stand-in (`parameters/mocks/memory.cpp`) calls it on a bad free.

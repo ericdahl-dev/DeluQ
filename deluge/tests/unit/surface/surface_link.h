@@ -32,6 +32,9 @@ public:
 	/// At a clean exit: as Core::stop().
 	void stop();
 
+	/// The Push 2's port gone (unplugged): as Core::releaseAll(), on the panel, so the firmware holds no press of it.
+	void portGone() { core_.releaseAll(panel_); }
+
 	/// As Core::paletteAlreadyDelugeColors().
 	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
 	/// As Core::paletteEntriesAlreadyDeluge().

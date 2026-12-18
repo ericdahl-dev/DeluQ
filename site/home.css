@@ -99,6 +99,9 @@
   #status .status__a { grid-row: 1; }
   #status .status__b { grid-row: 2; }
   #status .status__shot { grid-row: 1 / span 2; align-self: start; }
+  #status .wrap > .grid { row-gap: var(--s-5); }
+  #status .status__group li + li { margin-top: var(--s-1); }
+  #status .status__group h3 { margin-bottom: var(--s-1); }
 }
 @media (max-width: 639px) {
   #hardware .wrap > .grid, #status .wrap > .grid { display: contents; }

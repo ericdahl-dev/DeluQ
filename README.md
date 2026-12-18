@@ -11,7 +11,8 @@ its front panel, an Audient EVO 4 its audio, and an HDMI monitor shows a mirror 
 
 **Status: early.** The engine is running about 15 seconds after power-up and plays the card's song. The Push 2's display, its MIDI link and
 the pad colors have run with a real Push, and the HDMI dashboard runs on the board. Page Left and Right and note repeat
-pass the tests but are not yet tried on the Push, and the engine restarts every 300 seconds for now.
+pass the tests but are not yet tried on the Push. The engine now plays until it is stopped, and finds a Push 2 or an
+EVO 4 plugged in late; that too passes the tests and is not yet tried on the board.
 
 - **Site:** https://ericdahl-dev.github.io/DeluQ/
 - **User manual:** [docs/manual.md](docs/manual.md) (also [on the site](https://ericdahl-dev.github.io/DeluQ/manual/)):
@@ -91,8 +92,8 @@ the HDMI screen has no input. A screen too short for both shows the mirror and a
   their kind.
 - A red tile is something that just went wrong: an underrun in the last 30 s, or a clipped output in the last 10 s. A red
   number under UNDERRUNS is older ones.
-- With no engine the mirror is black and the page says ENGINE STARTING for 20 s (the engine service restarts it every
-  300 s), then ENGINE NOT RUNNING on a red band.
+- With no engine the mirror is black and the page says ENGINE STARTING for 20 s (boot, or a restart of the engine
+  service), then ENGINE NOT RUNNING on a red band.
 - To see the page with no board: build `HdmiPageShot` (target in `deluge/tests/unit/surface`) and run
   `HdmiPageShot out.ppm [tracks] [state] [width height]`. It draws made-up
   readings with the kiosk's own code; the states are listed at the top of `hdmi_page_shot.cpp`.
@@ -100,10 +101,10 @@ the HDMI screen has no input. A screen too short for both shows the mirror and a
   does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.
 
 - `./hdmi-kiosk.sh kiosk-only` boots the board into DeluQ, not the desktop (ADR 0008): it cross-builds `HdmiKiosk` and
-  `HeadlessTests`, copies them, the card image and `hdmi-kiosk-board.sh` to the board's `~/deluq-kiosk`, and switches
+  `deluq`, copies them, the card image and `hdmi-kiosk-board.sh` to the board's `~/deluq-kiosk`, and switches
   at once (lightdm restarts) to a kiosk-only X session (no Xfce, no window manager, no App Lab, no light-locker) and the
-  engine service, `deluq-engine.service`, which plays the card's song with the Push 2 display and the HDMI mirror, 300 s
-  at a time under the board's lock. sshd is untouched.
+  engine service, `deluq-engine.service`, which runs `deluq`: the card's song with the Push 2 and the HDMI mirror,
+  under the board's lock, until the service is stopped (below, "The engine's program"). sshd is untouched.
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
@@ -111,6 +112,14 @@ the HDMI screen has no input. A screen too short for both shows the mirror and a
   light-locker and the Arduino App Lab window kept from starting. Idempotent; takes effect at the next boot.
 - `./hdmi-kiosk.sh remove` undoes all of it; `./hdmi-kiosk.sh status` shows it (`hdmi-kiosk-board.sh`; checked by
   `hdmi-kiosk-board-test.sh`).
+- **The engine's program**, `deluq` (target `deluq` in `deluge/tests/unit/headless`; `deluq_main.cpp`), is one DeluQ
+  instance (`deluq_instance.h`: boot, the card's song, the sound card, the surface runner, run, stop, report) made from
+  the `HEADLESS_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
+  palette back, the Push 2 handed to Live) and prints its report. While it runs: one status line every 300 s
+  (`HEADLESS_LOG_SECONDS`), a missing or unplugged sound card tried again every 5 s with the firmware running on, and
+  a Push 2 plugged in late or back found within a second, from the surface runner's thread. `HEADLESS_PLAY_SECONDS`
+  ends it after that long. HeadlessTests' `HeadlessPlayback` is a test of the same instance on the board, for a set
+  time and with a sound card it must have.
 - With `HEADLESS_PUSH2_DISPLAY=1` (the engine service sets it) the Push 2 is the surface: its display shows the OLED,
   and the engine talks MIDI with it on its User Port (pads, buttons and encoders in; pad colors, LEDs and the palette
   out; GLOSSARY "Push MIDI port"). `HEADLESS_PUSH2_MIDI=0` turns the MIDI off; `HEADLESS_PUSH2_LOG=1` prints each
