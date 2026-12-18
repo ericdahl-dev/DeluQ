@@ -111,10 +111,10 @@ index 58147ffc6382186511760e63cffed2d0634f8252..57d8745b99b8f8632854d56272af1671
  	/// into the arrangement, which has no section.
  	std::optional<TimeSignature> timeSignatureOverride;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe7453ce4c 100644
+index 254cdba2b10b9e05a2dc87bb176940c750e6f679..a0f093792e15e24a3852f84f75ab764f62ecd799 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
-@@ -146,7 +146,8 @@ using deluge::accidentals::AccidentalHandling;
+@@ -147,7 +147,8 @@ using deluge::accidentals::AccidentalHandling;
  
  RGB Section::getColour() const {
  	// Resolve the stored palette index, falling back safely if it is outside the palette.
@@ -124,7 +124,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  }
  
  namespace {
-@@ -1280,7 +1281,14 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1282,7 +1283,14 @@ weAreInArrangementEditorOrInClipInstance:
  
  	// Community Firmware parameters (always write them after the official ones, just before closing the parent tag)
  	writer.writeAttribute("songGridScrollX", songGridScrollX);
@@ -140,7 +140,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  	writer.writeAttribute("sessionLayout", sessionLayout);
  	writer.writeAttribute("loopSong", loopSong);
  
-@@ -1347,7 +1355,16 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1349,7 +1357,16 @@ weAreInArrangementEditorOrInClipInstance:
  	writer.writeArrayEnding("instruments");
  	writer.writeArrayStart("sections");
  	for (int32_t s = 0; s < kMaxNumSections; s++) {
@@ -158,7 +158,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  		writer.writeAttribute("id", s, false);
  		writer.writeAttribute("numRepeats", sections[s].num_repetitions, false);
  		// Persist the colour independently of the section ID so reordering survives a reload.
-@@ -1365,8 +1382,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1367,8 +1384,8 @@ weAreInArrangementEditorOrInClipInstance:
  			if (sections[s].launchMIDICommand.cable != nullptr) {
  				writer.writeOpeningTagEnd();
  				sections[s].launchMIDICommand.cable->writeReferenceToFile(writer, "midiCommandDevice");
@@ -169,7 +169,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  			}
  		}
  		writer.closeTag(true);
-@@ -1456,7 +1473,8 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1458,7 +1475,8 @@ weAreInArrangementEditorOrInClipInstance:
  			}
  			case SECTION:
  				writer.writeAttribute("kind", "section");
@@ -179,7 +179,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  				break;
  			case NO_MACRO:
  				break;
-@@ -1468,6 +1486,26 @@ weAreInArrangementEditorOrInClipInstance:
+@@ -1470,6 +1488,26 @@ weAreInArrangementEditorOrInClipInstance:
  		writer.writeArrayEnding("sessionMacros");
  	}
  
@@ -206,7 +206,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  	// Scale stuff
  	writer.writeOpeningTag("scales");
  	writer.writeTag("userScale", userScaleNotes.toBits());
-@@ -1495,6 +1533,9 @@ Error Song::readFromFile(Deserializer& reader) {
+@@ -1497,6 +1535,9 @@ Error Song::readFromFile(Deserializer& reader) {
  	for (int32_t y = 0; y < 8; y++) {
  		sessionMacros[y].kind = NO_MACRO;
  	}
@@ -216,7 +216,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  
  	uint64_t newTimePerTimerTick = (uint64_t)1 << 32; // TODO: make better!
  
-@@ -1713,6 +1754,15 @@ unknownTag:
+@@ -1715,6 +1756,15 @@ unknownTag:
  				songGridScrollY = reader.readTagOrAttributeValueInt();
  				reader.exitTag("songGridScrollY");
  			}
@@ -232,7 +232,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  
  			else if (!strcmp(tagName, "xZoomArrangementView")) {
  				xZoom[NAVIGATION_ARRANGEMENT] = reader.readTagOrAttributeValueInt();
-@@ -1982,6 +2032,39 @@ unknownTag:
+@@ -1984,6 +2034,39 @@ unknownTag:
  				reader.exitTag("sessionMacros");
  			}
  
@@ -272,7 +272,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  			else if (!strcmp(tagName, "scales")) {
  				reader.match('{');
  				while (*(tagName = reader.readNextTagOrAttributeName())) {
-@@ -2000,7 +2083,14 @@ unknownTag:
+@@ -2002,7 +2085,14 @@ unknownTag:
  				// Read in all the sections
  				reader.match('[');
  				while (reader.match('{') && *(tagName = reader.readNextTagOrAttributeName())) {
@@ -288,7 +288,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  
  						uint8_t id = 255;
  						MIDICable* cable = nullptr;
-@@ -2049,7 +2139,7 @@ unknownTag:
+@@ -2051,7 +2141,7 @@ unknownTag:
  							reader.exitTag(tagName); // exit undefined tag.
  						}
  
@@ -297,7 +297,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  							// channel may be a plain channel (0-15), an MPE zone (16-17), or CC-encoded
  							// (channel + IS_A_CC) — see LearnedMIDI::channelOrZone.
  							if (channel < IS_A_PC && note < 128) {
-@@ -2065,7 +2155,7 @@ unknownTag:
+@@ -2067,7 +2157,7 @@ unknownTag:
  							sections[id].timeSignature = timeSignature;
  						}
  						reader.match('}');               // leave values object
@@ -306,7 +306,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  					}
  					else {
  						reader.exitTag(tagName);
-@@ -2214,6 +2304,18 @@ loadOutput:
+@@ -2216,6 +2306,18 @@ loadOutput:
  		}
  	}
  
@@ -325,7 +325,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  	if (song_firmware_version >= FirmwareVersion::official({3, 1, 0, "alpha2"})) {
  		// Basically, like all other "sync" type parameters, the file value and internal value are different for
  		// swingInterval. But unlike other ones, which get converted as we go, we do this one at the end once we
-@@ -4480,6 +4582,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
+@@ -4482,6 +4584,8 @@ void Song::restoreClipStatesBeforeArrangementPlay() {
  
  // Returns 0 if they're all full
  int32_t Song::getLowestSectionWithNoSessionClipForOutput(Output* output) {
@@ -335,7 +335,7 @@ index f06c0b3078918e8c5bc2ef843ec9de3f93a9820a..f9aa8d944228f1e5ada3027056e17ebe
  	memset(sectionRepresented, 0, kMaxNumSections);
  
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 8c891cf52935fb2f3cd749cd677094c7a7837244..5ccf22650c2c7acd1891ec065b8df112bd6e354c 100644
+index c48f05e7245f71e512d9d6d1663191187cbb372b..a134073e5a3cc372273c6831b1ee88f009b834ca 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
 @@ -85,6 +85,8 @@ const Colour defaultClipSectionColours[] = {RGB::fromHue(102), // bright light b
@@ -345,5 +345,5 @@ index 8c891cf52935fb2f3cd749cd677094c7a7837244..5ccf22650c2c7acd1891ec065b8df112
 +// DeluQ patch 0003: a color for each of a real Deluge's 24 sections; Section::getColour() reuses them past 23
 +static_assert(std::size(defaultClipSectionColours) == kDelugeNumSections);
  
- // Manual clip launch doesn't pre-arm an outgoing active audio clip when another clip is launching on the same output;
- // doLaunch() stops it when the incoming clip takes that output. Section launch keeps the same pre-launch state for
+ Session::Session() {
+ 	cancelAllLaunchScheduling();
