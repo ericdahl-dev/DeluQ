@@ -159,7 +159,8 @@ Deluge's keyboard button). The Push's display shows the Deluge's OLED screen, so
 Two things change with the view:
 
 - **Note view** (the keyboard screen: a synth's keyboard, or a kit's drums layout) adds note repeat: see
-  [Note view: note repeat](#note-view-note-repeat).
+  [Note view: note repeat](#note-view-note-repeat). The touch strip bends there and scrolls rows everywhere else: see
+  [The touch strip](#the-touch-strip).
 - What the pads, the scene buttons and the upper-row buttons mean is the Deluge view's own: see
   [The pads](#the-pads) and [The sidebar](#the-sidebar-scene-and-upper-row-buttons).
 
@@ -353,6 +354,24 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 - **Leaving Note view** ends the repeats; a pad still held needs a new press.
 - Outside Note view, the scene buttons are the audition column again and Repeat is TRIPLETS.
 
+### The touch strip
+
+(Not yet tried on the Push.) The touch strip left of the pads does one thing in Note view and another everywhere else.
+
+| Where | What the touch strip does | Its lights |
+|---|---|---|
+| Note view (a synth's keyboard, a kit's drums layout) | Pitch bend: up bends up, down bends down, the middle is no bend. Let go and the pitch springs back to the middle. | The Push's own bend display: one light under your finger, back to the middle when you let go. |
+| Everywhere else | Swipe to scroll the rows up and down: one row for each eighth of the strip your finger moves, up to scroll up, as track encoder 8 (the Y knob) turned right. A whole swipe is 7 rows. | In a clip's view, one light shows where the view is among the clip's rows: bottom at the lowest rows, top at the highest. Dark in other views (song view, the Arranger, the automation editor, menus), where the swipe still turns the Y knob. |
+
+- **The swipe starts where your finger lands,** so lifting it and touching again elsewhere never jumps the view.
+  Touch, move, lift, and touch again to keep going. Track encoder 8 is still there for single rows.
+- **At the clip's first or last row** a swipe stops there, and a swipe back scrolls at once.
+- **The bend** is the sound's own pitch bend, as a MIDI keyboard's pitch wheel gives it, so it uses the sound's bend
+  range (2 semitones by default; set it in the sound's menu) and is recorded as pitch bend when you record. On a
+  kit it bends every drum. Note repeat goes on as before while you bend.
+- **Changing view with your finger on the strip** ends the swipe or the bend (a held bend springs back); lift and touch
+  again to use the strip in the new view.
+
 ### Controls that do nothing yet
 
 These Push controls do nothing today:
@@ -363,7 +382,6 @@ These Push controls do nothing today:
 | Track encoders 3, 4, 5 and 6 | Do nothing yet. |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet. |
-| Touch strip | Does nothing yet. |
 | Foot pedals | Do nothing yet. |
 | Mute, Solo, Stop Clip | Do nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
@@ -519,8 +537,6 @@ here works today. The features for later have no plan or date yet.
 
 ### Push 2
 
-- **Touch strip:** swipe to scroll the sequencer's rows up and down outside Note view, pitch bend in Note view (Dex
-  0vla6e1z).
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display (the page

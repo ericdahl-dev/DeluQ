@@ -940,9 +940,14 @@ buttons (Duplicate, Delete, the clip-held keys). host, S.
   sysex for polyphonic pressure (*Push doc*, "2.8 Pads") when the Setup choice is on. In Note view each pad's pressure
   becomes `Z_PRESSURE` on that note through `MelodicInstrument::polyphonicExpressionEventPossiblyToRecord()`, which
   records it when recording. A sound can patch pressure to any parameter, as with an MPE controller.
-- **Touch strip** (stage 3, host, M). In Note view, pitch bend: `X_PITCH_BEND` on the instrument through the same
-  function, with the sound's bend range, springing back on release (*Push doc*, "2.10 Touch Strip" for the LED
-  feedback). In other views, the strip scrolls rows (one row per strip eighth moved, host, S).
+- **Touch strip** (stage 3, host, M; built, 0vla6e1z). In Note view, pitch bend: `X_PITCH_BEND` on the instrument as a
+  MIDI keyboard's pitch wheel on its channel gives it (`MelodicInstrument::processParamFromInputMIDIChannel()`, or each
+  drum of a kit at the main bend range's level), so with the sound's main bend range, recorded when recording, and
+  springing back on release; the Push 2's own point display on the LEDs (*Push doc*, "2.10 Touch Strip"). Not the
+  per-finger `polyphonicExpressionEventPossiblyToRecord()`: its voices scale that by the MPE bend range, 48 semitones
+  by default. In other views, the strip scrolls rows through the Y encoder's detents (one row per strip eighth moved,
+  relative to where the finger lands, host, S), and its LEDs show one point where the clip view stands among its rows
+  (docs/push2-mapping.md, Touch strip).
 - **Pedals.** Pedal 1 (CC 64) is sustain on synth and sample tracks
   (`SoundInstrument::ccReceivedFromInputMIDIChannel()`, `processing/sound/sound_instrument.cpp:94`; host, S). Pedal 2
   (CC 69) is Record by default, set in Setup, Pedals (host, S).
