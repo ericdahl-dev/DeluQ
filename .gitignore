@@ -5,3 +5,4 @@ _site/
 
 # design-taste gate state (local only)
 .taste-skill/
+__pycache__/
