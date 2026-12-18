@@ -20,6 +20,17 @@ constexpr int kStatusColumns = 80; ///< Characters the status line has room for 
 /// by row: the mask taken off and each line's 128 filler bytes dropped. Empty if the frame isn't kDisplayFrameBytes.
 std::vector<uint16_t> framePixels(std::span<uint8_t const> frame);
 
+/// An RGB565 color (red in the top 5 bits) as the kiosk's 32-bit XRGB (0x00RRGGBB), each channel widened by repeating
+/// its top bits: red r << 3 | r >> 2, green g << 2 | g >> 4, blue b << 3 | b >> 2.
+constexpr uint32_t xrgb(uint16_t rgb565) {
+	uint32_t const red = rgb565 >> 11, green = (rgb565 >> 5) & 0x3F, blue = rgb565 & 0x1F;
+	return (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
+}
+/// A pixel in the Push's own order (blue in the top 5 bits, red in the bottom 5: framePixels()) as RGB565.
+constexpr uint16_t fromPushOrder(uint16_t pixel) {
+	return uint16_t((pixel & 0x1F) << 11 | (pixel & 0x07E0) | pixel >> 11);
+}
+
 struct Rect {
 	int x, y, width, height;
 	bool operator==(Rect const&) const = default;

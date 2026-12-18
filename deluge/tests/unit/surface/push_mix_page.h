@@ -40,6 +40,7 @@ constexpr uint16_t amber = 0xFD00;  ///< Level -6 to 0 dB, MUTE, warnings
 constexpr uint16_t red = 0xFACA;    ///< Level over 0 dB, alarms, record
 constexpr uint16_t blue = 0x5D7F;   ///< SOLO
 constexpr uint16_t trough = 0x2124; ///< An empty meter
+constexpr uint16_t line = 0x4208;   ///< Rules and quiet outlines: decoration only (the HDMI screen's)
 } // namespace color
 
 /// A track's color from its hue (engine_status::Track::hue, 0 to 191): the hue at full brightness, then mixed toward
@@ -103,6 +104,10 @@ struct Page {
 
 /// Draws the page on black into pixels: the status line, the columns, then the popup or the dock, which shows oled.
 void render(Page const& page, OledImage oled, Pixels pixels);
+
+/// A popup's text as both screens show it (design, section 9; the HDMI screen's section 8): capitals, each newline a
+/// space, cut to this many characters. Empty for no popup, and for one with no text (the OLED's picture shows it).
+std::string popupText(popup_text::State const& popup, size_t characters);
 
 /// What the engine says, ten times a second: its state, its levels since the last input (EngineFeed's readings),
 /// the popup and the Push's window.

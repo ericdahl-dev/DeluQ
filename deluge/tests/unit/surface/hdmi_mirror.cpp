@@ -56,12 +56,7 @@ void scaleFrame(std::span<uint16_t const> pixels, int scale, std::span<uint32_t>
 	for (int y = 0; y < kFrameHeight; y++) {
 		uint32_t* row = &out[size_t(y * scale) * stride];
 		for (int x = 0; x < kFrameWidth; x++) {
-			uint16_t const p = pixels[y * kFrameWidth + x];
-			uint32_t const red = p & 0x1F;
-			uint32_t const green = (p >> 5) & 0x3F;
-			uint32_t const blue = p >> 11;
-			uint32_t const rgb = (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
-			std::fill_n(row + x * scale, scale, rgb);
+			std::fill_n(row + x * scale, scale, xrgb(fromPushOrder(pixels[y * kFrameWidth + x])));
 		}
 		for (int dy = 1; dy < scale; dy++) {
 			std::copy_n(row, kFrameWidth * scale, row + size_t(dy) * stride);
