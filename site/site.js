@@ -1,9 +1,11 @@
 // The Deluge grid on the landing page: a 16 x 8 grid with a playhead, and the half the Push
 // shows outlined, switching halves as the playhead crosses. It holds still until the pointer is on it
-// or its button is pressed. No network calls, nothing stored.
+// or its button is pressed. A click on a pad turns its step on or off, as on the Deluge; a reload puts the pattern
+// back. No network calls, nothing stored.
 (function () {
   var pads = document.getElementById('pads');
   var toggle = document.getElementById('pads-toggle');
+  var pos = document.getElementById('pads-pos');
   if (!pads) return;
 
   var cols = 16, rows = 8;
@@ -26,6 +28,8 @@
       for (var c = 0; c < cols; c++) cells[r * cols + c].classList.toggle('head', c === step);
     }
     pads.classList.toggle('right', step >= 8);
+    // In the HDMI screen's words: a bar of 16 steps is 4 beats, and the Push shows columns 1 to 8 or 9 to 16
+    if (pos) pos.textContent = 'BAR.BEAT 1.' + ((step >> 2) + 1) + '   PUSH: COLUMNS ' + (step >= 8 ? '9 TO 16' : '1 TO 8');
   }
   function tick() { step = (step + 1) % cols; draw(); }
   function play() { if (!timer) timer = setInterval(tick, 240); set(true); }
@@ -42,7 +46,14 @@
     demo.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse' && !held) play(); });
     demo.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && !held) pause(); });
   }
+  pads.addEventListener('click', function (e) {
+    if (e.target.parentNode === pads) e.target.classList.toggle('note');
+  });
   if (toggle) toggle.addEventListener('click', function () {
     if (timer) { held = false; pause(); } else { held = true; play(); }
   });
 })();
+
+// For whoever opens the console: the engine's own log, and where it is.
+if (window.console) console.log('DeluQ: the source is at https://github.com/ericdahl-dev/DeluQ\n' +
+  'On a board, the engine\'s log: ssh arduino@<board> journalctl -u deluq-engine -n 60');

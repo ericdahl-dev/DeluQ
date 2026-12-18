@@ -122,9 +122,10 @@
       </div>
       <div class="span-6 start-7 frame grid-demo" data-grid-demo>
         <div class="grid-demo__in">
-        <div class="grid-demo__pads" id="pads" role="img" aria-label="The Deluge's 16 by 8 pad grid with a playhead moving across it; an outline marks the 8 by 8 half the Push 2 shows, and moves to the other half as the playhead crosses."></div>
+        <div class="grid-demo__pads" id="pads" role="img" aria-label="The Deluge's 16 by 8 pad grid with a playhead moving across it; an outline marks the 8 by 8 half the Push 2 shows, and moves to the other half as the playhead crosses. Click a pad to turn its step on or off."></div>
         <div class="grid-demo__control">
           <button class="btn btn--secondary" type="button" id="pads-toggle">Play the pad grid</button>
+          <span class="grid-demo__pos" id="pads-pos" aria-hidden="true"></span>
         </div>
         </div>
       </div>
@@ -177,7 +178,7 @@
       <div class="span-5 stack-4 status status__a">
         <h2 id="status-h">DeluQ's status</h2>
         <div class="status__group">
-          <h3><span class="dot dot--on" aria-hidden="true"></span>Running on the UNO&nbsp;Q board</h3>
+          <h3 title="Tried on the board"><span class="dot dot--on" aria-hidden="true"></span>Running on the UNO&nbsp;Q board</h3>
           <ul>
             <li>The engine boots into the card's song, plays it through the EVO&nbsp;4 and runs until stopped.</li>
             <li>The Push&nbsp;2 display, MIDI link, pad palette and Mix page run on a real Push.</li>
@@ -186,7 +187,7 @@
           </ul>
         </div>
         <div class="status__group">
-          <h3><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
+          <h3 title="Built, waiting for a try"><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
           <ul>
             <li>Page Left, Page Right, the arrows and the touch strip.</li>
             <li>Note repeat on a kit, at other rates or while recording; a Push&nbsp;2 plugged in late; a boot with no EVO&nbsp;4.</li>
@@ -198,7 +199,7 @@
       <div class="status__rest">
       <div class="span-5 stack-4 status status__b">
         <div class="status__group">
-          <h3><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
+          <h3 title="Known, and in the manual"><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
           <ul>
             <li>The engine loads the card's song when it starts, at boot or a restart: unsaved changes are lost then.</li>
             <li>Track encoders 3 to 6 and many Push buttons do nothing yet.</li>
@@ -273,7 +274,7 @@
         <div class="span-3 start-10 footer__col"><h3>Source</h3><ul><li><a href="https://github.com/ericdahl-dev/DeluQ">DeluQ on GitHub</a></li><li><a href="https://github.com/SynthstromAudible/DelugeFirmware">Upstream Deluge firmware</a></li></ul></div>
       </div>
       <div class="footer__legal">
-        <span>Licensed under GPL-3.0, as the Deluge firmware it builds on. This site loads no trackers, scripts from other sites or web fonts from other sites.</span>
+        <span>Licensed under GPL-3.0, as the Deluge firmware it builds on. This site loads no trackers, scripts from other sites or web fonts from other sites. One thing to remember: the HDMI monitor goes in before the board powers up.</span>
       </div>
     </div>
   </div>

@@ -333,7 +333,7 @@ def main():
     out.mkdir(parents=True)
 
     # googlee….html: Google Search Console's ownership file (Eric, 2026-12-17); it must stay at the root.
-    for name in ("home.css", "style.css", "site.js", "googlee236977f9e6a5a2b.html"):
+    for name in ("home.css", "style.css", "site.js", "404.html", "googlee236977f9e6a5a2b.html"):
         shutil.copy2(SITE / name, out / name)
     shutil.copytree(SITE / "assets", out / "assets")
     (out / ".nojekyll").write_text("")
