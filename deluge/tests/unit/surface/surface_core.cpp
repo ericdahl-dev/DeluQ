@@ -114,6 +114,7 @@ Output Core::stop() {
 	heldArrow_ = 0;
 	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
+	stripHeld_.clear(); // The strip's default mode goes back below
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
 		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
 			auto const& e = savedEntry_[i];
@@ -129,7 +130,9 @@ Output Core::stop() {
 
 Output Core::rowPlace(std::optional<touch_strip_command::RowPlace> place) {
 	Output out;
-	if (place != place_) {
+	// While a swipe goes on the strip counts the rows it asked for itself, and takes only what the firmware says anew;
+	// let go, it takes the firmware's afresh, so a swipe the firmware didn't scroll for (Shift held) leaves no drift
+	if (place != place_ || !strip_.touched()) {
 		place_ = place;
 		apply(strip_.place(place), out, nullptr);
 	}
@@ -151,7 +154,20 @@ void Core::apply(TouchStrip::Effect const& effect, Output& out, front_panel::Fro
 	if (effect.bend) {
 		out.bend = effect.bend;
 	}
-	out.sysexToPush.insert(out.sysexToPush.end(), effect.sysex.begin(), effect.sysex.end());
+	for (auto const& message : effect.sysex) {
+		if (expectedEntry_ == 0) {
+			out.sysexToPush.push_back(message);
+			continue;
+		}
+		constexpr size_t kId = std::size(kSysexHeader);
+		auto const same = std::ranges::find_if(stripHeld_, [&](auto const& held) { return held[kId] == message[kId]; });
+		same != stripHeld_.end() ? (void)(*same = message) : stripHeld_.push_back(message);
+	}
+}
+
+void Core::sendStripHeld(Output& out) {
+	out.sysexToPush.insert(out.sysexToPush.end(), stripHeld_.begin(), stripHeld_.end());
+	stripHeld_.clear();
 }
 
 Output Core::releaseAll(front_panel::FrontPanel& panel) {
@@ -183,6 +199,7 @@ Output Core::retryPaletteRead() {
 	if (retries_ >= kPaletteRetries) {
 		expectedEntry_ = 0; // a reply after this asks for nothing more, and nothing was changed to put back
 		paletteReadGaveUp_ = true;
+		sendStripHeld(out);
 		return out;
 	}
 	retries_++;
@@ -217,6 +234,7 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 		}
 		paletteAlreadyDeluge_ = entriesAlreadyDeluge_ == mapping::kLastDelugeEntry - mapping::kFirstDelugeEntry + 1;
 		setDelugePalette(out);
+		sendStripHeld(out);
 	}
 	return out;
 }

@@ -74,7 +74,7 @@ public:
 	static constexpr int kPaletteRetries = 3;
 
 	/// Where the firmware says the view is among its rows (touch_strip_command.h), as often as it likes: the touch strip
-	/// takes it when it changes, for its LEDs and to keep a swipe within the rows.
+	/// takes it for its LEDs and to keep a swipe within the rows, during a swipe only when it changes.
 	Output rowPlace(std::optional<touch_strip_command::RowPlace> place);
 
 	/// A message from the Push 2: what it means on the Deluge is played on the panel.
@@ -123,6 +123,8 @@ private:
 	void apply(TouchStrip::Effect const& effect, Output& out, front_panel::FrontPanel* panel);
 	/// The touch strip told of a change of view, if the firmware's changed since it was last told.
 	void followView(Output& out);
+	/// The touch strip's sysex held while a palette reply is awaited, sent: the latest of each command, in order.
+	void sendStripHeld(Output& out);
 	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.
 	MidiMessage padColorMessage(front_panel::Mirror const& shown, int x, int y) const;
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
@@ -148,6 +150,9 @@ private:
 	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
 	TouchStrip strip_;
 	std::optional<touch_strip_command::RowPlace> place_; ///< Where the firmware last said the view is
+	/// The touch strip's sysex that came while a palette reply was awaited (Push 2 doc, General Command Format: replies
+	/// may be dropped otherwise), the latest of each command, in the order first held
+	std::vector<std::vector<uint8_t>> stripHeld_;
 	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
 	/// firmware has said anything: the window at the left, only Right dim.
 	uint8_t scrollLedsSent_[4]{mapping::kLedOff, mapping::kLedDim, mapping::kLedOff, mapping::kLedOff};

@@ -1106,7 +1106,6 @@ TEST(SurfaceTouchStrip, StartSetsTheStripForScrollingAndStopPutsItsDefaultBack) 
 // Where the firmware says the view is among its rows lights one LED: 4 rows below and 4 above is the middle, LED 15.
 // Said again unchanged, nothing is sent.
 TEST(SurfaceTouchStrip, TheRowPlaceLightsOneLedOnTheStrip) {
-	core.start(kDark);
 	CHECK((core.rowPlace(touch_strip_command::RowPlace{4, 4}).sysexToPush == std::vector<Bytes>{point(15)}));
 	CHECK(core.rowPlace(touch_strip_command::RowPlace{4, 4}).sysexToPush.empty());
 }
@@ -1118,4 +1117,36 @@ TEST(SurfaceTouchStrip, ASwipeStaysWithinTheRowsTheFirmwareSays) {
 	at(0);
 	at(3 * 2048);
 	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, 1)}));
+}
+
+// A swipe the firmware doesn't scroll for (Shift held makes the Y encoder's turn a color shift; its push held, a
+// transpose) leaves where the firmware says the view is unchanged. Once the strip is let go, the firmware's place is
+// taken again even so: the LED goes back to it, and the next swipe has all the rows there are.
+TEST(SurfaceTouchStrip, AfterASwipeTheFirmwareDidntScrollForItsPlaceIsTakenAgain) {
+	core.rowPlace(touch_strip_command::RowPlace{0, 5});
+	touch(true);
+	at(0);
+	at(2 * 2048);
+	touch(false);
+	CHECK((core.rowPlace(touch_strip_command::RowPlace{0, 5}).sysexToPush == std::vector<Bytes>{point(0)}));
+	panel.verbs.clear();
+	touch(true);
+	at(0);
+	at(5 * 2048);
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, 5)}));
+}
+
+// Push 2 doc, General Command Format: before the next command the host should wait for the reply to the last, or
+// replies may be dropped. So while the palette is read (SurfacePalette), the strip's sysex waits: its LEDs for a place
+// said mid-read go out once the last entry's reply has come, after the palette's own, the latest only.
+TEST(SurfaceTouchStrip, TheStripsSysexWaitsForThePaletteRead) {
+	core.start(kDark);
+	CHECK(core.rowPlace(touch_strip_command::RowPlace{0, 4}).sysexToPush.empty());
+	CHECK(core.rowPlace(touch_strip_command::RowPlace{4, 4}).sysexToPush.empty());
+	surface::Output last;
+	for (uint8_t i = 1; i <= 63; i++) {
+		last = core.fromPushSysex(Bytes{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, i, 0, 0, 0, 0, 0, 0, 0, 0, 0xF7});
+	}
+	CHECK_EQUAL(0x05, last.sysexToPush[63][6]); // The palette reapplied, then the strip
+	CHECK((std::vector<Bytes>(last.sysexToPush.begin() + 64, last.sysexToPush.end()) == std::vector<Bytes>{point(15)}));
 }

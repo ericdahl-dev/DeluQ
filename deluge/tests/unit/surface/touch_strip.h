@@ -52,6 +52,9 @@ public:
 	/// Where the firmware says the view is among its rows, or nothing (no rows to scroll).
 	Effect place(std::optional<RowPlace> place);
 
+	/// Whether a finger on the strip counts: touched, in this view.
+	bool touched() const { return touched_; }
+
 	/// Set Touch Strip LEDs (Push 2 doc, ID 0x19) for these 31 LEDs, color indices 0-7, LED 0 the bottom.
 	static std::vector<uint8_t> ledsSysex(std::array<uint8_t, kLeds> const& leds);
 
