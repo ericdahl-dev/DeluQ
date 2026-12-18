@@ -199,10 +199,11 @@ Numbers numbersOf(std::string_view name, int n, int select, int trackCount) {
 		c.position = "STOP";
 		c.out = "-INF";
 	}
-	else if (name == "no-song") {
+	else if (name == "no-song" || name == "no-song-menu") {
 		c.song = "";
 		c.state = State::noSong;
 		c.out = "-INF";
+		c.menu = name == "no-song-menu";
 	}
 	else if (name == "popup") {
 		make(8, 0, [](auto& ts) {
@@ -306,7 +307,8 @@ std::vector<uint16_t> pushPicture() {
 std::vector<std::string> names() {
 	return {"normal",        "few-tracks",           "tracks-16", "tracks-32", "tracks-48",       "solo-mute-arranger",
 	        "clips-off-session", "clipping",         "overload",  "underrun-past", "recording-long-names", "stopped",
-	        "no-song",       "popup",                "menu",      "engine-starting", "engine-not-running"};
+	        "no-song",       "popup",                "menu",      "no-song-menu", "engine-starting",
+	        "engine-not-running"};
 }
 
 Case straight(std::string_view name, int n, int select, int trackCount) {
@@ -326,6 +328,10 @@ Case straight(std::string_view name, int n, int select, int trackCount) {
 		v.message = Message::noSong;
 		v.song = "NO SONG";
 		v.songDim = true;
+		v.panel = c.menu;
+		if (c.menu) {
+			out.push = pushPicture();
+		}
 		return out;
 	}
 	v.message = Message::none;
@@ -452,6 +458,7 @@ Case throughModel(std::string_view name) {
 			snap.dashboard.status = song;
 			if (c.state == State::noSong && left < 1 - 1e-9) {
 				snap.dashboard.status = {};
+				snap.dashboard.status.menu = c.menu; // the browser, loading a song
 			}
 			if (c.state == State::stopped && left > 2 + 1e-9) {
 				snap.dashboard.status.playing = true;

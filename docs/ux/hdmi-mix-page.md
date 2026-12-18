@@ -307,8 +307,9 @@ for leaves its cell blank, as `font::draw()` does; the firmware's popups are ASC
 
 Which overlay wins: the engine's state first (ENGINE STARTING and ENGINE NOT RUNNING have no banner and no panel; the
 popup in the shared memory is then stale), then the panel (`menu`, or a popup with no text), then the banner. Never both.
-They show with no song too (a song loading can say so); they don't reach the NO SONG message at y 582. The header is
-the same under all of them.
+They show with no song too (a song loading can say so, and Browse is a menu with no song yet): drawn over the NO SONG
+state, which they don't reach (the message is at y 582), as [no-song-menu](hdmi-mix-page/no-song-menu.png) shows. The
+header is the same under all of them.
 
 **Menu panel**: section 2. While it is open no banner is drawn: the popup is in the Push's picture.
 
@@ -339,6 +340,7 @@ picture has magenta; the test checks it.
 | No song | NO SONG, DIM, in the header and, scale 12, TEXT, centered at y 582 in the mix; no mode, selected or transport; health stays. Only after 0.5 s without a song, so a load doesn't flash (the Push's `kNoSongSeconds`); until then the last song stays | [no-song](hdmi-mix-page/no-song.png) |
 | Popup | The banner (section 8), from `SharedMirror` version 4; overs wait (track 1's +3 is plain) | [popup](hdmi-mix-page/popup.png) |
 | Menu open | The Push's picture at 2x over the top row, while `Status::menu` is set or a popup has no text (section 2) | [menu](hdmi-mix-page/menu.png) |
+| Menu with no song | NO SONG with the panel over it: the browser open, loading a song (section 8) | [no-song-menu](hdmi-mix-page/no-song-menu.png) |
 | ENGINE STARTING | No engine for less than 20 s, or an engine whose state hasn't been read yet (`DashboardData::statusRead` false): scale 12 DIM in the middle; nothing in the header's left and middle; `--` for every engine value; CPU still the board's | [engine-starting](hdmi-mix-page/engine-starting.png) |
 | ENGINE NOT RUNNING | 20 s or more: black text on a RED band, y 546-701, full width | [engine-not-running](hdmi-mix-page/engine-not-running.png) |
 | Needs data | Section 9 | [needs-data](hdmi-mix-page/needs-data.png) |
@@ -504,10 +506,11 @@ C++ code's own arithmetic.
 
 Its states become section 10's, by the reference picture's names: `normal`, `few-tracks`, `tracks-16`, `tracks-32`,
 `tracks-48`, `solo-mute-arranger`, `clips-off-session`, `clipping`, `overload`, `underrun-past`,
-`recording-long-names`, `stopped`, `no-song`, `popup`, `menu`, `engine-starting`, `engine-not-running`, with the same
+`recording-long-names`, `stopped`, `no-song`, `popup`, `menu`, `no-song-menu`, `engine-starting`,
+`engine-not-running`, with the same
 made-up tracks and readings as `cases()` in `hdmi_mix_page.py`. A state with time in it is drawn by feeding the model
 over made-up time: `underrun-past` 40 s after the count rose, `clipping` 1 s after the clip, `no-song` 1 s after the song
-went, `engine-not-running` 20 s after the engine went, `stopped` 2 s after the transport stopped (tails falling, peaks
+went (`no-song-menu` the same, with `Status::menu` set), `engine-not-running` 20 s after the engine went, `stopped` 2 s after the transport stopped (tails falling, peaks
 held). `menu` needs a Push picture: draw one with the Push page's `render()` with its dock. The width and height
 arguments go: the page is 1920 x 1080. The output is looked at beside the reference picture.
 
@@ -515,7 +518,7 @@ As built, the pictures are also compared pixel for pixel, in SurfaceTests (`Hdmi
 both straight from the reference's numbers and through the Model over made-up time, has the same CRC-32 for every 8
 rows as the reference picture (`hdmi_mix_page.py --bands` writes them to `hdmi_mix_page_bands.inc`; run it again after
 changing the renderer). The triangle and the disc are the renderer's own formulas, so no tolerance is needed. One
-exclusion: in the menu's panel both sides draw a stand-in Push picture with SWING 50 in the OLED dock, and the
+exclusion: in the menu's panel (`menu` and `no-song-menu`) both sides draw a stand-in Push picture with SWING 50 in the OLED dock, and the
 reference's SWING sits at an odd x (451) that the Push's 2x OLED pixels can't reach: rows 296-327 (912 pixels differ).
 
 ### Also in the pull request

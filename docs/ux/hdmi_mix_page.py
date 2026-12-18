@@ -441,6 +441,7 @@ def page(p):
         return s
     if p["state"] == "nosong":
         message(s, "NO SONG", TEXT)
+        overlays(s, p)  # a menu with no song (the browser, loading one) still shows (section 8)
         return s
     tracks = p["tracks"]
     columns, rows, mode = plan(len(tracks))
@@ -453,13 +454,18 @@ def page(p):
             t = dict(t, covered=True)
         strip(s, i, t, columns, rows, mode, any_solo)
     s.cover = None
+    overlays(s, p)
+    if p.get("future"):
+        future(s)
+    return s
+
+
+def overlays(s, p):
+    """The banner or the panel, over the strips or over NO SONG (section 8)."""
     if p.get("popup"):
         popup(s, p["popup"])  # its text comes in SharedMirror version 4 (section 11)
     if p.get("menu"):
         menu_panel(s)
-    if p.get("future"):
-        future(s)
-    return s
 
 
 def future(s):
@@ -552,6 +558,7 @@ def cases():
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": []}),
         "popup": case(8, {0: dict(db=2.4, hold=3, over=True)}, popup="FILTER FREQ: 32", select=0),
         "menu": case(8, menu=True),
+        "no-song-menu": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [], "menu": True}),
         "engine-starting": page({**BASE, "engine": "starting", "tracks": []}),
         "engine-not-running": page({**BASE, "engine": "off", "cpu": "4%", "tracks": []}),
         "needs-data": case(8, future=True, select=2),

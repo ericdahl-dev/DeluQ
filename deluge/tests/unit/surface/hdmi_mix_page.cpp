@@ -731,8 +731,11 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 			changed.push_back(kMixRegion);
 		}
-		return changed;
+		if (view.message != Message::noSong) {
+			return changed;
+		}
 	}
+	bool const strips = view.message == Message::none; // NO SONG has the overlays alone over it (section 8)
 
 	// The overlay's place: nothing under it is drawn while it shows, and what it would cut isn't drawn at all.
 	std::optional<Rect> const overlay = view.panel ? std::optional<Rect>(kPanelRect)
@@ -747,7 +750,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	std::string const covering = overlay ? format("/cover %d", cover) : std::string();
 
 	// The dB scale labels: beside full strips only, without 0
-	if (due(format("labels %d %d", int(plan.kind), view.places > 0) + covering)) {
+	if (strips && due(format("labels %d %d", int(plan.kind), view.places > 0) + covering)) {
 		clear(kLabelsRect);
 		if (plan.kind == Template::full && view.places > 0) {
 			int const bottom = 176 + 60 + 702;
@@ -760,7 +763,7 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 
 	// The strips: each its rest, its meter, its peak and its level number
 	s.inStrip = true;
-	for (int i = 0; i < view.places; i++) {
+	for (int i = 0; strips && i < view.places; i++) {
 		Strip const& t = view.strips[size_t(i)];
 		Geometry const g = geometryOf(i, plan);
 		bool const under = overlay && g.y < cover;

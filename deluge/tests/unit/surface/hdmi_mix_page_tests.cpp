@@ -532,7 +532,8 @@ struct Picture {
 	}
 };
 
-/// The bands of the reference picture this case's picture differs in, but those excluded: in the menu's panel the
+/// The bands of the reference picture this case's picture differs in, but those excluded: in the menu's panel (menu,
+/// no-song-menu) the
 /// reference's stand-in OLED word SWING sits at an odd x (451) the Push's 2x OLED grid can't reach (rows 296-327: bands
 /// 37 to 40).
 std::string differingBands(std::string const& name, Picture const& p) {
@@ -542,7 +543,7 @@ std::string differingBands(std::string const& name, Picture const& p) {
 		}
 		std::string out;
 		for (int b = 0; b < 1080 / 8; b++) {
-			bool const excluded = name == "menu" && b >= 37 && b <= 40;
+			bool const excluded = (name == "menu" || name == "no-song-menu") && b >= 37 && b <= 40;
 			if (!excluded && p.band(b) != r.bands[b]) {
 				out += " y" + std::to_string(b * 8);
 			}
@@ -572,7 +573,7 @@ TEST_GROUP(HdmiMixPagePixels){};
 // (docs/ux/hdmi-mix-page/*.png) pixel for pixel, compared as CRC-32s of every 8 rows (hdmi_mix_page_bands.inc, made by
 // hdmi_mix_page.py --bands). In the menu's panel, the rows of the OLED stand-in's SWING are excluded.
 TEST(HdmiMixPagePixels, EachStateIsTheReferencePicture) {
-	CHECK_EQUAL(17, cases::names().size());
+	CHECK_EQUAL(18, cases::names().size());
 	for (std::string const& name : cases::names()) {
 		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::straight(name)))).c_str());
 	}
@@ -694,7 +695,10 @@ TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
 	char const* const sequence[] = {"normal",         "popup",          "normal",           "menu",
 	                                "popup",          "tracks-16",      "engine-starting",  "tracks-48",
 	                                "clipping",       "no-song",        "menu",             "solo-mute-arranger",
-	                                "engine-not-running", "recording-long-names", "stopped", "few-tracks"};
+	                                "engine-not-running", "recording-long-names", "stopped", "few-tracks",
+	                                "no-song",        "no-song-menu",   "no-song",          "no-song-menu",
+	                                "menu",           "no-song-menu",   "engine-starting",  "no-song-menu",
+	                                "popup",          "no-song-menu",   "normal"};
 	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
 	page::Painter painter;
 	for (char const* name : sequence) {
@@ -703,6 +707,44 @@ TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
 		Picture const fresh(c);
 		CHECK_TEXT(fresh.px == px, name);
 	}
+}
+
+// Section 8: with no song, the banner and the panel still come and go over NO SONG, which stays whole.
+TEST(HdmiMixPageRedraws, OverlaysComeAndGoOverNoSong) {
+	cases::Case const quiet = cases::straight("no-song");
+	cases::Case banner = quiet;
+	banner.view.banner = page::Banner{"FILTER FREQ: 32", 10};
+	cases::Case const panel = cases::straight("no-song-menu");
+	cases::Case const sequence[] = {quiet, banner, quiet, panel, banner, panel, quiet};
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	int step = 0;
+	for (cases::Case const& c : sequence) {
+		std::vector<uint32_t> const before = px;
+		std::vector<hdmi::Rect> const rects = painter.draw(c.view, c.push, px);
+		Picture const fresh(c);
+		CHECK_TEXT(fresh.px == px, std::to_string(step).c_str());
+		for (size_t i = 0; i < px.size(); i++) {
+			if (px[i] == before[i]) {
+				continue;
+			}
+			int const x = int(i % page::kWidth), y = int(i / page::kWidth);
+			bool const covered = std::any_of(rects.begin(), rects.end(), [&](hdmi::Rect const& r) {
+				return x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+			});
+			CHECK_TEXT(covered, std::to_string(step).c_str());
+			if (!covered) {
+				break;
+			}
+		}
+		step++;
+	}
+	Picture const withBanner(banner);
+	bool sawBanner = false;
+	for (page::Drawn const& d : withBanner.texts) {
+		sawBanner = sawBanner || d.text == "FILTER FREQ: 32";
+	}
+	CHECK(sawBanner);
 }
 
 // Section 12: what changed is sent, and only that: after each change the rectangles given cover every pixel that

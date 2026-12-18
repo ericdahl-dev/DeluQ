@@ -406,7 +406,8 @@ only the number in the colored box and 4 letters of the name under it.
 
 ENGINE STARTING for the first 20 s without an engine, then ENGINE NOT RUNNING on a red band (see
 [ENGINE STARTING and ENGINE NOT RUNNING](#engine-starting-and-engine-not-running)). The board's CPU still shows. With
-an engine and no song, NO SONG in the middle.
+an engine and no song, NO SONG in the middle; a popup's banner or the Push's menu picture still shows over it, so
+Browse is readable on the screen while you pick a song.
 
 ### After a change to the screen
 
