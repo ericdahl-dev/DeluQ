@@ -259,3 +259,16 @@ code, kbd, pre { font-family: var(--mono); font-size: 0.9em; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .photo:hover img, .btn:hover, .card:hover { transform: none; }
 }
+
+/* 404: the page in the voice of DeluQ's HDMI screen, which shows NO SONG with the engine up and no song loaded */
+.lost { padding-block: clamp(48px, 10vh, 120px); }
+.lost__screen {
+  display: grid; place-items: center; aspect-ratio: 16 / 9; max-width: 640px; margin-bottom: 32px;
+  background: #000; color: #fff; border-radius: 6px;
+  font: 600 clamp(1.6rem, 5vw, 3rem)/1 var(--mono); letter-spacing: 0.08em;
+}
+.lost h1 { margin: 0 0 12px; }
+.lost p { color: var(--muted); max-width: 40em; }
+.lost a { color: var(--accent); text-underline-offset: 3px; }
+
+::selection { background: var(--accent); color: var(--accent-ink); }
