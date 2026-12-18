@@ -29,11 +29,13 @@
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/instrument.h"
 #include "model/model_stack.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "modulation/params/param_manager.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/stem_export/stem_export.h"
 #include "util/functions.h"
 
 extern "C" {}
@@ -318,6 +320,16 @@ justDoArp:
 		sessionView.requestRendering(getRootUI(), 0, 0xFFFFFFFF);
 	}
 
+	if (playbackHandler.swungTicksTilNextEvent == 2147483647 && posIncrement > 0 && lastProcessedPos > 0
+	    && loopSongPlaybackAllowed()) {
+		int32_t playbackStartScroll = arrangerView.xScrollWhenPlaybackStarted;
+		resetPlayPos(0);
+		arrangerView.xScrollWhenPlaybackStarted = playbackStartScroll;
+		playbackStartedAtPos = -playbackHandler.lastSwungTickActioned;
+		doTickForward(0);
+		return;
+	}
+
 	// If nothing further in the arrangement, we usually just stop playing
 	if (playbackHandler.swungTicksTilNextEvent == 2147483647
 	    && playbackHandler.isInternalClockActive()
@@ -525,7 +537,7 @@ Error Arrangement::doUniqueCloneOnClipInstance(ClipInstance* clipInstance, int32
 
 	Clip* newClip = (Clip*)modelStack->getTimelineCounter();
 
-	newClip->section = 255;
+	newClip->detachFromSection(*currentSong);
 	newClip->activeIfNoSolo = false; // Always need to set arrangement-only Clips like this on create
 
 	if (shouldCloneRepeats && newLength != -1) {
@@ -535,7 +547,7 @@ Error Arrangement::doUniqueCloneOnClipInstance(ClipInstance* clipInstance, int32
 	}
 
 	// Add to Song
-	currentSong->arrangementOnlyClips.insertClipAtIndex(newClip, 0);
+	Output::SongWrite::addArrangementOnlyClip(currentSong, newClip);
 
 	rowEdited(oldClip->output, clipInstance->pos, clipInstance->pos + clipInstance->length, clipInstance->clip,
 	          nullptr);

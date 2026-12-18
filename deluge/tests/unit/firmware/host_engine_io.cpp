@@ -37,6 +37,10 @@ void startRender(bool /*routeTracks*/) {
 }
 void fillInputRing(uint32_t /*rxPosition*/, size_t /*numSamples*/, size_t /*txQueued*/) {
 }
+// Once per audio routine, the streams' work: with no computer connected, neither stream is running, and the
+// firmware's does nothing.
+void afterRender() {
+}
 // With no computer connected, each USB input is silence: one ring the shape of the codec's RX ring, as usb_audio.cpp's.
 namespace {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)

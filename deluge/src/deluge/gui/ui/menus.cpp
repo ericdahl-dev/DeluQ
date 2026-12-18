@@ -97,6 +97,7 @@
 #include "gui/menu_item/master_transpose.h"
 #include "gui/menu_item/menu_item.h"
 #include "gui/menu_item/mic_velocity/mic_velocity.h"
+#include "gui/menu_item/midi/additional_channels.h"
 #include "gui/menu_item/midi/after_touch_to_mono.h"
 #include "gui/menu_item/midi/bank.h"
 #include "gui/menu_item/midi/command.h"
@@ -178,6 +179,7 @@
 #include "gui/menu_item/record/countin.h"
 #include "gui/menu_item/record/quantize.h"
 #include "gui/menu_item/record/threshold_mode.h"
+#include "gui/menu_item/reset_param_values.h"
 #include "gui/menu_item/reset_settings/reset.h"
 #include "gui/menu_item/reverb/amount.h"
 #include "gui/menu_item/reverb/amount_unpatched.h"
@@ -230,6 +232,9 @@
 #include "gui/menu_item/submenu/modulator.h"
 #include "gui/menu_item/swing/interval.h"
 #include "gui/menu_item/synth_mode.h"
+#include "gui/menu_item/time_signature.h"
+#include "gui/menu_item/toggle.h"
+#include "gui/menu_item/track_link.h"
 #include "gui/menu_item/trigger/in/ppqn.h"
 #include "gui/menu_item/trigger/out/ppqn.h"
 #include "gui/menu_item/unison/count.h"
@@ -241,8 +246,12 @@
 #include "gui/menu_item/voice/polyphony.h"
 #include "gui/menu_item/voice/portamento.h"
 #include "gui/menu_item/voice/priority.h"
+#include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/session_view.h"
 #include "io/midi/midi_device_manager.h"
 #include "io/midi/midi_engine.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "modulation/params/param.h"
 #include "playback/playback_handler.h"
 #include "storage/flash_storage.h"
@@ -748,6 +757,49 @@ midi::device_definition::DeviceDefinitionSubmenu midiDeviceDefinitionMenu{
     },
 };
 
+midi::AdditionalChannelsAllToggle additionalChannelsAllMenu{STRING_FOR_ADDITIONAL_CHANNELS_ALL,
+                                                            STRING_FOR_ADDITIONAL_CHANNELS_ALL};
+midi::AdditionalChannelToggle additionalChannel1Menu{STRING_FOR_CHANNEL, 0};
+midi::AdditionalChannelToggle additionalChannel2Menu{STRING_FOR_CHANNEL, 1};
+midi::AdditionalChannelToggle additionalChannel3Menu{STRING_FOR_CHANNEL, 2};
+midi::AdditionalChannelToggle additionalChannel4Menu{STRING_FOR_CHANNEL, 3};
+midi::AdditionalChannelToggle additionalChannel5Menu{STRING_FOR_CHANNEL, 4};
+midi::AdditionalChannelToggle additionalChannel6Menu{STRING_FOR_CHANNEL, 5};
+midi::AdditionalChannelToggle additionalChannel7Menu{STRING_FOR_CHANNEL, 6};
+midi::AdditionalChannelToggle additionalChannel8Menu{STRING_FOR_CHANNEL, 7};
+midi::AdditionalChannelToggle additionalChannel9Menu{STRING_FOR_CHANNEL, 8};
+midi::AdditionalChannelToggle additionalChannel10Menu{STRING_FOR_CHANNEL, 9};
+midi::AdditionalChannelToggle additionalChannel11Menu{STRING_FOR_CHANNEL, 10};
+midi::AdditionalChannelToggle additionalChannel12Menu{STRING_FOR_CHANNEL, 11};
+midi::AdditionalChannelToggle additionalChannel13Menu{STRING_FOR_CHANNEL, 12};
+midi::AdditionalChannelToggle additionalChannel14Menu{STRING_FOR_CHANNEL, 13};
+midi::AdditionalChannelToggle additionalChannel15Menu{STRING_FOR_CHANNEL, 14};
+midi::AdditionalChannelToggle additionalChannel16Menu{STRING_FOR_CHANNEL, 15};
+
+midi::AdditionalChannelsSubmenu midiAdditionalChannelsMenu{
+    STRING_FOR_ADDITIONAL_CHANNEL,
+    STRING_FOR_ADDITIONAL_CHANNEL_MENU_TITLE,
+    {
+        &additionalChannelsAllMenu,
+        &additionalChannel1Menu,
+        &additionalChannel2Menu,
+        &additionalChannel3Menu,
+        &additionalChannel4Menu,
+        &additionalChannel5Menu,
+        &additionalChannel6Menu,
+        &additionalChannel7Menu,
+        &additionalChannel8Menu,
+        &additionalChannel9Menu,
+        &additionalChannel10Menu,
+        &additionalChannel11Menu,
+        &additionalChannel12Menu,
+        &additionalChannel13Menu,
+        &additionalChannel14Menu,
+        &additionalChannel15Menu,
+        &additionalChannel16Menu,
+    },
+};
+
 midi::Bank midiBankMenu{STRING_FOR_BANK, STRING_FOR_MIDI_BANK};
 midi::Sub midiSubMenu{STRING_FOR_SUB_BANK_SHORT, STRING_FOR_MIDI_SUB_BANK};
 midi::PGM midiPGMMenu{STRING_FOR_PGM, STRING_FOR_MIDI_PGM_NUMB_MENU_TITLE};
@@ -760,6 +812,16 @@ submenu::PolyMonoConversion midiMPEMenu{STRING_FOR_MPE_MONO, {&midiAftertouchCol
 // Clip-level stuff --------------------------------------------------------------------------
 
 sequence::Direction sequenceDirectionMenu{STRING_FOR_PLAY_DIRECTION};
+// The clip's time signature: the song's, its section's, or its own (gui/menu_item/time_signature.h).
+Submenu timeSignatureMenu{
+    STRING_FOR_TIME_SIGNATURE,
+    {&time_signature::followsMenu, &time_signature::beatsMenu, &time_signature::unitMenu},
+};
+// The song's time signature, which sections and clips without their own follow.
+Submenu songTimeSignatureMenu{
+    STRING_FOR_TIME_SIGNATURE,
+    {&time_signature::songBeatsMenu, &time_signature::songUnitMenu},
+};
 
 // Global FX Menu
 
@@ -957,10 +1019,15 @@ Submenu editNameMenu{
     },
 };
 
+menu_item::TrackLink track_link_menu{STRING_FOR_TRACK_LINK};
+menu_item::ResetParamValues reset_param_values_menu{STRING_FOR_RESET_PARAM_VALUES};
+
 Submenu audioClipActionsMenu{
     STRING_FOR_ACTIONS,
     {
         &editNameMenu,
+        &reset_param_values_menu,
+        &track_link_menu,
         &setClipLengthMenu,
     },
 };
@@ -1143,6 +1210,8 @@ usb::Audio usbAudioEnabledMenu{STRING_FOR_MODE, STRING_FOR_USB_AUDIO};
 usb::TrackBus usbTrackBusMenu{STRING_FOR_USB_BUS};
 usb::DirectMonitoring usbAudioInputMenu{STRING_FOR_USB_SMART_MONITORING, STRING_FOR_USB_INPUT};
 usb::OutputSource usbAudioOutputMenu{STRING_FOR_OUTPUT, STRING_FOR_USB_OUTPUT};
+// In the song menu
+usb::ReverbSend reverbSendUSBMenu{STRING_FOR_REVERB_SEND_ROUTING};
 Submenu usbAudioMenu{
     STRING_FOR_USB_AUDIO,
     {
@@ -1597,12 +1666,12 @@ Submenu soundFXMenu{
 
 Submenu soundEditorRootActionsMenu{
     STRING_FOR_ACTIONS,
-    {&editNameMenu, &sample0RecorderMenu, &sample1RecorderMenu},
+    {&editNameMenu, &sample0RecorderMenu, &sample1RecorderMenu, &reset_param_values_menu, &track_link_menu},
 };
 
 Submenu soundEditorRootDrumActionsMenu{
     STRING_FOR_ACTIONS,
-    {&drumNameEditMenu, &sample0RecorderMenu, &sample1RecorderMenu},
+    {&drumNameEditMenu, &sample0RecorderMenu, &sample1RecorderMenu, &reset_param_values_menu, &track_link_menu},
 };
 
 Submenu soundEditorRootMenu{
@@ -1634,6 +1703,7 @@ Submenu soundEditorRootMenu{
         &drumBendRangeMenu,
         &patchCablesMenu,
         &sequenceDirectionMenu,
+        &timeSignatureMenu,
         &outputMidiSubmenu,
         &usbTrackBusMenu,
     },
@@ -1668,6 +1738,7 @@ Submenu soundEditorRootMenuDrum{
         &drumBendRangeMenu,
         &patchCablesMenu,
         &sequenceDirectionMenu,
+        &timeSignatureMenu,
         &outputMidiSubmenu,
     },
 };
@@ -1784,6 +1855,8 @@ Submenu soundEditorRootActionsMenuMIDIOrCV{
     STRING_FOR_ACTIONS,
     {
         &editNameMenu,
+        &reset_param_values_menu,
+        &track_link_menu,
     },
 };
 
@@ -1793,6 +1866,7 @@ menu_item::Submenu soundEditorRootMenuMIDIOrCV{
         &soundEditorRootActionsMenuMIDIOrCV,
         &midiDeviceDefinitionMenu,
         &midiProgramMenu,
+        &midiAdditionalChannelsMenu,
         &arpMenuMIDIOrCV,
         &randomizerMenu,
         &bendMenu,
@@ -1800,6 +1874,7 @@ menu_item::Submenu soundEditorRootMenuMIDIOrCV{
         &mpeyToModWheelMenu,
         &midiMPEMenu,
         &sequenceDirectionMenu,
+        &timeSignatureMenu,
     },
 };
 
@@ -1810,6 +1885,7 @@ menu_item::Submenu soundEditorRootMenuMidiDrum{
         &soundEditorRootDrumActionsMenu,
         &arpMenuMIDIOrCV,
         &randomizerMenu,
+        &timeSignatureMenu,
     },
 };
 menu_item::Submenu soundEditorRootMenuGateDrum{
@@ -1818,6 +1894,7 @@ menu_item::Submenu soundEditorRootMenuGateDrum{
         &soundEditorRootDrumActionsMenu,
         &arpMenuMIDIOrCV,
         &randomizerMenu,
+        &timeSignatureMenu,
     },
 };
 
@@ -1918,16 +1995,36 @@ Submenu songThresholdRecordingSubmenu{
 song::ConfigureMacros configureSongMacrosMenu{STRING_FOR_CONFIGURE_SONG_MACROS};
 song::MidiLearn midiLearnMenu{STRING_FOR_MIDI_LEARN};
 
+class LoopSongMenuToggle final : public ToggleBoolDyn {
+public:
+	using ToggleBoolDyn::ToggleBoolDyn;
+	bool isRelevant(ModControllableAudio*, int32_t) const override {
+		UI* activeView = getUIUpOneLevel();
+		bool isGridView =
+		    activeView == &sessionView && currentSong->sessionLayout == SessionLayoutType::SessionLayoutTypeGrid;
+		return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::EnableLoopSong)
+		       && (isGridView || activeView == &arrangerView);
+	}
+};
+
+PLACE_SDRAM_BSS LoopSongMenuToggle loopSongMenu{STRING_FOR_LOOP_SONG, STRING_FOR_LOOP_SONG,
+                                                []() -> bool* { return &currentSong->loopSong; }};
+Submenu song_actions_menu{STRING_FOR_ACTIONS, {&reset_param_values_menu}};
+
 // Root menu for Song View
 menu_item::Submenu soundEditorRootMenuSongView{
     STRING_FOR_SONG,
     {
+        &song_actions_menu,
         &songMasterMenu,
         &globalFiltersMenu,
         &globalFXMenu,
         &swingIntervalMenu,
+        &songTimeSignatureMenu,
         &activeScaleMenu,
         &songThresholdRecordingSubmenu,
+        &loopSongMenu,
+        &reverbSendUSBMenu,
         &configureSongMacrosMenu,
         &midiLearnMenu,
         &stemExportMenu,
@@ -1938,6 +2035,8 @@ menu_item::Submenu kitGlobalFXActionsMenu{
     STRING_FOR_ACTIONS,
     {
         &editNameMenu,
+        &reset_param_values_menu,
+        &track_link_menu,
         &kitGlobalFXStemExportMenu,
     },
 };
@@ -1981,6 +2080,7 @@ menu_item::Submenu soundEditorRootMenuKitGlobalFX{
         &globalFXMenu,
         &globalSidechainMenu,
         &usbTrackBusMenu,
+        &timeSignatureMenu,
     },
 };
 

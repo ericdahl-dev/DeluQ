@@ -6,6 +6,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 // The smooth distortions (dsp/smooth_distortion.h): saturation near clean at the bottom of its knob and never past
@@ -20,7 +22,7 @@ namespace crush = smooth::bitcrush;
 namespace decimation = smooth::decimation;
 
 constexpr double kTau = 6.283185307179586;
-constexpr float kUnit = 67108864.f; // 2^26, a voice's normal peak
+constexpr float kUnit = 67108864.f; // a normal peak: everything here is relative to it
 
 std::vector<int32_t> sine(double amplitude, double hz, size_t count, size_t channels = 1) {
 	std::vector<int32_t> out(count * channels);
@@ -68,16 +70,45 @@ describe smooth_distortion(
 			        expect(peak(loud)).to_be_less_than(c.outScale * 1.0001);
 			        expect(peak(loud)).to_be_greater_than(c.outScale * 0.99);
 		        }
-		        // the ceiling falls from 2 units to 1 as the drive goes up
+		        // the ceiling is 2 units at the bottom of the knob, untrimmed there
 		        expect(sat::coefficients(0.f, kUnit).outScale / kUnit).to_be_between(1.99f, 2.01f);
-		        expect(sat::coefficients(1.f, kUnit).outScale / kUnit).to_be_between(0.99f, 1.01f);
 	        });
 
 	    it(
-	        "gives small signals the drive's gain, and is odd and monotonic", _ {
+	        "keeps a normal level about as loud all along the knob", _ {
+		        // A sawtooth peaking at the unit, its RMS in and out
+		        std::vector<int32_t> saw(4410);
+		        double top = 0;
+		        std::vector<double> shape(saw.size());
+		        for (size_t i = 0; i < saw.size(); i++) {
+			        for (int h = 1; h <= 12; h++) {
+				        shape[i] += std::sin(kTau * h * 110. * static_cast<double>(i) / 44100.) / h;
+			        }
+			        top = std::max(top, std::abs(shape[i]));
+		        }
+		        for (size_t i = 0; i < saw.size(); i++) {
+			        saw[i] = static_cast<int32_t>(kUnit * shape[i] / top);
+		        }
+		        for (float drive = 0.f; drive <= 1.f; drive += 0.05f) {
+			        const sat::Coefficients c = sat::coefficients(drive, kUnit);
+			        auto out = saw;
+			        sat::process<false>(out.data(), out.size(), 1, c, c);
+			        double in = 0;
+			        double through = 0;
+			        for (size_t i = 0; i < saw.size(); i++) {
+				        in += static_cast<double>(saw[i]) * saw[i];
+				        through += static_cast<double>(out[i]) * out[i];
+			        }
+			        expect(10. * std::log10(through / in)).to_be_between(-0.7, 0.7); // dB
+		        }
+	        });
+
+	    it(
+	        "gives small signals the drive's gain less the trim, and is odd and monotonic", _ {
 		        for (float drive : {0.f, 0.4f, 1.f}) {
 			        const sat::Coefficients c = sat::coefficients(drive, kUnit);
-			        const double gain = std::exp2(sat::kDriveOctaves * drive);
+			        const double trim = drive * (sat::kTrim1 + drive * (sat::kTrim2 + drive * sat::kTrim3));
+			        const double gain = std::exp2(sat::kDriveOctaves * drive - trim);
 			        const int32_t small = 1 << 14;
 			        const double out = sat::sample(small, c.inGain, c.outScale);
 			        expect(out / small).to_be_between(gain * 0.99, gain * 1.01);
@@ -171,12 +202,13 @@ describe smooth_distortion(
 			        }
 			        return std::sqrt(noise / signal);
 		        };
-		        for (float amount : {0.f, 0.25f, 0.5f}) {
+		        // Over the lower part of the knob; further along, the floor rises into a signal this quiet
+		        for (float amount : {0.f, 0.25f, 0.375f}) {
 			        const double loud = relativeError(amount, kUnit);
 			        const double quiet = relativeError(amount, kUnit / 32.);
 			        expect(quiet / loud).to_be_between(0.6, 2.0); // within a few dB, 30 dB apart
 		        }
-		        expect(relativeError(0.f, kUnit)).to_be_less_than(0.003); // near enough clean
+		        expect(relativeError(0.f, kUnit)).to_be_between(0.005, 0.03); // subtle, but there from the first step
 		        double last = 0;
 		        for (float amount = 0.f; amount <= 1.f; amount += 0.125f) {
 			        const double now = relativeError(amount, kUnit);
@@ -184,6 +216,54 @@ describe smooth_distortion(
 			        last = now;
 		        }
 		        expect(last).to_be_greater_than(0.2); // and a lot at the top
+	        });
+
+	    it(
+	        "bitcrushes more at each step of the menu, faster at the bottom, with no step doing nothing or a lot", _ {
+		        // A decaying sawtooth, so it's at every level, and the signal to error at each of the menu's steps
+		        std::vector<int32_t> in(44100);
+		        for (size_t i = 0; i < in.size(); i++) {
+			        const double t = static_cast<double>(i) / 44100.;
+			        double s = 0;
+			        for (int h = 1; h <= 12; h++) {
+				        s += std::sin(kTau * h * 110. * t) / h;
+			        }
+			        in[i] = static_cast<int32_t>(kUnit * 0.44 * std::pow(10., -t) * s);
+		        }
+		        // How much is crushed, and for how long the decay still sounds before the floor gates it
+		        auto measure = [&](int step) {
+			        auto out = in;
+			        crush::process(out.data(), out.size(), crush::settings(static_cast<float>(step) / 50.f, kUnit));
+			        double noise = 0;
+			        double signal = 0;
+			        size_t sounding = 0;
+			        for (size_t i = 0; i < in.size(); i++) {
+				        const double d = static_cast<double>(out[i]) - in[i];
+				        noise += d * d;
+				        signal += static_cast<double>(in[i]) * in[i];
+				        if (out[i] != 0) {
+					        sounding = i;
+				        }
+			        }
+			        return std::pair{10. * std::log10(signal / noise), sounding};
+		        };
+		        std::array<double, 51> db{};
+		        std::array<size_t, 51> sounding{};
+		        for (int step = 1; step <= 50; step++) {
+			        std::tie(db[step], sounding[step]) = measure(step);
+		        }
+		        for (int step = 2; step <= 50; step++) {
+			        expect(db[step - 1] - db[step]).to_be_less_than(1.5); // no cliff
+		        }
+		        // Above 46 the steps are about as coarse as they get, and the floor shortens the tail instead
+		        for (int step = 4; step <= 46; step++) {
+			        expect(db[step - 3] - db[step]).to_be_greater_than(0.9); // no flat stretch
+		        }
+		        for (int step = 47; step <= 50; step++) {
+			        expect(sounding[step]).to_be_less_than(sounding[step - 1]);
+		        }
+		        // More adjustment at the top: the last 10 steps change less each than the first 10
+		        expect((db[1] - db[10]) / 9.).to_be_greater_than(1.4 * (db[40] - db[50]) / 10.);
 	        });
 
 	    it(

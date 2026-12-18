@@ -122,7 +122,18 @@ uint8_t resolveInput(uint8_t /*input*/) {
 std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 	unbuiltFirmware();
 }
-void sendToHost(std::span<const StereoSample> /*frames*/, int32_t const* /*txPosition*/, size_t /*renderOffset*/) {
+// Unreached, as trackBus(): the song renders into these only while routingToTrackBuses, which is false on the host.
+std::span<StereoSample> trackDestination(uint8_t /*routing*/, size_t /*numSamples*/) {
+	unbuiltFirmware();
+}
+void mixToMonoChannel(uint8_t /*routing*/, std::span<const StereoSample> /*rendered*/) {
+	unbuiltFirmware();
+}
+void mixReverbSend(uint8_t /*routing*/, std::span<const int32_t> /*send*/) {
+	unbuiltFirmware();
+}
+// Unreached: the audio engine sends to the host only while sendingToHost(), which no host profile is.
+void sendToHost(std::span<const StereoSample> /*frames*/, size_t /*renderOffset*/) {
 	unbuiltFirmware();
 }
 bool directMonitoring = true;

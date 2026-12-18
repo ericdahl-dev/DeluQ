@@ -212,8 +212,8 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 
 		// If no attack-stage...
 		if (noteLocks.get(params::LOCAL_ENV_0_ATTACK + e)
-		        .value_or(paramManager->getPatchedParamSet()->getValue(params::LOCAL_ENV_0_ATTACK + e))
-		    == -2147483648) {
+		        .value_or(paramManager->getPatchedValueForRender(params::LOCAL_ENV_0_ATTACK + e))
+		    == INT32_MIN) {
 			envelopes[e].lastValue = 1.f;
 		}
 
@@ -241,6 +241,9 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 		sourceValues[util::to_underlying(PatchSource::X) + m] = combineExpressionValues(sound, m);
 	}
 
+	// A new note may ring out, even on a voice reused from one that was cut short
+	filterSet.lpg().allowTail();
+
 	if (resetEnvelopes) {
 		sourceAmplitudesLastTime.fill(0);
 		modulatorAmplitudeLastTime.fill(0);
@@ -254,7 +257,7 @@ bool Voice::noteOn(ModelStackWithSoundFlags* modelStack, int32_t newNoteCodeBefo
 
 	// Porta
 	if (sound.polyphonic != PolyphonyMode::LEGATO
-	    && paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_PORTAMENTO) != -2147483648
+	    && paramManager->getUnpatchedValueForRender(params::UNPATCHED_PORTAMENTO) != -2147483648
 	    && sound.lastNoteCode != -2147483648) [[unlikely]] {
 		setupPorta(sound);
 	}
@@ -491,7 +494,7 @@ void Voice::changeNoteCode(ModelStackWithSoundFlags* modelStack, int32_t newNote
 	ParamManagerForTimeline* paramManager = (ParamManagerForTimeline*)modelStack->paramManager;
 	Sound& sound = *static_cast<Sound*>(modelStack->modControllable);
 
-	if (paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_PORTAMENTO) != -2147483648) {
+	if (paramManager->getUnpatchedValueForRender(params::UNPATCHED_PORTAMENTO) != -2147483648) {
 		setupPorta(sound);
 	}
 
@@ -997,7 +1000,7 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 
 		// Move envelope on. Using the "release rate" lookup table gives by far the best range of speed values
 		int32_t envelopeSpeed = lookupReleaseRate(cableToExpParamShortcut(
-		                            paramManager->getUnpatchedParamSet()->getValue(params::UNPATCHED_PORTAMENTO)))
+		                            paramManager->getUnpatchedValueForRender(params::UNPATCHED_PORTAMENTO)))
 		                        >> 13;
 		portaEnvelopePos += envelopeSpeed * numSamples;
 	}
@@ -1157,9 +1160,15 @@ skipAutoRelease: {}
 	if (lpgOn) [[unlikely]] {
 		levelFromLPG = synth_mode::appliesOverallAmplitudeAfterFilter(synthMode);
 		overallOscAmplitude = filterSet.lpg().control(overallOscAmplitude, numSamples, levelFromLPG);
-		// The voice ends with envelope 1, as with any filter: its last block takes the level to 0 whatever the cell
+		// Once envelope 1 has ended (its light is 0) a gate that sets the level rings out, the cell going dark at its
+		// own speed, until it's below the floor or the voice is cut short; then its last block takes the level to 0
 		if (unassignVoiceAfter && levelFromLPG) {
-			overallOscAmplitude = 0;
+			if (filterSet.lpg().keepRinging(overallOscAmplitude)) {
+				unassignVoiceAfter = false;
+			}
+			else {
+				overallOscAmplitude = 0;
+			}
 		}
 	}
 
@@ -1455,8 +1464,10 @@ skipAutoRelease: {}
 				unassignVoiceAfter = true;
 			}
 
-			// Otherwise, must do a fast-release to avoid a click
+			// Otherwise, must do a fast-release to avoid a click (and with nothing left to play, a gate has nothing to
+			// ring out)
 			else {
+				filterSet.lpg().cutTail();
 				if (envelopes[0].state < EnvelopeStage::FAST_RELEASE) {
 					envelopes[0].unconditionalRelease(EnvelopeStage::FAST_RELEASE);
 				}
@@ -2756,6 +2767,7 @@ dontUseCache: {}
 }
 
 bool Voice::doFastRelease(uint32_t releaseIncrement) {
+	filterSet.lpg().cutTail();
 	if (doneFirstRender) {
 		envelopes[0].unconditionalRelease(EnvelopeStage::FAST_RELEASE, releaseIncrement);
 		return true;
@@ -2771,6 +2783,7 @@ bool Voice::speedUpRelease(uint32_t minFastReleaseIncrement) {
 	if (!doneFirstRender) {
 		return false;
 	}
+	filterSet.lpg().cutTail();
 
 	auto stage = envelopes[0].state;
 	if (stage == EnvelopeStage::RELEASE) {
@@ -2794,6 +2807,7 @@ bool Voice::speedUpRelease(uint32_t minFastReleaseIncrement) {
 }
 
 bool Voice::doImmediateRelease() {
+	filterSet.lpg().cutTail();
 	if (doneFirstRender) {
 		envelopes[0].unconditionalOff();
 		return true;
