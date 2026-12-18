@@ -59,22 +59,26 @@ bool hasMeter(engine_status::Kind kind) {
 
 Plan planFor(int places) {
 	places = std::min(places, int(engine_status::kMaxTracks));
+	if (places <= 4) { // 5 x 448 px would pass the 1792 px mix area
+		return {4, 1, Template::wide, places};
+	}
 	if (places <= 8) {
-		return {8, 1, Template::full};
+		return {8, 1, Template::full, places};
 	}
 	if (places <= 16) {
-		return {8, 2, Template::half};
+		return {8, 2, Template::half, places};
 	}
 	if (places <= 32) {
-		return {8, 4, Template::quarter};
+		return {8, 4, Template::quarter, places};
 	}
-	return {16, 4, Template::mini};
+	return {16, 4, Template::mini, places};
 }
 
 Rect stripRect(int i, Plan const& plan) {
 	int const w = kMixWidth / plan.columns;
 	int const h = (kMixHeight - (plan.rows - 1) * kGap) / plan.rows;
-	return {kMixX + (i % plan.columns) * w, kMixY + (i / plan.columns) * (h + kGap), w, h};
+	int const shift = plan.rows == 1 && plan.places < plan.columns ? (plan.columns - plan.places) * w / 2 : 0;
+	return {kMixX + shift + (i % plan.columns) * w, kMixY + (i / plan.columns) * (h + kGap), w, h};
 }
 
 int meterHeight(double db, int pixels) {
@@ -121,6 +125,14 @@ std::vector<std::string> nameLines(std::string_view name, int lines, size_t char
 		}
 	}
 	return {first, readout::fitName(rest, characters)};
+}
+
+std::string heading(int number, engine_status::Kind kind, std::string_view name) {
+	std::string const all = upper(name);
+	if (all.substr(0, all.find(' ')) == engine_status::kindName(kind)) {
+		return format("TRACK %d", number);
+	}
+	return format("%d %s", number, engine_status::kindName(kind));
 }
 
 std::optional<Banner> bannerFor(popup_text::State const& popup) {
@@ -306,14 +318,13 @@ constexpr Rect kBannerRect{24, 176, 1872, 92};
 constexpr Rect kPanelRect{0, 180, kWidth, 328};
 constexpr int kBannerBottom = 268;
 constexpr int kPanelBottom = 508;
-constexpr Rect kLabelsRect{0, 176, 104, 896};
-constexpr int kScaleRight = 92;
+constexpr int kScaleRight = 92; ///< The dB labels' right edge when the row is full: 12 px left of the first strip
 constexpr int kTileWidth = 268, kTileHeight = 72;
 
-/// The largest scale, at most base, at which text is no wider than room (at least 1): the position and the tempo.
-int fitScale(std::string_view text, int base, int room) {
+/// The largest scale, at most base, at which text is no wider than room (at least least): the position and the tempo.
+int fitScale(std::string_view text, int base, int room, int least = 1) {
 	int scale = base;
-	while (scale > 1 && font::width(text.size(), scale) > room) {
+	while (scale > least && font::width(text.size(), scale) > room) {
 		scale--;
 	}
 	return scale;
@@ -338,8 +349,11 @@ struct Parts {
 	int tickCount;
 	int cut;  ///< Tick cuts' rows
 	int line; ///< The peak line's rows
+	int headScale = 4;
+	int nameScale = 4; ///< The key's lines, 7 x scale + 8 apart
 };
-constexpr Parts kParts[4] = {
+constexpr Parts kParts[5] = {
+    {4, 40, 60, 96, 10, 200, 236, 9, 330, 60, 6, 402, 60, 6, 212, 60, 200, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3, 5, 5},
     {4, 40, 60, 96, 7, 160, 196, 6, 260, 50, 5, 320, 50, 5, 144, 60, 68, 702, 800, 92, 2, {0, -12, -24, -36}, 4, 2, 3},
     {4, 40, 56, 88, 6, 140, 172, 5, 222, 44, 4, 272, 44, 4, 144, 56, 68, 324, 392, 48, 1, {0, -12, -24, -36}, 4, 2, 3},
     {-1, -1, -1, 48, 6, -1, 100, 4, 134, 36, 4, 176, 36, 4, 144, 48, 68, 162, 0, 40, 1, {0, -12, -24, -36}, 4, 1, 2},
@@ -421,7 +435,10 @@ constexpr Rect kModeRect{24, 76, 580, 28};
 constexpr Rect kSelectedRect{24, 116, 580, 28};
 constexpr Rect kBarBeatRect{628, 12, 476, 28};
 constexpr Rect kPlayRect{628, 58, 56, 56};
-constexpr Rect kPositionRect{700, 50, 385, 77};
+constexpr int kBpmX = 1104;
+constexpr int kPositionGap = 48; ///< At least this between the position and the BPM: more than any gap inside a position
+/// The position's place, x 700-1055: 356 px, ending kPositionGap short of the BPM (section 5)
+constexpr Rect kPositionRect{700, 50, kBpmX - kPositionGap - 700, 77};
 constexpr Rect kBpmRect{1104, 12, 240, 134};
 constexpr Rect kRuleRect{0, 160, kWidth, 2};
 constexpr Rect kTileRects[4] = {{1352, 6, kTileWidth, kTileHeight},  // LOAD
@@ -557,8 +574,7 @@ void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 	Parts const& p = g.p;
 	uint16_t const shown = shownColor(t);
 	if (p.head >= 0) {
-		s.text(x + 6, y + p.head, format("%d %s", t.number, engine_status::kindName(t.kind)), 4,
-		       t.selected ? color::white : color::dim);
+		s.text(x + 6, y + p.head, heading(t.number, t.kind, t.name), p.headScale, t.selected ? color::white : color::dim);
 		s.fill(x, y + p.bar, w, 8, shown);
 	}
 	// The name key
@@ -572,7 +588,7 @@ void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 		lines = {number + " " + readout::fitName(t.name, room)};
 	}
 	else {
-		lines = nameLines(t.name, p.nameLines, size_t((w - 8 + 4) / 24));
+		lines = nameLines(t.name, p.nameLines, size_t((w - 8 + p.nameScale) / (6 * p.nameScale)));
 	}
 	uint16_t ink, on;
 	if (t.selected) {
@@ -589,9 +605,10 @@ void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 		ink = t.dimmed ? color::dim : color::white;
 		on = color::black;
 	}
-	int const first = y + p.keyY + floorDiv(p.keyH - (int(lines.size()) * 36 - 8), 2);
+	int const pitch = 7 * p.nameScale + 8; // 36 at scale 4
+	int const first = y + p.keyY + floorDiv(p.keyH - (int(lines.size()) * pitch - 8), 2);
 	for (size_t n = 0; n < lines.size(); n++) {
-		s.center(x, first + int(n) * 36, w, lines[n], 4, ink, on);
+		s.center(x, first + int(n) * pitch, w, lines[n], p.nameScale, ink, on);
 	}
 	if (g.kind == Template::mini) {
 		s.center(x, y + 46, w, readout::fitName(t.name, 4), 4, t.dimmed ? color::dim : color::text);
@@ -632,10 +649,11 @@ void drawStripRest(Canvas const& s, Geometry const& g, Strip const& t) {
 		}
 	}
 	else if (t.off && !mini) {
-		// CLIP OFF is 188 px at scale 4: beside a meter it takes two lines; quarter strips say OFF
-		std::vector<char const*> words = g.kind == Template::quarter ? std::vector<char const*>{"OFF"}
-		                                 : t.metered                 ? std::vector<char const*>{"CLIP", "OFF"}
-		                                                             : std::vector<char const*>{"CLIP OFF"};
+		// CLIP OFF is 188 px at scale 4: beside a full or half strip's meter it takes two lines; quarter strips say OFF;
+		// a wide strip's 200 px beside its meter takes it on one line
+		std::vector<char const*> words = g.kind == Template::quarter                ? std::vector<char const*>{"OFF"}
+		                                 : t.metered && g.kind != Template::wide ? std::vector<char const*>{"CLIP", "OFF"}
+		                                                                         : std::vector<char const*>{"CLIP OFF"};
 		int const top = words.size() == 2 ? y + p.lowerY : y + p.lowerY + (p.lowerH - 28) / 2;
 		for (size_t n = 0; n < words.size(); n++) {
 			if (t.metered) {
@@ -701,7 +719,8 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	header(kPlayRect, format("%d", int(view.play)), [&] { drawPlay(s, view.play); });
 	header(kPositionRect, transport ? view.position + format("/%d", int(view.play)) : "", [&] {
 		if (transport) {
-			int const scale = fitScale(view.position, 11, kPositionRect.width); // on the same bottom line (section 5)
+			// Bar 1000 on shrinks to keep its gap to the BPM, on the same bottom line, y 127 (section 5)
+			int const scale = fitScale(view.position, 11, kPositionRect.width, kMinScale);
 			s.text(700, 50 + 7 * (11 - scale), view.position, scale,
 			       view.play == mix::Play::stopped ? color::dim : color::white);
 		}
@@ -764,16 +783,23 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	s.hole = overlay;
 	std::string const covering = overlay ? format("/cover %d", cover) : std::string();
 
-	// The dB scale labels: beside full strips only, without 0
-	if (strips && due(format("labels %d %d", int(plan.kind), view.places > 0) + covering)) {
-		clear(kLabelsRect);
-		if (plan.kind == Template::full && view.places > 0) {
-			int const bottom = 176 + 60 + 702;
+	// The dB scale labels: beside full and wide strips only, without 0 (nor -12 beside wide strips: their level's row),
+	// right-aligned 12 px left of the first strip's box
+	int const firstX = stripRect(0, plan).x;
+	Rect const labelsRect{0, kMixY, firstX, kMixHeight};
+	if (strips && due(format("labels %d %d %d", int(plan.kind), view.places > 0, firstX) + covering)) {
+		clear(labelsRect);
+		bool const wide = plan.kind == Template::wide;
+		if ((wide || plan.kind == Template::full) && view.places > 0) {
+			int const bottom = kMixY + 60 + 702; // the full and wide meters' rows are the same
 			for (int const tick : {-12, -24, -36}) {
-				s.right(kScaleRight, bottom - meterHeight(tick, 702) - 14, format("%d", tick), 4, color::dim);
+				if (!(wide && tick == -12)) {
+					s.right(firstX - (kMixX - kScaleRight), bottom - meterHeight(tick, 702) - 14, format("%d", tick), 4,
+					        color::dim);
+				}
 			}
 		}
-		changed.push_back(kLabelsRect);
+		changed.push_back(labelsRect);
 	}
 
 	// The strips: each its rest, its meter, its peak and its level number

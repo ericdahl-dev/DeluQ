@@ -110,6 +110,31 @@ Numbers numbersOf(std::string_view name, int n, int select, int trackCount) {
 	else if (name == "few-tracks") {
 		make(3, 2);
 	}
+	else if (name == "one-track") {
+		make(1, 0);
+	}
+	else if (name == "four-tracks") {
+		make(4, 1);
+	}
+	else if (name == "two-tracks") { // the first live grab (song HEADLESS): two synths with default names
+		make(2, 1, [](auto& ts) {
+			auto synth = [](Track& t, char const* name, double hold) {
+				t.name = name;
+				t.kind = es::Kind::synth;
+				t.hue = 0;
+				t.db = -16;
+				t.hold = hold;
+			};
+			synth(ts[0], "SYNTH 1", -15);
+			synth(ts[1], "SYNTH 0", -13);
+		});
+		c.song = "HEADLESS";
+		c.position = "1070.1";
+		c.bpm = "100.0";
+		c.load = "8%";
+		c.cpu = "43%";
+		c.out = "-11";
+	}
 	else if (name == "tracks-16") {
 		make(16, 10, [&](auto& ts) {
 			ts[9].off = true;
@@ -305,7 +330,7 @@ std::vector<uint16_t> pushPicture() {
 } // namespace
 
 std::vector<std::string> names() {
-	return {"normal",        "few-tracks",           "tracks-16", "tracks-32", "tracks-48",       "solo-mute-arranger",
+	return {"normal",        "few-tracks",           "one-track", "four-tracks", "two-tracks", "tracks-16", "tracks-32", "tracks-48",       "solo-mute-arranger",
 	        "clips-off-session", "clipping",         "overload",  "underrun-past", "recording-long-names", "stopped",
 	        "no-song",       "popup",                "menu",      "no-song-menu", "engine-starting",
 	        "engine-not-running"};

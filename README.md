@@ -97,10 +97,11 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
 - With no engine the page says ENGINE STARTING for 20 s (boot, or a restart of the engine service), then ENGINE NOT
   RUNNING on a red band.
 - To see the page with no board: build `HdmiPageShot` (target in `deluge/tests/unit/surface`) and run
-  `HdmiPageShot <folder> [state...]`. It writes each of the design's states (normal, few-tracks, tracks-16, tracks-32,
-  tracks-48, solo-mute-arranger, clips-off-session, clipping, overload, underrun-past, recording-long-names, stopped,
-  no-song, popup, menu, engine-starting, engine-not-running) as `<folder>/<state>.png`, drawn by the kiosk's own code
-  from made-up shared memory over made-up time, to set beside `docs/ux/hdmi-mix-page/`.
+  `HdmiPageShot <folder> [state...]`. It writes each of the design's states (normal, few-tracks, one-track,
+  four-tracks, two-tracks, tracks-16, tracks-32, tracks-48, solo-mute-arranger, clips-off-session, clipping, overload,
+  underrun-past, recording-long-names, stopped, no-song, popup, menu, no-song-menu, engine-starting,
+  engine-not-running) as `<folder>/<state>.png`, drawn by the kiosk's own code from made-up shared memory over made-up
+  time, to set beside `docs/ux/hdmi-mix-page/`.
 - After a change to the shared memory's layout, deploy the kiosk and the engine together (`./hdmi-kiosk.sh kiosk-only`
   does). Of different versions, they don't see each other: the kiosk says ENGINE NOT RUNNING.
 

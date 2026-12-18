@@ -33,14 +33,16 @@ TEST(HdmiMixPageLayout, ColorsWidenAsTheDesignShowsThem) {
 	CHECK_EQUAL(0x424142u, hdmi::xrgb(mix::color::line));
 }
 
-// Section 5: the template goes by the places (min(gridCount, 64)): rows of one Push bank of 8 up to 32, then 16 a row.
-// The reference renderer's test_plans.
+// Section 5: the template goes by the places (min(gridCount, 64)): wide strips to 4, then rows of one Push bank of 8
+// up to 32, then 16 a row. The reference renderer's test_plans.
 TEST(HdmiMixPageLayout, TheTemplateGoesByTheNumberOfPlaces) {
 	struct Case {
 		int places, columns, rows;
 		Template kind;
 	};
-	for (Case const c : {Case{1, 8, 1, Template::full}, Case{8, 8, 1, Template::full}, Case{9, 8, 2, Template::half},
+	for (Case const c : {Case{0, 4, 1, Template::wide}, Case{1, 4, 1, Template::wide}, Case{2, 4, 1, Template::wide},
+	                     Case{4, 4, 1, Template::wide}, Case{5, 8, 1, Template::full},
+	                     Case{8, 8, 1, Template::full}, Case{9, 8, 2, Template::half},
 	                     Case{16, 8, 2, Template::half}, Case{17, 8, 4, Template::quarter},
 	                     Case{32, 8, 4, Template::quarter}, Case{33, 16, 4, Template::mini},
 	                     Case{64, 16, 4, Template::mini}, Case{200, 16, 4, Template::mini}}) {
@@ -59,6 +61,49 @@ TEST(HdmiMixPageLayout, StripsSitInRowsOfTheirTemplate) {
 	CHECK((hdmi::Rect{104 + 224, 176 + 452, 224, 444} == page::stripRect(9, page::planFor(16))));
 	CHECK((hdmi::Rect{104, 176 + 3 * 226, 224, 218} == page::stripRect(24, page::planFor(32))));
 	CHECK((hdmi::Rect{104 + 15 * 112, 176 + 3 * 226, 112, 218} == page::stripRect(63, page::planFor(64))));
+}
+
+// Section 5: one row with fewer places than columns is centered, wide strips 448 px, full 224. The reference's
+// test_one_row_is_centered.
+TEST(HdmiMixPageLayout, OneRowIsCentered) {
+	struct Case {
+		int places;
+		std::vector<hdmi::Rect> boxes;
+	};
+	Case const all[] = {
+	    {1, {{776, 176, 448, 896}}},
+	    {2, {{552, 176, 448, 896}, {1000, 176, 448, 896}}},
+	    {3, {{328, 176, 448, 896}, {776, 176, 448, 896}, {1224, 176, 448, 896}}},
+	    {4, {{104, 176, 448, 896}, {552, 176, 448, 896}, {1000, 176, 448, 896}, {1448, 176, 448, 896}}},
+	    {5, {{440, 176, 224, 896}, {664, 176, 224, 896}}},
+	    {8, {{104, 176, 224, 896}, {328, 176, 224, 896}}},
+	    {9, {{104, 176, 224, 444}, {328, 176, 224, 444}}},
+	};
+	for (Case const& c : all) {
+		page::Plan const plan = page::planFor(c.places);
+		for (size_t i = 0; i < c.boxes.size(); i++) {
+			CHECK_TEXT((c.boxes[i] == page::stripRect(int(i), plan)), std::to_string(c.places).c_str());
+		}
+	}
+}
+
+// Section 5, "Heading": the grid column and the type, or TRACK n when the name's first whole word (capitals) is the
+// type, so a number over a number (1 SYNTH over SYNTH 0) never reads as swapped. The reference's
+// test_heading_says_track_when_the_name_starts_with_the_type.
+TEST(HdmiMixPageLayout, HeadingSaysTrackWhenTheNameStartsWithTheType) {
+	using K = engine_status::Kind;
+	struct Case {
+		int number;
+		K kind;
+		char const* name;
+		char const* heading;
+	};
+	for (Case const c : {Case{1, K::synth, "SYNTH 1", "TRACK 1"}, Case{2, K::synth, "SYNTH 0", "TRACK 2"},
+	                     Case{6, K::midi, "MIDI 3", "TRACK 6"}, Case{8, K::cv, "CV 1", "TRACK 8"},
+	                     Case{1, K::kit, "TR-808", "1 KIT"}, Case{2, K::synth, "SUB BASS", "2 SYNTH"},
+	                     Case{3, K::synth, "SYNTHWAVE", "3 SYNTH"}, Case{16, K::synth, "synth 4", "TRACK 16"}}) {
+		STRCMP_EQUAL_TEXT(c.heading, page::heading(c.number, c.kind, c.name).c_str(), c.name);
+	}
 }
 
 // Section 5: 64 strips fit on the screen without overlapping, inside the mix area (x 104-1895, y 176-1071).
@@ -622,7 +667,7 @@ TEST_GROUP(HdmiMixPagePixels){};
 // (docs/ux/hdmi-mix-page/*.png) pixel for pixel, compared as CRC-32s of every 8 rows (hdmi_mix_page_bands.inc, made by
 // hdmi_mix_page.py --bands). In the menu's panel, the rows of the OLED stand-in's SWING are excluded.
 TEST(HdmiMixPagePixels, EachStateIsTheReferencePicture) {
-	CHECK_EQUAL(18, cases::names().size());
+	CHECK_EQUAL(21, cases::names().size());
 	for (std::string const& name : cases::names()) {
 		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::straight(name)))).c_str());
 	}
@@ -689,6 +734,74 @@ TEST(HdmiMixPageText, NoStripTextRunsIntoAMeterOrOutOfItsStrip) {
 	}
 }
 
+// Section 5, "Heading": the normal state's headings as drawn, TRACK n over its three default names.
+TEST(HdmiMixPageText, TheHeadingsOverDefaultNamesSayTrack) {
+	Picture const p(cases::straight("normal"));
+	std::vector<std::string> drawn;
+	for (page::Drawn const& d : p.texts) {
+		if (d.inStrip && d.y == 176 + 4) {
+			drawn.push_back(d.text);
+		}
+	}
+	std::vector<std::string> const expected = {"1 KIT",   "2 SYNTH", "TRACK 3", "4 SYNTH",
+	                                           "5 SYNTH", "TRACK 6", "7 AUDIO", "TRACK 8"};
+	CHECK(expected == drawn);
+}
+
+// Section 5, the wide column: two tracks (the first live grab), strip 1's box at x 552, its parts from x 556. The
+// reference's test_wide_strip_parts.
+TEST(HdmiMixPageText, WideStripPartsSitWhereTheTemplateSays) {
+	Picture const p(cases::straight("two-tracks"));
+	auto drawn = [&](int x, int y, char const* text, int scale) {
+		return std::any_of(p.texts.begin(), p.texts.end(), [&](page::Drawn const& d) {
+			return d.inStrip && d.x == x && d.y == y && d.text == text && d.scale == scale;
+		});
+	};
+	CHECK(drawn(562, 272, "-15", 10));      // peak: 6, 96; scale 10, never above bar.beat
+	CHECK(drawn(562, 236, "PEAK", 4));      // 6, 60
+	CHECK(drawn(562, 376, "LEVEL", 4));     // 6, 200
+	CHECK(drawn(562, 412, "-16", 9));       // level: 6, 236; scale 9
+	CHECK(drawn(673, 1004, "SYNTH 1", 5));  // key at 0, 800, 440 x 92: one line, scale 5, centered
+	CHECK(drawn(562, 180, "TRACK 1", 5));   // heading, scale 5
+	CHECK(std::find(p.meters.begin(), p.meters.end(), hdmi::Rect{764, 236, 200, 702}) != p.meters.end()); // 208, 60
+}
+
+// Section 5: in a wide strip CLIP OFF is one line, at x 6, centered in the MUTE box's place (402, 60).
+TEST(HdmiMixPageText, ClipOffIsOneLineInAWideStrip) {
+	cases::Case c = cases::straight("two-tracks");
+	c.view.strips[0].off = true;
+	Picture const p(c);
+	bool seen = false;
+	for (page::Drawn const& d : p.texts) {
+		seen = seen || (d.text == "CLIP OFF" && d.x == 562 && d.y == 176 + 402 + 16 && d.scale == 4);
+		CHECK(d.text != "CLIP");
+	}
+	CHECK(seen);
+}
+
+// Section 5: the dB labels are right-aligned 12 px left of the first strip's box, on the tick rows; wide rows leave
+// out -12, which would sit in the wide level number's row. The reference's test_db_labels_follow_the_first_strip.
+TEST(HdmiMixPageText, TheDbLabelsFollowTheFirstStrip) {
+	struct Case {
+		int tracks, right;
+		std::vector<int> rows;
+	};
+	Case const all[] = {{1, 764, {612, 768}},      {2, 540, {612, 768}},      {3, 316, {612, 768}},
+	                    {4, 92, {612, 768}},       {6, 316, {456, 612, 768}}, {8, 92, {456, 612, 768}}};
+	for (Case const& c : all) {
+		Picture const p(cases::straight("normal", c.tracks, 0));
+		std::vector<int> rows;
+		for (page::Drawn const& d : p.texts) {
+			if (!d.inStrip && d.y >= 176 && (d.text == "-12" || d.text == "-24" || d.text == "-36")) { // not OUT's
+				CHECK_EQUAL_TEXT(c.right, d.x + surface::font::width(d.text.size(), d.scale), d.text.c_str());
+				rows.push_back(d.y);
+			}
+		}
+		std::sort(rows.begin(), rows.end());
+		CHECK_TEXT(c.rows == rows, std::to_string(c.tracks).c_str());
+	}
+}
+
 // Section 5: CLIP OFF beside a meter is two lines, CLIP at the MUTE box's top (y 176 + 320) and OFF 36 px under it.
 TEST(HdmiMixPageText, ClipOffReadsBesideAMeter) {
 	Picture const p(cases::straight("clips-off-session"));
@@ -747,7 +860,9 @@ TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
 	                                "engine-not-running", "recording-long-names", "stopped", "few-tracks",
 	                                "no-song",        "no-song-menu",   "no-song",          "no-song-menu",
 	                                "menu",           "no-song-menu",   "engine-starting",  "no-song-menu",
-	                                "popup",          "no-song-menu",   "normal"};
+	                                "popup",          "no-song-menu",   "normal",           "one-track",
+	                                "two-tracks",     "few-tracks",     "four-tracks",      "normal",
+	                                "two-tracks",     "menu",           "one-track"};
 	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
 	page::Painter painter;
 	for (char const* name : sequence) {
@@ -758,11 +873,26 @@ TEST(HdmiMixPageRedraws, DrawingChangeByChangeEndsAsAFreshDraw) {
 	}
 }
 
+// Section 12: with one row (1 to 8 places) the row is centered, so a change of the places moves every strip: the
+// whole mix area is drawn again and sent, as one rectangle.
+TEST(HdmiMixPageRedraws, PlacesChangingInOneRowRedrawTheWholeMix) {
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	cases::Case const two = cases::straight("normal", 2, 0), three = cases::straight("normal", 3, 0);
+	cases::Case const six = cases::straight("normal", 6, 0), seven = cases::straight("normal", 7, 0);
+	painter.draw(two.view, two.push, px);
+	for (cases::Case const* c : {&three, &two, &six, &seven}) {
+		std::vector<hdmi::Rect> const rects = painter.draw(c->view, c->push, px);
+		CHECK(std::find(rects.begin(), rects.end(), hdmi::Rect{0, 162, 1920, 1080 - 162}) != rects.end());
+		CHECK(Picture(*c).px == px);
+	}
+}
+
 // Section 5: a position or a tempo too wide for its place at its scale is drawn at the largest scale that fits, on the
 // same bottom line, so nothing runs past its place and nothing is left behind when it narrows again.
 TEST(HdmiMixPageRedraws, ALongPositionOrTempoShrinksToItsPlace) {
 	cases::Case c = cases::straight("normal");
-	c.view.position = "12345.1"; // at scale 11, 451 px: past the 385 px place, into BPM's
+	c.view.position = "12345.1"; // at scale 11, 451 px: past the 356 px place, into BPM's
 	c.view.bpm = "120000";       // at scale 8, 280 px: past the 240 px place
 	std::vector<page::Drawn> texts;
 	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
@@ -779,21 +909,65 @@ TEST(HdmiMixPageRedraws, ALongPositionOrTempoShrinksToItsPlace) {
 		return page::Drawn{};
 	};
 	page::Drawn const position = find("12345.1"), bpm = find("120000");
-	CHECK_EQUAL(9, position.scale);
+	CHECK_EQUAL(8, position.scale);
 	CHECK_EQUAL(700, position.x);
-	CHECK_EQUAL(50 + 77 - 7 * 9, position.y);
-	CHECK(surface::font::width(7, 9) <= 385);
+	CHECK_EQUAL(71, position.y);
 	CHECK_EQUAL(6, bpm.scale);
 	CHECK_EQUAL(1104, bpm.x);
 	CHECK_EQUAL(50 + 56 - 7 * 6, bpm.y);
 	CHECK(surface::font::width(6, 6) <= 240);
 
-	c.view.position = "10000.1"; // the first bar too wide at 11: drawn at 9, then back to 12.3 at 11
+	c.view.position = "1070.1"; // the first bar too wide at 11: drawn at 10, then back to 12.3 at 11
 	painter.draw(c.view, c.push, px);
 	c.view.position = "12.3";
 	c.view.bpm = "100.0";
 	painter.draw(c.view, c.push, px);
 	CHECK(Picture(c).px == px);
+}
+
+// Section 5: the position's place is x 700-1055, ending 48 px short of the BPM at x 1104, so the two never read as
+// one number: bar 1000 on shrinks, on the same bottom line (y 127), whatever the tempo. The reference's
+// test_position_keeps_its_gap_to_the_bpm and test_words_in_the_position_keep_scale_11.
+TEST(HdmiMixPageText, ThePositionKeepsItsGapToTheBpm) {
+	struct Case {
+		int bar, scale;
+	};
+	for (Case const c : {Case{1, 11}, Case{999, 11}, Case{1070, 10}, Case{9999, 10}, Case{10000, 8}, Case{99999, 8},
+	                     Case{100000, 7}}) {
+		for (char const* bpm : {"100.0", "999.9"}) {
+			cases::Case k = cases::straight("normal");
+			std::string const position = std::to_string(c.bar) + ".1";
+			k.view.position = position;
+			k.view.bpm = bpm;
+			Picture const p(k);
+			int found = 0, bpmX = -1;
+			for (page::Drawn const& d : p.texts) {
+				if (d.text == position) {
+					found++;
+					CHECK_EQUAL_TEXT(700, d.x, position.c_str());
+					CHECK_EQUAL_TEXT(c.scale, d.scale, position.c_str());
+					CHECK_EQUAL_TEXT(127, d.y + 7 * d.scale, position.c_str());
+					CHECK_TEXT(1104 - (d.x + surface::font::width(position.size(), d.scale)) >= 48, position.c_str());
+				}
+				if (d.text == bpm) {
+					bpmX = d.x;
+				}
+			}
+			CHECK_EQUAL_TEXT(1, found, position.c_str());
+			CHECK_EQUAL(1104, bpmX);
+		}
+	}
+	for (auto const& [word, play] : {std::pair{"COUNT", mix::Play::playing}, std::pair{"STOP", mix::Play::stopped}}) {
+		cases::Case k = cases::straight("normal");
+		k.view.position = word;
+		k.view.play = play;
+		Picture const p(k);
+		bool seen = false;
+		for (page::Drawn const& d : p.texts) {
+			seen = seen || (d.text == word && d.x == 700 && d.y == 50 && d.scale == 11);
+		}
+		CHECK_TEXT(seen, word);
+	}
 }
 
 // Section 8: with no song, the banner and the panel still come and go over NO SONG, which stays whole.
@@ -837,8 +1011,9 @@ TEST(HdmiMixPageRedraws, OverlaysComeAndGoOverNoSong) {
 // Section 12: what changed is sent, and only that: after each change the rectangles given cover every pixel that
 // differs from the picture before.
 TEST(HdmiMixPageRedraws, TheRectanglesGivenCoverEveryPixelChanged) {
-	char const* const sequence[] = {"normal", "popup", "normal", "menu", "normal", "clipping", "stopped", "tracks-16",
-	                                "tracks-32"};
+	char const* const sequence[] = {"normal",     "popup",     "normal",      "menu",       "normal",
+	                                "clipping",   "stopped",   "tracks-16",   "tracks-32",  "one-track",
+	                                "two-tracks", "few-tracks", "four-tracks", "few-tracks", "normal"};
 	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
 	page::Painter painter;
 	for (char const* name : sequence) {
