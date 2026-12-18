@@ -65,7 +65,8 @@ what the HDMI screen shows.
 
 Run the scripts from omarchy-black. Every build runs on the devvm (`ssh devvm-deluge-port-spike`, which sees this repo
 at the same path), in Docker: deluge-host or deluge-cross. Build folders are `deluge/build-*/` (gitignored). The board
-(arduino@192.168.3.74) is shared: the scripts take its lock, `~/deluge-run/.board.lock`.
+(arduino@<board>) is shared: the scripts take its lock, `~/deluge-run/.board.lock`. Here and below, set `<board>` to
+your board's address or hostname (the scripts have it set already).
 
 - All five suites on the board: `./suites-run.sh` (cross-builds, copies, runs, one summary line per suite).
 - The PC suites on the devvm (as CI runs them; `docker build -t deluge-host -f cross/Dockerfile.host cross` first):
@@ -137,7 +138,7 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   (`board-pause.sh`, p4g1abf1). Not active or not installed, it is left as it is. A Ctrl-C, or a dropped connection,
   also stops the run on the board within a few seconds, so the service gets the board's lock back at once
   (`BOARD_RUN_GUARD` in `board-pause.sh`, kes4doxa). To keep the board for a while:
-  `ssh arduino@192.168.3.74 sudo systemctl stop deluq-engine` (it starts again at the next boot, or with `start`).
+  `ssh arduino@<board> sudo systemctl stop deluq-engine` (it starts again at the next boot, or with `start`).
 - Escape or Q quits the kiosk: over the desktop it leaves the desktop; in the kiosk-only session it only restarts. The
   board needs `libx11-6:armhf`.
 
