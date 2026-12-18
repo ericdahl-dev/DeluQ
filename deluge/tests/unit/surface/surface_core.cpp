@@ -60,7 +60,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 			}
 		}
 	}
-	windowArrows(out);
+	scrollLeds(out, false);
 	out.toPush.push_back(
 	    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
@@ -85,14 +85,31 @@ void Core::blank(Output& out) {
 	}
 }
 
-void Core::windowArrows(Output& out) const {
+void Core::scrollLeds(Output& out, bool changed) {
 	bool const atLeft = windowLeft_ == 0;
-	out.toPush.push_back({kControlChange, mapping::kWindowLeftCC, atLeft ? mapping::kLedOff : mapping::kLedOn});
-	out.toPush.push_back({kControlChange, mapping::kWindowRightCC, atLeft ? mapping::kLedOn : mapping::kLedOff});
+	bool const lit[4] = {!atLeft || possible_.earlierScreen, atLeft || possible_.laterScreen, possible_.earlierBar,
+	                     possible_.laterBar};
+	constexpr uint8_t kCCs[4] = {mapping::kWindowLeftCC, mapping::kWindowRightCC, mapping::kPageLeftCC,
+	                             mapping::kPageRightCC};
+	for (int i = 0; i < 4; i++) {
+		uint8_t const value = lit[i] ? mapping::kLedDim : mapping::kLedOff;
+		if (!changed || value != scrollLedsSent_[i]) {
+			out.toPush.push_back({kControlChange, kCCs[i], value});
+			scrollLedsSent_[i] = value;
+		}
+	}
+}
+
+Output Core::scrollable(scroll_command::Possible possible) {
+	Output out;
+	possible_ = possible;
+	scrollLeds(out, true);
+	return out;
 }
 
 Output Core::stop() {
 	Output out;
+	heldArrow_ = 0;
 	noteRepeat_->stop();
 	expectedEntry_ = 0; // A reply after this asks for nothing more
 	if (paletteSet_ && !paletteAlreadyDeluge_) {
@@ -122,7 +139,7 @@ void Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(pad);
 	}
 	heldSidebar_.clear();
-	shiftHeld_ = false;
+	heldArrow_ = 0;
 }
 
 Output Core::retryPaletteRead() {
@@ -258,9 +275,6 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		}
 	}
 	else if (auto button = type == kControlChange ? mapping::delugeButtonFor(message.data1) : std::nullopt) {
-		if (*button == mapping::kShiftButton) {
-			shiftHeld_ = message.data2 != 0;
-		}
 		std::erase(heldButtons_, *button);
 		if (message.data2 == 0) {
 			panel.release(*button);
@@ -272,19 +286,77 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && (message.data1 == mapping::kPageRightCC || message.data1 == mapping::kPageLeftCC)
 	         && message.data2 != 0) {
-		if (!shiftHeld_ && !panel.mirror().led(mapping::kShiftButton)) {
-			panel.turn(DelugeEncoder::SCROLL_X, message.data1 == mapping::kPageRightCC ? 1 : -1);
-		}
+		// With Shift on, the firmware takes it as nothing (scroll_command_engine.h)
+		panel.scroll(front_panel::Scroll::bar, message.data1 == mapping::kPageRightCC ? 1 : -1);
 	}
-	else if (type == kControlChange && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)
-	         && message.data2 != 0) {
-		windowLeft_ = message.data1 == mapping::kWindowRightCC ? mapping::kPadColumns : 0;
-		windowArrows(out);
-		for (int y = 0; y < kDelugeRows; y++) {
-			for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
-				out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
+	else if (type == kControlChange
+	         && (message.data1 == mapping::kWindowRightCC || message.data1 == mapping::kWindowLeftCC)) {
+		if (message.data2 == 0) {
+			if (heldArrow_ == message.data1) {
+				heldArrow_ = 0;
 			}
 		}
+		else {
+			heldArrow_ = message.data1;
+			repeatAt_ = -1; // The next tick() starts the clock
+			moveWindow(message.data1 == mapping::kWindowRightCC, out, panel);
+		}
+	}
+	return out;
+}
+
+void Core::moveWindow(bool right, Output& out, front_panel::FrontPanel& panel) {
+	// One continuous motion (docs/push2-ux-spec.md 7.1): within the Deluge's screen the window moves; past its edge the
+	// firmware scrolls a screen that way, if it can, and the window shows that screen's other half
+	bool const atEdge = windowLeft_ == (right ? mapping::kPadColumns : 0);
+	if (atEdge && !(right ? possible_.laterScreen : possible_.earlierScreen)) {
+		return;
+	}
+	if (atEdge) {
+		panel.scroll(front_panel::Scroll::screen, right ? 1 : -1);
+		// Until the firmware says otherwise (scrollable()): a screen back is there, another one on may not be
+		(right ? possible_.laterScreen : possible_.earlierScreen) = false;
+		(right ? possible_.earlierScreen : possible_.laterScreen) = true;
+	}
+	windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
+	scrollLeds(out, true);
+	paintWindow(out, panel);
+}
+
+void Core::paintWindow(Output& out, front_panel::FrontPanel& panel) const {
+	for (int y = 0; y < kDelugeRows; y++) {
+		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
+			out.toPush.push_back(padColorMessage(panel.mirror(), x, y));
+		}
+	}
+}
+
+Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::FrontPanel& panel) {
+	Output out;
+	if (earlier == 0 && later == 0) {
+		return out;
+	}
+	// One screen waits at a time (scroll_command.h), so the last refused is the one the window moved for. Set outright:
+	// an arrow pressed meanwhile, its screen still queued behind the gate (front_panel.h), was moved for as if the
+	// refused one had scrolled, and its screen, if taken, leaves the window on the half it moved to, a screen off from
+	// where the presses add up to. Rare (an arrow pressed within a poll of a refused screen); the next arrow shows it.
+	windowLeft_ = later != 0 ? mapping::kPadColumns : 0;
+	scrollLeds(out, true);
+	paintWindow(out, panel);
+	return out;
+}
+
+Output Core::tick(double now, front_panel::FrontPanel& panel) {
+	Output out;
+	if (heldArrow_ == 0) {
+		return out;
+	}
+	if (repeatAt_ < 0) {
+		repeatAt_ = now + kArrowRepeatDelay;
+	}
+	else if (now >= repeatAt_) {
+		repeatAt_ = now + kArrowRepeatEvery;
+		moveWindow(heldArrow_ == mapping::kWindowRightCC, out, panel);
 	}
 	return out;
 }

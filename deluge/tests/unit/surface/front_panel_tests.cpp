@@ -22,13 +22,19 @@ using front_panel::Rgb;
 namespace {
 using Bytes = std::vector<uint8_t>;
 
-/// What the panel sent the firmware, a PIC byte or an encoder turn, in order.
+/// What the panel sent the firmware, a PIC byte, an encoder turn or a scroll, in order.
 struct Turned {
 	Encoder encoder;
 	int detents;
 	bool operator==(Turned const&) const = default;
 };
-using Sent = std::variant<uint8_t, Turned>;
+/// A scroll command (front_panel::FrontPanel::scroll()).
+struct Scrolled {
+	front_panel::Scroll unit;
+	int direction;
+	bool operator==(Scrolled const&) const = default;
+};
+using Sent = std::variant<uint8_t, Turned, Scrolled>;
 
 struct FakePort : PicPort {
 	std::vector<Sent> sent;          ///< What reached the firmware, in order
@@ -59,6 +65,14 @@ struct FakePort : PicPort {
 		return true;
 	}
 	void turn(Encoder encoder, int detents) override { sent.emplace_back(Turned{encoder, detents}); }
+	bool takesAtOnce = true;    ///< Whether the firmware takes a scroll as it is asked for
+	bool scrollWaits = false;   ///< Whether a scroll asked for waits for the firmware to take it
+	bool scroll(front_panel::Scroll unit, int direction) override {
+		sent.emplace_back(Scrolled{unit, direction});
+		scrollWaits = !takesAtOnce;
+		return scrollWaits;
+	}
+	bool scrollPending() const override { return scrollWaits; }
 
 	Bytes bytes() const {
 		Bytes b;
@@ -125,6 +139,56 @@ TEST(FrontPanelPresses, NothingIsSentBeforeThePump) {
 	panel.press(Button{8, 3});
 	panel.turn(Encoder::TEMPO, 1);
 	CHECK(port.sent.empty());
+}
+
+// A scroll keeps its place among the presses, so the firmware knows of a Shift pressed before it: SHIFT is {8, 0}
+// (shiftButtonCoord), byte 9 * 16 + 8 = 152, its release 252 then 152. With no room for the press, the scroll waits
+// behind it.
+TEST(FrontPanelPresses, AScrollWaitsItsTurnBehindThePressesBeforeIt) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.room = 0;
+	panel.press(Button{8, 0});
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.release(Button{8, 0});
+	panel.pump();
+	CHECK(port.sent.empty());
+	port.room = 10;
+	panel.pump();
+	CHECK((port.sent
+	       == std::vector<Sent>{uint8_t(152), Scrolled{front_panel::Scroll::bar, 1}, uint8_t(252), uint8_t(152)}));
+}
+
+// What follows a scroll waits until the firmware has taken it, so the firmware reads no press asked for after it
+// first: a pad pressed just after Page is the pad's own press, not a held pad that turns Page into an edit. The pad's
+// byte and the turn behind it go once the firmware has the scroll.
+TEST(FrontPanelPresses, WhatFollowsAScrollWaitsUntilTheFirmwareTakesIt) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.takesAtOnce = false;
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.press(Pad{0, 0});
+	panel.turn(Encoder::SCROLL_X, 1);
+	panel.pump();
+	CHECK((port.sent == std::vector<Sent>{Scrolled{front_panel::Scroll::bar, 1}}));
+	CHECK(panel.scrollWaiting());
+	port.scrollWaits = false; // Taken
+	panel.pump();
+	CHECK_EQUAL(3u, port.sent.size());
+	CHECK((port.sent[2] == Sent{Turned{Encoder::SCROLL_X, 1}}));
+	CHECK_FALSE(panel.scrollWaiting());
+}
+
+// A scroll held behind a full PIC buffer hasn't been asked for yet, but is waiting all the same.
+TEST(FrontPanelPresses, AScrollBehindAFullBufferIsWaiting) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.room = 0;
+	panel.press(Button{8, 0});
+	panel.scroll(front_panel::Scroll::screen, -1);
+	panel.pump();
+	CHECK(port.sent.empty());
+	CHECK(panel.scrollWaiting());
 }
 
 TEST_GROUP(FrontPanelEncoders){};

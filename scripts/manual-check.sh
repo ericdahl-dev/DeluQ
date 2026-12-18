@@ -13,6 +13,7 @@
 #                                       page, the Push screen, the HDMI mirror, dashboard and kiosk
 #   deluge/tests/unit/firmware/note_repeat*      note repeat's timing and recording
 #   deluge/tests/unit/firmware/front_panel*      how a Push press, release or turn reaches the firmware
+#   deluge/tests/unit/firmware/scroll_command*   how Page Left/Right and the arrows scroll the view, and their LEDs
 #   deluge/tests/unit/firmware/popup_*           the firmware's popup text, for the Push screen and HDMI
 #   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
 #   deluge/tests/unit/firmware/output_meters*    the HDMI dashboard's track meters
@@ -32,6 +33,7 @@ user_facing() {
 	*_tests.cpp | *-test.sh | *_test.py | */CMakeLists.txt) return 1 ;;
 	deluge/tests/unit/surface/*) return 0 ;;
 	deluge/tests/unit/firmware/note_repeat* | deluge/tests/unit/firmware/front_panel*) return 0 ;;
+	deluge/tests/unit/firmware/scroll_command*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;

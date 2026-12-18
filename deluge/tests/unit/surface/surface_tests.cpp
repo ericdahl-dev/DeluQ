@@ -23,6 +23,7 @@ using front_panel::Mirror;
 using front_panel::Pad;
 using front_panel::PanelPeer;
 using front_panel::Rgb;
+using front_panel::Scroll;
 using front_panel::Verb;
 using surface::Core;
 using surface::DelugeEncoder;
@@ -202,19 +203,152 @@ bool sent(std::vector<MidiMessage> const& messages, MidiMessage wanted) {
 }
 } // namespace
 
-// The lit arrow shows which way there is more grid. Push 2 doc, LEDs: a button's LED is a control change to its CC,
-// value = palette index; the arrows are CC 44 (left) and 45 (right); the white palette's 127 is white, 0 black.
-TEST(SurfaceWindow, TheLitArrowShowsWhichWayThereIsMoreGrid) {
+// A lit arrow shows which way there is more grid (docs/push2-ux-spec.md 9.2: "Left/Right: dim when there are more
+// columns that way"). Push 2 doc, LEDs: a button's LED is a control change to its CC, value = palette index; the
+// arrows are CC 44 (left) and 45 (right); in the default white palette 16 is dark gray (dim), 0 black. Before the
+// firmware says it can scroll, the screens left and right of the Deluge's are not there.
+TEST(SurfaceWindow, ADimArrowShowsWhichWayThereIsMoreGrid) {
 	Core core;
 	PanelPeer panel;
 	auto right = core.fromPush({0xB0, 45, 127}, panel);
-	CHECK(sent(right.toPush, {0xB0, 44, 127}));
+	CHECK(sent(right.toPush, {0xB0, 44, 16}));
 	CHECK(sent(right.toPush, {0xB0, 45, 0}));
 
 	auto left = core.fromPush({0xB0, 44, 127}, panel);
 	CHECK(sent(left.toPush, {0xB0, 44, 0}));
-	CHECK(sent(left.toPush, {0xB0, 45, 127}));
-	CHECK(panel.verbs.empty()); // Moving the window plays nothing on the Deluge
+	CHECK(sent(left.toPush, {0xB0, 45, 16}));
+	CHECK(panel.verbs.empty()); // Moving the window within the Deluge's screen plays nothing on the Deluge
+}
+
+// Left and Right make one continuous motion (docs/push2-ux-spec.md 7.1): Right from the right half scrolls the engine
+// a screen later, through the scroll command, and shows that screen's left half; Left from the left half a screen
+// earlier, showing its right half. 1-8, 9-16, 17-24...
+TEST(SurfaceWindow, PastTheDelugesScreenTheArrowsScrollItAScreen) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1), Verb::scroll(Scroll::screen, -1)}));
+}
+
+// Where the firmware can't scroll a screen that way (the clip's end or start, Session's grid, a menu) the window stops
+// at the Deluge's screen's edge, its arrow dark.
+TEST(SurfaceWindow, AtTheEndTheWindowStops) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// Having asked for a screen later, the core takes no screen past it to be there until the firmware says so, so presses
+// quicker than the firmware's scroll don't ask for one past the end. The way back is there.
+TEST(SurfaceWindow, AfterAScreenTheNextIsNotThereUntilTheFirmwareSays) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
+	for (int i = 0; i < 4; i++) {
+		core.fromPush({0xB0, 45, 127}, panel);
+	}
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 44, 127}, panel);
+	core.fromPush({0xB0, 44, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1), Verb::scroll(Scroll::screen, -1)}));
+}
+
+// The arrows' LEDs follow what the firmware says: at the window's left half, Left is dim when a screen earlier is
+// there; at its right half, Right is dim when a screen later is. Only what changes is sent.
+TEST(SurfaceWindow, TheArrowsShowTheScreensTheFirmwareCanScrollTo) {
+	Core core;
+	PanelPeer panel;
+	auto earlier = core.scrollable({.earlierScreen = true});
+	CHECK(sent(earlier.toPush, {0xB0, 44, 16}));
+	CHECK_FALSE(sent(earlier.toPush, {0xB0, 45, 16})); // Unchanged: the window's right half was already there
+	auto moved = core.fromPush({0xB0, 45, 127}, panel);
+	CHECK(sent(moved.toPush, {0xB0, 45, 0}));
+	auto later = core.scrollable({.earlierScreen = true, .laterScreen = true});
+	CHECK(sent(later.toPush, {0xB0, 45, 16}));
+	CHECK(core.scrollable({.earlierScreen = true, .laterScreen = true}).toPush.empty());
+}
+
+// The Push 2 sends an arrow's press once and its release once (Push 2 doc, Buttons: 127, then 0). Held, an arrow
+// moves on by itself, as a key repeats: after Core::kArrowRepeatDelay, then every Core::kArrowRepeatEvery, as tick()
+// sees the time go by, until it is released.
+TEST(SurfaceWindow, AHeldArrowMovesOnUntilReleased) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.tick(10.0, panel); // The first time seen since the press
+	core.tick(10.0 + Core::kArrowRepeatDelay - 0.01, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.tick(10.0 + Core::kArrowRepeatDelay + 0.01, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	core.tick(10.0 + Core::kArrowRepeatDelay + Core::kArrowRepeatEvery + 0.02, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	core.fromPush({0xB0, 45, 0}, panel);
+	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::screen, 1)}));
+}
+
+// The Push 2 gone with an arrow held: releaseAll() stops its repeat. Only time goes by after it.
+TEST(SurfaceWindow, AHeldArrowStopsWhenThePushGoes) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.tick(10.0, panel);
+	core.releaseAll(panel);
+	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// stop() at a clean exit: a held arrow's repeat ends with it.
+TEST(SurfaceWindow, AHeldArrowStopsAtStop) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.tick(10.0, panel);
+	core.stop();
+	core.tick(20.0, panel);
+	core.tick(30.0, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK(panel.verbs.empty());
+}
+
+// A screen the firmware took without scrolling (screensRefused()): the window had moved on to the next screen's half
+// at once, and moves back, its pads and LEDs with it, as if the arrow had stopped at the edge.
+TEST(SurfaceWindow, ARefusedScreenMovesTheWindowBack) {
+	Core core;
+	PanelPeer panel;
+	core.scrollable({.earlierScreen = true, .laterScreen = true});
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.fromPush({0xB0, 45, 127}, panel);
+	CHECK_EQUAL(0, core.windowLeft());
+	auto const out = core.screensRefused(0, 1, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	CHECK_FALSE(out.toPush.empty()); // The window's pads
+	core.fromPush({0xB0, 44, 127}, panel); // To the left half, within the screen
+	core.fromPush({0xB0, 44, 127}, panel); // A screen earlier
+	CHECK_EQUAL(8, core.windowLeft());
+	core.screensRefused(1, 0, panel);
+	CHECK_EQUAL(0, core.windowLeft());
 }
 
 TEST_GROUP(SurfaceSidebar){};
@@ -299,8 +433,8 @@ constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 1
 // Ticket 59jyduv9: on start the Push 2 shows no leftovers from earlier runs or Ableton. start() first sends every pad
 // (notes 36-99) and every button with an LED (Push2-map.json) black, 0, so a pad or button the firmware never lights
 // (the mod buttons, say, or the touch strip's neighbors) is dark, then shows what the mirror holds. Here the mirror is
-// dark: everything ends black but the right arrow, lit (white, 127) because the window starts at the left
-// (TheLitArrowShowsWhichWayThereIsMoreGrid).
+// dark: everything ends black but the right arrow, dim (dark gray, 16) because the window starts at the left
+// (ADimArrowShowsWhichWayThereIsMoreGrid).
 TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 	Core core;
 	Shown const shown(core.start(kDark).toPush);
@@ -308,7 +442,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
 	}
 	for (uint8_t cc : kButtonsWithLeds) {
-		CHECK_EQUAL_TEXT(cc == 45 ? 127 : 0, shown.ccs[cc], "button CC");
+		CHECK_EQUAL_TEXT(cc == 45 ? 16 : 0, shown.ccs[cc], "button CC");
 	}
 }
 
@@ -327,7 +461,7 @@ TEST(SurfaceStartAndStop, StartShowsThePadsAndLedsTheMirrorHolds) {
 	CHECK_EQUAL(0, shown.notes[37]);
 	CHECK_EQUAL(126, shown.ccs[85]);
 	CHECK_EQUAL(0, shown.ccs[44]);
-	CHECK_EQUAL(127, shown.ccs[45]);
+	CHECK_EQUAL(16, shown.ccs[45]);
 }
 
 TEST_GROUP(SurfaceButtons){};
@@ -433,63 +567,33 @@ TEST(SurfaceEncoders, AValueOfZeroSendsNoTurn) {
 
 TEST_GROUP(SurfacePageButtons){};
 
-// Push 2 doc, MIDI Implementation Chart: CC 63 is the "page right button". docs/push2-ux-spec.md, "Page Left / Right",
-// stage 1: a press is one X encoder detent, which moves one Deluge screen. TimelineView::horizontalEncoderAction()
-// (timeline_view.cpp) adds the offset to the scroll position, so a positive detent is later in time.
-TEST(SurfacePageButtons, PageRightIsOneHorizontalDetentLaterInTime) {
+// Push 2 doc, MIDI Implementation Chart: CC 63 is the "page right button", CC 62 the "page left button". A press is
+// one bar later or earlier at any zoom (docs/push2-ux-spec.md 7.1), through the scroll command: how far a bar is, and
+// what the view does with it, is the firmware's (HeadlessTests' ScrollCommand). Push 2 doc, Buttons: a release is
+// value 0; the press was the whole scroll, so the release sends nothing.
+TEST(SurfacePageButtons, APressIsOneBarAndTheReleaseSendsNothing) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
-}
-
-// CC 62 is the "page left button": one detent the other way, earlier in time.
-TEST(SurfacePageButtons, PageLeftIsOneHorizontalDetentEarlierInTime) {
-	Core core;
-	PanelPeer panel;
-	core.fromPush({0xB0, 62, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, -1)}));
-}
-
-// Push 2 doc, Buttons: a button releases with value 0. The press was the whole detent, so the release sends nothing.
-TEST(SurfacePageButtons, ReleasingAPageButtonSendsNothing) {
-	Core core;
-	PanelPeer panel;
 	core.fromPush({0xB0, 63, 0}, panel);
+	core.fromPush({0xB0, 62, 127}, panel);
 	core.fromPush({0xB0, 62, 0}, panel);
-	CHECK(panel.verbs.empty());
+	CHECK((panel.verbs == Verbs{Verb::scroll(Scroll::bar, 1), Verb::scroll(Scroll::bar, -1)}));
 }
 
-// docs/push2-ux-spec.md, macro rule 4: page turns are blocked while Shift is held, because Shift + X turn changes the
-// clip's length (ClipView::horizontalEncoderAction()). Shift is CC 49, the Deluge's SHIFT (8, 0) (shiftButtonCoord,
-// definitions_cxx.hpp), and still reaches the panel; so does the X encoder itself (CC 77, 8 steps left, value 120, a
-// detent), whose Shift turn is wanted. After the release the page buttons turn again.
-TEST(SurfacePageButtons, PageButtonsAreBlockedWhileShiftIsHeld) {
+// The firmware's own shift decides what Shift + Page does (it does nothing: Shift + X turn would change the clip's
+// length), so the surface sends the scroll whatever it saw of Shift: CC 49 held, or the SHIFT LED (8, 0) lit by the
+// firmware's sticky shift. Shift itself still reaches the panel.
+TEST(SurfacePageButtons, ShiftIsLeftToTheFirmware) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 49, 127}, panel);
 	core.fromPush({0xB0, 63, 127}, panel);
-	core.fromPush({0xB0, 62, 127}, panel);
-	core.fromPush({0xB0, 77, 120}, panel);
 	core.fromPush({0xB0, 49, 0}, panel);
-	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs
-	       == Verbs{Verb::press(Button{8, 0}), Verb::turn(DelugeEncoder::SCROLL_X, -1), Verb::release(Button{8, 0}),
-	                Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
-}
-
-// The firmware's sticky shift stays on with the button up (Buttons::commandToggleShift(), buttons.cpp) and, with the
-// LightShiftLed community setting on, lights the SHIFT LED (deluge.cpp): a lit SHIFT LED blocks the page buttons too.
-TEST(SurfacePageButtons, PageButtonsAreBlockedWhileTheShiftLedIsLit) {
-	Core core;
-	PanelPeer panel;
 	panel.shown.leds[8][0] = true;
-	core.fromPush({0xB0, 63, 127}, panel);
 	core.fromPush({0xB0, 62, 127}, panel);
-	CHECK(panel.verbs.empty());
-	panel.shown.leds[8][0] = false;
-	core.fromPush({0xB0, 63, 127}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_X, 1)}));
+	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 0}), Verb::scroll(Scroll::bar, 1), Verb::release(Button{8, 0}),
+	                            Verb::scroll(Scroll::bar, -1)}));
 }
 
 TEST_GROUP(SurfaceDisplay){};
@@ -907,6 +1011,31 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 	CHECK_EQUAL(0, core.windowLeft());
 	core.fromPush({0xB0, 45, 127}, panel);
 	CHECK_EQUAL(8, core.windowLeft());
+}
+
+TEST_GROUP(SurfacePageLeds){};
+
+// docs/push2-ux-spec.md 9.2: "Page Left/Right: dim when scrolling is possible", by a bar, as the firmware says
+// (scroll_command.h); off when not. Page Left is CC 62, Page Right CC 63; 16 is the white palette's dark gray. Only
+// what changes is sent.
+TEST(SurfacePageLeds, PageLedsAreDimWhenABarThatWayIsThere) {
+	Core core;
+	auto out = core.scrollable({.laterBar = true});
+	CHECK(sent(out.toPush, {0xB0, 63, 16}));
+	CHECK_FALSE(sent(out.toPush, {0xB0, 62, 16}));
+	out = core.scrollable({.earlierBar = true});
+	CHECK(sent(out.toPush, {0xB0, 62, 16}));
+	CHECK(sent(out.toPush, {0xB0, 63, 0}));
+	CHECK(core.scrollable({.earlierBar = true}).toPush.empty());
+}
+
+// start() blanks every button, then shows the Page LEDs as the firmware last said.
+TEST(SurfacePageLeds, StartShowsThePageLedsAsTheyStand) {
+	Core core;
+	core.scrollable({.earlierBar = true, .laterBar = true});
+	Shown const shown(core.start(kDark).toPush);
+	CHECK_EQUAL(16, shown.ccs[62]);
+	CHECK_EQUAL(16, shown.ccs[63]);
 }
 
 int main(int argc, char** argv) {

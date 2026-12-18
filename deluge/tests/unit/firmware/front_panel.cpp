@@ -1,6 +1,7 @@
 // The front panel over the PIC link (front_panel.h): the PIC's encoding, both ways.
 #include "front_panel.h"
 #include "pic_protocol.h"
+#include <algorithm>
 #include <array>
 
 namespace front_panel {
@@ -54,15 +55,21 @@ void PicFrontPanel::turn(Encoder encoder, int detents) {
 	waiting_.emplace_back(Turn{encoder, detents});
 }
 
+void PicFrontPanel::scroll(Scroll unit, int direction) {
+	waiting_.emplace_back(ScrollBy{unit, direction});
+}
+
 Changes PicFrontPanel::pump() {
 	Changes changes;
 	std::array<uint8_t, 256> fromFirmware{};
 	std::vector<uint8_t> bytes;
 	bool full = false; // Whether the firmware's buffer had no room for all that was offered
 	for (;;) {
-		// The bytes at the front of the queue, up to its first turn
+		// Nothing goes while a scroll asked for hasn't been taken
+		bool const held = full || port_.scrollPending();
+		// The bytes at the front of the queue, up to its first turn or scroll
 		bytes.clear();
-		for (auto it = waiting_.begin(); !full && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
+		for (auto it = waiting_.begin(); !held && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
 			bytes.push_back(std::get<uint8_t>(*it));
 		}
 		auto const moved = port_.exchange(bytes, fromFirmware);
@@ -72,14 +79,20 @@ Changes PicFrontPanel::pump() {
 			read(fromFirmware[i], changes);
 		}
 		if (moved.queued < bytes.size()) {
-			full = true; // What's left, turns included, waits for a later pump
+			full = true; // What's left, turns and scrolls included, waits for a later pump
 		}
-		while (!full && !waiting_.empty() && std::holds_alternative<Turn>(waiting_.front())) {
-			auto const turn = std::get<Turn>(waiting_.front());
-			port_.turn(turn.encoder, turn.detents);
+		bool gated = held;
+		while (!gated && !full && !waiting_.empty() && !std::holds_alternative<uint8_t>(waiting_.front())) {
+			if (auto const* turn = std::get_if<Turn>(&waiting_.front())) {
+				port_.turn(turn->encoder, turn->detents);
+			}
+			else {
+				auto const scroll = std::get<ScrollBy>(waiting_.front());
+				gated = port_.scroll(scroll.unit, scroll.direction);
+			}
 			waiting_.pop_front();
 		}
-		if (moved.drained < fromFirmware.size() && (full || waiting_.empty())) {
+		if (moved.drained < fromFirmware.size() && (full || gated || waiting_.empty())) {
 			break;
 		}
 	}
@@ -87,6 +100,11 @@ Changes PicFrontPanel::pump() {
 		changes.oled = true;
 	}
 	return changes;
+}
+
+bool PicFrontPanel::scrollWaiting() const {
+	return port_.scrollPending()
+	       || std::ranges::any_of(waiting_, [](auto const& v) { return std::holds_alternative<ScrollBy>(v); });
 }
 
 void PicFrontPanel::read(uint8_t byte, Changes& changes) {

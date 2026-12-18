@@ -22,6 +22,10 @@ enum class Encoder { SCROLL_Y, SCROLL_X, TEMPO, SELECT, MOD_0, MOD_1 };
 constexpr int kEncoders = 6; ///< How many Encoder values there are
 static_assert(int(Encoder::MOD_1) == kEncoders - 1, "kEncoders must count Encoder");
 
+/// How far a scroll command moves the view that is up (scroll_command.h): a bar, at any zoom (Page Left and Right), or
+/// a screen, the 16 columns the Deluge shows (Left and Right from the edge of the Push 2's window).
+enum class Scroll : uint8_t { bar, screen };
+
 /// A front-panel button, and its LED, by its place in the button matrix (definitions_cxx.hpp, e.g. playButtonCoord):
 /// x 0-8, y 0-3. LED x + 9 y is the button's own.
 struct Button {
@@ -79,6 +83,9 @@ public:
 	virtual void release(Pad pad) = 0;
 	/// Turns an encoder this many detents, positive clockwise.
 	virtual void turn(Encoder encoder, int detents) = 0;
+	/// Scrolls the view that is up by one unit, later (direction 1) or earlier (-1): the one verb no control of the
+	/// Deluge's has (scroll_command.h).
+	virtual void scroll(Scroll unit, int direction) = 0;
 	virtual Mirror const& mirror() const = 0;
 };
 
@@ -96,11 +103,16 @@ public:
 	/// The latest OLED frame the firmware queued since the last take, if any.
 	virtual bool takeFrame(OledFrame& frame) = 0;
 	virtual void turn(Encoder encoder, int detents) = 0;
+	/// Asks the firmware for a scroll. True if it was asked for and the firmware hasn't taken it yet: until
+	/// scrollPending() is false, nothing after it is sent. False if the firmware won't take it (nothing takes scrolls).
+	virtual bool scroll(Scroll unit, int direction) = 0;
+	virtual bool scrollPending() const = 0;
 };
 
 /// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
-/// one queue, in order, until pump(): a turn never overtakes a press asked for before it, and waits while the
-/// firmware's PIC buffer is full. Used from one thread.
+/// one queue, in order, until pump(): a turn or a scroll never overtakes a press asked for before it, and waits while
+/// the firmware's PIC buffer is full. What follows a scroll waits until the firmware has taken it, so the firmware
+/// reads nothing asked for after a scroll before it. Used from one thread.
 class PicFrontPanel : public FrontPanel {
 public:
 	explicit PicFrontPanel(PicPort& port);
@@ -110,10 +122,14 @@ public:
 	void press(Pad pad) override;
 	void release(Pad pad) override;
 	void turn(Encoder encoder, int detents) override;
+	void scroll(Scroll unit, int direction) override;
 	Mirror const& mirror() const override { return mirror_; }
 
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
 	Changes pump();
+
+	/// Whether a scroll waits: in the queue, or asked for and not yet taken by the firmware.
+	bool scrollWaiting() const;
 
 	/// Bytes the firmware sent that were written over before pump() drained them, since the panel was made.
 	uint64_t picBytesLost() const { return picBytesLost_; }
@@ -123,10 +139,15 @@ private:
 		Encoder encoder;
 		int detents;
 	};
+	struct ScrollBy {
+		Scroll unit;
+		int direction;
+	};
 	void read(uint8_t byte, Changes& changes);
 
 	PicPort& port_;
-	std::deque<std::variant<uint8_t, Turn>> waiting_; ///< Verbs not yet sent, as PIC bytes and turns, in order
+	/// Verbs not yet sent, in order: PIC bytes, turns and scrolls
+	std::deque<std::variant<uint8_t, Turn, ScrollBy>> waiting_;
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	Mirror mirror_;
 	uint64_t picBytesLost_ = 0;

@@ -209,17 +209,23 @@ shows the OLED screen itself in the middle of the page, over columns 4 and 5.
 ### The pads
 
 The Deluge's grid is 16 columns wide and 8 rows high; the Push has 8 x 8 pads. **The Push shows half the Deluge grid
-at a time:** the left 8 columns or the right 8 columns.
+at a time:** an 8-column window onto it.
 
 | Control | What it does |
 |---|---|
-| A pad | Presses that Deluge pad: plays a note, toggles a step, launches a clip, as the Deluge view does. A pad held while you switch halves is released where you pressed it. |
-| Left arrow | Shows the left half of the Deluge grid (columns 1-8). |
-| Right arrow | Shows the right half (columns 9-16). |
+| A pad | Presses that Deluge pad: plays a note, toggles a step, launches a clip, as the Deluge view does. A pad held while you move the window is released where you pressed it. |
+| Left arrow | Moves the window 8 columns left. From the left half, it scrolls the view one Deluge screen left and shows that screen's right half. Held, it keeps moving. |
+| Right arrow | Moves the window 8 columns right. From the right half, it scrolls the view one Deluge screen right and shows that screen's left half. Held, it keeps moving. |
 
 - **Pad colors** are the Deluge's own pad colors, through a palette DeluQ loads into the Push. Dim Deluge colors stay
   dim but visible.
-- **Arrow lights:** the lit arrow points to the half you can't see. Left half showing: the right arrow is lit.
+- **Arrows, continuous** (not yet tried on the Push): Left and Right move through the whole clip 8 columns at a
+  time, not only between the two halves of one screen. A held arrow repeats after 0.4 s, then every 0.15 s, until you
+  let go. At the clip's start or end, and in song view's grid, the Arranger's automation editor and menus, the window
+  stops at the edge of the Deluge's screen. If the engine doesn't scroll a screen (Shift on, the clip's end), the
+  window goes back where it was.
+- **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
+  there is none. (They were full white before.)
 - **Velocity:** pads play at the Deluge's default velocity, as a Deluge's pads do, except with note repeat on (below).
 
 ### The sidebar: scene and upper-row buttons
@@ -242,7 +248,7 @@ blinks.
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing. |
 | Record | RECORD | Record, as on the Deluge. Lit red. |
-| Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held, Page Left and Right do nothing (below). |
+| Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
@@ -266,8 +272,8 @@ blinks.
 | Lower-row button 8 | Vertical (Y) encoder, pushed | Press of the Y encoder. |
 | Master button | Select encoder, pushed | Press of the select knob: opens and confirms menus. |
 | Metronome | Tempo encoder, pushed | Press of the tempo knob. (The metronome itself is Shift + Tap Tempo.) |
-| Page Left | Horizontal encoder, one step left | See [Page Left and Page Right](#page-left-and-page-right). |
-| Page Right | Horizontal encoder, one step right | See [Page Left and Page Right](#page-left-and-page-right). |
+| Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
+| Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
 
 The lower-row buttons 1-8 light white when the Deluge LED they stand for is lit.
 
@@ -294,22 +300,31 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 
 ### Page Left and Page Right
 
-(Not yet tried on the Push.) A press of Page Left or Page Right is one click of the Deluge's horizontal (X) encoder,
-left or right. What that moves depends on the view:
+(Not yet tried on the Push.) Page Left and Page Right move the view one bar back or forward a press, at any zoom,
+in the clip's own time signature (a 3/4 clip pages by 3/4 bars). If the view starts between bar lines, for example
+after an arrow moved it a screen while zoomed in, a press goes to the next bar line (or the column just past it,
+where a bar isn't a whole number of columns, as 7/8 can be). Zoomed out, where one screen holds
+several bars, a press goes to the next screen's page, as the X knob does there. Paging stops where the X knob's
+scrolling stops, at the clip's start and end. In the Arranger and song view's rows, a bar is a 4/4 bar.
 
 | View | One press moves |
 |---|---|
-| Clip views, and song view in rows layout | One Deluge screen (16 columns at the current zoom) |
-| Arranger | One column |
-| Song view in grid layout | One track |
+| Clip views (synth, kit, audio), the automation editor, song view in rows layout, Arranger | One bar (or one page, zoomed far out) |
+| The Arranger's automation editor | One X knob click |
+| Song view in grid layout | One track, as the X knob does |
 | Keyboard screen and menus | Whatever the X knob does there |
 
-- **With Shift held** (the Push's Shift, or the Deluge's SHIFT light lit), Page Left and Right do nothing, because
-  Shift + X changes the clip's length. Track encoder 7 still works with Shift.
-- **With something held, Page edits,** as the X knob does: with a step held it changes the step's velocity, with an
-  audition button held its row's length, with a clip held in song view's grid it moves the clip's track.
-- Their lights stay dark.
-- Left and Right arrows still only switch halves of the grid; Page moves through time.
+- **With Shift held, or sticky shift on,** Page Left and Right do nothing, because Shift + X changes the clip's
+  length. DeluQ reads the Deluge's own shift state, so this holds even when the SHIFT light is set to stay dark.
+  Track encoder 7 still works with Shift.
+- **With something held, Page edits,** as the X knob does: with a step held the first press shows its velocity and
+  the next changes it, with an audition button held it changes its row's length, with a clip held in song view's grid
+  it moves the clip's track. With the X knob's push held (lower-row button 7), Page zooms.
+- **Presses after a Page wait their turn:** a pad or button pressed just after Page or an arrow that scrolls a
+  screen is sent once the engine has moved the view, a few milliseconds later, so the order you pressed them in is
+  kept. If the engine doesn't take the move within half a second (during a song load, say), it is dropped.
+- **Page lights:** dim when there is a bar to move to that way, dark when not. They are also dark wherever Page acts
+  as an X knob click (something held, song view's grid, menus), though the button still works there.
 
 ### Note view: note repeat
 
@@ -448,7 +463,6 @@ There is no tested way yet to put your own song on the card. For developers: the
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
-| With sticky shift on and the setting that lights the SHIFT LED off, Page Left and Right change the clip's length. | (from PR #39) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 
@@ -507,8 +521,6 @@ here works today. The features for later have no plan or date yet.
 
 - **Touch strip:** swipe to scroll the sequencer's rows up and down outside Note view, pitch bend in Note view (Dex
   0vla6e1z).
-- **Page Left and Right, stage 2:** one bar a press at any zoom, the arrows moving 8 columns at a time, Page lights
-  dim when you can scroll (Dex 00a6diln).
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display (the page

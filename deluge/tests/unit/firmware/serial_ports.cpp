@@ -94,6 +94,14 @@ public:
 		return true;
 	}
 
+	/// The firmware's thread: how many wait to be read.
+	size_t size() const {
+		uint32_t const tail = tail_.load(std::memory_order_acquire);
+		uint32_t const head = head_.load(std::memory_order_relaxed);
+		uint32_t const discardTo = discardTo_.load(std::memory_order_acquire);
+		return tail - (static_cast<int32_t>(discardTo - head) > 0 ? discardTo : head);
+	}
+
 	/// The far end, as it unplugs: what it queued and the firmware hasn't read is dropped. Bytes a later plug queues
 	/// are after this point, so the firmware's thread can't drop them by mistake.
 	void discardQueued() { discardTo_.store(tail_.load(std::memory_order_relaxed), std::memory_order_release); }
@@ -179,6 +187,9 @@ public:
 	}
 	/// How many of the PIC chip's own answers wait to be read.
 	size_t repliesWaiting() const { return replies_.size(); }
+
+	/// How many bytes getChar() has to read.
+	size_t waiting() const { return (putBack_ ? 1 : 0) + replies_.size() + rx_.size(); }
 
 	/// The firmware puts back the byte it just read. One byte only, as on the Deluge: a flag, not a stack, so putting
 	/// back twice without a read between reads that byte again once.
@@ -359,6 +370,10 @@ bool Plug::takeFrame(OledFrame& frame) {
 
 size_t picRepliesWaiting() {
 	return ports[UART_ITEM_PIC].repliesWaiting();
+}
+
+size_t picBytesWaiting() {
+	return ports[UART_ITEM_PIC].waiting();
 }
 
 void startPositionsAt(Item item, uint32_t bytesSent) {
