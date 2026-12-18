@@ -242,6 +242,39 @@ TEST(NoteRepeatInTheFirmware, RepeatsAreAllRecordedWithHeavySwing) {
 	checkNothingIsHeld();
 }
 
+// With heavy swing (50 + 47 = 97 %) at 384 a quarter note, the second sixteenth of each pair has 96 ticks of 94 us:
+// three 1/32t steps of 3 ms. 3 ms of those ticks is a whole step: each repeat is still released only near the end of
+// its step, so it is recorded, and it lasts about half its step or more.
+TEST(NoteRepeatInTheFirmware, RepeatsKeepTheirStepsWithHeavySwingAtAFineResolution) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	fineResolution();
+	FlashStorage::recordQuantizeLevel = 0;
+	currentSong->swingAmount = 47;
+	currentSong->swingInterval = 4; // 96 ticks: 1/16, at 384 a quarter note
+	tap(56);
+	tap(36); // 1/32t: 32 ticks
+	playbackHandler.recordButtonPressed();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	advance(100);
+	send({0x90, kPad, 90});
+	NoteRow* row = getCurrentInstrumentClip()->getNoteRowForYNote(synth()->notesAuditioned.begin()->first);
+	CHECK(row != nullptr);
+	advance(2 * kSixteenth + 300); // Past step 6, the second pair's start
+	send({0x80, kPad, 0});
+	tap(39); // 1/16 again
+	CHECK_EQUAL(7, row->notes.getNumElements());
+	for (int i = 0; i < 7; i++) {
+		CHECK_EQUAL(32 * i, row->notes.getElement(i)->pos);
+	}
+	for (int i = 0; i < 6; i++) { // The last is the one let go of. Half a step, less a tick or two for the runs
+		CHECK(row->notes.getElement(i)->length >= 14);
+	}
+	checkNothingIsHeld();
+}
+
 // Held past the loop's end, each repeat falls on the note the last pass recorded there: that note must not be cut short.
 TEST(NoteRepeatInTheFirmware, RepeatsRecordedOverASecondPassKeepTheirLengths) {
 	if (!ready) {

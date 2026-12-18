@@ -32,7 +32,7 @@ int64_t Repeater::Grid::played(int rate) const {
 	return floorDivide(tick * kStepsPerHalfNote[rate] + early, 2 * int64_t(ticksPerQuarter));
 }
 int64_t Repeater::Grid::soon(int rate) const {
-	return Grid{tick + lead(), ticksPerQuarter}.floor(rate);
+	return Grid{tick + lead(rate), ticksPerQuarter}.floor(rate);
 }
 int64_t Repeater::Grid::before(int rate) const {
 	// A step begun less than a tick (at 96 a quarter note) ago is still to come: at a finer resolution the first run
@@ -43,9 +43,12 @@ int64_t Repeater::Grid::aTick() const {
 	// About 6 ms at 100 BPM, whatever the resolution: the runs, a millisecond or two apart, must see it
 	return std::max(1, ticksPerQuarter / 96);
 }
-int64_t Repeater::Grid::lead() const {
+int64_t Repeater::Grid::lead(int rate) const {
 	int64_t const ticks = tickMicroseconds > 0 ? (kLeadMicroseconds + tickMicroseconds - 1) / tickMicroseconds : 0;
-	return std::max(aTick(), ticks);
+	// Never more than half a step: with the most swing a step's ticks can go by in less than 3 ms, and a longer lead
+	// would release the pad for a step after the next one, skipping those between
+	int64_t const halfAStep = ticksPerQuarter / kStepsPerHalfNote[rate];
+	return std::max(aTick(), std::min(ticks, halfAStep));
 }
 
 bool Repeater::push(Command const& command) {

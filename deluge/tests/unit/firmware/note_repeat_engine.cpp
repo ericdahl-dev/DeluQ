@@ -68,8 +68,9 @@ public:
 			InstrumentClip::recordQuantizeIntervalOverride = 0;
 			return taken;
 		}
-		// A step a fraction of a tick long (1/32t at the coarsest resolutions). Record quantizing whose interval the
-		// steps are no multiple of would move repeats off their steps, some onto one another: those go without it.
+		// Only for steps that are no whole number of ticks: 1/32t in songs coarser than 96 ticks a quarter note (at
+		// 24, under 2 ticks). Record quantizing whose interval the steps are no multiple of would move repeats off
+		// their steps, some onto one another: those go without it.
 		uint8_t const level = FlashStorage::recordQuantizeLevel;
 		if (level != 0 && halfNote % (stepsPerHalfNote * recordQuantizeInterval()) != 0) {
 			FlashStorage::recordQuantizeLevel = 0;
