@@ -301,7 +301,8 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 
 (Not yet tried on the Push.) Page Left and Page Right move the view one bar back or forward a press, at any zoom,
 in the clip's own time signature (a 3/4 clip pages by 3/4 bars). If the view starts between bar lines, for example
-after an arrow moved it a screen while zoomed in, a press goes to the next bar line. Zoomed out, where one screen holds
+after an arrow moved it a screen while zoomed in, a press goes to the next bar line (or the column just past it,
+where a bar isn't a whole number of columns, as 7/8 can be). Zoomed out, where one screen holds
 several bars, a press goes to the next screen's page, as the X knob does there. Paging stops where the X knob's
 scrolling stops, at the clip's start and end. In the Arranger and song view's rows, a bar is a 4/4 bar.
 
