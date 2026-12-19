@@ -97,7 +97,7 @@ index 542af7e2a80dec6f6a20c18ba43864539a1b72e0..9a183d6fb2faa4ecdafc26b27eb28b4a
  	else if (!strcmp(tagName, "trackLength") || !strcmp(tagName, "length")) {
  		loopLength = reader.readTagOrAttributeValueInt();
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index 58147ffc6382186511760e63cffed2d0634f8252..57d8745b99b8f8632854d56272af167122fd01b3 100644
+index a7b054bc4b185d9753157f4b82cdb98e9738b9c6..2fabd2981c442a59ea1f9e834a724ae3db733cf1 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -175,6 +175,9 @@ public:
@@ -111,7 +111,7 @@ index 58147ffc6382186511760e63cffed2d0634f8252..57d8745b99b8f8632854d56272af1671
  	/// into the arrangement, which has no section.
  	std::optional<TimeSignature> timeSignatureOverride;
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index 254cdba2b10b9e05a2dc87bb176940c750e6f679..a0f093792e15e24a3852f84f75ab764f62ecd799 100644
+index 4c557058f672e58074c7ab93ce81f46752df56bc..fac47aa1ae86b73dd138e2339a288278caf83123 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -147,7 +147,8 @@ using deluge::accidentals::AccidentalHandling;

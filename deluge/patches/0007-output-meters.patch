@@ -19,7 +19,7 @@ Test: HeadlessTests, OutputMetersInTheSong (deluge/tests/unit/headless/output_me
   printed. InstrumentTests, OutputMeters: the meters themselves.
 
 diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
-index a0f093792e15e24a3852f84f75ab764f62ecd799..363957b8c95ac1b735291570bb1cc9c7cc011a42 100644
+index fac47aa1ae86b73dd138e2339a288278caf83123..408a31b50eefd3d41fc732da06e9c89b7abca7db 100644
 --- a/deluge/src/deluge/model/song/song.cpp
 +++ b/deluge/src/deluge/model/song/song.cpp
 @@ -2711,6 +2711,10 @@ void Song::deleteSoundsWhichWontSound() {
