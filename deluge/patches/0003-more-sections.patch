@@ -34,10 +34,10 @@ Test: HeadlessTests, MoreSections (deluge/tests/unit/headless/more_sections_test
   a grid scrolled to 40 keeps it, and a Deluge reads 16
 
 diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
-index 78ee4905813d1127d95c694b8461e790c2e8e0e9..85a766f9189e9e67cb5fc446441c7c85764c0de2 100644
+index 1504ff48b867802a22f1501346d4e07076321c78..95bf2c7f82c0116eca1e55839f87087d263805a0 100644
 --- a/deluge/src/definitions_cxx.hpp
 +++ b/deluge/src/definitions_cxx.hpp
-@@ -452,7 +452,11 @@ constexpr int32_t kNumericDisplayLength = 4;
+@@ -453,7 +453,11 @@ constexpr int32_t kNumericDisplayLength = 4;
  constexpr size_t kNumGoldKnobIndicatorLEDs = 4;
  constexpr int32_t kMaxGoldKnobIndicatorLEDValue = kMaxKnobPos / 4;
  
@@ -51,10 +51,10 @@ index 78ee4905813d1127d95c694b8461e790c2e8e0e9..85a766f9189e9e67cb5fc446441c7c85
  constexpr int32_t kNumPhysicalModKnobs = 2;
  
 diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
-index 542af7e2a80dec6f6a20c18ba43864539a1b72e0..9a183d6fb2faa4ecdafc26b27eb28b4afe7580d7 100644
+index 49ca41f2ddbefdf8bc6e68531b2deea1268b9ae6..b0c423536a2651aa745ed06d7287e0be672b4f83 100644
 --- a/deluge/src/deluge/model/clip/clip.cpp
 +++ b/deluge/src/deluge/model/clip/clip.cpp
-@@ -707,7 +707,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
+@@ -711,7 +711,13 @@ void Clip::writeDataToFile(Serializer& writer, Song* song) {
  	}
  	writer.writeAttribute("colourOffset", colourOffset);
  	if (section != 255) {
@@ -69,7 +69,7 @@ index 542af7e2a80dec6f6a20c18ba43864539a1b72e0..9a183d6fb2faa4ecdafc26b27eb28b4a
  	}
  
  	// writer.writeTag("activeModFunction", modKnobMode);
-@@ -753,9 +759,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
+@@ -757,9 +763,24 @@ void Clip::readTagFromFile(Deserializer& reader, char const* tagName, Song* song
  	}
  
  	else if (!strcmp(tagName, "section")) {
@@ -97,7 +97,7 @@ index 542af7e2a80dec6f6a20c18ba43864539a1b72e0..9a183d6fb2faa4ecdafc26b27eb28b4a
  	else if (!strcmp(tagName, "trackLength") || !strcmp(tagName, "length")) {
  		loopLength = reader.readTagOrAttributeValueInt();
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index a7b054bc4b185d9753157f4b82cdb98e9738b9c6..2fabd2981c442a59ea1f9e834a724ae3db733cf1 100644
+index 6c177749b8a0db3f81195a702c1cc347ae0ee9a2..d47daa5e0c80a4e2470a630d074b3a0a4723884a 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -175,6 +175,9 @@ public:
