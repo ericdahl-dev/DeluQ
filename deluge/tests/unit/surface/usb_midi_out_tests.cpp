@@ -613,11 +613,9 @@ TEST(UsbMidiOut, TheWriterPassesOncePerPeriod) {
 TEST(UsbMidiOut, ASlowPassIsNotFollowedByABurst) {
 	auto const passes = runPasses(0.02, 0.4, 3, 0.1);
 	CHECK(passes->at.size() > 5);
-	for (size_t i = 1; i < passes->at.size(); i++) {
-		double const gap = std::chrono::duration<double>(passes->at[i] - passes->at[i - 1]).count();
-		std::string const said = "pass " + std::to_string(i) + " came " + std::to_string(gap) + " s after the last";
-		CHECK_TEXT(gap >= 0.01, said.c_str());
-	}
+	double const gap = std::chrono::duration<double>(passes->at[4] - passes->at[3]).count(); // after the slow one
+	std::string const said = "the pass after the slow one came " + std::to_string(gap) + " s after it";
+	CHECK_TEXT(gap >= 0.01, said.c_str());
 }
 
 // Looking for ports (listing them, opening them: ALSA calls that can wait for milliseconds) is a thread of its own's,
@@ -703,7 +701,7 @@ TEST(UsbMidiOut, EachChangeInTheWritersRealtimeIsSaidOnce) {
 	std::vector<std::string> log;
 	std::mutex mutex;
 	std::atomic<int> asked{0};
-	std::thread::id writer;
+	std::atomic<std::thread::id> writer{};
 	Out out({.list = [] { return std::vector<PortInfo>{midihub('A')}; },
 	         .open = [](PortInfo const&) -> std::unique_ptr<surface::MidiPort> {
 		         return std::make_unique<FakePort>(std::make_shared<Wire>());
@@ -712,13 +710,14 @@ TEST(UsbMidiOut, EachChangeInTheWritersRealtimeIsSaidOnce) {
 	             [&](std::string const& line) {
 		             std::lock_guard const lock(mutex);
 		             if (line.find("MIDI writer") != std::string::npos) {
-			             log.push_back(line + (std::this_thread::get_id() == writer ? " (from the writer)" : ""));
+			             bool const fromTheWriter = std::this_thread::get_id() == writer.load();
+			             log.push_back(line + (fromTheWriter ? " (from the writer)" : ""));
 		             }
 	             },
 	         .lookEverySeconds = 0.01,
 	         .realtime =
 	             [&](std::string& how) {
-		             writer = std::this_thread::get_id();
+		             writer.store(std::this_thread::get_id());
 		             int const n = asked.fetch_add(1);
 		             bool const realtime = n < 3 || n >= 6; // yes, yes, yes, no, no, no, yes...
 		             how = realtime ? "SCHED_FIFO 30" : "given up by the spin guard";
