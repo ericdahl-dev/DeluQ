@@ -252,9 +252,12 @@ shows the OLED screen itself in the middle of the page, over columns 4 and 5.
 
 **The encoders set the volumes.** On the Mix page the 8 encoders above the display set the volume of the track under
 each one: the same volume the Deluge's volume gold knob sets, so undo takes a turn back and the song saves it. About
-one turn of an encoder goes from 0 to 50. MIDI and CV tracks have no volume, so their encoders do nothing. Turning one
-raises no popup: the number in the strip is the value. Leave the page (Mix again, or a view button) and the encoders
-go back to their usual jobs ([Encoders](#encoders)). The master, tempo and swing encoders work the same on the page.
+one turn of an encoder goes from 0 to 50. For a kit it is the kit's own volume, the one its volume gold knob sets with
+affect entire on, not a drum's. With a step held in a clip on the Deluge, that clip's track takes the turn on the step,
+as its gold knob would; the other tracks' volumes are set as usual. MIDI and CV tracks have no volume, so their encoders
+do nothing. Turning one raises no popup: the number in the strip is the value, shown at once. Leave the page (Mix
+again, or a view button) and the encoders go back to their usual jobs ([Encoders](#encoders)). The master, tempo and
+swing encoders work the same on the page.
 Not yet tried on the Push.
 
 ### The pads
