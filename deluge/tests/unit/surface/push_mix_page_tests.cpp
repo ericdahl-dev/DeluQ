@@ -258,12 +258,12 @@ TEST(MixPageLook, TheFaderMarkPointsAtTheZeroTickAtTheDelugesForty) {
 }
 
 // Design, section 13, worked examples: a position's mark middle row (y = 135 - mark height), the tip at X+109 on that
-// row only. Positions 0 to 6 are under -48 dB: the mark sits just under the meter, at y 135.
+// row only. Positions 0 to 6 are under -48 dB, height 0: the mark sits beside the meter's bottom row, at y 134.
 TEST(MixPageLook, TheFaderMarksRowFollowsTheWorkedExamples) {
 	struct Example {
 		int position, middle;
 	};
-	for (Example const e : {Example{0, 135}, Example{1, 135}, Example{6, 135}, Example{7, 133}, Example{16, 111},
+	for (Example const e : {Example{0, 134}, Example{1, 134}, Example{6, 134}, Example{7, 133}, Example{16, 111},
 	                        Example{32, 93}, Example{48, 83}, Example{64, 75}, Example{96, 65}, Example{100, 64},
 	                        Example{101, 63}, Example{102, 63}, Example{104, 62}, Example{115, 60}, Example{126, 57},
 	                        Example{127, 57}, Example{128, 57}}) {
@@ -283,6 +283,25 @@ TEST(MixPageLook, TheFaderMarksRowFollowsTheWorkedExamples) {
 			CHECK_EQUAL_TEXT(color::black, p.at(240 + 113, e.middle + 5), where.c_str());
 		}
 	}
+}
+
+// Design, section 13: at height 0 the mark's rows are y 130 to 138, so y 139 stays black between it and a selected
+// track's filled name key, which starts at y 140.
+TEST(MixPageLook, ASilentFaderMarkLeavesABlackRowAboveASelectedNameKey) {
+	Page page;
+	page.columns[2] = metered();
+	page.columns[2].heading = "3";
+	page.columns[2].volume = 0;
+	page.columns[2].selected = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::white, p.at(240 + 109, 134));
+	CHECK_EQUAL(color::white, p.at(240 + 113, 130));
+	CHECK_EQUAL(color::white, p.at(240 + 113, 138));
+	CHECK_EQUAL(color::black, p.at(240 + 113, 129));
+	for (int x = 108; x < 120; x++) {
+		CHECK_EQUAL(color::black, p.at(240 + x, 139));
+	}
+	CHECK_EQUAL(trackColor(64), p.at(240 + 113, 140)); // the filled key
 }
 
 // Design, section 13, the whole map as its step table gives it ("from this position on, this height"), copied from the
@@ -342,8 +361,8 @@ TEST(MixPageLook, NoVolumeNoFaderMark) {
 	}
 }
 
-// MIDI and CV have no volume: no number, no trough, as before.
-TEST(MixPageLook, NoVolumeDrawsNothingThere) {
+// MIDI and CV have no volume: the header keeps "6 MIDI" and draws nothing after it, through X+115 at the number's rows.
+TEST(MixPageLook, NoVolumeDrawsNothingAfterTheType) {
 	Page page;
 	page.columns[0] = metered();
 	page.columns[0].heading = "6 MIDI";

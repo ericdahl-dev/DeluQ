@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <numbers>
 
 namespace surface::mix {
@@ -137,9 +138,10 @@ void drawStatusLine(Canvas const& s, Page const& p) {
 }
 
 /// The fader mark (design, section 13): a left-pointing triangle, 9 rows by 5 px, its tip at X+109 on the row of the
-/// volume's place on the meter's scale; row middle + d spans X+109+|d| to X+113.
+/// volume's place on the meter's scale; row middle + d spans X+109+|d| to X+113. Height 0 (under -48 dB) sits beside
+/// the meter's bottom row, one higher than the scale gives, so a black row stays between it and the name key.
 void drawFaderMark(Canvas const& s, int x, int volume, uint16_t ink) {
-	int const middle = kMeterBottom - faderMarkHeight(volume);
+	int const middle = std::min(kMeterBottom - faderMarkHeight(volume), kMeterBottom - 1);
 	for (int d = -4; d <= 4; d++) {
 		s.fill(x + 109 + std::abs(d), middle + d, 5 - std::abs(d), 1, ink);
 	}

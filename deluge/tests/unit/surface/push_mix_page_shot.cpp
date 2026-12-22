@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
 		}
 		shot("volumes", p);
 	}
+	shot("volume-zero-selected", withTracks(8, 2, [](Page& p) { p.columns[2].volume = 0; }));
 	shot("volumes-dimmed", withTracks(8, 2, [](Page& p) {
 		     auto& c = p.columns;
 		     for (int i : {1, 2, 6}) {
