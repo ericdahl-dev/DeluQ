@@ -61,8 +61,8 @@ std::vector<int32_t> aPeriod() {
 TEST_GROUP(MasterRecordThreads){};
 
 // The writer stalls on its disk: the player goes on handing periods on, each at once, the ring fills, and the periods
-// that don't fit are dropped whole and counted. When the disk answers again, every period is in the file or counted
-// as dropped.
+// that don't fit are dropped whole and counted. When the disk answers again, the file is as long as every period
+// handed on: those dropped are silence in their place.
 TEST(MasterRecordThreads, ThePlayerNeverWaitsOnAStalledWriter) {
 	StallingFiles disk;
 	disk.stall(true);
@@ -96,7 +96,8 @@ TEST(MasterRecordThreads, ThePlayerNeverWaitsOnAStalledWriter) {
 	LONGS_EQUAL(0, dropped % 32);
 	disk.stall(false);
 	Recorder::Result const result = recorder.stop();
-	LONGS_EQUAL(kPeriods * 32, result.frames + result.dropped);
+	LONGS_EQUAL(kPeriods * 32, result.frames);
+	CHECK(result.gaps >= 1);
 	LONGS_EQUAL(result.frames * 6, disk.bytes());
 }
 

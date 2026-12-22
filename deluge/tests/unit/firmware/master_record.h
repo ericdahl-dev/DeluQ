@@ -118,10 +118,12 @@ public:
 	FrameRing& operator=(FrameRing const&) = delete;
 
 	/// The producer: copies count frames in. False if closed, or if they don't all fit: then none go in, and they are
-	/// counted as dropped. Never waits.
+	/// counted as dropped, to come out of pop() as silence in their place. Never waits.
 	bool push(int32_t const* frames, size_t count) noexcept;
-	/// The consumer: up to maxFrames frames out, into into. The frames copied.
-	size_t pop(int32_t* into, size_t maxFrames);
+	/// The consumer: up to maxFrames frames out, into into, stopping short of a gap (frames dropped). The frames
+	/// copied; silenceBefore, the frames dropped just before them (0 if none), which belong in their place as silence.
+	/// Frames dropped after the last frame that went in only come out by dropped(), less the silence given so far.
+	size_t pop(int32_t* into, size_t maxFrames, uint32_t& silenceBefore);
 	/// The consumer: empties the ring, zeroes dropped(), and takes frames from now on.
 	void open();
 	/// The consumer: takes nothing more, returning once the producer has left push(). What is in the ring stays for
@@ -140,6 +142,17 @@ private:
 	std::atomic<uint32_t> dropped_{0};
 	std::atomic<bool> open_{false};
 	std::atomic<bool> pushing_{false};
+	/// Where frames were dropped: before the frame at write index at, count frames. Its own SPSC queue: the producer
+	/// adds a gap with the first period that goes in after it.
+	struct Gap {
+		uint32_t at;
+		uint32_t count;
+	};
+	static constexpr uint32_t kGaps = 64;
+	Gap gaps_[kGaps]{};
+	std::atomic<uint32_t> gapWrite_{0};
+	std::atomic<uint32_t> gapRead_{0};
+	std::atomic<uint32_t> pendingGap_{0}; // the producer's: dropped, not yet in gaps_
 };
 
 /// Records the master to WAV files in a folder: the player feeds it (period()), a writer thread of its own (made when
@@ -162,13 +175,17 @@ public:
 	struct Status {
 		bool recording;
 		Stop stopped;     ///< Why the last recording stopped by itself (the REC indicator's error), or none
-		uint64_t frames;  ///< Written to the file so far (the last one's, when stopped)
-		uint32_t dropped; ///< Frames lost to a full ring
+		uint64_t frames;  ///< Written to the file so far, silence for dropped frames included (the last one's, when
+		                  ///< stopped)
+		uint32_t dropped; ///< Frames lost to a full ring (the disk too slow), in the file as silence
+		uint32_t gaps;    ///< Times frames were dropped
+		uint64_t lastGapAt; ///< Where in the file the last gap begins, in frames
 	};
 	struct Result {
 		std::string path; ///< "" if no file was made
-		uint64_t frames;
+		uint64_t frames;  ///< Silence for dropped frames included: the file is as long as the time recorded
 		uint32_t dropped;
+		uint32_t gaps;
 		Stop stopped;
 	};
 
@@ -192,16 +209,21 @@ public:
 
 private:
 	void write();
+	bool writeSilence(uint32_t frames);
 	void finished();
 	Options options_;
 	FrameRing ring_;
 	WavFile wav_;
 	std::vector<int32_t> chunk_;
+	std::vector<int32_t> silence_; // zeros, for frames dropped
 	std::thread writer_;
 	std::atomic<bool> recording_{false};
 	std::atomic<bool> stopping_{false};
 	std::atomic<Stop> stopped_{Stop::none};
 	std::atomic<uint64_t> frames_{0};
+	std::atomic<uint32_t> gaps_{0};
+	std::atomic<uint64_t> lastGapAt_{0};
+	uint32_t silenced_ = 0; // the writer's: dropped frames written as silence
 	Result result_{};
 };
 

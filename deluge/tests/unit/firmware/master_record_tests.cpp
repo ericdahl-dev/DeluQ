@@ -304,3 +304,53 @@ TEST(MasterRecorder, TheFolderFromTheEnvironment) {
 	setenv("HOME", home.c_str(), 1);
 	STRCMP_EQUAL("/home/arduino/deluq-share/RECORDINGS", folder.c_str());
 }
+
+TEST_GROUP(MasterRecordRing){};
+
+// The ring is full when a period comes: it is dropped and counted, and comes out later as that many frames of silence
+// in its place, before the next period that fitted, so a file stays as long as the time it covers.
+TEST(MasterRecordRing, ADroppedPeriodComesOutAsSilenceInItsPlace) {
+	FrameRing ring(64);
+	ring.open();
+	CHECK(ring.push(countingPeriod(0).data(), 32));
+	CHECK(ring.push(countingPeriod(32).data(), 32));
+	CHECK_FALSE(ring.push(countingPeriod(64).data(), 32)); // full
+	CHECK_FALSE(ring.push(countingPeriod(96).data(), 32));
+	LONGS_EQUAL(64, ring.dropped());
+	std::vector<int32_t> out(64 * kCardChannels);
+	uint32_t silence = 99;
+	LONGS_EQUAL(64, ring.pop(out.data(), 64, silence));
+	LONGS_EQUAL(0, silence);
+	LONGS_EQUAL(63 << 8, out[63 * kCardChannels]);
+	CHECK(ring.push(countingPeriod(128).data(), 32));
+	LONGS_EQUAL(32, ring.pop(out.data(), 64, silence));
+	LONGS_EQUAL(64, silence); // the two dropped periods, before frame 128
+	LONGS_EQUAL(128 << 8, out[0]);
+	LONGS_EQUAL(0, ring.pop(out.data(), 64, silence));
+	LONGS_EQUAL(0, silence);
+}
+
+// Two gaps, each in its place: a pop stops at a gap, which the next pop gives before its frames.
+TEST(MasterRecordRing, TwoGapsEachInItsPlace) {
+	FrameRing ring(64);
+	ring.open();
+	std::vector<int32_t> out(64 * kCardChannels);
+	uint32_t silence = 0;
+	CHECK(ring.push(countingPeriod(0).data(), 32));
+	CHECK(ring.push(countingPeriod(32).data(), 32));
+	CHECK_FALSE(ring.push(countingPeriod(64).data(), 32)); // gap 1
+	LONGS_EQUAL(32, ring.pop(out.data(), 32, silence));    // frames 0-31: room for one period
+	CHECK(ring.push(countingPeriod(96).data(), 32));
+	CHECK_FALSE(ring.push(countingPeriod(128).data(), 32)); // gap 2
+	LONGS_EQUAL(32, ring.pop(out.data(), 64, silence));     // frames 32-63, up to gap 1
+	LONGS_EQUAL(0, silence);
+	LONGS_EQUAL(32 << 8, out[0]);
+	LONGS_EQUAL(32, ring.pop(out.data(), 64, silence)); // gap 1, then frames 96-127
+	LONGS_EQUAL(32, silence);
+	LONGS_EQUAL(96 << 8, out[0]);
+	CHECK(ring.push(countingPeriod(160).data(), 32));
+	LONGS_EQUAL(32, ring.pop(out.data(), 64, silence)); // gap 2, then frames 160-191
+	LONGS_EQUAL(32, silence);
+	LONGS_EQUAL(160 << 8, out[0]);
+	LONGS_EQUAL(64, ring.dropped());
+}

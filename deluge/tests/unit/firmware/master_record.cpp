@@ -233,10 +233,21 @@ bool FrameRing::push(int32_t const* frames, size_t count) noexcept {
 	}
 	uint32_t const write = write_.load(std::memory_order_relaxed);
 	uint32_t const read = read_.load(std::memory_order_acquire);
-	if ((size_t)(mask_ + 1) - (write - read) < count) {
+	uint32_t const pendingGap = pendingGap_.load(std::memory_order_relaxed);
+	uint32_t const gapWrite = gapWrite_.load(std::memory_order_relaxed);
+	bool const noRoom = (size_t)(mask_ + 1) - (write - read) < count;
+	// A gap must be placed before frames go in after it; with no room for it either, this period joins it.
+	bool const noGapRoom = pendingGap > 0 && gapWrite - gapRead_.load(std::memory_order_acquire) >= kGaps;
+	if (noRoom || noGapRoom) {
 		dropped_.fetch_add((uint32_t)count, std::memory_order_relaxed);
+		pendingGap_.store(pendingGap + (uint32_t)count, std::memory_order_relaxed);
 		pushing_.store(false, std::memory_order_release);
 		return false;
+	}
+	if (pendingGap > 0) {
+		gaps_[gapWrite % kGaps] = {.at = write, .count = pendingGap};
+		gapWrite_.store(gapWrite + 1, std::memory_order_release);
+		pendingGap_.store(0, std::memory_order_relaxed);
 	}
 	for (size_t i = 0; i < count; i++) {
 		std::memcpy(&samples_[((write + i) & mask_) * kCardChannels], frames + i * kCardChannels,
@@ -247,10 +258,26 @@ bool FrameRing::push(int32_t const* frames, size_t count) noexcept {
 	return true;
 }
 
-size_t FrameRing::pop(int32_t* into, size_t maxFrames) {
+size_t FrameRing::pop(int32_t* into, size_t maxFrames, uint32_t& silenceBefore) {
 	uint32_t const read = read_.load(std::memory_order_relaxed);
 	uint32_t const write = write_.load(std::memory_order_acquire);
-	size_t const count = std::min<size_t>(write - read, maxFrames);
+	size_t count = std::min<size_t>(write - read, maxFrames);
+	silenceBefore = 0;
+	// A gap is published before the frames after it (both release), so one at read is seen with them.
+	uint32_t const gapRead = gapRead_.load(std::memory_order_relaxed);
+	uint32_t const gapWrite = gapWrite_.load(std::memory_order_acquire);
+	if (gapRead != gapWrite && count > 0) {
+		Gap const& gap = gaps_[gapRead % kGaps];
+		if (gap.at == read) {
+			silenceBefore = gap.count;
+			gapRead_.store(gapRead + 1, std::memory_order_release);
+		}
+		// The next gap ends this pop.
+		uint32_t const next = gapRead + (gap.at == read ? 1u : 0u);
+		if (next != gapWrite) {
+			count = std::min<size_t>(count, gaps_[next % kGaps].at - read);
+		}
+	}
 	for (size_t i = 0; i < count; i++) {
 		std::memcpy(into + i * kCardChannels, &samples_[((read + i) & mask_) * kCardChannels],
 		            sizeof(int32_t) * kCardChannels);
@@ -262,6 +289,8 @@ size_t FrameRing::pop(int32_t* into, size_t maxFrames) {
 void FrameRing::open() {
 	// Closed: the producer only reads read_, and writes nothing until open_ below.
 	read_.store(write_.load(std::memory_order_acquire), std::memory_order_release);
+	gapRead_.store(gapWrite_.load(std::memory_order_acquire), std::memory_order_release);
+	pendingGap_.store(0, std::memory_order_relaxed);
 	dropped_.store(0, std::memory_order_relaxed);
 	open_.store(true, std::memory_order_seq_cst);
 }
@@ -279,7 +308,7 @@ constexpr size_t kChunkFrames = 4096; // what a writer takes from its ring at a 
 
 Recorder::Recorder(Options options)
     : options_(std::move(options)), ring_(options_.ringFrames), wav_(*options_.files, options_.wav),
-      chunk_(kChunkFrames * kCardChannels) {
+      chunk_(kChunkFrames * kCardChannels), silence_(kChunkFrames * kCardChannels, 0) {
 }
 
 Recorder::~Recorder() {
@@ -303,6 +332,9 @@ bool Recorder::start() {
 	}
 	Files& files = *options_.files;
 	frames_.store(0);
+	gaps_.store(0);
+	lastGapAt_.store(0);
+	silenced_ = 0;
 	stopped_.store(Stop::none);
 	result_ = {};
 	auto const log = [this](std::string const& line) {
@@ -346,9 +378,10 @@ void Recorder::write() {
 		if (stopping) {
 			ring_.close(); // nothing more after this, so the drain below is everything handed on before stop()
 		}
-		size_t const count = ring_.pop(chunk_.data(), kChunkFrames);
+		uint32_t silence = 0;
+		size_t const count = ring_.pop(chunk_.data(), kChunkFrames, silence);
 		if (count > 0) {
-			if (!wav_.write(chunk_.data(), count, kCardChannels)) {
+			if (!writeSilence(silence) || !wav_.write(chunk_.data(), count, kCardChannels)) {
 				ring_.close();
 				stopped_.store(wav_.stopped());
 				break;
@@ -357,6 +390,10 @@ void Recorder::write() {
 			continue;
 		}
 		if (stopping) {
+			// Frames dropped after the last that went in: silence at the end, so the file covers the time recorded.
+			if (!writeSilence(ring_.dropped() - silenced_)) {
+				stopped_.store(wav_.stopped());
+			}
 			break;
 		}
 		sleepSeconds(options_.pollSeconds);
@@ -364,14 +401,36 @@ void Recorder::write() {
 	finished();
 }
 
+bool Recorder::writeSilence(uint32_t frames) {
+	if (frames == 0) {
+		return true;
+	}
+	gaps_.fetch_add(1, std::memory_order_relaxed);
+	lastGapAt_.store(wav_.frames(), std::memory_order_relaxed);
+	silenced_ += frames;
+	while (frames > 0) {
+		uint32_t const now = std::min<uint32_t>(frames, kChunkFrames);
+		if (!wav_.write(silence_.data(), now, kCardChannels)) {
+			return false;
+		}
+		frames -= now;
+	}
+	frames_.store(wav_.frames(), std::memory_order_relaxed);
+	return true;
+}
+
 void Recorder::finished() {
 	result_.dropped = ring_.dropped();
+	result_.gaps = gaps_.load();
 	result_.path = wav_.finish();
 	result_.frames = wav_.frames();
 	result_.stopped = wav_.stopped();
 	frames_.store(result_.frames);
 	std::string line = "master record: " + result_.path + ", " + lengthText(result_.frames) + " ("
 	                   + std::to_string(result_.frames) + " frames), " + std::to_string(result_.dropped) + " dropped";
+	if (result_.dropped > 0) {
+		line += " (the disk too slow: silence in their place, " + std::to_string(result_.gaps) + " gaps)";
+	}
 	if (result_.stopped != Stop::none) {
 		line += std::string(", stopped: ") + stopText(result_.stopped);
 	}
@@ -405,7 +464,9 @@ Recorder::Status Recorder::status() const {
 	return {.recording = recording_.load(std::memory_order_acquire),
 	        .stopped = stopped_.load(std::memory_order_relaxed),
 	        .frames = frames_.load(std::memory_order_relaxed),
-	        .dropped = ring_.dropped()};
+	        .dropped = ring_.dropped(),
+	        .gaps = gaps_.load(std::memory_order_relaxed),
+	        .lastGapAt = lastGapAt_.load(std::memory_order_relaxed)};
 }
 
 RawTap::RawTap(size_t ringFrames) : ring_(ringFrames), chunk_(kChunkFrames * kCardChannels) {
@@ -430,7 +491,8 @@ bool RawTap::start(char const* path) {
 			if (stopping) {
 				ring_.close();
 			}
-			size_t const count = ring_.pop(chunk_.data(), kChunkFrames);
+			uint32_t silence = 0; // the raw tap leaves gaps out: it is a test's copy, not a recording
+			size_t const count = ring_.pop(chunk_.data(), kChunkFrames, silence);
 			if (count > 0) {
 				std::fwrite(chunk_.data(), sizeof(int32_t) * kCardChannels, count, file_);
 				continue;
