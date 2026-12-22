@@ -3,6 +3,7 @@
 // pressure, as on the Deluge. The tests write their own samples to the card (a sine, made here), so they need it
 // (HEADLESS_CARD). Their instruments render while the booted song is set aside, as output_meters_song_tests.cpp's do.
 #include "CppUTest/TestHarness.h"
+#include "allocator_blocks.h"
 #include "dsp/dx/engine.h"
 #include "boot_once.h"
 #include "instruments.h"
@@ -20,6 +21,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <new>
+#include <span>
 #include <vector>
 
 extern "C" {
@@ -29,7 +32,20 @@ extern "C" {
 namespace AudioEngine {
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
+// audio_engine.cpp's own, which its header doesn't declare: the voices started this render, which routine_() resets.
+extern volatile int voices_started_this_render;
+extern float voiceStartTimeThisRender;
 } // namespace AudioEngine
+
+namespace {
+/// A render as the audio routine makes it: the count of voices started reset first, which routine_() does, or the
+/// starts add up from test to test and, past the firmware's limit, no voice starts.
+void renderAsTheRoutineDoes(std::span<StereoSample> mix, int32_t* reverb) {
+	AudioEngine::voices_started_this_render = 0;
+	AudioEngine::voiceStartTimeThisRender = 0;
+	currentSong->renderAudio(mix, reverb, 0);
+}
+} // namespace
 
 namespace {
 constexpr char const* kSineFolder = "SAMPLES/DELUQTST";
@@ -43,6 +59,10 @@ void put16(std::vector<uint8_t>& out, uint32_t value) {
 void put32(std::vector<uint8_t>& out, uint32_t value) {
 	put16(out, value & 0xFFFF);
 	put16(out, value >> 16);
+}
+/// The tests' sine's sample `frame`: 441 Hz at half scale, 44.1 kHz.
+int16_t sineSample(uint32_t frame) {
+	return static_cast<int16_t>(16384 * std::sin(2 * M_PI * 441 * frame / 44100.0));
 }
 /// A 16-bit mono WAV at 44.1 kHz: a 441 Hz sine at half scale, `frames` long.
 std::vector<uint8_t> sineWav(uint32_t frames) {
@@ -62,7 +82,7 @@ std::vector<uint8_t> sineWav(uint32_t frames) {
 	tag("data");
 	put32(wav, frames * 2);
 	for (uint32_t i = 0; i < frames; i++) {
-		auto const value = static_cast<int16_t>(16384 * std::sin(2 * M_PI * 441 * i / 44100.0));
+		auto const value = sineSample(i);
 		put16(wav, static_cast<uint16_t>(value));
 	}
 	return wav;
@@ -141,7 +161,7 @@ struct KitPlayingTheSine {
 	void render() {
 		mix.fill({});
 		reverb.fill(0);
-		currentSong->renderAudio(mix, reverb.data(), 0);
+		renderAsTheRoutineDoes(mix, reverb.data());
 	}
 	/// The loudest sample of `blocks` blocks rendered from now.
 	int32_t peakOver(int blocks) {
@@ -156,20 +176,6 @@ struct KitPlayingTheSine {
 	}
 };
 } // namespace
-
-/// Blocks the test takes from the firmware's allocator, given back when it ends, however it ends.
-struct Blocks : std::vector<void*> {
-	Blocks() = default;
-	Blocks(Blocks const&) = delete;
-	Blocks& operator=(Blocks const&) = delete;
-	~Blocks() { release(); }
-	void release() {
-		for (void* const block : *this) {
-			GeneralMemoryAllocator::get().dealloc(block);
-		}
-		clear();
-	}
-};
 
 TEST_GROUP(SamplesInTheFirmwaresMemory){};
 
@@ -248,7 +254,7 @@ struct SynthWithDelayAndReverb {
 	void render() {
 		mix.fill({});
 		reverb.fill(0);
-		currentSong->renderAudio(mix, reverb.data(), 0);
+		renderAsTheRoutineDoes(mix, reverb.data());
 	}
 	struct Peaks {
 		int32_t mix = 0;
@@ -355,6 +361,19 @@ TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumS
 	Cluster* const again = holder->getCluster(sample, index, CLUSTER_LOAD_IMMEDIATELY, 0, &error);
 	CHECK(again != nullptr);
 	CHECK(again->loaded);
+	// What it holds is the sine as written, read from the card again: a few of its samples, away from its ends (whose
+	// bytes overhang its neighbours'). Being the last, it holds the file's end, and nothing after.
+	uint32_t const held = std::min<uint32_t>(
+	    Cluster::size, sample->audioDataStartPosBytes + sample->audioDataLengthBytes - index * Cluster::size);
+	CHECK(held >= 16);
+	for (uint32_t const at : {held / 4, held / 2, 3 * held / 4}) {
+		uint32_t const inFile = index * Cluster::size + at;
+		uint32_t const frame = (inFile - sample->audioDataStartPosBytes) / 2;
+		uint32_t const byte = sample->audioDataStartPosBytes + frame * 2 - index * Cluster::size;
+		int16_t got = 0;
+		std::memcpy(&got, &again->data[byte], 2);
+		CHECK_EQUAL(sineSample(frame), got);
+	}
 	audioFileManager.removeReasonFromCluster(*again, "test");
 	int32_t const first = sample->getFirstClusterIndexWithAudioData();
 	Cluster* const start =
@@ -365,4 +384,22 @@ TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumS
 	kit.release();
 	kit.peakOver(200);
 	audioFileManager.removeReasonFromCluster(*start, "test");
+}
+
+// Every form of delete the C++ library has gives the allocator's memory back to it, as plain delete does: the aligned,
+// sized-aligned and nothrow forms too (host_memory.cpp). Given back, the same block is handed out again.
+TEST(SamplesInTheFirmwaresMemory, EveryFormOfDeleteGivesTheAllocatorsMemoryBack) {
+	GeneralMemoryAllocator& memory = GeneralMemoryAllocator::get();
+	auto const backToTheAllocator = [&memory](auto&& deleteIt) {
+		void* const block = memory.allocLowSpeed(256);
+		CHECK(block != nullptr);
+		deleteIt(block);
+		void* const again = memory.allocLowSpeed(256);
+		CHECK(again == block);
+		memory.dealloc(again);
+	};
+	backToTheAllocator([](void* block) { ::operator delete(block, std::align_val_t{16}); });
+	backToTheAllocator([](void* block) { ::operator delete(block, std::size_t{256}, std::align_val_t{16}); });
+	backToTheAllocator([](void* block) { ::operator delete(block, std::nothrow); });
+	backToTheAllocator([](void* block) { ::operator delete(block, std::align_val_t{16}, std::nothrow); });
 }

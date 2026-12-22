@@ -4,6 +4,7 @@
 // write their own samples to the card (a sine, made here), so they need it (HEADLESS_CARD). Their kit renders while the
 // booted song is set aside, as sample_memory_tests.cpp's does.
 #include "CppUTest/TestHarness.h"
+#include "allocator_blocks.h"
 #include "boot_once.h"
 #include "memory/general_memory_allocator.h"
 #include "instruments.h"
@@ -259,7 +260,7 @@ TEST(SampleStreaming, UnderPressureItsStolenClustersAreReadAgainAsItPlays) {
 	// Memory asked for, a little at a time, until most of what it played is stolen back.
 	GeneralMemoryAllocator& memory = GeneralMemoryAllocator::get();
 	constexpr uint32_t kBlockBytes = 16 << 10;
-	std::vector<void*> blocks;
+	Blocks blocks;
 	auto const press = [&memory, &blocks] {
 		void* const block = memory.allocLowSpeed(kBlockBytes);
 		if (block != nullptr) {
@@ -281,7 +282,4 @@ TEST(SampleStreaming, UnderPressureItsStolenClustersAreReadAgainAsItPlays) {
 		}
 	});
 	kit.release();
-	for (void* const block : blocks) {
-		memory.dealloc(block);
-	}
 }

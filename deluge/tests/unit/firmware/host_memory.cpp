@@ -15,8 +15,14 @@
 //              region from the end of the frunk statics (taken as 32 KiB) to 0x...20000, then the firmware's own
 //              internal sections (taken as 1 MiB, with the MMU table and the exception stacks), the internal region
 //              to the program stack, and the 32 KiB stack itself (unused: the host thread has its own).
-// The firmware's own sizes are estimates: the host's code and data aren't in these regions, so only the regions'
-// sizes matter, and they are within a few hundred KiB of the Deluge's.
+// The firmware's own sizes (its SDRAM bss, its internal sections, the frunk statics) are estimates, not read from a
+// firmware build's .map file: the host's code and data aren't in these regions, so only the regions' sizes matter, and
+// they are within a few hundred KiB of the Deluge's.
+//
+// Only what the firmware asks its allocator for comes from these regions. On the Deluge, plain new and the standard
+// containers go to the allocator too (memory/operators.cpp, into the external region); here they use the host's own
+// malloc, which isn't built from these regions (see operator delete below). So the host has more memory in effect than
+// a Deluge, and the allocator starts stealing clusters later than a Deluge would with the same song.
 //
 // The mapping is anonymous and reserves nothing (MAP_NORESERVE): a page takes memory only once the firmware writes it,
 // so the UNO Q pays for what's used, at most the 67 MiB the Deluge itself has.
@@ -77,25 +83,59 @@ bool isTheDelugesMemory(void const* address) {
 }
 // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast, performance-no-int-to-ptr)
 
-// The operator delete the program would have had without the one below: the C++ library's, or a sanitizer's.
+// The operator deletes the program would have had without the ones below: the C++ library's, or a sanitizer's, found
+// by their mangled names (std::size_t is unsigned int, j, on 32-bit hosts and unsigned long, m, on 64-bit ones).
+// A form that must be there and isn't stops the program, saying which.
+template <typename Function>
+Function next(char const* name, bool required) {
+	auto const found = reinterpret_cast<Function>(dlsym(RTLD_NEXT, name)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+	if (found == nullptr && required) {
+		char message[120];
+		std::snprintf(message, sizeof(message), "host memory: no operator delete %s after this one", name);
+		firmware_host::fail(message);
+	}
+	return found;
+}
+constexpr bool k32 = sizeof(std::size_t) == 4;
 using Delete = void (*)(void*);
 using SizedDelete = void (*)(void*, std::size_t);
+using AlignedDelete = void (*)(void*, std::align_val_t);
+using SizedAlignedDelete = void (*)(void*, std::size_t, std::align_val_t);
+using NothrowDelete = void (*)(void*, std::nothrow_t const&);
+using AlignedNothrowDelete = void (*)(void*, std::align_val_t, std::nothrow_t const&);
 Delete nextDelete() {
-	static auto const next = reinterpret_cast<Delete>(dlsym(RTLD_NEXT, "_ZdlPv"));
-	return next;
+	static auto const found = next<Delete>("_ZdlPv", true);
+	return found;
 }
 SizedDelete nextSizedDelete() {
-	static auto const next =
-	    reinterpret_cast<SizedDelete>(dlsym(RTLD_NEXT, sizeof(std::size_t) == 4 ? "_ZdlPvj" : "_ZdlPvm"));
-	return next;
+	static auto const found = next<SizedDelete>(k32 ? "_ZdlPvj" : "_ZdlPvm", false);
+	return found;
+}
+AlignedDelete nextAlignedDelete() {
+	static auto const found = next<AlignedDelete>("_ZdlPvSt11align_val_t", true);
+	return found;
+}
+SizedAlignedDelete nextSizedAlignedDelete() {
+	static auto const found =
+	    next<SizedAlignedDelete>(k32 ? "_ZdlPvjSt11align_val_t" : "_ZdlPvmSt11align_val_t", false);
+	return found;
+}
+NothrowDelete nextNothrowDelete() {
+	static auto const found = next<NothrowDelete>("_ZdlPvRKSt9nothrow_t", false);
+	return found;
+}
+AlignedNothrowDelete nextAlignedNothrowDelete() {
+	static auto const found = next<AlignedNothrowDelete>("_ZdlPvSt11align_val_tRKSt9nothrow_t", false);
+	return found;
 }
 } // namespace
 
 // The firmware deletes some objects it made in the allocator's memory, as a Cluster that held nothing
 // (AudioFileManager::removeReasonFromCluster()): on the Deluge every delete goes to the allocator
 // (memory/operators.cpp). That file isn't built here, since its new would put the host's own objects (the C++
-// library's, the sanitizers', the tests') in the Deluge's memory too. So delete looks at where the object is: the
-// allocator's memory goes back to the allocator, and anything else to the delete the program had without this one.
+// library's, the sanitizers', the tests') in the Deluge's memory too. So every form of delete looks at where the
+// object is: the allocator's memory goes back to the allocator, and anything else to the delete the program had
+// without this one (or, for a form it hasn't, the one that form falls back to).
 void operator delete(void* address) noexcept {
 	if (isTheDelugesMemory(address)) {
 		GeneralMemoryAllocator::get().dealloc(address);
@@ -114,6 +154,48 @@ void operator delete(void* address, std::size_t size) noexcept {
 	}
 	else {
 		nextDelete()(address);
+	}
+}
+// C++17's aligned forms, and the nothrow ones: the same.
+void operator delete(void* address, std::align_val_t alignment) noexcept {
+	if (isTheDelugesMemory(address)) {
+		GeneralMemoryAllocator::get().dealloc(address);
+	}
+	else {
+		nextAlignedDelete()(address, alignment);
+	}
+}
+void operator delete(void* address, std::size_t size, std::align_val_t alignment) noexcept {
+	if (isTheDelugesMemory(address)) {
+		GeneralMemoryAllocator::get().dealloc(address);
+	}
+	else if (SizedAlignedDelete next = nextSizedAlignedDelete(); next != nullptr) {
+		next(address, size, alignment);
+	}
+	else {
+		nextAlignedDelete()(address, alignment);
+	}
+}
+void operator delete(void* address, std::nothrow_t const& tag) noexcept {
+	if (isTheDelugesMemory(address)) {
+		GeneralMemoryAllocator::get().dealloc(address);
+	}
+	else if (NothrowDelete next = nextNothrowDelete(); next != nullptr) {
+		next(address, tag);
+	}
+	else {
+		nextDelete()(address);
+	}
+}
+void operator delete(void* address, std::align_val_t alignment, std::nothrow_t const& tag) noexcept {
+	if (isTheDelugesMemory(address)) {
+		GeneralMemoryAllocator::get().dealloc(address);
+	}
+	else if (AlignedNothrowDelete next = nextAlignedNothrowDelete(); next != nullptr) {
+		next(address, alignment, tag);
+	}
+	else {
+		nextAlignedDelete()(address, alignment);
 	}
 }
 
