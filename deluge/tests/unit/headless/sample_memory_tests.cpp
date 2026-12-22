@@ -362,7 +362,7 @@ TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumS
 	CHECK(again != nullptr);
 	CHECK(again->loaded);
 	// What it holds is the sine as written, read from the card again: a few of its samples, away from its ends (whose
-	// bytes overhang its neighbours'). Being the last, it holds the file's end, and nothing after.
+	// bytes overhang its neighbors'). Being the last, it holds the file's end, and nothing after.
 	uint32_t const held = std::min<uint32_t>(
 	    Cluster::size, sample->audioDataStartPosBytes + sample->audioDataLengthBytes - index * Cluster::size);
 	CHECK(held >= 16);
