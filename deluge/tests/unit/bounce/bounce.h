@@ -23,7 +23,8 @@ struct Options {
 	std::string song;
 	/// A song file on the host, copied into the snapshot as SONGS/<its file name> and bounced from there.
 	std::string songFile;
-	/// The WAV file written: 44.1 kHz, stereo, 24-bit PCM.
+	/// The WAV file written: 44.1 kHz, stereo, 24-bit PCM (master_record::WavFile: a hidden .<name>.part beside it
+	/// while it is written, renamed when finished, synced to the disk).
 	std::string out;
 	/// How many bars; 0: the arrangement's end, or the longest clip's loop.
 	double bars = 0;
@@ -42,6 +43,13 @@ struct Result {
 	int32_t peak = 0;        ///< The loudest sample written, of either channel, as a magnitude of the 32-bit ring
 	double wallSeconds = 0;  ///< How long the render took (load to last frame)
 };
+
+/// The longest bounce asked for: more bars, or a longer tail, is refused (and a bounce longer than the WAV format's
+/// 4 GB, about 4 h 30 min, fails before it renders).
+constexpr double kMaxBars = 10000;
+constexpr double kMaxTailSeconds = 600;
+/// What's wrong with the options' numbers (bars and tail: 0 or more, finite, at most the limits above), or "".
+std::string badNumbers(Options const& options);
 
 /// Bounces the song. One card per process: the first bounce snapshots it, later ones in the same process use that
 /// snapshot (the engine keeps the card open), and a different card is an error.

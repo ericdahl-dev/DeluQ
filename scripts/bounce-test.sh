@@ -46,9 +46,9 @@ has() { grep -q -- "$1" "$T/args" 2> /dev/null; }
 # A song on the card, by name: SONGS/<NAME>.XML; the WAV in RECORDINGS, named for it and the time.
 b HEADLESS
 [ $rc = 0 ] && has '--song SONGS/HEADLESS.XML' && ok "a name is the card's SONGS/<name>.XML" || bad "name: $rc $(cat "$T/args" "$T/said")"
-set -- "$T"/share/RECORDINGS/HEADLESS-bounce-*.wav
-[ -e "$1" ] && basename "$1" | grep -Eq '^HEADLESS-bounce-[0-9]{8}-[0-9]{6}\.wav$' && has "--out $1" &&
-	ok "the WAV left out: RECORDINGS/<song>-bounce-YYYYMMDD-HHMMSS.wav" || bad "default WAV: $(ls "$T/share/RECORDINGS")"
+set -- "$T"/share/RECORDINGS/HEADLESS-bounce-*.WAV
+[ -e "$1" ] && basename "$1" | grep -Eq '^HEADLESS-bounce-[0-9]{8}-[0-9]{6}\.WAV$' && has "--out $1" &&
+	ok "the WAV left out: RECORDINGS/<song>-bounce-YYYYMMDD-HHMMSS.WAV" || bad "default WAV: $(ls "$T/share/RECORDINGS")"
 has '--bars 0' && has '--tail 0' && ok "no bars, no tail: the song's own length" || bad "defaults: $(cat "$T/args")"
 grep -q bounced "$T/said" && ok "says what deluq-bounce says" || bad "said: $(cat "$T/said")"
 
@@ -75,7 +75,8 @@ fi
 [ "$(cat "$T/card.img")" = "card bytes" ] && ok "the card image is unchanged" || bad "card: $(cat "$T/card.img")"
 
 # What it refuses (status 2, nothing run).
-for args in "" "--tail" "--tail x S" "--bounce S" "S a.wav 0" "S a.wav four" "S a.wav 4 extra"; do
+for args in "" "--tail" "--tail x S" "--bounce S" "S a.wav 0" "S a.wav four" "S a.wav 4 extra" "S a.wav 10001" \
+	"--tail 601 S"; do
 	# shellcheck disable=SC2086
 	b $args
 	[ $rc = 2 ] && [ ! -e "$T/args" ] && ok "refuses '$args'" || bad "'$args': $rc"

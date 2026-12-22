@@ -7,9 +7,10 @@
 #   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
 #   (in SONGS).
 # <out.wav>: where the WAV goes (44.1 kHz, stereo, 24-bit). A bare file name goes in $DELUQ_SHARE/RECORDINGS; left out,
-#   RECORDINGS/<song>-bounce-YYYYMMDD-HHMMSS.wav. The folder is made if it isn't there.
-# <bars>: how many bars (a number above 0); left out, the arrangement's end if the song has an arrangement, else its
-#   longest clip's loop. --tail: seconds more after the end with the song stopped, for reverb and delay to ring out.
+#   RECORDINGS/<song>-bounce-YYYYMMDD-HHMMSS.WAV (.WAV, as the live takes). The folder is made if it isn't there.
+# <bars>: how many bars (a number above 0, at most 10000); left out, the arrangement's end if the song has an arrangement, else its
+#   longest clip's loop. --tail: seconds more after the end with the song stopped, for reverb and delay to ring out
+#   (at most 600).
 # The live engine plays on: the bounce reads the card image only to copy it (deluq-bounce works on that copy, in
 # $BOUNCE_TEMP), takes no lock, opens no sound card, Push 2, MIDI port or HDMI shared memory, and runs as an ordinary
 # thread at the lowest priority (nice 19, idle I/O, no real-time rights: ulimit -r 0) on $BOUNCE_CPUS only.
@@ -25,13 +26,15 @@ usage() {
 }
 # number <text>: whether it's a plain decimal number (digits, at most one point).
 number() { printf '%s' "$1" | grep -Eq '^([0-9]+\.?[0-9]*|\.[0-9]+)$'; }
+# atMost <number> <limit>: whether it's no more than the limit (deluq-bounce's own limits, bounce.h).
+atMost() { awk -v n="$1" -v m="$2" 'BEGIN { exit !(n + 0 <= m + 0) }'; }
 
 card=${DELUQ_CARD:-$HOME/deluq-kiosk/card.img}
 share=${DELUQ_SHARE:-$HOME/deluq-share}
 tail=0
 while [ $# -gt 0 ]; do
 	case $1 in
-	--tail) [ $# -ge 2 ] && number "$2" || usage "--tail takes seconds"; tail=$2; shift 2 ;;
+	--tail) [ $# -ge 2 ] && number "$2" && atMost "$2" 600 || usage "--tail takes seconds, at most 600"; tail=$2; shift 2 ;;
 	--card) [ $# -ge 2 ] || usage "--card takes a card image"; card=$2; shift 2 ;;
 	--) shift; break ;;
 	-*) usage "unknown option $1" ;;
@@ -41,7 +44,8 @@ done
 [ $# -ge 1 ] && [ $# -le 3 ] || usage "a song, then optionally the WAV and the bars"
 song=$1; out=${2:-}; bars=${3:-0}
 if [ $# = 3 ]; then
-	number "$bars" && [ "$(printf '%s' "$bars" | tr -d '0.')" != "" ] || usage "bars must be a number above 0: $bars"
+	number "$bars" && [ "$(printf '%s' "$bars" | tr -d '0.')" != "" ] && atMost "$bars" 10000 ||
+		usage "bars must be a number above 0, at most 10000: $bars"
 fi
 [ -r "$card" ] || { echo "bounce.sh: no card image at $card (DELUQ_CARD, --card)" >&2; exit 1; }
 
@@ -59,7 +63,7 @@ fi
 
 name=$(basename "$songValue"); name=${name%.*}
 case $out in
-'') out=$share/RECORDINGS/$name-bounce-$(date +%Y%m%d-%H%M%S).wav ;;
+'') out=$share/RECORDINGS/$name-bounce-$(date +%Y%m%d-%H%M%S).WAV ;;
 */*) ;;
 *) out=$share/RECORDINGS/$out ;;
 esac

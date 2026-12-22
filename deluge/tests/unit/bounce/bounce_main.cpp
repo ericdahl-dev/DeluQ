@@ -70,6 +70,9 @@ int main(int argc, char** argv) {
 	if (options.card.empty() || options.out.empty() || options.song.empty() == options.songFile.empty()) {
 		return usage("--card, --out and one of --song or --song-file are needed");
 	}
+	if (std::string const bad = bounce::badNumbers(options); !bad.empty()) {
+		return usage(bad.c_str());
+	}
 	auto const result = bounce::run(options);
 	int status = 0;
 	if (!result.ok) {

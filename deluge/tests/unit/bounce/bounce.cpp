@@ -1,6 +1,6 @@
 // The offline bounce (bounce.h).
 #include "bounce.h"
-#include "bounce_wav.h"
+#include "master_record.h"
 #include "host_audio_offline.h"
 #include "host_main.h"
 #include "host_stop.h"
@@ -18,6 +18,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,15 +42,15 @@ double now() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-// Copies the file, opened read-only, to `to`; the FNV-1a hash of what was read, or false if it couldn't.
-bool copyHashing(std::string const& from, std::string const& to, uint64_t& hash, std::string& why) {
+// Copies the file, opened read-only, into out (from its start; -1: only read it); the FNV-1a hash of what was read, or
+// false if it couldn't.
+bool copyHashing(std::string const& from, int out, std::string const& to, uint64_t& hash, std::string& why) {
 	int const in = open(from.c_str(), O_RDONLY | O_CLOEXEC);
 	if (in < 0) {
 		why = from + ": " + std::strerror(errno);
 		return false;
 	}
-	int const out = to.empty() ? -1 : open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (!to.empty() && out < 0) {
+	if (out >= 0 && (lseek(out, 0, SEEK_SET) != 0 || ftruncate(out, 0) != 0)) {
 		why = to + ": " + std::strerror(errno);
 		close(in);
 		return false;
@@ -77,28 +78,43 @@ bool copyHashing(std::string const& from, std::string const& to, uint64_t& hash,
 		}
 	}
 	close(in);
-	if (out >= 0 && close(out) != 0 && ok) {
-		why = to + ": " + std::strerror(errno);
-		ok = false;
-	}
 	return ok;
 }
 
 // The card copied to a file of the bounce's own. The live engine may save to the card while it's copied, so the card
 // is read again after: the copy stands if both reads were the same, else it's made again.
+// The file is the bounce's own: made new (mkstemp: O_EXCL, a name nobody else has), and removed on every way out but
+// success.
 bool snapshot(std::string const& card, std::string const& tempDir, std::string& path, std::string& why) {
-	path = tempDir + "/deluq-bounce-card-" + std::to_string(getpid()) + ".img";
+	std::vector<char> name(tempDir.begin(), tempDir.end());
+	for (char const c : std::string("/deluq-bounce-card-XXXXXX")) {
+		name.push_back(c);
+	}
+	name.push_back('\0');
+	int const out = mkstemp(name.data());
+	if (out < 0) {
+		why = tempDir + ": can't make the card's snapshot there: " + std::strerror(errno);
+		return false;
+	}
+	path = name.data();
 	for (int i = 0; i < kSnapshotTries; i++) {
 		uint64_t copied = 0;
 		uint64_t again = 0;
-		if (!copyHashing(card, path, copied, why) || !copyHashing(card, "", again, why)) {
+		if (!copyHashing(card, out, path, copied, why) || !copyHashing(card, -1, path, again, why)) {
+			close(out);
 			std::remove(path.c_str());
 			return false;
 		}
 		if (copied == again) {
+			if (close(out) != 0) {
+				why = path + ": " + std::strerror(errno);
+				std::remove(path.c_str());
+				return false;
+			}
 			return true;
 		}
 	}
+	close(out);
 	std::remove(path.c_str());
 	why = card + " kept changing while it was copied (" + std::to_string(kSnapshotTries) + " tries)";
 	return false;
@@ -178,9 +194,11 @@ bool loadSong(std::string const& path, std::string& why) {
 	return true;
 }
 
-// Ticks to frames at the song's tempo (32.32 fixed-point samples a tick).
+// Ticks to frames at the song's tempo (32.32 fixed-point samples a tick), in two halves so no product overflows 64 bits
+// (ticks under 2^31, whole samples a tick under 2^32).
 uint64_t framesOf(uint64_t ticks) {
-	return (ticks * currentSong->timePerTimerTickBig) >> 32;
+	uint64_t const perTick = currentSong->timePerTimerTickBig;
+	return ticks * (perTick >> 32) + ((ticks * (perTick & 0xFFFFFFFFull)) >> 32);
 }
 
 int32_t arrangementEnd() {
@@ -226,8 +244,21 @@ bool takeFrames(uint64_t frames, host_audio_offline::Sink const& sink, std::stri
 }
 } // namespace
 
+std::string badNumbers(Options const& options) {
+	if (!std::isfinite(options.bars) || options.bars < 0 || options.bars > kMaxBars) {
+		return "bars: 0 (the song's own length) to " + std::to_string((int)kMaxBars);
+	}
+	if (!std::isfinite(options.tailSeconds) || options.tailSeconds < 0 || options.tailSeconds > kMaxTailSeconds) {
+		return "tail: 0 to " + std::to_string((int)kMaxTailSeconds) + " seconds";
+	}
+	return "";
+}
+
 Result run(Options const& options) {
 	Result result;
+	if (result.error = badNumbers(options); !result.error.empty()) {
+		return result;
+	}
 	if (!startOn(options.card, options.tempDir, result.error)) {
 		return result;
 	}
@@ -243,7 +274,12 @@ Result run(Options const& options) {
 	bool arrangement = false;
 	if (options.bars > 0) {
 		result.lengthRule = "bars given";
-		ticks = (int32_t)(options.bars * currentSong->timeSignature.barLength(currentSong->getBarLength()) + 0.5);
+		double const wanted = options.bars * currentSong->timeSignature.barLength(currentSong->getBarLength()) + 0.5;
+		if (wanted >= (double)INT32_MAX) {
+			result.error = "too many bars for the song's position (2^31 ticks)";
+			return result;
+		}
+		ticks = (int32_t)wanted;
 	}
 	else if (int32_t const end = arrangementEnd(); end > 0) {
 		result.lengthRule = "arrangement end";
@@ -259,9 +295,18 @@ Result run(Options const& options) {
 		result.error = "the song has no length (no clips, and no bars given)";
 		return result;
 	}
+	uint64_t const tailFrames = (uint64_t)(options.tailSeconds * 44100 + 0.5);
+	if (result.songFrames + tailFrames > master_record::kMaxWavDataBytes / master_record::kWavBytesPerFrame) {
+		result.error = "longer than the WAV format's 4 GB limit (about 4 h 30 min)";
+		return result;
+	}
 
-	WavWriter wav;
-	if (!wav.open(options.out, result.error)) {
+	size_t const slash = options.out.find_last_of('/');
+	std::string const folder = slash == std::string::npos ? "." : slash == 0 ? "" : options.out.substr(0, slash);
+	std::string const name = slash == std::string::npos ? options.out : options.out.substr(slash + 1);
+	master_record::WavFile wav(master_record::posixFiles(), {});
+	if (name.empty() || !wav.create(folder, name)) {
+		result.error = options.out + ": can't make the file";
 		return result;
 	}
 	bool writeFailed = false;
@@ -270,7 +315,7 @@ Result run(Options const& options) {
 			int32_t const magnitude = frames[i] == INT32_MIN ? INT32_MAX : std::abs(frames[i]);
 			result.peak = std::max(result.peak, magnitude);
 		}
-		writeFailed = !wav.write(frames, count) || writeFailed;
+		writeFailed = !wav.write(frames, count, 2) || writeFailed;
 	};
 
 	// From the top: the arrangement, or the session as the song starts at boot. No count-in.
@@ -281,19 +326,23 @@ Result run(Options const& options) {
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
-	uint64_t const tailFrames = (uint64_t)(options.tailSeconds * 44100 + 0.5);
 	if (ok && tailFrames > 0) {
 		ok = takeFrames(tailFrames, sink, result.error);
 	}
 	host_audio_offline::take(0, nullptr);
 	result.wallSeconds = now() - started;
 	result.frames = wav.frames();
-	if (!wav.close() || writeFailed) {
+	if (writeFailed) {
 		ok = false;
 		result.error = options.out + ": a write failed (disk full?)";
 	}
+	std::string const written = wav.finish();
+	if (ok && written != folder + "/" + name) {
+		ok = false;
+		result.error = options.out + ": couldn't be renamed from " + written;
+	}
 	if (!ok) {
-		std::remove(options.out.c_str());
+		std::remove(written.c_str()); // the WAV, or its .part
 		return result;
 	}
 	result.ok = true;

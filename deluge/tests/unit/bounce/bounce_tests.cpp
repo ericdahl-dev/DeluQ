@@ -22,6 +22,7 @@
 #include <iterator>
 #include <string>
 #include <sys/stat.h>
+#include <utility>
 #include <unistd.h>
 #include <vector>
 
@@ -222,6 +223,32 @@ TEST(Bounce, RendersFasterThanRealTime) {
 	            result.wallSeconds);
 	CHECK(took < 4 * kOneBarSeconds);
 	std::remove(options.out.c_str());
+}
+
+// Absurd lengths are refused before anything renders, and leave no file.
+TEST(Bounce, AbsurdBarsOrTailAreRefused) {
+	for (auto const& [bars, tail] : {std::pair{1e9, 0.0}, {10001.0, 0.0}, {-1.0, 0.0}, {0.0, 601.0}, {0.0, 1e300}}) {
+		auto options = sawSong("absurd.wav");
+		options.bars = bars;
+		options.tailSeconds = tail;
+		auto const result = bounce::run(options);
+		CHECK_FALSE(result.ok);
+		CHECK(!result.error.empty());
+		CHECK(access(options.out.c_str(), F_OK) != 0);
+	}
+	STRCMP_EQUAL("", bounce::badNumbers({.bars = 10000, .tailSeconds = 600}).c_str());
+}
+
+// The WAV is a hidden .part while it is written: none is left once it's done.
+TEST(Bounce, NoPartFileIsLeft) {
+	auto const options = sawSong("part.wav");
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	std::string const out = options.out;
+	std::string const part = out.substr(0, out.find_last_of('/') + 1) + "." + out.substr(out.find_last_of('/') + 1) + ".part";
+	CHECK(access(part.c_str(), F_OK) != 0);
+	CHECK(access(out.c_str(), F_OK) == 0);
+	std::remove(out.c_str());
 }
 
 TEST(Bounce, AMissingSongIsAnErrorAndWritesNothing) {
