@@ -101,7 +101,7 @@ bool Core::ownsLed(uint8_t cc) {
 }
 
 uint8_t Core::ledValue(uint8_t cc) const {
-	auto const lit = [cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, false); };
+	auto const lit = [this, cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, paletteSet_); };
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
 	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
@@ -126,9 +126,8 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	if (!button) {
 		return mapping::kLedOff;
 	}
-	bool const on = mapping::litWhileHeld(cc) ? std::ranges::find(heldButtons_, *button) != heldButtons_.end()
-	                                          : delugeLit_[cc];
-	return on ? mapping::litValue(cc) : mapping::dimValue(cc, paletteSet_);
+	return lit(mapping::litWhileHeld(cc) ? std::ranges::find(heldButtons_, *button) != heldButtons_.end()
+	                                     : delugeLit_[cc]);
 }
 
 void Core::showLeds(Output& out) {
