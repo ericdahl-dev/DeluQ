@@ -21,15 +21,15 @@ file(GLOB_RECURSE firmware_SOURCES CONFIGURE_DEPENDS ${firmware}/*.cpp ${firmwar
 # The firmware's own allocator, the drivers, the debug port and the version template: not built. The encoders' file
 # sets up their interrupts: only the headless profile builds it.
 list(FILTER firmware_SOURCES EXCLUDE REGEX
-<<<<<<< harness
   "/src/deluge/(memory|drivers|testing|version)/|/io/debug/|/hid/encoders\\.cpp$")
 # The audio engine, which the codec drives, and the start-up (deluge.cpp): built apart, for the profiles that run them
 # (below).
 list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$|/src/deluge/deluge\\.cpp$")
-# The card's file system, the firmware's printf and the virtual analog oscillators (src/dsp), built as the firmware
-# builds them.
+# The card's file system, the firmware's printf and the virtual analog and physical engines (src/dsp), built as the
+# firmware builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
-  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
+  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp
+  ${firmware}/../dsp/fixed/osc/physical/part.cpp)
 # ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on the Deluge's A9 as on the
 # Deluge (DELUGE_HOST_IS_A9, ../../host_architecture.cmake). Any other host takes the other path.
 if (DELUGE_HOST_IS_A9)
@@ -42,16 +42,6 @@ if (DELUGE_HOST_IS_A9)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/util/chainload\\.cpp$")
   list(APPEND firmware_SOURCES ${CMAKE_CURRENT_LIST_DIR}/unbuilt_arm.cpp)
 endif ()
-=======
-  "/src/deluge/(memory|drivers|testing|version)/|/src/deluge/deluge\\.cpp$|/io/debug/|/hid/encoders\\.cpp$|/processing/engines/audio_engine\\.cpp$")
-# The card's file system, the firmware's printf and the virtual analog and physical engines (src/dsp), built as the
-# firmware builds them.
-list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
-  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp
-  ${firmware}/../dsp/fixed/osc/physical/part.cpp)
-# ARM-only code: the live pitch shifter's NEON.
-list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/live/live_pitch_shifter_play_head\\.cpp$")
->>>>>>> upstream ea67ca5a78ecbf060f439cd9e9e4bbf20bfc767c
 
 # The firmware's version, as its build gives it (project() in ../../../CMakeLists.txt): a song is saved with it, and a
 # load converts a file from older firmware by it. The headers and strings are the firmware's own templates, filled as a

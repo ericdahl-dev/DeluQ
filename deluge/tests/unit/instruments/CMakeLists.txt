@@ -15,7 +15,7 @@ add_executable(InstrumentTests
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
-<<<<<<< harness
+  warper_controls_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The sound card's levels as another thread reads them.
@@ -23,10 +23,6 @@ add_executable(InstrumentTests
   odd_meter_grid_tests.cpp
   # Each output's level in the song's mix (engine patch 0007).
   output_meters_tests.cpp)
-=======
-  warper_controls_tests.cpp
-  odd_meter_grid_tests.cpp)
->>>>>>> upstream 2535677a2dd3358e5c9551138b293bd9403ffbba
 target_compile_options(InstrumentTests PRIVATE -ffunction-sections -fdata-sections)
 target_link_libraries(InstrumentTests PRIVATE HostInstrumentProfile)
 # The values the value tests check against, recorded from the firmware (recording.h). Re-record a deliberate change by
