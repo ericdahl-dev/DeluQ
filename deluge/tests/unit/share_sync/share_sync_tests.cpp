@@ -1,0 +1,672 @@
+// The share sync's executor end to end (share_sync.h): a temp share folder and a temp FAT image (mkfs.fat), the card
+// through the firmware's FatFs (test_card_image.h), the result read back with mtools and from the share folder.
+#include "CppUTest/TestHarness.h"
+#include "share_sync.h"
+#include "ff.h"
+#include "test_card_image.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <functional>
+#include <set>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <sys/stat.h>
+
+namespace fs = std::filesystem;
+using share_sync::Sync;
+
+namespace {
+constexpr int64_t kSecond = 1'000'000'000;
+
+int64_t realNow() {
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch())
+	    .count();
+}
+
+std::string run(std::string const& command) {
+	std::string out;
+	FILE* pipe = popen(command.c_str(), "r");
+	if (pipe == nullptr) {
+		return out;
+	}
+	char buffer[4096];
+	for (size_t n; (n = fread(buffer, 1, sizeof(buffer), pipe)) > 0;) {
+		out.append(buffer, n);
+	}
+	pclose(pipe);
+	return out;
+}
+
+std::string readFile(fs::path const& path) {
+	std::ifstream in(path, std::ios::binary);
+	std::stringstream all;
+	all << in.rdbuf();
+	return all.str();
+}
+
+void writeFile(fs::path const& path, std::string const& content, int64_t ageSeconds = 60) {
+	fs::create_directories(path.parent_path());
+	std::ofstream(path, std::ios::binary) << content;
+	// Old enough to copy: a share file changed in the last 5 s is still being copied in.
+	auto const when = fs::file_time_type::clock::now() - std::chrono::seconds(ageSeconds);
+	fs::last_write_time(path, when);
+}
+
+// A temp share folder and a temp card image, made fresh for each test.
+struct Sides {
+	fs::path dir;
+	fs::path share;
+	std::string image;
+
+	explicit Sides(unsigned kib = 33 * 1024) {
+		char name[] = "/tmp/share-sync-XXXXXX";
+		dir = mkdtemp(name);
+		share = dir / "share";
+		fs::create_directories(share);
+		image = (dir / "card.img").string();
+		newCard(kib);
+	}
+	~Sides() {
+		test_card::unmount();
+		fs::remove_all(dir);
+	}
+	// Another image (a deploy rebuilding card.img): a new volume serial.
+	void newCard(unsigned kib = 33 * 1024) {
+		test_card::unmount();
+		fs::remove(image);
+		run("mkfs.fat -C -F 32 -n DELUGE " + image + " " + std::to_string(kib) + " > /dev/null 2>&1");
+		run("mmd -i " + image + " ::SONGS ::SAMPLES ::KITS ::SYNTHS 2> /dev/null");
+		CHECK(test_card::mount(image));
+	}
+	// A file put on the card from outside, as the run scripts make card.img (FatFs unmounted around it).
+	void onCard(std::string const& path, std::string const& content) {
+		test_card::unmount();
+		fs::path const local = dir / "put";
+		std::ofstream(local, std::ios::binary) << content;
+		run("mcopy -o -i " + image + " " + local.string() + " ::" + path);
+		CHECK(test_card::mount(image));
+	}
+	// A file on the card as mtools reads it ("" if not there).
+	std::string card(std::string const& path) {
+		test_card::unmount();
+		std::string const out = run("mtype -i " + image + " ::" + path + " 2> /dev/null");
+		CHECK(test_card::mount(image));
+		return out;
+	}
+	// The names in one card folder, as mtools lists them (long names).
+	std::string cardDir(std::string const& folder) {
+		test_card::unmount();
+		std::string const out = run("mdir -b -i " + image + " ::" + folder + " 2> /dev/null");
+		CHECK(test_card::mount(image));
+		return out;
+	}
+	share_sync::Options options() const { return {.shareRoot = share.string(), .nowNs = realNow}; }
+	share_sync::Result sync(std::set<std::string> inUse = {}) {
+		auto o = options();
+		o.inUse = [inUse] { return inUse; };
+		Sync s(o);
+		s.run();
+		CHECK(s.done());
+		return s.result();
+	}
+};
+} // namespace
+
+TEST_GROUP(ShareSync){};
+
+TEST(ShareSync, CopiesEachSidesNewFilesToTheOther) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/FROMSHARE.XML", "<song>share</song>");
+	writeFile(sides.share / "SAMPLES/DRUMS/KICK.WAV", std::string(100000, 'k'));
+	sides.onCard("SYNTHS/FROMCARD.XML", "<sound>card</sound>");
+	auto const r = sides.sync();
+	CHECK(!r.failed);
+	CHECK_EQUAL(3, r.copied);
+	STRCMP_EQUAL("<song>share</song>", sides.card("SONGS/FROMSHARE.XML").c_str());
+	CHECK(sides.card("SAMPLES/DRUMS/KICK.WAV") == std::string(100000, 'k'));
+	STRCMP_EQUAL("<sound>card</sound>", readFile(sides.share / "SYNTHS/FROMCARD.XML").c_str());
+	CHECK(fs::exists(sides.share / ".deluq-sync"));
+	CHECK(readFile(sides.share / "SYNC-LOG.TXT").find("SONGS/FROMSHARE.XML") != std::string::npos);
+	// No temporary file left on either side.
+	CHECK(sides.cardDir("SONGS").find(".deluq-sync.tmp") == std::string::npos);
+	CHECK_FALSE(fs::exists(sides.share / "SYNTHS/.deluq-sync.tmp"));
+}
+
+TEST(ShareSync, ASecondSyncFindsNothingNew) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "a");
+	sides.onCard("KITS/K.XML", "k");
+	sides.sync();
+	auto const r = sides.sync();
+	CHECK_EQUAL(0, r.copied);
+	CHECK_EQUAL(0, r.toCopy);
+	CHECK_EQUAL(0, r.skipped());
+}
+
+TEST(ShareSync, AChangeInTheShareGoesOntoTheCard) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "one");
+	sides.sync();
+	writeFile(sides.share / "SONGS/A.XML", "two, longer", 30);
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.copied);
+	CHECK_EQUAL(0, r.baks);
+	STRCMP_EQUAL("two, longer", sides.card("SONGS/A.XML").c_str());
+}
+
+// Both changed since the last sync: the newer wins, the other is kept in the share as .bak.
+TEST(ShareSync, BothChangedTheNewerWinsAndTheOldIsKeptAsBak) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "base");
+	sides.sync();
+	writeFile(sides.share / "SONGS/A.XML", "share edit", 600); // ten minutes ago
+	sides.onCard("SONGS/A.XML", "card edit, newer");           // now
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.copied);
+	CHECK_EQUAL(1, r.baks);
+	STRCMP_EQUAL("card edit, newer", readFile(sides.share / "SONGS/A.XML").c_str());
+	STRCMP_EQUAL("share edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+	STRCMP_EQUAL("card edit, newer", sides.card("SONGS/A.XML").c_str());
+	// The .bak stays in the share: it never goes onto the card.
+	CHECK(sides.cardDir("SONGS").find(".bak") == std::string::npos);
+}
+
+TEST(ShareSync, ABakNameTakenGetsANumber) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "base");
+	writeFile(sides.share / "SONGS/A.XML.bak", "an older one");
+	sides.sync();
+	writeFile(sides.share / "SONGS/A.XML", "share edit", 600);
+	sides.onCard("SONGS/A.XML", "card edit");
+	sides.sync();
+	STRCMP_EQUAL("an older one", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+	STRCMP_EQUAL("share edit", readFile(sides.share / "SONGS/A.XML.1.bak").c_str());
+}
+
+// The card's share of room runs out: what doesn't fit is reported and leaves nothing behind; what fits is copied.
+TEST(ShareSync, ACardThatFillsUpLeavesNoPartialFile) {
+	Sides sides(33 * 1024); // the smallest FAT32 mkfs.fat makes: about 32 MB
+	writeFile(sides.share / "SAMPLES/HUGE.WAV", std::string(40 * 1024 * 1024, 'h'));
+	writeFile(sides.share / "SONGS/SMALL.XML", "small");
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.cardFull);
+	CHECK_EQUAL(1, r.copied);
+	CHECK_EQUAL(2, r.toCopy);
+	CHECK_FALSE(r.failed);
+	STRCMP_EQUAL("small", sides.card("SONGS/SMALL.XML").c_str());
+	std::string const samples = sides.cardDir("SAMPLES");
+	CHECK(samples.find("HUGE") == std::string::npos);
+	CHECK(samples.find(".deluq-sync.tmp") == std::string::npos);
+}
+
+// Free space that the size check passes but the write runs out of (another file took it): no partial file either.
+TEST(ShareSync, AWriteThatRunsOutOfRoomLeavesNoPartialFile) {
+	Sides sides(33 * 1024);
+	writeFile(sides.share / "SAMPLES/A.WAV", std::string(20 * 1024 * 1024, 'a'));
+	writeFile(sides.share / "SAMPLES/B.WAV", std::string(20 * 1024 * 1024, 'b'));
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.copied);
+	CHECK_EQUAL(1, r.cardFull);
+	CHECK(sides.cardDir("SAMPLES").find(".deluq-sync.tmp") == std::string::npos);
+}
+
+TEST(ShareSync, AFileTheEngineHasLoadedIsNotCopiedOver) {
+	Sides sides;
+	writeFile(sides.share / "SAMPLES/KICK.WAV", "old kick");
+	sides.sync();
+	writeFile(sides.share / "SAMPLES/KICK.WAV", "new kick", 30);
+	auto const r = sides.sync({"SAMPLES/KICK.WAV"});
+	CHECK_EQUAL(1, r.skippedInUse);
+	CHECK_EQUAL(0, r.copied);
+	STRCMP_EQUAL("old kick", sides.card("SAMPLES/KICK.WAV").c_str());
+	// Next time, no longer loaded, it goes.
+	sides.sync();
+	STRCMP_EQUAL("new kick", sides.card("SAMPLES/KICK.WAV").c_str());
+}
+
+TEST(ShareSync, BadNamesAndFilesStillBeingCopiedAreSkippedHiddenOnesLeftOut) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/WHAT?.XML", "q");
+	writeFile(sides.share / "SONGS/COPYING.XML", "c", 1);
+	writeFile(sides.share / "SONGS/.DS_Store", "junk");
+	writeFile(sides.share / "SONGS/._A.XML", "junk");
+	writeFile(sides.share / "RECORDINGS/MASTER.WAV", "the share's own");
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.skippedBadName);
+	CHECK_EQUAL(1, r.skippedBusy);
+	CHECK_EQUAL(0, r.copied);
+	CHECK(sides.cardDir("").find("RECORDINGS") == std::string::npos);
+}
+
+// A deploy rebuilt card.img (a new volume serial): the share's edits go back onto it, but the deploy's start song goes
+// into the share, the share's kept as .bak.
+TEST(ShareSync, ANewCardTakesTheSharesFilesButGivesItsStartSong) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
+	writeFile(sides.share / "SONGS/MINE.XML", "my edit");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	sides.onCard("SONGS/MINE.XML", "the repo's version");
+	sides.onCard("KITS/REPO.XML", "a repo kit");
+	auto const r = sides.sync();
+	CHECK_FALSE(r.failed);
+	STRCMP_EQUAL("my edit", sides.card("SONGS/MINE.XML").c_str());
+	STRCMP_EQUAL("my edit", readFile(sides.share / "SONGS/MINE.XML").c_str());
+	STRCMP_EQUAL("the deploy's start song", readFile(sides.share / "SONGS/HEADLESS.XML").c_str());
+	STRCMP_EQUAL("my start song", readFile(sides.share / "SONGS/HEADLESS.XML.bak").c_str());
+	STRCMP_EQUAL("a repo kit", readFile(sides.share / "KITS/REPO.XML").c_str());
+	CHECK_EQUAL(1, r.baks);
+	CHECK_FALSE(fs::exists(sides.share / "SONGS/MINE.XML.bak"));
+}
+
+// The same start song again on the next deploy: one .bak of it is enough.
+TEST(ShareSync, ANewCardKeepsNoSecondBakOfTheSameStartSong) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	sides.sync();
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song", 30);
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	auto const r = sides.sync();
+	CHECK_EQUAL(0, r.baks);
+	CHECK_FALSE(fs::exists(sides.share / "SONGS/HEADLESS.XML.1.bak"));
+	STRCMP_EQUAL("the deploy's start song", readFile(sides.share / "SONGS/HEADLESS.XML").c_str());
+}
+
+// In steps of one piece each, as between the main loop's slices: the same result as all at once.
+TEST(ShareSync, StepByStepEndsAsAllAtOnce) {
+	Sides sides;
+	writeFile(sides.share / "SAMPLES/BIG.WAV", std::string(300000, 'b'));
+	sides.onCard("SONGS/C.XML", "c");
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	Sync s(o);
+	// Steps that only look whether the share's disk has flushed (in the background) do no work, so their count follows
+	// the disk's speed, not the sync's: the bound is time (a sync that never ends), not steps.
+	unsigned steps = 0;
+	auto const started = std::chrono::steady_clock::now();
+	while (!s.step([] { return true; })) {
+		steps++;
+		if (std::chrono::steady_clock::now() - started > std::chrono::seconds(60)) {
+			FAIL("the sync didn't end within 60 s");
+		}
+	}
+	CHECK(steps > 70); // at least a piece a chunk
+	CHECK_EQUAL(2, s.result().copied);
+	CHECK(sides.card("SAMPLES/BIG.WAV") == std::string(300000, 'b'));
+	STRCMP_EQUAL("c", readFile(sides.share / "SONGS/C.XML").c_str());
+}
+
+// An export: only what the engine saved goes into the share; nothing is written to the card.
+TEST(ShareSync, AnExportCopiesOnlyThePathsSavedIntoTheShare) {
+	Sides sides;
+	sides.onCard("SONGS/SAVED.XML", "saved");
+	sides.onCard("SONGS/OTHER.XML", "other");
+	writeFile(sides.share / "SONGS/NEW.XML", "share only");
+	unsigned const writesBefore = test_card::writes();
+	Sync s(sides.options(), {"SONGS/SAVED.XML"});
+	s.run();
+	CHECK_EQUAL(1, s.result().copied);
+	STRCMP_EQUAL("saved", readFile(sides.share / "SONGS/SAVED.XML").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "SONGS/OTHER.XML"));
+	CHECK_EQUAL(writesBefore, test_card::writes());
+	// The manifest knows it: the next whole sync doesn't copy it again.
+	auto const r = sides.sync();
+	CHECK_EQUAL(2, r.copied); // OTHER.XML out, NEW.XML in
+}
+
+TEST(ShareSync, NoShareFolderDoesNothing) {
+	Sides sides;
+	fs::remove_all(sides.share);
+	auto const r = sides.sync();
+	CHECK(r.noShare);
+	CHECK_EQUAL(0, r.copied);
+}
+
+TEST(ShareSync, TheLogIsCutBackWhenItGrows) {
+	Sides sides;
+	writeFile(sides.share / "SYNC-LOG.TXT", std::string(share_sync::kLogLimit + 100, 'x') + "\n");
+	writeFile(sides.share / "SONGS/A.XML", "a");
+	sides.sync();
+	auto const log = readFile(sides.share / "SYNC-LOG.TXT");
+	CHECK(log.size() <= share_sync::kLogLimit);
+	CHECK(log.find("SONGS/A.XML") != std::string::npos);
+}
+
+TEST(ShareSync, LeftoverTemporaryFilesAreRemovedFromTheCard) {
+	Sides sides;
+	sides.onCard("SONGS/.deluq-sync.tmp", "cut short");
+	share_sync::removeCardLeftovers();
+	CHECK(sides.cardDir("SONGS").find(".deluq-sync.tmp") == std::string::npos);
+}
+
+// A save exported while the song plays: every piece of the work is short, however big the library (the manifest of a
+// card with the factory sounds and samples, about 900 files, and more). The codec's ring is 2.9 ms; the board is
+// several times slower than a PC.
+TEST(ShareSync, AnExportOfOneSaveIsShortPiecesWithABigLibrary) {
+	Sides sides;
+	share_sync::Manifest big{.cardSerial = share_sync::cardSerial()};
+	for (int i = 0; i < 3000; i++) {
+		big.put({.path = "SAMPLES/LIB/FILE" + std::to_string(i) + ".WAV", .hash = uint64_t(i), .shareSize = 1000,
+		         .shareMtimeNs = 1, .cardSize = 1000, .cardFatTime = 1});
+	}
+	std::ofstream(sides.share / ".deluq-sync") << big.text();
+	sides.onCard("SONGS/SAVED.XML", std::string(20000, 's'));
+	Sync s(sides.options(), {"SONGS/SAVED.XML"});
+	double worst = 0; // the thread's own time (a test machine busy with other work doesn't count)
+	unsigned pieces = 0;
+	while (true) {
+		timespec start{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+		bool const done = s.step([] { return true; });
+		timespec end{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+		worst = std::max(worst, double(end.tv_sec - start.tv_sec) + double(end.tv_nsec - start.tv_nsec) / 1e9);
+		pieces++;
+		if (done) {
+			break;
+		}
+	}
+	CHECK_EQUAL(1, s.result().copied);
+	CHECK(readFile(sides.share / "SONGS/SAVED.XML") == std::string(20000, 's'));
+	// The manifest read and written some lines a piece, on any machine.
+	CHECK(pieces > 2 * 3000 / share_sync::kManifestLinesAPiece);
+	// Under 0.5 ms on a PC, as measured; a work-per-piece that grows with the library (a scan of the manifest for each
+	// file, say) takes tens of ms here. On a PC only: under qemu, or on the board, it takes many times as long.
+#if defined(__i386__) || defined(__x86_64__)
+	CHECK_TEXT(worst < 0.003, ("worst piece " + std::to_string(worst * 1e3) + " ms").c_str());
+#endif
+	// The manifest kept every file it knew, and the one saved.
+	auto const back = share_sync::Manifest::parse(readFile(sides.share / ".deluq-sync"));
+	CHECK_EQUAL(3001, back.files.size());
+}
+
+// The start-up sync writes only the card (the song loads from it next); what goes into the share waits for the sync
+// after the load, which writes only the share (it runs while the song plays).
+TEST(ShareSync, StartUpWritesTheCardAndTheSyncAfterTheLoadTheShare) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/IN.XML", "in");
+	sides.onCard("KITS/OUT.XML", "out");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync first(o);
+	first.run();
+	CHECK_EQUAL(1, first.result().copied);
+	CHECK_EQUAL(1, first.result().toCopy);
+	STRCMP_EQUAL("in", sides.card("SONGS/IN.XML").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "KITS/OUT.XML"));
+	o.writeShare = true;
+	o.writeCard = false;
+	writeFile(sides.share / "SONGS/LATER.XML", "later");
+	Sync after(o);
+	after.run();
+	CHECK_EQUAL(1, after.result().copied);
+	STRCMP_EQUAL("out", readFile(sides.share / "KITS/OUT.XML").c_str());
+	STRCMP_EQUAL("", sides.card("SONGS/LATER.XML").c_str());
+}
+
+namespace {
+// A file written on the card through FatFs, as the engine writes while the sync runs.
+void engineWrites(std::string const& path, std::string const& content) {
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, path.c_str(), FA_CREATE_ALWAYS | FA_WRITE));
+	UINT written = 0;
+	CHECK_EQUAL(FR_OK, f_write(&file, content.data(), UINT(content.size()), &written));
+	CHECK_EQUAL(FR_OK, f_close(&file));
+}
+
+std::string logOf(share_sync::Result const& r) {
+	std::string all;
+	for (auto const& line : r.log) {
+		all += line + "\n";
+	}
+	return all;
+}
+
+// Runs a sync a piece at a time; after the first piece when `when()` holds, `between()` runs, once.
+share_sync::Result stepWith(Sync& s, std::function<bool()> const& when, std::function<void()> const& between) {
+	bool ran = false;
+	for (unsigned n = 0; !s.step([] { return true; }); n++) {
+		if (!ran && when()) {
+			between();
+			ran = true;
+		}
+		CHECK(n < 100000);
+	}
+	CHECK(ran);
+	return s.result();
+}
+
+// The card's temporary copy, with something in it: a copy onto the card under way.
+bool copyingOntoTheCard(std::string const& folder) {
+	FILINFO info{};
+	return f_stat((folder + "/.deluq-sync.tmp").c_str(), &info) == FR_OK && info.fsize > 0;
+}
+
+// A sync's pieces one at a time: the most card sectors one read or wrote, and the most time one took (the thread's own
+// time: a test machine busy with other work doesn't count).
+struct Pieces {
+	unsigned long sectors = 0;
+	double seconds = 0;
+	unsigned count = 0;
+};
+Pieces measure(Sync& s) {
+	Pieces worst;
+	while (true) {
+		unsigned long const before = test_card::sectors();
+		timespec start{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+		bool const done = s.step([] { return true; });
+		timespec end{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+		double const took = double(end.tv_sec - start.tv_sec) + double(end.tv_nsec - start.tv_nsec) / 1e9;
+		worst.sectors = std::max(worst.sectors, test_card::sectors() - before);
+		worst.seconds = std::max(worst.seconds, took);
+		worst.count++;
+		if (done) {
+			return worst;
+		}
+	}
+}
+
+// The time bound, on a PC only (the same code under qemu, or on the board, takes many times as long: there the sector
+// bound holds alone). Under a millisecond as measured; work that grows with the library (a lookup in a list for each
+// file, a whole folder listed at once) takes 5 to 15 ms here.
+void checkTime(Pieces const& p) {
+#if defined(__i386__) || defined(__x86_64__)
+	CHECK_TEXT(p.seconds < 0.003, ("worst piece " + std::to_string(p.seconds * 1e3) + " ms").c_str());
+#else
+	(void)p;
+#endif
+}
+} // namespace
+
+// The start-up sync of a new card keeps the share's old start song as .bak itself (the one copy into the share before
+// the song loads), and the card is no longer new to the manifest after it: the sync after the load adds no second .bak
+// (B1).
+TEST(ShareSync, ANewCardsStartSongIsKeptAsBakByTheStartUpHalf) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync(o).run();
+	STRCMP_EQUAL("the deploy's start song", readFile(sides.share / "SONGS/HEADLESS.XML").c_str());
+	STRCMP_EQUAL("my start song", readFile(sides.share / "SONGS/HEADLESS.XML.bak").c_str());
+	CHECK(share_sync::Manifest::parse(readFile(sides.share / ".deluq-sync")).cardSerial == share_sync::cardSerial());
+	o.writeShare = true;
+	o.writeCard = false;
+	Sync after(o);
+	after.run();
+	CHECK_EQUAL(0, after.result().baks);
+	CHECK_FALSE(fs::exists(sides.share / "SONGS/HEADLESS.XML.1.bak"));
+}
+
+// A save on the box after a new card's start-up is not taken for the new card's: the next whole sync leaves it (B1).
+TEST(ShareSync, ASaveAfterANewCardsStartUpIsNotOverwritten) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
+	writeFile(sides.share / "SONGS/A.XML", "a");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	sides.onCard("SONGS/A.XML", "a");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync(o).run();
+	engineWrites("SONGS/A.XML", "box save");
+	sides.sync();
+	STRCMP_EQUAL("box save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML").c_str());
+}
+
+// A share file changed while it is copied onto the card: not put in place, not marked the same; the next sync copies
+// what it is now (B2).
+TEST(ShareSync, AShareFileChangedWhileCopiedOntoTheCardIsLeftForTheNextSync) {
+	Sides sides;
+	writeFile(sides.share / "SAMPLES/BIG.WAV", std::string(64 * 1024, 'a'));
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	Sync s(o);
+	auto const r = stepWith(s, [] { return copyingOntoTheCard("SAMPLES"); },
+	                        [&] { writeFile(sides.share / "SAMPLES/BIG.WAV", std::string(50000, 'b')); });
+	CHECK_EQUAL(0, r.copied);
+	CHECK(logOf(r).find("changed while syncing") != std::string::npos);
+	STRCMP_EQUAL("", sides.card("SAMPLES/BIG.WAV").c_str());
+	sides.sync();
+	CHECK(sides.card("SAMPLES/BIG.WAV") == std::string(50000, 'b'));
+}
+
+// A card file the engine saves again while it is copied into the share: the share keeps no torn copy marked the same
+// (B2).
+TEST(ShareSync, ACardFileSavedWhileCopiedIntoTheShareIsLeftForTheNextSync) {
+	Sides sides;
+	sides.onCard("SAMPLES/BIG.WAV", std::string(64 * 1024, 'a'));
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	Sync s(o);
+	fs::path const temp = sides.share / "SAMPLES/.deluq-sync.tmp";
+	auto const r = stepWith(s, [&] { return fs::exists(temp) && fs::file_size(temp) > 0; },
+	                        [&] { engineWrites("SAMPLES/BIG.WAV", std::string(50000, 'b')); });
+	CHECK_EQUAL(0, r.copied);
+	CHECK(logOf(r).find("changed while syncing") != std::string::npos);
+	CHECK_FALSE(fs::exists(sides.share / "SAMPLES/BIG.WAV"));
+	sides.sync();
+	CHECK(readFile(sides.share / "SAMPLES/BIG.WAV") == std::string(50000, 'b'));
+}
+
+// The card's file saved over after the plan chose to copy the share's onto it: the save is never overwritten (S1).
+TEST(ShareSync, ACardFileSavedAfterThePlanIsNotCopiedOver) {
+	Sides sides;
+	writeFile(sides.share / "SAMPLES/A.WAV", std::string(40000, 'a'));
+	sides.sync();
+	writeFile(sides.share / "SAMPLES/A.WAV", std::string(40000, 'b'), 30);
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	Sync s(o);
+	auto const r = stepWith(s, [] { return copyingOntoTheCard("SAMPLES"); },
+	                        [&] { engineWrites("SAMPLES/A.WAV", "saved on the box"); });
+	CHECK_EQUAL(0, r.copied);
+	STRCMP_EQUAL("saved on the box", sides.card("SAMPLES/A.WAV").c_str());
+	CHECK(readFile(sides.share / "SAMPLES/A.WAV") == std::string(40000, 'b'));
+}
+
+// A file the engine loads after the sync listed the card: checked again before it is copied over (S2).
+TEST(ShareSync, AFileLoadedAfterTheListingIsNotCopiedOver) {
+	Sides sides;
+	writeFile(sides.share / "KITS/K.XML", "old");
+	sides.sync();
+	writeFile(sides.share / "KITS/K.XML", "new", 30);
+	unsigned asked = 0; // loaded after the sync first asks (at its listing)
+	auto o = sides.options();
+	o.inUse = [&] { return ++asked == 1 ? std::set<std::string>{} : std::set<std::string>{"KITS/K.XML"}; };
+	Sync s(o);
+	s.run();
+	auto const r = s.result();
+	CHECK_EQUAL(1, r.skippedInUse);
+	STRCMP_EQUAL("old", sides.card("KITS/K.XML").c_str());
+}
+
+// A folder link in the share (a loop, say) is not followed (S7).
+TEST(ShareSync, LinksInTheShareAreNotFollowed) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "a");
+	fs::create_directory_symlink("..", sides.share / "SONGS/LOOP");
+	fs::create_symlink("A.XML", sides.share / "SONGS/LINK.XML");
+	auto const r = sides.sync();
+	CHECK_FALSE(r.failed);
+	CHECK_EQUAL(1, r.copied);
+	STRCMP_EQUAL("a", sides.card("SONGS/A.XML").c_str());
+	CHECK(sides.cardDir("SONGS").find("LOOP") == std::string::npos);
+}
+
+// A second save in the same two seconds, the same size: FAT's time can't tell, the export still copies it (S9).
+TEST(ShareSync, AnExportCopiesASecondSaveTheSameSizeInTheSameTwoSeconds) {
+	Sides sides;
+	engineWrites("SONGS/S.XML", "aaaa");
+	Sync(sides.options(), {"SONGS/S.XML"}).run();
+	STRCMP_EQUAL("aaaa", readFile(sides.share / "SONGS/S.XML").c_str());
+	engineWrites("SONGS/S.XML", "bbbb");
+	Sync(sides.options(), {"SONGS/S.XML"}).run();
+	STRCMP_EQUAL("bbbb", readFile(sides.share / "SONGS/S.XML").c_str());
+}
+
+// A share file dated in the future (a clock wrong at boot) is not "still being copied in" for ever (S11).
+TEST(ShareSync, AFileDatedInTheFutureIsCopied) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/F.XML", "future", -3600);
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.copied);
+	STRCMP_EQUAL("future", sides.card("SONGS/F.XML").c_str());
+}
+
+// The share's folders named in any case (Windows makes "Songs"): the card's files go into them, no second folder.
+TEST(ShareSync, TheSharesFoldersInAnyCase) {
+	Sides sides;
+	writeFile(sides.share / "Songs/X.XML", "x");
+	fs::create_directories(sides.share / "kits");
+	sides.onCard("KITS/K.XML", "k");
+	auto const r = sides.sync();
+	CHECK_EQUAL(2, r.copied);
+	STRCMP_EQUAL("x", sides.card("SONGS/X.XML").c_str());
+	STRCMP_EQUAL("k", readFile(sides.share / "kits/K.XML").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "KITS"));
+}
+
+// A whole sync with a big library on both sides, as the sync after the load runs it while the song plays: every piece
+// is short (S3). 3000 files in folders of 300 (a lookup in a FAT folder reads it from the start: a piece does a few).
+TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
+	Sides sides(64 * 1024);
+	fs::path const lib = sides.dir / "lib";
+	for (int f = 0; f < 10; f++) {
+		std::string const folder = "LIB" + std::to_string(f);
+		fs::create_directories(lib / folder);
+		for (int i = 0; i < 150; i++) {
+			std::ofstream(lib / folder / ("C" + std::to_string(i) + ".WAV")) << "card " << i;
+			writeFile(sides.share / "SAMPLES" / folder / ("S" + std::to_string(i) + ".WAV"), "share " + std::to_string(i));
+		}
+	}
+	test_card::unmount();
+	::run("mcopy -s -i " + sides.image + " " + lib.string() + "/* ::SAMPLES/");
+	CHECK(test_card::mount(sides.image));
+	Sync s(sides.options());
+	Pieces const worst = measure(s);
+	CHECK_EQUAL(3000, s.result().copied);
+	CHECK_FALSE(s.result().failed);
+	// A few lookups in a folder of 300, or a chunk: 112 sectors at most, as measured. A copy that seeks from the file's
+	// start each chunk, or a card listed whole, reads thousands.
+	CHECK_TEXT(worst.sectors <= 150, ("worst piece " + std::to_string(worst.sectors) + " sectors").c_str());
+	checkTime(worst);
+}

@@ -1,0 +1,111 @@
+// The share sync's executor (Dex xdxkitf0): one sync between the share folder (plain Linux files) and the engine's card
+// (through FatFs, which must already be mounted), carried out in steps of bounded work, so the firmware's thread can
+// run it between two slices of the main loop without holding the audio routine off for long (the codec's ring is 128
+// frames, 2.9 ms). It lists both sides, hashes what the planner asks (share_sync_plan.h), plans, copies a chunk at a
+// time, then writes the manifest and a line a file to the share's log. No firmware: what the engine has loaded comes
+// in through Options::inUse.
+//
+// On the card a file is written whole under a temporary name, then put in place (the old one unlinked, the new one
+// renamed), so a card that fills up, or a failure, leaves no partial file. The same in the share (rename(2)). A file
+// is opened again for each chunk on the card, never held open between steps: the firmware may mount the card again
+// meanwhile (StorageManager::initSD()), which leaves open files invalid.
+// Synced: SONGS, SAMPLES, KITS and SYNTHS, with their subfolders. Never: RECORDINGS (the share's own), the firmware's
+// TEMP folders, hidden (dot) files, .bak files, Thumbs.db and desktop.ini (left out, not reported).
+#pragma once
+#include "share_sync_plan.h"
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace share_sync {
+
+/// The share's own files, in its root.
+constexpr char const* kManifestName = ".deluq-sync";
+constexpr char const* kLogName = "SYNC-LOG.TXT";
+/// The temporary name a copy is written under, in the folder it goes to, on either side.
+constexpr char const* kTempName = ".deluq-sync.tmp";
+/// The folders synced, on both sides.
+constexpr char const* kFolders[] = {"SONGS", "SAMPLES", "KITS", "SYNTHS"};
+/// The share's log is cut back to its newest half when it grows past this.
+constexpr size_t kLogLimit = 64 * 1024;
+
+struct Options {
+	std::string shareRoot; ///< The share folder, e.g. /home/arduino/deluq-share
+	/// Now, in ns since the epoch (the share's times are compared with it). None: the system's clock.
+	std::function<int64_t()> nowNs;
+	/// Upper-case card paths of the files the engine has loaded (share_sync_plan.h, Input::inUse). None: nothing.
+	std::function<std::set<std::string>()> inUse;
+	/// How many times the engine has written this card path (its key()) since it started: a copy of it into the share
+	/// that sees the count change stops (a save the same size in FAT's same two seconds). None: by time and size only.
+	std::function<uint64_t(std::string const&)> cardWrites;
+	/// The bytes read or written a piece of work.
+	size_t chunkBytes = 32 * 1024;
+	/// False: what the plan would copy onto the card waits for a sync that may (an export; the sync after the song
+	/// loads, which runs while it plays). Not counted.
+	bool writeCard = true;
+	/// False: what the plan would copy into the share waits (the start-up sync, before the song loads: the card's
+	/// files go into the share afterwards, in steps). Not counted. The start song (kStartSong) is copied all the same.
+	bool writeShare = true;
+};
+
+/// What a sync did.
+struct Result {
+	bool done = false;
+	bool noShare = false;   ///< The share folder isn't there: nothing done
+	bool failed = false;    ///< Something went wrong that isn't a full card (in the log)
+	unsigned copied = 0;    ///< Files copied, either way
+	unsigned toCopy = 0;    ///< Files the plan had to copy
+	unsigned cardFull = 0;  ///< Files that didn't fit on the card
+	unsigned baks = 0;      ///< Old files kept as .bak
+	unsigned skippedInUse = 0;
+	unsigned skippedBadName = 0;
+	unsigned skippedBusy = 0;
+	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
+	unsigned skipped() const { return skippedInUse + skippedBadName + skippedBusy + skippedChanged; }
+	std::vector<std::string> log; ///< One line a file copied, kept or skipped, and each failure
+};
+
+class Sync {
+public:
+	/// A whole sync of every synced folder.
+	explicit Sync(Options options);
+	/// An export: only these card paths (what the engine just saved); nothing is written to the card, whatever
+	/// options.writeCard says.
+	Sync(Options options, std::vector<std::string> cardPaths);
+	~Sync();
+	Sync(Sync const&) = delete;
+	Sync& operator=(Sync const&) = delete;
+
+	/// Does work until timeUp() says to stop (it is asked after each piece: a chunk of a file, a hash, a listing), or
+	/// the sync is done. Returns whether it is done.
+	bool step(std::function<bool()> const& timeUp);
+	/// All of it, at once (start-up, before the song loads).
+	void run() {
+		step([] { return false; });
+	}
+	bool done() const;
+	Result const& result() const;
+
+private:
+	struct State;
+	std::unique_ptr<State> state_;
+};
+
+/// The manifest's lines read, or written, a piece of work.
+constexpr size_t kManifestLinesAPiece = 128;
+
+/// FNV-1a, 64 bits: the content hash the manifest keeps.
+constexpr uint64_t kHashStart = 0xCBF29CE484222325ull;
+uint64_t hashMore(uint64_t hash, void const* data, size_t size);
+
+/// The card's volume serial, from its boot sector (FatFs mounted).
+std::optional<uint32_t> cardSerial();
+
+/// Leftover temporary files of a sync that was cut short, removed from the card's synced folders. Start-up only.
+void removeCardLeftovers();
+
+} // namespace share_sync
