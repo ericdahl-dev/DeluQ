@@ -161,3 +161,9 @@ deluge_host_profile(HostEngineProfile
 deluge_host_profile(HostHeadlessProfile
   host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
   host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer
+# (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered while
+# a bounce takes them (../bounce, Dex liw2iywv). No sound card.
+deluge_host_profile(HostBounceProfile
+  host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop)
