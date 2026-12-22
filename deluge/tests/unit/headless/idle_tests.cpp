@@ -8,6 +8,21 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include "host_audio.h"
+#include "memory/general_memory_allocator.h"
+#include "model/clip/instrument_clip.h"
+#include "model/model_stack.h"
+#include "model/song/song.h"
+#include "model/voice/voice.h"
+#include "modulation/params/param.h"
+#include "modulation/params/param_manager.h"
+#include "modulation/params/param_set.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_instrument.h"
+#include "storage/storage_manager.h"
+#include <array>
+#include <limits>
+#include <new>
 
 namespace {
 double threadCpuSeconds() {
@@ -27,6 +42,124 @@ TEST(HeadlessIdle, TheMainLoopsThreadIdlesWhenNothingIsDue) {
 	double const cpuBefore = threadCpuSeconds();
 	double const ran = host_main::run(1.0);
 	double const cpu = threadCpuSeconds() - cpuBefore;
-	std::printf("main loop: %.0f %% of its thread's time on the CPU (%.3f s of %.3f s)\n", 100 * cpu / ran, cpu, ran);
+	printf("main loop: %.0f %% of its thread's time on the CPU (%.3f s of %.3f s)\n", 100 * cpu / ran, cpu, ran);
 	CHECK(cpu < 0.5 * ran);
+}
+
+// The idle hook keeps the codec's ring full, as the Deluge does (Dex 469ya8a6). The Deluge runs the audio routine again
+// whenever nothing else is due, so it tops the 128-frame ring up as soon as the codec has taken a little. With the
+// hook, the routine must still run as soon as its back-off (8 samples) allows, and not only at its target interval (64
+// samples): rendering only every 64 samples, it found the ring half empty each time, its direness stuck at 14 and it
+// culled 8 held voices down to 7, at a load of under 1 %.
+
+extern Song* currentSong;
+
+namespace {
+namespace params = deluge::modulation::params;
+
+alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> cadenceStack;
+int16_t const kNoExpression[kNumExpressionDimensions] = {0, 0, 0};
+
+/// A synth of two saws, filters off, each voice held at full level: a new synth as a song's first clip gets one, as
+/// the voice benchmark makes it (not its supersaw, which renders only on ARM).
+struct HeldSynth {
+	SoundInstrument* synth = nullptr;
+	InstrumentClip* clip = nullptr;
+
+	ModelStackWithThreeMainThings* stack() {
+		return setupModelStackWithSong(cadenceStack.data(), currentSong)
+		    ->addTimelineCounter(clip)
+		    ->addOtherTwoThingsButNoNoteRow(synth, &clip->paramManager);
+	}
+	void make() {
+		ParamManagerForTimeline synthParams;
+		synth = static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, &synthParams));
+		CHECK(synth != nullptr);
+		synth->setupAsBlankSynth(&synthParams);
+		void* memory = GeneralMemoryAllocator::get().allocMaxSpeed(sizeof(InstrumentClip));
+		CHECK(memory != nullptr);
+		clip = new (memory) InstrumentClip(currentSong);
+		clip->loopLength = 96;
+		CHECK(currentSong->sessionClips.insertClipAtIndex(clip, currentSong->sessionClips.getNumElements())
+		      == Error::NONE);
+		CHECK(clip->setAudioInstrument(synth, currentSong, true, &synthParams) == Error::NONE);
+		currentSong->addOutput(synth);
+		synth->setActiveClip(setupModelStackWithSong(cadenceStack.data(), currentSong)->addTimelineCounter(clip),
+		                     PgmChangeSend::NEVER);
+		auto& set = *clip->paramManager.getPatchedParamSet();
+		set.params[params::LOCAL_ENV_0_ATTACK].setCurrentValueBasicForSetup(std::numeric_limits<int32_t>::min());
+		set.params[params::LOCAL_ENV_0_SUSTAIN].setCurrentValueBasicForSetup(std::numeric_limits<int32_t>::max());
+		set.params[params::LOCAL_ENV_0_RELEASE].setCurrentValueBasicForSetup(std::numeric_limits<int32_t>::min());
+		synth->maxVoiceCount = 255;
+		synth->sources[0].oscType = OscType::SAW;
+		synth->sources[1].oscType = OscType::SAW;
+		synth->lpfMode = FilterMode::OFF;
+		synth->hpfMode = FilterMode::OFF;
+		synth->doneReadingFromFile();
+	}
+	void play(int notes, bool on) {
+		for (int i = 0; i < notes; i++) {
+			synth->sendNote(stack(), on, 48 + i, kNoExpression, 0, on ? 100 : 64, 0, 0, 0);
+		}
+		if (!on) {
+			synth->killAllVoices();
+		}
+	}
+	int held() const {
+		int n = 0;
+		for (auto const& voice : synth->voices()) {
+			n += voice->envelopes[0].state < EnvelopeStage::RELEASE ? 1 : 0;
+		}
+		return n;
+	}
+};
+} // namespace
+
+// Eight held voices, the main loop playing them to a card's pace (the null card: 32-frame periods from the 128-frame
+// ring), at a load of a few percent: after the note-ons' moment has passed, all 8 still sound, the direness is 0, and
+// every render found at least half the ring still queued for the codec (upstream's routine, rerun at once whenever
+// nothing else is due, keeps it near full: 96 frames, the ring less the period just taken).
+TEST(HeadlessIdle, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
+	bootOnce();
+	CHECK(host_audio::start("null"));
+	host_main::run(0.2);
+	HeldSynth synth;
+	synth.make();
+	synth.play(8, true);
+	host_main::run(2.0); // the note-ons' direness, if any, falls 1 per 1/8 s
+	AudioEngine::resetRenderHeadroom();
+	host_main::resetAudioRoutineTiming();
+	int direnessMost = 0;
+	int heldFewest = synth.held();
+	double const ran = host_main::run(1.0, [&] {
+		direnessMost = std::max<int>(direnessMost, AudioEngine::cpuDireness);
+		heldFewest = std::min(heldFewest, synth.held());
+	});
+	auto const headroom = AudioEngine::renderHeadroom;
+	uint64_t const calls = host_main::audioRoutineTiming().calls;
+	int const heldAtEnd = synth.held();
+	synth.play(8, false);
+	host_audio::stop();
+	printf("8 voices: %d held at the end (fewest %d), direness at most %d; audio routine %.0f calls/s, %.0f "
+	            "renders/s; fewest queued %u, %u near misses, %u underruns\n",
+	            heldAtEnd, heldFewest, direnessMost, calls / ran, headroom.renders / ran, headroom.minQueued,
+	            headroom.nearMisses, headroom.underruns);
+	CHECK_EQUAL(8, heldFewest);
+	CHECK_EQUAL(0, direnessMost);
+	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
+}
+
+// With the card playing and nothing sounding, the main loop's thread still idles: polling the ring as often as its
+// back-off allows costs well under a fifth of a core (it was 100 % before the idle hook).
+TEST(HeadlessIdle, TheMainLoopsThreadIdlesWhileTheCardPlaysSilence) {
+	bootOnce();
+	CHECK(host_audio::start("null"));
+	host_main::run(0.2);
+	double const cpuBefore = threadCpuSeconds();
+	double const ran = host_main::run(1.0);
+	double const cpu = threadCpuSeconds() - cpuBefore;
+	host_audio::stop();
+	printf("main loop, card playing: %.1f %% of its thread's time on the CPU (%.3f s of %.3f s)\n",
+	            100 * cpu / ran, cpu, ran);
+	CHECK(cpu < 0.2 * ran);
 }

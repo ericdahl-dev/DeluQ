@@ -825,6 +825,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
+| Many notes at once: the engine cuts notes (to save time) and makes voices cheaper only when it is really short of time, as a Deluge does. Until this fix it did both at only 8 held notes, cutting them to 7, even with the board nearly idle. Tested on a PC, with 8 held notes and none cut; not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |

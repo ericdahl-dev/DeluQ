@@ -393,8 +393,9 @@ void TaskManager::start(Time duration) {
 				// couldn't find anything so here we go
 				printStats();
 			}
-			// DeluQ patch 0006 begin: a host's idle hook waits until the next task is due instead
-			if (idleHook != nullptr) {
+			// DeluQ patch 0006 begin: a host's idle hook waits instead of spinning, until the next task is due or the
+			// highest-priority task's back-off is over; that task then runs again below, as upstream runs it
+			if (idleHook != nullptr && !highestPriTaskIsReady()) {
 				idleHook(secondsUntilNextTaskIsDue());
 				continue;
 			}
@@ -405,9 +406,10 @@ void TaskManager::start(Time duration) {
 	}
 }
 // DeluQ patch 0006 begin: how long the idle hook may wait
-/// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
-/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time (1 s ahead without one), and 0 if one
-/// is already due, which includes a task that is due but held off by a higher one.
+/// The seconds until the scheduler next has a task to run: the earliest ideal call time of the runnable tasks (a task is
+/// chosen no sooner, see chooseBestTask()) or, sooner, the end of the highest-priority task's back-off (start() runs it
+/// again then, as upstream does whenever nothing else is due), never past start()'s end time (1 s ahead without one),
+/// and 0 if one is already due, which includes a task that is due but held off by a higher one.
 double TaskManager::secondsUntilNextTaskIsDue() {
 	Time now = getSecondsFromStart();
 	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;
@@ -417,7 +419,17 @@ double TaskManager::secondsUntilNextTaskIsDue() {
 			due = t.idealCallTime;
 		}
 	}
+	if (numActiveTasks > 0) {
+		Task& highest = list[sortedList[numActiveTasks - 1].task];
+		if (highest.isRunnable() && highest.earliestCallTime < due) {
+			due = highest.earliestCallTime;
+		}
+	}
 	return due > now ? double(due - now) : 0.0;
+}
+/// Whether runHighestPriTask() would run a task now: its back-off is over.
+bool TaskManager::highestPriTaskIsReady() {
+	return numActiveTasks > 0 && list[sortedList[numActiveTasks - 1].task].isReady(getSecondsFromStart());
 }
 // DeluQ patch 0006 end
 void TaskManager::startClock() {

@@ -84,11 +84,12 @@ void timedAudioRoutineTask() {
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 }
 // The scheduler's idle hook (TaskManager::idleHook, engine patch 0006): with nothing due, the firmware's thread sleeps
-// until the next task is due, for at most kLongestIdle, instead of running the audio routine again at once. On the
-// Deluge that rerun is free: the CPU has nothing else to do. Here it kept one of the UNO Q's cores busy all the time,
-// and the audio is played by the ALSA player's thread anyway (host_audio_alsa.cpp), from the ring the routine renders
-// ahead into. The cap keeps the loop polling what no due time covers (conditional tasks, such as the card being ready)
-// and bounds what a late wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
+// until the next task is due or the audio routine's back-off (8 samples) is over, for at most kLongestIdle, instead of
+// running the routine again at once. On the Deluge that rerun is free: the CPU has nothing else to do. Here it kept one
+// of the UNO Q's cores busy all the time. The routine still runs again after its back-off, which keeps the ring it
+// renders ahead into (and the ALSA player's thread plays, host_audio_alsa.cpp) full (Dex 469ya8a6). The cap keeps the
+// loop polling what no due time covers (conditional tasks, such as the card being ready) and bounds what a late
+// wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;
 // An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
 // the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
