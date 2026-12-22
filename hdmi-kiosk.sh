@@ -14,6 +14,8 @@
 #                            engine's program, drxaap06) and the card image built and copied too, then hdmi-kiosk-board.sh
 #                            kiosk-only now: a kiosk-only X session (no Xfce, no window manager) and the engine as a
 #                            system service (deluq-engine.service), shown at once (lightdm restarts). sshd is untouched.
+#                            DELUQ_CARD_EXTRA=<folder> adds a folder's contents to the card (factory sounds, songs), and
+#                            DELUQ_START_SONG=<path in it> picks the song played at start: see extra_card below.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
@@ -37,7 +39,8 @@ build() {
 	card=true
 	case "$*" in *deluq*)
 		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq.stripped build-cross-main/unit/headless/deluq"
-		card="cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::"
+		card="sh scripts/card-image.sh deluge/build-cross-main/card.img"
+		[ -z "$DELUQ_CARD_EXTRA" ] || card="$card ~/deluq-card-extra '$DELUQ_START_SONG'"
 		;;
 	esac
 	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 '"$*"' >> /src/build-main.log 2>&1 && '"$strip"'" || { grep -m12 "error:\|undefined reference\|Xlib\|HdmiKiosk" build-main.log | cut -c1-260; echo "No HdmiKiosk target? The deluge-cross image needs libx11-dev:armhf: docker build -t deluge-cross -f cross/Dockerfile cross"; exit 1; }
@@ -57,12 +60,33 @@ copy() {
 			rmdir ~/deluq-kiosk/.new && $cmd"
 }
 
+# extra_card: with DELUQ_CARD_EXTRA=<folder>, its contents go on the card image after the repo's card folder (a file in
+# both: the folder's wins), and with DELUQ_START_SONG=<path in that folder, e.g. SONGS/DEMO.XML> that song is the card's
+# SONGS/HEADLESS.XML, the one the engine plays at start. Checked here first, then the folder is copied (rsync, only what
+# changed) to the devvm's ~/deluq-card-extra, where scripts/card-image.sh builds the image. The folder never enters the
+# repo.
+extra_card() {
+	if [ -z "$DELUQ_CARD_EXTRA" ]; then
+		[ -z "$DELUQ_START_SONG" ] || { echo "DELUQ_START_SONG needs DELUQ_CARD_EXTRA, the folder it is in" >&2; exit 1; }
+		return
+	fi
+	[ -d "$DELUQ_CARD_EXTRA" ] || { echo "DELUQ_CARD_EXTRA: the folder $DELUQ_CARD_EXTRA isn't there" >&2; exit 1; }
+	if [ -n "$DELUQ_START_SONG" ]; then
+		[ -f "$DELUQ_CARD_EXTRA/$DELUQ_START_SONG" ] ||
+			{ echo "DELUQ_START_SONG: $DELUQ_START_SONG isn't in $DELUQ_CARD_EXTRA" >&2; exit 1; }
+		case $DELUQ_START_SONG in *"'"*) echo "DELUQ_START_SONG: no quotes in the path, please" >&2; exit 1 ;; esac
+	fi
+	echo "copying $DELUQ_CARD_EXTRA to the devvm's ~/deluq-card-extra"
+	rsync -a --delete "${DELUQ_CARD_EXTRA%/}/" devvm-deluge-port-spike:deluq-card-extra/
+}
+
 case "$1" in
 install)
 	build HdmiKiosk
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
 	;;
 kiosk-only)
+	extra_card
 	build HdmiKiosk deluq
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
 	;;
