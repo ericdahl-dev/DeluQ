@@ -1,33 +1,42 @@
 #!/bin/sh
 # The voice benchmark on the UNO Q (Dex hfb41yd4, docs/benchmarks/voices.md): cross-builds VoiceBench (-O2, the bench
-# profile: the paced null codec, no sound card, no card) on the devvm, strips it, copies it to the board's
-# ~/deluge-run/bench/, and runs it there under the board's lock and BOARD_RUN_GUARD: the real-time ramp (limits as is
-# and lifted), then the offline cost curve at 32- and 128-frame blocks. The results come back to
-# deluge/build-cross-bench/results-<time>/ (a Markdown table and a CSV a pass, the board's uptime before each), and the
-# tables are printed.
+# profile: the paced null codec, no sound card, no card) on the devvm, strips it, copies it with
+# scripts/bench-board.sh and scripts/bench-protocol.sh to the board's ~/deluge-run/bench/, and runs bench-board.sh
+# there under the board's lock and BOARD_RUN_GUARD. The results come back to docs/benchmarks/data/uno-q-<date>-<mode>/
+# (env.txt, a CSV a pass, the board's state before and after each); then python3 -I scripts/bench-summary.py puts them
+# in voices.md's tables.
+#
+# BENCH_MODE=short (the default; at most ~15 min): the offline cost curve and a coarse real-time ramp, as is and
+#   lifted, of raw, filtered and fm. BENCH_MODE=full (at most ~53 min): halving to 2 voices, the edge confirmed with
+#   3 x 60 s, a 5-minute hold, and the ramp again under schedutil. bench-board.sh prints the estimate as it starts.
+# BENCH_TUNE=1 (the default; Eric, 2026-12-22): for the run only, the governor to performance and IRQs and the services
+#   off the engine's CPU, all put back as the run ends however it ends, each value printed (bench-board.sh).
+#   BENCH_TUNE=0: the board as it is.
 #
 # It stops nothing by itself. If deluq-engine.service is active it refuses, and says how to stop it; with
 # BENCH_PAUSE_ENGINE=1 it stops it for the run and starts it again after (board-pause.sh). The EVO 4 isn't opened:
 # the null codec stands in for it.
 #
 # Usage: ./bench-run.sh
-# Env: BENCH_SCENARIOS (default all: raw,filtered,fm), BENCH_FROM (8), BENCH_TO (160), BENCH_STEP (8), BENCH_SECONDS
-#   (3), BENCH_SETTLE (2), BENCH_OFFLINE (1: the offline curves too; 0: only the real-time ramp), BENCH_PAUSE_ENGINE,
-#   BENCH_TIMEOUT (seconds, default 3600), BOARD_MIN_FREE_MB (default 100).
+# Env: BENCH_MODE, BENCH_TUNE, BENCH_PAUSE_ENGINE, BENCH_TIMEOUT (seconds; default 1800 short, 4800 full),
+#   BOARD_MIN_FREE_MB (default 100).
 # Checked by board-scripts-test.sh.
 set -e
 cd "$(dirname "$0")"
 . ./board-pause.sh
 B=build-cross-bench
 BOARD=arduino@192.168.3.74
-for v in "${BENCH_FROM:=8}" "${BENCH_TO:=160}" "${BENCH_STEP:=8}" "${BENCH_TIMEOUT:=3600}" \
-	"${BOARD_MIN_FREE_MB:=100}" "${BENCH_OFFLINE:=1}"; do
-	case "$v" in ''|*[!0-9]*) echo "bench-run.sh: '$v' isn't a whole number (BENCH_* or BOARD_MIN_FREE_MB)"; exit 1 ;; esac
+case "${BENCH_MODE:=short}" in
+short) : "${BENCH_TIMEOUT:=1800}" ;;
+full) : "${BENCH_TIMEOUT:=4800}" ;;
+*) echo "bench-run.sh: BENCH_MODE is short or full, not '$BENCH_MODE'"; exit 1 ;;
+esac
+case "${BENCH_TUNE:=1}" in 0|1) ;; *) echo "bench-run.sh: BENCH_TUNE is 0 or 1, not '$BENCH_TUNE'"; exit 1 ;; esac
+for v in "$BENCH_TIMEOUT" "${BOARD_MIN_FREE_MB:=100}"; do
+	case "$v" in ''|*[!0-9]*) echo "bench-run.sh: '$v' isn't a whole number (BENCH_TIMEOUT or BOARD_MIN_FREE_MB)"; exit 1 ;; esac
 done
-for v in "${BENCH_SECONDS:=3}" "${BENCH_SETTLE:=2}"; do
-	case "$v" in ''|*[!0-9.]*) echo "bench-run.sh: '$v' isn't a number of seconds"; exit 1 ;; esac
-done
-case "${BENCH_SCENARIOS:=all}" in *[!a-z,]*) echo "bench-run.sh: BENCH_SCENARIOS '$BENCH_SCENARIOS' isn't a list of names"; exit 1 ;; esac
+COMMIT=$(git rev-parse --short HEAD 2> /dev/null || echo unknown)
+case "$COMMIT" in *[!0-9a-z]*) COMMIT=unknown ;; esac
 
 # The engine service first: refuse before building anything unless told to pause it.
 if [ "${BENCH_PAUSE_ENGINE:-0}" != 1 ]; then
@@ -48,23 +57,15 @@ case "$free" in ''|*[!0-9]*) echo "Free space '$free' MB isn't a number: nothing
 if [ "$free" -lt "$BOARD_MIN_FREE_MB" ]; then
 	echo "The board's ~/deluge-run has $free MB free, under $BOARD_MIN_FREE_MB MB: nothing copied."; exit 1
 fi
-scp -q deluge/$B/stripped/VoiceBench $BOARD:deluge-run/bench/VoiceBench
+scp -q deluge/$B/stripped/VoiceBench scripts/bench-board.sh scripts/bench-protocol.sh $BOARD:deluge-run/bench/
 
 # deluq-engine.service, if active, steps aside until this ends (BENCH_PAUSE_ENGINE=1 only: board-pause.sh).
 [ "${BENCH_PAUSE_ENGINE:-0}" = 1 ] && board_pause
 
-ARGS="--scenario $BENCH_SCENARIOS --from $BENCH_FROM --to $BENCH_TO --step $BENCH_STEP --seconds $BENCH_SECONDS --settle $BENCH_SETTLE"
-# Each pass: VoiceBench's table to <name>.md, its rows to <name>.csv, the board's uptime first (it is shared).
-PASSES="realtime:--limits both"
-[ "$BENCH_OFFLINE" = 1 ] && PASSES="$PASSES;offline-32:--mode offline --block 32;offline-128:--mode offline --block 128"
-RUN=""
-IFS=';'; for p in $PASSES; do
-	RUN="$RUN uptime > ${p%%:*}.md; env HOME=/tmp ../VoiceBench $ARGS ${p#*:} --csv ${p%%:*}.csv >> ${p%%:*}.md 2>&1;"
-done; unset IFS
-
-out=results-$(date +%Y%m%d-%H%M%S)
-ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}mkdir -p ~/deluge-run/bench/$out && cd ~/deluge-run/bench/$out && board_run_guard flock ~/deluge-run/.board.lock timeout -s KILL $BENCH_TIMEOUT sh -c '$RUN'"
-mkdir -p "deluge/$B/$out"
-scp -q "$BOARD:deluge-run/bench/$out/*" "deluge/$B/$out/" || true
-for f in "deluge/$B/$out"/*.md; do [ -f "$f" ] && { echo "== $(basename "$f" .md)"; cat "$f"; }; done
-echo "results: deluge/$B/$out"
+# timeout's TERM lets bench-board.sh put the board back; KILL only 10 s later.
+out=uno-q-$(date +%Y%m%d)-$BENCH_MODE
+ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}mkdir -p ~/deluge-run/bench/$out && cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 10 $BENCH_TIMEOUT env HOME=/tmp MODE=$BENCH_MODE BENCH_TUNE=$BENCH_TUNE COMMIT=$COMMIT OUT=$out sh bench-board.sh" || status=$?
+mkdir -p "docs/benchmarks/data/$out"
+scp -q "$BOARD:deluge-run/bench/$out/*" "docs/benchmarks/data/$out/" || true
+echo "results: docs/benchmarks/data/$out (python3 -I scripts/bench-summary.py puts them in docs/benchmarks/voices.md)"
+exit ${status:-0}

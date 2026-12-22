@@ -1,0 +1,113 @@
+#!/bin/sh
+# The voice benchmark's protocol (Dex hfb41yd4, docs/benchmarks/voices.md): the VoiceBench passes of a run, and what
+# the machine was doing around each, into one folder. bench-run.sh runs it on the board (through bench-board.sh), and
+# on a PC it runs as it is. Reads the machine's state; changes nothing itself: a governor switch between passes is
+# BENCH_SET_GOVERNOR's to make (bench-board.sh's), and without one it is only recorded.
+#
+#   MODE=short  the offline cost curve, then a coarse real-time ramp (limits as is and lifted) of raw, filtered, fm.
+#   MODE=full   the offline curve; the full ramp (halving to 2 voices, the edge confirmed with 3 x 60 s) under the
+#               performance governor, raw with a 5-minute hold at its edge; the ramp again under schedutil, capped
+#               shorter. Without BENCH_SET_GOVERNOR only the first, under whatever governor there is.
+#
+# Env: VOICEBENCH (the program), OUT (the folder, made if missing), MODE (short), COMMIT (the source's commit, for
+#   env.txt), BENCH_ARGS (more VoiceBench options, e.g. --allow-ordinary on a PC without real-time rights),
+#   BENCH_SET_GOVERNOR (a command that takes a governor's name; without one, the full mode's schedutil pass is
+#   skipped: it would repeat the first under the same governor), BENCH_HOST and BENCH_MACHINE (for env.txt: the host's
+#   name, in a container, and a word on what it is), BENCH_ESTIMATE=1 (print the time it will take, from
+#   VoiceBench --estimate for each pass, and run nothing), SYS and PROC (/sys and /proc; the tests point them at a
+#   scratch copy).
+# Writes: env.txt (machine, CPU, kernel, build, commit, date, mode, load), offline.csv, realtime-<governor>.csv, a
+#   Markdown log of each pass (<pass>.md), and state-<pass>-before.txt / -after.txt (bench_state below).
+set -u
+: "${VOICEBENCH:?VOICEBENCH names the VoiceBench program}" "${OUT:?OUT names the results folder}"
+MODE=${MODE:-short}
+SYS=${SYS:-/sys}
+PROC=${PROC:-/proc}
+case "$MODE" in short|full) ;; *) echo "bench-protocol.sh: MODE is short or full, not '$MODE'"; exit 2 ;; esac
+mkdir -p "$OUT" || exit 1
+
+# bench_state: what the machine is doing, read-only (method review B3): each cpufreq policy's governor, current
+# frequency and time_in_state, each thermal zone, the real-time throttle, the load, and the engine service's and the
+# HDMI kiosk's state.
+bench_state() {
+	echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	echo "loadavg: $(cat "$PROC/loadavg" 2> /dev/null)"
+	echo "sched_rt_runtime_us: $(cat "$PROC/sys/kernel/sched_rt_runtime_us" 2> /dev/null)"
+	for p in "$SYS"/devices/system/cpu/cpufreq/policy*; do
+		[ -d "$p" ] || continue
+		echo "${p##*/}: governor $(cat "$p/scaling_governor" 2> /dev/null) cur_khz $(cat "$p/scaling_cur_freq" 2> /dev/null) cpus $(cat "$p/affected_cpus" 2> /dev/null)"
+		[ -r "$p/stats/time_in_state" ] && sed "s/^/${p##*\/} time_in_state /" "$p/stats/time_in_state"
+	done
+	for z in "$SYS"/class/thermal/thermal_zone*; do
+		[ -d "$z" ] || continue
+		echo "${z##*/}: $(cat "$z/type" 2> /dev/null) $(cat "$z/temp" 2> /dev/null)"
+	done
+	echo "deluq-engine: $(systemctl is-active deluq-engine 2> /dev/null || true)"
+	echo "kiosk (lightdm): $(systemctl is-active lightdm 2> /dev/null || true)"
+}
+governor() {
+	g=$(cat "$SYS"/devices/system/cpu/cpufreq/policy*/scaling_governor 2> /dev/null | sort -u | tr '\n' ' ')
+	g=${g% }
+	echo "${g:-none}" | tr ' ' '+'
+}
+
+COMMON="--scenario all --settle 2.5"
+OFFLINE="--mode offline --voices 8,16,32,64,96 --block 32,128 --seconds 2"
+if [ "$MODE" = short ]; then
+	PASSES="offline|$OFFLINE
+realtime|--limits both --from 8 --step 8 --to 0 --time-cap 120 --no-bisect --confirm-runs 0 --seconds 5"
+else
+	FULLRAMP="--limits both --from 8 --step 8 --to 0 --resolution 2 --confirm-runs 3 --confirm-seconds 60 --seconds 10"
+	PASSES="offline|$OFFLINE
+realtime@performance|--scenario raw $FULLRAMP --time-cap 240 --hold-seconds 300
+realtime@performance|--scenario filtered,fm $FULLRAMP --time-cap 240
+realtime@schedutil|$FULLRAMP --time-cap 120"
+	[ -n "${BENCH_SET_GOVERNOR:-}" ] || PASSES=$(echo "$PASSES" | grep -v '@schedutil')
+fi
+
+if [ "${BENCH_ESTIMATE:-0}" = 1 ]; then
+	total=0
+	echo "$PASSES" | while IFS='|' read -r name args; do
+		# shellcheck disable=SC2086
+		"$VOICEBENCH" $COMMON $args ${BENCH_ARGS:-} --estimate | sed -n 's/.*at most \([0-9]*\) s.*/\1/p'
+	done | { while read -r s; do total=$((total + s)); done; echo "$MODE: at most $total s ($((total / 60)) min), retries aside"; }
+	exit 0
+fi
+
+{
+	echo "host: ${BENCH_HOST:-$(hostname)}"
+	echo "machine: ${BENCH_MACHINE:-}"
+	echo "mode: $MODE"
+	echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	echo "commit: ${COMMIT:-unknown}"
+	echo "kernel: $(uname -r) $(uname -m)"
+	echo "governor: $(governor)"
+	echo "loadavg: $(cat "$PROC/loadavg" 2> /dev/null)"
+	echo "bench_args: ${BENCH_ARGS:-}"
+} > "$OUT/env.txt"
+first=1
+status=0
+echo "$PASSES" | {
+	while IFS='|' read -r name args; do
+		gov=""
+		case "$name" in *@*) gov=${name#*@}; name=${name%@*} ;; esac
+		if [ -n "$gov" ] && [ -n "${BENCH_SET_GOVERNOR:-}" ]; then
+			$BENCH_SET_GOVERNOR "$gov" || echo "couldn't set the governor to $gov: running under $(governor)"
+		fi
+		[ "$name" = realtime ] && name="realtime-$(governor)"
+		tag=$name
+		n=1; while [ -e "$OUT/state-$tag-before.txt" ]; do n=$((n + 1)); tag="$name-$n"; done
+		bench_state > "$OUT/state-$tag-before.txt"
+		envflag=""; [ $first = 1 ] && envflag="--env $OUT/env.txt"; first=0
+		# Each pass appends to its CSV, written with its header first by VoiceBench; a second pass of the same name
+		# (the full mode's two performance passes) goes to a file of its own and is joined after.
+		# shellcheck disable=SC2086
+		"$VOICEBENCH" $COMMON $args ${BENCH_ARGS:-} --csv "$OUT/$tag.csv" $envflag > "$OUT/$tag.md" 2>&1 || status=$?
+		bench_state > "$OUT/state-$tag-after.txt"
+		if [ "$tag" != "$name" ] && [ -f "$OUT/$name.csv" ]; then
+			tail -n +2 "$OUT/$tag.csv" >> "$OUT/$name.csv" && rm -f "$OUT/$tag.csv"
+		fi
+		echo "$tag: done (status $status)"
+	done
+	exit $status
+}
