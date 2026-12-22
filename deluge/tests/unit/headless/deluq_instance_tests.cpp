@@ -399,3 +399,20 @@ TEST(DeluqInstance, ARunShorterThanThePeriodLogsNoStatusLine) {
 	CHECK_EQUAL(0, said.with("engine up "));
 	CHECK_EQUAL(0, (int)result.statusLines);
 }
+
+TEST_GROUP(UsbMidiReport){};
+
+// The stop report says what USB MIDI out's writer last was (real-time, or ordinary and why), with how often the spin
+// guard made it ordinary: the way to see it on the board after a run.
+TEST(UsbMidiReport, TheReportSaysWhatTheMidiWriterWas) {
+	deluq::Report report;
+	report.songLoaded = true;
+	report.config.usbMidi = true;
+	report.usbMidiFound = 4;
+	report.usbMidiWriter = "ordinary (the engine's thread isn't real-time)";
+	report.usbMidiWriterGivenUp = 2;
+	std::string const text = report.text();
+	CHECK(text.find("usb midi out: 4 ports found, 0 gone, 0 messages dropped (a port's buffer full); MIDI writer "
+	                "ordinary (the engine's thread isn't real-time), given up by the spin guard 2 times\n")
+	      != std::string::npos);
+}

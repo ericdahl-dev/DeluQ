@@ -17,10 +17,10 @@ Test: HeadlessTests, NoteRepeatInTheFirmware (deluge/tests/unit/headless/note_re
   APadPressedJustBeforeTheCountInEndsIsRecordedOnceAtAFineResolution (both record a doubled note without it)
 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 3be3d43fdf2565ea19c4bb754df3372609f5a1c2..d5c32b6ddc3a5f020c907c036c9f18cd3e3aefef 100644
+index df9aee2d5357332a8344b90b200b60d72a691cd2..c3402c9ddcca316e385c2ffde8209f5026afc4d5 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -4442,8 +4442,13 @@ ModelStackWithNoteRow* InstrumentClip::duplicateModelStackForClipBeingRecordedFr
+@@ -4467,8 +4467,13 @@ ModelStackWithNoteRow* InstrumentClip::duplicateModelStackForClipBeingRecordedFr
  
  extern int16_t zeroMPEValues[kNumExpressionDimensions];
  
@@ -34,7 +34,7 @@ index 3be3d43fdf2565ea19c4bb754df3372609f5a1c2..d5c32b6ddc3a5f020c907c036c9f18cd
  	if (!FlashStorage::recordQuantizeLevel) {
  		return 0;
  	}
-@@ -4480,7 +4485,7 @@ void InstrumentClip::recordNoteOn(ModelStackWithNoteRow* modelStack, int32_t vel
+@@ -4505,7 +4510,7 @@ void InstrumentClip::recordNoteOn(ModelStackWithNoteRow* modelStack, int32_t vel
  
  		bool quantizedLater = false;
  

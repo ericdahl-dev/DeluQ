@@ -112,7 +112,22 @@ int main() {
 	                                          unsigned(height), 0, BlackPixel(display, screen),
 	                                          BlackPixel(display, screen));
 	XStoreName(display, window, "DeluQ HDMI mirror");
-	XSelectInput(display, window, KeyPressMask | ExposureMask | StructureNotifyMask);
+	XSelectInput(display, window, KeyPressMask | ExposureMask);
+	// The screen's size comes as the root window's ConfigureNotify (RandR resizes the root): a monitor plugged in after
+	// boot, or a new mode (x2wc6nsg). DisplayWidth() stays at the size the kiosk opened with, so it isn't asked.
+	Window const root = RootWindow(display, screen);
+	XSelectInput(display, root, StructureNotifyMask);
+	// A resize between XOpenDisplay() and the line above sent no event to the kiosk: the root's size asked now, after.
+	{
+		Window rootOfRoot;
+		int x, y;
+		unsigned int rootWidth, rootHeight, border, depth;
+		if (XGetGeometry(display, root, &rootOfRoot, &x, &y, &rootWidth, &rootHeight, &border, &depth)
+		    && hdmi::restartsForScreen(width, height, int(rootWidth), int(rootHeight))) {
+			std::fprintf(stderr, "hdmi kiosk: the screen is now %ux%u: starting again\n", rootWidth, rootHeight);
+			return 3; // the session script starts it again
+		}
+	}
 	askForFullscreen(display, window);
 	hideCursor(display, window);
 	XMapRaised(display, window);
@@ -178,11 +193,11 @@ int main() {
 				exposed = true;
 			}
 			// The screen changed size (a monitor plugged in later, a new mode): start again with a new layout.
-			if (event.type == ConfigureNotify
-			    && (DisplayWidth(display, screen) != width || DisplayHeight(display, screen) != height)) {
-				std::fprintf(stderr, "hdmi kiosk: the screen is now %dx%d: starting again\n", DisplayWidth(display, screen),
-				             DisplayHeight(display, screen));
-				return 3; // kiosk-session.sh starts it again
+			if (event.type == ConfigureNotify && event.xconfigure.window == root
+			    && hdmi::restartsForScreen(width, height, event.xconfigure.width, event.xconfigure.height)) {
+				std::fprintf(stderr, "hdmi kiosk: the screen is now %dx%d: starting again\n", event.xconfigure.width,
+				             event.xconfigure.height);
+				return 3; // the session script starts it again
 			}
 		}
 		double const now = nowSeconds();

@@ -25,10 +25,11 @@ list(FILTER firmware_SOURCES EXCLUDE REGEX
 # The audio engine, which the codec drives, and the start-up (deluge.cpp): built apart, for the profiles that run them
 # (below).
 list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$|/src/deluge/deluge\\.cpp$")
-# The card's file system, the firmware's printf and the virtual analog oscillators (src/dsp), built as the firmware
-# builds them.
+# The card's file system, the firmware's printf and the virtual analog and physical engines (src/dsp), built as the
+# firmware builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
-  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
+  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp
+  ${firmware}/../dsp/fixed/osc/physical/part.cpp)
 # ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on the Deluge's A9 as on the
 # Deluge (DELUGE_HOST_IS_A9, ../../host_architecture.cmake). Any other host takes the other path.
 if (DELUGE_HOST_IS_A9)
@@ -149,21 +150,21 @@ endfunction()
 # each is a stand-in, the clock stands still, and the display is the tests' own.
 deluge_host_profile(HostInstrumentProfile
   host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp
-  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp)
+  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp)
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
 # instrument profile.
 deluge_host_profile(HostEngineProfile
   host_audio_alsa.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
-  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp test_display.cpp
+  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp
   FIRMWARE FirmwareAudioEngine LIBS asound)
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image and the display the firmware's own.
 set(headless_host_SOURCES
   host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp)
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp)
 deluge_host_profile(HostHeadlessProfile
   host_audio_alsa.cpp ${headless_host_SOURCES} FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
 # bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of ALSA: the engine renders in
 # real time with no sound card (the voice benchmark, ../bench).
 deluge_host_profile(HostBenchProfile
-  host_audio_null.cpp ${headless_host_SOURCES} FIRMWARE FirmwareAudioEngine FirmwareMainLoop)
+  host_audio_null.cpp ${headless_host_SOURCES} FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
