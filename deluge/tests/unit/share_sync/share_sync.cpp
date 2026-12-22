@@ -394,7 +394,6 @@ struct Sync::State {
 	std::future<bool> folderFlushed; ///< The share's root, after the manifest is renamed into place
 	uint32_t serial = 0;
 	bool newCard = false;  ///< A card the last sync didn't see (share_sync_plan.h)
-	bool deferred = false; ///< Something left for a later sync (Options::writeCard, writeShare)
 	int64_t listedAt = 0;
 	std::vector<ShareFile> share;
 	std::vector<CardFile> card;
@@ -857,9 +856,12 @@ void Sync::State::planPiece() {
 	Input const input{.manifest = manifest, .share = s, .card = c, .nowNs = listedAt, .cardSerial = serial,
 	                  .inUse = inUse};
 	for (auto const& action : share_sync::plan(input)) {
-		if ((!options.writeCard && action.op == Op::toCard) || (!options.writeShare && action.op == Op::toShare)) {
-			deferred = true; // a later sync takes it
-			continue;
+		// The start song's copy into the share (a new card's, with the share's old one kept as .bak) is never left for
+		// later: the card stops being new to the manifest with this sync, and the start song is one small file.
+		bool const startSong = key(action.path) == kStartSong;
+		if ((!options.writeCard && action.op == Op::toCard)
+		    || (!options.writeShare && action.op == Op::toShare && !startSong)) {
+			continue; // a later sync takes it
 		}
 		if (action.op == Op::toCard || action.op == Op::toShare) {
 			result.toCopy++;
@@ -1229,11 +1231,7 @@ void Sync::State::writePiece() {
 		return;
 	}
 	if (manifestFd < 0) {
-		// A new card's start-up half (Options::writeShare off) leaves the start song for the other half: the card stays
-		// new to the manifest until then.
-		if (!(newCard && deferred)) {
-			manifest.cardSerial = serial;
-		}
+		manifest.cardSerial = serial;
 		manifestFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
 		manifestOk = manifestFd >= 0;
 		manifestText = manifest.header();

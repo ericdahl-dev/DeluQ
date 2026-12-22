@@ -10,4 +10,6 @@ bool mount(std::string const& image);
 void unmount();
 /// The disk writes since the image was mounted.
 unsigned writes();
+/// The sectors read and written since the image was mounted: the card work done, the same on any machine.
+unsigned long sectors();
 } // namespace test_card

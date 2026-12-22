@@ -44,8 +44,8 @@ void tick();
 bool busy();
 /// Whether saves wait to be exported.
 bool savesWaiting();
-/// The engine stopping (the firmware's thread, the card still open): a sync running is finished, and saves waiting
-/// are exported, at once.
+/// The engine stopping (the firmware's thread, the card still open): an export under way is finished and saves
+/// waiting are exported, at once; a whole sync running is dropped (the next one does its work again).
 void finishWaiting();
 
 /// The last sync that finished (start-up, asked for or an export).

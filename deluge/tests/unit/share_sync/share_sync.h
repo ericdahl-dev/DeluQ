@@ -48,7 +48,7 @@ struct Options {
 	/// loads, which runs while it plays). Not counted.
 	bool writeCard = true;
 	/// False: what the plan would copy into the share waits (the start-up sync, before the song loads: the card's
-	/// files go into the share afterwards, in steps). Not counted.
+	/// files go into the share afterwards, in steps). Not counted. The start song (kStartSong) is copied all the same.
 	bool writeShare = true;
 };
 

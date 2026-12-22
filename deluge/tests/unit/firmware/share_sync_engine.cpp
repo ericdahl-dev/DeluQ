@@ -293,12 +293,15 @@ void finishWaiting() {
 	if (!configured()) {
 		return;
 	}
-	if (running) {
+	// An export under way is finished; a whole sync (asked for, or start-up's share side, which after a deploy may take
+	// minutes) is dropped: its temporary files go (the card's at the next start), and the next sync does its work again.
+	if (running && runningKind == Kind::exported) {
 		syncWriting = true;
 		running->run();
 		syncWriting = false;
 		finishRunning();
 	}
+	running.reset();
 	if (!saved.empty()) {
 		running = std::make_unique<share_sync::Sync>(options(), std::vector<std::string>(saved.begin(), saved.end()));
 		runningKind = Kind::exported;

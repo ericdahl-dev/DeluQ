@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -357,13 +358,15 @@ TEST(ShareSync, AnExportOfOneSaveIsShortPiecesWithABigLibrary) {
 	std::ofstream(sides.share / ".deluq-sync") << big.text();
 	sides.onCard("SONGS/SAVED.XML", std::string(20000, 's'));
 	Sync s(sides.options(), {"SONGS/SAVED.XML"});
-	double worst = 0;
+	double worst = 0; // the thread's own time (a test machine busy with other work doesn't count)
 	unsigned pieces = 0;
 	while (true) {
-		auto const start = std::chrono::steady_clock::now();
+		timespec start{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
 		bool const done = s.step([] { return true; });
-		double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-		worst = std::max(worst, took);
+		timespec end{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+		worst = std::max(worst, double(end.tv_sec - start.tv_sec) + double(end.tv_nsec - start.tv_nsec) / 1e9);
 		pieces++;
 		if (done) {
 			break;
@@ -371,9 +374,13 @@ TEST(ShareSync, AnExportOfOneSaveIsShortPiecesWithABigLibrary) {
 	}
 	CHECK_EQUAL(1, s.result().copied);
 	CHECK(readFile(sides.share / "SONGS/SAVED.XML") == std::string(20000, 's'));
+	// The manifest read and written some lines a piece, on any machine.
+	CHECK(pieces > 2 * 3000 / share_sync::kManifestLinesAPiece);
 	// Under 0.5 ms on a PC, as measured; a work-per-piece that grows with the library (a scan of the manifest for each
-	// file, say) takes tens of ms here. The bound leaves room for a busy CI runner.
+	// file, say) takes tens of ms here. On a PC only: under qemu, or on the board, it takes many times as long.
+#if defined(__i386__) || defined(__x86_64__)
 	CHECK_TEXT(worst < 0.003, ("worst piece " + std::to_string(worst * 1e3) + " ms").c_str());
+#endif
 	// The manifest kept every file it knew, and the one saved.
 	auto const back = share_sync::Manifest::parse(readFile(sides.share / ".deluq-sync"));
 	CHECK_EQUAL(3001, back.files.size());
@@ -440,11 +447,49 @@ bool copyingOntoTheCard(std::string const& folder) {
 	FILINFO info{};
 	return f_stat((folder + "/.deluq-sync.tmp").c_str(), &info) == FR_OK && info.fsize > 0;
 }
+
+// A sync's pieces one at a time: the most card sectors one read or wrote, and the most time one took (the thread's own
+// time: a test machine busy with other work doesn't count).
+struct Pieces {
+	unsigned long sectors = 0;
+	double seconds = 0;
+	unsigned count = 0;
+};
+Pieces measure(Sync& s) {
+	Pieces worst;
+	while (true) {
+		unsigned long const before = test_card::sectors();
+		timespec start{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &start);
+		bool const done = s.step([] { return true; });
+		timespec end{};
+		clock_gettime(CLOCK_THREAD_CPUTIME_ID, &end);
+		double const took = double(end.tv_sec - start.tv_sec) + double(end.tv_nsec - start.tv_nsec) / 1e9;
+		worst.sectors = std::max(worst.sectors, test_card::sectors() - before);
+		worst.seconds = std::max(worst.seconds, took);
+		worst.count++;
+		if (done) {
+			return worst;
+		}
+	}
+}
+
+// The time bound, on a PC only (the same code under qemu, or on the board, takes many times as long: there the sector
+// bound holds alone). Under a millisecond as measured; work that grows with the library (a lookup in a list for each
+// file, a whole folder listed at once) takes 5 to 15 ms here.
+void checkTime(Pieces const& p) {
+#if defined(__i386__) || defined(__x86_64__)
+	CHECK_TEXT(p.seconds < 0.003, ("worst piece " + std::to_string(p.seconds * 1e3) + " ms").c_str());
+#else
+	(void)p;
+#endif
+}
 } // namespace
 
-// The start-up sync of a new card leaves the start song for the sync after the load: that sync still keeps the share's
-// old one as .bak (B1).
-TEST(ShareSync, ANewCardsStartSongKeepsItsBakAcrossTheTwoHalvesOfStartUp) {
+// The start-up sync of a new card keeps the share's old start song as .bak itself (the one copy into the share before
+// the song loads), and the card is no longer new to the manifest after it: the sync after the load adds no second .bak
+// (B1).
+TEST(ShareSync, ANewCardsStartSongIsKeptAsBakByTheStartUpHalf) {
 	Sides sides;
 	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
 	sides.sync();
@@ -453,13 +498,33 @@ TEST(ShareSync, ANewCardsStartSongKeepsItsBakAcrossTheTwoHalvesOfStartUp) {
 	auto o = sides.options();
 	o.writeShare = false;
 	Sync(o).run();
+	STRCMP_EQUAL("the deploy's start song", readFile(sides.share / "SONGS/HEADLESS.XML").c_str());
+	STRCMP_EQUAL("my start song", readFile(sides.share / "SONGS/HEADLESS.XML.bak").c_str());
+	CHECK(share_sync::Manifest::parse(readFile(sides.share / ".deluq-sync")).cardSerial == share_sync::cardSerial());
 	o.writeShare = true;
 	o.writeCard = false;
 	Sync after(o);
 	after.run();
-	STRCMP_EQUAL("the deploy's start song", readFile(sides.share / "SONGS/HEADLESS.XML").c_str());
-	STRCMP_EQUAL("my start song", readFile(sides.share / "SONGS/HEADLESS.XML.bak").c_str());
-	CHECK_EQUAL(1, after.result().baks);
+	CHECK_EQUAL(0, after.result().baks);
+	CHECK_FALSE(fs::exists(sides.share / "SONGS/HEADLESS.XML.1.bak"));
+}
+
+// A save on the box after a new card's start-up is not taken for the new card's: the next whole sync leaves it (B1).
+TEST(ShareSync, ASaveAfterANewCardsStartUpIsNotOverwritten) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/HEADLESS.XML", "my start song");
+	writeFile(sides.share / "SONGS/A.XML", "a");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	sides.onCard("SONGS/A.XML", "a");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync(o).run();
+	engineWrites("SONGS/A.XML", "box save");
+	sides.sync();
+	STRCMP_EQUAL("box save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(sides.share / "SONGS/A.XML").c_str());
 }
 
 // A share file changed while it is copied onto the card: not put in place, not marked the same; the next sync copies
@@ -592,22 +657,11 @@ TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
 	::run("mcopy -s -i " + sides.image + " " + lib.string() + "/* ::SAMPLES/");
 	CHECK(test_card::mount(sides.image));
 	Sync s(sides.options());
-	double worst = 0;
-	unsigned slowest = 0;
-	for (unsigned n = 0;; n++) {
-		auto const start = std::chrono::steady_clock::now();
-		bool const done = s.step([] { return true; });
-		double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-		if (took > worst) {
-			worst = took;
-			slowest = n;
-		}
-		if (done) {
-			break;
-		}
-	}
+	Pieces const worst = measure(s);
 	CHECK_EQUAL(3000, s.result().copied);
 	CHECK_FALSE(s.result().failed);
-	CHECK_TEXT(worst < 0.003,
-	           ("worst piece " + std::to_string(worst * 1e3) + " ms, piece " + std::to_string(slowest)).c_str());
+	// A few lookups in a folder of 300, or a chunk: 112 sectors at most, as measured. A copy that seeks from the file's
+	// start each chunk, or a card listed whole, reads thousands.
+	CHECK_TEXT(worst.sectors <= 150, ("worst piece " + std::to_string(worst.sectors) + " sectors").c_str());
+	checkTime(worst);
 }

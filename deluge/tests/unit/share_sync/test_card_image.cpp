@@ -12,6 +12,7 @@ namespace {
 constexpr UINT kSectorSize = 512;
 int image = -1;
 unsigned diskWrites = 0;
+unsigned long diskSectors = 0;
 FATFS fs;
 } // namespace
 
@@ -32,6 +33,9 @@ void unmount() {
 unsigned writes() {
 	return diskWrites;
 }
+unsigned long sectors() {
+	return diskSectors;
+}
 } // namespace test_card
 
 // The disk FatFs calls, over the image, as host_card.cpp's.
@@ -46,11 +50,13 @@ DSTATUS disk_status(BYTE /*pdrv*/) {
 	return image < 0 ? STA_NOINIT : 0;
 }
 DRESULT disk_read(BYTE /*pdrv*/, BYTE* buff, LBA_t sector, UINT count) {
+	diskSectors += count;
 	size_t const bytes = (size_t)count * kSectorSize;
 	return pread(image, buff, bytes, (off_t)sector * kSectorSize) == (ssize_t)bytes ? RES_OK : RES_ERROR;
 }
 DRESULT disk_write(BYTE /*pdrv*/, const BYTE* buff, LBA_t sector, UINT count) {
 	diskWrites++;
+	diskSectors += count;
 	size_t const bytes = (size_t)count * kSectorSize;
 	return pwrite(image, buff, bytes, (off_t)sector * kSectorSize) == (ssize_t)bytes ? RES_OK : RES_ERROR;
 }
