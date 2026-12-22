@@ -19,11 +19,17 @@ double run(double seconds, std::function<void()> const& betweenSlices = nullptr)
 void hurry(bool often);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:
-// how many calls, their total, and the longest one, in seconds of the host's monotonic clock.
+// how many calls, their total, and the longest one, in seconds of the host's monotonic clock. And the longest gap
+// between the end of one call and the start of the next (1bh1qsw7), with the firmware thread's CPU time in it: nothing
+// is rendered in a gap, so one near the ring's 2.9 ms makes the engine late however short the calls are. CPU time near
+// the gap means other work on the thread (another task, the host's work between slices); well under it, the thread
+// was held off or asleep. A gap that spans a reset counts in the period it ends in.
 struct AudioRoutineTiming {
 	uint64_t calls;
 	double seconds;
 	double worstSeconds;
+	double longestGapSeconds;
+	double longestGapCpuSeconds;
 };
 AudioRoutineTiming audioRoutineTiming();
 void resetAudioRoutineTiming();
@@ -31,10 +37,17 @@ void resetAudioRoutineTiming();
 // The HDMI status line's AUDIO LOAD is its share of real time. The scheduler no longer runs the routine again while
 // start() is idle (engine patch 0006; yield()'s idle loop, as when a song loads, still does), so this is mostly its
 // renders, plus at most one check for room to render per back-off (8 samples) when the DMA hasn't moved on enough.
-// Calls from inside other tasks (routineWithClusterLoading()) count too.
+// Calls from inside other tasks (routineWithClusterLoading()) count too; a call from inside the routine itself counts
+// as part of the call it is in.
 double audioRoutineSeconds();
 // The voice benchmark's hooks (../bench, hfb41yd4), on the firmware's thread around each audio routine call the
 // scheduler makes, routineWithClusterLoading()'s too: before it, and after it with how long it took on the host's
 // monotonic clock. Null for none (the default).
 void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds));
+// The hooks set now, so a test can wrap the benchmark's and put them back.
+struct AudioRoutineHooks {
+	void (*before)();
+	void (*after)(double tookSeconds);
+};
+AudioRoutineHooks audioRoutineHooks();
 } // namespace host_main

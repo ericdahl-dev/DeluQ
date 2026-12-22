@@ -251,6 +251,10 @@ host_main::AudioRoutineTiming Instance::addTiming() {
 	report_.timing.calls += timing.calls;
 	report_.timing.seconds += timing.seconds;
 	report_.timing.worstSeconds = std::max(report_.timing.worstSeconds, timing.worstSeconds);
+	if (timing.longestGapSeconds > report_.timing.longestGapSeconds) {
+		report_.timing.longestGapSeconds = timing.longestGapSeconds;
+		report_.timing.longestGapCpuSeconds = timing.longestGapCpuSeconds;
+	}
 	host_main::resetAudioRoutineTiming();
 	return timing;
 }
@@ -303,6 +307,8 @@ void Instance::housekeeping() {
 		                .newUnderruns = periodUnderruns_,
 		                .worstCallSeconds = timing.worstSeconds,
 		                .audioSeconds = timing.seconds,
+		                .longestGapSeconds = timing.longestGapSeconds,
+		                .longestGapCpuSeconds = timing.longestGapCpuSeconds,
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_}));
 		report_.statusLines++;
@@ -453,8 +459,11 @@ std::string Report::text() const {
 		add(text, "sound card: opened %u times (it went away); the periods and the peak are since the last\n",
 		    soundCardOpens);
 	}
-	add(text, "audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
-	    ran > 0 ? 100 * timing.seconds / ran : 0.0, timing.worstSeconds * 1e6);
+	add(text,
+	    "audio routine: %llu calls, %.1f %% of real time, worst call %.0f us, longest gap between calls %.0f us (%.0f "
+	    "us on CPU)\n",
+	    (unsigned long long)timing.calls, ran > 0 ? 100 * timing.seconds / ran : 0.0, timing.worstSeconds * 1e6,
+	    timing.longestGapSeconds * 1e6, timing.longestGapCpuSeconds * 1e6);
 	add(text,
 	    "engine late: %llu of %llu renders started after the codec had played all that was queued, %llu periods played "
 	    "before the engine rendered them, fewest queued %u of %u, %llu near misses; direness max %d, risen from 0 %llu "
@@ -503,11 +512,12 @@ int Report::exitStatus() const {
 std::string statusLine(Figures const& figures) {
 	engine_late::Counts const& late = figures.late;
 	engine_late::Counts const& before = figures.lateBefore;
-	char text[512];
+	char text[600];
 	std::snprintf(text, sizeof(text),
 	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%; "
 	              "engine late %llu (%llu new), late periods %llu (%llu new), fewest queued %u, near misses %llu, "
-	              "direness max %d, culls %llu (%llu new: %llu hard, %llu soft, %llu under min), voices culled %llu",
+	              "direness max %d, culls %llu (%llu new: %llu hard, %llu soft, %llu under min), voices culled %llu; "
+	              "longest gap between audio calls %.0f us (%.0f us on CPU)",
 	              figures.upSeconds, figures.songPlaying ? "playing" : "stopped",
 	              figures.soundCardPlaying ? "" : "no sound card, ", (unsigned long long)figures.underruns,
 	              (unsigned long long)figures.newUnderruns, figures.worstCallSeconds * 1e6,
@@ -520,7 +530,8 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)(late.culls.hard - before.culls.hard),
 	              (unsigned long long)(late.culls.soft - before.culls.soft),
 	              (unsigned long long)(late.culls.underMin - before.culls.underMin),
-	              (unsigned long long)late.culls.voices());
+	              (unsigned long long)late.culls.voices(), figures.longestGapSeconds * 1e6,
+	              figures.longestGapCpuSeconds * 1e6);
 	return text;
 }
 

@@ -19,6 +19,8 @@ SESSION=home/deluq-kiosk/kiosk-session.sh
 XSESSION=root/usr/share/xsessions/deluq-kiosk.desktop
 ONLY=home/deluq-kiosk/kiosk-only-session.sh
 SERVICE=root/etc/systemd/system/deluq-engine.service
+TUNING=root/etc/systemd/system/deluq-tuning.service
+TUNING_SH=root/usr/local/lib/deluq/board-tuning.sh
 
 # install: lightdm logs the user in, the session starts the kiosk, light-locker and the Arduino App Lab window (which
 # opens over the kiosk and takes the keyboard) are kept from starting.
@@ -94,6 +96,7 @@ check compositing-left-as-it-was "$(grep -qx 'false' "$T/xfconf.value" || echo "
 # boot as a system service, holding the board's lock while it plays. The desktop's files stay, for desktop to go back to.
 rm -rf "${T:?}/root" "${T:?}/home" "$T/systemctl.log"
 mkdir -p "$T/root/etc/lightdm" "$T/home/deluq-kiosk"
+printf '#!/bin/sh\necho tuning > /dev/null\n' > "$T/home/deluq-kiosk/board-tuning.sh"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n' "$T" > "$T/bin/systemctl"
 chmod +x "$T/bin/systemctl"
 sysd() { PATH=$T/bin:$PATH board "$@"; }
@@ -107,7 +110,7 @@ grep -q "^Exec=$T/home/deluq-kiosk/kiosk-only-session.sh$" "$T/$XSESSION" 2>/dev
 [ -x "$T/$ONLY" ] || bad="$bad; kiosk-only-session.sh not executable"
 grep -q 'xset -dpms' "$T/$ONLY" 2>/dev/null || bad="$bad; the kiosk-only session doesn't turn blanking off"
 grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kiosk-only session starts Xfce"
-for l in "^User=arduino$" "^After=sound.target time-sync.target$" "^Wants=time-sync.target$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
+for l in "^User=arduino$" "^After=sound.target time-sync.target deluq-tuning.service$" "^Wants=time-sync.target deluq-tuning.service$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" \
 	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
@@ -124,6 +127,34 @@ grep -qx 'restart deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$
 grep -q 'restart lightdm' "$T/systemctl.log" 2>/dev/null && bad="$bad; restarted lightdm without being asked"
 check kiosk-only "$bad"
 
+# The board's tuning (1bh1qsw7): a oneshot unit that runs board-tuning.sh apply as root before the engine starts, and
+# revert when it stops; enabled, and restarted so a redeploy applies the new script. Root runs its own copy of the
+# script (in /usr/local/lib/deluq), not the one in the user's folder, which the user can write.
+bad=""
+[ -f "$T/$TUNING" ] || bad="$bad; no $TUNING"
+cmp -s "$T/$TUNING_SH" "$T/home/deluq-kiosk/board-tuning.sh" || bad="$bad; board-tuning.sh not installed as $TUNING_SH"
+for l in "^Type=oneshot$" "^RemainAfterExit=yes$" "^Before=deluq-engine.service$" \
+	"^ExecStart=/bin/sh $T/$TUNING_SH apply$" \
+	"^ExecStop=/bin/sh $T/$TUNING_SH revert$" "^WantedBy=multi-user.target$"; do
+	grep -q -- "$l" "$T/$TUNING" 2>/dev/null || bad="$bad; tuning unit has no '$l'"
+done
+grep -q '^User=' "$T/$TUNING" 2>/dev/null && bad="$bad; the tuning unit isn't root's (sysfs needs it)"
+grep -qx 'enable deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not enabled"
+grep -qx 'restart deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not restarted"
+check kiosk-only-tuning "$bad"
+
+# A tuning that fails to start doesn't stop the deploy: the engine's service is still written and restarted.
+mv "$T/bin/systemctl" "$T/systemctl.real"
+printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n[ "$*" = "restart deluq-tuning.service" ] && exit 1\nexit 0\n' "$T" > "$T/bin/systemctl"
+chmod +x "$T/bin/systemctl"
+rm -f "$T/systemctl.log"
+bad=""
+sysd kiosk-only || bad="$bad; kiosk-only failed ($(tail -1 "$T/out.txt"))"
+grep -qx 'restart deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not restarted"
+grep -q 'deluq-tuning' "$T/out.txt" || bad="$bad; didn't say the tuning failed"
+check kiosk-only-tuning-fails-engine-still-starts "$bad"
+mv "$T/systemctl.real" "$T/bin/systemctl"
+
 before=$(listing)
 sysd kiosk-only
 check kiosk-only-twice "$([ "$before" = "$(listing)" ] || echo "; files changed")"
@@ -137,10 +168,14 @@ for f in $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; don
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION; do [ -f "$T/$f" ] || bad="$bad; no $f"; done
 grep -q '^autologin-session=' "$T/$LIGHTDM" 2>/dev/null && bad="$bad; still logs into the kiosk-only session"
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped and disabled"
+[ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+[ -e "$T/$TUNING_SH" ] && bad="$bad; $TUNING_SH left"
+grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted) and disabled"
 grep -qx 'restart lightdm' "$T/systemctl.log" 2>/dev/null || bad="$bad; now didn't restart lightdm"
 desktop=$(listing)
 rm -rf "${T:?}/root" "${T:?}/home"
 mkdir -p "$T/root/etc/lightdm" "$T/home/deluq-kiosk"
+printf '#!/bin/sh\necho tuning > /dev/null\n' > "$T/home/deluq-kiosk/board-tuning.sh"
 sysd install
 [ "$desktop" = "$(listing)" ] || bad="$bad; desktop doesn't leave what install does"
 check desktop-is-one-command-back "$bad"
@@ -152,6 +187,8 @@ sysd remove
 bad=""
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped"
+[ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted)"
 check remove-after-kiosk-only "$bad"
 
 # An engine service install didn't write is neither overwritten nor stopped.

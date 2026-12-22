@@ -52,6 +52,14 @@ extern bool picSaysOLEDPresent;
 namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
+double lastCallEnd = 0;    // the last audio routine call's end, monotonicSeconds(); 0: none yet
+double lastCallEndCpu = 0; // and the firmware thread's CPU time then, threadCpuSeconds()
+// The calling thread's CPU time, in seconds.
+double threadCpuSeconds() {
+	timespec now{};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+}
 bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
 void (*hookBefore)() = nullptr;            // setAudioRoutineHooks()'s
@@ -79,18 +87,38 @@ void setUpTimers() {
 // The audio routine as the scheduler runs it, timed, then the engine-late counters collected: the scheduler's task,
 // and routineWithClusterLoading()'s runTask(), call this in its place.
 void timedAudioRoutineTask() {
+	// The routine can be entered again from inside itself (an allocation in a render reaching
+	// routineWithClusterLoading()): only the outermost call is timed, or the inner one would count the outer one's
+	// render so far as a gap, and the call twice.
+	static int depth = 0;
+	if (depth > 0) {
+		AudioEngine::routine_task();
+		engine_late::collect();
+		return;
+	}
+	depth++;
 	if (hookBefore != nullptr) {
 		hookBefore();
 	}
 	const double start = monotonicSeconds();
+	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
+		timing.longestGapSeconds = start - lastCallEnd;
+		timing.longestGapCpuSeconds = threadCpuSeconds() - lastCallEndCpu;
+	}
 	AudioEngine::routine_task();
-	const double took = monotonicSeconds() - start;
+	const double end = monotonicSeconds();
+	const double took = end - start;
 	if (hookAfter != nullptr) {
 		hookAfter(took);
 	}
 	timing.calls++;
 	timing.seconds += took;
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
+	// The CPU time is read at each call's end (one system call: a thread's CPU clock has no vDSO), the gap's only
+	// when it is the period's longest so far.
+	lastCallEnd = end;
+	lastCallEndCpu = threadCpuSeconds();
+	depth--;
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 	// The engine-late counters: its headroom, direness and culls as this call left them (engine_late.h).
 	engine_late::collect();
@@ -253,6 +281,9 @@ void resetAudioRoutineTiming() {
 void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds)) {
 	hookBefore = before;
 	hookAfter = after;
+}
+AudioRoutineHooks audioRoutineHooks() {
+	return {.before = hookBefore, .after = hookAfter};
 }
 double audioRoutineSeconds() {
 	return double(routineNanoseconds.load(std::memory_order_relaxed)) * 1e-9;

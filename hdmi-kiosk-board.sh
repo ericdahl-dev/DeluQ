@@ -16,9 +16,11 @@
 #            engine starts at boot as a system service (deluq-engine.service: deluq, the engine's own program, from
 #            ~/deluq-kiosk, with the Push 2 display and the HDMI mirror, playing until the service is stopped, drxaap06;
 #            it holds the board's lock meanwhile, and the run scripts stop the service while they run, board-pause.sh),
-#            enabled and started now. install's files are written too, so desktop is one step back. sshd is never
-#            touched.
-#   desktop  back from kiosk-only, in one command: the engine's service stopped and removed, the kiosk-only session
+#            enabled and started now, after the board's tuning (deluq-tuning.service: board-tuning.sh apply, every
+#            core's cpufreq governor at performance; 1bh1qsw7). install's files are written too, so desktop is one
+#            step back. sshd is never touched.
+#   desktop  back from kiosk-only, in one command: the engine's service stopped and removed, the tuning reverted and
+#            its unit removed, the kiosk-only session
 #            removed, and the rest as install leaves it (the desktop with the kiosk over it; Escape shows the desktop).
 #   remove   puts xfwm4's compositing back as it was, stops the engine's service, and takes away exactly the files
 #            install, kiosk-only and the session wrote (each carries the marker line below), nothing else. The
@@ -47,6 +49,9 @@ XSESSION=$ROOT/usr/share/xsessions/deluq-kiosk.desktop
 ONLY=$DIR/kiosk-only-session.sh
 UNIT=deluq-engine.service
 SERVICE=$ROOT/etc/systemd/system/$UNIT
+TUNING_UNIT=deluq-tuning.service
+TUNING=$ROOT/etc/systemd/system/$TUNING_UNIT
+TUNING_SH=$ROOT/usr/local/lib/deluq/board-tuning.sh # root's own copy of $DIR/board-tuning.sh, which the unit runs
 LOCK=$HOME/deluge-run/.board.lock # the board's lock, which every run script takes
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
@@ -92,6 +97,16 @@ drop_kiosk_only() {
 		echo "stopped and removed $SERVICE"
 	elif [ -e "$SERVICE" ]; then
 		echo "left $SERVICE as it is: install didn't write it"
+	fi
+	# The board's tuning stopped after the engine: its stop runs board-tuning.sh revert (the governor back).
+	if ours "$TUNING"; then
+		$SUDO systemctl disable --now $TUNING_UNIT
+		$SUDO rm -f "$TUNING" "$TUNING_SH"
+		$SUDO rmdir "$(dirname "$TUNING_SH")" 2> /dev/null || true
+		$SUDO systemctl daemon-reload
+		echo "reverted, stopped and removed $TUNING and $TUNING_SH"
+	elif [ -e "$TUNING" ]; then
+		echo "left $TUNING as it is: install didn't write it"
 	fi
 	for f in "$XSESSION" "$ONLY"; do
 		if ours "$f"; then
@@ -271,6 +286,36 @@ kiosk-only)
 	Comment=The HDMI kiosk alone: no desktop, no window manager
 	Exec=$ONLY
 	DESKTOP
+	# The board's tuning (1bh1qsw7, docs/benchmarks/board-tuning.md): board-tuning.sh apply as root before the engine
+	# starts (every core's cpufreq governor to performance), revert when the unit stops (desktop, remove). Root runs its
+	# own copy, not the one in the user's folder. Restarted, so a redeploy applies the new script; if that fails, the
+	# deploy goes on and the engine runs untuned (a tuning problem mustn't take the sound away).
+	if [ -e "$TUNING" ] && ! ours "$TUNING"; then
+		echo "left $TUNING as it is: install didn't write it"
+	elif [ ! -f "$DIR/board-tuning.sh" ]; then
+		echo "no $DIR/board-tuning.sh (hdmi-kiosk.sh copies it): the board's tuning not installed"
+	else
+		$SUDO mkdir -p "$(dirname "$TUNING_SH")"
+		$SUDO install -m 755 "$DIR/board-tuning.sh" "$TUNING_SH"
+		put "$TUNING" "$SUDO" 644 <<-UNIT
+		$MARK
+		# The board's real-time tuning for the DeluQ engine (Dex 1bh1qsw7): board-tuning.sh apply before the engine
+		# starts, revert when this unit stops. sudo systemctl stop $TUNING_UNIT reverts it until the next boot.
+		[Unit]
+		Description=DeluQ board tuning (cpufreq governor performance)
+		Before=$UNIT
+		[Service]
+		Type=oneshot
+		RemainAfterExit=yes
+		ExecStart=/bin/sh $TUNING_SH apply
+		ExecStop=/bin/sh $TUNING_SH revert
+		[Install]
+		WantedBy=multi-user.target
+		UNIT
+		$SUDO systemctl daemon-reload
+		$SUDO systemctl enable $TUNING_UNIT && $SUDO systemctl restart $TUNING_UNIT ||
+			echo "$TUNING_UNIT didn't start (sudo systemctl status $TUNING_UNIT): the engine runs untuned"
+	fi
 	if [ -e "$SERVICE" ] && ! ours "$SERVICE"; then
 		echo "left $SERVICE as it is: install didn't write it; the engine won't start at boot"
 	else
@@ -285,8 +330,8 @@ kiosk-only)
 		# board waits for it (time-sync.target): the share sync compares the share's file times with now.
 		[Unit]
 		Description=DeluQ engine (deluq with the Push 2 and the HDMI mirror)
-		After=sound.target time-sync.target
-		Wants=time-sync.target
+		After=sound.target time-sync.target $TUNING_UNIT
+		Wants=time-sync.target $TUNING_UNIT
 		[Service]
 		User=$KUSER
 		WorkingDirectory=$DIR
@@ -339,11 +384,13 @@ remove)
 	restart_if_now "$2"
 	;;
 status)
-	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION" "$XSESSION" "$ONLY" "$SERVICE"; do
+	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION" "$XSESSION" "$ONLY" "$SERVICE" "$TUNING"; do
 		if ours "$f"; then echo "installed: $f"; elif [ -e "$f" ]; then echo "not ours:  $f"; else echo "absent:    $f"; fi
 	done
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
 	echo "$UNIT: $(systemctl is-enabled $UNIT 2>&1), $(systemctl is-active $UNIT 2>&1)"
+	echo "$TUNING_UNIT: $(systemctl is-enabled $TUNING_UNIT 2>&1), $(systemctl is-active $TUNING_UNIT 2>&1)"
+	[ ! -f "$TUNING_SH" ] || sh "$TUNING_SH" status
 	echo "xfwm4 compositing: $(DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
 		xfconf-query -c xfwm4 -p /general/use_compositing 2>&1)"
 	# What lightdm will use, after every drop-in and lightdm.conf (a key there would override ours).

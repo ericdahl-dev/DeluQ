@@ -205,3 +205,53 @@ TEST(HeadlessIdleRing, TheMainLoopsThreadIdlesWhileTheCardPlaysSilence) {
 	       ran);
 	CHECK(cpu < 0.5 * ran);
 }
+
+// The longest gap between two audio routine calls (1bh1qsw7), and the firmware thread's CPU time in it: work between
+// two slices of the main loop that spins on the CPU for 5 ms of the thread's own CPU time is a gap of at least 5 ms,
+// nearly all of it on the CPU; a sleep of 5 ms there is a gap of at least 5 ms with little of it on the CPU. A reset
+// clears both.
+namespace {
+double threadCpu() {
+	timespec now{};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+}
+} // namespace
+TEST(HeadlessIdleRing, TheLongestGapBetweenAudioCallsSaysWhetherTheThreadWorkedOrSlept) {
+	bootOnce();
+	CHECK(host_audio::start("null"));
+	host_main::run(0.2);
+	host_main::resetAudioRoutineTiming();
+	bool spun = false;
+	host_main::run(0.3, [&] {
+		if (!spun) {
+			spun = true;
+			double const from = threadCpu();
+			while (threadCpu() - from < 0.005) {
+			}
+		}
+	});
+	auto const working = host_main::audioRoutineTiming();
+	host_main::resetAudioRoutineTiming();
+	auto const reset = host_main::audioRoutineTiming();
+	bool slept = false;
+	host_main::run(0.3, [&] {
+		if (!slept) {
+			slept = true;
+			timespec const fiveMilliseconds{.tv_sec = 0, .tv_nsec = 5000000};
+			nanosleep(&fiveMilliseconds, nullptr);
+		}
+	});
+	auto const sleeping = host_main::audioRoutineTiming();
+	host_audio::stop();
+	printf("longest gap: working %.0f us (%.0f us on CPU), sleeping %.0f us (%.0f us on CPU)\n",
+	       working.longestGapSeconds * 1e6, working.longestGapCpuSeconds * 1e6, sleeping.longestGapSeconds * 1e6,
+	       sleeping.longestGapCpuSeconds * 1e6);
+	CHECK(working.longestGapSeconds >= 0.005);
+	CHECK(working.longestGapCpuSeconds >= 0.005);
+	CHECK(working.longestGapCpuSeconds <= working.longestGapSeconds);
+	CHECK_EQUAL(0.0, reset.longestGapSeconds);
+	CHECK_EQUAL(0.0, reset.longestGapCpuSeconds);
+	CHECK(sleeping.longestGapSeconds >= 0.005);
+	CHECK(sleeping.longestGapCpuSeconds < sleeping.longestGapSeconds - 0.004);
+}
