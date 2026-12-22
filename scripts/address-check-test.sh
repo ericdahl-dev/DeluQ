@@ -21,8 +21,8 @@ expect() {
 	fi
 }
 
-expect fail "a share path with a home-network address" 'Connect to `smb://192.168.3.74/deluq-share`.'
-expect fail "a Windows share path" 'Type `\\192.168.3.74\deluq-share` in Explorer.'
+expect fail "a share path with a home-network address" 'Connect to `smb://192.168.50.20/deluq-share`.'
+expect fail "a Windows share path" 'Type `\\192.168.50.20\deluq-share` in Explorer.'
 expect fail "a 10. address" "ssh arduino@10.0.0.12"
 expect fail "a 172.16 to 172.31 address" "at 172.20.1.5 now"
 expect fail "a tailnet (100.64/10) address" "tailnet 100.92.78.10"

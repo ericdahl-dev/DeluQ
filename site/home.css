@@ -60,6 +60,9 @@
 }
 
 .why__row { margin-top: var(--s-8); }
+/* a part of the Deluge that DeluQ doesn't play yet (index.html marks it data-coming) */
+.why__row li[data-coming] { color: var(--muted); }
+.why__row li[data-coming]::after { content: "coming"; margin-left: .45em; font-size: var(--t-label); }
 @media (max-width: 639px) {
   .grid-demo { padding: var(--s-3); }
   .grid-demo__in { gap: var(--s-3); }
