@@ -603,6 +603,51 @@ TEST(SurfaceButtons, ALitWhiteButtonKeepsFullBrightness) {
 	CHECK((core.fromPanel(led(mirror, {8, 0}, true), mirror).toPush == std::vector<MidiMessage>{{0xB0, 49, 127}}));
 }
 
+// docs/ux/push-button-leds.md section 3.1: the six buttons whose Deluge button has no LED (lower row 1, 2, 7 and 8:
+// CC 20, 21, 26, 27; Master, CC 28; Metronome, CC 9) are bright while held and dim when let go: lower row 122 / 123
+// (RGB), the other two 127 / 16. Only that button is sent, and the press still reaches the Deluge.
+TEST(SurfaceButtons, AButtonWithNoDelugeLedIsBrightWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	struct Want {
+		uint8_t cc;
+		uint8_t held, let;
+	};
+	constexpr Want kWant[] = {{20, 122, 123}, {21, 122, 123}, {26, 122, 123}, {27, 122, 123}, {28, 127, 16}, {9, 127, 16}};
+	for (auto const& w : kWant) {
+		CHECK((core.fromPush({0xB0, w.cc, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, w.cc, w.held}}));
+		CHECK((core.fromPush({0xB0, w.cc, 0}, panel).toPush == std::vector<MidiMessage>{{0xB0, w.cc, w.let}}));
+	}
+	CHECK_EQUAL(12u, panel.verbs.size());
+}
+
+// Section 1, rule 4: a button with a Deluge LED shows only that LED, never "held": Shift (CC 49) and SYNTH (CC 22)
+// pressed with their LEDs out send no LED at all.
+TEST(SurfaceButtons, AButtonWithADelugeLedStaysDimWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	CHECK(core.fromPush({0xB0, 49, 127}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 22, 127}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 49, 0}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 22, 0}, panel).toPush.empty());
+}
+
+// start() with Deluge LEDs lit shows them bright in each button's lit color (litValue()): PLAY green 126, RECORD red
+// 127, LEARN on Automate white 122, KIT (5, 1) on lower 4 (CC 23) white 122, SHIFT white 127; their neighbors dim.
+TEST(SurfaceButtons, StartShowsLitDelugeLedsBrightAndTheRestDim) {
+	Core core;
+	Mirror mirror;
+	mirror.leds[8][3] = mirror.leds[8][2] = mirror.leds[7][0] = mirror.leds[5][1] = mirror.leds[8][0] = true;
+	Shown const shown(core.start(mirror).toPush);
+	CHECK_EQUAL(126, shown.ccs[85]);
+	CHECK_EQUAL(127, shown.ccs[86]);
+	CHECK_EQUAL(122, shown.ccs[89]);
+	CHECK_EQUAL(122, shown.ccs[23]);
+	CHECK_EQUAL(127, shown.ccs[49]);
+	CHECK_EQUAL(123, shown.ccs[22]);
+	CHECK_EQUAL(16, shown.ccs[51]);
+}
+
 TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
@@ -1089,6 +1134,51 @@ TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
 	}
 }
 
+// docs/ux/push-button-leds.md section 4: Play's and Record's dims are cube entries, 4 (0, 40, 0) and 16 (40, 0, 0),
+// right only once DeluQ's colors are in the palette. Until then they are stock 123, light gray. The last entry's
+// reply sets the palette, and then those two are sent again, and only those, and only if dim: Play lit stays 126.
+TEST(SurfacePalette, PlayAndRecordDimInTheirOwnHueOnceThePaletteIsSet) {
+	Core core;
+	Mirror mirror;
+	mirror.leds[8][3] = true; // PLAY lit
+	Shown const started(core.start(mirror).toPush);
+	CHECK_EQUAL(126, started.ccs[85]);
+	CHECK_EQUAL(123, started.ccs[86]);
+	for (uint8_t i = 1; i < 63; i++) {
+		CHECK(core.fromPushSysex(entryReply(i, i, i)).toPush.empty());
+	}
+	CHECK((core.fromPushSysex(entryReply(63, 63, 63)).toPush == std::vector<MidiMessage>{{0xB0, 86, 16}}));
+	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 4}}));
+}
+
+// A later start (the Push 2 plugged back in) sets the palette again with no read: Play and Record are 4 and 16 from
+// the start, not 123 (which no reply would come to put right).
+TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHue) {
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, i, i));
+	}
+	core.stop();
+	Shown const again(core.start(kDark).toPush);
+	CHECK_EQUAL(4, again.ccs[85]);
+	CHECK_EQUAL(16, again.ccs[86]);
+}
+
+// The read given up (section 4): entries 1 to 63 stay the Push 2's own, so Play and Record stay 123 and never show a
+// stock hue.
+TEST(SurfacePalette, AReadGivenUpLeavesPlayAndRecordGray) {
+	Core core;
+	core.start(kDark);
+	for (int i = 0; i < 4; i++) {
+		CHECK(core.retryPaletteRead().toPush.empty());
+	}
+	CHECK(core.paletteReadGaveUp());
+	Mirror mirror;
+	core.fromPanel(led(mirror, {8, 3}, true), mirror);
+	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 123}}));
+}
+
 TEST_GROUP(SurfaceMix){};
 
 // push2-ux-spec section 3: Mix (CC 112) is latched, tap in, tap out, and lit while the Mix page shows; the Deluge has
@@ -1112,6 +1202,17 @@ TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
 	CHECK_FALSE(core.mixShown());
 	CHECK_EQUAL(16, left.ccs[112]);
 	CHECK((panel.verbs == Verbs{Verb::press(Button{3, 1})}));
+}
+
+// docs/ux/push-button-leds.md section 5: showing and leaving the Mix page sends Mix's LED and nothing else, whether by
+// Mix or by a view button (Clip, CC 113, which goes on to the Deluge's CLIP and lights no LED of its own here).
+TEST(SurfaceMix, MixShownAndLeftSendsOnlyMix) {
+	Core core;
+	PanelPeer panel;
+	CHECK((core.fromPush({0xB0, 112, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, 112, 127}}));
+	CHECK(core.fromPush({0xB0, 112, 0}, panel).toPush.empty());
+	CHECK((core.fromPush({0xB0, 113, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, 112, 16}}));
+	CHECK(core.fromPush({0xB0, 113, 0}, panel).toPush.empty());
 }
 
 // The Push 2 restarted (start()) while the page shows: Mix's LED is lit again after the blanking. And the window's

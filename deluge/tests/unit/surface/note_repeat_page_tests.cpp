@@ -278,6 +278,36 @@ TEST(NoteRepeatOnThePush2, WhatTheDelugeShowsThereMeanwhileWaitsUntilNoteViewIsL
 	CHECK_EQUAL(21, leds[43]);
 }
 
+// docs/ux/push-button-leds.md section 5: in Note view with Repeat off, Repeat is dim 16 (it turns note repeat on),
+// whatever TRIPLETS shows; leaving Note view gives it back to TRIPLETS: bright 127 while lit, else dim 16. Each
+// change sends Repeat alone.
+TEST(NoteRepeatOnThePush2, RepeatIsDimInNoteViewAndTripletsOutsideIt) {
+	panel.shown.leds[8][1] = true; // TRIPLETS lit
+	front_panel::Changes changes;
+	changes.leds = {{8, 1}};
+	leds.clear();
+	pump(changes);
+	CHECK(leds.empty()); // In Note view it was dim, and stays dim
+	firmware.moment.noteView = false;
+	leds.clear();
+	pump();
+	CHECK((leds == std::map<int, int>{{56, 127}}));
+	panel.shown.leds[8][1] = false;
+	leds.clear();
+	pump(changes);
+	CHECK((leds == std::map<int, int>{{56, 16}}));
+	firmware.moment.noteView = true;
+	leds.clear();
+	pump();
+	CHECK(leds.empty()); // Dim in Note view too
+	leds.clear();
+	tap(56);
+	CHECK_EQUAL(127, leds[56]);
+	leds.clear();
+	tap(56);
+	CHECK_EQUAL(16, leds[56]);
+}
+
 // The Push 2 plugged back in: the core's start shows everything again.
 TEST(NoteRepeatOnThePush2, AStartShowsTheRatesAgain) {
 	tap(56);
