@@ -27,6 +27,17 @@ void attach(int slot, char const* name, uint16_t vendorId, uint16_t productId);
 /// The port in this slot went: the engine sends it nothing more.
 void detach(int slot);
 
+/// USB MIDI in (Dex v6gzc943): where a hosted device's incoming USB-MIDI packets come from. Called from the USB stack
+/// stand-in, usb_cstd_usb_task(), for each slot with a device attached whose receive the engine has set up: up to
+/// max bytes of whole 4-byte packets into packets, how many bytes (0: none now). Firmware thread; it may be called
+/// from inside the engine's card and display work too (MidiEngine::serviceUSBWhileBusy()), so it only copies.
+using Source = size_t (*)(void* context, int slot, uint8_t* packets, size_t max);
+/// The source, or none (nullptr). With one, the engine's USB is up (usbCurrentlyInitialized, which a Deluge's USB
+/// set-up sets): its MIDI routine checks for incoming USB MIDI, as a Deluge's does.
+void setSource(Source source, void* context);
+/// Whether the engine has read everything delivered to this slot (nothing received waits to be read).
+bool received(int slot);
+
 /// One USB-MIDI event packet (USB MIDI 1.0, 4 bytes: cable and code index, then up to 3 MIDI bytes) as the MIDI bytes
 /// it carries, into out: how many (0 for a reserved code index).
 size_t decodePacket(uint8_t const packet[4], uint8_t out[3]);

@@ -27,8 +27,11 @@
 // - allNotesOff() (playback stopped) sends CC123 on each channel of each port with a note still held.
 // The engine's side keeps which notes are held, from what it sends.
 //
-// USB MIDI in (Dex v6gzc943) shares nothing here yet: listAlsaPorts() lists outputs, and this class sends only.
-// What both need (finding ports by name, wanted(), hot-plug) is v6gzc943's to split out.
+// Shared with USB MIDI in (Dex v6gzc943): the port list, the names, the slots and the found/gone events. The writer
+// also reads each port it has (in and out are one port) into the slot's input ring, for the engine's side to take
+// (takeInput()). The writer is the input rings' only producer: it reads a port on each pass, and once more just before
+// it gives the port back, so what a port sent before it went comes ahead of its gone event. Nothing from an earlier
+// connection follows a found one, and a full input ring leaves the rest in the port, unread. The finder never reads.
 #pragma once
 #include "midi_port.h"
 #include <array>
@@ -176,6 +179,10 @@ public:
 	void allNotesOff();
 	/// Whether a note is held on this port's channel, from what was sent (for the tests).
 	bool held(int slot, uint8_t channel, uint8_t note) const;
+	/// USB MIDI in: bytes the port in this slot sent, in order, at most into.size(): how many, 0 if none wait. From the
+	/// found event taken by nextEvent() on, the port's bytes since it opened; after its gone event, those it sent
+	/// before it went; none before the slot's first found event.
+	size_t takeInput(int slot, std::span<uint8_t> into);
 
 	// The writer's and the finder's sides: their threads only (start()), or a test's (pump()).
 
@@ -196,6 +203,7 @@ public:
 		std::atomic<uint64_t> found{0};     ///< Ports opened
 		std::atomic<uint64_t> gone{0};      ///< Ports that went
 		std::atomic<uint64_t> passes{0};    ///< The writer's passes
+		std::atomic<uint64_t> inBytes{0};   ///< Bytes read from the ports (USB MIDI in)
 	};
 	static_assert(std::atomic<uint64_t>::is_always_lock_free, "the engine's side counts without a lock");
 	Stats const& stats() const { return stats_; }
@@ -212,6 +220,7 @@ private:
 		uint16_t productId = 0;
 		bool attached = false;        ///< The engine's attach marker read since the port opened
 		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet; reserved
+		bool inMarkerWaiting = false;  ///< The input ring had no room for this connection's start yet
 	};
 	struct Finder { ///< The finder's own, per slot
 		std::string name;      ///< The port's name, or the last one's: the slot is its while no other needs it
@@ -242,6 +251,10 @@ private:
 		bool markerWaiting = false; ///< The attach marker found no room in the ring yet
 		std::array<std::bitset<128>, 16> held{};
 		std::bitset<16> owed; ///< Channels owed CC123: a message letting notes go was dropped, the ring being full
+		/// The input ring as the engine's side reads it: nothing (no found event yet), a found connection's start being
+		/// looked for (what comes before it is an earlier connection's), or a connection's bytes, up to the next start.
+		enum class In : uint8_t { none, seeking, reading } in = In::none;
+		size_t inOffset = 0; ///< Bytes of the input ring's first record already taken
 	};
 
 	// The finder's.
@@ -253,6 +266,7 @@ private:
 	void writerPass();
 	void takeHandoffs();
 	void writeOut(int slot);
+	void readIn(int slot); ///< USB MIDI in: what the port sent, into its input ring, as much as there is room for now
 	void giveBack(int slot);
 	void notice(std::string const& line);
 	void tell(Event const& event);
@@ -265,6 +279,9 @@ private:
 
 	Options options_;
 	std::array<Spsc<uint8_t, kRingBytes>, kSlots> rings_;
+	/// USB MIDI in, per slot, the writer to the engine's side: records of a length byte and that many bytes; length 0
+	/// marks where a connection starts.
+	std::array<Spsc<uint8_t, kRingBytes>, kSlots> inRings_;
 	Spsc<Event, 32> events_;
 	static constexpr size_t kQueue = 16;
 	static_assert(kQueue >= 2 * kSlots, "a port's handoff and give-back always fit");

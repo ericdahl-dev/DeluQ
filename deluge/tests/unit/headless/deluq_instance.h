@@ -93,6 +93,7 @@ struct Report {
 	uint64_t usbMidiDropped = 0;       ///< USB MIDI out: messages dropped, a port's ring being full
 	std::string usbMidiWriter;         ///< USB MIDI out: what its writer's thread last was ("real-time (...)", ...)
 	uint32_t usbMidiWriterGivenUp = 0; ///< USB MIDI out: times the spin guard made its writer ordinary
+	uint64_t usbMidiIn = 0;            ///< USB MIDI in: bytes read from the ports
 	int stopSignal = 0;                ///< The signal that asked for the stop, or 0
 
 	/// The report as text, a few lines (what HeadlessPlayback printed at the end of a run).

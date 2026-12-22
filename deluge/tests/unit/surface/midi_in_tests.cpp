@@ -4,6 +4,7 @@
 // real-time and exclusive messages), and the Push 2 doc (as surface_tests.cpp cites it) for what the Push 2 sends.
 #include "CppUTest/TestHarness.h"
 #include "midi_in.h"
+#include <array>
 #include <vector>
 
 using surface::MidiInParser;
@@ -19,7 +20,12 @@ struct Recorded : surface::MidiInSink {
 	std::vector<Bytes> sysexes;
 	void message(MidiMessage m) override { messages.push_back(m); }
 	void sysex(std::span<uint8_t const> m) override { sysexes.emplace_back(m.begin(), m.end()); }
+	Bytes realTimes;
+	std::vector<std::array<uint8_t, 3>> systemCommons;
+	void realTime(uint8_t byte) override { realTimes.push_back(byte); }
+	void systemCommon(uint8_t status, uint8_t d1, uint8_t d2) override { systemCommons.push_back({status, d1, d2}); }
 };
+using Commons = std::vector<std::array<uint8_t, 3>>;
 } // namespace
 
 TEST_GROUP(MidiIn){};
@@ -95,9 +101,9 @@ TEST(MidiIn, AStatusByteCutsASysexMessageOff) {
 	CHECK((out.messages == Messages{{0x90, 55, 100}}));
 }
 
-// Bytes that make no channel message are skipped: data bytes before any status (a read that starts mid-message), system
-// common messages (MIDI 1.0: F2 song position and its two data bytes, F6 tune request) and an F7 with no sysex open.
-// They end running status, and the note on after them is read.
+// Bytes that make no channel message: data bytes before any status (a read that starts mid-message), system common
+// messages (MIDI 1.0: F2 song position and its two data bytes, F6 tune request: the sink's systemCommon(), not
+// message()) and an F7 with no sysex open. They end running status, and the note on after them is read.
 TEST(MidiIn, DataWithNoStatusSystemCommonAndAStrayEndOfSysexAreSkipped) {
 	MidiInParser parser;
 	Recorded out;
@@ -116,4 +122,47 @@ TEST(MidiIn, AnF0InsideASysexMessageCutsItOffAndStartsANewOne) {
 	parser.feed(read, out);
 	CHECK((out.sysexes == std::vector<Bytes>{{0xF0, 0x7E, 0x01, 0xF7}}));
 	CHECK_EQUAL(1u, parser.sysexDropped());
+}
+
+// USB MIDI in (Dex v6gzc943) needs a keyboard's clock and transport. MIDI 1.0, System Real Time Messages: F8 clock, FA
+// start, FC stop, each a byte of its own between any two bytes. They go to the sink in order, and a clock inside a
+// note on leaves the note whole.
+TEST(MidiIn, RealTimeBytesGoToTheSinkWithoutBreakingTheMessageTheyInterrupt) {
+	MidiInParser parser;
+	Recorded out;
+	Bytes const first{0xFA, 0x90, 0xF8};
+	Bytes const second{0x3C, 0xF8, 0x64, 0xFC};
+	parser.feed(first, out);
+	parser.feed(second, out);
+	CHECK((out.realTimes == Bytes{0xFA, 0xF8, 0xF8, 0xFC}));
+	CHECK((out.messages == Messages{{0x90, 60, 100}}));
+}
+
+// MIDI 1.0, System Common Messages: song position pointer F2, LSB then MSB (16 beats in: 10 00). It ends running
+// status, as every system common message does: the data bytes after it have no status.
+TEST(MidiIn, ASongPositionPointerIsOneSystemCommonMessageAndEndsRunningStatus) {
+	MidiInParser parser;
+	Recorded out;
+	Bytes const read{0x90, 0x3C, 0x64, 0xF2, 0x10, 0x00, 0x3E, 0x64};
+	parser.feed(read, out);
+	CHECK((out.systemCommons == Commons{{0xF2, 0x10, 0x00}}));
+	CHECK((out.messages == Messages{{0x90, 60, 100}}));
+}
+
+// MIDI 1.0: song select (F3) has one data byte, MTC quarter frame (F1) one, tune request (F6) none.
+TEST(MidiIn, SongSelectQuarterFrameAndTuneRequestAreSystemCommonMessages) {
+	MidiInParser parser;
+	Recorded out;
+	Bytes const read{0xF3, 0x05, 0xF1, 0x23, 0xF6};
+	parser.feed(read, out);
+	CHECK((out.systemCommons == Commons{{0xF3, 0x05, 0x00}, {0xF1, 0x23, 0x00}, {0xF6, 0x00, 0x00}}));
+}
+
+// Running status: a keyboard sends 90 3C 64 3C 00 for a note on then off (velocity 0): two messages.
+TEST(MidiIn, RunningStatusGivesASecondNoteFromItsDataBytesAlone) {
+	MidiInParser parser;
+	Recorded out;
+	Bytes const read{0x90, 0x3C, 0x64, 0x3C, 0x00};
+	parser.feed(read, out);
+	CHECK((out.messages == Messages{{0x90, 60, 100}, {0x90, 60, 0}}));
 }
