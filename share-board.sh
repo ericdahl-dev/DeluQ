@@ -320,7 +320,7 @@ status)
 	ss -Hltn 'sport = :445' 2>/dev/null | awk '{print "  " $4}'
 	;;
 *)
-	echo "usage: $0 install|remove|status (install reads the SMB password from stdin)" >&2
+	echo "usage: $0 install|remove|status (with DELUQ_SHARE_GUEST=0, install reads the SMB password from stdin)" >&2
 	exit 2
 	;;
 esac

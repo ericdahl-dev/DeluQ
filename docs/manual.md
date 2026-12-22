@@ -688,7 +688,8 @@ At start-up a popup shows only if something was copied, kept or left. Saves goin
 (the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
 
 **For developers:** `./hdmi-kiosk.sh share` installs or updates the folder on the board (Samba and its Mac and
-Windows discovery; the password goes from Doppler to the board on stdin, never on disk); run it again any time.
+Windows discovery; open to guests by default, and with `DELUQ_SHARE_GUEST=0` the password goes from Doppler to the board
+on stdin, never on disk); run it again any time.
 `./hdmi-kiosk.sh share-remove` takes it away again; the packages and `~/deluq-share` with your files stay, and it
 says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
 `DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
