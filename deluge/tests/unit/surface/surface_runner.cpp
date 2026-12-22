@@ -558,7 +558,7 @@ void Runner::run(Options options) {
 			}
 			auto const& oled = link.mirror().oled;
 			double const now = nowSeconds();
-			// The WAV take: the combo, the recorder's status ten times a second, and the Setup LED.
+			// The WAV take: the combo, the recorder's status ten times a second, and (below) the Setup LED.
 			bool wavOverlay = false;
 			bool wavChanged = false;
 			if (wavTake) {
@@ -569,13 +569,6 @@ void Runner::run(Options options) {
 					wavUpdatedAt = now;
 					wavTake->update(now);
 				}
-				if (midi && starting == Starting::started) {
-					uint8_t const led = wavTake->setupLed(now);
-					if (led != setupLedSent) {
-						io.send({0xB0, mapping::kSetupCC, led});
-						setupLedSent = led;
-					}
-				}
 				take::View const& view = wavTake->view();
 				std::string const banner = wavTake->banner(now);
 				wavOverlay = view.state != take::State::idle || !banner.empty();
@@ -585,6 +578,16 @@ void Runner::run(Options options) {
 				                                     : std::string();
 				wavChanged = shown != wavShown;
 				wavShown = shown;
+			}
+			// The Setup LED, its one writer (docs/ux/push-button-leds.md section 3.2), take or no take: dim, bright while
+			// held, the take's pattern while one is under way. The link's start blanks it, and setupLedSent with it.
+			if (midi && starting == Starting::started) {
+				bool const held = link.setupHeld();
+				uint8_t const led = wavTake ? wavTake->setupLed(now, held) : take::idleSetupLed(held);
+				if (led != setupLedSent) {
+					io.send({0xB0, mapping::kSetupCC, led});
+					setupLedSent = led;
+				}
 			}
 			// The take's tag and banner over a picture of the Push's, given out in its place.
 			auto const overlay = [&](PushScreen::Picture picture, bool mix) {

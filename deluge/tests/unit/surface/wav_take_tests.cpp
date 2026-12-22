@@ -162,22 +162,32 @@ TEST(WavTake, StoppedFromOutsideIsSaved) {
 	STRCMP_EQUAL("WAV SAVED: DELUQ-20261221-213405.WAV 0:05", take.banner(20.0).c_str());
 }
 
-// Section 4.2: idle off; recording 127 then 16, 500 ms each; a gap 127 then 0, 250 ms; an error 127 then 0, 125 ms.
+// Section 4.2, as docs/ux/push-button-leds.md section 3.2 changes it: idle dim 16, and 127 while Setup is held;
+// recording 127 then 16, 500 ms each; a gap 127 then 0, 250 ms; an error 127 then 0, 125 ms. A take not idle wins
+// over the hold.
 TEST(WavTake, TheSetupLed) {
 	FakeRecorder recorder;
 	Take take(recorder);
-	LONGS_EQUAL(0, take.setupLed(0.2));
+	LONGS_EQUAL(16, take.setupLed(0.2, false));
+	LONGS_EQUAL(127, take.setupLed(0.2, true));
 	take.combo(10.0);
-	LONGS_EQUAL(127, take.setupLed(10.2));
-	LONGS_EQUAL(16, take.setupLed(10.7));
+	LONGS_EQUAL(127, take.setupLed(10.2, false));
+	LONGS_EQUAL(16, take.setupLed(10.7, false));
+	LONGS_EQUAL(16, take.setupLed(10.7, true));
 	recorder.now.dropped = 32;
 	take.update(11.0);
-	LONGS_EQUAL(127, take.setupLed(11.1));
-	LONGS_EQUAL(0, take.setupLed(11.3));
+	LONGS_EQUAL(127, take.setupLed(11.1, false));
+	LONGS_EQUAL(0, take.setupLed(11.3, false));
 	recorder.now = {.recording = false, .stopped = Error::diskFull};
 	take.update(12.0);
-	LONGS_EQUAL(127, take.setupLed(12.05));
-	LONGS_EQUAL(0, take.setupLed(12.2));
+	LONGS_EQUAL(127, take.setupLed(12.05, false));
+	LONGS_EQUAL(0, take.setupLed(12.2, true));
+}
+
+// With no WAV take at all (no recorder), Setup still has its LED: dim 16, 127 while held.
+TEST(WavTake, TheSetupLedWithNoTake) {
+	LONGS_EQUAL(16, idleSetupLed(false));
+	LONGS_EQUAL(127, idleSetupLed(true));
 }
 
 namespace {
@@ -246,7 +256,7 @@ TEST(WavTake, SavingShowsUntilTheWriterHasFinished) {
 	LONGS_EQUAL(1, recorder.starts);
 	LONGS_EQUAL(1, recorder.stops);
 	CHECK(State::stopping == take.view().state);
-	LONGS_EQUAL(16, take.setupLed(13.6));
+	LONGS_EQUAL(127, take.setupLed(13.6, false)); // Saving: steady 127, 16 being idle (push-button-leds.md 3.2)
 	recorder.now.recording = false;
 	recorder.now.frames = 4 * kSecond; // what the drain added
 	take.update(14.0);

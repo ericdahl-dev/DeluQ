@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace surface {
 using DelugeEncoder = front_panel::Encoder; ///< As surface_core.h has it
@@ -68,6 +69,8 @@ std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 using DelugeButton = front_panel::Button;
 /// The Deluge button a Push 2 button (by CC) stands for, if any.
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
+/// Every Push 2 button (CC) that stands for a Deluge button, in kButtons' order.
+std::span<uint8_t const> delugeButtonCCs();
 /// The Push 2 button (CC) that stands for a Deluge button, if any.
 std::optional<uint8_t> pushButtonFor(DelugeButton button);
 
@@ -88,6 +91,15 @@ constexpr uint8_t kLedOff = 0;
 /// The value that lights a Push 2 button (by CC) for a lit Deluge LED: on an RGB button (Push 2 doc, MIDI Mapping
 /// figure) a stock RGB palette entry, on a white button kLedOn.
 uint8_t litValue(uint8_t cc);
+/// The value that shows a mapped Push 2 button (by CC) dim: it does something here, but is not on
+/// (docs/ux/push-button-leds.md section 2). On a white button kLedDim; on an RGB button an RGB palette entry, never
+/// kLedDim, which is dark red there: Play and Record dim in their own hue, cube entries 4 (0, 40, 0) and 16 (40, 0, 0),
+/// once DeluQ's colors are in the palette (cubeColors), and stock 123 (light gray) until then; Automate and the lower
+/// row stock 123 always.
+uint8_t dimValue(uint8_t cc, bool cubeColors);
+/// Whether a Push 2 button (by CC) stands for a Deluge button with no LED (indicator_leds.h has none at x 0 or x 4: the
+/// gold knobs' and the X, Y, select and tempo encoders' pushes), so it shows bright while held instead.
+bool litWhileHeld(uint8_t cc);
 
 /// The Push 2 palette entries reprogrammed with Deluge colors (Push 2 doc, Set LED Color Palette Entry), 1 to 63.
 /// They stay clear of the entries the white button LEDs use (0, 127) and those the doc lists as kept (122-127).
@@ -106,5 +118,15 @@ Rgb delugeEntryColor(uint8_t entry);
 /// The Push 2 palette index for a Deluge pad color: the reprogrammed entry nearest it (delugeEntryColor()), each
 /// channel to the nearest level (halfway, 20 or 80, to the brighter), so a dim color is not black; 0 for black.
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b);
+
+/// A black audition square's scene button in a clip view: stock 124 (20, 20, 20), dim, since it still auditions its row
+/// (docs/ux/push-button-leds.md section 3.3). No Deluge color maps to it.
+constexpr uint8_t kSceneDim = 124;
+/// The value a scene button (the audition column) shows for the Deluge color's palette index (paletteIndex()): that
+/// index, but black is kSceneDim while a clip view is up (the firmware says where it is among its rows) and off
+/// otherwise. Every place that sends a scene button the Deluge's color sends this.
+constexpr uint8_t sceneValue(uint8_t delugeIndex, bool clipView) {
+	return delugeIndex == 0 && clipView ? kSceneDim : delugeIndex;
+}
 
 } // namespace surface::mapping

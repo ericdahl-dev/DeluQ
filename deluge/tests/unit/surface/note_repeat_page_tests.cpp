@@ -6,6 +6,7 @@
 #include "note_repeat.h"
 #include "panel_peer.h"
 #include "surface_core.h"
+#include "touch_strip_command.h"
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -250,7 +251,7 @@ TEST(NoteRepeatOnThePush2, TheLedsShowRepeatAndTheRates) {
 	CHECK_EQUAL(21, leds[39]);
 	panel.shown.pads[17][7] = {255, 0, 0}; // What the Deluge has on the scene buttons: red on the top one
 	tap(56);
-	CHECK_EQUAL(0, leds[56]);
+	CHECK_EQUAL(16, leds[56]); // Off, and dim: it still turns note repeat on (docs/ux/push-button-leds.md)
 	CHECK_EQUAL(48, leds[43]); // 16 * 3: red
 	CHECK_EQUAL(0, leds[41]);
 }
@@ -264,7 +265,7 @@ TEST(NoteRepeatOnThePush2, WhatTheDelugeShowsThereMeanwhileWaitsUntilNoteViewIsL
 	changes.leds = {{8, 1}};
 	tap(56);
 	pump(changes);
-	CHECK_EQUAL(0, leds[56]); // Off, whatever TRIPLETS does
+	CHECK_EQUAL(16, leds[56]); // Off (dim), whatever TRIPLETS does
 	tap(56);
 	pump(changes);
 	CHECK_EQUAL(21, leds[43]);
@@ -276,6 +277,52 @@ TEST(NoteRepeatOnThePush2, WhatTheDelugeShowsThereMeanwhileWaitsUntilNoteViewIsL
 	pump();
 	CHECK_EQUAL(127, leds[56]);
 	CHECK_EQUAL(21, leds[43]);
+}
+
+// docs/ux/push-button-leds.md section 5: in Note view with Repeat off, Repeat is dim 16 (it turns note repeat on),
+// whatever TRIPLETS shows; leaving Note view gives it back to TRIPLETS: bright 127 while lit, else dim 16. Each
+// change sends Repeat alone.
+TEST(NoteRepeatOnThePush2, RepeatIsDimInNoteViewAndTripletsOutsideIt) {
+	panel.shown.leds[8][1] = true; // TRIPLETS lit
+	front_panel::Changes changes;
+	changes.leds = {{8, 1}};
+	leds.clear();
+	pump(changes);
+	CHECK(leds.empty()); // In Note view it was dim, and stays dim
+	firmware.moment.noteView = false;
+	leds.clear();
+	pump();
+	CHECK((leds == std::map<int, int>{{56, 127}}));
+	panel.shown.leds[8][1] = false;
+	leds.clear();
+	pump(changes);
+	CHECK((leds == std::map<int, int>{{56, 16}}));
+	firmware.moment.noteView = true;
+	leds.clear();
+	pump();
+	CHECK(leds.empty()); // Dim in Note view too
+	leds.clear();
+	tap(56);
+	CHECK_EQUAL(127, leds[56]);
+	leds.clear();
+	tap(56);
+	CHECK_EQUAL(16, leds[56]);
+}
+
+// docs/ux/push-button-leds.md section 3.3: the rates handed back to the Deluge's colors go through the same rule as
+// every scene button: with a RowPlace there (a clip view's), a black audition square is dim 124; a lit one (red, on the
+// top scene button) its color. While the rates show, the clip view coming does not touch them.
+TEST(NoteRepeatOnThePush2, TheRatesHandedBackInAClipViewShowBlackDim) {
+	tap(56);
+	panel.shown.pads[17][7] = {255, 0, 0};
+	leds.clear();
+	take(core.rowPlace(touch_strip_command::RowPlace{2, 3}));
+	CHECK(leds.empty());
+	tap(56);
+	CHECK_EQUAL(48, leds[43]);
+	for (int cc = 36; cc <= 42; cc++) {
+		CHECK_EQUAL(124, leds[cc]);
+	}
 }
 
 // The Push 2 plugged back in: the core's start shows everything again.

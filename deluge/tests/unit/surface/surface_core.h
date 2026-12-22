@@ -104,6 +104,9 @@ public:
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
+	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
+	/// (take::Take::setupLed()), not the core.
+	bool setupHeld() const { return setupHeld_; }
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 
@@ -129,6 +132,8 @@ public:
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
 
 private:
+	/// fromPush() but for the button LEDs, which it sends after.
+	Output played(MidiMessage message, front_panel::FrontPanel& panel);
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
 	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
 	bool inNoteView() const;
@@ -143,13 +148,23 @@ private:
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
 	/// scene buttons.
 	MidiMessage sidebarColorMessage(front_panel::Mirror const& shown, int x, int y) const;
+	/// Whether a clip view is up: the firmware says where the view is among its rows (place_). Its black audition
+	/// squares show dim (mapping::sceneValue()).
+	bool clipView() const { return place_.has_value(); }
 	/// Sets entries 1-63 to the Deluge colors, keeping the white values read, then reapplies the palette.
 	void setDelugePalette(Output& out);
 	/// Every pad and every button with an LED black.
 	static void blank(Output& out);
-	/// The arrows' and Page buttons' LEDs as the window and possible_ stand: all of them, or (changed) those that
-	/// changed since last sent.
-	void scrollLeds(Output& out, bool changed);
+	/// The value a button LED the core owns shows now (docs/ux/push-button-leds.md): bright where on, held or active,
+	/// dim where it does something, off where it does nothing. The core owns the buttons that stand for the Deluge's
+	/// (Repeat is note repeat's in Note view), Mix, the arrows and Page; not Setup (the runner's, with the WAV take) nor
+	/// the sidebar (the Deluge's colors, and note repeat's rates).
+	uint8_t ledValue(uint8_t cc) const;
+	/// The one place the core's button LEDs are sent: each one it owns (ledValue()) whose value is not what was last
+	/// sent.
+	void showLeds(Output& out);
+	/// One of them, if its value changed.
+	void showLed(uint8_t cc, Output& out);
 	/// The Mix page shown or not. The track encoders' steps short of a detent are dropped either way, so none left from
 	/// one meaning fires in the other.
 	void showMix(bool shown);
@@ -179,9 +194,14 @@ private:
 	/// The touch strip's sysex that came while a palette reply was awaited (Push 2 doc, General Command Format: replies
 	/// may be dropped otherwise), the latest of each command, in the order first held
 	std::vector<std::vector<uint8_t>> stripHeld_;
-	/// The last value sent to the scroll LEDs: Left, Right, Page Left, Page Right. As start() shows them before the
-	/// firmware has said anything: the window at the left, only Right dim.
-	uint8_t scrollLedsSent_[4]{mapping::kLedOff, mapping::kLedDim, mapping::kLedOff, mapping::kLedOff};
+	/// The value last sent to each button LED the core owns (showLeds()), by CC. Made as start() would leave them with
+	/// nothing shown yet, so a core not yet started sends only what changes from that.
+	uint8_t ledSent_[128]{};
+	/// Whether the Deluge's LED a Push 2 button stands for is lit, by CC, as the mirror last showed it.
+	bool delugeLit_[128]{};
+	/// The audition column's Deluge colors as palette indexes, by y, as the mirror last showed them: which scene buttons
+	/// change when the clip view comes or goes.
+	uint8_t sceneColor_[8]{};
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released

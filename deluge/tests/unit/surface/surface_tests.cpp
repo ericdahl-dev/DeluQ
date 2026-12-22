@@ -33,6 +33,24 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 using Verbs = std::vector<Verb>;
 Mirror const kDark{}; ///< The front panel before the firmware has shown anything
+/// The value each note (0x90) or control change (0xB0) was last sent with, -1 if it wasn't: what the Push 2 shows
+/// after the messages, in order.
+struct Shown {
+	int notes[128];
+	int ccs[128];
+	explicit Shown(std::vector<MidiMessage> const& messages) {
+		std::fill(std::begin(notes), std::end(notes), -1);
+		std::fill(std::begin(ccs), std::end(ccs), -1);
+		for (auto const& m : messages) {
+			if (m.status == 0x90) {
+				notes[m.data1] = m.data2;
+			}
+			else if (m.status == 0xB0) {
+				ccs[m.data1] = m.data2;
+			}
+		}
+	}
+};
 } // namespace
 
 TEST_GROUP(SurfacePads){};
@@ -166,6 +184,15 @@ TEST(SurfacePads, APush2GoneReleasesAPadHeldAcrossAWindowMoveWhereItWasPressed) 
 }
 
 // The Push 2 gone with nothing held: nothing is played on the panel.
+// docs/ux/push-button-leds.md section 3.1: a held button with no Deluge LED (Master, CC 28) is bright; the Push 2
+// gone releases it, and its LED goes back to dim 16 with the release.
+TEST(SurfacePads, APush2GoneDimsAButtonLitWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 28, 127}, panel);
+	CHECK((core.releaseAll(panel).toPush == std::vector<MidiMessage>{{0xB0, 28, 16}}));
+}
+
 TEST(SurfacePads, APush2GoneWithNothingHeldReleasesNothing) {
 	Core core;
 	PanelPeer panel;
@@ -431,6 +458,54 @@ TEST(SurfaceSidebar, ASidebarColorLightsTheMatchingSceneOrUpperRowButton) {
 	CHECK(sent(out.toPush, {0xB0, 36, 0}));
 }
 
+// docs/ux/push-button-leds.md section 3.3: in a clip view (the firmware says where the view is among its rows: a
+// RowPlace) a black audition square still auditions its row, so its scene button is dim, stock 124 (20, 20, 20), not
+// off. The mute column's black stays off, and so does every black in song view (no RowPlace). Scene 3 (CC 41) is
+// (17, 5), green 12; the mute column's (16, 2) on CC 107, red 48.
+TEST(SurfaceSidebar, InAClipViewABlackAuditionSquareIsDim) {
+	Core core;
+	Mirror mirror;
+	core.rowPlace(touch_strip_command::RowPlace{2, 3});
+	Shown clip(core.fromPanel(twoColumnColors(mirror, 8, {{16, 2, 255, 0, 0}, {17, 5, 0, 255, 0}}), mirror).toPush);
+	CHECK_EQUAL(12, clip.ccs[41]);
+	CHECK_EQUAL(124, clip.ccs[36]);
+	CHECK_EQUAL(124, clip.ccs[43]);
+	CHECK_EQUAL(48, clip.ccs[107]);
+	CHECK_EQUAL(0, clip.ccs[102]);
+	core.rowPlace(std::nullopt);
+	Shown song(core.fromPanel(twoColumnColors(mirror, 8, {{17, 5, 0, 255, 0}}), mirror).toPush);
+	CHECK_EQUAL(12, song.ccs[41]);
+	CHECK_EQUAL(0, song.ccs[36]);
+}
+
+// Section 5: the clip view up or gone (its RowPlace there or not) sends each scene button whose Deluge color is black,
+// 124 or 0, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
+TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
+	Core core;
+	Mirror mirror;
+	core.fromPanel(twoColumnColors(mirror, 8, {{17, 7, 255, 0, 0}}), mirror);
+	std::vector<MidiMessage> up, gone;
+	for (uint8_t cc = 36; cc <= 42; cc++) {
+		up.push_back({0xB0, cc, 124});
+		gone.push_back({0xB0, cc, 0});
+	}
+	CHECK((core.rowPlace(touch_strip_command::RowPlace{2, 3}).toPush == up));
+	CHECK(core.rowPlace(touch_strip_command::RowPlace{3, 2}).toPush.empty()); // Still a clip view
+	CHECK((core.rowPlace(std::nullopt).toPush == gone));
+	CHECK(core.rowPlace(std::nullopt).toPush.empty());
+}
+
+// A start in a clip view shows the black audition squares dim too.
+TEST(SurfaceSidebar, AStartInAClipViewShowsTheBlackSceneButtonsDim) {
+	Core core;
+	core.rowPlace(touch_strip_command::RowPlace{2, 3});
+	Shown const shown(core.start(kDark).toPush);
+	for (int cc = 36; cc <= 43; cc++) {
+		CHECK_EQUAL(124, shown.ccs[cc]);
+	}
+	CHECK_EQUAL(0, shown.ccs[102]);
+}
+
 // start() is the core's "the Push 2 is (re)initialized": the I/O calls it each time the Push 2 is opened, at boot or
 // after it was plugged back in, and the Push 2's button LEDs then show nothing the core sent before. So start() sends
 // every sidebar color the mirror holds, mute (16, 2) red on CC 107 among them (after the blanking, SurfaceStartAndStop).
@@ -446,24 +521,6 @@ TEST(SurfaceSidebar, StartSendsTheSidebarColorsTheMirrorHolds) {
 TEST_GROUP(SurfaceStartAndStop){};
 
 namespace {
-/// The value each note (0x90) or control change (0xB0) was last sent with, -1 if it wasn't: what the Push 2 shows
-/// after the messages, in order.
-struct Shown {
-	int notes[128];
-	int ccs[128];
-	explicit Shown(std::vector<MidiMessage> const& messages) {
-		std::fill(std::begin(notes), std::end(notes), -1);
-		std::fill(std::begin(ccs), std::end(ccs), -1);
-		for (auto const& m : messages) {
-			if (m.status == 0x90) {
-				notes[m.data1] = m.data2;
-			}
-			else if (m.status == 0xB0) {
-				ccs[m.data1] = m.data2;
-			}
-		}
-	}
-};
 /// Every Push 2 button with an LED, by CC: Push 2 doc, Push2-map.json ("Buttons"), all 65 of them.
 constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 116, 88,  87,  90,  89,  86,  85,  102, 103,
                                         104, 105, 106, 107, 108, 109, 20, 21, 22, 23, 24, 25, 26, 27, 43, 42, 41, 40,
@@ -474,16 +531,47 @@ constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 1
 // Ticket 59jyduv9: on start the Push 2 shows no leftovers from earlier runs or Ableton. start() first sends every pad
 // (notes 36-99) and every button with an LED (Push2-map.json) black, 0, so a pad or button the firmware never lights
 // (the mod buttons, say, or the touch strip's neighbors) is dark, then shows what the mirror holds. Here the mirror is
-// dark: everything ends black but the right arrow, dim (dark gray, 16) because the window starts at the left
-// (ADimArrowShowsWhichWayThereIsMoreGrid).
+// dark and the palette not read yet.
 TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 	Core core;
-	Shown const shown(core.start(kDark).toPush);
+	auto const out = core.start(kDark).toPush;
+	for (int i = 0; i < 64 + 65; i++) { // Every pad, then every button, black first
+		CHECK_EQUAL(0, out[i].data2);
+	}
+	Shown const shown(out);
 	for (int note = 36; note <= 99; note++) {
 		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
 	}
+	// What each button shows after the blanking: StartShowsEveryMappedButtonDim
+}
+
+// docs/ux/push-button-leds.md sections 2, 3 and 5: after the blanking, start() shows every button the core maps as it
+// stands, dim where it does something but isn't on. Nothing lit, the palette not read: the white buttons standing for
+// the Deluge's dim 16; Play, Record, Automate and the lower row (RGB) stock 123, light gray; Mix dim 16 (the page not
+// shown); the right arrow dim 16 (the window at the left), the left arrow and Page off (nothing that way). Setup (CC
+// 30) is the runner's, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
+// the Deluge's pads black, stays off.
+TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
+	Core core;
+	Shown const shown(core.start(kDark).toPush);
+	struct Want {
+		uint8_t cc;
+		int value;
+	};
+	constexpr Want kWant[] = {
+	    {85, 123}, {86, 123}, {89, 123},                                                           // Play, Record, Automate
+	    {20, 123}, {21, 123}, {22, 123}, {23, 123}, {24, 123}, {25, 123}, {26, 123}, {27, 123},   // lower row
+	    {49, 16},  {51, 16},  {113, 16}, {50, 16}, {119, 16}, {111, 16}, {87, 16}, {58, 16},     // Shift ... Scale
+	    {31, 16},  {3, 16},   {116, 16}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
+	    {112, 16}, {45, 16},  {44, 0},   {62, 0},  {63, 0},   {30, 0},                            // Mix, arrows, Page, Setup
+	};
+	for (auto const& w : kWant) {
+		CHECK_EQUAL_TEXT(w.value, shown.ccs[w.cc], "button CC");
+	}
 	for (uint8_t cc : kButtonsWithLeds) {
-		CHECK_EQUAL_TEXT(cc == 45 ? 16 : 0, shown.ccs[cc], "button CC");
+		if (std::ranges::none_of(kWant, [cc](Want const& w) { return w.cc == cc; })) {
+			CHECK_EQUAL_TEXT(0, shown.ccs[cc], "unmapped or sidebar button CC");
+		}
 	}
 }
 
@@ -518,7 +606,36 @@ TEST(SurfaceButtons, PlayPressesAndReleasesTheDelugePlayButtonAndShowsItsLed) {
 	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 3}), Verb::release(Button{8, 3})}));
 	Mirror mirror;
 	CHECK((core.fromPanel(led(mirror, {8, 3}, true), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 126}}));
-	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 0}}));
+	// Put out, it is dim, not dark (docs/ux/push-button-leds.md section 2): before DeluQ's palette is set, stock 123,
+	// light gray.
+	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 123}}));
+}
+
+// docs/ux/push-button-leds.md sections 1 and 2: a mapped button whose Deluge LED is put out is dim, because it still
+// does something. On a white button dim is 16, the white palette's dark gray; on an RGB button 16 is dark red, so the
+// white-lit RGB buttons (Automate, CC 89, LEARN (7, 0); the lower row, SYNTH (5, 0) on CC 22) dim to stock 123, light
+// gray. SHIFT (8, 0) is on the white CC 49.
+TEST(SurfaceButtons, AnUnlitDelugeLedIsDimNotDark) {
+	Core core;
+	Mirror mirror;
+	core.fromPanel(led(mirror, {8, 0}, true), mirror);
+	CHECK((core.fromPanel(led(mirror, {8, 0}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 49, 16}}));
+	core.fromPanel(led(mirror, {7, 0}, true), mirror);
+	CHECK((core.fromPanel(led(mirror, {7, 0}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 89, 123}}));
+	core.fromPanel(led(mirror, {5, 0}, true), mirror);
+	CHECK((core.fromPanel(led(mirror, {5, 0}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 22, 123}}));
+}
+
+// docs/ux/push-button-leds.md section 5: only what changes is sent. A change the front panel reports for an LED that
+// shows as it did (the firmware put out an LED that was already out) sends nothing, and nor does a pump with no
+// change.
+TEST(SurfaceButtons, AnLedThatShowsAsBeforeIsNotSentAgain) {
+	Core core;
+	Mirror mirror;
+	CHECK(core.fromPanel(led(mirror, {8, 0}, false), mirror).toPush.empty());
+	CHECK(core.fromPanel({}, mirror).toPush.empty());
+	core.fromPanel(led(mirror, {8, 0}, true), mirror);
+	CHECK(core.fromPanel(led(mirror, {8, 0}, true), mirror).toPush.empty());
 }
 
 // Push 2 doc, MIDI Mapping figure: record (CC 86), automate (CC 89) and the track buttons below the display (CC 20-27)
@@ -538,6 +655,51 @@ TEST(SurfaceButtons, ALitWhiteButtonKeepsFullBrightness) {
 	Core core;
 	Mirror mirror;
 	CHECK((core.fromPanel(led(mirror, {8, 0}, true), mirror).toPush == std::vector<MidiMessage>{{0xB0, 49, 127}}));
+}
+
+// docs/ux/push-button-leds.md section 3.1: the six buttons whose Deluge button has no LED (lower row 1, 2, 7 and 8:
+// CC 20, 21, 26, 27; Master, CC 28; Metronome, CC 9) are bright while held and dim when let go: lower row 122 / 123
+// (RGB), the other two 127 / 16. Only that button is sent, and the press still reaches the Deluge.
+TEST(SurfaceButtons, AButtonWithNoDelugeLedIsBrightWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	struct Want {
+		uint8_t cc;
+		uint8_t held, let;
+	};
+	constexpr Want kWant[] = {{20, 122, 123}, {21, 122, 123}, {26, 122, 123}, {27, 122, 123}, {28, 127, 16}, {9, 127, 16}};
+	for (auto const& w : kWant) {
+		CHECK((core.fromPush({0xB0, w.cc, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, w.cc, w.held}}));
+		CHECK((core.fromPush({0xB0, w.cc, 0}, panel).toPush == std::vector<MidiMessage>{{0xB0, w.cc, w.let}}));
+	}
+	CHECK_EQUAL(12u, panel.verbs.size());
+}
+
+// Section 1, rule 4: a button with a Deluge LED shows only that LED, never "held": Shift (CC 49) and SYNTH (CC 22)
+// pressed with their LEDs out send no LED at all.
+TEST(SurfaceButtons, AButtonWithADelugeLedStaysDimWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	CHECK(core.fromPush({0xB0, 49, 127}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 22, 127}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 49, 0}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 22, 0}, panel).toPush.empty());
+}
+
+// start() with Deluge LEDs lit shows them bright in each button's lit color (litValue()): PLAY green 126, RECORD red
+// 127, LEARN on Automate white 122, KIT (5, 1) on lower 4 (CC 23) white 122, SHIFT white 127; their neighbors dim.
+TEST(SurfaceButtons, StartShowsLitDelugeLedsBrightAndTheRestDim) {
+	Core core;
+	Mirror mirror;
+	mirror.leds[8][3] = mirror.leds[8][2] = mirror.leds[7][0] = mirror.leds[5][1] = mirror.leds[8][0] = true;
+	Shown const shown(core.start(mirror).toPush);
+	CHECK_EQUAL(126, shown.ccs[85]);
+	CHECK_EQUAL(127, shown.ccs[86]);
+	CHECK_EQUAL(122, shown.ccs[89]);
+	CHECK_EQUAL(122, shown.ccs[23]);
+	CHECK_EQUAL(127, shown.ccs[49]);
+	CHECK_EQUAL(123, shown.ccs[22]);
+	CHECK_EQUAL(16, shown.ccs[51]);
 }
 
 TEST_GROUP(SurfaceEncoders){};
@@ -1026,11 +1188,57 @@ TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
 	}
 }
 
+// docs/ux/push-button-leds.md section 4: Play's and Record's dims are cube entries, 4 (0, 40, 0) and 16 (40, 0, 0),
+// right only once DeluQ's colors are in the palette. Until then they are stock 123, light gray. The last entry's
+// reply sets the palette, and then those two are sent again, and only those, and only if dim: Play lit stays 126.
+TEST(SurfacePalette, PlayAndRecordDimInTheirOwnHueOnceThePaletteIsSet) {
+	Core core;
+	Mirror mirror;
+	mirror.leds[8][3] = true; // PLAY lit
+	Shown const started(core.start(mirror).toPush);
+	CHECK_EQUAL(126, started.ccs[85]);
+	CHECK_EQUAL(123, started.ccs[86]);
+	for (uint8_t i = 1; i < 63; i++) {
+		CHECK(core.fromPushSysex(entryReply(i, i, i)).toPush.empty());
+	}
+	CHECK((core.fromPushSysex(entryReply(63, 63, 63)).toPush == std::vector<MidiMessage>{{0xB0, 86, 16}}));
+	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 4}}));
+}
+
+// A later start (the Push 2 plugged back in) sets the palette again with no read: Play and Record are 4 and 16 from
+// the start, not 123 (which no reply would come to put right).
+TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHue) {
+	Core core;
+	core.start(kDark);
+	for (uint8_t i = 1; i <= 63; i++) {
+		core.fromPushSysex(entryReply(i, i, i));
+	}
+	core.stop();
+	Shown const again(core.start(kDark).toPush);
+	CHECK_EQUAL(4, again.ccs[85]);
+	CHECK_EQUAL(16, again.ccs[86]);
+}
+
+// The read given up (section 4): entries 1 to 63 stay the Push 2's own, so Play and Record stay 123 and never show a
+// stock hue.
+TEST(SurfacePalette, AReadGivenUpLeavesPlayAndRecordGray) {
+	Core core;
+	core.start(kDark);
+	for (int i = 0; i < 4; i++) {
+		CHECK(core.retryPaletteRead().toPush.empty());
+	}
+	CHECK(core.paletteReadGaveUp());
+	Mirror mirror;
+	core.fromPanel(led(mirror, {8, 3}, true), mirror);
+	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 123}}));
+}
+
 TEST_GROUP(SurfaceMix){};
 
 // push2-ux-spec section 3: Mix (CC 112) is latched, tap in, tap out, and lit while the Mix page shows; the Deluge has
 // no Mix, so it presses nothing there. Any other view button leaves the page, and still goes to the Deluge: Session
-// (CC 51) is SESSION_VIEW, (3, 1).
+// (CC 51) is SESSION_VIEW, (3, 1). docs/ux/push-button-leds.md section 3.2: Mix is bright 127 while the page shows and
+// dim 16 otherwise, since it always does something.
 TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
 	Core core;
 	PanelPeer panel;
@@ -1038,16 +1246,27 @@ TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
 	Shown on(core.fromPush({0xB0, 112, 127}, panel).toPush);
 	core.fromPush({0xB0, 112, 0}, panel);
 	CHECK_TRUE(core.mixShown());
-	CHECK(on.ccs[112] > 0);
+	CHECK_EQUAL(127, on.ccs[112]);
 	CHECK(panel.verbs.empty());
 	Shown off(core.fromPush({0xB0, 112, 127}, panel).toPush);
 	CHECK_FALSE(core.mixShown());
-	CHECK_EQUAL(0, off.ccs[112]);
+	CHECK_EQUAL(16, off.ccs[112]);
 	core.fromPush({0xB0, 112, 127}, panel);
 	Shown left(core.fromPush({0xB0, 51, 127}, panel).toPush);
 	CHECK_FALSE(core.mixShown());
-	CHECK_EQUAL(0, left.ccs[112]);
+	CHECK_EQUAL(16, left.ccs[112]);
 	CHECK((panel.verbs == Verbs{Verb::press(Button{3, 1})}));
+}
+
+// docs/ux/push-button-leds.md section 5: showing and leaving the Mix page sends Mix's LED and nothing else, whether by
+// Mix or by a view button (Clip, CC 113, which goes on to the Deluge's CLIP and lights no LED of its own here).
+TEST(SurfaceMix, MixShownAndLeftSendsOnlyMix) {
+	Core core;
+	PanelPeer panel;
+	CHECK((core.fromPush({0xB0, 112, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, 112, 127}}));
+	CHECK(core.fromPush({0xB0, 112, 0}, panel).toPush.empty());
+	CHECK((core.fromPush({0xB0, 113, 127}, panel).toPush == std::vector<MidiMessage>{{0xB0, 112, 16}}));
+	CHECK(core.fromPush({0xB0, 113, 0}, panel).toPush.empty());
 }
 
 // The Push 2 restarted (start()) while the page shows: Mix's LED is lit again after the blanking. And the window's
@@ -1056,7 +1275,7 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 112, 127}, panel);
-	CHECK(Shown(core.start(kDark).toPush).ccs[112] > 0);
+	CHECK_EQUAL(127, Shown(core.start(kDark).toPush).ccs[112]);
 	CHECK_EQUAL(0, core.windowLeft());
 	core.fromPush({0xB0, 45, 127}, panel);
 	CHECK_EQUAL(8, core.windowLeft());
@@ -1287,7 +1506,7 @@ TEST(SurfaceWavCombo, SetupTappedLeavesMixOnReleaseButNotAfterTheCombo) {
 	CHECK(core.mixShown()); // not on the press
 	Shown left(core.fromPush({0xB0, 30, 0}, panel).toPush);
 	CHECK_FALSE(core.mixShown());
-	CHECK_EQUAL(0, left.ccs[112]);
+	CHECK_EQUAL(16, left.ccs[112]); // Mix dim (docs/ux/push-button-leds.md section 3.2)
 	core.fromPush({0xB0, 112, 127}, panel);
 	core.fromPush({0xB0, 30, 127}, panel);
 	core.fromPush({0xB0, 86, 127}, panel);
@@ -1307,6 +1526,21 @@ TEST(SurfaceWavCombo, RecordHeldFirstIsTheDelugesAndNoTake) {
 	core.fromPush({0xB0, 86, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2}), Verb::release(Button{8, 2})}));
 	CHECK(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+}
+
+// Setup's LED is the runner's (docs/ux/push-button-leds.md section 3.2), told by the core whether Setup is held: from
+// its press to its release, and not after the Push 2 is gone.
+TEST(SurfaceWavCombo, TheCoreSaysWhetherSetupIsHeld) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.setupHeld());
+	core.fromPush({0xB0, 30, 127}, panel);
+	CHECK_TRUE(core.setupHeld());
+	core.fromPush({0xB0, 30, 0}, panel);
+	CHECK_FALSE(core.setupHeld());
+	core.fromPush({0xB0, 30, 127}, panel);
+	core.releaseAll(panel);
+	CHECK_FALSE(core.setupHeld());
 }
 
 // A Push replug forgets the presses held: no combo from a Setup held before it.

@@ -215,6 +215,13 @@ Status on the hardware: the Push 2's display, its MIDI link and the palette have
 (PRs #21, #28, #33). Eric's own playing session with the Push (Dex 11q8sne2) is still to come, so treat every control
 below as not yet signed off.
 
+**Button lights: dim = available, bright = on.** Every Push button that does something lights dim, and bright while it
+is on, held or active. A button that does nothing where you are stays dark: the unmapped ones (see
+[Controls that do nothing yet](#controls-that-do-nothing-yet)), and an arrow or Page with nowhere to go. Most buttons
+dim to a gray; Play dims green and Record dims red, once DeluQ's colors are loaded into the Push (gray for a moment
+before that). The Deluge's own blinks now go between bright and dim instead of bright and dark. (Built and tested in
+the surface's tests; not yet tried on the Push, so how dim the dim lights look is still to be judged there.)
+
 ### Views
 
 There is one set of Push controls everywhere, because the Push stands for the Deluge's front panel and the Deluge's
@@ -239,7 +246,7 @@ Press **Mix** for the Mix page instead.
 
 ### The Mix page
 
-Press **Mix** (it lights) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
+Press **Mix** (it lights bright; dim when the page is not shown) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
 Mix again, or any view button (Session, Clip, Note, Automate, Device, Browse, Setup), to go back to the OLED screen;
 the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge.
 
@@ -330,18 +337,23 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. Each sits on the same row as the pads beside it. |
 | Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. |
 
-Both rows light in the Deluge's colors for those pads.
+Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
+dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
+the audio clip view, the automation editor and while a menu is open, black stays dark: DeluQ can't tell a clip's view
+from those there.
 
 ### Buttons
 
-Every Push button that stands for a Deluge button lights when the Deluge's LED for it is lit, and blinks when it
-blinks.
+Every Push button that stands for a Deluge button lights bright when the Deluge's LED for it is lit, and dim when it
+isn't (dim = available, bright = on; not yet tried on the Push). When the Deluge blinks an LED, the button goes between
+bright and dim. Holding a button doesn't light it, except the six whose Deluge button has no LED: lower-row buttons 1,
+2, 7 and 8, Master and Metronome light bright while held.
 
 | Push button | Deluge button | What it does |
 |---|---|---|
-| Play | PLAY | Starts and stops the song. Lit green while playing. |
-| Record | RECORD | Record, as on the Deluge. Lit red. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". |
+| Play | PLAY | Starts and stops the song. Lit green while playing, dim green when stopped. |
+| Record | RECORD | Record, as on the Deluge. Lit red, dim red when not recording. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". Dim, bright while held, and it pulses while a WAV file records. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -369,7 +381,9 @@ blinks.
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
 
-The lower-row buttons 1-8 light white when the Deluge LED they stand for is lit.
+The lower-row buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray
+otherwise. Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no LED on the Deluge: they are dim gray,
+and white while you hold them.
 
 Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
 at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting.
@@ -411,7 +425,7 @@ scrolling stops, at the clip's start and end. In the Arranger and song view's ro
 | Keyboard screen and menus | Whatever the X knob does there |
 
 - **With Shift held, or sticky shift on,** Page Left and Right do nothing, because Shift + X changes the clip's
-  length. DeluQ reads the Deluge's own shift state, so this holds even when the SHIFT light is set to stay dark.
+  length. DeluQ reads the Deluge's own shift state, so this holds even when the SHIFT light is set not to light.
   Track encoder 7 still works with Shift.
 - **With something held, Page edits,** as the X knob does: with a step held the first press shows its velocity and
   the next changes it, with an audition button held it changes its row's length, with a clip held in song view's grid
@@ -430,7 +444,7 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 
 | Control in Note view | What it does |
 |---|---|
-| Repeat | Note repeat on or off. Lit white while on. |
+| Repeat | Note repeat on or off. Lit white while on, dim while off (not yet tried on the Push). |
 | A pad, Repeat on | Plays at once, at the velocity you struck it, then again on every step of the rate while you hold it. |
 | A pad, Repeat off | Plays once, at the velocity you struck it, until you let go. (Not yet tried on the Push.) |
 | Pressure on a held pad, Repeat on | The pad's later repeats play at that pressure. The Push's channel pressure (its default) counts only while one pad alone is held. |
@@ -470,7 +484,7 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 
 ### Controls that do nothing yet
 
-These Push controls do nothing today:
+These Push controls do nothing today. Their buttons stay dark.
 
 | Push control | |
 |---|---|
@@ -753,7 +767,8 @@ DeluQ can record exactly what it sends to the EVO 4, the master after the song's
   screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
   under the header.
 - **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
-  the disk (usually too briefly to see), then the banner says `WAV SAVED: <name>.WAV <time>`. A press less
+  the disk (usually too briefly to see; Setup is steady bright meanwhile), then the banner says
+  `WAV SAVED: <name>.WAV <time>`, and Setup goes back to dim. A press less
   than a second after the start is ignored (`WAV JUST STARTED: PRESS AGAIN TO STOP`), so a double hit can't start and
   stop at once.
 - It runs whatever the transport does: it doesn't wait for Play or stop with the song, so tails and silences are kept.

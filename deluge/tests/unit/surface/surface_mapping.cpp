@@ -1,7 +1,9 @@
 #include "surface_mapping.h"
 #include "surface_core.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <iterator>
 
 namespace surface::mapping {
 
@@ -45,6 +47,15 @@ constexpr ButtonPair kButtons[] = {
     {9, {4, 1}},   // metronome -> TEMPO_ENC push
 };
 
+/// kButtons' CCs, for walking them without a lookup each.
+constexpr auto kButtonCCs = [] {
+	std::array<uint8_t, std::size(kButtons)> ccs{};
+	for (size_t i = 0; i < ccs.size(); i++) {
+		ccs[i] = kButtons[i].cc;
+	}
+	return ccs;
+}();
+
 struct LitColor {
 	uint8_t cc;    ///< A Push 2 button with an RGB LED (Push 2 doc, MIDI Mapping figure)
 	uint8_t index; ///< Its lit color, a stock RGB entry the doc lists as kept (Default Color Palettes)
@@ -57,6 +68,25 @@ constexpr LitColor kLitColors[] = {
     {20, 122}, // track 1-8 below display: white
     {21, 122}, {22, 122}, {23, 122}, {24, 122}, {25, 122}, {26, 122}, {27, 122},
 };
+
+struct DimColor {
+	uint8_t cc;       ///< One of kLitColors' RGB buttons
+	uint8_t cube;     ///< Its dim once DeluQ's colors are in the palette: a cube entry, 16 r + 4 g + b by level
+	uint8_t stock;    ///< Its dim before then: a stock entry (Push 2 doc, Default Color Palettes)
+};
+/// The RGB buttons' dims (docs/ux/push-button-leds.md section 2): Play and Record in their own hue, 40 of 255, once the
+/// cube is set; the white-lit ones stock 123 (64, 64, 64), right from the first message.
+constexpr DimColor kDimColors[] = {
+    {85, 4, 123},  // play: 0, 40, 0
+    {86, 16, 123}, // record: 40, 0, 0
+    {89, 123, 123}, // automate: light gray
+    {20, 123, 123}, // track 1-8 below display: light gray
+    {21, 123, 123}, {22, 123, 123}, {23, 123, 123}, {24, 123, 123}, {25, 123, 123}, {26, 123, 123}, {27, 123, 123},
+};
+
+/// The Push 2 buttons for Deluge buttons with no LED (docs/ux/push-button-leds.md section 3.1): lower row 1, 2, 7 and
+/// 8 (the gold knobs' and X and Y encoders' pushes), Master (select's) and Metronome (tempo's).
+constexpr uint8_t kLitWhileHeld[] = {20, 21, 26, 27, 28, 9};
 
 struct EncoderPair {
 	uint8_t cc; ///< Push 2 encoder (Push 2 doc, MIDI Implementation Chart)
@@ -98,6 +128,19 @@ uint8_t litValue(uint8_t cc) {
 	return kLedOn;
 }
 
+uint8_t dimValue(uint8_t cc, bool cubeColors) {
+	for (auto const& d : kDimColors) {
+		if (d.cc == cc) {
+			return cubeColors ? d.cube : d.stock;
+		}
+	}
+	return kLedDim;
+}
+
+bool litWhileHeld(uint8_t cc) {
+	return std::ranges::find(kLitWhileHeld, cc) != std::end(kLitWhileHeld);
+}
+
 int stepsPerDetent(uint8_t cc) {
 	for (auto const& e : kEncoders) {
 		if (e.cc == cc) {
@@ -130,6 +173,10 @@ std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {
 		}
 	}
 	return std::nullopt;
+}
+
+std::span<uint8_t const> delugeButtonCCs() {
+	return kButtonCCs;
 }
 
 std::optional<uint8_t> pushButtonFor(DelugeButton button) {

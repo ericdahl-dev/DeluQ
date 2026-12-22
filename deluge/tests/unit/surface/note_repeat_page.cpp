@@ -34,7 +34,7 @@ void NoteRepeatPage::stop() {
 	}
 }
 
-bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown) {
+bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown, bool clipView) {
 	if (repeater_ == nullptr || (cc != kRepeatCC && !isScene(cc))) {
 		return false;
 	}
@@ -65,7 +65,7 @@ bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::
 		rate_ = rateOf(cc);
 		repeater_->setRate(rate_);
 	}
-	handOver(true, showedRates, out, shown);
+	handOver(showedRates, out, shown, clipView);
 	return true;
 }
 
@@ -123,23 +123,19 @@ bool NoteRepeatPage::shows(uint8_t cc) const {
 	return (cc == kRepeatCC && noteView_) || (isScene(cc) && showsRates());
 }
 
-void NoteRepeatPage::refresh(Output& out, front_panel::Mirror const& shown) {
+void NoteRepeatPage::refresh(Output& out, front_panel::Mirror const& shown, bool clipView) {
 	if (repeater_ == nullptr) {
 		return;
 	}
 	repeater_->flush();
 	if (repeater_->inNoteView() != noteView_) {
-		bool const showedRepeat = noteView_;
 		bool const showedRates = showsRates();
 		noteView_ = !noteView_;
-		handOver(showedRepeat, showedRates, out, shown);
+		handOver(showedRates, out, shown, clipView);
 	}
 }
 
 void NoteRepeatPage::show(Output& out) const {
-	if (noteView_) {
-		out.toPush.push_back({kControlChange, kRepeatCC, on_ ? mapping::kLedOn : mapping::kLedOff});
-	}
 	if (showsRates()) {
 		for (int y = 0; y < kScenes; y++) {
 			auto const cc = uint8_t(mapping::kFirstSceneCC + y);
@@ -149,18 +145,13 @@ void NoteRepeatPage::show(Output& out) const {
 	}
 }
 
-void NoteRepeatPage::handOver(bool showedRepeat, bool showedRates, Output& out, front_panel::Mirror const& shown) {
-	show(out);
-	if (showedRepeat && !noteView_) {
-		auto const button = mapping::delugeButtonFor(kRepeatCC);
-		bool const lit = button && shown.led(*button);
-		out.toPush.push_back({kControlChange, kRepeatCC, lit ? mapping::litValue(kRepeatCC) : mapping::kLedOff});
-	}
+void NoteRepeatPage::handOver(bool showedRates, Output& out, front_panel::Mirror const& shown, bool clipView) {
+	show(out); // Repeat's own LED, note repeat's or TRIPLETS', is the core's (Core::ledValue())
 	if (showedRates && !showsRates()) {
 		for (int y = 0; y < kScenes; y++) {
 			auto const c = shown.pad({mapping::kAuditionColumn, y});
-			out.toPush.push_back(
-			    {kControlChange, uint8_t(mapping::kFirstSceneCC + y), mapping::paletteIndex(c.r, c.g, c.b)});
+			out.toPush.push_back({kControlChange, uint8_t(mapping::kFirstSceneCC + y),
+			                      mapping::sceneValue(mapping::paletteIndex(c.r, c.g, c.b), clipView)});
 		}
 	}
 }

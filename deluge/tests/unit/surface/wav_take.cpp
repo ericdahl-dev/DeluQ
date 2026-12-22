@@ -161,7 +161,11 @@ void Take::update(double now) {
 	}
 }
 
-uint8_t Take::setupLed(double now) const {
+uint8_t idleSetupLed(bool held) {
+	return held ? 127 : 16;
+}
+
+uint8_t Take::setupLed(double now, bool held) const {
 	auto const ms = (uint64_t)(now * 1000);
 	switch (view_.state) {
 	case State::recording:
@@ -173,11 +177,11 @@ uint8_t Take::setupLed(double now) const {
 		return ms % 250 < 125 ? 127 : 0;
 	case State::starting:
 	case State::stopping:
-		return 16;
+		return 127; // was 16, which is idle now; the press that starts or stops a take is made with Setup held
 	case State::idle:
 		break;
 	}
-	return 0;
+	return idleSetupLed(held);
 }
 
 void drawTag(Pixels pixels, View const& view) {
