@@ -80,7 +80,7 @@ class RecorderControl : public surface::take::Control {
 public:
 	explicit RecorderControl(master_record::Recorder& recorder) : recorder_(recorder) {}
 	bool start() override { return recorder_.start(); }
-	uint64_t stop() override { return recorder_.stop().frames; }
+	void stop() override { recorder_.requestStop(); }
 	Status status() override {
 		master_record::Recorder::Status const s = recorder_.status();
 		return {.recording = s.recording,
@@ -353,13 +353,13 @@ Report const& Instance::stop() {
 		cardOpen_ = false;
 	}
 	report_.audio = host_audio::getStats();
-	if (recorder_) {
-		// The card has stopped: a take running is saved whole (its line logged), before the Push goes back to Live.
-		recorder_->stop();
-		host_audio::setSink(nullptr);
-	}
 	if (runnerStarted_) {
-		report_.shown = surfaceRunner_.stop();
+		report_.shown = surfaceRunner_.stop(); // no combo after this
+	}
+	if (recorder_) {
+		// The card and the surface have stopped: a take running is saved whole (its line logged), and none starts.
+		recorder_->shutdown();
+		host_audio::setSink(nullptr);
 	}
 	output_meters::uninstall();
 	engine_status::uninstall();

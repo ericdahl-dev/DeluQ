@@ -110,9 +110,9 @@ void Take::combo(double now) {
 			show("WAV JUST STARTED: PRESS AGAIN TO STOP", 1.5, now);
 			return;
 		}
-		view_.state = State::stopping;
+		view_.state = State::stopping; // WAV SAVING, until update() sees the file finished
 		say("master record: stop");
-		finished(control_.stop(), Error::none, now);
+		control_.stop();
 		return;
 	case State::starting:
 	case State::stopping:
@@ -142,7 +142,7 @@ void Take::update(double now) {
 		}
 		return;
 	}
-	if (view_.state != State::recording) {
+	if (view_.state != State::recording && view_.state != State::stopping) {
 		return;
 	}
 	Control::Status const status = control_.status();
@@ -156,11 +156,8 @@ void Take::update(double now) {
 			show("DISK TOO SLOW: WAV GAP AT " + elapsed(status.lastGapAt), 4, now);
 		}
 	}
-	if (!status.recording) { // stopped by itself (disk full, the 4 GB limit), or by the engine's stop
-		view_.state = State::stopping;
-		Error const why = status.stopped;
-		uint64_t const frames = control_.stop(); // its file finished
-		finished(std::max(frames, status.frames), why, now);
+	if (!status.recording) { // finished: the stop asked for, by itself (disk full, the 4 GB limit), or the engine's stop
+		finished(status.frames, status.stopped, now);
 	}
 }
 

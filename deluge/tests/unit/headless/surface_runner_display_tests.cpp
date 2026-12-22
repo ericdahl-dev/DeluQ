@@ -8,11 +8,13 @@ extern "C" {
 }
 #include "display_pin.h"
 #include "hdmi_shm.h"
+#include "master_record.h"
 #include "surface_runner.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -198,10 +200,9 @@ struct CountingRecorder : surface::take::Control {
 		recording = true;
 		return true;
 	}
-	uint64_t stop() override {
+	void stop() override {
 		stops++;
 		recording = false;
-		return 0;
 	}
 	Status status() override { return {.recording = recording.load()}; }
 	std::string name() override { return "DELUQ-20261221-213405.WAV"; }
@@ -268,4 +269,93 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	}
 	LONGS_EQUAL(1, recorder.stops.load());
 	runner.stop();
+}
+
+namespace {
+/// A disk whose writes past the header wait while it is stalled (one that has stopped answering).
+class StallingDisk : public master_record::Files {
+public:
+	void stall(bool on) {
+		std::lock_guard lock(mutex_);
+		stalled_ = on;
+		changed_.notify_all();
+	}
+	int create(std::string const&) override { return 3; }
+	long write(int, void const*, size_t count, uint64_t at) override {
+		std::unique_lock lock(mutex_);
+		changed_.wait(lock, [&] { return at == 0 || !stalled_; });
+		return (long)count;
+	}
+	void close(int) override {}
+	int rename(std::string const&, std::string const&) override { return 0; }
+	bool exists(std::string const&) override { return false; }
+	bool makeFolder(std::string const&) override { return true; }
+
+private:
+	std::mutex mutex_;
+	std::condition_variable changed_;
+	bool stalled_ = false;
+};
+/// The recorder as the engine hands it to the runner (deluq_instance.cpp's RecorderControl).
+struct RealRecorder : surface::take::Control {
+	explicit RealRecorder(master_record::Recorder& r) : recorder(r) {}
+	bool start() override { return recorder.start(); }
+	void stop() override { recorder.requestStop(); }
+	Status status() override {
+		auto const s = recorder.status();
+		return {.recording = s.recording, .stopped = surface::take::Error(uint8_t(s.stopped)), .frames = s.frames};
+	}
+	std::string name() override { return recorder.name(); }
+	master_record::Recorder& recorder;
+};
+/// Waits (up to 3 s) until the mirror's top left pixel is this color.
+bool waitForTopLeft(uint16_t color) {
+	auto const mirror = surface::hdmi::MappedMirror::open();
+	surface::hdmi::MirrorSnapshot shown;
+	for (int i = 0; i < 3000; i++) {
+		if (mirror != nullptr && surface::hdmi::readMirror(mirror->shared(), shown) && shown.pixels[0] == color) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	return false;
+}
+} // namespace
+
+// The combo to stop while the disk has stopped answering: the runner never waits on the writer. It goes on drawing,
+// and the Push shows WAV SAVING (the tag's dim outline) until the writer has finished the file.
+TEST(SurfaceRunnerDisplay, AStalledDiskNeverHoldsUpTheRunnerWhileATakeIsSaved) {
+	auto const pins = display_pin::pins();
+	auto const& pin = pins[2];
+	display_pin::HashingSink sink;
+	KeepingPort port;
+	StallingDisk disk;
+	master_record::Recorder recorder(
+	    {.folder = "/r", .files = &disk, .ringFrames = 1024, .log = [](std::string const&) {}, .pollSeconds = 0.001});
+	RealRecorder control(recorder);
+	surface::Runner runner;
+	runner.start({.repeatSeconds = 3600,
+	              .hdmiMirror = true,
+	              .openPush2Display = [&sink] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(sink)); },
+	              .push2Midi = true,
+	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedKeepingPort(port)); },
+	              .wav = &control});
+	enqueueOLEDFrame(pin.image.data());
+	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
+	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
+	CHECK(waitForTopLeft(0x52DF)); // recording: the red outline
+	std::vector<int32_t> const period(32 * master_record::kCardChannels, 0x100);
+	recorder.period(period.data(), 32);
+	disk.stall(true);
+	recorder.period(period.data(), 32);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100)); // past the 1 s a stop must wait
+	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
+	CHECK(waitForTopLeft(0x8C71)); // WAV SAVING, drawn while the writer waits on the disk
+	CHECK(recorder.status().recording);
+	disk.stall(false);
+	CHECK(waitForTopLeft(0)); // saved: the OLED's black under the banner
+	CHECK_FALSE(recorder.status().recording);
+	LONGS_EQUAL(64, recorder.status().frames);
+	runner.stop();
+	recorder.shutdown();
 }

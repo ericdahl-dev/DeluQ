@@ -27,8 +27,9 @@ public:
 	virtual ~Control() = default;
 	/// Starts a file; false if it couldn't be made (status().stopped says so).
 	virtual bool start() = 0;
-	/// Finishes the file. Its frames.
-	virtual uint64_t stop() = 0;
+	/// Asks for the file to be finished, and returns at once: status().recording turns false once it is (its frames
+	/// and why it stopped then final). Never waits on the disk: the surface's thread calls it.
+	virtual void stop() = 0;
 	virtual Status status() = 0;
 	/// The file's name, e.g. DELUQ-20261221-213405.WAV, of the take last started.
 	virtual std::string name() = 0;
@@ -52,7 +53,8 @@ public:
 	explicit Take(Control& control, std::function<void(std::string const&)> log = {});
 	/// The combo pressed (Core's Output::wavCombo), at now (seconds, steady).
 	void combo(double now);
-	/// At the surface's model update (10 Hz): the recorder's status, so a gap, a full disk or the 4 GB limit shows.
+	/// At the surface's model update (10 Hz): the recorder's status, so a gap, a full disk or the 4 GB limit shows, and
+	/// a stop asked for becomes WAV SAVED once the file is finished.
 	void update(double now);
 
 	View const& view() const { return view_; }

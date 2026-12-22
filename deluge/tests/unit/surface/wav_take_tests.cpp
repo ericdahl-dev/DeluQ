@@ -21,10 +21,13 @@ public:
 		now = {.recording = true};
 		return true;
 	}
-	uint64_t stop() override {
+	/// Whether a stop asked for is finished at once (the writer done by the take's next look), or left to the test.
+	bool finishesAtOnce = true;
+	void stop() override {
 		stops++;
-		now.recording = false;
-		return now.frames;
+		if (finishesAtOnce) {
+			now.recording = false;
+		}
 	}
 	Status status() override { return now; }
 	std::string name() override { return "DELUQ-20261221-213405.WAV"; }
@@ -61,10 +64,12 @@ TEST(WavTake, AWholeTake) {
 	take.update(11.0);
 	STRCMP_EQUAL("12:34", elapsed(take.view().frames).c_str());
 	take.combo(12.0);
-	CHECK(State::idle == take.view().state);
+	CHECK(State::stopping == take.view().state); // WAV SAVING, until the writer has finished the file
 	LONGS_EQUAL(1, recorder.stops);
-	STRCMP_EQUAL("WAV SAVED: DELUQ-20261221-213405.WAV 12:34", take.banner(14.9).c_str()); // 3 s
-	STRCMP_EQUAL("", take.banner(15.1).c_str());
+	take.update(12.1);
+	CHECK(State::idle == take.view().state);
+	STRCMP_EQUAL("WAV SAVED: DELUQ-20261221-213405.WAV 12:34", take.banner(15.0).c_str()); // 3 s
+	STRCMP_EQUAL("", take.banner(15.2).c_str());
 	CHECK((lines == std::vector<std::string>{"master record: start", "master record: stop"}));
 }
 
@@ -105,7 +110,7 @@ TEST(WavTake, ADiskFullSavesTheTakeAndShowsTheError) {
 	take.update(20.0);
 	CHECK(State::error == take.view().state);
 	CHECK(Error::diskFull == take.view().error);
-	LONGS_EQUAL(1, recorder.stops); // its file finished
+	LONGS_EQUAL(0, recorder.stops); // the writer finished its file by itself
 	STRCMP_EQUAL("DISK FULL OR WRITE ERROR: WAV SAVED 1:10", take.banner(20.0).c_str());
 	STRCMP_EQUAL("WAV SAVED 1:10", take.view().detail.c_str());
 	take.combo(21.0); // a retry from the error
@@ -140,6 +145,7 @@ TEST(WavTake, AGapShowsAndIsLogged) {
 	STRCMP_EQUAL("master record: gap, 64 frames dropped", lines[1].c_str());
 	STRCMP_EQUAL("master record: gap, 32 frames dropped", lines[2].c_str());
 	take.combo(30.0);
+	take.update(31.0);
 	take.combo(32.0);
 	CHECK_FALSE(take.view().gap); // a new take
 }
@@ -223,4 +229,40 @@ TEST(WavTake, TheOledAtThreeTimesCentered) {
 	LONGS_EQUAL(0xFFFF, at(p, 290, 10));
 	LONGS_EQUAL(0, at(p, 291, 8));
 	LONGS_EQUAL(0, at(p, 0, 0));
+}
+
+// The stop takes a while (the writer draining a slow disk): WAV SAVING all the while, the combo ignored, and the take
+// never waits on it; then the saved banner.
+TEST(WavTake, SavingShowsUntilTheWriterHasFinished) {
+	FakeRecorder recorder;
+	recorder.finishesAtOnce = false;
+	Take take(recorder);
+	take.combo(10.0);
+	recorder.now.frames = 3 * kSecond;
+	take.combo(12.0);
+	CHECK(State::stopping == take.view().state);
+	take.update(13.0);
+	take.combo(13.5); // ignored while saving
+	LONGS_EQUAL(1, recorder.starts);
+	LONGS_EQUAL(1, recorder.stops);
+	CHECK(State::stopping == take.view().state);
+	LONGS_EQUAL(16, take.setupLed(13.6));
+	recorder.now.recording = false;
+	recorder.now.frames = 4 * kSecond; // what the drain added
+	take.update(14.0);
+	CHECK(State::idle == take.view().state);
+	STRCMP_EQUAL("WAV SAVED: DELUQ-20261221-213405.WAV 0:04", take.banner(14.0).c_str());
+}
+
+// The disk filled just before the combo to stop: the take shows the error, not WAV SAVED.
+TEST(WavTake, AStopAfterTheDiskFilledShowsTheError) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	take.combo(10.0);
+	recorder.now = {.recording = false, .stopped = Error::diskFull, .frames = 70 * kSecond};
+	take.combo(20.0); // before the take's next look
+	take.update(20.1);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::diskFull == take.view().error);
+	STRCMP_EQUAL("DISK FULL OR WRITE ERROR: WAV SAVED 1:10", take.banner(20.1).c_str());
 }
