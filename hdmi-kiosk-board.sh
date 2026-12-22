@@ -220,7 +220,8 @@ kiosk-only)
 		$MARK
 		# The DeluQ engine at boot (1eik2uul, ADR 0008; drxaap06): the firmware headless, as its own program, deluq,
 		# playing the card's song through the EVO 4 with the Push 2 display and the HDMI mirror until the service is
-		# stopped (a clean stop: the Push 2 gets its colors back). It holds the board's lock while it runs; the run
+		# stopped (a clean stop: the Push 2 gets its colors back), keeping ~/deluq-share and the card in step (DELUQ_SHARE,
+		# xdxkitf0; no folder there: no sync). It holds the board's lock while it runs; the run
 		# scripts stop the service while they run. To keep the board: sudo systemctl stop $UNIT (it starts again at the
 		# next boot). If it ends by itself (a crash), systemd starts it again 5 s later.
 		[Unit]
@@ -234,6 +235,7 @@ kiosk-only)
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1
+		Environment=DELUQ_SHARE=$HOME/deluq-share
 		LimitRTPRIO=95
 		LimitMEMLOCK=infinity
 		LimitCORE=0
