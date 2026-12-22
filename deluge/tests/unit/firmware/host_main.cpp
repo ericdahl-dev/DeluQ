@@ -62,6 +62,8 @@ double threadCpuSeconds() {
 }
 bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
+void (*hookBefore)() = nullptr;            // setAudioRoutineHooks()'s
+void (*hookAfter)(double) = nullptr;
 double monotonicSeconds() {
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -95,6 +97,9 @@ void timedAudioRoutineTask() {
 		return;
 	}
 	depth++;
+	if (hookBefore != nullptr) {
+		hookBefore();
+	}
 	const double start = monotonicSeconds();
 	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
 		timing.longestGapSeconds = start - lastCallEnd;
@@ -103,6 +108,9 @@ void timedAudioRoutineTask() {
 	AudioEngine::routine_task();
 	const double end = monotonicSeconds();
 	const double took = end - start;
+	if (hookAfter != nullptr) {
+		hookAfter(took);
+	}
 	timing.calls++;
 	timing.seconds += took;
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
@@ -269,6 +277,10 @@ AudioRoutineTiming audioRoutineTiming() {
 }
 void resetAudioRoutineTiming() {
 	timing = {};
+}
+void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds)) {
+	hookBefore = before;
+	hookAfter = after;
 }
 double audioRoutineSeconds() {
 	return double(routineNanoseconds.load(std::memory_order_relaxed)) * 1e-9;

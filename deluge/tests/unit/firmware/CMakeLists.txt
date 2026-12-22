@@ -182,16 +182,26 @@ deluge_host_profile(HostEngineProfile
 target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
-deluge_host_profile(HostHeadlessProfile
-  host_memory.cpp host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
+set(headless_host_SOURCES
+  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
   host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp
-  share_sync_engine.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
-target_link_options(HostHeadlessProfile INTERFACE ${host_memory_LINK_OPTIONS})
-# The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
-# f_rename are wrapped at link time, for every executable on this profile.
-target_link_options(HostHeadlessProfile INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")
-# The card reader, which reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
-target_sources(HostHeadlessProfile PRIVATE card_reader.cpp)
+  share_sync_engine.cpp)
+deluge_host_profile(HostHeadlessProfile
+  host_audio_alsa.cpp master_record.cpp ${headless_host_SOURCES}
+  FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
+# bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of ALSA and its master recorder:
+# the engine renders in real time with no sound card (the voice benchmark, ../bench).
+deluge_host_profile(HostBenchProfile
+  host_audio_null.cpp ${headless_host_SOURCES}
+  FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
+foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile)
+  target_link_options(${profile} INTERFACE ${host_memory_LINK_OPTIONS})
+  # The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
+  # f_rename are wrapped at link time, for every executable on this profile.
+  target_link_options(${profile} INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")
+  # The card reader, which reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
+  target_sources(${profile} PRIVATE card_reader.cpp)
+endforeach ()
 # bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer
 # (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered while
 # a bounce takes them (../bounce, Dex liw2iywv). No sound card. The firmware's own allocator and the card reader, as

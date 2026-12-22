@@ -1,0 +1,7 @@
+scenario,mode,block,limits,phase,voices,started,culled_at_start,held_min,held_end,culled,direness_max,direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,engine_min_queued,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,p999_ratio,worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,note
+raw,offline,32,lifted,offline,8,8,0,8,8,0,0,-1,0,0,0,0,0,0,0,100,100,100,0,0,0,0,0,725.6,1.0,0,0,0,0,1,0,alsa,""
+raw,offline,32,lifted,offline,16,16,0,16,16,0,0,-1,0,0,0,0,0,0,0,100,100,180,0,0,0,0,0,725.6,1.0,0,0,0,0,1,0,alsa,""
+raw,offline,32,lifted,offline,32,32,0,32,32,0,0,-1,0,0,0,0,0,0,0,100,100,340,0,0,0,0,0,725.6,1.0,0,0,0,0,1,0,alsa,""
+raw,offline,128,lifted,offline,8,8,0,8,8,0,0,-1,0,0,0,0,0,0,0,100,100,200,0,0,0,0,0,2902.5,1.0,0,0,0,0,1,0,alsa,""
+raw,offline,128,lifted,offline,16,16,0,16,16,0,0,-1,0,0,0,0,0,0,0,100,100,360,0,0,0,0,0,2902.5,1.0,0,0,0,0,1,0,alsa,""
+raw,offline,128,lifted,offline,32,32,0,32,32,0,0,-1,0,0,0,0,0,0,0,100,100,680,0,0,0,0,0,2902.5,1.0,0,0,0,0,1,0,alsa,""

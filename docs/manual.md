@@ -631,8 +631,9 @@ What to know:
 ### The shared folder on your network
 
 Not yet tried on the Push or with the engine on the board: the folder is installed on the board and a computer on
-the LAN can sign in, read and write it, but the engine that syncs it (the copying described below) is built and
-tested on a PC only, and waits for the next `kiosk-only` deploy. Not yet tried from a Windows PC.
+the LAN can connect, read and write it (tried as a guest from an iPhone's Files app), but the engine that syncs it (the copying described below) is built and
+tested on a PC only, and waits for the next `kiosk-only` deploy. The Setup + Browse sync is not yet tried on the Push.
+Not yet tried from a Windows PC.
 
 The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
 `SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
@@ -643,10 +644,15 @@ and the engine copies them onto its card. What you save on the board comes back 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
   `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
   too).
+- **iPhone or iPad:** Files, the three dots, Connect to Server, and `smb://<board>/deluq-share` (the board's name or
+  address). Connect as Guest. Tried: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`, `RECORDINGS` and `SYNC-LOG.TXT`.
 - **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
   `\\DELUQ\deluq-share`, should work too (not yet tried).
-- **User name and password:** the share's own, in your password manager (for developers, the password is the
-  Doppler key `DELUQ_SMB_PASSWORD`). There is no guest access.
+- **No password:** the share is open to guests, because it is meant for a trusted home network. Connect as Guest, or
+  with no user name. **Caution:** anyone on your home network can read and write this folder.
+- **To turn the password back on** (developers): run `DELUQ_SHARE_GUEST=0 ./hdmi-kiosk.sh share`. The share then has its
+  own user name and password, in your password manager (the password is the Doppler key `DELUQ_SMB_PASSWORD`), and
+  guests are turned away. Running `./hdmi-kiosk.sh share` again turns guest access back on.
 - Only the home network can connect: the board's Wi-Fi address on the LAN. Not over Tailscale, not over IPv6.
 
 **What is copied, and when:**
@@ -708,7 +714,8 @@ At start-up a popup shows only if something was copied, kept or left. Saves goin
 (the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
 
 **For developers:** `./hdmi-kiosk.sh share` installs or updates the folder on the board (Samba and its Mac and
-Windows discovery; the password goes from Doppler to the board on stdin, never on disk); run it again any time.
+Windows discovery; open to guests by default, and with `DELUQ_SHARE_GUEST=0` the password goes from Doppler to the board
+on stdin, never on disk); run it again any time.
 `./hdmi-kiosk.sh share-remove` takes it away again; the packages and `~/deluq-share` with your files stay, and it
 says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
 `DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.

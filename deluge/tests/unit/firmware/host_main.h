@@ -40,4 +40,8 @@ void resetAudioRoutineTiming();
 // Calls from inside other tasks (routineWithClusterLoading()) count too; a call from inside the routine itself counts
 // as part of the call it is in.
 double audioRoutineSeconds();
+// The voice benchmark's hooks (../bench, hfb41yd4), on the firmware's thread around each audio routine call the
+// scheduler makes, routineWithClusterLoading()'s too: before it, and after it with how long it took on the host's
+// monotonic clock. Null for none (the default).
+void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds));
 } // namespace host_main

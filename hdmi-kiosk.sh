@@ -23,10 +23,11 @@
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
 #   ./hdmi-kiosk.sh share    (xdxkitf0) a Samba share of the board's ~/deluq-share for the LAN (share-board.sh):
-#                            copies share-board.sh to ~/deluq-kiosk and runs its install, the SMB password piped from
-#                            Doppler (DELUQ_SMB_PASSWORD, read on SECRETS_HOST) on stdin only; if that fetch fails or
-#                            is empty, install stops with nothing changed. Leaves the kiosk, lightdm
-#                            and the engine as they are. Idempotent.
+#                            copies share-board.sh to ~/deluq-kiosk and runs its install. No password by default
+#                            (guest access, for a trusted home network; DELUQ_SHARE_GUEST=1). DELUQ_SHARE_GUEST=0 turns
+#                            the password on: it is piped from Doppler (DELUQ_SMB_PASSWORD, read on SECRETS_HOST) on
+#                            stdin only; if that fetch fails or is empty, install stops with nothing changed. Leaves
+#                            the kiosk, lightdm and the engine as they are. Idempotent.
 #   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
 # The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-5) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
@@ -147,9 +148,13 @@ share)
 	# shellcheck disable=SC2088
 	ssh $BOARD 'mkdir -p ~/deluq-kiosk && cat > ~/deluq-kiosk/.share-board.sh.new &&
 		mv -f ~/deluq-kiosk/.share-board.sh.new ~/deluq-kiosk/share-board.sh' < share-board.sh
-	ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
-		'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
-		ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh install --password-stdin'
+	if [ "${DELUQ_SHARE_GUEST:-1}" = 1 ]; then
+		ssh $BOARD 'DELUQ_SHARE_GUEST=1 sh ~/deluq-kiosk/share-board.sh install' < /dev/null
+	else
+		ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
+			'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
+			ssh $BOARD 'DELUQ_SHARE_GUEST=0 sh ~/deluq-kiosk/share-board.sh install --password-stdin'
+	fi
 	;;
 share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null
