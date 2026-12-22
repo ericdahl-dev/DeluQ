@@ -28,6 +28,8 @@
 #   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
 #                                       instance it runs: how long it plays, what it does with no sound card, what
 #                                       it logs
+#   scripts/bounce.sh, deluge/tests/unit/bounce/, firmware/host_audio_offline*   the offline bounce: its command, the
+#                                       WAV it writes, how long it is, and what it leaves the live engine
 # Not user-facing: unit tests (*_tests.cpp, *-test.sh, *_test.py), build files (CMakeLists.txt), CI (.github/), ADRs
 # and research (docs/adr/, docs/research/), and the rest of the host layer and the scripts, which change how DeluQ is
 # built or run by a developer, not what a player sees.
@@ -44,6 +46,7 @@ user_facing() {
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
 	deluge/tests/unit/headless/deluq_* | deluge/tests/unit/headless/sound_card_keeper*) return 0 ;;
+	scripts/bounce.sh | deluge/tests/unit/bounce/* | deluge/tests/unit/firmware/host_audio_offline*) return 0 ;;
 	esac
 	return 1
 }
