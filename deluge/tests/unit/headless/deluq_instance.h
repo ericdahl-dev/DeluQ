@@ -173,12 +173,14 @@ struct Figures {
 	uint64_t newUnderruns;   ///< In this period
 	double worstCallSeconds; ///< The longest audio routine call in this period
 	double audioSeconds;     ///< The time the audio routine took in this period
+	double longestGapSeconds;    ///< The longest gap between two audio routine calls in this period (host_main.h)
+	double longestGapCpuSeconds; ///< The firmware thread's CPU time in that gap
 	engine_late::Counts late{};       ///< The engine-late counters now (engine_late.h)
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
 };
 /// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
 /// engine late 0 (0 new), late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0
-/// hard, 0 soft, 0 under min), voices culled 0"; with no sound card, "no sound card" after the song's state. The
+/// hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)"; with no sound card, "no sound card" after the song's state. The
 /// direness max is the period's (late.direnessMaxSinceMark), the culls by path the period's new ones; fewest queued,
 /// near misses and voices culled run from the start.
 std::string statusLine(Figures const& figures);

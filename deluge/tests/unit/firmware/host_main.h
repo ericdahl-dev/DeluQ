@@ -19,11 +19,17 @@ double run(double seconds, std::function<void()> const& betweenSlices = nullptr)
 void hurry(bool often);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:
-// how many calls, their total, and the longest one, in seconds of the host's monotonic clock.
+// how many calls, their total, and the longest one, in seconds of the host's monotonic clock. And the longest gap
+// between the end of one call and the start of the next (1bh1qsw7), with the firmware thread's CPU time in it: nothing
+// is rendered in a gap, so one near the ring's 2.9 ms makes the engine late however short the calls are. CPU time near
+// the gap means other work on the thread (another task, the host's work between slices); well under it, the thread
+// was held off or asleep. A gap that spans a reset counts in the period it ends in.
 struct AudioRoutineTiming {
 	uint64_t calls;
 	double seconds;
 	double worstSeconds;
+	double longestGapSeconds;
+	double longestGapCpuSeconds;
 };
 AudioRoutineTiming audioRoutineTiming();
 void resetAudioRoutineTiming();
