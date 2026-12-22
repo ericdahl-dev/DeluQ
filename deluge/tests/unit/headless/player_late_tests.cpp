@@ -28,12 +28,15 @@ uint64_t latePeriods() {
 	return counts.latePeriods;
 }
 
-/// A card that takes each period at once and keeps the left channel of what it was sent, for a set number of periods.
-/// With an engine, it writes the next numbered frames into the slots just played, as the engine renders behind the
-/// DMA; without one, the ring keeps what it has.
+/// What the card's engine renders into the slots just played: whole frames, nothing, or the left channel only (a late
+/// engine's frame torn as the player copies it).
+enum class Engine { frames, none, leftOnly };
+
+/// A card that takes each period at once and keeps what it was sent, for a set number of periods. Its engine writes the
+/// next numbered frames into the slots just played, as the engine renders behind the DMA, or none, or half of each.
 class Card : public host_audio::Output {
 public:
-	Card(unsigned periods, bool engine) : periods_(periods), engine_(engine) {
+	Card(unsigned periods, Engine engine) : periods_(periods), engine_(engine) {
 		// The ring numbered from where the player is now, frames 1 to kRingFrames: none is 0.
 		int32_t* const ring = getTxBufferStart();
 		slot_ = (uint32_t)((int32_t*)getTxBufferCurrentPlace() - ring) / 2;
@@ -45,10 +48,13 @@ public:
 		if (taken_.load(std::memory_order_relaxed) < periods_) {
 			for (unsigned long i = 0; i < count; i++) {
 				left_.push_back(frames[i * kChannels]);
+				right_.push_back(frames[i * kChannels + 1]);
 			}
-			if (engine_) {
-				for (unsigned long i = 0; i < count; i++) {
-					setSlot((slot_ + i) % kRingFrames, ++next_);
+			for (unsigned long i = 0; i < count && engine_ != Engine::none; i++) {
+				int32_t* const frame = getTxBufferStart() + (slot_ + i) % kRingFrames * 2;
+				frame[0] = (int32_t)++next_;
+				if (engine_ == Engine::frames) {
+					frame[1] = -(int32_t)next_;
 				}
 			}
 			slot_ = (slot_ + count) % kRingFrames;
@@ -68,6 +74,8 @@ public:
 		host_audio::stop();
 		return left_;
 	}
+	/// The right channel of each frame it was sent, once play() has returned.
+	std::vector<int32_t> const& right() const { return right_; }
 	/// The late periods counted up to the card's last period, read once play() has returned.
 	uint64_t lateAtEnd() const { return lateAtEnd_; }
 
@@ -78,9 +86,10 @@ private:
 		frame[1] = -(int32_t)n;
 	}
 	unsigned const periods_;
-	bool const engine_;
+	Engine const engine_;
 	std::atomic<unsigned> taken_{0};
 	std::vector<int32_t> left_;
+	std::vector<int32_t> right_;
 	uint64_t lateAtEnd_ = 0;
 	uint32_t slot_ = 0;
 	uint32_t next_ = 0;
@@ -92,7 +101,7 @@ TEST_GROUP(PlayerLatePeriods){};
 // An engine that keeps up: every period's frames are new, in order, and none is late.
 TEST(PlayerLatePeriods, AnEngineThatKeepsUpHasNoLatePeriods) {
 	uint64_t const before = latePeriods();
-	Card card(40, true);
+	Card card(40, Engine::frames);
 	CHECK(host_audio::startOn(card));
 	std::vector<int32_t> const& left = card.play();
 	CHECK_EQUAL(40u * kPeriodFrames, left.size());
@@ -106,12 +115,29 @@ TEST(PlayerLatePeriods, AnEngineThatKeepsUpHasNoLatePeriods) {
 // and each lap plays the first lap's frames again, as the player played a ring that wasn't rendered before it counted.
 TEST(PlayerLatePeriods, PeriodsTheEngineDidNotRenderAreLateAndPlayTheLapBefore) {
 	uint64_t const before = latePeriods();
-	Card card(40, false);
+	Card card(40, Engine::none);
 	CHECK(host_audio::startOn(card));
 	std::vector<int32_t> const& left = card.play();
 	CHECK_EQUAL(40u * kPeriodFrames, left.size());
 	for (size_t i = 0; i < left.size(); i++) {
 		CHECK_EQUAL((int32_t)(i % kRingFrames + 1), left[i]);
+	}
+	CHECK_EQUAL(36u, card.lateAtEnd() - before);
+}
+
+// A late engine's frame torn as the player copies it: the left channel rendered, the right not. The period is late, the
+// right channel plays the lap before's sample (never the player's mark, a click near full scale), the left the new one.
+// Every lap but the first: 36 of 40 periods.
+TEST(PlayerLatePeriods, AFrameRenderedOnOneChannelOnlyNeverPlaysTheMark) {
+	uint64_t const before = latePeriods();
+	Card card(40, Engine::leftOnly);
+	CHECK(host_audio::startOn(card));
+	std::vector<int32_t> const& left = card.play();
+	std::vector<int32_t> const& right = card.right();
+	CHECK_EQUAL(40u * kPeriodFrames, right.size());
+	for (size_t i = 0; i < right.size(); i++) {
+		CHECK_EQUAL((int32_t)(i + 1), left[i]);
+		CHECK_EQUAL(-(int32_t)(i % kRingFrames + 1), right[i]);
 	}
 	CHECK_EQUAL(36u, card.lateAtEnd() - before);
 }
