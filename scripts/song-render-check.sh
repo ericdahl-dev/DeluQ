@@ -3,7 +3,8 @@
 # with the factory content added and the demo song as SONGS/HEADLESS.XML, renders it offline twice
 # (deluge/tests/unit/headless/song_render_tests.cpp: a test mode, every cluster read before each window renders, which
 # the hardware's real time can't promise), checks the two renders are the same to the bit, then checks the render's
-# SHA-256 against scripts/song-render.sha256, from a render a person has listened to.
+# SHA-256 against scripts/song-render.sha256's for this architecture (x86 now; another without one is checked only for
+# rendering the same twice), from a render a person has listened to.
 # The factory content and the renders are Synthstrom's samples and what was made from them: never in the repo, only the
 # hash is. Without the factory content (CI) it says so and passes.
 # Runs inside deluge-host (cross/Dockerfile.host), with the factory content mounted in, e.g. on the devvm:
@@ -55,11 +56,18 @@ if ! cmp -s "$BUILD/song-render-1.wav" "$BUILD/song-render-2.wav"; then
 	exit 1
 fi
 got=$(sha256sum "$BUILD/song-render-1.wav" | cut -d' ' -f1)
-want=$(grep -E "^[0-9a-f]{64} +demo-${SECONDS_}s\$" scripts/song-render.sha256 | cut -d' ' -f1)
+# The golden hash is the host's architecture's: floating point and the DSP's ARM-only paths differ between them.
+case $(uname -m) in x86_64 | i?86) arch=x86 ;; armv7* | armhf | aarch64 | arm64) arch=arm ;; *) arch=$(uname -m) ;; esac
+key="demo-${SECONDS_}s-$arch"
+want=$(grep -E "^[0-9a-f]{64} +$key\$" scripts/song-render.sha256 | cut -d' ' -f1)
 echo "song render check: two offline renders are the same to the bit, sha256 $got"
 if [ -z "$want" ]; then
-	echo "song render check: FAIL (no golden hash for demo-${SECONDS_}s in scripts/song-render.sha256)"
-	exit 1
+	if [ "$arch" = x86 ]; then
+		echo "song render check: FAIL (no golden hash for $key in scripts/song-render.sha256)"
+		exit 1
+	fi
+	echo "song render check: no golden hash for $key yet: only that it renders the same twice is checked"
+	exit 0
 fi
 if [ "$got" != "$want" ]; then
 	echo "song render check: FAIL (the render differs from the golden one, $want)"
