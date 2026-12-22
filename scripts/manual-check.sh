@@ -26,6 +26,8 @@
 #   deluge/tests/unit/firmware/host_usb_midi*, headless/usb_midi_link*   USB MIDI out and in: what reaches the board's
 #                                       USB MIDI ports (the Midihub) and the engine from them, and when (the surface
 #                                       folder has its ports and names)
+#   share-board.sh, deluge/tests/unit/share_sync/, firmware/share_sync*   the shared folder on the network (Samba) and
+#                                       what the engine copies between it and the card, and when
 #   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
 #                                       instance it runs: how long it plays, what it does with no sound card, what
 #                                       it logs
@@ -44,6 +46,7 @@ user_facing() {
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
+	share-board.sh | deluge/tests/unit/share_sync/* | deluge/tests/unit/firmware/share_sync*) return 0 ;;
 	deluge/tests/unit/headless/deluq_* | deluge/tests/unit/headless/sound_card_keeper*) return 0 ;;
 	esac
 	return 1

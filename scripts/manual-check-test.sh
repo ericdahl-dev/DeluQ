@@ -40,7 +40,8 @@ for f in deluge/tests/unit/firmware/note_repeat.cpp deluge/tests/unit/firmware/n
 	hdmi-kiosk.sh hdmi-kiosk-board.sh deluge/patches/series deluge/patches/0007-output-meters.patch \
 	deluge/tests/unit/headless/card/SONGS/HEADLESS.XML deluge/tests/unit/headless/deluq_instance.cpp \
 	deluge/tests/unit/headless/deluq_main.cpp deluge/tests/unit/headless/sound_card_keeper.h \
-	deluge/tests/unit/firmware/host_usb_midi.cpp deluge/tests/unit/headless/usb_midi_link.cpp; do
+	deluge/tests/unit/firmware/host_usb_midi.cpp deluge/tests/unit/headless/usb_midi_link.cpp \
+	share-board.sh deluge/tests/unit/share_sync/share_sync.cpp deluge/tests/unit/firmware/share_sync_engine.cpp; do
 	expect fail "$f without the manual" "" "$f"
 done
 expect pass "other host layer files" "" "deluge/tests/unit/firmware/host_time.cpp
