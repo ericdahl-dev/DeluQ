@@ -2,7 +2,8 @@
 """bench-summary.py (Dex hfb41yd4): the voice benchmark's tables, from the saved results only.
 
 Reads every run's folder under docs/benchmarks/data/ (env.txt, realtime-<governor>.csv, offline.csv: what
-scripts/bench-protocol.sh writes) and the Deluge reference figures (docs/benchmarks/deluge-refs.csv), applies the
+scripts/bench-protocol.sh writes) and the Deluge reference figures (docs/benchmarks/deluge-refs.csv: scenario, reference, and a status such as "blocked" that stands in for a scenario's
+missing results), applies the
 definitions in docs/benchmarks/voices.md, and writes the tables into voices.md between its markers:
 
   <!-- bench-summary:begin ... -->  ...  <!-- bench-summary:end -->
@@ -126,6 +127,8 @@ def scenario_key(s):
 
 def load_runs(data):
     runs = []
+    if not pathlib.Path(data).is_dir():
+        return runs
     for folder in sorted(p for p in pathlib.Path(data).iterdir() if p.is_dir()):
         env = read_env(folder / "env.txt")
         offline = read_rows(folder / "offline.csv") if (folder / "offline.csv").exists() else []
@@ -141,13 +144,15 @@ def load_refs(refs):
     if pathlib.Path(refs).exists():
         with pathlib.Path(refs).open(newline="") as f:
             for row in csv.DictReader(f):
-                out[row["scenario"]] = row["reference"]
+                out[row["scenario"]] = (row["reference"], (row.get("status") or "").strip())
     return out
 
 
 def render(data, refs):
     runs = load_runs(data)
-    references = load_refs(refs)
+    refs_and_status = load_refs(refs)
+    references = {s: r for s, (r, _) in refs_and_status.items()}
+    status = {s: st for s, (_, st) in refs_and_status.items() if st}
     lines = [HEADER, "#### Runs", "",
              "| Run | Machine | CPU | Build | Commit | Date | Mode | Load at start |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
@@ -178,8 +183,8 @@ def render(data, refs):
               "| Scenario | Deluge reference | PC: sustained / lifted | UNO Q: sustained / lifted |",
               "| --- | --- | --- | --- |"]
     for s in sorted(set(references) | set(pc) | set(board), key=scenario_key):
-        lines.append(f"| {s} | {references.get(s, '-')} | {'; '.join(pc.get(s, [])) or '-'} "
-                     f"| {'; '.join(board.get(s, [])) or 'pending board run'} |")
+        lines.append(f"| {s} | {references.get(s, '-')} | {'; '.join(pc.get(s, [])) or status.get(s, '-')} "
+                     f"| {'; '.join(board.get(s, [])) or status.get(s, 'pending board run')} |")
     lines.append(END)
     return "\n".join(lines)
 

@@ -8,6 +8,8 @@ cd "$(dirname "$0")" || exit 1
 failed=0
 T=$(mktemp -d)
 mkdir -p "$T/bin"
+# bench-run.sh's results go here, not into the repo.
+export BENCH_DATA=$T/data
 # The stand-in ssh: -n reads no input. A command for the board is logged; one that asks systemctl runs, with the
 # stand-in systemctl and sudo below; suites-run.sh's and hdmi-kiosk.sh's free-space questions get 1000 MB; the run
 # itself (it takes the board's lock) exits with $T/run-rc's status, or with $T/hang there, waits to be interrupted.
@@ -201,7 +203,7 @@ rm -f "$T/engine" "$T/run-rc"
 # The run: bench-board.sh, short and tuned by default, its time limit from the mode, into a folder for the results.
 expect bench-native "bench-run.sh" 0 \
 	'cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 10 1800 env HOME=/tmp MODE=short BENCH_TUNE=1 COMMIT=[0-9a-f]* OUT=uno-q-[0-9]*-short sh bench-board\.sh'
-grep -q 'results: docs/benchmarks/data/uno-q-[0-9]*-short' "$T/out.txt" || { echo "FAIL bench-native: doesn't say where the results went"; failed=1; }
+grep -q "results: $T/data/uno-q-[0-9]*-short" "$T/out.txt" || { echo "FAIL bench-native: doesn't say where the results went"; failed=1; }
 BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
 	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=full BENCH_TUNE=0 .*OUT=uno-q-[0-9]*-full sh bench-board\.sh'
 # Its settings go into the board's command line: anything else stops it before it sends anything.

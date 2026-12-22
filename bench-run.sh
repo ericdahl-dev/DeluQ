@@ -19,7 +19,7 @@
 #
 # Usage: ./bench-run.sh
 # Env: BENCH_MODE, BENCH_TUNE, BENCH_PAUSE_ENGINE, BENCH_TIMEOUT (seconds; default 1800 short, 4800 full),
-#   BOARD_MIN_FREE_MB (default 100).
+#   BOARD_MIN_FREE_MB (default 100), BENCH_DATA (where the results go; default docs/benchmarks/data).
 # Checked by board-scripts-test.sh.
 set -e
 cd "$(dirname "$0")"
@@ -65,7 +65,8 @@ scp -q deluge/$B/stripped/VoiceBench scripts/bench-board.sh scripts/bench-protoc
 # timeout's TERM lets bench-board.sh put the board back; KILL only 10 s later.
 out=uno-q-$(date +%Y%m%d)-$BENCH_MODE
 ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}mkdir -p ~/deluge-run/bench/$out && cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 10 $BENCH_TIMEOUT env HOME=/tmp MODE=$BENCH_MODE BENCH_TUNE=$BENCH_TUNE COMMIT=$COMMIT OUT=$out sh bench-board.sh" || status=$?
-mkdir -p "docs/benchmarks/data/$out"
-scp -q "$BOARD:deluge-run/bench/$out/*" "docs/benchmarks/data/$out/" || true
-echo "results: docs/benchmarks/data/$out (python3 -I scripts/bench-summary.py puts them in docs/benchmarks/voices.md)"
+DATA=${BENCH_DATA:-docs/benchmarks/data}
+mkdir -p "$DATA/$out"
+scp -q "$BOARD:deluge-run/bench/$out/*" "$DATA/$out/" || true
+echo "results: $DATA/$out (python3 -I scripts/bench-summary.py puts them in docs/benchmarks/voices.md)"
 exit ${status:-0}

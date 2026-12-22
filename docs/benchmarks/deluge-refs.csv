@@ -1,0 +1,6 @@
+scenario,reference,status
+raw,"~100 (community [1]); official: ""up to 64"" [2], ""around 64"" for the simplest [3]",
+filtered,"~60 ""for normal synths"" (community [1]); the upstream contributor says 50-60",
+fm,"~100 without filters (community [1]); filters ""double the cpu load per voice"" in FM [1]; no official figure",
+samples,"24 mono / 12 stereo streaming ""with a good SD card"" (community [1]); official: ""up to 90 unaffected sample voices"" [2], ""measured up to 110"" [3]; time stretch: not found",blocked (j3j0pspo)
+kit,not found,blocked (j3j0pspo)
