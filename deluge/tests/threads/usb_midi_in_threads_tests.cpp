@@ -4,6 +4,7 @@
 // is in order, from one connection at a time, and nothing races.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_out.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -77,8 +78,11 @@ TEST(UsbMidiInThreads, InputTakenOnTheFirmwareThreadIsInOrderAcrossReplugs) {
 				founds++;
 			}
 		}
+		// At most a ring's worth a round, as the firmware thread takes no more than its stream has room for: the
+		// writer (real-time, on deadlines) can fill the ring faster than this thread checks each byte under TSan.
 		uint8_t chunk[64];
-		for (size_t n; (n = out.takeInput(0, chunk)) > 0;) {
+		size_t left = usb_midi::kRingBytes;
+		for (size_t n; left > 0 && (n = out.takeInput(0, chunk)) > 0; left -= std::min(left, n)) {
 			for (size_t i = 0; i < n; i++) {
 				CHECK(expected >= 0);
 				LONGS_EQUAL(expected, chunk[i]);

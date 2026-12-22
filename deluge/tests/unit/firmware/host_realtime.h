@@ -3,7 +3,8 @@
 // kernel preempts halfway through the audio routine, for milliseconds on a busy board.
 //
 // The real-time threads, highest first: the sound card's (80, host_audio_alsa.cpp), the kernel's threaded interrupts
-// (50), the firmware's (40), PipeWire's (20), the counter publisher's (1, ADR 0003). Everything else is ordinary.
+// (50), the firmware's (40), USB MIDI out's writer (30, becomeMidiWriter()), PipeWire's (20), the counter publisher's
+// (1, ADR 0003). Everything else is ordinary (the surface runner's, the Push's).
 //
 // The guard: part of the firmware still polls without sleeping (TaskManager::yield()'s idle loop, as while a song
 // loads), and a real-time thread that polls keeps every ordinary thread off its core. The kernel counts the CPU time a
@@ -11,10 +12,17 @@
 // handler makes the spinning thread ordinary at once. The firmware's is made real-time again when it next sleeps.
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace host_realtime {
 /// The firmware's thread's SCHED_FIFO priority.
 constexpr int kFirmwarePriority = 40;
+/// The sound card's thread's (host_audio_alsa.cpp).
+constexpr int kAudioPriority = 80;
+/// USB MIDI out's writer's (usb_midi_out.h): below the firmware's thread, which queues the MIDI it sends, above every
+/// ordinary thread, so a busy board doesn't hold the MIDI clock up.
+constexpr int kMidiWriterPriority = 30;
+static_assert(1 < kMidiWriterPriority && kMidiWriterPriority < kFirmwarePriority && kFirmwarePriority < kAudioPriority);
 /// The CPU time a real-time thread may use without blocking before it is made ordinary.
 constexpr uint64_t kSpinLimitMicroseconds = 100'000;
 
@@ -40,6 +48,12 @@ private:
 /// before: waking from a sleep as a real-time thread is what sets the kernel's count back to zero.) Otherwise it costs
 /// one read of a flag.
 void aboutToSleep();
+
+/// The calling thread made the MIDI writer's: SCHED_FIFO kMidiWriterPriority, for good (threads it starts are
+/// ordinary), but only where the sound card's priority is allowed too, so the writer never outranks a thread meant to
+/// rank above it (Dex zlsz5mer). Whether it is; how says what it got, or why not. HEADLESS_REALTIME=0 leaves it
+/// ordinary. A spin is caught by the firmware's guard while that is set up (Stats::othersGivenUp).
+bool becomeMidiWriter(std::string& how);
 
 /// The current FirmwareThread's, or the last one's. From any thread.
 struct Stats {

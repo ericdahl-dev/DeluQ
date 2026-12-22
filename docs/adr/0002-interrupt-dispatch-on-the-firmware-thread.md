@@ -41,6 +41,7 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
 
 ## Update, 2026-12-21 (Dex exz8vwb8)
 
-The headless profile's point is a task of the firmware's scheduler (`host_main.cpp`, priority 1, about every half
-millisecond), so the MIDI/gate output timer sends the MIDI the engine queues (USB MIDI out). Until then nothing
-dispatched it outside the stepped host clock's tests.
+The headless profile's point is a task of the firmware's scheduler (`usb_midi_link.cpp`, priority 1, about every half
+millisecond), so the MIDI/gate output timer sends the MIDI the engine queues (USB MIDI out). It runs only while USB
+MIDI out is on (`HEADLESS_USB_MIDI`, on unless 0): nothing else on the board listens. Until then nothing dispatched it
+outside the stepped host clock's tests.

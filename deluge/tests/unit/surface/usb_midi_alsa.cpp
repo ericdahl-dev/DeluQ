@@ -1,20 +1,29 @@
 #include "usb_midi_alsa.h"
 #include <alsa/asoundlib.h>
 #include <algorithm>
-#include <vector>
+#include <array>
+#include <chrono>
+#include <mutex>
+#include <poll.h>
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
 #include <set>
+#include <vector>
 
 namespace usb_midi {
 namespace {
 
 /// A rawmidi port, its output and (where it has one) its input, non-blocking (midi_port.h). USB MIDI out writes it;
-/// USB MIDI in (Dex v6gzc943) reads it.
+/// USB MIDI in (Dex v6gzc943) reads it. Neither ever waits: a read with nothing there returns 0 at once.
 class AlsaPort : public surface::MidiPort {
 public:
 	AlsaPort(snd_rawmidi_t* in, snd_rawmidi_t* out, std::string name) : in_(in), out_(out), name_(std::move(name)) {
+		snd_rawmidi_params_t* params = nullptr;
+		snd_rawmidi_params_alloca(&params);
+		if (snd_rawmidi_params_current(out_, params) == 0) {
+			bufferSize_ = snd_rawmidi_params_get_buffer_size(params);
+		}
 		if (in_ != nullptr) {
 			// One read right away: the kernel starts taking a rawmidi port's input at its first read (rawmidi.c
 			// triggers the input substream there), as push2_rawmidi.cpp does for the Push 2. What it takes, if
@@ -26,10 +35,14 @@ public:
 			}
 		}
 	}
-	~AlsaPort() override { // non-blocking: what the driver still has may be cut
+	// What the driver still has is dropped first: closing an output drains it in the kernel, which waits up to 10 s
+	// for a port that has gone, and the writer would wait with it. A clean end has drained it already
+	// (Out::drain(), within a bound, by outputEmpty()).
+	~AlsaPort() override {
 		if (in_ != nullptr) {
 			snd_rawmidi_close(in_);
 		}
+		snd_rawmidi_drop(out_);
 		snd_rawmidi_close(out_);
 	}
 	size_t read(std::span<uint8_t> into) override {
@@ -44,7 +57,9 @@ public:
 		}
 		ssize_t const n = snd_rawmidi_read(in_, into.data(), into.size());
 		if (n < 0) {
-			fail("reading", n); // -EAGAIN: nothing now
+			if (n != -EAGAIN) { // -EAGAIN: nothing now; anything else (-ENODEV): unplugged
+				fail(std::string("reading failed (") + snd_strerror(int(n)) + ")");
+			}
 			return 0;
 		}
 		return size_t(n);
@@ -55,28 +70,56 @@ public:
 		}
 		ssize_t const n = snd_rawmidi_write(out_, bytes.data(), bytes.size());
 		if (n < 0) {
-			fail("writing", n); // -EAGAIN: the buffer is full, try again later
+			if (n != -EAGAIN) { // -EAGAIN: the buffer is full, try again later; anything else (-ENODEV): unplugged
+				fail(std::string("writing failed (") + snd_strerror(int(n)) + ")");
+			}
 			return 0;
 		}
 		return size_t(n);
 	}
-	bool outputEmpty() override { return true; }
-	bool gone() override { return failed_; }
-
-private:
-	/// Anything but -EAGAIN (-ENODEV: unplugged) is a port that is gone.
-	void fail(char const* what, ssize_t error) {
-		if (error != -EAGAIN) {
-			failed_ = true;
-			std::fprintf(stderr, "%s: %s failed (%s); the port is taken as gone\n", name_.c_str(), what,
-			             snd_strerror(int(error)));
+	/// Whether the driver's buffer is empty: all of it free.
+	bool outputEmpty() override {
+		if (failed_ || bufferSize_ == 0) {
+			return true;
 		}
+		snd_rawmidi_status_t* status = nullptr;
+		snd_rawmidi_status_alloca(&status);
+		return snd_rawmidi_status(out_, status) < 0 || snd_rawmidi_status_get_avail(status) >= bufferSize_;
+	}
+	/// Gone when a write failed, or when the port's file says so (POLLERR, POLLHUP: unplugged), written to or not. A
+	/// poll that doesn't wait, every 50 ms at most: the writer asks every pass, thousands of times a second.
+	bool gone() override {
+		if (failed_) {
+			return true;
+		}
+		auto const now = std::chrono::steady_clock::now();
+		if (now < nextPoll_) {
+			return false;
+		}
+		nextPoll_ = now + std::chrono::milliseconds(50);
+		std::array<pollfd, 4> fds{};
+		int const count = snd_rawmidi_poll_descriptors(out_, fds.data(), fds.size());
+		if (count > 0 && ::poll(fds.data(), nfds_t(count), 0) > 0) {
+			unsigned short revents = 0;
+			snd_rawmidi_poll_descriptors_revents(out_, fds.data(), unsigned(count), &revents);
+			if ((revents & (POLLERR | POLLHUP)) != 0) {
+				fail("the port hung up");
+			}
+		}
+		return failed_;
 	}
 
+private:
+	void fail(std::string const& why) {
+		failed_ = true;
+		std::fprintf(stderr, "%s: %s; the port is taken as gone\n", name_.c_str(), why.c_str());
+	}
 	snd_rawmidi_t* in_;
 	snd_rawmidi_t* out_;
 	std::string name_;
-	std::vector<uint8_t> early_;
+	std::vector<uint8_t> early_; ///< What the read at open took, for the first read()
+	size_t bufferSize_ = 0;
+	std::chrono::steady_clock::time_point nextPoll_{};
 	bool failed_ = false;
 };
 
@@ -142,8 +185,11 @@ std::unique_ptr<surface::MidiPort> openAlsaPort(PortInfo const& port) {
 		r = snd_rawmidi_open(nullptr, &out, port.address.c_str(), SND_RAWMIDI_NONBLOCK);
 	}
 	if (r < 0) {
-		// Why, once per port and reason: USB MIDI out tries again every second, and says so once itself.
+		// Why, once per port and reason: USB MIDI out tries again every second, and says so once itself. Called from
+		// the MIDI writer's thread only, but guarded all the same.
+		static std::mutex mutex;
 		static std::set<std::string> said;
+		std::lock_guard const lock(mutex);
 		if (said.insert(port.name + snd_strerror(r)).second) {
 			std::fprintf(stderr, "%s: can't open %s (%s)\n", port.name.c_str(), port.address.c_str(), snd_strerror(r));
 		}

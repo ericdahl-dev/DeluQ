@@ -161,6 +161,28 @@ void aboutToSleep() {
 	}
 }
 
+bool becomeMidiWriter(std::string& how) {
+	char const* const wanted = std::getenv("HEADLESS_REALTIME");
+	if (wanted != nullptr && std::strcmp(wanted, "0") == 0) {
+		how = "HEADLESS_REALTIME=0";
+		return false;
+	}
+	// The kernel's own answer to whether the sound card's priority is allowed: asked for, then come down from (coming
+	// down is always allowed), on this thread, which runs nothing yet.
+	if (!setPolicy(SCHED_FIFO | SCHED_RESET_ON_FORK, kAudioPriority)) {
+		how = std::string("not allowed (SCHED_FIFO ") + std::to_string(kAudioPriority) + ": " + std::strerror(errno)
+		      + "; rtprio limit?)";
+		return false;
+	}
+	if (!setPolicy(SCHED_FIFO | SCHED_RESET_ON_FORK, kMidiWriterPriority)) {
+		how = std::string("SCHED_FIFO ") + std::to_string(kMidiWriterPriority) + " refused: " + std::strerror(errno);
+		setPolicy(SCHED_OTHER | SCHED_RESET_ON_FORK, 0);
+		return false;
+	}
+	how = "SCHED_FIFO " + std::to_string(kMidiWriterPriority);
+	return true;
+}
+
 Stats stats() {
 	return {.realtime = gotRealtime, .timesGivenUp = timesGivenUp, .othersGivenUp = othersGivenUp};
 }

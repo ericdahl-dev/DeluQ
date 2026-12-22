@@ -8,12 +8,17 @@
 //   once (or drops it, if the ring is full); it never touches a port. nextEvent() takes what the writer found or lost,
 //   for the engine to attach or detach the port as a hosted USB device.
 // - The MIDI writer's side, pump(), on a thread of its own (start()): it looks for ports every lookEverySeconds, by
-//   name, opens each one non-blocking, writes what the rings hold, and closes a port that has gone. Only it calls a
-//   port.
+//   name, opens each one non-blocking, writes what the rings hold, and closes a port that has gone (unplugged, or
+//   listed at another address than it was opened at). Only it calls a port. At the end, drain() writes out what waits.
 //
-// No stuck notes:
-// - A port found (at the start, or plugged back) gets all notes off (CC123) on all 16 channels before anything else.
+// Slots: as many as the engine has hosted USB devices. A port plugged back gets its old slot; a new port gets one never
+// used, else the slot of the port that went longest ago. Two ports of one name: only the first is used.
+//
+// Notes left sounding, as far as all notes off (CC123) can stop them (a synth that ignores CC123 keeps them):
+// - A port found (at the start, or plugged back) gets CC123 on all 16 channels before anything else.
 // - A port that goes forgets which notes were held on it: nothing more is sent to it.
+// - A note off (or CC123, CC120) dropped for a full ring leaves its channel owed CC123, sent before anything else as
+//   soon as there is room (sendOwed(), and send()).
 // - allNotesOff() (playback stopped) sends CC123 on each channel of each port with a note still held.
 // The engine's side keeps which notes are held, from what it sends.
 //
@@ -52,9 +57,10 @@ bool isPush2(std::string_view name);
 /// Whether a listed port is one for USB MIDI out: a USB device's, not the Push 2's.
 bool wanted(PortInfo const& port);
 /// The vendor and product IDs the engine knows a port by, with its name (MIDIDeviceManager: a hosted device is looked
-/// up by name, then by these, and renamed if found by these). Each port of a device needs IDs of its own, or the
-/// engine would take port B for port A renamed: the device's own vendor ID, and its product ID plus the port's
-/// subdevice number. A port of no USB device known: vendor 0 and a number from its name.
+/// up by name, then by these, and renamed if found by these). Each port needs IDs of its own, or the engine would take
+/// port B for port A renamed, and a device's own product ID doesn't tell its ports apart (nor does its subdevice
+/// number, as each of a card's rawmidi devices numbers its own from 0). So: the device's own vendor ID (0 for a port of
+/// no USB device known), and a product ID from the port's name, so that only the name ever matches.
 std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port);
 
 /// As many ports as the engine has hosted USB device slots (MAX_NUM_USB_MIDI_DEVICES).
@@ -94,6 +100,20 @@ public:
 		write_.store(w + uint32_t(items.size()), std::memory_order_release);
 		return true;
 	}
+	/// The writer's: one item, then these, all of them if they fit, else none.
+	bool push(T head, std::span<T const> items) {
+		uint32_t const w = write_.load(std::memory_order_relaxed);
+		uint32_t const r = read_.load(std::memory_order_acquire);
+		if (N - (w - r) < 1 + items.size()) {
+			return false;
+		}
+		buffer_[w & (N - 1)] = head;
+		for (size_t i = 0; i < items.size(); i++) {
+			buffer_[(w + 1 + i) & (N - 1)] = items[i];
+		}
+		write_.store(w + 1 + uint32_t(items.size()), std::memory_order_release);
+		return true;
+	}
 	/// The reader's: how many items wait.
 	size_t size() const {
 		return write_.load(std::memory_order_acquire) - read_.load(std::memory_order_relaxed);
@@ -122,6 +142,12 @@ public:
 		std::function<void(std::string const&)> log;
 		/// How often the ports are listed again: new ones are opened, and open ones not listed any more are let go.
 		double lookEverySeconds = 1.0;
+		/// Called on the writer's thread as it starts, to make it real-time: whether it did; how says what it got, or
+		/// why not (logged once). None: the thread stays as it started.
+		std::function<bool(std::string& how)> realtime;
+		/// How often the writer's thread pumps: on deadlines this far apart, kept to whatever a pass takes. Half a
+		/// millisecond, as often as the engine's MIDI/gate timer sends.
+		double pumpEverySeconds = 0.0005;
 	};
 	explicit Out(Options options);
 	~Out(); ///< As stop()
@@ -136,6 +162,9 @@ public:
 	/// The writer's next event, if any. A port found is attached from here on: what is sent to it after this call
 	/// reaches it. A port gone forgets its held notes.
 	bool nextEvent(Event& event);
+	/// What a full ring made each attached port owed, sent if there is room now: all notes off (CC123) on each channel
+	/// whose note off (or all notes off) was dropped. send() sends it first too.
+	void sendOwed();
 	/// CC123 on each channel with a note held, on each attached port; those notes are then forgotten.
 	void allNotesOff();
 	/// Whether a note is held on this port's channel, from what was sent (for the tests).
@@ -150,9 +179,12 @@ public:
 	/// One pass: the ports looked for if it is time (now, in seconds), then what waits written, as much as each port
 	/// takes, and a port that has gone closed.
 	void pump(double now);
-	/// pump() every millisecond on a thread of its own (an ordinary one), until stop().
+	/// pump() every pumpEverySeconds on a thread of its own, real-time if Options::realtime makes it so, until stop().
 	void start();
 	void stop();
+	/// After stop(), at the end: what waits written out, the ports not looked for again, until every port has taken it
+	/// all and sent it (outputEmpty()), or boundSeconds have gone. On the thread that stopped the writer.
+	void drain(double boundSeconds);
 
 	struct Stats {
 		std::atomic<uint64_t> dropped{0};   ///< Messages the engine's side dropped, a ring being full
@@ -160,6 +192,7 @@ public:
 		std::atomic<uint64_t> gone{0};      ///< Ports that went
 		std::atomic<uint64_t> inBytes{0};   ///< Bytes read from the ports (USB MIDI in)
 	};
+	static_assert(std::atomic<uint64_t>::is_always_lock_free, "the engine's side counts without a lock");
 	Stats const& stats() const { return stats_; }
 
 private:
@@ -169,7 +202,9 @@ private:
 
 	struct Writer { ///< The writer's own, per slot
 		std::unique_ptr<surface::MidiPort> port;
-		std::string name;        ///< The port's name, the slot's for good once given
+		std::string name;        ///< The port's name, or the last one's: the slot is its while no other needs it
+		uint64_t closedAt = 0;   ///< When its port went, in closes counted: the oldest is the first to be given away
+		std::string address;     ///< Where it was opened: listed at another, the port open here is stale
 		bool attached = false;   ///< The engine's attach marker read since the port opened
 		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet
 		bool inMarkerWaiting = false; ///< The input ring had no room for this connection's start yet
@@ -178,6 +213,7 @@ private:
 		bool attached = false;
 		bool markerWaiting = false; ///< The attach marker found no room in the ring yet
 		std::array<std::bitset<128>, 16> held{};
+		std::bitset<16> owed; ///< Channels owed CC123: a message letting notes go was dropped, the ring being full
 		/// The input ring as the engine's side reads it: nothing (no found event yet), a found connection's start being
 		/// looked for (what comes before it is an earlier connection's), or a connection's bytes, up to the next start.
 		enum class In : uint8_t { none, seeking, reading } in = In::none;
@@ -190,6 +226,7 @@ private:
 	void say(std::string const& line) const;
 	void tell(Event const& event);
 	bool pushRecord(int slot, uint8_t header, std::span<uint8_t const> bytes);
+	bool sendOwed(int slot); ///< Whether nothing is owed now (the attach marker included)
 	void readIn(int slot);
 
 	Options options_;
@@ -203,6 +240,8 @@ private:
 	std::vector<Event> backlog_;     ///< Events the engine's side had no room for yet
 	std::set<std::string> unslotted_; ///< Ports left out for want of a slot, said once
 	std::set<std::string> unopened_;  ///< Ports that wouldn't open, said once until they do
+	std::set<std::string> twins_;     ///< Second ports of a name in use ("name address"), said once
+	uint64_t closes_ = 0;
 	double lookAt_ = 0;
 	bool looked_ = false;
 	Stats stats_;

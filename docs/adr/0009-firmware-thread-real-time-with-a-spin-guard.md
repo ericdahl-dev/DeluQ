@@ -93,3 +93,14 @@ runs when engine patch 0006 came in).
 
 The guard stepped in 0 times while the song played. HeadlessRealtime's spinning task on the board (commit 7c5304e) was
 made ordinary after 103 and 107 ms, and was real-time again 5 ms after it stopped.
+
+## Update, 2026-12-21 (Dex exz8vwb8)
+
+USB MIDI out's writer joins the order at **FIFO 30**, between the firmware's 40 and PipeWire's 20
+(`host_realtime::becomeMidiWriter()`, from its own thread, for good, with SCHED_RESET_ON_FORK). It wakes every half
+millisecond on absolute deadlines and copies the engine's MIDI out to the USB MIDI ports, so a busy board doesn't hold
+the MIDI clock up. It takes real-time only where the sound card's 80 is allowed too (asked of the kernel, then come
+down from), so a limit between 30 and 79 can't put it above a thread meant to outrank it (zlsz5mer); otherwise, or with
+`HEADLESS_REALTIME=0`, it stays ordinary, said once in the log. A spin is caught by the guard above while the
+firmware's thread has it set up; the writer's passes are bounded (each writes only what its rings held when it came to
+them). zlsz5mer's `become(Role)` is to take it over.

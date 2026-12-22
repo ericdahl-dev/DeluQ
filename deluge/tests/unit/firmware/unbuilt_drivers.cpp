@@ -46,15 +46,8 @@ void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
 
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
-// (serial_ports.cpp).
-// The MIDI device manager prints to it as a USB device is attached or detached (hostedDeviceConfigured(),
-// hostedDeviceDetached()): on the host it goes nowhere, as on a Deluge with nothing on its debug port.
-void uartPrint(char const* /*output*/) {
-}
-void uartPrintNumber(int32_t /*number*/) {
-}
-void uartPrintln(char const* /*output*/) {
-}
+// (serial_ports.cpp). Its prints are each profile's own: the headless profile's go nowhere (host_usb_midi.cpp), the
+// others' stop the test (unbuilt_usb_host.cpp).
 void uartPrintlnFloat(float /*number*/) {
 	unbuiltFirmware();
 }
