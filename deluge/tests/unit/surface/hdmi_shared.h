@@ -25,6 +25,18 @@
 
 namespace surface::hdmi {
 
+/// The WAV take (docs/ux/master-record.md section 5.1, version 5): the surface's state, for the HDMI screen's block.
+struct WavTake {
+	uint8_t state; ///< take::State: 0 idle, 1 starting, 2 recording, 3 stopping, 4 error
+	uint8_t gap;   ///< Frames dropped in this take
+	uint8_t error; ///< take::Error: 0 none, 1 cantCreate, 2 diskFull, 3 sizeCap
+	uint8_t spare;
+	uint32_t spare2;
+	uint64_t frames;  ///< In the file so far (the last take's, in error)
+	char name[32];    ///< The file's name without .WAV
+	char detail[24];  ///< The error's line 2: CAN'T MAKE THE FILE, or WAV SAVED <T>
+};
+
 /// What the dashboard shows of the engine beyond EngineLevels: its state (engine_status.h) and each track's level.
 struct DashboardData {
 	engine_status::Status status;
@@ -36,16 +48,18 @@ struct DashboardData {
 	bool statusRead;
 	/// The firmware's popup now (popup_text.h), for the HDMI screen's banner (version 4).
 	popup_text::State popup;
+	/// The WAV take (version 5), the surface's own: not the engine's state.
+	WavTake wav;
 };
 
-/// The shared memory's layout, version 4 (3: the Mix page's fields in engine_status::Status; 4: the popup in
-/// DashboardData). Both sides are the same
+/// The shared memory's layout, version 5 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// DashboardData; 5: the WAV take in DashboardData). Both sides are the same
 /// armhf build, so the layout is the same on both. Raise kVersion with any change to it: the version is in the magic
 /// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
 /// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 4;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM4"
+	static constexpr uint32_t kVersion = 5;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM5"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
@@ -68,6 +82,7 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free);
 static_assert(std::is_trivially_copyable_v<DashboardData>);
 static_assert(std::is_standard_layout_v<SharedMirror>);
 static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
+static_assert(sizeof(WavTake) == 72, "WavTake changed: raise SharedMirror::kVersion");
 
 /// What came from the engine over some time.
 struct EngineReadings {

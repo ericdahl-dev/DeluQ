@@ -9,10 +9,10 @@ namespace surface::hdmi {
 
 class MappedMirror {
 public:
-	/// /dev/shm/deluq-hdmi-mirror-4: the layout's version is in the name (version 1 had none), so a new layout is a new
+	/// /dev/shm/deluq-hdmi-mirror-5: the layout's version is in the name (version 1 had none), so a new layout is a new
 	/// file. Resizing the old one under a kiosk that has it mapped could kill that kiosk (SIGBUS past the new end).
-	static constexpr char const* kName = "/deluq-hdmi-mirror-4";
-	static_assert(SharedMirror::kVersion == 4, "a new layout version needs a new file name");
+	static constexpr char const* kName = "/deluq-hdmi-mirror-5";
+	static_assert(SharedMirror::kVersion == 5, "a new layout version needs a new file name");
 
 	/// The engine's side: the file, created (owner read and write only) or reused, at SharedMirror's size. Null, with
 	/// one line on stderr saying why, if it can't be.

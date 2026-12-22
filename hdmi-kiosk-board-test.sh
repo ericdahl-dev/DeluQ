@@ -177,17 +177,18 @@ chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
 check kiosk-only-restarts-the-kiosk "$([ "$(cat "$T/home/deluq-kiosk/runs" 2>/dev/null)" = 3 ] ||
 	echo "; ran $(cat "$T/home/deluq-kiosk/runs" 2>/dev/null || echo 0) times, not 3")"
 
-# install removes the shared memory an engine from before version 4 left, by its one name, and nothing else in
-# /dev/shm.
+# install removes the shared memory engines from before version 5 left, by their names, and nothing else in /dev/shm.
 mkdir -p "$T/root/dev/shm"
-touch "$T/root/dev/shm/deluq-hdmi-mirror-3" "$T/root/dev/shm/deluq-hdmi-mirror-4" "$T/root/dev/shm/other"
+touch "$T/root/dev/shm/deluq-hdmi-mirror-3" "$T/root/dev/shm/deluq-hdmi-mirror-4" "$T/root/dev/shm/deluq-hdmi-mirror-5" \
+	"$T/root/dev/shm/other"
 board install
 bad=""
 [ -e "$T/root/dev/shm/deluq-hdmi-mirror-3" ] && bad="$bad; deluq-hdmi-mirror-3 left"
-[ -e "$T/root/dev/shm/deluq-hdmi-mirror-4" ] || bad="$bad; removed deluq-hdmi-mirror-4, today's"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-4" ] && bad="$bad; deluq-hdmi-mirror-4 left"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-5" ] || bad="$bad; removed deluq-hdmi-mirror-5, today's"
 [ -e "$T/root/dev/shm/other" ] || bad="$bad; removed another file in /dev/shm"
 board install
-grep -q 'mirror-3' "$T/out.txt" && bad="$bad; a second install talks of mirror-3"
+grep -qE 'mirror-[34]' "$T/out.txt" && bad="$bad; a second install talks of an old mirror"
 check stale-mirror-removed "$bad"
 board remove
 
