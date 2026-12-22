@@ -73,6 +73,38 @@ TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
 }
 
+// The host clock, whichever counter it reads (on the UNO Q the ARM counter, host_clock_real.cpp), never goes back from
+// one read to the next, and keeps the monotonic clock's time: over 50 ms of reads, its ticks are the monotonic clock's
+// nanoseconds at 33.33 MHz within 0.1% (the two read a few microseconds apart at each end). Prints what a read costs.
+TEST(HeadlessTime, TheHostClockNeverGoesBackAndKeepsTheMonotonicClocksTime) {
+	auto nanoseconds = [] {
+		timespec at{};
+		clock_gettime(CLOCK_MONOTONIC, &at);
+		return (uint64_t)at.tv_sec * 1000000000ULL + (uint64_t)at.tv_nsec;
+	};
+	const uint64_t fromNs = nanoseconds();
+	const uint64_t fromTicks = host_time::now();
+	uint64_t last = fromTicks;
+	uint64_t reads = 0;
+	uint64_t wentBack = 0;
+	uint64_t ns = 0;
+	do {
+		for (int i = 0; i < 1000; i++) {
+			const uint64_t at = host_time::now();
+			wentBack += at < last ? 1 : 0;
+			last = at;
+		}
+		reads += 1000;
+		ns = nanoseconds() - fromNs;
+	} while (ns < 50000000);
+	const uint64_t ticks = host_time::now() - fromTicks;
+	const double expected = (double)nanoseconds() - (double)fromNs;
+	printf("host clock: %llu reads in %.1f ms, %.1f ns a read (with the loop and a monotonic read every 1,000)\n",
+	       (unsigned long long)reads, (double)ns / 1e6, (double)ns / (double)reads);
+	CHECK_EQUAL(0, wentBack);
+	DOUBLES_EQUAL(expected * 0.03333, (double)ticks, expected * 0.03333 * 0.001 + 1000);
+}
+
 namespace {
 // Boots, and waits up to 100 ms for the publisher to start: start-up starts it, and it sets its priority itself.
 host_time::PublisherStats startedPublisher() {
