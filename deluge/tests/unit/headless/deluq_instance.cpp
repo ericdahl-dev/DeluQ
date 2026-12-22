@@ -207,7 +207,7 @@ Instance::Instance(Config config)
 		// engine's side on this one, the firmware's (usb_midi_link.h).
 		usbMidi_ = std::make_unique<usb_midi::Out>(usb_midi::Out::Options{
 		    .list = usb_midi::listAlsaPorts,
-		    .open = usb_midi::openAlsaOutput,
+		    .open = usb_midi::openAlsaPort,
 		    .log = [this](std::string const& line) { log(line); },
 		    .lookEverySeconds = 1.0,
 		    .realtime = host_realtime::becomeMidiWriter});
@@ -341,6 +341,7 @@ Report const& Instance::stop() {
 		report_.usbMidiDropped = usbMidi_->stats().dropped;
 		report_.usbMidiWriter = usbMidi_->writerPolicy();
 		report_.usbMidiWriterGivenUp = host_realtime::stats().midiWriterGivenUp;
+		report_.usbMidiIn = usbMidi_->stats().inBytes;
 		usbMidi_.reset();
 	}
 	if (ready_) {
@@ -403,6 +404,7 @@ std::string Report::text() const {
 		    "given up by the spin guard %u times\n",
 		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped,
 		    usbMidiWriter.empty() ? "never asked" : usbMidiWriter.c_str(), unsigned(usbMidiWriterGivenUp));
+		add(text, "usb midi in: %llu bytes read from the ports\n", (unsigned long long)usbMidiIn);
 	}
 	if (config.hdmiMirror) {
 		add(text,

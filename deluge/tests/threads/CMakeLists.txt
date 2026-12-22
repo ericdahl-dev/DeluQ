@@ -2,7 +2,7 @@
 # its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
 # this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
 # sides), the snapshot's popup text, the surface adapter's runner (its thread, talking MIDI with the Push 2) and the
-# Push screen (its own thread), USB MIDI out (the engine's side and the MIDI writer), and the master recorder's ring and writer. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), and the master recorder's ring and writer. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
 cmake_minimum_required(VERSION 3.24)
 project(ThreadTests C CXX)
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -45,8 +45,8 @@ add_executable(ThreadTests
   ${unit}/firmware/note_repeat.cpp ${unit}/surface/note_repeat_page.cpp ${unit}/surface/note_repeat_tests.cpp
   ${unit}/surface/push_screen_tests.cpp
   no_rawmidi.cpp
-  # USB MIDI out: the engine's side and the MIDI writer on their two threads.
-  ${unit}/surface/usb_midi_out.cpp usb_midi_out_threads_tests.cpp
+  # USB MIDI out and in: the engine's side and the MIDI writer on their two threads.
+  ${unit}/surface/usb_midi_out.cpp usb_midi_out_threads_tests.cpp usb_midi_in_threads_tests.cpp
   ${unit}/headless/surface_runner_display_tests.cpp
   ${unit}/headless/surface_runner_replug_tests.cpp
   surface_runner_threads_tests.cpp

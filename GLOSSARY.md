@@ -253,10 +253,20 @@ _Avoid_: MIDI device (the engine's word for any of its MIDI outputs), Midihub (o
 **MIDI writer**
 USB MIDI out's own thread (`usb_midi::Out::start()`): real-time at SCHED_FIFO 30, below the firmware's thread, while
 that one is real-time and where allowed (`host_realtime::becomeMidiWriter()`), else ordinary. Every half millisecond,
-on absolute deadlines, it writes what the engine's side copied into each port's ring; with no port it sleeps. The only
-caller of a USB MIDI port's write; the firmware thread never is. Its ports come from the **port finder**, an ordinary
-thread that lists, opens and closes them and keeps the log.
+on absolute deadlines, it writes what the engine's side copied into each port's ring and reads what each port sent
+(USB MIDI in, never waiting); with no port it sleeps. The only caller of a USB MIDI port's write and read; the firmware
+thread never is. Its ports come from the **port finder**, an ordinary thread that lists, opens and closes them and keeps
+the log.
 _Avoid_: MIDI thread, MIDI out runner.
+
+**USB MIDI in**
+What each USB MIDI port sends, played to the engine as a Deluge's USB host port delivers it (Dex v6gzc943): the MIDI
+writer reads each port into the slot's input ring; on the firmware thread the USB MIDI link parses it into USB-MIDI
+packets (`usb_midi::InStream`, `unit/surface/usb_midi_in.h`), and the USB stack's stand-in, `usb_cstd_usb_task()`
+(`host_usb_midi.cpp`), hands them to the engine as the hosted device's received data, which the engine's own
+`checkIncomingUsbMidi()` reads. A port that goes is detached only after the engine has read a release for each note it
+held. Never the Push 2's ports.
+_Avoid_: MIDI input thread (there is none), MIDI thru (the engine's own setting, another thing).
 
 **Clean stop**
 How a run ends when it is asked to (Dex 59jyduv9): SIGTERM (`systemctl stop` or `restart` of the engine service, the

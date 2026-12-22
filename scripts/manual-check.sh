@@ -24,8 +24,9 @@
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
 #                                       to deluge/src always comes with one; docs/patches/ is parked, not applied)
 #   deluge/tests/unit/headless/card/    the card image: the song the engine plays
-#   deluge/tests/unit/firmware/host_usb_midi*, headless/usb_midi_link*   USB MIDI out: what reaches the board's USB MIDI
-#                                       ports (the Midihub), and when (the surface folder has its ports and names)
+#   deluge/tests/unit/firmware/host_usb_midi*, headless/usb_midi_link*   USB MIDI out and in: what reaches the board's
+#                                       USB MIDI ports (the Midihub) and the engine from them, and when (the surface
+#                                       folder has its ports and names)
 #   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
 #                                       instance it runs: how long it plays, what it does with no sound card, what
 #                                       it logs
