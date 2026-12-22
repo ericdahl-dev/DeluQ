@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <ctime>
 #include <functional>
 #include <memory>
@@ -96,6 +97,132 @@ private:
 	uint64_t framesAtHeader_ = 0;
 	Stop stopped_ = Stop::none;
 	std::vector<uint8_t> packed_;
+};
+
+/// What the player hands on after each period the card has taken: count frames of kCardChannels samples. On the
+/// player's real-time thread: it must never block, allocate, lock or make a system call.
+class PeriodSink {
+public:
+	virtual ~PeriodSink() = default;
+	virtual void period(int32_t const* frames, size_t count) noexcept = 0;
+};
+
+/// A single-producer (the player), single-consumer (a writer thread) ring of the card's frames, allocated and touched
+/// when made, so the player never takes a page fault in it. Closed, it takes nothing; the consumer opens it (emptying
+/// it) and closes it, and close() returns only once the producer is out of push(), after which nothing more arrives.
+class FrameRing {
+public:
+	/// Room for at least frames frames (a power of two).
+	explicit FrameRing(size_t frames);
+	FrameRing(FrameRing const&) = delete;
+	FrameRing& operator=(FrameRing const&) = delete;
+
+	/// The producer: copies count frames in. False if closed, or if they don't all fit: then none go in, and they are
+	/// counted as dropped. Never waits.
+	bool push(int32_t const* frames, size_t count) noexcept;
+	/// The consumer: up to maxFrames frames out, into into. The frames copied.
+	size_t pop(int32_t* into, size_t maxFrames);
+	/// The consumer: empties the ring, zeroes dropped(), and takes frames from now on.
+	void open();
+	/// The consumer: takes nothing more, returning once the producer has left push(). What is in the ring stays for
+	/// pop().
+	void close();
+	bool isOpen() const { return open_.load(std::memory_order_relaxed); }
+	/// Frames dropped since open(): the ring was full.
+	uint32_t dropped() const { return dropped_.load(std::memory_order_relaxed); }
+	size_t capacity() const { return mask_ + 1; }
+
+private:
+	std::vector<int32_t> samples_;
+	uint32_t mask_;
+	std::atomic<uint32_t> write_{0}; // frames, counted on past the capacity (masked to index)
+	std::atomic<uint32_t> read_{0};
+	std::atomic<uint32_t> dropped_{0};
+	std::atomic<bool> open_{false};
+	std::atomic<bool> pushing_{false};
+};
+
+/// Records the master to WAV files in a folder: the player feeds it (period()), a writer thread of its own (made when
+/// a recording starts, SCHED_OTHER whatever thread starts it) writes the file. start() and stop() from one thread at a
+/// time (the surface's); status() from any.
+class Recorder : public PeriodSink {
+public:
+	struct Options {
+		std::string folder;
+		Files* files = &posixFiles();
+		/// The ring between the player and the writer: what the writer may fall behind by before periods drop.
+		size_t ringFrames = 4 * kSampleRate;
+		WavFile::Options wav{};
+		std::function<std::time_t()> now = [] { return std::time(nullptr); };
+		/// Where the recordings' lines go (each file's name and length when it stops); stdout if not given.
+		std::function<void(std::string const&)> log;
+		/// How long the writer sleeps when the ring is empty.
+		double pollSeconds = 0.01;
+	};
+	struct Status {
+		bool recording;
+		Stop stopped;     ///< Why the last recording stopped by itself (the REC indicator's error), or none
+		uint64_t frames;  ///< Written to the file so far (the last one's, when stopped)
+		uint32_t dropped; ///< Frames lost to a full ring
+	};
+	struct Result {
+		std::string path; ///< "" if no file was made
+		uint64_t frames;
+		uint32_t dropped;
+		Stop stopped;
+	};
+
+	explicit Recorder(Options options);
+	~Recorder() override;
+	Recorder(Recorder const&) = delete;
+	Recorder& operator=(Recorder const&) = delete;
+
+	void period(int32_t const* frames, size_t count) noexcept override { ring_.push(frames, count); }
+	/// Starts a file, DELUQ-<date>-<time>.WAV (a counter after it if that is taken), making the folder if missing.
+	/// False if already recording, or if the file can't be made (status().stopped says so).
+	bool start();
+	/// Stops: what the player handed on before this is in the file, which is finished and renamed. Its line logged.
+	Result stop();
+	/// stop() if recording, else start(). Whether it is recording afterwards.
+	bool toggle();
+	Status status() const;
+	std::string const& folder() const { return options_.folder; }
+	/// DELUQ_RECORDINGS, or $HOME/deluq-share/RECORDINGS (the SMB share's folder).
+	static std::string folderFromEnvironment();
+
+private:
+	void write();
+	void finished();
+	Options options_;
+	FrameRing ring_;
+	WavFile wav_;
+	std::vector<int32_t> chunk_;
+	std::thread writer_;
+	std::atomic<bool> recording_{false};
+	std::atomic<bool> stopping_{false};
+	std::atomic<Stop> stopped_{Stop::none};
+	std::atomic<uint64_t> frames_{0};
+	Result result_{};
+};
+
+/// HOST_AUDIO_TAP: every frame the card is sent, raw (S32_LE, 4 channels, as before), to a file, through a ring and a
+/// writer thread as Recorder's, so the player never waits on the disk. A full ring drops periods (counted).
+class RawTap : public PeriodSink {
+public:
+	explicit RawTap(size_t ringFrames = 4 * kSampleRate);
+	~RawTap() override;
+	void period(int32_t const* frames, size_t count) noexcept override { ring_.push(frames, count); }
+	/// Truncates path and writes to it until stop(). False if it can't be opened.
+	bool start(char const* path);
+	void stop();
+	uint32_t dropped() const { return ring_.dropped(); }
+
+private:
+	FrameRing ring_;
+	std::vector<int32_t> chunk_;
+	std::FILE* file_ = nullptr;
+	std::thread writer_;
+	std::atomic<bool> stopping_{false};
 };
 
 /// The 44-byte header of a WAV file holding dataBytes of 44.1 kHz stereo 24-bit PCM.

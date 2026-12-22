@@ -4,7 +4,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
+#include <cstdlib>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -182,6 +186,273 @@ std::string WavFile::finish() {
 		return partPath_; // still a playable file, under its .part name
 	}
 	return path_;
+}
+
+} // namespace master_record
+
+namespace master_record {
+namespace {
+uint32_t powerOfTwoAtLeast(size_t frames) {
+	uint32_t size = 1;
+	while (size < frames) {
+		size <<= 1;
+	}
+	return size;
+}
+
+/// The calling thread an ordinary one, whatever made it (the firmware's SCHED_FIFO thread, say): a writer waits on the
+/// disk and must never hold up the engine or the player.
+void becomeOrdinary() {
+	sched_param param{};
+	pthread_setschedparam(pthread_self(), SCHED_OTHER, &param);
+}
+
+void sleepSeconds(double seconds) {
+	usleep((useconds_t)(seconds * 1e6));
+}
+
+std::string lengthText(uint64_t frames) {
+	uint64_t const ms = frames * 1000 / kSampleRate + (frames * 1000 % kSampleRate >= kSampleRate / 2 ? 1 : 0);
+	char text[48];
+	std::snprintf(text, sizeof(text), "%llu:%02llu.%03llu", (unsigned long long)(ms / 60000),
+	              (unsigned long long)(ms / 1000 % 60), (unsigned long long)(ms % 1000));
+	return text;
+}
+} // namespace
+
+FrameRing::FrameRing(size_t frames)
+    : samples_((size_t)powerOfTwoAtLeast(frames) * kCardChannels, 0), mask_(powerOfTwoAtLeast(frames) - 1) {
+}
+
+bool FrameRing::push(int32_t const* frames, size_t count) noexcept {
+	// Against close(): either it sees pushing_ and waits, or this sees the ring closed (both sequentially consistent).
+	pushing_.store(true, std::memory_order_seq_cst);
+	if (!open_.load(std::memory_order_seq_cst)) {
+		pushing_.store(false, std::memory_order_release);
+		return false;
+	}
+	uint32_t const write = write_.load(std::memory_order_relaxed);
+	uint32_t const read = read_.load(std::memory_order_acquire);
+	if ((size_t)(mask_ + 1) - (write - read) < count) {
+		dropped_.fetch_add((uint32_t)count, std::memory_order_relaxed);
+		pushing_.store(false, std::memory_order_release);
+		return false;
+	}
+	for (size_t i = 0; i < count; i++) {
+		std::memcpy(&samples_[((write + i) & mask_) * kCardChannels], frames + i * kCardChannels,
+		            sizeof(int32_t) * kCardChannels);
+	}
+	write_.store(write + (uint32_t)count, std::memory_order_release);
+	pushing_.store(false, std::memory_order_release);
+	return true;
+}
+
+size_t FrameRing::pop(int32_t* into, size_t maxFrames) {
+	uint32_t const read = read_.load(std::memory_order_relaxed);
+	uint32_t const write = write_.load(std::memory_order_acquire);
+	size_t const count = std::min<size_t>(write - read, maxFrames);
+	for (size_t i = 0; i < count; i++) {
+		std::memcpy(into + i * kCardChannels, &samples_[((read + i) & mask_) * kCardChannels],
+		            sizeof(int32_t) * kCardChannels);
+	}
+	read_.store(read + (uint32_t)count, std::memory_order_release);
+	return count;
+}
+
+void FrameRing::open() {
+	// Closed: the producer only reads read_, and writes nothing until open_ below.
+	read_.store(write_.load(std::memory_order_acquire), std::memory_order_release);
+	dropped_.store(0, std::memory_order_relaxed);
+	open_.store(true, std::memory_order_seq_cst);
+}
+
+void FrameRing::close() {
+	open_.store(false, std::memory_order_seq_cst);
+	while (pushing_.load(std::memory_order_seq_cst)) {
+		std::this_thread::yield(); // a push is at most a period's copy
+	}
+}
+
+namespace {
+constexpr size_t kChunkFrames = 4096; // what a writer takes from its ring at a time
+}
+
+Recorder::Recorder(Options options)
+    : options_(std::move(options)), ring_(options_.ringFrames), wav_(*options_.files, options_.wav),
+      chunk_(kChunkFrames * kCardChannels) {
+}
+
+Recorder::~Recorder() {
+	stop();
+}
+
+std::string Recorder::folderFromEnvironment() {
+	if (char const* folder = std::getenv("DELUQ_RECORDINGS"); folder != nullptr && folder[0] != '\0') {
+		return folder;
+	}
+	char const* home = std::getenv("HOME");
+	return std::string(home != nullptr ? home : "") + "/deluq-share/RECORDINGS";
+}
+
+bool Recorder::start() {
+	if (writer_.joinable()) {
+		if (recording_.load()) {
+			return false;
+		}
+		writer_.join(); // it stopped by itself (the disk filled): its file is finished
+	}
+	Files& files = *options_.files;
+	frames_.store(0);
+	stopped_.store(Stop::none);
+	result_ = {};
+	auto const log = [this](std::string const& line) {
+		if (options_.log) {
+			options_.log(line);
+		}
+		else {
+			std::printf("%s\n", line.c_str());
+		}
+	};
+	if (!files.makeFolder(options_.folder)) {
+		stopped_.store(Stop::cantCreate);
+		log("master record: can't make the folder " + options_.folder);
+		return false;
+	}
+	std::time_t const now = options_.now();
+	std::string name;
+	for (int counter = 1;; counter++) {
+		name = recordingName(now, counter);
+		if (!files.exists(options_.folder + "/" + name) && !files.exists(options_.folder + "/." + name + ".part")) {
+			break;
+		}
+	}
+	if (!wav_.create(options_.folder, name)) {
+		wav_.finish();
+		stopped_.store(Stop::cantCreate);
+		log("master record: can't create " + options_.folder + "/" + name);
+		return false;
+	}
+	stopping_.store(false);
+	ring_.open();
+	recording_.store(true);
+	writer_ = std::thread([this] { write(); });
+	return true;
+}
+
+void Recorder::write() {
+	becomeOrdinary();
+	for (;;) {
+		bool const stopping = stopping_.load(std::memory_order_acquire);
+		if (stopping) {
+			ring_.close(); // nothing more after this, so the drain below is everything handed on before stop()
+		}
+		size_t const count = ring_.pop(chunk_.data(), kChunkFrames);
+		if (count > 0) {
+			if (!wav_.write(chunk_.data(), count, kCardChannels)) {
+				ring_.close();
+				stopped_.store(wav_.stopped());
+				break;
+			}
+			frames_.store(wav_.frames(), std::memory_order_relaxed);
+			continue;
+		}
+		if (stopping) {
+			break;
+		}
+		sleepSeconds(options_.pollSeconds);
+	}
+	finished();
+}
+
+void Recorder::finished() {
+	result_.dropped = ring_.dropped();
+	result_.path = wav_.finish();
+	result_.frames = wav_.frames();
+	result_.stopped = wav_.stopped();
+	frames_.store(result_.frames);
+	std::string line = "master record: " + result_.path + ", " + lengthText(result_.frames) + " ("
+	                   + std::to_string(result_.frames) + " frames), " + std::to_string(result_.dropped) + " dropped";
+	if (result_.stopped != Stop::none) {
+		line += std::string(", stopped: ") + stopText(result_.stopped);
+	}
+	if (options_.log) {
+		options_.log(line);
+	}
+	else {
+		std::printf("%s\n", line.c_str());
+	}
+	recording_.store(false, std::memory_order_release);
+}
+
+Recorder::Result Recorder::stop() {
+	if (!writer_.joinable()) {
+		return result_;
+	}
+	stopping_.store(true, std::memory_order_release);
+	writer_.join();
+	return result_;
+}
+
+bool Recorder::toggle() {
+	if (recording_.load()) {
+		stop();
+		return false;
+	}
+	return start();
+}
+
+Recorder::Status Recorder::status() const {
+	return {.recording = recording_.load(std::memory_order_acquire),
+	        .stopped = stopped_.load(std::memory_order_relaxed),
+	        .frames = frames_.load(std::memory_order_relaxed),
+	        .dropped = ring_.dropped()};
+}
+
+RawTap::RawTap(size_t ringFrames) : ring_(ringFrames), chunk_(kChunkFrames * kCardChannels) {
+}
+
+RawTap::~RawTap() {
+	stop();
+}
+
+bool RawTap::start(char const* path) {
+	stop();
+	file_ = std::fopen(path, "wb");
+	if (file_ == nullptr) {
+		return false;
+	}
+	stopping_.store(false);
+	ring_.open();
+	writer_ = std::thread([this] {
+		becomeOrdinary();
+		for (;;) {
+			bool const stopping = stopping_.load(std::memory_order_acquire);
+			if (stopping) {
+				ring_.close();
+			}
+			size_t const count = ring_.pop(chunk_.data(), kChunkFrames);
+			if (count > 0) {
+				std::fwrite(chunk_.data(), sizeof(int32_t) * kCardChannels, count, file_);
+				continue;
+			}
+			if (stopping) {
+				break;
+			}
+			sleepSeconds(0.01);
+		}
+	});
+	return true;
+}
+
+void RawTap::stop() {
+	if (writer_.joinable()) {
+		stopping_.store(true, std::memory_order_release);
+		writer_.join();
+	}
+	if (file_ != nullptr) {
+		std::fclose(file_);
+		file_ = nullptr;
+	}
 }
 
 } // namespace master_record

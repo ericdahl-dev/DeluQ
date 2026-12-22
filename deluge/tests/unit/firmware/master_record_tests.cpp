@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstring>
 #include <map>
+#include <unistd.h>
 
 namespace {
 using namespace master_record;
@@ -190,4 +191,116 @@ TEST(MasterRecordWav, ANameFromTheClockAndACounter) {
 	tzset();
 	STRCMP_EQUAL("DELUQ-20261221-224801.WAV", recordingName(1797893281, 1).c_str()); // 2026-12-21 22:48:01 UTC
 	STRCMP_EQUAL("DELUQ-20261221-224801-2.WAV", recordingName(1797893281, 2).c_str());
+}
+
+namespace {
+/// A period of the card's frames whose left channel counts up from first << 8 and whose right is its negative.
+std::vector<int32_t> countingPeriod(int32_t first, size_t frames = 32) {
+	std::vector<int32_t> period(frames * kCardChannels, 0);
+	for (size_t i = 0; i < frames; i++) {
+		period[i * kCardChannels] = (first + (int32_t)i) << 8;
+		period[i * kCardChannels + 1] = -((first + (int32_t)i) << 8);
+	}
+	return period;
+}
+/// The 24-bit sample at frame, channel of a WAV file's data, sign-extended.
+int32_t sample24(std::vector<uint8_t> const& file, size_t frame, unsigned channel) {
+	size_t const at = 44 + frame * 6 + channel * 3;
+	int32_t const value = file[at] | file[at + 1] << 8 | file[at + 2] << 16;
+	return value << 8 >> 8;
+}
+} // namespace
+
+TEST_GROUP(MasterRecorder){};
+
+// The periods handed on while recording make the file, in order, in the folder (made if missing), named from the
+// clock; the line logged says the file and its length.
+TEST(MasterRecorder, RecordsThePeriodsBetweenStartAndStop) {
+	setenv("TZ", "UTC", 1);
+	tzset();
+	MemoryFiles disk;
+	std::vector<std::string> lines;
+	Recorder recorder({.folder = "/share/RECORDINGS",
+	                   .files = &disk,
+	                   .ringFrames = 1024,
+	                   .now = [] { return std::time_t{1797893281}; },
+	                   .log = [&](std::string const& line) { lines.push_back(line); },
+	                   .pollSeconds = 0.001});
+	recorder.period(countingPeriod(1000).data(), 32); // before start: not recorded
+	CHECK(recorder.start());
+	CHECK(recorder.status().recording);
+	for (int p = 0; p < 10; p++) {
+		recorder.period(countingPeriod(p * 32).data(), 32);
+	}
+	Recorder::Result const result = recorder.stop();
+	CHECK_FALSE(recorder.status().recording);
+	recorder.period(countingPeriod(2000).data(), 32); // after stop: not recorded
+	STRCMP_EQUAL("/share/RECORDINGS/DELUQ-20261221-224801.WAV", result.path.c_str());
+	LONGS_EQUAL(320, result.frames);
+	LONGS_EQUAL(0, result.dropped);
+	CHECK(Stop::none == result.stopped);
+	CHECK(!disk.folders.empty() && disk.folders.back() == "/share/RECORDINGS");
+	auto const& file = disk.files[result.path];
+	LONGS_EQUAL(44 + 320 * 6, file.size());
+	for (size_t i = 0; i < 320; i++) {
+		LONGS_EQUAL((int32_t)i, sample24(file, i, 0));
+		LONGS_EQUAL(-(int32_t)i, sample24(file, i, 1));
+	}
+	LONGS_EQUAL(1, lines.size());
+	STRCMP_EQUAL("master record: /share/RECORDINGS/DELUQ-20261221-224801.WAV, 0:00.007 (320 frames), 0 dropped",
+	             lines[0].c_str());
+}
+
+// A second recording in the same second takes a counter; the hidden .part of one being written counts as taken too.
+TEST(MasterRecorder, ANameTakenGetsACounter) {
+	setenv("TZ", "UTC", 1);
+	tzset();
+	MemoryFiles disk;
+	disk.files["/r/DELUQ-20261221-224801.WAV"] = {};
+	disk.files["/r/.DELUQ-20261221-224801-2.WAV.part"] = {};
+	Recorder recorder({.folder = "/r", .files = &disk, .ringFrames = 64, .now = [] { return std::time_t{1797893281}; },
+	                   .log = [](std::string const&) {}});
+	CHECK(recorder.start());
+	STRCMP_EQUAL("/r/DELUQ-20261221-224801-3.WAV", recorder.stop().path.c_str());
+}
+
+// The disk fills while recording: the writer finishes the file with what fit, stops by itself and says why, and the
+// player's periods go nowhere after.
+TEST(MasterRecorder, DiskFullFinishesTheFileAndSaysSo) {
+	MemoryFiles disk;
+	disk.capacity = 44 + 100 * 6;
+	std::vector<std::string> lines;
+	Recorder recorder({.folder = "/r", .files = &disk, .ringFrames = 1024,
+	                   .log = [&](std::string const& line) { lines.push_back(line); }, .pollSeconds = 0.001});
+	CHECK(recorder.start());
+	for (int p = 0; p < 10; p++) {
+		recorder.period(countingPeriod(p * 32).data(), 32);
+	}
+	for (int i = 0; i < 2000 && recorder.status().recording; i++) {
+		usleep(1000);
+	}
+	Recorder::Status const status = recorder.status();
+	CHECK_FALSE(status.recording);
+	CHECK(Stop::diskFull == status.stopped);
+	LONGS_EQUAL(100, status.frames);
+	Recorder::Result const result = recorder.stop(); // stopped already: what it was
+	CHECK(Stop::diskFull == result.stopped);
+	LONGS_EQUAL(100, result.frames);
+	CHECK(disk.exists(result.path));
+	CHECK(result.path.find(".part") == std::string::npos);
+	CHECK(!lines.empty() && lines.back().find("disk full") != std::string::npos);
+	// A new start clears the error (and fails again here: the disk is still full).
+	CHECK_FALSE(recorder.start());
+	CHECK(Stop::cantCreate == recorder.status().stopped);
+}
+
+TEST(MasterRecorder, TheFolderFromTheEnvironment) {
+	setenv("DELUQ_RECORDINGS", "/mnt/rec", 1);
+	STRCMP_EQUAL("/mnt/rec", Recorder::folderFromEnvironment().c_str());
+	unsetenv("DELUQ_RECORDINGS");
+	std::string const home = std::getenv("HOME") != nullptr ? std::getenv("HOME") : "";
+	setenv("HOME", "/home/arduino", 1);
+	std::string const folder = Recorder::folderFromEnvironment();
+	setenv("HOME", home.c_str(), 1);
+	STRCMP_EQUAL("/home/arduino/deluq-share/RECORDINGS", folder.c_str());
 }
