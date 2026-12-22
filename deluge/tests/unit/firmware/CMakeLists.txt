@@ -93,10 +93,22 @@ deluge_firmware_library(FirmwareAudioEngine OBJECT EXCLUDE_FROM_ALL ${firmware}/
 file(GLOB scheduler_SOURCES CONFIGURE_DEPENDS ${firmware}/../OSLikeStuff/task_scheduler/*.cpp)
 deluge_firmware_library(FirmwareMainLoop OBJECT EXCLUDE_FROM_ALL
   ${firmware}/deluge.cpp ${scheduler_SOURCES} ${firmware}/hid/encoders.cpp)
+# The firmware's own allocator (memory/), for the profiles that run the audio engine: its regions, the queues of
+# memory it can steal back, and the fast paths. Not operators.cpp, which would route the host's own new and delete
+# (libstdc++, the sanitizers) into it; the firmware never needs that here, since its objects come from the allocator
+# by name. host_memory.cpp maps the memory the regions are in and gives the linker symbols they are bounded by.
+# Two of general_memory_allocator.cpp's functions are the Deluge's alone and the host has its own: the stack check
+# (against the firmware's stack in internal RAM) and delugeDealloc() (which, built for unit tests, calls free()).
+# Their names are moved aside in that file, and host_memory.cpp defines them.
+deluge_firmware_library(FirmwareMemory OBJECT EXCLUDE_FROM_ALL ${firmware}/memory/general_memory_allocator.cpp
+  ${firmware}/memory/memory_region.cpp ${firmware}/memory/cache_manager.cpp
+  ${firmware}/memory/memory_allocator_interface.cpp)
+set_source_files_properties(${firmware}/memory/general_memory_allocator.cpp
+  PROPERTIES COMPILE_DEFINITIONS "checkStack=checkStackOnTheDeluge;delugeDealloc=delugeDeallocInUnitTests")
 
 # The common host library: what the tests give the firmware in place of its hardware and start-up, the same in every
 # profile: the stand-ins for the drivers, the DSP and the allocator's fast paths, the services every test uses, the
-# version and the parameter tests' allocator.
+# version.
 add_library(HostCommon OBJECT
   host_services.cpp
   host_encoder_pins.cpp
@@ -106,9 +118,7 @@ add_library(HostCommon OBJECT
   popup_text.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
-  unbuilt_memory.cpp
-  ${firmware_version}/version.cpp
-  ../parameters/mocks/memory.cpp)
+  ${firmware_version}/version.cpp)
 target_include_directories(HostCommon PUBLIC ${firmware_INCLUDES})
 # What the tests share in this directory: their leak checks, what they set and read of the firmware, the codec.
 target_include_directories(HostCommon PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -122,7 +132,7 @@ set_target_properties(HostCommon PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRE
 # so they agree on them.
 option(PARAMETER_TESTS_RESOLVED_VERIFY "Check every resolved render read in the tests built on the firmware" OFF)
 if (PARAMETER_TESTS_RESOLVED_VERIFY)
-  foreach (library HostedFirmware FirmwareAudioEngine FirmwareMainLoop HostCommon)
+  foreach (library HostedFirmware FirmwareAudioEngine FirmwareMainLoop FirmwareMemory HostCommon)
     target_compile_definitions(${library} PUBLIC PARAMETER_RESOLVED_VERIFY)
   endforeach ()
 endif ()
@@ -146,19 +156,32 @@ function(deluge_host_profile name)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endfunction()
 
+# The firmware's own allocator on the Deluge's memory map (host_memory.cpp): its linker symbols, which bound the
+# regions, at fixed addresses. They are absolute, so the executable is linked at a fixed address too (-no-pie): a
+# position-independent one would move them with itself.
+set(host_memory_LINK_OPTIONS -no-pie)
+foreach (symbol IN ITEMS __sdram_bss_start=0x0C200000 __sdram_bss_end=0x0C200000 __frunk_bss_end=0x10008000
+                         __frunk_slack_end=0x10020000 __heap_start=0x10130000 __heap_end=0x10130000
+                         program_stack_start=0x102F8000 program_stack_end=0x10300000)
+  list(APPEND host_memory_LINK_OPTIONS -Wl,--defsym=${symbol})
+endforeach ()
+
 # instrument: the firmware runs straight from the tests' calls. No audio engine, no scheduler, no start-up, no card:
-# each is a stand-in, the clock stands still, and the display is the tests' own.
+# each is a stand-in, the clock stands still, the display is the tests' own, and the allocator is the parameter tests'
+# (../parameters/mocks/memory.cpp), which can fail a chosen allocation.
 deluge_host_profile(HostInstrumentProfile
-  host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp
+  unbuilt_memory.cpp ../parameters/mocks/memory.cpp host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp
   unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp)
-# engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
-# instrument profile.
+# engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock, with the firmware's
+# own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
+  host_memory.cpp host_audio_alsa.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
   unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp
-  FIRMWARE FirmwareAudioEngine LIBS asound)
+  FIRMWARE FirmwareAudioEngine FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
+target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
-# nothing connected, the card a disk image and the display the firmware's own.
+# nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
 deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+  host_memory.cpp host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
+target_link_options(HostHeadlessProfile INTERFACE ${host_memory_LINK_OPTIONS})
