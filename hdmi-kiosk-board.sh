@@ -198,7 +198,8 @@ kiosk-only)
 	# hdmi-kiosk-board.sh desktop brings the desktop back.
 	# The monitor watch (x2wc6nsg): X turns no output on by itself for a monitor plugged in after boot, or plugged back,
 	# so every DELUQ_WATCH_SECONDS (2) an output connected but off is turned on at its preferred mode (xrandr --auto),
-	# which sizes the screen to it; the kiosk sees the new size and starts again. It reads X's outputs as they stand
+	# which sizes the screen to it; the kiosk sees the new size and starts again. One plugged back with its mode kept
+	# has the mode set again (--off, then --auto). It reads X's outputs as they stand
 	# (xrandr --current), and asks the monitors again (plain xrandr) only while none is on, when the screen is dark
 	# anyway. It ends with the session, or when X is gone.
 	xset s off
@@ -209,6 +210,7 @@ kiosk-only)
 	session=$$
 	watch_monitors() {
 		look=
+		gone=
 		while kill -0 "$session" 2> /dev/null; do
 			outputs=$(xrandr $look) || break
 			for out in $(printf '%s\n' "$outputs" |
@@ -216,6 +218,17 @@ kiosk-only)
 				echo "monitor watch: $out is connected but off: turning it on"
 				xrandr --output "$out" --auto
 			done
+			# Plugged back while X kept its mode: the mode set afresh, so the monitor gets a picture whatever the link did.
+			for out in $(printf '%s\n' "$outputs" |
+				awk '$2 == "connected" && $0 ~ / [0-9]+x[0-9]+[+][0-9]+[+][0-9]+ / { print $1 }'); do
+				case " $gone " in *" $out "*)
+					echo "monitor watch: $out is plugged back: setting its mode again"
+					xrandr --output "$out" --off
+					xrandr --output "$out" --auto
+					;;
+				esac
+			done
+			gone=$(printf '%s\n' "$outputs" | awk '$2 == "disconnected" { print $1 }' | tr '\n' ' ')
 			if printf '%s\n' "$outputs" | grep -qE ' connected .*[0-9]+x[0-9]+[+][0-9]+[+][0-9]+ '; then
 				look=--current
 			else

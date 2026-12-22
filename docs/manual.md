@@ -545,7 +545,8 @@ What to look for:
 - **Monitor plugged in after boot, or plugged back** (x2wc6nsg): wait 5 s. The kiosk-only session looks for a
   monitor every 2 s, turns its output on, and the HDMI screen starts again at the monitor's size; `kiosk.log` on the
   board says `monitor watch: DP-1 is connected but off: turning it on`, then `the screen is now 1920x1080: starting
-  again`. Not yet tried on the board. If it stays blank, power-cycle the board with the monitor connected, or, from the
+  again`; for a monitor plugged back, `monitor watch: DP-1 is plugged back: setting its mode again`. Not yet tried on
+  the board. If it stays blank, power-cycle the board with the monitor connected, or, from the
   development machine, turn the output on and restart the kiosk by hand:
 
       ssh arduino@<board> 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'

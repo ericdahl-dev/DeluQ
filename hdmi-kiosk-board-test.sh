@@ -177,46 +177,73 @@ chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
 check kiosk-only-restarts-the-kiosk "$([ "$(cat "$T/home/deluq-kiosk/runs" 2>/dev/null)" = 3 ] ||
 	echo "; ran $(cat "$T/home/deluq-kiosk/runs" 2>/dev/null || echo 0) times, not 3")"
 
-# x2wc6nsg: a monitor plugged in after boot, or plugged back, shows up as an output connected but off; the kiosk-only
-# session's watch turns it on (xrandr --auto, which sizes the screen to it; the kiosk then starts again at that size).
-# A stand-in xrandr prints xrandr's listing from a file (DP-1 connected and off, HDMI-2 disconnected) and logs each
-# call; turning DP-1 on rewrites the listing with its mode. The listing's lines follow xrandr's format, not a capture of
-# the board (which can't be put in that state by reading it).
-rm -rf "${T:?}/home"
-mkdir -p "$T/home/deluq-kiosk"
-sysd kiosk-only
-printf '%s\n' 'Screen 0: minimum 320 x 200, current 1024 x 768, maximum 16383 x 16383' \
-	'DP-1 connected (normal left inverted right x axis y axis)' \
-	'   1920x1080     60.00 +  50.00' \
-	'HDMI-2 disconnected (normal left inverted right x axis y axis)' > "$T/xrandr.out"
-cat > "$T/bin/xrandr" <<-XR
+# x2wc6nsg: the kiosk-only session's watch turns on a monitor plugged in after boot or plugged back (xrandr --auto,
+# which sizes the screen to it; the kiosk then starts again at that size). A stand-in xrandr logs each call and prints
+# a listing: xrandr.before for its first 3 listings, if there is one, then xrandr.out; turning DP-1 on (--auto) puts
+# its mode into xrandr.out. The listings follow xrandr's format, not a capture of the board (which can't be put in
+# these states by reading it). HDMI-2 is always disconnected.
+# watch_session: a kiosk-only session of about 2 s, the watch looking every 0.1 s.
+xrandr_listing() { # xrandr_listing <file> <DP-1's line>
+	printf '%s\n' 'Screen 0: minimum 320 x 200, current 1024 x 768, maximum 16383 x 16383' "$2" \
+		'   1920x1080     60.00 +  50.00' 'HDMI-2 disconnected (normal left inverted right x axis y axis)' > "$1"
+}
+watch_session() {
+	rm -rf "${T:?}/home"
+	mkdir -p "$T/home/deluq-kiosk"
+	sysd kiosk-only
+	cat > "$T/bin/xrandr" <<-XR
 	#!/bin/sh
 	echo "\$*" >> "$T/xrandr.log"
 	case "\$*" in
 	"--output DP-1 --auto") sed -i 's/^DP-1 connected (/DP-1 connected 1920x1080+0+0 (/' "$T/xrandr.out" ;;
 	--output*) ;;
-	*) cat "$T/xrandr.out" ;;
+	*)
+		n=\$((\$(cat "$T/xrandr.n" 2>/dev/null || echo 0) + 1)); echo \$n > "$T/xrandr.n"
+		if [ -f "$T/xrandr.before" ] && [ \$n -le 3 ]; then cat "$T/xrandr.before"; else cat "$T/xrandr.out"; fi ;;
 	esac
 	XR
-chmod +x "$T/bin/xrandr"
-: > "$T/xrandr.log"
-printf '#!/bin/sh\nsleep 1\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; [ $n -lt 2 ] || kill $PPID\nexit 0\n' \
-	> "$T/home/deluq-kiosk/HdmiKiosk"
-chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
-(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home DELUQ_WATCH_SECONDS=0.1 timeout 20 sh ./kiosk-only-session.sh; true) \
-	> /dev/null 2>&1
-sleep 0.5
+	chmod +x "$T/bin/xrandr"
+	: > "$T/xrandr.log"
+	rm -f "$T/xrandr.n"
+	printf '#!/bin/sh\nsleep 1\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; [ $n -lt 2 ] || kill $PPID\nexit 0\n' \
+		> "$T/home/deluq-kiosk/HdmiKiosk"
+	chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
+	(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home DELUQ_WATCH_SECONDS=0.1 timeout 20 sh ./kiosk-only-session.sh; true) \
+		> /dev/null 2>&1
+	sleep 0.5
+}
+outputs_set() { grep -- '--output' "$T/xrandr.log" 2>/dev/null | tr '\n' ','; }
+
+# After boot: DP-1 connected but off (X found no monitor at boot). Turned on once, and the watch then reads X's
+# outputs as they stand (--current), and ends with the session.
+rm -f "$T/xrandr.before"
+xrandr_listing "$T/xrandr.out" 'DP-1 connected (normal left inverted right x axis y axis)'
+watch_session
 bad=""
-[ "$(grep -c -- '--auto' "$T/xrandr.log" 2>/dev/null)" = 1 ] || bad="$bad; DP-1 not turned on exactly once ($(grep -- '--output' "$T/xrandr.log" 2>/dev/null | tr '\n' ','))"
-grep -qx -- '--output DP-1 --auto' "$T/xrandr.log" 2>/dev/null || bad="$bad; no xrandr --output DP-1 --auto"
-grep -q 'HDMI-2' "$T/xrandr.log" 2>/dev/null && bad="$bad; touched HDMI-2, which is disconnected"
-[ "$(grep -c '^--current$' "$T/xrandr.log" 2>/dev/null)" -ge 3 ] || bad="$bad; the watch didn't keep looking with xrandr --current"
+[ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not exactly one xrandr --output DP-1 --auto ($(outputs_set))"
+grep -q 'HDMI-2' "$T/xrandr.log" && bad="$bad; touched HDMI-2, which is disconnected"
+[ "$(grep -c '^--current$' "$T/xrandr.log")" -ge 3 ] || bad="$bad; the watch didn't keep looking with xrandr --current"
 grep -q 'DP-1' "$T/home/deluq-kiosk/kiosk.log" 2>/dev/null || bad="$bad; kiosk.log doesn't say DP-1 was turned on"
 calls=$(wc -l < "$T/xrandr.log")
 sleep 0.5
 [ "$calls" = "$(wc -l < "$T/xrandr.log")" ] || bad="$bad; the watch goes on after the session ended"
 check kiosk-only-turns-a-late-monitor-on "$bad"
-rm -f "$T/bin/xrandr"
+
+# Plugged back: X keeps DP-1's mode while it is unplugged (disconnected 1920x1080+0+0), then it is connected again.
+# Its mode is set afresh once (--off, then --auto), so the monitor gets a picture whatever the link did meanwhile.
+xrandr_listing "$T/xrandr.before" 'DP-1 disconnected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm x 0mm'
+xrandr_listing "$T/xrandr.out" 'DP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 340mm x 190mm'
+watch_session
+bad=""
+[ "$(outputs_set)" = "--output DP-1 --off,--output DP-1 --auto," ] || bad="$bad; not DP-1 off then on, once ($(outputs_set))"
+grep -q 'plugged back' "$T/home/deluq-kiosk/kiosk.log" 2>/dev/null || bad="$bad; kiosk.log doesn't say DP-1 was plugged back"
+check kiosk-only-turns-a-replugged-monitor-on "$bad"
+
+# A monitor there from boot, on: the watch leaves it alone (no blink at every boot).
+rm -f "$T/xrandr.before"
+watch_session
+check kiosk-only-leaves-a-monitor-on-alone "$([ -z "$(outputs_set)" ] || echo "; set outputs: $(outputs_set)")"
+rm -f "$T/bin/xrandr" "$T/xrandr.before" "$T/xrandr.out" "$T/xrandr.n" "$T/xrandr.log"
 
 # install removes the shared memory an engine from before version 4 left, by its one name, and nothing else in
 # /dev/shm.
