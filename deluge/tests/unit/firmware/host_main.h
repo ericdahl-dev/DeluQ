@@ -44,4 +44,10 @@ double audioRoutineSeconds();
 // scheduler makes, routineWithClusterLoading()'s too: before it, and after it with how long it took on the host's
 // monotonic clock. Null for none (the default).
 void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds));
+// The hooks set now, so a test can wrap the benchmark's and put them back.
+struct AudioRoutineHooks {
+	void (*before)();
+	void (*after)(double tookSeconds);
+};
+AudioRoutineHooks audioRoutineHooks();
 } // namespace host_main

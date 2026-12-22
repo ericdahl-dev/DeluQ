@@ -282,6 +282,9 @@ void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds)) {
 	hookBefore = before;
 	hookAfter = after;
 }
+AudioRoutineHooks audioRoutineHooks() {
+	return {.before = hookBefore, .after = hookAfter};
+}
 double audioRoutineSeconds() {
 	return double(routineNanoseconds.load(std::memory_order_relaxed)) * 1e-9;
 }

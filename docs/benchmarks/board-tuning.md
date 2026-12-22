@@ -152,4 +152,6 @@ in 3 is part of them; which task makes the longest is still not measured per tas
 
 One window of this run was spoiled by the probe: `perf record` with call graphs (`--call-graph dwarf`) stalled the
 thread for 10 ms off the CPU, and that 300 s window had 13 engine late events, 95 late periods and 20 culls. It is
-left out of everything above. The engine is back on this branch's build since 16:00 UTC.
+left out of everything above. The engine is back on this branch's build since 16:00 UTC. `linux-perf` stays installed on the
+board for later profiling; sampling the firmware's thread at `-F 4999` without call graphs did not stall it, but
+anything heavier on the live engine needs asking first.

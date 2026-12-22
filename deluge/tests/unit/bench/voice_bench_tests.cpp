@@ -99,16 +99,38 @@ TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
 // the codec counts no underrun; with the firmware's thread held off for 30 ms (the engine renders nothing), it does.
 TEST_GROUP(NullCodec){};
 
+// What the codec had counted at the end of the last audio routine call, taken on the firmware's thread after each call:
+// once host_main::run() returns nothing renders, but the codec's thread goes on taking periods, so a read after the run
+// would see the ring drain (under qemu, where a printf can take a period or more, it did).
+struct AtLastCall {
+	uint64_t underruns = 0;
+	host_audio_null::Headroom headroom{};
+};
+AtLastCall atLastCall{};
+host_main::AudioRoutineHooks benchHooks{}; // the benchmark's, which takeAtLastCall() goes on calling
+void takeAtLastCall(double tookSeconds) {
+	if (benchHooks.after != nullptr) {
+		benchHooks.after(tookSeconds);
+	}
+	atLastCall = {.underruns = host_audio::underruns(), .headroom = host_audio_null::headroom()};
+}
+
 TEST(NullCodec, CountsNoUnderrunWhileTheEngineKeepsUp) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	host_main::run(0.2);
 	uint64_t const before = host_audio::underruns();
 	host_audio_null::resetHeadroom();
+	benchHooks = host_main::audioRoutineHooks();
+	host_main::setAudioRoutineHooks(benchHooks.before, &takeAtLastCall);
 	host_main::run(0.5);
-	CHECK_EQUAL(before, host_audio::underruns());
-	std::printf("\nidle: fewest queued %u, near misses %llu\n", host_audio_null::headroom().fewestQueued,
-	            (unsigned long long)host_audio_null::headroom().nearMisses);
-	CHECK(host_audio_null::headroom().fewestQueued >= host_audio_null::kPeriodFrames);
+	host_main::setAudioRoutineHooks(benchHooks.before, benchHooks.after);
+	// Long enough after the run for the codec to drain the ring (128 frames, 2.9 ms): the figures are the run's.
+	timespec const drain{.tv_sec = 0, .tv_nsec = 5'000'000};
+	nanosleep(&drain, nullptr);
+	CHECK_EQUAL(before, atLastCall.underruns);
+	std::printf("\nidle: fewest queued %u, near misses %llu\n", atLastCall.headroom.fewestQueued,
+	            (unsigned long long)atLastCall.headroom.nearMisses);
+	CHECK(atLastCall.headroom.fewestQueued >= host_audio_null::kPeriodFrames);
 }
 
 TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
