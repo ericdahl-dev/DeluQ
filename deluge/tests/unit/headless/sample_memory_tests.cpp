@@ -32,7 +32,8 @@ extern StereoSample* renderingBufferOutputEnd;
 
 namespace {
 constexpr char const* kSineFolder = "SAMPLES/DELUQTST";
-constexpr char const* kSinePath = "SAMPLES/DELUQTST/SINE.WAV";
+constexpr char const* kSinePath = "SAMPLES/DELUQTST/SINE.WAV";          // half a second
+constexpr char const* kLongSinePath = "SAMPLES/DELUQTST/LONGSINE.WAV"; // five seconds
 
 void put16(std::vector<uint8_t>& out, uint32_t value) {
 	out.push_back(value & 0xFF);
@@ -74,14 +75,15 @@ void writeToCard(char const* path, std::vector<uint8_t> const& bytes) {
 	CHECK_EQUAL(bytes.size(), written);
 	CHECK_EQUAL(FR_OK, f_close(&file));
 }
-/// The card mounted, with the tests' sine on it.
-void putTheSineOnTheCard(uint32_t frames) {
+/// The card mounted, with a sine of the tests' on it. A path is given one length only: the firmware keeps the files it
+/// has read.
+void putTheSineOnTheCard(char const* path, uint32_t frames) {
 	CHECK(StorageManager::initSD() == Error::NONE);
 	FRESULT const made = f_mkdir("SAMPLES");
 	CHECK(made == FR_OK || made == FR_EXIST);
 	FRESULT const folder = f_mkdir(kSineFolder);
 	CHECK(folder == FR_OK || folder == FR_EXIST);
-	writeToCard(kSinePath, sineWav(frames));
+	writeToCard(path, sineWav(frames));
 }
 
 /// The booted song set aside while the test's own instruments render, and put back after (output_meters_song_tests).
@@ -105,11 +107,11 @@ struct KitPlayingTheSine {
 	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb{};
 	bool sounding = false;
 
-	KitPlayingTheSine() {
+	explicit KitPlayingTheSine(char const* path) {
 		AudioEngine::audioRoutineLocked = false;
 		range = static_cast<MultisampleRange*>(world.drum->sources[0].getOrCreateFirstRange());
 		CHECK(range != nullptr);
-		range->sampleHolder.filePath.set(kSinePath);
+		range->sampleHolder.filePath.set(path);
 		// As loading a song does, once its instruments are read (Song::loadAllSamples()).
 		currentSong->loadAllSamples(true);
 	}
@@ -154,6 +156,20 @@ struct KitPlayingTheSine {
 };
 } // namespace
 
+/// Blocks the test takes from the firmware's allocator, given back when it ends, however it ends.
+struct Blocks : std::vector<void*> {
+	Blocks() = default;
+	Blocks(Blocks const&) = delete;
+	Blocks& operator=(Blocks const&) = delete;
+	~Blocks() { release(); }
+	void release() {
+		for (void* const block : *this) {
+			GeneralMemoryAllocator::get().dealloc(block);
+		}
+		clear();
+	}
+};
+
 TEST_GROUP(SamplesInTheFirmwaresMemory){};
 
 // A kit's drum plays a sample from the card: loading it reads its header and gives it the clusters it plays from, in
@@ -164,8 +180,8 @@ TEST(SamplesInTheFirmwaresMemory, AKitsDrumPlaysASampleFromTheCard) {
 		return;
 	}
 	bootOnce();
-	putTheSineOnTheCard(22050);
-	KitPlayingTheSine kit;
+	putTheSineOnTheCard(kSinePath, 22050);
+	KitPlayingTheSine kit(kSinePath);
 	Sample* const sample = kit.sample();
 	CHECK(sample != nullptr);
 	CHECK_EQUAL(22050, sample->lengthInSamples);
@@ -184,4 +200,148 @@ TEST(SamplesInTheFirmwaresMemory, AKitsDrumPlaysASampleFromTheCard) {
 	kit.release();
 	kit.peakOver(200);
 	audioFileManager.removeReasonFromCluster(*cluster, "test");
+}
+
+namespace {
+/// The instrument tests' synth (instruments.h), its oscillators sines (the blank synth's supersaw renders only on ARM),
+/// with its delay's feedback and its reverb send turned up.
+struct SynthWithDelayAndReverb {
+	BootedSongAside aside;
+	Instruments world;
+	ModelStackWithThreeMainThings* stack = nullptr;
+	std::array<int16_t, kNumExpressionDimensions> mpe{};
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	alignas(CACHE_LINE_SIZE) std::array<StereoSample, 128> mix{};
+	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb{};
+	bool sounding = false;
+
+	SynthWithDelayAndReverb() {
+		AudioEngine::audioRoutineLocked = false;
+		world.synth->sources[0].setOscType(OscType::SINE);
+		world.synth->sources[1].setOscType(OscType::SINE);
+		PatchedParamSet* patched = world.synth_clip->paramManager.getPatchedParamSet();
+		patched->params[params::GLOBAL_DELAY_FEEDBACK].setCurrentValueBasicForSetup(0x40000000);
+		patched->params[params::GLOBAL_REVERB_AMOUNT].setCurrentValueBasicForSetup(0x7FFFFFFF);
+		// As a preset's loading does once its parameters are read.
+		world.synth->patcher.performInitialPatching(*world.synth, world.synth_clip->paramManager);
+		stack = setupModelStackWithSong(memory.data(), currentSong)
+		            ->addTimelineCounter(world.synth_clip)
+		            ->addOtherTwoThingsButNoNoteRow(world.synth, &world.synth_clip->paramManager);
+	}
+	~SynthWithDelayAndReverb() {
+		if (sounding) {
+			release();
+		}
+		for (int block = 0; block < 200; block++) {
+			render();
+		}
+	}
+	void play() {
+		world.synth->sendNote(stack, true, 60, mpe.data(), 0, 100, 0, 0, 0);
+		sounding = true;
+	}
+	void release() {
+		world.synth->sendNote(stack, false, 60, mpe.data(), 0, 64, 0, 0, 0);
+		sounding = false;
+	}
+	void render() {
+		mix.fill({});
+		reverb.fill(0);
+		currentSong->renderAudio(mix, reverb.data(), 0);
+	}
+	struct Peaks {
+		int32_t mix = 0;
+		int32_t reverb = 0;
+	};
+	/// The loudest of `blocks` blocks rendered from now, in the mix and in what it sends the reverb.
+	Peaks peaksOver(int blocks) {
+		Peaks peaks;
+		for (int block = 0; block < blocks; block++) {
+			render();
+			for (auto const& frame : mix) {
+				peaks.mix = std::max({peaks.mix, std::abs(frame.l), std::abs(frame.r)});
+			}
+			for (int32_t const sent : reverb) {
+				peaks.reverb = std::max(peaks.reverb, std::abs(sent));
+			}
+		}
+		return peaks;
+	}
+};
+} // namespace
+
+// A synth with its delay and reverb on plays: the delay's buffer comes from the firmware's allocator once it plays
+// (DelayBuffer::init(), allocLowSpeed()), and what it sends the reverb is there.
+TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlays) {
+	SynthWithDelayAndReverb synth;
+	synth.play();
+	auto const playing = synth.peaksOver(40);
+	CHECK(playing.mix > 1 << 20);
+	CHECK(synth.world.synth->delay.isActive());
+	CHECK(playing.reverb > 0);
+	synth.release();
+}
+
+// Under memory pressure the allocator steals back a sample's cluster that nothing plays from any more (one the
+// stealable queues hold), as the Deluge does once its SDRAM is full: with every block it would give out taken, a block of
+// a cluster's size comes from the cluster's memory. The cluster is read from the card again when it's asked for, and the
+// drum still plays.
+TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumStillPlays) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	putTheSineOnTheCard(kLongSinePath, 220500); // Many clusters, whatever the card's cluster size
+	KitPlayingTheSine kit(kLongSinePath);
+	Sample* const sample = kit.sample();
+	CHECK(sample != nullptr);
+	// Its last cluster: the drum holds its first two, to start from.
+	int32_t const index = sample->getFirstClusterIndexWithNoAudioData() - 1;
+	CHECK(index > sample->getFirstClusterIndexWithAudioData() + 1);
+	SampleCluster* const holder = sample->clusters.getElement(index);
+	Error error = Error::NONE;
+	Cluster* const cached = holder->getCluster(sample, index, CLUSTER_LOAD_IMMEDIATELY, 0, &error);
+	CHECK(cached != nullptr);
+	CHECK(cached->loaded);
+
+	// Memory filled: blocks of 1 MiB while they fit, then smaller ones, down to a cluster's size.
+	GeneralMemoryAllocator& memory = GeneralMemoryAllocator::get();
+	Blocks blocks;
+	for (uint32_t size = 1 << 20; size >= Cluster::allocationSize();) {
+		void* const block = memory.allocLowSpeed(size);
+		if (block == nullptr) {
+			size /= 2;
+			continue;
+		}
+		blocks.push_back(block);
+	}
+	CHECK(blocks.size() > 40); // The stealable region is about 59 MiB
+	CHECK(holder->cluster == cached);
+	// Nothing plays from the cluster now: it stays loaded, queued as memory that may be stolen. Blocks of its size are
+	// then taken from what the queues hold, until it is.
+	audioFileManager.removeReasonFromCluster(*cached, "test");
+	CHECK(holder->cluster == cached);
+	for (int i = 0; holder->cluster != nullptr && i < 100000; i++) {
+		void* const taken = memory.allocLowSpeed(Cluster::allocationSize());
+		CHECK(taken != nullptr);
+		CHECK_EQUAL(MEMORY_REGION_STEALABLE, memory.getRegion(taken));
+		blocks.push_back(taken);
+	}
+	CHECK_TEXT(holder->cluster == nullptr, "the cached cluster wasn't stolen");
+	blocks.release();
+
+	// Read from the card again when asked for, and the drum plays.
+	Cluster* const again = holder->getCluster(sample, index, CLUSTER_LOAD_IMMEDIATELY, 0, &error);
+	CHECK(again != nullptr);
+	CHECK(again->loaded);
+	audioFileManager.removeReasonFromCluster(*again, "test");
+	int32_t const first = sample->getFirstClusterIndexWithAudioData();
+	Cluster* const start =
+	    sample->clusters.getElement(first)->getCluster(sample, first, CLUSTER_LOAD_IMMEDIATELY, 0, &error);
+	CHECK(start != nullptr);
+	kit.strike();
+	CHECK(kit.peakOver(20) > 1 << 20);
+	kit.release();
+	kit.peakOver(200);
+	audioFileManager.removeReasonFromCluster(*start, "test");
 }
