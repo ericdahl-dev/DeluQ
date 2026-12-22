@@ -1,6 +1,7 @@
 #include "engine_status.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/ui/ui.h"
+#include "mix_command_engine.h"
 #include "model/clip/clip.h"
 #include "model/instrument/non_audio_instrument.h"
 #include "model/output.h"
@@ -127,6 +128,10 @@ void collect(Status& status) {
 			else if (Clip const* const active = output->getActiveClip(); active != nullptr) {
 				track.soloed = active->soloingInSessionMode;
 				track.off = !active->activeIfNoSolo;
+			}
+			if (std::optional<int32_t> const volume = mix_command::volumeKnobPosition(output)) {
+				track.hasVolume = true;
+				track.volume = static_cast<uint8_t>(std::clamp<int32_t>(*volume + 64, 0, 128));
 			}
 			if (output == currentOutput) {
 				status.currentTrack = status.trackCount;

@@ -23,7 +23,7 @@ void uninstall();
 /// output, which has none, and for an output with no active clip. Allocates nothing.
 ModelStackWithAutoParam* volumeParam(char* memory, Output* output);
 
-/// A track's volume as its knob position, -64 to +64, or nothing (volumeParam()).
-std::optional<int32_t> volumeKnobPosition(Output* output);
+/// A track's volume as its knob position, -64 to +64, or nothing (volumeParam()). Reads only; allocates nothing.
+std::optional<int32_t> volumeKnobPosition(Output const* output);
 
 } // namespace mix_command

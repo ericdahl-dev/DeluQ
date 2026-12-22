@@ -8,12 +8,15 @@
 #include "instruments.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
+#include "gui/views/view.h"
 #include "model/action/action_logger.h"
 #include "model/model_stack.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param_collection.h"
 #include "playback/mode/arrangement.h"
 #include "processing/engines/audio_engine.h"
+
+namespace params = deluge::modulation::params;
 
 namespace {
 // The instrument tests' song, the booted one set aside, and the mix task installed.
@@ -241,4 +244,47 @@ TEST(MixCommand, InArrangerAStripIsTheSameGridsTrack) {
 	runTheTask();
 	currentPlaybackMode = mode;
 	CHECK((Volumes{start.synth - 2, start.kit, start.audio} == volumesOf(world)));
+}
+
+// The engine's status reports each track's volume as the knob position its gold knob shows, 0 (the bottom) to 128,
+// after a turn too, so the page shows the firmware's own value; MIDI and CV tracks have none.
+TEST(MixCommand, TheStatusReportsEachTracksVolume) {
+	MixWorld mix;
+	Instruments world;
+	world.addMidiClip();
+	world.addCvClip();
+	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	runTheTask();
+	Volumes const volumes = volumesOf(world);
+	engine_status::Status const status = collected();
+	int checked = 0;
+	for (int i = 0; i < status.trackCount; i++) {
+		engine_status::Track const& track = status.tracks[i];
+		switch (track.kind) {
+		case engine_status::Kind::synth: CHECK_EQUAL(volumes.synth + 64, track.volume); break;
+		case engine_status::Kind::kit: CHECK_EQUAL(volumes.kit + 64, track.volume); break;
+		case engine_status::Kind::audio: CHECK_EQUAL(volumes.audio + 64, track.volume); break;
+		default: CHECK_FALSE(track.hasVolume); checked--; break;
+		}
+		if (track.kind == engine_status::Kind::synth || track.kind == engine_status::Kind::kit
+		    || track.kind == engine_status::Kind::audio) {
+			CHECK_TRUE(track.hasVolume);
+		}
+		checked++;
+	}
+	CHECK_EQUAL(3, checked);
+	CHECK_EQUAL(5, status.trackCount);
+}
+
+// The number the Deluge's volume popup shows for a knob position, 0 to 50: engine_status::volumeForDisplay() gives the
+// firmware's own (View::calculateKnobPosForDisplay()) at every position, the halves rounded away from zero.
+TEST(MixCommand, TheVolumesDisplayNumberIsTheDelugesPopups) {
+	bootOnce();
+	for (int32_t volume = 0; volume <= 128; volume++) {
+		CHECK_EQUAL(view.calculateKnobPosForDisplay(params::Kind::UNPATCHED_GLOBAL, params::UNPATCHED_VOLUME, volume),
+		            engine_status::volumeForDisplay(volume));
+	}
+	CHECK_EQUAL(0, engine_status::volumeForDisplay(0));
+	CHECK_EQUAL(25, engine_status::volumeForDisplay(64));
+	CHECK_EQUAL(50, engine_status::volumeForDisplay(128));
 }

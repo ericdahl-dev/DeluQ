@@ -84,9 +84,10 @@ ModelStackWithAutoParam* volumeParam(char* memory, Output* output) {
 	return volume != nullptr && volume->autoParam != nullptr ? volume : nullptr;
 }
 
-std::optional<int32_t> volumeKnobPosition(Output* output) {
+std::optional<int32_t> volumeKnobPosition(Output const* output) {
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* const volume = volumeParam(memory, output);
+	// The stack needs the output's controls unconst; nothing here changes them
+	ModelStackWithAutoParam* const volume = volumeParam(memory, const_cast<Output*>(output));
 	if (volume == nullptr) {
 		return std::nullopt;
 	}
