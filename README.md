@@ -158,7 +158,7 @@ it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
-(x86-64, -m32) with the audio engine and main loop on, the six suites' executables built, and those a PC can run run.
+(x86-64, -m32) with the audio engine and main loop on, the seven suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
 
@@ -168,6 +168,8 @@ run saves what it used; the nightly sync only restores master's), and the summar
 - HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
   would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
   gets real-time rights for the timing tests.
+- ShareSyncTests (`deluge/tests/unit/share_sync`): run. The share sync's planner, and its executor end to end on temp
+  FAT images made with mkfs.fat and read back with mtools.
 - SectionReorder (`deluge/tests/section_reorder`, ninja target `section_reorder_tests`): run. Every section move's
   undo/redo round trip against a mock song, 266,112 scenarios at 64 sections. Not CppUTest: its `Passed N ...` line is
   its count line.
@@ -179,7 +181,7 @@ This is a build check. The board suites are the test of the port.
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
-runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the six suites
+runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the seven suites
 cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
