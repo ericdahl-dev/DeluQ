@@ -25,10 +25,29 @@ extern StereoSample* renderingBufferOutputEnd;
 namespace {
 constexpr int32_t kNotes = 8; // more than MIN_VOICES (7), and the synth's most voices (8)
 
-/// The booted song set aside while the test's synth plays, and put back after, with nothing it rendered left waiting
-/// for the codec (as output_meters_song_tests.cpp's).
+/// The booted song set aside while the test's synth plays, and the engine's state the test changes; all put back when
+/// the test ends, after the synth is torn down (a member declared before it), so later tests find the engine as it was:
+/// its song, its ring position (the next audio routine renders from there), its direness (14 here: cheaper voices for
+/// 1.75 s of renders), its headroom counts, and nothing rendered left waiting for the codec.
+struct EngineAside {
+	Song* const booted = (bootOnce(), currentSong);
+	uint32_t const position = AudioEngine::i2sTXBufferPos;
+	int32_t const direness = AudioEngine::cpuDireness;
+	AudioEngine::RenderHeadroom const headroom = AudioEngine::renderHeadroom;
+	EngineAside() { AudioEngine::audioRoutineLocked = true; } // Instruments' set-up calls the routine: not yet
+	~EngineAside() {
+		currentSong = booted;
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
+		AudioEngine::bypassCulling = false;
+		AudioEngine::i2sTXBufferPos = position;
+		AudioEngine::cpuDireness = direness;
+		AudioEngine::renderHeadroom = headroom;
+	}
+};
+
+/// The firmware's own synth playing kNotes notes, its oscillators made sines.
 struct Playing {
-	Song* booted;
+	EngineAside aside;
 	Instruments world;
 	ModelStackWithThreeMainThings* stack;
 	std::array<int16_t, kNumExpressionDimensions> mpe{};
@@ -36,7 +55,7 @@ struct Playing {
 	alignas(CACHE_LINE_SIZE) std::array<StereoSample, 128> mix{};
 	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb{};
 
-	Playing() : booted((bootOnce(), AudioEngine::audioRoutineLocked = true, currentSong)) {
+	Playing() {
 		AudioEngine::audioRoutineLocked = false;
 		world.synth->sources[0].setOscType(OscType::SINE);
 		world.synth->sources[1].setOscType(OscType::SINE);
@@ -58,8 +77,6 @@ struct Playing {
 			reverb.fill(0);
 			currentSong->renderAudio(mix, reverb.data(), 0);
 		}
-		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
-		AudioEngine::bypassCulling = false;
 	}
 	/// One audio routine with this many samples queued for the codec: the engine's position that far past the codec's.
 	static void routineWithQueued(uint32_t queued) {
