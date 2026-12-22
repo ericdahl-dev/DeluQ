@@ -533,9 +533,21 @@ two clips.
 You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
-**Samples and delay crash the engine today.** Loading any song, kit or synth that plays samples (every kit, sampled
-synths), or any sound with delay turned on, ends the engine; the service starts it again with the start song. A fix
-is in progress (Dex j3j0pspo). Until it lands, load only synths and songs without samples or delay.
+### Samples, kits and delay
+
+Tested on a PC and on the board's processor emulated (armhf under qemu), **not yet tried on the board** (Dex j3j0pspo):
+
+- **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
+  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
+  audio clips play samples the same way but have no test of their own yet; time-stretch has never been tried.
+- **Delay and reverb** work on a synth, and ring out after the notes end.
+- **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
+  3nhdia8u). Don't load a DX7 sound or a song with one.
+- **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
+  aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
+  than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
+
+A demo song with factory kits was rendered with samples streamed from the card and listened to (2026-12-22).
 
 ### Factory sounds and your own song on the card
 
@@ -544,11 +556,11 @@ Not yet tried on the board: the image is built and checked by tests, but no depl
 The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
-**Until sample playback lands (Dex j3j0pspo), the factory kits, sampled synths and samples are on the card but crash
-the engine when loaded,** as does any sound with delay on. **Pick a start song with no samples, no kits and no
-delay.** A start song that crashes the engine crash-loops: the service starts it again every 5 s, each time loading
+The factory kits, sampled synths and samples play ([Samples, kits and delay](#samples-kits-and-delay)), but not yet
+on the board. A start song that ends the engine crash-loops: the service starts it again every 5 s, each time loading
 the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
-another start song, or without `DELUQ_START_SONG`.
+another start song, or without `DELUQ_START_SONG`. For a first try on the board, start from the repo's own song and
+load a kit song with Browse.
 
 1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
    and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
@@ -930,7 +942,9 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | What happens | Ticket |
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
-| A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
+| A firmware freeze (an error the real Deluge would show on its screen, an E or i code) ends the engine at once. The Push and HDMI screens go blank (they don't get to show the code); the code is in the engine's log (`sudo journalctl -u deluq-engine`). The service starts the engine again, and the song you were working on is lost. | 1xh6b3ca |
+| Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
+| The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
@@ -1030,7 +1044,9 @@ here works today. The features for later have no plan or date yet.
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
-- **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
+- **Samples, kits and delay on the board:** built and tested on a PC and in the board's processor emulated; the
+  board itself is next (Dex j3j0pspo).
+- **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
 
 ### Features for later
 

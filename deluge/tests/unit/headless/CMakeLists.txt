@@ -24,6 +24,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # cull_counts_tests.cpp: the engine's culls counted by path (engine patch 0009).
   # usb_midi_link.cpp: USB MIDI out's rings connected to the engine's USB host port (deluq too);
   # usb_midi_out_engine_tests.cpp: a MIDI track's notes and the clock reaching fake USB MIDI ports, hot-plug.
+  # sample_memory_tests.cpp: samples, delay and reverb on the firmware's own allocator, and its stealing (host_memory.cpp).
   # share_sync_engine_tests.cpp: the share sync in the engine: saves exported, the start-up sync, the Push 2's ask.
   # usb_midi_in_engine_tests.cpp: a keyboard on a fake USB MIDI port played, recorded, learned and clocked from.
   add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
@@ -32,9 +33,16 @@ if (DELUGE_HOST_MAIN_LOOP)
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
-                 player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp)
+                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
+  # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
+  target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
+  # sample_streaming_tests.cpp: a long sample played to its end, its clusters streamed from the card.
+  target_sources(HeadlessTests PRIVATE sample_streaming_tests.cpp)
+  # song_render_tests.cpp: the card's song rendered offline, the same to the bit every time (HEADLESS_RENDER_WAV), for
+  # scripts/song-render-check.sh.
+  target_sources(HeadlessTests PRIVATE song_render_tests.cpp)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)

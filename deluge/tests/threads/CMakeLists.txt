@@ -50,6 +50,8 @@ add_executable(ThreadTests
   ${unit}/headless/surface_runner_display_tests.cpp
   ${unit}/headless/surface_runner_replug_tests.cpp
   surface_runner_threads_tests.cpp
+  # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
+  ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
   ${unit}/firmware/master_record.cpp master_record_threads_tests.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).

@@ -1,8 +1,10 @@
 #include "popup_display.h"
 #include "definitions_cxx.hpp"
 #include "hid/display/oled.h"
+#include "host_failure.h"
 #include "popup_text.h"
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace popup_display {
@@ -115,16 +117,18 @@ public:
 		OLED::timerRoutine();
 		publish();
 	}
-	// Doesn't return until the select encoder is pressed, and no task runs meanwhile, so it's put first. On the host it
-	// doesn't return at all yet, and no test runs it: the OLED's writes to the SPI and DMA registers, which the host
-	// hasn't got, end the process.
+	// The Deluge shows the code and waits for the select knob, writing the OLED's SPI and DMA registers meanwhile
+	// (oled.cpp) and reading the knob from the PIC (display.cpp). The host has neither, so it puts the code in the
+	// snapshot as a freeze, says it on stderr (the engine service's journal), and stops through the host's failure path
+	// at once (ticket 1xh6b3ca): a test fails there, deluq ends and the service starts it again. The Push and HDMI
+	// readers poll the snapshot, so they show the freeze only if one happens to read it before the process ends: in
+	// practice the screens go blank, and the journal has the code.
 	void freezeWithError(char const* text) override {
 		State frozen{.kind = Kind::freeze, .persistent = true};
 		frozen.append(text);
 		popup_text::slot().put(frozen);
-		OLED::freezeWithError(text);
-		told = {}; // it ends by showing a popup of its own, past the display
-		publish();
+		std::string const message = std::string("firmware froze with error ") + text;
+		firmware_host::fail(message.c_str());
 	}
 };
 

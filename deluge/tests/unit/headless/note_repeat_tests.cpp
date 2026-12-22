@@ -757,6 +757,47 @@ TEST(NoteRepeatInTheFirmware, AKitsDrumsRepeatInTheDrumsLayout) {
 	currentSong = booted;
 }
 
+// Ticket rp5hi0k7: the same kit, Repeat off, a drum's pad recorded while the song plays, then the card's song loaded,
+// as the next test does. Recording also records the instrument tests' audio clip, into a sample in the clusters of the
+// firmware's stealable memory; loading the next song detaches it (deleteAnyTempRecordedSamplesFromMemory(),
+// SampleRecorder::detachSample()), which queues its clusters to be stolen. With the parameter tests' allocator that
+// queue wasn't there, and the load stopped at putStealableInAppropriateQueue(): the host's gap, not the engine's.
+TEST(NoteRepeatInTheFirmware, WithRepeatOffAKitsDrumRecordsAndTheCardsSongLoadsAfter) {
+	if (!ready) {
+		return;
+	}
+	Song* const booted = currentSong;
+	{
+		Instruments world;
+		AudioEngine::audioRoutineLocked = false;
+		currentSong->setCurrentClip(world.kit_clip);
+		setRootUILowLevel(&deluge::gui::keyboardScreen);
+		getCurrentUI()->opened();
+		world.kit_clip->keyboardState.drums.zoom_level = 0; // A pad a drum, which plays at the velocity pressed
+		note_repeat::poll();
+		link->pump();
+		FlashStorage::recordQuantizeLevel = 0;
+		playbackHandler.recordButtonPressed();
+		playbackHandler.setupPlaybackUsingInternalClock();
+		advance(kSixteenth / 2);
+		send({0x90, 36, 90});
+		CHECK(world.drum->auditioned);
+		advance(kSixteenth);
+		send({0x80, 36, 0});
+		advance(kSixteenth);
+		CHECK_EQUAL(1, world.row->notes.getNumElements());
+		CHECK_EQUAL(90, world.row->notes.getElement(0)->velocity);
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		AudioEngine::killAllVoices();
+		note_repeat::uninstall();
+		setRootUILowLevel(&instrumentClipView);
+	}
+	currentSong = booted;
+	loadHeadlessSong();
+	CHECK(currentSong != nullptr);
+}
+
 // Repeat off, Note view's pads reach the firmware through the repeater's ring, polled every millisecond or so, while
 // the firmware reads the PIC link's bytes every 5-10 ms. Shift then a pad, in one pump, the firmware's own scheduler
 // running them from each phase of its tasks: the pad never overtakes Shift, so it is the sound editor's shortcut.
