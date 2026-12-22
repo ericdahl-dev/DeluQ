@@ -55,6 +55,7 @@ TEST(ShareCombo, BrowseThenSetupIsALoadAndNoSync) {
 	core.fromPush({0xB0, kSetup, 0}, panel);
 	CHECK_EQUAL(0, asks());
 	CHECK((panel.verbs == Verbs{Verb::press(kLoad), Verb::release(kLoad)}));
+	CHECK_EQUAL(0, hints()); // Setup wasn't tapped alone: Browse was held through it, as Record held first
 }
 
 TEST(ShareCombo, BrowseAloneIsALoad) {
@@ -107,6 +108,109 @@ TEST(ShareCombo, APush2GoneForgetsSetupHeld) {
 	PanelPeer panel;
 	core.fromPush({0xB0, kSetup, 127}, panel);
 	core.releaseAll(panel);
+	core.fromPush({0xB0, kBrowse, 127}, panel);
+	CHECK_EQUAL(0, asks());
+	CHECK((panel.verbs == Verbs{Verb::press(kLoad)}));
+}
+
+// Setup is one modifier for both of its combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup + Record
+// is the WAV take's, Setup + Browse the share sync's, and Setup tapped with neither shows the hint naming both.
+TEST_GROUP(SetupCombos) {
+	unsigned asksBefore = 0;
+	unsigned hintsBefore = 0;
+	void setup() override {
+		share_sync_request::take();
+		share_sync_request::takeHint();
+		asksBefore = share_sync_request::asks.load();
+		hintsBefore = share_sync_request::hints.load();
+	}
+	unsigned asks() const { return share_sync_request::asks.load() - asksBefore; }
+	unsigned hints() const { return share_sync_request::hints.load() - hintsBefore; }
+};
+
+namespace {
+constexpr uint8_t kRecord = 86;
+constexpr uint8_t kMix = 112;
+Button const kDelugeRecord{8, 2}; // definitions_cxx.hpp: RECORD
+} // namespace
+
+TEST(SetupCombos, SetupAndRecordIsATakeAndNoHintNoSync) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, kSetup, 127}, panel);
+	CHECK(core.fromPush({0xB0, kRecord, 127}, panel).wavCombo);
+	core.fromPush({0xB0, kRecord, 0}, panel);
+	core.fromPush({0xB0, kSetup, 0}, panel);
+	CHECK_EQUAL(0, hints());
+	CHECK_EQUAL(0, asks());
+	CHECK(panel.verbs.empty());
+}
+
+// Both combos in one hold of Setup: a sync and a take, the Deluge sees nothing, and no hint at the release.
+TEST(SetupCombos, BothCombosInOneHold) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, kSetup, 127}, panel);
+	CHECK_FALSE(core.fromPush({0xB0, kBrowse, 127}, panel).wavCombo);
+	core.fromPush({0xB0, kBrowse, 0}, panel);
+	CHECK(core.fromPush({0xB0, kRecord, 127}, panel).wavCombo);
+	core.fromPush({0xB0, kRecord, 0}, panel);
+	CHECK_FALSE(core.fromPush({0xB0, kSetup, 0}, panel).wavCombo);
+	CHECK_EQUAL(1, asks());
+	CHECK_EQUAL(0, hints());
+	CHECK(panel.verbs.empty());
+}
+
+// Setup tapped alone with the Mix page shown: the hint, and the Mix page left (Setup is a view button), on its release.
+TEST(SetupCombos, SetupTappedAloneShowsTheHintAndLeavesMix) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, kMix, 127}, panel);
+	core.fromPush({0xB0, kMix, 0}, panel);
+	core.fromPush({0xB0, kSetup, 127}, panel);
+	CHECK(core.mixShown());
+	CHECK_EQUAL(0, hints());
+	core.fromPush({0xB0, kSetup, 0}, panel);
+	CHECK_FALSE(core.mixShown());
+	CHECK_EQUAL(1, hints());
+	CHECK(panel.verbs.empty());
+}
+
+// Setup + Browse with the Mix page shown: the sync, and the Mix page stays.
+TEST(SetupCombos, SetupAndBrowseLeavesMixShown) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, kMix, 127}, panel);
+	core.fromPush({0xB0, kMix, 0}, panel);
+	core.fromPush({0xB0, kSetup, 127}, panel);
+	core.fromPush({0xB0, kBrowse, 127}, panel);
+	core.fromPush({0xB0, kBrowse, 0}, panel);
+	core.fromPush({0xB0, kSetup, 0}, panel);
+	CHECK(core.mixShown());
+	CHECK_EQUAL(1, asks());
+	CHECK_EQUAL(0, hints());
+}
+
+// Without Setup, Record and Browse are the Deluge's RECORD and LOAD.
+TEST(SetupCombos, RecordAndBrowseAloneAreTheDelugesOwn) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.fromPush({0xB0, kRecord, 127}, panel).wavCombo);
+	core.fromPush({0xB0, kRecord, 0}, panel);
+	core.fromPush({0xB0, kBrowse, 127}, panel);
+	core.fromPush({0xB0, kBrowse, 0}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::press(kDelugeRecord), Verb::release(kDelugeRecord), Verb::press(kLoad), Verb::release(kLoad)}));
+	CHECK_EQUAL(0, asks());
+	CHECK_EQUAL(0, hints());
+}
+
+// A Push replug (start()) forgets Setup held for Browse as well as Record.
+TEST(SetupCombos, AReplugForgetsSetupHeldForBrowse) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, kSetup, 127}, panel);
+	core.start(front_panel::Mirror{});
 	core.fromPush({0xB0, kBrowse, 127}, panel);
 	CHECK_EQUAL(0, asks());
 	CHECK((panel.verbs == Verbs{Verb::press(kLoad)}));

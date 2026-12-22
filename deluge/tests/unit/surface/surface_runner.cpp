@@ -255,6 +255,8 @@ public:
 		input.window = window;
 		model_.update(input, now);
 	}
+	/// The song's name as the page shows it.
+	std::string const& song() const { return model_.page().song; }
 	/// Whether the page shows the OLED in its dock.
 	bool docked() const { return model_.page().dock; }
 	/// The page drawn now, with the OLED for its dock, if it differs from the last one given out (or force).
@@ -366,7 +368,27 @@ void Runner::run(Options options) {
 			publisher.emplace(mirror->shared());
 			kioskDrawsBefore = mirror->shared().kioskDraws.load(std::memory_order_relaxed);
 		}
-		EngineFeed feed(options.levels, options.dashboard); // the one reader of the engine's levels
+		// The WAV take (docs/ux/master-record.md): its state goes to the HDMI screen with the dashboard's data.
+		std::optional<take::Take> wavTake;
+		if (options.wav != nullptr) {
+			wavTake.emplace(*options.wav, [](std::string const& line) { std::printf("%s\n", line.c_str()); });
+		}
+		hdmi::MirrorPublisher::DashboardSource dashboard = options.dashboard;
+		if (dashboard && wavTake) {
+			dashboard = [&wavTake, source = options.dashboard](hdmi::DashboardData& data) {
+				source(data);
+				take::View const& view = wavTake->view();
+				data.wav = {.state = uint8_t(view.state), .gap = uint8_t(view.gap), .error = uint8_t(view.error)};
+				data.wav.frames = view.frames;
+				std::snprintf(data.wav.name, sizeof data.wav.name, "%s", view.stem.c_str());
+				std::snprintf(data.wav.detail, sizeof data.wav.detail, "%s", view.detail.c_str());
+			};
+		}
+		EngineFeed feed(options.levels, dashboard); // the one reader of the engine's levels
+		uint8_t setupLedSent = 0;  // the Setup LED as last sent: the link's start blanks it
+		double wavUpdatedAt = -1;  // the take's last look at the recorder
+		std::string wavShown;      // what the take's overlay showed last: tag and banner
+		std::vector<uint16_t> overlaid(mix::kPixels); // the Push's picture with the take's tag and banner on it
 		MixPage mixPage;
 		bool mixShown = false; // what the display shows: the Mix page, or the OLED
 		bool oledDue = false;  // the OLED to be shown again: the Mix page just left
@@ -500,6 +522,7 @@ void Runner::run(Options options) {
 					}
 					io.hold(false);
 					link.start(); // the Push 2 blanked, then shown what the firmware shows; the palette read
+					setupLedSent = 0;
 					starting = Starting::started;
 					std::printf("Push 2 MIDI: surface link started\n");
 				}
@@ -535,6 +558,47 @@ void Runner::run(Options options) {
 			}
 			auto const& oled = link.mirror().oled;
 			double const now = nowSeconds();
+			// The WAV take: the combo, the recorder's status ten times a second, and the Setup LED.
+			bool wavOverlay = false;
+			bool wavChanged = false;
+			if (wavTake) {
+				for (int combos = link.takeWavCombos(); combos > 0; combos--) {
+					wavTake->combo(now);
+				}
+				if (now - wavUpdatedAt >= 0.1) {
+					wavUpdatedAt = now;
+					wavTake->update(now);
+				}
+				if (midi && starting == Starting::started) {
+					uint8_t const led = wavTake->setupLed(now);
+					if (led != setupLedSent) {
+						io.send({0xB0, mapping::kSetupCC, led});
+						setupLedSent = led;
+					}
+				}
+				take::View const& view = wavTake->view();
+				std::string const banner = wavTake->banner(now);
+				wavOverlay = view.state != take::State::idle || !banner.empty();
+				std::string const shown = wavOverlay ? std::to_string(int(view.state)) + "/" + std::to_string(view.gap)
+				                                           + "/" + std::to_string(int(view.error)) + "/"
+				                                           + take::elapsed(view.frames) + "/" + banner
+				                                     : std::string();
+				wavChanged = shown != wavShown;
+				wavShown = shown;
+			}
+			// The take's tag and banner over a picture of the Push's, given out in its place.
+			auto const overlay = [&](PushScreen::Picture picture, bool mix) {
+				std::copy(picture.begin(), picture.end(), overlaid.begin());
+				take::Pixels pixels(overlaid.data(), overlaid.size());
+				if (mix && wavTake->view().state != take::State::idle) {
+					take::drawSongBesideTag(pixels, mixPage.song());
+				}
+				take::drawTag(pixels, wavTake->view());
+				if (std::string const banner = wavTake->banner(now); !banner.empty()) {
+					take::drawBanner(pixels, banner);
+				}
+				return PushScreen::Picture(overlaid.data(), overlaid.size());
+			};
 			bool const read = feed.tick(now);
 			if (read) {
 				if (auto const readings = feed.take(EngineFeed::Reader::hdmi); readings && publisher) {
@@ -545,21 +609,33 @@ void Runner::run(Options options) {
 				}
 			}
 			// Drawn with each reading, and with each new OLED while the page docks it (a menu's scrolling keeps up).
-			if (mixShown && link.mixShown() && (read || (newOled && mixPage.docked()))) {
-				if (auto const picture = mixPage.draw(oled, false)) {
-					showPicture(*picture, now);
+			if (mixShown && link.mixShown() && (read || wavChanged || (newOled && mixPage.docked()))) {
+				if (auto const picture = mixPage.draw(oled, wavChanged)) {
+					showPicture(wavOverlay ? overlay(*picture, true) : *picture, now);
 				}
 			}
 			if (link.mixShown() != mixShown) { // Mix pressed: the page or the OLED at once
 				mixShown = link.mixShown();
 				if (mixShown) {
-					showPicture(*mixPage.draw(oled, true), now);
+					auto const picture = *mixPage.draw(oled, true);
+					showPicture(wavOverlay ? overlay(picture, true) : picture, now);
 				}
 				else {
 					oledDue = true;
 				}
 			}
-			if (!mixShown && (std::exchange(oledDue, false) || newOled)) {
+			if (!mixShown && wavTake && (wavOverlay || wavChanged)
+			    && (std::exchange(oledDue, false) || newOled || wavChanged)) {
+				if (wavOverlay) { // the OLED as a picture, the tag and banner over it
+					take::Pixels pixels(overlaid.data(), overlaid.size());
+					take::drawOled(pixels, oled);
+					showPicture(overlay(PushScreen::Picture(overlaid.data(), overlaid.size()), false), now);
+				}
+				else {
+					oledDue = true; // the overlay gone: the OLED itself, below
+				}
+			}
+			if (!mixShown && !wavOverlay && (std::exchange(oledDue, false) || newOled)) {
 				if (screen) {
 					screen->show(oled);
 				}

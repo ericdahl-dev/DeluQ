@@ -19,6 +19,7 @@
 #pragma once
 #include "host_audio.h"
 #include "host_main.h"
+#include "master_record.h"
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
 #include "usb_midi_out.h"
@@ -67,6 +68,10 @@ struct Config {
 	std::function<void(std::string const&)> log;
 	/// The share folder kept in step with the card (share_sync_engine.h): empty, none.
 	std::string share;
+	/// The WAV take's folder (master_record.h; docs/ux/master-record.md): with the Push 2's MIDI on, Setup held +
+	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
+	/// or $HOME/deluq-share/RECORDINGS.
+	std::string recordingsFolder;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
@@ -142,6 +147,9 @@ private:
 	bool runnerStarted_ = false;
 	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
 	std::unique_ptr<usb_midi::Out> usbMidi_; ///< USB MIDI out, while it runs
+	/// The WAV take's recorder, fed by the sound card's player (host_audio::setSink()), and the surface's handle on it.
+	std::unique_ptr<master_record::Recorder> recorder_;
+	std::unique_ptr<surface::take::Control> wavControl_;
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool playStarted_ = false;
 	uint32_t lastSample_ = 0;

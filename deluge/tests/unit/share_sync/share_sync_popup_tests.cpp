@@ -47,6 +47,11 @@ TEST(SharePopup, SaysWhatTheSyncDidOneThingOnly) {
 	STRCMP_EQUAL("No share folder", popupText({.done = true, .noShare = true}).c_str());
 }
 
+// Setup tapped alone: both of Setup's combos, the WAV take's (docs/ux/master-record.md) and the share sync's.
+TEST(SharePopup, SetupsHintNamesBothCombos) {
+	STRCMP_EQUAL("Setup+Rec: WAV take\nSetup+Browse: sync", share_sync::kComboHint);
+}
+
 // The OLED's popup: at most 19 characters a line, 38 in all, whatever the counts.
 TEST(SharePopup, EveryPopupFitsTheOled) {
 	auto fits = [](std::string const& text) {

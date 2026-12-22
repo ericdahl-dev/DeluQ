@@ -156,13 +156,14 @@ desktop_files() {
 	DESKTOP
 }
 
-# The shared memory of the layout before version 4, left by an engine from before the HDMI screen's dashboard: nothing
-# reads it now. Only that one name; an engine still running keeps its mapping.
+# The shared memory of the layouts before version 5 (3: before the HDMI screen's dashboard; 4: before the WAV take),
+# left by an older engine: nothing reads them now. Only those names; an engine still running keeps its mapping.
 stale_mirror() {
-	old=$ROOT/dev/shm/deluq-hdmi-mirror-3
-	if [ -e "$old" ]; then
-		$SUDO rm -f "$old" && echo "removed $old (an older engine's)" || echo "left $old: couldn't remove it"
-	fi
+	for old in $ROOT/dev/shm/deluq-hdmi-mirror-3 $ROOT/dev/shm/deluq-hdmi-mirror-4; do
+		if [ -e "$old" ]; then
+			$SUDO rm -f "$old" && echo "removed $old (an older engine's)" || echo "left $old: couldn't remove it"
+		fi
+	done
 }
 
 restart_if_now() {
@@ -289,11 +290,13 @@ kiosk-only)
 		User=$KUSER
 		WorkingDirectory=$DIR
 		Environment=HOME=/tmp
+		# The WAV takes (RECORDINGS/) and bounces go in the user's share, on the card: /tmp is in memory on the board; the
+		# share sync keeps the share and the card image in step.
+		Environment=DELUQ_SHARE=$HOME/deluq-share
 		Environment=HEADLESS_AUDIO=hw:EVO4
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1
-		Environment=DELUQ_SHARE=$HOME/deluq-share
 		LimitRTPRIO=95
 		LimitMEMLOCK=infinity
 		LimitCORE=0

@@ -1,0 +1,287 @@
+// The offline bounce (bounce.h), through its interface: a song on a card image in, a WAV file out. Each bounce's WAV is
+// read back from the file, as anything playing it would read it.
+//
+// The card is the headless tests' (HEADLESS_CARD, as pc-suites.sh makes it), copied once for this run and made
+// read-only before the first bounce: every bounce here runs from a card it can't write.
+//
+// The songs: HEADLESS.XML (the card's) renders its synths through Supersaw::render, which is ARM-only (built for the A9
+// alone, ../firmware/CMakeLists.txt), so it bounces only in the ARM build (the board, or armhf under qemu-user in CI).
+// BOUNCESAW.XML (beside this file) is HEADLESS.XML with the two synths' osc1 a saw, not a supersaw, so a PC bounces
+// it; its tempo, time signature, clips and notes are HEADLESS.XML's.
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTest/TestHarness.h"
+#include "bounce.h"
+#include "host_failure.h"
+#include "host_stop.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <sys/stat.h>
+#include <utility>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+// The song's length, worked out by hand from HEADLESS.XML (and BOUNCESAW.XML, the same but for osc1), not from the
+// engine's position arithmetic:
+// - timePerTimerTick="275" timerTickFraction="-1610612736": the fraction is the low 32 bits of a 32.32 fixed-point
+//   number (Song writes it as (uint32_t)timePerTimerTickBig), so -1610612736 is 0xA0000000 = 0.625: 275.625 samples
+//   per tick, i.e. 100 BPM at 44.1 kHz (44100 * 60 / (275.625 * 96) = 100).
+// - inputTickMagnitude="2": a 4/4 bar (Song::getBarLength(), 96 ticks at magnitude 0) is 96 << 2 = 384 ticks, a
+//   quarter note 96. No timeSignature attribute: 4/4.
+// - both clips are length="384": one bar; no clipInstances, so no arrangement: the default length is the clip's loop.
+// One bar: 384 * 275.625 = 105,840 frames (2.4 s).
+constexpr uint64_t kOneBarFrames = 105840;
+constexpr double kOneBarSeconds = 2.4;
+
+// Quieter than this is silence for these songs: -60 dBFS of the ring's 32-bit full scale.
+constexpr int32_t kSilent = 2147483647 / 1000;
+
+std::string card;     // this run's read-only copy of the headless tests' card
+uint64_t cardHash = 0; // its bytes' hash before any bounce
+
+uint64_t hashOf(std::string const& path) {
+	std::ifstream in(path, std::ios::binary);
+	uint64_t h = 1469598103934665603ULL; // FNV-1a
+	char buffer[65536];
+	while (in.read(buffer, sizeof buffer) || in.gcount() > 0) {
+		for (std::streamsize i = 0; i < in.gcount(); i++) {
+			h = (h ^ (uint8_t)buffer[i]) * 1099511628211ULL;
+		}
+	}
+	return h;
+}
+
+std::string sourceDir() {
+	return BOUNCE_TEST_SOURCE_DIR; // CMakeLists.txt
+}
+
+std::string tempPath(char const* name) {
+	return std::string(std::getenv("TMPDIR") != nullptr ? std::getenv("TMPDIR") : "/tmp") + "/bounce-tests-"
+	       + std::to_string(getpid()) + "-" + name;
+}
+
+// A WAV file as written: its format and its samples, each as the ring's 32-bit value with the low 8 bits zero.
+struct Wav {
+	bool riff = false;
+	uint16_t format = 0, channels = 0, bits = 0;
+	uint32_t rate = 0;
+	uint64_t frames = 0;
+	int32_t peak = 0;
+};
+
+uint32_t le(std::vector<uint8_t> const& b, size_t at, int bytes) {
+	uint32_t v = 0;
+	for (int i = 0; i < bytes; i++) {
+		v |= (uint32_t)b[at + i] << (8 * i);
+	}
+	return v;
+}
+
+// The peak counts only frames `from` to `to` (not included).
+Wav readWav(std::string const& path, uint64_t from = 0, uint64_t to = UINT64_MAX) {
+	std::ifstream in(path, std::ios::binary);
+	std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	Wav wav;
+	if (b.size() < 12 || std::string(b.begin(), b.begin() + 4) != "RIFF" || std::string(b.begin() + 8, b.begin() + 12) != "WAVE") {
+		return wav;
+	}
+	wav.riff = le(b, 4, 4) == b.size() - 8;
+	for (size_t at = 12; at + 8 <= b.size();) {
+		std::string const id(b.begin() + at, b.begin() + at + 4);
+		uint32_t const size = le(b, at + 4, 4);
+		size_t const body = at + 8;
+		if (id == "fmt ") {
+			wav.format = le(b, body, 2);
+			wav.channels = le(b, body + 2, 2);
+			wav.rate = le(b, body + 4, 4);
+			wav.bits = le(b, body + 14, 2);
+		}
+		else if (id == "data") {
+			size_t const frameBytes = 6;
+			wav.frames = size / frameBytes;
+			uint64_t const end = std::min<uint64_t>(size, to == UINT64_MAX ? size : to * frameBytes);
+			for (size_t s = body + from * frameBytes; s + 3 <= body + end && s + 3 <= b.size(); s += 3) {
+				int32_t const sample = (int32_t)(le(b, s, 3) << 8);
+				int32_t const magnitude = sample == INT32_MIN ? INT32_MAX : std::abs(sample);
+				wav.peak = std::max(wav.peak, magnitude);
+			}
+		}
+		at = body + size + (size & 1);
+	}
+	return wav;
+}
+
+bounce::Options sawSong(char const* out) {
+	bounce::Options options;
+	options.card = card;
+	options.songFile = sourceDir() + "/BOUNCESAW.XML";
+	options.out = tempPath(out);
+	return options;
+}
+
+void checkIsTheFormat(Wav const& wav) {
+	CHECK(wav.riff);
+	LONGS_EQUAL(1, wav.format); // PCM
+	LONGS_EQUAL(2, wav.channels);
+	LONGS_EQUAL(44100, wav.rate);
+	LONGS_EQUAL(24, wav.bits);
+}
+} // namespace
+
+TEST_GROUP(Bounce){};
+
+// Run last (CppUTest runs a group's tests in reverse order of definition, so this one, defined first, runs last): every bounce
+// above ran from the read-only card, which is byte for byte what it was.
+TEST(Bounce, TheCardImageIsUnchangedByEveryBounce) {
+	struct stat st{};
+	CHECK(stat(card.c_str(), &st) == 0);
+	CHECK_EQUAL(0, (int)(st.st_mode & 0222)); // still read-only
+	UNSIGNED_LONGLONGS_EQUAL(cardHash, hashOf(card));
+}
+
+TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
+	auto const options = sawSong("loop.wav");
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("clip loop", result.lengthRule.c_str());
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, wav.frames);
+	CHECK_TEXT(wav.peak > kSilent, "the bounce is silent");
+	std::remove(options.out.c_str());
+}
+
+// BOUNCEARR.XML (beside this file): BOUNCESAW.XML with an arrangement on its first synth: clipInstances "0x" then 24
+// hex digits an instance (position, length, clip index, 8 digits each, as Output writes them): 00000180 00000180
+// 00000000, the first clip at tick 384 (0x180, the second bar), 384 ticks long. So the arrangement ends at tick 768:
+// two bars, 2 * 105,840 = 211,680 frames, the first silent (nothing in the arrangement there), the second not.
+TEST(Bounce, AnArrangementIsBouncedToItsEnd) {
+	auto options = sawSong("arrangement.wav");
+	options.songFile = sourceDir() + "/BOUNCEARR.XML";
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("arrangement end", result.lengthRule.c_str());
+	UNSIGNED_LONGLONGS_EQUAL(211680, readWav(options.out).frames);
+	CHECK_TEXT(readWav(options.out, kOneBarFrames).peak > kSilent, "the arrangement's clip, in the second bar, is silent");
+	CHECK_TEXT(readWav(options.out, 0, kOneBarFrames).peak < kSilent,
+	           "the first bar, where the arrangement has nothing, isn't silent: played as the session?");
+	std::remove(options.out.c_str());
+}
+
+TEST(Bounce, BarsGivenAreThatManyBars) {
+	auto options = sawSong("bars.wav");
+	options.bars = 3;
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("bars given", result.lengthRule.c_str());
+	UNSIGNED_LONGLONGS_EQUAL(3 * kOneBarFrames, readWav(options.out).frames);
+	std::remove(options.out.c_str());
+}
+
+TEST(Bounce, TheTailComesAfterTheSongsEnd) {
+	auto options = sawSong("tail.wav");
+	options.tailSeconds = 0.5;
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, result.songFrames);
+	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames + 22050, readWav(options.out).frames);
+	std::remove(options.out.c_str());
+}
+
+// The card's own song, from the card (no song file): ARM only (Supersaw::render, above).
+TEST(Bounce, TheCardsHeadlessSongIsOneBarAndNotSilent) {
+#if defined(__arm__)
+	bounce::Options options;
+	options.card = card;
+	options.song = "SONGS/HEADLESS.XML";
+	options.out = tempPath("headless.wav");
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, wav.frames);
+	CHECK_TEXT(wav.peak > kSilent, "the bounce is silent");
+	std::remove(options.out.c_str());
+#endif
+}
+
+// Faster than real time: four bars (9.6 s of song) take less than 9.6 s to render.
+TEST(Bounce, RendersFasterThanRealTime) {
+	auto options = sawSong("fast.wav");
+	options.bars = 4;
+	auto const started = std::chrono::steady_clock::now();
+	auto const result = bounce::run(options);
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+	CHECK_TEXT(result.ok, result.error.c_str());
+	std::printf("\n4 bars (%.1f s of song) bounced in %.2f s (render %.2f s)\n", 4 * kOneBarSeconds, took,
+	            result.wallSeconds);
+	CHECK(took < 4 * kOneBarSeconds);
+	std::remove(options.out.c_str());
+}
+
+// Absurd lengths are refused before anything renders, and leave no file.
+TEST(Bounce, AbsurdBarsOrTailAreRefused) {
+	for (auto const& [bars, tail] : {std::pair{1e9, 0.0}, {10001.0, 0.0}, {-1.0, 0.0}, {0.0, 601.0}, {0.0, 1e300}}) {
+		auto options = sawSong("absurd.wav");
+		options.bars = bars;
+		options.tailSeconds = tail;
+		auto const result = bounce::run(options);
+		CHECK_FALSE(result.ok);
+		CHECK(!result.error.empty());
+		CHECK(access(options.out.c_str(), F_OK) != 0);
+	}
+	STRCMP_EQUAL("", bounce::badNumbers({.bars = 10000, .tailSeconds = 600}).c_str());
+}
+
+// The WAV is a hidden .part while it is written: none is left once it's done.
+TEST(Bounce, NoPartFileIsLeft) {
+	auto const options = sawSong("part.wav");
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	std::string const out = options.out;
+	std::string const part = out.substr(0, out.find_last_of('/') + 1) + "." + out.substr(out.find_last_of('/') + 1) + ".part";
+	CHECK(access(part.c_str(), F_OK) != 0);
+	CHECK(access(out.c_str(), F_OK) == 0);
+	std::remove(out.c_str());
+}
+
+TEST(Bounce, AMissingSongIsAnErrorAndWritesNothing) {
+	bounce::Options options;
+	options.card = card;
+	options.song = "SONGS/NOSUCH.XML";
+	options.out = tempPath("missing.wav");
+	auto const result = bounce::run(options);
+	CHECK_FALSE(result.ok);
+	CHECK(!result.error.empty());
+	CHECK(access(options.out.c_str(), F_OK) != 0);
+}
+
+int main(int argc, char** argv) {
+	host_stop::install();
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	char const* headlessCard = std::getenv("HEADLESS_CARD");
+	if (headlessCard == nullptr) {
+		std::fputs("BounceTests: HEADLESS_CARD names no card image (pc-suites.sh makes one)\n", stderr);
+		return 2;
+	}
+	card = tempPath("card.img");
+	{
+		std::ifstream from(headlessCard, std::ios::binary);
+		std::ofstream to(card, std::ios::binary);
+		to << from.rdbuf();
+	}
+	chmod(card.c_str(), 0444);
+	cardHash = hashOf(card);
+	firmware_host::failureHook = [](char const* message) { FAIL(message); };
+	int const failed = CommandLineTestRunner::RunAllTests(argc, argv);
+	chmod(card.c_str(), 0644);
+	std::remove(card.c_str());
+	std::fflush(nullptr);
+	std::_Exit(failed); // as the other runners on the firmware: its global objects are never destroyed
+}

@@ -98,6 +98,16 @@ struct Strip {
 	bool operator==(Strip const&) const = default;
 };
 
+/// The WAV take's block in the header (docs/ux/master-record.md section 5), in place of the mode and SELECTED lines.
+struct WavBlock {
+	uint8_t state = 0; ///< take::State: 0 idle (no block), 1 starting, 2 recording, 3 stopping, 4 error
+	bool gap = false;
+	uint8_t error = 0; ///< take::Error
+	std::string time;  ///< The elapsed time, M:SS or H:MM:SS
+	std::string name;  ///< The file's name without .WAV, at most 23 characters
+	std::string detail;
+	bool operator==(WavBlock const&) const = default;
+};
 /// The screen as shown: everything Painter draws.
 struct View {
 	Message message = Message::starting;
@@ -106,6 +116,7 @@ struct View {
 	bool songDim = false; ///< NO SONG
 	std::string mode;     ///< "SESSION - 8 TRACKS"; empty with no song
 	std::string selected; ///< The selected track's name, at most 10; empty for none
+	WavBlock wav;         ///< The WAV take: shown in place of mode and selected when its state isn't idle
 	mix::Play play = mix::Play::none; ///< none: no transport (no engine, no song)
 	std::string position; ///< "12.3", "COUNT", "STOP"
 	std::string bpm;

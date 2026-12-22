@@ -10,7 +10,7 @@ namespace share_sync {
 constexpr char const* kSyncing = "Syncing";                 ///< While a sync asked for from the Push 2 runs
 constexpr char const* kStopToSync = "Stop to sync share";   ///< Asked for while playing, recording or in a browser
 constexpr char const* kNotExported = "Not copied to share"; ///< A save the engine made that didn't reach the share
-constexpr char const* kComboHint = "Setup + Browse:\nsync share"; ///< Setup pressed alone
+constexpr char const* kComboHint = "Setup+Rec: WAV take\nSetup+Browse: sync"; ///< Setup tapped alone: both of its combos
 
 /// The popup for a sync that is done.
 std::string popupText(Result const& result);

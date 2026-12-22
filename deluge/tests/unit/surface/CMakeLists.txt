@@ -3,7 +3,8 @@ add_executable(SurfaceTests surface_tests.cpp share_combo_tests.cpp front_panel_
   push_screen_tests.cpp replug_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp note_repeat_tests.cpp note_repeat_page_tests.cpp note_repeat_page.cpp touch_strip.cpp touch_strip_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp ../firmware/note_repeat.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp hdmi_dashboard.cpp font5x7.cpp readout.cpp readout_tests.cpp
   push_mix_page.cpp push_mix_page_tests.cpp engine_feed.cpp engine_feed_tests.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp hdmi_mix_page_tests.cpp
-  usb_midi_out.cpp usb_midi_out_tests.cpp usb_midi_in.cpp usb_midi_in_tests.cpp)
+  usb_midi_out.cpp usb_midi_out_tests.cpp usb_midi_in.cpp usb_midi_in_tests.cpp
+  ../firmware/master_record.cpp ../firmware/master_record_tests.cpp wav_take.cpp wav_take_tests.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
@@ -18,7 +19,7 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # which link both (the common host library).
 add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp note_repeat_page.cpp touch_strip.cpp midi_in.cpp surface_mapping.cpp push2_frame.cpp push2_display.cpp
   push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp font5x7.cpp readout.cpp push_mix_page.cpp engine_feed.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp
-  ../firmware/note_repeat.cpp usb_midi_out.cpp usb_midi_in.cpp)
+  ../firmware/note_repeat.cpp usb_midi_out.cpp usb_midi_in.cpp wav_take.cpp)
 target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # push_screen.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -34,7 +35,7 @@ target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} a
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The HDMI screen's states (docs/ux/hdmi-mix-page.md, section 10), drawn by the kiosk's own code into PNG files, for
 # looking at with no X and no board: HdmiPageShot <folder> [state...].
-add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp push_mix_page.cpp
+add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp hdmi_mix_page.cpp wav_take.cpp hdmi_mix_page_cases.cpp push_mix_page.cpp
   hdmi_mirror.cpp font5x7.cpp readout.cpp)
 target_include_directories(HdmiPageShot PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(HdmiPageShot PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -50,7 +51,7 @@ include(CheckIncludeFileCXX)
 unset(DELUGE_HAVE_XLIB CACHE) # checked afresh each configure: a build folder may outlive an image without Xlib
 check_include_file_cxx(X11/Xlib.h DELUGE_HAVE_XLIB)
 if (DELUGE_HAVE_XLIB)
-  add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp hdmi_dashboard.cpp hdmi_mix_page.cpp push_mix_page.cpp hdmi_mirror.cpp font5x7.cpp
+  add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp hdmi_dashboard.cpp hdmi_mix_page.cpp wav_take.cpp push_mix_page.cpp hdmi_mirror.cpp font5x7.cpp
     readout.cpp hdmi_shared.cpp hdmi_shm.cpp)
   target_include_directories(HdmiKiosk PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../firmware) # engine_status.h's plain struct
   target_link_libraries(HdmiKiosk PRIVATE X11)
