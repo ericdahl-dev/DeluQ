@@ -533,10 +533,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 	for (int note = 36; note <= 99; note++) {
 		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
 	}
-	for (uint8_t cc : kButtonsWithLeds) {
-		int const ends = shown.ccs[cc];
-		CHECK_TEXT(ends == 0 || ends == 16 || ends == 123, "button CC");
-	}
+	// What each button shows after the blanking: StartShowsEveryMappedButtonDim
 }
 
 // docs/ux/push-button-leds.md sections 2, 3 and 5: after the blanking, start() shows every button the core maps as it

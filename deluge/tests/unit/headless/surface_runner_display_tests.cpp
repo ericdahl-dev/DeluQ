@@ -221,6 +221,19 @@ struct KeepingPort : PlayedPort {
 		std::lock_guard lock(mutex);
 		return std::ranges::search(sent, message).begin() != sent.end();
 	}
+	/// How many times the runner sent Setup's LED (CC 30) since byte from of what it sent.
+	int setupLedsSince(size_t from) {
+		std::lock_guard lock(mutex);
+		int count = 0;
+		for (size_t i = from; i + 2 < sent.size(); i++) {
+			count += sent[i] == 0xB0 && sent[i + 1] == 30 ? 1 : 0;
+		}
+		return count;
+	}
+	size_t sentSize() {
+		std::lock_guard lock(mutex);
+		return sent.size();
+	}
 	std::vector<uint8_t> sent;
 };
 struct BorrowedKeepingPort : surface::MidiPort {
@@ -250,6 +263,7 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	              .wav = &recorder});
 	enqueueOLEDFrame(pin.image.data());
 	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
+	size_t const beforeCombo = port.sentSize();
 	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
 	auto const frames = waitForFrames(sink, 2);
 	CHECK(frames.size() >= 2);
@@ -262,7 +276,9 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	// The tag's red outline, top left: RED 0xFACA, red and blue swapped into the display's own order.
 	LONGS_EQUAL(0x52DF, shown.pixels[0]);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-	CHECK(port.wasSent({0xB0, 30, 127}) || port.wasSent({0xB0, 30, 16})); // the Setup LED, pulsing
+	// The Setup LED, pulsing: 127 while Setup is held, then the take's 127 and 16 each 500 ms. Idle would be only the
+	// hold's 127 and the release's 16 (docs/ux/push-button-leds.md section 3.2).
+	CHECK(port.setupLedsSince(beforeCombo) >= 3);
 	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
 	for (int i = 0; i < 1000 && recorder.stops.load() == 0; i++) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
