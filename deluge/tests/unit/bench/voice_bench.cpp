@@ -498,3 +498,127 @@ std::string csvRow(Row const& r) {
 }
 
 } // namespace voice_bench
+
+namespace voice_bench {
+Ramp::Ramp(RampOptions options) : options_(options), current_(options.from) {
+	options_.resolution = std::max(1, options_.resolution);
+	options_.step = std::max(1, options_.step);
+	if (current_ < 1) {
+		done_ = true;
+	}
+}
+std::optional<Probe> Ramp::next() const {
+	if (done_) {
+		return std::nullopt;
+	}
+	return Probe{.voices = current_, .phase = phase_};
+}
+void Ramp::record(bool held) {
+	if (done_) {
+		return;
+	}
+	(held ? passes_ : fails_)++;
+	// 2 of 3: two fails fail; two passes pass. In the coarse ramp and the halving a first pass is enough (a pass is a
+	// pass; it's a failure that may be a fluke); a confirm needs two.
+	bool const needsTwo = phase_ == Phase::Confirm || fails_ > 0;
+	if (fails_ >= 2) {
+		decided(false);
+	}
+	else if (passes_ >= (needsTwo ? 2 : 1)) {
+		decided(true);
+	}
+}
+void Ramp::stopCoarse() {
+	if (done_ || phase_ != Phase::Coarse) {
+		return;
+	}
+	passes_ = fails_ = 0;
+	firstBad_ = 0;
+	startConfirm();
+}
+void Ramp::startConfirm() {
+	if (lastGood_ < 1 || options_.confirmRuns < 1) {
+		done_ = true;
+		confirmed_ = false;
+		return;
+	}
+	phase_ = Phase::Confirm;
+	current_ = lastGood_;
+}
+bool Ramp::startBisect() {
+	if (!options_.bisect || firstBad_ - lastGood_ <= options_.resolution) {
+		return false;
+	}
+	int const half = (firstBad_ - lastGood_) / 2;
+	phase_ = Phase::Bisect;
+	current_ = lastGood_ + std::max(options_.resolution, half / options_.resolution * options_.resolution);
+	return true;
+}
+void Ramp::decided(bool held) {
+	passes_ = fails_ = 0;
+	switch (phase_) {
+	case Phase::Coarse:
+		if (held) {
+			lastGood_ = current_;
+			current_ += options_.step;
+			if (options_.to > 0 && current_ > options_.to) {
+				startConfirm();
+			}
+			return;
+		}
+		firstBad_ = current_;
+		if (!startBisect()) {
+			startConfirm();
+		}
+		return;
+	case Phase::Bisect:
+		(held ? lastGood_ : firstBad_) = current_;
+		if (!startBisect()) {
+			startConfirm();
+		}
+		return;
+	case Phase::Confirm:
+		if (held) {
+			confirmed_ = true;
+			done_ = true;
+			return;
+		}
+		firstBad_ = current_;
+		lastGood_ = current_ - options_.resolution;
+		if (lastGood_ < 1) {
+			lastGood_ = 0;
+			done_ = true;
+			return;
+		}
+		current_ = lastGood_;
+		return;
+	}
+}
+char const* nameOf(Phase phase) {
+	return phase == Phase::Coarse ? "coarse" : phase == Phase::Bisect ? "bisect" : "confirm";
+}
+CostFit fitCost(std::vector<std::pair<int, double>> const& points, double budgetUs) {
+	CostFit fit;
+	double const n = (double)points.size();
+	if (points.size() < 2) {
+		return fit;
+	}
+	double sx = 0, sy = 0, sxx = 0, sxy = 0;
+	for (auto const& [voices, us] : points) {
+		sx += voices;
+		sy += us;
+		sxx += (double)voices * voices;
+		sxy += voices * us;
+	}
+	double const denominator = n * sxx - sx * sx;
+	if (denominator == 0) {
+		return fit;
+	}
+	fit.slopeUs = (n * sxy - sx * sy) / denominator;
+	fit.interceptUs = (sy - fit.slopeUs * sx) / n;
+	if (fit.slopeUs > 0 && budgetUs > fit.interceptUs) {
+		fit.predictedMax = (int)std::floor((budgetUs - fit.interceptUs) / fit.slopeUs);
+	}
+	return fit;
+}
+} // namespace voice_bench
