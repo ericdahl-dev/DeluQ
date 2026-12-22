@@ -125,31 +125,33 @@ TEST(SharePlan, BothChangedToTheSameContentIsNothingToCopy) {
 	STRCMP_EQUAL("same SONGS/A.XML\n", w.planned().c_str());
 }
 
-// A deploy rebuilt card.img: every card time is new. What differs goes into the share (the deploy's start song), and the
-// share's file is kept even though it hadn't changed; what's the same is nothing to copy.
-TEST(SharePlan, ANewCardsDifferentFileGoesIntoTheShareAndTheSharesIsKept) {
+// A deploy rebuilt card.img: every card time is new and its files are the deploy's. What differs comes from the share,
+// with no .bak; but the start song is the deploy's choice: it goes into the share, the share's kept. What's the same is
+// nothing to copy.
+TEST(SharePlan, OnANewCardTheShareWinsButTheStartSongIsTheDeploys) {
 	World w;
 	w.serial = kSerial + 1;
 	w.synced("SONGS/HEADLESS.XML", 1);
 	w.synced("SONGS/A.XML", 1);
-	w.card[0].fatTime = w.card[1].fatTime = 0x5C000000;
-	w.card[0].mtimeNs = w.card[1].mtimeNs = kNow - 30 * kSecond;
-	w.card[0].hash = 1;
-	w.card[1].hash = 5;
-	STRCMP_EQUAL("toShare SONGS/A.XML bak\nsame SONGS/HEADLESS.XML\n", w.planned().c_str());
+	w.synced("SONGS/B.XML", 1);
+	for (auto& c : w.card) {
+		c.fatTime = 0x5C000000;
+		c.mtimeNs = kNow - 30 * kSecond;
+		c.hash = 5;
+	}
+	w.card[2].hash = 1;
+	STRCMP_EQUAL("toCard SONGS/A.XML\nsame SONGS/B.XML\ntoShare SONGS/HEADLESS.XML bak\n", w.planned().c_str());
 }
 
-// Even when the share's file is the newer: the card was just made, its times are the deploy's.
-TEST(SharePlan, ANewCardWinsOverANewerShareFile) {
+// Even when the card's file is the newer one.
+TEST(SharePlan, ANewCardLosesToAnOlderShareFile) {
 	World w;
 	w.serial = kSerial + 1;
 	w.synced("SONGS/A.XML", 1);
-	w.share[0].mtimeNs = kNow - 10 * kSecond;
-	w.share[0].hash = 4;
 	w.card[0].fatTime = 0x5C000000;
-	w.card[0].mtimeNs = kNow - 30 * kSecond;
+	w.card[0].mtimeNs = kNow - 1 * kSecond;
 	w.card[0].hash = 5;
-	STRCMP_EQUAL("toShare SONGS/A.XML bak\n", w.planned().c_str());
+	STRCMP_EQUAL("toCard SONGS/A.XML\n", w.planned().c_str());
 }
 
 TEST(SharePlan, AFileDeletedOnTheCardComesBackFromTheShare) {
@@ -246,4 +248,12 @@ TEST(SharePlan, TheManifestReadsBackAsItWasWritten) {
 	CHECK_EQUAL(2, a->hash);
 	CHECK(Manifest::parse("garbage\n1\t2\n").files.empty());
 	CHECK_FALSE(Manifest::parse("").cardSerial.has_value());
+}
+
+// A file the last sync wrote into the share is new by its time, but not a change: not "still being copied".
+TEST(SharePlan, AShareFileTheLastSyncLeftIsNotBusy) {
+	World w;
+	w.synced("SONGS/A.XML", 1);
+	w.manifest.files[0].shareMtimeNs = w.share[0].mtimeNs = kNow - 1 * kSecond;
+	STRCMP_EQUAL("same SONGS/A.XML\n", w.planned().c_str());
 }

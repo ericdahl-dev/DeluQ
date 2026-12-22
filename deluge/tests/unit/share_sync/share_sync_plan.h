@@ -11,9 +11,10 @@
 // - Only one side changed since the last sync: that side is copied over the other.
 // - Both changed, or no last sync to tell by: the newer wins; the loser is kept in the share as NAME.EXT.bak
 //   (NAME.EXT.1.bak, .2.bak... if taken). Equal times: the share wins.
-// - A new card image (its volume serial isn't the manifest's: a deploy rebuilt card.img, maybe with another start song):
-//   the card's times say nothing, so what differs on the card is copied into the share, as the deploy meant, and the
-//   share's file is always kept as .bak first (unless a .bak of it with the same content is there already).
+// - A new card image (its volume serial isn't the manifest's: a deploy rebuilt card.img): the card's times say
+//   nothing, and its files are the deploy's, rebuildable from the repo, so the share is the user's copy: what differs
+//   goes onto the card, with no .bak. But for SONGS/HEADLESS.XML, the deploy's chosen start song, which goes into the
+//   share, the share's old one kept as SONGS/HEADLESS.XML.bak.
 // - Skipped, and reported: names FAT can't hold or that clash with another but for case (bad name); share files changed
 //   in the last 5 s (still being copied in); card files the engine has loaded, which a copy onto the card would leave
 //   it reading stale clusters of (in use).
@@ -101,6 +102,8 @@ std::string key(std::string_view path);
 bool fatName(std::string_view path);
 /// How long a share file must have been left alone to be copied.
 constexpr int64_t kSettleNs = 5'000'000'000;
+/// The song the engine loads at start, which a deploy chooses.
+constexpr char const* kStartSong = "SONGS/HEADLESS.XML";
 
 /// The paths (as each side names them) whose content hash the planner needs: a file whose size or time isn't the
 /// manifest's, or one on both sides that the manifest doesn't know.

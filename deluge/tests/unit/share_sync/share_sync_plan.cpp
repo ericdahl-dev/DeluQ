@@ -201,7 +201,9 @@ std::vector<Action> plan(Input const& input) {
 			skip(Skip::badName);
 			continue;
 		}
-		if (s != nullptr && input.nowNs - s->mtimeNs < kSettleNs) {
+		// Still being copied in: changed in the last few seconds (a file the last sync left as it is, isn't).
+		if (s != nullptr && input.nowNs - s->mtimeNs < kSettleNs
+		    && (p.known == nullptr || shareStampChanged(*s, *p.known))) {
 			skip(Skip::busy);
 			continue;
 		}
@@ -223,8 +225,9 @@ std::vector<Action> plan(Input const& input) {
 			bool const cardChanged = known == nullptr
 			                         || (cardStampChanged(*c, *known, newCard) && (!c->hash || *c->hash != known->hash));
 			if (newCard && cardChanged) {
-				op = Op::toShare;
-				keepBak = true;
+				bool const startSong = k == kStartSong;
+				op = startSong ? Op::toShare : Op::toCard;
+				keepBak = startSong;
 			}
 			else if (shareChanged && !cardChanged) {
 				op = Op::toCard;
