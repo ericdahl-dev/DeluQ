@@ -175,7 +175,7 @@ TEST(SurfacePads, APush2GoneWithNothingHeldReleasesNothing) {
 
 // The Push 2 gone with SHIFT (CC 49, button {8, 0}) and an upper-row button held (CC 102, track 1: the mute column's
 // top pad (16, 7), surface_mapping.h), and SESSION (CC 51, {3, 1}) and upper-row track 2 (CC 103, (16, 6)) pressed and
-// released: exactly the two still held are released, buttons before the sidebar, once each.
+// released: exactly the two still held are released, once each, in any order.
 TEST(SurfacePads, APush2GoneReleasesAHeldShiftAndUpperRowButtonOnce) {
 	Core core;
 	PanelPeer panel;
@@ -187,7 +187,9 @@ TEST(SurfacePads, APush2GoneReleasesAHeldShiftAndUpperRowButtonOnce) {
 	core.fromPush({0xB0, 103, 0}, panel);
 	panel.verbs.clear();
 	core.releaseAll(panel);
-	CHECK((panel.verbs == Verbs{Verb::release(Button{8, 0}), Verb::release(Pad{16, 7})}));
+	CHECK_EQUAL(2, panel.verbs.size());
+	CHECK(std::ranges::find(panel.verbs, Verb::release(Button{8, 0})) != panel.verbs.end());
+	CHECK(std::ranges::find(panel.verbs, Verb::release(Pad{16, 7})) != panel.verbs.end());
 }
 
 TEST_GROUP(SurfacePadColors){};

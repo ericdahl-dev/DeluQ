@@ -179,6 +179,15 @@ public:
 		take();
 		return contains(bytes_, part);
 	}
+	/// How many times part has come, reading what has arrived.
+	int count(Bytes const& part) {
+		take();
+		int n = 0;
+		for (auto at = bytes_.begin(); (at = std::search(at, bytes_.end(), part.begin(), part.end())) != bytes_.end(); ++at) {
+			n++;
+		}
+		return n;
+	}
 
 private:
 	void take() {
@@ -311,7 +320,7 @@ TEST(SurfaceRunnerReplug, APadHeldWhenThePush2IsUnpluggedIsReleasedToTheFirmware
 
 // The Push 2 unplugged while SHIFT and a pad are held (Dex cvkp2qx6): both are released to the firmware as the port
 // goes. SHIFT is CC 49 (surface_mapping.cpp), button {8, 0} (shiftButtonCoord), PIC byte 9 * 16 + 8 = 152
-// (front_panel_tests.cpp); pad (0, 0) is note 36, byte 0. A release is 252 then the byte.
+// (front_panel_tests.cpp); pad (0, 0) is note 36, byte 0. A release is 252 then the byte, and each comes once.
 TEST(SurfaceRunnerReplug, AShiftAndAPadHeldWhenThePush2IsUnpluggedAreReleasedToTheFirmware) {
 	FakeUsb usb;
 	usb.plug();
@@ -325,6 +334,9 @@ TEST(SurfaceRunnerReplug, AShiftAndAPadHeldWhenThePush2IsUnpluggedAreReleasedToT
 	CHECK_FALSE(pic.has({252, 0}));
 	usb.unplug();
 	bool const released = soon([&] { return pic.has({252, 0}) && pic.has({252, 152}); });
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // a second release, if any, has time to come
 	runner.stop();
 	CHECK(released);
+	CHECK_EQUAL(1, pic.count({252, 152})); // each once
+	CHECK_EQUAL(1, pic.count({252, 0}));
 }
