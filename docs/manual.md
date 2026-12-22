@@ -269,11 +269,11 @@ from the song view's scroll and the Push's 8-column window, in the arranger too.
 - **Fader mark:** a small triangle just right of the meter, pointing at it, shows where the volume knob sits on the
   meter's own dB scale, so you read it against the same ticks as the level. At the Deluge's 40 it points at the 0 dB
   tick; at 50 it is about 4 dB above it, at 25 about 8 dB below, and from 0 to 2 (the knob's lowest few steps, under
-  -48 dB) it sits just below the meter. Turn a track down 6 dB and its mark moves down to the -6 dB row, as far as its
-  level falls. The 0 dB here is the knob at 40, not the track's level, so a fresh kit's mark starts lower (25, -8 dB)
-  and a fresh audio track's lower still (19, -13 dB): their knobs really are turned lower. It shows the knob only, as
-  the number does: patch cables to a synth's volume and the sidechain don't move it. Dimmed with the track; none for
-  MIDI and CV. Not yet tried on the Push.
+  -48 dB) it sits just below the meter. Turn a track down 6 dB and its mark moves down as far as its level falls (from
+  40, to the -6 dB row). The 0 dB here is the knob at 40, not the track's level, so a fresh kit's mark starts lower
+  (25, -8 dB) and a fresh audio track's lower still (19, -13 dB): their knobs really are turned lower. It shows the
+  knob only, as the number does: patch cables to a synth's volume and the sidechain don't move it. Dimmed with the
+  track; none for MIDI and CV. Not yet tried on the Push.
 - **Meter:** what the track adds to the mix, -48 dB to +6 dB, 0 dB marked. The bar falls 20 dB a second; a line
   holds the peak for 1.5 s, and the peak's number shows above it. Over 0 dB the number turns red with a + sign, for
   3 s. MIDI and CV tracks have no meter.
