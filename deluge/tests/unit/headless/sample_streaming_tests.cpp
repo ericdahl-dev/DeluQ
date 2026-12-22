@@ -5,6 +5,7 @@
 // booted song is set aside, as sample_memory_tests.cpp's does.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "memory/general_memory_allocator.h"
 #include "instruments.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_cluster.h"
@@ -35,6 +36,7 @@ extern StereoSample* renderingBufferOutputEnd;
 namespace {
 constexpr char const* kFolder = "SAMPLES/DELUQTST";
 constexpr char const* kLongPath = "SAMPLES/DELUQTST/LONG.WAV";
+constexpr char const* kPressedPath = "SAMPLES/DELUQTST/PRESSED.WAV"; ///< Its own file: what one test cached is its own
 constexpr uint32_t kRate = 44100;
 constexpr size_t kBlock = 128; ///< Frames a render makes
 
@@ -166,6 +168,40 @@ int loadedClusters(Sample& sample) {
 	}
 	return loaded;
 }
+
+constexpr size_t kWindow = kRate / 10 / kBlock; ///< Blocks in (a little under) a tenth of a second
+
+/// The kit, struck, plays a sine `frames` long to its end: every tenth of a second sounds as the sine it is (441 Hz:
+/// a window of 34 blocks has 86 or 87 zero crossings), then nothing. `between`, if given, runs after each window.
+template <typename Between = void (*)(size_t)>
+void playsTheSineToItsEnd(KitPlayingFromTheCard& kit, uint32_t frames, Between between = [](size_t) {}) {
+	size_t const sounding = frames / kBlock / kWindow - 1; // Whole windows before its end
+	for (size_t window = 0; window < sounding; window++) {
+		int32_t peak = 0;
+		int const changesBefore = kit.signChanges;
+		for (size_t block = 0; block < kWindow; block++) {
+			peak = std::max(peak, kit.renderAndLoad());
+		}
+		int const crossings = kit.signChanges - changesBefore;
+		std::string const at = " at " + std::to_string(window / 10.0) + " s";
+		if (peak <= 1 << 20) {
+			FAIL(("silent" + at).c_str());
+		}
+		if (crossings < 84 || crossings > 90) {
+			FAIL((std::to_string(crossings) + " zero crossings, not a 441 Hz sine's," + at).c_str());
+		}
+		between(window);
+	}
+	// Past its end (and the last window it ends in), nothing.
+	for (size_t block = 0; block < 2 * kWindow; block++) {
+		kit.renderAndLoad();
+	}
+	int32_t after = 0;
+	for (size_t block = 0; block < kWindow; block++) {
+		after = std::max(after, kit.renderAndLoad());
+	}
+	CHECK(after < 1 << 12);
+}
 } // namespace
 
 TEST_GROUP(SampleStreaming){};
@@ -192,31 +228,53 @@ TEST(SampleStreaming, ALongSamplePlaysToItsEndStreamedFromTheCard) {
 	CHECK(loadedAtFirst < clusters / 2);
 
 	kit.strike();
-	constexpr size_t kWindow = kRate / 10 / kBlock; // Blocks in a tenth of a second
-	constexpr size_t kSounding = kFrames / kBlock / kWindow - 1; // Whole windows before its end
-	for (size_t window = 0; window < kSounding; window++) {
-		int32_t peak = 0;
-		int const changesBefore = kit.signChanges;
-		for (size_t block = 0; block < kWindow; block++) {
-			peak = std::max(peak, kit.renderAndLoad());
-		}
-		int const crossings = kit.signChanges - changesBefore;
-		std::string const at = " at " + std::to_string(window / 10.0) + " s";
-		if (peak <= 1 << 20) {
-			FAIL(("silent" + at).c_str());
-		}
-		// A window is 34 blocks, a little under a tenth of a second: 86 or 87 crossings.
-		if (crossings < 84 || crossings > 90) {
-			FAIL((std::to_string(crossings) + " zero crossings, not a 441 Hz sine's," + at).c_str());
-		}
+	playsTheSineToItsEnd(kit, kFrames);
+}
+
+// Under memory pressure, as once the Deluge's SDRAM is full, the allocator steals back the clusters a sample has
+// played and nothing holds: played again, the sample's clusters are read from the card again as it plays, and it
+// plays to its end as before, with more stolen while it plays.
+TEST(SampleStreaming, UnderPressureItsStolenClustersAreReadAgainAsItPlays) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
 	}
-	// Past its end (and the last window it ends in), nothing.
-	for (size_t block = 0; block < 2 * kWindow; block++) {
-		kit.renderAndLoad();
+	bootOnce();
+	constexpr uint32_t kFrames = 3 * kRate;
+	putASineOnTheCard(kPressedPath, kFrames);
+	KitPlayingFromTheCard kit(kPressedPath);
+	Sample* const sample = kit.sample();
+	CHECK(sample != nullptr);
+	kit.strike();
+	playsTheSineToItsEnd(kit, kFrames);
+	kit.release();
+	int const cached = loadedClusters(*sample);
+
+	// Memory asked for, a little at a time, until most of what it played is stolen back.
+	GeneralMemoryAllocator& memory = GeneralMemoryAllocator::get();
+	constexpr uint32_t kBlockBytes = 16 << 10;
+	std::vector<void*> blocks;
+	auto const press = [&memory, &blocks] {
+		void* const block = memory.allocLowSpeed(kBlockBytes);
+		if (block != nullptr) {
+			blocks.push_back(block);
+		}
+		return block != nullptr;
+	};
+	while (loadedClusters(*sample) > cached / 4 && blocks.size() < 8000 && press()) {
 	}
-	int32_t after = 0;
-	for (size_t block = 0; block < kWindow; block++) {
-		after = std::max(after, kit.renderAndLoad());
+	int const left = loadedClusters(*sample);
+	std::cerr << "\nSampleStreaming: " << cached << " clusters cached after playing, " << left << " left after "
+	          << blocks.size() * 16 << " KiB asked for\n";
+	CHECK(left <= cached / 4);
+
+	kit.strike();
+	playsTheSineToItsEnd(kit, kFrames, [&press](size_t window) {
+		if (window % 5 == 0) {
+			press(); // And more, while it plays
+		}
+	});
+	kit.release();
+	for (void* const block : blocks) {
+		memory.dealloc(block);
 	}
-	CHECK(after < 1 << 12);
 }
