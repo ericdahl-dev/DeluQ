@@ -3,7 +3,7 @@
 // kernel preempts halfway through the audio routine, for milliseconds on a busy board.
 //
 // The real-time threads, highest first: the sound card's (80, host_audio_alsa.cpp), the kernel's threaded interrupts
-// (50), the firmware's (40), USB MIDI out's writer (30, becomeMidiWriter()), PipeWire's (20), the counter publisher's
+// (50), the card reader's (45, host_card.cpp), the firmware's (40), USB MIDI out's writer (30, becomeMidiWriter()), PipeWire's (20), the counter publisher's
 // (1, ADR 0003). Everything else is ordinary (the surface runner's, the Push's).
 //
 // The guard: part of the firmware still polls without sleeping (TaskManager::yield()'s idle loop, as while a song
@@ -19,6 +19,9 @@ namespace host_realtime {
 constexpr int kFirmwarePriority = 40;
 /// The sound card's thread's (host_audio_alsa.cpp).
 constexpr int kAudioPriority = 80;
+/// The card reader's (card_reader.h, host_card.cpp): above the firmware's thread, which may wait on a sample cluster's
+/// read without sleeping, so the reader gets the core it waits on; it blocks on the card nearly all the time.
+constexpr int kCardReaderPriority = 45;
 /// PipeWire's own (RR 20, set by PipeWire, not here): the MIDI writer ranks above it.
 constexpr int kPipeWirePriority = 20;
 /// USB MIDI out's writer's (usb_midi_out.h): below the firmware's thread, which queues the MIDI it sends, above every
@@ -26,6 +29,7 @@ constexpr int kPipeWirePriority = 20;
 constexpr int kMidiWriterPriority = 30;
 static_assert(1 < kPipeWirePriority && kPipeWirePriority < kMidiWriterPriority
               && kMidiWriterPriority < kFirmwarePriority && kFirmwarePriority < kAudioPriority);
+static_assert(kFirmwarePriority < kCardReaderPriority && kCardReaderPriority < kAudioPriority);
 /// The CPU time a real-time thread may use without blocking before it is made ordinary.
 constexpr uint64_t kSpinLimitMicroseconds = 100'000;
 

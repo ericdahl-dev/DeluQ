@@ -82,7 +82,8 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
+check pc-streaming-again-on-32k-clusters 'grep -q "^HeadlessTests .*-sg SampleStreaming" "$T/runs"'
 
 # SectionReorder: built, run, its own line as its count line.
 check reorder-built 'grep -q " section_reorder_tests" "$T/ninja.args"'
@@ -105,7 +106,7 @@ check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
-check armhf-runs-all-eight '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
+check armhf-runs-all-eight '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'

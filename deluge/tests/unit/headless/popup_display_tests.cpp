@@ -7,6 +7,8 @@
 #include "hid/display/display.h"
 #include "hid/display/oled.h"
 #include "popup_text.h"
+#include "host_failure.h"
+#include "io/debug/log.h"
 #include "processing/engines/audio_engine.h"
 #include <optional>
 #include <string>
@@ -223,4 +225,27 @@ TEST(PopupDisplay, PopupsAreReadAgainAfterTheSevenSegmentEmulation) {
 	STRCMP_EQUAL("", shown().text.data());
 	display->displayPopup("Back");
 	STRCMP_EQUAL("Back", shown().text.data());
+}
+
+// Ticket 1xh6b3ca: the firmware freezing with an error (FREEZE_WITH_ERROR) on the host. The Deluge shows the code and
+// waits for the select knob; the host hasn't got the OLED's SPI and DMA registers or the knob, so it shows the code as
+// a freeze, says it, and stops the process, through the host's failure path (a test sees it as a failure it can catch).
+TEST(PopupDisplay, AFreezeShowsItsCodeAndStopsThroughTheHostsFailure) {
+	struct Stopped {
+		std::string message;
+	};
+	auto const hook = firmware_host::failureHook;
+	firmware_host::failureHook = [](char const* message) { throw Stopped{message}; };
+	std::optional<std::string> stopped;
+	try {
+		freezeWithError("E999");
+	}
+	catch (Stopped const& stop) {
+		stopped = stop.message;
+	}
+	firmware_host::failureHook = hook;
+	CHECK(stopped.has_value());
+	CHECK(stopped->find("E999") != std::string::npos);
+	CHECK(shown().kind == Kind::freeze);
+	STRCMP_EQUAL("E999", shown().text.data());
 }
