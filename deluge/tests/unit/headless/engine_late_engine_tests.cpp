@@ -16,15 +16,14 @@ engine_late::Counts now() {
 } // namespace
 
 TEST_GROUP(EngineLateCollect) {
-	AudioEngine::RenderHeadroom saved{};
+	// The engine's headroom counts are left as the test leaves them (reset, then counting on): put back, they would read
+	// to the collector as one more reset.
 	int32_t savedDireness = 0;
 	void setup() override {
 		bootOnce();
-		saved = AudioEngine::renderHeadroom;
 		savedDireness = AudioEngine::cpuDireness;
 	}
 	void teardown() override {
-		AudioEngine::renderHeadroom = saved;
 		AudioEngine::cpuDireness = savedDireness;
 		engine_late::collect();
 	}

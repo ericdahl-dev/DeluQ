@@ -24,7 +24,10 @@ static_assert(std::atomic<uint32_t>::is_always_lock_free);
 
 void publish(Counts const& counts) {
 	Words const words = std::bit_cast<Words>(counts);
-	uint32_t const at = sequence.load(std::memory_order_relaxed);
+	uint32_t at = sequence.load(std::memory_order_relaxed);
+	if (at + 2 == 0) { // after 2^31 publishes: never back to 0, which says nothing was ever published
+		at = 2;
+	}
 	sequence.store(at + 1, std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_release);
 	for (size_t i = 0; i < words.size(); i++) {

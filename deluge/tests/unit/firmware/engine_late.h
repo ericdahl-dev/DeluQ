@@ -38,7 +38,7 @@ struct Culls {
 	uint64_t killed;     ///< Voices stopped at once (killOneVoice(), a hard cull's)
 	uint64_t terminated; ///< Voices given a very fast release (terminateOneVoice(), a hard cull's)
 	uint64_t released;   ///< Voices given a fast release, or a faster one if already releasing (forceReleaseOneVoice())
-	uint64_t audioClips; ///< Audio clips culled because a hard cull found no voice to kill
+	uint64_t audioClips; ///< Times a hard cull, finding no voice to kill, tried an audio clip (it may find none)
 	/// Culls by any path (skipped ones aren't culls).
 	constexpr uint64_t all() const { return hard + soft + underMin; }
 	/// Voices the culls went after, each way.

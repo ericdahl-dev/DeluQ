@@ -446,7 +446,7 @@ std::string Report::text() const {
 	    (unsigned long long)late.nearMisses, (int)late.direnessMax, (unsigned long long)late.direnessRises);
 	add(text,
 	    "culls: %llu (%llu hard, %llu soft, %llu under min voices), %llu skipped (culling bypassed); voices culled %llu "
-	    "(%llu killed, %llu terminated, %llu released), audio clips culled %llu\n",
+	    "(%llu killed, %llu terminated, %llu released), %llu tried on an audio clip\n",
 	    (unsigned long long)late.culls.all(), (unsigned long long)late.culls.hard,
 	    (unsigned long long)late.culls.soft, (unsigned long long)late.culls.underMin,
 	    (unsigned long long)late.culls.skipped, (unsigned long long)late.culls.voices(),
@@ -499,8 +499,10 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)late.latePeriods, (unsigned long long)(late.latePeriods - before.latePeriods),
 	              (unsigned)late.fewestQueued, (unsigned long long)late.nearMisses, (int)late.direnessMaxSinceMark,
 	              (unsigned long long)late.culls.all(), (unsigned long long)(late.culls.all() - before.culls.all()),
-	              (unsigned long long)late.culls.hard, (unsigned long long)late.culls.soft,
-	              (unsigned long long)late.culls.underMin, (unsigned long long)late.culls.voices());
+	              (unsigned long long)(late.culls.hard - before.culls.hard),
+	              (unsigned long long)(late.culls.soft - before.culls.soft),
+	              (unsigned long long)(late.culls.underMin - before.culls.underMin),
+	              (unsigned long long)late.culls.voices());
 	return text;
 }
 

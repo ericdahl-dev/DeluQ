@@ -93,7 +93,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  		}
  	}
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.h b/deluge/src/deluge/processing/engines/audio_engine.h
-index dd6a1f7a074478dcaa72a73d4ce4e1dd1888bb82..c83034633c5e898082b93d793594c5b27d3d3508 100644
+index dd6a1f7a074478dcaa72a73d4ce4e1dd1888bb82..3d95c623aa8d9362e0cf0ea820d715ea77f582c9 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.h
 +++ b/deluge/src/deluge/processing/engines/audio_engine.h
 @@ -248,6 +248,21 @@ struct RenderHeadroom {
@@ -111,7 +111,7 @@ index dd6a1f7a074478dcaa72a73d4ce4e1dd1888bb82..c83034633c5e898082b93d793594c5b2
 +	uint32_t killed;     // voices stopped at once (killOneVoice())
 +	uint32_t terminated; // voices given a very fast release (terminateOneVoice())
 +	uint32_t released;   // voices given a fast release, or a faster one (forceReleaseOneVoice())
-+	uint32_t audioClips; // audio clips culled by killOneVoice(), finding no voice
++	uint32_t audioClips; // killOneVoice(), finding no voice, tried culling an audio clip (it may find none)
 +};
 +extern CullCounts cullCounts;
 +// DeluQ patch 0009 end

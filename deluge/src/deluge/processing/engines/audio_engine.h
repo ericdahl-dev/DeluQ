@@ -259,7 +259,7 @@ struct CullCounts {
 	uint32_t killed;     // voices stopped at once (killOneVoice())
 	uint32_t terminated; // voices given a very fast release (terminateOneVoice())
 	uint32_t released;   // voices given a fast release, or a faster one (forceReleaseOneVoice())
-	uint32_t audioClips; // audio clips culled by killOneVoice(), finding no voice
+	uint32_t audioClips; // killOneVoice(), finding no voice, tried culling an audio clip (it may find none)
 };
 extern CullCounts cullCounts;
 // DeluQ patch 0009 end

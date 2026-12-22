@@ -236,7 +236,9 @@ _Avoid_: xruns, glitch count (say which count).
 **Late period**
 A 32-frame period the codec's player handed the sound card before the engine had rendered all of it, so playing
 frames from a lap of the ring (2.9 ms) before: a glitch the card's underrun count can't see. The player marks each
-frame it takes; a mark still there a lap later is a late period. The host's own count, not the engine's.
+sample it takes; a mark still there a lap later is a late period. The host's own count, not the engine's. It can read
+a little high: on armhf a sample the engine wrote just before the player's copy may not be seen yet (the sound is then
+as it was before marks).
 _Avoid_: underrun (that's the card running dry), engine late (that's the engine's own count).
 
 **Engine late (count)**

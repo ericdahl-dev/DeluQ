@@ -107,7 +107,8 @@ The underruns count only the sound card running dry. The figures after them say 
 which you hear as a click or a gap all the same:
 
 - **engine late**: the engine's own count of renders that started after the sound card had played everything the
-  render before had queued. The same count the Deluge's settings menu shows under render headroom.
+  render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
+  last reset it; DeluQ's keeps counting from the engine's start.
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
 - **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started. Under 20 is close.
@@ -119,9 +120,10 @@ which you hear as a click or a gap all the same:
   it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
   voices those culls went after.
 
-engine late, late periods and culls have the 300 s period's new ones in brackets; fewest queued and near misses run
-from the engine's start. All of them should stay at 0 (fewest queued well above 20) in normal playing. When the
-service stops, its last lines give the whole run's figures, with each kind of cull.
+engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
+queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
+above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
+cull.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.

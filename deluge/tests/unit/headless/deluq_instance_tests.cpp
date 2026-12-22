@@ -203,9 +203,9 @@ TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
 // The engine running late: its own late count and the player's late periods, each with the period's new ones (the
 // counts now less those at the period's start), the fewest samples queued and the near misses since the start, the
 // period's highest direness (direnessMaxSinceMark: the instance marks at each period's start), and the culls since
-// the start by path, with the period's new ones, then the voices they went after. Worked by hand: 5 engine late, 3 at
-// the start, 2 new; 40 late periods, 10 at the start, 30 new; culls 1 hard + 4 soft + 1 under min = 6, 2 at the start,
-// 4 new; voices 2 killed + 3 terminated + 6 released = 11.
+// the start, with the period's new ones by path, then the voices they went after. Worked by hand: 5 engine late, 3 at
+// the start, 2 new; 40 late periods, 10 at the start, 30 new; culls 1 hard + 4 soft + 1 under min = 6, 2 (soft) at the
+// start, 4 new: 1 hard, 2 soft, 1 under min; voices 2 killed + 3 terminated + 6 released = 11.
 TEST(EngineStatusLine, SaysWhenTheEngineRanLate) {
 	engine_late::Counts before{.engineUnderruns = 3,
 	                           .culls = {.soft = 2, .released = 2},
@@ -230,7 +230,7 @@ TEST(EngineStatusLine, SaysWhenTheEngineRanLate) {
 	                        .published = 400000};
 	STRCMP_EQUAL("engine up 600 s: song playing, 0 underruns (0 new), worst audio call 2900 us, audio load 9.0 %; engine "
 	             "late 5 (2 new), late periods 40 (30 new), fewest queued 3, near misses 17, direness max 9, culls 6 (4 "
-	             "new: 1 hard, 4 soft, 1 under min), voices culled 11",
+	             "new: 1 hard, 2 soft, 1 under min), voices culled 11",
 	             deluq::statusLine({.upSeconds = 600,
 	                                .periodSeconds = 300,
 	                                .songPlaying = true,
@@ -501,6 +501,6 @@ TEST(EngineLateReport, TheReportSaysWhatTheEngineLateCountersCameTo) {
 	                "max 14, risen from 0 4 times\n")
 	      != std::string::npos);
 	CHECK(text.find("culls: 6 (1 hard, 4 soft, 1 under min voices), 8 skipped (culling bypassed); voices culled 11 (2 "
-	                "killed, 3 terminated, 6 released), audio clips culled 1\n")
+	                "killed, 3 terminated, 6 released), 1 tried on an audio clip\n")
 	      != std::string::npos);
 }

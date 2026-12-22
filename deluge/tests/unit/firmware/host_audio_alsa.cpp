@@ -49,13 +49,15 @@ std::atomic<uint32_t> txFrame{0}; // the DMA's position in each ring, in frames
 std::atomic<uint32_t> rxFrame{0};
 
 // The engine-late counters' host count (engine_late.h): a period played before the engine rendered all of it. As the
-// player copies a frame out of the ring it writes this mark in its place; the engine renders over it before the
-// player is back a lap later, unless it is late. A period with a mark still in it is counted late, and the marked frame
-// plays what the player played from that slot a lap before (lastLap), which is what the ring held there before marks:
-// the sound is as it was. The mark is a pair the engine would have to render on both channels at once, one step above
-// full scale negative on each: it isn't silence, a clipped sample (exactly full scale) or a ramp.
-constexpr int32_t kUnrenderedLeft = INT32_MIN + 0x2B5;
-constexpr int32_t kUnrenderedRight = INT32_MIN + 0x3A1;
+// player copies a sample out of the ring it writes a mark in its place; the engine renders over it before the player
+// is back a lap later, unless it is late. A period with a mark still in it is counted late, and each marked sample
+// plays what the player played from that place a lap before (lastLap), which is what the ring held there before marks:
+// the sound is as it was. Each channel is judged on its own, read once, so a frame the engine is writing as the player
+// copies it (a late engine's) never plays a mark. The engine can't render a mark: its output is shifted up 8 bits with
+// saturation (AUDIO_OUTPUT_GAIN_DOUBLINGS), so its low byte is 0 but at full scale, and the marks' are 0xB5 and 0xA1.
+// Left as it was: a mark written over a sample the late engine has just rendered (the ring's two threads were never
+// ordered sample by sample); that sample then plays a lap old, a glitch of the kind it already was.
+constexpr int32_t kUnrendered[2] = {INT32_MIN + 0x2B5, INT32_MIN + 0x3A1};
 int32_t lastLap[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels]; // the player's own
 
 std::atomic<bool> running{false};
@@ -122,21 +124,19 @@ void play() {
 			bool late = false;
 			for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
 				size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
-				int32_t* const frame = &txRing[slot];
-				if (frame[0] == kUnrenderedLeft && frame[1] == kUnrenderedRight) {
-					late = true;
-				}
-				else {
-					lastLap[slot] = frame[0];
-					lastLap[slot + 1] = frame[1];
-				}
-				frame[0] = kUnrenderedLeft;
-				frame[1] = kUnrenderedRight;
-				out[i * kCardChannels + 0] = lastLap[slot];
-				out[i * kCardChannels + 1] = lastLap[slot + 1];
-				for (int c = 0; c < 2; c++) {
-					const int32_t sample = lastLap[slot + c];
-					const int32_t magnitude = sample == INT32_MIN ? INT32_MAX : std::abs(sample);
+				for (size_t c = 0; c < 2; c++) {
+					int32_t* const place = &txRing[slot + c];
+					int32_t const sample = __atomic_load_n(place, __ATOMIC_RELAXED); // once: the engine may be writing it
+					if (sample == kUnrendered[c]) {
+						late = true;
+					}
+					else {
+						lastLap[slot + c] = sample;
+					}
+					__atomic_store_n(place, kUnrendered[c], __ATOMIC_RELAXED);
+					int32_t const played = lastLap[slot + c];
+					out[i * kCardChannels + c] = played;
+					const int32_t magnitude = played == INT32_MIN ? INT32_MAX : std::abs(played);
 					periodPeak = std::max(periodPeak, magnitude);
 				}
 			}
@@ -186,13 +186,16 @@ void play() {
 		stats.periods++;
 	}
 	if (copied) {
-		// A period copied and not played: its frames put back as they were, unmarked, so a player started again later
-		// doesn't count it late. The engine hasn't written them: txFrame never moved past them.
+		// A period copied and not played: its marks taken out again, so a player started again later doesn't count it
+		// late. Only where a mark still is: a late engine may have rendered over some of them since.
 		uint32_t const at = txFrame.load(std::memory_order_relaxed);
 		for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
 			size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
-			txRing[slot] = lastLap[slot];
-			txRing[slot + 1] = lastLap[slot + 1];
+			for (size_t c = 0; c < 2; c++) {
+				int32_t expected = kUnrendered[c];
+				__atomic_compare_exchange_n(&txRing[slot + c], &expected, lastLap[slot + c], false, __ATOMIC_RELAXED,
+				                            __ATOMIC_RELAXED);
+			}
 		}
 	}
 }

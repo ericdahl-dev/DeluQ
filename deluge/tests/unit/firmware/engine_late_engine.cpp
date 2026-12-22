@@ -9,7 +9,10 @@ namespace engine_late {
 namespace {
 Counts counts{};
 // The engine's figures when last collected: its counts are added as they rise. renderHeadroom goes back to 0 when the
-// Deluge's render headroom menu resets it; its new counts are then added on.
+// Deluge's render headroom menu resets it; its new counts are then added on. A collect follows every audio routine
+// call, which renders twice at most, so renders that rose by more than kMostRenders, or went back, were reset (a wrap
+// past 2^32 is a rise of a few).
+constexpr uint32_t kMostRenders = 1024;
 AudioEngine::RenderHeadroom lastHeadroom{.renders = 0, .minQueued = kRingFrames, .nearMisses = 0, .underruns = 0};
 AudioEngine::CullCounts lastCulls{};
 uint32_t marksSeen = 0;
@@ -25,7 +28,7 @@ uint64_t rise(uint32_t now, uint32_t& last) {
 
 void collect() {
 	AudioEngine::RenderHeadroom const& headroom = AudioEngine::renderHeadroom;
-	if (headroom.renders < lastHeadroom.renders) { // reset since: what it counts now is all new
+	if (uint32_t(headroom.renders - lastHeadroom.renders) > kMostRenders) { // reset since: what it counts now is new
 		lastHeadroom = AudioEngine::RenderHeadroom{.renders = 0, .minQueued = kRingFrames, .nearMisses = 0, .underruns = 0};
 	}
 	counts.renders += rise(headroom.renders, lastHeadroom.renders);

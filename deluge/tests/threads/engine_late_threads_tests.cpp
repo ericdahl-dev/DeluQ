@@ -50,7 +50,8 @@ TEST(EngineLateThreads, ReadsAreWholeWhilePublishingAndCountingLatePeriods) {
 	firmware.join();
 	player.join();
 	engine_late::Counts counts{};
-	CHECK(engine_late::read(counts));
+	CHECK(engine_late::read(counts)); // one read at least, if the publishes were all done before the loop's first
+	reads++;
 	CHECK_EQUAL(kPublishes, counts.published);
 	CHECK(counts.latePeriods >= kLate);
 	CHECK(reads > 0);

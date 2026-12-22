@@ -18,6 +18,10 @@ extern "C" {
 }
 
 namespace AudioEngine {
+// audio_engine.cpp's own: the voice starts its renders have counted. A later test's note starts between renders, which
+// are refused once 4 have started since the last render.
+extern volatile int voices_started_this_render;
+extern float voiceStartTimeThisRender;
 extern StereoSample* renderingBufferOutputPos; // audio_engine.cpp's own: what of the last render the codec hasn't had
 extern StereoSample* renderingBufferOutputEnd;
 } // namespace AudioEngine
@@ -28,12 +32,14 @@ constexpr int32_t kNotes = 8; // more than MIN_VOICES (7), and the synth's most 
 /// The booted song set aside while the test's synth plays, and the engine's state the test changes; all put back when
 /// the test ends, after the synth is torn down (a member declared before it), so later tests find the engine as it was:
 /// its song, its ring position (the next audio routine renders from there), its direness (14 here: cheaper voices for
-/// 1.75 s of renders), its headroom counts, and nothing rendered left waiting for the codec.
+/// 1.75 s of renders), the voice starts counted since its last render, and nothing rendered left waiting for the codec. Not the headroom counts: put back, they would
+/// read to the engine-late collector as a reset.
 struct EngineAside {
 	Song* const booted = (bootOnce(), currentSong);
 	uint32_t const position = AudioEngine::i2sTXBufferPos;
 	int32_t const direness = AudioEngine::cpuDireness;
-	AudioEngine::RenderHeadroom const headroom = AudioEngine::renderHeadroom;
+	int const voicesStarted = AudioEngine::voices_started_this_render;
+	float const voiceStartTime = AudioEngine::voiceStartTimeThisRender;
 	EngineAside() { AudioEngine::audioRoutineLocked = true; } // Instruments' set-up calls the routine: not yet
 	~EngineAside() {
 		currentSong = booted;
@@ -41,7 +47,8 @@ struct EngineAside {
 		AudioEngine::bypassCulling = false;
 		AudioEngine::i2sTXBufferPos = position;
 		AudioEngine::cpuDireness = direness;
-		AudioEngine::renderHeadroom = headroom;
+		AudioEngine::voices_started_this_render = voicesStarted;
+		AudioEngine::voiceStartTimeThisRender = voiceStartTime;
 	}
 };
 
@@ -95,6 +102,9 @@ struct Playing {
 			routineWithQueued(SSI_TX_BUFFER_NUM_SAMPLES / 2);
 		}
 		CHECK_EQUAL(kNotes, AudioEngine::getNumVoices());
+		// One render more with no voice starting: the cull limit is widened by the last render's voice starts' time,
+		// which on a busy host could make the cull below soft, or none.
+		routineWithQueued(SSI_TX_BUFFER_NUM_SAMPLES / 2);
 	}
 	/// The audio routine as a late engine meets the ring: 4 samples queued, far over the cull limit.
 	static void routineWithTheRingAlmostEmpty() { routineWithQueued(4); }
