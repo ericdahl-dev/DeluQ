@@ -3,7 +3,8 @@
 
 namespace host_card {
 
-CardReader::CardReader(ReadSectors read) : read_(std::move(read)) {
+CardReader::CardReader(ReadSectors read, std::function<void()> onStart)
+    : read_(std::move(read)), onStart_(std::move(onStart)) {
 }
 
 CardReader::~CardReader() {
@@ -87,6 +88,9 @@ void CardReader::startNext() {
 }
 
 void CardReader::run() {
+	if (onStart_) {
+		onStart_();
+	}
 	while (true) {
 		SdAsyncRead read{};
 		{

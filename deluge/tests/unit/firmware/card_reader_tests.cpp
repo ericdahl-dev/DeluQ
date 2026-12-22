@@ -227,3 +227,27 @@ TEST(CardReader, AFailedReadStopsItTilRecovered) {
 	CHECK_EQUAL(0, here.errors[1]);
 	CHECK(sectorsRead(here.buffers[1], 5));
 }
+
+// Its thread starts once, as its owner says (host_card.cpp makes it real-time there), on the thread that then reads.
+TEST(CardReader, ItsThreadStartsAsItsOwnerSays) {
+	std::atomic<int> starts{0};
+	std::atomic<bool> startedElsewhere{false};
+	std::thread::id const test = std::this_thread::get_id();
+	delete reader;
+	reader = new host_card::CardReader(
+	    [this](unsigned char* buff, unsigned long sector, long count) { return card.read(buff, sector, count); },
+	    [&] {
+		    starts++;
+		    startedElsewhere = std::this_thread::get_id() != test;
+	    });
+	reader->init(nextRead, readDone);
+	here.wanted = {{1, 1}, {2, 1}};
+	reader->kick();
+	pollUntilDone(2);
+	here.wanted = {{3, 1}};
+	reader->kick();
+	pollUntilDone(3);
+	CHECK_EQUAL(3, here.errors.size());
+	CHECK_EQUAL(1, starts.load());
+	CHECK(startedElsewhere.load());
+}

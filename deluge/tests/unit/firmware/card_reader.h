@@ -29,7 +29,8 @@ using ReadSectors = std::function<int(unsigned char* buff, unsigned long sector,
 
 class CardReader {
 public:
-	explicit CardReader(ReadSectors read);
+	/// `onStart`, if given, runs first on the reader's thread, which starts at the first read.
+	explicit CardReader(ReadSectors read, std::function<void()> onStart = {});
 	/// Waits for a read in progress, then ends the thread.
 	~CardReader();
 	CardReader(CardReader const&) = delete;
@@ -53,6 +54,7 @@ private:
 	void run();
 
 	ReadSectors read_;
+	std::function<void()> onStart_;
 	SdAsyncNextFn next_ = nullptr;
 	SdAsyncDoneFn done_ = nullptr;
 	int pauseCount_ = 0;

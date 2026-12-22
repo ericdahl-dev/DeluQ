@@ -3,9 +3,12 @@
 // and the card's timer. FatFs itself is built. The card is a disk image file, named by HEADLESS_CARD (e.g. card.img,
 // which the run scripts make from a folder); without one, no card is in.
 #include "card_reader.h"
+#include "host_audio.h"
+#include "host_realtime.h"
 #include "unbuilt.h"
 #include <cstdlib>
 #include <ctime>
+#include <string_view>
 #include <fcntl.h>
 #include <thread>
 #include <unistd.h>
@@ -35,11 +38,19 @@ DRESULT readSectors(BYTE* buff, LBA_t sector, UINT count) {
 	return pread(image, buff, bytes, (off_t)sector * kSectorSize) == (ssize_t)bytes ? RES_OK : RES_ERROR;
 }
 
-// The card reader, reading the image on its thread. Made at the first use, never destroyed: the firmware never exits.
+// The card reader, reading the image on its thread: real-time (kCardReaderPriority) where that's allowed, unless
+// HEADLESS_REALTIME=0, otherwise ordinary. Made at the first use, never destroyed: the firmware never exits.
 host_card::CardReader& cardReader() {
-	static auto* reader = new host_card::CardReader([](unsigned char* buff, unsigned long sector, long count) {
-		return readSectors(buff, sector, (UINT)count) == RES_OK ? SD_OK : SD_ERR;
-	});
+	static auto* reader = new host_card::CardReader(
+	    [](unsigned char* buff, unsigned long sector, long count) {
+		    return readSectors(buff, sector, (UINT)count) == RES_OK ? SD_OK : SD_ERR;
+	    },
+	    [] {
+		    char const* wanted = std::getenv("HEADLESS_REALTIME");
+		    if (wanted == nullptr || std::string_view(wanted) != "0") {
+			    host_audio::makeRealtime(host_realtime::kCardReaderPriority);
+		    }
+	    });
 	return *reader;
 }
 
