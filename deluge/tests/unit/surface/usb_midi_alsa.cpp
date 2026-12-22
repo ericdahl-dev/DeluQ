@@ -109,10 +109,13 @@ public:
 		return failed_;
 	}
 
+	std::string whyGone() const override { return why_; }
+
 private:
+	/// Said by the thread that closes the port (whyGone()), not here: this is the MIDI writer's, real-time.
 	void fail(std::string const& why) {
 		failed_ = true;
-		std::fprintf(stderr, "%s: %s; the port is taken as gone\n", name_.c_str(), why.c_str());
+		why_ = why;
 	}
 	snd_rawmidi_t* in_;
 	snd_rawmidi_t* out_;
@@ -121,6 +124,7 @@ private:
 	size_t bufferSize_ = 0;
 	std::chrono::steady_clock::time_point nextPoll_{};
 	bool failed_ = false;
+	std::string why_;
 };
 
 std::string usbIdOf(int card) {
@@ -179,7 +183,7 @@ std::unique_ptr<surface::MidiPort> openAlsaPort(PortInfo const& port) {
 	snd_rawmidi_t* out = nullptr;
 	// In and out; a port with no input (or whose input won't open) is opened for output alone.
 	// Each line once per port and reason: USB MIDI out tries again every second, and says so once itself. Called from
-	// the MIDI writer's thread only, but guarded all the same.
+	// the port finder's thread only, but guarded all the same.
 	static std::mutex mutex;
 	static std::set<std::string> said;
 	int r = snd_rawmidi_open(&in, &out, port.address.c_str(), SND_RAWMIDI_NONBLOCK);

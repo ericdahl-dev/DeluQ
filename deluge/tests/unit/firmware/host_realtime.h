@@ -19,10 +19,13 @@ namespace host_realtime {
 constexpr int kFirmwarePriority = 40;
 /// The sound card's thread's (host_audio_alsa.cpp).
 constexpr int kAudioPriority = 80;
+/// PipeWire's own (RR 20, set by PipeWire, not here): the MIDI writer ranks above it.
+constexpr int kPipeWirePriority = 20;
 /// USB MIDI out's writer's (usb_midi_out.h): below the firmware's thread, which queues the MIDI it sends, above every
 /// ordinary thread, so a busy board doesn't hold the MIDI clock up.
 constexpr int kMidiWriterPriority = 30;
-static_assert(1 < kMidiWriterPriority && kMidiWriterPriority < kFirmwarePriority && kFirmwarePriority < kAudioPriority);
+static_assert(1 < kPipeWirePriority && kPipeWirePriority < kMidiWriterPriority
+              && kMidiWriterPriority < kFirmwarePriority && kFirmwarePriority < kAudioPriority);
 /// The CPU time a real-time thread may use without blocking before it is made ordinary.
 constexpr uint64_t kSpinLimitMicroseconds = 100'000;
 
@@ -49,10 +52,12 @@ private:
 /// one read of a flag.
 void aboutToSleep();
 
-/// The calling thread made the MIDI writer's: SCHED_FIFO kMidiWriterPriority, for good (threads it starts are
-/// ordinary), but only where the sound card's priority is allowed too, so the writer never outranks a thread meant to
-/// rank above it (Dex zlsz5mer). Whether it is; how says what it got, or why not. HEADLESS_REALTIME=0 leaves it
-/// ordinary. A spin is caught by the firmware's guard while that is set up (Stats::othersGivenUp).
+/// The calling thread, the MIDI writer's, made what it should be now; called again and again (about every second).
+/// Real-time, SCHED_FIFO kMidiWriterPriority (threads it starts are ordinary), only while the firmware's thread is
+/// real-time and guarded (a FirmwareThread: while the main loop runs), and only where the sound card's priority is
+/// allowed too: so it never outranks a thread meant to rank above it (Dex zlsz5mer). Otherwise ordinary. Made
+/// ordinary by the spin guard, it says so (how) once, and is real-time again at the next call. Whether it is
+/// real-time; how says what it got, or why not. HEADLESS_REALTIME=0 leaves it ordinary.
 bool becomeMidiWriter(std::string& how);
 
 /// The current FirmwareThread's, or the last one's. From any thread.
@@ -60,6 +65,7 @@ struct Stats {
 	bool realtime;          ///< It got SCHED_FIFO
 	uint32_t timesGivenUp;  ///< Times the guard made the firmware's thread ordinary, for spinning
 	uint32_t othersGivenUp; ///< Times it made another real-time thread ordinary, which then stays so
+	uint32_t midiWriterGivenUp; ///< Of those, the MIDI writer's, as becomeMidiWriter() found (for the whole run)
 };
 Stats stats();
 } // namespace host_realtime

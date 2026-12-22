@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace surface {
 
@@ -23,6 +24,8 @@ public:
 	/// an error that isn't "nothing now"). The surface runner then closes it and looks for the Push 2 again. Never
 	/// waits.
 	virtual bool gone() { return false; }
+	/// Why it has gone, if it says (for the log), or empty. Asked once it has gone, on whichever thread closes it.
+	virtual std::string whyGone() const { return {}; }
 };
 
 } // namespace surface
