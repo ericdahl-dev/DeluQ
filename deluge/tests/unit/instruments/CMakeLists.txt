@@ -3,6 +3,7 @@
 # classes are the firmware's, so what's tested includes how each passes MIDI input on.
 add_executable(InstrumentTests
   RunAllTests.cpp
+  arp_freeze_tests.cpp
   arranger_view_tests.cpp
   automation_editor.cpp
   automation_region_tests.cpp
@@ -14,6 +15,7 @@ add_executable(InstrumentTests
   oled_popup_tests.cpp
   song_files.cpp
   song_round_trip_tests.cpp
+  warper_controls_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
   # The sound card's levels as another thread reads them.

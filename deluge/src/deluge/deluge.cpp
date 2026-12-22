@@ -59,6 +59,7 @@
 #include "model/output.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
+#include "model/voice/physical_memory.h"
 #include "modulation/params/param_manager.h"
 #include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
@@ -259,6 +260,11 @@ uint8_t buttonsAndPadsTaskPriority = 0;
 /// Sends a pad or button edge on to the UI. velocity: 0 for a release; for a press, USE_DEFAULT_VELOCITY or what it
 /// was measured at.
 ActionResult sendPadOrButton(PIC::Response value, int32_t velocity) {
+	// During boot, SPI flash and SD waits run routineForSD(), which reads the PIC, before setupBlankSong() opens the
+	// first UI. A pad or button edge then would call through a null UI, so hold it until the main loop.
+	if (getCurrentUI() == nullptr) {
+		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
+	}
 	if (Pad::isPad(util::to_underlying(value))) {
 		auto p = Pad(util::to_underlying(value));
 		/* while this function takes an int32_t for velocity, 255 indicates to the downstream audition pad
@@ -790,6 +796,8 @@ void registerTasks() {
 	// formerly part of cluster loading (why? no idea), actions undo/redo midi commands
 	addRepeatingTask([]() { playbackHandler.slowRoutine(); }, p++, 0.01, 0.09, 0.1, "playback slow routine",
 	                 RESOURCE_SD);
+	// Spare memory for the physical synth's voices, so their note-ons rarely allocate (physical_pool.h)
+	addRepeatingTask(&maintainPhysicalPools, p++, 0.005, 0.005, 0.02, "physical pools", RESOURCE_NONE);
 	// 31-39: Idle priority (40 for dyn tasks)
 	p = 31;
 	addRepeatingTask(&(PIC::flush), p++, 0.001, 0.001, 0.02, "PIC flush", RESOURCE_NONE);
