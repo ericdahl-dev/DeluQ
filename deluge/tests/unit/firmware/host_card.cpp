@@ -3,13 +3,14 @@
 // and the card's timer. FatFs itself is built. The card is a disk image file, named by HEADLESS_CARD (e.g. card.img,
 // which the run scripts make from a folder); without one, no card is in.
 #include "card_reader.h"
-#include "host_audio.h"
 #include "host_realtime.h"
 #include "unbuilt.h"
 #include <cstdlib>
 #include <ctime>
 #include <string_view>
 #include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <thread>
 #include <unistd.h>
 
@@ -48,7 +49,10 @@ host_card::CardReader& cardReader() {
 	    [] {
 		    char const* wanted = std::getenv("HEADLESS_REALTIME");
 		    if (wanted == nullptr || std::string_view(wanted) != "0") {
-			    host_audio::makeRealtime(host_realtime::kCardReaderPriority);
+			    // As host_audio::makeRealtime(), which the bounce profile (no ALSA) doesn't build.
+			    sched_param param{};
+			    param.sched_priority = host_realtime::kCardReaderPriority;
+			    pthread_setschedparam(pthread_self(), SCHED_FIFO, &param);
 		    }
 	    });
 	return *reader;
