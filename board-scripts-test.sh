@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks what headless-run.sh, engine-run.sh and spike-run.sh send to the board, without the devvm or the board: a
+# Checks what headless-run.sh, engine-run.sh, spike-run.sh and bench-run.sh send to the board, without the devvm or the board: a
 # stand-in ssh on PATH logs each command for the board (and does nothing for the devvm), stand-in scp and tar do
 # nothing. By default each must run its executable directly under the board's lock, no docker; with DELUGE_DOCKER=1,
 # in deluge-armhf as before.
@@ -174,6 +174,42 @@ pause pause-ctrl-c "active" int "headless-run.sh -sg HeadlessPlayback"
 pause pause-ctrl-c-suites "active" int "suites-run.sh"
 pause no-pause-inactive "inactive" 0 "headless-run.sh -sg HeadlessPlayback"
 pause no-pause-not-installed "none" 0 "suites-run.sh"
+
+check() { if [ -z "$2" ]; then echo "PASS $1"; else echo "FAIL $1: ${2#; }"; failed=1; fi; }
+# bench-run.sh (hfb41yd4): the voice benchmark stops nothing by itself. With deluq-engine.service active it refuses,
+# before building or sending anything, and says how to stop it; BENCH_PAUSE_ENGINE=1 pauses it as the other run
+# scripts do. Not active, it runs VoiceBench under the lock and the guard: the real-time ramp, as is and lifted, then
+# the offline curves at 32- and 128-frame blocks.
+for e in active activating; do
+	rm -f "$T/board.log" "$T/run-rc" "$T/hang"; echo $e > "$T/engine"
+	PATH=$T/bin:$PATH sh bench-run.sh < /dev/null > "$T/out.txt" 2>&1; rc=$?
+	bad=""
+	[ $rc != 0 ] || bad="exited 0"
+	grep -q 'board\.lock' "$T/board.log" 2>/dev/null && bad="$bad; ran under the board's lock"
+	grep -q '^SYSTEMCTL stop' "$T/board.log" 2>/dev/null && bad="$bad; stopped deluq-engine"
+	grep -q 'sudo systemctl stop deluq-engine' "$T/out.txt" || bad="$bad; doesn't say how to stop it"
+	grep -q 'BENCH_PAUSE_ENGINE=1' "$T/out.txt" || bad="$bad; doesn't name BENCH_PAUSE_ENGINE=1"
+	[ "$(cat "$T/engine")" = $e ] || bad="$bad; left deluq-engine $(cat "$T/engine")"
+	check bench-refuses-engine-$e "$bad"
+done
+export BENCH_PAUSE_ENGINE=1
+pause pause-bench "active" 0 "bench-run.sh"
+pause pause-failed-bench "active" 1 "bench-run.sh"
+unset BENCH_PAUSE_ENGINE
+pause bench-engine-inactive "inactive" 0 "bench-run.sh"
+rm -f "$T/engine" "$T/run-rc"
+expect bench-native "bench-run.sh" 0 'flock ~/deluge-run/.board.lock timeout -s KILL 3600 sh -c' \
+	'uptime > realtime\.md; env HOME=/tmp \.\./VoiceBench --scenario all --from 8 --to 160 --step 8 --seconds 3 --settle 2 --limits both --csv realtime\.csv' \
+	'--mode offline --block 32 --csv offline-32\.csv' '--mode offline --block 128 --csv offline-128\.csv'
+BENCH_OFFLINE=0 BENCH_SCENARIOS=filtered,fm BENCH_TO=64 expect bench-realtime-only "bench-run.sh" 0 \
+	'VoiceBench --scenario filtered,fm --from 8 --to 64 '
+grep -q 'offline' "$T/board.log" && { echo "FAIL bench-realtime-only: ran an offline pass"; failed=1; }
+# Its settings go into the board's command line: anything but names and numbers stops it before it sends anything.
+rm -f "$T/board.log"
+if BENCH_SCENARIOS='raw; touch /tmp/x' PATH=$T/bin:$PATH sh bench-run.sh > "$T/out.txt" 2>&1; then
+	echo "FAIL bench-scenarios-not-names: exited 0"; failed=1
+elif [ -s "$T/board.log" ]; then echo "FAIL bench-scenarios-not-names: sent to the board"; failed=1
+else echo "PASS bench-scenarios-not-names"; fi
 # kes4doxa: a Ctrl-C (or any drop) ends the ssh, not the run on the board, which kept the board's lock until
 # HEADLESS_TIMEOUT. board-pause.sh's BOARD_RUN_GUARD, put in front of each run's command for the board, defines
 # board_run_guard <command...>: it runs the command in a session of its own and stops that session (TERM, then KILL)
