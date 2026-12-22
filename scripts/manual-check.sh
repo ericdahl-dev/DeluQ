@@ -18,6 +18,7 @@
 #   deluge/tests/unit/firmware/popup_*           the firmware's popup text, for the Push screen and HDMI
 #   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
 #   deluge/tests/unit/firmware/output_meters*    the HDMI dashboard's track meters
+#   deluge/tests/unit/firmware/master_record*    the WAV take: what is recorded, the file's format, name and folder
 #   hdmi-kiosk.sh, hdmi-kiosk-board.sh  the board's boot, the kiosk session and deluq-engine.service (its unit file is
 #                                       written by hdmi-kiosk-board.sh: there is no separate service file)
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
@@ -29,6 +30,8 @@
 #   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
 #                                       instance it runs: how long it plays, what it does with no sound card, what
 #                                       it logs
+#   scripts/bounce.sh, deluge/tests/unit/bounce/, firmware/host_audio_offline*   the offline bounce: its command, the
+#                                       WAV it writes, how long it is, and what it leaves the live engine
 # Not user-facing: unit tests (*_tests.cpp, *-test.sh, *_test.py), build files (CMakeLists.txt), CI (.github/), ADRs
 # and research (docs/adr/, docs/research/), and the rest of the host layer and the scripts, which change how DeluQ is
 # built or run by a developer, not what a player sees.
@@ -40,11 +43,13 @@ user_facing() {
 	deluge/tests/unit/firmware/scroll_command* | deluge/tests/unit/firmware/touch_strip*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
+	deluge/tests/unit/firmware/master_record*) return 0 ;;
 	deluge/tests/unit/firmware/host_usb_midi* | deluge/tests/unit/headless/usb_midi_link*) return 0 ;;
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
 	deluge/tests/unit/headless/deluq_* | deluge/tests/unit/headless/sound_card_keeper*) return 0 ;;
+	scripts/bounce.sh | deluge/tests/unit/bounce/* | deluge/tests/unit/firmware/host_audio_offline*) return 0 ;;
 	esac
 	return 1
 }

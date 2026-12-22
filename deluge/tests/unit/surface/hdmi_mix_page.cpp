@@ -1,5 +1,6 @@
 #include "hdmi_mix_page.h"
 #include "font5x7.h"
+#include "wav_take.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -234,6 +235,16 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 	                                          : format("%llu", (unsigned long long)snapshot.underruns),
 	               underrunAlert};
 
+	// The WAV take: the surface's state, shown whatever the song (docs/ux/master-record.md section 5).
+	if (WavTake const& wav = snapshot.dashboard.wav; wav.state != 0) {
+		v.wav = {.state = wav.state,
+		         .gap = wav.gap != 0,
+		         .error = wav.error,
+		         .time = take::elapsed(wav.frames),
+		         .name = std::string(wav.name, strnlen(wav.name, sizeof wav.name)).substr(0, 23),
+		         .detail = std::string(wav.detail, strnlen(wav.detail, sizeof wav.detail))};
+	}
+
 	// The overlays: the engine's state now, not the song shown.
 	v.panel = panelFor(snapshot.dashboard.popup, in.menu);
 	v.banner = v.panel ? std::nullopt : bannerFor(snapshot.dashboard.popup);
@@ -435,8 +446,7 @@ struct Canvas {
 
 // --- The header ---
 constexpr Rect kSongRect{24, 16, 580, 42};
-constexpr Rect kModeRect{24, 76, 580, 28};
-constexpr Rect kSelectedRect{24, 116, 580, 28};
+constexpr Rect kWavRect{16, 62, 596, 97}; ///< The mode and SELECTED lines' place, which the WAV block takes
 constexpr Rect kBarBeatRect{628, 12, 476, 28};
 constexpr Rect kPlayRect{628, 58, 56, 56};
 constexpr int kBpmX = 1104;
@@ -482,6 +492,33 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 		s.text(r.x + 10, r.y + 22, kLabels[which], 4, label, fill);
 	}
 	s.right(r.x + kTileWidth - 12, r.y + 15, t.value, 6, value, fill);
+}
+
+// The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
+// at scale 4 under it.
+void drawWav(Canvas const& s, WavBlock const& wav) {
+	constexpr char const* kErrorLine[] = {"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT"};
+	if (wav.state == 4) {
+		s.fill(16, 64, 588, 50, color::red);
+		s.text(24, 67, kErrorLine[std::min<int>(wav.error, 3)], 6, color::black, color::red);
+		s.text(24, 122, wav.detail, 4, color::text);
+		return;
+	}
+	if (wav.state == 3) {
+		s.text(24, 67, "WAV SAVING", 6, color::dim);
+	}
+	else if (wav.gap) {
+		s.fill(16, 64, 588, 50, color::amber);
+		s.text(24, 67, "WAV", 6, color::black, color::amber);
+		s.text(162, 67, wav.time, 6, color::black, color::amber);
+		s.text(468, 67, "GAP", 6, color::black, color::amber);
+	}
+	else {
+		bool const live = wav.state == 2;
+		s.text(24, 67, "WAV", 6, live ? color::red : color::dim);
+		s.text(162, 67, live ? wav.time : "0:00", 6, live ? color::white : color::dim);
+	}
+	s.text(24, 122, wav.name, 4, color::text);
 }
 
 void drawPlay(Canvas const& s, mix::Play play) {
@@ -691,8 +728,11 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	auto clear = [&](Rect r) { s.fill(r, color::black); };
 
 	// The header (section 5): fixed places, each drawn again when what it shows changes.
-	if (due("rule")) {
-		s.fill(kRuleRect, color::line);
+	// The rule under the header: red while a WAV take records, amber with a gap (docs/ux/master-record.md section 5).
+	WavBlock const& wav = view.wav;
+	uint16_t const rule = wav.state == 2 ? (wav.gap ? color::amber : color::red) : color::line;
+	if (due(format("rule/%d", rule))) {
+		s.fill(kRuleRect, rule);
 		changed.push_back(kRuleRect);
 	}
 	auto header = [&](Rect r, std::string const& key, auto&& draw) {
@@ -704,12 +744,20 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	};
 	header(kSongRect, view.song + (view.songDim ? "/dim" : ""),
 	       [&] { s.text(24, 16, view.song, 6, view.songDim ? color::dim : color::white); });
-	header(kModeRect, view.mode, [&] { s.text(24, 76, view.mode, 4, color::dim); });
-	header(kSelectedRect, view.selected, [&] {
-		if (!view.selected.empty()) {
-			s.text(24, 116, "SELECTED", 4, color::dim);
-			s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
+	// The mode and SELECTED lines, or the WAV take's block in their place: one unit, x 16-611, y 62-158.
+	std::string const leftKey = wav.state == 0 ? "mode/" + view.mode + "/" + view.selected
+	                                            : format("wav/%d/%d/%d/", wav.state, wav.gap, wav.error) + wav.time + "/"
+	                                                  + wav.name + "/" + wav.detail;
+	header(kWavRect, leftKey, [&] {
+		if (wav.state == 0) {
+			s.text(24, 76, view.mode, 4, color::dim);
+			if (!view.selected.empty()) {
+				s.text(24, 116, "SELECTED", 4, color::dim);
+				s.text(24 + textWidth("SELECTED ", 4) + 4, 116, view.selected, 4, color::text);
+			}
+			return;
 		}
+		drawWav(s, wav);
 	});
 	bool const transport = view.play != mix::Play::none;
 	header(kBarBeatRect, format("%d", int(view.play)), [&] {

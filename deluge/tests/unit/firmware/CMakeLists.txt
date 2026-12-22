@@ -154,11 +154,17 @@ deluge_host_profile(HostInstrumentProfile
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock; otherwise as the
 # instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
+  host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
   unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp
   FIRMWARE FirmwareAudioEngine LIBS asound)
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image and the display the firmware's own.
 deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
+  host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
   host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer
+# (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered while
+# a bounce takes them (../bounce, Dex liw2iywv). No sound card.
+deluge_host_profile(HostBounceProfile
+  host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop)

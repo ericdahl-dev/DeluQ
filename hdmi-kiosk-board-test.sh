@@ -109,6 +109,7 @@ grep -q 'xset -dpms' "$T/$ONLY" 2>/dev/null || bad="$bad; the kiosk-only session
 grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kiosk-only session starts Xfce"
 for l in "^User=arduino$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
+	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
 	"^Restart=always$" "^WantedBy=multi-user.target$"; do
 	grep -q -- "$l" "$T/$SERVICE" 2>/dev/null || bad="$bad; service has no '$l'"
@@ -276,17 +277,18 @@ bad=""
 check kiosk-only-watch-outlives-an-xrandr-failure "$bad"
 rm -rf "$T/bin/xrandr" "$T/xrandr.out" "$T/xrandr.log" "$T/xrandr.fail" "${T:?}/drm"
 
-# install removes the shared memory an engine from before version 4 left, by its one name, and nothing else in
-# /dev/shm.
+# install removes the shared memory engines from before version 5 left, by their names, and nothing else in /dev/shm.
 mkdir -p "$T/root/dev/shm"
-touch "$T/root/dev/shm/deluq-hdmi-mirror-3" "$T/root/dev/shm/deluq-hdmi-mirror-4" "$T/root/dev/shm/other"
+touch "$T/root/dev/shm/deluq-hdmi-mirror-3" "$T/root/dev/shm/deluq-hdmi-mirror-4" "$T/root/dev/shm/deluq-hdmi-mirror-5" \
+	"$T/root/dev/shm/other"
 board install
 bad=""
 [ -e "$T/root/dev/shm/deluq-hdmi-mirror-3" ] && bad="$bad; deluq-hdmi-mirror-3 left"
-[ -e "$T/root/dev/shm/deluq-hdmi-mirror-4" ] || bad="$bad; removed deluq-hdmi-mirror-4, today's"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-4" ] && bad="$bad; deluq-hdmi-mirror-4 left"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-5" ] || bad="$bad; removed deluq-hdmi-mirror-5, today's"
 [ -e "$T/root/dev/shm/other" ] || bad="$bad; removed another file in /dev/shm"
 board install
-grep -q 'mirror-3' "$T/out.txt" && bad="$bad; a second install talks of mirror-3"
+grep -qE 'mirror-[34]' "$T/out.txt" && bad="$bad; a second install talks of an old mirror"
 check stale-mirror-removed "$bad"
 board remove
 
