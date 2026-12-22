@@ -162,7 +162,7 @@
           <li><div><h3><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24">Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24">Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. Without it the engine runs silent; plug it in and the song starts within 5 seconds.</p></div></li>
-          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen: at 1920 by 1080 it shows a strip for each track, and any other size mirrors the Push's display. Plug it in before power-up or it stays blank.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen: at 1920 by 1080 it shows a strip for each track, and any other size mirrors the Push's display. Plug it in before power-up, the tried way: plugged in later, it should come on by itself.</p></div></li>
         </ul>
       </div>
       <div class="span-6 start-7 panel hardware__map">
@@ -190,8 +190,8 @@
           <h3 title="Built, waiting for a try"><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
           <ul>
             <li>Page Left, Page Right, the arrows and the touch strip.</li>
-            <li>Note repeat on a kit, at other rates or while recording; a Push&nbsp;2 plugged in late; a boot with no EVO&nbsp;4.</li>
-            <li>The HDMI screen's track strips.</li>
+            <li>Note repeat at other rates or while recording; a Push&nbsp;2 plugged in late, or unplugged with buttons held; a boot with no EVO&nbsp;4.</li>
+            <li>MIDI in and out; a monitor plugged in after boot; the HDMI track strips.</li>
             <li>A full playing session: no Push control is signed off yet.</li>
           </ul>
         </div>
@@ -201,9 +201,10 @@
         <div class="status__group">
           <h3 title="Known, and in the manual"><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
           <ul>
-            <li>The engine loads the card's song when it starts, at boot or a restart: unsaved changes are lost then.</li>
+            <li>A restart reloads the card's song: unsaved changes are lost.</li>
+            <li>Kits, synths built on recordings, and delay crash the engine today.</li>
             <li>Track encoders 3 to 6 and many Push buttons do nothing yet.</li>
-            <li>A firmware error ends the engine; the service starts it again.</li>
+            <li>A firmware error, or leaving the settings menu, restarts the engine.</li>
           </ul>
         </div>
         <p><a class="link" href="manual/#known-limits-and-quirks">See every known limit in the manual</a></p>

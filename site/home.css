@@ -153,17 +153,19 @@
 
 /* The roadmap: build.py writes it from the manual's Coming list, its groups in two columns on the split lines,
    each group's name and count over its items */
-.roadmap__lead { display: flex; flex-direction: column; gap: var(--s-2); }
+.roadmap__lead { display: flex; flex-direction: column; gap: var(--s-1); }
 .roadmap__lead p { margin: 0; }
-.roadmap__col { display: flex; flex-direction: column; gap: var(--s-6); }
-.roadmap__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
+.roadmap__col { display: flex; flex-direction: column; gap: var(--s-4); }
+.roadmap__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
 .roadmap__name h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
 .roadmap__count { font: 500 var(--t-label)/1 var(--font-mono); color: var(--muted); }
-.roadmap__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
-.roadmap__items li { line-height: 1.45; }
+.roadmap__items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.roadmap__items li { line-height: 1.4; }
 .roadmap__items strong { display: block; font-weight: 500; color: var(--ink); }
 .roadmap__items span { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); }
 .roadmap__group--later .roadmap__name h3 { color: var(--muted); }
+/* the features for later show their titles only, so the list keeps to its screen; the manual has the rest */
+.roadmap__group--later .roadmap__items span { display: none; }
 /* below 1280 the roadmap shows its titles only, so it keeps to its two screens; the manual's Coming list, linked
    above it, has every item whole */
 @media (max-width: 1279px) {
