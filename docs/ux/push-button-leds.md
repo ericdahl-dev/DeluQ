@@ -22,7 +22,10 @@ has to be judged on the Push.
    DeluQ does not map also stays off (Mute, Solo, Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete,
    User, Add Device, Add Track, Up, Down, Accent, Octave Up, Octave Down, Select). They do nothing yet.
 4. **The Deluge's LEDs keep their meaning.** When the Deluge lights PLAY, RECORD, SHIFT and so on, the Push button
-   is bright exactly as today. The only change is what an unlit Deluge LED shows: dim, not off.
+   is bright exactly as today. The only change is what an unlit Deluge LED shows: dim, not off. A button with a Deluge
+   LED does **not** go bright just because it is held: bright on it always means the Deluge's LED, so it never shows a
+   state the Deluge doesn't have. Only host buttons and the six mapped buttons with no Deluge LED go bright while held
+   (section 3.1). This narrows Eric's "bright when held" on purpose (open question 8).
 5. **A Deluge blink becomes bright/dim, not bright/off.** The mirror passes blinks on as on and off
    (`indicator_leds::blinkLed()`), so the off phase is now dim. This covers LOAD in the load UI, SAVE in the save
    UI and context menus, and RECORD while resampling. The master-record design made the same choice for Setup's
@@ -31,17 +34,29 @@ has to be judged on the Push.
 6. **The sidebar keeps the Deluge's colors.** Scene and upper-row buttons show the Deluge pad they stand for, and
    black stays black (open question 1). The pads are not part of this design.
 
-### 1.1 What the surface can tell apart
+### 1.1 What the host can tell apart, and what this design uses
 
-The surface knows four things: whether Note view is on (`NoteRepeatPage::inNoteView()`), whether the Mix page is
-shown, which host buttons are held, and which Deluge LEDs are lit. It does not know whether the Deluge is in song,
-clip or arranger view, or whether a menu is open. So **a Deluge-mapped button is dim in every mode**. A Deluge button
-always reaches the Deluge, and most of them act in every view, alone or in a combo. Session, Clip and the arranger look
-the same apart from what the Deluge lights.
+The host knows:
 
-**The browse column is not a DeluQ mode.** The Deluge's load UI shows only through its LOAD LED, which blinks. The
-surface sees that blink as LED changes and adds no browse state. The column shows what the Deluge lights. Nothing in it
-is invented.
+- **Note view** (`NoteRepeatPage::inNoteView()`).
+- **Mix shown**, and which host buttons are held.
+- **Which Deluge LEDs are lit** (the mirror).
+- **That a UI is open over the view**: the engine status's `menu` flag (`engine_status.cpp`: the current UI is not
+  the root UI). The load UI sets it, but so does any menu, the sound editor or another browser. It says "a menu or
+  browser is open", not "LOAD is open".
+- **The arrangement is playing** (`arranger`). This is the playback mode, not the view on screen.
+- **A clip view's row place**: the touch strip's `RowPlace`, present in a clip's view and absent in song view, the
+  Arranger and menus.
+
+It has no single "song view or clip view or arranger view" value, and it cannot tell which Deluge buttons act in which
+view without a per-view list read from the firmware's button handlers. **This design chooses to keep every
+Deluge-mapped button dim in every mode.** A Deluge button always reaches the Deluge, and most act in every view, alone or
+in a combo (Shift, a held pad or a held clip). Turning some off per view (for example SYNTH, KIT, MIDI and CV in song
+view with nothing held) is open question 7. It is not ruled out because the host can't do it.
+
+**The browse column.** The load UI is detectable only as "a UI is open" (`menu`) plus the Deluge's own blink of LOAD.
+This design changes no LED on `menu`. The column shows what the Deluge lights, and the arrows and Page go dark there
+because the firmware reports no scrolling. Nothing in it is invented.
 
 ## 2. Values per button
 
@@ -133,7 +148,8 @@ TAP_TEMPO on Tap Tempo only. This table follows the code.
   **Starting and stopping change from steady 16 to steady 127**, because 16 is now idle. The press that starts or
   stops a take is made with Setup held, so 127 also matches the hold. Idle changes from 0 to 16, and held is 127.
   This changes master-record 4.2 (open question 2). **One writer for CC 30:** the runner's `setupLed()`, told by the
-  core whether Setup is held. `Core::blank()` still zeroes it at start and stop, and the runner's last-sent value
+  core whether Setup is held. Today the runner calls it only `if (wavTake)`; the writer has to run whether or not a WAV
+  take exists, or idle 16 and held 127 are never sent. `Core::blank()` still zeroes it at start and stop, and the runner's last-sent value
   resets to 0 with it, as today.
 - **Arrows and Page are unchanged.** They never go bright and are dim only when they can move. One gap remains: Page is
   dark wherever it acts as an X knob click (something held, song view's grid, menus), although it works there. The
@@ -202,6 +218,13 @@ the same count as today.
    button (CC 43) and 1/4 on the bottom (CC 36)** (Push 2 doc, MIDI Mapping figure, and Push2-map.json). DeluQ puts
    1/4 on the top button (`rateOf()` in `note_repeat_page.cpp`), so the printed labels are upside down from what the
    buttons do. Flip DeluQ's order to match the printing?
+
+7. **Off per Deluge view?** Every Deluge-mapped button is dim in every mode (section 1.1). Some may do nothing in some
+   views, for example SYNTH, KIT, MIDI and CV in song view with nothing held, or TRIPLETS in song view. Turning them off
+   there needs a per-view list taken from the firmware's button handlers and a view signal the surface doesn't have
+   yet. Worth a follow-up ticket?
+8. **Held buttons with a Deluge LED:** stay dim while held (proposed), or go bright while held as your rule's wording
+   says? Bright-while-held would mean a lit LED no longer always means the Deluge's state.
 
 ## 7. Not in this design
 
