@@ -33,6 +33,7 @@
 #include "midi_port.h"
 #include "popup_text.h"
 #include "push2_display.h"
+#include "wav_take.h"
 #include <atomic>
 #include <functional>
 #include <future>
@@ -77,6 +78,9 @@ public:
 		/// late, or unplugged (a display that fails two frames running, a port that says it is gone) and plugged back.
 		/// 0: never, it is looked for once, at the start, and never let go of.
 		double lookAgainSeconds = 0;
+		/// The master recorder, for the WAV take (docs/ux/master-record.md): Setup held + Record starts and stops it,
+		/// the Push shows its tag, banners and Setup LED, the HDMI screen its block. None: the combo does nothing.
+		take::Control* wav = nullptr;
 	};
 
 	/// What the run did, when it stopped.

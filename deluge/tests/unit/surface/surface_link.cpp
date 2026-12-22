@@ -81,6 +81,9 @@ front_panel::Mirror const& Link::mirror() const {
 }
 
 void Link::route(Output const& out) {
+	if (out.wavCombo) {
+		wavCombos_++;
+	}
 	if (out.bend) {
 		touch_strip_command::askBend(*out.bend);
 	}

@@ -323,7 +323,13 @@ std::string Recorder::folderFromEnvironment() {
 	return std::string(home != nullptr ? home : "") + "/deluq-share/RECORDINGS";
 }
 
+std::string Recorder::name() const {
+	std::lock_guard lock(control_);
+	return name_;
+}
+
 bool Recorder::start() {
+	std::lock_guard lock(control_);
 	if (writer_.joinable()) {
 		if (recording_.load()) {
 			return false;
@@ -358,6 +364,7 @@ bool Recorder::start() {
 			break;
 		}
 	}
+	name_ = name;
 	if (!wav_.create(options_.folder, name)) {
 		wav_.finish();
 		stopped_.store(Stop::cantCreate);
@@ -444,6 +451,7 @@ void Recorder::finished() {
 }
 
 Recorder::Result Recorder::stop() {
+	std::lock_guard lock(control_);
 	if (!writer_.joinable()) {
 		return result_;
 	}
@@ -453,7 +461,7 @@ Recorder::Result Recorder::stop() {
 }
 
 bool Recorder::toggle() {
-	if (recording_.load()) {
+	if (recording_.load()) { // stop() and start() each take the lock
 		stop();
 		return false;
 	}

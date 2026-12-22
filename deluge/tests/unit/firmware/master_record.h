@@ -157,7 +157,7 @@ private:
 
 /// Records the master to WAV files in a folder: the player feeds it (period()), a writer thread of its own (made when
 /// a recording starts, SCHED_OTHER whatever thread starts it) writes the file. start() and stop() from one thread at a
-/// time (the surface's); status() from any.
+/// time or more (the surface's, and the engine's stop: a mutex of their own, never the player's); status() from any.
 class Recorder : public PeriodSink {
 public:
 	struct Options {
@@ -204,6 +204,8 @@ public:
 	bool toggle();
 	Status status() const;
 	std::string const& folder() const { return options_.folder; }
+	/// The name of the file last started (or tried), e.g. DELUQ-20261221-213405.WAV; "" before any.
+	std::string name() const;
 	/// DELUQ_RECORDINGS, or $HOME/deluq-share/RECORDINGS (the SMB share's folder).
 	static std::string folderFromEnvironment();
 
@@ -212,6 +214,8 @@ private:
 	bool writeSilence(uint32_t frames);
 	void finished();
 	Options options_;
+	mutable std::mutex control_; // start(), stop() and name() from more than one thread
+	std::string name_;
 	FrameRing ring_;
 	WavFile wav_;
 	std::vector<int32_t> chunk_;

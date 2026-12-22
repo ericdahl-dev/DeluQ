@@ -74,6 +74,28 @@ surface::Runner::Options runnerOptions(Config const& config) {
 	return options;
 }
 
+/// The master recorder as the surface's WAV take drives it (wav_take.h). master_record::Stop and take::Error number
+/// their reasons alike.
+class RecorderControl : public surface::take::Control {
+public:
+	explicit RecorderControl(master_record::Recorder& recorder) : recorder_(recorder) {}
+	bool start() override { return recorder_.start(); }
+	uint64_t stop() override { return recorder_.stop().frames; }
+	Status status() override {
+		master_record::Recorder::Status const s = recorder_.status();
+		return {.recording = s.recording,
+		        .stopped = surface::take::Error(uint8_t(s.stopped)),
+		        .frames = s.frames,
+		        .dropped = s.dropped,
+		        .lastGapAt = s.lastGapAt};
+	}
+	std::string name() override { return recorder_.name(); }
+
+private:
+	master_record::Recorder& recorder_;
+};
+static_assert(uint8_t(master_record::Stop::sizeCap) == uint8_t(surface::take::Error::sizeCap));
+
 /// printf onto the end of a string.
 void add(std::string& text, char const* format, ...) {
 	char line[1024];
@@ -122,6 +144,7 @@ Config Config::fromEnvironment() {
 	config.logPush2Midi = envFlag("HEADLESS_PUSH2_LOG");
 	config.push2RefreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
 	config.usbMidi = envFlagOr("HEADLESS_USB_MIDI", true);
+	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
 
@@ -138,8 +161,18 @@ Instance::Instance(Config config)
 	// Boot guard (docs/push2-ux-spec.md 2.8): bootOnce() above has run start-up's PIC read loop, the one that
 	// factory-resets on RESET_SETTINGS (byte 175, the select encoder's press: the Push 2's Master button), to its end
 	// before the runner plugs the link into the PIC: no Push 2 press can reach that loop here.
+	// The WAV take (docs/ux/master-record.md): its recorder made (its ring allocated) before the player sees it, and fed
+	// by every card the keeper opens from now on.
+	if (config_.push2Midi && !config_.recordingsFolder.empty()) {
+		recorder_ = std::make_unique<master_record::Recorder>(master_record::Recorder::Options{
+		    .folder = config_.recordingsFolder, .log = [this](std::string const& line) { log(line); }});
+		wavControl_ = std::make_unique<RecorderControl>(*recorder_);
+		host_audio::setSink(recorder_.get());
+	}
 	if (config_.push2Display || config_.hdmiMirror) {
-		surfaceRunner_.start(runnerOptions(config_));
+		surface::Runner::Options options = runnerOptions(config_);
+		options.wav = wavControl_.get();
+		surfaceRunner_.start(std::move(options));
 		runnerStarted_ = true;
 	}
 	report_.songLoaded = loadCardSong();
@@ -320,6 +353,11 @@ Report const& Instance::stop() {
 		cardOpen_ = false;
 	}
 	report_.audio = host_audio::getStats();
+	if (recorder_) {
+		// The card has stopped: a take running is saved whole (its line logged), before the Push goes back to Live.
+		recorder_->stop();
+		host_audio::setSink(nullptr);
+	}
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop();
 	}
