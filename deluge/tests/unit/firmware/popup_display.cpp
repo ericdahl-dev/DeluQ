@@ -118,9 +118,11 @@ public:
 		publish();
 	}
 	// The Deluge shows the code and waits for the select knob, writing the OLED's SPI and DMA registers meanwhile
-	// (oled.cpp) and reading the knob from the PIC (display.cpp). The host has neither, so it shows the code as a
-	// freeze on the Push and HDMI, says it, and stops through the host's failure path (ticket 1xh6b3ca): a test fails
-	// there, deluq ends.
+	// (oled.cpp) and reading the knob from the PIC (display.cpp). The host has neither, so it puts the code in the
+	// snapshot as a freeze, says it on stderr (the engine service's journal), and stops through the host's failure path
+	// at once (ticket 1xh6b3ca): a test fails there, deluq ends and the service starts it again. The Push and HDMI
+	// readers poll the snapshot, so they show the freeze only if one happens to read it before the process ends: in
+	// practice the screens go blank, and the journal has the code.
 	void freezeWithError(char const* text) override {
 		State frozen{.kind = Kind::freeze, .persistent = true};
 		frozen.append(text);
