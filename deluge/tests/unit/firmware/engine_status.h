@@ -90,6 +90,10 @@ void collect(Status& status);
 bool install();
 void uninstall();
 
+/// Publishes the state now, ahead of the task, if it is installed: after a change a reader should see at once (a Mix
+/// page turn's volume). Only on the firmware's thread.
+void publishNow();
+
 /// From any thread: the state last published. False, leaving status as it was, if none has been since install(), or it
 /// was being written each time this tried.
 bool read(Status& status);

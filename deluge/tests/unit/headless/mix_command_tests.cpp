@@ -413,6 +413,29 @@ TEST(MixCommand, TheStatusReportsEachTracksVolume) {
 	CHECK_EQUAL(5, status.trackCount);
 }
 
+// The value a turn sets is published at once, for the Mix page to redraw at its next frame
+// (docs/ux/push-mix-page.md section 8), not at engine_status's next publish, up to 1 s on.
+TEST(MixCommand, ATurnsValueIsPublishedAtOnce) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	CHECK_TRUE(engine_status::install()); // publishes once, now; its task doesn't run here
+	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	runTheTask();
+	int32_t const volume = goldKnobVolume(world.synth_clip) + 64;
+	engine_status::Status status{};
+	bool const read = engine_status::read(status);
+	engine_status::uninstall();
+	CHECK_TRUE(read);
+	bool found = false;
+	for (int i = 0; i < status.trackCount; i++) {
+		if (status.tracks[i].kind == engine_status::Kind::synth) {
+			CHECK_EQUAL(volume, status.tracks[i].volume);
+			found = true;
+		}
+	}
+	CHECK_TRUE(found);
+}
+
 // The number the Deluge's volume popup shows for a knob position, 0 to 50: engine_status::volumeForDisplay() gives the
 // firmware's own (View::calculateKnobPosForDisplay()) at every position, the halves rounded away from zero.
 TEST(MixCommand, TheVolumesDisplayNumberIsTheDelugesPopups) {

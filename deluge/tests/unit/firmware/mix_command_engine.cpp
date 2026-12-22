@@ -130,11 +130,18 @@ void poll() {
 		clearAll();
 		songTurned = currentSong;
 	}
+	bool turned = false;
 	for (int at = 0; at < kSlots; at++) {
 		int32_t const positions = carries[at].positions(takeSteps(at));
 		if (positions != 0 && currentSong != nullptr) {
 			turn(at / kStrips * kStrips, at % kStrips, positions);
+			turned = true;
 		}
+	}
+	if (turned) {
+		// The Mix page redraws the value at its next frame (docs/ux/push-mix-page.md section 8), not at the status
+		// task's next run, up to a second on. At most once a take, so 100 times a second while an encoder turns.
+		engine_status::publishNow();
 	}
 	polling = false;
 }

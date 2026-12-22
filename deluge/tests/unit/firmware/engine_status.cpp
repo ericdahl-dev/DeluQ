@@ -178,6 +178,12 @@ void uninstall() {
 	sequence.store(0, std::memory_order_release);
 }
 
+void publishNow() {
+	if (task >= 0) {
+		publish();
+	}
+}
+
 bool read(Status& status) {
 	for (int tries = 0; tries < 4; tries++) {
 		uint32_t const before = sequence.load(std::memory_order_acquire);
