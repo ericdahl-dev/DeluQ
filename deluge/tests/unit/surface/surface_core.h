@@ -40,6 +40,8 @@ struct Output {
 	/// A pitch bend for the instrument of the clip that is up (touch_strip_command.h), 14 bits: the touch strip's in Note
 	/// view, the center when it is let go
 	std::optional<int> bend;
+	/// Setup held and Record pressed: start or stop a WAV take (docs/ux/master-record.md). The Deluge saw nothing.
+	bool wavCombo = false;
 };
 
 class Core {
@@ -144,6 +146,13 @@ private:
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
+	// The WAV take's combo (docs/ux/master-record.md section 2): Setup held; Setup used (in the combo, or with Record
+	// held), so its release does nothing; Record pressed in the combo, so its release is swallowed; Record held and
+	// forwarded to the Deluge.
+	bool setupHeld_ = false;
+	bool setupUsed_ = false;
+	bool recordOwned_ = false;
+	bool recordForwarded_ = false;
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
 	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held

@@ -9,8 +9,8 @@ failed=0
 T=$(mktemp -d)
 mkdir -p "$T/bin"
 # The stand-in ssh: -n reads no input. A command for the board is logged; one that asks systemctl runs, with the
-# stand-in systemctl and sudo below; suites-run.sh's free-space question gets 1000 MB; the run itself (it takes the
-# board's lock) exits with $T/run-rc's status, or with $T/hang there, waits to be interrupted.
+# stand-in systemctl and sudo below; suites-run.sh's and hdmi-kiosk.sh's free-space questions get 1000 MB; the run
+# itself (it takes the board's lock) exits with $T/run-rc's status, or with $T/hang there, waits to be interrupted.
 cat > "$T/bin/ssh" <<EOF
 #!/bin/sh
 n=0; [ "\$1" = -n ] && { n=1; shift; }
@@ -21,6 +21,7 @@ echo "\$*" >> "$T/board.log"
 case "\$*" in
 *systemctl*) PATH=$T/sys:\$PATH sh -c "\$*" ;;
 *'df -Pm'*) echo 1000 ;;
+*'df -Pk'*) echo 1000000 ;;
 *board.lock*)
 	[ -e "$T/hang" ] && { touch "$T/running"; sleep 30; }
 	exit \$(cat "$T/run-rc" 2>/dev/null || echo 0) ;;

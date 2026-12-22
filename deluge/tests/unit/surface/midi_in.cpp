@@ -5,7 +5,8 @@ namespace surface {
 void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 	for (uint8_t const byte : bytes) {
 		if (byte >= 0xF8) {
-			continue; // System real time: between any two bytes, part of no message
+			sink.realTime(byte); // System real time: between any two bytes, part of no message
+			continue;
 		}
 		if (byte == 0xF0) {
 			if (inSysex_) {
@@ -41,8 +42,13 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 			continue;
 		}
 		if (byte & 0x80) {
-			status_ = byte < 0xF0 ? byte : 0; // System common (F1-F7) ends running status; its data bytes are skipped
+			// System common (F1-F7) ends running status: once it is read whole, data bytes with no status are skipped.
+			status_ = byte == 0xF4 || byte == 0xF5 || byte == 0xF7 ? 0 : byte; // F4, F5 undefined; F7 a stray end
 			dataCount_ = 0;
+			if (status_ == 0xF6) { // tune request: no data bytes
+				sink.systemCommon(status_, 0, 0);
+				status_ = 0;
+			}
 			continue;
 		}
 		if (status_ == 0) {
@@ -50,9 +56,17 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 		}
 		data_[dataCount_++] = byte;
 		uint8_t const type = status_ & 0xF0;
-		int const length = type == 0xC0 || type == 0xD0 ? 1 : 2; // Program change and channel pressure: one data byte
+		// Program change, channel pressure, MTC quarter frame and song select: one data byte
+		int const length = type == 0xC0 || type == 0xD0 || status_ == 0xF1 || status_ == 0xF3 ? 1 : 2;
 		if (dataCount_ == length) {
-			sink.message({status_, data_[0], length == 2 ? data_[1] : uint8_t(0)});
+			uint8_t const data2 = length == 2 ? data_[1] : uint8_t(0);
+			if (status_ >= 0xF0) {
+				sink.systemCommon(status_, data_[0], data2);
+				status_ = 0; // no running status for system common
+			}
+			else {
+				sink.message({status_, data_[0], data2});
+			}
 			dataCount_ = 0;
 		}
 	}

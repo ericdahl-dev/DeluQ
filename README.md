@@ -53,8 +53,10 @@ what the HDMI screen shows.
   ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler, armhf ALSA and Xlib), `armhf.cmake`.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
-  (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
+  (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`,
+  `hdmi-kiosk-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
+  `card-image.sh` (the board's card image, with its test),
   `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
@@ -111,6 +113,11 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   at once (lightdm restarts) to a kiosk-only X session (no Xfce, no window manager, no App Lab, no light-locker) and the
   engine service, `deluq-engine.service`, which runs `deluq`: the card's song with the Push 2 and the HDMI mirror,
   under the board's lock, until the service is stopped (below, "The engine's program"). sshd is untouched.
+  The card image is `scripts/card-image.sh`'s: the repo's card folder, then, with `DELUQ_CARD_EXTRA=<folder>`, that
+  folder's contents (rsynced to the devvm's `~/deluq-card-extra` first; never into the repo), then, with
+  `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
+  Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host) and `hdmi-kiosk-test.sh` (the
+  deploy's own checks, the rsync and the board's free space, with stand-ins for ssh and rsync).
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
@@ -153,7 +160,7 @@ it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
-(x86-64, -m32) with the audio engine and main loop on, the seven suites' executables built, and those a PC can run run.
+(x86-64, -m32) with the audio engine and main loop on, the eight suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
 
@@ -174,7 +181,7 @@ This is a build check. The board suites are the test of the port.
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
-runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the seven suites
+runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the eight suites
 cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go

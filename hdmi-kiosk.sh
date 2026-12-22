@@ -14,11 +14,13 @@
 #                            engine's program, drxaap06) and the card image built and copied too, then hdmi-kiosk-board.sh
 #                            kiosk-only now: a kiosk-only X session (no Xfce, no window manager) and the engine as a
 #                            system service (deluq-engine.service), shown at once (lightdm restarts). sshd is untouched.
+#                            DELUQ_CARD_EXTRA=<folder> adds a folder's contents to the card (factory sounds, songs), and
+#                            DELUQ_START_SONG=<path in it> picks the song played at start: see extra_card below.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-4) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-5) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
@@ -32,7 +34,8 @@ build() {
 	card=true
 	case "$*" in *deluq*)
 		strip="$strip && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/deluq.stripped build-cross-main/unit/headless/deluq"
-		card="cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::"
+		card="sh scripts/card-image.sh deluge/build-cross-main/card.img"
+		[ -z "$DELUQ_CARD_EXTRA" ] || card="$card ~/deluq-card-extra '$DELUQ_START_SONG'"
 		;;
 	esac
 	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 '"$*"' >> /src/build-main.log 2>&1 && '"$strip"'" || { grep -m12 "error:\|undefined reference\|Xlib\|HdmiKiosk" build-main.log | cut -c1-260; echo "No HdmiKiosk target? The deluge-cross image needs libx11-dev:armhf: docker build -t deluge-cross -f cross/Dockerfile cross"; exit 1; }
@@ -40,16 +43,63 @@ build() {
 }
 
 # copy <board command> <files beside HdmiKiosk...>: unpacked beside, then renamed into place (a running kiosk or engine
-# keeps its old executable until it restarts), then the board command in ~/deluq-kiosk.
+# keeps its old executable until it restarts), then the board command in ~/deluq-kiosk. A failed unpack or move (a full
+# disk) takes the half-unpacked ~/deluq-kiosk/.new away again.
 copy() {
 	cmd=$1; shift
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
 	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 		-C "$PWD" hdmi-kiosk-board.sh |
-		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new &&
-			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ &&
+		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new &&
+			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
+			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
 			rmdir ~/deluq-kiosk/.new && $cmd"
+}
+
+# extra_card: with DELUQ_CARD_EXTRA=<folder>, its contents go on the card image after the repo's card folder (a file in
+# both: the folder's wins), and with DELUQ_START_SONG=<path in that folder, e.g. SONGS/DEMO.XML> that song is the card's
+# SONGS/HEADLESS.XML, the one the engine plays at start. Checked here first, then the folder is copied (rsync, only what
+# changed) to the devvm's ~/deluq-card-extra, where scripts/card-image.sh builds the image. The folder never enters the
+# repo.
+extra_card() {
+	if [ -z "$DELUQ_CARD_EXTRA" ]; then
+		[ -z "$DELUQ_START_SONG" ] || { echo "DELUQ_START_SONG needs DELUQ_CARD_EXTRA, the folder it is in" >&2; exit 1; }
+		return
+	fi
+	[ -d "$DELUQ_CARD_EXTRA" ] || { echo "DELUQ_CARD_EXTRA: the folder $DELUQ_CARD_EXTRA isn't there" >&2; exit 1; }
+	extra=$(cd "$DELUQ_CARD_EXTRA" && pwd -P)
+	repo=$(pwd -P)
+	case $extra/ in
+	//) echo "DELUQ_CARD_EXTRA: not the root folder" >&2; exit 1 ;;
+	"$repo"/*) echo "DELUQ_CARD_EXTRA: $extra is inside the repo; keep card content outside it" >&2; exit 1 ;;
+	esac
+	if [ -n "$DELUQ_START_SONG" ]; then
+		case $DELUQ_START_SONG in
+		/* | ../* | */../* | *"'"*)
+			echo "DELUQ_START_SONG: a path inside the folder, no leading /, no ../, no quotes: $DELUQ_START_SONG" >&2
+			exit 1 ;;
+		esac
+		[ -f "$DELUQ_CARD_EXTRA/$DELUQ_START_SONG" ] ||
+			{ echo "DELUQ_START_SONG: $DELUQ_START_SONG isn't in $DELUQ_CARD_EXTRA" >&2; exit 1; }
+	fi
+	# --copy-links: a link in the folder goes on the card as the file it points to. Left out: a Mac's .DS_Store, ._*
+	# and __MACOSX/ anywhere, and the folder's own tools/ at the top.
+	echo "copying $DELUQ_CARD_EXTRA to the devvm's ~/deluq-card-extra"
+	rsync -a --copy-links --delete --exclude=.DS_Store '--exclude=._*' --exclude=__MACOSX/ --exclude=/tools/ \
+		"$extra/" devvm-deluge-port-spike:deluq-card-extra/
+}
+
+# board_room: stops unless the board has room for the new files beside the old ones (they are unpacked in
+# ~/deluq-kiosk/.new, then moved over the old), with 100 MiB to spare.
+board_room() {
+	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped \
+		deluge/build-cross-main/card.img | wc -c) / 1024) + 102400))
+	free=$(ssh $BOARD 'df -Pk ~ | awk "NR == 2 { print \$4 }"')
+	[ "${free:-0}" -ge $need ] || {
+		echo "The board has ${free:-?} KiB free in its home folder; the copy needs $need KiB. Nothing copied." >&2
+		exit 1
+	}
 }
 
 case "$1" in
@@ -58,7 +108,9 @@ install)
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
 	;;
 kiosk-only)
+	extra_card
 	build HdmiKiosk deluq
+	board_room
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
 	;;
 desktop)

@@ -1,0 +1,85 @@
+#!/bin/sh
+# bounce.sh: renders a song on the card to a WAV file, faster than real time, with an engine of its own (deluq-bounce,
+# deluge/tests/unit/bounce), beside the live engine (Dex liw2iywv). Run it on the board (or any Linux host with
+# deluq-bounce built for it). docs/manual.md, "Bounce".
+#   bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]
+# <song>: a song file on this host (e.g. ~/deluq-share/SONGS/MYSONG.XML: copied into the bounce's snapshot of the
+#   card, so the samples it uses must be on the card), else a song on the card: SONGS/NAME.XML, or NAME or NAME.XML
+#   (in SONGS).
+# <out.wav>: where the WAV goes (44.1 kHz, stereo, 24-bit). A bare file name goes in $DELUQ_SHARE/RECORDINGS; left out,
+#   RECORDINGS/<song>-bounce-YYYYMMDD-HHMMSS.WAV (.WAV, as the live takes). The folder is made if it isn't there.
+# <bars>: how many bars (a number above 0, at most 10000); left out, the arrangement's end if the song has an arrangement, else its
+#   longest clip's loop. --tail: seconds more after the end with the song stopped, for reverb and delay to ring out
+#   (at most 600).
+# The live engine plays on: the bounce reads the card image only to copy it (deluq-bounce works on that copy, in
+# $BOUNCE_TEMP), takes no lock, opens no sound card, Push 2, MIDI port or HDMI shared memory, and runs as an ordinary
+# thread at the lowest priority (nice 19, idle I/O, no real-time rights: ulimit -r 0) on $BOUNCE_CPUS only.
+# Env: DELUQ_CARD (default ~/deluq-kiosk/card.img, the engine service's), DELUQ_SHARE (default ~/deluq-share),
+#   BOUNCE_BIN (default: deluq-bounce beside this script, else ~/deluq-kiosk/deluq-bounce), BOUNCE_CPUS (default 0:
+#   the live engine's threads aren't pinned, and its real-time ones take any core from an ordinary thread anyway),
+#   BOUNCE_TEMP (default /tmp, a RAM disk on the board).
+# Exit status: 0 bounced (deluq-bounce's line says how long and how loud); 1 it failed (no WAV left); 2 bad arguments.
+usage() {
+	echo "bounce.sh: $1" >&2
+	echo "usage: bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]" >&2
+	exit 2
+}
+# number <text>: whether it's a plain decimal number (digits, at most one point).
+number() { printf '%s' "$1" | grep -Eq '^([0-9]+\.?[0-9]*|\.[0-9]+)$'; }
+# atMost <number> <limit>: whether it's no more than the limit (deluq-bounce's own limits, bounce.h).
+atMost() { awk -v n="$1" -v m="$2" 'BEGIN { exit !(n + 0 <= m + 0) }'; }
+
+card=${DELUQ_CARD:-$HOME/deluq-kiosk/card.img}
+share=${DELUQ_SHARE:-$HOME/deluq-share}
+tail=0
+while [ $# -gt 0 ]; do
+	case $1 in
+	--tail) [ $# -ge 2 ] && number "$2" && atMost "$2" 600 || usage "--tail takes seconds, at most 600"; tail=$2; shift 2 ;;
+	--card) [ $# -ge 2 ] || usage "--card takes a card image"; card=$2; shift 2 ;;
+	--) shift; break ;;
+	-*) usage "unknown option $1" ;;
+	*) break ;;
+	esac
+done
+[ $# -ge 1 ] && [ $# -le 3 ] || usage "a song, then optionally the WAV and the bars"
+song=$1; out=${2:-}; bars=${3:-0}
+if [ $# = 3 ]; then
+	number "$bars" && [ "$(printf '%s' "$bars" | tr -d '0.')" != "" ] && atMost "$bars" 10000 ||
+		usage "bars must be a number above 0, at most 10000: $bars"
+fi
+[ -r "$card" ] || { echo "bounce.sh: no card image at $card (DELUQ_CARD, --card)" >&2; exit 1; }
+
+# The song: a file here, or a path on the card.
+if [ -f "$song" ]; then
+	songArgs="--song-file"; songValue=$(cd "$(dirname "$song")" && pwd)/$(basename "$song")
+else
+	songArgs="--song"
+	case $song in
+	*/*) songValue=${song#/} ;;
+	*) songValue=SONGS/$song ;;
+	esac
+	case $songValue in *.[Xx][Mm][Ll]) ;; *) songValue=$songValue.XML ;; esac
+fi
+
+name=$(basename "$songValue"); name=${name%.*}
+case $out in
+'') out=$share/RECORDINGS/$name-bounce-$(date +%Y%m%d-%H%M%S).WAV ;;
+*/*) ;;
+*) out=$share/RECORDINGS/$out ;;
+esac
+mkdir -p "$(dirname "$out")" || exit 1
+
+bin=${BOUNCE_BIN:-}
+if [ -z "$bin" ]; then
+	bin=$(dirname "$0")/deluq-bounce
+	[ -x "$bin" ] || bin=$HOME/deluq-kiosk/deluq-bounce
+fi
+[ -x "$bin" ] || { echo "bounce.sh: no deluq-bounce at $bin (BOUNCE_BIN)" >&2; exit 1; }
+
+# Lowest priority, no real-time rights, off the cores asked for.
+ulimit -r 0 2> /dev/null || true
+set -- nice -n 19 "$bin" --card "$card" "$songArgs" "$songValue" --out "$out" --bars "$bars" --tail "$tail" \
+	--temp "${BOUNCE_TEMP:-/tmp}"
+command -v ionice > /dev/null && set -- ionice -c 3 "$@"
+command -v taskset > /dev/null && set -- taskset -c "${BOUNCE_CPUS:-0}" "$@"
+exec "$@"
