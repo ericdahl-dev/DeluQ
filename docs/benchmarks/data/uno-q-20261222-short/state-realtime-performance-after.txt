@@ -1,0 +1,25 @@
+date: 2026-12-22T15:37:19Z
+loadavg: 0.26 0.40 0.50 1/279 38800
+sched_rt_runtime_us: 950000
+policy0: governor performance cur_khz 2016000 cpus 0 1 2 3
+policy0 time_in_state 300000 0
+policy0 time_in_state 614400 30360
+policy0 time_in_state 864000 979462
+policy0 time_in_state 1017600 800124
+policy0 time_in_state 1305600 263137
+policy0 time_in_state 1420800 16647
+policy0 time_in_state 1612800 10452
+policy0 time_in_state 1804800 3339
+policy0 time_in_state 2016000 2878836
+thermal_zone0: mapss-thermal 44600
+thermal_zone1: video-thermal 44600
+thermal_zone2: wlan-thermal 42800
+thermal_zone3: cpuss0-thermal 45600
+thermal_zone4: cpuss1-thermal 46500
+thermal_zone5: mdm0-thermal 42800
+thermal_zone6: mdm1-thermal 44300
+thermal_zone7: gpu-thermal 42800
+thermal_zone8: hm-center-thermal 45900
+thermal_zone9: camera-thermal 42500
+deluq-engine: inactive
+kiosk (lightdm): active

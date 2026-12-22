@@ -128,6 +128,7 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | black2-20261222-full | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | e1009c5 | 2026-12-22T12:25:34Z | full | 2.23 2.10 1.73 | 53.1 / 55.6 |
 | black2-20261222-short-late2 | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | 775b126 | 2026-12-22T13:47:18Z | short | 1.14 1.29 1.77 | 15.4 / 14.8 |
+| uno-q-20261222-short | UNO Q (4 x Cortex-A53), board | CPU part 0x801, 4 CPUs | -O2 armv7l GNU 14.2.0 | 68cc912 | 2026-12-22T15:22:43Z | short | 0.74 0.64 0.64 | 15.4 / 14.6 |
 
 #### Headline
 
@@ -139,6 +140,9 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | black2-20261222-short-late2 | powersave | raw | ≥128 | ≥80 | 1398 / 2044 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
 | black2-20261222-short-late2 | powersave | filtered | ≥128 | ≥128 | 493 / 549 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
 | black2-20261222-short-late2 | powersave | fm | ≥128 | ≥128 | 713 / 795 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
+| uno-q-20261222-short | performance | raw | ≥128 | ≥112 | 497 / 1051 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
+| uno-q-20261222-short | performance | filtered | 96 † | 104 † | 192 / 253 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
+| uno-q-20261222-short | performance | fm | ≥112 | 96 † | 485 / 788 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
 
 † not confirmed by long runs. ≥: no step failed before the ramp stopped.
 
@@ -152,9 +156,9 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 
 | Scenario | Deluge reference | PC: sustained / lifted | UNO Q: sustained / lifted |
 | --- | --- | --- | --- |
-| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥80 (black2-20261222-short-late2, powersave) | pending board run |
-| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | pending board run |
-| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | pending board run |
+| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥80 (black2-20261222-short-late2, powersave) | ≥128 / ≥112 (uno-q-20261222-short, performance) |
+| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | 96 † / 104 † (uno-q-20261222-short, performance) |
+| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | ≥112 / 96 † (uno-q-20261222-short, performance) |
 | kit | not found | not in the bench yet | not in the bench yet |
 | samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | not in the bench yet | not in the bench yet |
 <!-- bench-summary:end -->
