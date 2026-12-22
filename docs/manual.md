@@ -528,11 +528,15 @@ brought up to date every 2 seconds, so even a power cut leaves a `.part` file th
 
 **Where:** the folder named by `DELUQ_RECORDINGS`, or else `$HOME/deluq-share/RECORDINGS` (made if missing). The
 engine service runs with `HOME=/tmp` today, so on the board the files land in `/tmp/deluq-share/RECORDINGS` until the
-SMB share sets the service's folder (see [Coming](#coming)). The log has a line for each file:
+SMB share sets the service's folder (see [Coming](#coming)). **On the board `/tmp` is in memory (tmpfs, 1.8 GB):** a
+take there is lost when the board restarts, fills at about 1.8 GB (under 2 hours), and uses the engine's memory as it
+grows. Copy a take off the board (`scp`) soon after you make it, and keep takes short until the folder moves. The log has a line for each file:
 `master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
 
 **Limits:**
 
+- **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
+  Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
 - **Disk full** (or any write error): the take is saved with what was written, and the Push shows a red `WAV FULL`
   tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
 - **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
