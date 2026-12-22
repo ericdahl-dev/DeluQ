@@ -307,9 +307,9 @@ everything over 90 off the top. What it is good for: turning a fader down 6 dB m
 
 Honest limits:
 
-- **The default differs by type.** A new synth starts at 102 (40), a new kit at 64 (25, `GlobalEffectable::initParams()`:
-  UNPATCHED_VOLUME 0), a new audio track at 48 (19, `initParamsForAudioClip()`: -2^29). So a fresh kit's mark is at
-  -8 dB and a fresh audio track's at -13 dB. That is the knob's real place: they are turned lower.
+- **The default differs by type.** A new synth starts at 102 (40), a kit made without a preset file at 64 (25,
+  `GlobalEffectable::initParams()`: UNPATCHED_VOLUME 0; a kit preset's own `volume` wins), a new audio track at 48 (19,
+  `initParamsForAudioClip()`: -2^29). So such a kit's mark is at -8 dB and a fresh audio track's at -13 dB. That is the knob's real place: they are turned lower.
 - **The same position doesn't mean the same mix level across types.** Kit and audio output stages add fixed gains a
   synth doesn't (above). The meter shows what each track really adds; the mark shows only where the knob is.
 - **Patch cables to a synth's volume, and the sidechain, are not in the mark.** It shows the knob, as the number does.
@@ -320,7 +320,7 @@ Honest limits:
 
 | Element | Rule |
 |---|---|
-| Mark height | `0` for position 0; else the meter's own height for `40 x log10(position / 102)` dB: `floor((dB + 48) x 1.5 + 0.5)`, clamped 0 to 81 (section 5). In Python `math.floor(x + 0.5)`, not `round()`. No position comes within 0.006 of a half, so float and double agree; the table below is the check |
+| Mark height | `0` for position 0; else the meter's own height for `40 x log10(position / 102)` dB: `floor((dB + 48) x 1.5 + 0.5)`, clamped 0 to 81 (section 5). In Python `math.floor(x + 0.5)`, not `round()`. The nearest to a half are positions 104 and 126, about 0.006 from it, so float and double agree; the table below is the check |
 | Middle row | `y = 135 - mark height`. That is the row the meter's tick for the same dB is on (0 dB: y 63). Height 0 (positions 0 to 6, under -48 dB) puts it at y 135, one row under the meter: below the scale. No other clamp: the highest, position 128, is height 78, y 57 |
 | Shape | A left-pointing triangle, 9 rows by 5 px, tip at X+109 (a 1 px black gap after the meter's last column, X+107). Row middle + d, d from -4 to 4: x from X+109+abs(d) to X+113, so 5, 4, 3, 2, 1 px wide, flat right edge at X+113 |
 | Rows, listed | middle-4: X+113. middle-3: X+112-113. middle-2: X+111-113. middle-1: X+110-113. middle: X+109-113. middle+1 to +4: as -1 to -4 |
