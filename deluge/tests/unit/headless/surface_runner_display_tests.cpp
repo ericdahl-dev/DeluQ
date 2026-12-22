@@ -10,6 +10,7 @@ extern "C" {
 #include "hdmi_shm.h"
 #include "surface_runner.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -187,4 +188,84 @@ TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBring
 	CHECK(frames[2] == pin.wire);
 	auto const stats = runner.stop();
 	CHECK_EQUAL(1, stats.mixPictures);
+}
+
+namespace {
+/// The master recorder as the WAV take drives it, counting its calls (from the runner's thread).
+struct CountingRecorder : surface::take::Control {
+	bool start() override {
+		starts++;
+		recording = true;
+		return true;
+	}
+	uint64_t stop() override {
+		stops++;
+		recording = false;
+		return 0;
+	}
+	Status status() override { return {.recording = recording.load()}; }
+	std::string name() override { return "DELUQ-20261221-213405.WAV"; }
+	std::atomic<int> starts{0}, stops{0};
+	std::atomic<bool> recording{false};
+};
+/// A played port that keeps what the runner sends.
+struct KeepingPort : PlayedPort {
+	size_t write(std::span<uint8_t const> bytes) override {
+		std::lock_guard lock(mutex);
+		sent.insert(sent.end(), bytes.begin(), bytes.end());
+		return bytes.size();
+	}
+	/// Whether the runner sent these three bytes, in a row.
+	bool wasSent(std::array<uint8_t, 3> message) {
+		std::lock_guard lock(mutex);
+		return std::ranges::search(sent, message).begin() != sent.end();
+	}
+	std::vector<uint8_t> sent;
+};
+struct BorrowedKeepingPort : surface::MidiPort {
+	explicit BorrowedKeepingPort(KeepingPort& p) : port(p) {}
+	size_t read(std::span<uint8_t> into) override { return port.read(into); }
+	size_t write(std::span<uint8_t const> bytes) override { return port.write(bytes); }
+	bool outputEmpty() override { return true; }
+	KeepingPort& port;
+};
+} // namespace
+
+// docs/ux/master-record.md: Setup held + Record on the Push starts the take; the Push's picture gets the red WAV tag at
+// the top left over the OLED (the HDMI mirror shows the same picture), and the Setup LED pulses; the combo again a
+// second later stops it.
+TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
+	auto const pins = display_pin::pins();
+	auto const& pin = pins[2];
+	display_pin::HashingSink sink;
+	KeepingPort port;
+	CountingRecorder recorder;
+	surface::Runner runner;
+	runner.start({.repeatSeconds = 3600,
+	              .hdmiMirror = true,
+	              .openPush2Display = [&sink] { return std::unique_ptr<surface::DisplaySink>(new BorrowedSink(sink)); },
+	              .push2Midi = true,
+	              .openPush2Midi = [&port] { return std::unique_ptr<surface::MidiPort>(new BorrowedKeepingPort(port)); },
+	              .wav = &recorder});
+	enqueueOLEDFrame(pin.image.data());
+	CHECK_EQUAL(1, waitForFrames(sink, 1).size());
+	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
+	auto const frames = waitForFrames(sink, 2);
+	CHECK(frames.size() >= 2);
+	LONGS_EQUAL(1, recorder.starts.load());
+	CHECK(frames[1] != pin.wire);
+	surface::hdmi::MirrorSnapshot shown;
+	auto const mirror = surface::hdmi::MappedMirror::open();
+	CHECK(mirror != nullptr);
+	CHECK(surface::hdmi::readMirror(mirror->shared(), shown));
+	// The tag's red outline, top left: RED 0xFACA, red and blue swapped into the display's own order.
+	LONGS_EQUAL(0x52DF, shown.pixels[0]);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	CHECK(port.wasSent({0xB0, 30, 127}) || port.wasSent({0xB0, 30, 16})); // the Setup LED, pulsing
+	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
+	for (int i = 0; i < 1000 && recorder.stops.load() == 0; i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	LONGS_EQUAL(1, recorder.stops.load());
+	runner.stop();
 }
