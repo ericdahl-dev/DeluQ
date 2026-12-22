@@ -270,13 +270,13 @@ blinks.
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing. |
 | Record | RECORD | Record, as on the Deluge. Lit red. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | Held, with Record: a WAV file (above). Tapped alone: leaves the Mix page, on its release. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
-| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. |
+| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
@@ -509,9 +509,21 @@ two clips.
 You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
-**Samples and delay crash the engine today.** Loading any song, kit or synth that plays samples (every kit, sampled
-synths), or any sound with delay turned on, ends the engine; the service starts it again with the start song. A fix
-is in progress (Dex j3j0pspo). Until it lands, load only synths and songs without samples or delay.
+### Samples, kits and delay
+
+Tested on a PC and on the board's processor emulated (armhf under qemu), **not yet tried on the board** (Dex j3j0pspo):
+
+- **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
+  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
+  audio clips play samples the same way but have no test of their own yet; time-stretch has never been tried.
+- **Delay and reverb** work on a synth, and ring out after the notes end.
+- **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
+  3nhdia8u). Don't load a DX7 sound or a song with one.
+- **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
+  aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
+  than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
+
+A demo song with factory kits was rendered with samples streamed from the card and listened to (2026-12-22).
 
 ### Factory sounds and your own song on the card
 
@@ -520,11 +532,11 @@ Not yet tried on the board: the image is built and checked by tests, but no depl
 The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
-**Until sample playback lands (Dex j3j0pspo), the factory kits, sampled synths and samples are on the card but crash
-the engine when loaded,** as does any sound with delay on. **Pick a start song with no samples, no kits and no
-delay.** A start song that crashes the engine crash-loops: the service starts it again every 5 s, each time loading
+The factory kits, sampled synths and samples play ([Samples, kits and delay](#samples-kits-and-delay)), but not yet
+on the board. A start song that ends the engine crash-loops: the service starts it again every 5 s, each time loading
 the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
-another start song, or without `DELUQ_START_SONG`.
+another start song, or without `DELUQ_START_SONG`. For a first try on the board, start from the repo's own song and
+load a kit song with Browse.
 
 1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
    and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
@@ -555,11 +567,97 @@ What to know:
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
   cleaned up.
-- **Saved songs are lost at the next deploy.** Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`. To keep a
-  song you saved on the board, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`), take the
-  song out with mtools on a machine that has it (the devvm does, the board doesn't:
-  `mcopy -i card.img ::SONGS/MYSONG.XML .`), and put it in your folder's `SONGS`.
+- **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
+  installed, what you save on the board is already in the share, and the next start puts it back on the new card.
+  The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
+  folder, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`) and take the song out with mtools
+  on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
+
+### The shared folder on your network
+
+Not yet tried on the Push or with the engine on the board: the folder is installed on the board and a computer on
+the LAN can sign in, read and write it, but the engine that syncs it (the copying described below) is built and
+tested on a PC only, and waits for the next `kiosk-only` deploy. Not yet tried from a Windows PC.
+
+The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
+`SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
+and the engine copies them onto its card. What you save on the board comes back into the folder.
+
+**Connecting:**
+
+- **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
+  `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
+  too).
+- **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
+  `\\DELUQ\deluq-share`, should work too (not yet tried).
+- **User name and password:** the share's own, in your password manager (for developers, the password is the
+  Doppler key `DELUQ_SMB_PASSWORD`). There is no guest access.
+- Only the home network can connect: the board's Wi-Fi address on the LAN. Not over Tailscale, not over IPv6.
+
+**What is copied, and when:**
+
+- **Onto the card, when the engine starts:** new and changed files in the folder's `SONGS`, `SAMPLES`, `KITS` and
+  `SYNTHS` are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
+  the log says how far it is once a second.
+- **Onto the card, when you ask:** stop the song, hold **Setup** and press **Browse**. The popup says "Syncing", then
+  what happened. While the song plays (or records, or a browser is open) it says "Stop to sync share" and copies
+  nothing.
+- **Into the folder, right away:** a song, synth, kit or recording you save on the board is copied into the folder a
+  moment after it is saved. Saves waiting when the engine stops are copied first.
+- `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
+  **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
+  there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
+  (`SAMPLES/RECORD`, `SAMPLES/RESAMPLE`) come into the folder with `SAMPLES`.
+
+**The rules:**
+
+- **Nothing is ever deleted,** on either side. A file you delete in the folder comes back from the card at the next
+  sync, and the other way round. To get rid of a file, delete it in both places.
+- **Changed on one side only:** that side's copy goes to the other.
+- **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
+  (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
+  browser doesn't list them. They aren't cleaned up for you.
+- **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
+  back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
+  folder's old one is kept as `SONGS/HEADLESS.XML.bak`.
+- **Left as they are, and listed in the log:**
+  - a file still being copied in (changed in the last few seconds), or changed while it syncs: the next sync takes it;
+  - a file the loaded song uses (a sample it plays): never replaced under the song;
+  - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
+    differ from another only in upper and lower case;
+  - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
+- **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
+  the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
+- Folder names match in any case: `Songs` in the folder is the card's `SONGS`.
+- `SYNC-LOG.TXT` in the folder lists every file each sync copied, kept as .bak, or left, and why. It is cut back when
+  it grows past 64 KB. The folder also holds a hidden `.deluq-sync`, the sync's record of what it last saw: leave it.
+
+**Popups:**
+
+| Popup | Meaning |
+|---|---|
+| Syncing | Copying onto the card. |
+| Share: nothing new | Nothing to copy. |
+| Share: 12 copied | Copied 12 files onto the card or into the folder. |
+| Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
+| Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
+| Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
+| Share: card full, 9 of 12 copied | The card filled up. |
+| Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |
+| Stop to sync share | Asked while the song plays. |
+| No share folder | The engine has no shared folder (not installed). |
+| Share: sync failed, see log | A read or write failed. |
+| Not copied to share | A save stayed on the card only; it is copied at the next sync. |
+
+At start-up a popup shows only if something was copied, kept or left. Saves going into the folder show no popup
+(the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
+
+**For developers:** `./hdmi-kiosk.sh share` installs or updates the folder on the board (Samba and its Mac and
+Windows discovery; the password goes from Doppler to the board on stdin, never on disk); run it again any time.
+`./hdmi-kiosk.sh share-remove` takes it away again; the packages and `~/deluq-share` with your files stay, and it
+says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
+`DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
 
 ## Recording what you hear to a WAV file
 
@@ -588,8 +686,9 @@ file it finds there into a WAV under its own name (`-RECOVERED` after it if that
 
 **Where:** `~/deluq-share/RECORDINGS` on the board (made if missing), beside the bounces. The engine service sets
 `DELUQ_SHARE=~/deluq-share` (the board user's home, on the board's own storage; `/tmp` there is in memory). Elsewhere:
-`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Until
-the SMB share is built (see [Coming](#coming)), copy takes off the board with `scp`. The board's storage had about
+`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Takes
+show in `RECORDINGS` of [the shared folder on your network](#the-shared-folder-on-your-network), or copy them off the
+board with `scp`. The board's storage had about
 750 MB free at the last look: about 47 minutes of takes. The log has a line for each file:
 `master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
 
@@ -819,12 +918,15 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | What happens | Ticket |
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
-| A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
+| A firmware freeze (an error the real Deluge would show on its screen, an E or i code) ends the engine at once. The Push and HDMI screens go blank (they don't get to show the code); the code is in the engine's log (`sudo journalctl -u deluq-engine`). The service starts the engine again, and the song you were working on is lost. | 1xh6b3ca |
+| Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
+| The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
+| Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
@@ -899,6 +1001,8 @@ here works today. The features for later have no plan or date yet.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
+- **Setup view:** a Sync share key there, beside the Setup + Browse shortcut.
+- **Browse blinking** while Setup is held, as a hint for the shared folder's sync.
 
 ### HDMI screen features
 
@@ -911,13 +1015,12 @@ here works today. The features for later have no plan or date yet.
 ### Sound and engine
 
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
-- **WAV recordings on the network:** the board's `~/deluq-share` (with `RECORDINGS`, where takes and bounces go)
-  shared over SMB (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
-- **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
-- **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
+- **Samples, kits and delay on the board:** built and tested on a PC and in the board's processor emulated; the
+  board itself is next (Dex j3j0pspo).
+- **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
 
 ### Features for later
 

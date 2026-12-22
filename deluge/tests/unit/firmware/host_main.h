@@ -14,6 +14,9 @@ void boot();
 // the place for the host's own housekeeping beside the firmware (the sound card looked for again, a line in the log).
 // It must be short: the audio routine waits for it.
 double run(double seconds, std::function<void()> const& betweenSlices = nullptr);
+// The firmware's thread: whether the host has work between slices that wants them often (the share sync's steps,
+// share_sync_engine.h): then a slice is 5 ms, not a tenth of a second, until it is set back.
+void hurry(bool often);
 
 // How long the audio routine (AudioEngine::routine_task) took, each time the scheduler ran it, since the last reset:
 // how many calls, their total, and the longest one, in seconds of the host's monotonic clock.

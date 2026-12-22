@@ -4,7 +4,6 @@
 // display the tests read is test_display.cpp's.
 #include "firmware_host.h"
 #include "host_failure.h"
-#include "memory/general_memory_allocator.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "storage/flash_storage.h"
 #include "unbuilt.h"
@@ -34,12 +33,6 @@ void fail(char const* message) {
 void unbuiltFirmware(std::source_location caller) {
 	std::string const message = std::string("Unbuilt firmware function called: ") + caller.function_name();
 	firmware_host::fail(message.c_str());
-}
-
-// The firmware's allocator isn't built: the parameter tests' one stands in for it (../parameters/mocks/memory.cpp),
-// and this is the C entry to it.
-extern "C" void* delugeAlloc(unsigned int requiredSize, bool mayUseOnChipRam) {
-	return GeneralMemoryAllocator::get().alloc(requiredSize, mayUseOnChipRam, false, nullptr);
 }
 
 void firmware_host::startAsTheFirmwareDoes() {

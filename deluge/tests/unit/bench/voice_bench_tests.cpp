@@ -65,20 +65,18 @@ TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
 	CHECK_EQUAL(0, row.hpfOn);
 }
 
-// Limits as is: the engine may cull in the warm-up, but never below MIN_VOICES (7); what it culled there is counted
-// apart from the measuring's culls, and the host's headroom is counted.
-TEST(VoiceBenchSmoke, AsIsCountsTheWarmUpsCullsApart) {
+// Limits as is: 8 voices at a few percent load are all held, through the warm-up and the measuring. Before the idle fix
+// (469ya8a6, engine patch 0006) the hosted engine culled to MIN_VOICES (7) here.
+TEST(VoiceBenchSmoke, AsIsHoldsEightVoices) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	StepOptions o = smoke(Scenario::Raw);
 	o.limits = Limits::AsIs;
 	Row const row = bench().run(o);
 	std::printf("\n%s\n", csvRow(row).c_str());
-	CHECK(row.started >= 7);
-	CHECK_EQUAL(8, row.started + row.culledAtStart);
-	CHECK(row.heldMin >= 7);
-	CHECK_EQUAL(row.started - row.heldMin, row.culled);
+	CHECK_EQUAL(8, row.started);
+	CHECK_EQUAL(0, row.culledAtStart);
+	CHECK_EQUAL(0, row.culled);
 	CHECK(row.calls > 0);
-	CHECK(row.hostFewestQueued <= 128);
 }
 
 TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {

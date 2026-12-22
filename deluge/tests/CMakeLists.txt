@@ -75,6 +75,7 @@ add_subdirectory(unit/surface)
 # DELUGE_HOST_64BIT they are configured 64-bit, but don't compile yet).
 if (UNIX AND NOT APPLE)
     add_subdirectory(unit/firmware)
+    add_subdirectory(unit/share_sync)
     add_subdirectory(unit/instruments)
     add_subdirectory(unit/render_spike)
     add_subdirectory(unit/headless)

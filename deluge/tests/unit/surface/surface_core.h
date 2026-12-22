@@ -146,13 +146,16 @@ private:
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
-	// The WAV take's combo (docs/ux/master-record.md section 2): Setup held; Setup used (in the combo, or with Record
-	// held), so its release does nothing; Record pressed in the combo, so its release is swallowed; Record held and
-	// forwarded to the Deluge.
+	// Setup's combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup held; Setup used (in a combo, or
+	// with Record held), so its release does nothing; Record pressed in the WAV take's combo, so its release is
+	// swallowed; Record held and forwarded to the Deluge; Browse pressed in the share sync's combo, so its release is the
+	// host's too; Browse held and forwarded to the Deluge (its LOAD).
 	bool setupHeld_ = false;
 	bool setupUsed_ = false;
 	bool recordOwned_ = false;
 	bool recordForwarded_ = false;
+	bool browseEaten_ = false;
+	bool browseForwarded_ = false;
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
 	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held

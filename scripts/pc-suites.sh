@@ -1,6 +1,6 @@
 #!/bin/sh
 # The suites on a PC: configure deluge/tests for this x86-64 Linux host as CI builds it (no options: 32-bit, -m32), with
-# the audio engine and the main loop on, build the eight suites' executables, run those a PC with no sound card can run,
+# the audio engine and the main loop on, build the nine suites' executables, run those a PC with no sound card can run,
 # and write a short markdown summary (one line per suite: PASS/FAIL and CppUTest's count line) for a job summary or a
 # pull request. The board suites (suites-run.sh) are still the test of the port; this is the build check CI can do.
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
@@ -11,6 +11,10 @@
 #                  TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the UNO Q's
 #                  core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the container with
 #                  --cap-add SYS_NICE --ulimit rtprio=95.
+#   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
+#                  as a real card has (the image above has 512-byte ones).
+#   ShareSyncTests the share sync (Dex xdxkitf0): its planner, and its executor end to end on temp FAT images made with
+#                  mkfs.fat and read back with mtools.
 #   BounceTests    the offline bounce (deluge/tests/unit/bounce): songs bounced from a read-only copy of the card image to
 #                  WAV files. The card's own song (Supersaw::render) only on ARM; on a PC a copy of it with saws.
 #   VoiceBenchTests the voice benchmark's seams (deluge/tests/unit/bench): a step of each synth scenario at 8 voices and
@@ -32,7 +36,7 @@ cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
-SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests BounceTests VoiceBenchTests SectionReorder"
+SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests ShareSyncTests BounceTests VoiceBenchTests SectionReorder"
 # deluq: the engine service's program (deluge/tests/unit/headless/deluq_main.cpp), built here so a break in it stops
 # CI; not a suite, and not run (it plays until it is stopped). deluq-bounce: the bounce's program (bounce.sh runs it).
 # VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
@@ -92,7 +96,7 @@ exe() {
 	case $1 in
 	SurfaceTests) echo "$BUILD/unit/surface/$1" ;; ParameterTests) echo "$BUILD/unit/parameters/$1" ;;
 	InstrumentTests) echo "$BUILD/unit/instruments/$1" ;; RenderSpike) echo "$BUILD/unit/render_spike/$1" ;;
-	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; BounceTests) echo "$BUILD/unit/bounce/$1" ;;
+	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; Streaming32K) echo "$BUILD/unit/headless/HeadlessTests" ;; ShareSyncTests) echo "$BUILD/unit/share_sync/$1" ;; BounceTests) echo "$BUILD/unit/bounce/$1" ;;
 	VoiceBenchTests) echo "$BUILD/unit/bench/$1" ;; SectionReorder) echo "$BUILD/section_reorder/section_reorder_tests" ;;
 	esac
 }
@@ -138,9 +142,17 @@ if mkfs.fat -C -F 32 -n DELUGE "$BUILD/card.img" 65536 > /dev/null && mcopy -s -
 	rt=""; r=$(ulimit -r); [ "$r" = unlimited ] || [ "$r" -ge 80 ] 2> /dev/null || rt=" No real-time rights here (ulimit -r $r): its timing tests may fail."
 	run HeadlessTests "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt" \
 		-- HEADLESS_CARD="$BUILD/card.img" -- -xn OnThePublishersCoreAfterAHoldOff
+	# The sample streaming tests again on a card with a real card's 32 KiB clusters (FAT16, as the Deluge formats one this
+	# size), where few clusters are loaded up front and each read is 64 sectors; the image above has 512-byte clusters.
+	rm -f "$BUILD/card32k.img"
+	if mkfs.fat -C -F 16 -s 64 -n DELUGE "$BUILD/card32k.img" 196608 > /dev/null && mcopy -s -i "$BUILD/card32k.img" deluge/tests/unit/headless/card/* ::; then
+		run Streaming32K "HeadlessTests' sample streaming tests on a card of 32 KiB clusters." \
+			-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming
+	else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
 	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
 	run BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; say "- BounceTests: FAIL (no card image)"; fi
+run ShareSyncTests "" -- --
 run VoiceBenchTests "" -- --
 run SectionReorder "" -- --
 say ""

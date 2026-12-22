@@ -38,7 +38,7 @@ disagree, this text is right.
 | Gesture | What it does |
 |---|---|
 | **Setup (CC 30) held, then Record (CC 86) pressed** | Idle: start a take. Recording: stop it and save the file. |
-| Setup tapped alone (pressed and released, nothing between) | What Setup does today: it leaves the Mix page. Later it opens the Setup view (push2-ux-spec 5.9). Both now happen **on release**, not on press. |
+| Setup tapped alone (pressed and released, nothing between) | What Setup does today: it leaves the Mix page and shows the hint naming both of its combos, "Setup+Rec: WAV take" and "Setup+Browse: sync" (the share sync's combo, Dex xdxkitf0). Later it opens the Setup view (push2-ux-spec 5.9). All on **release**, not on press. |
 | Record without Setup held | The Deluge's RECORD, unchanged, Shift + Record (resample) included. |
 | Record held first, then Setup | The Deluge's RECORD, held (Record is already forwarded). Setup does nothing until Record is let go, then counts as Setup. No take. |
 | Pedal 2 (CC 69; Record by default, spec 5.9) | Always the Deluge's RECORD, Setup held or not. It never completes the combo, so a foot can't start or stop a take. |
@@ -64,8 +64,8 @@ across a page change:
   press is **not** forwarded to the firmware.
 - On Record release: if `recordOwned`, swallow it and clear `recordOwned`, **even if Setup was let go first**.
   Otherwise forward it as today.
-- On Setup release: `setupHeld = false`. If `!setupUsed`, do Setup's tap: leave the Mix page (today) or open Setup
-  (later).
+- On Setup release: `setupHeld = false`. If `!setupUsed`, do Setup's tap: leave the Mix page and show the combos'
+  hint (today) or open Setup (later). Setup + Browse, the share sync's combo, also sets `setupUsed`.
 - On a Push replug, clear all three, with no events. A view change clears nothing, so a swallowed Record press
   always has its release swallowed too.
 

@@ -1,9 +1,14 @@
-// What the instrument tests call of the firmware's own allocator (memory/), which they don't build: the parameter
-// tests' allocator stands in for it (../parameters/mocks/memory.cpp), without its fast paths, stack check or the
-// queues of memory it can steal back. Each function has the firmware's signature and fails the test which calls it
+// What the instrument profile's tests call of the firmware's own allocator (memory/), which they don't build (the
+// engine and headless profiles do, host_memory.cpp): the parameter tests' allocator stands in for it
+// (../parameters/mocks/memory.cpp), without its fast paths, stack check or the queues of memory it can steal back. Each function has the firmware's signature and fails the test which calls it
 // (unbuilt.h).
 #include "memory/general_memory_allocator.h"
 #include "unbuilt.h"
+
+// The C entry to the allocator, as the firmware's own (general_memory_allocator.cpp).
+extern "C" void* delugeAlloc(unsigned int requiredSize, bool mayUseOnChipRam) {
+	return GeneralMemoryAllocator::get().alloc(requiredSize, mayUseOnChipRam, false, nullptr);
+}
 
 // NOLINTBEGIN(readability-convert-member-functions-to-static)
 void* allocLowSpeed(uint32_t /*requiredSize*/, void* /*thingNotToStealFrom*/) {

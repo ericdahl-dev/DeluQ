@@ -338,6 +338,29 @@ def check_cross_links(page_html, name, pages):
         sys.exit(f"{name}: links to missing anchors: {', '.join(sorted(set(bad)))}")
 
 
+# Home-network (RFC 1918), carrier-NAT and tailnet (100.64/10) addresses: a board's or a share's address never goes
+# on the public site. Written as <board> in the manual and README (scripts/address-check.sh checks them in CI too).
+PRIVATE_ADDRESS = re.compile(
+    r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))"
+    r"\.\d{1,3}\.\d{1,3}(?!\.?\d)")
+TEXT_SUFFIXES = {".html", ".txt", ".md", ".xml", ".css", ".js", ".json", ".svg"}
+
+
+def private_addresses(text):
+    """The private addresses in text, in order."""
+    return [m.group(0) for m in PRIVATE_ADDRESS.finditer(text)]
+
+
+def site_private_addresses(site):
+    """Every private address in the built site's text files, as "path: address"."""
+    found = []
+    for path in sorted(site.rglob("*")):
+        if path.is_file() and path.suffix in TEXT_SUFFIXES:
+            rel = path.relative_to(site).as_posix()
+            found += [f"{rel}: {a}" for a in private_addresses(path.read_text(errors="replace"))]
+    return found
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "_site").resolve()
     if out.exists():
@@ -397,6 +420,10 @@ def main():
     check_cross_links(index, "index.html", built)
     for page, text in built.items():
         check_cross_links(text, f"{page}/index.html", built)
+
+    leaks = site_private_addresses(out)
+    if leaks:
+        sys.exit("private network addresses in the built site (write <board> instead):\n  " + "\n  ".join(leaks))
 
     print(f"built {out} (roadmap: {', '.join(f'{n} {len(i)}' for n, i in groups)})")
 
