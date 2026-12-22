@@ -22,7 +22,11 @@
 #include "processing/engines/audio_engine.h"
 #include "usb_midi_link.h"
 #include "usb_midi_out.h"
+extern "C" {
+#include "drivers/ssi/ssi.h" // C, as the firmware includes it
+}
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -107,9 +111,14 @@ struct KeyboardWorld {
 	bool const differentiatingWas = MIDIDeviceManager::differentiatingInputsByDevice;
 	bool const clockInWas = playbackHandler.midiInClockEnabled;
 	bool const clockOutWas = playbackHandler.midiOutClockEnabled;
+	uint32_t const ringWas = AudioEngine::i2sTXBufferPos;
 
 	KeyboardWorld() : booted((bootOnce(), currentSong)) {
 		AudioEngine::audioRoutineLocked = true;
+		// The codec's ring filled up to where it plays, as the routine leaves it: between renders the firmware lets a
+		// voice start only if the ring has room for it, and with the routine locked nothing would fill what an earlier
+		// test left.
+		AudioEngine::i2sTXBufferPos = (uint32_t)(uintptr_t)getTxBufferCurrentPlace();
 		world = std::make_unique<Instruments>();
 		world->song->setCurrentClip(world->synth_clip);
 		playbackHandler.midiOutClockEnabled = false;
@@ -141,6 +150,7 @@ struct KeyboardWorld {
 		MIDIDeviceManager::differentiatingInputsByDevice = differentiatingWas;
 		playbackHandler.midiInClockEnabled = clockInWas;
 		playbackHandler.midiOutClockEnabled = clockOutWas;
+		AudioEngine::i2sTXBufferPos = ringWas;
 	}
 	Wire& wire(std::string const& name) {
 		for (auto it = opened.rbegin(); it != opened.rend(); ++it) {
@@ -240,6 +250,27 @@ TEST(UsbMidiInInTheFirmware, AKeyPlaysTheSelectedClipsSynthAndItsReleaseLetsItGo
 	w.play('A', {0x80, 0x3C, 0x40});
 	w.deliver();
 	CHECK_FALSE(holdsANote(*w.world->synth));
+}
+
+// A key plays however much of the codec's ring an earlier test left unfilled: between renders, the firmware's voice
+// start budget counts the room in the ring, and with this world's audio routine locked nothing fills it.
+TEST(UsbMidiInInTheFirmware, AKeyPlaysWhateverRoomTheRingWasLeftWith) {
+	uint32_t const wasAt = AudioEngine::i2sTXBufferPos;
+	auto const start = (uint32_t)(uintptr_t)getTxBufferStart();
+	auto const bytes = (uint32_t)((uintptr_t)getTxBufferEnd() - (uintptr_t)getTxBufferStart());
+	auto const place = (uint32_t)(uintptr_t)getTxBufferCurrentPlace();
+	constexpr uint32_t kFrameBytes = NUM_MONO_OUTPUT_CHANNELS * sizeof(int32_t);
+	AudioEngine::i2sTXBufferPos = start + (place - start + bytes - 96 * kFrameBytes) % bytes; // 96 frames unfilled
+	{
+		KeyboardWorld w;
+		w.followAnyDeviceOnChannel1();
+		w.play('A', {0x90, 0x3C, 0x64});
+		w.deliver();
+		CHECK_TRUE(holdsANote(*w.world->synth));
+		w.play('A', {0x80, 0x3C, 0x40});
+		w.deliver();
+	}
+	AudioEngine::i2sTXBufferPos = wasAt;
 }
 
 // Running status and a note on at velocity 0, as many keyboards send a release, let the note go too.
