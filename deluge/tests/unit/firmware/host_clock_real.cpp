@@ -60,26 +60,38 @@ Clock start() {
 	trap.sa_handler = counterTrapped;
 	sigemptyset(&trap.sa_mask);
 	sigaction(SIGILL, &trap, &before);
-	bool readable = false;
-	uint64_t reportedHz = 0;
+	// volatile: set between sigsetjmp() and a SIGILL's siglongjmp().
+	volatile bool readable = false;
+	volatile uint64_t reportedHz = 0;
 	if (sigsetjmp(counterUnreadable, 1) == 0) {
 		reportedHz = counterHz();
 		(void)counterNow();
 		readable = true;
 	}
 	sigaction(SIGILL, &before, nullptr);
-	// Its rate, timed against the monotonic clock over 2 ms.
+	// Its rate, timed against the monotonic clock over 2 ms, each end's counter read between two monotonic reads and
+	// timed at their midpoint. A hold-off at an end (a busy board) can still put it 1% out: up to three tries.
+	auto timedCounter = [](uint64_t& ns) {
+		const uint64_t before = nanoseconds();
+		const uint64_t counts = counterNow();
+		ns = before + (nanoseconds() - before) / 2;
+		return counts;
+	};
 	uint64_t measuredHz = 0;
-	if (readable && reportedHz != 0) {
-		const uint64_t fromNs = nanoseconds();
-		const uint64_t fromCounts = counterNow();
+	Source source = Source::monotonic;
+	for (int attempt = 0; attempt < 3 && source == Source::monotonic && readable && reportedHz != 0; attempt++) {
+		uint64_t fromNs = 0;
+		uint64_t toNs = 0;
+		const uint64_t fromCounts = timedCounter(fromNs);
 		const timespec twoMilliseconds{.tv_sec = 0, .tv_nsec = 2000000};
 		clock_nanosleep(CLOCK_MONOTONIC, 0, &twoMilliseconds, nullptr);
-		const uint64_t counts = counterNow() - fromCounts;
-		const uint64_t ns = nanoseconds() - fromNs;
-		measuredHz = ns == 0 ? 0 : counts * 1000000000ULL / ns;
+		const uint64_t counts = timedCounter(toNs) - fromCounts;
+		measuredHz = toNs == fromNs ? 0 : counts * 1000000000ULL / (toNs - fromNs);
+		source = host_time::scale::choose(readable, reportedHz, measuredHz);
 	}
-	if (host_time::scale::choose(readable, reportedHz, measuredHz) == Source::counter) {
+	if (source == Source::counter) {
+		std::fprintf(stderr, "host clock: the ARM counter (CNTVCT, %llu Hz, counted %llu Hz), read in user space\n",
+		             (unsigned long long)reportedHz, (unsigned long long)measuredHz);
 		return {.source = Source::counter,
 		        .scale = host_time::scale::between(reportedHz, DELUGE_CLOCKS_PER),
 		        .startedAt = counterNow()};
@@ -93,7 +105,11 @@ Clock start() {
 	        .scale = host_time::scale::between(1000000000, DELUGE_CLOCKS_PER),
 	        .startedAt = nanoseconds()};
 }
-const Clock hostClock = start(); // NOLINT(cert-err58-cpp)
+// Until start-up has run start(), a read is 0 on the monotonic clock (constant-initialized, so before any other
+// translation unit's static initialization): never the counter, which might trap, nor a shift of 0.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): written only here, before any thread starts
+Clock hostClock{.source = host_time::scale::Source::monotonic, .scale = {.multiplier = 0, .shift = 1}, .startedAt = 0};
+[[maybe_unused]] const bool hostClockStarted = (hostClock = start(), true); // NOLINT(cert-err58-cpp)
 #else
 const uint64_t startedAt = nanoseconds(); // NOLINT(cert-err58-cpp)
 #endif
