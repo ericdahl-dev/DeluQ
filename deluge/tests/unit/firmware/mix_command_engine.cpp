@@ -3,7 +3,6 @@
 #include "engine_status.h"
 #include "extern.h"
 #include "gui/views/view.h"
-#include "gui/ui_timer_manager.h"
 #include "mix_command.h"
 #include "model/clip/clip.h"
 #include "model/model_stack.h"
@@ -12,7 +11,6 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
-#include "popup_display.h"
 #include "scheduler_api.h"
 #include <algorithm>
 
@@ -60,17 +58,9 @@ Output* trackInStrip(int window, int strip) {
 }
 
 /// The volume of the track in a strip turned by knob positions, through the parameter-edit seam (engine patch 0002),
-/// the code a gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording. With
-/// no popup (docs/ux/push-mix-page.md section 12): the seam shows the gold knob's value popup
-/// (View::displayModEncoderValuePopup()), which the Mix page's strip shows instead. A popup the turn would have put off
-/// for its rate limit is dropped too (the flush timer it set), unless one was waiting already.
-///
-/// Known gaps, left as follow-ups (Dex 8sy351of; not worth an engine patch yet):
-/// - A gold knob's value popup already waiting on its rate-limit flush when a turn lands: the turn writes the view's
-///   private pending popup (View::displayModEncoderValuePopup(), called at view.cpp's modEncoderAction_existentParam()),
-///   so the flush, outside Quiet, can show the Mix turn's value; and the turn takes the popup's display ownership, so a
-///   gold knob's popup of another parameter right after may wait out MIN_DISPLAY_OWNERSHIP_TIME. The clean fix is in
-///   engine patch 0002: no popup when whichModEncoder is kNoModEncoder.
+/// the code a gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording, the
+/// track marked edited. With no popup (docs/ux/push-mix-page.md section 12): the seam shows none for its turns (engine
+/// patch 0010), and the Mix page's strip shows the value.
 void turn(int window, int strip, int32_t positions) {
 	Output* const output = trackInStrip(window, strip);
 	if (output == nullptr) {
@@ -78,7 +68,6 @@ void turn(int window, int strip, int32_t positions) {
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
 	if (ModelStackWithAutoParam* const volume = volumeParam(memory, output); volume != nullptr) {
-		bool const flushWaiting = uiTimerManager.isTimerSet(TimerName::MOD_ENCODER_POPUP_FLUSH);
 		// A step held in the clip view (the view's modLength and modPos) is its clip's: the seam would step-automate
 		// this track's volume over that step's region. Only the view's own clip takes it (as its gold knob would);
 		// another track's volume turns as a plain value.
@@ -86,12 +75,8 @@ void turn(int window, int strip, int32_t positions) {
 		if (volume->getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
 			view.modLength = 0;
 		}
-		popup_display::Quiet const quiet;
 		view.modEncoderActionForParam(volume, positions);
 		view.modLength = heldLength;
-		if (!flushWaiting) {
-			uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
-		}
 	}
 }
 

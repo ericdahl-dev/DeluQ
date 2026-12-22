@@ -11,8 +11,10 @@
 #include "mix_command_engine.h"
 #include "popup_text.h"
 #include "surface_link.h"
+#include "gui/ui_timer_manager.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
+#include "model/instrument/instrument.h"
 #include "model/model_stack.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param_collection.h"
@@ -321,6 +323,24 @@ TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
 	CHECK_FALSE(volumeAutomated(world.synth_clip->output));
 }
 
+// A turn marks the turned track edited (Instrument::editedByUser, as a gold knob's turn marks its own), not the one
+// the view's gold knobs are on.
+TEST(MixCommand, ATurnMarksTheTurnedTrackEditedNotTheViewsOwn) {
+	MixWorld mix;
+	Instruments world;
+	auto* const kit = static_cast<Instrument*>(world.kit_clip->output);
+	auto* const synth = static_cast<Instrument*>(world.synth_clip->output);
+	kit->editedByUser = false;
+	synth->editedByUser = false;
+	{
+		StepHeldIn knobsOnTheSynth(world.synth_clip, 0);
+		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 6));
+		runTheTask();
+	}
+	CHECK_TRUE(kit->editedByUser);
+	CHECK_FALSE(synth->editedByUser);
+}
+
 // The engine's status reports each track's volume as the knob position its gold knob shows, 0 (the bottom) to 128,
 // after a turn too, so the page shows the firmware's own value; MIDI and CV tracks have none.
 TEST(MixCommand, TheStatusReportsEachTracksVolume) {
@@ -365,14 +385,17 @@ TEST(MixCommand, TheVolumesDisplayNumberIsTheDelugesPopups) {
 }
 
 // A turn from the Mix page raises no popup (docs/ux/push-mix-page.md section 12: the Deluge's value popup would cover
-// the meters at every turn; the strip shows the value): none opens, and a popup already up stays as it is.
+// the meters at every turn; the strip shows the value): none opens, none waits on the popup's rate limit, and a popup
+// already up stays as it is (engine patch 0010).
 TEST(MixCommand, ATurnRaisesNoPopupAndLeavesOneUpAsItIs) {
 	MixWorld mix;
 	Instruments world;
 	display->cancelPopup();
+	uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
 	runTheTask();
 	CHECK_FALSE(display->hasPopup());
+	CHECK_FALSE(uiTimerManager.isTimerSet(TimerName::MOD_ENCODER_POPUP_FLUSH));
 	CHECK(popup_text::Kind::none == popup_text::slot().read().kind);
 	display->displayPopup("Clip cleared");
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 9));

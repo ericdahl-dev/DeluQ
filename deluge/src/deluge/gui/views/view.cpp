@@ -876,7 +876,10 @@ void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam
 	                                          (modLength != 0u) && modelStackWithParam->timelineCounterIsSet()))) {
 		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
 	}
-	instrumentBeenEdited();
+	// DeluQ patch 0010: the track edited is the parameter's, not the one the view's gold knobs are on
+	if (modelStackWithParam != nullptr && modelStackWithParam->timelineCounterIsSet()) {
+		modelStackWithParam->getTimelineCounter()->instrumentBeenEdited();
+	}
 }
 // DeluQ patch 0002 end
 
@@ -942,7 +945,8 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
 	// let's see if we're browsing for a song
 	bool inSongBrowser = getCurrentUI() == &loadSongUI;
 
-	if (!editingParamInPerformanceView && !editingParamInMenu && !inSongBrowser) {
+	// DeluQ patch 0010: a seam turn (kNoModEncoder) is no gold knob's, and its host shows the value itself
+	if (!editingParamInPerformanceView && !editingParamInMenu && !inSongBrowser && whichModEncoder != kNoModEncoder) {
 		PatchSource source1 = PatchSource::NONE;
 		PatchSource source2 = PatchSource::NONE;
 		if (kind == params::Kind::PATCH_CABLE) {

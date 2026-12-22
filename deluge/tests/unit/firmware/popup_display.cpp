@@ -35,10 +35,6 @@ void tell(Kind kind, PopupType type, bool persistent, std::string_view text,
 	}
 }
 
-// Quiet scopes open (Quiet): popups asked for meanwhile are dropped. The firmware's thread only.
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-constinit int quiet = 0;
-
 // The type of the OLED's popup. NONE for one past the last this host knows.
 PopupType typeShowing() {
 	for (int32_t type = 1; type <= static_cast<int32_t>(PopupType::NOTIFICATION); type++) {
@@ -82,33 +78,21 @@ public:
 	// The overloads that take a number or a short and a long text, and displayError(), come through this one.
 	void displayPopup(char const* newText, int8_t numFlashes, bool alignRight, uint8_t drawDot, int32_t blinkSpeed,
 	                  PopupType type) override {
-		if (quiet > 0) {
-			return;
-		}
 		OLED::displayPopup(newText, numFlashes, alignRight, drawDot, blinkSpeed, type);
 		tell(Kind::popup, type, numFlashes == 0, newText);
 		publish();
 	}
 	void popupText(char const* text, PopupType type) override {
-		if (quiet > 0) {
-			return;
-		}
 		OLED::popupText(text, type);
 		tell(Kind::popup, type, true, text);
 		publish();
 	}
 	void popupTextTemporary(char const* text, PopupType type) override {
-		if (quiet > 0) {
-			return;
-		}
 		OLED::popupTextTemporary(text, type);
 		tell(Kind::popup, type, false, text);
 		publish();
 	}
 	void displayNotification(std::string_view title, std::optional<std::string_view> value) override {
-		if (quiet > 0) {
-			return;
-		}
 		OLED::displayNotification(title, value);
 		tell(Kind::notification, PopupType::NOTIFICATION, false, title, value);
 		publish();
@@ -149,14 +133,6 @@ public:
 };
 
 } // namespace
-
-Quiet::Quiet() {
-	quiet++;
-}
-
-Quiet::~Quiet() {
-	quiet--;
-}
 
 void install() {
 	display = new PopupDisplay;

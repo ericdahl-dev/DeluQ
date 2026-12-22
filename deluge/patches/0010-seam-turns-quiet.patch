@@ -1,0 +1,48 @@
+Subject: A seam turn shows no value popup and marks the parameter's own track edited
+Purpose: a turn through the parameter-edit seam (patch 0002, whichModEncoder kNoModEncoder) no longer calls
+  View::displayModEncoderValuePopup(): no popup, no rate-limit flush timer set or unset, no change to its static
+  last-shown value and display ownership, and nothing written to the view's pending popup. The host that turns the
+  parameter shows the value itself: the Push 2's Mix page shows each track's volume in its strip, and the Deluge's
+  popup would cover the meters at every turn (docs/ux/push-mix-page.md, section 12). And the seam marks the turned
+  parameter's own clip's track edited (TimelineCounter::instrumentBeenEdited()), where it marked the clip the view's
+  gold knobs are on (View::instrumentBeenEdited()), which a Mix page turn of another track isn't. A gold knob's turn
+  is unchanged: kNoModEncoder is patch 0002's, and the seam is its only caller (upstream has no kNoModEncoder).
+Why not host-side: the popup's state is private to View (static locals in displayModEncoderValuePopup(), the private
+  pending popup), so the host could only hide the popup after the seam raised it (a host-side mute replaced here),
+  and a gold knob's popup waiting on its flush still took the Mix turn's value and display ownership. The edited mark
+  is made inside the seam, after the host has handed over.
+Upstream: local-only (it changes patch 0002's seam, which is local)
+Files: none
+Ticket: 8sy351of
+Test: HeadlessTests, MixCommand (deluge/tests/unit/headless/mix_command_tests.cpp):
+  ATurnRaisesNoPopupAndLeavesOneUpAsItIs (a Mix turn opens no popup, sets no flush timer, and leaves a popup up as it
+  is; fails without the patch: the seam raises the volume popup) and ATurnMarksTheTurnedTrackEditedNotTheViewsOwn (a
+  turn of the kit, with the view's gold knobs on the synth, marks the kit edited and not the synth; fails without the
+  patch: the synth is marked and the kit isn't)
+
+diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
+index b691dd91dd61bf8209bde51d63e8bc6dd2fed5c6..fa0ecade60c8fdc760e194a6886a63306b30699d 100644
+--- a/deluge/src/deluge/gui/views/view.cpp
++++ b/deluge/src/deluge/gui/views/view.cpp
+@@ -876,7 +876,10 @@ void View::modEncoderActionForParam(ModelStackWithAutoParam* modelStackWithParam
+ 	                                          (modLength != 0u) && modelStackWithParam->timelineCounterIsSet()))) {
+ 		modEncoderAction_existentParam(kNoModEncoder, offset, modelStackWithParam, noteTailsAllowedBefore);
+ 	}
+-	instrumentBeenEdited();
++	// DeluQ patch 0010: the track edited is the parameter's, not the one the view's gold knobs are on
++	if (modelStackWithParam != nullptr && modelStackWithParam->timelineCounterIsSet()) {
++		modelStackWithParam->getTimelineCounter()->instrumentBeenEdited();
++	}
+ }
+ // DeluQ patch 0002 end
+ 
+@@ -942,7 +945,8 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+ 	// let's see if we're browsing for a song
+ 	bool inSongBrowser = getCurrentUI() == &loadSongUI;
+ 
+-	if (!editingParamInPerformanceView && !editingParamInMenu && !inSongBrowser) {
++	// DeluQ patch 0010: a seam turn (kNoModEncoder) is no gold knob's, and its host shows the value itself
++	if (!editingParamInPerformanceView && !editingParamInMenu && !inSongBrowser && whichModEncoder != kNoModEncoder) {
+ 		PatchSource source1 = PatchSource::NONE;
+ 		PatchSource source2 = PatchSource::NONE;
+ 		if (kind == params::Kind::PATCH_CABLE) {
