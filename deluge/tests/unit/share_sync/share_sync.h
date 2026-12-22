@@ -39,6 +39,9 @@ struct Options {
 	std::function<int64_t()> nowNs;
 	/// Upper-case card paths of the files the engine has loaded (share_sync_plan.h, Input::inUse). None: nothing.
 	std::function<std::set<std::string>()> inUse;
+	/// How many times the engine has written this card path (its key()) since it started: a copy of it into the share
+	/// that sees the count change stops (a save the same size in FAT's same two seconds). None: by time and size only.
+	std::function<uint64_t(std::string const&)> cardWrites;
 	/// The bytes read or written a piece of work.
 	size_t chunkBytes = 32 * 1024;
 	/// False: what the plan would copy onto the card waits for a sync that may (an export; the sync after the song
@@ -61,7 +64,8 @@ struct Result {
 	unsigned skippedInUse = 0;
 	unsigned skippedBadName = 0;
 	unsigned skippedBusy = 0;
-	unsigned skipped() const { return skippedInUse + skippedBadName + skippedBusy; }
+	unsigned skippedChanged = 0; ///< Changed while syncing (the source, or the file it would replace): the next sync
+	unsigned skipped() const { return skippedInUse + skippedBadName + skippedBusy + skippedChanged; }
 	std::vector<std::string> log; ///< One line a file copied, kept or skipped, and each failure
 };
 

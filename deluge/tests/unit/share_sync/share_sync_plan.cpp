@@ -219,8 +219,9 @@ std::vector<Action> plan(Input const& input) {
 			continue;
 		}
 		// Still being copied in: changed in the last few seconds (a file the last sync left as it is, isn't).
-		if (s != nullptr && input.nowNs - s->mtimeNs < kSettleNs
-		    && (p.known == nullptr || shareStampChanged(*s, *p.known))) {
+		// (A time in the future, a clock set late at boot, isn't: the copy checks again that it hasn't changed.)
+		int64_t const age = s != nullptr ? input.nowNs - s->mtimeNs : 0;
+		if (s != nullptr && age >= 0 && age < kSettleNs && (p.known == nullptr || shareStampChanged(*s, *p.known))) {
 			skip(Skip::busy);
 			continue;
 		}
@@ -239,8 +240,9 @@ std::vector<Action> plan(Input const& input) {
 			Known const* known = p.known;
 			bool const shareChanged =
 			    known == nullptr || (shareStampChanged(*s, *known) && (!s->hash || *s->hash != known->hash));
+			// A card file hashed is changed by its content (an export hashes what it saved: FAT's time is to 2 s).
 			bool const cardChanged = known == nullptr
-			                         || (cardStampChanged(*c, *known, newCard) && (!c->hash || *c->hash != known->hash));
+			                         || (c->hash ? *c->hash != known->hash : cardStampChanged(*c, *known, newCard));
 			if (newCard && cardChanged) {
 				bool const startSong = k == kStartSong;
 				op = startSong ? Op::toShare : Op::toCard;

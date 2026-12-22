@@ -9,6 +9,10 @@ target_include_directories(ShareSync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_
 set_target_properties(ShareSync PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 
 set(fatfs ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs)
+# The share's flushes run off the firmware's thread (std::async).
+find_package(Threads REQUIRED)
+target_link_libraries(ShareSync PUBLIC Threads::Threads)
+
 add_executable(ShareSyncTests ../RunAllTests.cpp share_sync_plan_tests.cpp share_sync_tests.cpp share_sync_popup_tests.cpp test_card_image.cpp
   ${fatfs}/ff.c ${fatfs}/ffunicode.c)
 target_link_libraries(ShareSyncTests PRIVATE ShareSync CppUTest)
