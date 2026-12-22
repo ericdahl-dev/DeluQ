@@ -104,6 +104,9 @@ public:
 		auto& synth =
 		    *static_cast<SoundInstrument*>(StorageManager::createNewInstrument(OutputType::SYNTH, params.get()));
 		synth.setupAsBlankSynth(params.get());
+		// The tests move the filter from where it starts, so it starts in range whatever the init patch sets it to
+		params->getPatchedParamSet()->params[params::LOCAL_LPF_FREQ].setCurrentValueBasicForSetup(
+		    getParamFromUserValue(params::LOCAL_LPF_FREQ, 40));
 		// No routes, as a preset saved without any has: the tests add the ones they need. Cleared as a new DX synth's
 		// are, before any clip takes the parameters (Sound::setupAsBlankSynth()).
 		params->getPatchCableSet()->numPatchCables = 0;
@@ -966,9 +969,10 @@ TEST(TrackLinkTests, ALinkedMidiEditWithoutMemoryKeepsTheRedoHistory) {
 	LinkedWorld::redo();
 	CHECK_EQUAL(5, owner.getPresetMidiValue(1));
 }
-// A full-loop edit of an automated route whose clip value is zero deletes its automation, which leaves the route
-// with no effect. The route is deleted only once the new value is in place, so no other cable is written to.
-TEST(TrackLinkTests, AFullLoopEditOfAnAutomatedRouteLeavesOtherRoutes) {
+// A full-loop edit of an automated route whose clip value is zero sets its automation over the whole loop, leaving its
+// clip value as it was, and the route and the other routes with it. It set the clip value and deleted the automation,
+// which left the route with no effect, so it was deleted.
+TEST(TrackLinkTests, AFullLoopEditOfAnAutomatedRouteAutomatesItAndLeavesOtherRoutes) {
 	LinkedWorld world;
 	world.output.trackLink = false;
 	world.a.loopLength = 12;
@@ -980,11 +984,15 @@ TEST(TrackLinkTests, AFullLoopEditOfAnAutomatedRouteLeavesOtherRoutes) {
 	CHECK(automated->setNodeAtPos(6, kStrength * 2, false) >= 0);
 
 	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
-	automated->setValueForRegion(0, 12, kStrength / 2, world.stack(memory, world.a, kRoute)->addAutoParam(automated),
-	                             ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE);
+	ModelStackWithAutoParam* lane = world.stack(memory, world.a, kRoute)->addAutoParam(automated);
+	automated->setValueForRegion(0, 12, kStrength / 2, lane, ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE);
+	CHECK(LinkedWorld::hasRoute(world.a.paramManager, kRoute));
+	CHECK(automated->isAutomated());
+	CHECK_EQUAL(kStrength / 2, automated->getValuePossiblyAtPos(0, lane));
+	CHECK_EQUAL(kStrength / 2, automated->getValuePossiblyAtPos(6, lane));
 	ClipParamValue* edited = LinkedWorld::cables(world.a.paramManager).getClipValueStorage(kRoute);
 	CHECK(edited != nullptr);
-	CHECK_EQUAL(kStrength / 2, edited != nullptr ? edited->getValue() : 0);
+	CHECK_EQUAL(0, edited != nullptr ? edited->getValue() : -1);
 	ClipParamValue* other = LinkedWorld::cables(world.a.paramManager).getClipValueStorage(velocity);
 	CHECK(other != nullptr);
 	CHECK_EQUAL(kStrength, other != nullptr ? other->getValue() : 0);
@@ -1831,9 +1839,9 @@ int32_t strengthPosition(LinkedWorld& world, int32_t strength) {
 }
 } // namespace
 
-// Zero written over the whole loop deletes an unautomated route, which can move another cable into its place. The
-// automation editor's write looks the route up again, so it writes no more to a route which is gone.
-TEST(TrackLinkTests, WritingZeroOverTheWholeLoopReportsTheRouteGone) {
+// Zero written over the whole loop of an unautomated route automates it at zero, leaving its clip value as it was, so
+// the route stays. It set the clip value to zero, which left the route with no effect, so it was deleted.
+TEST(TrackLinkTests, WritingZeroOverTheWholeLoopAutomatesTheRoute) {
 	LinkedWorld world;
 	world.output.trackLink = false;
 	world.a.loopLength = 12;
@@ -1843,9 +1851,14 @@ TEST(TrackLinkTests, WritingZeroOverTheWholeLoopReportsTheRouteGone) {
 
 	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
 	auto* lane = routeLane(memory, world, world.a, kRoute);
-	CHECK_FALSE(ParamCollection::setRegionValue(lane, 0, 12, 0));
-	CHECK(lane->autoParam == nullptr);
-	CHECK_FALSE(LinkedWorld::hasRoute(world.a.paramManager, kRoute));
+	CHECK(ParamCollection::setRegionValue(lane, 0, 12, 0));
+	CHECK(lane->autoParam != nullptr);
+	CHECK(LinkedWorld::hasRoute(world.a.paramManager, kRoute));
+	CHECK(lane->autoParam->isAutomated());
+	CHECK_EQUAL(0, lane->autoParam->getValuePossiblyAtPos(6, lane));
+	ClipParamValue* edited = LinkedWorld::cables(world.a.paramManager).getClipValueStorage(kRoute);
+	CHECK(edited != nullptr);
+	CHECK_EQUAL(kStrength, edited != nullptr ? edited->getValue() : 0);
 	ClipParamValue* other = LinkedWorld::cables(world.a.paramManager).getClipValueStorage(velocity);
 	CHECK(other != nullptr);
 	CHECK_EQUAL(kStrength, other != nullptr ? other->getValue() : 0);
@@ -3947,6 +3960,152 @@ TEST(TrackLinkTests, ATemplateWhoseCablesAreAllThereNeedsNoPatchingMemory) {
 	Error fits = deluge::soundTemplateFits(deluge::SoundTemplate::ADSR, SynthMode::SUBTRACTIVE, stack, reservation);
 	parameter_test::resetAllocator();
 	CHECK(fits == Error::NONE);
+}
+
+namespace {
+// The routes switching into the physical mode adds (Sound::setupPhysicalPatching()), for the pluck on source 1 and the
+// strike on source 2 that mode starts with (Sound::setSynthMode()): velocity to each exciter's hardness, and to the
+// pluck's brightness (a strike's hardness is its brightness)
+constexpr std::array kPhysicalRoutes{routeId(PatchSource::VELOCITY, params::LOCAL_OSC_A_PHASE_WIDTH),
+                                     routeId(PatchSource::VELOCITY, params::LOCAL_OSC_B_PHASE_WIDTH),
+                                     routeId(PatchSource::VELOCITY, params::LOCAL_OSC_A_WAVE_INDEX)};
+constexpr int32_t kStrikeBrightness = routeId(PatchSource::VELOCITY, params::LOCAL_OSC_B_WAVE_INDEX);
+
+// A synth switched into the physical mode as Sound::changeSynthMode() does from another mode, editing clip a: the mode,
+// then the routes
+Error switchToPhysical(LinkedWorld& world) {
+	world.sound.setSynthMode(SynthMode::PHYSICAL, &world.song);
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* stack = setupModelStackWithThreeMainThingsButNoNoteRow(memory.data(), &world.song, &world.sound, &world.a,
+	                                                             &world.a.paramManager);
+	return world.sound.setupPhysicalPatching(stack);
+}
+} // namespace
+
+// Switching into the physical mode adds its velocity routes with Track Link to every clip sharing the sound, all or
+// none: with another clip's slots all used, it shows too many patch cables and no clip gets any of them, the edited
+// one included.
+TEST(TrackLinkTests, PhysicalRoutesThatDontFitInALinkedClipGoInNone) {
+	LinkedWorld world;
+	world.fill(world.b);
+	const std::vector<int32_t> a_before = LinkedWorld::routesOf(world.a.paramManager);
+	const std::vector<int32_t> b_before = LinkedWorld::routesOf(world.b.paramManager);
+	CHECK(switchToPhysical(world) == Error::TOO_MANY_PATCH_CABLES);
+	for (InstrumentClip* clip : world.clips()) {
+		for (int32_t id : kPhysicalRoutes) {
+			CHECK_FALSE(LinkedWorld::hasRoute(clip->paramManager, id));
+		}
+	}
+	CHECK(LinkedWorld::routesOf(world.a.paramManager) == a_before);
+	CHECK(LinkedWorld::routesOf(world.b.paramManager) == b_before);
+}
+
+// With room in every clip, each gets every route.
+TEST(TrackLinkTests, PhysicalRoutesGoInEveryLinkedClip) {
+	LinkedWorld world;
+	CHECK(switchToPhysical(world) == Error::NONE);
+	for (InstrumentClip* clip : world.clips()) {
+		for (int32_t id : kPhysicalRoutes) {
+			CHECK(LinkedWorld::hasRoute(clip->paramManager, id));
+			// Unipolar whatever the default: velocity only ever adds to how hard and bright it is
+			CHECK(clip->paramManager.getPatchCableSet()->routePolarity(id) == Polarity::UNIPOLAR);
+		}
+		CHECK_FALSE(LinkedWorld::hasRoute(clip->paramManager, kStrikeBrightness));
+	}
+}
+
+// Without Track Link, the edited clip alone gets them, unipolar too.
+TEST(TrackLinkTests, PhysicalRoutesAreUnipolarWithoutTrackLink) {
+	LinkedWorld world;
+	world.output.trackLink = false;
+	CHECK(switchToPhysical(world) == Error::NONE);
+	for (int32_t id : kPhysicalRoutes) {
+		CHECK(LinkedWorld::hasRoute(world.a.paramManager, id));
+		CHECK(world.a.paramManager.getPatchCableSet()->routePolarity(id) == Polarity::UNIPOLAR);
+	}
+}
+
+namespace {
+// The stack the synth's menu edits it through, in clip a
+ModelStackWithThreeMainThings* stackForClipA(LinkedWorld& world, std::array<char, MODEL_STACK_MAX_SIZE>& memory) {
+	return setupModelStackWithThreeMainThingsButNoNoteRow(memory.data(), &world.song, &world.sound, &world.a,
+	                                                      &world.a.paramManager);
+}
+} // namespace
+
+// Sound::changeSynthMode() switches a sound into the physical mode and adds that mode's velocity cables, in one call.
+TEST(TrackLinkTests, ChangingIntoThePhysicalModeAddsItsVelocityCables) {
+	LinkedWorld world;
+	world.output.trackLink = false;
+	CHECK(world.sound.synthMode == SynthMode::SUBTRACTIVE);
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* stack = stackForClipA(world, memory);
+	CHECK(world.sound.changeSynthMode(SynthMode::PHYSICAL, stack->song, stack) == Error::NONE);
+	CHECK(world.sound.synthMode == SynthMode::PHYSICAL);
+	for (int32_t id : kPhysicalRoutes) {
+		CHECK(LinkedWorld::hasRoute(world.a.paramManager, id));
+	}
+}
+
+// A sound with no params here, such as a kit drum with no row in the clip, gets the mode and no cables.
+TEST(TrackLinkTests, ChangingIntoThePhysicalModeWithNoParamsHereChangesOnlyTheMode) {
+	LinkedWorld world;
+	world.output.trackLink = false;
+	const std::vector<int32_t> before = LinkedWorld::routesOf(world.a.paramManager);
+	CHECK(world.sound.changeSynthMode(SynthMode::PHYSICAL, &world.song, nullptr) == Error::NONE);
+	CHECK(world.sound.synthMode == SynthMode::PHYSICAL);
+	CHECK(LinkedWorld::routesOf(world.a.paramManager) == before);
+}
+
+// A sound already in the physical mode keeps the cables it has: the user deleted the velocity ones, and choosing the
+// mode again doesn't bring them back.
+TEST(TrackLinkTests, ChangingFromThePhysicalModeToItselfAddsNothing) {
+	LinkedWorld world;
+	world.output.trackLink = false;
+	CHECK(switchToPhysical(world) == Error::NONE);
+	for (int32_t id : kPhysicalRoutes) {
+		world.deleteRoute(world.a, id);
+	}
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* stack = stackForClipA(world, memory);
+	CHECK(world.sound.changeSynthMode(SynthMode::PHYSICAL, stack->song, stack) == Error::NONE);
+	CHECK(world.sound.synthMode == SynthMode::PHYSICAL);
+	for (int32_t id : kPhysicalRoutes) {
+		CHECK_FALSE(LinkedWorld::hasRoute(world.a.paramManager, id));
+	}
+}
+
+// Only entering the physical mode adds its cables: a switch into another mode leaves the routes as they were.
+TEST(TrackLinkTests, ChangingIntoAnotherModeAddsNoPhysicalCables) {
+	LinkedWorld world;
+	world.output.trackLink = false;
+	CHECK(world.sound.synthMode == SynthMode::SUBTRACTIVE);
+	const std::vector<int32_t> before = LinkedWorld::routesOf(world.a.paramManager);
+	std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* stack = stackForClipA(world, memory);
+	CHECK(world.sound.changeSynthMode(SynthMode::VIRTUAL_ANALOG, stack->song, stack) == Error::NONE);
+	CHECK(world.sound.synthMode == SynthMode::VIRTUAL_ANALOG);
+	CHECK(LinkedWorld::routesOf(world.a.paramManager) == before);
+}
+
+// A physical sound's modulators are its resonators: their damping (whose minimum rings longest), tone or structure,
+// and pitch are heard at every level, so they take cables at their defaults, where the virtual analog mode's warpers,
+// silent at a level of 0, only offer them.
+TEST(TrackLinkTests, PhysicalResonatorsTakeCablesAtTheirDefaults) {
+	LinkedWorld world;
+	constexpr std::array kResonatorParams{
+	    params::LOCAL_MODULATOR_0_VOLUME, params::LOCAL_MODULATOR_0_FEEDBACK, params::LOCAL_MODULATOR_0_PITCH_ADJUST,
+	    params::LOCAL_MODULATOR_1_VOLUME, params::LOCAL_MODULATOR_1_FEEDBACK, params::LOCAL_MODULATOR_1_PITCH_ADJUST};
+	world.sound.setSynthMode(SynthMode::VIRTUAL_ANALOG, &world.song);
+	for (int32_t p : kResonatorParams) {
+		CHECK(world.sound.maySourcePatchToParam(PatchSource::LFO_GLOBAL_1, p, &world.a.paramManager)
+		      == PatchCableAcceptance::EDITABLE);
+	}
+	world.sound.setSynthMode(SynthMode::PHYSICAL, &world.song);
+	for (int32_t p : kResonatorParams) {
+		CHECK(world.sound.maySourcePatchToParam(PatchSource::LFO_GLOBAL_1, p, &world.a.paramManager)
+		      == PatchCableAcceptance::ALLOWED);
+	}
 }
 
 // The sample and DX7 templates change the sound's oscillators and filters, which every clip sharing it rebuilds its

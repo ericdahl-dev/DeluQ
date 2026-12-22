@@ -13,10 +13,10 @@ Test: HeadlessTests, NextSection (deluge/tests/unit/headless/next_section_tests.
   lastSectionArmed is SECTION_OUT_OF_RANGE (both fail without the patch, arming section 64)
 
 diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
-index 5ccf22650c2c7acd1891ec065b8df112bd6e354c..1df6187b080f9ed10fe3b0041da9072035839294 100644
+index a134073e5a3cc372273c6831b1ee88f009b834ca..cc0383eb2aea4ce0460b609d67c0f69fcbb70edc 100644
 --- a/deluge/src/deluge/playback/mode/session.cpp
 +++ b/deluge/src/deluge/playback/mode/session.cpp
-@@ -194,7 +194,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
+@@ -181,7 +181,8 @@ void Session::armNextSection(int32_t oldSection, int32_t numRepetitions) {
  			});
  		}
  		else if (oldSection < kMaxNumSections) {
