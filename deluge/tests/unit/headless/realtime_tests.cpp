@@ -278,53 +278,112 @@ TEST(HeadlessRealtime, ASecondOneInsideTheFirstChangesNothing) {
 
 // The MIDI writer (USB MIDI out, Dex exz8vwb8): real-time below the firmware's thread, which sends it the MIDI, and
 // above the counter publisher (1) and every ordinary thread (the surface runner, the Push's), so a busy board doesn't
-// hold the MIDI clock up. Taken on a thread of its own, as the writer's is.
+// hold the MIDI clock up; but only while the firmware's thread is real-time itself, so it never outranks it. Asked on a
+// thread of its own, as the writer's is, again and again (about every second).
 namespace {
 struct Became {
 	bool realtime = false;
 	std::string how;
 	Scheduling scheduling;
 };
+Became becomeMidiWriterHere() {
+	Became became;
+	became.realtime = host_realtime::becomeMidiWriter(became.how);
+	became.scheduling = myScheduling();
+	return became;
+}
 Became becomeMidiWriterOnAThread() {
 	Became became;
-	std::thread([&became] {
-		became.realtime = host_realtime::becomeMidiWriter(became.how);
-		became.scheduling = myScheduling();
-	}).join();
+	std::thread([&became] { became = becomeMidiWriterHere(); }).join();
 	return became;
+}
+/// A writer's thread, started from a task while the main loop runs: what it was asked first (in the loop), then after
+/// a guard's spin made it ordinary, then again, then once the loop has ended.
+struct WriterThread {
+	std::thread thread;
+	std::atomic<bool> loopEnded{false};
+	std::atomic<bool> askedInTheLoop{false};
+	Became first, afterTheGuard, again, afterTheLoop;
+} writerThread;
+void startAWriterThread() {
+	writerThread.thread = std::thread([] {
+		writerThread.first = becomeMidiWriterHere();
+		// As the spin guard does: ordinary, and SCHED_RESET_ON_FORK kept (host_realtime.cpp).
+		sched_param const ordinary{.sched_priority = 0};
+		sched_setscheduler(0, SCHED_OTHER | SCHED_RESET_ON_FORK, &ordinary);
+		writerThread.afterTheGuard = becomeMidiWriterHere();
+		writerThread.again = becomeMidiWriterHere();
+		writerThread.askedInTheLoop = true;
+		while (!writerThread.loopEnded) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		writerThread.afterTheLoop = becomeMidiWriterHere();
+	});
+}
+void runWithAWriterThread(double seconds) {
+	writerThread.loopEnded = false;
+	writerThread.askedInTheLoop = false;
+	addOnceTask(&startAWriterThread, 0, 0.01, "start a writer", RESOURCE_NONE);
+	host_main::run(seconds);
+	writerThread.loopEnded = true;
+	if (writerThread.thread.joinable()) {
+		writerThread.thread.join();
+	}
 }
 } // namespace
 
-TEST(HeadlessRealtime, TheMidiWriterIsRealtimeBelowTheFirmwareAndAboveThePublisher) {
+TEST(HeadlessRealtime, TheMidiWriterIsRealtimeBelowTheFirmwareOnlyWhileTheFirmwareIs) {
 	if (skippedWithoutRights()) {
 		return;
 	}
-	Became const became = becomeMidiWriterOnAThread();
-	CHECK_TRUE(became.realtime);
-	CHECK_EQUAL(SCHED_FIFO, became.scheduling.policy);
-	CHECK_EQUAL(host_realtime::kMidiWriterPriority, became.scheduling.priority);
-	CHECK(became.scheduling.priority < host_realtime::kFirmwarePriority);
-	CHECK(became.scheduling.priority > 1); // the counter publisher's (ADR 0003)
-	STRCMP_EQUAL("SCHED_FIFO 30", became.how.c_str());
+	Became const before = becomeMidiWriterOnAThread(); // no main loop running: its thread isn't real-time
+	CHECK_FALSE(before.realtime);
+	CHECK_EQUAL(SCHED_OTHER, before.scheduling.policy);
+	STRCMP_EQUAL("the engine's thread isn't real-time", before.how.c_str());
+
+	runWithAWriterThread(0.2);
+	CHECK(writerThread.askedInTheLoop);
+	CHECK_TRUE(writerThread.first.realtime);
+	CHECK_EQUAL(SCHED_FIFO, writerThread.first.scheduling.policy);
+	CHECK_EQUAL(host_realtime::kMidiWriterPriority, writerThread.first.scheduling.priority);
+	CHECK(writerThread.first.scheduling.priority < host_realtime::kFirmwarePriority);
+	CHECK(writerThread.first.scheduling.priority > 1); // the counter publisher's (ADR 0003)
+	STRCMP_EQUAL("SCHED_FIFO 30", writerThread.first.how.c_str());
+	// Made ordinary by the spin guard: said, then real-time again at the next ask.
+	CHECK_FALSE(writerThread.afterTheGuard.realtime);
+	CHECK(writerThread.afterTheGuard.how.find("spin guard") != std::string::npos);
+	CHECK_TRUE(writerThread.again.realtime);
+	CHECK_EQUAL(SCHED_FIFO, writerThread.again.scheduling.policy);
+	// The main loop ended, its thread ordinary again: so is the writer.
+	CHECK_FALSE(writerThread.afterTheLoop.realtime);
+	CHECK_EQUAL(SCHED_OTHER, writerThread.afterTheLoop.scheduling.policy);
+	STRCMP_EQUAL("the engine's thread isn't real-time", writerThread.afterTheLoop.how.c_str());
 }
 
-// Where real-time isn't allowed as high as the sound card's thread (80), the writer stays ordinary, and says why: it
-// must never outrank a thread that ranks above it, as a limit between its 30 and 80 would let it.
+// An rtprio limit of 60: the firmware's thread (40) is real-time, the sound card's (80) can't be, so the writer stays
+// ordinary: it never ranks above a thread meant to rank above it.
 TEST(HeadlessRealtime, TheMidiWriterStaysOrdinaryWhereTheSoundCardsPriorityIsntAllowed) {
 	rlimit earlier{};
 	getrlimit(RLIMIT_RTPRIO, &earlier);
-	rlimit const some{.rlim_cur = std::min<rlim_t>(40, earlier.rlim_max), .rlim_max = earlier.rlim_max};
+	if (earlier.rlim_max < 60) {
+		std::printf("\nskipped: the hard rtprio limit is under 60 here\n");
+		return;
+	}
+	rlimit const some{.rlim_cur = 60, .rlim_max = earlier.rlim_max};
 	CHECK_EQUAL(0, setrlimit(RLIMIT_RTPRIO, &some));
 	bool const may = mayBeRealtime(); // with CAP_SYS_NICE (root) the limit doesn't count
-	Became const became = may ? Became{} : becomeMidiWriterOnAThread();
+	if (!may) {
+		runWithAWriterThread(0.2);
+	}
 	setrlimit(RLIMIT_RTPRIO, &earlier);
 	if (may) {
 		std::printf("\nskipped: CAP_SYS_NICE here, so real-time can't be forbidden\n");
 		return;
 	}
-	CHECK_FALSE(became.realtime);
-	CHECK_EQUAL(SCHED_OTHER, became.scheduling.policy);
-	CHECK(became.how.find("not allowed") != std::string::npos);
+	CHECK(host_realtime::stats().realtime); // the firmware's 40 was allowed
+	CHECK_FALSE(writerThread.first.realtime);
+	CHECK_EQUAL(SCHED_OTHER, writerThread.first.scheduling.policy);
+	CHECK(writerThread.first.how.find("not allowed") != std::string::npos);
 }
 
 // HEADLESS_REALTIME=0 leaves the writer ordinary too.

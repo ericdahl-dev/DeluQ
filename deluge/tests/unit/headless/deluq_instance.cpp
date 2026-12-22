@@ -306,6 +306,8 @@ Report const& Instance::stop() {
 		report_.usbMidiFound = usbMidi_->stats().found;
 		report_.usbMidiGone = usbMidi_->stats().gone;
 		report_.usbMidiDropped = usbMidi_->stats().dropped;
+		report_.usbMidiWriter = usbMidi_->writerPolicy();
+		report_.usbMidiWriterGivenUp = host_realtime::stats().midiWriterGivenUp;
 		usbMidi_.reset();
 	}
 	if (ready_) {
@@ -358,8 +360,11 @@ std::string Report::text() const {
 		    shown.worstPumpGapSeconds * 1e3);
 	}
 	if (config.usbMidi) {
-		add(text, "usb midi out: %llu ports found, %llu gone, %llu messages dropped (a port's buffer full)\n",
-		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped);
+		add(text,
+		    "usb midi out: %llu ports found, %llu gone, %llu messages dropped (a port's buffer full); MIDI writer %s, "
+		    "given up by the spin guard %u times\n",
+		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped,
+		    usbMidiWriter.empty() ? "never asked" : usbMidiWriter.c_str(), unsigned(usbMidiWriterGivenUp));
 	}
 	if (config.hdmiMirror) {
 		add(text,

@@ -549,3 +549,193 @@ TEST(UsbMidiOut, RefusedRealtimeTheWriterRunsOrdinaryAndSaysSoOnce) {
 	CHECK_EQUAL(1, said);
 	CHECK_EQUAL("MIDI writer: not real-time (not allowed here); an ordinary thread", started.log.front());
 }
+
+// The writer's passes, on its thread, as the times its port was asked whether it had gone (once a pass).
+namespace {
+struct Passes {
+	std::mutex mutex;
+	std::vector<std::chrono::steady_clock::time_point> at;
+	int slowPass = -1;         ///< This pass (counted from 0) takes slowSeconds
+	double slowSeconds = 0;
+};
+class TimingPort : public surface::MidiPort {
+public:
+	explicit TimingPort(std::shared_ptr<Passes> passes) : passes_(std::move(passes)) {}
+	size_t read(std::span<uint8_t> /*into*/) override { return 0; }
+	size_t write(std::span<uint8_t const> bytes) override { return bytes.size(); }
+	bool outputEmpty() override { return true; }
+	/// When each pass got here, after the slow one's wait: so the gap after it is from where it ended.
+	bool gone() override {
+		double slow = 0;
+		{
+			std::lock_guard const lock(passes_->mutex);
+			slow = int(passes_->at.size()) == passes_->slowPass ? passes_->slowSeconds : 0;
+		}
+		if (slow > 0) {
+			std::this_thread::sleep_for(std::chrono::duration<double>(slow));
+		}
+		std::lock_guard const lock(passes_->mutex);
+		passes_->at.push_back(std::chrono::steady_clock::now());
+		return false;
+	}
+
+private:
+	std::shared_ptr<Passes> passes_;
+};
+std::shared_ptr<Passes> runPasses(double every, double seconds, int slowPass, double slowSeconds) {
+	auto passes = std::make_shared<Passes>();
+	passes->slowPass = slowPass;
+	passes->slowSeconds = slowSeconds;
+	Out out({.list = [] { return std::vector<PortInfo>{midihub('A')}; },
+	         .open = [passes](PortInfo const&) -> std::unique_ptr<surface::MidiPort> {
+		         return std::make_unique<TimingPort>(passes);
+	         },
+	         .log = [](std::string const&) {},
+	         .lookEverySeconds = 10.0,
+	         .pumpEverySeconds = every});
+	out.start();
+	std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
+	out.stop();
+	return passes;
+}
+} // namespace
+
+// The writer passes on deadlines a period apart: never more passes than periods (a sleep never ends early), and not
+// far fewer (loose: the tests also run under qemu).
+TEST(UsbMidiOut, TheWriterPassesOncePerPeriod) {
+	auto const passes = runPasses(0.02, 0.4, -1, 0);
+	size_t const count = passes->at.size();
+	CHECK(count <= 21);
+	CHECK(count >= 5);
+}
+
+// A pass that runs long (5 periods) isn't made up for with passes back to back: the next one is a period later.
+TEST(UsbMidiOut, ASlowPassIsNotFollowedByABurst) {
+	auto const passes = runPasses(0.02, 0.4, 3, 0.1);
+	CHECK(passes->at.size() > 5);
+	for (size_t i = 1; i < passes->at.size(); i++) {
+		double const gap = std::chrono::duration<double>(passes->at[i] - passes->at[i - 1]).count();
+		std::string const said = "pass " + std::to_string(i) + " came " + std::to_string(gap) + " s after the last";
+		CHECK_TEXT(gap >= 0.01, said.c_str());
+	}
+}
+
+// Looking for ports (listing them, opening them: ALSA calls that can wait for milliseconds) is a thread of its own's,
+// not the writer's: a list that takes 200 ms holds up nothing the engine sends.
+TEST(UsbMidiOut, ASlowLookHoldsUpNothingSent) {
+	auto record = std::make_shared<Wire>();
+	std::atomic<int> lists{0};
+	std::atomic<bool> listing{false};
+	std::mutex wireMutex;
+	struct LockedPort : public surface::MidiPort {
+		std::shared_ptr<Wire> wire;
+		std::mutex* mutex;
+		size_t read(std::span<uint8_t> /*into*/) override { return 0; }
+		size_t write(std::span<uint8_t const> bytes) override {
+			std::lock_guard const lock(*mutex);
+			wire->bytes.insert(wire->bytes.end(), bytes.begin(), bytes.end());
+			return bytes.size();
+		}
+		bool outputEmpty() override { return true; }
+	};
+	Out out({.list =
+	             [&] {
+		             if (lists.fetch_add(1) == 1) {
+			             listing = true;
+			             std::this_thread::sleep_for(std::chrono::milliseconds(200));
+			             listing = false;
+		             }
+		             return std::vector<PortInfo>{midihub('A')};
+	             },
+	         .open = [&](PortInfo const&) -> std::unique_ptr<surface::MidiPort> {
+		         auto port = std::make_unique<LockedPort>();
+		         port->wire = record;
+		         port->mutex = &wireMutex;
+		         return port;
+	         },
+	         .log = [](std::string const&) {},
+	         .lookEverySeconds = 0.05,
+	         .pumpEverySeconds = 0.001});
+	out.start();
+	Event event{};
+	auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (!out.nextEvent(event) && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	while (!listing && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	CHECK(listing);
+	uint8_t const noteOn[] = {0x90, 60, 100};
+	CHECK(out.send(event.slot, noteOn));
+	auto const sent = std::chrono::steady_clock::now();
+	bool arrived = false;
+	while (!arrived && std::chrono::steady_clock::now() - sent < std::chrono::milliseconds(150)) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		std::lock_guard const lock(wireMutex);
+		arrived = record->bytes.size() >= 3 && record->bytes.back() == 100;
+	}
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - sent).count();
+	bool const stillListing = listing;
+	out.stop();
+	CHECK(arrived);
+	CHECK(stillListing); // it came while the list was still being made
+	CHECK(took < 0.1);
+}
+
+// With no port open the writer has nothing to do: it sleeps until a port is found, not every period.
+TEST(UsbMidiOut, WithNoPortTheWriterSleeps) {
+	Out out({.list = [] { return std::vector<PortInfo>{}; },
+	         .open = [](PortInfo const&) -> std::unique_ptr<surface::MidiPort> { return nullptr; },
+	         .log = [](std::string const&) {},
+	         .lookEverySeconds = 1.0,
+	         .pumpEverySeconds = 0.0005});
+	out.start();
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	out.stop();
+	CHECK(out.stats().passes <= 5);
+}
+
+// The writer's thread is asked again, about every look, whether it is real-time (the engine's thread may have become
+// real-time, or stopped being, or the spin guard made the writer ordinary): each change is said once, from the thread
+// that looks, not the writer's.
+TEST(UsbMidiOut, EachChangeInTheWritersRealtimeIsSaidOnce) {
+	std::vector<std::string> log;
+	std::mutex mutex;
+	std::atomic<int> asked{0};
+	std::thread::id writer;
+	Out out({.list = [] { return std::vector<PortInfo>{midihub('A')}; },
+	         .open = [](PortInfo const&) -> std::unique_ptr<surface::MidiPort> {
+		         return std::make_unique<FakePort>(std::make_shared<Wire>());
+	         },
+	         .log =
+	             [&](std::string const& line) {
+		             std::lock_guard const lock(mutex);
+		             if (line.find("MIDI writer") != std::string::npos) {
+			             log.push_back(line + (std::this_thread::get_id() == writer ? " (from the writer)" : ""));
+		             }
+	             },
+	         .lookEverySeconds = 0.01,
+	         .realtime =
+	             [&](std::string& how) {
+		             writer = std::this_thread::get_id();
+		             int const n = asked.fetch_add(1);
+		             bool const realtime = n < 3 || n >= 6; // yes, yes, yes, no, no, no, yes...
+		             how = realtime ? "SCHED_FIFO 30" : "given up by the spin guard";
+		             return realtime;
+	             },
+	         .pumpEverySeconds = 0.001});
+	out.start();
+	auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (asked < 9 && std::chrono::steady_clock::now() < deadline) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	out.stop();
+	std::lock_guard const lock(mutex);
+	CHECK(std::vector<std::string>({"MIDI writer: real-time (SCHED_FIFO 30)",
+	                                "MIDI writer: not real-time (given up by the spin guard); an ordinary thread",
+	                                "MIDI writer: real-time (SCHED_FIFO 30)"})
+	      == log);
+	STRCMP_EQUAL("real-time (SCHED_FIFO 30)", out.writerPolicy().c_str());
+}

@@ -3,13 +3,18 @@
 // ports are listed and opened by functions it is given (usb_midi_alsa.cpp: ALSA rawmidi, by name), so the tests give
 // their own.
 //
-// Two sides, two threads, nothing shared but lock-free rings:
+// Three sides, three threads, nothing shared but lock-free queues (and, to wake a sleeping thread, a condition):
 // - The engine's side, the firmware thread only: send() copies one MIDI message into its port's ring and returns at
 //   once (or drops it, if the ring is full); it never touches a port. nextEvent() takes what the writer found or lost,
 //   for the engine to attach or detach the port as a hosted USB device.
-// - The MIDI writer's side, pump(), on a thread of its own (start()): it looks for ports every lookEverySeconds, by
-//   name, opens each one non-blocking, writes what the rings hold, and closes a port that has gone (unplugged, or
-//   listed at another address than it was opened at). Only it calls a port. At the end, drain() writes out what waits.
+// - The MIDI writer, on a thread of its own (start()), real-time where allowed: every pumpEverySeconds, on absolute
+//   deadlines, it writes what the rings hold to the ports it has, as much as each takes, and gives back a port that has
+//   gone. It never waits on anything but its own sleep: no listing, no opening, no closing, no logging. With no port,
+//   it sleeps until it is handed one.
+// - The port finder, an ordinary thread of its own: every lookEverySeconds it lists the ports, by name, opens the new
+//   ones non-blocking and hands them to the writer, asks it for the ones gone from the list (or listed at another
+//   address than they were opened at), closes what the writer gives back, and says it all in the log.
+// pump() is one turn of both, on the caller's thread, for the tests. At the end, drain() writes out what waits.
 //
 // Slots: as many as the engine has hosted USB devices. A port plugged back gets its old slot; a new port gets one never
 // used, else the slot of the port that went longest ago. Two ports of one name: only the first is used.
@@ -29,10 +34,12 @@
 #include <array>
 #include <atomic>
 #include <bitset>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <span>
 #include <string>
@@ -132,16 +139,18 @@ private:
 class Out {
 public:
 	struct Options {
-		/// Every rawmidi port there now. Called on the writer's thread.
+		/// Every rawmidi port there now. Called on the finder's thread.
 		std::function<std::vector<PortInfo>()> list;
-		/// The port opened non-blocking, or null if it won't open (said once in the log). Called on the writer's thread.
+		/// The port opened non-blocking, or null if it won't open (said once in the log). Called on the finder's
+		/// thread, which also closes it (destroys it) once the writer gives it back.
 		std::function<std::unique_ptr<surface::MidiPort>(PortInfo const&)> open;
 		/// Where its log lines go (none: stdout).
 		std::function<void(std::string const&)> log;
 		/// How often the ports are listed again: new ones are opened, and open ones not listed any more are let go.
 		double lookEverySeconds = 1.0;
-		/// Called on the writer's thread as it starts, to make it real-time: whether it did; how says what it got, or
-		/// why not (logged once). None: the thread stays as it started.
+		/// Called on the writer's thread as it starts and about every lookEverySeconds after, to make it real-time or
+		/// ordinary as the host has it now: whether it is real-time; how says what it got, or why not. Each change is
+		/// logged once. None: the thread stays as it started.
 		std::function<bool(std::string& how)> realtime;
 		/// How often the writer's thread pumps: on deadlines this far apart, kept to whatever a pass takes. Half a
 		/// millisecond, as often as the engine's MIDI/gate timer sends.
@@ -168,22 +177,25 @@ public:
 	/// Whether a note is held on this port's channel, from what was sent (for the tests).
 	bool held(int slot, uint8_t channel, uint8_t note) const;
 
-	// The writer's side: its thread only (start()), or a test's.
+	// The writer's and the finder's sides: their threads only (start()), or a test's (pump()).
 
-	/// One pass: the ports looked for if it is time (now, in seconds), then what waits written, as much as each port
-	/// takes, and a port that has gone closed.
+	/// One turn of both, on this thread: the ports looked for if it is time (now, in seconds), then what waits written,
+	/// as much as each port takes, and a port that has gone closed; looked for again at once if one was found stale.
 	void pump(double now);
-	/// pump() every pumpEverySeconds on a thread of its own, real-time if Options::realtime makes it so, until stop().
+	/// The writer and the finder on threads of their own, until stop().
 	void start();
 	void stop();
 	/// After stop(), at the end: what waits written out, the ports not looked for again, until every port has taken it
 	/// all and sent it (outputEmpty()), or boundSeconds have gone. On the thread that stopped the writer.
 	void drain(double boundSeconds);
+	/// What the writer's thread was last, "real-time (...)" or "ordinary (...)" (empty: never asked). After stop().
+	std::string writerPolicy() const { return writerPolicy_; }
 
 	struct Stats {
 		std::atomic<uint64_t> dropped{0};   ///< Messages the engine's side dropped, a ring being full
 		std::atomic<uint64_t> found{0};     ///< Ports opened
 		std::atomic<uint64_t> gone{0};      ///< Ports that went
+		std::atomic<uint64_t> passes{0};    ///< The writer's passes
 	};
 	static_assert(std::atomic<uint64_t>::is_always_lock_free, "the engine's side counts without a lock");
 	Stats const& stats() const { return stats_; }
@@ -194,12 +206,36 @@ private:
 	static constexpr uint8_t kAttached = 0;
 
 	struct Writer { ///< The writer's own, per slot
-		std::unique_ptr<surface::MidiPort> port;
-		std::string name;        ///< The port's name, or the last one's: the slot is its while no other needs it
-		uint64_t closedAt = 0;   ///< When its port went, in closes counted: the oldest is the first to be given away
-		std::string address;     ///< Where it was opened: listed at another, the port open here is stale
-		bool attached = false;   ///< The engine's attach marker read since the port opened
-		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet
+		surface::MidiPort* port = nullptr; ///< Its own while it has it; the finder made it and destroys it
+		char name[64] = {};
+		uint16_t vendorId = 0;
+		uint16_t productId = 0;
+		bool attached = false;        ///< The engine's attach marker read since the port opened
+		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet; reserved
+	};
+	struct Finder { ///< The finder's own, per slot
+		std::string name;      ///< The port's name, or the last one's: the slot is its while no other needs it
+		std::string address;   ///< Where it was opened: listed at another, the port open here is stale
+		bool open = false;     ///< Handed to the writer, not given back yet
+		bool closing = false;  ///< The writer asked for it back
+		uint64_t closedAt = 0; ///< When it was given back, in closes counted: the oldest is the first to be given away
+	};
+	/// Finder to writer: a port to take (port set), or one to give back (port null).
+	struct Handoff {
+		int slot = 0;
+		surface::MidiPort* port = nullptr;
+		char name[64] = {};
+		uint16_t vendorId = 0;
+		uint16_t productId = 0;
+	};
+	/// Writer to finder: a port given back, to close.
+	struct Returned {
+		int slot = 0;
+		surface::MidiPort* port = nullptr;
+	};
+	/// Writer to finder: a line for the log.
+	struct Notice {
+		char text[160] = {};
 	};
 	struct Engine { ///< The engine's side's own, per slot
 		bool attached = false;
@@ -208,29 +244,52 @@ private:
 		std::bitset<16> owed; ///< Channels owed CC123: a message letting notes go was dropped, the ring being full
 	};
 
+	// The finder's.
 	void look();
-	void writeOut(int slot);
-	void closeGone(int slot);
+	bool takeBack(); ///< The ports the writer gave back closed, and its notices said: whether one was asked for
 	void say(std::string const& line) const;
+	void finderLoop();
+	// The writer's.
+	void writerPass();
+	void takeHandoffs();
+	void writeOut(int slot);
+	void giveBack(int slot);
+	void notice(std::string const& line);
 	void tell(Event const& event);
+	void checkRealtime();
+	bool idle() const;
+	void writerLoop();
+	void wakeFinder();
 	bool pushRecord(int slot, uint8_t header, std::span<uint8_t const> bytes);
 	bool sendOwed(int slot); ///< Whether nothing is owed now (the attach marker included)
 
 	Options options_;
 	std::array<Spsc<uint8_t, kRingBytes>, kSlots> rings_;
 	Spsc<Event, 32> events_;
+	static constexpr size_t kQueue = 16;
+	static_assert(kQueue >= 2 * kSlots, "a port's handoff and give-back always fit");
+	Spsc<Handoff, kQueue> handoffs_;
+	Spsc<Returned, kQueue> returned_;
+	Spsc<Notice, kQueue> notices_;
 	std::array<Writer, kSlots> writers_;
+	std::array<Finder, kSlots> finders_;
 	std::array<Engine, kSlots> engine_;
-	std::vector<Event> backlog_;     ///< Events the engine's side had no room for yet
+	std::vector<Event> backlog_;      ///< The writer's: events the engine's side had no room for yet; reserved
 	std::set<std::string> unslotted_; ///< Ports left out for want of a slot, said once
 	std::set<std::string> unopened_;  ///< Ports that wouldn't open, said once until they do
 	std::set<std::string> twins_;     ///< Second ports of a name in use ("name address"), said once
 	uint64_t closes_ = 0;
 	double lookAt_ = 0;
 	bool looked_ = false;
+	int realtime_ = -1;         ///< The writer's: what Options::realtime last said (-1: not asked yet)
+	std::string writerPolicy_;  ///< The writer's
 	Stats stats_;
-	std::thread thread_;
+	std::thread writer_;
+	std::thread finder_;
 	std::atomic<bool> stopping_{false};
+	std::mutex wake_; ///< Only to wake a sleeping thread: never held on the writer's pass
+	std::condition_variable wakeWriter_;
+	std::condition_variable wakeFinder_;
 };
 
 } // namespace usb_midi

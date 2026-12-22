@@ -14,7 +14,11 @@ void sleepUntil(std::chrono::steady_clock::time_point then) {
 #ifdef __linux__
 	auto const ns = std::chrono::duration_cast<std::chrono::nanoseconds>(then.time_since_epoch()).count();
 	timespec const at{.tv_sec = time_t(ns / 1'000'000'000), .tv_nsec = long(ns % 1'000'000'000)};
-	while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {
+	int error = 0;
+	while ((error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr)) == EINTR) {
+	}
+	if (error != 0) { // never expected: sleep as the library does, rather than not at all
+		std::this_thread::sleep_until(then);
 	}
 #else
 	std::this_thread::sleep_until(then);
@@ -44,10 +48,25 @@ std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port) {
 }
 
 Out::Out(Options options) : options_(std::move(options)) {
+	// Reserved here, so the writer's thread doesn't allocate as it writes: a port's pending bytes are at most its
+	// ring's and the CC123s.
+	for (Writer& writer : writers_) {
+		writer.pending.reserve(kRingBytes + 16 * 3);
+	}
+	backlog_.reserve(64);
 }
 
 Out::~Out() {
 	stop();
+	takeBack();
+	while (handoffs_.size() > 0) { // handed over and never taken
+		delete handoffs_.peek(0).port;
+		handoffs_.drop(1);
+	}
+	for (Writer& writer : writers_) {
+		delete writer.port;
+		writer.port = nullptr;
+	}
 }
 
 void Out::say(std::string const& line) const {
@@ -178,75 +197,38 @@ bool Out::held(int slot, uint8_t channel, uint8_t note) const {
 	return engine_[slot].held[channel & 0x0F].test(note & 0x7F);
 }
 
-// The writer's side.
-
-void Out::pump(double now) {
-	if (!looked_ || now >= lookAt_) {
-		looked_ = true;
-		lookAt_ = now + options_.lookEverySeconds;
-		look();
-	}
-	for (int slot = 0; slot < kSlots; slot++) {
-		if (writers_[slot].port) {
-			writeOut(slot);
-			if (writers_[slot].port->gone()) {
-				closeGone(slot);
-			}
-		}
-	}
-	// Events the engine's side had no room for yet.
-	while (!backlog_.empty() && events_.push(std::span<Event const>(backlog_.data(), 1))) {
-		backlog_.erase(backlog_.begin());
-	}
-}
-
-void Out::tell(Event const& event) {
-	if (!backlog_.empty() || !events_.push(std::span<Event const>(&event, 1))) {
-		backlog_.push_back(event);
-	}
-}
-
-void Out::closeGone(int slot) {
-	Writer& writer = writers_[slot];
-	writer.port.reset();
-	writer.closedAt = ++closes_;
-	writer.pending.clear();
-	writer.attached = false;
-	stats_.gone.fetch_add(1, std::memory_order_relaxed);
-	say(writer.name + ": gone");
-	Event event{.kind = Event::Kind::gone, .slot = slot};
-	std::snprintf(event.name, sizeof(event.name), "%s", writer.name.c_str());
-	tell(event);
-}
+// The finder's side.
 
 void Out::look() {
 	std::vector<PortInfo> const there = options_.list ? options_.list() : std::vector<PortInfo>{};
 	// An open port no longer listed at its address has gone, written to or not: unplugged, or plugged back between two
-	// looks at another address (the card renumbered), which leaves the handle open on the old one stale.
+	// looks at another address (the card renumbered), which leaves the handle open on the old one stale. The writer is
+	// asked for it back.
 	std::set<std::string> taken; ///< Names with a port open, or opened in this look
 	for (int slot = 0; slot < kSlots; slot++) {
-		Writer const& writer = writers_[slot];
-		if (!writer.port) {
+		Finder& finder = finders_[slot];
+		if (!finder.open || finder.closing) {
 			continue;
 		}
 		if (std::none_of(there.begin(), there.end(), [&](PortInfo const& p) {
-			    return p.name == writer.name && p.address == writer.address;
+			    return p.name == finder.name && p.address == finder.address;
 		    })) {
-			closeGone(slot);
+			Handoff const back{.slot = slot};
+			finder.closing = handoffs_.push(std::span<Handoff const>(&back, 1)); // else asked again next look
 		}
 		else {
-			taken.insert(writer.name);
+			taken.insert(finder.name);
 		}
 	}
 	for (PortInfo const& port : there) {
 		if (!wanted(port)) {
 			continue;
 		}
-		bool const open = std::any_of(writers_.begin(), writers_.end(), [&](Writer const& w) {
-			return w.port && w.name == port.name && w.address == port.address;
+		bool const open = std::any_of(finders_.begin(), finders_.end(), [&](Finder const& f) {
+			return f.open && f.name == port.name && (f.closing || f.address == port.address);
 		});
 		if (open) {
-			continue;
+			continue; // open already, or its slot not given back yet
 		}
 		if (taken.count(port.name) > 0) {
 			// Two ports of one name (two devices of one model): the engine knows a port by its name, so only one.
@@ -258,14 +240,14 @@ void Out::look() {
 		// The slot this name had before, else one never used, else the one whose port went longest ago.
 		int slot = -1;
 		for (int s = 0; s < kSlots && slot < 0; s++) {
-			slot = writers_[s].name == port.name && !writers_[s].port ? s : -1;
+			slot = finders_[s].name == port.name && !finders_[s].open ? s : -1;
 		}
 		for (int s = 0; s < kSlots && slot < 0; s++) {
-			slot = writers_[s].name.empty() ? s : -1;
+			slot = finders_[s].name.empty() ? s : -1;
 		}
 		bool const fresh = slot >= 0;
 		for (int s = 0; s < kSlots && !fresh; s++) {
-			if (!writers_[s].port && (slot < 0 || writers_[s].closedAt < writers_[slot].closedAt)) {
+			if (!finders_[s].open && (slot < 0 || finders_[s].closedAt < finders_[slot].closedAt)) {
 				slot = s;
 			}
 		}
@@ -285,34 +267,171 @@ void Out::look() {
 			}
 			continue;
 		}
+		auto const [vendor, product] = engineIds(port);
+		Handoff handoff{.slot = slot, .port = opened.get(), .vendorId = vendor, .productId = product};
+		std::snprintf(handoff.name, sizeof(handoff.name), "%s", port.name.c_str());
+		if (!handoffs_.push(std::span<Handoff const>(&handoff, 1))) {
+			continue; // the writer has yet to take what it was handed: next look
+		}
+		opened.release(); // the writer's now, until it gives it back
 		unopened_.erase(port.name);
 		unslotted_.erase(port.name);
-		Writer& writer = writers_[slot];
-		writer.port = std::move(opened);
-		writer.name = port.name;
-		writer.address = port.address;
+		Finder& finder = finders_[slot];
+		finder.open = true;
+		finder.closing = false;
+		finder.name = port.name;
+		finder.address = port.address;
 		taken.insert(port.name);
+		say(port.name + ": found");
+	}
+	{
+		std::lock_guard const lock(wake_);
+	}
+	wakeWriter_.notify_one();
+}
+
+bool Out::takeBack() {
+	bool askedFor = false;
+	while (returned_.size() > 0) {
+		Returned const back = returned_.peek(0);
+		returned_.drop(1);
+		Finder& finder = finders_[back.slot];
+		askedFor = askedFor || finder.closing;
+		finder.open = false;
+		finder.closing = false;
+		finder.closedAt = ++closes_;
+		std::string const why = back.port->whyGone();
+		delete back.port; // closed here, not on the writer's thread: closing can wait
+		say(finder.name + ": gone" + (why.empty() ? "" : " (" + why + ")"));
+	}
+	while (notices_.size() > 0) {
+		std::string const line = notices_.peek(0).text;
+		notices_.drop(1);
+		say(line);
+	}
+	return askedFor;
+}
+
+void Out::finderLoop() {
+	auto const started = std::chrono::steady_clock::now();
+	auto nextLook = started;
+	while (!stopping_.load(std::memory_order_acquire)) {
+		bool const again = takeBack(); // a stale port given back: its port looked for again at once
+		if (again || std::chrono::steady_clock::now() >= nextLook) {
+			look();
+			nextLook = std::chrono::steady_clock::now()
+			           + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+			               std::chrono::duration<double>(options_.lookEverySeconds));
+		}
+		std::unique_lock lock(wake_);
+		wakeFinder_.wait_until(lock, nextLook, [this] {
+			return stopping_.load(std::memory_order_acquire) || returned_.size() > 0 || notices_.size() > 0;
+		});
+	}
+}
+
+// The writer's side.
+
+void Out::tell(Event const& event) {
+	if (!backlog_.empty() || !events_.push(std::span<Event const>(&event, 1))) {
+		backlog_.push_back(event);
+	}
+}
+
+void Out::wakeFinder() {
+	{
+		std::lock_guard const lock(wake_);
+	}
+	wakeFinder_.notify_one();
+}
+
+void Out::notice(std::string const& line) {
+	Notice note;
+	std::snprintf(note.text, sizeof(note.text), "%s", line.c_str());
+	notices_.push(std::span<Notice const>(&note, 1)); // full: not said
+	wakeFinder();
+}
+
+void Out::takeHandoffs() {
+	while (handoffs_.size() > 0) {
+		Handoff const handoff = handoffs_.peek(0);
+		handoffs_.drop(1);
+		Writer& writer = writers_[handoff.slot];
+		if (handoff.port == nullptr) {
+			if (writer.port != nullptr) {
+				giveBack(handoff.slot); // asked for back; one already given back (gone) leaves nothing to do
+			}
+			continue;
+		}
+		writer.port = handoff.port;
+		std::memcpy(writer.name, handoff.name, sizeof(writer.name));
+		writer.vendorId = handoff.vendorId;
+		writer.productId = handoff.productId;
 		writer.attached = false;
-		rings_[slot].clear(); // bytes for an earlier connection
+		rings_[handoff.slot].clear(); // bytes for an earlier connection: the engine attaches only after the event below
 		// All notes off on every channel, before anything else: what was held when it went, or before DeluQ started.
 		writer.pending.clear();
 		for (uint8_t channel = 0; channel < 16; channel++) {
 			writer.pending.insert(writer.pending.end(), {uint8_t(0xB0 | channel), 123, 0});
 		}
 		stats_.found.fetch_add(1, std::memory_order_relaxed);
-		say(port.name + ": found");
-		auto const [vendor, product] = engineIds(port);
-		Event event{.kind = Event::Kind::found, .slot = slot, .vendorId = vendor, .productId = product};
-		std::snprintf(event.name, sizeof(event.name), "%s", port.name.c_str());
+		Event event{.kind = Event::Kind::found, .slot = handoff.slot, .vendorId = writer.vendorId,
+		            .productId = writer.productId};
+		std::memcpy(event.name, writer.name, sizeof(event.name));
 		tell(event);
+	}
+}
+
+void Out::giveBack(int slot) {
+	Writer& writer = writers_[slot];
+	Returned const back{.slot = slot, .port = writer.port};
+	returned_.push(std::span<Returned const>(&back, 1)); // always fits: one per slot at most
+	writer.port = nullptr;
+	writer.pending.clear();
+	writer.attached = false;
+	stats_.gone.fetch_add(1, std::memory_order_relaxed);
+	Event event{.kind = Event::Kind::gone, .slot = slot};
+	std::memcpy(event.name, writer.name, sizeof(event.name));
+	tell(event);
+	wakeFinder();
+}
+
+void Out::writerPass() {
+	stats_.passes.fetch_add(1, std::memory_order_relaxed);
+	takeHandoffs();
+	for (int slot = 0; slot < kSlots; slot++) {
+		if (writers_[slot].port != nullptr) {
+			writeOut(slot);
+			if (writers_[slot].port->gone()) {
+				giveBack(slot);
+			}
+		}
+	}
+	// Events the engine's side had no room for yet.
+	while (!backlog_.empty() && events_.push(std::span<Event const>(backlog_.data(), 1))) {
+		backlog_.erase(backlog_.begin());
+	}
+}
+
+void Out::pump(double now) {
+	takeBack();
+	if (!looked_ || now >= lookAt_) {
+		looked_ = true;
+		lookAt_ = now + options_.lookEverySeconds;
+		look();
+	}
+	writerPass();
+	if (takeBack()) { // a stale port given back: its port looked for again at once, as the finder's thread does
+		look();
+		writerPass();
+		takeBack();
 	}
 }
 
 void Out::writeOut(int slot) {
 	Writer& writer = writers_[slot];
 	auto& ring = rings_[slot];
-	// What waits now, no more: a sender that keeps the ring busy doesn't keep the writer here, from the other ports
-	// and from looking for ports.
+	// What waits now, no more: a sender that keeps the ring busy doesn't keep the writer here, from the other ports.
 	size_t left = ring.size();
 	while (true) {
 		if (!writer.pending.empty()) {
@@ -348,7 +467,7 @@ void Out::drain(double boundSeconds) {
 		bool done = true;
 		for (int slot = 0; slot < kSlots; slot++) {
 			Writer& writer = writers_[slot];
-			if (!writer.port || writer.port->gone()) {
+			if (writer.port == nullptr || writer.port->gone()) {
 				continue;
 			}
 			writeOut(slot);
@@ -361,46 +480,90 @@ void Out::drain(double boundSeconds) {
 	}
 }
 
+void Out::checkRealtime() {
+	if (!options_.realtime) {
+		return;
+	}
+	std::string how;
+	bool const realtime = options_.realtime(how);
+	if (int(realtime) == realtime_) {
+		return;
+	}
+	realtime_ = int(realtime);
+	writerPolicy_ = (realtime ? "real-time (" : "ordinary (") + how + ")";
+	notice(realtime ? "MIDI writer: real-time (" + how + ")"
+	                : "MIDI writer: not real-time (" + how + "); an ordinary thread");
+}
+
+bool Out::idle() const {
+	return backlog_.empty() && handoffs_.size() == 0
+	       && std::all_of(writers_.begin(), writers_.end(), [](Writer const& w) { return w.port == nullptr; });
+}
+
+void Out::writerLoop() {
+	using Clock = std::chrono::steady_clock;
+	auto const period =
+	    std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(options_.pumpEverySeconds));
+	auto const checkEvery =
+	    std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(options_.lookEverySeconds));
+	auto nextCheck = Clock::now() + checkEvery;
+	auto deadline = Clock::now();
+	while (!stopping_.load(std::memory_order_acquire)) {
+		if (idle()) {
+			// No port: nothing to write until the finder hands one over (or it is time to ask about real-time again).
+			std::unique_lock lock(wake_);
+			wakeWriter_.wait_until(lock, nextCheck, [this] {
+				return stopping_.load(std::memory_order_acquire) || handoffs_.size() > 0;
+			});
+			deadline = Clock::now();
+		}
+		writerPass();
+		if (Clock::now() >= nextCheck) {
+			checkRealtime();
+			nextCheck = Clock::now() + checkEvery;
+		}
+		// The next pass on a deadline a period after this one's, absolute, so how long a pass takes (or the sleep's own
+		// lateness) doesn't add up: what the engine sends waits at most a period. A pass that ran past its next
+		// deadline isn't made up for with passes back to back: the next is a period from now. (Woken by the engine's
+		// side instead, each send would be a system call on the firmware thread.)
+		deadline += period;
+		auto const now = Clock::now();
+		if (deadline < now) {
+			deadline = now + period;
+		}
+		sleepUntil(deadline);
+	}
+}
+
 void Out::start() {
-	if (thread_.joinable()) {
+	if (writer_.joinable()) {
 		return;
 	}
 	stopping_.store(false);
-	thread_ = std::thread([this] {
-		if (options_.realtime) {
-			std::string how;
-			if (options_.realtime(how)) {
-				say("MIDI writer: real-time (" + how + ")");
-			}
-			else {
-				say("MIDI writer: not real-time (" + how + "); an ordinary thread");
-			}
-		}
-		// Each pass on a deadline of its own, absolute, so how long a pass takes (or the sleep's own lateness) doesn't
-		// add up: what the engine sends waits at most a period, the same every time. A pass that ran past its next
-		// deadline starts the count again from now, rather than catching up with passes back to back. (Woken by the
-		// engine's side instead, each send would be a system call on the firmware thread.)
-		auto const period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-		    std::chrono::duration<double>(options_.pumpEverySeconds));
-		auto const started = std::chrono::steady_clock::now();
-		auto deadline = started;
-		while (!stopping_.load(std::memory_order_acquire)) {
-			pump(std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
-			deadline += period;
-			auto const now = std::chrono::steady_clock::now();
-			if (deadline < now) {
-				deadline = now;
-			}
-			sleepUntil(deadline);
-		}
+	std::atomic<bool> asked{false};
+	writer_ = std::thread([this, &asked] {
+		checkRealtime(); // first, so the log says it before any port
+		asked.store(true, std::memory_order_release);
+		asked.notify_one();
+		writerLoop();
 	});
+	asked.wait(false, std::memory_order_acquire);
+	finder_ = std::thread([this] { finderLoop(); });
 }
 
 void Out::stop() {
-	if (thread_.joinable()) {
-		stopping_.store(true, std::memory_order_release);
-		thread_.join();
+	if (!writer_.joinable()) {
+		return;
 	}
+	stopping_.store(true, std::memory_order_release);
+	{
+		std::lock_guard const lock(wake_);
+	}
+	wakeWriter_.notify_all();
+	wakeFinder_.notify_all();
+	writer_.join();
+	finder_.join();
+	takeBack(); // what the writer gave back last, closed, and said
 }
 
 } // namespace usb_midi
