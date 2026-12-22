@@ -2,7 +2,7 @@
 
 Dex hfb41yd4. How many voices DeluQ's engine (the Deluge firmware's own, hosted) renders in time, by scenario, as N
 goes up, set beside the figures for the Deluge itself. Synth and FM only for now: sample streaming (d) and the sample
-kit (e) wait for j3j0pspo (below).
+kit (e) are not in the bench yet (below).
 
 Every measured number in this page is in the generated tables under "Results", which `scripts/bench-summary.py` writes
 from the raw results committed in `docs/benchmarks/data/`; CI's `Benchmark tables match their results` step fails if
@@ -49,42 +49,35 @@ render time against N, fitted with a least-squares line, gives the N at which a 
 | a | `raw` | Subtractive, osc 1 and 2 SAW, LPF mode OFF, HPF mode OFF. Not the new synth's supersaw: that renders only on ARM. |
 | b | `filtered` | The same with LPF TRANSISTOR_24DB and HPF HPLADDER, their frequencies inside their ranges so neither is bypassed: each held voice's `filterSet.isLPFOn()` / `isHPFOn()` after its last render is counted in the CSV's `lpf_on` / `hpf_on`. |
 | c | `fm` | `setSynthMode(FM)` (which turns both filters off, as on the Deluge), modulators 1 and 2 up. |
-| d | samples, time stretch off and on | **Blocked: j3j0pspo** (host sample loading and streaming). |
-| e | kit, many sample rows | **Blocked: j3j0pspo.** |
+| d | samples, time stretch off and on | **Not yet in the bench** (below). |
+| e | kit, many sample rows | **Not yet in the bench.** |
 
-### Blocked: (d) and (e)
+### Not yet: (d) and (e)
 
-Loading any sample aborts the hosted engine, and streaming would never run:
+Until j3j0pspo (#86) a loaded sample ended the hosted engine and streaming never ran. Now the hosted engine has the
+firmware's own allocator and a card reader thread, and HeadlessTests' `SampleStreaming` group proves a long sample
+streams from a FAT image as it plays. The bench doesn't use them yet, because adding them is more than a scenario:
 
-- `GeneralMemoryAllocator::putStealableInQueue` / `putStealableInAppropriateQueue` are `unbuiltFirmware()` stubs in
-  `deluge/tests/unit/firmware/unbuilt_memory.cpp`. Reached through `Song::loadAllSamples` / `Sound::loadAllAudioFiles`
-  -> `AudioFileHolder::loadFile` -> `SampleHolder::setAudioFile` -> `claimClusterReasons` -> `SampleCluster::getCluster`
-  (`deluge/src/deluge/model/sample/sample_cluster.cpp`); the first cluster freed aborts.
-- `sd_async_init` / `sd_async_kick` / `sd_async_check_timeout` in `deluge/tests/unit/firmware/host_card.cpp` are
-  no-ops. Upstream now reads clusters through these (SDHI interrupt DMA): `AudioFileManager::loadAnyEnqueuedClusters`
-  kicks them and its `nextClusterRead` / `clusterReadDone` callbacks expect to be called back. On the host they must be
-  called back on the firmware thread (the host's `CriticalSectionGuard` / `ISRCriticalSectionGuard` are empty).
-- Also: the parameter tests' allocator (`deluge/tests/unit/parameters/mocks/memory.cpp`), which the hosted engine uses,
-  answers `getRegion()` with `MEMORY_REGION_EXTERNAL` for everything; `SampleCluster::getCluster` freezes ("invalid")
-  on a cluster it already has unless its region is `MEMORY_REGION_STEALABLE`. Seen in this lane's first try.
+- VoiceBench runs with no card; the scenarios need a FAT16 image made at run time (`mkfs.fat -F 16 -s 64`, under
+  2 GB: FatFs takes fewer than 65525 clusters for FAT16) with generated WAVs written through FatFs, no factory files.
+- The card helpers (`putASineOnTheCard`, `KitPlayingFromTheCard`) live in `sample_streaming_tests.cpp`, a test file;
+  they move to shared code first.
+- Each step must prove its clusters came from the card (the card reader's count of cluster reads), and the page cache
+  must be dropped before each streaming step (`posix_fadvise DONTNEED` on a PC; `echo 3 > /proc/sys/vm/drop_caches`
+  on the board, whose card is an image on eMMC, so otherwise the reads come from RAM).
+- Then a multisampled synth, one range a note, time stretch by `pitchAndSpeedAreIndependent` plus a transpose; and a
+  kit of `SoundDrum`s from `setupAsSample`, a row each, triggered with `beginAuditioningforDrum`.
 
-A first try at the loader (a reader thread pumped from `sd_async_kick`, a byte-budgeted stealable queue) was dropped
-when this was ticketed; the follow-up should wire it in, then add the two scenarios back: a multisampled synth, one
-range a note, each its own WAV written to the card image through FatFs at run time (no factory files), time stretch by
-`pitchAndSpeedAreIndependent` plus a transpose; and a kit of `SoundDrum`s from `setupAsSample`, a row each, triggered
-with `beginAuditioningforDrum`. A FAT image for it must be FAT16 under 2 GB (`mkfs.fat -F 16 -s 64`): FatFs takes a
-FAT with fewer than 65525 clusters for FAT16 whatever mkfs.fat calls it. Drop the page cache before each streaming
-step (`posix_fadvise DONTNEED`, and `echo 3 > /proc/sys/vm/drop_caches` on the board): the board's card is an image on
-eMMC, so without that the reads come from RAM.
+A follow-up ticket, after this one.
 
 ## Definitions
 
 - **Sustained N** (limits as is, the engine's culling as it ships): the largest N whose steps pass with every voice
   started, none culled in the warm-up or while measuring, and no host underrun; below the smallest N that doesn't.
 - **Lifted ceiling** (limits lifted: the null codec sets `AudioEngine::bypassCulling` before every render, so no voice
-  is culled): the largest N whose steps pass with every voice started and no host underrun. The method review asked
-  for no near miss as well; near misses happen with the engine idle on the host (below), so they are reported (the
-  CSVs' `host_near_misses`, `engine_near_misses`) and don't decide a step.
+  is culled): the largest N whose steps pass with every voice started and no host underrun. Near misses are reported
+  (the CSVs' `host_near_misses`, `engine_near_misses`) and don't decide a step: before the idle fix (below) they
+  happened with the engine idle.
 - An N **holds** if its passing steps outnumber its failing ones (pass, or fail-pass-pass), counting its confirm runs
   only if it has any. Invalid steps don't count. "†": the edge had no confirm runs (short mode). "≥": nothing failed
   before the ramp stopped (time cap).
@@ -106,20 +99,18 @@ optimistic, as in production (audit cnrywwp5, item 6). `--codec-position edge` m
 once, which is up to 32 samples pessimistic instead. The host-view counts (underruns, near misses, fewest queued) are
 the codec's own and don't depend on it. Results on the null codec are kinder than on the EVO 4: there is no USB
 scheduling and no ALSA buffer between the ring and the "DMA". A claim about deluq with the EVO 4 needs the
-engine-late counter in deluq itself (M1) first.
+engine-late counter in deluq itself (M1) first: that is #81 (zbzie87m), not merged as this is written; recording its
+counters per step is a follow-up.
 
-### Finding: the hosted engine culls at the first step
+### History: the hosted engine culled at the first step (fixed by #83)
 
-With limits as is, the engine culls to `MIN_VOICES` (7) at the smallest N, with the calls far under their budget, on
-the PC and with a real-time thread. The cause is the hosted scheduler, not the load: engine patch 0006's idle hook
-sleeps until the audio routine's ideal time (`addRepeatingTask(..., 8 / 44100., 64 / 44100., ...)`, a 64-sample
-target), where the Deluge loops straight back into the routine. So each render on the host finds about the target's
-64 samples of space, sometimes more; the engine's direness level is roughly space plus render cost against a threshold of 50
-(`numSamplesLimit` 80 + `kCullMargin` 48 less what is queued), so direness sits at its top and `cullVoices` takes the
-voices down to 7. The same cadence gives the host near misses with the engine idle. Production deluq runs the same
-scheduler and patch, so it likely culls the same way (inferred, not run there). The sustained-N column therefore shows
-the hosted engine's behavior, not its cost; the lifted ceiling and the offline curve show the cost. A fix (patch 0006
-letting the audio routine run as soon as it may, as the Deluge does) is a separate ticket.
+Until the idle fix (469ya8a6, #83), the engine with limits as is culled to `MIN_VOICES` (7) at the smallest N, with
+the calls far under their budget. Engine patch 0006's idle hook slept until the audio routine's ideal time (a
+64-sample target, `addRepeatingTask(..., 8 / 44100., 64 / 44100., ...)`), where the Deluge loops straight back into
+the routine, so each render found that much space or more; with direness roughly space plus render cost against a
+threshold of 50 (`numSamplesLimit` 80 + `kCullMargin` 48 less what is queued), direness sat at its top and
+`cullVoices` took the voices down to 7. The as-is smoke test now requires all 8 voices held. Results from before the
+fix were not kept.
 
 ## Results
 
@@ -131,13 +122,17 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 <!-- bench-summary:begin (generated by scripts/bench-summary.py from the results in data/: don't edit) -->
 #### Runs
 
-| Run | Machine | CPU | Build | Commit | Date | Mode | Load at start |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| Run | Machine | CPU | Build | Commit | Date | Mode | Load at start | At most / took (min) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| black2-20261222-short | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | 46a43d7 | 2026-12-22T12:03:03Z | short | 1.13 1.25 1.30 | 15.4 / 14.8 |
 
 #### Headline
 
 | Run | Governor | Scenario | Sustained N (as is) | Lifted ceiling | Offline predicted N_max (32 / 128) | Deluge reference |
 | --- | --- | --- | --- | --- | --- | --- |
+| black2-20261222-short | powersave | raw | ≥96 | ≥128 | 1259 / 2084 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
+| black2-20261222-short | powersave | filtered | ≥128 | ≥128 | 493 / 551 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
+| black2-20261222-short | powersave | fm | ≥128 | ≥112 | 694 / 802 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
 
 † not confirmed by long runs. ≥: no step failed before the ramp stopped.
 
@@ -145,11 +140,11 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 
 | Scenario | Deluge reference | PC: sustained / lifted | UNO Q: sustained / lifted |
 | --- | --- | --- | --- |
-| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | - | pending board run |
-| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | - | pending board run |
-| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | - | pending board run |
-| kit | not found | blocked (j3j0pspo) | blocked (j3j0pspo) |
-| samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | blocked (j3j0pspo) | blocked (j3j0pspo) |
+| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥96 / ≥128 (black2-20261222-short, powersave) | pending board run |
+| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥128 / ≥128 (black2-20261222-short, powersave) | pending board run |
+| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | ≥128 / ≥112 (black2-20261222-short, powersave) | pending board run |
+| kit | not found | not in the bench yet | not in the bench yet |
+| samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | not in the bench yet | not in the bench yet |
 <!-- bench-summary:end -->
 
 ## Deluge reference
@@ -194,8 +189,8 @@ On a PC (no root, the deluge-host image with `--cap-add SYS_NICE --ulimit rtprio
     python3 -I scripts/bench-summary.py
 
 `BENCH_ESTIMATE=1` in front of the second command prints how long the mode takes at most, from VoiceBench's own step
-counts and durations, and runs nothing. Short mode is about a quarter of an hour; full mode a little under an hour,
-plus retries.
+counts and durations, and runs nothing. The Runs table gives each run's bound and the time it took; the bound depends
+only on the mode, so a board run of the same mode has the same one.
 
 On the UNO Q, from the repo root on the dev machine, with deluq-engine.service stopped or paused by the script:
 
