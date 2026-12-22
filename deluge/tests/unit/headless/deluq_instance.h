@@ -60,11 +60,13 @@ struct Config {
 	SoundCardKeeper::Card soundCard;
 	/// Where the instance's own lines go (none: stdout, a line each).
 	std::function<void(std::string const&)> log;
+	/// The share folder kept in step with the card (share_sync_engine.h): empty, none.
+	std::string share;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS and
-	/// HEADLESS_HDMI_MIRROR (headless_env.h). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host
-	/// layer's own (host_card.cpp, host_realtime.cpp).
+	/// HEADLESS_HDMI_MIRROR (headless_env.h), and DELUQ_SHARE (the share folder; unset: no share sync). HEADLESS_CARD
+	/// (the card image) and HEADLESS_REALTIME are the host layer's own (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
 

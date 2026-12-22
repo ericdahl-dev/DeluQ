@@ -18,7 +18,8 @@ if (DELUGE_HOST_MAIN_LOOP)
   # scroll_command_threads_tests.cpp: a scroll taken in order with the PIC bytes around it, on two threads (ThreadTests
   # runs it too).
   # touch_strip_tests.cpp: the Push 2's touch strip bends in Note view and scrolls rows elsewhere (touch_strip_command.h).
-  add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
+  # share_sync_engine_tests.cpp: the share sync in the engine: saves exported, the start-up sync, the Push 2's ask.
+  add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp

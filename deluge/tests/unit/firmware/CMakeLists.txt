@@ -160,4 +160,8 @@ deluge_host_profile(HostEngineProfile
 # nothing connected, the card a disk image and the display the firmware's own.
 deluge_host_profile(HostHeadlessProfile
   host_audio_alsa.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound)
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp share_sync_engine.cpp
+  FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound ShareSync)
+# The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
+# f_rename are wrapped at link time, for every executable on this profile.
+target_link_options(HostHeadlessProfile INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename")

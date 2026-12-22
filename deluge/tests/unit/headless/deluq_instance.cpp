@@ -8,6 +8,7 @@
 #include "model/song/song.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
+#include "share_sync_engine.h"
 #include "touch_strip_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
@@ -117,6 +118,9 @@ Config Config::fromEnvironment() {
 	config.hdmiMirror = hdmiMirrorWanted();
 	config.logPush2Midi = envFlag("HEADLESS_PUSH2_LOG");
 	config.push2RefreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
+	if (char const* share = std::getenv("DELUQ_SHARE"); share != nullptr) {
+		config.share = share;
+	}
 	return config;
 }
 
@@ -136,6 +140,12 @@ Instance::Instance(Config config)
 	if (config_.push2Display || config_.hdmiMirror) {
 		surfaceRunner_.start(runnerOptions(config_));
 		runnerStarted_ = true;
+	}
+	// The share folder and the card in step before the song loads, so a new SONGS/HEADLESS.XML in the share is the one
+	// that loads (share_sync_engine.h). With no share, the share sync is off.
+	share_sync_engine::configure({.shareRoot = config_.share, .log = [this](std::string const& line) { log(line); }});
+	if (share_sync_engine::configured() && StorageManager::initSD() == Error::NONE) {
+		share_sync_engine::atStart();
 	}
 	report_.songLoaded = loadCardSong();
 	if (!report_.songLoaded) {
@@ -225,6 +235,8 @@ void Instance::housekeeping() {
 		report_.soundCardStarted = true;
 	}
 	count();
+	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
+	host_main::hurry(share_sync_engine::busy());
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
 		log(statusLine({.upSeconds = now - startedAt_,
@@ -288,6 +300,8 @@ Report const& Instance::stop() {
 	}
 	output_meters::uninstall();
 	engine_status::uninstall();
+	share_sync_engine::configure({}); // its saves no longer noted
+	host_main::hurry(false);
 	return report_;
 }
 
