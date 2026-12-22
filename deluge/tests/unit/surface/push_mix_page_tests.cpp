@@ -285,21 +285,29 @@ TEST(MixPageLook, TheFaderMarksRowFollowsTheWorkedExamples) {
 	}
 }
 
-// The step table's edges (design, section 13, "from this position on, this height"): 7 is 2, 8 is 6; 33 is 43, 34
-// still 43, 35 is 44; 122 is 77.
+// Design, section 13, the whole map as its step table gives it ("from this position on, this height"), copied from the
+// design: every position 0 to 128 has the height of the last step at or under it. Run on PC and armhf alike, this
+// pins the claim that no position comes near a rounding edge.
 TEST(MixPageLook, FaderMarkHeightsFollowTheStepTable) {
-	CHECK_EQUAL(0, faderMarkHeight(0));
-	CHECK_EQUAL(0, faderMarkHeight(6));
-	CHECK_EQUAL(2, faderMarkHeight(7));
-	CHECK_EQUAL(6, faderMarkHeight(8));
-	CHECK_EQUAL(43, faderMarkHeight(33));
-	CHECK_EQUAL(43, faderMarkHeight(34));
-	CHECK_EQUAL(44, faderMarkHeight(35));
-	CHECK_EQUAL(72, faderMarkHeight(103));
-	CHECK_EQUAL(73, faderMarkHeight(104));
-	CHECK_EQUAL(76, faderMarkHeight(121));
-	CHECK_EQUAL(77, faderMarkHeight(122));
-	CHECK_EQUAL(78, faderMarkHeight(128));
+	struct Step {
+		int from, height;
+	};
+	constexpr Step kSteps[] = {
+	    {0, 0},   {7, 2},   {8, 6},   {9, 9},   {10, 11}, {11, 14}, {12, 16}, {13, 18}, {14, 20}, {15, 22},
+	    {16, 24}, {17, 25}, {18, 27}, {19, 28}, {20, 30}, {21, 31}, {22, 32}, {23, 33}, {24, 34}, {25, 35},
+	    {26, 36}, {27, 37}, {28, 38}, {29, 39}, {30, 40}, {31, 41}, {32, 42}, {33, 43}, {35, 44}, {36, 45},
+	    {37, 46}, {39, 47}, {40, 48}, {42, 49}, {44, 50}, {45, 51}, {47, 52}, {49, 53}, {51, 54}, {53, 55},
+	    {55, 56}, {57, 57}, {59, 58}, {61, 59}, {64, 60}, {66, 61}, {69, 62}, {71, 63}, {74, 64}, {77, 65},
+	    {80, 66}, {83, 67}, {86, 68}, {90, 69}, {93, 70}, {97, 71}, {101, 72}, {104, 73}, {109, 74}, {113, 75},
+	    {117, 76}, {122, 77}, {126, 78}};
+	size_t step = 0;
+	for (int position = 0; position <= 128; position++) {
+		while (step + 1 < std::size(kSteps) && kSteps[step + 1].from <= position) {
+			step++;
+		}
+		CHECK_EQUAL_TEXT(kSteps[step].height, faderMarkHeight(position),
+		                 ("position " + std::to_string(position)).c_str());
+	}
 }
 
 // Design, section 13: DIM when the track is dimmed (muted, clip off, silenced by another's solo), as its number.
