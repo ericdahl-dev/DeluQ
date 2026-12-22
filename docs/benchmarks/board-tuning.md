@@ -97,3 +97,59 @@ The tuning took the operating system out of the engine's way; what remains is th
   sound equal to a Deluge's.
 - The build drops the firmware's `-fsigned-char` and `-ffast-math` (its own ticket); nothing here measured their
   effect.
+
+## The worst audio call, diagnosed
+
+Measured 15:50-16:00 UTC on the board, DEMO.XML playing, governor `performance`, with a throwaway build of this
+branch (branch `1bh1qsw7-diag`, not for merge) that logged every audio routine call over 726 us: its wall and CPU
+time, the samples and renders it made, the voices before and after, its context switches and page faults
+(`getrusage(RUSAGE_THREAD)`), the gap before it, and whether a song tick was actioned in it. It also kept, for every
+call, CPU time by the number of renders in the call. Then `perf record` on the firmware's thread (`linux-perf`,
+installed from Debian for this) for 30 s. About 3,200 audio calls a second; 7 minutes, 497,000 calls that rendered.
+
+| Calls | Count | CPU per call | CPU per sample | Samples per call | With a song tick |
+|---|---|---|---|---|---|
+| no render | most | 3 us | - | 0 | - |
+| one render | 492,242 | 163 us | 5.1 us | 31.8 | 0.07 % |
+| two renders | 4,361 | 398 us | 8.6 us | 46.4 | 25 % |
+
+The 295 calls over 726 us: 289 made two renders (56-72 samples), 6 made one. None had a page fault; 11 had an
+involuntary context switch, all while `perf` ran. CPU time was the wall time to within a few percent in all but those.
+The gap before each was 200-880 us (median 280 us).
+
+What a worst call is, ranked by evidence:
+
+1. **A catch-up, by design: two renders in one call.** The 726 us budget is for 32 samples; a call of two renders
+   has 64 samples' worth, 1,451 us. At 8.6 us a sample the worst calls use about 40 % of the time their samples
+   last, so they are not over budget. The status line's "worst audio call" compares a two-render call with a
+   one-render budget, which makes it look 1.5-2x over when it isn't. Fix (small, its own PR): report the worst call
+   per sample, or against the samples it rendered. Gain: the figure stops misleading; the sound doesn't change.
+2. **A two-render call costs more per sample than a one-render call (8.6 us against 5.1 us).** A quarter of them
+   carry a song tick (against 0.07 % of one-render calls), so note starts land in them: voices made, envelopes and
+   oscillators set up, and the kit's samples opened. That's the render cost of the song, not a fault; the way down is
+   cheaper DSP (4 and 5 below).
+3. **The firmware's clock costs about a quarter of the firmware thread's CPU.** `perf`: 18 % of the thread's
+   samples in the kernel, nearly all `clock_gettime` (`el0_svc_compat`, `__arm64_sys_clock_gettime`, `ktime_get_ts64`),
+   8 % in `__udivmoddi4` (a 64-bit division in software) and 2-3 % more in libc's `clock_gettime` and
+   `host_time::now()`. The engine is a 32-bit program on a 64-bit kernel built without the 32-bit vDSO
+   (`CONFIG_COMPAT_VDSO` unset), so every clock read is a real system call, and `host_time::now()` divides a
+   64-bit count on every read. The scheduler reads it many times a loop (`TaskManager::chooseBestTask` alone is 7 %).
+   Fix (its own PR): read the ARM counter in user space (`CNTVCT`, `mrrc p15, 1`) with a multiply-and-shift in place
+   of the division, and keep the routine timing on the same clock. Gain, estimated: the thread from about 42 % of a
+   core to about 30 %, shorter scheduler loops between audio calls, so fewer late calls that make two renders. A kernel
+   with the 32-bit vDSO would do the same for every clock read without a code change, but needs a kernel build
+   (ask first).
+4. **The DSP itself:** `Voice::render` 8 %, `LpLadderFilter` 6 %, `renderWave` 6 %, `renderOsc` 3 % of the thread.
+   The hosted build is `-O2` for a Cortex-A9 without `-ffast-math` and `-fsigned-char` (its own ticket), and the NEON
+   FM kernel is stubbed. Fix: the build-flags ticket first (an A/B on the board with this probe), then the NEON
+   kernels. Gain: not measured; every percent comes off each render, so off the worst call too.
+5. **Ruled out:** page faults (none in any slow call, so `mlockall` and prefaulting would not change the worst call)
+   and preemption (no context switches in slow calls without `perf`; the governor and the scheduler already keep
+   the thread on the CPU). Card I/O isn't on the render path: no slow call blocked.
+
+The gaps between audio calls (0.7-1.0 ms on the status line) are the other half of the margin. The scheduler loop
+in 3 is part of them; which task makes the longest is still not measured per task.
+
+One window of this run was spoiled by the probe: `perf record` with call graphs (`--call-graph dwarf`) stalled the
+thread for 10 ms off the CPU, and that 300 s window had 13 engine late events, 95 late periods and 20 culls. It is
+left out of everything above. The engine is back on this branch's build since 16:00 UTC.
