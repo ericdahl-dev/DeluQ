@@ -71,9 +71,6 @@ Output* trackInStrip(int window, int strip) {
 ///   so the flush, outside Quiet, can show the Mix turn's value; and the turn takes the popup's display ownership, so a
 ///   gold knob's popup of another parameter right after may wait out MIN_DISPLAY_OWNERSHIP_TIME. The clean fix is in
 ///   engine patch 0002: no popup when whichModEncoder is kNoModEncoder.
-/// - The turn goes through the view's own state: with a step held in the clip view of another track (modLength,
-///   modPos), the seam step-automates this track's volume over that step's region, and held notes' locks apply
-///   (View::modEncoderAction_existentParam()).
 void turn(int window, int strip, int32_t positions) {
 	Output* const output = trackInStrip(window, strip);
 	if (output == nullptr) {
@@ -82,8 +79,16 @@ void turn(int window, int strip, int32_t positions) {
 	char memory[MODEL_STACK_MAX_SIZE];
 	if (ModelStackWithAutoParam* const volume = volumeParam(memory, output); volume != nullptr) {
 		bool const flushWaiting = uiTimerManager.isTimerSet(TimerName::MOD_ENCODER_POPUP_FLUSH);
+		// A step held in the clip view (the view's modLength and modPos) is its clip's: the seam would step-automate
+		// this track's volume over that step's region. Only the view's own clip takes it (as its gold knob would);
+		// another track's volume turns as a plain value.
+		uint32_t const heldLength = view.modLength;
+		if (volume->getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
+			view.modLength = 0;
+		}
 		popup_display::Quiet const quiet;
 		view.modEncoderActionForParam(volume, positions);
+		view.modLength = heldLength;
 		if (!flushWaiting) {
 			uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
 		}

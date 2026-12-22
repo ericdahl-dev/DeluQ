@@ -101,6 +101,42 @@ Volumes volumesOf(Instruments& world) {
 	return {goldKnobVolume(world.synth_clip), goldKnobVolume(world.kit_clip), goldKnobVolume(world.audio_clip)};
 }
 
+/// The view as the clip view leaves it with a step held in a clip: the gold knobs on that clip's controls
+/// (View::activeModControllableModelStack), and the held step's region (modPos, modLength), which a gold knob's turn
+/// step-automates (none, with a length of 0). Put back as it was after.
+struct StepHeldIn {
+	char saved[sizeof(ModelStackWithThreeMainThings)];
+	uint32_t const pos = view.modPos;
+	uint32_t const length = view.modLength;
+	uint32_t const rowLength = view.modRowLength;
+	explicit StepHeldIn(Clip* clip, uint32_t stepLength = 24) {
+		copyModelStack(saved, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithTimelineCounter* withClip = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(clip);
+		clip->getActiveModControllable(withClip);
+		copyModelStack(&view.activeModControllableModelStack, withClip, sizeof(ModelStackWithThreeMainThings));
+		view.modPos = 24;
+		view.modLength = stepLength;
+		view.modRowLength = clip->loopLength;
+	}
+	~StepHeldIn() {
+		copyModelStack(&view.activeModControllableModelStack, saved, sizeof(ModelStackWithThreeMainThings));
+		view.modPos = pos;
+		view.modLength = length;
+		view.modRowLength = rowLength;
+	}
+	StepHeldIn(StepHeldIn const&) = delete;
+	StepHeldIn& operator=(StepHeldIn const&) = delete;
+};
+
+/// Whether the track's volume has automation (the parameter the Mix page turns: mix_command::volumeParam()).
+bool volumeAutomated(Output* output) {
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* const volume = mix_command::volumeParam(memory, output);
+	CHECK(volume != nullptr);
+	return volume->autoParam->isAutomated();
+}
+
 void runTheTask() {
 	mix_command::poll();
 }
@@ -264,6 +300,25 @@ TEST(MixCommand, InArrangerAStripIsTheSameGridsTrack) {
 	runTheTask();
 	currentPlaybackMode = mode;
 	CHECK((Volumes{start.synth - 2, start.kit, start.audio} == volumesOf(world)));
+}
+
+// A step held in the synth's clip (the clip view's held step, which a gold knob's turn step-automates) is the synth's,
+// not the kit's: the kit's strip turns the kit's volume as a plain value, with no automation in either clip, and the
+// held step is still held after.
+TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
+	MixWorld mix;
+	Instruments world;
+	Volumes const start = volumesOf(world);
+	CHECK(start.kit < 64 - 4);
+	{
+		StepHeldIn held(world.synth_clip);
+		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 6));
+		runTheTask();
+		CHECK_EQUAL(24u, view.modLength);
+	}
+	CHECK((Volumes{start.synth, start.kit + 4, start.audio} == volumesOf(world)));
+	CHECK_FALSE(volumeAutomated(world.kit_clip->output));
+	CHECK_FALSE(volumeAutomated(world.synth_clip->output));
 }
 
 // The engine's status reports each track's volume as the knob position its gold knob shows, 0 (the bottom) to 128,
