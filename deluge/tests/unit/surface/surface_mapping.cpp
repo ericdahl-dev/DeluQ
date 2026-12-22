@@ -47,6 +47,15 @@ constexpr ButtonPair kButtons[] = {
     {9, {4, 1}},   // metronome -> TEMPO_ENC push
 };
 
+/// kButtons' CCs, for walking them without a lookup each.
+constexpr auto kButtonCCs = [] {
+	std::array<uint8_t, std::size(kButtons)> ccs{};
+	for (size_t i = 0; i < ccs.size(); i++) {
+		ccs[i] = kButtons[i].cc;
+	}
+	return ccs;
+}();
+
 struct LitColor {
 	uint8_t cc;    ///< A Push 2 button with an RGB LED (Push 2 doc, MIDI Mapping figure)
 	uint8_t index; ///< Its lit color, a stock RGB entry the doc lists as kept (Default Color Palettes)
@@ -164,6 +173,10 @@ std::optional<DelugeButton> delugeButtonFor(uint8_t cc) {
 		}
 	}
 	return std::nullopt;
+}
+
+std::span<uint8_t const> delugeButtonCCs() {
+	return kButtonCCs;
 }
 
 std::optional<uint8_t> pushButtonFor(DelugeButton button) {

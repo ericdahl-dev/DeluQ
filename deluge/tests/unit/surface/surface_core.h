@@ -160,10 +160,11 @@ private:
 	/// (Repeat is note repeat's in Note view), Mix, the arrows and Page; not Setup (the runner's, with the WAV take) nor
 	/// the sidebar (the Deluge's colors, and note repeat's rates).
 	uint8_t ledValue(uint8_t cc) const;
-	/// Whether the core owns that button's LED (ledValue()).
-	static bool ownsLed(uint8_t cc);
-	/// The one place the core's button LEDs are sent: each one whose value (ledValue()) is not what was last sent.
+	/// The one place the core's button LEDs are sent: each one it owns (ledValue()) whose value is not what was last
+	/// sent.
 	void showLeds(Output& out);
+	/// One of them, if its value changed.
+	void showLed(uint8_t cc, Output& out);
 	/// The Mix page shown or not. The track encoders' steps short of a detent are dropped either way, so none left from
 	/// one meaning fires in the other.
 	void showMix(bool shown);
@@ -193,7 +194,7 @@ private:
 	/// The touch strip's sysex that came while a palette reply was awaited (Push 2 doc, General Command Format: replies
 	/// may be dropped otherwise), the latest of each command, in the order first held
 	std::vector<std::vector<uint8_t>> stripHeld_;
-	/// The value last sent to each button LED the core owns (ownsLed()), by CC. Made as start() would leave them with
+	/// The value last sent to each button LED the core owns (showLeds()), by CC. Made as start() would leave them with
 	/// nothing shown yet, so a core not yet started sends only what changes from that.
 	uint8_t ledSent_[128]{};
 	/// Whether the Deluge's LED a Push 2 button stands for is lit, by CC, as the mirror last showed it.

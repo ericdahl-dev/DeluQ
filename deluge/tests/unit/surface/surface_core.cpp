@@ -95,11 +95,6 @@ void Core::blank(Output& out) {
 	}
 }
 
-bool Core::ownsLed(uint8_t cc) {
-	return mapping::delugeButtonFor(cc) || cc == mapping::kMixCC || cc == mapping::kWindowLeftCC
-	       || cc == mapping::kWindowRightCC || cc == mapping::kPageLeftCC || cc == mapping::kPageRightCC;
-}
-
 uint8_t Core::ledValue(uint8_t cc) const {
 	auto const lit = [this, cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, paletteSet_); };
 	bool const atLeft = windowLeft_ == 0;
@@ -130,16 +125,22 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	                                     : delugeLit_[cc]);
 }
 
+void Core::showLed(uint8_t cc, Output& out) {
+	uint8_t const value = ledValue(cc);
+	if (value != ledSent_[cc]) {
+		out.toPush.push_back({kControlChange, cc, value});
+		ledSent_[cc] = value;
+	}
+}
+
 void Core::showLeds(Output& out) {
-	for (int cc = 0; cc < 128; cc++) {
-		if (!ownsLed(uint8_t(cc))) {
-			continue;
-		}
-		uint8_t const value = ledValue(uint8_t(cc));
-		if (value != ledSent_[cc]) {
-			out.toPush.push_back({kControlChange, uint8_t(cc), value});
-			ledSent_[cc] = value;
-		}
+	for (uint8_t const cc : mapping::delugeButtonCCs()) {
+		showLed(cc, out);
+	}
+	constexpr uint8_t kHostCCs[] = {mapping::kMixCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	                                mapping::kPageLeftCC, mapping::kPageRightCC};
+	for (uint8_t const cc : kHostCCs) {
+		showLed(cc, out);
 	}
 }
 
@@ -238,6 +239,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	heldArrow_ = 0;
+	showLeds(out); // a button lit while held, dim again
 	return out;
 }
 
@@ -314,7 +316,11 @@ void Core::showMix(bool shown) {
 
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out = played(message, panel);
-	showLeds(out);
+	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
+	// so their streams cost no LED walk.
+	if ((message.status & 0xF0) == kControlChange) {
+		showLeds(out);
+	}
 	return out;
 }
 

@@ -184,6 +184,15 @@ TEST(SurfacePads, APush2GoneReleasesAPadHeldAcrossAWindowMoveWhereItWasPressed) 
 }
 
 // The Push 2 gone with nothing held: nothing is played on the panel.
+// docs/ux/push-button-leds.md section 3.1: a held button with no Deluge LED (Master, CC 28) is bright; the Push 2
+// gone releases it, and its LED goes back to dim 16 with the release.
+TEST(SurfacePads, APush2GoneDimsAButtonLitWhileHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 28, 127}, panel);
+	CHECK((core.releaseAll(panel).toPush == std::vector<MidiMessage>{{0xB0, 28, 16}}));
+}
+
 TEST(SurfacePads, APush2GoneWithNothingHeldReleasesNothing) {
 	Core core;
 	PanelPeer panel;
@@ -1517,6 +1526,21 @@ TEST(SurfaceWavCombo, RecordHeldFirstIsTheDelugesAndNoTake) {
 	core.fromPush({0xB0, 86, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2}), Verb::release(Button{8, 2})}));
 	CHECK(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+}
+
+// Setup's LED is the runner's (docs/ux/push-button-leds.md section 3.2), told by the core whether Setup is held: from
+// its press to its release, and not after the Push 2 is gone.
+TEST(SurfaceWavCombo, TheCoreSaysWhetherSetupIsHeld) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.setupHeld());
+	core.fromPush({0xB0, 30, 127}, panel);
+	CHECK_TRUE(core.setupHeld());
+	core.fromPush({0xB0, 30, 0}, panel);
+	CHECK_FALSE(core.setupHeld());
+	core.fromPush({0xB0, 30, 127}, panel);
+	core.releaseAll(panel);
+	CHECK_FALSE(core.setupHeld());
 }
 
 // A Push replug forgets the presses held: no combo from a Setup held before it.

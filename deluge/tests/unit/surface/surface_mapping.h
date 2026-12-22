@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace surface {
 using DelugeEncoder = front_panel::Encoder; ///< As surface_core.h has it
@@ -68,6 +69,8 @@ std::optional<SidebarPad> sidebarPadFor(uint8_t cc);
 using DelugeButton = front_panel::Button;
 /// The Deluge button a Push 2 button (by CC) stands for, if any.
 std::optional<DelugeButton> delugeButtonFor(uint8_t cc);
+/// Every Push 2 button (CC) that stands for a Deluge button, in kButtons' order.
+std::span<uint8_t const> delugeButtonCCs();
 /// The Push 2 button (CC) that stands for a Deluge button, if any.
 std::optional<uint8_t> pushButtonFor(DelugeButton button);
 
