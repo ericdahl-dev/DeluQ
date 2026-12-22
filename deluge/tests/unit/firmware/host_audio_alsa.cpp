@@ -60,14 +60,16 @@ host_audio::Output* output = nullptr; // in place of pcm: a test's card, or the 
 /// clock would hold it.
 class NullOutput : public host_audio::Output {
 public:
-	void reset() { periods_ = 0; }
+	void reset() { frames_ = 0; }
 	long write(int32_t const* /*frames*/, unsigned long count) override {
-		if (periods_ == 0) {
+		if (frames_ == 0) {
 			clock_gettime(CLOCK_MONOTONIC, &start_);
 		}
-		periods_++;
-		uint64_t const ns = (uint64_t)start_.tv_nsec + periods_ * count * 1000000000ull / kSampleRate;
-		timespec due{.tv_sec = start_.tv_sec + (time_t)(ns / 1000000000ull), .tv_nsec = (long)(ns % 1000000000ull)};
+		frames_ += count;
+		// Whole seconds, then the rest in nanoseconds: no product that overflows, however long it plays.
+		uint64_t const ns = (uint64_t)start_.tv_nsec + frames_ % kSampleRate * 1000000000ull / kSampleRate;
+		timespec due{.tv_sec = start_.tv_sec + (time_t)(frames_ / kSampleRate) + (time_t)(ns / 1000000000ull),
+		             .tv_nsec = (long)(ns % 1000000000ull)};
 		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, nullptr) == EINTR) {
 		}
 		return (long)count;
@@ -75,7 +77,7 @@ public:
 
 private:
 	timespec start_{};
-	uint64_t periods_ = 0;
+	uint64_t frames_ = 0; ///< Since reset()
 };
 NullOutput nullOutput;
 
@@ -170,6 +172,9 @@ void noAlsaLine(char const* /*file*/, int /*line*/, char const* /*function*/, in
 namespace {
 // Starts the player on whichever card is open (pcm, or output).
 bool startPlayer() {
+	if (running.load() || player.joinable()) {
+		return false; // one player: stop() first
+	}
 	if (char const* tapPath = std::getenv("HOST_AUDIO_TAP"); tapPath != nullptr && tapPath[0] != '\0') {
 		if (!tap) {
 			tap = std::make_unique<master_record::RawTap>();
@@ -186,6 +191,9 @@ bool startPlayer() {
 } // namespace
 
 bool startOn(Output& to) {
+	if (running.load()) {
+		return false; // playing already: stop() first
+	}
 	output = &to;
 	return startPlayer();
 }
@@ -198,6 +206,12 @@ void setSink(master_record::PeriodSink* to) {
 }
 
 bool start(char const* device, std::string* whyNot) {
+	if (running.load()) {
+		if (whyNot != nullptr) {
+			*whyNot = "playing already";
+		}
+		return false; // the card open stays as it is: stop() first
+	}
 	if (std::string(device) == "null") {
 		std::printf("host_audio: no sound card (null), played at %d Hz in %lu-frame periods\n", kSampleRate,
 		            (unsigned long)kPeriod);

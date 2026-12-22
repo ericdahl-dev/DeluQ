@@ -209,3 +209,16 @@ TEST(MasterRecordPlayer, ThePlayerKeepsItsPaceWhileTheWriterIsStalled) {
 	// Every period played is in the file, those dropped as silence: it is as long as the time recorded.
 	LONGS_EQUAL(host_audio::getStats().periods * kPeriodFrames, result.frames);
 }
+
+// One player: a start while it plays is refused, and leaves it playing; after stop() it starts again.
+TEST(MasterRecordPlayer, AStartWhilePlayingIsRefused) {
+	CHECK(host_audio::start("null"));
+	std::string why;
+	CHECK_FALSE(host_audio::start("null", &why));
+	STRCMP_EQUAL("playing already", why.c_str());
+	usleep(20000);
+	CHECK(host_audio::getStats().periods > 0);
+	host_audio::stop();
+	CHECK(host_audio::start("null"));
+	host_audio::stop();
+}
