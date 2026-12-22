@@ -96,14 +96,32 @@ eMMC, so without that the reads come from RAM.
 ## Deluge reference
 
 From the upstream contributor (not measured here): about 100 raw synth voices, filters off; 50 to 60 with filters.
+None of these figures was measured here, and none comes with its firmware version and conditions stated. The official
+figures are lower and older than the contributor's.
 
 | Scenario | Deluge (reference) | PC (below) | UNO Q |
 | --- | --- | --- | --- |
-| a raw | ~100 (REF-TBD: source and conditions) | pending ramp | pending board run |
-| b filtered | 50-60 (REF-TBD) | pending ramp | pending board run |
-| c fm | REF-TBD | pending ramp | pending board run |
-| d samples | REF-TBD | blocked | blocked |
-| e kit | REF-TBD | blocked | blocked |
+| a raw | ~100 (community [1], matches the contributor); official: "up to 64" [2], "around 64" for the simplest [3] | pending ramp | pending board run |
+| b filtered | ~60 "for normal synths" (community [1]); the contributor says 50-60 | pending ramp | pending board run |
+| c fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | pending ramp | pending board run |
+| d samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; timestretch: not found | blocked | blocked |
+| e kit | not found | blocked | blocked |
+
+Sources:
+1. Community docs, unattributed and undated:
+   https://seangoodvibes.github.io/DelugeDocs/documentation/getting-started/device-overview/performance
+2. Synthstrom's product page, official and undated: https://synthstrom.com/product/deluge/
+3. Deluge manual for firmware 3.0.0, official, about 2020:
+   https://docs.google.com/document/d/1FAeJ5f1sl3kKJgvbKmGRe3PIMjkaYrh3eAXF05PAV6k/mobilebasic
+
+Firmware 2.0.0 claimed "30 - 50% or more" better CPU efficiency (https://forums.synthstrom.com/discussion/comment/4668),
+so older counts don't carry over to today's firmware. The engine's culling constants are margins in samples of time,
+not CPU percentages:
+- `kCullMargin` 48, `numSamplesLimit` 80, `direnessThreshold` 50 and `kRenderSafetyMargin` 20, in
+  `deluge/src/deluge/processing/engines/audio_engine.cpp` at lines 132-136 and 238.
+- `MIN_VOICES` 7 (line 250) and `kMaxVoiceStartsPerRender` 4 (line 936), in the same file.
+- `SSI_TX_BUFFER_NUM_SAMPLES` 128, in `src/definitions.h`.
+- `kNumClustersLoadedAhead` 2 and `kMaxNumClustersLoadedAhead` 8, in `definitions_cxx.hpp`.
 
 ## PC, not the board
 
