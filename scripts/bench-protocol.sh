@@ -16,7 +16,8 @@
 #   name, in a container, and a word on what it is), BENCH_ESTIMATE=1 (print the time it will take, from
 #   VoiceBench --estimate for each pass, and run nothing), SYS and PROC (/sys and /proc; the tests point them at a
 #   scratch copy).
-# Writes: env.txt (machine, CPU, kernel, build, commit, date, mode, load, the estimate and the time taken), offline.csv, realtime-<governor>.csv, a
+# Writes: env.txt (machine, CPU, kernel, build, commit, date, mode, load, the busiest processes, the estimate and the
+#   time taken), offline.csv, realtime-<governor>.csv, a
 #   Markdown log of each pass (<pass>.md), and state-<pass>-before.txt / -after.txt (bench_state below).
 set -u
 : "${VOICEBENCH:?VOICEBENCH names the VoiceBench program}" "${OUT:?OUT names the results folder}"
@@ -88,6 +89,9 @@ START=$(date +%s)
 	echo "loadavg: $(cat "$PROC/loadavg" 2> /dev/null)"
 	echo "bench_args: ${BENCH_ARGS:-}"
 	echo "estimate_s: $EST"
+	# The busiest processes at the start (ps by CPU, this run's aside), so a disturbed run can be told apart.
+	# BENCH_BUSIEST: the same, given from outside a container, whose ps sees only its own processes.
+	echo "busiest: ${BENCH_BUSIEST:-$(ps -eo pcpu=,comm= --sort=-pcpu 2> /dev/null | head -5 | awk '{ printf "%s%s %s%%", (NR > 1 ? ", " : ""), $2, $1 }')}"
 } > "$OUT/env.txt"
 first=1
 status=0

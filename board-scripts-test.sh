@@ -284,6 +284,8 @@ grep -q '^host: uno-q' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt doesn'
 # The estimate (2 passes x the stand-in's 10 s) and the time taken, for the summary's Runs table.
 grep -qx 'estimate_s: 20' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no estimate_s: 20"
 grep -q '^took_s: [0-9][0-9]*$' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no took_s"
+# What else was busy on the machine at the start (ps, by CPU), so a disturbed run can be told apart.
+grep -q '^busiest: ' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no busiest line"
 check bench-board-tunes-and-restores "$bad"
 
 board_standin; echo 1 > "$B/vb-rc"
