@@ -104,6 +104,9 @@ public:
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
+	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
+	/// (take::Take::setupLed()), not the core.
+	bool setupHeld() const { return setupHeld_; }
 	/// The main-grid column shown in the Push 2's leftmost pad column: 0 or 8.
 	int windowLeft() const { return windowLeft_; }
 

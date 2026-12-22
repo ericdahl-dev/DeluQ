@@ -66,8 +66,9 @@ public:
 	/// The WAV take's combos pressed since the last call (Output::wavCombo; docs/ux/master-record.md).
 	int takeWavCombos() { return std::exchange(wavCombos_, 0); }
 
-	/// As Core::mixShown() and Core::windowLeft().
+	/// As Core::mixShown(), Core::setupHeld() and Core::windowLeft().
 	bool mixShown() const { return core_.mixShown(); }
+	bool setupHeld() const { return core_.setupHeld(); }
 	int windowLeft() const { return core_.windowLeft(); }
 
 	/// The front panel as the firmware last showed it.

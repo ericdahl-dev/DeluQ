@@ -410,6 +410,43 @@ TEST(SurfaceRunnerMidi, AnLedTheFirmwareLightsIsWrittenToThePort) {
 	PIC::flush();
 }
 
+namespace {
+/// Waits up to a second for the runner to have written needle at least n times.
+bool writtenTimes(FakePort& port, Bytes const& needle, int n) {
+	for (int i = 0; i < 200; i++) {
+		Bytes const all = port.written();
+		int found = 0;
+		for (auto at = all.begin(); (at = std::search(at, all.end(), needle.begin(), needle.end())) != all.end(); ++at) {
+			found++;
+		}
+		if (found >= n) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return false;
+}
+} // namespace
+
+// docs/ux/push-button-leds.md section 3.2: the runner is Setup's (CC 30, B0 1E) one LED writer, with no WAV take as
+// well (no recorder here): once the link has started, Setup is dim 16 (10); held, 127 (7F); let go, 16 again.
+TEST(SurfaceRunnerMidi, SetupIsDimAndBrightWhileHeldWithNoWavTake) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	answerUserModeAndIdentity(port);
+	bool const dim = written(port, {0xB0, 0x1E, 0x10});
+	port.arrive({0xB0, 0x1E, 0x7F});
+	bool const held = written(port, {0xB0, 0x1E, 0x7F});
+	port.arrive({0xB0, 0x1E, 0x00});
+	bool const let = writtenTimes(port, {0xB0, 0x1E, 0x10}, 2);
+	runner.stop();
+	CHECK(dim);
+	CHECK(held);
+	CHECK(let);
+}
+
 // A port whose buffer is full for a while (rawmidi's write gives -EAGAIN) holds the runner's messages back, not loses
 // them: once it takes bytes again, an LED the firmware lit meanwhile still reaches the Push 2, whole (B0 31 7F, as in
 // AnLedTheFirmwareLightsIsWrittenToThePort).

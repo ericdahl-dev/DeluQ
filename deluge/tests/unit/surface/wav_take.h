@@ -48,6 +48,10 @@ struct View {
 	std::string detail; ///< The HDMI block's line 2 in error: CAN'T MAKE THE FILE, or WAV SAVED <T>
 };
 
+/// The Setup button's LED with no take under way, or none at all: dim 16, as it always does something, and 127 while
+/// held (docs/ux/push-button-leds.md section 3.2).
+uint8_t idleSetupLed(bool held);
+
 class Take {
 public:
 	explicit Take(Control& control, std::function<void(std::string const&)> log = {});
@@ -60,8 +64,9 @@ public:
 	View const& view() const { return view_; }
 	/// The banner now (section 3.3), or empty.
 	std::string banner(double now) const { return now < bannerUntil_ ? banner_ : std::string(); }
-	/// The Setup button's LED (CC 30) now (section 4.2): 127, 16 or 0.
-	uint8_t setupLed(double now) const;
+	/// The Setup button's LED (CC 30) now (section 4.2, as docs/ux/push-button-leds.md section 3.2 changes it): the
+	/// take's pattern while it is not idle (127, 16 or 0), else idleSetupLed(held).
+	uint8_t setupLed(double now, bool held) const;
 
 	static constexpr double kTooSoonSeconds = 1.0;
 	static constexpr double kErrorSeconds = 5.0;
