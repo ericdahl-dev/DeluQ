@@ -287,6 +287,8 @@ kiosk-only)
 		User=$KUSER
 		WorkingDirectory=$DIR
 		Environment=HOME=/tmp
+		# The WAV takes (RECORDINGS/) and bounces go in the user's share, on the card: /tmp is in memory on the board.
+		Environment=DELUQ_SHARE=$HOME/deluq-share
 		Environment=HEADLESS_AUDIO=hw:EVO4
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
