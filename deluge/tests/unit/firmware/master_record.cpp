@@ -267,7 +267,8 @@ size_t FrameRing::pop(int32_t* into, size_t maxFrames, uint32_t& silenceBefore) 
 	uint32_t const gapRead = gapRead_.load(std::memory_order_relaxed);
 	uint32_t const gapWrite = gapWrite_.load(std::memory_order_acquire);
 	if (gapRead != gapWrite && count > 0) {
-		Gap const& gap = gaps_[gapRead % kGaps];
+		// A copy: once gapRead_ moves on, the producer may write a new gap into this slot.
+		Gap const gap = gaps_[gapRead % kGaps];
 		if (gap.at == read) {
 			silenceBefore = gap.count;
 			gapRead_.store(gapRead + 1, std::memory_order_release);
