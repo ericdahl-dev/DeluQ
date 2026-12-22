@@ -18,4 +18,8 @@ bool MirrorWatch::clears(bool engineRunning) {
 	return true;
 }
 
+bool restartsForScreen(int shownWidth, int shownHeight, int screenWidth, int screenHeight) {
+	return screenWidth > 0 && screenHeight > 0 && (screenWidth != shownWidth || screenHeight != shownHeight);
+}
+
 } // namespace surface::hdmi

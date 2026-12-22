@@ -25,10 +25,11 @@ list(FILTER firmware_SOURCES EXCLUDE REGEX
 # The audio engine, which the codec drives, and the start-up (deluge.cpp): built apart, for the profiles that run them
 # (below).
 list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/engines/audio_engine\\.cpp$|/src/deluge/deluge\\.cpp$")
-# The card's file system, the firmware's printf and the virtual analog oscillators (src/dsp), built as the firmware
-# builds them.
+# The card's file system, the firmware's printf and the virtual analog and physical engines (src/dsp), built as the
+# firmware builds them.
 list(APPEND firmware_SOURCES ${firmware}/../fatfs/ff.c ${firmware}/../fatfs/ffunicode.c
-  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp)
+  ${firmware}/../fatfs/fatfs.cpp ${firmware}/../lib/printf.c ${firmware}/../dsp/fixed/osc/analog/part.cpp
+  ${firmware}/../dsp/fixed/osc/physical/part.cpp)
 # ARM-only code: the live pitch shifter's NEON, and the supersaw's (src/dsp), built on the Deluge's A9 as on the
 # Deluge (DELUGE_HOST_IS_A9, ../../host_architecture.cmake). Any other host takes the other path.
 if (DELUGE_HOST_IS_A9)

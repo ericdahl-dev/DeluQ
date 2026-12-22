@@ -24,10 +24,10 @@ Test: HeadlessTests, ParamEditSeam (deluge/tests/unit/headless/param_edit_seam_t
   recording with Track Link on it creates that cable in the take alone, as a gold-knob turn does (characterization)
 
 diff --git a/deluge/src/deluge/gui/views/view.cpp b/deluge/src/deluge/gui/views/view.cpp
-index a535c5519bc9a43f518ea0fbf299902045c281f9..9a76598f2c14f8c51f9f71a7764c17a695082831 100644
+index fde0cf33dd559f8b0c7ac0146d52bd3726b36a7d..b691dd91dd61bf8209bde51d63e8bc6dd2fed5c6 100644
 --- a/deluge/src/deluge/gui/views/view.cpp
 +++ b/deluge/src/deluge/gui/views/view.cpp
-@@ -834,6 +834,51 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
+@@ -835,6 +835,51 @@ void View::modEncoderAction(int32_t whichModEncoder, int32_t offset) {
  	instrumentBeenEdited();
  }
  
@@ -79,7 +79,7 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..9a76598f2c14f8c51f9f71a7764c17a6
  void View::modEncoderAction_nonExistentParam(int32_t whichModEncoder, int32_t offset,
                                               ModelStackWithAutoParam* modelStackWithParam) {
  	ActionResult result = activeModControllableModelStack.modControllable->modEncoderActionForNonExistentParam(
-@@ -919,8 +964,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -920,8 +965,10 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		    modelStackWithParam,
  		    modelStackWithParam->paramCollection->knobPosToParamValue(new_knob_pos, modelStackWithParam));
  		sendMidiFollowFeedback(modelStackWithParam, new_knob_pos);
@@ -92,7 +92,7 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..9a76598f2c14f8c51f9f71a7764c17a6
  		return;
  	}
  
-@@ -953,7 +1000,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
+@@ -954,7 +1001,9 @@ void View::modEncoderAction_existentParam(int32_t whichModEncoder, int32_t offse
  		}
  	}
  
@@ -104,10 +104,10 @@ index a535c5519bc9a43f518ea0fbf299902045c281f9..9a76598f2c14f8c51f9f71a7764c17a6
  	// if you're updating a param's value while in the sound editor menu
  	// and it's the same param displayed in the automation editor open underneath
 diff --git a/deluge/src/deluge/gui/views/view.h b/deluge/src/deluge/gui/views/view.h
-index f0fa0a39bd52df17fc0c59f76d1153225bcbefdd..7a044e1aba2a5f53caf56e32d70c7a7ae632c945 100644
+index 920dc1a6b178419406b2bda2ae4977b8b942a1dd..5fc8a9810534ddf7b235b59e600e901fb321019e 100644
 --- a/deluge/src/deluge/gui/views/view.h
 +++ b/deluge/src/deluge/gui/views/view.h
-@@ -71,6 +71,14 @@ public:
+@@ -78,6 +78,14 @@ public:
  	void setModLedStates();
  	int32_t getModKnobMode();
  	void modEncoderAction(int32_t whichModEncoder, int32_t offset);
