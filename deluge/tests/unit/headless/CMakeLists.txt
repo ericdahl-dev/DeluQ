@@ -18,6 +18,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # scroll_command_threads_tests.cpp: a scroll taken in order with the PIC bytes around it, on two threads (ThreadTests
   # runs it too).
   # touch_strip_tests.cpp: the Push 2's touch strip bends in Note view and scrolls rows elsewhere (touch_strip_command.h).
+  # mix_command_tests.cpp: the Mix page's encoders turn the tracks' volumes in the firmware (mix_command.h).
   # master_record_player_tests.cpp: the master recorder on the codec's player, with a card of the test's own.
   # player_late_tests.cpp: the codec's player counting the periods it plays before the engine rendered them.
   # engine_late_engine_tests.cpp: the engine-late counters collected from the engine's own state.
@@ -31,7 +32,7 @@ if (DELUGE_HOST_MAIN_LOOP)
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
-                 resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp
+                 resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp mix_command_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
                  sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
