@@ -54,6 +54,8 @@ namespace {
 AudioRoutineTiming timing{};
 bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
+void (*hookBefore)() = nullptr;            // setAudioRoutineHooks()'s
+void (*hookAfter)(double) = nullptr;
 double monotonicSeconds() {
 	timespec now{};
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -77,9 +79,15 @@ void setUpTimers() {
 // The audio routine as the scheduler runs it, timed, then the engine-late counters collected: the scheduler's task,
 // and routineWithClusterLoading()'s runTask(), call this in its place.
 void timedAudioRoutineTask() {
+	if (hookBefore != nullptr) {
+		hookBefore();
+	}
 	const double start = monotonicSeconds();
 	AudioEngine::routine_task();
 	const double took = monotonicSeconds() - start;
+	if (hookAfter != nullptr) {
+		hookAfter(took);
+	}
 	timing.calls++;
 	timing.seconds += took;
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
@@ -241,6 +249,10 @@ AudioRoutineTiming audioRoutineTiming() {
 }
 void resetAudioRoutineTiming() {
 	timing = {};
+}
+void setAudioRoutineHooks(void (*before)(), void (*after)(double tookSeconds)) {
+	hookBefore = before;
+	hookAfter = after;
 }
 double audioRoutineSeconds() {
 	return double(routineNanoseconds.load(std::memory_order_relaxed)) * 1e-9;

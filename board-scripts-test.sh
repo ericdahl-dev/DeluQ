@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks what headless-run.sh, engine-run.sh and spike-run.sh send to the board, without the devvm or the board: a
+# Checks what headless-run.sh, engine-run.sh, spike-run.sh and bench-run.sh send to the board, without the devvm or the board: a
 # stand-in ssh on PATH logs each command for the board (and does nothing for the devvm), stand-in scp and tar do
 # nothing. By default each must run its executable directly under the board's lock, no docker; with DELUGE_DOCKER=1,
 # in deluge-armhf as before.
@@ -8,6 +8,8 @@ cd "$(dirname "$0")" || exit 1
 failed=0
 T=$(mktemp -d)
 mkdir -p "$T/bin"
+# bench-run.sh's results go here, not into the repo.
+export BENCH_DATA=$T/data
 # The stand-in ssh: -n reads no input. A command for the board is logged; one that asks systemctl runs, with the
 # stand-in systemctl and sudo below; suites-run.sh's and hdmi-kiosk.sh's free-space questions get 1000 MB; the run
 # itself (it takes the board's lock) exits with $T/run-rc's status, or with $T/hang there, waits to be interrupted.
@@ -175,6 +177,158 @@ pause pause-ctrl-c "active" int "headless-run.sh -sg HeadlessPlayback"
 pause pause-ctrl-c-suites "active" int "suites-run.sh"
 pause no-pause-inactive "inactive" 0 "headless-run.sh -sg HeadlessPlayback"
 pause no-pause-not-installed "none" 0 "suites-run.sh"
+
+check() { if [ -z "$2" ]; then echo "PASS $1"; else echo "FAIL $1: ${2#; }"; failed=1; fi; }
+# bench-run.sh (hfb41yd4): the voice benchmark stops nothing by itself. With deluq-engine.service active it refuses,
+# before building or sending anything, and says how to stop it; BENCH_PAUSE_ENGINE=1 pauses it as the other run
+# scripts do. Not active, it runs scripts/bench-board.sh under the lock and the guard.
+for e in active activating; do
+	rm -f "$T/board.log" "$T/run-rc" "$T/hang"; echo $e > "$T/engine"
+	PATH=$T/bin:$PATH sh bench-run.sh < /dev/null > "$T/out.txt" 2>&1; rc=$?
+	bad=""
+	[ $rc != 0 ] || bad="exited 0"
+	grep -q 'board\.lock' "$T/board.log" 2>/dev/null && bad="$bad; ran under the board's lock"
+	grep -q '^SYSTEMCTL stop' "$T/board.log" 2>/dev/null && bad="$bad; stopped deluq-engine"
+	grep -q 'sudo systemctl stop deluq-engine' "$T/out.txt" || bad="$bad; doesn't say how to stop it"
+	grep -q 'BENCH_PAUSE_ENGINE=1' "$T/out.txt" || bad="$bad; doesn't name BENCH_PAUSE_ENGINE=1"
+	[ "$(cat "$T/engine")" = $e ] || bad="$bad; left deluq-engine $(cat "$T/engine")"
+	check bench-refuses-engine-$e "$bad"
+done
+export BENCH_PAUSE_ENGINE=1
+pause pause-bench "active" 0 "bench-run.sh"
+pause pause-failed-bench "active" 1 "bench-run.sh"
+unset BENCH_PAUSE_ENGINE
+pause bench-engine-inactive "inactive" 0 "bench-run.sh"
+rm -f "$T/engine" "$T/run-rc"
+# The run: bench-board.sh, short and tuned by default, its time limit from the mode, into a folder for the results.
+expect bench-native "bench-run.sh" 0 \
+	'cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 10 1800 env HOME=/tmp MODE=short BENCH_TUNE=1 COMMIT=[0-9a-f]* OUT=uno-q-[0-9]*-short sh bench-board\.sh'
+grep -q "results: $T/data/uno-q-[0-9]*-short" "$T/out.txt" || { echo "FAIL bench-native: doesn't say where the results went"; failed=1; }
+BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
+	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=full BENCH_TUNE=0 .*OUT=uno-q-[0-9]*-full sh bench-board\.sh'
+# Its settings go into the board's command line: anything else stops it before it sends anything.
+for v in "BENCH_MODE=long" "BENCH_MODE=short;touch" "BENCH_TUNE=yes"; do
+	rm -f "$T/board.log"
+	if env "$v" PATH=$T/bin:$PATH sh bench-run.sh > "$T/out.txt" 2>&1; then
+		echo "FAIL bench-setting-checked ($v): exited 0"; failed=1
+	elif [ -s "$T/board.log" ]; then echo "FAIL bench-setting-checked ($v): sent to the board"; failed=1
+	else echo "PASS bench-setting-checked ($v)"; fi
+done
+# scripts/bench-board.sh (hfb41yd4): the benchmark's board side tunes the board for the run (governor performance,
+# IRQs and the services off the engine's CPU) and puts every value back however the run ends, printing each. Here
+# against a stand-in /sys and /proc (4 CPUs, one cpufreq policy on ondemand, three IRQs, one of which can't move), a
+# stand-in systemctl for the slices, a stand-in sudo, and a stand-in VoiceBench that notes what it ran under.
+B=$T/bench
+board_standin() {
+	rm -rf "$B"; mkdir -p "$B/sys/devices/system/cpu/cpufreq/policy0" "$B/proc/irq/0" "$B/proc/irq/10" "$B/proc/irq/11"
+	for c in 0 1 2 3; do mkdir -p "$B/sys/devices/system/cpu/cpu$c"; done
+	echo ondemand > "$B/sys/devices/system/cpu/cpufreq/policy0/scaling_governor"
+	echo "0 1 2 3" > "$B/sys/devices/system/cpu/cpufreq/policy0/affected_cpus"
+	echo 0 > "$B/proc/irq/0/smp_affinity_list"; echo 0-3 > "$B/proc/irq/10/smp_affinity_list"
+	echo 0-1 > "$B/proc/irq/11/smp_affinity_list"; echo "0.10 0.20 0.30 1/100 1" > "$B/proc/loadavg"
+	: > "$B/slice-system.slice"; echo 0-3 > "$B/slice-init.scope"
+	cat > "$B/systemctl" <<EOF
+#!/bin/sh
+echo "SYSTEMCTL \$*" >> "$B/log"
+case "\$1" in
+show) cat "$B/slice-\$5" ;;
+set-property) echo "\${4#AllowedCPUs=}" > "$B/slice-\$3" ;;
+esac
+EOF
+	cat > "$B/sudo" <<'EOF'
+#!/bin/sh
+case "$*" in */irq/0/*) exit 1 ;; esac
+exec "$@"
+EOF
+	cat > "$B/vb" <<EOF
+#!/bin/sh
+csv=""; env=""; est=0
+while [ \$# -gt 0 ]; do case "\$1" in --csv) csv=\$2; shift ;; --env) env=\$2; shift ;; --estimate) est=1 ;; esac; shift; done
+[ \$est = 1 ] && { echo "<!-- VoiceBench: at most 10 s (0.2 min), retries aside -->"; exit 0; }
+echo "\$(cat "$B/sys/devices/system/cpu/cpufreq/policy0/scaling_governor") \$(cat "$B/proc/irq/10/smp_affinity_list") \$(cat "$B/slice-system.slice")" >> "$B/during"
+[ -n "\$env" ] && echo "cpu: Stand-in" >> "\$env"
+[ -n "\$csv" ] && printf 'scenario,mode\nraw,realtime\n' > "\$csv"
+[ -e "$B/vb-hang" ] && { touch "$B/running"; sleep 30; }
+exit \$(cat "$B/vb-rc" 2> /dev/null || echo 0)
+EOF
+	chmod +x "$B/systemctl" "$B/sudo" "$B/vb"
+}
+bench_board() {
+	SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" VOICEBENCH=$B/vb OUT=$B/out \
+		sh scripts/bench-board.sh
+}
+# restored <out>: every value is back, and the output says so.
+restored() {
+	r=""
+	[ "$(cat "$B/sys/devices/system/cpu/cpufreq/policy0/scaling_governor")" = ondemand ] || r="$r; governor not put back"
+	[ "$(cat "$B/proc/irq/10/smp_affinity_list")" = 0-3 ] || r="$r; IRQ 10 not put back"
+	[ "$(cat "$B/proc/irq/11/smp_affinity_list")" = 0-1 ] || r="$r; IRQ 11 not put back"
+	[ "$(cat "$B/proc/irq/0/smp_affinity_list")" = 0 ] || r="$r; IRQ 0 changed"
+	[ -z "$(cat "$B/slice-system.slice")" ] || r="$r; system.slice not put back"
+	[ "$(cat "$B/slice-init.scope")" = 0-3 ] || r="$r; init.scope not put back"
+	for said in 'restored: policy0 governor ondemand' 'restored: IRQ 10 CPUs 0-3' 'restored: IRQ 11 CPUs 0-1' \
+		'restored: system.slice AllowedCPUs=(all)' 'restored: init.scope AllowedCPUs=0-3'; do
+		grep -qF "$said" "$1" || r="$r; doesn't say '$said'"
+	done
+	echo "$r"
+}
+board_standin
+bench_board > "$T/out.txt" 2>&1; rc=$?
+bad=$(restored "$T/out.txt")
+[ $rc = 0 ] || bad="$bad; exited $rc ($(tail -2 "$T/out.txt" | tr '\n' ' '))"
+grep -qx 'performance 0-2 0-2' "$B/during" 2>/dev/null || bad="$bad; VoiceBench didn't run tuned ($(head -1 "$B/during" 2>/dev/null))"
+grep -q 'at most' "$T/out.txt" || bad="$bad; no time estimate at the start"
+[ -s "$B/out/realtime-performance.csv" ] && [ -s "$B/out/offline.csv" ] && [ -s "$B/out/env.txt" ] ||
+	bad="$bad; results missing ($(ls "$B/out" 2>/dev/null | tr '\n' ' '))"
+grep -q '^host: uno-q' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt doesn't name the board"
+# The estimate (2 passes x the stand-in's 10 s) and the time taken, for the summary's Runs table.
+grep -qx 'estimate_s: 20' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no estimate_s: 20"
+grep -q '^took_s: [0-9][0-9]*$' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no took_s"
+# What else was busy on the machine at the start (ps, by CPU), so a disturbed run can be told apart.
+grep -q '^busiest: ' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no busiest line"
+check bench-board-tunes-and-restores "$bad"
+
+board_standin; echo 1 > "$B/vb-rc"
+bench_board > "$T/out.txt" 2>&1; rc=$?
+bad=$(restored "$T/out.txt")
+[ $rc != 0 ] || bad="$bad; exited 0 after VoiceBench failed"
+check bench-board-restores-after-a-failure "$bad"
+
+for sig in TERM INT HUP; do
+	board_standin; touch "$B/vb-hang"
+	# env puts SIGINT back to its default, which a shell ignores in a background job (as pause() above does).
+	env --default-signal=INT SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" VOICEBENCH=$B/vb \
+		OUT=$B/out sh scripts/bench-board.sh > "$T/out.txt" 2>&1 &
+	pid=$!
+	i=0; while [ ! -e "$B/running" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+	# board_run_guard's TERM leaves 2 s before its KILL: the board must be put back by then.
+	kill -$sig $pid 2>/dev/null; sleep 1.5
+	bad=$(restored "$T/out.txt")
+	wait $pid; rc=$?
+	[ $rc != 0 ] || bad="$bad; exited 0"
+	pkill -f "$B/vb" 2>/dev/null
+	check bench-board-restores-on-$sig "$bad"
+done
+
+board_standin
+BENCH_TUNE=0 bench_board > "$T/out.txt" 2>&1; rc=$?
+bad=""
+[ $rc = 0 ] || bad="exited $rc"
+grep -q 'set-property' "$B/log" 2>/dev/null && bad="$bad; moved a slice"
+grep -qv '^ondemand 0-3 $' "$B/during" && bad="$bad; changed the board ($(sort -u "$B/during" | tr '\n' ','))"
+check bench-board-untuned "$bad"
+
+# The full mode's last pass runs under schedutil, set by the protocol through bench-board.sh; then the board's own
+# governor is back.
+board_standin
+MODE=full bench_board > "$T/out.txt" 2>&1; rc=$?
+bad=$(restored "$T/out.txt")
+[ $rc = 0 ] || bad="$bad; exited $rc"
+[ "$(cut -d' ' -f1 "$B/during" | tr '\n' ' ')" = "performance performance performance schedutil " ] ||
+	bad="$bad; passes ran under $(cut -d' ' -f1 "$B/during" | tr '\n' ' ')"
+[ -s "$B/out/realtime-schedutil.csv" ] || bad="$bad; no realtime-schedutil.csv"
+check bench-board-full-two-governors "$bad"
+
 # kes4doxa: a Ctrl-C (or any drop) ends the ssh, not the run on the board, which kept the board's lock until
 # HEADLESS_TIMEOUT. board-pause.sh's BOARD_RUN_GUARD, put in front of each run's command for the board, defines
 # board_run_guard <command...>: it runs the command in a session of its own and stops that session (TERM, then KILL)

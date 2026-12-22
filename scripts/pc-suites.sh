@@ -1,6 +1,6 @@
 #!/bin/sh
 # The suites on a PC: configure deluge/tests for this x86-64 Linux host as CI builds it (no options: 32-bit, -m32), with
-# the audio engine and the main loop on, build the eight suites' executables, run those a PC with no sound card can run,
+# the audio engine and the main loop on, build the nine suites' executables, run those a PC with no sound card can run,
 # and write a short markdown summary (one line per suite: PASS/FAIL and CppUTest's count line) for a job summary or a
 # pull request. The board suites (suites-run.sh) are still the test of the port; this is the build check CI can do.
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
@@ -17,6 +17,8 @@
 #                  mkfs.fat and read back with mtools.
 #   BounceTests    the offline bounce (deluge/tests/unit/bounce): songs bounced from a read-only copy of the card image to
 #                  WAV files. The card's own song (Supersaw::render) only on ARM; on a PC a copy of it with saws.
+#   VoiceBenchTests the voice benchmark's seams (deluge/tests/unit/bench): a step of each synth scenario at 8 voices and
+#                  the paced null codec's underrun count. No card, no sound card; a few seconds.
 #   SectionReorder deluge/tests/section_reorder (ninja target section_reorder_tests): every section move's undo/redo
 #                  round trip, 266,112 scenarios at 64 sections. Not CppUTest: its "Passed N ..." line is its count line.
 # Runs inside deluge-host (cross/Dockerfile.host: gcc-multilib, 32-bit ALSA, dosfstools, mtools). On the devvm:
@@ -34,10 +36,11 @@ cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
-SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests ShareSyncTests BounceTests SectionReorder"
+SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests ShareSyncTests BounceTests VoiceBenchTests SectionReorder"
 # deluq: the engine service's program (deluge/tests/unit/headless/deluq_main.cpp), built here so a break in it stops
 # CI; not a suite, and not run (it plays until it is stopped). deluq-bounce: the bounce's program (bounce.sh runs it).
-TARGETS="$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/') deluq deluq-bounce"
+# VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
+TARGETS="$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/') deluq deluq-bounce VoiceBench"
 failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
@@ -93,7 +96,8 @@ exe() {
 	case $1 in
 	SurfaceTests) echo "$BUILD/unit/surface/$1" ;; ParameterTests) echo "$BUILD/unit/parameters/$1" ;;
 	InstrumentTests) echo "$BUILD/unit/instruments/$1" ;; RenderSpike) echo "$BUILD/unit/render_spike/$1" ;;
-	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; Streaming32K) echo "$BUILD/unit/headless/HeadlessTests" ;; ShareSyncTests) echo "$BUILD/unit/share_sync/$1" ;; BounceTests) echo "$BUILD/unit/bounce/$1" ;; SectionReorder) echo "$BUILD/section_reorder/section_reorder_tests" ;;
+	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; Streaming32K) echo "$BUILD/unit/headless/HeadlessTests" ;; ShareSyncTests) echo "$BUILD/unit/share_sync/$1" ;; BounceTests) echo "$BUILD/unit/bounce/$1" ;;
+	VoiceBenchTests) echo "$BUILD/unit/bench/$1" ;; SectionReorder) echo "$BUILD/section_reorder/section_reorder_tests" ;;
 	esac
 }
 
@@ -149,6 +153,7 @@ if mkfs.fat -C -F 32 -n DELUGE "$BUILD/card.img" 65536 > /dev/null && mcopy -s -
 	run BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; say "- BounceTests: FAIL (no card image)"; fi
 run ShareSyncTests "" -- --
+run VoiceBenchTests "" -- --
 run SectionReorder "" -- --
 say ""
 say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log, suite-<name>.txt)."
