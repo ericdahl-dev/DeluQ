@@ -1,4 +1,4 @@
-// The Push 2 Mix page's design cases (docs/ux/push-mix-page.md, sections 9 and 12), drawn by the page's own render() into image
+// The Push 2 Mix page's design cases (docs/ux/push-mix-page.md, sections 9, 12 and 13), drawn by the page's own render() into image
 // files (PPM), one per case, for comparing with the design's renders (docs/ux/push-mix-page/*.png) with no board:
 //
 //     MixPageShot <folder>
@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
 		}
 		shot("volumes", p);
 	}
+	shot("volume-zero-selected", withTracks(8, 2, [](Page& p) { p.columns[2].volume = 0; }));
 	shot("volumes-dimmed", withTracks(8, 2, [](Page& p) {
 		     auto& c = p.columns;
 		     for (int i : {1, 2, 6}) {

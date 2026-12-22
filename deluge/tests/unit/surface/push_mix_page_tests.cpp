@@ -4,6 +4,7 @@
 #include "push_mix_page.h"
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 using namespace surface::mix;
@@ -184,10 +185,9 @@ TEST(MixPageLook, TheSelectedTracksKeyIsFilled) {
 }
 
 // Design, section 12: a track's volume under its encoder, the Deluge's 0 to 50 with its right edge at X+75 (as the
-// reference draws it) and a 36-pixel bar at X+80, y 28-35: TROUGH, lit from the left (position x 36 + 64) / 128
-// pixels, WHITE; DIM for a dimmed track. Position 64 is 25 and 18 pixels; 0 is 0 and an empty trough. The track number
-// is always DIM, selected or not.
-TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
+// reference draws it), WHITE; DIM for a dimmed track. No bar: X+80 to X+119, y 20 to 43, stays black, whatever the
+// volume. The track number is always DIM, selected or not.
+TEST(MixPageLook, AVolumeIsANumberUnderItsEncoderWithNoBar) {
 	Page page;
 	page.columns[0] = metered();
 	page.columns[0].heading = "1";
@@ -202,15 +202,19 @@ TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
 	page.columns[2].volume = 128;
 	page.columns[2].dimmed = true;
 	Picture const p(page);
-	CHECK_EQUAL(color::white, p.at(80, 28));
-	CHECK_EQUAL(color::white, p.at(97, 35));
-	CHECK_EQUAL(color::trough, p.at(98, 28));
-	CHECK_EQUAL(color::trough, p.at(115, 35));
-	CHECK_EQUAL(color::black, p.at(116, 31));
-	CHECK_EQUAL(color::black, p.at(80, 27));
-	CHECK_EQUAL(color::black, p.at(80, 36));
-	CHECK_EQUAL(color::trough, p.at(120 + 80, 31)); // 0: all trough
-	CHECK_EQUAL(color::dim, p.at(240 + 115, 31));   // 128 dimmed: all lit, DIM
+	for (int column = 0; column < 3; column++) { // 64, 0 and 128: where the bar was is black
+		for (int y = 20; y < 44; y++) {
+			for (int x = 80; x < 120; x++) {
+				CHECK_EQUAL(color::black, p.at(column * 120 + x, y));
+			}
+		}
+	}
+	// The number in DIM for a dimmed track: "50" at 128 ends at X+74
+	bool dimNumber = false;
+	for (int y = 25; y < 39; y++) {
+		dimNumber = dimNumber || p.at(240 + 74, y) == color::dim;
+	}
+	CHECK_TRUE(dimNumber);
 	// "25" right-aligned at X+75, 2x: its last column of pixels is X+74, its first X+53
 	bool lastColumn = false, beforeFirst = false, white = false, number = false;
 	for (int y = 25; y < 39; y++) {
@@ -227,8 +231,138 @@ TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
 	CHECK_TRUE(number); // the track number, DIM though selected
 }
 
-// MIDI and CV have no volume: no number, no trough, as before.
-TEST(MixPageLook, NoVolumeDrawsNothingThere) {
+// Design, section 13: the fader mark, a left-pointing triangle 9 rows by 5 px beside the meter, its tip at X+109 on its
+// middle row, flat right edge at X+113; row middle + d spans X+109+|d| to X+113. Position 102 (the Deluge's 40) is
+// mark height 72, middle row y 63: the 0 dB tick's row. WHITE.
+TEST(MixPageLook, TheFaderMarkPointsAtTheZeroTickAtTheDelugesForty) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "1";
+	page.columns[0].volume = 102;
+	Picture const p(page);
+	// Rows 59 to 67, from the design's "Rows, listed": first lit x and last lit x
+	struct Row {
+		int y, first;
+	};
+	for (Row const r : {Row{59, 113}, Row{60, 112}, Row{61, 111}, Row{62, 110}, Row{63, 109}, Row{64, 110},
+	                    Row{65, 111}, Row{66, 112}, Row{67, 113}}) {
+		for (int x = 108; x <= 115; x++) {
+			uint16_t const expected = x >= r.first && x <= 113 ? color::white : color::black;
+			CHECK_EQUAL_TEXT(expected, p.at(x, r.y), ("x " + std::to_string(x) + ", y " + std::to_string(r.y)).c_str());
+		}
+	}
+	for (int x = 108; x <= 115; x++) {
+		CHECK_EQUAL(color::black, p.at(x, 58));
+		CHECK_EQUAL(color::black, p.at(x, 68));
+	}
+}
+
+// Design, section 13, worked examples: a position's mark middle row (y = 135 - mark height), the tip at X+109 on that
+// row only. Positions 0 to 6 are under -48 dB, height 0: the mark sits beside the meter's bottom row, at y 134.
+TEST(MixPageLook, TheFaderMarksRowFollowsTheWorkedExamples) {
+	struct Example {
+		int position, middle;
+	};
+	for (Example const e : {Example{0, 134}, Example{1, 134}, Example{6, 134}, Example{7, 133}, Example{16, 111},
+	                        Example{32, 93}, Example{48, 83}, Example{64, 75}, Example{96, 65}, Example{100, 64},
+	                        Example{101, 63}, Example{102, 63}, Example{104, 62}, Example{115, 60}, Example{126, 57},
+	                        Example{127, 57}, Example{128, 57}}) {
+		Page page;
+		page.columns[2] = metered();
+		page.columns[2].heading = "3";
+		page.columns[2].volume = e.position;
+		Picture const p(page);
+		std::string const where = "position " + std::to_string(e.position);
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 109, e.middle), where.c_str());
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 109, e.middle - 1), where.c_str());
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 109, e.middle + 1), where.c_str());
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 113, e.middle - 4), where.c_str()); // the top row
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 113, e.middle + 4), where.c_str()); // the bottom row
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 113, e.middle - 5), where.c_str());
+		if (e.middle + 5 < 140) { // y 140 on is the name key
+			CHECK_EQUAL_TEXT(color::black, p.at(240 + 113, e.middle + 5), where.c_str());
+		}
+	}
+}
+
+// Design, section 13: at height 0 the mark's rows are y 130 to 138, so y 139 stays black between it and a selected
+// track's filled name key, which starts at y 140.
+TEST(MixPageLook, ASilentFaderMarkLeavesABlackRowAboveASelectedNameKey) {
+	Page page;
+	page.columns[2] = metered();
+	page.columns[2].heading = "3";
+	page.columns[2].volume = 0;
+	page.columns[2].selected = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::white, p.at(240 + 109, 134));
+	CHECK_EQUAL(color::white, p.at(240 + 113, 130));
+	CHECK_EQUAL(color::white, p.at(240 + 113, 138));
+	CHECK_EQUAL(color::black, p.at(240 + 113, 129));
+	for (int x = 108; x < 120; x++) {
+		CHECK_EQUAL(color::black, p.at(240 + x, 139));
+	}
+	CHECK_EQUAL(trackColor(64), p.at(240 + 113, 140)); // the filled key
+}
+
+// Design, section 13, the whole map as its step table gives it ("from this position on, this height"), copied from the
+// design: every position 0 to 128 has the height of the last step at or under it. Run on PC and armhf alike, this
+// pins the claim that no position comes near a rounding edge.
+TEST(MixPageLook, FaderMarkHeightsFollowTheStepTable) {
+	struct Step {
+		int from, height;
+	};
+	constexpr Step kSteps[] = {
+	    {0, 0},   {7, 2},   {8, 6},   {9, 9},   {10, 11}, {11, 14}, {12, 16}, {13, 18}, {14, 20}, {15, 22},
+	    {16, 24}, {17, 25}, {18, 27}, {19, 28}, {20, 30}, {21, 31}, {22, 32}, {23, 33}, {24, 34}, {25, 35},
+	    {26, 36}, {27, 37}, {28, 38}, {29, 39}, {30, 40}, {31, 41}, {32, 42}, {33, 43}, {35, 44}, {36, 45},
+	    {37, 46}, {39, 47}, {40, 48}, {42, 49}, {44, 50}, {45, 51}, {47, 52}, {49, 53}, {51, 54}, {53, 55},
+	    {55, 56}, {57, 57}, {59, 58}, {61, 59}, {64, 60}, {66, 61}, {69, 62}, {71, 63}, {74, 64}, {77, 65},
+	    {80, 66}, {83, 67}, {86, 68}, {90, 69}, {93, 70}, {97, 71}, {101, 72}, {104, 73}, {109, 74}, {113, 75},
+	    {117, 76}, {122, 77}, {126, 78}};
+	size_t step = 0;
+	for (int position = 0; position <= 128; position++) {
+		while (step + 1 < std::size(kSteps) && kSteps[step + 1].from <= position) {
+			step++;
+		}
+		CHECK_EQUAL_TEXT(kSteps[step].height, faderMarkHeight(position),
+		                 ("position " + std::to_string(position)).c_str());
+	}
+}
+
+// Design, section 13: DIM when the track is dimmed (muted, clip off, silenced by another's solo), as its number.
+TEST(MixPageLook, ADimmedTracksFaderMarkIsDim) {
+	Page page;
+	page.columns[1] = metered();
+	page.columns[1].heading = "2";
+	page.columns[1].volume = 64; // middle row y 75
+	page.columns[1].dimmed = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::dim, p.at(120 + 109, 75));
+	CHECK_EQUAL(color::dim, p.at(120 + 113, 71));
+	CHECK_EQUAL(color::dim, p.at(120 + 113, 79));
+}
+
+// Design, section 13: MIDI and CV have no volume, so no mark: X+108 to X+119 stays black down the whole meter.
+TEST(MixPageLook, NoVolumeNoFaderMark) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "6 MIDI";
+	page.columns[0].metered = false;
+	page.columns[1] = metered();
+	page.columns[1].heading = "8 CV";
+	page.columns[1].metered = false;
+	Picture const p(page);
+	for (int column = 0; column < 2; column++) {
+		for (int y = 48; y < 140; y++) {
+			for (int x = 108; x < 120; x++) {
+				CHECK_EQUAL(color::black, p.at(column * 120 + x, y));
+			}
+		}
+	}
+}
+
+// MIDI and CV have no volume: the header keeps "6 MIDI" and draws nothing after it, through X+115 at the number's rows.
+TEST(MixPageLook, NoVolumeDrawsNothingAfterTheType) {
 	Page page;
 	page.columns[0] = metered();
 	page.columns[0].heading = "6 MIDI";
@@ -377,6 +511,29 @@ TEST(MixPageModel, EachTracksVolumeComesFromTheEngine) {
 	STRCMP_EQUAL("3 MIDI", page.columns[2].heading.c_str());
 	trackAt(in, 0).volume = 96; // turned: the next input has it
 	CHECK(model.update(in, 0.1).columns[0].volume == 96);
+}
+
+// Design, sections 8 and 12: the mark shows the engine's parameter, never a value of the page's own. When the volume
+// alone changes (the levels the same), the next update and render move the mark: from 102 (middle row y 63) to 64
+// (y 75), and nothing is left at the old place. Whatever changed the parameter (an encoder, the gold knob, automation,
+// undo) arrives the same way, as the next input's volume.
+TEST(MixPageModel, AVolumeChangeAloneMovesTheFaderMark) {
+	Model model;
+	Input in = song(1);
+	trackAt(in, 0).hasVolume = true;
+	trackAt(in, 0).volume = 102;
+	in.peaks[in.status.grid[0]] = mixAt(-12);
+	Picture const before(model.update(in, 0));
+	CHECK_EQUAL(color::white, before.at(109, 63));
+	CHECK_EQUAL(color::black, before.at(109, 75));
+	trackAt(in, 0).volume = 64;
+	Picture const after(model.update(in, 0.1));
+	CHECK_EQUAL(color::white, after.at(109, 75));
+	for (int y = 59; y <= 67; y++) { // the old 5 x 9 box is all black: the new one starts at y 71
+		for (int x = 109; x <= 113; x++) {
+			CHECK_EQUAL(color::black, after.at(x, y));
+		}
+	}
 }
 
 // Design, section 6: audio load amber from 70%, back to quiet under 65; red from 90%, back to amber under 85. It

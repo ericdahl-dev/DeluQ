@@ -110,8 +110,8 @@ def peak_text(db):
     return f"+{round(db)}" if db > 0 else str(round(db))
 
 
-# --- The volume: the Deluge's volume knob, in the encoder header (section "Volume") ---
-VOLUME_X, VOLUME_Y, VOLUME_W, VOLUME_H, KNOB_TOP = 80, 28, 36, 8, 128
+# --- The volume: the Deluge's volume knob, a number in the encoder header (section "Volume") ---
+KNOB_TOP, KNOB_DEFAULT = 128, 102
 
 
 def volume_text(position):
@@ -119,9 +119,19 @@ def volume_text(position):
     return str(math.floor(position * 50 / KNOB_TOP + 0.5))
 
 
-def volume_bar(position):
-    """Pixels of the 36-pixel bar lit for a knob position, 0 to 128: integer arithmetic, as the C++."""
-    return (position * VOLUME_W + KNOB_TOP // 2) // KNOB_TOP
+# --- The fader mark: the volume's place on the meter's scale (section "Fader mark") ---
+def mark_height(position):
+    """The meter height of the knob's gain against its default (102, the Deluge's 40): synths', kits' and audio's
+    volume all go as the position squared, so 40 x log10(position / 102) dB. Position 0 is silence: the bottom."""
+    return 0 if position <= 0 else meter_height(40 * math.log10(position / KNOB_DEFAULT))
+
+
+def fader_mark(s, x, position, ink):
+    """A left-pointing triangle, 5 wide and 9 high, its tip at X+109 on the row of the gain's height. Height 0 (under
+    -48 dB) sits at y 134, one row higher than the scale gives, so a black row stays between it and the name key."""
+    middle = min(METER_TOP + METER_H - mark_height(position), METER_TOP + METER_H - 1)
+    for dy in range(-4, 5):
+        s.fill(x + 109 + abs(dy), middle + dy, 5 - abs(dy), 1, ink)
 
 
 class Screen:
@@ -197,10 +207,6 @@ def column(s, i, t, any_solo):
     if volume is not None:
         ink = DIM if quiet else WHITE
         s.right(x + 75, 25, volume_text(volume), 2, ink)
-        s.fill(x + VOLUME_X, VOLUME_Y, VOLUME_W, VOLUME_H, TROUGH)
-        lit = volume_bar(volume)
-        if lit:
-            s.fill(x + VOLUME_X, VOLUME_Y, lit, VOLUME_H, ink)
     s.fill(x + 4, 44, 112, 4, shown)
     if t["kind"] in ("MIDI", "CV"):
         s.center(x + 76, 86, 32, "NO", 1, DIM)
@@ -219,6 +225,8 @@ def column(s, i, t, any_solo):
             s.fill(x + 70, y, 4, 1, DIM)
             s.fill(x + 76, y, 32, 1, BLACK)
         s.text(x + 63, bottom - 72 - 3, "0", 1, DIM)
+        if volume is not None:
+            fader_mark(s, x, volume, DIM if quiet else WHITE)
         up = meter_height(hold)
         if up >= 2:
             s.fill(x + 76, bottom - up, 32, 2, WHITE)
@@ -329,6 +337,7 @@ def cases():
                 ("HATS", "KIT", 24, -30, -28, 1), ("BASS", "SYNTH", 40, -12, -10, 32),
                 ("LEAD", "SYNTH", 64, -9, -7, 64), ("MIDI 2", "MIDI", 128, None, None, None),
                 ("CHOIR", "AUDIO", 150, -20, -18, 96), ("RHODES", "SYNTH", 172, -16, -14, 127)))]}),
+        "volume-zero-selected": case({2: dict(volume=0)}),
         "volumes-dimmed": case({1: dict(off=True, db=None, hold=None), 2: dict(off=True, db=None, hold=None),
                                 6: dict(mute=True, db=None, hold=None)}),
         "popup": case(popup="FILTER FREQ: 32"),

@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <numbers>
 
 namespace surface::mix {
@@ -136,6 +137,16 @@ void drawStatusLine(Canvas const& s, Page const& p) {
 	s.right(956, 3, p.bank, 2, color::text);
 }
 
+/// The fader mark (design, section 13): a left-pointing triangle, 9 rows by 5 px, its tip at X+109 on the row of the
+/// volume's place on the meter's scale; row middle + d spans X+109+|d| to X+113. Height 0 (under -48 dB) sits beside
+/// the meter's bottom row, one higher than the scale gives, so a black row stays between it and the name key.
+void drawFaderMark(Canvas const& s, int x, int volume, uint16_t ink) {
+	int const middle = std::min(kMeterBottom - faderMarkHeight(volume), kMeterBottom - 1);
+	for (int d = -4; d <= 4; d++) {
+		s.fill(x + 109 + std::abs(d), middle + d, 5 - std::abs(d), 1, ink);
+	}
+}
+
 void drawColumn(Canvas const& s, int i, Column const& c) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
@@ -143,10 +154,6 @@ void drawColumn(Canvas const& s, int i, Column const& c) {
 	if (c.volume) {
 		uint16_t const ink = c.dimmed ? color::dim : color::white;
 		s.right(x + 75, 25, std::to_string(engine_status::volumeForDisplay(*c.volume)), 2, ink);
-		s.fill(x + kVolumeX, kVolumeY, kVolumeWidth, kVolumeHeight, color::trough);
-		if (int const lit = volumeBar(*c.volume); lit > 0) {
-			s.fill(x + kVolumeX, kVolumeY, lit, kVolumeHeight, ink);
-		}
 	}
 	s.fill(x + 4, 44, 112, 4, shown);
 	if (!c.metered) {
@@ -171,6 +178,9 @@ void drawColumn(Canvas const& s, int i, Column const& c) {
 			s.fill(x + 76, y, 32, 1, color::black);
 		}
 		s.text(x + 63, kMeterBottom - meterHeight(0) - 3, "0", 1, color::dim);
+		if (c.volume) {
+			drawFaderMark(s, x, *c.volume, c.dimmed ? color::dim : color::white);
+		}
 		if (c.hold >= 2) {
 			s.fill(x + 76, kMeterBottom - c.hold, 32, 2, color::white);
 		}
@@ -280,6 +290,18 @@ std::string popupText(popup_text::State const& popup, size_t characters) {
 int meterHeight(double db) {
 	double const clamped = std::clamp(db, kMeterBottomDb, kMeterTopDb);
 	return std::clamp(int(std::floor((clamped - kMeterBottomDb) * 1.5 + 0.5)), 0, kMeterPixels);
+}
+
+int faderMarkHeight(int position) {
+	constexpr int kKnobTop = 128, kKnobDefault = 102; // the Deluge's 50 and 40
+	static std::array<uint8_t, kKnobTop + 1> const heights = [] {
+		std::array<uint8_t, kKnobTop + 1> table{}; // position 0: silence, the bottom
+		for (int n = 1; n <= kKnobTop; n++) {
+			table[size_t(n)] = uint8_t(meterHeight(40 * std::log10(double(n) / kKnobDefault)));
+		}
+		return table;
+	}();
+	return heights[size_t(std::clamp(position, 0, kKnobTop))];
 }
 
 void render(Page const& page, OledImage oled, Pixels pixels) {
