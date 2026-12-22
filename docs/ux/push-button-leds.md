@@ -1,0 +1,211 @@
+# Push 2 button LEDs: dim when a button does something
+
+Design for Dex uvirjtad. Eric: "Are we able to half light the buttons on the Push? It's hard to tell what they do when
+full dark." Yes. This document is the state table for every Push 2 button DeluQ maps. It changes LED values only and
+adds no new controls. **Nothing here has been tried on the Push.**
+
+![Every mode, 2 by 4](push-button-leds/contact-sheet.png)
+
+The pictures (one SVG per mode in [push-button-leds/](push-button-leds/)) are made by
+[push_button_leds.py](push_button_leds.py) from the same rule as the table. `push_button_leds_test.py` checks that rule
+against the values in this text. If the text and a picture disagree, the text is right. The pictures draw dim levels
+brighter than their real light output so the three states can be told apart on a screen. How dim a dim LED really looks
+has to be judged on the Push.
+
+## 1. The rule
+
+1. **Bright** means the button is on, held or active: the Deluge's LED for it is lit, Mix is shown, Repeat is on, Setup
+   is held, or the rate is the chosen one. Bright uses the values lit buttons already get (`litValue()`): 127 white on
+   white buttons, and stock 126 green, 127 red or 122 white on RGB buttons.
+2. **Dim** means the button does something here, but is not on.
+3. **Off** means the button does nothing here, for example an arrow with no grid left that way. Every Push button
+   DeluQ does not map also stays off (Mute, Solo, Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete,
+   User, Add Device, Add Track, Up, Down, Accent, Octave Up, Octave Down, Select). They do nothing yet.
+4. **The Deluge's LEDs keep their meaning.** When the Deluge lights PLAY, RECORD, SHIFT and so on, the Push button
+   is bright exactly as today. The only change is what an unlit Deluge LED shows: dim, not off.
+5. **A Deluge blink becomes bright/dim, not bright/off.** The mirror passes blinks on as on and off
+   (`indicator_leds::blinkLed()`), so the off phase is now dim. This covers LOAD in the load UI, SAVE in the save
+   UI and context menus, and RECORD while resampling. The master-record design made the same choice for Setup's
+   recording pulse (127/16, "never reads as off"). Whether a 127/16 blink is still easy to notice must be judged on
+   the Push (open question 3).
+6. **The sidebar keeps the Deluge's colors.** Scene and upper-row buttons show the Deluge pad they stand for, and
+   black stays black (open question 1). The pads are not part of this design.
+
+### 1.1 What the surface can tell apart
+
+The surface knows four things: whether Note view is on (`NoteRepeatPage::inNoteView()`), whether the Mix page is
+shown, which host buttons are held, and which Deluge LEDs are lit. It does not know whether the Deluge is in song,
+clip or arranger view, or whether a menu is open. So **a Deluge-mapped button is dim in every mode**. A Deluge button
+always reaches the Deluge, and most of them act in every view, alone or in a combo. Session, Clip and the arranger look
+the same apart from what the Deluge lights.
+
+**The browse column is not a DeluQ mode.** The Deluge's load UI shows only through its LOAD LED, which blinks. The
+surface sees that blink as LED changes and adds no browse state. The column shows what the Deluge lights. Nothing in it
+is invented.
+
+## 2. Values per button
+
+White buttons: 0 off, **16 dim** (`kLedDim`: the white palette's dark gray, 32 of 128), 127 full. RGB buttons: the
+value is an index into the RGB palette, and **16 on an RGB button is dark red, not gray**. Entries 1 to 63 hold
+DeluQ's cube (entry = 16 r + 4 g + b by level, levels 0, 40, 120, 255). Entries 122 to 127 are stock: 122 white (204),
+**123 light gray (64, 64, 64)**, 124 dark gray (20, 20, 20), 125 blue, 126 green, 127 red (Push 2 doc, Default Color
+Palettes).
+
+| Button (CC) | LED | Dim | Bright | Why this dim |
+|---|---|---|---|---|
+| Play (85) | RGB | **4** (0, 40, 0) | 126 green | Same hue as its lit green. A cube entry, so it needs DeluQ's palette. Before the palette is set, or if reading it fails: **123** gray (section 4). |
+| Record (86) | RGB | **16** (40, 0, 0) | 127 red | Same reasoning, in red. Before the palette is set: **123**. |
+| Automate (89) | RGB | **123** | 122 white | Its lit color is white, so its dim is gray. 123 is stock: right from the first message, with no wrong tint and no palette dependency. 64 of 204 is about 31%, close to the white buttons' 25% (32 of 128). |
+| Lower row 1-8 (20-27) | RGB | **123** | 122 white | As Automate. |
+| Scene buttons (36-43) | RGB | the Deluge's color | the Deluge's color | Sidebar: the audition or section column (section 3.3). In Note view with Repeat on: **21** (40, 40, 40) for rates not chosen and **63** white for the chosen one, as `note_repeat_page.cpp` sends today. |
+| Upper row (102-109) | RGB | the Deluge's color | the Deluge's color | Sidebar: the mute or clip-status column. |
+| Every other mapped button | white | **16** | 127 | `kLedDim`. Its white value is kept when DeluQ rewrites entry 16's r, g and b, so it is right from the start. |
+
+**Judge on the Push:** 40/255 (entries 4 and 16) may be too faint on a button LED. The fallbacks are the cube's
+120-level entries: **8** (0, 120, 0) for Play and **32** (120, 0, 0) for Record. They are brighter but closer to lit. If
+123 is too strong for Automate and the lower row, the fallback is 124 (20, 20, 20), but that is likely too faint.
+
+**Never use `kLedDim` on an RGB button.** Implement dim values as a table beside `kLitColors` (for example
+`dimValue(cc)`), not as a constant.
+
+## 3. The state table
+
+Cells give the state and the palette index: **off 0**, **dim N**, **bright N**. "dim 16 / bright 127 (LED)" means dim,
+and bright while the Deluge's LED for it is lit. Columns:
+
+- **Session / Clip**: normal, Note view off. Session, Clip and the arranger are the same (section 1.1).
+- **Note**: Note view, Repeat off.
+- **Note, repeat**: Note view, Repeat on.
+- **Mix**: the Mix page shown, over any view. Nothing changes from the view underneath except Mix itself.
+- **Setup held**: no WAV take running.
+- **Browse**: the Deluge's load UI. Only the Deluge's LEDs tell it apart.
+
+### 3.1 Deluge-mapped buttons (kButtons)
+
+| Button (CC) | Deluge | Session / Clip | Note | Note, repeat | Mix | Setup held | Browse |
+|---|---|---|---|---|---|---|---|
+| Play (85) | PLAY | dim 4 / bright 126 (LED) | same | same | same | same | same |
+| Record (86) | RECORD | dim 16 / bright 127 (LED); blinks 127/16 when resampling | same | same | same | same; a **combo target** (Setup + Record = WAV take) | same |
+| Shift (49) | SHIFT | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Session (51) | SONG | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Clip (113) | CLIP | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Note (50) | KEYBOARD | dim 16 / bright 127 (LED) | bright 127 (the Deluge lights KEYBOARD) | same | same | same | same |
+| Undo (119) | BACK | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Browse (111) | LOAD | dim 16 / bright 127 (LED) | same | same | same | same; a **combo target** (Setup + Browse = share sync) | **blinks 127/16** (the Deluge blinks LOAD) |
+| New (87) | SAVE | dim 16 / bright 127 (LED) | same | same | same | same | whatever the Deluge sets for SAVE (`load_ui.cpp`) |
+| Scale (58) | SCALE | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Layout (31) | CROSS SCREEN | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Tap Tempo (3) | TAP TEMPO | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Automate (89) | LEARN | dim 123 / bright 122 (LED) | same | same | same | same | same |
+| Quantize (116) | SYNC SCALING | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Repeat (56) | TRIPLETS | dim 16 / bright 127 (LED) | **dim 16** (note repeat off; was off 0) | **bright 127** | as the view under it | as the view | as the view |
+| Device (110) | AFFECT ENTIRE | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Lower 3 (22) | SYNTH | dim 123 / bright 122 (LED) | same | same | same | same | same |
+| Lower 4 (23) | KIT | dim 123 / bright 122 (LED) | same | same | same | same | same |
+| Lower 5 (24) | MIDI | dim 123 / bright 122 (LED) | same | same | same | same | same |
+| Lower 6 (25) | CV | dim 123 / bright 122 (LED) | same | same | same | same | same |
+| Lower 1 (20) | upper gold knob push | dim 123 / **bright 122 while held** | same | same | same | same | same |
+| Lower 2 (21) | lower gold knob push | dim 123 / bright 122 while held | same | same | same | same | same |
+| Lower 7 (26) | X encoder push | dim 123 / bright 122 while held | same | same | same | same | same |
+| Lower 8 (27) | Y encoder push | dim 123 / bright 122 while held | same | same | same | same | same |
+| Master (28) | select encoder push | dim 16 / bright 127 while held | same | same | same | same | same |
+| Metronome (9) | tempo encoder push | dim 16 / bright 127 while held | same | same | same | same | same |
+
+**Bright while held:** the last six have no Deluge LED. `indicator_leds.h` has none at x 0 or x 4, so today they are
+always dark, which is the heart of Eric's complaint. Lighting them while held costs no Deluge meaning and shows that the
+press arrived. (The manual's "the lower-row buttons 1-8 light white when the Deluge LED they stand for is lit" is true
+only for 3 to 6.) Spec 9.1 puts TAP_TEMPO on Metronome too and LEARN on User. The code puts LEARN on Automate and
+TAP_TEMPO on Tap Tempo only. This table follows the code.
+
+### 3.2 Host buttons
+
+| Button (CC) | Session / Clip | Note | Note, repeat | Mix | Setup held | Browse |
+|---|---|---|---|---|---|---|
+| Mix (112) | **dim 16** (was off 0) | dim 16 | dim 16 | **bright 127** | as the mode under it | dim 16 |
+| Setup (30) | **dim 16** (was off 0) | dim 16 | dim 16 | dim 16 | **bright 127** | dim 16 |
+| Left arrow (44) | dim 16 when there is more grid left, else off 0 (as today) | same | same | same | same | same, usually off |
+| Right arrow (45) | dim 16 when there is more grid right, else off 0 (as today) | same | same | same | same | same, usually off |
+| Page Left (62) | dim 16 when a bar back is possible, else off 0 (as today) | same | same | same | same | same, usually off |
+| Page Right (63) | dim 16 when a bar on is possible, else off 0 (as today) | same | same | same | same | same, usually off |
+
+- **Setup and the WAV take** (`Take::setupLed()`, master-record.md 4.2). When a take is not idle, the take's pattern
+  wins over the hold. Recording is 127/16 at 1 Hz. A gap is 127/0 at 2 Hz. An error is 127/0 at 4 Hz for 5 s.
+  **Starting and stopping change from steady 16 to steady 127**, because 16 is now idle. The press that starts or
+  stops a take is made with Setup held, so 127 also matches the hold. Idle changes from 0 to 16, and held is 127.
+  This changes master-record 4.2 (open question 2). **One writer for CC 30:** the runner's `setupLed()`, told by the
+  core whether Setup is held. `Core::blank()` still zeroes it at start and stop, and the runner's last-sent value
+  resets to 0 with it, as today.
+- **Arrows and Page are unchanged.** They never go bright and are dim only when they can move. One gap remains: Page is
+  dark wherever it acts as an X knob click (something held, song view's grid, menus), although it works there. The
+  firmware's `scroll_command::Possible` cannot tell "can't move" apart from "acts as a click". Fixing that needs a
+  new bit from the firmware, which is outside this ticket (open question 5).
+- **Setup held: no other button changes.** Record and Browse are the combo targets and keep their values. Every other
+  button still reaches the Deluge with Setup held, so it stays dim. "Browse blinking while Setup is held" is already on
+  the manual's Coming list. It is a separate feature and is not designed here.
+
+### 3.3 Sidebar
+
+| Buttons (CC) | Session / Clip | Note | Note, repeat | Mix | Setup held | Browse |
+|---|---|---|---|---|---|---|
+| Scene 1-8 (43 top to 36 bottom) | the Deluge's audition / section color; black = off 0 | the Deluge's colors | **the rates:** chosen **bright 63**, others **dim 21** (as today) | as the view under it | as the view | as the view |
+| Upper row 1-8 (102-109) | the Deluge's mute / clip-status color; black = off 0 | same | same | same | same | same |
+
+## 4. The palette and start-up
+
+- **Before the palette read ends**, entries 1 to 63 still hold the Push's stock colors. Pads and sidebar briefly show
+  a wrong tint, a known transient. White buttons (16, 127) and the stock RGB entries (122, 123, 126, 127) are right
+  from the first message.
+- **Play and Record wait for DeluQ's colors.** They are the only buttons whose dim is a cube entry (4, 16). Until
+  `paletteSet_` they show **123** gray. When the palette is set, the surface resends those two CCs, and only if they
+  are dim. If the read gives up (`paletteReadGaveUp_`), entries 1 to 63 stay stock for the whole run, and Play and
+  Record stay at 123 until the Push is plugged in again. They never show a random stock hue.
+- `stop()` is **unchanged**: every button black (`blank()`), the palette restored, the Push given back to Live.
+
+## 5. Transitions
+
+Each transition sends only the CCs whose value changes. Keep one last-sent value per mapped CC, like
+`scrollLedsSent_`, and send only on a difference.
+
+| Event | Sent |
+|---|---|
+| `start()` | `blank()` (all 65 off, as today). Then every mapped button's value: bright where the Deluge LED is lit (as today), and **dim for the rest** (new). About 30 more CCs, sent once. Then arrows, Page, Mix and note repeat as today. |
+| Palette set | Play and Record, if dim: 123 changes to 4 and 16. |
+| A Deluge LED changes (`fromPanel`) | That button: bright, or **dim** in place of 0. A blink is the same change repeated. |
+| Mix pressed (shown) / again or a view button (hidden) | Mix 127 / Mix **16** (was 0). |
+| Setup pressed / released | Setup 127 / 16 (unless a take is not idle: the take's pattern). |
+| Lower 1, 2, 7, 8, Master or Metronome pressed / released | That button bright / dim. |
+| Entering Note view | Repeat: 127 if on, else **16** (was 0). The scene buttons get the rates if Repeat is on. |
+| Leaving Note view (`handOver`) | Repeat: TRIPLETS' value, bright or **dim 16** (was 0). The scene buttons get the Deluge's colors back. |
+| Repeat on / off in Note view | Repeat 127 / **16**. The scene buttons get the rates / the Deluge's colors back. |
+| Rate chosen | Old rate 21, new rate 63 (as today). |
+| Window moved, or the firmware's `Possible` changes | Arrows and Page, as today. |
+| `stop()` | All black, as today. |
+
+No flood: apart from `start()`, every event sends at most the buttons it names. A Deluge blink sends one CC per phase,
+the same count as today.
+
+## 6. Open questions for Eric
+
+1. **Black sidebar buttons: off, or dim gray?** Proposed: **keep them off.** Black there is the Deluge saying the row
+   has nothing, which matches the off rule. A gray stand-in would also look like a real dim Deluge color: (40, 40, 40)
+   is cube entry 21, the same value the note-repeat rates use. If you want dim, use stock **124** (20, 20, 20),
+   which no Deluge color maps to. It does override a Deluge meaning, though.
+2. **Setup's LED:** idle 16 (was 0), held 127, and starting/stopping changing from 16 to 127. This changes the WAV
+   take's LED design (master-record.md 4.2). OK?
+3. **Blinks as 127/16 instead of 127/0** (Browse in the load UI, Record when resampling, New when saving): still easy
+   to notice? If not, Deluge blinks could keep 0 for their off phase while steady unlit LEDs go dim. That rule is a
+   little harder to implement (the surface would need to tell a blink from a steady off).
+4. **Dim levels:** Play 4 and Record 16 (40/255) or the brighter 8 and 32 (120/255)? Gray 123 for Automate and the
+   lower row? Judge on the Push.
+5. **Page dark where it works as an X click** (section 3.2): leave it, or file a ticket for a firmware bit?
+6. **Found while designing, not an LED question:** the Push 2 prints the rate labels with **1/32t on the top scene
+   button (CC 43) and 1/4 on the bottom (CC 36)** (Push 2 doc, MIDI Mapping figure, and Push2-map.json). DeluQ puts
+   1/4 on the top button (`rateOf()` in `note_repeat_page.cpp`), so the printed labels are upside down from what the
+   buttons do. Flip DeluQ's order to match the printing?
+
+## 7. Not in this design
+
+Pads, the touch strip and the display do not change. No new button gets a job, and the unmapped buttons stay off.
+Per-Deluge-view dimming is out too, because the surface cannot see the Deluge's view (section 1.1). Browse's Setup hint
+blink stays on the manual's Coming list. When this is built, the pull request updates the manual: [Buttons](../manual.md#buttons),
+the arrow and Page lights, and note repeat's "Lit white while on".
