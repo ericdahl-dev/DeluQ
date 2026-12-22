@@ -17,7 +17,10 @@
 // - allNotesOff() (playback stopped) sends CC123 on each channel of each port with a note still held.
 // The engine's side keeps which notes are held, from what it sends.
 //
-// Shared with USB MIDI in (Dex v6gzc943): the port list, the names, the slots and the found/gone events.
+// Shared with USB MIDI in (Dex v6gzc943): the port list, the names, the slots and the found/gone events. The writer
+// also reads each open port (in and out are one port) into the slot's input ring, for the engine's side to take
+// (takeInput()): what a port sent before it went comes ahead of its gone event, nothing from an earlier connection
+// follows a found one, and a full input ring leaves the rest in the port, unread.
 #pragma once
 #include "midi_port.h"
 #include <array>
@@ -137,6 +140,10 @@ public:
 	void allNotesOff();
 	/// Whether a note is held on this port's channel, from what was sent (for the tests).
 	bool held(int slot, uint8_t channel, uint8_t note) const;
+	/// USB MIDI in: bytes the port in this slot sent, in order, at most into.size(): how many, 0 if none wait. From the
+	/// found event taken by nextEvent() on, the port's bytes since it opened; after its gone event, those it sent
+	/// before it went; none before the slot's first found event.
+	size_t takeInput(int slot, std::span<uint8_t> into);
 
 	// The writer's side: its thread only (start()), or a test's.
 
@@ -151,6 +158,7 @@ public:
 		std::atomic<uint64_t> dropped{0};   ///< Messages the engine's side dropped, a ring being full
 		std::atomic<uint64_t> found{0};     ///< Ports opened
 		std::atomic<uint64_t> gone{0};      ///< Ports that went
+		std::atomic<uint64_t> inBytes{0};   ///< Bytes read from the ports (USB MIDI in)
 	};
 	Stats const& stats() const { return stats_; }
 
@@ -164,11 +172,16 @@ private:
 		std::string name;        ///< The port's name, the slot's for good once given
 		bool attached = false;   ///< The engine's attach marker read since the port opened
 		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet
+		bool inMarkerWaiting = false; ///< The input ring had no room for this connection's start yet
 	};
 	struct Engine { ///< The engine's side's own, per slot
 		bool attached = false;
 		bool markerWaiting = false; ///< The attach marker found no room in the ring yet
 		std::array<std::bitset<128>, 16> held{};
+		/// The input ring as the engine's side reads it: nothing (no found event yet), a found connection's start being
+		/// looked for (what comes before it is an earlier connection's), or a connection's bytes, up to the next start.
+		enum class In : uint8_t { none, seeking, reading } in = In::none;
+		size_t inOffset = 0; ///< Bytes of the input ring's first record already taken
 	};
 
 	void look();
@@ -177,9 +190,13 @@ private:
 	void say(std::string const& line) const;
 	void tell(Event const& event);
 	bool pushRecord(int slot, uint8_t header, std::span<uint8_t const> bytes);
+	void readIn(int slot);
 
 	Options options_;
 	std::array<Spsc<uint8_t, kRingBytes>, kSlots> rings_;
+	/// USB MIDI in, per slot, the writer to the engine's side: records of a length byte and that many bytes; length 0
+	/// marks where a connection starts.
+	std::array<Spsc<uint8_t, kRingBytes>, kSlots> inRings_;
 	Spsc<Event, 32> events_;
 	std::array<Writer, kSlots> writers_;
 	std::array<Engine, kSlots> engine_;

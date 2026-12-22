@@ -3,7 +3,7 @@ add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_displa
   push_screen_tests.cpp replug_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp note_repeat_tests.cpp note_repeat_page_tests.cpp note_repeat_page.cpp touch_strip.cpp touch_strip_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp ../firmware/note_repeat.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp hdmi_dashboard.cpp font5x7.cpp readout.cpp readout_tests.cpp
   push_mix_page.cpp push_mix_page_tests.cpp engine_feed.cpp engine_feed_tests.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp hdmi_mix_page_tests.cpp
-  usb_midi_out.cpp usb_midi_out_tests.cpp)
+  usb_midi_out.cpp usb_midi_out_tests.cpp usb_midi_in.cpp usb_midi_in_tests.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
@@ -18,7 +18,7 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # which link both (the common host library).
 add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp note_repeat_page.cpp touch_strip.cpp midi_in.cpp surface_mapping.cpp push2_frame.cpp push2_display.cpp
   push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp font5x7.cpp readout.cpp push_mix_page.cpp engine_feed.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp
-  ../firmware/note_repeat.cpp usb_midi_out.cpp)
+  ../firmware/note_repeat.cpp usb_midi_out.cpp usb_midi_in.cpp)
 target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # push_screen.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

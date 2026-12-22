@@ -91,6 +91,7 @@ struct Report {
 	uint64_t usbMidiFound = 0;         ///< USB MIDI out: ports found (each time one is plugged back too)
 	uint64_t usbMidiGone = 0;          ///< USB MIDI out: ports that went
 	uint64_t usbMidiDropped = 0;       ///< USB MIDI out: messages dropped, a port's ring being full
+	uint64_t usbMidiIn = 0;            ///< USB MIDI in: bytes read from the ports
 	int stopSignal = 0;                ///< The signal that asked for the stop, or 0
 
 	/// The report as text, a few lines (what HeadlessPlayback printed at the end of a run).

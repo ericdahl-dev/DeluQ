@@ -174,7 +174,7 @@ Instance::Instance(Config config)
 		// The MIDI writer on its own thread; the engine's side on this one, the firmware's (usb_midi_link.h).
 		usbMidi_ = std::make_unique<usb_midi::Out>(usb_midi::Out::Options{
 		    .list = usb_midi::listAlsaPorts,
-		    .open = usb_midi::openAlsaOutput,
+		    .open = usb_midi::openAlsaPort,
 		    .log = [this](std::string const& line) { log(line); },
 		    .lookEverySeconds = 1.0});
 		usb_midi_link::install(*usbMidi_);
@@ -305,6 +305,7 @@ Report const& Instance::stop() {
 		report_.usbMidiFound = usbMidi_->stats().found;
 		report_.usbMidiGone = usbMidi_->stats().gone;
 		report_.usbMidiDropped = usbMidi_->stats().dropped;
+		report_.usbMidiIn = usbMidi_->stats().inBytes;
 		usbMidi_.reset();
 	}
 	if (ready_) {
@@ -359,6 +360,7 @@ std::string Report::text() const {
 	if (config.usbMidi) {
 		add(text, "usb midi out: %llu ports found, %llu gone, %llu messages dropped (a port's buffer full)\n",
 		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped);
+		add(text, "usb midi in: %llu bytes read from the ports\n", (unsigned long long)usbMidiIn);
 	}
 	if (config.hdmiMirror) {
 		add(text,

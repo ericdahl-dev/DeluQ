@@ -2,6 +2,7 @@
 #include "host_usb_midi.h"
 #include "playback/playback_handler.h"
 #include "scheduler_api.h"
+#include "usb_midi_in.h"
 
 namespace usb_midi_link {
 namespace {
@@ -9,9 +10,49 @@ usb_midi::Out* out = nullptr;
 int8_t task = -1;
 bool wasPlaying = false;
 std::array<bool, usb_midi::kSlots> attached{};
+std::array<usb_midi::InStream, usb_midi::kSlots> streams; ///< USB MIDI in: each port's bytes as the engine reads them
+std::array<bool, usb_midi::kSlots> detachWaiting{};      ///< A port gone, its releases not all read by the engine yet
+std::array<int, usb_midi::kSlots> detachWaitedPasses{};   ///< service() passes it has waited
 
 void toRing(void* context, int slot, uint8_t const* bytes, size_t size) {
 	static_cast<usb_midi::Out*>(context)->send(slot, std::span<uint8_t const>(bytes, size));
+}
+
+/// What the port in this slot has sent since the last time, into its stream, as much as the stream has room for.
+void readInput(int slot) {
+	uint8_t bytes[256];
+	usb_midi::InStream& stream = streams[slot];
+	while (stream.room() > 0) {
+		size_t const n = out->takeInput(slot, std::span(bytes, std::min(sizeof bytes, stream.room())));
+		if (n == 0) {
+			return;
+		}
+		stream.feed(std::span<uint8_t const>(bytes, n));
+	}
+}
+
+/// The USB stack stand-in's source (host_usb_midi.h): the slot's next packets for the engine.
+size_t toEngine(void* /*context*/, int slot, uint8_t* packets, size_t max) {
+	if (out == nullptr || slot < 0 || slot >= usb_midi::kSlots) {
+		return 0;
+	}
+	if (!detachWaiting[slot]) {
+		readInput(slot);
+	}
+	return streams[slot].take(std::span(packets, max));
+}
+
+/// A gone port detached, once the engine has read all it was given, or it has waited kDetachWaitPasses: whether it is.
+bool detachIfRead(int slot) {
+	bool const read = streams[slot].empty() && host_usb_midi::received(slot);
+	if (!read && ++detachWaitedPasses[slot] <= kDetachWaitPasses) {
+		return false;
+	}
+	streams[slot].reset();
+	host_usb_midi::detach(slot);
+	attached[slot] = false;
+	detachWaiting[slot] = false;
+	return true;
 }
 } // namespace
 
@@ -19,15 +60,26 @@ void service() {
 	if (out == nullptr) {
 		return;
 	}
+	// Gone ports whose releases the engine has read since: detached. Until they all are, later events wait, in order.
+	bool waiting = false;
+	for (int slot = 0; slot < usb_midi::kSlots; slot++) {
+		waiting |= detachWaiting[slot] && !detachIfRead(slot);
+	}
 	usb_midi::Event event{};
-	while (out->nextEvent(event)) {
+	while (!waiting && out->nextEvent(event)) {
+		int const slot = event.slot;
 		if (event.kind == usb_midi::Event::Kind::found) {
-			host_usb_midi::attach(event.slot, event.name, event.vendorId, event.productId);
-			attached[event.slot] = true;
+			streams[slot].reset();
+			host_usb_midi::attach(slot, event.name, event.vendorId, event.productId);
+			attached[slot] = true;
 		}
-		else {
-			host_usb_midi::detach(event.slot);
-			attached[event.slot] = false;
+		else if (attached[slot]) {
+			// What it sent before it went, then the release of what it held, for the engine to read before the detach.
+			readInput(slot);
+			streams[slot].releaseHeld();
+			detachWaiting[slot] = true;
+			detachWaitedPasses[slot] = 0;
+			waiting = !detachIfRead(slot);
 		}
 	}
 	// Playback stopped: the engine sends its own note offs; all notes off as well, for any it didn't.
@@ -42,6 +94,7 @@ void install(usb_midi::Out& to) {
 	out = &to;
 	wasPlaying = playbackHandler.isEitherClockActive();
 	host_usb_midi::setSink(&toRing, out);
+	host_usb_midi::setSource(&toEngine, nullptr);
 	if (task < 0) {
 		// Ports come and go within a few milliseconds of the writer finding out; a stop is seen as quickly.
 		task = addRepeatingTask(&service, 30, 0.002, 0.005, 0.02, "USB MIDI", RESOURCE_NONE);
@@ -53,11 +106,14 @@ void uninstall() {
 		removeTask(task);
 		task = -1;
 	}
+	host_usb_midi::setSource(nullptr, nullptr); // the main loop has ended: what waits for the engine is dropped
 	for (int slot = 0; slot < usb_midi::kSlots; slot++) {
 		if (attached[slot]) {
 			host_usb_midi::detach(slot);
 			attached[slot] = false;
 		}
+		detachWaiting[slot] = false;
+		streams[slot].reset();
 	}
 	host_usb_midi::setSink(nullptr, nullptr);
 	out = nullptr;

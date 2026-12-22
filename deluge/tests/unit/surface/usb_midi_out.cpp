@@ -96,6 +96,7 @@ bool Out::nextEvent(Event& event) {
 	for (auto& channel : engine.held) {
 		channel.reset();
 	}
+	engine.in = event.kind == Event::Kind::found ? Engine::In::seeking : engine.in;
 	if (event.kind == Event::Kind::found) {
 		// Marks where this connection starts in the ring: the writer drops whatever came before. If bytes for the old
 		// connection still fill it, the marker goes ahead of the next message instead.
@@ -122,6 +123,42 @@ void Out::allNotesOff() {
 	}
 }
 
+size_t Out::takeInput(int slot, std::span<uint8_t> into) {
+	if (slot < 0 || slot >= kSlots) {
+		return 0;
+	}
+	Engine& engine = engine_[slot];
+	auto& ring = inRings_[slot];
+	size_t taken = 0;
+	while (engine.in != Engine::In::none && ring.size() > 0 && taken < into.size()) {
+		uint8_t const length = ring.peek(0);
+		if (length == kAttached) { // a connection's start
+			if (engine.in == Engine::In::reading) {
+				break; // the next connection's: it waits for its found event
+			}
+			engine.in = Engine::In::reading;
+			ring.drop(1);
+			continue;
+		}
+		if (engine.in == Engine::In::seeking) { // an earlier connection's: dropped
+			ring.drop(1 + length);
+			engine.inOffset = 0;
+			continue;
+		}
+		size_t const n = std::min<size_t>(length - engine.inOffset, into.size() - taken);
+		for (size_t i = 0; i < n; i++) {
+			into[taken + i] = ring.peek(1 + engine.inOffset + i);
+		}
+		taken += n;
+		engine.inOffset += n;
+		if (engine.inOffset == length) {
+			ring.drop(1 + length);
+			engine.inOffset = 0;
+		}
+	}
+	return taken;
+}
+
 bool Out::held(int slot, uint8_t channel, uint8_t note) const {
 	return engine_[slot].held[channel & 0x0F].test(note & 0x7F);
 }
@@ -136,6 +173,7 @@ void Out::pump(double now) {
 	}
 	for (int slot = 0; slot < kSlots; slot++) {
 		if (writers_[slot].port) {
+			readIn(slot);
 			writeOut(slot);
 			if (writers_[slot].port->gone()) {
 				closeGone(slot);
@@ -173,6 +211,7 @@ void Out::look() {
 		Writer const& writer = writers_[slot];
 		if (writer.port
 		    && std::none_of(there.begin(), there.end(), [&](PortInfo const& p) { return p.name == writer.name; })) {
+			readIn(slot); // what it sent before it went, ahead of its gone event
 			closeGone(slot);
 		}
 	}
@@ -213,6 +252,10 @@ void Out::look() {
 		writer.name = port.name;
 		writer.attached = false;
 		rings_[slot].clear(); // bytes for an earlier connection
+		// USB MIDI in: this connection's start, ahead of anything read from it; if an earlier connection's bytes fill
+		// the ring, the port isn't read until there's room for it.
+		uint8_t const start = kAttached;
+		writer.inMarkerWaiting = !inRings_[slot].push(std::span<uint8_t const>(&start, 1));
 		// All notes off on every channel, before anything else: what was held when it went, or before DeluQ started.
 		writer.pending.clear();
 		for (uint8_t channel = 0; channel < 16; channel++) {
@@ -224,6 +267,33 @@ void Out::look() {
 		Event event{.kind = Event::Kind::found, .slot = slot, .vendorId = vendor, .productId = product};
 		std::snprintf(event.name, sizeof(event.name), "%s", port.name.c_str());
 		tell(event);
+	}
+}
+
+void Out::readIn(int slot) {
+	Writer& writer = writers_[slot];
+	auto& ring = inRings_[slot];
+	if (writer.inMarkerWaiting) {
+		uint8_t const start = kAttached;
+		if (!ring.push(std::span<uint8_t const>(&start, 1))) {
+			return;
+		}
+		writer.inMarkerWaiting = false;
+	}
+	// As much as the ring has room for, a record at a time: the rest stays in the port, read on a later pass.
+	while (true) {
+		size_t const free = kRingBytes - ring.size();
+		if (free < 2) {
+			return;
+		}
+		std::array<uint8_t, 1 + 255> record{};
+		size_t const n = writer.port->read(std::span<uint8_t>(record.data() + 1, std::min<size_t>(255, free - 1)));
+		if (n == 0) {
+			return;
+		}
+		record[0] = uint8_t(n);
+		ring.push(std::span<uint8_t const>(record.data(), 1 + n));
+		stats_.inBytes.fetch_add(n, std::memory_order_relaxed);
 	}
 }
 

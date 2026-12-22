@@ -3,6 +3,7 @@
 // surface::MidiPort), and the times are seconds the test makes up.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_out.h"
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,13 +19,22 @@ struct Wire {
 	bool gone = false;          ///< Set by the test: the port has stopped working (unplugged)
 	size_t takes = 1 << 20;     ///< How many bytes the port takes at most, per write
 	bool closed = false;        ///< The port was closed
+	std::deque<uint8_t> incoming; ///< Bytes the far end has sent (a keyboard), not read yet (USB MIDI in, v6gzc943)
 };
 
 class FakePort : public surface::MidiPort {
 public:
 	explicit FakePort(std::shared_ptr<Wire> wire) : wire_(std::move(wire)) {}
 	~FakePort() override { wire_->closed = true; }
-	size_t read(std::span<uint8_t> /*into*/) override { return 0; }
+	/// As a non-blocking rawmidi read: what has arrived, at most into.size(), 0 if nothing.
+	size_t read(std::span<uint8_t> into) override {
+		size_t n = 0;
+		while (n < into.size() && !wire_->incoming.empty()) {
+			into[n++] = wire_->incoming.front();
+			wire_->incoming.pop_front();
+		}
+		return n;
+	}
 	size_t write(std::span<uint8_t const> bytes) override {
 		if (wire_->gone) {
 			return 0;
@@ -346,4 +356,108 @@ TEST(UsbMidiOut, APortThatWontOpenIsSaidOnce) {
 	out.pump(3.0);
 	CHECK_EQUAL("Midihub MH-24V00BD A: found", plugs.log.back());
 	CHECK_EQUAL(1, events(out).size());
+}
+
+// USB MIDI in (Dex v6gzc943): the writer reads each port it has open into the port's input ring, and the engine's side
+// takes it (takeInput()) once it has attached the port.
+namespace {
+/// Every byte the engine's side can take from a slot now.
+std::vector<uint8_t> input(Out& out, int slot) {
+	std::vector<uint8_t> all;
+	uint8_t chunk[64];
+	for (size_t n; (n = out.takeInput(slot, chunk)) > 0;) {
+		all.insert(all.end(), chunk, chunk + n);
+	}
+	return all;
+}
+} // namespace
+
+// A key played on Midihub port C reaches port C's slot, and only it, when the writer pumps.
+TEST(UsbMidiOut, BytesAPortSendsReachItsSlotsInput) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('C')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	auto const found = events(out);
+	int const slotC = found[1].slot;
+	plugs.wire("Midihub MH-24V00BD C").incoming = {0x90, 0x3C, 0x64};
+	out.pump(0.001);
+	CHECK((input(out, slotC) == std::vector<uint8_t>{0x90, 0x3C, 0x64}));
+	CHECK(input(out, found[0].slot).empty());
+}
+
+// The Push 2's ports are the surface runner's: never opened here, so never read, whatever they send.
+TEST(UsbMidiOut, ThePush2sPortsAreNeverRead) {
+	Plugs plugs;
+	plugs.there = {kPushLive, kPushUser, midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	for (auto const& [name, wire] : plugs.opened) {
+		CHECK(name.find("Push 2") == std::string::npos);
+	}
+	LONGS_EQUAL(1, events(out).size());
+}
+
+// Nothing reaches the engine's side from a port it hasn't attached yet: bytes read before are kept for it, in order,
+// from the connection's start.
+TEST(UsbMidiOut, InputWaitsForTheEngineToTakeThePort) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	plugs.wire("Midihub MH-24V00BD A").incoming = {0xF8};
+	out.pump(0.001);
+	CHECK(input(out, 0).empty()); // the found event not taken yet
+	events(out);
+	CHECK((input(out, 0) == std::vector<uint8_t>{0xF8}));
+}
+
+// A port that goes: what it sent before going reaches the engine ahead of the gone event; plugged back, nothing from
+// the old connection is left in the slot.
+TEST(UsbMidiOut, ThePortsLastBytesComeBeforeItsGoneAndNoneSurviveAReplug) {
+	Plugs plugs;
+	plugs.there = {midihub('B')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	Wire& first = plugs.wire("Midihub MH-24V00BD B");
+	first.incoming = {0x90, 0x3C, 0x64};
+	first.gone = true;
+	plugs.there = {};
+	out.pump(0.001);
+	CHECK((input(out, 0) == std::vector<uint8_t>{0x90, 0x3C, 0x64})); // read before the port was closed
+	auto const gone = events(out);
+	CHECK(gone[0].kind == Event::Kind::gone);
+
+	plugs.there = {midihub('B')};
+	out.pump(1.001);
+	events(out);
+	plugs.wire("Midihub MH-24V00BD B").incoming = {0x80, 0x3E, 0x40};
+	out.pump(1.002);
+	CHECK((input(out, 0) == std::vector<uint8_t>{0x80, 0x3E, 0x40}));
+}
+
+// The engine's side not keeping up: the writer stops reading the port once the slot's ring is full, so the rest waits
+// in the port (ALSA's buffer), and nothing is lost or reordered.
+TEST(UsbMidiOut, AFullInputRingLeavesTheRestInThePort) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	Wire& wire = plugs.wire("Midihub MH-24V00BD A");
+	std::vector<uint8_t> sent;
+	for (size_t i = 0; i < usb_midi::kRingBytes * 2; i++) {
+		sent.push_back(uint8_t(i & 0x7F));
+	}
+	wire.incoming.assign(sent.begin(), sent.end());
+	out.pump(0.001);
+	CHECK(!wire.incoming.empty());
+	std::vector<uint8_t> got = input(out, 0);
+	while (!wire.incoming.empty()) {
+		out.pump(0.002);
+		auto more = input(out, 0);
+		got.insert(got.end(), more.begin(), more.end());
+	}
+	CHECK(got == sent);
 }
