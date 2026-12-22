@@ -39,8 +39,12 @@ something you did wrong.
 
 ### What to plug in, and in which order
 
-1. **HDMI monitor** into the UNO Q, and switched on. **Do this before the board powers up.** A monitor plugged in after
-   boot stays blank (Dex x2wc6nsg); see [A blank HDMI screen](#a-blank-hdmi-screen) to recover.
+1. **HDMI monitor** into the UNO Q, and switched on. Plugging it in before the board powers up is still the tried way.
+   A monitor plugged in after boot, or unplugged and plugged back, should come on by itself within a few seconds
+   (x2wc6nsg): the kiosk-only session turns the output on and the HDMI screen starts again at the monitor's size. That
+   passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
+   rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
+   see [A blank HDMI screen](#a-blank-hdmi-screen).
 2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
@@ -585,7 +589,7 @@ also stops the engine's MIDI timer, which nothing else uses.
 
 | What happens | Ticket |
 |---|---|
-| A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
+| A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
 | A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
@@ -626,8 +630,12 @@ What to look for:
 
 ### A blank HDMI screen
 
-- **Monitor plugged in after boot** (x2wc6nsg): the board didn't turn the output on. Power-cycle the board with the
-  monitor connected. Or, from the development machine, turn the output on and restart the kiosk:
+- **Monitor plugged in after boot, or plugged back** (x2wc6nsg): wait 5 s. The kiosk-only session looks for a
+  monitor every 2 s, turns its output on, and the HDMI screen starts again at the monitor's size; `kiosk.log` on the
+  board says `monitor watch: DP-1 is plugged in: turning it on`, then `the screen is now 1920x1080: starting again`;
+  for a monitor plugged back, `monitor watch: DP-1 is plugged back: setting its mode again`. Not yet tried on the
+  board; a board gets it with `./hdmi-kiosk.sh kiosk-only`. If it stays blank, power-cycle the board with the monitor
+  connected, or, from the development machine, turn the output on and restart the kiosk by hand:
 
       ssh arduino@<board> 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
 
