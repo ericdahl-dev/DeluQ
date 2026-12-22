@@ -3,6 +3,7 @@
 #include "engine_status.h"
 #include "extern.h"
 #include "gui/views/view.h"
+#include "gui/ui_timer_manager.h"
 #include "mix_command.h"
 #include "model/clip/clip.h"
 #include "model/model_stack.h"
@@ -11,6 +12,7 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "popup_display.h"
 #include "scheduler_api.h"
 #include <algorithm>
 
@@ -48,7 +50,10 @@ Output* trackInStrip(int window, int strip) {
 }
 
 /// The volume of the track in a strip turned by knob positions, through the parameter-edit seam (engine patch 0002),
-/// the code a gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording.
+/// the code a gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording. With
+/// no popup (docs/ux/push-mix-page.md section 12): the seam shows the gold knob's value popup
+/// (View::displayModEncoderValuePopup()), which the Mix page's strip shows instead. A popup the turn would have put off
+/// for its rate limit is dropped too (the flush timer it set), unless one was waiting already.
 void turn(int window, int strip, int32_t positions) {
 	Output* const output = trackInStrip(window, strip);
 	if (output == nullptr) {
@@ -56,7 +61,12 @@ void turn(int window, int strip, int32_t positions) {
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
 	if (ModelStackWithAutoParam* const volume = volumeParam(memory, output); volume != nullptr) {
+		bool const flushWaiting = uiTimerManager.isTimerSet(TimerName::MOD_ENCODER_POPUP_FLUSH);
+		popup_display::Quiet const quiet;
 		view.modEncoderActionForParam(volume, positions);
+		if (!flushWaiting) {
+			uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
+		}
 	}
 }
 

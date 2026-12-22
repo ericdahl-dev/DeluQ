@@ -5,9 +5,11 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "engine_status.h"
+#include "hid/display/display.h"
 #include "instruments.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
+#include "popup_text.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
 #include "model/model_stack.h"
@@ -287,4 +289,23 @@ TEST(MixCommand, TheVolumesDisplayNumberIsTheDelugesPopups) {
 	CHECK_EQUAL(0, engine_status::volumeForDisplay(0));
 	CHECK_EQUAL(25, engine_status::volumeForDisplay(64));
 	CHECK_EQUAL(50, engine_status::volumeForDisplay(128));
+}
+
+// A turn from the Mix page raises no popup (docs/ux/push-mix-page.md section 12: the Deluge's value popup would cover
+// the meters at every turn; the strip shows the value): none opens, and a popup already up stays as it is.
+TEST(MixCommand, ATurnRaisesNoPopupAndLeavesOneUpAsItIs) {
+	MixWorld mix;
+	Instruments world;
+	display->cancelPopup();
+	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	runTheTask();
+	CHECK_FALSE(display->hasPopup());
+	CHECK(popup_text::Kind::none == popup_text::slot().read().kind);
+	display->displayPopup("Clip cleared");
+	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 9));
+	runTheTask();
+	popup_text::State const shown = popup_text::slot().read();
+	CHECK(popup_text::Kind::popup == shown.kind);
+	STRCMP_EQUAL("Clip cleared", shown.text.data());
+	display->cancelPopup();
 }

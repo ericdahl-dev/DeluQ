@@ -21,6 +21,18 @@ void install();
 /// it's turned off again is replaced with one of these.
 void update();
 
+/// While one lives, popups and notifications the firmware asks the display for are dropped, and what shows stays as it
+/// is: for a change the host makes that the firmware would pop up about, which the surface shows its own way (the Mix
+/// page's volumes, mix_command_engine.h). The firmware's thread only. Not with the seven-segment emulation on, whose
+/// display isn't this host's.
+class Quiet {
+public:
+	Quiet();
+	~Quiet();
+	Quiet(Quiet const&) = delete;
+	Quiet& operator=(Quiet const&) = delete;
+};
+
 /// How often update() runs, in seconds.
 constexpr double kUpdateEvery = 0.015;
 
