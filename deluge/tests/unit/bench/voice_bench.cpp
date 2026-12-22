@@ -1,5 +1,6 @@
 // The voice benchmark (voice_bench.h): the scenarios built as the firmware builds a new synth, and the steps.
 #include "voice_bench.h"
+#include "engine_late.h"
 #include "host_audio.h"
 #include "host_audio_null.h"
 #include "host_main.h"
@@ -350,6 +351,8 @@ Row Bench::run(StepOptions const& options) {
 	uint64_t const codecBefore = host_audio::underruns();
 	uint64_t const lateBefore = host_audio_null::latePeriods();
 	host_audio::takeLevels();
+	engine_late::Counts lateStart{};
+	bool const lateStartRead = engine_late::read(lateStart);
 	double const measureStart = now();
 	double measured = 0;
 	double busy = 0;
@@ -370,6 +373,15 @@ Row Bench::run(StepOptions const& options) {
 		row.hostNearMisses = host.nearMisses;
 		row.codecUnderruns = host_audio::underruns() - codecBefore;
 		row.latePeriods = host_audio_null::latePeriods() - lateBefore;
+		engine_late::Counts lateEnd{};
+		row.lateCountsRead = lateStartRead && engine_late::read(lateEnd);
+		if (row.lateCountsRead) {
+			row.cullsHard = lateEnd.culls.hard - lateStart.culls.hard;
+			row.cullsSoft = lateEnd.culls.soft - lateStart.culls.soft;
+			row.cullsUnderMin = lateEnd.culls.underMin - lateStart.culls.underMin;
+			row.cullsSkipped = lateEnd.culls.skipped - lateStart.culls.skipped;
+			row.direnessRises = lateEnd.direnessRises - lateStart.direnessRises;
+		}
 		row.peak = (double)host_audio::takeLevels().peak / 2147483647.0;
 		row.budgetUs = 1e6 * SSI_TX_BUFFER_NUM_SAMPLES / kSampleRate;
 	}
@@ -514,7 +526,8 @@ std::string csvHeader() {
 	return "scenario,mode,block,limits,phase,voices,started,culled_at_start,held_min,held_end,culled,direness_max,"
 	       "direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,"
 	       "engine_min_queued,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,p999_ratio,"
-	       "worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,note";
+	       "worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,culls_hard,"
+	       "culls_soft,culls_under_min,culls_skipped,direness_rises,note";
 }
 
 std::string csvRow(Row const& r) {
@@ -532,8 +545,13 @@ std::string csvRow(Row const& r) {
 	             (unsigned long long)r.latePeriods, r.calls, r.rendering)
 	       + fmt("%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%.1f,%.2f,", r.meanUs, r.p99Us, r.p999Us, r.worstUs, r.p999Ratio,
 	             r.worstRatio, r.budgetUs, r.loadPercent)
-	       + fmt("%d,%d,%.4f,%u,%d,%d,%s,\"%s\"", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.valid ? 1 : 0,
-	             realtime && passed(r) ? 1 : 0, o.alsaPosition ? "alsa" : "edge", note.c_str());
+	       + fmt("%d,%d,%.4f,%u,%d,%d,%s,", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.valid ? 1 : 0,
+	             realtime && passed(r) ? 1 : 0, o.alsaPosition ? "alsa" : "edge")
+	       + (r.lateCountsRead ? fmt("%llu,%llu,%llu,%llu,%llu,", (unsigned long long)r.cullsHard,
+	                                 (unsigned long long)r.cullsSoft, (unsigned long long)r.cullsUnderMin,
+	                                 (unsigned long long)r.cullsSkipped, (unsigned long long)r.direnessRises)
+	                           : std::string(",,,,,"))
+	       + fmt("\"%s\"", note.c_str());
 }
 
 } // namespace voice_bench

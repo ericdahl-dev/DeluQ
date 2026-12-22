@@ -5,6 +5,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "host_audio.h"
+#include "engine_late.h"
 #include "host_audio_null.h"
 #include "host_main.h"
 #include "voice_bench.h"
@@ -77,6 +78,9 @@ TEST(VoiceBenchSmoke, AsIsHoldsEightVoices) {
 	CHECK_EQUAL(0, row.culledAtStart);
 	CHECK_EQUAL(0, row.culled);
 	CHECK(row.calls > 0);
+	// The engine's own cull counts (engine_late.h, patch 0009) agree: none by any path in the step.
+	CHECK(row.lateCountsRead);
+	CHECK_EQUAL(0, row.cullsHard + row.cullsSoft + row.cullsUnderMin);
 }
 
 TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
@@ -111,11 +115,17 @@ TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	host_main::run(0.2);
 	uint64_t const before = host_audio::underruns();
+	engine_late::Counts start{};
+	engine_late::read(start);
 	timespec const stall{.tv_sec = 0, .tv_nsec = 30'000'000}; // 1323 frames: the ring is 128
 	host_audio_null::resetHeadroom();
 	nanosleep(&stall, nullptr);
 	CHECK(host_audio::underruns() > before);
 	CHECK_EQUAL(0, host_audio_null::headroom().fewestQueued);
+	// Each such period is the engine-late counters' "played late" too, as ALSA's player counts it in deluq.
+	engine_late::Counts counts{};
+	CHECK(engine_late::read(counts));
+	CHECK(counts.latePeriods - start.latePeriods >= host_audio::underruns() - before);
 	host_main::run(0.1);
 }
 

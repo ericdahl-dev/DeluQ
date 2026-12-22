@@ -14,6 +14,7 @@
 // interface, as host_audio_alsa.cpp's.
 #include "host_audio.h"
 #include "host_audio_null.h"
+#include "engine_late.h"
 #include "definitions.h"
 #include "definitions_cxx.hpp"
 #include "processing/engines/audio_engine.h"
@@ -94,6 +95,7 @@ void takePeriod() {
 	if (queued < kPeriod) {
 		stats.underruns++;
 		meter.underran();
+		engine_late::periodPlayedLate(); // as ALSA's player counts one in deluq (engine_late.h)
 		queued = 0; // the period goes out stale; what the engine writes next counts from here
 	}
 	else {

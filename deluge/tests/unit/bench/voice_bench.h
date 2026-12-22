@@ -68,6 +68,13 @@ struct Row {
 	uint32_t engineMinQueued = 0; ///< Engine view: renderHeadroom.minQueued
 	uint32_t hostFewestQueued = 0; ///< Host view: the fewest frames the engine had queued when the codec took a period
 	uint64_t hostNearMisses = 0;  ///< Host view: periods taken with fewer than 32 + 16 frames queued (not underruns)
+	/// The engine-late counters' (engine_late.h, patch 0009) culls over the measuring, by path, and the direness rises.
+	bool lateCountsRead = false;  ///< engine_late::read() answered, before and after
+	uint64_t cullsHard = 0;
+	uint64_t cullsSoft = 0;
+	uint64_t cullsUnderMin = 0;
+	uint64_t cullsSkipped = 0;    ///< Over the limit with culling bypassed (lifted): no voice culled
+	uint64_t direnessRises = 0;
 	uint64_t latePeriods = 0;     ///< The null codec's own late wake-ups over the measuring
 	size_t calls = 0;             ///< Audio routine calls (realtime) or blocks (offline) timed
 	size_t rendering = 0;         ///< Of them, those that rendered anything

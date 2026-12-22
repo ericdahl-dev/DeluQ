@@ -99,8 +99,10 @@ optimistic, as in production (audit cnrywwp5, item 6). `--codec-position edge` m
 once, which is up to 32 samples pessimistic instead. The host-view counts (underruns, near misses, fewest queued) are
 the codec's own and don't depend on it. Results on the null codec are kinder than on the EVO 4: there is no USB
 scheduling and no ALSA buffer between the ring and the "DMA". A claim about deluq with the EVO 4 needs the
-engine-late counter in deluq itself (M1) first: that is #81 (zbzie87m), not merged as this is written; recording its
-counters per step is a follow-up.
+engine-late counters in deluq itself (M1, #81, `engine_late.h`) first. The bench records the same counters per step:
+the null codec's late periods are counted as deluq's player counts its own, and each step's CSV row carries the engine's
+culls by path (`culls_hard`, `culls_soft`, `culls_under_min`, `culls_skipped`) and its direness rises, from engine
+patch 0009. Runs from before #81 lack those columns.
 
 ### History: the hosted engine culled at the first step (fixed by #83)
 
