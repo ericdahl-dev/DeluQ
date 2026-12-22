@@ -96,8 +96,8 @@ void CardReader::run() {
 		{
 			std::unique_lock lock(mutex_);
 			wake_.wait(lock, [this] { return requested_ || stopping_; });
-			if (!requested_) {
-				return;
+			if (stopping_) {
+				return; // A read handed over but not started stays unread: the firmware is going
 			}
 			requested_ = false;
 			read = request_;

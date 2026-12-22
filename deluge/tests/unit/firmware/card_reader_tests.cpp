@@ -251,3 +251,29 @@ TEST(CardReader, ItsThreadStartsAsItsOwnerSays) {
 	CHECK_EQUAL(1, starts.load());
 	CHECK(startedElsewhere.load());
 }
+
+// Destroyed with a read handed over that its thread hasn't started, it ends without reading it: the firmware that
+// handed it over is going.
+TEST(CardReader, DestroyedItDoesntStartAReadItWasHanded) {
+	std::mutex gate;
+	std::unique_lock held(gate);
+	delete reader;
+	std::atomic<int> reads{0};
+	reader = new host_card::CardReader(
+	    [&reads](unsigned char* /*buff*/, unsigned long /*sector*/, long /*count*/) {
+		    reads++;
+		    return 0;
+	    },
+	    [&gate] { std::lock_guard wait(gate); }); // Its thread waits here, before it looks for a read
+	reader->init(nextRead, readDone);
+	here.wanted.push_back({1, 1});
+	reader->kick(); // Handed over; the thread is held before it can start it
+	std::thread destroying([this] {
+		delete reader;
+		reader = nullptr;
+	});
+	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // The destructor is waiting for the thread by now
+	held.unlock();
+	destroying.join();
+	CHECK_EQUAL(0, reads.load());
+}

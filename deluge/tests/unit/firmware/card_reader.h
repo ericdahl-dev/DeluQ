@@ -31,7 +31,7 @@ class CardReader {
 public:
 	/// `onStart`, if given, runs first on the reader's thread, which starts at the first read.
 	explicit CardReader(ReadSectors read, std::function<void()> onStart = {});
-	/// Waits for a read in progress, then ends the thread.
+	/// Waits for a read in progress, then ends the thread; a read handed over but not started isn't read.
 	~CardReader();
 	CardReader(CardReader const&) = delete;
 	CardReader& operator=(CardReader const&) = delete;

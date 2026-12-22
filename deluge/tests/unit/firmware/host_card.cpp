@@ -56,8 +56,14 @@ host_card::CardReader& cardReader() {
 
 // As diskio.c's takeCardFromAsyncReads(false) and releaseCardFromAsyncReads(), around the firmware's own reads and
 // writes: the card reader starts no new read, the one it's on is done first (which takes a pread of the image, not
-// the 3 s diskio.c allows a card), and starts again after. Unlike diskio.c, disk_read() doesn't let the queued clusters
-// load first, nor run routineForSD(): a read of the image is too quick to need it.
+// the 3 s diskio.c allows a card), and starts again after.
+//
+// Where this differs from diskio.c, on purpose for now: disk_read() doesn't let the queued clusters load first
+// (loadAnyEnqueuedClustersRoutine()), and the firmware's own reads run no routineForSD() (sd_read_sect() runs it once
+// per read, so the audio routine is served meanwhile) and have no timeout. They are a pread of the image on the
+// firmware's thread, which also runs the audio routine: from the page cache, microseconds; from the UNO Q's eMMC on a
+// cold cache, long enough that a song or preset loaded while samples stream could make the audio late. Not yet measured
+// on the board.
 struct CardTakenFromTheReader {
 	CardTakenFromTheReader() {
 		cardReader().pause();
