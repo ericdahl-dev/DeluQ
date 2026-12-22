@@ -281,6 +281,9 @@ grep -q 'at most' "$T/out.txt" || bad="$bad; no time estimate at the start"
 [ -s "$B/out/realtime-performance.csv" ] && [ -s "$B/out/offline.csv" ] && [ -s "$B/out/env.txt" ] ||
 	bad="$bad; results missing ($(ls "$B/out" 2>/dev/null | tr '\n' ' '))"
 grep -q '^host: uno-q' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt doesn't name the board"
+# The estimate (2 passes x the stand-in's 10 s) and the time taken, for the summary's Runs table.
+grep -qx 'estimate_s: 20' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no estimate_s: 20"
+grep -q '^took_s: [0-9][0-9]*$' "$B/out/env.txt" 2>/dev/null || bad="$bad; env.txt has no took_s"
 check bench-board-tunes-and-restores "$bad"
 
 board_standin; echo 1 > "$B/vb-rc"

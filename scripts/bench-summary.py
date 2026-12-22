@@ -54,6 +54,13 @@ def read_rows(path):
         return list(csv.DictReader(f))
 
 
+def minutes(seconds):
+    try:
+        return f"{float(seconds) / 60:.1f}"
+    except (TypeError, ValueError):
+        return "-"
+
+
 def step_passes(row):
     if row["valid"] != "1":
         return None  # says nothing
@@ -154,13 +161,14 @@ def render(data, refs):
     references = {s: r for s, (r, _) in refs_and_status.items()}
     status = {s: st for s, (_, st) in refs_and_status.items() if st}
     lines = [HEADER, "#### Runs", "",
-             "| Run | Machine | CPU | Build | Commit | Date | Mode | Load at start |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| Run | Machine | CPU | Build | Commit | Date | Mode | Load at start | At most / took (min) |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for run in runs:
         e = run["env"]
         load = " ".join(e.get("loadavg", "").split()[:3])
         lines.append(f"| {run['name']} | {e.get('machine', '')} | {e.get('cpu', '')} | {e.get('voicebench_build', '')} "
-                     f"| {e.get('commit', '')} | {e.get('date', '')} | {e.get('mode', '')} | {load} |")
+                     f"| {e.get('commit', '')} | {e.get('date', '')} | {e.get('mode', '')} | {load} "
+                     f"| {minutes(e.get('estimate_s'))} / {minutes(e.get('took_s'))} |")
     lines += ["", "#### Headline", "",
               "| Run | Governor | Scenario | Sustained N (as is) | Lifted ceiling | Offline predicted N_max (32 / 128) "
               "| Deluge reference |",

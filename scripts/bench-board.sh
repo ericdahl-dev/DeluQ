@@ -131,7 +131,6 @@ fi
 export VOICEBENCH=${VOICEBENCH:-$HERE/VoiceBench} OUT MODE=${MODE:-short} COMMIT=${COMMIT:-unknown} SYS PROC \
 	BENCH_HOST=uno-q BENCH_MACHINE="UNO Q (4 x Cortex-A53), board" \
 	BENCH_ARGS="--cpu $ENGINE_CPU --pacer-cpu $((ENGINE_CPU > 0 ? ENGINE_CPU - 1 : 1))"
-BENCH_ESTIMATE=1 sh "$HERE/bench-protocol.sh"
 [ "${BENCH_TUNE:-1}" = 1 ] && export BENCH_SET_GOVERNOR="sh $HERE/bench-board.sh governor"
 # In the background and waited for, so a signal's trap runs at once, not when the pass ends.
 sh "$HERE/bench-protocol.sh" &

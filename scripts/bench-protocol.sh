@@ -16,7 +16,7 @@
 #   name, in a container, and a word on what it is), BENCH_ESTIMATE=1 (print the time it will take, from
 #   VoiceBench --estimate for each pass, and run nothing), SYS and PROC (/sys and /proc; the tests point them at a
 #   scratch copy).
-# Writes: env.txt (machine, CPU, kernel, build, commit, date, mode, load), offline.csv, realtime-<governor>.csv, a
+# Writes: env.txt (machine, CPU, kernel, build, commit, date, mode, load, the estimate and the time taken), offline.csv, realtime-<governor>.csv, a
 #   Markdown log of each pass (<pass>.md), and state-<pass>-before.txt / -after.txt (bench_state below).
 set -u
 : "${VOICEBENCH:?VOICEBENCH names the VoiceBench program}" "${OUT:?OUT names the results folder}"
@@ -65,14 +65,17 @@ realtime@schedutil|$FULLRAMP --time-cap 120"
 	[ -n "${BENCH_SET_GOVERNOR:-}" ] || PASSES=$(echo "$PASSES" | grep -v '@schedutil')
 fi
 
-if [ "${BENCH_ESTIMATE:-0}" = 1 ]; then
-	total=0
+# estimate: the run's upper bound in seconds, the sum of VoiceBench --estimate over the passes (retries aside).
+estimate() {
 	echo "$PASSES" | while IFS='|' read -r name args; do
 		# shellcheck disable=SC2086
 		"$VOICEBENCH" $COMMON $args ${BENCH_ARGS:-} --estimate | sed -n 's/.*at most \([0-9]*\) s.*/\1/p'
-	done | { while read -r s; do total=$((total + s)); done; echo "$MODE: at most $total s ($((total / 60)) min), retries aside"; }
-	exit 0
-fi
+	done | { total=0; while read -r s; do total=$((total + s)); done; echo $total; }
+}
+EST=$(estimate)
+echo "$MODE: at most $EST s ($((EST / 60)) min), retries aside"
+[ "${BENCH_ESTIMATE:-0}" = 1 ] && exit 0
+START=$(date +%s)
 
 {
 	echo "host: ${BENCH_HOST:-$(hostname)}"
@@ -84,6 +87,7 @@ fi
 	echo "governor: $(governor)"
 	echo "loadavg: $(cat "$PROC/loadavg" 2> /dev/null)"
 	echo "bench_args: ${BENCH_ARGS:-}"
+	echo "estimate_s: $EST"
 } > "$OUT/env.txt"
 first=1
 status=0
@@ -109,5 +113,6 @@ echo "$PASSES" | {
 		fi
 		echo "$tag: done (status $status)"
 	done
+	echo "took_s: $(($(date +%s) - START))" >> "$OUT/env.txt"
 	exit $status
 }
