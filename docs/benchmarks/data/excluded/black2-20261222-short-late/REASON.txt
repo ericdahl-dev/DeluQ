@@ -1,0 +1,1 @@
+Disturbed: filtered, limits as is, failed at its first step (host underruns, no late pacer wake: the pacer kept time, the engine thread was held off). Another lane's HeadlessTests (SongRender, SCHED_OTHER, in its own container) was taking a full core on black2. It ran during the clean runs too, so it is a suspect, not a proven cause. Rerun clean as black2-20261222-short-late2.

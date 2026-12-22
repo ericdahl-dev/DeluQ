@@ -127,7 +127,7 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | Run | Machine | CPU | Build | Commit | Date | Mode | Load at start | At most / took (min) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | black2-20261222-full | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | e1009c5 | 2026-12-22T12:25:34Z | full | 2.23 2.10 1.73 | 53.1 / 55.6 |
-| black2-20261222-short-late | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | 31df37f | 2026-12-22T13:26:42Z | short | 3.36 4.80 3.02 | 15.4 / 13.0 |
+| black2-20261222-short-late2 | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | 775b126 | 2026-12-22T13:47:18Z | short | 1.14 1.29 1.77 | 15.4 / 14.8 |
 
 #### Headline
 
@@ -136,28 +136,33 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | black2-20261222-full | powersave | raw | ≥120 | ≥120 | 1359 / 1946 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
 | black2-20261222-full | powersave | filtered | ≥136 | ≥152 | 479 / 552 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
 | black2-20261222-full | powersave | fm | 132 | ≥120 | 604 / 793 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
-| black2-20261222-short-late | powersave | raw | ≥112 | ≥128 | 1409 / 1990 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
-| black2-20261222-short-late | powersave | filtered | 0 | 120 † | 485 / 527 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
-| black2-20261222-short-late | powersave | fm | ≥128 | ≥112 | 678 / 775 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
+| black2-20261222-short-late2 | powersave | raw | ≥128 | ≥80 | 1398 / 2044 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
+| black2-20261222-short-late2 | powersave | filtered | ≥128 | ≥128 | 493 / 549 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
+| black2-20261222-short-late2 | powersave | fm | ≥128 | ≥128 | 713 / 795 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
 
 † not confirmed by long runs. ≥: no step failed before the ramp stopped.
+
+#### Excluded runs
+
+| Run | Why |
+| --- | --- |
+| black2-20261222-short-late | Disturbed: filtered, limits as is, failed at its first step (host underruns, no late pacer wake: the pacer kept time, the engine thread was held off). Another lane's HeadlessTests (SongRender, SCHED_OTHER, in its own container) was taking a full core on black2. It ran during the clean runs too, so it is a suspect, not a proven cause. Rerun clean as black2-20261222-short-late2. |
 
 #### Against the Deluge
 
 | Scenario | Deluge reference | PC: sustained / lifted | UNO Q: sustained / lifted |
 | --- | --- | --- | --- |
-| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥112 / ≥128 (black2-20261222-short-late, powersave) | pending board run |
-| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); 0 / 120 † (black2-20261222-short-late, powersave) | pending board run |
-| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥112 (black2-20261222-short-late, powersave) | pending board run |
+| raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥80 (black2-20261222-short-late2, powersave) | pending board run |
+| filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | pending board run |
+| fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | pending board run |
 | kit | not found | not in the bench yet | not in the bench yet |
 | samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | not in the bench yet | not in the bench yet |
 <!-- bench-summary:end -->
 
 Reading the runs: black2 is shared with other lanes, and the bench isolates neither its CPUs nor their IRQs on a
-PC. In `black2-20261222-short-late`, filtered with limits as is failed at its first step: host underruns with no late
-pacer wake, while another lane's HeadlessTests ran on the same host. The full run, on the same code apart from the
-counters, passed far beyond that step, so that failure reads as interference on the host, not the engine's cost. A
-quiet, isolated machine (or the board, tuned) is the measurement that counts.
+PC. A run disturbed that way is moved to `docs/benchmarks/data/excluded/` with a `REASON.txt`, and the "Excluded runs"
+table lists it; every run's `env.txt` names the busiest processes at its start. A quiet, isolated machine (or the
+board, tuned) is the measurement that counts.
 
 ## Deluge reference
 
