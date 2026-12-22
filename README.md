@@ -53,7 +53,8 @@ what the HDMI screen shows.
   ALSA), `Dockerfile` (deluge-cross: the UNO Q's armhf cross compiler, armhf ALSA and Xlib), `armhf.cmake`.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
-  (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`).
+  (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`,
+  `hdmi-kiosk-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
   `card-image.sh` (the board's card image, with its test),
   `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
@@ -115,7 +116,8 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   The card image is `scripts/card-image.sh`'s: the repo's card folder, then, with `DELUQ_CARD_EXTRA=<folder>`, that
   folder's contents (rsynced to the devvm's `~/deluq-card-extra` first; never into the repo), then, with
   `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
-  Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host).
+  Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host) and `hdmi-kiosk-test.sh` (the
+  deploy's own checks, the rsync and the board's free space, with stand-ins for ssh and rsync).
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
