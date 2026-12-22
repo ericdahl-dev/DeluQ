@@ -101,6 +101,16 @@ class ParseComingErrors(unittest.TestCase):
             build.parse_coming("## Coming\n\n### Push 2\n\n- plain item.\n")
 
 
+class StripDex(unittest.TestCase):
+    def test_a_dex_reference_after_a_note_goes(self):
+        self.assertEqual(build.strip_dex("tried there ([Bounce](#bounce) is built; Dex liw2iywv)."),
+                         "tried there ([Bounce](#bounce) is built).")
+
+    def test_a_dex_reference_with_two_ids_after_a_note_goes(self):
+        self.assertEqual(build.strip_dex("a setting (off by default; Dex jgxd6vmf, yl3gthpd)"),
+                         "a setting (off by default)")
+
+
 class RoadmapHtml(unittest.TestCase):
     def setUp(self):
         self.page = build.roadmap_html(build.parse_coming(FIXTURE))
@@ -119,26 +129,28 @@ class RoadmapHtml(unittest.TestCase):
     def test_description_starts_with_capital(self):
         self.assertIn("<span>On the Push display.</span>", self.page)
 
-    def test_groups_split_into_two_columns_in_order(self):
-        left, right = self.page.split('roadmap__col">')[1:3]
-        self.assertIn("Push 2", left)
-        self.assertNotIn("Later", left)
-        self.assertIn("Sound and engine", right)
-        self.assertIn("Later", right)
+    def test_groups_split_into_three_columns_in_order(self):
+        cols = self.page.split('roadmap__col">')[1:]
+        self.assertEqual(len(cols), 3)
+        self.assertIn("Push 2", cols[0])
+        self.assertIn("Sound and engine", cols[1])
+        self.assertIn("Later", cols[2])
 
-    def test_split_keeps_the_taller_column_short(self):
+    def test_split_keeps_the_tallest_column_short(self):
         groups = lambda *n: [(str(i), [("t", "")] * c) for i, c in enumerate(n)]
-        self.assertEqual(build.split_columns(groups(7, 2, 2, 3)), 1)
-        self.assertEqual(build.split_columns(groups(2, 2, 2, 2)), 2)
-        self.assertEqual(build.split_columns(groups(1, 1, 9)), 2)
-        self.assertEqual(build.split_columns(groups(4)), 1)
+        # weights 8 | 3 | 3 | 4: after the first and the third (8 | 6 | 4), more even than 8 | 3 | 7
+        self.assertEqual(build.split_columns(groups(7, 2, 2, 3)), [1, 3])
+        self.assertEqual(build.split_columns(groups(2, 2, 2, 2)), [1, 2])
+        self.assertEqual(build.split_columns(groups(1, 1, 9)), [1, 2])
+        self.assertEqual(build.split_columns(groups(4, 4)), [1])
+        self.assertEqual(build.split_columns(groups(4)), [])
 
     def test_split_weighs_long_descriptions(self):
-        # By count (6 | 3 | 3 | 4 lines) the split would come after the second group (9 | 7), but the second
-        # group's items run five lines each, so the left column takes only the first group
+        # By count (6 | 3 | 3 | 4 lines) the split would come after the first and third groups (6 | 6 | 4), but the
+        # second group's items run seven lines each, so it takes a column of its own
         item = lambda n: ("t", "x" * n)
         groups = [("a", [item(120)] * 5), ("b", [item(300)] * 2), ("c", [item(60)] * 2), ("d", [item(60)] * 3)]
-        self.assertEqual(build.split_columns(groups), 1)
+        self.assertEqual(build.split_columns(groups), [1, 2])
 
     def test_text_escaped(self):
         page = build.roadmap_html([("A & B", [("<x>", "")])])

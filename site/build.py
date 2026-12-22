@@ -22,6 +22,7 @@ Needs markdown-it-py (pinned in site/requirements.txt). Run from anywhere:
 """
 
 import html
+import itertools
 import posixpath
 import re
 import shutil
@@ -213,11 +214,14 @@ def count_words(n):
     return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else str(n)
 # A Dex reference: "(Dex 0vla6e1z)", "(Dex jgxd6vmf, yl3gthpd)" or "(Dex h7kcfnoi; a note)", which keeps the note.
 DEX_REF = re.compile(r"\s*\(Dex [a-z0-9]+(?:,\s*[a-z0-9]+)*(?:;\s*([^)]*))?\)")
+# And one after a note, "(a note; Dex liw2iywv)", which keeps the note (it may hold a link, so it isn't matched).
+DEX_AFTER_NOTE = re.compile(r";\s*Dex [a-z0-9]+(?:,\s*[a-z0-9]+)*(?=\))")
 
 
 def strip_dex(text):
     """Text with its Dex references dropped (a note after a semicolon stays, in parentheses)."""
-    return DEX_REF.sub(lambda m: f" ({m.group(1).strip()})" if m.group(1) else "", text).strip()
+    text = DEX_REF.sub(lambda m: f" ({m.group(1).strip()})" if m.group(1) else "", text)
+    return DEX_AFTER_NOTE.sub("", text).strip()
 
 
 def parse_coming(manual_text):
@@ -272,22 +276,32 @@ def parse_coming(manual_text):
     return groups
 
 
-DESC_LINE = 60  # about the characters a roadmap column's line holds at 1440
+DESC_LINE = 48  # about the characters a roadmap column's line holds at 1440
+ROADMAP_COLUMNS = 3
 
 
-def split_columns(groups):
-    """Where the roadmap's groups split into its two columns: the index of the first group in the right one,
-    chosen so the taller column is as short as it can be. A group counts one line for its name and, for each item,
-    one for its title and one for every DESC_LINE characters of its description (shown at 1280 and wider), so a
-    group of long items weighs what it takes on the page. Groups keep the manual's order."""
+def split_columns(groups, n=ROADMAP_COLUMNS):
+    """Where the roadmap's groups split into its columns: the index of the first group of each column after the
+    first, chosen so the tallest column is as short as it can be, then so the columns are as even as they can be.
+    A group counts one line for its name and, for each item, one for its title and one for every DESC_LINE
+    characters of its description (shown at 1280 and wider), so a group of long items weighs what it takes on the
+    page. Groups keep the manual's order; with fewer groups than columns, each group has a column."""
     weights = [1 + sum(1 + len(desc) // DESC_LINE for _, desc in items) for _, items in groups]
-    if len(groups) < 2:
-        return len(groups)
-    return min(range(1, len(groups)), key=lambda k: max(sum(weights[:k]), sum(weights[k:])))
+    k = min(n, len(groups)) - 1
+    if k <= 0:
+        return []
+
+    def heights(cuts):
+        edges = (0, *cuts, len(groups))
+        return [sum(weights[a:b]) for a, b in zip(edges, edges[1:])]
+
+    best = min(itertools.combinations(range(1, len(groups)), k),
+               key=lambda cuts: (max(heights(cuts)), max(heights(cuts)) - min(heights(cuts))))
+    return list(best)
 
 
 def roadmap_html(groups):
-    """The landing page's roadmap: its groups in two columns on the page's split lines, each group's name and
+    """The landing page's roadmap: its groups in three equal columns, each group's name and
     count over its items. Links in an item that point into the manual go to the manual's page."""
     md = MarkdownIt("commonmark", {"html": False})
 
@@ -315,8 +329,8 @@ def roadmap_html(groups):
         out.append("</ul></div>")
         return "\n".join(out)
 
-    k = split_columns(groups)
-    cols = [("span-5", groups[:k]), ("span-6 start-7", groups[k:])]
+    edges = (0, *split_columns(groups), len(groups))
+    cols = [("span-4", groups[a:b]) for a, b in zip(edges, edges[1:])]
     out = ['<div class="grid grid--top roadmap">']
     for cls, part in cols:
         out.append(f'<div class="{cls} roadmap__col">')
