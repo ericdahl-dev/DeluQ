@@ -277,18 +277,19 @@ bad=""
 check kiosk-only-watch-outlives-an-xrandr-failure "$bad"
 rm -rf "$T/bin/xrandr" "$T/xrandr.out" "$T/xrandr.log" "$T/xrandr.fail" "${T:?}/drm"
 
-# install removes the shared memory engines from before version 5 left, by their names, and nothing else in /dev/shm.
+# install removes the shared memory engines from before version 6 left, by their names, and nothing else in /dev/shm.
 mkdir -p "$T/root/dev/shm"
 touch "$T/root/dev/shm/deluq-hdmi-mirror-3" "$T/root/dev/shm/deluq-hdmi-mirror-4" "$T/root/dev/shm/deluq-hdmi-mirror-5" \
-	"$T/root/dev/shm/other"
+	"$T/root/dev/shm/deluq-hdmi-mirror-6" "$T/root/dev/shm/other"
 board install
 bad=""
 [ -e "$T/root/dev/shm/deluq-hdmi-mirror-3" ] && bad="$bad; deluq-hdmi-mirror-3 left"
 [ -e "$T/root/dev/shm/deluq-hdmi-mirror-4" ] && bad="$bad; deluq-hdmi-mirror-4 left"
-[ -e "$T/root/dev/shm/deluq-hdmi-mirror-5" ] || bad="$bad; removed deluq-hdmi-mirror-5, today's"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-5" ] && bad="$bad; deluq-hdmi-mirror-5 left"
+[ -e "$T/root/dev/shm/deluq-hdmi-mirror-6" ] || bad="$bad; removed deluq-hdmi-mirror-6, today's"
 [ -e "$T/root/dev/shm/other" ] || bad="$bad; removed another file in /dev/shm"
 board install
-grep -qE 'mirror-[34]' "$T/out.txt" && bad="$bad; a second install talks of an old mirror"
+grep -qE 'mirror-[345]' "$T/out.txt" && bad="$bad; a second install talks of an old mirror"
 check stale-mirror-removed "$bad"
 board remove
 

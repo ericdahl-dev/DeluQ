@@ -506,8 +506,8 @@ Browse is readable on the screen while you pick a song.
 
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changes now and then (version 5 since the WAV
-take's block): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 6 since each
+track's volume): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
