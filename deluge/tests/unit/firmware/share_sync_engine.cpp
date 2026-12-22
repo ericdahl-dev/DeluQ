@@ -45,6 +45,9 @@ bool syncWriting = false;
 /// The files open for writing, by where their directory entry is (FatFs' dir_sect and dir_ptr: the same in every copy
 /// of the FIL, which the firmware's FatFS::File moves around), and the path each was opened by.
 std::map<std::pair<LBA_t, BYTE const*>, std::string> openForWriting;
+/// How many times the engine has opened each synced card path (its key) for writing, closed it or renamed onto it: a
+/// copy of it into the share that sees the count change stops (Options::cardWrites).
+std::map<std::string, uint64_t> writes;
 
 double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -96,6 +99,11 @@ std::set<std::string> inUse(bool withSong) {
 share_sync::Options options(bool songLoaded = true) {
 	return {.shareRoot = settings.shareRoot,
 	        .inUse = [songLoaded] { return inUse(songLoaded); },
+	        .cardWrites =
+	            [](std::string const& k) {
+		            auto const at = writes.find(k);
+		            return at == writes.end() ? uint64_t(0) : at->second;
+	            },
 	        .chunkBytes = 16 * 1024};
 }
 
@@ -205,7 +213,13 @@ share_sync::Result atStart() {
 	auto o = options(false);
 	o.writeShare = false;
 	share_sync::Sync sync(o);
-	sync.run();
+	// A line a second while it takes long (a big new share holds the start-up: the log says why).
+	double next = nowSeconds() + 1;
+	while (!sync.step([&next] { return nowSeconds() >= next; })) {
+		log("start-up: " + std::to_string(sync.result().copied) + " of " + std::to_string(sync.result().toCopy)
+		    + " copied onto the card so far");
+		next = nowSeconds() + 1;
+	}
 	syncWriting = false;
 	startResult = last = sync.result();
 	logResult(last);
@@ -275,6 +289,27 @@ bool savesWaiting() {
 	return !saved.empty();
 }
 
+void finishWaiting() {
+	if (!configured()) {
+		return;
+	}
+	if (running) {
+		syncWriting = true;
+		running->run();
+		syncWriting = false;
+		finishRunning();
+	}
+	if (!saved.empty()) {
+		running = std::make_unique<share_sync::Sync>(options(), std::vector<std::string>(saved.begin(), saved.end()));
+		runningKind = Kind::exported;
+		saved.clear();
+		syncWriting = true;
+		running->run();
+		syncWriting = false;
+		finishRunning();
+	}
+}
+
 share_sync::Result const& lastResult() {
 	return last;
 }
@@ -283,6 +318,7 @@ share_sync::Result const& lastResult() {
 namespace {
 void noteSaved(std::string const& path) {
 	saved.insert(path);
+	writes[share_sync::key(path)]++;
 	lastSaveAt = nowSeconds();
 }
 } // namespace
@@ -296,18 +332,24 @@ extern "C" {
 FRESULT __real_f_open(FIL* fp, const TCHAR* path, BYTE mode);
 FRESULT __real_f_close(FIL* fp);
 FRESULT __real_f_rename(const TCHAR* path_old, const TCHAR* path_new);
+FRESULT __real_f_mount(FATFS* fs, const TCHAR* path, BYTE opt);
 
 FRESULT __wrap_f_open(FIL* fp, const TCHAR* path, BYTE mode) {
 	FRESULT const result = __real_f_open(fp, path, mode);
 	if (result == FR_OK && (mode & FA_WRITE) != 0 && configured() && !syncWriting) {
 		if (std::string const p = syncedPath(path); !p.empty()) {
 			openForWriting[{fp->dir_sect, fp->dir_ptr}] = p;
+			writes[share_sync::key(p)]++;
 		}
 	}
 	return result;
 }
 
 FRESULT __wrap_f_close(FIL* fp) {
+	// Only a file open for writing: a read of the same file closed meanwhile, the sync's own among them, is no save.
+	if ((fp->flag & FA_WRITE) == 0 || syncWriting) {
+		return __real_f_close(fp);
+	}
 	auto const found = openForWriting.find({fp->dir_sect, fp->dir_ptr});
 	FRESULT const result = __real_f_close(fp);
 	if (found != openForWriting.end()) {
@@ -317,6 +359,12 @@ FRESULT __wrap_f_close(FIL* fp) {
 		openForWriting.erase(found);
 	}
 	return result;
+}
+
+// A remount (StorageManager::initSD) leaves every file opened before it invalid: none is open for writing now.
+FRESULT __wrap_f_mount(FATFS* fs, const TCHAR* path, BYTE opt) {
+	openForWriting.clear();
+	return __real_f_mount(fs, path, opt);
 }
 
 FRESULT __wrap_f_rename(const TCHAR* path_old, const TCHAR* path_new) {

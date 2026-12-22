@@ -165,4 +165,4 @@ deluge_host_profile(HostHeadlessProfile
   share_sync_engine.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop LIBS asound ShareSync)
 # The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
 # f_rename are wrapped at link time, for every executable on this profile.
-target_link_options(HostHeadlessProfile INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename")
+target_link_options(HostHeadlessProfile INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")

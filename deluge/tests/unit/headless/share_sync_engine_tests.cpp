@@ -284,3 +284,37 @@ TEST(ShareSyncEngine, SetupTappedAloneShowsTheCombosHint) {
 	share_sync_engine::tick();
 	STRCMP_EQUAL(share_sync::kComboHint, popupShown().c_str());
 }
+
+// A save not yet exported when the engine stops is exported before it stops (S4).
+TEST(ShareSyncEngine, ASaveWaitingWhenTheEngineStopsIsExported) {
+	if (!cardIn()) {
+		return;
+	}
+	deluq::Instance instance({.soundCard = {.open = [](std::string&) { return true; },
+	                                        .lost = [] { return false; },
+	                                        .close = [] {}},
+	                          .log = [](std::string const&) {},
+	                          .share = share.string()});
+	saveSongTo("SONGS/SHARE-SAVE.XML");
+	CHECK(share_sync_engine::savesWaiting());
+	instance.stop();
+	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+}
+
+// Only a file written and closed is a save: a read of it closed while it is open for writing isn't (S10).
+TEST(ShareSyncEngine, AReadClosedWhileTheFileIsOpenForWritingIsNoSave) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	FIL writing{};
+	CHECK_EQUAL(FR_OK, f_open(&writing, "SONGS/SHARE-SAVE.XML", FA_WRITE | FA_CREATE_ALWAYS));
+	FIL reading{};
+	CHECK_EQUAL(FR_OK, f_open(&reading, "SONGS/SHARE-SAVE.XML", FA_READ));
+	f_close(&reading);
+	CHECK_FALSE(share_sync_engine::savesWaiting());
+	UINT written = 0;
+	f_write(&writing, "<song/>", 7, &written);
+	f_close(&writing);
+	CHECK(share_sync_engine::savesWaiting());
+}

@@ -327,6 +327,7 @@ Report const& Instance::stop() {
 	}
 	report_.soundCardOpens = config_.waitForSoundCard ? keeper_.opens() : cardOpen_ ? 1 : 0;
 	keeper_.stop();
+	share_sync_engine::finishWaiting(); // a save just made reaches the share before the engine goes
 	if (cardOpen_) {
 		card_.close();
 		cardOpen_ = false;

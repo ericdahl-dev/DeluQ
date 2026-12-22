@@ -223,10 +223,12 @@ kiosk-only)
 		# stopped (a clean stop: the Push 2 gets its colors back), keeping ~/deluq-share and the card in step (DELUQ_SHARE,
 		# xdxkitf0; no folder there: no sync). It holds the board's lock while it runs; the run
 		# scripts stop the service while they run. To keep the board: sudo systemctl stop $UNIT (it starts again at the
-		# next boot). If it ends by itself (a crash), systemd starts it again 5 s later.
+		# next boot). If it ends by itself (a crash), systemd starts it again 5 s later. After the clock is set where the
+		# board waits for it (time-sync.target): the share sync compares the share's file times with now.
 		[Unit]
 		Description=DeluQ engine (deluq with the Push 2 and the HDMI mirror)
-		After=sound.target
+		After=sound.target time-sync.target
+		Wants=time-sync.target
 		[Service]
 		User=$KUSER
 		WorkingDirectory=$DIR
