@@ -1150,3 +1150,68 @@ TEST(SurfaceTouchStrip, TheStripsSysexWaitsForThePaletteRead) {
 	CHECK_EQUAL(0x05, last.sysexToPush[63][6]); // The palette reapplied, then the strip
 	CHECK((std::vector<Bytes>(last.sysexToPush.begin() + 64, last.sysexToPush.end()) == std::vector<Bytes>{point(15)}));
 }
+
+TEST_GROUP(SurfaceWavCombo){};
+
+// docs/ux/master-record.md section 2: Setup (CC 30) held, then Record (CC 86) pressed, is the WAV take's combo. The
+// Deluge sees neither press nor the release of Record, even when Setup is let go first.
+TEST(SurfaceWavCombo, SetupHeldThenRecordIsTheComboAndTheDelugeSeesNothing) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.fromPush({0xB0, 30, 127}, panel).wavCombo);
+	CHECK(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+	CHECK_FALSE(core.fromPush({0xB0, 30, 0}, panel).wavCombo); // Setup let go first
+	CHECK_FALSE(core.fromPush({0xB0, 86, 0}, panel).wavCombo); // Record's release swallowed
+	CHECK(panel.verbs.empty());
+	CHECK_FALSE(core.mixShown());
+}
+
+// Record without Setup is the Deluge's RECORD, (8, 2), as before.
+TEST(SurfaceWavCombo, RecordAloneIsTheDelugesRecord) {
+	Core core;
+	PanelPeer panel;
+	CHECK_FALSE(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+	core.fromPush({0xB0, 86, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2}), Verb::release(Button{8, 2})}));
+}
+
+// Setup tapped alone leaves the Mix page, on its release now; Setup used in the combo leaves it shown.
+TEST(SurfaceWavCombo, SetupTappedLeavesMixOnReleaseButNotAfterTheCombo) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 30, 127}, panel);
+	CHECK(core.mixShown()); // not on the press
+	Shown left(core.fromPush({0xB0, 30, 0}, panel).toPush);
+	CHECK_FALSE(core.mixShown());
+	CHECK_EQUAL(0, left.ccs[112]);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 30, 127}, panel);
+	core.fromPush({0xB0, 86, 127}, panel);
+	core.fromPush({0xB0, 86, 0}, panel);
+	core.fromPush({0xB0, 30, 0}, panel);
+	CHECK(core.mixShown());
+	CHECK(panel.verbs.empty());
+}
+
+// Record held first, then Setup: the Deluge's RECORD, held; no take. Once Record is let go, Setup still held makes the
+// next Record press the combo.
+TEST(SurfaceWavCombo, RecordHeldFirstIsTheDelugesAndNoTake) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 86, 127}, panel);
+	CHECK_FALSE(core.fromPush({0xB0, 30, 127}, panel).wavCombo);
+	core.fromPush({0xB0, 86, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2}), Verb::release(Button{8, 2})}));
+	CHECK(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+}
+
+// A Push replug forgets the presses held: no combo from a Setup held before it.
+TEST(SurfaceWavCombo, AReplugForgetsSetupHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 30, 127}, panel);
+	core.start(kDark);
+	CHECK_FALSE(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2})}));
+}
