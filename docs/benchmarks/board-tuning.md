@@ -1,0 +1,99 @@
+# Board tuning: the UNO Q's settings for the engine
+
+Dex 1bh1qsw7. Measured 2026-12-22 on the board (Arduino UNO Q: 4x Cortex-A53, one cpufreq policy for all four,
+300-2016 MHz; Debian 13, Arduino kernel 7.0.0, `CONFIG_PREEMPT`, not RT, HZ 250) with the start-up song, DEMO.XML (5
+tracks: a TR-909 kit and four synths, with a delay), playing through the EVO 4.
+
+Goal (Eric, 2026-12-22): DeluQ performs as well as a real Deluge or better. On the board that means, over 30 minutes
+of DEMO: 0 engine late, 0 late periods, 0 culls, and the worst audio call well under the ring.
+
+## Result
+
+**Kept: every core's cpufreq governor at `performance`** (`board-tuning.sh`, run by `deluq-tuning.service`, which
+`./hdmi-kiosk.sh kiosk-only` installs with the engine; `desktop` and `remove` revert it). With the board's own
+`schedutil` the shared clock spent about 45 % of the time at 1305 MHz and changed about 900 times a second; the
+engine's mean audio load was 26-28 %, it was late about once in 5 minutes, and it culled voices. At a fixed 2016 MHz the
+load is 20.5 %, the firmware's thread uses 42 % of a core instead of 56 %, and the worst call falls from 1.2-2.2 ms to
+1.0-1.5 ms. Over the 30-minute run at `performance` (six windows): engine late 0, late periods 1, culls 5. Under
+`schedutil`, in four windows (20 minutes) of the same song: engine late 2, late periods 12, culls 8. So the governor
+removes most of the lateness, but not all of it, and the target (0 of each over 30 minutes) is not met by the board's
+settings alone: what is left is the engine's own (see What is left).
+
+**Tried and not kept: the firmware's thread alone on CPU 3** (everything else, the engine's other threads, every
+service, the kiosk and the kernel's movable threads and interrupts, on CPUs 0-2). It took the thread's preemptions from
+about 230 in 300 s to 0-39, but changed nothing the engine counts: the two windows were as clean as the governor's
+alone, with the same worst calls and gaps (a sample of two windows: too few to tell one cull in 15 minutes from none). It isn't worth a permanent cgroup layout or code in deluq.
+
+**Not needed: kernel boot options, so no reboot.** `nohz_full` isn't built into this kernel (`CONFIG_NO_HZ_FULL` is
+not set). `isolcpus` would only do what the live pinning above did, which made no difference. Every device interrupt
+(the EVO 4's and the Push's xHCI among them) is already delivered to CPU 0, so `threadirqs` has nothing to move off the
+engine's way. RT throttling (`sched_rt_runtime_us` 950000 of 1000000) is far above the engine's real-time threads'
+share (about 45 % of one core) and was left as it is.
+
+## The table
+
+Each row is one 300 s status line of the engine (`journalctl -u deluq-engine`) and the snapshots taken a few seconds
+after it (the firmware thread's CPU time and preemptions from `/proc`, the clock's time at 2016 MHz from cpufreq's
+stats). Engine late, late periods and culls are the window's new ones; direness max is the window's. Generated from
+the saved logs with `python3 board-tuning/windows.py board-tuning/snaps-1.txt board-tuning/snaps-2.txt`; the status
+lines themselves are in `board-tuning/status-lines.txt`.
+
+| Window to (UTC) | Setting | Engine late | Late periods | Culls | Direness max | Worst call (us) | Longest gap (us, on CPU) | Audio load | Firmware thread | Preempted | At 2016 MHz |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 13:20 | schedutil | 2 | 10 | 3 | 14 | 1959 | not logged | 26.9 % | 56 % of a core | 11984 | 53 % |
+| 13:25 | schedutil | 0 | 0 | 0 | 14 | 1563 | not logged | 27.8 % | 57 % of a core | 13245 | 53 % |
+| 14:13 | performance | 0 | 0 | 0 | 11 | 1184 | 981 (849) | 20.5 % | 42 % of a core | 222 | 100 % |
+| 14:18 | performance | 0 | 0 | 0 | 11 | 1278 | 991 (871) | 20.5 % | 42 % of a core | 244 | 100 % |
+| 14:23 | schedutil (unit stopped 14:18:35) | 0 | 2 | 3 | 14 | 1793 | 1038 (746) | 26.2 % | 55 % of a core | 297 | 53 % |
+| 14:28 | schedutil (unit stopped 14:18:35) | 0 | 0 | 2 | 14 | 1165 | 1160 (215) | 26.5 % | 55 % of a core | 233 | 52 % |
+| 14:33 | performance + firmware thread alone on CPU 3 | 0 | 0 | 0 | 6 | 1477 | 806 (556) | 20.8 % | 43 % of a core | 39 | 99 % |
+| 14:38 | performance + firmware thread alone on CPU 3 | 0 | 0 | 0 | 14 | 1012 | 884 (802) | 20.4 % | 42 % of a core | 0 | 100 % |
+| 14:48 | performance (30-minute run) | 0 | 0 | 0 | 0 | 1368 | 765 (692) | 20.5 % | 42 % of a core | 216 | 100 % |
+| 14:53 | performance (30-minute run) | 0 | 0 | 2 | 14 | 1142 | 905 (806) | 20.6 % | 42 % of a core | 268 | 100 % |
+| 14:58 | performance (30-minute run) | 0 | 1 | 2 | 14 | 1085 | 735 (506) | 20.5 % | 42 % of a core | 241 | 100 % |
+| 15:03 | performance (30-minute run) | 0 | 0 | 1 | 14 | 1100 | 1056 (689) | 20.5 % | 42 % of a core | 228 | 100 % |
+| 15:08 | performance (30-minute run) | 0 | 0 | 0 | 14 | 1131 | 939 (828) | 20.6 % | 42 % of a core | 222 | 100 % |
+| 15:13 | performance (30-minute run) | 0 | 0 | 0 | 0 | 1205 | 923 (173) | 20.5 % | 42 % of a core | 249 | 100 % |
+
+Left out: 13:30 (song stopped), 13:35 (song stopped), 13:40 (song stopped), 13:45 (song stopped), 13:50 (song stopped), 13:55 (song stopped), 14:00 (song stopped), 14:43 (song playing)
+
+Two windows before the snapshots began, from the same run as the first two rows (`status-lines.txt`): 13:10, 1 late
+period, 1 cull, worst call 1188 us; 13:15, 2 late periods, 3 culls, worst call 2187 us; both direness 14 and audio
+load 26.8-26.9 %. From 12:05 to 13:00 the same song under `schedutil`, before the engine-late counters, had worst
+calls of 1186-1627 us at 26-27 % load.
+
+Fewest queued (32-36) and near misses (0) count from the engine's start, so a change made while it runs can't move
+them; they are left out of the table. Both were the same in each run.
+
+## How it was run
+
+- 13:00:04: the engine started (master b4a842c), `schedutil`, DEMO playing. Snapshots from 13:15.
+- 13:25:31: governor set to `performance` by hand. In the same second the song was stopped on the Push and saved as
+  DEMO 3 (by Eric, not by the tuning), so the windows after it measure a stopped song and are left out. With the song
+  stopped the engine was still late once, with no audio call over 220 us: a gap between calls, which is why the status
+  line now has the longest gap.
+- 14:03:14: this branch deployed (deluq with the gap figure, `deluq-tuning.service` installed and applied), the engine
+  restarted with DEMO playing. The first window (start-up: the song loading, the share sync) is left out.
+- 14:18:35: `sudo systemctl stop deluq-tuning` (revert: `schedutil` again), two windows.
+- 14:28:32: the unit started again, and the firmware's thread pinned by hand alone to CPU 3, the rest to CPUs 0-2
+  (`taskset`, `systemctl set-property --runtime ... AllowedCPUs=0-2`, `/proc/irq/*/smp_affinity_list`), two windows.
+- 14:38:57: the pins undone; `performance` only from then on, for the 30-minute run.
+
+## What is left
+
+The tuning took the operating system out of the engine's way; what remains is the engine's own:
+
+- **Worst calls of 1.0-1.5 ms at 2016 MHz.** Nearly all on the CPU (the thread was preempted 0-250 times in 300 s), so
+  they are render cost: a song tick that starts the kit's and synths' notes, then a render that catches up. With the
+  ring at 2.9 ms and the player holding 32 frames of it, that leaves about 1 ms.
+- **Gaps of 0.8-1.0 ms between audio calls, almost all on the CPU.** Another task on the firmware's thread (the UI's
+  rendering for the Push and HDMI screens is the likeliest; not yet measured per task) runs that long between two
+  audio calls. A gap plus a worst call is about 2.2 ms of the 2.9 ms ring: the margin is thin, and the one late
+  period and five culls of the 30-minute run are where it ran out. A per-task maximum on the status line (an engine patch: the scheduler keeps each task's longest run
+  but only prints it in a debug build) would name it.
+- **Direness max 6-14 with nothing late.** The engine still predicts it is short of time often enough to make voices
+  cheaper for a while. Its queue figure reads about 32 samples high (Dex 3cvz1lmx), which would make it less dire,
+  not more, so the cause is the render-cost prediction or the 32-sample ring steps; worth reading before calling the
+  sound equal to a Deluge's.
+- The build drops the firmware's `-fsigned-char` and `-ffast-math` (its own ticket); nothing here measured their
+  effect.

@@ -99,9 +99,9 @@ service is restarted, or when the engine ends by itself on an error; the service
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
-min), voices culled 0`. On the board it read `worst audio call 513 us, audio load 6.8 %` at 300 s (before the
-engine-late figures were added; those haven't been read on the board yet). See
-[Troubleshooting](#troubleshooting) for how to read the log.
+min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)`. See
+[Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
+figures read on the board with the start-up song.
 
 The underruns count only the sound card running dry. The figures after them say whether the engine itself ran late,
 which you hear as a click or a gap all the same:
@@ -120,10 +120,36 @@ which you hear as a click or a gap all the same:
   it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
   voices those culls went after.
 
+- **longest gap between audio calls**: in these 300 s, the longest time between the end of one call of the engine's
+  audio routine and the start of the next. Nothing is rendered in a gap, so a gap near 2900 us (the 128-sample
+  buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
+  spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
+  well under it, the thread was held off by the board or asleep.
+
 engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
 above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
 cull.
+
+### The board's tuning
+
+The engine's service comes with a second one, `deluq-tuning.service`, which sets the board up for real-time sound
+before the engine starts: every core's clock is held at its top speed, 2016 MHz (the cpufreq governor `performance`
+in place of the board's own `schedutil`). With `schedutil` the clock changed hundreds of times a second, between
+1305 and 2016 MHz, and the engine's renders and wake-ups paid for each change. `./hdmi-kiosk.sh kiosk-only`
+installs it with the engine; `./hdmi-kiosk.sh desktop` and `remove` stop it, which puts `schedutil` back. The board
+runs a little warmer (about 50 °C at the CPU with the song playing, tried on the board).
+
+- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`),
+  or `./hdmi-kiosk.sh status`.
+- To undo it until the next boot, without stopping the sound: `ssh arduino@<board> sudo systemctl stop
+  deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
+
+The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
+are in `docs/benchmarks/board-tuning.md`. In short: over 30 minutes with the tuning, the engine was never late by its own
+count, played 1 late period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods
+and culled 8 times. Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms. Not
+yet 0 of each, which is the aim: what is left is in the engine itself.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
@@ -970,9 +996,10 @@ To read the engine's log, from the development machine:
 
 What to look for:
 
-- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...`: the
-  status line, one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't
-  there. The figures after `engine late` are explained in [It plays until it is stopped](#it-plays-until-it-is-stopped).
+- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
+  longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
+  song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
+  [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
