@@ -14,6 +14,7 @@
 #include "gui/ui_timer_manager.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
+#include "model/global_effectable/global_effectable_for_clip.h"
 #include "model/instrument/instrument.h"
 #include "model/model_stack.h"
 #include "modulation/automation/auto_param.h"
@@ -21,6 +22,7 @@
 #include "playback/mode/arrangement.h"
 #include "processing/engines/audio_engine.h"
 #include "extern.h"
+#include <cmath>
 #include <optional>
 
 namespace params = deluge::modulation::params;
@@ -149,6 +151,38 @@ bool volumeAutomated(Output* output) {
 
 void runTheTask() {
 	mix_command::poll();
+}
+
+/// A kit's or an audio output's render adjustments, as its renderOutput() makes them (protected there).
+struct OutputStage : GlobalEffectableForClip {
+	using GlobalEffectableForClip::RenderAdjustments;
+};
+
+/// Sets an output's volume, the parameter its gold knob turns (mix_command::volumeParam()), to a knob position, 0 to
+/// 128, through the parameter's own knob mapping (ParamCollection::knobPosToParamValue()).
+void setVolumePosition(Output* output, int position) {
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* const volume = mix_command::volumeParam(memory, output);
+	CHECK(volume != nullptr);
+	volume->autoParam->setCurrentValueBasicForSetup(volume->paramCollection->knobPosToParamValue(position - 64, volume));
+}
+
+/// The gain each output's volume gives as it renders, by its real path: a synth's patched GLOBAL_VOLUME_POST_FX
+/// through its patcher (Patcher::combineCablesLinear(), getFinalParameterValueVolume()), a kit's and an audio output's
+/// UNPATCHED_VOLUME through GlobalEffectableForClip::RenderAdjustments::volume().
+struct Gains {
+	double synth, kit, audio;
+};
+Gains gainsAt(Instruments& world, int position) {
+	world.kit_clip->affectEntire = true;
+	setVolumePosition(world.synth, position);
+	setVolumePosition(world.kit, position);
+	setVolumePosition(world.audio, position);
+	world.synth->patcher.performInitialPatching(*world.synth, world.synth_clip->paramManager);
+	double const synth = world.synth->paramFinalValues[params::GLOBAL_VOLUME_POST_FX - params::FIRST_GLOBAL];
+	OutputStage::RenderAdjustments kit(*world.kit, world.kit_clip->paramManager, 0, false);
+	OutputStage::RenderAdjustments audio(*world.audio, world.audio_clip->paramManager, 0, false);
+	return {synth, double(kit.volume()), double(audio.volume())};
 }
 } // namespace
 
@@ -505,4 +539,26 @@ TEST(MixCommand, FromThePushMixThenATrackEncoderTurnsThatStripsVolume) {
 	link.fromPush({0xB0, uint8_t(71 + stripOf(engine_status::Kind::synth)), 128 - 9});
 	runTheTask();
 	CHECK_EQUAL(start - 6, goldKnobVolume(world.synth_clip));
+}
+
+// The Mix page's fader mark (docs/ux/push-mix-page.md, section 13) rests on one claim: a synth's, a kit's and an audio
+// output's volume knob all give a gain that goes as the knob position squared, so 40 x log10(position / 102) dB
+// against position 102. Checked through each one's real render path, against the design's table (within 0.05 dB,
+// its rounding).
+TEST(MixCommand, EveryVolumeKnobsGainGoesAsThePositionSquared) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	Gains const at102 = gainsAt(world, 102);
+	CHECK(at102.synth > 0 && at102.kit > 0 && at102.audio > 0);
+	struct Point {
+		int position;
+		double db;
+	};
+	for (Point const point : {Point{7, -46.5}, Point{32, -20.1}, Point{64, -8.1}, Point{102, 0}, Point{128, 3.9}}) {
+		Gains const g = gainsAt(world, point.position);
+		std::string const where = "position " + std::to_string(point.position);
+		DOUBLES_EQUAL_TEXT(point.db, 20 * std::log10(g.synth / at102.synth), 0.05, ("synth, " + where).c_str());
+		DOUBLES_EQUAL_TEXT(point.db, 20 * std::log10(g.kit / at102.kit), 0.05, ("kit, " + where).c_str());
+		DOUBLES_EQUAL_TEXT(point.db, 20 * std::log10(g.audio / at102.audio), 0.05, ("audio, " + where).c_str());
+	}
 }
