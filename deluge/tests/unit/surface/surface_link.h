@@ -10,6 +10,7 @@
 #include "surface_core.h"
 #include <cstdint>
 #include <span>
+#include <utility>
 
 namespace surface {
 
@@ -62,6 +63,9 @@ public:
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
 	uint64_t picBytesLost() const;
 
+	/// The WAV take's combos pressed since the last call (Output::wavCombo; docs/ux/master-record.md).
+	int takeWavCombos() { return std::exchange(wavCombos_, 0); }
+
 	/// As Core::mixShown() and Core::windowLeft().
 	bool mixShown() const { return core_.mixShown(); }
 	int windowLeft() const { return core_.windowLeft(); }
@@ -83,6 +87,7 @@ private:
 	Core core_;
 	front_panel::PlugPort port_;
 	front_panel::PicFrontPanel panel_{port_};
+	int wavCombos_ = 0;
 	double scrollAskedAt_ = -1; ///< When the scroll waiting was first seen waiting, or -1
 	uint32_t asksSeen_ = 0;      ///< scroll_command::asks when scrollAskedAt_ was set
 	/// scroll_command::screensRefused as last seen: earlier, later

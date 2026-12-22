@@ -1,0 +1,90 @@
+#!/bin/sh
+# Checks hdmi-kiosk.sh kiosk-only's own side without the devvm or the board: the card's extra folder and start song
+# (DELUQ_CARD_EXTRA, DELUQ_START_SONG) checked before anything is built, the folder's rsync to the devvm, the card
+# image's command there, and the board's free space checked before the copy. A copy of the script runs in a scratch
+# repo with stand-ins for ssh and rsync on PATH; the devvm's build "succeeds" and the board says how much is free.
+# Needs sh and tar.
+# Usage: sh hdmi-kiosk-test.sh
+cd "$(dirname "$0")" || exit 1
+failed=0
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/extra/SONGS"
+cp hdmi-kiosk.sh hdmi-kiosk-board.sh "$T/repo/"
+for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
+# The card image the "build" leaves: 2 MiB.
+head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
+echo '<song/>' > "$T/extra/SONGS/MY SONG.XML"
+echo 1000000 > "$T/free"
+
+# ssh: logs each call on a line; the board's df answers $T/free KiB; the board's copy reads its tar and succeeds.
+cat > "$T/bin/ssh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/ssh.log"
+case "\$*" in
+*df\ *) cat "$T/free" ;;
+arduino@*) cat > /dev/null ;;
+esac
+exit 0
+EOF
+cat > "$T/bin/rsync" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/rsync.log"
+EOF
+chmod +x "$T/bin/ssh" "$T/bin/rsync"
+
+ok() { echo "ok: $1"; }
+bad() { echo "FAIL: $1"; failed=1; }
+# run [VAR=value...]: hdmi-kiosk.sh kiosk-only with those set, its output in $T/said; fresh logs.
+run() {
+	rm -f "$T/ssh.log" "$T/rsync.log"
+	touch "$T/ssh.log" "$T/rsync.log"
+	env PATH="$T/bin:$PATH" "$@" sh "$T/repo/hdmi-kiosk.sh" kiosk-only > "$T/said" 2>&1
+}
+# refused <name> [VAR=value...]: fails, says so, and nothing is built, copied or sent.
+refused() {
+	name=$1; shift
+	if run "$@"; then bad "$name: exits 0"; return; fi
+	if [ -s "$T/ssh.log" ] || [ -s "$T/rsync.log" ]; then bad "$name: went on ($(cat "$T/ssh.log" "$T/rsync.log"))"; return; fi
+	ok "$name: refused before anything ran ($(head -1 "$T/said"))"
+}
+
+refused "start song without an extra folder" DELUQ_START_SONG=SONGS/MY\ SONG.XML
+refused "a missing extra folder" DELUQ_CARD_EXTRA="$T/nowhere"
+refused "a missing start song" DELUQ_CARD_EXTRA="$T/extra" DELUQ_START_SONG=SONGS/NOPE.XML
+echo x > "$T/extra/SONGS/it's.XML"
+refused "a quote in the start song" DELUQ_CARD_EXTRA="$T/extra" "DELUQ_START_SONG=SONGS/it's.XML"
+rm "$T/extra/SONGS/it's.XML"
+refused "a start song outside the folder" DELUQ_CARD_EXTRA="$T/extra/SONGS" DELUQ_START_SONG="../SONGS/MY SONG.XML"
+refused "an absolute start song" DELUQ_CARD_EXTRA="$T/extra" DELUQ_START_SONG="$T/extra/SONGS/MY SONG.XML"
+refused "the root as the extra folder" DELUQ_CARD_EXTRA=/
+mkdir -p "$T/repo/inside"
+refused "a folder inside the repo" DELUQ_CARD_EXTRA="$T/repo/inside"
+refused "the repo itself" DELUQ_CARD_EXTRA="$T/repo/"
+
+# A good run: rsync to the devvm's ~/deluq-card-extra, junk left out, and the start song, spaces and all, in the
+# card image's command.
+if run DELUQ_CARD_EXTRA="$T/extra/" DELUQ_START_SONG="SONGS/MY SONG.XML"; then ok "a good run succeeds"; else bad "good run: $(cat "$T/said")"; fi
+grep -q " $T/extra/ devvm-deluge-port-spike:deluq-card-extra/\$" "$T/rsync.log" &&
+	ok "rsyncs the folder's contents to devvm:deluq-card-extra/" || bad "rsync: $(cat "$T/rsync.log")"
+for opt in --delete --copy-links "--exclude=__MACOSX/" "--exclude=._*" "--exclude=/tools/" "--exclude=.DS_Store"; do
+	grep -qF -- " $opt " "$T/rsync.log" && ok "rsync $opt" || bad "rsync lacks $opt: $(cat "$T/rsync.log")"
+done
+grep -q "sh scripts/card-image.sh deluge/build-cross-main/card.img ~/deluq-card-extra 'SONGS/MY SONG.XML'" \
+	"$T/ssh.log" && ok "the card image's command keeps the song's spaces" || bad "card command: $(cat "$T/ssh.log")"
+grep -q 'deluq-kiosk/.new/card.img' "$T/ssh.log" && ok "copies to the board" || bad "board copy: $(cat "$T/ssh.log")"
+
+# No extra folder: no rsync, today's card command.
+if run; then ok "no extra folder succeeds"; else bad "plain: $(cat "$T/said")"; fi
+[ -s "$T/rsync.log" ] && bad "rsync with no extra folder" || ok "no rsync without an extra folder"
+grep -q "scripts/card-image.sh deluge/build-cross-main/card.img\$" "$T/ssh.log" && ok "plain card command" ||
+	bad "plain card command: $(cat "$T/ssh.log")"
+
+# Too little room on the board for the new card image beside the old one: stops before copying, says how much.
+echo 1024 > "$T/free"
+if run; then bad "too little room: exits 0"; else ok "too little room on the board fails"; fi
+grep -q 'tar -xzmf' "$T/ssh.log" && bad "copied anyway" || ok "nothing copied"
+grep -qi "free" "$T/said" && ok "says why ($(grep -i free "$T/said" | head -1))" || bad "message: $(cat "$T/said")"
+
+[ $failed = 0 ] && echo "all passed"
+exit $failed

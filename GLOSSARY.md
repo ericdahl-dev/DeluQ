@@ -21,11 +21,12 @@ _Avoid_: stub, fake, mock (the parameter tests' allocator is the only mock).
 
 **Host profile**
 The set of stand-ins and extra firmware one kind of test executable runs on, chosen at link time: each executable
-built on the firmware links exactly one. Three exist, each a CMake target (`deluge_host_profile()` in
+built on the firmware links exactly one. Four exist, each a CMake target (`deluge_host_profile()` in
 `unit/firmware/CMakeLists.txt`): instrument, `HostInstrumentProfile` (InstrumentTests, ParameterTests: no audio
 engine, no scheduler, the tests' display), engine, `HostEngineProfile` (RenderSpike: the firmware's audio engine
-through ALSA) and headless, `HostHeadlessProfile` (HeadlessTests: the firmware's start-up, scheduler and audio
-engine). A build flag turns executables on; it never changes a profile.
+through ALSA), headless, `HostHeadlessProfile` (HeadlessTests: the firmware's start-up, scheduler and audio
+engine) and bounce, `HostBounceProfile` (deluq-bounce, BounceTests: the headless profile with the offline codec). A
+build flag turns executables on; it never changes a profile.
 _Avoid_: build mode, configuration, "the main-loop build" (a build folder holds every profile).
 
 **Common host library**
@@ -156,7 +157,7 @@ _Avoid_: frame bus, display pipeline.
 **Mirror publisher**
 The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
 pixels, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
-the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-4`: the layout's version is in the name) under a sequence
+the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-5`: the layout's version is in the name) under a sequence
 lock. It never waits for the kiosk (ADR 0007).
 _Avoid_: HDMI writer, HDMI driver.
 
@@ -188,6 +189,18 @@ _Avoid_: kiosk mode (ambiguous with ADR 0007's kiosk over the desktop).
 `deluq-engine.service` on the UNO Q: the engine started at boot, as `deluq` (a DeluQ instance) with the Push 2 and the
 HDMI mirror, under the board lock, playing until the service is stopped (ADR 0008, amended for drxaap06).
 _Avoid_: engine daemon.
+
+**Bounce**
+A song rendered to a WAV file by an engine of its own (`deluq-bounce`, `unit/bounce`, run by `scripts/bounce.sh`), in
+a process apart from the engine service's, on a snapshot of the card image, faster than real time (Dex liw2iywv).
+_Avoid_: export, offline render, stem export (the Deluge's own, which writes to the card).
+
+**Offline codec**
+The bounce profile's stand-in for the SSI's DMA rings and the OS timer (`host_audio_offline.h`): it takes what the
+engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes
+frames the scheduler's clock moves only with them (and to the next task's time when nothing is due), so the song's
+length and the engine's render-cost figures don't depend on the wall's time.
+_Avoid_: fake DMA, null sound card.
 
 **DeluQ instance**
 The engine put together and run (`deluq::Instance`, `unit/headless/deluq_instance.h`): the firmware booted, the card's
@@ -240,10 +253,20 @@ _Avoid_: MIDI device (the engine's word for any of its MIDI outputs), Midihub (o
 **MIDI writer**
 USB MIDI out's own thread (`usb_midi::Out::start()`): real-time at SCHED_FIFO 30, below the firmware's thread, while
 that one is real-time and where allowed (`host_realtime::becomeMidiWriter()`), else ordinary. Every half millisecond,
-on absolute deadlines, it writes what the engine's side copied into each port's ring; with no port it sleeps. The only
-caller of a USB MIDI port's write; the firmware thread never is. Its ports come from the **port finder**, an ordinary
-thread that lists, opens and closes them and keeps the log.
+on absolute deadlines, it writes what the engine's side copied into each port's ring and reads what each port sent
+(USB MIDI in, never waiting); with no port it sleeps. The only caller of a USB MIDI port's write and read; the firmware
+thread never is. Its ports come from the **port finder**, an ordinary thread that lists, opens and closes them and keeps
+the log.
 _Avoid_: MIDI thread, MIDI out runner.
+
+**USB MIDI in**
+What each USB MIDI port sends, played to the engine as a Deluge's USB host port delivers it (Dex v6gzc943): the MIDI
+writer reads each port into the slot's input ring; on the firmware thread the USB MIDI link parses it into USB-MIDI
+packets (`usb_midi::InStream`, `unit/surface/usb_midi_in.h`), and the USB stack's stand-in, `usb_cstd_usb_task()`
+(`host_usb_midi.cpp`), hands them to the engine as the hosted device's received data, which the engine's own
+`checkIncomingUsbMidi()` reads. A port that goes is detached only after the engine has read a release for each note it
+held. Never the Push 2's ports.
+_Avoid_: MIDI input thread (there is none), MIDI thru (the engine's own setting, another thing).
 
 **Clean stop**
 How a run ends when it is asked to (Dex 59jyduv9): SIGTERM (`systemctl stop` or `restart` of the engine service, the

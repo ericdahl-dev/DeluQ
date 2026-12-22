@@ -1068,3 +1068,69 @@ TEST(HdmiMixPageRedraws, TheMetersListedAreThoseOfTheLastDraw) {
 	painter.draw(c.view, c.push, px);
 	CHECK_EQUAL(0, painter.meters().size());
 }
+
+TEST_GROUP(HdmiMixPageWav){};
+
+namespace {
+/// The strings a fresh painter draws for a view.
+std::vector<page::Drawn> drawnFor(page::View const& view) {
+	std::vector<page::Drawn> texts;
+	std::vector<uint32_t> px(size_t(page::kWidth) * page::kHeight);
+	page::Painter painter;
+	painter.log(&texts);
+	painter.draw(view, {}, px);
+	return texts;
+}
+bool hasText(std::vector<page::Drawn> const& texts, page::Drawn const& want) {
+	return std::ranges::any_of(texts, [&](page::Drawn const& d) {
+		return d.x == want.x && d.y == want.y && d.text == want.text && d.scale == want.scale && d.color == want.color;
+	});
+}
+} // namespace
+
+// docs/ux/master-record.md section 5.1: the take in the shared memory becomes the view's WAV block.
+TEST(HdmiMixPageWav, TheTakeFromTheSharedMemory) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.state = 2, .gap = 0, .error = 0, .frames = 754ull * 44100};
+	std::strcpy(s.dashboard.wav.name, "DELUQ-20261221-213405");
+	page::View const& v = model.update(s, true, 5, 0);
+	LONGS_EQUAL(2, v.wav.state);
+	STRCMP_EQUAL("12:34", v.wav.time.c_str());
+	STRCMP_EQUAL("DELUQ-20261221-213405", v.wav.name.c_str());
+}
+
+// Section 5: recording, WAV red and the time white at scale 6 (x 24 and 162, y 67), the name under them at scale 4;
+// the mode and SELECTED lines give way.
+TEST(HdmiMixPageWav, RecordingTakesTheModeLinesPlace) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.state = 2, .frames = 754ull * 44100};
+	std::strcpy(s.dashboard.wav.name, "DELUQ-20261221-213405");
+	auto const texts = drawnFor(model.update(s, true, 5, 0));
+	CHECK(hasText(texts, {24, 67, "WAV", 6, mix::color::red, 0, false}));
+	CHECK(hasText(texts, {162, 67, "12:34", 6, mix::color::white, 0, false}));
+	CHECK(hasText(texts, {24, 122, "DELUQ-20261221-213405", 4, mix::color::text, 0, false}));
+	CHECK_FALSE(std::ranges::any_of(texts, [](page::Drawn const& d) { return d.text == "SESSION - 8 TRACKS"; }));
+	for (page::Drawn const& d : texts) {
+		if (d.y >= 62 && d.y < 160 && d.x < 620) {
+			CHECK(d.x + int(d.text.size()) * 6 * d.scale <= 604 + 6 * d.scale); // nothing past x 604
+		}
+	}
+}
+
+TEST(HdmiMixPageWav, AnErrorSaysWhy) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.state = 4, .error = 2, .frames = 70ull * 44100};
+	std::strcpy(s.dashboard.wav.detail, "WAV SAVED 1:10");
+	auto const texts = drawnFor(model.update(s, true, 5, 0));
+	CHECK(hasText(texts, {24, 67, "WAV DISK FULL", 6, mix::color::black, 0, false}));
+	CHECK(hasText(texts, {24, 122, "WAV SAVED 1:10", 4, mix::color::text, 0, false}));
+}
+
+TEST(HdmiMixPageWav, IdleShowsTheModeLines) {
+	page::Model model;
+	auto const texts = drawnFor(model.update(song(8), true, 5, 0));
+	CHECK(hasText(texts, {24, 76, "SESSION - 8 TRACKS", 4, mix::color::dim, 0, false}));
+}

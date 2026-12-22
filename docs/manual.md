@@ -29,11 +29,14 @@ something you did wrong.
 3. [The Push 2](#the-push-2)
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
-6. [MIDI out](#midi-out)
-7. [Known limits and quirks](#known-limits-and-quirks)
-8. [Troubleshooting](#troubleshooting)
-9. [Coming](#coming)
-10. [Keeping this manual current](#keeping-this-manual-current)
+6. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+7. [MIDI out](#midi-out)
+8. [MIDI in](#midi-in)
+9. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+10. [Known limits and quirks](#known-limits-and-quirks)
+11. [Troubleshooting](#troubleshooting)
+12. [Coming](#coming)
+13. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -50,7 +53,8 @@ something you did wrong.
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
 
-Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out).
+Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out)
+and [MIDI in](#midi-in).
 
 The Push 2 and the EVO 4 can also be plugged in later, or unplugged and plugged back: the engine finds them again by
 itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-or-back) and
@@ -265,7 +269,8 @@ blinks.
 | Push button | Deluge button | What it does |
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing. |
-| Record | RECORD | Record, as on the Deluge. Lit red. |
+| Record | RECORD | Record, as on the Deluge. Lit red. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
+| Setup | (none) | Held, with Record: a WAV file (above). Tapped alone: leaves the Mix page, on its release. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -403,7 +408,7 @@ These Push controls do nothing today:
 | Foot pedals | Do nothing yet. |
 | Mute, Solo, Stop Clip | Do nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
-| Select, Setup, User, Add Device, Add Track | Do nothing yet. |
+| Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
 The Deluge's 8 parameter buttons beside its gold knobs have no Push button yet, so the gold knobs (track encoders 1
@@ -477,7 +482,8 @@ Browse is readable on the screen while you pick a song.
 
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changed with this screen (version 4): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 5 since the WAV
+take's block): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
@@ -500,12 +506,106 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs, synths and kits from the card with Browse (the Deluge's LOAD), as on a Deluge, but the card
-holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
+You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
-There is no tested way yet to put your own song on the card. For developers: the card image is built from the repo's
-`deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
-`SONGS/HEADLESS.XML` is the one the service plays. This has only been done with the built-in song.
+**Samples and delay crash the engine today.** Loading any song, kit or synth that plays samples (every kit, sampled
+synths), or any sound with delay turned on, ends the engine; the service starts it again with the start song. A fix
+is in progress (Dex j3j0pspo). Until it lands, load only synths and songs without samples or delay.
+
+### Factory sounds and your own song on the card
+
+Not yet tried on the board: the image is built and checked by tests, but no deploy with extra content has run yet.
+
+The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
+folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
+
+**Until sample playback lands (Dex j3j0pspo), the factory kits, sampled synths and samples are on the card but crash
+the engine when loaded,** as does any sound with delay on. **Pick a start song with no samples, no kits and no
+delay.** A start song that crashes the engine crash-loops: the service starts it again every 5 s, each time loading
+the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
+another start song, or without `DELUQ_START_SONG`.
+
+1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
+   and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
+   Downloads. Unzip it into the folder.
+2. Put your song in the folder's `SONGS`, for example `SONGS/DEMO.XML`.
+3. From the development machine, in the repo:
+
+       DELUQ_CARD_EXTRA=~/deluq-card-extra DELUQ_START_SONG=SONGS/DEMO.XML ./hdmi-kiosk.sh kiosk-only
+
+   The song you name is written onto the card as `SONGS/HEADLESS.XML`, so it is the one the engine plays at start.
+   Leave out `DELUQ_START_SONG` to keep the built-in song.
+
+What to know:
+
+- **Order on the card:** the repo's card first, then your folder, then the start song. A file in both the repo's card
+  and your folder is your folder's. If your folder has its own `SONGS/HEADLESS.XML`, that is the start song, unless
+  `DELUQ_START_SONG` names another.
+- A start song or folder that isn't there stops the deploy at once, before anything is built, saying which. So does
+  a start song path that starts with `/` or holds `../`, the root folder, or a folder inside the repo.
+- The folder is copied to the build machine (the devvm's `~/deluq-card-extra`) with rsync, so after the first time
+  only what changed is sent. Links in it are copied as the files they point to. Left out: a Mac's `.DS_Store`, `._*`
+  files and `__MACOSX` folders, and a `tools` folder at the top of your folder (for your own scripts).
+- **Size:** the card image grows to fit the folder, with 64 MB free for saving songs. With the factory content
+  (about 420 MB, 819 files) it is about 516 MB.
+- **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
+  factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
+  folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
+  15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
+  cleaned up.
+- **Saved songs are lost at the next deploy.** Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`. To keep a
+  song you saved on the board, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`), take the
+  song out with mtools on a machine that has it (the devvm does, the board doesn't:
+  `mcopy -i card.img ::SONGS/MYSONG.XML .`), and put it in your folder's `SONGS`.
+- Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
+
+## Recording what you hear to a WAV file
+
+DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
+(Built and tested in the engine's own tests on a PC; **not yet tried on the Push or the board.**)
+
+- **Start:** hold **Setup** and press **Record**. The Push display shows a red-outlined `WAV 0:00` tag at the top
+  left, counting up, and the banner `WAV STARTED: DELUQ-20261221-213405.WAV`. The Setup button pulses. On the HDMI
+  screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
+  under the header.
+- **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
+  the disk (usually too briefly to see), then the banner says `WAV SAVED: <name>.WAV <time>`. A press less
+  than a second after the start is ignored (`WAV JUST STARTED: PRESS AGAIN TO STOP`), so a double hit can't start and
+  stop at once.
+- It runs whatever the transport does: it doesn't wait for Play or stop with the song, so tails and silences are kept.
+  Stopping the engine service saves a take that is running.
+- **Record alone** is still the Deluge's RECORD, and Shift + Record its resample. Pedals never start a take.
+
+**The file:** 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent), named from the board's clock,
+`DELUQ-YYYYMMDD-HHMMSS.WAV`, with `-2`, `-3` after it if two start in the same second. While it is written it is a
+hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Every 2 seconds its
+header is brought up to date and it is written through to the card, and a finished file is too before it's renamed.
+So a crash or power cut loses at most the last 2 seconds or so: the next time the engine starts, it turns a `.part`
+file it finds there into a WAV under its own name (`-RECOVERED` after it if that name is taken), and logs
+`master record: recovered <path>, <length> ...`.
+
+**Where:** `~/deluq-share/RECORDINGS` on the board (made if missing), beside the bounces. The engine service sets
+`DELUQ_SHARE=~/deluq-share` (the board user's home, on the board's own storage; `/tmp` there is in memory). Elsewhere:
+`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Until
+the SMB share is built (see [Coming](#coming)), copy takes off the board with `scp`. The board's storage had about
+750 MB free at the last look: about 47 minutes of takes. The log has a line for each file:
+`master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
+
+**Limits:**
+
+- **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
+  Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
+- **Disk full** (or any write error): the take is saved with what was written, and the Push shows a red `WAV FULL`
+  tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
+- **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
+  `WAV 4 GB LIMIT`); it doesn't go on in a second file.
+- **A disk too slow:** the audio never waits for the disk. If the disk falls more than 4 seconds behind, the audio it
+  couldn't take is written as silence in its place, so the file keeps its length and stays in time. The tag turns
+  amber (`GAP` and the time), the banner says `DISK TOO SLOW: WAV GAP AT <time>`, and the log counts the frames.
+- The time on the tag is the audio in the file: while the EVO 4 is unplugged nothing plays, so nothing is recorded
+  and the time stands still.
 
 ## MIDI out
 
@@ -513,8 +613,7 @@ Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on th
 this section has been heard on real gear yet.
 
 DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
-port: MIDI tracks and MIDI clock. MIDI in (playing or recording from a keyboard) isn't built yet:
-see [Coming](#coming).
+port: MIDI tracks and MIDI clock. For playing and recording from a keyboard, see [MIDI in](#midi-in).
 
 ### Which ports show up
 
@@ -585,6 +684,136 @@ What DeluQ does so that no note is left sounding. Each of these is All Notes Off
 To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the engine service's environment. That
 also stops the engine's MIDI timer, which nothing else uses.
 
+## MIDI in
+
+Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board, with the Midihub or with a
+real keyboard:** none of this section has been played on real gear yet.
+
+DeluQ takes MIDI in from the same USB MIDI ports as [MIDI out](#midi-out), as a Deluge takes it from the devices on its
+USB host port: notes, CCs, the sustain pedal, pitch bend and MIDI clock. A keyboard plugged into the Midihub can play a
+track, be recorded into a clip, turn a knob it has learned, and run the song on its clock. The Deluge's own MIDI
+handling does all of it: what works on a Deluge with a USB keyboard should work the same here.
+
+### Which ports
+
+Ports with both an in and an out are read: the Midihub's four (A to D), and any other USB MIDI port like them except the
+Push 2's. **Any of A to D works**: route the keyboard to whichever one your Midihub preset sends it to. Each port is a
+device of its own in the engine, named as in [Which ports show up](#which-ports-show-up). A device with only a MIDI
+input (no output) isn't read yet. A port whose input won't open is used for MIDI out alone; the log says
+`<name>: opened for output only, no MIDI in from it` once.
+
+The Push 2 is never MIDI in. Its pads, buttons and encoders play the Deluge's front panel, as before, and never reach the
+engine as notes or CCs from a MIDI device.
+
+### Playing a track from the keyboard
+
+On a Deluge, notes from a MIDI device play nothing until something listens to them. There are two ways (neither yet
+tried on the Push):
+
+- **Learn a track's input (recommended for now):** in song view (Session), hold Automate (the Deluge's LEARN) and press
+  one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
+  every view.
+- **MIDI Follow:** the track you have selected plays from a channel you set (Deluge settings: MIDI, MIDI-FOLLOW). It is
+  off by default (as on a Deluge), and it is set in the settings menu, which **can't be used yet**: leaving it ends the
+  engine (see [Known limits and quirks](#known-limits-and-quirks)).
+
+### Recording from the keyboard
+
+With a track's input learned (or MIDI Follow on), record as on the Deluge: press Record, then Play, and play. Notes go
+into the track's clip with the lengths you held them. If the Midihub is unplugged while a key is down, the note ends
+there (below).
+
+### MIDI learn: a knob on your controller
+
+Learn a CC to a parameter with the Deluge's MIDI learn steps (the Deluge manual, "MIDI learn"), with Automate as the
+Deluge's LEARN button and the Push's pads as the Deluge's: hold LEARN and the parameter, then move the knob on your
+controller. Not yet tried on the Push.
+
+The Deluge's MIDI input device differentiation setting (off by default, and in the settings menu) decides whether a
+learned knob listens only to the port it was learned from. Off, the same CC from any port turns it.
+
+### Following MIDI clock in
+
+Clock in is **on** by default, as on a Deluge: Start from the port starts the song on the outside clock, each MIDI clock
+moves it, Stop stops it, and the HDMI screen's BPM tile shows EXT. Song position pointer is followed too.
+
+How steady DeluQ follows an outside clock on the board hasn't been measured. A clock is timed when the engine's MIDI task
+reads it (that task runs every half millisecond to 2 ms), not when it arrived at the board (a Deluge times it to the USB
+interrupt). Clocks that pile up while the engine is held up (a stall) all come out stamped with the time they are read,
+so the tempo can wobble after one.
+
+DeluQ also sends clock out of every port (see [MIDI clock out](#midi-clock-out)). If the Midihub sends DeluQ's own clock
+back in, the Deluge ignores the echo at the start, but route the Midihub so that it doesn't.
+
+### Echoes and sysex
+
+- **MIDI thru:** the Deluge's MIDI thru setting (off by default, in the settings menu) sends what comes in back out of
+  every port. Leave it off: with the Midihub routing a port's out back to its in, or to a device that echoes, the
+  notes go round and round.
+- **Sysex** longer than 256 bytes is dropped whole; shorter sysex reaches the engine.
+
+### Unplugging with a key held
+
+When a port goes (the Midihub unplugged), the engine is given a note off for each key still down on it, and the sustain
+pedal up, before the port is let go. Nothing stays held, and a note being recorded ends where the cable was pulled. A
+Deluge leaves such a note held.
+
+## Bounce: a song to a WAV file
+
+Status: built and tested on a PC (and in CI's ARM build). **Not yet tried on the board:** nobody has run a bounce
+beside the live engine there yet, and nothing installs it on the board yet (see [Coming](#coming)).
+
+A bounce renders a song to a WAV file without playing it: faster than real time, with an engine of its own
+(`deluq-bounce`), while the live engine keeps playing what it plays. On a PC, four bars took about a twentieth of their
+length; on the board it will be slower, and depends on the song.
+
+```
+scripts/bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.WAV>] [<bars>]
+```
+
+For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one bar, 2.4 s) to
+`~/deluq-share/RECORDINGS/HEADLESS-bounce-20261221-231500.WAV`, and `bounce.sh --tail 3 MYSONG mysong.wav 16` bounces
+16 bars of `SONGS/MYSONG.XML` and 3 seconds of reverb and delay after them to `~/deluq-share/RECORDINGS/mysong.wav`.
+
+- **The song:** a name (`MYSONG` or `MYSONG.XML`, in the card's `SONGS` folder), a path on the card
+  (`SONGS/MYSONG.XML`), or a song file on the board (e.g. one copied into `~/deluq-share`), which the bounce puts into
+  its own copy of the card first. The synths and kits a song uses must be on the card either way. **Songs that play
+  samples are not yet tried:** every bounce so far has been of synths only, and a sample may not have loaded from
+  the card in time for a bounce that renders faster than real time.
+- **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
+  volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
+  a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
+  folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed.
+- **How long:**
+  1. `<bars>` given (any number above 0 up to 10000, e.g. `2.5`): that many bars of the song's time signature, from the top, as
+     it plays when you press Play right after loading it (the arrangement, if the song was saved in the arranger,
+     else its clips).
+  2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
+     as the arrangement.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
+  Bars and loops are counted at the song's saved tempo; tempo automation isn't followed.
+- **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
+  button stops it), so reverb and delay ring out. Without it, the file ends exactly at the song's end.
+- **The length is exact:** the number of frames is the song's length to the sample, however busy the board is. A busy
+  board only makes the bounce take longer.
+
+What it leaves alone, so the live engine plays on:
+
+- **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
+  favorites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
+  and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
+  live engine saves while the copy is made, the copy is made again (up to 5 times). That catches a save that changes
+  the image during the copy, not one the engine has only half written to the image when the copy starts and
+  finishes after it: a bounce made while you save a song may then not find that song. Bounce when you aren't saving.
+- **Nothing else is opened:** no sound card, Push 2, MIDI port or HDMI screen, and it doesn't take the board's lock
+  (so it doesn't wait for the engine service to stop, and a run script doesn't wait for it).
+- **The CPU:** it runs at the lowest priority (`nice 19`, idle disk priority, never real-time), on the board's
+  first core only (`BOUNCE_CPUS` picks others). The live engine's audio threads are real-time, so they take the CPU
+  from the bounce whenever they need it. A second engine needs little memory next to the board's 3 GB free.
+
+It prints one line when done, with the length, the peak level and how fast it rendered, and exits 0. If it fails (a
+song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, leaves no WAV, and exits 1.
+
 ## Known limits and quirks
 
 | What happens | Ticket |
@@ -599,6 +828,9 @@ also stops the engine's MIDI timer, which nothing else uses.
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
+| MIDI Follow (notes to the selected track) is off by default and set in the settings menu, which can't be used yet: learn a track's input instead. | v6gzc943 |
+| MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
+| Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
 
 ## Troubleshooting
 
@@ -678,10 +910,14 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **USB MIDI in:** playing and recording from a keyboard through the Midihub, MIDI learn, and following MIDI clock in
-  (Dex v6gzc943). [MIDI out](#midi-out) is built.
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+- **WAV recordings on the network:** the board's `~/deluq-share` (with `RECORDINGS`, where takes and bounces go)
+  shared over SMB (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
+- **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
+  tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+- **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
+- **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
 
 ### Features for later
 
