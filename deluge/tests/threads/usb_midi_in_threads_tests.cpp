@@ -70,12 +70,15 @@ TEST(UsbMidiInThreads, InputTakenOnTheFirmwareThreadIsInOrderAcrossReplugs) {
 	int expected = -1; // the next byte due; -1 until the first connection is found
 	int founds = 0;
 	int replugs = 0;
+	int connectionsRead = 0;     ///< Connections at least one byte was taken from
+	bool readThisConnection = false;
 	while (std::chrono::steady_clock::now() - started < std::chrono::milliseconds(400)) {
 		usb_midi::Event event{};
 		while (out.nextEvent(event)) {
 			if (event.kind == usb_midi::Event::Kind::found) {
 				expected = 0; // a new connection counts from 0; what's left of the last one is dropped
 				founds++;
+				readThisConnection = false;
 			}
 		}
 		// At most a ring's worth a round, as the firmware thread takes no more than its stream has room for: the
@@ -87,6 +90,10 @@ TEST(UsbMidiInThreads, InputTakenOnTheFirmwareThreadIsInOrderAcrossReplugs) {
 				CHECK(expected >= 0);
 				LONGS_EQUAL(expected, chunk[i]);
 				expected = (expected + 1) & 0x7F;
+			}
+			if (!readThisConnection) {
+				readThisConnection = true;
+				connectionsRead++;
 			}
 		}
 		// Unplugged and plugged back every 40 ms, five times.
@@ -100,4 +107,6 @@ TEST(UsbMidiInThreads, InputTakenOnTheFirmwareThreadIsInOrderAcrossReplugs) {
 	}
 	out.stop();
 	CHECK(founds > 2);
+	CHECK(connectionsRead >= 2); // in order across a replug, not merely nothing taken
+
 }

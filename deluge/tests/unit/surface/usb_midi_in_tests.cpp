@@ -145,3 +145,24 @@ TEST(UsbMidiIn, AllNotesOffFromTheKeyboardForgetsTheChannelsNotes) {
 	stream.releaseHeld();
 	CHECK(takeAll(stream).empty());
 }
+
+// A sysex's packets all come out at its F7, up to 86 of them from one byte: with the stream nearly full, room() stays
+// 0 (never wraps round to a huge number), nothing is dropped, and the release of what is held still fits.
+TEST(UsbMidiIn, ALongSysexEndingInANearlyFullStreamDropsNothing) {
+	InStream stream;
+	Bytes const keys{0x90, 0x3C, 0x64, 0x91, 0x40, 0x64};
+	stream.feed(keys);
+	Bytes sysex{0xF0};
+	sysex.resize(255, 0x11); // the longest kept, F7 included: 256
+	stream.feed(sysex);      // waits in the parser for its F7: no packet yet
+	while (stream.room() > 1) {
+		Bytes const clock(stream.room() - 1, 0xF8); // clocks pass through a sysex, a packet each
+		stream.feed(clock);
+	}
+	Bytes const end{0xF7};
+	stream.feed(end);
+	LONGS_EQUAL(0, stream.room());
+	LONGS_EQUAL(0, stream.dropped());
+	stream.releaseHeld();
+	LONGS_EQUAL(0, stream.dropped());
+}

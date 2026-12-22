@@ -41,10 +41,12 @@ using Bytes = std::vector<uint8_t>;
 struct Wire {
 	std::deque<uint8_t> incoming;
 	bool gone = false;
+	bool closed = false; ///< The writer let the port go
 };
 class FakePort : public surface::MidiPort {
 public:
 	explicit FakePort(std::shared_ptr<Wire> wire) : wire_(std::move(wire)) {}
+	~FakePort() override { wire_->closed = true; }
 	size_t read(std::span<uint8_t> into) override {
 		size_t n = 0;
 		while (n < into.size() && !wire_->incoming.empty()) {
@@ -339,6 +341,32 @@ TEST(UsbMidiInInTheFirmware, UnpluggedWithAKeyDownLeavesNothingHeld) {
 	w.there = {midihub('A'), midihub('B')};
 	w.look();
 	CHECK(a->connectionFlags != 0);
+	w.play('A', {0x90, 0x3E, 0x64});
+	w.deliver();
+	CHECK_TRUE(holdsANote(*w.world->synth));
+}
+
+// Unplugged and plugged back between two looks, at another address (the card renumbered), with a key held: within the
+// one look the old port goes and the new one is found. The engine gets the key's release (and the last bytes the old
+// port sent) before the old connection is detached, and the new one is attached after: nothing stays held, and nothing
+// from the old connection reaches the new one.
+TEST(UsbMidiInInTheFirmware, ReplugAtANewAddressWithAKeyHeldReleasesThenAttachesAfresh) {
+	KeyboardWorld w;
+	w.followAnyDeviceOnChannel1();
+	w.play('A', {0x90, 0x3C, 0x64});
+	w.deliver();
+	CHECK_TRUE(holdsANote(*w.world->synth));
+	Wire& old = w.wire(nameOf('A'));
+	old.incoming = {0x90, 0x40, 0x64}; // sent just before the cable came out: read, then released with the rest
+	PortInfo moved = midihub('A');
+	moved.address = "hw:2,0,0";
+	w.there = {moved, midihub('B')};
+	w.look();
+	CHECK_TRUE(old.closed);
+	CHECK(&w.wire(nameOf('A')) != &old); // opened again, at the new address
+	CHECK_FALSE(holdsANote(*w.world->synth));
+	MIDICableUSBHosted* const a = hostedByName(nameOf('A'));
+	CHECK(a != nullptr && a->connectionFlags != 0); // attached again, after the detach
 	w.play('A', {0x90, 0x3E, 0x64});
 	w.deliver();
 	CHECK_TRUE(holdsANote(*w.world->synth));

@@ -178,17 +178,24 @@ std::unique_ptr<surface::MidiPort> openAlsaPort(PortInfo const& port) {
 	snd_rawmidi_t* in = nullptr;
 	snd_rawmidi_t* out = nullptr;
 	// In and out; a port with no input (or whose input won't open) is opened for output alone.
+	// Each line once per port and reason: USB MIDI out tries again every second, and says so once itself. Called from
+	// the MIDI writer's thread only, but guarded all the same.
+	static std::mutex mutex;
+	static std::set<std::string> said;
 	int r = snd_rawmidi_open(&in, &out, port.address.c_str(), SND_RAWMIDI_NONBLOCK);
 	if (r < 0) {
+		int const inFailed = r;
 		in = nullptr;
 		out = nullptr;
 		r = snd_rawmidi_open(nullptr, &out, port.address.c_str(), SND_RAWMIDI_NONBLOCK);
+		std::lock_guard const lock(mutex);
+		if (r >= 0 && said.insert(port.name + " output only " + snd_strerror(inFailed)).second) {
+			// Played to, never read: nothing sent from it reaches the engine.
+			std::fprintf(stderr, "%s: opened for output only, no MIDI in from it (%s)\n", port.name.c_str(),
+			             snd_strerror(inFailed));
+		}
 	}
 	if (r < 0) {
-		// Why, once per port and reason: USB MIDI out tries again every second, and says so once itself. Called from
-		// the MIDI writer's thread only, but guarded all the same.
-		static std::mutex mutex;
-		static std::set<std::string> said;
 		std::lock_guard const lock(mutex);
 		if (said.insert(port.name + snd_strerror(r)).second) {
 			std::fprintf(stderr, "%s: can't open %s (%s)\n", port.name.c_str(), port.address.c_str(), snd_strerror(r));

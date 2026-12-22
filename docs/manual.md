@@ -591,9 +591,11 @@ handling does all of it: what works on a Deluge with a USB keyboard should work 
 
 ### Which ports
 
-All four Midihub ports (A to D), and any other USB MIDI port except the Push 2's, are read. **Any port works**: route
-the keyboard to whichever one your Midihub preset sends it to. Each port is a device of its own in the engine, named as
-in [Which ports show up](#which-ports-show-up).
+Ports with both an in and an out are read: the Midihub's four (A to D), and any other USB MIDI port like them except the
+Push 2's. **Any of A to D works**: route the keyboard to whichever one your Midihub preset sends it to. Each port is a
+device of its own in the engine, named as in [Which ports show up](#which-ports-show-up). A device with only a MIDI
+input (no output) isn't read yet. A port whose input won't open is used for MIDI out alone; the log says
+`<name>: opened for output only, no MIDI in from it` once.
 
 The Push 2 is never MIDI in. Its pads, buttons and encoders play the Deluge's front panel, as before, and never reach the
 engine as notes or CCs from a MIDI device.
@@ -630,11 +632,20 @@ learned knob listens only to the port it was learned from. Off, the same CC from
 Clock in is **on** by default, as on a Deluge: Start from the port starts the song on the outside clock, each MIDI clock
 moves it, Stop stops it, and the HDMI screen's BPM tile shows EXT. Song position pointer is followed too.
 
-How steady DeluQ follows an outside clock on the board hasn't been measured. A clock is timed when the engine reads it,
-not when it arrived at the board (a Deluge times it to the USB interrupt), so expect up to about 2 ms of jitter.
+How steady DeluQ follows an outside clock on the board hasn't been measured. A clock is timed when the engine's MIDI task
+reads it (that task runs every half millisecond to 2 ms), not when it arrived at the board (a Deluge times it to the USB
+interrupt). Clocks that pile up while the engine is held up (a stall) all come out stamped with the time they are read,
+so the tempo can wobble after one.
 
 DeluQ also sends clock out of every port (see [MIDI clock out](#midi-clock-out)). If the Midihub sends DeluQ's own clock
 back in, the Deluge ignores the echo at the start, but route the Midihub so that it doesn't.
+
+### Echoes and sysex
+
+- **MIDI thru:** the Deluge's MIDI thru setting (off by default, in the settings menu) sends what comes in back out of
+  every port. Leave it off: with the Midihub routing a port's out back to its in, or to a device that echoes, the
+  notes go round and round.
+- **Sysex** longer than 256 bytes is dropped whole; shorter sysex reaches the engine.
 
 ### Unplugging with a key held
 
@@ -657,7 +668,8 @@ Deluge leaves such a note held.
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI Follow (notes to the selected track) is off by default and set in the settings menu, which can't be used yet: learn a track's input instead. | v6gzc943 |
-| MIDI clock in is timed when the engine reads it, not when it reached the board: up to about 2 ms of jitter. | v6gzc943 |
+| MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
+| Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
 
 ## Troubleshooting
 
