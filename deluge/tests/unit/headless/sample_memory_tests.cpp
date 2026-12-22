@@ -304,13 +304,17 @@ TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumS
 	CHECK(cached != nullptr);
 	CHECK(cached->loaded);
 
-	// Memory filled: blocks of 1 MiB while they fit, then smaller ones, down to a cluster's size.
+	// Memory filled: blocks of 1 MiB while they fit, then smaller ones, down to a cluster's size exactly (so no gap a
+	// cluster fits is left, whatever earlier tests left the memory like).
 	GeneralMemoryAllocator& memory = GeneralMemoryAllocator::get();
 	Blocks blocks;
-	for (uint32_t size = 1 << 20; size >= Cluster::allocationSize();) {
+	for (uint32_t size = 1 << 20;;) {
 		void* const block = memory.allocLowSpeed(size);
 		if (block == nullptr) {
-			size /= 2;
+			if (size == Cluster::allocationSize()) {
+				break;
+			}
+			size = std::max<uint32_t>(size / 2, Cluster::allocationSize());
 			continue;
 		}
 		blocks.push_back(block);

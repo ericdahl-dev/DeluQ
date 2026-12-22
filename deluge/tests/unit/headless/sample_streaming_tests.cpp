@@ -31,6 +31,9 @@ extern "C" {
 namespace AudioEngine {
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
+// audio_engine.cpp's own, which its header doesn't declare: the voices started this render, which routine_() resets.
+extern volatile int voices_started_this_render;
+extern float voiceStartTimeThisRender;
 } // namespace AudioEngine
 
 namespace {
@@ -144,6 +147,10 @@ struct KitPlayingFromTheCard {
 	int32_t renderAndLoad() {
 		mix.fill({});
 		reverb.fill(0);
+		// As the audio routine does before each render: otherwise the voices started add up from test to test, and
+		// past the firmware's limit no voice starts.
+		AudioEngine::voices_started_this_render = 0;
+		AudioEngine::voiceStartTimeThisRender = 0;
 		currentSong->renderAudio(mix, reverb.data(), 0);
 		auto const until = std::chrono::steady_clock::now() + std::chrono::microseconds(1'000'000 * kBlock / kRate);
 		do {
