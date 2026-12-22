@@ -304,7 +304,8 @@ private:
 	std::thread writer_;
 	std::thread finder_;
 	std::atomic<bool> stopping_{false};
-	std::mutex wake_; ///< Only to wake a sleeping thread: never held on the writer's pass
+	std::mutex wake_; ///< Only for a thread to sleep on until woken: the writer takes it only to sleep, with no port
+	std::atomic<bool> writerAsked_{false}; ///< The writer's first real-time ask done: start() waits for it
 	std::condition_variable wakeWriter_;
 	std::condition_variable wakeFinder_;
 };

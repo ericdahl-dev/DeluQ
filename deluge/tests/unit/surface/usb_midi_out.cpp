@@ -375,10 +375,9 @@ void Out::tell(Event const& event) {
 	}
 }
 
+// Without the lock: this is the writer's thread, which never waits on one in a pass. A wake that comes as the finder
+// is about to wait is missed; it then wakes at its next look, a second or less later, to the same effect.
 void Out::wakeFinder() {
-	{
-		std::lock_guard const lock(wake_);
-	}
 	wakeFinder_.notify_one();
 }
 
@@ -609,14 +608,14 @@ void Out::start() {
 		return;
 	}
 	stopping_.store(false);
-	std::atomic<bool> asked{false};
-	writer_ = std::thread([this, &asked] {
+	writerAsked_.store(false);
+	writer_ = std::thread([this] {
 		checkRealtime(); // first, so the log says it before any port
-		asked.store(true, std::memory_order_release);
-		asked.notify_one();
+		writerAsked_.store(true, std::memory_order_release);
+		writerAsked_.notify_one();
 		writerLoop();
 	});
-	asked.wait(false, std::memory_order_acquire);
+	writerAsked_.wait(false, std::memory_order_acquire);
 	finder_ = std::thread([this] { finderLoop(); });
 }
 

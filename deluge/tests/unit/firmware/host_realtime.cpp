@@ -164,6 +164,12 @@ void aboutToSleep() {
 
 namespace {
 thread_local bool midiWriterRealtime = false; ///< What becomeMidiWriter() last made this thread
+thread_local int midiWriterTurnedOff = -1;    ///< HEADLESS_REALTIME=0, read once per thread (-1: not yet)
+/// What becomeMidiWriter() says while real-time: made once, and short enough to be copied without allocating.
+std::string const& midiWriterHow() {
+	static std::string const how = "SCHED_FIFO " + std::to_string(kMidiWriterPriority);
+	return how;
+}
 int myPolicy() {
 	return sched_getscheduler(0) & ~SCHED_RESET_ON_FORK;
 }
@@ -179,8 +185,11 @@ bool midiWriterOrdinary(std::string why, std::string& how) {
 } // namespace
 
 bool becomeMidiWriter(std::string& how) {
-	char const* const wanted = std::getenv("HEADLESS_REALTIME");
-	if (wanted != nullptr && std::strcmp(wanted, "0") == 0) {
+	if (midiWriterTurnedOff < 0) {
+		char const* const wanted = std::getenv("HEADLESS_REALTIME");
+		midiWriterTurnedOff = wanted != nullptr && std::strcmp(wanted, "0") == 0 ? 1 : 0;
+	}
+	if (midiWriterTurnedOff == 1) {
 		return midiWriterOrdinary("HEADLESS_REALTIME=0", how);
 	}
 	if (midiWriterRealtime && myPolicy() != SCHED_FIFO) {
@@ -195,7 +204,7 @@ bool becomeMidiWriter(std::string& how) {
 		return midiWriterOrdinary("the engine's thread isn't real-time", how);
 	}
 	if (midiWriterRealtime) {
-		how = "SCHED_FIFO " + std::to_string(kMidiWriterPriority);
+		how = midiWriterHow(); // the usual answer, every second: no allocation
 		return true;
 	}
 	// The kernel's own answer to whether the sound card's priority is allowed: asked for, then come down from (coming
@@ -211,7 +220,7 @@ bool becomeMidiWriter(std::string& how) {
 		                          how);
 	}
 	midiWriterRealtime = true;
-	how = "SCHED_FIFO " + std::to_string(kMidiWriterPriority);
+	how = midiWriterHow();
 	return true;
 }
 
