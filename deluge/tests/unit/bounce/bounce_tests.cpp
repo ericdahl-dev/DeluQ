@@ -13,6 +13,7 @@
 #include "bounce.h"
 #include "host_failure.h"
 #include "host_stop.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -81,7 +82,8 @@ uint32_t le(std::vector<uint8_t> const& b, size_t at, int bytes) {
 	return v;
 }
 
-Wav readWav(std::string const& path) {
+// The peak counts only frames `from` to `to` (not included).
+Wav readWav(std::string const& path, uint64_t from = 0, uint64_t to = UINT64_MAX) {
 	std::ifstream in(path, std::ios::binary);
 	std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	Wav wav;
@@ -102,7 +104,8 @@ Wav readWav(std::string const& path) {
 		else if (id == "data") {
 			size_t const frameBytes = 6;
 			wav.frames = size / frameBytes;
-			for (size_t s = body; s + 3 <= body + size && s + 3 <= b.size(); s += 3) {
+			uint64_t const end = std::min<uint64_t>(size, to == UINT64_MAX ? size : to * frameBytes);
+			for (size_t s = body + from * frameBytes; s + 3 <= body + end && s + 3 <= b.size(); s += 3) {
 				int32_t const sample = (int32_t)(le(b, s, 3) << 8);
 				int32_t const magnitude = sample == INT32_MIN ? INT32_MAX : std::abs(sample);
 				wav.peak = std::max(wav.peak, magnitude);
@@ -150,6 +153,23 @@ TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 	checkIsTheFormat(wav);
 	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, wav.frames);
 	CHECK_TEXT(wav.peak > kSilent, "the bounce is silent");
+	std::remove(options.out.c_str());
+}
+
+// BOUNCEARR.XML (beside this file): BOUNCESAW.XML with an arrangement on its first synth: clipInstances "0x" then 24
+// hex digits an instance (position, length, clip index, 8 digits each, as Output writes them): 00000180 00000180
+// 00000000, the first clip at tick 384 (0x180, the second bar), 384 ticks long. So the arrangement ends at tick 768:
+// two bars, 2 * 105,840 = 211,680 frames, the first silent (nothing in the arrangement there), the second not.
+TEST(Bounce, AnArrangementIsBouncedToItsEnd) {
+	auto options = sawSong("arrangement.wav");
+	options.songFile = sourceDir() + "/BOUNCEARR.XML";
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	STRCMP_EQUAL("arrangement end", result.lengthRule.c_str());
+	UNSIGNED_LONGLONGS_EQUAL(211680, readWav(options.out).frames);
+	CHECK_TEXT(readWav(options.out, kOneBarFrames).peak > kSilent, "the arrangement's clip, in the second bar, is silent");
+	CHECK_TEXT(readWav(options.out, 0, kOneBarFrames).peak < kSilent,
+	           "the first bar, where the arrangement has nothing, isn't silent: played as the session?");
 	std::remove(options.out.c_str());
 }
 

@@ -600,16 +600,19 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 
 - **The song:** a name (`MYSONG` or `MYSONG.XML`, in the card's `SONGS` folder), a path on the card
   (`SONGS/MYSONG.XML`), or a song file on the board (e.g. one copied into `~/deluq-share`), which the bounce puts into
-  its own copy of the card first. The samples, synths and kits a song uses must be on the card either way.
+  its own copy of the card first. The synths and kits a song uses must be on the card either way. **Songs that play
+  samples are not yet tried:** every bounce so far has been of synths only, and a sample may not have loaded from
+  the card in time for a bounce that renders faster than real time.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
   a path goes where it says; left out, the name is the song's and the time's. The folder is made if needed.
 - **How long:**
-  1. `<bars>` given (any number above 0, e.g. `2.5`): that many bars of the song's time signature, from the top of
-     the song as it starts at power-on (its clips playing, session).
+  1. `<bars>` given (any number above 0, e.g. `2.5`): that many bars of the song's time signature, from the top, as
+     it plays when you press Play right after loading it (the arrangement, if the song was saved in the arranger,
+     else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
-     as the arrangement. (Not yet tried with a song that has one.)
-  3. Otherwise, its longest clip's loop: one pass of the song as it starts at power-on.
+     as the arrangement.
+  3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
   Bars and loops are counted at the song's saved tempo; tempo automation isn't followed.
 - **The tail:** `--tail <seconds>` renders that much more after the end with the song stopped (as the Play button stops
   it), so reverb and delay ring out. Without it, the file ends exactly at the song's end.
@@ -619,7 +622,7 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 What it leaves alone, so the live engine plays on:
 
 - **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
-  favourites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
+  favorites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
   and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
   live engine saves while the copy is made, the copy is made again (up to 5 times).
 - **Nothing else is opened:** no sound card, Push 2, MIDI port or HDMI screen, and it doesn't take the board's lock
