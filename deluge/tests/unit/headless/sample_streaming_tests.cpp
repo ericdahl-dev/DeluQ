@@ -273,7 +273,15 @@ TEST(SampleStreaming, UnderPressureItsStolenClustersAreReadAgainAsItPlays) {
 	int const left = loadedClusters(*sample);
 	std::cerr << "\nSampleStreaming: " << cached << " clusters cached after playing, " << left << " left after "
 	          << blocks.size() * 16 << " KiB asked for\n";
-	CHECK(left <= cached / 4);
+	// At least half: the kit's sample holder keeps its first clusters (for an instant start), which on a card of 32 KiB
+	// clusters, nine for the sine, can be three or four of them.
+	CHECK(left <= cached / 2);
+	// Room for a few clusters given back, as a Deluge nearly full has: on a card of 32 KiB clusters the presses above
+	// take every byte the allocator has, and with none a stolen cluster can't be read again, there or on a Deluge.
+	for (uint32_t room = 0; room < 8 * Cluster::allocationSize() && !blocks.empty(); room += kBlockBytes) {
+		memory.dealloc(blocks.back());
+		blocks.pop_back();
+	}
 
 	kit.strike();
 	playsTheSineToItsEnd(kit, kFrames, [&press](size_t window) {
