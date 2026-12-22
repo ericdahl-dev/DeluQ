@@ -24,8 +24,23 @@ Scale between(uint64_t fromHz, uint64_t toHz);
 
 // counts converted by the scale: the 128-bit product, shifted, with no division and no 128-bit type (armhf has
 // none). Never smaller for more counts, until the result passes 2^64 ticks (17,000 years at 33.33 MHz). Rounded up as
-// the multiplier is, a result is at most one tick over the exact one for counts below 2^shift.
-uint64_t apply(uint64_t counts, Scale scale);
+// the multiplier is, a result is at most one tick over the exact one for counts below 2^shift. Inline: every clock
+// read makes it.
+inline uint64_t apply(uint64_t counts, Scale scale) {
+	// The 128-bit product from four 32 x 32-bit ones (one instruction each on ARM: UMULL), then its bits from shift up.
+	const uint64_t countsLow = (uint32_t)counts;
+	const uint64_t countsHigh = counts >> 32;
+	const uint64_t multiplierLow = (uint32_t)scale.multiplier;
+	const uint64_t multiplierHigh = scale.multiplier >> 32;
+	const uint64_t lowLow = countsLow * multiplierLow;
+	const uint64_t lowHigh = countsLow * multiplierHigh;
+	const uint64_t highLow = countsHigh * multiplierLow;
+	const uint64_t highHigh = countsHigh * multiplierHigh;
+	const uint64_t middle = (lowLow >> 32) + (uint32_t)lowHigh + (uint32_t)highLow; // under 3 * 2^32: no carry out
+	const uint64_t productLow = (middle << 32) | (uint32_t)lowLow;
+	const uint64_t productHigh = highHigh + (lowHigh >> 32) + (highLow >> 32) + (middle >> 32);
+	return (productHigh << (64 - scale.shift)) | (productLow >> scale.shift);
+}
 
 // Which clock the host clock reads.
 enum class Source {

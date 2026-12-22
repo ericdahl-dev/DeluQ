@@ -31,22 +31,6 @@ Scale between(uint64_t fromHz, uint64_t toHz) {
 	return {.multiplier = multiplier, .shift = shift};
 }
 
-uint64_t apply(uint64_t counts, Scale scale) {
-	// The 128-bit product from four 32 x 32-bit ones (one instruction each on ARM: UMULL), then its bits from shift up.
-	const uint64_t countsLow = (uint32_t)counts;
-	const uint64_t countsHigh = counts >> 32;
-	const uint64_t multiplierLow = (uint32_t)scale.multiplier;
-	const uint64_t multiplierHigh = scale.multiplier >> 32;
-	const uint64_t lowLow = countsLow * multiplierLow;
-	const uint64_t lowHigh = countsLow * multiplierHigh;
-	const uint64_t highLow = countsHigh * multiplierLow;
-	const uint64_t highHigh = countsHigh * multiplierHigh;
-	const uint64_t middle = (lowLow >> 32) + (uint32_t)lowHigh + (uint32_t)highLow; // under 3 * 2^32: no carry out
-	const uint64_t productLow = (middle << 32) | (uint32_t)lowLow;
-	const uint64_t productHigh = highHigh + (lowHigh >> 32) + (highLow >> 32) + (middle >> 32);
-	return (productHigh << (64 - scale.shift)) | (productLow >> scale.shift);
-}
-
 Source choose(bool counterReadable, uint64_t reportedHz, uint64_t measuredHz) {
 	if (!counterReadable || reportedHz == 0) {
 		return Source::monotonic;
