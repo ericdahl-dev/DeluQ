@@ -127,8 +127,9 @@ def mark_height(position):
 
 
 def fader_mark(s, x, position, ink):
-    """A left-pointing triangle, 5 wide and 9 high, its tip at X+109 on the row of the gain's height."""
-    middle = METER_TOP + METER_H - mark_height(position)
+    """A left-pointing triangle, 5 wide and 9 high, its tip at X+109 on the row of the gain's height. Height 0 (under
+    -48 dB) sits at y 134, one row higher than the scale gives, so a black row stays between it and the name key."""
+    middle = min(METER_TOP + METER_H - mark_height(position), METER_TOP + METER_H - 1)
     for dy in range(-4, 5):
         s.fill(x + 109 + abs(dy), middle + dy, 5 - abs(dy), 1, ink)
 
@@ -336,6 +337,7 @@ def cases():
                 ("HATS", "KIT", 24, -30, -28, 1), ("BASS", "SYNTH", 40, -12, -10, 32),
                 ("LEAD", "SYNTH", 64, -9, -7, 64), ("MIDI 2", "MIDI", 128, None, None, None),
                 ("CHOIR", "AUDIO", 150, -20, -18, 96), ("RHODES", "SYNTH", 172, -16, -14, 127)))]}),
+        "volume-zero-selected": case({2: dict(volume=0)}),
         "volumes-dimmed": case({1: dict(off=True, db=None, hold=None), 2: dict(off=True, db=None, hold=None),
                                 6: dict(mute=True, db=None, hold=None)}),
         "popup": case(popup="FILTER FREQ: 32"),

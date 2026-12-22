@@ -66,12 +66,21 @@ class MixPage(unittest.TestCase):
             self.assertTrue(all(at(x, y) == mix.BLACK for x in range(108, 120)), y)
 
     def test_fader_mark_at_the_extremes_stays_clear_of_the_color_bar_and_the_name_key(self):
-        for position, middle in ((0, 135), (6, 135), (7, 133), (128, 57)):
+        # Height 0 (positions 0 to 6) has its middle at y 134, not 135, so y 139 stays black above the name key.
+        for position, middle in ((0, 134), (1, 134), (6, 134), (7, 133), (128, 57)):
             screen = mix.Screen()
             mix.column(screen, 0, dict(number=1, name="PAD", kind="SYNTH", hue=64, volume=position), False)
             lit = [y for y in range(160) if screen.px[y * mix.W + 113] == mix.WHITE and y < 140]
             self.assertEqual(lit, list(range(middle - 4, middle + 5)), position)
             self.assertEqual(screen.px[middle * mix.W + 109], mix.WHITE, position)
+
+    def test_a_silent_fader_mark_leaves_a_black_row_above_a_selected_name_key(self):
+        screen = mix.Screen()
+        mix.column(screen, 0, dict(number=1, name="PAD", kind="SYNTH", hue=64, volume=0, selected=True), False)
+        at = lambda x, y: screen.px[y * mix.W + x]
+        self.assertEqual([at(x, 138) for x in range(109, 114)], [mix.BLACK] * 4 + [mix.WHITE], "the bottom row")
+        self.assertEqual([at(x, 139) for x in range(108, 120)], [mix.BLACK] * 12, "the gap")
+        self.assertNotEqual(at(113, 140), mix.BLACK, "the filled name key")
 
     def test_fader_mark_dims_with_its_track(self):
         for changes, ink in (({}, mix.WHITE), ({"off": True}, mix.DIM), ({"mute": True}, mix.DIM)):
