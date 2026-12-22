@@ -41,7 +41,9 @@ something you did wrong.
 1. **HDMI monitor** into the UNO Q, and switched on. Plugging it in before the board powers up is still the tried way.
    A monitor plugged in after boot, or unplugged and plugged back, should come on by itself within a few seconds
    (x2wc6nsg): the kiosk-only session turns the output on and the HDMI screen starts again at the monitor's size. That
-   passes its tests but is not yet tried on the board; if it stays blank, see [A blank HDMI screen](#a-blank-hdmi-screen).
+   passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
+   rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
+   see [A blank HDMI screen](#a-blank-hdmi-screen).
 2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
@@ -544,10 +546,10 @@ What to look for:
 
 - **Monitor plugged in after boot, or plugged back** (x2wc6nsg): wait 5 s. The kiosk-only session looks for a
   monitor every 2 s, turns its output on, and the HDMI screen starts again at the monitor's size; `kiosk.log` on the
-  board says `monitor watch: DP-1 is connected but off: turning it on`, then `the screen is now 1920x1080: starting
-  again`; for a monitor plugged back, `monitor watch: DP-1 is plugged back: setting its mode again`. Not yet tried on
-  the board. If it stays blank, power-cycle the board with the monitor connected, or, from the
-  development machine, turn the output on and restart the kiosk by hand:
+  board says `monitor watch: DP-1 is plugged in: turning it on`, then `the screen is now 1920x1080: starting again`;
+  for a monitor plugged back, `monitor watch: DP-1 is plugged back: setting its mode again`. Not yet tried on the
+  board; a board gets it with `./hdmi-kiosk.sh kiosk-only`. If it stays blank, power-cycle the board with the monitor
+  connected, or, from the development machine, turn the output on and restart the kiosk by hand:
 
       ssh arduino@<board> 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
 

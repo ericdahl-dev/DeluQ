@@ -196,44 +196,62 @@ kiosk-only)
 	# its window to the screen. Blanking off (Xorg is started with it off; this covers X started some other way), then
 	# the kiosk, started again whenever it ends: Escape or Q only restarts it, as there is no desktop under it.
 	# hdmi-kiosk-board.sh desktop brings the desktop back.
-	# The monitor watch (x2wc6nsg): X turns no output on by itself for a monitor plugged in after boot, or plugged back,
-	# so every DELUQ_WATCH_SECONDS (2) an output connected but off is turned on at its preferred mode (xrandr --auto),
-	# which sizes the screen to it; the kiosk sees the new size and starts again. One plugged back with its mode kept
-	# has the mode set again (--off, then --auto). It reads X's outputs as they stand
-	# (xrandr --current), and asks the monitors again (plain xrandr) only while none is on, when the screen is dark
-	# anyway. It ends with the session, or when X is gone.
+	# The monitor watch (x2wc6nsg): X turns no output on by itself for a monitor plugged in after boot, and a monitor
+	# plugged back may stay dark. Every DELUQ_WATCH_SECONDS (2) it reads the kernel's status of each connector
+	# (DELUQ_DRM, /sys/class/drm: card0-DP-1/status), with no program started, and asks xrandr only when one changes:
+	# connected and off -> xrandr --auto (its preferred mode, which sizes the screen to it; the kiosk sees the new size
+	# and starts again); plugged back with its mode kept by X -> that mode set afresh (--off, then --auto). Each change
+	# is said once in kiosk.log. A failed xrandr is tried again at the next look. It ends with the session.
 	xset s off
 	xset s noblank
 	xset -dpms
 	cd "$(dirname "$0")"
 	: > kiosk.log
 	session=$$
+	# has_mode <output> <xrandr's listing>: whether X shows the output on (a mode at a place: 1920x1080+0+0).
+	has_mode() {
+		while IFS= read -r line; do
+			case $line in "$1 connected "*[0-9]x[0-9]*+[0-9]*+[0-9]*) return 0 ;; esac
+		done <<-LISTING
+		$2
+		LISTING
+		return 1
+	}
 	watch_monitors() {
-		look=
-		gone=
+		seen=" " # each connector's status at the last look, " DP-1=connected "
 		while kill -0 "$session" 2> /dev/null; do
-			outputs=$(xrandr $look) || break
-			for out in $(printf '%s\n' "$outputs" |
-				awk '$2 == "connected" && $0 !~ / [0-9]+x[0-9]+[+][0-9]+[+][0-9]+ / { print $1 }'); do
-				echo "monitor watch: $out is connected but off: turning it on"
-				xrandr --output "$out" --auto
+			now_seen=" "
+			for f in "${DELUQ_DRM:-/sys/class/drm}"/card*-*/status; do
+				[ -r "$f" ] && read -r status < "$f" || continue
+				conn=${f%/status}
+				conn=${conn##*/}
+				conn=${conn#card*-}
+				# The kernel's name to X's (modesetting): HDMI-A-1 is HDMI-1; DP-1 is DP-1.
+				case $conn in HDMI-A-*) out=HDMI-${conn#HDMI-A-} ;; *) out=$conn ;; esac
+				was=${seen#* "$out"=}
+				[ "$was" = "$seen" ] && was= || was=${was%% *}
+				if [ "$status" != "$was" ] && [ "$status" = connected ]; then
+					if ! listing=$(xrandr --current); then
+						echo "monitor watch: xrandr failed: trying $out again"
+						continue # not noted: looked at again next time
+					fi
+					if ! has_mode "$out" "$listing"; then
+						echo "monitor watch: $out is plugged in: turning it on"
+						xrandr --output "$out" --auto
+					elif [ "$was" = disconnected ]; then
+						# Its mode kept while it was unplugged: set afresh, so the monitor gets a picture whatever the
+						# link did. Between the two the screen may shrink, and the kiosk start again once (behind its
+						# 1 s wait).
+						echo "monitor watch: $out is plugged back: setting its mode again"
+						xrandr --output "$out" --off
+						xrandr --output "$out" --auto
+					fi
+				elif [ "$status" != "$was" ] && [ -n "$was" ]; then
+					echo "monitor watch: $out is $status"
+				fi
+				now_seen="$now_seen$out=$status "
 			done
-			# Plugged back while X kept its mode: the mode set afresh, so the monitor gets a picture whatever the link did.
-			for out in $(printf '%s\n' "$outputs" |
-				awk '$2 == "connected" && $0 ~ / [0-9]+x[0-9]+[+][0-9]+[+][0-9]+ / { print $1 }'); do
-				case " $gone " in *" $out "*)
-					echo "monitor watch: $out is plugged back: setting its mode again"
-					xrandr --output "$out" --off
-					xrandr --output "$out" --auto
-					;;
-				esac
-			done
-			gone=$(printf '%s\n' "$outputs" | awk '$2 == "disconnected" { print $1 }' | tr '\n' ' ')
-			if printf '%s\n' "$outputs" | grep -qE ' connected .*[0-9]+x[0-9]+[+][0-9]+[+][0-9]+ '; then
-				look=--current
-			else
-				look=
-			fi
+			seen=$now_seen
 			sleep "${DELUQ_WATCH_SECONDS:-2}"
 		done
 	}
