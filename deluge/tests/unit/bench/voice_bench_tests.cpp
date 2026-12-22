@@ -1,0 +1,102 @@
+// The voice benchmark's seams (Dex hfb41yd4), fast enough for the regular suites: a step of each scenario at N = 8
+// gives its row (the voices sound, the filters run where they should and only there, the calls are timed), and the
+// paced null codec counts an underrun when the engine doesn't keep up, and none when it does. No card needed; the ramp
+// itself is VoiceBench's (voice_bench_main.cpp).
+#include "CppUTest/CommandLineTestRunner.h"
+#include "CppUTest/TestHarness.h"
+#include "host_audio.h"
+#include "host_main.h"
+#include "voice_bench.h"
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+
+using namespace voice_bench;
+
+namespace {
+Bench& bench() {
+	static Bench* b = new Bench(); // never destroyed: the firmware never exits
+	return *b;
+}
+StepOptions smoke(Scenario scenario) {
+	StepOptions o;
+	o.scenario = scenario;
+	o.voices = 8;
+	o.settleSeconds = 1;
+	o.measureSeconds = 0.4;
+	return o;
+}
+Row smokeRow(Scenario scenario) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	Row const row = bench().run(smoke(scenario));
+	std::printf("\n%s\n", csvRow(row).c_str());
+	CHECK_EQUAL(8, row.started);
+	CHECK_EQUAL(0, row.culled);
+	CHECK(row.calls > 0);
+	CHECK(row.rendering > 0);
+	CHECK(row.worstUs > 0);
+	CHECK(row.peak > 0); // the codec got something louder than silence
+	return row;
+}
+} // namespace
+
+TEST_GROUP(VoiceBenchSmoke){};
+
+TEST(VoiceBenchSmoke, RawSynthVoicesSoundWithBothFiltersOff) {
+	Row const row = smokeRow(Scenario::Raw);
+	CHECK_EQUAL(0, row.lpfOn);
+	CHECK_EQUAL(0, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, FilteredSynthVoicesRunBothFilters) {
+	Row const row = smokeRow(Scenario::Filtered);
+	CHECK_EQUAL(8, row.lpfOn);
+	CHECK_EQUAL(8, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
+	Row const row = smokeRow(Scenario::Fm);
+	CHECK_EQUAL(0, row.lpfOn);
+	CHECK_EQUAL(0, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	StepOptions o = smoke(Scenario::Raw);
+	o.mode = Mode::Offline;
+	o.block = 32;
+	Row const row = bench().run(o);
+	std::printf("\n%s\n", csvRow(row).c_str());
+	CHECK_EQUAL(8, row.started);
+	DOUBLES_EQUAL(1e6 * 32 / 44100, row.budgetUs, 0.1);
+	CHECK(row.calls >= 500); // 0.4 s of 32-frame blocks is 551
+}
+
+// The paced null codec (host_audio_null.cpp): with the main loop running, the engine keeps up with a few voices, and
+// the codec counts no underrun; with the firmware's thread held off for 30 ms (the engine renders nothing), it does.
+TEST_GROUP(NullCodec){};
+
+TEST(NullCodec, CountsNoUnderrunWhileTheEngineKeepsUp) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	host_main::run(0.2);
+	uint64_t const before = host_audio::underruns();
+	host_main::run(0.5);
+	CHECK_EQUAL(before, host_audio::underruns());
+}
+
+TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	host_main::run(0.2);
+	uint64_t const before = host_audio::underruns();
+	timespec const stall{.tv_sec = 0, .tv_nsec = 30'000'000}; // 1323 frames: the ring is 128
+	nanosleep(&stall, nullptr);
+	CHECK(host_audio::underruns() > before);
+	host_main::run(0.1);
+}
+
+int main(int argc, char** argv) {
+	std::setvbuf(stdout, nullptr, _IONBF, 0);
+	int const status = CommandLineTestRunner::RunAllTests(argc, argv);
+	std::fflush(nullptr);
+	std::_Exit(status); // the firmware's globals are never destroyed (deluq_main.cpp)
+}
