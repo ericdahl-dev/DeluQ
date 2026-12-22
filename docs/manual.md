@@ -535,32 +535,36 @@ the card holds only what the repo puts on it, and each time the engine starts it
 
 ### Samples, kits and delay
 
-Tested on a PC and on the board's processor emulated (armhf under qemu), **not yet tried on the board** (Dex j3j0pspo):
+Tested on a PC and on the board's processor emulated (armhf under qemu). Kits and delay are also tried on the board
+(Dex j3j0pspo): a demo song (120 BPM, a TR-909 kit and four factory synths, delay on) played through the EVO 4 for
+over 15 minutes with no underruns and no engine restarts, using about 27% of the audio time. The kit's samples played from the card, streamed. That run was measured, not yet listened to on the board; the
+same song was rendered on a PC and listened to there (2026-12-22). Everything else below is not yet tried on the board.
 
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
-  audio clips play samples the same way but have no test of their own yet; time-stretch has never been tried.
-- **Delay and reverb** work on a synth, and ring out after the notes end.
+  audio clips play samples the same way but are not tried on the board and have no test of their own yet;
+  time-stretch has never been tried.
+- **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
+  not yet.)
 - **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
   3nhdia8u). Don't load a DX7 sound or a song with one.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
 
-A demo song with factory kits was rendered with samples streamed from the card and listened to (2026-12-22).
-
 ### Factory sounds and your own song on the card
 
-Not yet tried on the board: the image is built and checked by tests, but no deploy with extra content has run yet.
+Tried on the board: a deploy with the factory content and `SONGS/DEMO.XML` as the start song ran, and the board boots
+into that song (see [Samples, kits and delay](#samples-kits-and-delay)).
 
 The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
-The factory kits, sampled synths and samples play ([Samples, kits and delay](#samples-kits-and-delay)), but not yet
-on the board. A start song that ends the engine crash-loops: the service starts it again every 5 s, each time loading
-the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
-another start song, or without `DELUQ_START_SONG`. For a first try on the board, start from the repo's own song and
-load a kit song with Browse.
+The factory kits and their samples play on the board ([Samples, kits and delay](#samples-kits-and-delay)); sampled
+synths and samples in audio clips are not tried there. A start song that ends the engine crash-loops: the service
+starts it again every 5 s, each time loading the same song, with no sound and no Push. Only
+`./hdmi-kiosk.sh desktop` gets out of that; then deploy again with another start song, or without `DELUQ_START_SONG`.
+Without a deploy like this, the board starts from the repo's own song; load a kit song with Browse.
 
 1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
    and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
@@ -1044,8 +1048,8 @@ here works today. The features for later have no plan or date yet.
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
-- **Samples, kits and delay on the board:** built and tested on a PC and in the board's processor emulated; the
-  board itself is next (Dex j3j0pspo).
+- **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
+  time-stretch are not (Dex j3j0pspo).
 - **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
 
 ### Features for later
