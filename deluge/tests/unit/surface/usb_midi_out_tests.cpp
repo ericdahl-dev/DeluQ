@@ -3,6 +3,7 @@
 // surface::MidiPort), and the times are seconds the test makes up.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_out.h"
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -131,7 +132,7 @@ TEST(UsbMidiOut, ThePush2sPortsAndPortsOfNoUsbDeviceAreNotOpened) {
 }
 
 // Each of a Midihub's four ports is a port of its own, named as the system names it, in a slot of its own, with
-// vendor and product IDs of its own, so the engine keeps four devices, not one renamed.
+// product ID of its own (the vendor ID stays the device's), so the engine keeps four devices, not one renamed.
 TEST(UsbMidiOut, EachPortOfADeviceIsAPortOfItsOwn) {
 	Plugs plugs;
 	plugs.there = {kPushLive, kPushUser, midihub('A'), midihub('B'), midihub('C'), midihub('D')};
@@ -141,12 +142,14 @@ TEST(UsbMidiOut, EachPortOfADeviceIsAPortOfItsOwn) {
 	CHECK_EQUAL(4, found.size());
 	char const* const names[] = {"Midihub MH-24V00BD A", "Midihub MH-24V00BD B", "Midihub MH-24V00BD C",
 	                             "Midihub MH-24V00BD D"};
-	uint16_t const products[] = {0x0c9c, 0x0c9d, 0x0c9e, 0x0c9f};
 	for (int i = 0; i < 4; i++) {
 		STRCMP_EQUAL(names[i], found[i].name);
 		CHECK_EQUAL(i, found[i].slot);
 		CHECK_EQUAL(0x16d0, found[i].vendorId);
-		CHECK_EQUAL(products[i], found[i].productId);
+		CHECK(found[i].productId != 0);
+		for (int j = 0; j < i; j++) {
+			CHECK(found[i].productId != found[j].productId);
+		}
 	}
 	CHECK(std::vector<std::string>({"Midihub MH-24V00BD A: found", "Midihub MH-24V00BD B: found",
 	                                "Midihub MH-24V00BD C: found", "Midihub MH-24V00BD D: found"})
@@ -346,4 +349,146 @@ TEST(UsbMidiOut, APortThatWontOpenIsSaidOnce) {
 	out.pump(3.0);
 	CHECK_EQUAL("Midihub MH-24V00BD A: found", plugs.log.back());
 	CHECK_EQUAL(1, events(out).size());
+}
+
+// Unplugged and plugged back between two looks, the port comes back at another address (the card renumbered): the
+// handle open on the old address is stale, so the port is closed and said gone, then opened again at its new address.
+TEST(UsbMidiOut, APortBackAtAnotherAddressIsOpenedAgainThere) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	std::vector<std::string> addresses;
+	Out::Options options = plugs.options();
+	auto open = options.open;
+	options.open = [&](PortInfo const& port) {
+		addresses.push_back(port.address);
+		return open(port);
+	};
+	Out out(options);
+	out.pump(0.0);
+	events(out);
+	Wire& first = plugs.wire("Midihub MH-24V00BD A");
+	PortInfo moved = midihub('A');
+	moved.address = "hw:2,0,0";
+	plugs.there = {moved};
+	out.pump(1.0);
+	CHECK(first.closed);
+	auto const got = events(out);
+	CHECK_EQUAL(2, got.size());
+	CHECK(got[0].kind == Event::Kind::gone);
+	CHECK(got[1].kind == Event::Kind::found);
+	CHECK_EQUAL(got[0].slot, got[1].slot);
+	CHECK(std::vector<std::string>({"hw:1,0,0", "hw:2,0,0"}) == addresses);
+}
+
+// Two ports of the same name (two Midihubs of one model): the first is used, the second isn't, and that is said once.
+TEST(UsbMidiOut, ASecondPortOfTheSameNameIsNotUsedAndSaidOnce) {
+	Plugs plugs;
+	PortInfo twin = midihub('A');
+	twin.address = "hw:2,0,0";
+	plugs.there = {midihub('A'), twin};
+	Out out(plugs.options());
+	out.pump(0.0);
+	out.pump(1.0);
+	out.pump(2.0);
+	CHECK_EQUAL(1, plugs.opened.size());
+	CHECK_EQUAL(1, events(out).size());
+	CHECK(std::vector<std::string>({"Midihub MH-24V00BD A: found",
+	                                "Midihub MH-24V00BD A: another port of this name, at hw:2,0,0, not used"})
+	      == plugs.log);
+}
+
+// A port unplugged frees its slot for another: four ports come and go, four others are plugged in, and all four are
+// used, the slots of the ports gone longest reused once no slot is left that was never used.
+TEST(UsbMidiOut, APortUnpluggedFreesItsSlotForAnother) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('B'), midihub('C'), midihub('D')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	CHECK_EQUAL(4, events(out).size());
+	plugs.there = {};
+	out.pump(1.0);
+	auto const gone = events(out);
+	CHECK_EQUAL(4, gone.size());
+	plugs.there = {midihub('E'), midihub('F'), midihub('G'), midihub('H')};
+	out.pump(2.0);
+	auto const found = events(out);
+	CHECK_EQUAL(4, found.size());
+	int const slots[] = {4, 5, 0, 1}; // two never used, then A's and B's, which went first
+	for (int i = 0; i < 4; i++) {
+		CHECK(found[i].kind == Event::Kind::found);
+		CHECK_EQUAL(slots[i], found[i].slot);
+	}
+	for (auto const& line : plugs.log) {
+		CHECK(line.find("not used") == std::string::npos);
+	}
+}
+
+// A note off dropped for a full ring would leave its note held until the song stops: its channel is owed all notes
+// off, which goes as soon as there is room, at the next send or sendOwed() (the engine's task calls it), before
+// anything else.
+TEST(UsbMidiOut, ANoteOffDroppedForAFullRingIsMadeGoodWithAllNotesOff) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	out.pump(0.001);
+	Wire& wire = plugs.wire("Midihub MH-24V00BD A");
+	wire.bytes.clear();
+	uint8_t const on[] = {0x93, 60, 100};
+	CHECK(out.send(0, on));
+	uint8_t const clock[] = {0xF8};
+	while (out.send(0, clock)) {
+	}
+	uint8_t const off[] = {0x83, 60, 0};
+	CHECK_FALSE(out.send(0, off));
+	CHECK(out.held(0, 3, 60));
+	out.pump(0.002); // the ring emptied
+	CHECK_EQUAL(0xF8, wire.bytes.back());
+
+	out.sendOwed();
+	out.pump(0.003);
+	CHECK(std::vector<uint8_t>({0xB3, 123, 0}) == std::vector<uint8_t>(wire.bytes.end() - 3, wire.bytes.end()));
+	CHECK_FALSE(out.held(0, 3, 60));
+	out.sendOwed(); // paid: nothing more
+	out.pump(0.004);
+	CHECK(std::vector<uint8_t>({0xB3, 123, 0}) == std::vector<uint8_t>(wire.bytes.end() - 3, wire.bytes.end()));
+
+	// Owed again, then paid by the next send, ahead of it.
+	CHECK(out.send(0, on));
+	while (out.send(0, clock)) {
+	}
+	CHECK_FALSE(out.send(0, off));
+	out.pump(0.005);
+	uint8_t const next[] = {0x95, 40, 90};
+	CHECK(out.send(0, next));
+	out.pump(0.006);
+	CHECK(std::vector<uint8_t>({0xB3, 123, 0, 0x95, 40, 90})
+	      == std::vector<uint8_t>(wire.bytes.end() - 6, wire.bytes.end()));
+}
+
+// At the end (the writer's thread stopped), drain() writes out what waits, without looking for ports, until every port
+// has taken it all, however little a port takes at once; a port that takes nothing holds it up no longer than its
+// bound.
+TEST(UsbMidiOut, DrainWritesOutWhatWaitsWithinItsBound) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('B')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	plugs.wire("Midihub MH-24V00BD A").takes = 5;
+	plugs.wire("Midihub MH-24V00BD B").takes = 0;
+	uint8_t const off[] = {0xB2, 123, 0};
+	CHECK(out.send(0, off));
+	CHECK(out.send(1, off));
+	plugs.there = {}; // not looked for again: nothing is closed
+	auto const started = std::chrono::steady_clock::now();
+	out.drain(0.05);
+	double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+	std::vector<uint8_t> expected = allNotesOffEverywhere();
+	expected.insert(expected.end(), {0xB2, 123, 0});
+	CHECK(expected == plugs.wire("Midihub MH-24V00BD A").bytes);
+	CHECK_FALSE(plugs.wire("Midihub MH-24V00BD A").closed);
+	CHECK(took >= 0.04);
+	CHECK(took < 0.5);
 }

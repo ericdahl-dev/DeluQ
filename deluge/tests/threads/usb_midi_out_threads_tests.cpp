@@ -95,3 +95,60 @@ TEST(UsbMidiOutThreads, ThePortIsOnlyEverCalledFromTheWritersThread) {
 		CHECK_EQUAL(1 + i % 127, record->bytes[at + 2]);
 	}
 }
+
+// The port plugged and unplugged over and over while the firmware thread sends and takes the events: the writer clears
+// a ring as it opens the port again (dropping what was for the old connection) while the sender pushes into it, and
+// the found and gone events cross between them. Under ThreadSanitizer: no data race. And a sender that keeps the ring
+// busy doesn't keep the writer from looking for ports: it finds each plug and unplug.
+TEST(UsbMidiOutThreads, PlugsAndUnplugsWhileTheSenderRuns) {
+	auto record = std::make_shared<Record>();
+	std::atomic<bool> plugged{true};
+	usb_midi::Out out({.list =
+	                       [&plugged] {
+		                       std::vector<usb_midi::PortInfo> there;
+		                       if (plugged.load()) {
+			                       there.push_back(
+			                           {.address = "hw:1,0,0", .name = "Midihub MH-24V00BD A", .usbId = "16d0:0c9c"});
+		                       }
+		                       return there;
+	                       },
+	                   .open = [record](usb_midi::PortInfo const&) -> std::unique_ptr<surface::MidiPort> {
+		                   return std::make_unique<RecordingPort>(record);
+	                   },
+	                   .log = [](std::string const&) {},
+	                   .lookEverySeconds = 0.002});
+	out.start();
+	std::atomic<bool> done{false};
+	int found = 0;
+	int gone = 0;
+	std::thread sender([&] {
+		usb_midi::Event event{};
+		int slot = -1;
+		uint8_t i = 0;
+		while (!done.load()) {
+			while (out.nextEvent(event)) {
+				found += event.kind == usb_midi::Event::Kind::found;
+				gone += event.kind == usb_midi::Event::Kind::gone;
+				slot = event.kind == usb_midi::Event::Kind::found ? event.slot : -1;
+			}
+			if (slot >= 0) {
+				uint8_t const on[] = {0x90, uint8_t(i++ & 0x7F), 100};
+				uint8_t const off[] = {0x80, on[1], 0};
+				out.send(slot, on);
+				out.send(slot, off);
+				out.sendOwed();
+			}
+			std::this_thread::yield();
+		}
+	});
+	for (int i = 0; i < 20; i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		plugged.store(!plugged.load());
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	done.store(true);
+	sender.join();
+	out.stop();
+	CHECK(found >= 2);
+	CHECK(gone >= 1);
+}

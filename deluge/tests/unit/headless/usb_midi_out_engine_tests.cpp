@@ -227,6 +227,22 @@ TEST(UsbMidiOutInTheFirmware, EachPortIsAHostedDeviceOfItsOwnByName) {
 	CHECK(b->connectionFlags != 0);
 }
 
+// Two ports on one card, on two rawmidi devices, each its device's subdevice 0 (as a card with two MIDI outputs lists
+// them): still two hosted devices, by name, not one renamed.
+TEST(UsbMidiOutInTheFirmware, PortsOnTwoDevicesOfOneCardAreTwoDevices) {
+	UsbMidiWorld w;
+	w.there = {{.address = "hw:3,0,0", .name = "Some Interface Out 1", .usbId = "1234:5678", .subdevice = 0},
+	           {.address = "hw:3,1,0", .name = "Some Interface Out 2", .usbId = "1234:5678", .subdevice = 0}};
+	w.look();
+	MIDICableUSBHosted* const one = hostedByName("Some Interface Out 1");
+	MIDICableUSBHosted* const two = hostedByName("Some Interface Out 2");
+	CHECK(one != nullptr);
+	CHECK(two != nullptr);
+	CHECK(one != two);
+	CHECK(one->connectionFlags != 0);
+	CHECK(two->connectionFlags != 0);
+}
+
 // A MIDI track's note goes out on the track's channel, to every port (the Deluge sends a MIDI track to all of its
 // MIDI outputs), and its note off after it.
 TEST(UsbMidiOutInTheFirmware, AMidiTracksNoteReachesThePortsOnItsChannel) {
@@ -247,7 +263,8 @@ TEST(UsbMidiOutInTheFirmware, AMidiTracksNoteReachesThePortsOnItsChannel) {
 // tempo, and Stop when it stops.
 TEST(UsbMidiOutInTheFirmware, ClockGoesOutAt24ToTheQuarterNoteWithStartAndStop) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
-		return;
+		UT_PRINT("skipped: it plays the card's song, and HEADLESS_CARD names no card");
+		TEST_EXIT;
 	}
 	UsbMidiWorld w(false);
 	CHECK_TRUE(playbackHandler.midiOutClockEnabled);
@@ -276,7 +293,8 @@ TEST(UsbMidiOutInTheFirmware, ClockGoesOutAt24ToTheQuarterNoteWithStartAndStop) 
 // The song stopped with a note still held: all notes off on that channel follows, so nothing sticks.
 TEST(UsbMidiOutInTheFirmware, StoppingWithANoteHeldSendsAllNotesOffOnItsChannel) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
-		return;
+		UT_PRINT("skipped: it plays the card's song, and HEADLESS_CARD names no card");
+		TEST_EXIT;
 	}
 	UsbMidiWorld w(false);
 	playbackHandler.midiOutClockEnabled = false;
@@ -326,7 +344,8 @@ TEST(UsbMidiOutInTheFirmware, UnpluggedMidNoteThenPluggedBack) {
 // one else calling the timer. On the booted song, which the main loop plays.
 TEST(UsbMidiOutInTheFirmware, TheMainLoopSendsQueuedMidi) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
-		return;
+		UT_PRINT("skipped: it plays the card's song, and HEADLESS_CARD names no card");
+		TEST_EXIT;
 	}
 	UsbMidiWorld w(false);
 	w.there = {midihub('A')};

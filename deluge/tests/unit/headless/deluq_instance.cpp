@@ -24,7 +24,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
-#include <thread>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -291,17 +290,17 @@ Report const& Instance::stop() {
 	}
 	if (usbMidi_) {
 		// The main loop has ended, so its timer sends nothing more: what the engine queued (the stop's note offs and
-		// MIDI Stop) sent now, all notes off for any note still held, the writer given a moment to send, then the
-		// ports closed.
+		// MIDI Stop) sent now, all notes off for any note still held, the writer stopped, what waits written out
+		// (within 100 ms), then the ports closed.
 		{
 			CriticalSectionGuard guard;
 			midiEngine.flushAllQueuedMIDI(guard);
 		}
 		usb_midi_link::service();
 		usbMidi_->allNotesOff();
-		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-		usb_midi_link::uninstall();
 		usbMidi_->stop();
+		usbMidi_->drain(0.1);
+		usb_midi_link::uninstall();
 		report_.usbMidiFound = usbMidi_->stats().found;
 		report_.usbMidiGone = usbMidi_->stats().gone;
 		report_.usbMidiDropped = usbMidi_->stats().dropped;

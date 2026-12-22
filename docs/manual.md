@@ -513,7 +513,7 @@ see [Coming](#coming).
 
 ### Which ports show up
 
-Every USB MIDI port the board has, except the Push 2's own two, is a MIDI output, up to 6 of them. Each port is a
+Every USB MIDI port the board has, except the Push 2's own two, is a MIDI output, 6 at a time. Each port is a
 device of its own, named as the board names it (`amidi -l` on the board lists them). The Blokas Midihub shows up as four:
 
 | Port | Name in DeluQ |
@@ -524,9 +524,11 @@ device of its own, named as the board names it (`amidi -l` on the board lists th
 | D | Midihub MH-24V00BD D |
 
 The names don't change when the Midihub is unplugged and plugged back, or plugged into another USB socket, so the
-engine knows each port as the same device every time (the Deluge keeps a device's settings by its name). A port past
-the sixth isn't used; the log says `<name>: not used`. A port another program has open is tried again every second;
-the log says `<name>: can't open` once.
+engine knows each port as the same device every time (the Deluge keeps a device's settings by its name). With 6 ports
+in use, another isn't used (the log says `<name>: not used`) until one of the 6 is unplugged, which frees its place.
+Two ports of the same name (two Midihubs of one model) aren't told apart: only the first is used, and the log says
+`<name>: another port of this name, at <address>, not used`. A port another program has open is tried again every
+second; the log says `<name>: can't open` once.
 
 ### Where a MIDI track's notes go
 
@@ -560,15 +562,19 @@ DeluQ looks for USB MIDI ports every second. Plug the Midihub in, or back, and w
 outputs again: the log says `Midihub MH-24V00BD A: found` for each port, and the Deluge's screen shows
 `Midihub MH-24V00BD A attached`. Unplugged, the log says `Midihub MH-24V00BD A: gone` for each.
 
-No notes stay stuck:
+What DeluQ does so that no note is left sounding. Each of these is All Notes Off (CC 123), which most synths obey;
+**a synth that ignores CC 123 can still be left with a note sounding** (stop it on the synth).
 
-- When a port is found, it first gets All Notes Off (CC 123) on all 16 channels, so anything left sounding from before
-  stops.
+- When a port is found (at start-up, or plugged back), it first gets All Notes Off on all 16 channels, so anything left
+  sounding from before stops.
 - When the song stops, each port gets All Notes Off on each channel that still has a note held, besides the Deluge's own
   note offs.
-- A note that was playing when the cable was pulled is let go when the port comes back, by the All Notes Off above.
+- A note off that couldn't be sent because the port was too far behind (a flood of MIDI) is made good with All Notes
+  Off on its channel as soon as there is room, ahead of anything else to that port.
+- A note that was playing when the cable was pulled is let go when the port comes back, by the first point above.
 
-To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the engine service's environment.
+To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the engine service's environment. That
+also stops the engine's MIDI timer, which nothing else uses.
 
 ## Known limits and quirks
 

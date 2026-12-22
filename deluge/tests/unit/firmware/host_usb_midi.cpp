@@ -62,6 +62,16 @@ void detach(int slot) {
 extern "C" {
 uint16_t g_usb_usbmode = USB_HOST;
 
+// The debug serial port's prints (drivers/uart/uart.c), which the MIDI device manager makes as a USB device is
+// attached or detached (hostedDeviceConfigured(), hostedDeviceDetached()): they go nowhere, as on a Deluge with nothing
+// on its debug port.
+void uartPrint(char const* /*output*/) {
+}
+void uartPrintNumber(int32_t /*number*/) {
+}
+void uartPrintln(char const* /*output*/) {
+}
+
 // Each slot is a port of its own: no pipe to point anywhere.
 void change_destination_of_send_pipe(usb_utr_t* /*ptr*/, uint16_t /*pipe*/, uint16_t* /*tbl*/, int32_t /*sq*/) {
 }

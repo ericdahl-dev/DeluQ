@@ -17,14 +17,14 @@ bool wanted(PortInfo const& port) {
 std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port) {
 	unsigned vendor = 0;
 	unsigned product = 0;
-	if (std::sscanf(port.usbId.c_str(), "%x:%x", &vendor, &product) == 2) {
-		return {uint16_t(vendor), uint16_t(product + unsigned(port.subdevice))};
+	if (std::sscanf(port.usbId.c_str(), "%x:%x", &vendor, &product) != 2) {
+		vendor = 0;
 	}
 	uint16_t hash = 0x811C; // FNV-1a, folded to 16 bits; never 0
 	for (char c : port.name) {
 		hash = uint16_t((hash ^ uint8_t(c)) * 0x0193);
 	}
-	return {0, hash == 0 ? uint16_t(1) : hash};
+	return {uint16_t(vendor), hash == 0 ? uint16_t(1) : hash};
 }
 
 Out::Out(Options options) : options_(std::move(options)) {
@@ -47,25 +47,60 @@ void Out::say(std::string const& line) const {
 // The engine's side.
 
 bool Out::pushRecord(int slot, uint8_t header, std::span<uint8_t const> bytes) {
-	std::array<uint8_t, 1 + 255> record{};
-	record[0] = header;
-	std::copy(bytes.begin(), bytes.end(), record.begin() + 1);
-	return rings_[slot].push(std::span<uint8_t const>(record.data(), 1 + bytes.size()));
+	return rings_[slot].push(header, bytes);
+}
+
+namespace {
+/// Whether a message lets a note go (note off, note on at velocity 0) or all of a channel's (CC123, CC120).
+bool letsGo(std::span<uint8_t const> message) {
+	if (message.size() != 3) {
+		return false;
+	}
+	uint8_t const status = message[0] & 0xF0;
+	return status == 0x80 || (status == 0x90 && message[2] == 0)
+	       || (status == 0xB0 && (message[1] == 123 || message[1] == 120));
+}
+} // namespace
+
+bool Out::sendOwed(int slot) {
+	Engine& engine = engine_[slot];
+	if (engine.markerWaiting) {
+		if (!pushRecord(slot, kAttached, {})) {
+			return false;
+		}
+		engine.markerWaiting = false;
+	}
+	for (uint8_t channel = 0; channel < 16 && engine.owed.any(); channel++) {
+		if (engine.owed.test(channel)) {
+			uint8_t const cc[] = {uint8_t(0xB0 | channel), 123, 0};
+			if (!pushRecord(slot, sizeof(cc), cc)) {
+				return false;
+			}
+			engine.owed.reset(channel);
+			engine.held[channel].reset();
+		}
+	}
+	return true;
+}
+
+void Out::sendOwed() {
+	for (int slot = 0; slot < kSlots; slot++) {
+		if (engine_[slot].attached) {
+			sendOwed(slot);
+		}
+	}
 }
 
 bool Out::send(int slot, std::span<uint8_t const> message) {
 	if (slot < 0 || slot >= kSlots || !engine_[slot].attached || message.empty() || message.size() > 255) {
 		return false;
 	}
-	if (engine_[slot].markerWaiting) {
-		if (!pushRecord(slot, kAttached, {})) {
-			stats_.dropped.fetch_add(1, std::memory_order_relaxed);
-			return false;
-		}
-		engine_[slot].markerWaiting = false;
-	}
-	if (!pushRecord(slot, uint8_t(message.size()), message)) {
+	// What is owed goes first; until it has gone, nothing goes after it.
+	if (!sendOwed(slot) || !pushRecord(slot, uint8_t(message.size()), message)) {
 		stats_.dropped.fetch_add(1, std::memory_order_relaxed);
+		if (letsGo(message)) {
+			engine_[slot].owed.set(message[0] & 0x0F); // its notes let go by all notes off, when there is room
+		}
 		return false;
 	}
 	// Which notes are held: note on (velocity above 0) holds one, note off or velocity 0 lets it go, all notes off
@@ -96,6 +131,7 @@ bool Out::nextEvent(Event& event) {
 	for (auto& channel : engine.held) {
 		channel.reset();
 	}
+	engine.owed.reset(); // a port found gets all notes off on every channel anyway; one gone gets nothing
 	if (event.kind == Event::Kind::found) {
 		// Marks where this connection starts in the ring: the writer drops whatever came before. If bytes for the old
 		// connection still fill it, the marker goes ahead of the next message instead.
@@ -157,6 +193,7 @@ void Out::tell(Event const& event) {
 void Out::closeGone(int slot) {
 	Writer& writer = writers_[slot];
 	writer.port.reset();
+	writer.closedAt = ++closes_;
 	writer.pending.clear();
 	writer.attached = false;
 	stats_.gone.fetch_add(1, std::memory_order_relaxed);
@@ -168,28 +205,53 @@ void Out::closeGone(int slot) {
 
 void Out::look() {
 	std::vector<PortInfo> const there = options_.list ? options_.list() : std::vector<PortInfo>{};
-	// An open port no longer listed has gone, written to or not.
+	// An open port no longer listed at its address has gone, written to or not: unplugged, or plugged back between two
+	// looks at another address (the card renumbered), which leaves the handle open on the old one stale.
+	std::set<std::string> taken; ///< Names with a port open, or opened in this look
 	for (int slot = 0; slot < kSlots; slot++) {
 		Writer const& writer = writers_[slot];
-		if (writer.port
-		    && std::none_of(there.begin(), there.end(), [&](PortInfo const& p) { return p.name == writer.name; })) {
+		if (!writer.port) {
+			continue;
+		}
+		if (std::none_of(there.begin(), there.end(), [&](PortInfo const& p) {
+			    return p.name == writer.name && p.address == writer.address;
+		    })) {
 			closeGone(slot);
+		}
+		else {
+			taken.insert(writer.name);
 		}
 	}
 	for (PortInfo const& port : there) {
 		if (!wanted(port)) {
 			continue;
 		}
-		// The slot this name had before, else a free one.
+		bool const open = std::any_of(writers_.begin(), writers_.end(), [&](Writer const& w) {
+			return w.port && w.name == port.name && w.address == port.address;
+		});
+		if (open) {
+			continue;
+		}
+		if (taken.count(port.name) > 0) {
+			// Two ports of one name (two devices of one model): the engine knows a port by its name, so only one.
+			if (twins_.insert(port.name + " " + port.address).second) {
+				say(port.name + ": another port of this name, at " + port.address + ", not used");
+			}
+			continue;
+		}
+		// The slot this name had before, else one never used, else the one whose port went longest ago.
 		int slot = -1;
 		for (int s = 0; s < kSlots && slot < 0; s++) {
-			slot = writers_[s].name == port.name ? s : -1;
-		}
-		if (slot >= 0 && writers_[slot].port) {
-			continue; // open already
+			slot = writers_[s].name == port.name && !writers_[s].port ? s : -1;
 		}
 		for (int s = 0; s < kSlots && slot < 0; s++) {
 			slot = writers_[s].name.empty() ? s : -1;
+		}
+		bool const fresh = slot >= 0;
+		for (int s = 0; s < kSlots && !fresh; s++) {
+			if (!writers_[s].port && (slot < 0 || writers_[s].closedAt < writers_[slot].closedAt)) {
+				slot = s;
+			}
 		}
 		if (slot < 0) {
 			if (unslotted_.insert(port.name).second) {
@@ -208,9 +270,12 @@ void Out::look() {
 			continue;
 		}
 		unopened_.erase(port.name);
+		unslotted_.erase(port.name);
 		Writer& writer = writers_[slot];
 		writer.port = std::move(opened);
 		writer.name = port.name;
+		writer.address = port.address;
+		taken.insert(port.name);
 		writer.attached = false;
 		rings_[slot].clear(); // bytes for an earlier connection
 		// All notes off on every channel, before anything else: what was held when it went, or before DeluQ started.
@@ -230,6 +295,9 @@ void Out::look() {
 void Out::writeOut(int slot) {
 	Writer& writer = writers_[slot];
 	auto& ring = rings_[slot];
+	// What waits now, no more: a sender that keeps the ring busy doesn't keep the writer here, from the other ports
+	// and from looking for ports.
+	size_t left = ring.size();
 	while (true) {
 		if (!writer.pending.empty()) {
 			size_t const took = writer.port->write(writer.pending);
@@ -238,13 +306,14 @@ void Out::writeOut(int slot) {
 				return; // the port's buffer is full, or it has gone: the rest next pass
 			}
 		}
-		if (ring.size() == 0) {
+		if (left == 0) {
 			return;
 		}
 		uint8_t const header = ring.peek(0);
 		if (header == kAttached) {
 			writer.attached = true;
 			ring.drop(1);
+			left -= 1;
 			continue;
 		}
 		if (writer.attached) {
@@ -253,6 +322,26 @@ void Out::writeOut(int slot) {
 			}
 		}
 		ring.drop(1 + header);
+		left -= 1 + header;
+	}
+}
+
+void Out::drain(double boundSeconds) {
+	auto const started = std::chrono::steady_clock::now();
+	while (true) {
+		bool done = true;
+		for (int slot = 0; slot < kSlots; slot++) {
+			Writer& writer = writers_[slot];
+			if (!writer.port || writer.port->gone()) {
+				continue;
+			}
+			writeOut(slot);
+			done = done && writer.pending.empty() && rings_[slot].size() == 0 && writer.port->outputEmpty();
+		}
+		if (done || std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() >= boundSeconds) {
+			return;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 }
 

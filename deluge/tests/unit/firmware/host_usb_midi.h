@@ -5,8 +5,10 @@
 // host (unbuilt_usb_host.cpp).
 //
 // All on the firmware thread, where the engine runs: the MIDI engine sends from its tasks and from the MIDI/gate
-// output timer's interrupt dispatch, and attach() and detach() change what it sends to. Nothing here waits: the sink
-// copies and returns, and the send completes at once (the USB transfer is the MIDI writer's, later, on its own thread).
+// output timer's interrupt dispatch, and attach() and detach() change what it sends to. Sending never waits nor
+// allocates: the sink copies and returns, and the send completes at once (the USB transfer is the MIDI writer's,
+// later, on its own thread). attach() allocates (the device's name; a new device in the engine's list), on the firmware
+// thread, but only when a port is plugged in or found at the start, not while notes are sent.
 #pragma once
 #include <cstddef>
 #include <cstdint>
