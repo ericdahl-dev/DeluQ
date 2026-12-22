@@ -21,9 +21,11 @@
 #include "host_main.h"
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
+#include "usb_midi_out.h"
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <string>
 
 namespace deluq {
@@ -52,6 +54,9 @@ struct Config {
 	bool push2Midi = false;
 	bool hdmiMirror = false;
 	bool logPush2Midi = false;
+	/// USB MIDI out (usb_midi_out.h): the board's USB MIDI ports other than the Push 2's, as the engine's USB host
+	/// port's devices, looked for every second.
+	bool usbMidi = false;
 	/// The Push 2 display's steady refresh rate, or 0 for once a second.
 	double push2RefreshFps = 0;
 	/// How often a Push 2 that isn't there is looked for again; 0: it is looked for once, at the start.
@@ -64,9 +69,10 @@ struct Config {
 	std::string share;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
-	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS and
-	/// HEADLESS_HDMI_MIRROR (headless_env.h), and DELUQ_SHARE (the share folder; unset: no share sync). HEADLESS_CARD
-	/// (the card image) and HEADLESS_REALTIME are the host layer's own (host_card.cpp, host_realtime.cpp).
+	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
+	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
+	/// unset: no share sync). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
 
@@ -85,6 +91,11 @@ struct Report {
 	unsigned soundCardOpens = 0;       ///< How many times the card was opened (more than once: it went away)
 	unsigned statusLines = 0;          ///< Status lines logged
 	surface::Runner::Stats shown{};    ///< The surface runner's figures
+	uint64_t usbMidiFound = 0;         ///< USB MIDI out: ports found (each time one is plugged back too)
+	uint64_t usbMidiGone = 0;          ///< USB MIDI out: ports that went
+	uint64_t usbMidiDropped = 0;       ///< USB MIDI out: messages dropped, a port's ring being full
+	std::string usbMidiWriter;         ///< USB MIDI out: what its writer's thread last was ("real-time (...)", ...)
+	uint32_t usbMidiWriterGivenUp = 0; ///< USB MIDI out: times the spin guard made its writer ordinary
 	int stopSignal = 0;                ///< The signal that asked for the stop, or 0
 
 	/// The report as text, a few lines (what HeadlessPlayback printed at the end of a run).
@@ -129,6 +140,7 @@ private:
 	bool stopped_ = false;
 	bool runnerStarted_ = false;
 	bool cardOpen_ = false;      ///< A card opened without the keeper (an instance that doesn't wait for it)
+	std::unique_ptr<usb_midi::Out> usbMidi_; ///< USB MIDI out, while it runs
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool playStarted_ = false;
 	uint32_t lastSample_ = 0;

@@ -2,7 +2,8 @@
 add_executable(SurfaceTests surface_tests.cpp front_panel_tests.cpp push2_display_tests.cpp hdmi_mirror_tests.cpp
   push_screen_tests.cpp replug_tests.cpp hdmi_shared_tests.cpp hdmi_dashboard_tests.cpp midi_in_tests.cpp note_repeat_tests.cpp note_repeat_page_tests.cpp note_repeat_page.cpp touch_strip.cpp touch_strip_tests.cpp surface_core.cpp midi_in.cpp surface_mapping.cpp
   ../firmware/front_panel.cpp ../firmware/note_repeat.cpp push2_frame.cpp push2_display.cpp push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp hdmi_dashboard.cpp font5x7.cpp readout.cpp readout_tests.cpp
-  push_mix_page.cpp push_mix_page_tests.cpp engine_feed.cpp engine_feed_tests.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp hdmi_mix_page_tests.cpp)
+  push_mix_page.cpp push_mix_page_tests.cpp engine_feed.cpp engine_feed_tests.cpp hdmi_mix_page.cpp hdmi_mix_page_cases.cpp hdmi_mix_page_tests.cpp
+  usb_midi_out.cpp usb_midi_out_tests.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(SurfaceTests PRIVATE CppUTest Threads::Threads)
 # The front panel (../firmware/front_panel.h) and the PIC link's framing it shares with the serial ports module
@@ -17,7 +18,7 @@ add_test(NAME SurfaceTests COMMAND SurfaceTests)
 # which link both (the common host library).
 add_library(SurfaceLink STATIC EXCLUDE_FROM_ALL surface_link.cpp surface_core.cpp note_repeat_page.cpp touch_strip.cpp midi_in.cpp surface_mapping.cpp push2_frame.cpp push2_display.cpp
   push_screen.cpp hdmi_mirror.cpp hdmi_shared.cpp font5x7.cpp readout.cpp push_mix_page.cpp engine_feed.cpp ../firmware/front_panel.cpp ../firmware/front_panel_plug.cpp
-  ../firmware/note_repeat.cpp)
+  ../firmware/note_repeat.cpp usb_midi_out.cpp)
 target_link_libraries(SurfaceLink PUBLIC Threads::Threads) # push_screen.cpp
 target_include_directories(SurfaceLink PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../firmware)
 set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -26,8 +27,9 @@ set_target_properties(SurfaceLink PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIR
 # not linked: building needs neither libusb nor its header, and only showing the display needs libusb-1.0-0:armhf on
 # the board.
 # Checked on the hardware; only HeadlessTests links it.
-add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp push2_rawmidi.cpp)
-# The Push 2's MIDI over ALSA rawmidi (push2_rawmidi.cpp): linked by name, as the host layer links ALSA.
+add_library(Push2Surface STATIC EXCLUDE_FROM_ALL surface_runner.cpp push2_usb.cpp hdmi_shm.cpp push2_rawmidi.cpp usb_midi_alsa.cpp)
+# The Push 2's MIDI over ALSA rawmidi (push2_rawmidi.cpp), and USB MIDI out's ports (usb_midi_alsa.cpp): linked by
+# name, as the host layer links ALSA.
 target_link_libraries(Push2Surface PUBLIC SurfaceLink pthread ${CMAKE_DL_LIBS} asound)
 set_target_properties(Push2Surface PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The HDMI screen's states (docs/ux/hdmi-mix-page.md, section 10), drawn by the kiosk's own code into PNG files, for

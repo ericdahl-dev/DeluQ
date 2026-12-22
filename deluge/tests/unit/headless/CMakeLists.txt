@@ -18,12 +18,15 @@ if (DELUGE_HOST_MAIN_LOOP)
   # scroll_command_threads_tests.cpp: a scroll taken in order with the PIC bytes around it, on two threads (ThreadTests
   # runs it too).
   # touch_strip_tests.cpp: the Push 2's touch strip bends in Note view and scrolls rows elsewhere (touch_strip_command.h).
+  # usb_midi_link.cpp: USB MIDI out's rings connected to the engine's USB host port (deluq too);
+  # usb_midi_out_engine_tests.cpp: a MIDI track's notes and the clock reaching fake USB MIDI ports, hot-plug.
   # share_sync_engine_tests.cpp: the share sync in the engine: saves exported, the start-up sync, the Push 2's ask.
   add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
-                 resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp)
+                 resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp
+                 usb_midi_link.cpp usb_midi_out_engine_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
@@ -34,7 +37,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It
   # still links CppUTest's library, which the profile's allocator stand-in (../parameters/mocks/memory.cpp) calls on a
   # bad free; its runner never runs here.
-  add_executable(deluq deluq_main.cpp deluq_instance.cpp)
+  add_executable(deluq deluq_main.cpp deluq_instance.cpp usb_midi_link.cpp)
   target_link_libraries(deluq PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   target_link_options(deluq PRIVATE -Wl,--gc-sections)
   set_target_properties(deluq PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

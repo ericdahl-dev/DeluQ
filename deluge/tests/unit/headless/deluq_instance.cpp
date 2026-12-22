@@ -5,7 +5,11 @@
 #include "headless_env.h"
 #include "host_realtime.h"
 #include "host_stop.h"
+#include "usb_midi_alsa.h"
+#include "usb_midi_link.h"
+#include "io/midi/midi_engine.h"
 #include "model/song/song.h"
+#include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
 #include "share_sync_engine.h"
@@ -118,6 +122,7 @@ Config Config::fromEnvironment() {
 	config.hdmiMirror = hdmiMirrorWanted();
 	config.logPush2Midi = envFlag("HEADLESS_PUSH2_LOG");
 	config.push2RefreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
+	config.usbMidi = envFlagOr("HEADLESS_USB_MIDI", true);
 	if (char const* share = std::getenv("DELUQ_SHARE"); share != nullptr) {
 		config.share = share;
 	}
@@ -173,6 +178,18 @@ Instance::Instance(Config config)
 		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		touch_strip_command::install(); // The touch strip's bend and its LEDs' row place (touch_strip_command.h)
 		noteRepeat_ = true;
+	}
+	if (config_.usbMidi) {
+		// The MIDI writer on its own thread, real-time below the firmware's where allowed (host_realtime.h); the
+		// engine's side on this one, the firmware's (usb_midi_link.h).
+		usbMidi_ = std::make_unique<usb_midi::Out>(usb_midi::Out::Options{
+		    .list = usb_midi::listAlsaPorts,
+		    .open = usb_midi::openAlsaOutput,
+		    .log = [this](std::string const& line) { log(line); },
+		    .lookEverySeconds = 1.0,
+		    .realtime = host_realtime::becomeMidiWriter});
+		usb_midi_link::install(*usbMidi_);
+		usbMidi_->start();
 	}
 	ready_ = true;
 	startedAt_ = periodStartedAt_ = nowSeconds();
@@ -285,6 +302,26 @@ Report const& Instance::stop() {
 	if (report_.playing) {
 		playbackHandler.endPlayback();
 	}
+	if (usbMidi_) {
+		// The main loop has ended, so its timer sends nothing more: what the engine queued (the stop's note offs and
+		// MIDI Stop) sent now, all notes off for any note still held, the writer stopped, what waits written out
+		// (within 100 ms), then the ports closed.
+		{
+			CriticalSectionGuard guard;
+			midiEngine.flushAllQueuedMIDI(guard);
+		}
+		usb_midi_link::service();
+		usbMidi_->allNotesOff();
+		usbMidi_->stop();
+		usbMidi_->drain(0.1);
+		usb_midi_link::uninstall();
+		report_.usbMidiFound = usbMidi_->stats().found;
+		report_.usbMidiGone = usbMidi_->stats().gone;
+		report_.usbMidiDropped = usbMidi_->stats().dropped;
+		report_.usbMidiWriter = usbMidi_->writerPolicy();
+		report_.usbMidiWriterGivenUp = host_realtime::stats().midiWriterGivenUp;
+		usbMidi_.reset();
+	}
 	if (ready_) {
 		count();
 	}
@@ -335,6 +372,13 @@ std::string Report::text() const {
 		add(text, "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
 		    (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
 		    shown.worstPumpGapSeconds * 1e3);
+	}
+	if (config.usbMidi) {
+		add(text,
+		    "usb midi out: %llu ports found, %llu gone, %llu messages dropped (a port's buffer full); MIDI writer %s, "
+		    "given up by the spin guard %u times\n",
+		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped,
+		    usbMidiWriter.empty() ? "never asked" : usbMidiWriter.c_str(), unsigned(usbMidiWriterGivenUp));
 	}
 	if (config.hdmiMirror) {
 		add(text,
