@@ -331,6 +331,20 @@ TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
 	CHECK_FALSE(volumeAutomated(world.synth_clip->output));
 }
 
+// A step held in the turned track's own clip takes the turn, as that clip's gold knob would: the synth's strip
+// step-automates the synth's volume over the held step.
+TEST(MixCommand, AStepHeldInTheTurnedTracksOwnClipIsStepAutomated) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	CHECK_FALSE(volumeAutomated(world.synth_clip->output));
+	{
+		StepHeldIn held(world.synth_clip);
+		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+		runTheTask();
+	}
+	CHECK_TRUE(volumeAutomated(world.synth_clip->output));
+}
+
 // A turn marks the turned track edited (Instrument::editedByUser, as a gold knob's turn marks its own), not the one
 // the view's gold knobs are on.
 TEST(MixCommand, ATurnMarksTheTurnedTrackEditedNotTheViewsOwn) {

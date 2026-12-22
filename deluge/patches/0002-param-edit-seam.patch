@@ -2,7 +2,8 @@ Subject: The parameter-edit seam: a public way to turn any parameter as a gold k
 Purpose: adds View::modEncoderActionForParam(modelStackWithParam, offset), which turns the parameter the host names by
   an encoder offset through View::modEncoderAction_existentParam(), the code a gold-knob turn runs. So a Push 2 encoder
   bound to any parameter gets what a gold knob gets: per-step locks while steps are held, step automation over the
-  held region, MIDI follow feedback, the value popup and the stutter exclusion (docs/push2-ux-spec.md, section 2.3).
+  held region, MIDI follow feedback, the value popup (no longer: patch 0010 drops it for seam turns, and marks the
+  turned parameter's own track edited) and the stutter exclusion (docs/push2-ux-spec.md, section 2.3).
   While arrangement recording it first does what View::getModelStackWithParam() does for a gold knob: it calls
   possiblyCloneForArrangementRecording() on the stack's clip and, if the clip was cloned into a take, finds the same
   parameter again in the take (rewriting the host's stack, and the view's if it held that clip).
