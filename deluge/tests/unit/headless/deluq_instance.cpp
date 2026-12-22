@@ -5,6 +5,8 @@
 #include "headless_env.h"
 #include "host_realtime.h"
 #include "host_stop.h"
+#include "usb_midi_alsa.h"
+#include "usb_midi_link.h"
 #include "model/song/song.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
@@ -20,6 +22,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -117,6 +120,7 @@ Config Config::fromEnvironment() {
 	config.hdmiMirror = hdmiMirrorWanted();
 	config.logPush2Midi = envFlag("HEADLESS_PUSH2_LOG");
 	config.push2RefreshFps = envSeconds("HEADLESS_PUSH2_REFRESH_FPS", 0);
+	config.usbMidi = envFlagOr("HEADLESS_USB_MIDI", true);
 	return config;
 }
 
@@ -163,6 +167,16 @@ Instance::Instance(Config config)
 		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		touch_strip_command::install(); // The touch strip's bend and its LEDs' row place (touch_strip_command.h)
 		noteRepeat_ = true;
+	}
+	if (config_.usbMidi) {
+		// The MIDI writer on its own thread; the engine's side on this one, the firmware's (usb_midi_link.h).
+		usbMidi_ = std::make_unique<usb_midi::Out>(usb_midi::Out::Options{
+		    .list = usb_midi::listAlsaPorts,
+		    .open = usb_midi::openAlsaOutput,
+		    .log = [this](std::string const& line) { log(line); },
+		    .lookEverySeconds = 1.0});
+		usb_midi_link::install(*usbMidi_);
+		usbMidi_->start();
 	}
 	ready_ = true;
 	startedAt_ = periodStartedAt_ = nowSeconds();
@@ -273,6 +287,19 @@ Report const& Instance::stop() {
 	if (report_.playing) {
 		playbackHandler.endPlayback();
 	}
+	if (usbMidi_) {
+		// The main loop has ended, so its timer sends nothing more: all notes off for any note still held, given the
+		// writer a moment to send, then the ports closed.
+		usb_midi_link::service();
+		usbMidi_->allNotesOff();
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		usb_midi_link::uninstall();
+		usbMidi_->stop();
+		report_.usbMidiFound = usbMidi_->stats().found;
+		report_.usbMidiGone = usbMidi_->stats().gone;
+		report_.usbMidiDropped = usbMidi_->stats().dropped;
+		usbMidi_.reset();
+	}
 	if (ready_) {
 		count();
 	}
@@ -321,6 +348,10 @@ std::string Report::text() const {
 		add(text, "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
 		    (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
 		    shown.worstPumpGapSeconds * 1e3);
+	}
+	if (config.usbMidi) {
+		add(text, "usb midi out: %llu ports found, %llu gone, %llu messages dropped (a port's buffer full)\n",
+		    (unsigned long long)usbMidiFound, (unsigned long long)usbMidiGone, (unsigned long long)usbMidiDropped);
 	}
 	if (config.hdmiMirror) {
 		add(text,

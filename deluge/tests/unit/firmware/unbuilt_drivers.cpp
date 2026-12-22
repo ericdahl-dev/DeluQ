@@ -27,11 +27,11 @@ extern "C" {
 // The names are the firmware's.
 // NOLINTBEGIN(readability-identifier-naming)
 
-// The USB host stack's, declared by the firmware where it uses them (midi_engine.cpp).
+// The USB host stack's, declared by the firmware where it uses them (midi_engine.cpp). Its send, and the mode, are each
+// profile's own: the headless profile's sends to the board's USB MIDI ports (host_usb_midi.cpp), the others have none
+// (unbuilt_usb_host.cpp).
 extern "C" {
 usb_regadr_t usb_hstd_get_usb_ip_adr(uint16_t ipno);
-void change_destination_of_send_pipe(usb_utr_t* ptr, uint16_t pipe, uint16_t* tbl, int32_t sq);
-void usb_send_start_rohan(usb_utr_t* ptr, uint16_t pipe, uint8_t const* data, int32_t size);
 }
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-c-arrays,cppcoreguidelines-avoid-non-const-global-variables)
@@ -47,14 +47,13 @@ void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
 // (serial_ports.cpp).
+// The MIDI device manager prints to it as a USB device is attached or detached (hostedDeviceConfigured(),
+// hostedDeviceDetached()): on the host it goes nowhere, as on a Deluge with nothing on its debug port.
 void uartPrint(char const* /*output*/) {
-	unbuiltFirmware();
 }
 void uartPrintNumber(int32_t /*number*/) {
-	unbuiltFirmware();
 }
 void uartPrintln(char const* /*output*/) {
-	unbuiltFirmware();
 }
 void uartPrintlnFloat(float /*number*/) {
 	unbuiltFirmware();
@@ -102,13 +101,6 @@ void invalidate_range_all_caches(uintptr_t /*start*/, uintptr_t /*end*/) {
 usb_regadr_t usb_hstd_get_usb_ip_adr(uint16_t /*ipno*/) {
 	return nullptr;
 }
-void change_destination_of_send_pipe(usb_utr_t* /*ptr*/, uint16_t /*pipe*/, uint16_t* /*tbl*/, int32_t /*sq*/) {
-	unbuiltFirmware();
-}
-void usb_send_start_rohan(usb_utr_t* /*ptr*/, uint16_t /*pipe*/, uint8_t const* /*data*/, int32_t /*size*/) {
-	unbuiltFirmware();
-}
-uint16_t g_usb_usbmode = 0;
 uint16_t g_usb_peri_connected = 0;
 uint16_t g_usb_cstd_suspend_mode = USB_NORMAL_MODE;
 uint16_t g_usb_hmidi_tmp_ep_tbl[USB_NUM_USBIP][MAX_NUM_USB_MIDI_DEVICES][(USB_EPL * 2) + 1] = {};

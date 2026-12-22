@@ -29,10 +29,11 @@ something you did wrong.
 3. [The Push 2](#the-push-2)
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
-6. [Known limits and quirks](#known-limits-and-quirks)
-7. [Troubleshooting](#troubleshooting)
-8. [Coming](#coming)
-9. [Keeping this manual current](#keeping-this-manual-current)
+6. [MIDI out](#midi-out)
+7. [Known limits and quirks](#known-limits-and-quirks)
+8. [Troubleshooting](#troubleshooting)
+9. [Coming](#coming)
+10. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -44,6 +45,8 @@ something you did wrong.
    waits for it: see [No sound card](#no-sound-card).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
+
+Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out).
 
 The Push 2 and the EVO 4 can also be plugged in later, or unplugged and plugged back: the engine finds them again by
 itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-or-back) and
@@ -499,6 +502,72 @@ There is no tested way yet to put your own song on the card. For developers: the
 `deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
 `SONGS/HEADLESS.XML` is the one the service plays. This has only been done with the built-in song.
 
+## MIDI out
+
+Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board or with the Midihub:** none of
+this section has been heard on real gear yet.
+
+DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
+port: MIDI tracks, MIDI drums in kits, and MIDI clock. MIDI in (playing or recording from a keyboard) isn't built yet:
+see [Coming](#coming).
+
+### Which ports show up
+
+Every USB MIDI port the board has, except the Push 2's own two, is a MIDI output, up to 6 of them. Each port is a
+device of its own, named as the board names it (`amidi -l` on the board lists them). The Blokas Midihub shows up as four:
+
+| Port | Name in DeluQ |
+|---|---|
+| A | Midihub MH-24V00BD A |
+| B | Midihub MH-24V00BD B |
+| C | Midihub MH-24V00BD C |
+| D | Midihub MH-24V00BD D |
+
+The names don't change when the Midihub is unplugged and plugged back, or plugged into another USB socket, so the
+Deluge's settings for each port stay with it. They are in the Deluge's settings menu under MIDI, then DEVICES. A port
+past the sixth isn't used; the log says `<name>: not used`.
+
+### Where a MIDI track's notes go
+
+As on a Deluge, a MIDI track has a channel but no port: **every MIDI track plays out of every port at once**, on its own
+channel. To play different synths from different tracks, set each synth (or each Midihub port's pipe) to listen on its
+own channel.
+
+To make a MIDI track and set its channel (not yet tried on the Push):
+
+1. In clip view, press lower-row button 5 (the Deluge's MIDI button) to make the clip's track a MIDI track.
+2. Turn the Master encoder (the Deluge's select knob) to change the channel. The Deluge's screen shows it as MIDI 1 to
+   MIDI 16 (and the MPE zones past them).
+
+### MIDI clock out
+
+Clock out is **on** by default: while the song plays, every port gets MIDI clock at 24 per quarter note, at the song's
+tempo, with Start when the song starts and Stop when it stops. Synths and drum machines set to follow MIDI clock follow
+DeluQ's tempo.
+
+- To turn it off or on for every port: hold Shift and press the Master button (the Deluge's settings menu), then
+  MIDI, CLOCK, OUTPUT.
+- For one port only: settings menu, MIDI, DEVICES, the port's name, CLOCK OUT.
+
+Neither has been tried on the Push. How steady the clock is on the board hasn't been measured: the engine hands each
+clock on within about a millisecond of when it is due.
+
+### Plugging in, unplugging
+
+DeluQ looks for USB MIDI ports every second. Plug the Midihub in, or back, and within a second or two its ports are
+outputs again: the log says `Midihub MH-24V00BD A: found` for each port, and the Deluge's screen shows
+`Midihub MH-24V00BD A attached`. Unplugged, the log says `Midihub MH-24V00BD A: gone` for each.
+
+No notes stay stuck:
+
+- When a port is found, it first gets All Notes Off (CC 123) on all 16 channels, so anything left sounding from before
+  stops.
+- When the song stops, each port gets All Notes Off on each channel that still has a note held, besides the Deluge's own
+  note offs.
+- A note that was playing when the cable was pulled is let go when the port comes back, by the All Notes Off above.
+
+To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the engine service's environment.
+
 ## Known limits and quirks
 
 | What happens | Ticket |
@@ -511,6 +580,7 @@ There is no tested way yet to put your own song on the card. For developers: the
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
+| A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 
 ## Troubleshooting
 
@@ -524,6 +594,8 @@ What to look for:
   one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't there.
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
+- `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
+  [MIDI out](#midi-out).
 - When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,
   `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level.
 
@@ -585,6 +657,8 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
+- **USB MIDI in:** playing and recording from a keyboard through the Midihub, MIDI learn, and following MIDI clock in
+  (Dex v6gzc943). [MIDI out](#midi-out) is built.
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 

@@ -77,6 +77,8 @@ enabled, on the calling thread, never nested. It never preempts: a handler runs 
 (ADR 0002).
 _Avoid_: ISR emulation, interrupt simulation, timer thread for dispatch itself (a host timer, e.g. the MIDI/gate host
 timer of ticket pv7czb8k, may run on a thread of its own and choose when the firmware's thread dispatches).
+In the headless profile a task of the firmware's scheduler dispatches about every half millisecond (`host_main.cpp`),
+so the MIDI/gate output timer sends the engine's queued MIDI.
 
 **PIC link**
 The serial link between the Deluge's CPU and its PIC chip, which scans the pads and buttons, drives their LEDs and
@@ -228,6 +230,18 @@ arrives is parsed by the **MIDI in parser** (`surface::MidiInParser`, `midi_in.h
 three-byte messages and whole sysex messages. Env: `HEADLESS_PUSH2_MIDI=0` turns it off, `HEADLESS_PUSH2_LOG=1` prints
 each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order.
 _Avoid_: MIDI thread (it has none: the runner's thread reads it), Live Port (the Push 2's other port, unused).
+
+**USB MIDI port**
+A USB MIDI port on the board other than the Push 2's two (the Midihub's A to D), found by its rawmidi name, never by
+card number (`usb_midi::PortInfo`, `unit/surface/usb_midi_out.h`). Each is a hosted USB device of its own in the
+engine, in a slot of its own (`host_usb_midi.h`), known by that name.
+_Avoid_: MIDI device (the engine's word for any of its MIDI outputs), Midihub (one device of several).
+
+**MIDI writer**
+USB MIDI out's own thread (`usb_midi::Out::start()`): an ordinary thread that looks for USB MIDI ports every second,
+opens each non-blocking, and writes what the engine's side copied into each port's ring. The only caller of a USB MIDI
+port; the firmware thread never is.
+_Avoid_: MIDI thread, MIDI out runner.
 
 **Clean stop**
 How a run ends when it is asked to (Dex 59jyduv9): SIGTERM (`systemctl stop` or `restart` of the engine service, the

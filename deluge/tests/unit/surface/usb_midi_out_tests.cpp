@@ -1,0 +1,327 @@
+// USB MIDI out (usb_midi_out.h): the USB MIDI ports other than the Push 2's, found by name, written from the MIDI
+// writer, never from the engine's side. The ports are the test's own (a fake rawmidi port behind surface::MidiPort), and
+// the times are seconds the test makes up.
+#include "CppUTest/TestHarness.h"
+#include "usb_midi_out.h"
+#include <memory>
+#include <string>
+#include <vector>
+
+using usb_midi::Event;
+using usb_midi::Out;
+using usb_midi::PortInfo;
+
+namespace {
+/// What one fake port was given, kept after the port itself is closed.
+struct Wire {
+	std::vector<uint8_t> bytes; ///< Everything the port took, in order
+	bool gone = false;          ///< Set by the test: the port has stopped working (unplugged)
+	size_t takes = 1 << 20;     ///< How many bytes the port takes at most, per write
+	bool closed = false;        ///< The port was closed
+};
+
+class FakePort : public surface::MidiPort {
+public:
+	explicit FakePort(std::shared_ptr<Wire> wire) : wire_(std::move(wire)) {}
+	~FakePort() override { wire_->closed = true; }
+	size_t read(std::span<uint8_t> /*into*/) override { return 0; }
+	size_t write(std::span<uint8_t const> bytes) override {
+		if (wire_->gone) {
+			return 0;
+		}
+		size_t const n = std::min(bytes.size(), wire_->takes);
+		wire_->bytes.insert(wire_->bytes.end(), bytes.begin(), bytes.begin() + long(n));
+		return n;
+	}
+	bool outputEmpty() override { return true; }
+	bool gone() override { return wire_->gone; }
+
+private:
+	std::shared_ptr<Wire> wire_;
+};
+
+PortInfo const kPushLive{.address = "hw:0,0,0", .name = "Ableton Push 2 Live Port", .usbId = "2982:1967"};
+PortInfo const kPushUser{.address = "hw:0,0,1", .name = "Ableton Push 2 User Port", .usbId = "2982:1967"};
+PortInfo midihub(char letter) {
+	int const sub = letter - 'A';
+	return {.address = "hw:1,0," + std::to_string(sub), .name = std::string("Midihub MH-24V00BD ") + letter,
+	        .usbId = "16d0:0c9c", .subdevice = sub};
+}
+
+/// The ports the test has plugged in, and the wires of the ports opened on them, by name.
+struct Plugs {
+	std::vector<PortInfo> there;
+	std::vector<std::pair<std::string, std::shared_ptr<Wire>>> opened;
+	std::vector<std::string> log;
+
+	Out::Options options() {
+		return {.list = [this] { return there; },
+		        .open =
+		            [this](PortInfo const& port) -> std::unique_ptr<surface::MidiPort> {
+			            auto wire = std::make_shared<Wire>();
+			            opened.emplace_back(port.name, wire);
+			            return std::make_unique<FakePort>(wire);
+		            },
+		        .log = [this](std::string const& line) { log.push_back(line); },
+		        .lookEverySeconds = 1.0};
+	}
+	/// The last port opened by this name.
+	Wire& wire(std::string const& name) {
+		for (auto it = opened.rbegin(); it != opened.rend(); ++it) {
+			if (it->first == name) {
+				return *it->second;
+			}
+		}
+		FAIL("no port of that name was opened");
+		return *opened.front().second;
+	}
+};
+
+/// CC123 (all notes off) on each of the 16 channels, as a port gets it when it is found.
+std::vector<uint8_t> allNotesOffEverywhere() {
+	std::vector<uint8_t> bytes;
+	for (uint8_t channel = 0; channel < 16; channel++) {
+		bytes.insert(bytes.end(), {uint8_t(0xB0 | channel), 123, 0});
+	}
+	return bytes;
+}
+
+/// The engine's side takes what the writer has to tell it: every event, in order.
+std::vector<Event> events(Out& out) {
+	std::vector<Event> all;
+	Event event{};
+	while (out.nextEvent(event)) {
+		all.push_back(event);
+	}
+	return all;
+}
+} // namespace
+
+TEST_GROUP(UsbMidiOut){};
+
+// A note the engine sends to a port's slot reaches that port, as raw MIDI, when the writer pumps.
+TEST(UsbMidiOut, ANoteSentToAPortsSlotReachesThePort) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	auto const found = events(out);
+	CHECK_EQUAL(1, found.size());
+	CHECK(found[0].kind == Event::Kind::found);
+	STRCMP_EQUAL("Midihub MH-24V00BD A", found[0].name);
+	Wire& wire = plugs.wire("Midihub MH-24V00BD A");
+	wire.bytes.clear();
+
+	uint8_t const noteOn[] = {0x90, 60, 100};
+	CHECK(out.send(found[0].slot, noteOn));
+	out.pump(0.001);
+	CHECK(std::vector<uint8_t>({0x90, 60, 100}) == wire.bytes);
+}
+
+// Only USB MIDI ports other than the Push 2's are opened: not the Push's Live Port nor its User Port (the surface
+// runner's), and not a port of no USB device (a virtual one).
+TEST(UsbMidiOut, ThePush2sPortsAndPortsOfNoUsbDeviceAreNotOpened) {
+	Plugs plugs;
+	plugs.there = {kPushLive, kPushUser, {.address = "hw:4,0,0", .name = "Virtual Raw MIDI 4-0", .usbId = ""},
+	               midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	CHECK_EQUAL(1, plugs.opened.size());
+	STRCMP_EQUAL("Midihub MH-24V00BD A", plugs.opened[0].first.c_str());
+}
+
+// Each of a Midihub's four ports is a port of its own, named as the system names it, in a slot of its own, with
+// vendor and product IDs of its own, so the engine keeps four devices, not one renamed.
+TEST(UsbMidiOut, EachPortOfADeviceIsAPortOfItsOwn) {
+	Plugs plugs;
+	plugs.there = {kPushLive, kPushUser, midihub('A'), midihub('B'), midihub('C'), midihub('D')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	auto const found = events(out);
+	CHECK_EQUAL(4, found.size());
+	char const* const names[] = {"Midihub MH-24V00BD A", "Midihub MH-24V00BD B", "Midihub MH-24V00BD C",
+	                             "Midihub MH-24V00BD D"};
+	uint16_t const products[] = {0x0c9c, 0x0c9d, 0x0c9e, 0x0c9f};
+	for (int i = 0; i < 4; i++) {
+		STRCMP_EQUAL(names[i], found[i].name);
+		CHECK_EQUAL(i, found[i].slot);
+		CHECK_EQUAL(0x16d0, found[i].vendorId);
+		CHECK_EQUAL(products[i], found[i].productId);
+	}
+	CHECK(std::vector<std::string>({"Midihub MH-24V00BD A: found", "Midihub MH-24V00BD B: found",
+	                                "Midihub MH-24V00BD C: found", "Midihub MH-24V00BD D: found"})
+	      == plugs.log);
+}
+
+// A port found gets all notes off (CC123) on all 16 channels before anything the engine sends it.
+TEST(UsbMidiOut, APortFoundGetsAllNotesOffOnEveryChannelFirst) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	auto const found = events(out);
+	uint8_t const noteOn[] = {0x91, 64, 90};
+	CHECK(out.send(found[0].slot, noteOn));
+	out.pump(0.001);
+	std::vector<uint8_t> expected = allNotesOffEverywhere();
+	expected.insert(expected.end(), {0x91, 64, 90});
+	CHECK(expected == plugs.wire("Midihub MH-24V00BD A").bytes);
+}
+
+// What the engine sends before it has taken the found event goes nowhere: the slot isn't attached yet.
+TEST(UsbMidiOut, ASlotTakesNothingUntilTheEngineHasTakenItsPort) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	uint8_t const noteOn[] = {0x90, 60, 100};
+	CHECK_FALSE(out.send(0, noteOn));
+	out.pump(0.0);
+	CHECK_FALSE(out.send(0, noteOn));
+	out.pump(0.001);
+	CHECK(allNotesOffEverywhere() == plugs.wire("Midihub MH-24V00BD A").bytes);
+}
+
+// A port whose buffer is full takes what it can; the rest goes on a later pass, in order, nothing lost.
+TEST(UsbMidiOut, WhatAFullPortDoesntTakeGoesOnALaterPassInOrder) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	auto const found = events(out);
+	Wire& wire = plugs.wire("Midihub MH-24V00BD A");
+	wire.takes = 5;
+	uint8_t const on[] = {0x90, 60, 100};
+	uint8_t const off[] = {0x80, 60, 0};
+	CHECK(out.send(found[0].slot, on));
+	CHECK(out.send(found[0].slot, off));
+	for (int pass = 1; pass <= 20; pass++) {
+		out.pump(0.001 * pass);
+	}
+	std::vector<uint8_t> expected = allNotesOffEverywhere();
+	expected.insert(expected.end(), {0x90, 60, 100, 0x80, 60, 0});
+	CHECK(expected == wire.bytes);
+}
+
+// Playback stopped: CC123 on each channel that has a note held, and only those; the notes are then forgotten.
+TEST(UsbMidiOut, AllNotesOffGoesToEachChannelWithANoteHeld) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('B')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	uint8_t const onA1[] = {0x90, 60, 100};
+	uint8_t const onA2[] = {0x92, 62, 100};
+	uint8_t const onOffA4[] = {0x93, 64, 100};
+	uint8_t const offA4[] = {0x83, 64, 0};
+	uint8_t const zeroVelocityOffB[] = {0x95, 40, 0};
+	uint8_t const onB[] = {0x95, 40, 100};
+	for (auto message : {std::span<uint8_t const>(onA1), std::span<uint8_t const>(onA2), std::span<uint8_t const>(onOffA4),
+	                     std::span<uint8_t const>(offA4)}) {
+		CHECK(out.send(0, message));
+	}
+	CHECK(out.send(1, onB));
+	CHECK(out.send(1, zeroVelocityOffB));
+	out.pump(0.001);
+	plugs.wire("Midihub MH-24V00BD A").bytes.clear();
+	plugs.wire("Midihub MH-24V00BD B").bytes.clear();
+
+	out.allNotesOff();
+	out.pump(0.002);
+	CHECK(std::vector<uint8_t>({0xB0, 123, 0, 0xB2, 123, 0}) == plugs.wire("Midihub MH-24V00BD A").bytes);
+	CHECK(plugs.wire("Midihub MH-24V00BD B").bytes.empty());
+	CHECK_FALSE(out.held(0, 0, 60));
+	out.allNotesOff(); // nothing held now: nothing sent
+	out.pump(0.003);
+	CHECK(std::vector<uint8_t>({0xB0, 123, 0, 0xB2, 123, 0}) == plugs.wire("Midihub MH-24V00BD A").bytes);
+}
+
+// Unplugged mid-note, then plugged back: the port is closed and said gone, its held note forgotten (nothing can reach
+// a port that isn't there), what the engine sent meanwhile is dropped, and when it is back, in the same slot, all
+// notes off on all 16 channels comes first, then only what was sent after the engine took it back.
+TEST(UsbMidiOut, UnpluggedMidNoteThenPluggedBack) {
+	Plugs plugs;
+	plugs.there = {midihub('A'), midihub('B')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	uint8_t const noteOn[] = {0x90, 60, 100};
+	CHECK(out.send(1, noteOn));
+	out.pump(0.001);
+	CHECK(out.held(1, 0, 60));
+
+	Wire& first = plugs.wire("Midihub MH-24V00BD B");
+	first.gone = true;
+	plugs.there = {midihub('A')};
+	uint8_t const noteOff[] = {0x80, 60, 0};
+	CHECK(out.send(1, noteOff)); // the engine hasn't heard yet: taken, and dropped by the writer
+	out.pump(0.002);
+	CHECK(first.closed);
+	auto const gone = events(out);
+	CHECK_EQUAL(1, gone.size());
+	CHECK(gone[0].kind == Event::Kind::gone);
+	CHECK_EQUAL(1, gone[0].slot);
+	CHECK_FALSE(out.held(1, 0, 60));
+	CHECK_FALSE(out.send(1, noteOn)); // detached: nothing taken
+	CHECK_EQUAL("Midihub MH-24V00BD B: gone", plugs.log.back());
+
+	plugs.there = {midihub('A'), midihub('B')};
+	out.pump(0.5); // not looked for again yet
+	CHECK_EQUAL(2, plugs.opened.size()); // A and B, once each: B not opened again yet
+	out.pump(1.0);
+	auto const back = events(out);
+	CHECK_EQUAL(1, back.size());
+	CHECK(back[0].kind == Event::Kind::found);
+	CHECK_EQUAL(1, back[0].slot);
+	CHECK_EQUAL("Midihub MH-24V00BD B: found", plugs.log.back());
+	uint8_t const nextNote[] = {0x90, 67, 80};
+	CHECK(out.send(1, nextNote));
+	out.pump(1.001);
+	Wire& second = plugs.wire("Midihub MH-24V00BD B");
+	CHECK(&first != &second);
+	std::vector<uint8_t> expected = allNotesOffEverywhere();
+	expected.insert(expected.end(), {0x90, 67, 80});
+	CHECK(expected == second.bytes);
+	CHECK(std::vector<uint8_t>({0x90, 60, 100}) == std::vector<uint8_t>(first.bytes.end() - 3, first.bytes.end()));
+}
+
+// A port that disappears from the list goes, though nothing was written to it to find out.
+TEST(UsbMidiOut, APortNoLongerListedGoesWithoutAWrite) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	plugs.there = {};
+	out.pump(1.0);
+	CHECK(plugs.wire("Midihub MH-24V00BD A").closed);
+	auto const gone = events(out);
+	CHECK_EQUAL(1, gone.size());
+	CHECK(gone[0].kind == Event::Kind::gone);
+}
+
+// More ports than the engine has slots for: the rest aren't used, and that is said once.
+TEST(UsbMidiOut, PortsPastTheSlotsAreNotUsed) {
+	Plugs plugs;
+	for (char c = 'A'; c <= 'H'; c++) {
+		plugs.there.push_back(midihub(c));
+	}
+	Out out(plugs.options());
+	out.pump(0.0);
+	out.pump(1.0);
+	CHECK_EQUAL(usb_midi::kSlots, plugs.opened.size());
+	CHECK_EQUAL(usb_midi::kSlots, events(out).size());
+	int notUsed = 0;
+	for (auto const& line : plugs.log) {
+		notUsed += line.find("not used") != std::string::npos;
+	}
+	CHECK_EQUAL(2, notUsed);
+}
+
+// A port of no USB device known gets vendor 0 and a product ID from its name, never 0.
+TEST(UsbMidiOut, APortOfNoKnownDeviceGetsIdsFromItsName) {
+	auto const a = usb_midi::engineIds({.address = "hw:5,0,0", .name = "Some Port A"});
+	auto const b = usb_midi::engineIds({.address = "hw:5,0,1", .name = "Some Port B"});
+	CHECK_EQUAL(0, a.first);
+	CHECK(a.second != 0);
+	CHECK(a.second != b.second);
+}

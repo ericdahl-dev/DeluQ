@@ -6,6 +6,7 @@
 #include "host_main.h"
 #include "host_realtime.h"
 #include "host_stop.h"
+#include "host_time.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
 #include "extern.h"
@@ -207,6 +208,11 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 		// Less important than all of the firmware's own repeating tasks, whose priorities stop short of 50: popup_display.h.
 		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
+		// The MIDI/gate output timer's interrupt (Dex pv7czb8k, ADR 0002): dispatched here, on the firmware thread,
+		// between tasks, every half millisecond or so. The audio engine arms the timer after each render for the MIDI
+		// and gates due in it (scheduleMidiGateOutISR()); its handler sends what is due and arms it again. Without it,
+		// MIDI out (notes, clock) waited in the engine's queue until the queue was full.
+		addRepeatingTask(&host_time::dispatchInterrupts, 1, 0.0002, 0.0005, 0.001, "MIDI/gate timer", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		registered = true;
 	}

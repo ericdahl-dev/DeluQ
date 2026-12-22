@@ -1,0 +1,195 @@
+// USB MIDI out (Dex exz8vwb8): the USB MIDI ports plugged into the board other than the Push 2's, such as a Blokas
+// Midihub's four ports, which the engine sends to as a Deluge sends to the devices on its USB host port. Pure: the
+// ports are listed and opened by functions it is given (usb_midi_alsa.cpp: ALSA rawmidi, by name), so the tests give
+// their own.
+//
+// Two sides, two threads, nothing shared but lock-free rings:
+// - The engine's side, the firmware thread only: send() copies one MIDI message into its port's ring and returns at
+//   once (or drops it, if the ring is full); it never touches a port. nextEvent() takes what the writer found or lost,
+//   for the engine to attach or detach the port as a hosted USB device.
+// - The MIDI writer's side, pump(), on a thread of its own (start()): it looks for ports every lookEverySeconds, by
+//   name, opens each one non-blocking, writes what the rings hold, and closes a port that has gone. Only it calls a
+//   port.
+//
+// No stuck notes:
+// - A port found (at the start, or plugged back) gets all notes off (CC123) on all 16 channels before anything else.
+// - A port that goes forgets which notes were held on it: nothing more is sent to it.
+// - allNotesOff() (playback stopped) sends CC123 on each channel of each port with a note still held.
+// The engine's side keeps which notes are held, from what it sends.
+//
+// Shared with USB MIDI in (Dex v6gzc943): the port list, the names, the slots and the found/gone events.
+#pragma once
+#include "midi_port.h"
+#include <array>
+#include <atomic>
+#include <bitset>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace usb_midi {
+
+/// One rawmidi port, as the system lists it.
+struct PortInfo {
+	std::string address; ///< Where to open it, e.g. "hw:1,0,2". Changes when the card's number does: not a name.
+	std::string name;    ///< Its subdevice's name, e.g. "Midihub MH-24V00BD C": stable across replugs and renumbering
+	std::string usbId;   ///< The card's USB "vendor:product", e.g. "16d0:0c9c"; empty if it isn't a USB device
+	int subdevice = 0;   ///< Its number on the card's rawmidi device
+};
+
+/// Whether a port is one of the Push 2's (its Live Port or its User Port), which the surface runner has, not this.
+bool isPush2(std::string_view name);
+/// Whether a listed port is one for USB MIDI out: a USB device's, not the Push 2's.
+bool wanted(PortInfo const& port);
+/// The vendor and product IDs the engine knows a port by, with its name (MIDIDeviceManager: a hosted device is looked
+/// up by name, then by these, and renamed if found by these). Each port of a device needs IDs of its own, or the
+/// engine would take port B for port A renamed: the device's own vendor ID, and its product ID plus the port's
+/// subdevice number. A port of no USB device known: vendor 0 and a number from its name.
+std::pair<uint16_t, uint16_t> engineIds(PortInfo const& port);
+
+/// As many ports as the engine has hosted USB device slots (MAX_NUM_USB_MIDI_DEVICES).
+constexpr int kSlots = 6;
+/// Bytes waiting for one port, between the engine and the writer.
+constexpr size_t kRingBytes = 4096;
+
+/// What the writer tells the engine's side.
+struct Event {
+	enum class Kind : uint8_t {
+		found, ///< A port opened in this slot: attach it
+		gone,  ///< The port in this slot went: detach it
+	};
+	Kind kind = Kind::found;
+	int slot = 0;
+	char name[64] = {};
+	uint16_t vendorId = 0;
+	uint16_t productId = 0;
+};
+
+/// A ring of bytes with one writer thread and one reader thread, lock-free.
+template <typename T, size_t N>
+class Spsc {
+	static_assert((N & (N - 1)) == 0, "N must be a power of 2");
+
+public:
+	/// The writer's: whether all of these fit, then they are put in, all of them; else none.
+	bool push(std::span<T const> items) {
+		uint32_t const w = write_.load(std::memory_order_relaxed);
+		uint32_t const r = read_.load(std::memory_order_acquire);
+		if (N - (w - r) < items.size()) {
+			return false;
+		}
+		for (size_t i = 0; i < items.size(); i++) {
+			buffer_[(w + i) & (N - 1)] = items[i];
+		}
+		write_.store(w + uint32_t(items.size()), std::memory_order_release);
+		return true;
+	}
+	/// The reader's: how many items wait.
+	size_t size() const {
+		return write_.load(std::memory_order_acquire) - read_.load(std::memory_order_relaxed);
+	}
+	/// The reader's: the item n places in. n < size().
+	T const& peek(size_t n) const { return buffer_[(read_.load(std::memory_order_relaxed) + n) & (N - 1)]; }
+	/// The reader's: n items taken out.
+	void drop(size_t n) { read_.store(read_.load(std::memory_order_relaxed) + uint32_t(n), std::memory_order_release); }
+	/// The reader's: everything waiting taken out.
+	void clear() { read_.store(write_.load(std::memory_order_acquire), std::memory_order_release); }
+
+private:
+	std::array<T, N> buffer_{};
+	std::atomic<uint32_t> write_{0};
+	std::atomic<uint32_t> read_{0};
+};
+
+class Out {
+public:
+	struct Options {
+		/// Every rawmidi port there now. Called on the writer's thread.
+		std::function<std::vector<PortInfo>()> list;
+		/// The port opened non-blocking, or null if it won't open. Called on the writer's thread.
+		std::function<std::unique_ptr<surface::MidiPort>(PortInfo const&)> open;
+		/// Where its log lines go (none: stdout).
+		std::function<void(std::string const&)> log;
+		/// How often the ports are listed again: new ones are opened, and open ones not listed any more are let go.
+		double lookEverySeconds = 1.0;
+	};
+	explicit Out(Options options);
+	~Out(); ///< As stop()
+	Out(Out const&) = delete;
+	Out& operator=(Out const&) = delete;
+
+	// The engine's side: the firmware thread only. Never waits, never calls a port.
+
+	/// Copies one MIDI message (or a piece of sysex) for the port in this slot: whether there was room. A slot with no
+	/// port attached on the engine's side takes nothing.
+	bool send(int slot, std::span<uint8_t const> message);
+	/// The writer's next event, if any. A port found is attached from here on: what is sent to it after this call
+	/// reaches it. A port gone forgets its held notes.
+	bool nextEvent(Event& event);
+	/// CC123 on each channel with a note held, on each attached port; those notes are then forgotten.
+	void allNotesOff();
+	/// Whether a note is held on this port's channel, from what was sent (for the tests).
+	bool held(int slot, uint8_t channel, uint8_t note) const;
+
+	// The writer's side: its thread only (start()), or a test's.
+
+	/// One pass: the ports looked for if it is time (now, in seconds), then what waits written, as much as each port
+	/// takes, and a port that has gone closed.
+	void pump(double now);
+	/// pump() every millisecond on a thread of its own (an ordinary one), until stop().
+	void start();
+	void stop();
+
+	struct Stats {
+		std::atomic<uint64_t> dropped{0};   ///< Messages the engine's side dropped, a ring being full
+		std::atomic<uint64_t> found{0};     ///< Ports opened
+		std::atomic<uint64_t> gone{0};      ///< Ports that went
+	};
+	Stats const& stats() const { return stats_; }
+
+private:
+	/// A record in a port's ring: a header byte, then that many bytes; header 0 marks where the engine attached the
+	/// port (bytes before it were for an earlier connection, and are dropped).
+	static constexpr uint8_t kAttached = 0;
+
+	struct Writer { ///< The writer's own, per slot
+		std::unique_ptr<surface::MidiPort> port;
+		std::string name;        ///< The port's name, the slot's for good once given
+		bool attached = false;   ///< The engine's attach marker read since the port opened
+		std::vector<uint8_t> pending; ///< Bytes taken from the ring (or the CC123s) the port hasn't taken yet
+	};
+	struct Engine { ///< The engine's side's own, per slot
+		bool attached = false;
+		bool markerWaiting = false; ///< The attach marker found no room in the ring yet
+		std::array<std::bitset<128>, 16> held{};
+	};
+
+	void look();
+	void writeOut(int slot);
+	void closeGone(int slot);
+	void say(std::string const& line) const;
+	void tell(Event const& event);
+	bool pushRecord(int slot, uint8_t header, std::span<uint8_t const> bytes);
+
+	Options options_;
+	std::array<Spsc<uint8_t, kRingBytes>, kSlots> rings_;
+	Spsc<Event, 32> events_;
+	std::array<Writer, kSlots> writers_;
+	std::array<Engine, kSlots> engine_;
+	std::vector<Event> backlog_;     ///< Events the engine's side had no room for yet
+	std::set<std::string> unslotted_; ///< Ports left out for want of a slot, said once
+	double lookAt_ = 0;
+	bool looked_ = false;
+	Stats stats_;
+	std::thread thread_;
+	std::atomic<bool> stopping_{false};
+};
+
+} // namespace usb_midi
