@@ -250,7 +250,7 @@ TEST(NoteRepeatOnThePush2, TheLedsShowRepeatAndTheRates) {
 	CHECK_EQUAL(21, leds[39]);
 	panel.shown.pads[17][7] = {255, 0, 0}; // What the Deluge has on the scene buttons: red on the top one
 	tap(56);
-	CHECK_EQUAL(0, leds[56]);
+	CHECK_EQUAL(16, leds[56]); // Off, and dim: it still turns note repeat on (docs/ux/push-button-leds.md)
 	CHECK_EQUAL(48, leds[43]); // 16 * 3: red
 	CHECK_EQUAL(0, leds[41]);
 }
@@ -264,7 +264,7 @@ TEST(NoteRepeatOnThePush2, WhatTheDelugeShowsThereMeanwhileWaitsUntilNoteViewIsL
 	changes.leds = {{8, 1}};
 	tap(56);
 	pump(changes);
-	CHECK_EQUAL(0, leds[56]); // Off, whatever TRIPLETS does
+	CHECK_EQUAL(16, leds[56]); // Off (dim), whatever TRIPLETS does
 	tap(56);
 	pump(changes);
 	CHECK_EQUAL(21, leds[43]);

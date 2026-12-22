@@ -37,6 +37,8 @@ std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
 
 Core::Core(note_repeat::Repeater* repeater) : noteRepeat_(std::make_unique<NoteRepeatPage>(repeater)) {
 	std::fill(std::begin(pressedPad_), std::end(pressedPad_), kNotPressed);
+	Output unsent;
+	showLeds(unsent); // ledSent_ as start() would leave it, with nothing shown yet
 }
 
 Core::~Core() = default;
@@ -57,15 +59,11 @@ Output Core::start(front_panel::Mirror const& shown) {
 	}
 	for (int x = 0; x < front_panel::kLedColumns; x++) {
 		for (int y = 0; y < front_panel::kLedRows; y++) {
-			auto const cc = mapping::pushButtonFor({x, y});
-			if (cc && shown.led({x, y})) {
-				out.toPush.push_back({kControlChange, *cc, mapping::litValue(*cc)});
+			if (auto const cc = mapping::pushButtonFor({x, y})) {
+				delugeLit_[*cc] = shown.led({x, y});
 			}
 		}
 	}
-	scrollLeds(out, false);
-	out.toPush.push_back(
-	    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 	noteRepeat_->show(out);
 	apply(strip_.start(inNoteView()), out, nullptr);
 	if (paletteRead_) {
@@ -77,6 +75,10 @@ Output Core::start(front_panel::Mirror const& shown) {
 		paletteReadGaveUp_ = false;
 		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	}
+	// The button LEDs last, once the palette is known to be set or not: Play's and Record's dims depend on it. blank()
+	// put every one out, so each that shows something is sent.
+	std::fill(std::begin(ledSent_), std::end(ledSent_), mapping::kLedOff);
+	showLeds(out);
 	return out;
 }
 
@@ -89,17 +91,51 @@ void Core::blank(Output& out) {
 	}
 }
 
-void Core::scrollLeds(Output& out, bool changed) {
+bool Core::ownsLed(uint8_t cc) {
+	return mapping::delugeButtonFor(cc) || cc == mapping::kMixCC || cc == mapping::kWindowLeftCC
+	       || cc == mapping::kWindowRightCC || cc == mapping::kPageLeftCC || cc == mapping::kPageRightCC;
+}
+
+uint8_t Core::ledValue(uint8_t cc) const {
+	auto const lit = [cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, false); };
 	bool const atLeft = windowLeft_ == 0;
-	bool const lit[4] = {!atLeft || possible_.earlierScreen, atLeft || possible_.laterScreen, possible_.earlierBar,
-	                     possible_.laterBar};
-	constexpr uint8_t kCCs[4] = {mapping::kWindowLeftCC, mapping::kWindowRightCC, mapping::kPageLeftCC,
-	                             mapping::kPageRightCC};
-	for (int i = 0; i < 4; i++) {
-		uint8_t const value = lit[i] ? mapping::kLedDim : mapping::kLedOff;
-		if (!changed || value != scrollLedsSent_[i]) {
-			out.toPush.push_back({kControlChange, kCCs[i], value});
-			scrollLedsSent_[i] = value;
+	// The arrows and Page never go bright: dim where they can move, off where they can't
+	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
+	switch (cc) {
+	case mapping::kMixCC:
+		return lit(mixShown_);
+	case mapping::kWindowLeftCC:
+		return scroll(!atLeft || possible_.earlierScreen);
+	case mapping::kWindowRightCC:
+		return scroll(atLeft || possible_.laterScreen);
+	case mapping::kPageLeftCC:
+		return scroll(possible_.earlierBar);
+	case mapping::kPageRightCC:
+		return scroll(possible_.laterBar);
+	default:
+		break;
+	}
+	if (noteRepeat_->shows(cc)) { // Repeat, in Note view
+		return lit(noteRepeat_->on());
+	}
+	auto const button = mapping::delugeButtonFor(cc);
+	if (!button) {
+		return mapping::kLedOff;
+	}
+	bool const on = mapping::litWhileHeld(cc) ? std::ranges::find(heldButtons_, *button) != heldButtons_.end()
+	                                          : delugeLit_[cc];
+	return on ? mapping::litValue(cc) : mapping::dimValue(cc, paletteSet_);
+}
+
+void Core::showLeds(Output& out) {
+	for (int cc = 0; cc < 128; cc++) {
+		if (!ownsLed(uint8_t(cc))) {
+			continue;
+		}
+		uint8_t const value = ledValue(uint8_t(cc));
+		if (value != ledSent_[cc]) {
+			out.toPush.push_back({kControlChange, uint8_t(cc), value});
+			ledSent_[cc] = value;
 		}
 	}
 }
@@ -107,7 +143,7 @@ void Core::scrollLeds(Output& out, bool changed) {
 Output Core::scrollable(scroll_command::Possible possible) {
 	Output out;
 	possible_ = possible;
-	scrollLeds(out, true);
+	showLeds(out);
 	return out;
 }
 
@@ -127,6 +163,7 @@ Output Core::stop() {
 	paletteSet_ = false;
 	apply(strip_.stop(), out, nullptr);
 	blank(out);
+	std::fill(std::begin(ledSent_), std::end(ledSent_), mapping::kLedOff);
 	return out;
 }
 
@@ -238,6 +275,7 @@ Output Core::fromPushSysex(std::span<const uint8_t> message) {
 		paletteAlreadyDeluge_ = entriesAlreadyDeluge_ == mapping::kLastDelugeEntry - mapping::kFirstDelugeEntry + 1;
 		setDelugePalette(out);
 		sendStripHeld(out);
+		showLeds(out); // Play and Record, if dim: their own hue now
 	}
 	return out;
 }
@@ -265,6 +303,12 @@ void Core::showMix(bool shown) {
 }
 
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
+	Output out = played(message, panel);
+	showLeds(out);
+	return out;
+}
+
+Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
 	// Setup is the host's, a modifier for two combos, and acts on its release: Setup held + Record is the WAV take's
@@ -280,7 +324,6 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		setupHeld_ = setupUsed_ = false;
 		if (tapped && mixShown_) { // a view button: it leaves the Mix page
 			showMix(false);
-			out.toPush.push_back({kControlChange, mapping::kMixCC, mapping::kLedOff});
 		}
 		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
@@ -320,8 +363,6 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		bool const view = std::ranges::find(mapping::kViewButtons, message.data1) != mapping::kViewButtons.end();
 		if (mix || (view && mixShown_)) {
 			showMix(mix && !mixShown_);
-			out.toPush.push_back(
-			    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 		}
 		if (mix) {
 			return out; // the Deluge has no Mix
@@ -447,7 +488,7 @@ void Core::moveWindow(bool right, Output& out, front_panel::FrontPanel& panel) {
 		(right ? possible_.earlierScreen : possible_.laterScreen) = true;
 	}
 	windowLeft_ = windowLeft_ == 0 ? mapping::kPadColumns : 0;
-	scrollLeds(out, true);
+	showLeds(out);
 	paintWindow(out, panel);
 }
 
@@ -469,7 +510,7 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 	// refused one had scrolled, and its screen, if taken, leaves the window on the half it moved to, a screen off from
 	// where the presses add up to. Rare (an arrow pressed within a poll of a refused screen); the next arrow shows it.
 	windowLeft_ = later != 0 ? mapping::kPadColumns : 0;
-	scrollLeds(out, true);
+	showLeds(out);
 	paintWindow(out, panel);
 	return out;
 }
@@ -514,12 +555,13 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 		}
 	}
 	for (auto const led : changes.leds) {
-		if (auto cc = mapping::pushButtonFor(led); cc && !noteRepeat_->shows(*cc)) {
-			out.toPush.push_back({kControlChange, *cc, shown.led(led) ? mapping::litValue(*cc) : mapping::kLedOff});
+		if (auto cc = mapping::pushButtonFor(led)) {
+			delugeLit_[*cc] = shown.led(led);
 		}
 	}
 	noteRepeat_->refresh(out, shown);
 	followView(out);
+	showLeds(out);
 	return out;
 }
 

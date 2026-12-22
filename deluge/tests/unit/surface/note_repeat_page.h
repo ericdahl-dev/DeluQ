@@ -30,9 +30,12 @@ public:
 	bool inNoteView() const { return repeater_ != nullptr && repeater_->inNoteView(); }
 	/// Whether note repeat shows something of its own on this Push 2 button's LED, instead of the Deluge's.
 	bool shows(uint8_t cc) const;
+	/// Whether note repeat is on: Repeat's LED while it shows it (shows()), which the core sends.
+	bool on() const { return on_; }
 	/// Each pump: follows the firmware in and out of Note view, and puts the LEDs right when that changes.
 	void refresh(Output& out, front_panel::Mirror const& shown);
-	/// The LEDs note repeat shows, all of them.
+	/// The scene buttons' LEDs while note repeat shows its rates on them, all of them. Repeat's own LED is the core's
+	/// (on()).
 	void show(Output& out) const;
 	/// The surface stops: every pad let go, and repeat off.
 	void stop();
@@ -45,7 +48,7 @@ private:
 	};
 	bool showsRates() const { return noteView_ && on_; }
 	/// After a change of what is shown: the LEDs note repeat has now, and the Deluge's on those it gave back.
-	void handOver(bool showedRepeat, bool showedRates, Output& out, front_panel::Mirror const& shown);
+	void handOver(bool showedRates, Output& out, front_panel::Mirror const& shown);
 
 	note_repeat::Repeater* repeater_;
 	bool on_ = false;

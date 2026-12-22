@@ -88,6 +88,15 @@ constexpr uint8_t kLedOff = 0;
 /// The value that lights a Push 2 button (by CC) for a lit Deluge LED: on an RGB button (Push 2 doc, MIDI Mapping
 /// figure) a stock RGB palette entry, on a white button kLedOn.
 uint8_t litValue(uint8_t cc);
+/// The value that shows a mapped Push 2 button (by CC) dim: it does something here, but is not on
+/// (docs/ux/push-button-leds.md section 2). On a white button kLedDim; on an RGB button an RGB palette entry, never
+/// kLedDim, which is dark red there: Play and Record dim in their own hue, cube entries 4 (0, 40, 0) and 16 (40, 0, 0),
+/// once DeluQ's colors are in the palette (cubeColors), and stock 123 (light gray) until then; Automate and the lower
+/// row stock 123 always.
+uint8_t dimValue(uint8_t cc, bool cubeColors);
+/// Whether a Push 2 button (by CC) stands for a Deluge button with no LED (indicator_leds.h has none at x 0 or x 4: the
+/// gold knobs' and the X, Y, select and tempo encoders' pushes), so it shows bright while held instead.
+bool litWhileHeld(uint8_t cc);
 
 /// The Push 2 palette entries reprogrammed with Deluge colors (Push 2 doc, Set LED Color Palette Entry), 1 to 63.
 /// They stay clear of the entries the white button LEDs use (0, 127) and those the doc lists as kept (122-127).
