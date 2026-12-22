@@ -9,6 +9,7 @@
 //   RawTap     HOST_AUDIO_TAP's raw copy (S32_LE, the card's 4 channels), through the same kind of ring.
 #pragma once
 #include <atomic>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -46,6 +47,20 @@ public:
 	virtual bool exists(std::string const& path) = 0;
 	/// Makes the folder and any missing above it. False if it isn't there afterwards.
 	virtual bool makeFolder(std::string const& path) = 0;
+	// Below: what a test's stand-in may leave as it is.
+	/// Opens a file there for writing, as it is (no truncation). A descriptor, or -errno.
+	virtual int openExisting(std::string const& /*path*/) { return -ENOSYS; }
+	/// The file's data on the disk (fdatasync). 0, or -errno.
+	virtual int sync(int /*fd*/) { return 0; }
+	/// The folder's entries on the disk (a rename in it kept through a power cut).
+	virtual void syncFolder(std::string const& /*path*/) {}
+	/// Cuts the file to bytes long.
+	virtual int truncate(int /*fd*/, uint64_t /*bytes*/) { return 0; }
+	virtual void remove(std::string const& /*path*/) {}
+	/// The names in the folder (none if it isn't there).
+	virtual std::vector<std::string> list(std::string const& /*folder*/) { return {}; }
+	/// The file's size in bytes, or -1.
+	virtual int64_t size(std::string const& /*path*/) { return -1; }
 };
 Files& posixFiles();
 
@@ -60,8 +75,9 @@ char const* stopText(Stop stop);
 
 /// One WAV file being written: 44.1 kHz, stereo, 24-bit PCM, from the card's 32-bit samples by their top 24 bits. The
 /// file is <folder>/.<name>.part while it is written (so a share that serves the folder never offers half a file) and
-/// is renamed to <folder>/<name> when finished. Its header's sizes are written again every headerEveryFrames, so a
-/// crash leaves a file that plays up to then.
+/// is renamed to <folder>/<name> when finished. Its header's sizes are written again, and the file synced to the disk,
+/// every headerEveryFrames, so a crash or a power cut leaves a .part file that plays up to then (Recorder renames it
+/// at the next start of the engine). Finished, it is synced, renamed, and the folder synced.
 class WavFile {
 public:
 	struct Options {
@@ -76,7 +92,8 @@ public:
 	/// Starts a file named name in folder. False (stopped() says why) if it can't be made.
 	bool create(std::string const& folder, std::string const& name);
 	/// Adds count frames, each stride samples apart, of which the first two are left and right. False once the file
-	/// has stopped taking frames (stopped()); frames that didn't fit are not written.
+	/// has stopped taking frames (stopped()); frames that didn't fit are not written, and part of a frame a full disk
+	/// took is cut off at finish().
 	bool write(int32_t const* frames, size_t count, size_t stride);
 	/// The header's final sizes, then the file closed and renamed to its name. The path it has now ("" if there is no
 	/// file).
@@ -89,6 +106,7 @@ public:
 private:
 	bool writeHeader();
 	Files& files_;
+	std::string folder_;
 	Options options_;
 	int fd_ = -1;
 	std::string partPath_;
@@ -156,8 +174,9 @@ private:
 };
 
 /// Records the master to WAV files in a folder: the player feeds it (period()), a writer thread of its own (made when
-/// a recording starts, SCHED_OTHER whatever thread starts it) writes the file. start() and stop() from one thread at a
-/// time or more (the surface's, and the engine's stop: a mutex of their own, never the player's); status() from any.
+/// a recording starts, SCHED_OTHER whatever thread starts it) writes the file. start(), requestStop(), stop() and
+/// shutdown() from any thread but the player's (a mutex of their own); status() from any. Made, it first renames the
+/// .part files a crash or power cut left in its folder to WAV files (recoverParts()).
 class Recorder : public PeriodSink {
 public:
 	struct Options {
@@ -196,18 +215,28 @@ public:
 
 	void period(int32_t const* frames, size_t count) noexcept override { ring_.push(frames, count); }
 	/// Starts a file, DELUQ-<date>-<time>.WAV (a counter after it if that is taken), making the folder if missing.
-	/// False if already recording, or if the file can't be made (status().stopped says so).
+	/// False if recording (and no stop asked for), after shutdown(), or if the file can't be made (status().stopped
+	/// says so). A take still being finished (a stop asked for, or stopped by itself) is waited for first.
 	bool start();
-	/// Stops: what the player handed on before this is in the file, which is finished and renamed. Its line logged.
+	/// Asks the writer to stop and returns at once: what the player handed on before this goes in the file, which the
+	/// writer then finishes and renames (its line logged), and status().recording turns false. Never waits on the disk.
+	void requestStop();
+	/// requestStop(), then waits until the file is finished. Its result.
 	Result stop();
+	/// stop(), and no start() after: the engine's own stop.
+	Result shutdown();
 	/// stop() if recording, else start(). Whether it is recording afterwards.
 	bool toggle();
 	Status status() const;
 	std::string const& folder() const { return options_.folder; }
 	/// The name of the file last started (or tried), e.g. DELUQ-20261221-213405.WAV; "" before any.
 	std::string name() const;
-	/// DELUQ_RECORDINGS, or $HOME/deluq-share/RECORDINGS (the SMB share's folder).
+	/// DELUQ_RECORDINGS if set, else $DELUQ_SHARE/RECORDINGS, else $HOME/deluq-share/RECORDINGS (the SMB share's).
 	static std::string folderFromEnvironment();
+	/// Each .DELUQ-*.WAV.part in the folder (a take a crash or power cut left) made a WAV file under its own name: its
+	/// header's sizes set from its length in whole frames, the rest cut off. A line logged for each. Their paths.
+	static std::vector<std::string> recoverParts(Files& files, std::string const& folder,
+	                                             std::function<void(std::string const&)> const& log);
 
 private:
 	void write();
@@ -216,6 +245,7 @@ private:
 	Options options_;
 	mutable std::mutex control_; // start(), stop() and name() from more than one thread
 	std::string name_;
+	bool shutDown_ = false;
 	FrameRing ring_;
 	WavFile wav_;
 	std::vector<int32_t> chunk_;

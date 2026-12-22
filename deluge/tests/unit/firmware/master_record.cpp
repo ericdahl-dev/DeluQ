@@ -6,6 +6,7 @@
 #include <cstring>
 #include <algorithm>
 #include <cstdlib>
+#include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
@@ -34,8 +35,39 @@ public:
 		return fd < 0 ? -errno : fd;
 	}
 	long write(int fd, void const* bytes, size_t count, uint64_t at) override {
-		ssize_t const n = ::pwrite64(fd, bytes, count, (off64_t)at);
+		ssize_t n;
+		do {
+			n = ::pwrite64(fd, bytes, count, (off64_t)at);
+		} while (n < 0 && errno == EINTR);
 		return n < 0 ? -errno : (long)n;
+	}
+	int openExisting(std::string const& path) override {
+		int const fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC | O_LARGEFILE);
+		return fd < 0 ? -errno : fd;
+	}
+	int sync(int fd) override { return ::fdatasync(fd) == 0 ? 0 : -errno; }
+	void syncFolder(std::string const& path) override {
+		int const fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		if (fd >= 0) {
+			::fsync(fd);
+			::close(fd);
+		}
+	}
+	int truncate(int fd, uint64_t bytes) override { return ::ftruncate64(fd, (off64_t)bytes) == 0 ? 0 : -errno; }
+	void remove(std::string const& path) override { ::unlink(path.c_str()); }
+	std::vector<std::string> list(std::string const& folder) override {
+		std::vector<std::string> names;
+		if (DIR* dir = ::opendir(folder.c_str()); dir != nullptr) {
+			while (dirent* entry = ::readdir(dir)) {
+				names.emplace_back(entry->d_name);
+			}
+			::closedir(dir);
+		}
+		return names;
+	}
+	int64_t size(std::string const& path) override {
+		struct stat64 st{};
+		return ::stat64(path.c_str(), &st) == 0 ? (int64_t)st.st_size : -1;
 	}
 	void close(int fd) override { ::close(fd); }
 	int rename(std::string const& from, std::string const& to) override {
@@ -107,6 +139,7 @@ WavFile::~WavFile() {
 }
 
 bool WavFile::create(std::string const& folder, std::string const& name) {
+	folder_ = folder;
 	path_ = folder + "/" + name;
 	partPath_ = folder + "/." + name + ".part";
 	frames_ = framesAtHeader_ = 0;
@@ -115,6 +148,7 @@ bool WavFile::create(std::string const& folder, std::string const& name) {
 	if (fd_ < 0 || !writeHeader()) {
 		if (fd_ >= 0) {
 			files_.close(fd_);
+			files_.remove(partPath_); // no file without its header
 		}
 		fd_ = -1;
 		stopped_ = Stop::cantCreate;
@@ -170,7 +204,10 @@ bool WavFile::write(int32_t const* frames, size_t count, size_t stride) {
 		return false;
 	}
 	if (frames_ - framesAtHeader_ >= options_.headerEveryFrames) {
-		writeHeader(); // a failure here shows at the next write, or at finish()
+		// The sizes, then the file on the disk: a power cut leaves a file that plays up to here. A failure here shows
+		// at the next write, or at finish().
+		writeHeader();
+		files_.sync(fd_);
 	}
 	return true;
 }
@@ -180,11 +217,14 @@ std::string WavFile::finish() {
 		return stopped_ == Stop::cantCreate || path_.empty() ? std::string() : path_;
 	}
 	writeHeader();
+	files_.truncate(fd_, kWavHeaderBytes + frames_ * kWavBytesPerFrame); // part of a frame a full disk took: cut off
+	files_.sync(fd_); // the data on the disk before the name says it's finished
 	files_.close(fd_);
 	fd_ = -1;
 	if (files_.rename(partPath_, path_) != 0) {
 		return partPath_; // still a playable file, under its .part name
 	}
+	files_.syncFolder(folder_);
 	return path_;
 }
 
@@ -310,6 +350,57 @@ constexpr size_t kChunkFrames = 4096; // what a writer takes from its ring at a 
 Recorder::Recorder(Options options)
     : options_(std::move(options)), ring_(options_.ringFrames), wav_(*options_.files, options_.wav),
       chunk_(kChunkFrames * kCardChannels), silence_(kChunkFrames * kCardChannels, 0) {
+	recoverParts(*options_.files, options_.folder, [this](std::string const& line) {
+		if (options_.log) {
+			options_.log(line);
+		}
+		else {
+			std::printf("%s\n", line.c_str());
+		}
+	});
+}
+
+std::vector<std::string> Recorder::recoverParts(Files& files, std::string const& folder,
+                                                std::function<void(std::string const&)> const& log) {
+	std::vector<std::string> recovered;
+	for (std::string const& entry : files.list(folder)) {
+		if (!entry.starts_with(".DELUQ-") || !entry.ends_with(".WAV.part")) {
+			continue;
+		}
+		std::string const part = folder + "/" + entry;
+		std::string name = entry.substr(1, entry.size() - 1 - 5); // DELUQ-....WAV
+		if (files.exists(folder + "/" + name)) {
+			name = name.substr(0, name.size() - 4) + "-RECOVERED.WAV";
+		}
+		int64_t const size = files.size(part);
+		int const fd = files.openExisting(part);
+		if (size < 0 || fd < 0 || files.exists(folder + "/" + name)) {
+			if (fd >= 0) {
+				files.close(fd);
+			}
+			log("master record: can't recover " + part);
+			continue;
+		}
+		uint64_t const data =
+		    std::min<uint64_t>(size > kWavHeaderBytes ? (uint64_t)size - kWavHeaderBytes : 0, kMaxWavDataBytes)
+		    / kWavBytesPerFrame * kWavBytesPerFrame;
+		uint8_t header[kWavHeaderBytes];
+		wavHeader(header, (uint32_t)data);
+		bool const ok = files.write(fd, header, sizeof(header), 0) == (long)sizeof(header)
+		                && files.truncate(fd, kWavHeaderBytes + data) == 0;
+		files.sync(fd);
+		files.close(fd);
+		if (!ok || files.rename(part, folder + "/" + name) != 0) {
+			log("master record: can't recover " + part);
+			continue;
+		}
+		files.syncFolder(folder);
+		uint64_t const frames = data / kWavBytesPerFrame;
+		log("master record: recovered " + folder + "/" + name + ", " + lengthText(frames) + " ("
+		    + std::to_string(frames) + " frames), left unfinished by a crash or power cut");
+		recovered.push_back(folder + "/" + name);
+	}
+	return recovered;
 }
 
 Recorder::~Recorder() {
@@ -319,6 +410,9 @@ Recorder::~Recorder() {
 std::string Recorder::folderFromEnvironment() {
 	if (char const* folder = std::getenv("DELUQ_RECORDINGS"); folder != nullptr && folder[0] != '\0') {
 		return folder;
+	}
+	if (char const* share = std::getenv("DELUQ_SHARE"); share != nullptr && share[0] != '\0') {
+		return std::string(share) + "/RECORDINGS";
 	}
 	char const* home = std::getenv("HOME");
 	return std::string(home != nullptr ? home : "") + "/deluq-share/RECORDINGS";
@@ -331,11 +425,14 @@ std::string Recorder::name() const {
 
 bool Recorder::start() {
 	std::lock_guard lock(control_);
+	if (shutDown_) {
+		return false;
+	}
 	if (writer_.joinable()) {
-		if (recording_.load()) {
-			return false;
+		if (recording_.load() && !stopping_.load() && stopped_.load() == Stop::none) {
+			return false; // recording
 		}
-		writer_.join(); // it stopped by itself (the disk filled): its file is finished
+		writer_.join(); // a stop asked for, or stopped by itself (the disk filled): its file finished first
 	}
 	Files& files = *options_.files;
 	frames_.store(0);
@@ -451,6 +548,13 @@ void Recorder::finished() {
 	recording_.store(false, std::memory_order_release);
 }
 
+void Recorder::requestStop() {
+	std::lock_guard lock(control_);
+	if (writer_.joinable()) {
+		stopping_.store(true, std::memory_order_release);
+	}
+}
+
 Recorder::Result Recorder::stop() {
 	std::lock_guard lock(control_);
 	if (!writer_.joinable()) {
@@ -459,6 +563,14 @@ Recorder::Result Recorder::stop() {
 	stopping_.store(true, std::memory_order_release);
 	writer_.join();
 	return result_;
+}
+
+Recorder::Result Recorder::shutdown() {
+	{
+		std::lock_guard lock(control_);
+		shutDown_ = true;
+	}
+	return stop();
 }
 
 bool Recorder::toggle() {
