@@ -133,8 +133,9 @@ TEST(MixCommand, AStripsTurnMovesAKitsVolumeAndAnAudioTracksAsTheirGoldKnobsSeeT
 	CHECK((Volumes{start.synth, start.kit + 4, start.audio - 2} == volumesOf(world)));
 }
 
-// Steps short of a knob position wait for the next ones: one step, then another, is no turn and then one position
-// (three steps are two); turning back drops what waits.
+// Steps short of a knob position wait for the next ones: one step is no turn, a second makes one position (two units
+// of four), the one left over waits. Turning back drops only what waits short of a position: one step back is then no
+// turn, and the next one position back.
 TEST(MixCommand, StepsShortOfAPositionWaitAndTurningBackDropsThem) {
 	MixWorld mix;
 	Instruments world;
@@ -147,10 +148,26 @@ TEST(MixCommand, StepsShortOfAPositionWaitAndTurningBackDropsThem) {
 	mix_command::askTurn(0, strip, -1);
 	runTheTask();
 	CHECK_EQUAL(start - 1, goldKnobVolume(world.synth_clip));
-	mix_command::askTurn(0, strip, -1); // 2 units wait, 1 short of a position
-	mix_command::askTurn(0, strip, 1);  // back: they're dropped, and this one alone is short too
+	mix_command::askTurn(0, strip, 1); // back: the unit left over is dropped, and two are short of a position
 	runTheTask();
 	CHECK_EQUAL(start - 1, goldKnobVolume(world.synth_clip));
+	mix_command::askTurn(0, strip, 1);
+	runTheTask();
+	CHECK_EQUAL(start, goldKnobVolume(world.synth_clip));
+}
+
+// A quick turn and a nudge back, both before the firmware takes them, are the net of the two: 30 steps up and one back
+// are 29, nineteen positions (58 units, one left over). Whole positions waiting are never dropped.
+TEST(MixCommand, AQuickTurnAndANudgeBackAreTheirNet) {
+	MixWorld mix;
+	Instruments world;
+	int const strip = stripOf(engine_status::Kind::kit);
+	Volumes const start = volumesOf(world);
+	CHECK(start.kit <= 64 - 19);
+	CHECK(mix_command::askTurn(0, strip, 30));
+	CHECK(mix_command::askTurn(0, strip, -1));
+	runTheTask();
+	CHECK((Volumes{start.synth, start.kit + 19, start.audio} == volumesOf(world)));
 }
 
 // A turn is undone as a gold knob's is: the volume goes back to where it was. (Reverted as the undo button reverts, without

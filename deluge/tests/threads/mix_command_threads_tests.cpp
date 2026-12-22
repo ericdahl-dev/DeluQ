@@ -18,16 +18,21 @@ TEST_GROUP(MixCommandThreads) {
 	}
 };
 
-// Thousands of single steps one way, on every slot of both windows, while the firmware takes positions as fast as it
-// can: every step is accounted for, as positions taken (three units each) or units still waiting.
+// Thousands of turns both ways (+3 then -1, over and over), on every slot of both windows, while the firmware takes the
+// steps as fast as it can: what it took and what still waits come to every step asked for. The surface's checks are
+// counted and checked here, after it is joined: a CppUTest failure on another thread isn't the test's.
 TEST(MixCommandThreads, NoStepIsLostOrTakenTwice) {
 	constexpr int kRounds = 3000;
 	std::atomic<bool> done{false};
+	std::atomic<int> refused{0};
 	std::thread surface([&] {
 		for (int i = 0; i < kRounds; i++) {
 			for (int window : {0, mix_command::kStrips}) {
 				for (int strip = 0; strip < mix_command::kStrips; strip++) {
-					CHECK(mix_command::askTurn(window, strip, strip % 2 == 0 ? 1 : -1));
+					int const turned = i % 2 == 0 ? 3 : -1;
+					if (!mix_command::askTurn(window, strip, strip % 2 == 0 ? turned : -turned)) {
+						refused.fetch_add(1, std::memory_order_relaxed);
+					}
 				}
 			}
 		}
@@ -36,17 +41,17 @@ TEST(MixCommandThreads, NoStepIsLostOrTakenTwice) {
 	int64_t taken[mix_command::kSlots]{};
 	auto takeAll = [&taken] {
 		for (int at = 0; at < mix_command::kSlots; at++) {
-			taken[at] += mix_command::takeKnobPositions(at);
+			taken[at] += mix_command::takeSteps(at);
 		}
 	};
 	while (!done.load(std::memory_order_acquire)) {
 		takeAll();
 	}
 	surface.join();
-	takeAll();
+	CHECK_EQUAL(0, refused.load());
+	int64_t const each = int64_t(kRounds / 2) * (3 - 1);
 	for (int at = 0; at < mix_command::kSlots; at++) {
 		int64_t const sign = at % mix_command::kStrips % 2 == 0 ? 1 : -1;
-		int64_t const units = taken[at] * mix_command::kUnitsPerKnobPosition + mix_command::units[at].load();
-		CHECK_EQUAL(sign * kRounds * mix_command::kUnitsPerStep, units);
+		CHECK_EQUAL(sign * each, taken[at] + mix_command::steps[at].load());
 	}
 }

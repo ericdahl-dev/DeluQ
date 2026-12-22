@@ -23,6 +23,16 @@ namespace {
 
 int8_t task = -1;
 
+/// Each slot's steps short of a knob position, between takes. The firmware's thread only.
+Carry carries[kSlots]{};
+
+void clearAll() {
+	clear();
+	for (Carry& carry : carries) {
+		carry = {};
+	}
+}
+
 /// The track in a strip of the Mix page, as the page finds the one it shows there (push_mix_page.cpp,
 /// Model::column()) from what engine_status::collect() publishes: the Push's window from the Deluge's left edge
 /// (Song::songGridScrollX), then the Session grid's columns as SessionView::gridTrackFromIndex() orders them (private
@@ -91,6 +101,8 @@ ModelStackWithAutoParam* volumeParam(char* memory, Output* output) {
 	default: // MIDI and CV: no volume of their own
 		break;
 	}
+	// Both look the parameter up allowing its creation, which a ParamSet's fixed array never needs: nothing is allocated
+	// (ParamSet::getAutoParamFromId())
 	return volume != nullptr && volume->autoParam != nullptr ? volume : nullptr;
 }
 
@@ -111,7 +123,7 @@ void poll() {
 	}
 	polling = true;
 	for (int at = 0; at < kSlots; at++) {
-		int32_t const positions = takeKnobPositions(at);
+		int32_t const positions = carries[at].positions(takeSteps(at));
 		if (positions != 0 && currentSong != nullptr) {
 			turn(at / kStrips * kStrips, at % kStrips, positions);
 		}
@@ -120,7 +132,7 @@ void poll() {
 }
 
 void install() {
-	clear(); // Turns asked for while uninstalled are stale
+	clearAll(); // Turns asked for while uninstalled are stale
 	if (task < 0) {
 		// Often enough for a turn to feel immediate; not while the card is busy
 		task = addRepeatingTask(&poll, 20, 0.005, 0.01, 0.03, "mix command", RESOURCE_SD | RESOURCE_SD_ROUTINE);
@@ -134,7 +146,7 @@ void uninstall() {
 		removeTask(task);
 		task = -1;
 	}
-	clear();
+	clearAll();
 }
 
 } // namespace mix_command
