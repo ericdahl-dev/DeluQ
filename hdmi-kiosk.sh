@@ -18,6 +18,11 @@
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
+#   ./hdmi-kiosk.sh share    (xdxkitf0) a Samba share of the board's ~/deluq-share for the LAN (share-board.sh):
+#                            copies share-board.sh to ~/deluq-kiosk and runs its install, the SMB password piped from
+#                            Doppler (DELUQ_SMB_PASSWORD, read on SECRETS_HOST) on stdin only. Leaves the kiosk, lightdm
+#                            and the engine as they are. Idempotent.
+#   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
 # The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-4) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
@@ -73,10 +78,23 @@ remove)
 	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
-	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status'
+	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'
+	;;
+share)
+	# share-board.sh alone, renamed into place: nothing else in ~/deluq-kiosk changes, nothing is stopped or restarted
+	# but smbd and wsdd2. The password goes from Doppler to the board's stdin, never into a file or a command line.
+	# shellcheck disable=SC2088
+	ssh $BOARD 'mkdir -p ~/deluq-kiosk && cat > ~/deluq-kiosk/.share-board.sh.new &&
+		mv -f ~/deluq-kiosk/.share-board.sh.new ~/deluq-kiosk/share-board.sh' < share-board.sh
+	ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
+		'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
+		ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh install'
+	;;
+share-remove)
+	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null
 	;;
 *)
-	echo "usage: $0 install|kiosk-only|desktop|remove|status" >&2
+	echo "usage: $0 install|kiosk-only|desktop|remove|status|share|share-remove" >&2
 	exit 2
 	;;
 esac
