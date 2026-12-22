@@ -113,6 +113,7 @@ add_library(HostCommon OBJECT
   host_services.cpp
   host_encoder_pins.cpp
   host_time.cpp
+  host_clock_scale.cpp
   serial_ports.cpp
   output_meters.cpp
   engine_late.cpp

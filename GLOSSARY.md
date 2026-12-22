@@ -53,7 +53,8 @@ _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never se
 The one clock every counter the firmware can see comes from on the host: the MTU2 timers' registers, the OS timer and
 the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program
 started). Each executable links one of its two adapters: the **real host clock** (`host_clock_real.cpp`, the host's
-monotonic clock: engine and headless profiles) or the **stepped host clock** (`host_clock_stepped.cpp`, which moves
+monotonic clock, or on 32-bit ARM Linux such as the UNO Q the ARM generic timer's counter read in user space:
+engine and headless profiles) or the **stepped host clock** (`host_clock_stepped.cpp`, which moves
 only when a test steps it: instrument profile, where time otherwise stands still). The real host clock's **counter
 publisher** is its thread that writes the running clocks' counters every 100 us, at SCHED_FIFO 1, catching up after a
 hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).

@@ -18,6 +18,8 @@ add_executable(InstrumentTests
   warper_controls_tests.cpp
   # The host's time, on the stepped host clock this profile runs on.
   ../firmware/host_time_tests.cpp
+  # The real host clock's arithmetic: counter counts to ticks without a division, and which counter it reads.
+  ../firmware/host_clock_scale_tests.cpp
   # The sound card's levels as another thread reads them.
   ../firmware/host_audio_levels_tests.cpp
   # The engine-late counters' store, as another thread reads it.
