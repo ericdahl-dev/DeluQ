@@ -303,8 +303,8 @@ int hookCalls = 0;
 double idled = 0;     ///< All the hook's waits added up, in seconds
 double longestWait = 0; ///< The hook's longest wait, in seconds
 /// The longest gap between two calls of each task, in seconds: a wait that ran past a task's due time shows here.
-double lastCall[2]{-1, -1};
-double longestGap[2]{0, 0};
+double lastCall[3]{-1, -1, -1};
+double longestGap[3]{0, 0, 0};
 void called(int which) {
 	double const now = double(taskManager.getSecondsFromStart());
 	if (lastCall[which] >= 0) {
@@ -322,6 +322,13 @@ void fast() {
 	mock().actualCall("idle_hook_fast");
 	called(0);
 	passMockTime(0.00002);
+}
+/// As task(), timed apart from fast() and slow()
+void rerun() {
+	mock().actualCall("idle_hook_rerun");
+	taskCalls++;
+	called(2);
+	passMockTime(0.00005);
 }
 void slow() {
 	mock().actualCall("idle_hook_slow");
@@ -341,8 +348,8 @@ void reset() {
 	hookCalls = 0;
 	idled = 0;
 	longestWait = 0;
-	lastCall[0] = lastCall[1] = -1;
-	longestGap[0] = longestGap[1] = 0;
+	lastCall[0] = lastCall[1] = lastCall[2] = -1;
+	longestGap[0] = longestGap[1] = longestGap[2] = 0;
 }
 } // namespace idle_hook
 
@@ -360,6 +367,21 @@ TEST(Scheduler, withTheIdleHookTheHighestPriorityTaskRunsAgainOnceItsBackOffIsOv
 	CHECK(idle_hook::longestGap[0] < 0.0001 + 0.00005 + 0.00001);
 	CHECK(idle_hook::longestWait < 0.0001 + 0.00001);
 	CHECK(idle_hook::idled > 0.006);
+};
+
+// ...and while it reruns so, a lower task due every 0.7 ms still keeps its cadence: the reruns happen only when nothing
+// else is due, as upstream's do.
+TEST(Scheduler, withTheIdleHookTheHighestPriorityTasksRerunsDontHoldOffALowerOne) {
+	mock().clear();
+	idle_hook::reset();
+	mock().ignoreOtherCalls();
+	addRepeatingTask(idle_hook::rerun, 0, 0.0001, 0.001, 0.002, "rerun", RESOURCE_NONE);
+	addRepeatingTask(idle_hook::fast, 5, 0.0001, 0.0007, 0.0014, "fast", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.start(0.0095);
+	CHECK(idle_hook::taskCalls > 40);
+	CHECK(idle_hook::longestGap[2] < 0.0001 + 0.00005 + 0.00002 + 0.00001);
+	CHECK(idle_hook::longestGap[0] < 0.0007 + 0.00005);
 };
 
 // Without the hook the scheduler is upstream's: with nothing due it runs the highest-priority task again, as soon as

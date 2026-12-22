@@ -20,10 +20,10 @@ Upstream: local-only (upstream's rerun is right for a bare-metal CPU with nothin
 Files: none
 Ticket: 80wkw1k7, 469ya8a6
 Test: UnitTests, Scheduler withTheIdleHookTheHighestPriorityTaskRunsAgainOnceItsBackOffIsOver,
-  idleHookWaitEndsNoLaterThanTheNextTaskIsDue, idleHookWaitEndsNoLaterThanTheSchedulersEndTime,
+  withTheIdleHookTheHighestPriorityTasksRerunsDontHoldOffALowerOne, idleHookWaitEndsNoLaterThanTheNextTaskIsDue, idleHookWaitEndsNoLaterThanTheSchedulersEndTime,
   withTheIdleHookATaskThatFoundNothingToDoWaitsOutItsBackOff and withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers
   (deluge/tests/unit/scheduler_tests.cpp, mock clock); HeadlessTests, HeadlessIdle TheMainLoopsThreadIdlesWhenNothingIsDue,
-  TheMainLoopsThreadIdlesWhileTheCardPlaysSilence (the firmware's thread is on the CPU 100% of 1 s of host_main::run()
+  HeadlessIdleRing TheMainLoopsThreadIdlesWhileTheCardPlaysSilence (the firmware's thread is on the CPU 100% of 1 s of host_main::run()
   without the patch, about 10% with it) and EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls (null card, 8 held saw
   voices: 7 held, direness 14 and 32 frames queued with the rerun left out; 8, 0 and 96 with it)
   (deluge/tests/unit/headless/idle_tests.cpp)
