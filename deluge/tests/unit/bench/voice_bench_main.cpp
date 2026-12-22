@@ -1,35 +1,53 @@
-// VoiceBench (Dex hfb41yd4): ramps the voices of each scenario up and prints a row a step (voice_bench.h), as a
-// Markdown table on stdout and, with --csv, a CSV file. docs/benchmarks/voices.md says what the figures mean.
+// VoiceBench (Dex hfb41yd4): how many voices of each synth scenario the engine holds, on this host
+// (docs/benchmarks/voices.md says what each figure means). Prints a Markdown row a step and, with --csv, a CSV row.
 //
-//   VoiceBench [--scenario raw,filtered,fm | all] [--from 8] [--to 128] [--step 8] [--seconds 3] [--settle 2]
-//              [--mode realtime|offline] [--block 32|128] [--limits asis|lifted|both] [--cpu N] [--csv FILE]
-//              [--keep-going]
+// Realtime (the default): a ramp per scenario and limits (voice_bench.h, Ramp): coarse steps up from --from by --step
+// (to --to, or until --time-cap seconds have gone, if --to is 0), a failed N run again (2 of 3), the gap to the first
+// failure halved down to --resolution, then the edge confirmed with --confirm-runs runs of --confirm-seconds; then,
+// with --hold-seconds, one more run at the edge for that long (a thermal hold).
+// Offline (--mode offline): the engine's render alone, timed at each block size in --block for each N in --voices, and
+// a straight-line fit of its cost per block.
 //
-// No card or sound card needed. The firmware's thread runs pinned to --cpu (default: the last CPU), real-time where
-// the host allows (ADR 0009), with every page locked (mlockall). A ramp of one scenario and limits stops two steps after
-// the first that started fewer voices than asked or underran, unless --keep-going.
+//   VoiceBench [--scenario raw,filtered,fm|all] [--limits asis|lifted|both] [--mode realtime|offline]
+//              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
+//              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
+//              [--voices 8,16,32,64] [--block 32,128] [--codec-position alsa|edge] [--cpu N] [--pacer-cpu N]
+//              [--allow-ordinary]
+//              [--csv FILE] [--env FILE] [--estimate]
+//
+// Each scenario and limits runs in a process of its own (this program again, with --child), so no scenario's synths
+// are in the song while another's are measured. The firmware's thread runs pinned to --cpu (default the last CPU),
+// SCHED_FIFO (ADR 0009); the codec's pacer on --pacer-cpu (default the one before). Without real-time priority for
+// both it stops, unless --allow-ordinary. --estimate prints how long the run will take at most, and stops.
+#include "host_audio.h"
+#include "host_audio_null.h"
+#include "host_realtime.h"
 #include "host_stop.h"
 #include "voice_bench.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <pthread.h>
 #include <sched.h>
+#include <spawn.h>
 #include <string>
 #include <sys/mman.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
 
+#ifndef VOICE_BENCH_BUILD
+#define VOICE_BENCH_BUILD "unknown"
+#endif
+
+extern char** environ;
 using namespace voice_bench;
 
 namespace {
-[[noreturn]] void usage(char const* why) {
-	std::fprintf(stderr,
-	             "VoiceBench: %s\nusage: VoiceBench [--scenario LIST|all] [--from N] [--to N] [--step N] [--seconds S] "
-	             "[--settle S] [--mode realtime|offline] [--block 32|128] [--limits asis|lifted|both] [--cpu N] "
-	             "[--csv FILE] [--keep-going]\n",
-	             why);
+[[noreturn]] void usage(std::string const& why) {
+	std::fprintf(stderr, "VoiceBench: %s (the options are listed at the top of voice_bench_main.cpp)\n", why.c_str());
 	std::_Exit(2);
 }
 
@@ -53,166 +71,354 @@ bool pinTo(int cpu) {
 	CPU_SET(cpu, &set);
 	return pthread_setaffinity_np(pthread_self(), sizeof set, &set) == 0;
 }
+
+double now() {
+	timespec t{};
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (double)t.tv_sec + (double)t.tv_nsec * 1e-9;
+}
+
+struct Options {
+	std::vector<Scenario> scenarios = allScenarios();
+	std::vector<Limits> limits = {Limits::AsIs, Limits::Lifted};
+	Mode mode = Mode::Realtime;
+	RampOptions ramp;
+	RampTiming timing;
+	std::vector<int> voices = {8, 16, 32, 64};
+	std::vector<size_t> blocks = {32, 128};
+	int cpu = (int)sysconf(_SC_NPROCESSORS_ONLN) - 1;
+	int pacerCpu = -1;
+	bool allowOrdinary = false;
+	bool alsaPosition = true;
+	bool child = false;
+	bool estimateOnly = false;
+	std::string csv;
+	std::string env;
+};
+
+double estimate(Options const& o) {
+	if (o.mode == Mode::Offline) {
+		return (double)o.scenarios.size()
+		       * estimateOfflineSeconds((int)o.voices.size(), (int)o.blocks.size(), o.timing.settleSeconds,
+		                                o.timing.stepSeconds);
+	}
+	return (double)(o.scenarios.size() * o.limits.size()) * estimateRampSeconds(o.ramp, o.timing);
+}
+
+std::FILE* openCsv(std::string const& path) {
+	if (path.empty()) {
+		return nullptr;
+	}
+	std::FILE* f = std::fopen(path.c_str(), "a");
+	if (f == nullptr) {
+		std::fprintf(stderr, "VoiceBench: can't write %s\n", path.c_str());
+		std::_Exit(1);
+	}
+	return f;
+}
+
+void emit(std::FILE* csv, Row const& row) {
+	std::printf("%s\n", markdownRow(row).c_str());
+	if (csv != nullptr) {
+		std::fprintf(csv, "%s\n", csvRow(row).c_str());
+		std::fflush(csv);
+	}
+}
+
+// One scenario and limits (realtime) or one scenario (offline), in this process.
+int runChild(Options const& o) {
+	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
+	Bench bench;
+	if (!bench.why().empty()) {
+		std::fprintf(stderr, "VoiceBench: %s\n", bench.why().c_str());
+		return 1;
+	}
+	bool const firmwareRealtime = host_realtime::stats().realtime;
+	bool const pacerRealtime = host_audio::getStats().realtime;
+	bool const pinned = pinTo(o.cpu);
+	bool const pacerPinned = host_audio_null::pinPacer(o.pacerCpu);
+	std::printf("<!-- %s: firmware thread %s, CPU %d %s; pacer %s, CPU %d %s; memory %s -->\n", nameOf(o.scenarios[0]),
+	            firmwareRealtime ? "SCHED_FIFO" : "ORDINARY", o.cpu, pinned ? "pinned" : "NOT pinned",
+	            pacerRealtime ? "SCHED_FIFO" : "ORDINARY", o.pacerCpu, pacerPinned ? "pinned" : "NOT pinned",
+	            locked ? "locked" : "NOT locked");
+	if ((!firmwareRealtime || !pacerRealtime) && !o.allowOrdinary) {
+		std::fprintf(stderr, "VoiceBench: no real-time priority (the firmware thread %s, the pacer %s): the timing "
+		                     "wouldn't mean anything. Grant rtprio (limits.d, or docker --cap-add SYS_NICE --ulimit "
+		                     "rtprio=95), or pass --allow-ordinary to run anyway.\n",
+		             firmwareRealtime ? "has it" : "hasn't", pacerRealtime ? "has it" : "hasn't");
+		return 3;
+	}
+	std::FILE* csv = openCsv(o.csv);
+	Scenario const scenario = o.scenarios[0];
+	if (o.mode == Mode::Offline) {
+		for (size_t block : o.blocks) {
+			std::vector<std::pair<int, double>> points;
+			double budget = 0;
+			for (int n : o.voices) {
+				if (host_stop::requested()) {
+					break;
+				}
+				StepOptions s{.scenario = scenario, .voices = n, .mode = Mode::Offline, .block = block,
+				              .limits = Limits::Lifted, .settleSeconds = o.timing.settleSeconds,
+				              .measureSeconds = o.timing.stepSeconds, .alsaPosition = o.alsaPosition};
+				Row row = bench.run(s);
+				row.phase = "offline";
+				emit(csv, row);
+				points.emplace_back(n, row.meanUs);
+				budget = row.budgetUs;
+			}
+			CostFit const fit = fitCost(points, budget);
+			std::printf("<!-- FIT %s block %zu: %.2f us a voice + %.1f us, budget %.1f us: predicted N_max %d -->\n",
+			            nameOf(scenario), block, fit.slopeUs, fit.interceptUs, budget, fit.predictedMax);
+		}
+		return 0;
+	}
+	Limits const limits = o.limits[0];
+	Ramp ramp(o.ramp);
+	double const start = now();
+	int invalidInARow = 0;
+	while (auto probe = ramp.next()) {
+		if (host_stop::requested()) {
+			break;
+		}
+		if (probe->phase == Phase::Coarse && o.timing.timeCapSeconds > 0 && now() - start > o.timing.timeCapSeconds) {
+			ramp.stopCoarse();
+			continue;
+		}
+		StepOptions s{.scenario = scenario, .voices = probe->voices, .mode = Mode::Realtime, .limits = limits,
+		              .settleSeconds = o.timing.settleSeconds,
+		              .measureSeconds = probe->phase == Phase::Confirm ? o.timing.confirmSeconds : o.timing.stepSeconds,
+		              .alsaPosition = o.alsaPosition};
+		Row row = bench.run(s);
+		row.phase = nameOf(probe->phase);
+		emit(csv, row);
+		// An invalid step says nothing either way: it runs again, three times at most, then counts as a failure.
+		if (!row.valid && ++invalidInARow < 3) {
+			continue;
+		}
+		invalidInARow = 0;
+		ramp.record(passed(row));
+	}
+	std::printf("<!-- EDGE %s %s: %d%s; first failure %d -->\n", nameOf(scenario),
+	            limits == Limits::AsIs ? "asis" : "lifted", ramp.edge(), ramp.confirmed() ? " (confirmed)" : "",
+	            ramp.firstBad());
+	if (o.timing.holdSeconds > 0 && ramp.edge() > 0 && !host_stop::requested()) {
+		StepOptions s{.scenario = scenario, .voices = ramp.edge(), .mode = Mode::Realtime, .limits = limits,
+		              .settleSeconds = o.timing.settleSeconds, .measureSeconds = o.timing.holdSeconds,
+		              .alsaPosition = o.alsaPosition};
+		Row row = bench.run(s);
+		row.phase = "hold";
+		emit(csv, row);
+	}
+	if (csv != nullptr) {
+		std::fclose(csv);
+	}
+	return 0;
+}
+
+// This program again for one scenario and limits; its status.
+int spawnChild(std::vector<std::string> args) {
+	std::vector<char*> argv;
+	for (auto& a : args) {
+		argv.push_back(a.data());
+	}
+	argv.push_back(nullptr);
+	pid_t pid = 0;
+	if (posix_spawn(&pid, "/proc/self/exe", nullptr, nullptr, argv.data(), environ) != 0) {
+		std::fprintf(stderr, "VoiceBench: couldn't start itself again\n");
+		return 1;
+	}
+	int status = 0;
+	while (waitpid(pid, &status, 0) < 0) {}
+	return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
 } // namespace
 
 int main(int argc, char** argv) {
 	host_stop::install();
 	std::setvbuf(stdout, nullptr, _IOLBF, 0);
-	std::vector<Scenario> scenarios = allScenarios();
-	int from = 8, to = 128, step = 8;
-	double seconds = 3, settle = 2;
-	Mode mode = Mode::Realtime;
-	size_t block = 128;
-	std::vector<Limits> limits = {Limits::AsIs, Limits::Lifted};
-	int cpu = (int)sysconf(_SC_NPROCESSORS_ONLN) - 1;
-	std::string csvFile;
-	bool keepGoing = false;
-
+	Options o;
+	o.ramp.to = 0;
+	o.timing.timeCapSeconds = 600;
+	std::vector<std::string> passOn = {argv[0]}; // what each child gets, but its scenario and limits
 	for (int i = 1; i < argc; i++) {
 		std::string const arg = argv[i];
 		auto value = [&]() -> std::string {
 			if (i + 1 >= argc) {
-				usage(("no value after " + arg).c_str());
+				usage("no value after " + arg);
 			}
 			return argv[++i];
 		};
+		auto number = [&]() { return std::atof(value().c_str()); };
+		size_t const before = (size_t)i;
 		if (arg == "--scenario") {
 			std::string const list = value();
 			if (list != "all") {
-				scenarios.clear();
+				o.scenarios.clear();
 				for (auto const& name : split(list)) {
 					auto s = scenarioNamed(name);
 					if (!s) {
-						usage(("no scenario " + name).c_str());
+						usage("no scenario " + name);
 					}
-					scenarios.push_back(*s);
+					o.scenarios.push_back(*s);
 				}
 			}
+			continue;
 		}
-		else if (arg == "--from") {
-			from = std::atoi(value().c_str());
+		if (arg == "--limits") {
+			std::string const l = value();
+			o.limits = l == "asis" ? std::vector{Limits::AsIs}
+			           : l == "lifted" ? std::vector{Limits::Lifted}
+			           : l == "both" ? std::vector{Limits::AsIs, Limits::Lifted}
+			                         : (usage("--limits is asis, lifted or both"), std::vector<Limits>{});
+			continue;
 		}
-		else if (arg == "--to") {
-			to = std::atoi(value().c_str());
+		if (arg == "--child") {
+			o.child = true;
+			continue;
 		}
-		else if (arg == "--step") {
-			step = std::atoi(value().c_str());
+		if (arg == "--estimate") {
+			o.estimateOnly = true;
+			continue;
 		}
-		else if (arg == "--seconds") {
-			seconds = std::atof(value().c_str());
+		if (arg == "--csv") {
+			o.csv = value();
 		}
-		else if (arg == "--settle") {
-			settle = std::atof(value().c_str());
+		else if (arg == "--env") {
+			o.env = value();
+			continue; // the parent's only
 		}
 		else if (arg == "--mode") {
 			std::string const m = value();
-			if (m == "realtime") {
-				mode = Mode::Realtime;
-			}
-			else if (m == "offline") {
-				mode = Mode::Offline;
-			}
-			else {
-				usage("--mode is realtime or offline");
+			o.mode = m == "realtime" ? Mode::Realtime
+			         : m == "offline" ? Mode::Offline
+			                          : (usage("--mode is realtime or offline"), Mode::Realtime);
+		}
+		else if (arg == "--from") {
+			o.ramp.from = (int)number();
+		}
+		else if (arg == "--step") {
+			o.ramp.step = (int)number();
+		}
+		else if (arg == "--to") {
+			o.ramp.to = (int)number();
+		}
+		else if (arg == "--resolution") {
+			o.ramp.resolution = (int)number();
+		}
+		else if (arg == "--no-bisect") {
+			o.ramp.bisect = false;
+		}
+		else if (arg == "--confirm-runs") {
+			o.ramp.confirmRuns = (int)number();
+		}
+		else if (arg == "--confirm-seconds") {
+			o.timing.confirmSeconds = number();
+		}
+		else if (arg == "--time-cap") {
+			o.timing.timeCapSeconds = number();
+		}
+		else if (arg == "--hold-seconds") {
+			o.timing.holdSeconds = number();
+		}
+		else if (arg == "--seconds") {
+			o.timing.stepSeconds = number();
+		}
+		else if (arg == "--settle") {
+			o.timing.settleSeconds = number();
+		}
+		else if (arg == "--voices") {
+			o.voices.clear();
+			for (auto const& v : split(value())) {
+				o.voices.push_back(std::atoi(v.c_str()));
 			}
 		}
 		else if (arg == "--block") {
-			block = (size_t)std::atoi(value().c_str());
-		}
-		else if (arg == "--limits") {
-			std::string const l = value();
-			if (l == "asis") {
-				limits = {Limits::AsIs};
-			}
-			else if (l == "lifted") {
-				limits = {Limits::Lifted};
-			}
-			else if (l == "both") {
-				limits = {Limits::AsIs, Limits::Lifted};
-			}
-			else {
-				usage("--limits is asis, lifted or both");
+			o.blocks.clear();
+			for (auto const& b : split(value())) {
+				o.blocks.push_back((size_t)std::atoi(b.c_str()));
 			}
 		}
 		else if (arg == "--cpu") {
-			cpu = std::atoi(value().c_str());
+			o.cpu = (int)number();
 		}
-		else if (arg == "--csv") {
-			csvFile = value();
+		else if (arg == "--pacer-cpu") {
+			o.pacerCpu = (int)number();
 		}
-		else if (arg == "--keep-going") {
-			keepGoing = true;
+		else if (arg == "--codec-position") {
+			std::string const p = value();
+			o.alsaPosition = p == "alsa" ? true : p == "edge" ? false : (usage("--codec-position is alsa or edge"), true);
+		}
+		else if (arg == "--allow-ordinary") {
+			o.allowOrdinary = true;
 		}
 		else {
-			usage(("no option " + arg).c_str());
+			usage("no option " + arg);
+		}
+		for (size_t k = before; k <= (size_t)i; k++) {
+			passOn.push_back(argv[k]);
 		}
 	}
-	if (from < 1 || step < 1 || to < from || seconds <= 0 || settle <= 0) {
-		usage("--from, --step, --seconds and --settle must be positive, --to at least --from");
+	if (o.pacerCpu < 0) {
+		o.pacerCpu = o.cpu > 0 ? o.cpu - 1 : 1;
 	}
-	if (mode == Mode::Offline) {
-		limits = {Limits::Lifted}; // offline renders don't cull: one ramp
+	if (o.ramp.from < 1 || o.ramp.step < 1 || o.timing.stepSeconds <= 0 || o.timing.settleSeconds < 0
+	    || (o.ramp.to == 0 && o.timing.timeCapSeconds <= 0 && o.mode == Mode::Realtime)) {
+		usage("--from and --step must be positive, and an open ramp (--to 0) needs a --time-cap");
+	}
+	for (size_t b : o.blocks) {
+		if (b < 4 || b > 128) {
+			usage("--block sizes are 4 to 128 frames");
+		}
+	}
+	if (o.mode == Mode::Offline) {
+		o.limits = {Limits::Lifted};
+	}
+	if (o.child) {
+		std::_Exit(runChild(o));
 	}
 
-	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
-	Bench bench;
-	if (!bench.why().empty()) {
-		std::fprintf(stderr, "VoiceBench: %s\n", bench.why().c_str());
-		std::_Exit(1);
+	double const most = estimate(o);
+	std::printf("<!-- VoiceBench (%s): %s, %s; at most %.0f s (%.1f min), retries aside -->\n", VOICE_BENCH_BUILD,
+	            Bench::hostDescription().c_str(), o.mode == Mode::Realtime ? "realtime" : "offline", most,
+	            most / 60);
+	if (o.estimateOnly) {
+		std::_Exit(0);
 	}
-	// Pinned after the null codec's and the clock's threads have started, so only the firmware's thread is (threads it
-	// starts later take every CPU).
-	bool const pinned = pinTo(cpu);
-	StepOptions base;
-	base.measureSeconds = seconds;
-	base.settleSeconds = settle;
-	base.mode = mode;
-	base.block = block;
-	std::printf("VoiceBench on %s; firmware thread on CPU %d (%s), memory %s; %s, %s s a step after up to %s s to "
-	            "start\n\n",
-	            Bench::hostDescription().c_str(), cpu, pinned ? "pinned" : "NOT pinned", locked ? "locked" : "NOT locked",
-	            mode == Mode::Realtime ? "real time, null codec in 32-frame periods" : "offline", std::to_string(seconds).c_str(),
-	            std::to_string(settle).c_str());
-	std::printf("%s\n", markdownHeader().c_str());
-	std::FILE* csv = csvFile.empty() ? nullptr : std::fopen(csvFile.c_str(), "w");
-	if (!csvFile.empty() && csv == nullptr) {
-		std::fprintf(stderr, "VoiceBench: can't write %s\n", csvFile.c_str());
-		std::_Exit(1);
+	if (!o.env.empty()) {
+		if (std::FILE* env = std::fopen(o.env.c_str(), "a")) {
+			std::fprintf(env, "voicebench_build: %s\ncpu: %s\nfirmware_cpu: %d\npacer_cpu: %d\n", VOICE_BENCH_BUILD,
+			             Bench::hostDescription().c_str(), o.cpu, o.pacerCpu);
+			std::fclose(env);
+		}
 	}
-	if (csv) {
+	if (!o.csv.empty()) {
+		std::FILE* csv = std::fopen(o.csv.c_str(), "w");
+		if (csv == nullptr) {
+			usage("can't write " + o.csv);
+		}
 		std::fprintf(csv, "%s\n", csvHeader().c_str());
+		std::fclose(csv);
 	}
+	std::printf("%s\n", markdownHeader().c_str());
 	int status = 0;
-	for (Scenario s : scenarios) {
-		for (Limits l : limits) {
-			int sinceTrouble = -1;
-			for (int n = from; n <= to && !host_stop::requested(); n += step) {
-				StepOptions o = base;
-				o.scenario = s;
-				o.limits = l;
-				o.voices = n;
-				Row const row = bench.run(o);
-				std::printf("%s\n", markdownRow(row).c_str());
-				if (csv) {
-					std::fprintf(csv, "%s\n", csvRow(row).c_str());
-					std::fflush(csv);
-				}
-				if (row.started == 0) {
-					status = 1; // couldn't set it up
-					break;
-				}
-				bool const trouble = row.started < n || row.codecUnderruns > 0 || row.worstRatio > 4;
-				if (sinceTrouble < 0 && trouble) {
-					sinceTrouble = 0;
-				}
-				else if (sinceTrouble >= 0 && ++sinceTrouble >= 2 && !keepGoing) {
-					break;
+	for (Scenario s : o.scenarios) {
+		for (Limits l : o.limits) {
+			if (host_stop::requested()) {
+				break;
+			}
+			std::vector<std::string> args = passOn;
+			args.insert(args.end(), {"--child", "--scenario", nameOf(s), "--limits", l == Limits::AsIs ? "asis" : "lifted"});
+			int const rc = spawnChild(args);
+			if (rc != 0) {
+				std::fprintf(stderr, "VoiceBench: %s %s ended with status %d\n", nameOf(s),
+				             l == Limits::AsIs ? "asis" : "lifted", rc);
+				status = rc;
+				if (rc == 3) {
+					break; // no real-time priority: the rest would stop the same way
 				}
 			}
 		}
-	}
-	if (csv) {
-		std::fclose(csv);
 	}
 	std::fflush(nullptr);
 	std::_Exit(status);

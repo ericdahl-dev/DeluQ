@@ -46,8 +46,14 @@ namespace params = deluge::modulation::params;
 
 namespace voice_bench {
 namespace {
-constexpr int kNotesPerSynth = 100;    // a synth's voices play notes kFirstNote up, one each
-constexpr int kFirstNote = 14;
+// A synth's voices play the same 48 notes, MIDI 36 to 83 (C2 to B5), one each, whatever N is: a voice's pitch never
+// depends on how many there are, and N never reaches the extremes of the range, where the oscillators cost differently.
+constexpr int kNotesPerSynth = 48;
+constexpr int kFirstNote = 36;
+// The note-ons go in this many at a time, a short slice of the main loop apart: as many as one render may start
+// (kMaxVoiceStartsPerRender, audio_engine.cpp), so the starts don't pile up as a burst the engine reads as load.
+constexpr int kNoteOnsAtATime = 4;
+constexpr double kStaggerSeconds = 0.003;
 constexpr int kVelocity = 100;
 constexpr double kSlice = 0.1;         // the main loop's slice, between which the bench looks at the voices
 
@@ -305,6 +311,7 @@ Row Bench::run(StepOptions const& options) {
 		row.note = "couldn't set up the scenario";
 		return row;
 	}
+	host_audio_null::setAlsaPosition(options.alsaPosition);
 	host_audio_null::setBypassCullingOnEveryRender(options.limits == Limits::Lifted
 	                                                || options.mode == Mode::Offline);
 
@@ -312,29 +319,34 @@ Row Bench::run(StepOptions const& options) {
 	allOff(setup, setup.capacity);
 	host_main::run(kSlice);
 	AudioEngine::cpuDireness = 0;
-	recording.direnessMax = 0;
-	recording.direnessFirst = -1;
 	recording.timing = false;
 	uint32_t const guardBefore = host_realtime::stats().timesGivenUp;
 
-	recording.noteOnAt = now();
+	// The warm-up: the note-ons a few at a time, then the engine runs to settleSeconds from the first. Whatever it
+	// culled or didn't start by then is culledAtStart.
+	double const warmUpStart = now();
 	for (int voice = 0; voice < n; voice++) {
 		noteOn(setup, voice);
+		if ((voice + 1) % kNoteOnsAtATime == 0) {
+			host_main::run(kStaggerSeconds);
+		}
 	}
-	// Up to settleSeconds for them all to start: a render starts at most 4 (kMaxVoiceStartsPerRender), fewer when
-	// the margin is short.
-	double const settleEnd = now() + options.settleSeconds;
-	row.heldMin = n;
-	int held = 0;
-	do {
-		host_main::run(kSlice);
-		held = heldVoices(setup);
-	} while (held < n && now() < settleEnd);
-	row.started = held;
+	while (now() - warmUpStart < options.settleSeconds) {
+		host_main::run(std::min(kSlice, std::max(0.001, options.settleSeconds - (now() - warmUpStart))));
+	}
+	row.started = heldVoices(setup);
+	row.culledAtStart = n - row.started;
+	row.heldMin = row.started;
 
+	// The counts start afresh for the measuring: the engine's direness and headroom, the codec's.
+	AudioEngine::cpuDireness = 0;
+	recording.direnessMax = 0;
+	recording.direnessFirst = -1;
+	recording.noteOnAt = now();
 	recording.took.clear();
 	recording.rendered.clear();
 	AudioEngine::resetRenderHeadroom();
+	host_audio_null::resetHeadroom();
 	uint64_t const codecBefore = host_audio::underruns();
 	uint64_t const lateBefore = host_audio_null::latePeriods();
 	host_audio::takeLevels();
@@ -351,6 +363,11 @@ Row Bench::run(StepOptions const& options) {
 		recording.timing = false;
 		measured = now() - measureStart;
 		row.engineUnderruns = AudioEngine::renderHeadroom.underruns;
+		row.engineNearMisses = AudioEngine::renderHeadroom.nearMisses;
+		row.engineMinQueued = AudioEngine::renderHeadroom.minQueued;
+		host_audio_null::Headroom const host = host_audio_null::headroom();
+		row.hostFewestQueued = host.fewestQueued;
+		row.hostNearMisses = host.nearMisses;
 		row.codecUnderruns = host_audio::underruns() - codecBefore;
 		row.latePeriods = host_audio_null::latePeriods() - lateBefore;
 		row.peak = (double)host_audio::takeLevels().peak / 2147483647.0;
@@ -393,10 +410,19 @@ Row Bench::run(StepOptions const& options) {
 	// The figures.
 	row.heldAtEnd = heldVoices(setup, &row.lpfOn, &row.hpfOn);
 	row.heldMin = std::min(row.heldMin, row.heldAtEnd);
-	row.culled = std::max(0, n - std::min(row.heldMin, row.started));
+	row.culled = std::max(0, row.started - row.heldMin);
 	row.direnessMax = recording.direnessMax;
 	row.direnessFirst = recording.direnessFirst;
 	row.guardGivenUp = host_realtime::stats().timesGivenUp - guardBefore;
+	// Timing that can't be trusted: the firmware's thread lost its real-time priority, or the codec's pacer woke late.
+	if (row.guardGivenUp > 0) {
+		row.valid = false;
+		row.note += "invalid: the spin guard made the firmware thread ordinary; ";
+	}
+	if (row.latePeriods > 0) {
+		row.valid = false;
+		row.note += "invalid: the codec's pacer woke late; ";
+	}
 	std::vector<double> us;
 	std::vector<double> ratios;
 	us.reserve(recording.took.size());
@@ -422,7 +448,7 @@ Row Bench::run(StepOptions const& options) {
 	}
 	row.loadPercent = measured > 0 ? 100 * busy / measured : 0;
 	if (row.started < n) {
-		row.note += "only " + std::to_string(row.started) + " of " + std::to_string(n) + " voices started";
+		row.note += std::to_string(row.started) + " of " + std::to_string(n) + " held after the warm-up";
 	}
 
 	allOff(setup, n);
@@ -463,38 +489,51 @@ char const* limitsName(StepOptions const& o) {
 } // namespace
 
 std::string markdownHeader() {
-	return "| Scenario | Mode | Block | Limits | N | Started | Culled | Direness max (first, s) | Underruns codec / engine "
-	       "| Mean / p99.9 / worst us | p99.9 / worst x budget | Load % | LPF / HPF on | Note |\n"
-	       "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";
+	return "| Scenario | Limits | Phase | Block | N | Started (culled at start) | Culled measuring | Direness max "
+	       "| Underruns host / engine | Near misses host / engine | Fewest queued host / engine "
+	       "| Mean / p99.9 / worst us | p99.9 / worst x budget | Load % | LPF / HPF on | Passed | Note |\n"
+	       "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";
 }
 
 std::string markdownRow(Row const& r) {
 	auto const& o = r.options;
 	std::string block = o.mode == Mode::Offline ? std::to_string(o.block) : "32 (ring 128)";
-	std::string direness = r.direnessMax > 0 ? fmt("%d (%.2f)", r.direnessMax, r.direnessFirst) : "0";
-	return fmt("| %s | %s | %s | %s | %d | %d | %d | %s | %llu / %llu | %.0f / %.0f / %.0f | %.2f / %.2f | %.1f "
-	           "| %d / %d | %s |",
-	           nameOf(o.scenario), modeName(o), block.c_str(), limitsName(o), o.voices, r.started, r.culled,
-	           direness.c_str(), (unsigned long long)r.codecUnderruns, (unsigned long long)r.engineUnderruns, r.meanUs,
-	           r.p999Us, r.worstUs, r.p999Ratio, r.worstRatio, r.loadPercent, r.lpfOn, r.hpfOn, r.note.c_str());
+	bool const realtime = o.mode == Mode::Realtime;
+	return fmt("| %s | %s | %s | %s | %d | %d (%d) | %d | %d ", nameOf(o.scenario), limitsName(o), r.phase.c_str(),
+	           block.c_str(), o.voices, r.started, r.culledAtStart, r.culled, r.direnessMax)
+	       + (realtime ? fmt("| %llu / %llu | %llu / %llu | %u / %u ", (unsigned long long)r.codecUnderruns,
+	                         (unsigned long long)r.engineUnderruns, (unsigned long long)r.hostNearMisses,
+	                         (unsigned long long)r.engineNearMisses, r.hostFewestQueued, r.engineMinQueued)
+	                   : std::string("| - | - | - "))
+	       + fmt("| %.0f / %.0f / %.0f | %.2f / %.2f | %.1f | %d / %d | %s | %s |", r.meanUs, r.p999Us, r.worstUs,
+	             r.p999Ratio, r.worstRatio, r.loadPercent, r.lpfOn, r.hpfOn,
+	             realtime ? (passed(r) ? "yes" : "no") : "-", r.note.c_str());
 }
 
 std::string csvHeader() {
-	return "scenario,mode,block,limits,voices,started,held_min,held_end,culled,direness_max,direness_first_s,"
-	       "codec_underruns,engine_underruns,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,"
-	       "p999_ratio,worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,note";
+	return "scenario,mode,block,limits,phase,voices,started,culled_at_start,held_min,held_end,culled,direness_max,"
+	       "direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,"
+	       "engine_min_queued,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,p999_ratio,"
+	       "worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,note";
 }
 
 std::string csvRow(Row const& r) {
 	auto const& o = r.options;
-	return fmt("%s,%s,%zu,%s,%d,%d,%d,%d,%d,%d,%.3f,", nameOf(o.scenario), modeName(o),
-	           o.mode == Mode::Offline ? o.block : (size_t)host_audio_null::kPeriodFrames,
-	           o.limits == Limits::AsIs ? "asis" : "lifted", o.voices, r.started, r.heldMin, r.heldAtEnd, r.culled,
-	           r.direnessMax, r.direnessFirst)
-	       + fmt("%llu,%llu,%llu,%zu,%zu,%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%.1f,%.2f,", (unsigned long long)r.codecUnderruns,
-	             (unsigned long long)r.engineUnderruns, (unsigned long long)r.latePeriods, r.calls, r.rendering,
-	             r.meanUs, r.p99Us, r.p999Us, r.worstUs, r.p999Ratio, r.worstRatio, r.budgetUs, r.loadPercent)
-	       + fmt("%d,%d,%.4f,%u,\"%s\"", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.note.c_str());
+	bool const realtime = o.mode == Mode::Realtime;
+	std::string note = r.note;
+	std::replace(note.begin(), note.end(), '"', '\'');
+	return fmt("%s,%s,%zu,%s,%s,%d,%d,%d,%d,%d,%d,%d,%.3f,", nameOf(o.scenario), modeName(o),
+	           realtime ? (size_t)host_audio_null::kPeriodFrames : o.block, o.limits == Limits::AsIs ? "asis" : "lifted",
+	           r.phase.c_str(), o.voices, r.started, r.culledAtStart, r.heldMin, r.heldAtEnd, r.culled, r.direnessMax,
+	           r.direnessFirst)
+	       + fmt("%llu,%llu,%llu,%llu,%u,%u,%llu,%zu,%zu,", (unsigned long long)r.codecUnderruns,
+	             (unsigned long long)r.engineUnderruns, (unsigned long long)r.hostNearMisses,
+	             (unsigned long long)r.engineNearMisses, r.hostFewestQueued, r.engineMinQueued,
+	             (unsigned long long)r.latePeriods, r.calls, r.rendering)
+	       + fmt("%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%.1f,%.2f,", r.meanUs, r.p99Us, r.p999Us, r.worstUs, r.p999Ratio,
+	             r.worstRatio, r.budgetUs, r.loadPercent)
+	       + fmt("%d,%d,%.4f,%u,%d,%d,%s,\"%s\"", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.valid ? 1 : 0,
+	             realtime && passed(r) ? 1 : 0, o.alsaPosition ? "alsa" : "edge", note.c_str());
 }
 
 } // namespace voice_bench
@@ -594,8 +633,39 @@ void Ramp::decided(bool held) {
 		return;
 	}
 }
+bool passed(Row const& row) {
+	if (!row.valid || row.started < row.options.voices || row.codecUnderruns > 0) {
+		return false;
+	}
+	return row.options.limits != Limits::AsIs || (row.culledAtStart == 0 && row.culled == 0);
+}
 char const* nameOf(Phase phase) {
 	return phase == Phase::Coarse ? "coarse" : phase == Phase::Bisect ? "bisect" : "confirm";
+}
+double estimateRampSeconds(RampOptions const& ramp, RampTiming const& timing) {
+	double const step = timing.settleSeconds + timing.stepSeconds + kStepOverheadSeconds;
+	double coarse = 0;
+	if (ramp.to > 0) {
+		coarse = (double)((ramp.to - ramp.from) / std::max(1, ramp.step) + 1) * step;
+	}
+	if (timing.timeCapSeconds > 0) {
+		double const capped = timing.timeCapSeconds + step; // the step running when the cap passes ends first
+		coarse = ramp.to > 0 ? std::min(coarse, capped) : capped;
+	}
+	int halvings = 0;
+	if (ramp.bisect) {
+		for (int gap = ramp.step; gap > std::max(1, ramp.resolution); gap /= 2) {
+			halvings++;
+		}
+	}
+	double const confirm =
+	    ramp.confirmRuns > 0 ? 2 * (timing.settleSeconds + timing.confirmSeconds + kStepOverheadSeconds) : 0;
+	double const hold =
+	    timing.holdSeconds > 0 ? timing.settleSeconds + timing.holdSeconds + kStepOverheadSeconds : 0;
+	return kStartSeconds + coarse + halvings * step + confirm + hold;
+}
+double estimateOfflineSeconds(int points, int blocks, double settleSeconds, double stepSeconds) {
+	return kStartSeconds + (double)(points * blocks) * (settleSeconds + stepSeconds + kStepOverheadSeconds);
 }
 CostFit fitCost(std::vector<std::pair<int, double>> const& points, double budgetUs) {
 	CostFit fit;

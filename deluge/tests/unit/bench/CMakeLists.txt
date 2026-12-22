@@ -17,4 +17,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     target_link_options(${exe} PRIVATE -Wl,--gc-sections)
     set_target_properties(${exe} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   endforeach ()
+  # What VoiceBench says it was built with, for the results' environment.
+  target_compile_definitions(VoiceBench PRIVATE
+    VOICE_BENCH_BUILD="${DELUGE_HOST_OPT} ${CMAKE_SYSTEM_PROCESSOR} ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
 endif ()

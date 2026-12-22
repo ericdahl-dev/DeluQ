@@ -44,6 +44,7 @@ struct StepOptions {
 	/// counts are reset at the end of it.
 	double settleSeconds = 2.5;
 	double measureSeconds = 10;  ///< Measured for this long after the warm-up
+	bool alsaPosition = true;    ///< The null codec's DMA position as ALSA's player shows it; false: at period edges
 };
 
 /// One step's figures. "Engine view": what the firmware's own state says (its direness, its voices, its headroom
@@ -51,6 +52,7 @@ struct StepOptions {
 /// null codec's count, which don't.
 struct Row {
 	StepOptions options;
+	std::string phase;      ///< The ramp's phase (coarse, bisect, confirm, hold), or offline / smoke: set by the caller
 	int started = 0;        ///< Voices held at the end of the warm-up (engine view)
 	int culledAtStart = 0;  ///< N - started: notes the engine let go of (or never started) in the warm-up
 	int heldAtEnd = 0;      ///< Voices still held at the end
@@ -82,7 +84,8 @@ struct Row {
 };
 
 /// Whether a step holds N. Limits as is: all N started and none culled, no host underrun ("sustained").
-/// Lifted: all N started, no host underrun and no host near miss (the "lifted ceiling"). An invalid step doesn't.
+/// Lifted: all N started and no host underrun (the "lifted ceiling"). Near misses don't decide it: the host has them
+/// idle (the audio routine runs every 64 samples, engine patch 0006); they are reported. An invalid step doesn't pass.
 bool passed(Row const& row);
 
 class Bench {
@@ -150,6 +153,21 @@ private:
 	bool confirmed_ = false;
 };
 char const* nameOf(Phase phase);
+
+/// How long a ramp's steps run, for its time estimate.
+struct RampTiming {
+	double settleSeconds = 2.5;
+	double stepSeconds = 10;     ///< Each coarse and halving step's measuring
+	double confirmSeconds = 60;  ///< Each confirm's
+	double timeCapSeconds = 0;   ///< The coarse ramp stops once it has run this long; 0: no cap
+	double holdSeconds = 0;      ///< A hold at the edge after it, if any
+};
+constexpr double kStepOverheadSeconds = 0.3; ///< Each step's own: the voices let go of before and after, the note-ons
+constexpr double kStartSeconds = 1.5;        ///< A VoiceBench process's start: the firmware's boot and first second
+/// The longest the ramp takes, retries aside (each adds a step); the time cap bounds the coarse ramp.
+double estimateRampSeconds(RampOptions const& ramp, RampTiming const& timing);
+/// An offline curve: `points` N values at each of `blocks` block sizes.
+double estimateOfflineSeconds(int points, int blocks, double settleSeconds, double stepSeconds);
 
 /// The offline cost curve's straight-line fit (least squares) of microseconds a block against N, and the N it predicts
 /// fills the block's budget.

@@ -45,7 +45,9 @@ constexpr uint32_t kRing = SSI_TX_BUFFER_NUM_SAMPLES;
 constexpr size_t kTxRingBytes = kRing * kOutChannels * sizeof(int32_t);
 alignas(kTxRingBytes) int32_t txRing[kRing * kOutChannels];
 alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
-std::atomic<uint32_t> txFrame{0};
+std::atomic<uint32_t> txFrame{0}; // where the engine sees the DMA (getTxBufferCurrentPlace())
+uint32_t taken = 0;                // the next frame the "DMA" takes
+std::atomic<bool> alsaPosition{true};
 std::atomic<uint32_t> rxFrame{0};
 
 std::atomic<bool> running{false};
@@ -66,12 +68,29 @@ uint32_t engineWriteFrame() {
 // right up to the DMA position looks the same as an empty one.
 uint32_t queued = 0;
 uint32_t lastWrite = 0;
+uint32_t lastTimer = 0;
+std::atomic<uint32_t> fewestQueued{kRing};
+std::atomic<uint64_t> nearMisses{0};
 
 void takePeriod() {
-	uint32_t const at = txFrame.load(std::memory_order_relaxed);
+	uint32_t const at = taken;
 	uint32_t const write = engineWriteFrame();
-	queued = std::min(kRing, queued + ((write - lastWrite) & (kRing - 1)));
+	uint32_t const timer = __atomic_load_n(&AudioEngine::audioSampleTimer, __ATOMIC_ACQUIRE);
+	uint32_t written = (write - lastWrite) & (kRing - 1);
+	// A whole ring written since the last period moves the write position all the way round, which reads as nothing
+	// written: the engine's sample count tells the two apart.
+	if (written == 0 && timer - lastTimer >= kRing) {
+		written = kRing;
+	}
+	queued = std::min(kRing, queued + written);
 	lastWrite = write;
+	lastTimer = timer;
+	if (queued < fewestQueued.load(std::memory_order_relaxed)) {
+		fewestQueued.store(queued, std::memory_order_relaxed);
+	}
+	if (queued >= kPeriod && queued < kPeriod + host_audio_null::kNearMissFrames) {
+		nearMisses.fetch_add(1, std::memory_order_relaxed);
+	}
 	if (queued < kPeriod) {
 		stats.underruns++;
 		meter.underran();
@@ -90,7 +109,11 @@ void takePeriod() {
 	}
 	stats.peak = std::max(stats.peak, periodPeak);
 	meter.period(periodPeak);
-	txFrame.store((at + kPeriod) & (kRing - 1), std::memory_order_release);
+	taken = (at + kPeriod) & (kRing - 1);
+	// Where the engine sees the DMA: as ALSA's player shows it (host_audio_alsa.cpp), the period just taken stays in
+	// front of the engine until the next is taken (it is being played), so the engine counts it as queued; or, at the
+	// period's edge, past it at once.
+	txFrame.store(alsaPosition.load(std::memory_order_relaxed) ? at : taken, std::memory_order_release);
 	rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 	              std::memory_order_release);
 	stats.periods++;
@@ -160,7 +183,9 @@ bool start(char const* device, std::string* whyNot) {
 	meter.reset();
 	late = 0;
 	queued = 0;
+	taken = txFrame.load();
 	lastWrite = engineWriteFrame();
+	lastTimer = AudioEngine::audioSampleTimer;
 	running = true;
 	pacer = std::thread(pace);
 	return true;
@@ -188,6 +213,26 @@ uint64_t underruns() {
 namespace host_audio_null {
 void setBypassCullingOnEveryRender(bool bypass) {
 	bypassCulling.store(bypass, std::memory_order_relaxed);
+}
+Headroom headroom() {
+	return {.fewestQueued = fewestQueued.load(std::memory_order_relaxed),
+	        .nearMisses = nearMisses.load(std::memory_order_relaxed)};
+}
+void resetHeadroom() {
+	fewestQueued.store(kRing, std::memory_order_relaxed);
+	nearMisses.store(0, std::memory_order_relaxed);
+}
+void setAlsaPosition(bool alsa) {
+	alsaPosition.store(alsa, std::memory_order_relaxed);
+}
+bool pinPacer(int cpu) {
+	if (!running.load() || cpu < 0 || cpu >= CPU_SETSIZE) {
+		return false;
+	}
+	cpu_set_t set;
+	CPU_ZERO(&set);
+	CPU_SET(cpu, &set);
+	return pthread_setaffinity_np(pacer.native_handle(), sizeof set, &set) == 0;
 }
 uint64_t latePeriods() {
 	return late.load(std::memory_order_relaxed);

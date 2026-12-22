@@ -80,3 +80,87 @@ TEST(VoiceBenchFit, AStraightLineThroughTheCostsPredictsTheVoicesThatFillTheBudg
 TEST(VoiceBenchFit, OnePointPredictsNothing) {
 	CHECK_EQUAL(0, fitCost({{8, 100}}, 725.6).predictedMax);
 }
+
+// Whether a step held its N (voice_bench.h, passed()): the definitions the sustained N and the lifted ceiling rest on.
+TEST_GROUP(VoiceBenchPassed){};
+
+namespace {
+Row clean(Limits limits) {
+	Row row;
+	row.options.voices = 40;
+	row.options.limits = limits;
+	row.started = 40;
+	row.heldMin = 40;
+	row.heldAtEnd = 40;
+	return row;
+}
+} // namespace
+
+TEST(VoiceBenchPassed, AStepWithAllVoicesAndNoUnderrunPasses) {
+	CHECK(passed(clean(Limits::AsIs)));
+	CHECK(passed(clean(Limits::Lifted)));
+}
+
+TEST(VoiceBenchPassed, AsIsFailsOnACullInTheWarmUpOrTheMeasuring) {
+	Row atStart = clean(Limits::AsIs);
+	atStart.started = 39;
+	atStart.culledAtStart = 1;
+	CHECK_FALSE(passed(atStart));
+	Row measuring = clean(Limits::AsIs);
+	measuring.culled = 1;
+	CHECK_FALSE(passed(measuring));
+}
+
+TEST(VoiceBenchPassed, AnyHostUnderrunFails) {
+	Row asIs = clean(Limits::AsIs);
+	asIs.codecUnderruns = 1;
+	CHECK_FALSE(passed(asIs));
+	Row lifted = clean(Limits::Lifted);
+	lifted.codecUnderruns = 1;
+	CHECK_FALSE(passed(lifted));
+}
+
+// Near misses happen idle on the host (the audio routine runs every 64 samples, engine patch 0006), so they don't
+// decide a step: they are reported beside their idle baseline. Lifted, culls don't decide it either.
+TEST(VoiceBenchPassed, NearMissesDontFailAStep) {
+	Row lifted = clean(Limits::Lifted);
+	lifted.hostNearMisses = 40;
+	CHECK(passed(lifted));
+	Row asIs = clean(Limits::AsIs);
+	asIs.hostNearMisses = 40;
+	CHECK(passed(asIs));
+}
+
+TEST(VoiceBenchPassed, LiftedFailsWhenNotAllVoicesStarted) {
+	Row lifted = clean(Limits::Lifted);
+	lifted.started = 39;
+	lifted.culledAtStart = 1;
+	CHECK_FALSE(passed(lifted));
+}
+
+TEST(VoiceBenchPassed, AnInvalidStepDoesntPass) {
+	Row row = clean(Limits::AsIs);
+	row.valid = false;
+	CHECK_FALSE(passed(row));
+}
+
+// The time a ramp takes at most (no retries), as VoiceBench and bench-run.sh print it before they start.
+TEST_GROUP(VoiceBenchEstimate){};
+
+TEST(VoiceBenchEstimate, ARampsTimeIsItsStepsBisectingAndConfirming) {
+	// 4 coarse steps (8 to 32) of 2.5 + 10 + 0.3 s; 2 halvings (8 down to 2); 2 confirms of 2.5 + 60 + 0.3 s; 1.5 s to
+	// start: 51.2 + 25.6 + 125.6 + 1.5.
+	RampTiming const t{.settleSeconds = 2.5, .stepSeconds = 10, .confirmSeconds = 60};
+	DOUBLES_EQUAL(203.9, estimateRampSeconds({.from = 8, .step = 8, .to = 32}, t), 1e-9);
+}
+
+TEST(VoiceBenchEstimate, AnOpenRampIsBoundByItsTimeCap) {
+	// The cap, plus the step running when it passes: 120 + 12.8; no halving or confirming; 1.5 s to start.
+	RampTiming const t{.settleSeconds = 2.5, .stepSeconds = 10, .timeCapSeconds = 120};
+	DOUBLES_EQUAL(134.3, estimateRampSeconds({.from = 8, .step = 8, .bisect = false, .confirmRuns = 0}, t), 1e-9);
+}
+
+TEST(VoiceBenchEstimate, AnOfflineCurveIsItsPointsTimesItsBlocks) {
+	// 4 points x 2 blocks of 2.5 + 2 + 0.3 s, and 1.5 s to start.
+	DOUBLES_EQUAL(39.9, estimateOfflineSeconds(4, 2, 2.5, 2), 1e-9);
+}

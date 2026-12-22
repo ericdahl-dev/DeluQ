@@ -5,6 +5,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "host_audio.h"
+#include "host_audio_null.h"
 #include "host_main.h"
 #include "voice_bench.h"
 #include <cstdio>
@@ -64,6 +65,22 @@ TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
 	CHECK_EQUAL(0, row.hpfOn);
 }
 
+// Limits as is: the engine may cull in the warm-up, but never below MIN_VOICES (7); what it culled there is counted
+// apart from the measuring's culls, and the host's headroom is counted.
+TEST(VoiceBenchSmoke, AsIsCountsTheWarmUpsCullsApart) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	StepOptions o = smoke(Scenario::Raw);
+	o.limits = Limits::AsIs;
+	Row const row = bench().run(o);
+	std::printf("\n%s\n", csvRow(row).c_str());
+	CHECK(row.started >= 7);
+	CHECK_EQUAL(8, row.started + row.culledAtStart);
+	CHECK(row.heldMin >= 7);
+	CHECK_EQUAL(row.started - row.heldMin, row.culled);
+	CHECK(row.calls > 0);
+	CHECK(row.hostFewestQueued <= 128);
+}
+
 TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	StepOptions o = smoke(Scenario::Raw);
@@ -84,8 +101,12 @@ TEST(NullCodec, CountsNoUnderrunWhileTheEngineKeepsUp) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	host_main::run(0.2);
 	uint64_t const before = host_audio::underruns();
+	host_audio_null::resetHeadroom();
 	host_main::run(0.5);
 	CHECK_EQUAL(before, host_audio::underruns());
+	std::printf("\nidle: fewest queued %u, near misses %llu\n", host_audio_null::headroom().fewestQueued,
+	            (unsigned long long)host_audio_null::headroom().nearMisses);
+	CHECK(host_audio_null::headroom().fewestQueued >= host_audio_null::kPeriodFrames);
 }
 
 TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
@@ -93,8 +114,10 @@ TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
 	host_main::run(0.2);
 	uint64_t const before = host_audio::underruns();
 	timespec const stall{.tv_sec = 0, .tv_nsec = 30'000'000}; // 1323 frames: the ring is 128
+	host_audio_null::resetHeadroom();
 	nanosleep(&stall, nullptr);
 	CHECK(host_audio::underruns() > before);
+	CHECK_EQUAL(0, host_audio_null::headroom().fewestQueued);
 	host_main::run(0.1);
 }
 
