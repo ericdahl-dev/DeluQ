@@ -64,6 +64,16 @@ Output* trackInStrip(int window, int strip) {
 /// no popup (docs/ux/push-mix-page.md section 12): the seam shows the gold knob's value popup
 /// (View::displayModEncoderValuePopup()), which the Mix page's strip shows instead. A popup the turn would have put off
 /// for its rate limit is dropped too (the flush timer it set), unless one was waiting already.
+///
+/// Known gaps, left as follow-ups (Dex 8sy351of; not worth an engine patch yet):
+/// - A gold knob's value popup already waiting on its rate-limit flush when a turn lands: the turn writes the view's
+///   private pending popup (View::displayModEncoderValuePopup(), called at view.cpp's modEncoderAction_existentParam()),
+///   so the flush, outside Quiet, can show the Mix turn's value; and the turn takes the popup's display ownership, so a
+///   gold knob's popup of another parameter right after may wait out MIN_DISPLAY_OWNERSHIP_TIME. The clean fix is in
+///   engine patch 0002: no popup when whichModEncoder is kNoModEncoder.
+/// - The turn goes through the view's own state: with a step held in the clip view of another track (modLength,
+///   modPos), the seam step-automates this track's volume over that step's region, and held notes' locks apply
+///   (View::modEncoderAction_existentParam()).
 void turn(int window, int strip, int32_t positions) {
 	Output* const output = trackInStrip(window, strip);
 	if (output == nullptr) {

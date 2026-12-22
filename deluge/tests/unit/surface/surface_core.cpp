@@ -253,6 +253,17 @@ void Core::setDelugePalette(Output& out) {
 	paletteSet_ = true;
 }
 
+void Core::showMix(bool shown) {
+	if (shown != mixShown_) {
+		for (int i = 0; i < mapping::kTrackEncoders; i++) {
+			if (auto encoder = mapping::delugeEncoderFor(uint8_t(mapping::kFirstTrackEncoderCC + i))) {
+				encoderSteps_[int(*encoder)] = 0;
+			}
+		}
+	}
+	mixShown_ = shown;
+}
+
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
@@ -268,7 +279,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		bool const tapped = setupHeld_ && !setupUsed_;
 		setupHeld_ = setupUsed_ = false;
 		if (tapped && mixShown_) { // a view button: it leaves the Mix page
-			mixShown_ = false;
+			showMix(false);
 			out.toPush.push_back({kControlChange, mapping::kMixCC, mapping::kLedOff});
 		}
 		if (tapped) {
@@ -308,7 +319,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		bool const mix = message.data1 == mapping::kMixCC;
 		bool const view = std::ranges::find(mapping::kViewButtons, message.data1) != mapping::kViewButtons.end();
 		if (mix || (view && mixShown_)) {
-			mixShown_ = mix && !mixShown_;
+			showMix(mix && !mixShown_);
 			out.toPush.push_back(
 			    {kControlChange, mapping::kMixCC, mixShown_ ? mapping::litValue(mapping::kMixCC) : mapping::kLedOff});
 		}
@@ -367,6 +378,14 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		else {
 			heldSidebar_.push_back(pad);
 			panel.press(pad);
+		}
+	}
+	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
+	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
+		// The Mix page's: the volume of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		if (steps != 0) {
+			out.mixTurn = MixTurn{windowLeft_, message.data1 - mapping::kFirstTrackEncoderCC, steps};
 		}
 	}
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {
