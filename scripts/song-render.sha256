@@ -1,0 +1,4 @@
+# The demo song (~/deluq-card-extra/SONGS/DEMO.XML) rendered offline by scripts/song-render-check.sh, 40 s, 16-bit
+# stereo WAV: its SHA-256. The render sounds as AB-STREAM.wav, the paced real-time render kept to listen to (2026-12-22),
+# within 0.2 dB in every band. A change that alters the render on purpose updates it, after a listen.
+bac33508869a8226a37324295c43d4b635d0dd6078a5fb99c7d6ce7e7e3063cf  demo-40s

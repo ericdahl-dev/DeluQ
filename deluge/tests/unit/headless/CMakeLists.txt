@@ -33,6 +33,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
   # sample_streaming_tests.cpp: a long sample played to its end, its clusters streamed from the card.
   target_sources(HeadlessTests PRIVATE sample_streaming_tests.cpp)
+  # song_render_tests.cpp: the card's song rendered offline, the same to the bit every time (HEADLESS_RENDER_WAV), for
+  # scripts/song-render-check.sh.
+  target_sources(HeadlessTests PRIVATE song_render_tests.cpp)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
