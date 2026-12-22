@@ -248,6 +248,21 @@ struct RenderHeadroom {
 constexpr uint32_t kRenderNearMissSamples = 16;
 extern RenderHeadroom renderHeadroom;
 void resetRenderHeadroom();
+// DeluQ patch 0009 begin: the culls counted by path
+/// cullVoices()'s culls since the engine started, by path, and the voices each way of culling went after. Written
+/// only by the audio routine; the host reads them on the same thread (deluge/tests/unit/firmware/engine_late.h).
+struct CullCounts {
+	uint32_t hard;       // 32 or more samples over the limit: voices killed or terminated, and one force-released
+	uint32_t soft;       // over the limit: one voice force-released
+	uint32_t underMin;   // MIN_VOICES or fewer playing, but 40 or more over: one voice force-released
+	uint32_t skipped;    // over the limit with culling bypassed (bypassCulling): nothing culled
+	uint32_t killed;     // voices stopped at once (killOneVoice())
+	uint32_t terminated; // voices given a very fast release (terminateOneVoice())
+	uint32_t released;   // voices given a fast release, or a faster one (forceReleaseOneVoice())
+	uint32_t audioClips; // audio clips culled by killOneVoice(), finding no voice
+};
+extern CullCounts cullCounts;
+// DeluQ patch 0009 end
 extern deluge::fast_vector<Sound*> sounds;
 extern deluge::dsp::Reverb reverb;
 extern uint32_t nextVoiceState;

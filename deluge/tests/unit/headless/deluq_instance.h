@@ -12,7 +12,7 @@
 //   instance that must have its card (HeadlessPlayback's) doesn't run without one.
 // - The Push 2 is looked for again every second while it isn't there (surface_runner.h, lookAgainSeconds).
 // - Every logEverySeconds one status line goes to the log: the underruns, the worst audio routine call and the audio
-//   load, which HeadlessPlayback printed once at the end of its run.
+//   load, which HeadlessPlayback printed once at the end of its run, then the engine-late counters (engine_late.h).
 // - The song stopped (the Push 2's Play button) is nothing wrong: the instance runs on.
 // One at a time, on one thread, the firmware's: the sound card is looked for and the status line logged between two
 // slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
@@ -89,6 +89,7 @@ struct Report {
 	double ran = 0;                    ///< How long the main loop ran, in seconds
 	uint64_t rendered = 0;             ///< Samples the engine rendered since the song started
 	host_main::AudioRoutineTiming timing{}; ///< The audio routine's calls over the whole run
+	engine_late::Counts late{};        ///< The engine-late counters at the stop (engine_late.h), since the program started
 	host_audio::Stats audio{};         ///< The sound card's figures since it was last opened
 	uint64_t underruns = 0;            ///< The card's underruns over the whole run
 	unsigned soundCardOpens = 0;       ///< How many times the card was opened (more than once: it went away)
@@ -154,6 +155,7 @@ private:
 	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again
 	uint64_t lastUnderruns_ = 0; ///< host_audio's count when last read: it starts again each time the card is opened
 	uint64_t periodUnderruns_ = 0;
+	engine_late::Counts lateAtPeriodStart_{}; ///< The engine-late counters when the status line's period started
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;
 };

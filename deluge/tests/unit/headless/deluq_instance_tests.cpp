@@ -467,3 +467,40 @@ TEST(UsbMidiReport, TheReportSaysWhatTheMidiWriterWas) {
 	                "ordinary (the engine's thread isn't real-time), given up by the spin guard 2 times\n")
 	      != std::string::npos);
 }
+
+TEST_GROUP(EngineLateReport){};
+
+// The stop report says what the engine-late counters came to over the whole run: the engine's own late count and the
+// renders it is of, the player's late periods, the fewest queued and the near misses, the highest direness and its
+// rises, then the culls by path and the voices each way. Worked by hand: culls 1 hard + 4 soft + 1 under min = 6;
+// voices 2 killed + 3 terminated + 6 released = 11.
+TEST(EngineLateReport, TheReportSaysWhatTheEngineLateCountersCameTo) {
+	deluq::Report report;
+	report.songLoaded = true;
+	report.late = {.renders = 400000,
+	               .engineUnderruns = 5,
+	               .nearMisses = 17,
+	               .fewestQueued = 3,
+	               .direness = 2,
+	               .direnessMax = 14,
+	               .direnessMaxSinceMark = 9,
+	               .direnessRises = 4,
+	               .culls = {.hard = 1,
+	                         .soft = 4,
+	                         .underMin = 1,
+	                         .skipped = 8,
+	                         .killed = 2,
+	                         .terminated = 3,
+	                         .released = 6,
+	                         .audioClips = 1},
+	               .latePeriods = 40,
+	               .published = 400000};
+	std::string const text = report.text();
+	CHECK(text.find("engine late: 5 of 400000 renders started after the codec had played all that was queued, 40 "
+	                "periods played before the engine rendered them, fewest queued 3 of 128, 17 near misses; direness "
+	                "max 14, risen from 0 4 times\n")
+	      != std::string::npos);
+	CHECK(text.find("culls: 6 (1 hard, 4 soft, 1 under min voices), 8 skipped (culling bypassed); voices culled 11 (2 "
+	                "killed, 3 terminated, 6 released), audio clips culled 1\n")
+	      != std::string::npos);
+}

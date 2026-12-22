@@ -1,0 +1,123 @@
+// The engine's culls, counted by path (engine patch 0009, AudioEngine::cullCounts) and collected with the other
+// engine-late counters (engine_late.h). The firmware's own synth (instruments.h), its oscillators made sines (the blank
+// synth's supersaw renders only on ARM), plays 8 notes, all its voices; then the audio routine runs with the TX ring as a late engine
+// finds it, 4 samples queued for the codec: far over the cull limit, so a hard cull. With culling bypassed (as a long
+// synchronous job sets it, and the voice benchmark's lifted limits), the same is counted as skipped and nothing is
+// culled.
+#include "CppUTest/TestHarness.h"
+#include "boot_once.h"
+#include "engine_late.h"
+#include "instruments.h"
+#include "processing/engines/audio_engine.h"
+#include "processing/engines/voice_culling.h"
+#include "processing/source.h"
+#include <array>
+#include <cstdint>
+extern "C" {
+#include "drivers/ssi/ssi.h"
+}
+
+namespace AudioEngine {
+extern StereoSample* renderingBufferOutputPos; // audio_engine.cpp's own: what of the last render the codec hasn't had
+extern StereoSample* renderingBufferOutputEnd;
+} // namespace AudioEngine
+
+namespace {
+constexpr int32_t kNotes = 8; // more than MIN_VOICES (7), and the synth's most voices (8)
+
+/// The booted song set aside while the test's synth plays, and put back after, with nothing it rendered left waiting
+/// for the codec (as output_meters_song_tests.cpp's).
+struct Playing {
+	Song* booted;
+	Instruments world;
+	ModelStackWithThreeMainThings* stack;
+	std::array<int16_t, kNumExpressionDimensions> mpe{};
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	alignas(CACHE_LINE_SIZE) std::array<StereoSample, 128> mix{};
+	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb{};
+
+	Playing() : booted((bootOnce(), AudioEngine::audioRoutineLocked = true, currentSong)) {
+		AudioEngine::audioRoutineLocked = false;
+		world.synth->sources[0].setOscType(OscType::SINE);
+		world.synth->sources[1].setOscType(OscType::SINE);
+		stack = setupModelStackWithSong(memory.data(), currentSong)
+		            ->addTimelineCounter(world.synth_clip)
+		            ->addOtherTwoThingsButNoNoteRow(world.synth, &world.synth_clip->paramManager);
+		for (int32_t n = 0; n < kNotes; n++) {
+			world.synth->sendNote(stack, true, 48 + n, mpe.data(), 0, 100, 0, 0, 0);
+		}
+	}
+	~Playing() {
+		// Every note released, and every voice's release played out: a voice still sounding when the synth is torn down
+		// crashes the teardown.
+		for (int32_t n = 0; n < kNotes; n++) {
+			world.synth->sendNote(stack, false, 48 + n, mpe.data(), 0, 64, 0, 0, 0);
+		}
+		for (int block = 0; block < 200; block++) {
+			mix.fill({});
+			reverb.fill(0);
+			currentSong->renderAudio(mix, reverb.data(), 0);
+		}
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
+		AudioEngine::bypassCulling = false;
+	}
+	/// One audio routine with this many samples queued for the codec: the engine's position that far past the codec's.
+	static void routineWithQueued(uint32_t queued) {
+		uint32_t const codec = (uint32_t)(uintptr_t)getTxBufferCurrentPlace();
+		uint32_t const start = (uint32_t)(uintptr_t)getTxBufferStart();
+		uint32_t const frameBytes = 2 * sizeof(int32_t);
+		uint32_t const ringBytes = SSI_TX_BUFFER_NUM_SAMPLES * frameBytes;
+		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // nothing left from before
+		AudioEngine::i2sTXBufferPos = start + (codec - start + queued * frameBytes) % ringBytes;
+		AudioEngine::routine();
+	}
+	/// Every note's voice started: the engine starts at most 4 a render, the rest wait for the next. Renders with half
+	/// the ring queued, which is no hurry.
+	void allVoicesStarted() {
+		for (int render = 0; render < 8 && AudioEngine::getNumVoices() < kNotes; render++) {
+			routineWithQueued(SSI_TX_BUFFER_NUM_SAMPLES / 2);
+		}
+		CHECK_EQUAL(kNotes, AudioEngine::getNumVoices());
+	}
+	/// The audio routine as a late engine meets the ring: 4 samples queued, far over the cull limit.
+	static void routineWithTheRingAlmostEmpty() { routineWithQueued(4); }
+};
+
+engine_late::Counts collected() {
+	engine_late::collect();
+	engine_late::Counts counts{};
+	CHECK(engine_late::read(counts));
+	return counts;
+}
+} // namespace
+
+TEST_GROUP(CullCounts){};
+
+// A hard cull goes after a voice for each 16 samples over the limit, leaving MIN_VOICES: here 8 voices leave it one,
+// force-released. Counted as a hard cull and by the voices each way.
+TEST(CullCounts, AHardCullIsCountedWithTheVoicesItWentAfter) {
+	Playing playing;
+	playing.allVoicesStarted();
+	engine_late::Counts const before = collected();
+	AudioEngine::bypassCulling = false;
+	Playing::routineWithTheRingAlmostEmpty();
+	engine_late::Counts const after = collected();
+	CHECK_EQUAL(before.culls.hard + 1, after.culls.hard);
+	CHECK_EQUAL(before.culls.released + 1, after.culls.released);
+	CHECK_EQUAL(before.culls.voices() + 1, after.culls.voices());
+	CHECK_EQUAL(before.culls.skipped, after.culls.skipped);
+	CHECK(after.direness > 0);
+}
+
+// With culling bypassed the routine culls nothing: counted as skipped.
+TEST(CullCounts, ACullBypassedIsCountedAsSkipped) {
+	Playing playing;
+	playing.allVoicesStarted();
+	engine_late::Counts const before = collected();
+	AudioEngine::bypassCulling = true;
+	Playing::routineWithTheRingAlmostEmpty();
+	engine_late::Counts const after = collected();
+	CHECK_EQUAL(before.culls.skipped + 1, after.culls.skipped);
+	CHECK_EQUAL(before.culls.all(), after.culls.all());
+	CHECK_EQUAL(before.culls.voices(), after.culls.voices());
+}

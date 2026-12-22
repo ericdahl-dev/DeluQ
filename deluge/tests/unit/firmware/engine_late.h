@@ -31,7 +31,7 @@ constexpr uint32_t kRingFrames = 128;
 
 /// cullVoices()'s culls (engine patch 0009), since the program started.
 struct Culls {
-	uint64_t hard;       ///< Hard culls: 32 or more samples of time over the limit; each goes after 2 voices or more
+	uint64_t hard;       ///< Hard culls: 32 or more samples of time over the limit; a voice for each 16, leaving 7
 	uint64_t soft;       ///< Soft culls: over the limit; each goes after one voice, with a fast release
 	uint64_t underMin;   ///< Culls with MIN_VOICES (7) or fewer voices playing, 40 or more over the limit: one voice
 	uint64_t skipped;    ///< Times over the limit with culling bypassed (AudioEngine::bypassCulling): no voice culled

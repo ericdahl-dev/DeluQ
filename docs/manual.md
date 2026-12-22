@@ -97,9 +97,31 @@ The engine starts afresh (the card's song loaded again, unsaved changes gone) on
 service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
 
 Every 300 s the engine writes one status line to its log, for example
-`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %`. On the board it read
-`worst audio call 513 us, audio load 6.8 %` at 300 s. See
+`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
+late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
+min), voices culled 0`. On the board it read `worst audio call 513 us, audio load 6.8 %` at 300 s (before the
+engine-late figures were added; those haven't been read on the board yet). See
 [Troubleshooting](#troubleshooting) for how to read the log.
+
+The underruns count only the sound card running dry. The figures after them say whether the engine itself ran late,
+which you hear as a click or a gap all the same:
+
+- **engine late**: the engine's own count of renders that started after the sound card had played everything the
+  render before had queued. The same count the Deluge's settings menu shows under render headroom.
+- **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
+  that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
+- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started. Under 20 is close.
+  It reads about 32 too high on DeluQ (the audit's risk 6), so treat it as a best case. **near misses**: renders that
+  started with fewer than 16 waiting.
+- **direness max**: the highest the engine's CPU direness reached in these 300 s, 0 to 14. Above 0 the engine is
+  making oscillators and filters cheaper because it is short of time.
+- **culls**: times the engine cut voices to keep up, by how: hard (a voice or more at once, one for each 16 samples
+  it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
+  voices those culls went after.
+
+engine late, late periods and culls have the 300 s period's new ones in brackets; fewest queued and near misses run
+from the engine's start. All of them should stay at 0 (fewest queued well above 20) in normal playing. When the
+service stops, its last lines give the whole run's figures, with each kind of cull.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
@@ -840,14 +862,16 @@ To read the engine's log, from the development machine:
 
 What to look for:
 
-- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %`: the status line,
-  one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't there.
+- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...`: the
+  status line, one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't
+  there. The figures after `engine late` are explained in [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
 - When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,
-  `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level.
+  `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level,
+  then `engine late: ...` and `culls: ...`, the engine-late figures for the whole run.
 
 ### No sound
 
