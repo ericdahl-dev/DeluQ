@@ -51,6 +51,7 @@ UNIT=deluq-engine.service
 SERVICE=$ROOT/etc/systemd/system/$UNIT
 TUNING_UNIT=deluq-tuning.service
 TUNING=$ROOT/etc/systemd/system/$TUNING_UNIT
+TUNING_SH=$ROOT/usr/local/lib/deluq/board-tuning.sh # root's own copy of $DIR/board-tuning.sh, which the unit runs
 LOCK=$HOME/deluge-run/.board.lock # the board's lock, which every run script takes
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
@@ -100,9 +101,10 @@ drop_kiosk_only() {
 	# The board's tuning stopped after the engine: its stop runs board-tuning.sh revert (the governor back).
 	if ours "$TUNING"; then
 		$SUDO systemctl disable --now $TUNING_UNIT
-		$SUDO rm -f "$TUNING"
+		$SUDO rm -f "$TUNING" "$TUNING_SH"
+		$SUDO rmdir "$(dirname "$TUNING_SH")" 2> /dev/null || true
 		$SUDO systemctl daemon-reload
-		echo "reverted, stopped and removed $TUNING"
+		echo "reverted, stopped and removed $TUNING and $TUNING_SH"
 	elif [ -e "$TUNING" ]; then
 		echo "left $TUNING as it is: install didn't write it"
 	fi
@@ -284,11 +286,16 @@ kiosk-only)
 	Exec=$ONLY
 	DESKTOP
 	# The board's tuning (1bh1qsw7, docs/benchmarks/board-tuning.md): board-tuning.sh apply as root before the engine
-	# starts (every core's cpufreq governor to performance), revert when the unit stops (desktop, remove). Restarted, so
-	# a redeploy applies the new script.
+	# starts (every core's cpufreq governor to performance), revert when the unit stops (desktop, remove). Root runs its
+	# own copy, not the one in the user's folder. Restarted, so a redeploy applies the new script; if that fails, the
+	# deploy goes on and the engine runs untuned (a tuning problem mustn't take the sound away).
 	if [ -e "$TUNING" ] && ! ours "$TUNING"; then
 		echo "left $TUNING as it is: install didn't write it"
+	elif [ ! -f "$DIR/board-tuning.sh" ]; then
+		echo "no $DIR/board-tuning.sh (hdmi-kiosk.sh copies it): the board's tuning not installed"
 	else
+		$SUDO mkdir -p "$(dirname "$TUNING_SH")"
+		$SUDO install -m 755 "$DIR/board-tuning.sh" "$TUNING_SH"
 		put "$TUNING" "$SUDO" 644 <<-UNIT
 		$MARK
 		# The board's real-time tuning for the DeluQ engine (Dex 1bh1qsw7): board-tuning.sh apply before the engine
@@ -299,13 +306,14 @@ kiosk-only)
 		[Service]
 		Type=oneshot
 		RemainAfterExit=yes
-		ExecStart=/bin/sh $DIR/board-tuning.sh apply
-		ExecStop=/bin/sh $DIR/board-tuning.sh revert
+		ExecStart=/bin/sh $TUNING_SH apply
+		ExecStop=/bin/sh $TUNING_SH revert
 		[Install]
 		WantedBy=multi-user.target
 		UNIT
 		$SUDO systemctl daemon-reload
-		$SUDO systemctl enable $TUNING_UNIT && $SUDO systemctl restart $TUNING_UNIT
+		$SUDO systemctl enable $TUNING_UNIT && $SUDO systemctl restart $TUNING_UNIT ||
+			echo "$TUNING_UNIT didn't start (sudo systemctl status $TUNING_UNIT): the engine runs untuned"
 	fi
 	if [ -e "$SERVICE" ] && ! ours "$SERVICE"; then
 		echo "left $SERVICE as it is: install didn't write it; the engine won't start at boot"
@@ -381,7 +389,7 @@ status)
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
 	echo "$UNIT: $(systemctl is-enabled $UNIT 2>&1), $(systemctl is-active $UNIT 2>&1)"
 	echo "$TUNING_UNIT: $(systemctl is-enabled $TUNING_UNIT 2>&1), $(systemctl is-active $TUNING_UNIT 2>&1)"
-	[ ! -f "$DIR/board-tuning.sh" ] || sh "$DIR/board-tuning.sh" status
+	[ ! -f "$TUNING_SH" ] || sh "$TUNING_SH" status
 	echo "xfwm4 compositing: $(DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
 		xfconf-query -c xfwm4 -p /general/use_compositing 2>&1)"
 	# What lightdm will use, after every drop-in and lightdm.conf (a key there would override ours).

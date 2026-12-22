@@ -15,28 +15,38 @@ NOTES=$ROOT/run/deluq-tuning
 
 case "$1" in
 apply)
-	mkdir -p "$NOTES" || exit 1
-	rc=0
+	# Always 0, even when a policy can't be set: a oneshot unit whose start fails is never stopped, so its revert would
+	# never run for the policies that were set. What couldn't be set is said, for the journal.
+	mkdir -p "$NOTES" || exit 0
 	for p in "$CPUFREQ"/policy*; do
 		[ -d "$p" ] || continue
 		name=${p##*/}
 		if ! grep -qw performance "$p/scaling_available_governors" 2>/dev/null; then
 			echo "$name: no performance governor in this kernel; left at $(cat "$p/scaling_governor")" >&2
-			rc=1
 			continue
 		fi
-		[ -f "$NOTES/$name" ] || cat "$p/scaling_governor" > "$NOTES/$name"
-		echo performance > "$p/scaling_governor" || rc=1
-		echo "$name: performance (was $(cat "$NOTES/$name"))"
+		if [ ! -f "$NOTES/$name" ]; then
+			was=$(cat "$p/scaling_governor") && [ -n "$was" ] || { echo "$name: can't read its governor; left" >&2; continue; }
+			echo "$was" > "$NOTES/$name"
+		fi
+		if echo performance > "$p/scaling_governor"; then
+			echo "$name: performance (was $(cat "$NOTES/$name"))"
+		else
+			echo "$name: couldn't set performance" >&2
+		fi
 	done
-	exit $rc
+	exit 0
 	;;
 revert)
 	for p in "$CPUFREQ"/policy*; do
 		name=${p##*/}
 		[ -f "$NOTES/$name" ] || continue
-		cat "$NOTES/$name" > "$p/scaling_governor" && rm -f "$NOTES/$name"
-		echo "$name: $(cat "$p/scaling_governor") again"
+		if cat "$NOTES/$name" > "$p/scaling_governor"; then
+			rm -f "$NOTES/$name"
+			echo "$name: $(cat "$p/scaling_governor") again"
+		else
+			echo "$name: couldn't put $(cat "$NOTES/$name") back; still noted in $NOTES" >&2
+		fi
 	done
 	exit 0
 	;;

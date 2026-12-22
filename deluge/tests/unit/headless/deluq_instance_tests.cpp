@@ -178,7 +178,8 @@ TEST_GROUP(EngineStatusLine){};
 TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
 	STRCMP_EQUAL("engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine "
 	             "late 0 (0 new), late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 "
-	             "new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)",
+	             "new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on "
+	             "CPU)",
 	             deluq::statusLine({.upSeconds = 300.2,
 	                                .periodSeconds = 300,
 	                                .songPlaying = true,
@@ -193,8 +194,8 @@ TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
 	                 .c_str());
 	STRCMP_EQUAL("engine up 86400 s: song stopped, 7 underruns (2 new), worst audio call 4361 us, audio load 12.5 %; "
 	             "engine late 0 (0 new), late periods 0 (0 new), fewest queued 128, near misses 0, direness max 0, culls "
-	             "0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 3100 us (2900 us on "
-	             "CPU)",
+	             "0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 3100 us (2900 "
+	             "us on CPU)",
 	             deluq::statusLine({.upSeconds = 86400,
 	                                .periodSeconds = 300,
 	                                .songPlaying = false,
@@ -238,7 +239,8 @@ TEST(EngineStatusLine, SaysWhenTheEngineRanLate) {
 	                        .published = 400000};
 	STRCMP_EQUAL("engine up 600 s: song playing, 0 underruns (0 new), worst audio call 2900 us, audio load 9.0 %; engine "
 	             "late 5 (2 new), late periods 40 (30 new), fewest queued 3, near misses 17, direness max 9, culls 6 (4 "
-	             "new: 1 hard, 2 soft, 1 under min), voices culled 11; longest gap between audio calls 0 us (0 us on CPU)",
+	             "new: 1 hard, 2 soft, 1 under min), voices culled 11; longest gap between audio calls 0 us (0 us on "
+	             "CPU)",
 	             deluq::statusLine({.upSeconds = 600,
 	                                .periodSeconds = 300,
 	                                .songPlaying = true,
@@ -256,8 +258,8 @@ TEST(EngineStatusLine, SaysWhenTheEngineRanLate) {
 TEST(EngineStatusLine, SaysWhenThereIsNoSoundCard) {
 	STRCMP_EQUAL("engine up 600 s: song stopped, no sound card, 0 underruns (0 new), worst audio call 20 us, audio "
 	             "load 0.1 %; engine late 0 (0 new), late periods 0 (0 new), fewest queued 128, near misses 0, direness "
-	             "max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 0 us (0 "
-	             "us on CPU)",
+	             "max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 0 "
+	             "us (0 us on CPU)",
 	             deluq::statusLine({.upSeconds = 600,
 	                                .periodSeconds = 300,
 	                                .songPlaying = false,

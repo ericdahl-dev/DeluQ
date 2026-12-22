@@ -6,6 +6,7 @@
 cd "$(dirname "$0")" || exit 1
 failed=0
 T=$(mktemp -d) && [ -d "$T" ] || exit 1
+trap 'rm -rf "$T"' EXIT
 check() { if [ -z "$2" ]; then echo "PASS $1"; else echo "FAIL $1: ${2#; }"; failed=1; fi; }
 tune() { TUNING_ROOT=$T sh ./board-tuning.sh "$@" > "$T/out.txt" 2>&1; }
 CPUFREQ=$T/sys/devices/system/cpu/cpufreq
@@ -35,20 +36,23 @@ tune revert || bad="$bad; revert failed"
 [ "$(gov 0)" = ondemand ] || bad="$bad; revert changed a governor it hadn't noted"
 check revert-without-apply-changes-nothing "$bad"
 
-# A kernel without the performance governor: apply says so and leaves that policy alone, and fails.
+# A policy without the performance governor: apply says so, leaves it alone, sets the others, and still succeeds, so
+# the unit is active and its stop reverts what was set (systemd runs no ExecStop for a oneshot that failed).
 bad=""
 echo schedutil > "$CPUFREQ/policy0/scaling_governor"
 echo "ondemand schedutil" > "$CPUFREQ/policy0/scaling_available_governors"
-tune apply && bad="$bad; apply succeeded without a performance governor"
+tune apply || bad="$bad; apply failed for one policy short of performance"
 [ "$(gov 0)" = schedutil ] || bad="$bad; policy0 changed to $(gov 0)"
-grep -q 'performance' "$T/out.txt" || bad="$bad; didn't say why"
-check no-performance-governor "$bad"
+[ "$(gov 4)" = performance ] || bad="$bad; policy4 not set ($(gov 4))"
+grep -q 'policy0: no performance governor' "$T/out.txt" || bad="$bad; didn't say why"
 tune revert
+[ "$(gov 4)" = schedutil ] || bad="$bad; revert left policy4 at $(gov 4)"
+check no-performance-governor "$bad"
 
 # status names each policy and its governor.
+bad=""
 tune status
-grep -q 'policy0: schedutil' "$T/out.txt" || bad="; no 'policy0: schedutil' in $(head -3 "$T/out.txt" | tr '\n' ' ')"
-check status "${bad:-}"
+grep -q 'policy0: schedutil' "$T/out.txt" || bad="$bad; no 'policy0: schedutil' in $(head -3 "$T/out.txt" | tr '\n' ' ')"
+check status "$bad"
 
-rm -rf "$T"
 exit $failed

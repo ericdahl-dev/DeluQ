@@ -37,6 +37,7 @@ void resetAudioRoutineTiming();
 // The HDMI status line's AUDIO LOAD is its share of real time. The scheduler no longer runs the routine again while
 // start() is idle (engine patch 0006; yield()'s idle loop, as when a song loads, still does), so this is mostly its
 // renders, plus at most one check for room to render per back-off (8 samples) when the DMA hasn't moved on enough.
-// Calls from inside other tasks (routineWithClusterLoading()) count too.
+// Calls from inside other tasks (routineWithClusterLoading()) count too; a call from inside the routine itself counts
+// as part of the call it is in.
 double audioRoutineSeconds();
 } // namespace host_main

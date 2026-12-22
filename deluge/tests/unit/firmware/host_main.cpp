@@ -85,6 +85,16 @@ void setUpTimers() {
 // The audio routine as the scheduler runs it, timed, then the engine-late counters collected: the scheduler's task,
 // and routineWithClusterLoading()'s runTask(), call this in its place.
 void timedAudioRoutineTask() {
+	// The routine can be entered again from inside itself (an allocation in a render reaching
+	// routineWithClusterLoading()): only the outermost call is timed, or the inner one would count the outer one's
+	// render so far as a gap, and the call twice.
+	static int depth = 0;
+	if (depth > 0) {
+		AudioEngine::routine_task();
+		engine_late::collect();
+		return;
+	}
+	depth++;
 	const double start = monotonicSeconds();
 	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
 		timing.longestGapSeconds = start - lastCallEnd;
@@ -100,6 +110,7 @@ void timedAudioRoutineTask() {
 	// when it is the period's longest so far.
 	lastCallEnd = end;
 	lastCallEndCpu = threadCpuSeconds();
+	depth--;
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 	// The engine-late counters: its headroom, direness and culls as this call left them (engine_late.h).
 	engine_late::collect();
