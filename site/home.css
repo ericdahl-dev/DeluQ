@@ -164,6 +164,8 @@
 .roadmap__items strong { display: block; font-weight: 500; color: var(--ink); }
 .roadmap__items span { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); }
 .roadmap__group--later .roadmap__name h3 { color: var(--muted); }
+/* the features for later show their titles only, so the list keeps to its screen; the manual has the rest */
+.roadmap__group--later .roadmap__items span { display: none; }
 /* below 1280 the roadmap shows its titles only, so it keeps to its two screens; the manual's Coming list, linked
    above it, has every item whole */
 @media (max-width: 1279px) {
