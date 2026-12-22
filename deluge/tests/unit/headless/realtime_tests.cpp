@@ -6,6 +6,7 @@
 #include "host_main.h"
 #include "host_realtime.h"
 #include "scheduler_api.h"
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <csignal>
@@ -273,4 +274,64 @@ TEST(HeadlessRealtime, ASecondOneInsideTheFirstChangesNothing) {
 	CHECK_EQUAL(SCHED_OTHER, spins.back().ended.policy);
 	CHECK_EQUAL(SCHED_FIFO, spins.back().afterIdling.policy);
 	CHECK(host_realtime::stats().timesGivenUp >= 1);
+}
+
+// The MIDI writer (USB MIDI out, Dex exz8vwb8): real-time below the firmware's thread, which sends it the MIDI, and
+// above the counter publisher (1) and every ordinary thread (the surface runner, the Push's), so a busy board doesn't
+// hold the MIDI clock up. Taken on a thread of its own, as the writer's is.
+namespace {
+struct Became {
+	bool realtime = false;
+	std::string how;
+	Scheduling scheduling;
+};
+Became becomeMidiWriterOnAThread() {
+	Became became;
+	std::thread([&became] {
+		became.realtime = host_realtime::becomeMidiWriter(became.how);
+		became.scheduling = myScheduling();
+	}).join();
+	return became;
+}
+} // namespace
+
+TEST(HeadlessRealtime, TheMidiWriterIsRealtimeBelowTheFirmwareAndAboveThePublisher) {
+	if (skippedWithoutRights()) {
+		return;
+	}
+	Became const became = becomeMidiWriterOnAThread();
+	CHECK_TRUE(became.realtime);
+	CHECK_EQUAL(SCHED_FIFO, became.scheduling.policy);
+	CHECK_EQUAL(host_realtime::kMidiWriterPriority, became.scheduling.priority);
+	CHECK(became.scheduling.priority < host_realtime::kFirmwarePriority);
+	CHECK(became.scheduling.priority > 1); // the counter publisher's (ADR 0003)
+	STRCMP_EQUAL("SCHED_FIFO 30", became.how.c_str());
+}
+
+// Where real-time isn't allowed as high as the sound card's thread (80), the writer stays ordinary, and says why: it
+// must never outrank a thread that ranks above it, as a limit between its 30 and 80 would let it.
+TEST(HeadlessRealtime, TheMidiWriterStaysOrdinaryWhereTheSoundCardsPriorityIsntAllowed) {
+	rlimit earlier{};
+	getrlimit(RLIMIT_RTPRIO, &earlier);
+	rlimit const some{.rlim_cur = std::min<rlim_t>(40, earlier.rlim_max), .rlim_max = earlier.rlim_max};
+	CHECK_EQUAL(0, setrlimit(RLIMIT_RTPRIO, &some));
+	bool const may = mayBeRealtime(); // with CAP_SYS_NICE (root) the limit doesn't count
+	Became const became = may ? Became{} : becomeMidiWriterOnAThread();
+	setrlimit(RLIMIT_RTPRIO, &earlier);
+	if (may) {
+		std::printf("\nskipped: CAP_SYS_NICE here, so real-time can't be forbidden\n");
+		return;
+	}
+	CHECK_FALSE(became.realtime);
+	CHECK_EQUAL(SCHED_OTHER, became.scheduling.policy);
+	CHECK(became.how.find("not allowed") != std::string::npos);
+}
+
+// HEADLESS_REALTIME=0 leaves the writer ordinary too.
+TEST(HeadlessRealtime, TheEnvironmentTurnsTheMidiWritersOff) {
+	setenv("HEADLESS_REALTIME", "0", 1);
+	Became const became = becomeMidiWriterOnAThread();
+	CHECK_FALSE(became.realtime);
+	CHECK_EQUAL(SCHED_OTHER, became.scheduling.policy);
+	STRCMP_EQUAL("HEADLESS_REALTIME=0", became.how.c_str());
 }

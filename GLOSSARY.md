@@ -238,9 +238,10 @@ engine, in a slot of its own (`host_usb_midi.h`), known by that name. Six at onc
 _Avoid_: MIDI device (the engine's word for any of its MIDI outputs), Midihub (one device of several).
 
 **MIDI writer**
-USB MIDI out's own thread (`usb_midi::Out::start()`): an ordinary thread that looks for USB MIDI ports every second,
-opens each non-blocking, and writes what the engine's side copied into each port's ring. The only caller of a USB MIDI
-port; the firmware thread never is.
+USB MIDI out's own thread (`usb_midi::Out::start()`): real-time at SCHED_FIFO 30, below the firmware's thread, where
+allowed (`host_realtime::becomeMidiWriter()`), else ordinary. Every half millisecond, on absolute deadlines, it writes
+what the engine's side copied into each port's ring; every second it looks for USB MIDI ports and opens each
+non-blocking. The only caller of a USB MIDI port; the firmware thread never is.
 _Avoid_: MIDI thread, MIDI out runner.
 
 **Clean stop**

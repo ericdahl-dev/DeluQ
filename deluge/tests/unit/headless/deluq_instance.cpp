@@ -170,12 +170,14 @@ Instance::Instance(Config config)
 		noteRepeat_ = true;
 	}
 	if (config_.usbMidi) {
-		// The MIDI writer on its own thread; the engine's side on this one, the firmware's (usb_midi_link.h).
+		// The MIDI writer on its own thread, real-time below the firmware's where allowed (host_realtime.h); the
+		// engine's side on this one, the firmware's (usb_midi_link.h).
 		usbMidi_ = std::make_unique<usb_midi::Out>(usb_midi::Out::Options{
 		    .list = usb_midi::listAlsaPorts,
 		    .open = usb_midi::openAlsaOutput,
 		    .log = [this](std::string const& line) { log(line); },
-		    .lookEverySeconds = 1.0});
+		    .lookEverySeconds = 1.0,
+		    .realtime = host_realtime::becomeMidiWriter});
 		usb_midi_link::install(*usbMidi_);
 		usbMidi_->start();
 	}

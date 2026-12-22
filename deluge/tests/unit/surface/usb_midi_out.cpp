@@ -1,10 +1,26 @@
 #include "usb_midi_out.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace usb_midi {
+namespace {
+/// Sleeps until then, on the monotonic clock, by its absolute time (Linux: clock_nanosleep TIMER_ABSTIME on
+/// CLOCK_MONOTONIC, steady_clock's own clock).
+void sleepUntil(std::chrono::steady_clock::time_point then) {
+#ifdef __linux__
+	auto const ns = std::chrono::duration_cast<std::chrono::nanoseconds>(then.time_since_epoch()).count();
+	timespec const at{.tv_sec = time_t(ns / 1'000'000'000), .tv_nsec = long(ns % 1'000'000'000)};
+	while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &at, nullptr) == EINTR) {
+	}
+#else
+	std::this_thread::sleep_until(then);
+#endif
+}
+} // namespace
 
 bool isPush2(std::string_view name) {
 	return name.find("Push 2") != std::string_view::npos;
@@ -351,10 +367,31 @@ void Out::start() {
 	}
 	stopping_.store(false);
 	thread_ = std::thread([this] {
+		if (options_.realtime) {
+			std::string how;
+			if (options_.realtime(how)) {
+				say("MIDI writer: real-time (" + how + ")");
+			}
+			else {
+				say("MIDI writer: not real-time (" + how + "); an ordinary thread");
+			}
+		}
+		// Each pass on a deadline of its own, absolute, so how long a pass takes (or the sleep's own lateness) doesn't
+		// add up: what the engine sends waits at most a period, the same every time. A pass that ran past its next
+		// deadline starts the count again from now, rather than catching up with passes back to back. (Woken by the
+		// engine's side instead, each send would be a system call on the firmware thread.)
+		auto const period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+		    std::chrono::duration<double>(options_.pumpEverySeconds));
 		auto const started = std::chrono::steady_clock::now();
+		auto deadline = started;
 		while (!stopping_.load(std::memory_order_acquire)) {
 			pump(std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
-			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			deadline += period;
+			auto const now = std::chrono::steady_clock::now();
+			if (deadline < now) {
+				deadline = now;
+			}
+			sleepUntil(deadline);
 		}
 	});
 }

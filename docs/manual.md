@@ -553,8 +553,10 @@ name, CLOCK OUT for one), but **don't use the settings menu yet**: leaving it sa
 memory, which DeluQ doesn't have yet, and that ends the engine (the service starts it again, with the song afresh).
 So for now clock out stays on, on every port; set a device that shouldn't follow it to ignore clock.
 
-How steady the clock is on the board hasn't been measured. The engine's MIDI timer runs about every half
-millisecond.
+The engine's MIDI timer runs about every half millisecond, and the MIDI writer, which hands what it sends to the USB
+ports, wakes every half millisecond too. The writer runs real-time (just below the engine) where the board allows it;
+the log says `MIDI writer: real-time (SCHED_FIFO 30)` at start-up, or `MIDI writer: not real-time (...)` and why. How
+steady the clock is on the board **hasn't been measured yet**.
 
 ### Plugging in, unplugging
 

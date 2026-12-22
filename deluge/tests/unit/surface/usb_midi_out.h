@@ -140,6 +140,12 @@ public:
 		std::function<void(std::string const&)> log;
 		/// How often the ports are listed again: new ones are opened, and open ones not listed any more are let go.
 		double lookEverySeconds = 1.0;
+		/// Called on the writer's thread as it starts, to make it real-time: whether it did; how says what it got, or
+		/// why not (logged once). None: the thread stays as it started.
+		std::function<bool(std::string& how)> realtime;
+		/// How often the writer's thread pumps: on deadlines this far apart, kept to whatever a pass takes. Half a
+		/// millisecond, as often as the engine's MIDI/gate timer sends.
+		double pumpEverySeconds = 0.0005;
 	};
 	explicit Out(Options options);
 	~Out(); ///< As stop()
@@ -167,7 +173,7 @@ public:
 	/// One pass: the ports looked for if it is time (now, in seconds), then what waits written, as much as each port
 	/// takes, and a port that has gone closed.
 	void pump(double now);
-	/// pump() every millisecond on a thread of its own (an ordinary one), until stop().
+	/// pump() every pumpEverySeconds on a thread of its own, real-time if Options::realtime makes it so, until stop().
 	void start();
 	void stop();
 	/// After stop(), at the end: what waits written out, the ports not looked for again, until every port has taken it

@@ -1,6 +1,7 @@
 #include "usb_midi_alsa.h"
 #include <alsa/asoundlib.h>
 #include <array>
+#include <chrono>
 #include <mutex>
 #include <poll.h>
 #include <cerrno>
@@ -52,11 +53,16 @@ public:
 		return snd_rawmidi_status(out_, status) < 0 || snd_rawmidi_status_get_avail(status) >= bufferSize_;
 	}
 	/// Gone when a write failed, or when the port's file says so (POLLERR, POLLHUP: unplugged), written to or not. A
-	/// poll that doesn't wait.
+	/// poll that doesn't wait, every 50 ms at most: the writer asks every pass, thousands of times a second.
 	bool gone() override {
 		if (failed_) {
 			return true;
 		}
+		auto const now = std::chrono::steady_clock::now();
+		if (now < nextPoll_) {
+			return false;
+		}
+		nextPoll_ = now + std::chrono::milliseconds(50);
 		std::array<pollfd, 4> fds{};
 		int const count = snd_rawmidi_poll_descriptors(out_, fds.data(), fds.size());
 		if (count > 0 && ::poll(fds.data(), nfds_t(count), 0) > 0) {
@@ -77,6 +83,7 @@ private:
 	snd_rawmidi_t* out_;
 	std::string name_;
 	size_t bufferSize_ = 0;
+	std::chrono::steady_clock::time_point nextPoll_{};
 	bool failed_ = false;
 };
 

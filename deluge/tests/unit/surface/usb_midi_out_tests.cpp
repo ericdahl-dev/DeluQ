@@ -5,6 +5,8 @@
 #include "usb_midi_out.h"
 #include <chrono>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -491,4 +493,59 @@ TEST(UsbMidiOut, DrainWritesOutWhatWaitsWithinItsBound) {
 	CHECK_FALSE(plugs.wire("Midihub MH-24V00BD A").closed);
 	CHECK(took >= 0.04);
 	CHECK(took < 0.5);
+}
+
+// The writer's thread asks to be real-time (Options::realtime) before its first pass, on itself; refused, it runs on
+// as an ordinary thread, and the log says so once, with why. Either way it finds the ports.
+namespace {
+struct Started {
+	std::vector<std::string> log;
+	std::thread::id asked;
+	bool found = false;
+};
+Started startWith(bool allowed) {
+	Started started;
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out::Options options = plugs.options();
+	std::mutex mutex;
+	options.log = [&](std::string const& line) {
+		std::lock_guard const lock(mutex);
+		started.log.push_back(line);
+	};
+	options.realtime = [&, allowed](std::string& how) {
+		started.asked = std::this_thread::get_id();
+		how = allowed ? "SCHED_FIFO 30" : "not allowed here";
+		return allowed;
+	};
+	Out out(options);
+	out.start();
+	Event event{};
+	auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (!started.found && std::chrono::steady_clock::now() < deadline) {
+		started.found = out.nextEvent(event);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	out.stop();
+	return started;
+}
+} // namespace
+
+TEST(UsbMidiOut, TheWriterAsksForRealtimeOnItsOwnThread) {
+	Started const started = startWith(true);
+	CHECK(started.asked != std::thread::id{});
+	CHECK(started.asked != std::this_thread::get_id());
+	CHECK(started.found);
+	CHECK_EQUAL("MIDI writer: real-time (SCHED_FIFO 30)", started.log.front());
+}
+
+TEST(UsbMidiOut, RefusedRealtimeTheWriterRunsOrdinaryAndSaysSoOnce) {
+	Started const started = startWith(false);
+	CHECK(started.found);
+	int said = 0;
+	for (auto const& line : started.log) {
+		said += line.find("MIDI writer") != std::string::npos;
+	}
+	CHECK_EQUAL(1, said);
+	CHECK_EQUAL("MIDI writer: not real-time (not allowed here); an ordinary thread", started.log.front());
 }
