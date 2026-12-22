@@ -291,10 +291,15 @@ TEST(ShareSync, StepByStepEndsAsAllAtOnce) {
 	auto o = sides.options();
 	o.chunkBytes = 4096;
 	Sync s(o);
+	// Steps that only look whether the share's disk has flushed (in the background) do no work, so their count follows
+	// the disk's speed, not the sync's: the bound is time (a sync that never ends), not steps.
 	unsigned steps = 0;
+	auto const started = std::chrono::steady_clock::now();
 	while (!s.step([] { return true; })) {
 		steps++;
-		CHECK(steps < 10000);
+		if (std::chrono::steady_clock::now() - started > std::chrono::seconds(60)) {
+			FAIL("the sync didn't end within 60 s");
+		}
 	}
 	CHECK(steps > 70); // at least a piece a chunk
 	CHECK_EQUAL(2, s.result().copied);
