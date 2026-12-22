@@ -11,6 +11,7 @@
 // enough without. Steps short of a position wait for the next ones; turning back drops them (Carry). The surface only
 // adds steps and the firmware takes them all at once: neither ever waits for the other.
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 
@@ -64,9 +65,13 @@ inline void clear() {
 	}
 }
 
+/// The most knob positions one take turns: a knob's whole range, bottom to top.
+inline constexpr int32_t kMaxPositions = 128;
+
 /// The firmware's side of the scaling, one for each slot: steps taken to whole knob positions (+ up), with what is short
 /// of a position kept for the next steps. Steps the other way drop what was kept (not whole positions), as the
-/// surface's other encoders drop their carried steps (surface_core.cpp).
+/// surface's other encoders drop their carried steps (surface_core.cpp). A take of more steps than kMaxPositions turns
+/// that many positions, the rest dropped.
 struct Carry {
 	int32_t units = 0; ///< Short of a position: -2 to 2
 
@@ -74,7 +79,8 @@ struct Carry {
 		if (taken == 0) {
 			return 0;
 		}
-		int32_t const added = taken * kUnitsPerStep;
+		constexpr int32_t kMaxSteps = kMaxPositions * kUnitsPerKnobPosition / kUnitsPerStep;
+		int32_t const added = std::clamp(taken, -kMaxSteps, kMaxSteps) * kUnitsPerStep;
 		if ((units > 0 && added < 0) || (units < 0 && added > 0)) {
 			units = 0;
 		}

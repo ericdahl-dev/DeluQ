@@ -24,6 +24,10 @@ int8_t task = -1;
 /// Each slot's steps short of a knob position, between takes. The firmware's thread only.
 Carry carries[kSlots]{};
 
+/// The song the task last ran on. Steps waiting when it has changed were asked on another song. A new song is loaded
+/// while the old one is still there (the firmware's preloaded song), so the two are never at the same address.
+Song const* songTurned = nullptr;
+
 void clearAll() {
 	clear();
 	for (Carry& carry : carries) {
@@ -122,6 +126,10 @@ void poll() {
 		return;
 	}
 	polling = true;
+	if (currentSong != songTurned) { // Turns waiting (the card was busy, loading it) were the last song's
+		clearAll();
+		songTurned = currentSong;
+	}
 	for (int at = 0; at < kSlots; at++) {
 		int32_t const positions = carries[at].positions(takeSteps(at));
 		if (positions != 0 && currentSong != nullptr) {
@@ -133,6 +141,7 @@ void poll() {
 
 void install() {
 	clearAll(); // Turns asked for while uninstalled are stale
+	songTurned = currentSong;
 	if (task < 0) {
 		// Often enough for a turn to feel immediate; not while the card is busy
 		task = addRepeatingTask(&poll, 20, 0.005, 0.01, 0.03, "mix command", RESOURCE_SD | RESOURCE_SD_ROUTINE);

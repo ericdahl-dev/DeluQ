@@ -20,22 +20,30 @@
 #include "modulation/params/param_collection.h"
 #include "playback/mode/arrangement.h"
 #include "processing/engines/audio_engine.h"
+#include "extern.h"
+#include <optional>
 
 namespace params = deluge::modulation::params;
 
 namespace {
-// The instrument tests' song, the booted one set aside, and the mix task installed.
+// The instrument tests' song, the booted one set aside, and the mix task installed and run once on the song, as it runs
+// all the time on the board.
 struct MixWorld {
 	Song* const booted;
+	std::optional<Instruments> instruments;
 	MixWorld() : booted((bootOnce(), currentSong)) {
 		AudioEngine::audioRoutineLocked = true;
+		instruments.emplace();
 		mix_command::install();
+		mix_command::poll();
 	}
 	~MixWorld() {
+		instruments.reset();
 		mix_command::uninstall();
 		currentSong = booted;
 		AudioEngine::audioRoutineLocked = false;
 	}
+	Instruments& world() { return *instruments; }
 	MixWorld(MixWorld const&) = delete;
 	MixWorld& operator=(MixWorld const&) = delete;
 };
@@ -150,7 +158,7 @@ TEST_GROUP(MixCommand){};
 // gold knob sees it, is six lower.
 TEST(MixCommand, AStripsTurnMovesTheSynthsVolumeAsItsGoldKnobSeesIt) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	CHECK(start > -64 + 6);
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
@@ -162,7 +170,7 @@ TEST(MixCommand, AStripsTurnMovesTheSynthsVolumeAsItsGoldKnobSeesIt) {
 // the whole kit (affect entire), not a drum's.
 TEST(MixCommand, AStripsTurnMovesAKitsVolumeAndAnAudioTracksAsTheirGoldKnobsSeeThem) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	Volumes const start = volumesOf(world);
 	CHECK(start.kit < 64 - 4 && start.audio > -64 + 2);
 	CHECK(world.kit_clip->affectEntire);
@@ -177,7 +185,7 @@ TEST(MixCommand, AStripsTurnMovesAKitsVolumeAndAnAudioTracksAsTheirGoldKnobsSeeT
 // turn, and the next one position back.
 TEST(MixCommand, StepsShortOfAPositionWaitAndTurningBackDropsThem) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	int const strip = stripOf(engine_status::Kind::synth);
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	CHECK(start > -64 + 2);
@@ -199,7 +207,7 @@ TEST(MixCommand, StepsShortOfAPositionWaitAndTurningBackDropsThem) {
 // are 29, nineteen positions (58 units, one left over). Whole positions waiting are never dropped.
 TEST(MixCommand, AQuickTurnAndANudgeBackAreTheirNet) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	int const strip = stripOf(engine_status::Kind::kit);
 	Volumes const start = volumesOf(world);
 	CHECK(start.kit <= 64 - 19);
@@ -213,7 +221,7 @@ TEST(MixCommand, AQuickTurnAndANudgeBackAreTheirNet) {
 // its redraw of the booted song's view.)
 TEST(MixCommand, UndoPutsTheVolumeBack) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	actionLogger.deleteAllLogs();
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -15));
@@ -226,7 +234,7 @@ TEST(MixCommand, UndoPutsTheVolumeBack) {
 // MIDI and CV tracks have no volume: their strips turn nothing, theirs or another's.
 TEST(MixCommand, AMidiOrCvTracksStripTurnsNothing) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	world.addMidiClip();
 	world.addCvClip();
 	Volumes const start = volumesOf(world);
@@ -240,7 +248,7 @@ TEST(MixCommand, AMidiOrCvTracksStripTurnsNothing) {
 // 8, aren't taken.
 TEST(MixCommand, AnEmptyStripTurnsNothing) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	Volumes const start = volumesOf(world);
 	CHECK_EQUAL(3, collected().gridCount);
 	for (int strip = 3; strip < mix_command::kStrips; strip++) {
@@ -258,7 +266,7 @@ TEST(MixCommand, AnEmptyStripTurnsNothing) {
 // the window 0 strip of the same number is a MIDI track's.
 TEST(MixCommand, WithTheWindowAt8AStripIsTheTrack8ColumnsOn) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	for (int i = 0; i < 8; i++) {
 		addMidiTrackAtTheEnd(world); // columns 0 to 7; the synth, kit and audio 8 to 10
 	}
@@ -274,7 +282,7 @@ TEST(MixCommand, WithTheWindowAt8AStripIsTheTrack8ColumnsOn) {
 // at the left edge, strip 0 turns its track.
 TEST(MixCommand, ScrolledOnTheDelugeAStripIsTheTrackThatManyColumnsOn) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	engine_status::Status const status = collected();
 	int const last = status.gridCount - 1;
 	engine_status::Kind const kind = status.tracks[status.grid[last]].kind;
@@ -293,7 +301,7 @@ TEST(MixCommand, ScrolledOnTheDelugeAStripIsTheTrackThatManyColumnsOn) {
 // the synth.
 TEST(MixCommand, InArrangerAStripIsTheSameGridsTrack) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	Volumes const start = volumesOf(world);
 	PlaybackMode* const mode = currentPlaybackMode;
 	currentPlaybackMode = &arrangement;
@@ -309,7 +317,7 @@ TEST(MixCommand, InArrangerAStripIsTheSameGridsTrack) {
 // held step is still held after.
 TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	Volumes const start = volumesOf(world);
 	CHECK(start.kit < 64 - 4);
 	{
@@ -327,7 +335,7 @@ TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
 // the view's gold knobs are on.
 TEST(MixCommand, ATurnMarksTheTurnedTrackEditedNotTheViewsOwn) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	auto* const kit = static_cast<Instrument*>(world.kit_clip->output);
 	auto* const synth = static_cast<Instrument*>(world.synth_clip->output);
 	kit->editedByUser = false;
@@ -341,11 +349,45 @@ TEST(MixCommand, ATurnMarksTheTurnedTrackEditedNotTheViewsOwn) {
 	CHECK_FALSE(synth->editedByUser);
 }
 
+// Turns waiting while the task can't run (the card busy, as while a song loads) are the song's they were asked on:
+// when the song has changed by the time the task runs, they are dropped, not turned on the new song. Turns asked on
+// the new song turn it.
+TEST(MixCommand, TurnsWaitingWhenTheSongChangesAreDropped) {
+	MixWorld mix;
+	Instruments& first = mix.world();
+	int const strip = stripOf(engine_status::Kind::synth);
+	int32_t const firstStart = goldKnobVolume(first.synth_clip);
+	CHECK(mix_command::askTurn(0, strip, -9));
+	sdRoutineLock = true;
+	runTheTask(); // can't run: the turn waits
+	sdRoutineLock = false;
+	CHECK_EQUAL(firstStart, goldKnobVolume(first.synth_clip));
+	Instruments next; // loaded while the first is still there, as the firmware loads a song, and now the current one
+	int32_t const nextStart = goldKnobVolume(next.synth_clip);
+	CHECK(nextStart > -64 + 6);
+	runTheTask();
+	CHECK_EQUAL(nextStart, goldKnobVolume(next.synth_clip));
+	CHECK(mix_command::askTurn(0, strip, -9));
+	runTheTask();
+	CHECK_EQUAL(nextStart - 6, goldKnobVolume(next.synth_clip));
+}
+
+// One take of the task turns at most a knob's whole range (128 positions), whatever the steps waiting: the rest are
+// dropped, not kept for the next take, and no count of steps overflows.
+TEST(MixCommand, ATakeTurnsAtMostAKnobsWholeRange) {
+	mix_command::Carry carry;
+	CHECK_EQUAL(128, carry.positions(1000));
+	CHECK_EQUAL(0, carry.positions(1)); // nothing of the 1000 kept: one step is short of a position
+	CHECK_EQUAL(-128, carry.positions(-1'000'000'000));
+	CHECK_EQUAL(-128, carry.positions(INT32_MIN));
+	CHECK_EQUAL(128, carry.positions(INT32_MAX));
+}
+
 // The engine's status reports each track's volume as the knob position its gold knob shows, 0 (the bottom) to 128,
 // after a turn too, so the page shows the firmware's own value; MIDI and CV tracks have none.
 TEST(MixCommand, TheStatusReportsEachTracksVolume) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	world.addMidiClip();
 	world.addCvClip();
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
@@ -389,7 +431,7 @@ TEST(MixCommand, TheVolumesDisplayNumberIsTheDelugesPopups) {
 // already up stays as it is (engine patch 0010).
 TEST(MixCommand, ATurnRaisesNoPopupAndLeavesOneUpAsItIs) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	display->cancelPopup();
 	uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
 	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
@@ -417,7 +459,7 @@ struct SilentPush : surface::Push2Io {
 // track encoder (CC 71 + strip) are its volume six positions down, through the surface link and the firmware's task.
 TEST(MixCommand, FromThePushMixThenATrackEncoderTurnsThatStripsVolume) {
 	MixWorld mix;
-	Instruments world;
+	Instruments& world = mix.world();
 	SilentPush push;
 	surface::Link link(push);
 	int32_t const start = goldKnobVolume(world.synth_clip);
