@@ -93,24 +93,25 @@ across a page change:
 | error | 5 s passed (`shown`) | idle | |
 | error | combo | starting | A new take (a retry) |
 
-- **starting** and **stopping** usually last under one Push frame, since `start()` and `stop()` return once the file
-  is open or finished. They are drawn whenever they are the state at a redraw. `stop()` drains at most the ring
-  (`ringFrames`, 4 s of audio, about 1 MB) and so may take tens of milliseconds. Run it on the surface's thread and
-  never on the player's.
+- **starting** usually lasts under one Push frame, since `start()` returns once the file is open. **stopping** is
+  asynchronous: the surface calls `Recorder::requestStop()`, which returns at once, and the writer drains the ring
+  (`ringFrames`, at most 4 s of audio, about 1 MB), finishes and renames the file. The take shows `WAV SAVING` until
+  its 10 Hz poll sees `status().recording` false, so a slow disk never holds up the surface. Neither ever runs on the
+  player's thread.
 - **The elapsed time** is `Recorder::status().frames / 44100`, rounded down: the frames in the file, not the wall
   clock. While the EVO 4 is gone the player hands nothing on, so the time stands still and the file doesn't grow.
   That is correct, and no extra state is needed.
 - **The surface polls `status()`** at its 10 Hz model update (`Model::update()`). That is how `dropped`,
   `disk_full` and `size_cap` reach it.
-- **Gap policy (decided: padded).** The ring drops a whole period when it is full. The writer then writes the lost
-  frames as silence, so the file stays as long as the take really was, and the audio after a gap stays in time with
-  the audio before it. That is a hole you can hear, not a click from a splice. The gap flag, the banner and the
-  dropped count in the log still say where the gaps are. **The engine's `Recorder` splices today** (it counts drops
-  and writes nothing). Padding is a change there: count the dropped frames per gap and have the writer insert that
-  many zero frames at the gap's place.
-- **A power cut** leaves `.<name>.part`, hidden, with a header that plays up to the last 2 s rewrite
-  (`WavFile::Options::headerEveryFrames`). The share never offers half a file, because the file is renamed only
-  when finished.
+- **Gap policy (decided: padded, and built).** The ring drops a whole period when it is full. The writer then writes
+  the lost frames as silence in their place (`FrameRing` keeps where each gap was), so the file stays as long as the
+  take really was, and the audio after a gap stays in time with the audio before it. That is a hole you can hear,
+  not a click from a splice. The gap flag, the banner and the dropped count in the log still say where the gaps are.
+- **A power cut** leaves `.<name>.part`, hidden. Its header is rewritten and the file synced (`fdatasync`) every 2 s
+  (`WavFile::Options::headerEveryFrames`), so it plays up to then. The next `Recorder` made on that folder (the
+  engine's next start) renames it to `<name>` with its sizes set from its length, and logs it. A finished file is
+  synced before the rename and the folder after it. The share never offers half a file, because the file is renamed
+  only when finished.
 
 ### 3.2 The elapsed time format
 

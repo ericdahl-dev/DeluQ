@@ -520,7 +520,8 @@ DeluQ can record exactly what it sends to the EVO 4, the master after the song's
   left, counting up, and the banner `WAV STARTED: DELUQ-20261221-213405.WAV`. The Setup button pulses. On the HDMI
   screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
   under the header.
-- **Stop:** hold **Setup** and press **Record** again. The banner says `WAV SAVED: <name>.WAV <time>`. A press less
+- **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
+  the disk (usually too briefly to see), then the banner says `WAV SAVED: <name>.WAV <time>`. A press less
   than a second after the start is ignored (`WAV JUST STARTED: PRESS AGAIN TO STOP`), so a double hit can't start and
   stop at once.
 - It runs whatever the transport does: it doesn't wait for Play or stop with the song, so tails and silences are kept.
@@ -529,14 +530,17 @@ DeluQ can record exactly what it sends to the EVO 4, the master after the song's
 
 **The file:** 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent), named from the board's clock,
 `DELUQ-YYYYMMDD-HHMMSS.WAV`, with `-2`, `-3` after it if two start in the same second. While it is written it is a
-hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Its header is
-brought up to date every 2 seconds, so even a power cut leaves a `.part` file that plays up to then.
+hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Every 2 seconds its
+header is brought up to date and it is written through to the card, and a finished file is too before it's renamed.
+So a crash or power cut loses at most the last 2 seconds or so: the next time the engine starts, it turns a `.part`
+file it finds there into a WAV under its own name (`-RECOVERED` after it if that name is taken), and logs
+`master record: recovered <path>, <length> ...`.
 
-**Where:** the folder named by `DELUQ_RECORDINGS`, or else `$HOME/deluq-share/RECORDINGS` (made if missing). The
-engine service runs with `HOME=/tmp` today, so on the board the files land in `/tmp/deluq-share/RECORDINGS` until the
-SMB share sets the service's folder (see [Coming](#coming)). **On the board `/tmp` is in memory (tmpfs, 1.8 GB):** a
-take there is lost when the board restarts, fills at about 1.8 GB (under 2 hours), and uses the engine's memory as it
-grows. Copy a take off the board (`scp`) soon after you make it, and keep takes short until the folder moves. The log has a line for each file:
+**Where:** `~/deluq-share/RECORDINGS` on the board (made if missing), beside the bounces. The engine service sets
+`DELUQ_SHARE=~/deluq-share` (the board user's home, on the board's own storage; `/tmp` there is in memory). Elsewhere:
+`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Until
+the SMB share is built (see [Coming](#coming)), copy takes off the board with `scp`. The board's storage had about
+750 MB free at the last look: about 47 minutes of takes. The log has a line for each file:
 `master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
 
 **Limits:**
@@ -641,11 +645,11 @@ A bounce renders a song to a WAV file without playing it: faster than real time,
 length; on the board it will be slower, and depends on the song.
 
 ```
-scripts/bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.wav>] [<bars>]
+scripts/bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.WAV>] [<bars>]
 ```
 
 For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one bar, 2.4 s) to
-`~/deluq-share/RECORDINGS/HEADLESS-bounce-20261221-231500.wav`, and `bounce.sh --tail 3 MYSONG mysong.wav 16` bounces
+`~/deluq-share/RECORDINGS/HEADLESS-bounce-20261221-231500.WAV`, and `bounce.sh --tail 3 MYSONG mysong.wav 16` bounces
 16 bars of `SONGS/MYSONG.XML` and 3 seconds of reverb and delay after them to `~/deluq-share/RECORDINGS/mysong.wav`.
 
 - **The song:** a name (`MYSONG` or `MYSONG.XML`, in the card's `SONGS` folder), a path on the card
@@ -655,17 +659,18 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
   the card in time for a bounce that renders faster than real time.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
-  a path goes where it says; left out, the name is the song's and the time's. The folder is made if needed.
+  a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
+  folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed.
 - **How long:**
-  1. `<bars>` given (any number above 0, e.g. `2.5`): that many bars of the song's time signature, from the top, as
+  1. `<bars>` given (any number above 0 up to 10000, e.g. `2.5`): that many bars of the song's time signature, from the top, as
      it plays when you press Play right after loading it (the arrangement, if the song was saved in the arranger,
      else its clips).
   2. Otherwise, if the song has an arrangement: from the start of the arrangement to the end of its last clip, played
      as the arrangement.
   3. Otherwise, its longest clip's loop: one pass of its clips, as they play after loading the song.
   Bars and loops are counted at the song's saved tempo; tempo automation isn't followed.
-- **The tail:** `--tail <seconds>` renders that much more after the end with the song stopped (as the Play button stops
-  it), so reverb and delay ring out. Without it, the file ends exactly at the song's end.
+- **The tail:** `--tail <seconds>` (up to 600) renders that much more after the end with the song stopped (as the Play
+  button stops it), so reverb and delay ring out. Without it, the file ends exactly at the song's end.
 - **The length is exact:** the number of frames is the song's length to the sample, however busy the board is. A busy
   board only makes the bounce take longer.
 
@@ -674,7 +679,9 @@ What it leaves alone, so the live engine plays on:
 - **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
   favorites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
   and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
-  live engine saves while the copy is made, the copy is made again (up to 5 times).
+  live engine saves while the copy is made, the copy is made again (up to 5 times). That catches a save that changes
+  the image during the copy, not one the engine has only half written to the image when the copy starts and
+  finishes after it: a bounce made while you save a song may then not find that song. Bounce when you aren't saving.
 - **Nothing else is opened:** no sound card, Push 2, MIDI port or HDMI screen, and it doesn't take the board's lock
   (so it doesn't wait for the engine service to stop, and a run script doesn't wait for it).
 - **The CPU:** it runs at the lowest priority (`nice 19`, idle disk priority, never real-time), on the board's
@@ -682,7 +689,7 @@ What it leaves alone, so the live engine plays on:
   from the bounce whenever they need it. A second engine needs little memory next to the board's 3 GB free.
 
 It prints one line when done, with the length, the peak level and how fast it rendered, and exits 0. If it fails (a
-song not on the card, the disk full), it says why, leaves no WAV, and exits 1.
+song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, leaves no WAV, and exits 1.
 
 ## Known limits and quirks
 
@@ -780,8 +787,8 @@ here works today. The features for later have no plan or date yet.
 - **USB MIDI in:** playing and recording from a keyboard through the Midihub, MIDI learn, and following MIDI clock in
   (Dex v6gzc943). [MIDI out](#midi-out) is built.
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
-- **WAV recordings on the network:** the board's recordings folder shared over SMB, and the engine service set to
-  write there (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
+- **WAV recordings on the network:** the board's `~/deluq-share` (with `RECORDINGS`, where takes and bounces go)
+  shared over SMB (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).

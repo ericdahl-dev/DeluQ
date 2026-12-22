@@ -28,7 +28,7 @@ namespace surface::hdmi {
 /// The WAV take (docs/ux/master-record.md section 5.1, version 5): the surface's state, for the HDMI screen's block.
 struct WavTake {
 	uint8_t state; ///< take::State: 0 idle, 1 starting, 2 recording, 3 stopping, 4 error
-	uint8_t gap;   ///< Frames dropped in this take
+	uint8_t gap;   ///< Frames dropped in this take (the disk too slow; in the file as silence in their place)
 	uint8_t error; ///< take::Error: 0 none, 1 cantCreate, 2 diskFull, 3 sizeCap
 	uint8_t spare;
 	uint32_t spare2;

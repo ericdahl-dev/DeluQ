@@ -1,4 +1,4 @@
-// The HDMI mirror's shared memory as a POSIX shared memory file, /dev/shm/deluq-hdmi-mirror-4, mapped by the engine's
+// The HDMI mirror's shared memory as a POSIX shared memory file, /dev/shm/deluq-hdmi-mirror-5, mapped by the engine's
 // process (which creates it) and by the kiosk (which only opens it). Thin, checked on the board, not by unit tests.
 // The file stays after the engine exits: the kiosk sees its heartbeat go stale and says the engine isn't running.
 #pragma once

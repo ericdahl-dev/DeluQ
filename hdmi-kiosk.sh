@@ -18,7 +18,7 @@
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-4) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-5) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).
