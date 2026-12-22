@@ -513,10 +513,12 @@ the card holds only what the repo puts on it, and each time the engine starts it
 
 Tested on a PC and on the board's processor emulated (armhf under qemu), **not yet tried on the board** (Dex j3j0pspo):
 
-- **Kits, sampled synths and audio clips** load and play, as on a Deluge. A long sample isn't read whole first: it
-  starts at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
-- **Delay and reverb** work, and ring out after the notes end.
-- **DX7 patches** load. (On a PC the DX7 is silent, which is the PC build only: its sound code is the board's.)
+- **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
+  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
+  audio clips play samples the same way but have no test of their own yet; time-stretch has never been tried.
+- **Delay and reverb** work on a synth, and ring out after the notes end.
+- **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
+  3nhdia8u). Don't load a DX7 sound or a song with one.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -930,6 +932,7 @@ here works today. The features for later have no plan or date yet.
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay on the board:** built and tested on a PC and in the board's processor emulated; the
   board itself is next (Dex j3j0pspo).
+- **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
 - **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
 
 ### Features for later
