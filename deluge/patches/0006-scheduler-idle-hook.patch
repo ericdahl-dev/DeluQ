@@ -3,26 +3,33 @@ Purpose: With nothing due, TaskManager::start() ran the highest-priority task (t
   task that found nothing to do (ignoreForStats(), as the audio routine does when the DMA hasn't moved on) was due again
   at once too. On the Deluge the CPU has nothing else to do, so that polling is free; on the UNO Q it kept one of the
   four cores at 100% all the time (Dex 80wkw1k7), though the host plays the audio from its own ALSA thread. TaskManager
-  gains idleHook, a function pointer the host sets: with it set, the idle branch calls it with the seconds until the
-  next task is due (the earliest ideal call time of the runnable tasks, never past start()'s end time) instead of the
-  rerun, and a run that found nothing to do waits out its back-off (its earliest, ideal and latest call times move
-  past it, so it neither runs again at once nor looks overdue and holds the other tasks off). The host's hook sleeps.
-  With idleHook null (as on the Deluge, and every upstream test) the scheduler is upstream's, unchanged.
+  gains idleHook, a function pointer the host sets: with it set, the idle branch still runs the highest-priority task
+  again as upstream does, but only once its back-off is over, and until then calls the hook with the seconds until the
+  next task is due or that back-off is over (never past start()'s end time) instead of spinning; and a run that found
+  nothing to do waits out its back-off (its earliest, ideal and latest call times move past it, so it neither runs
+  again at once nor looks overdue and holds the other tasks off). The host's hook sleeps. The rerun is what keeps the
+  codec's ring full: the audio routine's target interval is 64 samples of a 128-sample ring, and run only then (as this
+  patch first had it, Dex 469ya8a6) it found the ring half empty at every render, its direness stuck at 14 and it culled
+  8 held voices to 7 at under 1% load. With idleHook null (as on the Deluge, and every upstream test) the scheduler is
+  upstream's, unchanged.
   Not covered: yield()'s idle loop (a song loading, the audio recorder's screen, a held pad making a clip) still
   polls without the hook, as upstream does; that is its own change if those waits matter.
 Why not host-side: the rerun and the immediate re-poll are inside TaskManager::start() and runTask(); the host only
-  calls start() and has no way to tell the scheduler to wait, nor to see when the next task is due.
+  calls start() and has no way to tell the scheduler to wait, nor to see when the next task is due or a back-off ends.
 Upstream: local-only (upstream's rerun is right for a bare-metal CPU with nothing else to run)
 Files: none
-Ticket: 80wkw1k7
-Test: UnitTests, Scheduler idleHookWaitsInsteadOfRerunningTheHighestPriorityTask, idleHookWaitEndsNoLaterThanTheNextTaskIsDue,
-  idleHookWaitEndsNoLaterThanTheSchedulersEndTime, withTheIdleHookATaskThatFoundNothingToDoWaitsOutItsBackOff and
-  withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers (deluge/tests/unit/scheduler_tests.cpp, mock clock);
-  HeadlessTests, HeadlessIdle TheMainLoopsThreadIdlesWhenNothingIsDue (deluge/tests/unit/headless/idle_tests.cpp): the
-  firmware's thread is on the CPU 100% of 1 s of host_main::run() without the patch, 8% with it
+Ticket: 80wkw1k7, 469ya8a6
+Test: UnitTests, Scheduler withTheIdleHookTheHighestPriorityTaskRunsAgainOnceItsBackOffIsOver,
+  withTheIdleHookTheHighestPriorityTasksRerunsDontHoldOffALowerOne, idleHookWaitEndsNoLaterThanTheNextTaskIsDue, idleHookWaitEndsNoLaterThanTheSchedulersEndTime,
+  withTheIdleHookATaskThatFoundNothingToDoWaitsOutItsBackOff and withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers
+  (deluge/tests/unit/scheduler_tests.cpp, mock clock); HeadlessTests, HeadlessIdle TheMainLoopsThreadIdlesWhenNothingIsDue,
+  HeadlessIdleRing TheMainLoopsThreadIdlesWhileTheCardPlaysSilence (the firmware's thread is on the CPU 100% of 1 s of host_main::run()
+  without the patch, about 10% with it) and EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls (null card, 8 held saw
+  voices: 7 held, direness 14 and 32 frames queued with the rerun left out; 8, 0 and 96 with it)
+  (deluge/tests/unit/headless/idle_tests.cpp)
 
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
-index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..07b605f43f74be67a8c77f9c8d0be7c9c3823fd7 100644
+index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..aab6513a0ee7bd2c3c9a84b538128431f44a9e02 100644
 --- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
 +++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
 @@ -276,6 +276,16 @@ void TaskManager::runTask(TaskID id) {
@@ -42,12 +49,13 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..07b605f43f74be67a8c77f9c8d0be7c9
  			}
  		}
  		lastFinishTime = timeNow;
-@@ -383,11 +393,33 @@ void TaskManager::start(Time duration) {
+@@ -383,11 +393,45 @@ void TaskManager::start(Time duration) {
  				// couldn't find anything so here we go
  				printStats();
  			}
-+			// DeluQ patch 0006 begin: a host's idle hook waits until the next task is due instead
-+			if (idleHook != nullptr) {
++			// DeluQ patch 0006 begin: a host's idle hook waits instead of spinning, until the next task is due or the
++			// highest-priority task's back-off is over; that task then runs again below, as upstream runs it
++			if (idleHook != nullptr && !highestPriTaskIsReady()) {
 +				idleHook(secondsUntilNextTaskIsDue());
 +				continue;
 +			}
@@ -58,9 +66,10 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..07b605f43f74be67a8c77f9c8d0be7c9
  	}
  }
 +// DeluQ patch 0006 begin: how long the idle hook may wait
-+/// The seconds until chooseBestTask() could next choose a task: the earliest ideal call time of the runnable tasks (a
-+/// task is chosen no sooner, see chooseBestTask()), never past start()'s end time (1 s ahead without one), and 0 if one
-+/// is already due, which includes a task that is due but held off by a higher one.
++/// The seconds until the scheduler next has a task to run: the earliest ideal call time of the runnable tasks (a task is
++/// chosen no sooner, see chooseBestTask()) or, sooner, the end of the highest-priority task's back-off (start() runs it
++/// again then, as upstream does whenever nothing else is due), never past start()'s end time (1 s ahead without one),
++/// and 0 if one is already due, which includes a task that is due but held off by a higher one.
 +double TaskManager::secondsUntilNextTaskIsDue() {
 +	Time now = getSecondsFromStart();
 +	Time due = mustEndBefore < Time(0) ? now + Time(1.0) : mustEndBefore;
@@ -70,26 +79,38 @@ index 9781bf5a0e99c0d491eff3b34b461370016a2e3a..07b605f43f74be67a8c77f9c8d0be7c9
 +			due = t.idealCallTime;
 +		}
 +	}
++	if (numActiveTasks > 0) {
++		Task& highest = list[sortedList[numActiveTasks - 1].task];
++		if (highest.isRunnable() && highest.earliestCallTime < due) {
++			due = highest.earliestCallTime;
++		}
++	}
 +	return due > now ? double(due - now) : 0.0;
++}
++/// Whether runHighestPriTask() would run a task now: its back-off is over.
++bool TaskManager::highestPriTaskIsReady() {
++	return numActiveTasks > 0 && list[sortedList[numActiveTasks - 1].task].isReady(getSecondsFromStart());
 +}
 +// DeluQ patch 0006 end
  void TaskManager::startClock() {
  	disableTimer(0);
  	setTimerValue(0, 0);
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-index 296a426409db72826fa3e32a60563d8e8b7d3ffc..b8dca9bd6fe161f7095e548aa274c6a87e0ee4e3 100644
+index 296a426409db72826fa3e32a60563d8e8b7d3ffc..3942ed60e919d6b208c8940a83a87a0c0bd352b1 100644
 --- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
 +++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-@@ -46,6 +46,14 @@ struct TaskManager {
+@@ -46,6 +46,16 @@ struct TaskManager {
  	[[nodiscard]] Time getAverageRunTimeForCurrentTask() const;
  	[[nodiscard]] Time getAverageRunTimeForTask(TaskID id) const;
  
 +	// DeluQ patch 0006 begin: an idle hook for a host with other threads to give the CPU to
-+	/// With nothing due, start() calls this, if set, with the seconds until the next task is due (never past start()'s
-+	/// end time, or 1 s when start() has none), instead of running the highest-priority task again at once. 0 can also
-+	/// mean a task is due but held off. yield()'s idle loop doesn't call it. Null keeps upstream's behavior.
++	/// With nothing due, start() runs the highest-priority task again, as upstream does, once its back-off is over; until
++	/// then it calls this, if set, with the seconds until the next task is due or that back-off is over (never past
++	/// start()'s end time, or 1 s when start() has none), instead of spinning. 0 can also mean a task is due but held
++	/// off. yield()'s idle loop doesn't call it. Null keeps upstream's behavior.
 +	void (*idleHook)(double secondsUntilDue){nullptr};
 +	double secondsUntilNextTaskIsDue();
++	bool highestPriTaskIsReady();
 +	// DeluQ patch 0006 end
 +
  private:

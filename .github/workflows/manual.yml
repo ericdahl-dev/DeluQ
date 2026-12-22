@@ -1,6 +1,7 @@
 # The manual check: a pull request that changes what Eric can see or do updates docs/manual.md, or says
 # "no manual change: <reason>" on a line of its body (scripts/manual-check.sh; CLAUDE.md, "The user manual").
-# Runs again when the body is edited, so adding that line clears it.
+# Runs again when the body is edited, so adding that line clears it. Also checks that the files the site publishes
+# hold no private network address (scripts/address-check.sh).
 name: manual
 
 on:
@@ -26,6 +27,13 @@ jobs:
 
       - name: The check's tests
         run: sh scripts/manual-check-test.sh
+
+      # The public site is built from these: no board or share address goes on it (site/build.py checks the build too).
+      - name: The address check's tests
+        run: sh scripts/address-check-test.sh
+
+      - name: No private network addresses in what the site publishes
+        run: sh scripts/address-check.sh docs/manual.md README.md site/index.html site/page.html site/404.html
 
       # The body comes in through an env var, never inlined into the script, so nothing in it runs.
       - name: Manual updated, or a reason given

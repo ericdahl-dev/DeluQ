@@ -599,11 +599,12 @@ and the engine copies them onto its card. What you save on the board comes back 
 **Connecting:**
 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
-  `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://192.168.3.74/deluq-share` works too).
-- **Windows:** `\\192.168.3.74\deluq-share` in File Explorer's address bar. DELUQ under Network, or
+  `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
+  too).
+- **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
   `\\DELUQ\deluq-share`, should work too (not yet tried).
-- **User name:** `deluq`. **Password:** in your password manager; for developers, Doppler key `DELUQ_SMB_PASSWORD`
-  (project ericdahl-dev, config dev_personal). There is no guest access.
+- **User name and password:** the share's own, in your password manager (for developers, the password is the
+  Doppler key `DELUQ_SMB_PASSWORD`). There is no guest access.
 - Only the home network can connect: the board's Wi-Fi address on the LAN. Not over Tailscale, not over IPv6.
 
 **What is copied, and when:**
@@ -935,6 +936,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
+| Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |

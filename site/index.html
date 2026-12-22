@@ -117,7 +117,9 @@
     <div class="grid grid--top">
       <div class="span-5 stack-4">
         <h2 id="why-h">The Deluge engine, off the Deluge's board</h2>
-        <p>The Deluge's open-source firmware holds synths, kits, a sampler, a sequencer and an arranger. DeluQ runs that engine with no screen or pads of its own: upstream's code at a pinned commit, checked against upstream every night, plus <!-- patch-count --> small engine patches, each marked in the source.</p>
+        <p>The Deluge's open-source firmware holds synths, kits, a sampler, a sequencer and an arranger.
+          On DeluQ, kits, the sampler and audio clips are coming, with a fix in progress, and so are CV tracks.
+          DeluQ runs that engine with no screen or pads of its own: upstream's code at a pinned commit, checked against upstream every night, plus <!-- patch-count --> small engine patches, each marked in the source.</p>
         <p class="why__push">The Push&nbsp;2 stands in for the front panel. Its 8 by 8 pads show half of the Deluge's 16 by 8 grid at a time, and the arrows move them through the clip 8 columns at a time.</p>
       </div>
       <div class="span-6 start-7 frame grid-demo" data-grid-demo>
@@ -131,7 +133,8 @@
       </div>
     </div>
     <div class="why__row" data-moment="marquee-row" data-moment-opts='{"speed": 36}'>
-      <ul class="mo-mq__track"><li>Synths</li><li>Kits</li><li>Sampler</li><li>Sequencer</li><li>Arranger</li><li>Song view</li><li>Clip view</li><li>MIDI tracks</li><li>CV tracks</li><li>Audio clips</li></ul>
+      <!-- data-coming marks what DeluQ doesn't play yet; delete it from an item when its fix lands (and the line in #why) -->
+      <ul class="mo-mq__track"><li>Synths</li><li data-coming>Kits</li><li data-coming>Sampler</li><li>Sequencer</li><li>Arranger</li><li>Song view</li><li>Clip view</li><li>MIDI tracks</li><li data-coming>CV tracks</li><li data-coming>Audio clips</li></ul>
     </div>
   </div>
 </section>
@@ -162,7 +165,7 @@
           <li><div><h3><img src="assets/kit/icons/ui-cpu.svg" alt="" width="24" height="24">Arduino UNO&nbsp;Q</h3><p>Runs Linux, the engine service and the HDMI kiosk, and boots straight into DeluQ.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-grid-3x3.svg" alt="" width="24" height="24">Ableton Push&nbsp;2</h3><p>The front panel, over USB with its own power supply.</p></div></li>
           <li><div><h3><img src="assets/kit/icons/ui-audio-lines.svg" alt="" width="24" height="24">Audient EVO&nbsp;4</h3><p>The audio interface, over USB. Without it the engine runs silent; plug it in and the song starts within 5 seconds.</p></div></li>
-          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen: at 1920 by 1080 it shows a strip for each track, and any other size mirrors the Push's display. Plug it in before power-up or it stays blank.</p></div></li>
+          <li><div><h3><img src="assets/kit/icons/ui-monitor.svg" alt="" width="24" height="24">HDMI monitor for the status screen</h3><p>The status screen: at 1920 by 1080 it shows a strip for each track, and any other size mirrors the Push's display. Plug it in before power-up, the tried way: plugged in later, it should come on by itself.</p></div></li>
         </ul>
       </div>
       <div class="span-6 start-7 panel hardware__map">
@@ -190,8 +193,8 @@
           <h3 title="Built, waiting for a try"><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
           <ul>
             <li>Page Left, Page Right, the arrows and the touch strip.</li>
-            <li>Note repeat on a kit, at other rates or while recording; a Push&nbsp;2 plugged in late; a boot with no EVO&nbsp;4.</li>
-            <li>The HDMI screen's track strips.</li>
+            <li>Note repeat at other rates or while recording; a Push&nbsp;2 plugged in late, or unplugged with buttons held; a boot with no EVO&nbsp;4.</li>
+            <li>MIDI in and out; WAV recording; the shared folder; a monitor plugged in after boot; the HDMI track strips.</li>
             <li>A full playing session: no Push control is signed off yet.</li>
           </ul>
         </div>
@@ -201,9 +204,10 @@
         <div class="status__group">
           <h3 title="Known, and in the manual"><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
           <ul>
-            <li>The engine loads the card's song when it starts, at boot or a restart: unsaved changes are lost then.</li>
+            <li>A restart reloads the card's song: unsaved changes are lost.</li>
+            <li>Kits, synths built on recordings, and delay crash the engine today.</li>
             <li>Track encoders 3 to 6 and many Push buttons do nothing yet.</li>
-            <li>A firmware error ends the engine; the service starts it again.</li>
+            <li>A firmware error, or leaving the settings menu, restarts the engine.</li>
           </ul>
         </div>
         <p><a class="link" href="manual/#known-limits-and-quirks">See every known limit in the manual</a></p>
