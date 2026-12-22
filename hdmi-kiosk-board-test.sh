@@ -19,6 +19,7 @@ SESSION=home/deluq-kiosk/kiosk-session.sh
 XSESSION=root/usr/share/xsessions/deluq-kiosk.desktop
 ONLY=home/deluq-kiosk/kiosk-only-session.sh
 SERVICE=root/etc/systemd/system/deluq-engine.service
+TUNING=root/etc/systemd/system/deluq-tuning.service
 
 # install: lightdm logs the user in, the session starts the kiosk, light-locker and the Arduino App Lab window (which
 # opens over the kiosk and takes the keyboard) are kept from starting.
@@ -107,7 +108,7 @@ grep -q "^Exec=$T/home/deluq-kiosk/kiosk-only-session.sh$" "$T/$XSESSION" 2>/dev
 [ -x "$T/$ONLY" ] || bad="$bad; kiosk-only-session.sh not executable"
 grep -q 'xset -dpms' "$T/$ONLY" 2>/dev/null || bad="$bad; the kiosk-only session doesn't turn blanking off"
 grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kiosk-only session starts Xfce"
-for l in "^User=arduino$" "^After=sound.target time-sync.target$" "^Wants=time-sync.target$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
+for l in "^User=arduino$" "^After=sound.target time-sync.target deluq-tuning.service$" "^Wants=time-sync.target deluq-tuning.service$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" \
 	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
@@ -124,6 +125,20 @@ grep -qx 'restart deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$
 grep -q 'restart lightdm' "$T/systemctl.log" 2>/dev/null && bad="$bad; restarted lightdm without being asked"
 check kiosk-only "$bad"
 
+# The board's tuning (1bh1qsw7): a oneshot unit that runs board-tuning.sh apply as root before the engine starts, and
+# revert when it stops; enabled, and restarted so a redeploy applies the new script.
+bad=""
+[ -f "$T/$TUNING" ] || bad="$bad; no $TUNING"
+for l in "^Type=oneshot$" "^RemainAfterExit=yes$" "^Before=deluq-engine.service$" \
+	"^ExecStart=/bin/sh $T/home/deluq-kiosk/board-tuning.sh apply$" \
+	"^ExecStop=/bin/sh $T/home/deluq-kiosk/board-tuning.sh revert$" "^WantedBy=multi-user.target$"; do
+	grep -q -- "$l" "$T/$TUNING" 2>/dev/null || bad="$bad; tuning unit has no '$l'"
+done
+grep -q '^User=' "$T/$TUNING" 2>/dev/null && bad="$bad; the tuning unit isn't root's (sysfs needs it)"
+grep -qx 'enable deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not enabled"
+grep -qx 'restart deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not restarted"
+check kiosk-only-tuning "$bad"
+
 before=$(listing)
 sysd kiosk-only
 check kiosk-only-twice "$([ "$before" = "$(listing)" ] || echo "; files changed")"
@@ -137,6 +152,8 @@ for f in $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; don
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION; do [ -f "$T/$f" ] || bad="$bad; no $f"; done
 grep -q '^autologin-session=' "$T/$LIGHTDM" 2>/dev/null && bad="$bad; still logs into the kiosk-only session"
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped and disabled"
+[ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted) and disabled"
 grep -qx 'restart lightdm' "$T/systemctl.log" 2>/dev/null || bad="$bad; now didn't restart lightdm"
 desktop=$(listing)
 rm -rf "${T:?}/root" "${T:?}/home"
@@ -152,6 +169,8 @@ sysd remove
 bad=""
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped"
+[ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted)"
 check remove-after-kiosk-only "$bad"
 
 # An engine service install didn't write is neither overwritten nor stopped.

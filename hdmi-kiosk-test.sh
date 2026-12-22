@@ -10,7 +10,7 @@ failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/extra/SONGS"
-cp hdmi-kiosk.sh hdmi-kiosk-board.sh "$T/repo/"
+cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
 for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.
 head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
@@ -73,6 +73,8 @@ done
 grep -q "sh scripts/card-image.sh deluge/build-cross-main/card.img ~/deluq-card-extra 'SONGS/MY SONG.XML'" \
 	"$T/ssh.log" && ok "the card image's command keeps the song's spaces" || bad "card command: $(cat "$T/ssh.log")"
 grep -q 'deluq-kiosk/.new/card.img' "$T/ssh.log" && ok "copies to the board" || bad "board copy: $(cat "$T/ssh.log")"
+grep -q 'deluq-kiosk/.new/board-tuning.sh' "$T/ssh.log" && ok "copies board-tuning.sh beside the engine (1bh1qsw7)" ||
+	bad "board-tuning.sh not copied: $(cat "$T/ssh.log")"
 
 # No extra folder: no rsync, today's card command.
 if run; then ok "no extra folder succeeds"; else bad "plain: $(cat "$T/said")"; fi

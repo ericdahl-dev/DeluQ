@@ -14,6 +14,8 @@
 #                            engine's program, drxaap06) and the card image built and copied too, then hdmi-kiosk-board.sh
 #                            kiosk-only now: a kiosk-only X session (no Xfce, no window manager) and the engine as a
 #                            system service (deluq-engine.service), shown at once (lightdm restarts). sshd is untouched.
+#                            The board's tuning goes with it (board-tuning.sh, deluq-tuning.service, 1bh1qsw7): every
+#                            core's cpufreq governor at performance while the engine's service is installed.
 #                            DELUQ_CARD_EXTRA=<folder> adds a folder's contents to the card (factory sounds, songs), and
 #                            DELUQ_START_SONG=<path in it> picks the song played at start: see extra_card below.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
@@ -62,9 +64,9 @@ copy() {
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
 	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
-		-C "$PWD" hdmi-kiosk-board.sh |
+		-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh |
 		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new && $prev
-			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
+			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
 			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
 			rmdir ~/deluq-kiosk/.new && $cmd"
 }
