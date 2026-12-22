@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <string>
 
+namespace master_record {
+class PeriodSink;
+}
+
 namespace host_audio {
 struct Stats {
 	size_t periods = 0;   // periods played
@@ -12,12 +16,26 @@ struct Stats {
 	bool realtime = false; // the player thread got SCHED_FIFO
 	int32_t peak = 0;      // the loudest sample played, of either channel, as a magnitude (full scale is 2^31 - 1)
 };
-// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring. False, with the reason on stderr, if not;
+// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring. "null" plays to no card, at the card's pace
+// (the player sleeps a period's time after each): a PC with no sound card can run the engine, and record it. False, with the reason on stderr, if not;
 // with whyNot given, the reason goes there and not to stderr (the engine's session tries again, and says so itself).
 bool start(char const* device, std::string* whyNot = nullptr);
 // From any thread: whether the card stopped playing for good since start() (unplugged: a write failed in a way ALSA
 // can't recover from). The player's thread has ended; stop() still closes the device.
 bool lost();
+/// A card in place of ALSA's, for tests: the player hands it each period, as snd_pcm_writei() would be handed it.
+class Output {
+public:
+	virtual ~Output() = default;
+	/// frames frames of 4 channels (S32, interleaved). The frames taken, or -errno (-EPIPE: the card ran dry).
+	virtual long write(int32_t const* frames, unsigned long count) = 0;
+};
+/// Starts playing the TX ring to output (which outlives stop()).
+bool startOn(Output& output);
+/// The master recorder (master_record.h), or nullptr: what each period played is handed to after the card has taken
+/// it, on the player's thread. From any thread; it returns once the player is out of the sink it replaced, so that one
+/// may then be destroyed. HOST_AUDIO_TAP's raw copy is a sink of the same kind, kept by host_audio itself.
+void setSink(master_record::PeriodSink* sink);
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();

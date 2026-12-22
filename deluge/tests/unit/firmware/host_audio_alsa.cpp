@@ -4,6 +4,7 @@
 // at the sound card's clock. The RX ring is silent: no input yet.
 #include "host_audio.h"
 #include "host_realtime.h"
+#include "master_record.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -18,6 +19,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <memory>
 #include <pthread.h>
 #include <sched.h>
 #include <string>
@@ -31,6 +33,7 @@ namespace {
 constexpr unsigned kOutChannels = NUM_MONO_OUTPUT_CHANNELS;               // the ring's: L, R
 constexpr unsigned kInChannels = NUM_MONO_INPUT_CHANNELS;                  // the RX ring's
 constexpr unsigned kCardChannels = 4;                                      // the EVO 4's: outputs 1-2, loopback 3-4
+static_assert(kCardChannels == master_record::kCardChannels);
 constexpr snd_pcm_uframes_t kPeriod = 32;                                  // what the "DMA" takes at a time
 
 // The TX ring is aligned to its own size. The engine profile (RenderSpike) doesn't run AudioEngine::init(), so the
@@ -51,7 +54,46 @@ snd_pcm_t* pcm = nullptr;
 host_audio::Stats stats;
 host_audio::LevelMeter meter; // what another thread may read while playing (takeLevels())
 
-std::FILE* tap = nullptr; // HOST_AUDIO_TAP: a raw copy of what the card is sent (S32_LE, 4 channels)
+host_audio::Output* output = nullptr; // in place of pcm: a test's card, or the null card
+
+/// "null": no card, at a card's pace. The player sleeps until each period's time, counted from the first, as a card's
+/// clock would hold it.
+class NullOutput : public host_audio::Output {
+public:
+	void reset() { periods_ = 0; }
+	long write(int32_t const* /*frames*/, unsigned long count) override {
+		if (periods_ == 0) {
+			clock_gettime(CLOCK_MONOTONIC, &start_);
+		}
+		periods_++;
+		uint64_t const ns = (uint64_t)start_.tv_nsec + periods_ * count * 1000000000ull / kSampleRate;
+		timespec due{.tv_sec = start_.tv_sec + (time_t)(ns / 1000000000ull), .tv_nsec = (long)(ns % 1000000000ull)};
+		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, nullptr) == EINTR) {
+		}
+		return (long)count;
+	}
+
+private:
+	timespec start_{};
+	uint64_t periods_ = 0;
+};
+NullOutput nullOutput;
+
+// What each period played is handed to (host_audio::setSink()): the master recorder. sinkBusy, set by the player
+// around its use of sink, is how setSink() knows the player is out of the sink it replaced.
+std::atomic<master_record::PeriodSink*> sink{nullptr};
+std::atomic<bool> sinkBusy{false};
+// HOST_AUDIO_TAP: a raw copy of what the card is sent (S32_LE, 4 channels), through a ring to a writer thread of its
+// own: made (its ring allocated) before the player first starts, and started and stopped around each playing.
+std::unique_ptr<master_record::RawTap> tap;
+bool tapping = false;
+
+long writePeriod(int32_t const* frames) {
+	if (output != nullptr) {
+		return output->write(frames, kPeriod);
+	}
+	return snd_pcm_writei(pcm, frames, kPeriod);
+}
 
 void play() {
 	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
@@ -71,12 +113,18 @@ void play() {
 		}
 		stats.peak = std::max(stats.peak, periodPeak);
 		meter.period(periodPeak);
-		snd_pcm_sframes_t n = snd_pcm_writei(pcm, out, kPeriod);
+		long const n = writePeriod(out);
 		if (n == -EPIPE) {
 			stats.underruns++;
 			meter.underran();
-			snd_pcm_prepare(pcm);
-			continue;
+			if (pcm != nullptr) {
+				snd_pcm_prepare(pcm);
+			}
+			continue; // the period is played again: nothing handed on yet
+		}
+		if (n < 0 && pcm == nullptr) {
+			cardLost.store(true, std::memory_order_relaxed);
+			break;
 		}
 		if (n < 0) {
 			// What ALSA can't recover from (the card unplugged: -ENODEV) ends the player: it would only spin here, a
@@ -87,8 +135,14 @@ void play() {
 			}
 			continue;
 		}
-		if (tap != nullptr) {
-			std::fwrite(out, sizeof(int32_t) * kCardChannels, (size_t)n, tap);
+		// The frames the card took, to the sinks: into their rings, never waiting (master_record.h).
+		sinkBusy.store(true, std::memory_order_seq_cst);
+		if (master_record::PeriodSink* const to = sink.load(std::memory_order_seq_cst)) {
+			to->period(out, (size_t)n);
+		}
+		sinkBusy.store(false, std::memory_order_release);
+		if (tapping) {
+			tap->period(out, (size_t)n);
 		}
 		// The DMA has taken the period: the engine may now render over it.
 		txFrame.store((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), std::memory_order_release);
@@ -113,7 +167,44 @@ void noAlsaLine(char const* /*file*/, int /*line*/, char const* /*function*/, in
 }
 } // namespace
 
+namespace {
+// Starts the player on whichever card is open (pcm, or output).
+bool startPlayer() {
+	if (char const* tapPath = std::getenv("HOST_AUDIO_TAP"); tapPath != nullptr && tapPath[0] != '\0') {
+		if (!tap) {
+			tap = std::make_unique<master_record::RawTap>();
+		}
+		tapping = tap->start(tapPath);
+	}
+	stats = {};
+	meter.reset();
+	cardLost = false;
+	running = true;
+	player = std::thread(play);
+	return true;
+}
+} // namespace
+
+bool startOn(Output& to) {
+	output = &to;
+	return startPlayer();
+}
+
+void setSink(master_record::PeriodSink* to) {
+	sink.store(to, std::memory_order_seq_cst);
+	while (sinkBusy.load(std::memory_order_seq_cst)) {
+		std::this_thread::yield(); // a period's copy into a ring
+	}
+}
+
 bool start(char const* device, std::string* whyNot) {
+	if (std::string(device) == "null") {
+		std::printf("host_audio: no sound card (null), played at %d Hz in %lu-frame periods\n", kSampleRate,
+		            (unsigned long)kPeriod);
+		nullOutput.reset();
+		return startOn(nullOutput);
+	}
+	output = nullptr;
 	if (whyNot != nullptr) {
 		snd_lib_error_set_handler(&noAlsaLine);
 	}
@@ -160,15 +251,7 @@ bool start(char const* device, std::string* whyNot) {
 	}
 	std::printf("host_audio: %s at %u Hz, DMA period %lu frames, card buffer %lu frames, TX ring %d frames\n", device,
 	            rate, (unsigned long)period, (unsigned long)buffer, SSI_TX_BUFFER_NUM_SAMPLES);
-	if (char const* tapPath = std::getenv("HOST_AUDIO_TAP")) {
-		tap = std::fopen(tapPath, "wb");
-	}
-	stats = {};
-	meter.reset();
-	cardLost = false;
-	running = true;
-	player = std::thread(play);
-	return true;
+	return startPlayer();
 }
 
 void stop() {
@@ -176,14 +259,17 @@ void stop() {
 		return;
 	}
 	player.join();
-	if (!cardLost.load(std::memory_order_relaxed)) {
-		snd_pcm_drain(pcm); // not on a card that is gone: there is nothing to wait for
+	if (pcm != nullptr) {
+		if (!cardLost.load(std::memory_order_relaxed)) {
+			snd_pcm_drain(pcm); // not on a card that is gone: there is nothing to wait for
+		}
+		snd_pcm_close(pcm);
+		pcm = nullptr;
 	}
-	snd_pcm_close(pcm);
-	pcm = nullptr;
-	if (tap != nullptr) {
-		std::fclose(tap);
-		tap = nullptr;
+	output = nullptr;
+	if (tapping) {
+		tap->stop(); // the player has stopped: everything it handed on is written
+		tapping = false;
 	}
 }
 
