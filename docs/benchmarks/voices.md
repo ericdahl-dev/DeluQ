@@ -16,8 +16,8 @@ the headless profile with `host_audio_null.cpp` in place of `host_audio_alsa.cpp
 - `VoiceBench`: the ramp. `--scenario raw,filtered,fm|all --from 8 --to 160 --step 8 --seconds 3 --settle 2
   --mode realtime|offline --block 32|128 --limits asis|lifted|both --cpu N --csv FILE [--keep-going]`. Prints a
   Markdown table, writes a CSV. Not run by any suite (minutes); built by `scripts/pc-suites.sh` so CI catches a break.
-- `VoiceBenchTests`: the seams, a suite in `scripts/pc-suites.sh` (about 5 s): a step of each scenario at 8 voices
-  (8 started, none culled, the filters on for (b) and off for (a) and (c), calls timed, the codec got sound), the
+- `VoiceBenchTests`: the seams, a suite in `scripts/pc-suites.sh` (about 5 s): a step of each scenario at 8 voices,
+  limits lifted (8 started, none culled, the filters on for (b) and off for (a) and (c), calls timed, the codec got sound), the
   offline block budget, and the null codec's underrun count (none while the engine keeps up; some when it stalls).
 
 One **step**: N voices of one scenario, every voice of the step before gone, all N note-ons at once; up to
@@ -118,6 +118,11 @@ real-time rights wasn't checked (`guard_given_up` 0). 8 voices, 1 s settle, 0.4 
 | filtered | realtime | 32 (ring 128) | as is | 8 | 8 | 0 | 14 (0.002) | 0 / 0 | 81 / 159 / 191 | 0.68 / 0.68 | 5.9 | 8 / 8 |
 | fm | realtime | 32 (ring 128) | as is | 8 | 8 | 0 | 14 (0.003) | 0 / 0 | 153 / 372 / 391 | 0.49 / 0.49 | 12.6 | 0 / 0 |
 | raw | offline | 32 | lifted | 8 | 8 | 0 | 0 | - | 24 / 35 / 35 | 0.05 / 0.05 | 3.3 | 0 / 0 |
+
+Seen once more, in a full `scripts/pc-suites.sh` run on the same machine (heavier load, not recorded): raw, as is, 8
+note-ons at once, **7 started**, 1 culled, no underrun. The burst of voice starts raised direness and the engine
+culled to its minimum (`MIN_VOICES` = 7) though the calls stayed under a third of their budget. An engine-view
+result (audit cnrywwp5): the smoke tests now run with limits lifted so the suite doesn't hang on it.
 
 The ramp (`VoiceBench --scenario all --from 8 --to 160 --step 8 --limits both`, then `--mode offline --block 32` and
 `--block 128`) is **pending**: stopped for the samples fix before it ran. Its estimated time: about 5 s a step

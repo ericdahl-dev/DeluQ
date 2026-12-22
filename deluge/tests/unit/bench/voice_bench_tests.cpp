@@ -22,6 +22,10 @@ StepOptions smoke(Scenario scenario) {
 	StepOptions o;
 	o.scenario = scenario;
 	o.voices = 8;
+	// Lifted: with the limits as is, the burst of 8 note-ons raises the engine's direness for a moment, and on a busy
+	// host (CI, a shared PC) it culls a voice down to its minimum of 7. The smoke checks the bench, not the engine's
+	// margin.
+	o.limits = Limits::Lifted;
 	o.settleSeconds = 1;
 	o.measureSeconds = 0.4;
 	return o;
