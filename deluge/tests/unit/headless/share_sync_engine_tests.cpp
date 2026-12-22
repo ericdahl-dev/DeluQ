@@ -256,3 +256,10 @@ TEST(ShareSyncEngine, ASyncAskedForWithNoShareFolderSaysSo) {
 	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
 	STRCMP_EQUAL("No share folder", popupShown().c_str());
 }
+
+// Setup tapped alone on the Push 2: the combo's hint.
+TEST(ShareSyncEngine, SetupTappedAloneShowsTheCombosHint) {
+	share_sync_request::hint();
+	share_sync_engine::tick();
+	STRCMP_EQUAL(share_sync::kComboHint, popupShown().c_str());
+}

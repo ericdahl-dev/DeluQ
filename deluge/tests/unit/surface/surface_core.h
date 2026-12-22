@@ -146,6 +146,9 @@ private:
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	int windowLeft_ = 0; ///< The main-grid column shown in the Push 2's leftmost pad column
 	uint8_t heldArrow_ = 0; ///< The arrow (CC) held, or 0
+	bool setupHeld_ = false;      ///< Setup is held: Browse then asks for a share sync
+	bool setupComboUsed_ = false; ///< Browse was pressed while Setup was held: its release shows no hint
+	bool browseEaten_ = false;    ///< Browse's press was the combo's, so its release is the host's too
 	double repeatAt_ = -1;  ///< When the held arrow moves on next; -1 until tick() first sees it held
 	scroll_command::Possible possible_; ///< Which ways the firmware last said the view can scroll
 	TouchStrip strip_;

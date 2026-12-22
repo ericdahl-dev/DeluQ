@@ -1014,13 +1014,13 @@ Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; h
 | Clip (113) | Clip view of the selected clip | Type ▸ page | | host, S | ue7ubxax |
 | Note (50) | Note view of the current clip | | Held + master turn: keyboard layout | host, S | ue7ubxax |
 | Device (110) | Device view (native banks) | The Deluge's sound editor in the Deluge menu view | | host, M | ue7ubxax |
-| Browse (111) | Browse, by view (section 5.8) | New song (Shift + LOAD) | | host, S | ue7ubxax, p2ds0jle |
+| Browse (111) | Browse, by view (section 5.8) | New song (Shift + LOAD) | With Setup held: share sync (Setup row) | host, S | ue7ubxax, p2ds0jle, xdxkitf0 |
 | Mix (112) | Mix view | | | host, M | ue7ubxax |
 | Automate (89) | Automation view (CLIP_VIEW in a clip view or Arranger) | | | host, S | ue7ubxax |
 | Scale (58) | SCALE_MODE | | Held: Scale overlay; + master or encoder 2: root; + encoder 1: scale | host, S; host, M (overlay) | ue7ubxax |
 | Layout (31) | Note view: next keyboard layout; Session: switch grid or rows layout (writes the song's `sessionLayout`) | | | host, S | ue7ubxax |
 | New (87) | Session: make a clip on the selected track in the first empty section; clip views: a new empty clip after the current one (stage 2 commands). Stage 1: shows "not yet" | | | host, M | p2ds0jle |
-| Setup (30) | Setup view | | | host, M | ue7ubxax |
+| Setup (30) | Setup view (opens on release, only if no combo was used while held). Until the Setup view: shows "Setup + Browse: sync share" | | Held + Browse: copy the share folder's new files onto the card (xdxkitf0). The host takes the Browse press, no LOAD. Browse first, then Setup: nothing. Refused while playing or recording ("Stop to sync share"). Browse blinks dim while Setup is held (not yet) | host, M | ue7ubxax, xdxkitf0 |
 | User (59) | LEARN (held: MIDI learn) | | | host, S | p2ds0jle |
 | Select (48) | The X encoder's push (X_ENC), held while held | | + Page L/R: zoom (secondary to the Clip page); Select + Undo: clear clip | host, S | p2ds0jle |
 | Mute (60) | Held: lower row mutes tracks at once (Session, Mix); scene buttons become the mute column (Arranger, clip views) | Latch | | host, S | ue7ubxax, p2ds0jle |

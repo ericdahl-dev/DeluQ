@@ -1,5 +1,6 @@
 #include "surface_core.h"
 #include "note_repeat_page.h"
+#include "share_sync_request.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -188,6 +189,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	heldArrow_ = 0;
+	setupHeld_ = browseEaten_ = false;
 	return out;
 }
 
@@ -267,6 +269,30 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && message.data1 == mapping::kMixCC) {
 		return out; // its release
+	}
+	// The share sync's combo (share_sync_request.h): Setup held, then Browse. Setup is the host's own; Browse's press and
+	// release are the host's while Setup is held, and a LOAD otherwise.
+	if (type == kControlChange && message.data1 == mapping::kSetupCC) {
+		if (message.data2 != 0) {
+			setupHeld_ = true;
+			setupComboUsed_ = false;
+		}
+		else {
+			if (setupHeld_ && !setupComboUsed_) {
+				share_sync_request::hint(); // until there is a Setup view
+			}
+			setupHeld_ = false;
+		}
+		return out;
+	}
+	if (type == kControlChange && message.data1 == mapping::kBrowseCC
+	    && (message.data2 != 0 ? setupHeld_ : browseEaten_)) {
+		browseEaten_ = message.data2 != 0;
+		if (browseEaten_) {
+			setupComboUsed_ = true;
+			share_sync_request::ask();
+		}
+		return out;
 	}
 	if ((type == kNoteOn || type == kNoteOff || type == kPitchBend)
 	    && (type == kPitchBend || message.data1 == TouchStrip::kTouchNote)) {

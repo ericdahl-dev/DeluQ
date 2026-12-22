@@ -170,6 +170,9 @@ share_sync::Result atStart() {
 }
 
 void tick() {
+	if (share_sync_request::takeHint()) { // Setup tapped alone
+		popup(share_sync::kComboHint);
+	}
 	if (!configured()) {
 		share_sync_request::take(); // nothing to do it with
 		return;
