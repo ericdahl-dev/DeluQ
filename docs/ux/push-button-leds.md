@@ -181,7 +181,9 @@ clip only the selected drum is lit (around line 6634). Black there means "not th
 Known gaps: the host can't tell the **Arranger** from song view: neither has a `RowPlace`. The Arranger's audition
 column is black unless pressed, yet it auditions (`arranger_view.cpp:695`), so it stays dark there. The **audio clip
 view** and the **automation editor** have no `RowPlace` either, so their black squares stay off. Fixing that needs a
-view signal from the firmware.
+view signal from the firmware. `RowPlace` is also absent while a menu or the sound editor is open over the clip
+view, so the black squares go off there until it closes. And `RowPlace` is polled about every 20 ms, so 124 can lag
+the clip view's arrival by that much.
 
 ## 4. The palette and start-up
 
@@ -203,6 +205,7 @@ Each transition sends only the CCs whose value changes. Keep one last-sent value
 |---|---|
 | `start()` | `blank()` (all 65 off, as today). Then every mapped button's value: bright where the Deluge LED is lit (as today), and **dim for the rest** (new). About 30 more CCs, sent once. Then arrows, Page, Mix and note repeat as today. **Setup:** the runner's writer sends 16 just after `blank()`, whether or not a WAV take exists (its last-sent value resets to 0 with `blank()`). |
 | Clip view up / gone (`RowPlace` appears / disappears) | Each scene button whose Deluge color is black: 124 / 0. |
+| A Deluge sidebar pad changes color while the clip view is up | That scene button: `sceneValue()`, so black is 124. |
 | Palette set | Play and Record, if dim: 123 changes to 4 and 16. |
 | A Deluge LED changes (`fromPanel`) | That button: bright, or **dim** in place of 0. A blink is the same change repeated. |
 | Mix pressed (shown) / again or a view button (hidden) | Mix 127 / Mix **16** (was 0). |

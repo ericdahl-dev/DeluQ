@@ -57,6 +57,10 @@ Output Core::start(front_panel::Mirror const& shown) {
 			out.toPush.push_back(sidebarColorMessage(shown, x, y));
 		}
 	}
+	for (int y = 0; y < kDelugeRows; y++) {
+		auto const c = shown.pad({mapping::kAuditionColumn, y});
+		sceneColor_[y] = mapping::paletteIndex(c.r, c.g, c.b);
+	}
 	for (int x = 0; x < front_panel::kLedColumns; x++) {
 		for (int y = 0; y < front_panel::kLedRows; y++) {
 			if (auto const cc = mapping::pushButtonFor({x, y})) {
@@ -172,8 +176,15 @@ Output Core::rowPlace(std::optional<touch_strip_command::RowPlace> place) {
 	// While a swipe goes on the strip counts the rows it asked for itself, and takes only what the firmware says anew;
 	// let go, it takes the firmware's afresh, so a swipe the firmware didn't scroll for (Shift held) leaves no drift
 	if (place != place_ || !strip_.touched()) {
+		bool const wasClipView = clipView();
 		place_ = place;
 		apply(strip_.place(place), out, nullptr);
+		for (int y = 0; wasClipView != clipView() && y < kDelugeRows; y++) { // the black audition squares, dim or off
+			uint8_t const cc = mapping::sidebarCC({mapping::kAuditionColumn, y});
+			if (sceneColor_[y] == 0 && !noteRepeat_->shows(cc)) {
+				out.toPush.push_back({kControlChange, cc, mapping::sceneValue(0, clipView())});
+			}
+		}
 	}
 	return out;
 }
@@ -397,7 +408,8 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			}
 		}
 	}
-	else if (type == kControlChange && noteRepeat_->button(message.data1, message.data2 != 0, out, panel.mirror())) {
+	else if (type == kControlChange
+	         && noteRepeat_->button(message.data1, message.data2 != 0, out, panel.mirror(), clipView())) {
 		// Note repeat's own, in Note view
 	}
 	else if (type == kPolyPressure && message.data1 >= mapping::kFirstPadNote
@@ -538,13 +550,19 @@ MidiMessage Core::padColorMessage(front_panel::Mirror const& shown, int x, int y
 
 MidiMessage Core::sidebarColorMessage(front_panel::Mirror const& shown, int x, int y) const {
 	auto const c = shown.pad({x, y});
-	return {kControlChange, mapping::sidebarCC({x, y}), mapping::paletteIndex(c.r, c.g, c.b)};
+	uint8_t const index = mapping::paletteIndex(c.r, c.g, c.b);
+	return {kControlChange, mapping::sidebarCC({x, y}),
+	        x == mapping::kAuditionColumn ? mapping::sceneValue(index, clipView()) : index};
 }
 
 Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown) {
 	Output out;
 	for (Pad const pad : changes.pads) {
 		if (pad.x >= kMainGridColumns) {
+			if (pad.x == mapping::kAuditionColumn) {
+				auto const c = shown.pad(pad);
+				sceneColor_[pad.y] = mapping::paletteIndex(c.r, c.g, c.b);
+			}
 			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y}))) {
 				continue;
 			}
@@ -559,7 +577,7 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 			delugeLit_[*cc] = shown.led(led);
 		}
 	}
-	noteRepeat_->refresh(out, shown);
+	noteRepeat_->refresh(out, shown, clipView());
 	followView(out);
 	showLeds(out);
 	return out;

@@ -33,6 +33,24 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 using Verbs = std::vector<Verb>;
 Mirror const kDark{}; ///< The front panel before the firmware has shown anything
+/// The value each note (0x90) or control change (0xB0) was last sent with, -1 if it wasn't: what the Push 2 shows
+/// after the messages, in order.
+struct Shown {
+	int notes[128];
+	int ccs[128];
+	explicit Shown(std::vector<MidiMessage> const& messages) {
+		std::fill(std::begin(notes), std::end(notes), -1);
+		std::fill(std::begin(ccs), std::end(ccs), -1);
+		for (auto const& m : messages) {
+			if (m.status == 0x90) {
+				notes[m.data1] = m.data2;
+			}
+			else if (m.status == 0xB0) {
+				ccs[m.data1] = m.data2;
+			}
+		}
+	}
+};
 } // namespace
 
 TEST_GROUP(SurfacePads){};
@@ -431,6 +449,54 @@ TEST(SurfaceSidebar, ASidebarColorLightsTheMatchingSceneOrUpperRowButton) {
 	CHECK(sent(out.toPush, {0xB0, 36, 0}));
 }
 
+// docs/ux/push-button-leds.md section 3.3: in a clip view (the firmware says where the view is among its rows: a
+// RowPlace) a black audition square still auditions its row, so its scene button is dim, stock 124 (20, 20, 20), not
+// off. The mute column's black stays off, and so does every black in song view (no RowPlace). Scene 3 (CC 41) is
+// (17, 5), green 12; the mute column's (16, 2) on CC 107, red 48.
+TEST(SurfaceSidebar, InAClipViewABlackAuditionSquareIsDim) {
+	Core core;
+	Mirror mirror;
+	core.rowPlace(touch_strip_command::RowPlace{2, 3});
+	Shown clip(core.fromPanel(twoColumnColors(mirror, 8, {{16, 2, 255, 0, 0}, {17, 5, 0, 255, 0}}), mirror).toPush);
+	CHECK_EQUAL(12, clip.ccs[41]);
+	CHECK_EQUAL(124, clip.ccs[36]);
+	CHECK_EQUAL(124, clip.ccs[43]);
+	CHECK_EQUAL(48, clip.ccs[107]);
+	CHECK_EQUAL(0, clip.ccs[102]);
+	core.rowPlace(std::nullopt);
+	Shown song(core.fromPanel(twoColumnColors(mirror, 8, {{17, 5, 0, 255, 0}}), mirror).toPush);
+	CHECK_EQUAL(12, song.ccs[41]);
+	CHECK_EQUAL(0, song.ccs[36]);
+}
+
+// Section 5: the clip view up or gone (its RowPlace there or not) sends each scene button whose Deluge color is black,
+// 124 or 0, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
+TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
+	Core core;
+	Mirror mirror;
+	core.fromPanel(twoColumnColors(mirror, 8, {{17, 7, 255, 0, 0}}), mirror);
+	std::vector<MidiMessage> up, gone;
+	for (uint8_t cc = 36; cc <= 42; cc++) {
+		up.push_back({0xB0, cc, 124});
+		gone.push_back({0xB0, cc, 0});
+	}
+	CHECK((core.rowPlace(touch_strip_command::RowPlace{2, 3}).toPush == up));
+	CHECK(core.rowPlace(touch_strip_command::RowPlace{3, 2}).toPush.empty()); // Still a clip view
+	CHECK((core.rowPlace(std::nullopt).toPush == gone));
+	CHECK(core.rowPlace(std::nullopt).toPush.empty());
+}
+
+// A start in a clip view shows the black audition squares dim too.
+TEST(SurfaceSidebar, AStartInAClipViewShowsTheBlackSceneButtonsDim) {
+	Core core;
+	core.rowPlace(touch_strip_command::RowPlace{2, 3});
+	Shown const shown(core.start(kDark).toPush);
+	for (int cc = 36; cc <= 43; cc++) {
+		CHECK_EQUAL(124, shown.ccs[cc]);
+	}
+	CHECK_EQUAL(0, shown.ccs[102]);
+}
+
 // start() is the core's "the Push 2 is (re)initialized": the I/O calls it each time the Push 2 is opened, at boot or
 // after it was plugged back in, and the Push 2's button LEDs then show nothing the core sent before. So start() sends
 // every sidebar color the mirror holds, mute (16, 2) red on CC 107 among them (after the blanking, SurfaceStartAndStop).
@@ -446,24 +512,6 @@ TEST(SurfaceSidebar, StartSendsTheSidebarColorsTheMirrorHolds) {
 TEST_GROUP(SurfaceStartAndStop){};
 
 namespace {
-/// The value each note (0x90) or control change (0xB0) was last sent with, -1 if it wasn't: what the Push 2 shows
-/// after the messages, in order.
-struct Shown {
-	int notes[128];
-	int ccs[128];
-	explicit Shown(std::vector<MidiMessage> const& messages) {
-		std::fill(std::begin(notes), std::end(notes), -1);
-		std::fill(std::begin(ccs), std::end(ccs), -1);
-		for (auto const& m : messages) {
-			if (m.status == 0x90) {
-				notes[m.data1] = m.data2;
-			}
-			else if (m.status == 0xB0) {
-				ccs[m.data1] = m.data2;
-			}
-		}
-	}
-};
 /// Every Push 2 button with an LED, by CC: Push 2 doc, Push2-map.json ("Buttons"), all 65 of them.
 constexpr uint8_t kButtonsWithLeds[] = {3,  9,  118, 119, 60, 61, 29, 35, 117, 116, 88,  87,  90,  89,  86,  85,  102, 103,
                                         104, 105, 106, 107, 108, 109, 20, 21, 22, 23, 24, 25, 26, 27, 43, 42, 41, 40,

@@ -148,6 +148,9 @@ private:
 	/// The Push 2 button color message for sidebar pad (x, y): x 16 (mute) on the upper row, x 17 (audition) on the
 	/// scene buttons.
 	MidiMessage sidebarColorMessage(front_panel::Mirror const& shown, int x, int y) const;
+	/// Whether a clip view is up: the firmware says where the view is among its rows (place_). Its black audition
+	/// squares show dim (mapping::sceneValue()).
+	bool clipView() const { return place_.has_value(); }
 	/// Sets entries 1-63 to the Deluge colors, keeping the white values read, then reapplies the palette.
 	void setDelugePalette(Output& out);
 	/// Every pad and every button with an LED black.
@@ -195,6 +198,9 @@ private:
 	uint8_t ledSent_[128]{};
 	/// Whether the Deluge's LED a Push 2 button stands for is lit, by CC, as the mirror last showed it.
 	bool delugeLit_[128]{};
+	/// The audition column's Deluge colors as palette indexes, by y, as the mirror last showed them: which scene buttons
+	/// change when the clip view comes or goes.
+	uint8_t sceneColor_[8]{};
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released

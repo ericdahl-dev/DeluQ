@@ -34,7 +34,7 @@ void NoteRepeatPage::stop() {
 	}
 }
 
-bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown) {
+bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown, bool clipView) {
 	if (repeater_ == nullptr || (cc != kRepeatCC && !isScene(cc))) {
 		return false;
 	}
@@ -65,7 +65,7 @@ bool NoteRepeatPage::button(uint8_t cc, bool pressed, Output& out, front_panel::
 		rate_ = rateOf(cc);
 		repeater_->setRate(rate_);
 	}
-	handOver(showedRates, out, shown);
+	handOver(showedRates, out, shown, clipView);
 	return true;
 }
 
@@ -123,7 +123,7 @@ bool NoteRepeatPage::shows(uint8_t cc) const {
 	return (cc == kRepeatCC && noteView_) || (isScene(cc) && showsRates());
 }
 
-void NoteRepeatPage::refresh(Output& out, front_panel::Mirror const& shown) {
+void NoteRepeatPage::refresh(Output& out, front_panel::Mirror const& shown, bool clipView) {
 	if (repeater_ == nullptr) {
 		return;
 	}
@@ -131,7 +131,7 @@ void NoteRepeatPage::refresh(Output& out, front_panel::Mirror const& shown) {
 	if (repeater_->inNoteView() != noteView_) {
 		bool const showedRates = showsRates();
 		noteView_ = !noteView_;
-		handOver(showedRates, out, shown);
+		handOver(showedRates, out, shown, clipView);
 	}
 }
 
@@ -145,13 +145,13 @@ void NoteRepeatPage::show(Output& out) const {
 	}
 }
 
-void NoteRepeatPage::handOver(bool showedRates, Output& out, front_panel::Mirror const& shown) {
+void NoteRepeatPage::handOver(bool showedRates, Output& out, front_panel::Mirror const& shown, bool clipView) {
 	show(out); // Repeat's own LED, note repeat's or TRIPLETS', is the core's (Core::ledValue())
 	if (showedRates && !showsRates()) {
 		for (int y = 0; y < kScenes; y++) {
 			auto const c = shown.pad({mapping::kAuditionColumn, y});
-			out.toPush.push_back(
-			    {kControlChange, uint8_t(mapping::kFirstSceneCC + y), mapping::paletteIndex(c.r, c.g, c.b)});
+			out.toPush.push_back({kControlChange, uint8_t(mapping::kFirstSceneCC + y),
+			                      mapping::sceneValue(mapping::paletteIndex(c.r, c.g, c.b), clipView)});
 		}
 	}
 }

@@ -6,6 +6,7 @@
 #include "note_repeat.h"
 #include "panel_peer.h"
 #include "surface_core.h"
+#include "touch_strip_command.h"
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -306,6 +307,22 @@ TEST(NoteRepeatOnThePush2, RepeatIsDimInNoteViewAndTripletsOutsideIt) {
 	leds.clear();
 	tap(56);
 	CHECK_EQUAL(16, leds[56]);
+}
+
+// docs/ux/push-button-leds.md section 3.3: the rates handed back to the Deluge's colors go through the same rule as
+// every scene button: with a RowPlace there (a clip view's), a black audition square is dim 124; a lit one (red, on the
+// top scene button) its color. While the rates show, the clip view coming does not touch them.
+TEST(NoteRepeatOnThePush2, TheRatesHandedBackInAClipViewShowBlackDim) {
+	tap(56);
+	panel.shown.pads[17][7] = {255, 0, 0};
+	leds.clear();
+	take(core.rowPlace(touch_strip_command::RowPlace{2, 3}));
+	CHECK(leds.empty());
+	tap(56);
+	CHECK_EQUAL(48, leds[43]);
+	for (int cc = 36; cc <= 42; cc++) {
+		CHECK_EQUAL(124, leds[cc]);
+	}
 }
 
 // The Push 2 plugged back in: the core's start shows everything again.

@@ -15,7 +15,8 @@ public:
 	explicit NoteRepeatPage(note_repeat::Repeater* repeater);
 
 	/// A Push 2 button pressed or released: whether it was note repeat's, and not the Deluge's.
-	bool button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown);
+	/// clipView: whether a clip view is up, for the scene buttons given back (mapping::sceneValue()).
+	bool button(uint8_t cc, bool pressed, Output& out, front_panel::Mirror const& shown, bool clipView);
 	/// A pad pressed or released: whether the repeater plays it (in Note view, Repeat on or off), and not the front
 	/// panel. A release goes where its press went. What goes to the repeater goes in turn with what was asked of the
 	/// front panel before it (FrontPanel::inTurn()), so a pad never reaches the firmware ahead of a button pressed or
@@ -33,7 +34,7 @@ public:
 	/// Whether note repeat is on: Repeat's LED while it shows it (shows()), which the core sends.
 	bool on() const { return on_; }
 	/// Each pump: follows the firmware in and out of Note view, and puts the LEDs right when that changes.
-	void refresh(Output& out, front_panel::Mirror const& shown);
+	void refresh(Output& out, front_panel::Mirror const& shown, bool clipView);
 	/// The scene buttons' LEDs while note repeat shows its rates on them, all of them. Repeat's own LED is the core's
 	/// (on()).
 	void show(Output& out) const;
@@ -48,7 +49,7 @@ private:
 	};
 	bool showsRates() const { return noteView_ && on_; }
 	/// After a change of what is shown: the LEDs note repeat has now, and the Deluge's on those it gave back.
-	void handOver(bool showedRates, Output& out, front_panel::Mirror const& shown);
+	void handOver(bool showedRates, Output& out, front_panel::Mirror const& shown, bool clipView);
 
 	note_repeat::Repeater* repeater_;
 	bool on_ = false;

@@ -116,4 +116,14 @@ Rgb delugeEntryColor(uint8_t entry);
 /// channel to the nearest level (halfway, 20 or 80, to the brighter), so a dim color is not black; 0 for black.
 uint8_t paletteIndex(uint8_t r, uint8_t g, uint8_t b);
 
+/// A black audition square's scene button in a clip view: stock 124 (20, 20, 20), dim, since it still auditions its row
+/// (docs/ux/push-button-leds.md section 3.3). No Deluge color maps to it.
+constexpr uint8_t kSceneDim = 124;
+/// The value a scene button (the audition column) shows for the Deluge color's palette index (paletteIndex()): that
+/// index, but black is kSceneDim while a clip view is up (the firmware says where it is among its rows) and off
+/// otherwise. Every place that sends a scene button the Deluge's color sends this.
+constexpr uint8_t sceneValue(uint8_t delugeIndex, bool clipView) {
+	return delugeIndex == 0 && clipView ? kSceneDim : delugeIndex;
+}
+
 } // namespace surface::mapping
