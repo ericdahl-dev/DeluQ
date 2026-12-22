@@ -28,6 +28,8 @@ if (DELUGE_HOST_MAIN_LOOP)
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
+  # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
+  target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)

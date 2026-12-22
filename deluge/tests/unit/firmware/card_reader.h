@@ -1,0 +1,73 @@
+// The card reader: the host's stand-in for the SDHI's interrupt-driven reads of sample clusters (RZA1/sdhi's
+// sd_async.h, which the headless profile's sd_async_* functions forward to, host_card.cpp).
+//
+// On the Deluge the firmware hands over by kicking the SDHI; from then on the SD interrupt asks the firmware for the
+// next read (SdAsyncNextFn), DMA moves the data, and the interrupt tells the firmware it's done (SdAsyncDoneFn) and
+// asks for the next one. The callbacks never run alongside the firmware's own code.
+//
+// Here the card reader's own thread does the one thing that waits, reading the sectors into the buffer the firmware
+// handed over, and nothing else: it never touches the loading queue, a cluster or the allocator. Everything else runs
+// on the firmware's thread, inside the calls it makes (kick(), busy(), checkTimeout()), which deliver a finished read
+// (done) and hand out the next (next), as the interrupt would: so the callbacks never run alongside the firmware's
+// code, and the firmware's thread never waits on the card for them. One read at a time, as on the Deluge.
+#pragma once
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <thread>
+
+extern "C" {
+#include "RZA1/sdhi/inc/sd_async.h"
+}
+
+namespace host_card {
+
+/// Reads `count` sectors of the card from `sector` into `buff`: 0 (SD_OK) or an SD_ERR_* code. Called on the card
+/// reader's thread.
+using ReadSectors = std::function<int(unsigned char* buff, unsigned long sector, long count)>;
+
+class CardReader {
+public:
+	explicit CardReader(ReadSectors read);
+	/// Waits for a read in progress, then ends the thread.
+	~CardReader();
+	CardReader(CardReader const&) = delete;
+	CardReader& operator=(CardReader const&) = delete;
+
+	// As sd_async.h's functions of the same names; each is for the firmware's thread only.
+	void init(SdAsyncNextFn next, SdAsyncDoneFn done);
+	void kick();
+	bool busy();
+	void pause();
+	void resume();
+	void checkTimeout();
+	void recover();
+
+private:
+	enum class State { kIdle, kReading, kFailed };
+
+	/// Delivers a finished read, and starts the next one if it was fine.
+	void poll();
+	void startNext();
+	void run();
+
+	ReadSectors read_;
+	SdAsyncNextFn next_ = nullptr;
+	SdAsyncDoneFn done_ = nullptr;
+	int pauseCount_ = 0;
+	State state_ = State::kIdle; ///< The firmware thread's own
+	SdAsyncRead current_{};      ///< The read in progress, the firmware thread's own
+
+	// Between the firmware's thread and the reader's.
+	std::mutex mutex_;
+	std::condition_variable wake_;
+	bool requested_ = false; ///< A read for the thread: current_, copied into request_
+	SdAsyncRead request_{};
+	bool stopping_ = false;
+	std::atomic<bool> finished_{false}; ///< Released by the reader's thread once the read is in the buffer
+	int result_ = 0;                    ///< Written before finished_ is released
+	std::thread thread_;
+};
+
+} // namespace host_card

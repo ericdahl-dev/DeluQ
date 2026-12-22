@@ -49,7 +49,9 @@ add_executable(ThreadTests
   ${unit}/surface/usb_midi_out.cpp usb_midi_out_threads_tests.cpp
   ${unit}/headless/surface_runner_display_tests.cpp
   ${unit}/headless/surface_runner_replug_tests.cpp
-  surface_runner_threads_tests.cpp)
+  surface_runner_threads_tests.cpp
+  # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
+  ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)
