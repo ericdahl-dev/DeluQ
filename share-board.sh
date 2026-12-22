@@ -258,9 +258,10 @@ remove)
 	echo "  rm -r $SHARE   # your songs, samples, kits, synths and recordings: copy them off first"
 	;;
 status)
-	for f in "$CONF" "$ORIG" "$AVAHI" "$WSDD" "$STATE"; do
+	for f in "$CONF" "$AVAHI" "$WSDD" "$STATE"; do
 		if ours "$f"; then echo "installed: $f"; elif [ -e "$f" ]; then echo "not ours:  $f"; else echo "absent:    $f"; fi
 	done
+	[ ! -e "$ORIG" ] || echo "kept:      $ORIG (the smb.conf from before install)"
 	for s in smbd nmbd wsdd2; do echo "$s: $(systemctl is-enabled $s 2>&1), $(systemctl is-active $s 2>&1)"; done
 	echo "share: $SHARE ($(ls "$SHARE" 2>/dev/null | tr '\n' ' '))"
 	echo "SMB user $SMBUSER: $($SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:" && echo present || echo absent)"
