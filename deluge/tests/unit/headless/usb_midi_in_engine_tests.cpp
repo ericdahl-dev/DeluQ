@@ -28,6 +28,9 @@
 #include <memory>
 #include <string>
 #include <vector>
+extern "C" {
+#include "drivers/ssi/ssi.h"
+}
 
 namespace AudioEngine {
 extern volatile int voices_started_this_render;
@@ -107,9 +110,11 @@ struct KeyboardWorld {
 	bool const differentiatingWas = MIDIDeviceManager::differentiatingInputsByDevice;
 	bool const clockInWas = playbackHandler.midiInClockEnabled;
 	bool const clockOutWas = playbackHandler.midiOutClockEnabled;
+	uint32_t const enginePlaceWas = AudioEngine::i2sTXBufferPos;
 
 	KeyboardWorld() : booted((bootOnce(), currentSong)) {
 		AudioEngine::audioRoutineLocked = true;
+		engineWellAhead();
 		world = std::make_unique<Instruments>();
 		world->song->setCurrentClip(world->synth_clip);
 		playbackHandler.midiOutClockEnabled = false;
@@ -137,10 +142,22 @@ struct KeyboardWorld {
 		world.reset();
 		currentSong = booted;
 		AudioEngine::audioRoutineLocked = false;
+		AudioEngine::i2sTXBufferPos = enginePlaceWas;
 		midiEngine.midiFollowChannelType[kFollowA] = followWas;
 		MIDIDeviceManager::differentiatingInputsByDevice = differentiatingWas;
 		playbackHandler.midiInClockEnabled = clockInWas;
 		playbackHandler.midiOutClockEnabled = clockOutWas;
+	}
+	/// A key's voice starts when the engine has time for it, judged from how much is queued for the codec: here nearly
+	/// the whole ring, as an engine that keeps up leaves it. Else the place earlier tests left the engine and the codec
+	/// in (a player run stops where it stops) decides whether a key plays.
+	static void engineWellAhead() {
+		constexpr uint32_t kQueued = SSI_TX_BUFFER_NUM_SAMPLES - 8;
+		uint32_t const codec = (uint32_t)(uintptr_t)getTxBufferCurrentPlace();
+		uint32_t const start = (uint32_t)(uintptr_t)getTxBufferStart();
+		uint32_t const ringBytes = SSI_TX_BUFFER_NUM_SAMPLES * 2 * sizeof(int32_t);
+		AudioEngine::i2sTXBufferPos = start + (codec - start + kQueued * 2 * sizeof(int32_t)) % ringBytes;
+		CHECK_FALSE(AudioEngine::wouldRefuseVoiceStart());
 	}
 	Wire& wire(std::string const& name) {
 		for (auto it = opened.rbegin(); it != opened.rend(); ++it) {
