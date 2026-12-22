@@ -72,6 +72,8 @@ enum RuntimeFeatureSettingType : uint32_t {
 	ShowBatteryLevel,
 	RoundedCorners,
 	ShortcutOverlay,
+	ArpFreeze, // NOLINT(readability-identifier-naming): named like the other settings
+	EnablePhysicalEngine,
 	MaxElement // Keep as boundary
 };
 

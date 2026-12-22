@@ -23,6 +23,8 @@
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
 #                                       to deluge/src always comes with one; docs/patches/ is parked, not applied)
 #   deluge/tests/unit/headless/card/    the card image: the song the engine plays
+#   deluge/tests/unit/firmware/host_usb_midi*, headless/usb_midi_link*   USB MIDI out: what reaches the board's USB MIDI
+#                                       ports (the Midihub), and when (the surface folder has its ports and names)
 #   deluge/tests/unit/headless/deluq_*, sound_card_keeper*   the engine service's program (deluq) and the DeluQ
 #                                       instance it runs: how long it plays, what it does with no sound card, what
 #                                       it logs
@@ -37,6 +39,7 @@ user_facing() {
 	deluge/tests/unit/firmware/scroll_command* | deluge/tests/unit/firmware/touch_strip*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
+	deluge/tests/unit/firmware/host_usb_midi* | deluge/tests/unit/headless/usb_midi_link*) return 0 ;;
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
