@@ -262,10 +262,18 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
-- **Top:** the track's grid number, then its volume as a number and a bar (below). MIDI and CV tracks have no volume:
-  their number is followed by their kind instead (6 MIDI, 8 CV).
+- **Top:** the track's grid number, then its volume as a number (below). MIDI and CV tracks have no volume: their
+  number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
-  at 40), and a bar that fills from the left. Dimmed with the track.
+  at 40). Dimmed with the track.
+- **Fader mark:** a small triangle just right of the meter, pointing at it, shows where the volume knob sits on the
+  meter's own dB scale, so you read it against the same ticks as the level. At the Deluge's 40 it points at the 0 dB
+  tick; at 50 it is about 4 dB above it, at 25 about 8 dB below, and from 0 to 2 (the knob's lowest few steps, under
+  -48 dB) it sits just below the meter. Turn a track down 6 dB and its mark moves down to the -6 dB row, as far as its
+  level falls. The 0 dB here is the knob at 40, not the track's level, so a fresh kit's mark starts lower (25, -8 dB)
+  and a fresh audio track's lower still (19, -13 dB): their knobs really are turned lower. It shows the knob only, as
+  the number does: patch cables to a synth's volume and the sidechain don't move it. Dimmed with the track; none for
+  MIDI and CV. Not yet tried on the Push.
 - **Meter:** what the track adds to the mix, -48 dB to +6 dB, 0 dB marked. The bar falls 20 dB a second; a line
   holds the peak for 1.5 s, and the peak's number shows above it. Over 0 dB the number turns red with a + sign, for
   3 s. MIDI and CV tracks have no meter.
@@ -1075,7 +1083,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Mix page, more:** pans on the encoders, track selection from the buttons under the display, TRACK n headings over
-  the Deluge's own names as on the HDMI screen (the page that shows meters, names and volumes is built:
+  the Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built:
   [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
