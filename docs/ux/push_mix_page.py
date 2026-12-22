@@ -110,6 +110,20 @@ def peak_text(db):
     return f"+{round(db)}" if db > 0 else str(round(db))
 
 
+# --- The volume: the Deluge's volume knob, in the encoder header (section "Volume") ---
+VOLUME_X, VOLUME_Y, VOLUME_W, VOLUME_H, KNOB_TOP = 80, 28, 36, 8, 128
+
+
+def volume_text(position):
+    """As the Deluge's own popup: the knob's position, 0 to 128, as 0 to 50, halves away from zero (std::round)."""
+    return str(math.floor(position * 50 / KNOB_TOP + 0.5))
+
+
+def volume_bar(position):
+    """Pixels of the 36-pixel bar lit for a knob position, 0 to 128: integer arithmetic, as the C++."""
+    return (position * VOLUME_W + KNOB_TOP // 2) // KNOB_TOP
+
+
 class Screen:
     def __init__(self):
         self.px = [BLACK] * (W * H)
@@ -177,7 +191,16 @@ def column(s, i, t, any_solo):
     color = track_color(t["hue"])
     quiet = not t.get("solo") and (t.get("mute") or t.get("off") or any_solo)
     shown = dimmed(color) if quiet else color
-    s.text(x + 10, 25, f"{t['number']} {t['kind']}", 2, WHITE if t.get("selected") else DIM)
+    volume = t.get("volume")
+    heading = str(t["number"]) if volume is not None else f"{t['number']} {t['kind']}"
+    s.text(x + 10, 25, heading, 2, DIM)
+    if volume is not None:
+        ink = DIM if quiet else WHITE
+        s.right(x + 75, 25, volume_text(volume), 2, ink)
+        s.fill(x + VOLUME_X, VOLUME_Y, VOLUME_W, VOLUME_H, TROUGH)
+        lit = volume_bar(volume)
+        if lit:
+            s.fill(x + VOLUME_X, VOLUME_Y, lit, VOLUME_H, ink)
     s.fill(x + 4, 44, 112, 4, shown)
     if t["kind"] in ("MIDI", "CV"):
         s.center(x + 76, 86, 32, "NO", 1, DIM)
@@ -259,10 +282,13 @@ BASE = dict(song="NIGHT BUS", load="5%", load_state="quiet", underruns="0", unde
 
 
 def tracks():
-    rows = [("TR-808", "KIT", 0, -4.2, -3), ("SUB BASS", "SYNTH", 14, -11, -9), ("SYNTH 12", "SYNTH", 32, -21, -18),
-            ("RHODES", "SYNTH", 64, -15, -15), ("PAD", "SYNTH", 92, -24, -23), ("MIDI 3", "MIDI", 128, None, None),
-            ("VOX", "AUDIO", 150, -14, -8), ("CV 1", "CV", 172, None, None)]
-    return [dict(number=i + 1, name=n, kind=k, hue=h, db=d, hold=u) for i, (n, k, h, d, u) in enumerate(rows)]
+    # The last number is the volume knob's position, 0 to 128 (102 shows 40); None: MIDI and CV have no volume.
+    rows = [("TR-808", "KIT", 0, -4.2, -3, 102), ("SUB BASS", "SYNTH", 14, -11, -9, 96),
+            ("SYNTH 12", "SYNTH", 32, -21, -18, 102), ("RHODES", "SYNTH", 64, -15, -15, 87),
+            ("PAD", "SYNTH", 92, -24, -23, 72), ("MIDI 3", "MIDI", 128, None, None, None),
+            ("VOX", "AUDIO", 150, -14, -8, 92), ("CV 1", "CV", 172, None, None, None)]
+    return [dict(number=i + 1, name=n, kind=k, hue=h, db=d, hold=u, volume=v)
+            for i, (n, k, h, d, u, v) in enumerate(rows)]
 
 
 def case(changes=None, only=8, select=2, **over):
@@ -275,8 +301,8 @@ def case(changes=None, only=8, select=2, **over):
 
 def cases():
     silent = {i: dict(db=None, hold=None) for i in range(8)}
-    second = [("LONG PAD SOUND", "SYNTH", 20, -13, -12), ("ORCHESTRAL STR", "SYNTH", 45, -19, -16),
-              ("FIELD REC 128", "AUDIO", 100, -33, -30), ("MIDI 16", "MIDI", 120, None, None)]
+    second = [("LONG PAD SOUND", "SYNTH", 20, -13, -12, 102), ("ORCHESTRAL STR", "SYNTH", 45, -19, -16, 90),
+              ("FIELD REC 128", "AUDIO", 100, -33, -30, 64), ("MIDI 16", "MIDI", 120, None, None, None)]
     return {
         "normal": case(),
         "muted-soloed": case({1: dict(solo=True), 3: dict(mute=True, db=None, hold=None),
@@ -293,8 +319,18 @@ def cases():
         "bank-long-names": page({**BASE, "song": "THE VERY LONG NAME OF A SONG 1", "position": "128.4",
                                  "bpm": "174.5", "external": True, "state": "recording", "bank": "9-12/12",
                                  "under_state": "past", "underruns": "2",
-                                 "tracks": [dict(number=i + 9, name=n, kind=k, hue=h, db=d, hold=u, selected=i == 1)
-                                            for i, (n, k, h, d, u) in enumerate(second)]}),
+                                 "tracks": [dict(number=i + 9, name=n, kind=k, hue=h, db=d, hold=u, volume=v,
+                                                 selected=i == 1)
+                                            for i, (n, k, h, d, u, v) in enumerate(second)]}),
+        "volumes": page({**BASE, "bank": "101/108", "tracks": [
+            dict(number=101 + i, name=n, kind=k, hue=h, db=d, hold=u, volume=v, selected=i == 3)
+            for i, (n, k, h, d, u, v) in enumerate((
+                ("KICK", "KIT", 0, -6, -5, 128), ("SNARE", "KIT", 10, -60, None, 0),
+                ("HATS", "KIT", 24, -30, -28, 1), ("BASS", "SYNTH", 40, -12, -10, 32),
+                ("LEAD", "SYNTH", 64, -9, -7, 64), ("MIDI 2", "MIDI", 128, None, None, None),
+                ("CHOIR", "AUDIO", 150, -20, -18, 96), ("RHODES", "SYNTH", 172, -16, -14, 127)))]}),
+        "volumes-dimmed": case({1: dict(off=True, db=None, hold=None), 2: dict(off=True, db=None, hold=None),
+                                6: dict(mute=True, db=None, hold=None)}),
         "popup": case(popup="FILTER FREQ: 32"),
         "oled-dock": case(dock=True),
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],
