@@ -236,7 +236,10 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
-- **Top:** the track's grid number and kind (1 SYNTH, 2 KIT, 3 AUDIO, MIDI, CV), white for the track you're on.
+- **Top:** the track's grid number, then its volume as a number and a bar (below). MIDI and CV tracks have no volume:
+  their number is followed by their kind instead (6 MIDI, 8 CV).
+- **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
+  at 40), and a bar that fills from the left. Dimmed with the track.
 - **Meter:** what the track adds to the mix, -48 dB to +6 dB, 0 dB marked. The bar falls 20 dB a second; a line
   holds the peak for 1.5 s, and the peak's number shows above it. Over 0 dB the number turns red with a + sign, for
   3 s. MIDI and CV tracks have no meter.
@@ -246,6 +249,16 @@ from the song view's scroll and the Push's 8-column window, in the arranger too.
 
 **Popups:** a Deluge popup with text shows as a banner across the columns. A popup without text, or an open menu,
 shows the OLED screen itself in the middle of the page, over columns 4 and 5.
+
+**The encoders set the volumes.** On the Mix page the 8 encoders above the display set the volume of the track under
+each one: the same volume the Deluge's volume gold knob sets, so undo takes a turn back and the song saves it. About
+one turn of an encoder goes from 0 to 50. For a kit it is the kit's own volume, the one its volume gold knob sets with
+affect entire on, not a drum's. With a step held in a clip on the Deluge, that clip's track takes the turn on the step,
+as its gold knob would; the other tracks' volumes are set as usual. MIDI and CV tracks have no volume, so their encoders
+do nothing. Turning one raises no popup: the number in the strip is the value, shown at once. Leave the page (Mix
+again, or a view button) and the encoders go back to their usual jobs ([Encoders](#encoders)). The master, tempo and
+swing encoders work the same on the page.
+Not yet tried on the Push.
 
 ### The pads
 
@@ -341,6 +354,8 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
+On the Mix page track encoders 1 to 8 set the volumes of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
+
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
 (Master button in clip view), under Actions, then Track Link.
@@ -426,7 +441,7 @@ These Push controls do nothing today:
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet. |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet. |
 | Foot pedals | Do nothing yet. |
@@ -506,8 +521,8 @@ Browse is readable on the screen while you pick a song.
 
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changes now and then (version 5 since the WAV
-take's block): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 6 since each
+track's volume): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
@@ -1032,8 +1047,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** volumes and pans on the encoders, track selection from the buttons under the display, TRACK n
-  headings over the Deluge's own names as on the HDMI screen (the page that shows meters and names is built:
+- **Mix page, more:** pans on the encoders, track selection from the buttons under the display, TRACK n headings over
+  the Deluge's own names as on the HDMI screen (the page that shows meters, names and volumes is built:
   [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).

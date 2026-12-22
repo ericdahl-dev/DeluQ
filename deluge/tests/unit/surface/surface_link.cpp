@@ -1,6 +1,7 @@
 #include "surface_link.h"
 #include "note_repeat.h"
 #include "scroll_command.h"
+#include "mix_command.h"
 #include "touch_strip_command.h"
 #include <chrono>
 
@@ -86,6 +87,9 @@ void Link::route(Output const& out) {
 	}
 	if (out.bend) {
 		touch_strip_command::askBend(*out.bend);
+	}
+	if (out.mixTurn) {
+		mix_command::askTurn(out.mixTurn->window, out.mixTurn->strip, out.mixTurn->steps);
 	}
 	for (auto const& message : out.toPush) {
 		push_.send(message);

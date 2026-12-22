@@ -7,6 +7,7 @@
 // bounded copies into a fixed-size struct, published under a sequence lock (one writer that never waits, readers that
 // retry). No firmware headers: the HDMI kiosk and SurfaceTests use Status too.
 #pragma once
+#include <cmath>
 #include <cstdint>
 
 namespace engine_status {
@@ -35,8 +36,19 @@ struct Track {
 	bool soloed;
 	/// Session only: its active clip is off (Clip::activeIfNoSolo false), the clip status pad unlit. Arranger: false.
 	bool off;
-	uint8_t spare[3]; ///< No padding
+	/// Whether it has a volume: a synth, kit or audio track with an active clip; not MIDI or CV.
+	bool hasVolume;
+	/// Its volume as the knob position its volume gold knob shows, 0 (the bottom) to 128 (the top): the firmware's -64
+	/// to +64 plus 64 (mix_command::volumeKnobPosition()), as the Mix page's encoders turn it. 0 with none.
+	uint8_t volume;
+	uint8_t spare; ///< No padding
 };
+
+/// The number the Deluge's popup shows for a volume (Track::volume), 0 to 50, as View::calculateKnobPosForDisplay()
+/// works it out: in floats, the halves rounded away from zero.
+inline int32_t volumeForDisplay(int32_t volume) {
+	return static_cast<int32_t>(std::round(static_cast<float>(volume) / 128.0f * 50.0f));
+}
 
 /// Plain bytes, all zero when there is no song.
 struct Status {
@@ -77,6 +89,10 @@ void collect(Status& status);
 /// thread. install() is false, with a line on stderr, if the scheduler's task list is full.
 bool install();
 void uninstall();
+
+/// Publishes the state now, ahead of the task, if it is installed: after a change a reader should see at once (a Mix
+/// page turn's volume). Only on the firmware's thread.
+void publishNow();
 
 /// From any thread: the state last published. False, leaving status as it was, if none has been since install(), or it
 /// was being written each time this tried.

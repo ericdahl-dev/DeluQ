@@ -139,7 +139,15 @@ void drawStatusLine(Canvas const& s, Page const& p) {
 void drawColumn(Canvas const& s, int i, Column const& c) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
-	s.text(x + 10, 25, c.heading, 2, c.selected ? color::white : color::dim);
+	s.text(x + 10, 25, c.heading, 2, color::dim); // the name key shows the selection
+	if (c.volume) {
+		uint16_t const ink = c.dimmed ? color::dim : color::white;
+		s.right(x + 75, 25, std::to_string(engine_status::volumeForDisplay(*c.volume)), 2, ink);
+		s.fill(x + kVolumeX, kVolumeY, kVolumeWidth, kVolumeHeight, color::trough);
+		if (int const lit = volumeBar(*c.volume); lit > 0) {
+			s.fill(x + kVolumeX, kVolumeY, lit, kVolumeHeight, ink);
+		}
+	}
 	s.fill(x + 4, 44, 112, 4, shown);
 	if (!c.metered) {
 		s.center(x + 76, 86, 32, "NO", 1, color::dim);
@@ -334,7 +342,13 @@ Column Model::column(Input const& input, int i) const {
 	int const t = status.grid[g];
 	engine_status::Track const& track = status.tracks[t];
 	c.shown = true;
-	c.heading = format("%d %s", g + 1, engine_status::kindName(track.kind));
+	if (track.hasVolume) {
+		c.volume = track.volume;
+		c.heading = format("%d", g + 1);
+	}
+	else {
+		c.heading = format("%d %s", g + 1, engine_status::kindName(track.kind));
+	}
 	c.name = readout::fitName(upper(track.name), kNameCharacters);
 	c.color = trackColor(track.hue);
 	c.selected = status.currentTrack == t;

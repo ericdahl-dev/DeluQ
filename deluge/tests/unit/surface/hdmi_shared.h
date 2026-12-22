@@ -52,14 +52,14 @@ struct DashboardData {
 	WavTake wav;
 };
 
-/// The shared memory's layout, version 5 (3: the Mix page's fields in engine_status::Status; 4: the popup in
-/// DashboardData; 5: the WAV take in DashboardData). Both sides are the same
+/// The shared memory's layout, version 6 (3: the Mix page's fields in engine_status::Status; 4: the popup in
+/// DashboardData; 5: the WAV take in DashboardData; 6: each track's volume in engine_status::Track). Both sides are the same
 /// armhf build, so the layout is the same on both. Raise kVersion with any change to it: the version is in the magic
 /// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
 /// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 5;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM5"
+	static constexpr uint32_t kVersion = 6;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM6"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in

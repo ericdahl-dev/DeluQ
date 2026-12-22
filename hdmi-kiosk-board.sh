@@ -156,10 +156,11 @@ desktop_files() {
 	DESKTOP
 }
 
-# The shared memory of the layouts before version 5 (3: before the HDMI screen's dashboard; 4: before the WAV take),
+# The shared memory of the layouts before version 6 (3: before the HDMI screen's dashboard; 4: before the WAV take;
+# 5: before the tracks' volumes),
 # left by an older engine: nothing reads them now. Only those names; an engine still running keeps its mapping.
 stale_mirror() {
-	for old in $ROOT/dev/shm/deluq-hdmi-mirror-3 $ROOT/dev/shm/deluq-hdmi-mirror-4; do
+	for old in $ROOT/dev/shm/deluq-hdmi-mirror-3 $ROOT/dev/shm/deluq-hdmi-mirror-4 $ROOT/dev/shm/deluq-hdmi-mirror-5; do
 		if [ -e "$old" ]; then
 			$SUDO rm -f "$old" && echo "removed $old (an older engine's)" || echo "left $old: couldn't remove it"
 		fi

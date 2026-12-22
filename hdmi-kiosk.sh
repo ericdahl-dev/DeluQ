@@ -27,7 +27,7 @@
 #                            stdin only; if that fetch fails or is empty, install stops with nothing changed. Leaves
 #                            the kiosk, lightdm and the engine as they are. Idempotent.
 #   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
-# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-5) and /proc: it never takes the board's
+# The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-6) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
 # The board needs libx11-6:armhf (apt, once).

@@ -33,6 +33,15 @@ struct MidiMessage {
 /// The Deluge's encoders, as the surface names them.
 using DelugeEncoder = front_panel::Encoder;
 
+/// A track encoder turned on the Mix page (docs/ux/push-mix-page.md section 12): the volume of the track in its strip,
+/// for the firmware's mix command (mix_command.h), which scales the steps.
+struct MixTurn {
+	int window; ///< The Push's window the strips stood for: Core::windowLeft() when it was turned, 0 or 8
+	int strip;  ///< 0 to 7: track encoder 1 to 8
+	int steps;  ///< Push 2 steps, + clockwise
+	bool operator==(MixTurn const&) const = default;
+};
+
 /// What the core asks to be sent to the Push 2.
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
@@ -42,6 +51,8 @@ struct Output {
 	std::optional<int> bend;
 	/// Setup held and Record pressed: start or stop a WAV take (docs/ux/master-record.md). The Deluge saw nothing.
 	bool wavCombo = false;
+	/// On the Mix page, a track encoder's turn: the volume of the track in its strip. The Deluge saw nothing.
+	std::optional<MixTurn> mixTurn;
 };
 
 class Core {
@@ -139,6 +150,9 @@ private:
 	/// The arrows' and Page buttons' LEDs as the window and possible_ stand: all of them, or (changed) those that
 	/// changed since last sent.
 	void scrollLeds(Output& out, bool changed);
+	/// The Mix page shown or not. The track encoders' steps short of a detent are dropped either way, so none left from
+	/// one meaning fires in the other.
+	void showMix(bool shown);
 	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
 	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
 	/// The pads in the window, as the mirror has them.

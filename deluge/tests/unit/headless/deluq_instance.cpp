@@ -14,6 +14,7 @@
 #include "scroll_command_engine.h"
 #include "share_sync_engine.h"
 #include "touch_strip_engine.h"
+#include "mix_command_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -210,6 +211,7 @@ Instance::Instance(Config config)
 		note_repeat::install(); // The Push 2's note repeat
 		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		touch_strip_command::install(); // The touch strip's bend and its LEDs' row place (touch_strip_command.h)
+		mix_command::install(); // The Mix page's encoders on the tracks' volumes (mix_command.h)
 		noteRepeat_ = true;
 	}
 	if (config_.usbMidi) {
@@ -340,6 +342,7 @@ Report const& Instance::stop() {
 		note_repeat::uninstall(); // Every pad it holds released
 		scroll_command::uninstall();
 		touch_strip_command::uninstall();
+		mix_command::uninstall();
 	}
 	if (report_.playing) {
 		playbackHandler.endPlayback();

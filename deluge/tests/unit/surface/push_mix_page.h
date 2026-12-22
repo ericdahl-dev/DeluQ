@@ -56,6 +56,13 @@ constexpr double kMeterTopDb = 6;
 /// How many pixels of a meter a level in dB lights.
 int meterHeight(double db);
 
+/// The volume bar's place in a column (design, section 12): x from the column's left, y, width, height.
+constexpr int kVolumeX = 80, kVolumeY = 28, kVolumeWidth = 36, kVolumeHeight = 8;
+/// Pixels of the volume bar lit for a knob position, 0 to 128.
+constexpr int volumeBar(int volume) {
+	return (volume * kVolumeWidth + 64) / 128;
+}
+
 using readout::Alert;
 /// A health readout: quiet is DIM text, past AMBER text, a warning an AMBER box, an alarm a RED box.
 struct Readout {
@@ -69,7 +76,8 @@ enum class Play : uint8_t { none, playing, recording, stopped };
 /// A track's column, as shown.
 struct Column {
 	bool shown = false;    ///< A track: the column is black without one
-	std::string heading;   ///< Its number in the Session grid, from 1, and its type: "2 SYNTH"
+	/// Its number in the Session grid, from 1: "2"; and its type when it has no volume: "6 MIDI"
+	std::string heading;
 	std::string name;      ///< At most 9 characters (readout::fitName())
 	uint16_t color = 0;    ///< trackColor(), full
 	bool selected = false; ///< The current clip's track
@@ -81,6 +89,9 @@ struct Column {
 	int hold = 0;          ///< Where the peak line is, in meter pixels (not drawn under 2)
 	std::string peak;      ///< The peak in whole dB: "-12", "0", "+3"; empty under -48
 	bool over = false;     ///< Over 0 dB lately: the peak on a red box
+	/// Its volume as its knob position, 0 to 128 (engine_status::Track::volume), under its encoder (design, section 12):
+	/// none for MIDI and CV
+	std::optional<int> volume;
 	bool operator==(Column const&) const = default;
 };
 

@@ -1062,6 +1062,68 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 	CHECK_EQUAL(8, core.windowLeft());
 }
 
+// docs/ux/push-mix-page.md section 12: on the Mix page, track encoder n (CC 71 + n - 1) sets the volume of the track in
+// strip n. Its steps go to the firmware's mix command as they are (mix_command.h scales them), with the window the
+// strips stood for; nothing goes to the front panel. 3 steps right on encoder 1, 2 left (value 126) on encoder 8.
+TEST(SurfaceMix, OnTheMixPageTheTrackEncodersTurnTheStripsVolumes) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	auto const first = core.fromPush({0xB0, 71, 3}, panel);
+	auto const last = core.fromPush({0xB0, 78, 126}, panel);
+	CHECK(panel.verbs.empty());
+	CHECK(first.mixTurn.has_value() && last.mixTurn.has_value());
+	CHECK((*first.mixTurn == surface::MixTurn{.window = 0, .strip = 0, .steps = 3}));
+	CHECK((*last.mixTurn == surface::MixTurn{.window = 0, .strip = 7, .steps = -2}));
+}
+
+// With the Push's window on the grid's second half (Right, CC 45), the turn says so: the strips stood for columns 8-15.
+TEST(SurfaceMix, AMixTurnSaysTheWindowItsStripsStoodFor) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 45, 127}, panel);
+	core.fromPush({0xB0, 45, 0}, panel);
+	core.fromPush({0xB0, 112, 127}, panel);
+	auto const out = core.fromPush({0xB0, 73, 5}, panel);
+	CHECK(out.mixTurn.has_value());
+	CHECK((*out.mixTurn == surface::MixTurn{.window = 8, .strip = 2, .steps = 5}));
+}
+
+// Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the master,
+// tempo and swing encoders are the same on the page. A value of 0 is no turn.
+TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	CHECK_FALSE(core.fromPush({0xB0, 71, 0}, panel).mixTurn.has_value());
+	core.fromPush({0xB0, 79, 8}, panel); // master: select
+	core.fromPush({0xB0, 14, 1}, panel); // tempo
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SELECT, 1), Verb::turn(DelugeEncoder::TEMPO, 1)}));
+	core.fromPush({0xB0, 112, 127}, panel);
+	panel.verbs.clear();
+	auto const out = core.fromPush({0xB0, 71, 8}, panel);
+	CHECK_FALSE(out.mixTurn.has_value());
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::MOD_1, 1)}));
+}
+
+// Steps short of a detent don't outlive the page either way: 7 steps on encoder 1, then Mix, then 1 more on the page
+// and 1 after leaving it are no detent (where carrying the 7 would make one).
+TEST(SurfaceMix, StepsShortOfADetentAreDroppedWhenMixToggles) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 71, 7}, panel);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0xB0, 71, 7}, panel);
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 51, 127}, panel); // Session leaves the page
+	panel.verbs.clear();
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK(panel.verbs.empty());
+}
+
 TEST_GROUP(SurfacePageLeds){};
 
 // docs/push2-ux-spec.md 9.2: "Page Left/Right: dim when scrolling is possible", by a bar, as the firmware says
