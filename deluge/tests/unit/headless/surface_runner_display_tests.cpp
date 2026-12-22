@@ -221,14 +221,11 @@ struct KeepingPort : PlayedPort {
 		std::lock_guard lock(mutex);
 		return std::ranges::search(sent, message).begin() != sent.end();
 	}
-	/// How many times the runner sent Setup's LED (CC 30) since byte from of what it sent.
-	int setupLedsSince(size_t from) {
+	/// Whether, from byte from of what the runner sent, message first came and then, later, message then.
+	bool sentThen(size_t from, std::array<uint8_t, 3> first, std::array<uint8_t, 3> then) {
 		std::lock_guard lock(mutex);
-		int count = 0;
-		for (size_t i = from; i + 2 < sent.size(); i++) {
-			count += sent[i] == 0xB0 && sent[i + 1] == 30 ? 1 : 0;
-		}
-		return count;
+		auto const at = std::search(sent.begin() + long(from), sent.end(), first.begin(), first.end());
+		return at != sent.end() && std::search(at + 3, sent.end(), then.begin(), then.end()) != sent.end();
 	}
 	size_t sentSize() {
 		std::lock_guard lock(mutex);
@@ -276,9 +273,15 @@ TEST(SurfaceRunnerDisplay, SetupAndRecordStartAndStopAWavTakeWithItsTag) {
 	// The tag's red outline, top left: RED 0xFACA, red and blue swapped into the display's own order.
 	LONGS_EQUAL(0x52DF, shown.pixels[0]);
 	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
-	// The Setup LED, pulsing: 127 while Setup is held, then the take's 127 and 16 each 500 ms. Idle would be only the
-	// hold's 127 and the release's 16 (docs/ux/push-button-leds.md section 3.2).
-	CHECK(port.setupLedsSince(beforeCombo) >= 3);
+	// The Setup LED, pulsing: the take's 127 and 16 each 500 ms, so a 16 and after it a 127, within a cycle and a half
+	// of the take's start. Idle never sends that order: only the hold's 127, then the release's 16
+	// (docs/ux/push-button-leds.md section 3.2).
+	bool pulsed = false;
+	for (int i = 0; i < 2000 && !pulsed; i++) {
+		pulsed = port.sentThen(beforeCombo, {0xB0, 30, 16}, {0xB0, 30, 127});
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	CHECK(pulsed);
 	port.play({0xB0, 30, 127, 0xB0, 86, 127, 0xB0, 86, 0, 0xB0, 30, 0});
 	for (int i = 0; i < 1000 && recorder.stops.load() == 0; i++) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
