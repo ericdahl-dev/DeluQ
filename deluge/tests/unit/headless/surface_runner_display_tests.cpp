@@ -313,7 +313,8 @@ bool waitForTopLeft(uint16_t color) {
 	auto const mirror = surface::hdmi::MappedMirror::open();
 	surface::hdmi::MirrorSnapshot shown;
 	for (int i = 0; i < 3000; i++) {
-		if (mirror != nullptr && surface::hdmi::readMirror(mirror->shared(), shown) && shown.pixels[0] == color) {
+		if (mirror != nullptr && surface::hdmi::readMirror(mirror->shared(), shown) && !shown.pixels.empty()
+		    && shown.pixels[0] == color) {
 			return true;
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
