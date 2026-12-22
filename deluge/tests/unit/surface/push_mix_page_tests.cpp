@@ -183,6 +183,64 @@ TEST(MixPageLook, TheSelectedTracksKeyIsFilled) {
 	CHECK_EQUAL(color::black, p.at(130, 150));
 }
 
+// Design, section 12: a track's volume under its encoder, the Deluge's 0 to 50 with its right edge at X+75 (as the
+// reference draws it) and a 36-pixel bar at X+80, y 28-35: TROUGH, lit from the left (position x 36 + 64) / 128
+// pixels, WHITE; DIM for a dimmed track. Position 64 is 25 and 18 pixels; 0 is 0 and an empty trough. The track number
+// is always DIM, selected or not.
+TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "1";
+	page.columns[0].volume = 64;
+	page.columns[0].selected = true;
+	page.columns[1] = metered();
+	page.columns[1].heading = "2";
+	page.columns[1].volume = 0;
+	page.columns[1].dimmed = true;
+	page.columns[2] = metered();
+	page.columns[2].heading = "3";
+	page.columns[2].volume = 128;
+	page.columns[2].dimmed = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::white, p.at(80, 28));
+	CHECK_EQUAL(color::white, p.at(97, 35));
+	CHECK_EQUAL(color::trough, p.at(98, 28));
+	CHECK_EQUAL(color::trough, p.at(115, 35));
+	CHECK_EQUAL(color::black, p.at(116, 31));
+	CHECK_EQUAL(color::black, p.at(80, 27));
+	CHECK_EQUAL(color::black, p.at(80, 36));
+	CHECK_EQUAL(color::trough, p.at(120 + 80, 31)); // 0: all trough
+	CHECK_EQUAL(color::dim, p.at(240 + 115, 31));   // 128 dimmed: all lit, DIM
+	// "25" right-aligned at X+75, 2x: its last column of pixels is X+74, its first X+53
+	bool lastColumn = false, beforeFirst = false, white = false, number = false;
+	for (int y = 25; y < 39; y++) {
+		lastColumn = lastColumn || p.at(74, y) != color::black;
+		beforeFirst = beforeFirst || p.at(52, y) != color::black;
+		white = white || p.at(74, y) == color::white;
+		for (int x = 10; x < 21; x++) {
+			number = number || p.at(x, y) == color::dim;
+		}
+	}
+	CHECK_TRUE(lastColumn);
+	CHECK_FALSE(beforeFirst);
+	CHECK_TRUE(white);
+	CHECK_TRUE(number); // the track number, DIM though selected
+}
+
+// MIDI and CV have no volume: no number, no trough, as before.
+TEST(MixPageLook, NoVolumeDrawsNothingThere) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "6 MIDI";
+	page.columns[0].metered = false;
+	Picture const p(page);
+	for (int y = 28; y < 36; y++) {
+		for (int x = 80; x < 116; x++) {
+			CHECK_EQUAL(color::black, p.at(x, y));
+		}
+	}
+}
+
 // Design, section 6: quiet DIM text, a warning on amber, an alarm on red, an old underrun in amber text alone; each
 // box in its fixed place.
 TEST(MixPageLook, ReadoutsLightOnlyWhenSomethingIsWrong) {
@@ -299,6 +357,26 @@ TEST(MixPageModel, SelectionAndMeters) {
 	CHECK_TRUE(page.columns[0].metered);
 	CHECK_FALSE(page.columns[2].metered);
 	STRCMP_EQUAL("3 MIDI", page.columns[2].heading.c_str());
+}
+
+// Design, section 12: each track's volume from the engine, its knob position 0 to 128; then the heading is its number
+// alone. MIDI and CV have none, and keep their type in the heading.
+TEST(MixPageModel, EachTracksVolumeComesFromTheEngine) {
+	Model model;
+	Input in = song(3);
+	trackAt(in, 0).hasVolume = true;
+	trackAt(in, 0).volume = 102;
+	trackAt(in, 1).hasVolume = true;
+	trackAt(in, 1).volume = 0;
+	trackAt(in, 2).kind = es::Kind::midi;
+	Page const& page = model.update(in, 0);
+	CHECK(page.columns[0].volume == 102);
+	STRCMP_EQUAL("1", page.columns[0].heading.c_str());
+	CHECK(page.columns[1].volume == 0);
+	CHECK_FALSE(page.columns[2].volume.has_value());
+	STRCMP_EQUAL("3 MIDI", page.columns[2].heading.c_str());
+	trackAt(in, 0).volume = 96; // turned: the next input has it
+	CHECK(model.update(in, 0.1).columns[0].volume == 96);
 }
 
 // Design, section 6: audio load amber from 70%, back to quiet under 65; red from 90%, back to amber under 85. It

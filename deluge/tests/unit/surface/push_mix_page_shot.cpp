@@ -1,4 +1,4 @@
-// The Push 2 Mix page's design cases (docs/ux/push-mix-page.md, section 9), drawn by the page's own render() into image
+// The Push 2 Mix page's design cases (docs/ux/push-mix-page.md, sections 9 and 12), drawn by the page's own render() into image
 // files (PPM), one per case, for comparing with the design's renders (docs/ux/push-mix-page/*.png) with no board:
 //
 //     MixPageShot <folder>
@@ -21,7 +21,9 @@ struct Row {
 	int hue;
 	double db;   // NAN: silent
 	double hold; // NAN: silent
+	int volume;  // the volume knob's position, 0 to 128; kNoVolume: MIDI and CV
 };
+constexpr int kNoVolume = -1;
 
 int heightOf(double db) {
 	return std::isnan(db) ? 0 : meterHeight(db);
@@ -39,7 +41,10 @@ std::string peakOf(double db) {
 Column columnOf(int number, Row const& r, bool selected) {
 	Column c;
 	c.shown = true;
-	c.heading = std::to_string(number) + " " + r.kind;
+	c.heading = r.volume == kNoVolume ? std::to_string(number) + " " + r.kind : std::to_string(number);
+	if (r.volume != kNoVolume) {
+		c.volume = r.volume;
+	}
 	c.name = readout::fitName(r.name, 9);
 	c.color = trackColor(r.hue);
 	c.selected = selected;
@@ -52,9 +57,10 @@ Column columnOf(int number, Row const& r, bool selected) {
 
 constexpr double kNone = NAN;
 std::vector<Row> const kTracks = {
-    {"TR-808", "KIT", 0, -4.2, -3},       {"SUB BASS", "SYNTH", 14, -11, -9}, {"SYNTH 12", "SYNTH", 32, -21, -18},
-    {"RHODES", "SYNTH", 64, -15, -15},    {"PAD", "SYNTH", 92, -24, -23},    {"MIDI 3", "MIDI", 128, kNone, kNone},
-    {"VOX", "AUDIO", 150, -14, -8},       {"CV 1", "CV", 172, kNone, kNone},
+    {"TR-808", "KIT", 0, -4.2, -3, 102},   {"SUB BASS", "SYNTH", 14, -11, -9, 96},
+    {"SYNTH 12", "SYNTH", 32, -21, -18, 102}, {"RHODES", "SYNTH", 64, -15, -15, 87},
+    {"PAD", "SYNTH", 92, -24, -23, 72},    {"MIDI 3", "MIDI", 128, kNone, kNone, kNoVolume},
+    {"VOX", "AUDIO", 150, -14, -8, 92},    {"CV 1", "CV", 172, kNone, kNone, kNoVolume},
 };
 
 Page base() {
@@ -182,15 +188,36 @@ int main(int argc, char** argv) {
 		p.play = Play::recording;
 		p.bank = "9-12/12";
 		p.underruns = {"2", Alert::past};
-		std::vector<Row> const second = {{"LONG PAD SOUND", "SYNTH", 20, -13, -12},
-		                                 {"ORCHESTRAL STR", "SYNTH", 45, -19, -16},
-		                                 {"FIELD REC 128", "AUDIO", 100, -33, -30},
-		                                 {"MIDI 16", "MIDI", 120, kNone, kNone}};
+		std::vector<Row> const second = {{"LONG PAD SOUND", "SYNTH", 20, -13, -12, 102},
+		                                 {"ORCHESTRAL STR", "SYNTH", 45, -19, -16, 90},
+		                                 {"FIELD REC 128", "AUDIO", 100, -33, -30, 64},
+		                                 {"MIDI 16", "MIDI", 120, kNone, kNone, kNoVolume}};
 		for (int i = 0; i < 4; i++) {
 			p.columns[i] = columnOf(i + 9, second[i], i == 1);
 		}
 		shot("bank-long-names", p);
 	}
+	{
+		Page p = base();
+		p.bank = "101/108";
+		std::vector<Row> const volumes = {
+		    {"KICK", "KIT", 0, -6, -5, 128},          {"SNARE", "KIT", 10, -60, kNone, 0},
+		    {"HATS", "KIT", 24, -30, -28, 1},         {"BASS", "SYNTH", 40, -12, -10, 32},
+		    {"LEAD", "SYNTH", 64, -9, -7, 64},        {"MIDI 2", "MIDI", 128, kNone, kNone, kNoVolume},
+		    {"CHOIR", "AUDIO", 150, -20, -18, 96},    {"RHODES", "SYNTH", 172, -16, -14, 127}};
+		for (int i = 0; i < 8; i++) {
+			p.columns[i] = columnOf(101 + i, volumes[i], i == 3);
+		}
+		shot("volumes", p);
+	}
+	shot("volumes-dimmed", withTracks(8, 2, [](Page& p) {
+		     auto& c = p.columns;
+		     for (int i : {1, 2, 6}) {
+			     silence(c[i]);
+			     c[i].dimmed = true; // off, off, muted
+		     }
+		     c[6].muted = true;
+	     }));
 	shot("popup", withTracks(8, 2, [](Page& p) { p.popup = "FILTER FREQ: 32"; }));
 	shot("oled-dock", withTracks(8, 2, [](Page& p) { p.dock = true; }));
 	{

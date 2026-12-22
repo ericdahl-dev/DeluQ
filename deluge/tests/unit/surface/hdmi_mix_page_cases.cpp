@@ -302,7 +302,15 @@ std::vector<uint16_t> pushPicture() {
 	for (size_t i = 0; i < ts.size(); i++) {
 		mix::Column& c = p.columns[i];
 		c.shown = true;
-		c.heading = std::to_string(i + 1) + " " + es::kindName(ts[i].kind);
+		// The Push design's volumes (push_mix_page.py's tracks()): MIDI and CV have none
+		constexpr std::array<int, 8> kVolumes{102, 96, 102, 87, 72, -1, 92, -1};
+		if (metered(ts[i].kind)) {
+			c.volume = kVolumes[i];
+			c.heading = std::to_string(i + 1);
+		}
+		else {
+			c.heading = std::to_string(i + 1) + " " + es::kindName(ts[i].kind);
+		}
 		c.name = readout::fitName(ts[i].name, 9);
 		c.color = mix::trackColor(ts[i].hue);
 		c.selected = i == 2;
