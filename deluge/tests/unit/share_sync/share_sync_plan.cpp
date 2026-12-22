@@ -34,6 +34,11 @@ struct Path {
 	Known const* known = nullptr;
 };
 
+/// A card image the last sync didn't see: the manifest's serial isn't this card's. No manifest is no new card.
+bool newCardOf(Input const& input) {
+	return input.manifest.cardSerial.has_value() && *input.manifest.cardSerial != input.cardSerial;
+}
+
 bool shareStampChanged(ShareFile const& s, Known const& k) {
 	return s.size != k.shareSize || s.mtimeNs != k.shareMtimeNs;
 }
@@ -42,24 +47,52 @@ bool cardStampChanged(CardFile const& c, Known const& k, bool newCard) {
 }
 } // namespace
 
-std::string Manifest::text() const {
+std::string Manifest::header() const {
 	std::string out(kHeader);
 	if (cardSerial) {
 		char serial[16];
 		std::snprintf(serial, sizeof(serial), " %08X", *cardSerial);
 		out += serial;
 	}
-	out += '\n';
+	return out + "\n";
+}
+
+std::string Manifest::line(Known const& k) {
+	char line[128];
+	std::snprintf(line, sizeof(line), "%016llX\t%llu\t%lld\t%llu\t%08X\t", (unsigned long long)k.hash,
+	              (unsigned long long)k.shareSize, (long long)k.shareMtimeNs, (unsigned long long)k.cardSize,
+	              k.cardFatTime);
+	return line + k.path + "\n";
+}
+
+std::string Manifest::text() const {
+	std::string out = header();
 	for (auto const& k : files) {
-		char line[128];
-		std::snprintf(line, sizeof(line), "%016llX\t%llu\t%lld\t%llu\t%08X\t", (unsigned long long)k.hash,
-		              (unsigned long long)k.shareSize, (long long)k.shareMtimeNs, (unsigned long long)k.cardSize,
-		              k.cardFatTime);
-		out += line;
-		out += k.path;
-		out += '\n';
+		out += line(k);
 	}
 	return out;
+}
+
+bool Manifest::readLine(std::string_view line, bool first) {
+	if (first) {
+		if (!line.starts_with(kHeader)) {
+			return false; // not ours, or another version
+		}
+		std::string_view serial = line.substr(kHeader.size());
+		uint32_t value = 0;
+		if (serial.size() == 9 && serial[0] == ' '
+		    && std::from_chars(serial.data() + 1, serial.data() + 9, value, 16).ec == std::errc{}) {
+			cardSerial = value;
+		}
+		return true;
+	}
+	Known k;
+	if (take(line, k.hash, 16) && take(line, k.shareSize) && take(line, k.shareMtimeNs) && take(line, k.cardSize)
+	    && take(line, k.cardFatTime, 16) && !line.empty()) {
+		k.path = std::string(line);
+		put(std::move(k));
+	}
+	return true;
 }
 
 Manifest Manifest::parse(std::string_view text) {
@@ -67,50 +100,34 @@ Manifest Manifest::parse(std::string_view text) {
 	bool first = true;
 	while (!text.empty()) {
 		size_t const end = text.find('\n');
-		std::string_view line = text.substr(0, end);
+		std::string_view const line = text.substr(0, end);
 		text.remove_prefix(end == std::string_view::npos ? text.size() : end + 1);
-		if (first) {
-			first = false;
-			if (!line.starts_with(kHeader)) {
-				return {}; // not ours, or another version: start again
-			}
-			std::string_view serial = line.substr(kHeader.size());
-			uint32_t value = 0;
-			if (serial.size() == 9 && serial[0] == ' '
-			    && std::from_chars(serial.data() + 1, serial.data() + 9, value, 16).ec == std::errc{}) {
-				m.cardSerial = value;
-			}
-			continue;
+		if (!m.readLine(line, first)) {
+			return {};
 		}
-		Known k;
-		if (take(line, k.hash, 16) && take(line, k.shareSize) && take(line, k.shareMtimeNs) && take(line, k.cardSize)
-		    && take(line, k.cardFatTime, 16) && !line.empty()) {
-			k.path = std::string(line);
-			m.put(std::move(k));
-		}
+		first = false;
 	}
 	return m;
 }
 
 Known const* Manifest::find(std::string_view path) const {
-	std::string const wanted = key(path);
-	for (auto const& k : files) {
-		if (key(k.path) == wanted) {
-			return &k;
-		}
-	}
-	return nullptr;
+	auto const at = byKey.find(key(path));
+	return at == byKey.end() ? nullptr : &files[at->second];
+}
+
+Known* Manifest::find(std::string_view path) {
+	auto const at = byKey.find(key(path));
+	return at == byKey.end() ? nullptr : &files[at->second];
 }
 
 void Manifest::put(Known known) {
-	std::string const wanted = key(known.path);
-	for (auto& k : files) {
-		if (key(k.path) == wanted) {
-			k = std::move(known);
-			return;
-		}
+	auto const [at, added] = byKey.try_emplace(key(known.path), files.size());
+	if (added) {
+		files.push_back(std::move(known));
 	}
-	files.push_back(std::move(known));
+	else {
+		files[at->second] = std::move(known);
+	}
 }
 
 std::string key(std::string_view path) {
@@ -165,7 +182,7 @@ std::map<std::string, Path> gather(Input const& input) {
 } // namespace
 
 Needed hashesNeeded(Input const& input) {
-	bool const newCard = input.manifest.cardSerial != input.cardSerial;
+	bool const newCard = newCardOf(input);
 	Needed needed;
 	for (auto const& [k, p] : gather(input)) {
 		if (p.share.size() != 1 || p.card == nullptr) {
@@ -184,7 +201,7 @@ Needed hashesNeeded(Input const& input) {
 }
 
 std::vector<Action> plan(Input const& input) {
-	bool const newCard = input.manifest.cardSerial != input.cardSerial;
+	bool const newCard = newCardOf(input);
 	std::vector<Action> actions;
 	for (auto const& [k, p] : gather(input)) {
 		if (p.share.size() > 1) { // FAT would take them for one file

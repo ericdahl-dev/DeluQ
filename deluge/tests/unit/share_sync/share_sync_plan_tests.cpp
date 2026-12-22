@@ -257,3 +257,13 @@ TEST(SharePlan, AShareFileTheLastSyncLeftIsNotBusy) {
 	w.manifest.files[0].shareMtimeNs = w.share[0].mtimeNs = kNow - 1 * kSecond;
 	STRCMP_EQUAL("same SONGS/A.XML\n", w.planned().c_str());
 }
+
+// No manifest at all (the first sync ever, or one lost) is no new card: with nothing to tell by, the newer wins.
+TEST(SharePlan, NoManifestIsNoNewCardTheNewerWins) {
+	World w;
+	w.manifest = {};
+	w.share.push_back({.path = "SONGS/A.XML", .size = 5, .mtimeNs = kNow - 60 * kSecond, .hash = 7});
+	w.card.push_back({.path = "SONGS/A.XML", .size = 5, .fatTime = 1, .mtimeNs = kNow - 9 * kSecond, .hash = 8});
+	STRCMP_EQUAL("toShare SONGS/A.XML bak\n", w.planned().c_str());
+	CHECK((std::vector<std::string>{"SONGS/A.XML"}) == hashesNeeded(w.input()).card);
+}

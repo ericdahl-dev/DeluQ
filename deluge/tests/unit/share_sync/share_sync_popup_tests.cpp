@@ -26,6 +26,12 @@ TEST(SharePopup, SaysWhatTheSyncDidOneThingOnly) {
 	STRCMP_EQUAL("Share: 9 copied,\n3 skipped: bad name", popupText(r).c_str());
 	r.skippedInUse = 1;
 	STRCMP_EQUAL("Share: 9 copied,\n4 skipped: see log", popupText(r).c_str());
+	r = done(9);
+	r.skippedInUse = 99;
+	STRCMP_EQUAL("Share: 9 copied,\n99 skipped: in use", popupText(r).c_str());
+	r.skippedInUse = 0;
+	r.skippedBadName = 10;
+	STRCMP_EQUAL("Share: 9 copied,\n10 skipped: see log", popupText(r).c_str());
 	r = done(4);
 	r.baks = 2;
 	STRCMP_EQUAL("Share: 4 copied,\n2 old kept as .bak", popupText(r).c_str());

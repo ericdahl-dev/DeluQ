@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 
 extern "C" {
 #include "diskio.h"
@@ -336,8 +337,21 @@ struct Sync::State {
 	std::vector<std::string> exportPaths;
 	Result result;
 
-	enum class Phase : uint8_t { start, hashing, planning, acting, finishing, done } phase = Phase::start;
+	enum class Phase : uint8_t {
+		start,
+		loading,  ///< The manifest read, some lines a piece
+		listing,  ///< Both sides listed
+		hashing,
+		planning,
+		acting,
+		writing,  ///< The manifest written, some lines a piece, then put in place
+		finishing,
+		done
+	} phase = Phase::start;
 	Manifest manifest;
+	std::string manifestText; ///< The manifest as read, or as it is being written
+	size_t manifestAt = 0;    ///< Where in it (loading), or the files written (writing)
+	int manifestFd = -1;      ///< Its temporary file, while it is written
 	uint32_t serial = 0;
 	std::vector<ShareFile> share;
 	std::vector<CardFile> card;
@@ -362,24 +376,32 @@ struct Sync::State {
 		log("FAILED " + line);
 	}
 
+	/// Both sides' files by key (the first, if names clash but for case: the planner skips them).
+	std::unordered_map<std::string, size_t> shareAt;
+	std::unordered_map<std::string, size_t> cardAt;
 	ShareFile* shareOf(std::string const& k) {
-		for (auto& s : share) {
-			if (key(s.path) == k) {
-				return &s;
-			}
-		}
-		return nullptr;
+		auto const at = shareAt.find(k);
+		return at == shareAt.end() ? nullptr : &share[at->second];
 	}
 	CardFile* cardOf(std::string const& k) {
-		for (auto& c : card) {
-			if (key(c.path) == k) {
-				return &c;
-			}
+		auto const at = cardAt.find(k);
+		return at == cardAt.end() ? nullptr : &card[at->second];
+	}
+	void index() {
+		shareAt.clear();
+		cardAt.clear();
+		for (size_t i = 0; i < share.size(); i++) {
+			shareAt.try_emplace(key(share[i].path), i);
 		}
-		return nullptr;
+		for (size_t i = 0; i < card.size(); i++) {
+			cardAt.try_emplace(key(card[i].path), i);
+		}
 	}
 
 	void begin();
+	void loadPiece();
+	void list();
+	void writePiece();
 	void hashPiece();
 	void plan();
 	void actPiece();
@@ -398,10 +420,14 @@ Sync::Sync(Options options) : state_(std::make_unique<State>()) {
 
 Sync::Sync(Options options, std::vector<std::string> cardPaths) : Sync(std::move(options)) {
 	state_->exportOnly = true;
+	state_->options.writeCard = false;
 	state_->exportPaths = std::move(cardPaths);
 }
 
 Sync::~Sync() {
+	if (state_->manifestFd >= 0) {
+		close(state_->manifestFd);
+	}
 	if (state_->hashFd >= 0) {
 		close(state_->hashFd);
 	}
@@ -426,6 +452,15 @@ bool Sync::step(std::function<bool()> const& timeUp) {
 		switch (s.phase) {
 		case Phase::start:
 			s.begin();
+			break;
+		case Phase::loading:
+			s.loadPiece();
+			break;
+		case Phase::listing:
+			s.list();
+			break;
+		case Phase::writing:
+			s.writePiece();
 			break;
 		case Phase::hashing:
 			s.hashPiece();
@@ -454,7 +489,32 @@ void Sync::State::begin() {
 		phase = Phase::done;
 		return;
 	}
-	manifest = Manifest::parse(readWhole(root(kManifestName)));
+	manifestText = readWhole(root(kManifestName));
+	phase = Phase::loading;
+}
+
+void Sync::State::loadPiece() {
+	for (size_t n = 0; n < kManifestLinesAPiece && manifestAt < manifestText.size(); n++) {
+		size_t end = manifestText.find('\n', manifestAt);
+		if (end == std::string::npos) {
+			end = manifestText.size();
+		}
+		std::string_view const line(manifestText.data() + manifestAt, end - manifestAt);
+		bool const first = manifestAt == 0;
+		manifestAt = end + 1;
+		if (!manifest.readLine(line, first)) {
+			manifest = {}; // not a manifest of ours: as if there were none
+			manifestAt = manifestText.size();
+		}
+	}
+	if (manifestAt >= manifestText.size()) {
+		manifestText.clear();
+		manifestAt = 0;
+		phase = Phase::listing;
+	}
+}
+
+void Sync::State::list() {
 	serial = cardSerial().value_or(0);
 	if (exportOnly) {
 		// Only these paths, and the manifest's card serial is kept: an export never decides the card is new.
@@ -466,6 +526,7 @@ void Sync::State::begin() {
 				if (auto found = findShare(options.shareRoot, path)) {
 					share.push_back(*found);
 				}
+				index();
 			}
 		}
 	}
@@ -477,6 +538,7 @@ void Sync::State::begin() {
 		if (options.inUse) {
 			inUse = options.inUse();
 		}
+		index();
 	}
 	Input const input{.manifest = manifest, .share = share, .card = card, .nowNs = now(), .cardSerial = serial,
 	                  .inUse = inUse};
@@ -535,8 +597,8 @@ void Sync::State::plan() {
 	Input const input{.manifest = manifest, .share = share, .card = card, .nowNs = now(), .cardSerial = serial,
 	                  .inUse = inUse};
 	for (auto const& action : share_sync::plan(input)) {
-		if (exportOnly && action.op == Op::toCard) {
-			continue; // an export never writes the card: the next whole sync takes it
+		if ((!options.writeCard && action.op == Op::toCard) || (!options.writeShare && action.op == Op::toShare)) {
+			continue; // a later sync takes it
 		}
 		if (action.op == Op::toCard || action.op == Op::toShare) {
 			result.toCopy++;
@@ -716,7 +778,7 @@ void Sync::State::endAction(Action const& action, bool ok) {
 
 void Sync::State::actPiece() {
 	if (acting >= actions.size()) {
-		phase = Phase::finishing;
+		phase = Phase::writing;
 		return;
 	}
 	Action const& action = actions[acting];
@@ -784,18 +846,40 @@ void Sync::State::actPiece() {
 	log("copied " + where + ": " + (t.toCard ? t.from : t.to));
 	endAction(action, true);
 	// The content both sides now hold.
-	for (auto& f : manifest.files) {
-		if (key(f.path) == k) {
-			f.hash = hash;
-		}
+	if (Known* known = manifest.find(k)) {
+		known->hash = hash;
 	}
 }
 
-void Sync::State::finish() {
-	manifest.cardSerial = serial;
-	if (!writeWhole(root(kManifestName), manifest.text())) {
+void Sync::State::writePiece() {
+	// Straight into a temporary file, some lines a piece, then into place.
+	std::string const temp = root(kTempName);
+	if (manifestFd < 0) {
+		manifest.cardSerial = serial;
+		manifestFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+		manifestText = manifest.header();
+	}
+	for (size_t n = 0; n < kManifestLinesAPiece && manifestAt < manifest.files.size(); n++) {
+		manifestText += Manifest::line(manifest.files[manifestAt++]);
+	}
+	bool ok = manifestFd >= 0
+	          && write(manifestFd, manifestText.data(), manifestText.size()) == ssize_t(manifestText.size());
+	manifestText.clear();
+	if (ok && manifestAt < manifest.files.size()) {
+		return;
+	}
+	if (manifestFd >= 0) {
+		ok = close(manifestFd) == 0 && ok;
+		manifestFd = -1;
+	}
+	if (!ok || rename(temp.c_str(), root(kManifestName).c_str()) != 0) {
+		unlink(temp.c_str());
 		fail(std::string("writing the manifest ") + kManifestName);
 	}
+	phase = Phase::finishing;
+}
+
+void Sync::State::finish() {
 	if (!result.log.empty()) {
 		std::string log = readWhole(root(kLogName));
 		for (auto const& line : result.log) {

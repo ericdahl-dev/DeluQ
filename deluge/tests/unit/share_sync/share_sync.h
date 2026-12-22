@@ -41,6 +41,12 @@ struct Options {
 	std::function<std::set<std::string>()> inUse;
 	/// The bytes read or written a piece of work.
 	size_t chunkBytes = 32 * 1024;
+	/// False: what the plan would copy onto the card waits for a sync that may (an export; the sync after the song
+	/// loads, which runs while it plays). Not counted.
+	bool writeCard = true;
+	/// False: what the plan would copy into the share waits (the start-up sync, before the song loads: the card's
+	/// files go into the share afterwards, in steps). Not counted.
+	bool writeShare = true;
 };
 
 /// What a sync did.
@@ -63,7 +69,8 @@ class Sync {
 public:
 	/// A whole sync of every synced folder.
 	explicit Sync(Options options);
-	/// An export: only these card paths (what the engine just saved), and nothing is written to the card.
+	/// An export: only these card paths (what the engine just saved); nothing is written to the card, whatever
+	/// options.writeCard says.
 	Sync(Options options, std::vector<std::string> cardPaths);
 	~Sync();
 	Sync(Sync const&) = delete;
@@ -83,6 +90,9 @@ private:
 	struct State;
 	std::unique_ptr<State> state_;
 };
+
+/// The manifest's lines read, or written, a piece of work.
+constexpr size_t kManifestLinesAPiece = 128;
 
 /// FNV-1a, 64 bits: the content hash the manifest keeps.
 constexpr uint64_t kHashStart = 0xCBF29CE484222325ull;

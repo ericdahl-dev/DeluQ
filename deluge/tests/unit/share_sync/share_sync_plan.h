@@ -24,6 +24,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace share_sync {
@@ -59,12 +60,20 @@ struct Known {
 struct Manifest {
 	std::optional<uint32_t> cardSerial{};
 	std::vector<Known> files;
+	/// files' index by key(path), kept by put(): find() and put() take the same time however many files there are.
+	std::unordered_map<std::string, size_t> byKey{};
 
 	/// One line of header, then a line a file: hash, the share's size and time, the card's size and time, path (tabs
 	/// between). What can't be read is left out: a manifest that is lost only costs hashing.
 	std::string text() const;
 	static Manifest parse(std::string_view text);
+	/// The same a line at a time, for a reader that stops between lines: the header's line, then one a file.
+	std::string header() const;
+	static std::string line(Known const& known);
+	/// One line read; the first must be the header. False: the text isn't a manifest of this version (start again).
+	bool readLine(std::string_view line, bool first);
 	Known const* find(std::string_view path) const;
+	Known* find(std::string_view path);
 	/// Replaces the entry for known.path, or adds it.
 	void put(Known known);
 };

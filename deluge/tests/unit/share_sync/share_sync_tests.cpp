@@ -3,6 +3,7 @@
 #include "CppUTest/TestHarness.h"
 #include "share_sync.h"
 #include "test_card_image.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -338,4 +339,63 @@ TEST(ShareSync, LeftoverTemporaryFilesAreRemovedFromTheCard) {
 	sides.onCard("SONGS/.deluq-sync.tmp", "cut short");
 	share_sync::removeCardLeftovers();
 	CHECK(sides.cardDir("SONGS").find(".deluq-sync.tmp") == std::string::npos);
+}
+
+// A save exported while the song plays: every piece of the work is short, however big the library (the manifest of a
+// card with the factory sounds and samples, about 900 files, and more). The codec's ring is 2.9 ms; the board is
+// several times slower than a PC.
+TEST(ShareSync, AnExportOfOneSaveIsShortPiecesWithABigLibrary) {
+	Sides sides;
+	share_sync::Manifest big{.cardSerial = share_sync::cardSerial()};
+	for (int i = 0; i < 3000; i++) {
+		big.put({.path = "SAMPLES/LIB/FILE" + std::to_string(i) + ".WAV", .hash = uint64_t(i), .shareSize = 1000,
+		         .shareMtimeNs = 1, .cardSize = 1000, .cardFatTime = 1});
+	}
+	std::ofstream(sides.share / ".deluq-sync") << big.text();
+	sides.onCard("SONGS/SAVED.XML", std::string(20000, 's'));
+	Sync s(sides.options(), {"SONGS/SAVED.XML"});
+	double worst = 0;
+	unsigned pieces = 0;
+	while (true) {
+		auto const start = std::chrono::steady_clock::now();
+		bool const done = s.step([] { return true; });
+		double const took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+		worst = std::max(worst, took);
+		pieces++;
+		if (done) {
+			break;
+		}
+	}
+	CHECK_EQUAL(1, s.result().copied);
+	CHECK(readFile(sides.share / "SONGS/SAVED.XML") == std::string(20000, 's'));
+	// Under 0.5 ms on a PC, as measured; a work-per-piece that grows with the library (a scan of the manifest for each
+	// file, say) takes tens of ms here. The bound leaves room for a busy CI runner.
+	CHECK_TEXT(worst < 0.003, ("worst piece " + std::to_string(worst * 1e3) + " ms").c_str());
+	// The manifest kept every file it knew, and the one saved.
+	auto const back = share_sync::Manifest::parse(readFile(sides.share / ".deluq-sync"));
+	CHECK_EQUAL(3001, back.files.size());
+}
+
+// The start-up sync writes only the card (the song loads from it next); what goes into the share waits for the sync
+// after the load, which writes only the share (it runs while the song plays).
+TEST(ShareSync, StartUpWritesTheCardAndTheSyncAfterTheLoadTheShare) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/IN.XML", "in");
+	sides.onCard("KITS/OUT.XML", "out");
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync first(o);
+	first.run();
+	CHECK_EQUAL(1, first.result().copied);
+	CHECK_EQUAL(1, first.result().toCopy);
+	STRCMP_EQUAL("in", sides.card("SONGS/IN.XML").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "KITS/OUT.XML"));
+	o.writeShare = true;
+	o.writeCard = false;
+	writeFile(sides.share / "SONGS/LATER.XML", "later");
+	Sync after(o);
+	after.run();
+	CHECK_EQUAL(1, after.result().copied);
+	STRCMP_EQUAL("out", readFile(sides.share / "KITS/OUT.XML").c_str());
+	STRCMP_EQUAL("", sides.card("SONGS/LATER.XML").c_str());
 }
