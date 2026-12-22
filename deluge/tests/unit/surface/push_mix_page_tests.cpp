@@ -4,6 +4,7 @@
 #include "push_mix_page.h"
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <vector>
 
 using namespace surface::mix;
@@ -184,10 +185,9 @@ TEST(MixPageLook, TheSelectedTracksKeyIsFilled) {
 }
 
 // Design, section 12: a track's volume under its encoder, the Deluge's 0 to 50 with its right edge at X+75 (as the
-// reference draws it) and a 36-pixel bar at X+80, y 28-35: TROUGH, lit from the left (position x 36 + 64) / 128
-// pixels, WHITE; DIM for a dimmed track. Position 64 is 25 and 18 pixels; 0 is 0 and an empty trough. The track number
-// is always DIM, selected or not.
-TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
+// reference draws it), WHITE; DIM for a dimmed track. No bar: X+80 to X+119, y 20 to 43, stays black, whatever the
+// volume. The track number is always DIM, selected or not.
+TEST(MixPageLook, AVolumeIsANumberUnderItsEncoderWithNoBar) {
 	Page page;
 	page.columns[0] = metered();
 	page.columns[0].heading = "1";
@@ -202,15 +202,19 @@ TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
 	page.columns[2].volume = 128;
 	page.columns[2].dimmed = true;
 	Picture const p(page);
-	CHECK_EQUAL(color::white, p.at(80, 28));
-	CHECK_EQUAL(color::white, p.at(97, 35));
-	CHECK_EQUAL(color::trough, p.at(98, 28));
-	CHECK_EQUAL(color::trough, p.at(115, 35));
-	CHECK_EQUAL(color::black, p.at(116, 31));
-	CHECK_EQUAL(color::black, p.at(80, 27));
-	CHECK_EQUAL(color::black, p.at(80, 36));
-	CHECK_EQUAL(color::trough, p.at(120 + 80, 31)); // 0: all trough
-	CHECK_EQUAL(color::dim, p.at(240 + 115, 31));   // 128 dimmed: all lit, DIM
+	for (int column = 0; column < 3; column++) { // 64, 0 and 128: where the bar was is black
+		for (int y = 20; y < 44; y++) {
+			for (int x = 80; x < 120; x++) {
+				CHECK_EQUAL(color::black, p.at(column * 120 + x, y));
+			}
+		}
+	}
+	// The number in DIM for a dimmed track: "50" at 128 ends at X+74
+	bool dimNumber = false;
+	for (int y = 25; y < 39; y++) {
+		dimNumber = dimNumber || p.at(240 + 74, y) == color::dim;
+	}
+	CHECK_TRUE(dimNumber);
 	// "25" right-aligned at X+75, 2x: its last column of pixels is X+74, its first X+53
 	bool lastColumn = false, beforeFirst = false, white = false, number = false;
 	for (int y = 25; y < 39; y++) {
@@ -225,6 +229,109 @@ TEST(MixPageLook, AVolumeIsANumberAndABarUnderItsEncoder) {
 	CHECK_FALSE(beforeFirst);
 	CHECK_TRUE(white);
 	CHECK_TRUE(number); // the track number, DIM though selected
+}
+
+// Design, section 13: the fader mark, a left-pointing triangle 9 rows by 5 px beside the meter, its tip at X+109 on its
+// middle row, flat right edge at X+113; row middle + d spans X+109+|d| to X+113. Position 102 (the Deluge's 40) is
+// mark height 72, middle row y 63: the 0 dB tick's row. WHITE.
+TEST(MixPageLook, TheFaderMarkPointsAtTheZeroTickAtTheDelugesForty) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "1";
+	page.columns[0].volume = 102;
+	Picture const p(page);
+	// Rows 59 to 67, from the design's "Rows, listed": first lit x and last lit x
+	struct Row {
+		int y, first;
+	};
+	for (Row const r : {Row{59, 113}, Row{60, 112}, Row{61, 111}, Row{62, 110}, Row{63, 109}, Row{64, 110},
+	                    Row{65, 111}, Row{66, 112}, Row{67, 113}}) {
+		for (int x = 108; x <= 115; x++) {
+			uint16_t const expected = x >= r.first && x <= 113 ? color::white : color::black;
+			CHECK_EQUAL_TEXT(expected, p.at(x, r.y), ("x " + std::to_string(x) + ", y " + std::to_string(r.y)).c_str());
+		}
+	}
+	for (int x = 108; x <= 115; x++) {
+		CHECK_EQUAL(color::black, p.at(x, 58));
+		CHECK_EQUAL(color::black, p.at(x, 68));
+	}
+}
+
+// Design, section 13, worked examples: a position's mark middle row (y = 135 - mark height), the tip at X+109 on that
+// row only. Positions 0 to 6 are under -48 dB: the mark sits just under the meter, at y 135.
+TEST(MixPageLook, TheFaderMarksRowFollowsTheWorkedExamples) {
+	struct Example {
+		int position, middle;
+	};
+	for (Example const e : {Example{0, 135}, Example{1, 135}, Example{6, 135}, Example{7, 133}, Example{16, 111},
+	                        Example{32, 93}, Example{48, 83}, Example{64, 75}, Example{96, 65}, Example{100, 64},
+	                        Example{101, 63}, Example{102, 63}, Example{104, 62}, Example{115, 60}, Example{126, 57},
+	                        Example{127, 57}, Example{128, 57}}) {
+		Page page;
+		page.columns[2] = metered();
+		page.columns[2].heading = "3";
+		page.columns[2].volume = e.position;
+		Picture const p(page);
+		std::string const where = "position " + std::to_string(e.position);
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 109, e.middle), where.c_str());
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 109, e.middle - 1), where.c_str());
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 109, e.middle + 1), where.c_str());
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 113, e.middle - 4), where.c_str()); // the top row
+		CHECK_EQUAL_TEXT(color::white, p.at(240 + 113, e.middle + 4), where.c_str()); // the bottom row
+		CHECK_EQUAL_TEXT(color::black, p.at(240 + 113, e.middle - 5), where.c_str());
+		if (e.middle + 5 < 140) { // y 140 on is the name key
+			CHECK_EQUAL_TEXT(color::black, p.at(240 + 113, e.middle + 5), where.c_str());
+		}
+	}
+}
+
+// The step table's edges (design, section 13, "from this position on, this height"): 7 is 2, 8 is 6; 33 is 43, 34
+// still 43, 35 is 44; 122 is 77.
+TEST(MixPageLook, FaderMarkHeightsFollowTheStepTable) {
+	CHECK_EQUAL(0, faderMarkHeight(0));
+	CHECK_EQUAL(0, faderMarkHeight(6));
+	CHECK_EQUAL(2, faderMarkHeight(7));
+	CHECK_EQUAL(6, faderMarkHeight(8));
+	CHECK_EQUAL(43, faderMarkHeight(33));
+	CHECK_EQUAL(43, faderMarkHeight(34));
+	CHECK_EQUAL(44, faderMarkHeight(35));
+	CHECK_EQUAL(72, faderMarkHeight(103));
+	CHECK_EQUAL(73, faderMarkHeight(104));
+	CHECK_EQUAL(76, faderMarkHeight(121));
+	CHECK_EQUAL(77, faderMarkHeight(122));
+	CHECK_EQUAL(78, faderMarkHeight(128));
+}
+
+// Design, section 13: DIM when the track is dimmed (muted, clip off, silenced by another's solo), as its number.
+TEST(MixPageLook, ADimmedTracksFaderMarkIsDim) {
+	Page page;
+	page.columns[1] = metered();
+	page.columns[1].heading = "2";
+	page.columns[1].volume = 64; // middle row y 75
+	page.columns[1].dimmed = true;
+	Picture const p(page);
+	CHECK_EQUAL(color::dim, p.at(120 + 109, 75));
+	CHECK_EQUAL(color::dim, p.at(120 + 113, 71));
+	CHECK_EQUAL(color::dim, p.at(120 + 113, 79));
+}
+
+// Design, section 13: MIDI and CV have no volume, so no mark: X+108 to X+119 stays black down the whole meter.
+TEST(MixPageLook, NoVolumeNoFaderMark) {
+	Page page;
+	page.columns[0] = metered();
+	page.columns[0].heading = "6 MIDI";
+	page.columns[0].metered = false;
+	page.columns[1] = metered();
+	page.columns[1].heading = "8 CV";
+	page.columns[1].metered = false;
+	Picture const p(page);
+	for (int column = 0; column < 2; column++) {
+		for (int y = 48; y < 140; y++) {
+			for (int x = 108; x < 120; x++) {
+				CHECK_EQUAL(color::black, p.at(column * 120 + x, y));
+			}
+		}
+	}
 }
 
 // MIDI and CV have no volume: no number, no trough, as before.
@@ -377,6 +484,29 @@ TEST(MixPageModel, EachTracksVolumeComesFromTheEngine) {
 	STRCMP_EQUAL("3 MIDI", page.columns[2].heading.c_str());
 	trackAt(in, 0).volume = 96; // turned: the next input has it
 	CHECK(model.update(in, 0.1).columns[0].volume == 96);
+}
+
+// Design, sections 8 and 12: the mark shows the engine's parameter, never a value of the page's own. When the volume
+// alone changes (the levels the same), the next update and render move the mark: from 102 (middle row y 63) to 64
+// (y 75), and nothing is left at the old place. Whatever changed the parameter (an encoder, the gold knob, automation,
+// undo) arrives the same way, as the next input's volume.
+TEST(MixPageModel, AVolumeChangeAloneMovesTheFaderMark) {
+	Model model;
+	Input in = song(1);
+	trackAt(in, 0).hasVolume = true;
+	trackAt(in, 0).volume = 102;
+	in.peaks[in.status.grid[0]] = mixAt(-12);
+	Picture const before(model.update(in, 0));
+	CHECK_EQUAL(color::white, before.at(109, 63));
+	CHECK_EQUAL(color::black, before.at(109, 75));
+	trackAt(in, 0).volume = 64;
+	Picture const after(model.update(in, 0.1));
+	CHECK_EQUAL(color::white, after.at(109, 75));
+	for (int y = 59; y <= 67; y++) { // the old 5 x 9 box is all black: the new one starts at y 71
+		for (int x = 109; x <= 113; x++) {
+			CHECK_EQUAL(color::black, after.at(x, y));
+		}
+	}
 }
 
 // Design, section 6: audio load amber from 70%, back to quiet under 65; red from 90%, back to amber under 85. It

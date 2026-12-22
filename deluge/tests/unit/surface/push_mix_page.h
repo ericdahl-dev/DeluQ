@@ -32,9 +32,9 @@ using Pixels = std::span<uint16_t, kPixels>;
 /// The page's colors, RGB565 (design, section 4).
 namespace color {
 constexpr uint16_t black = 0x0000;
-constexpr uint16_t white = 0xFFFF;  ///< Names, song, position, BPM, peak line
+constexpr uint16_t white = 0xFFFF;  ///< Names, song, position, BPM, peak line, volume, fader mark
 constexpr uint16_t text = 0xCE59;   ///< Peak values, bank
-constexpr uint16_t dim = 0x8C71;    ///< Types, quiet readouts, labels, ticks
+constexpr uint16_t dim = 0x8C71;    ///< Types, quiet readouts, labels, ticks, a dimmed track's volume and fader mark
 constexpr uint16_t green = 0x4E2D;  ///< Level to -6 dB, play
 constexpr uint16_t amber = 0xFD00;  ///< Level -6 to 0 dB, MUTE, warnings
 constexpr uint16_t red = 0xFACA;    ///< Level over 0 dB, alarms, record
@@ -56,12 +56,10 @@ constexpr double kMeterTopDb = 6;
 /// How many pixels of a meter a level in dB lights.
 int meterHeight(double db);
 
-/// The volume bar's place in a column (design, section 12): x from the column's left, y, width, height.
-constexpr int kVolumeX = 80, kVolumeY = 28, kVolumeWidth = 36, kVolumeHeight = 8;
-/// Pixels of the volume bar lit for a knob position, 0 to 128.
-constexpr int volumeBar(int volume) {
-	return (volume * kVolumeWidth + 64) / 128;
-}
+/// The fader mark's height on the meter for a volume knob position, 0 to 128 (design, section 13): the knob's gain goes
+/// as the position squared, so 40 x log10(position / 102) dB against position 102 (the Deluge's 40), at the meter's
+/// own height for that dB. Position 0 (silence) is 0. From a table made once: no floating point per frame.
+int faderMarkHeight(int position);
 
 using readout::Alert;
 /// A health readout: quiet is DIM text, past AMBER text, a warning an AMBER box, an alarm a RED box.
@@ -89,8 +87,8 @@ struct Column {
 	int hold = 0;          ///< Where the peak line is, in meter pixels (not drawn under 2)
 	std::string peak;      ///< The peak in whole dB: "-12", "0", "+3"; empty under -48
 	bool over = false;     ///< Over 0 dB lately: the peak on a red box
-	/// Its volume as its knob position, 0 to 128 (engine_status::Track::volume), under its encoder (design, section 12):
-	/// none for MIDI and CV
+	/// Its volume as its knob position, 0 to 128 (engine_status::Track::volume): a number under its encoder (design,
+	/// section 12) and a fader mark beside its meter (section 13). None for MIDI and CV
 	std::optional<int> volume;
 	bool operator==(Column const&) const = default;
 };
