@@ -11,7 +11,8 @@
 #            Takes effect at the next boot (or sudo systemctl restart lightdm, which ends the desktop session).
 #   kiosk-only  (1eik2uul, ADR 0008) boots into DeluQ, not the desktop: lightdm logs the user into the deluq-kiosk
 #            session (deluq-kiosk.desktop in /usr/share/xsessions, kiosk-only-session.sh): X with blanking off and the
-#            kiosk alone, started again whenever it ends; no Xfce, no window manager, no App Lab, no light-locker. The
+#            kiosk alone, started again whenever it ends, and a watch that turns on a monitor plugged in after boot or
+#            plugged back (x2wc6nsg); no Xfce, no window manager, no App Lab, no light-locker. The
 #            engine starts at boot as a system service (deluq-engine.service: deluq, the engine's own program, from
 #            ~/deluq-kiosk, with the Push 2 display and the HDMI mirror, playing until the service is stopped, drxaap06;
 #            it holds the board's lock meanwhile, and the run scripts stop the service while they run, board-pause.sh),
@@ -195,11 +196,35 @@ kiosk-only)
 	# its window to the screen. Blanking off (Xorg is started with it off; this covers X started some other way), then
 	# the kiosk, started again whenever it ends: Escape or Q only restarts it, as there is no desktop under it.
 	# hdmi-kiosk-board.sh desktop brings the desktop back.
+	# The monitor watch (x2wc6nsg): X turns no output on by itself for a monitor plugged in after boot, or plugged back,
+	# so every DELUQ_WATCH_SECONDS (2) an output connected but off is turned on at its preferred mode (xrandr --auto),
+	# which sizes the screen to it; the kiosk sees the new size and starts again. It reads X's outputs as they stand
+	# (xrandr --current), and asks the monitors again (plain xrandr) only while none is on, when the screen is dark
+	# anyway. It ends with the session, or when X is gone.
 	xset s off
 	xset s noblank
 	xset -dpms
 	cd "$(dirname "$0")"
 	: > kiosk.log
+	session=$$
+	watch_monitors() {
+		look=
+		while kill -0 "$session" 2> /dev/null; do
+			outputs=$(xrandr $look) || break
+			for out in $(printf '%s\n' "$outputs" |
+				awk '$2 == "connected" && $0 !~ / [0-9]+x[0-9]+[+][0-9]+[+][0-9]+ / { print $1 }'); do
+				echo "monitor watch: $out is connected but off: turning it on"
+				xrandr --output "$out" --auto
+			done
+			if printf '%s\n' "$outputs" | grep -qE ' connected .*[0-9]+x[0-9]+[+][0-9]+[+][0-9]+ '; then
+				look=--current
+			else
+				look=
+			fi
+			sleep "${DELUQ_WATCH_SECONDS:-2}"
+		done
+	}
+	watch_monitors >> kiosk.log 2>&1 &
 	while :; do
 		./HdmiKiosk >> kiosk.log 2>&1
 		sleep 1
