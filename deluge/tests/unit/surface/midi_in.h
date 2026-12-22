@@ -17,6 +17,12 @@ public:
 	virtual void message(MidiMessage message) = 0;
 	/// A whole sysex message, F0 to F7.
 	virtual void sysex(std::span<uint8_t const> message) = 0;
+	/// A system real-time byte (F8 clock to FF), as it comes, even from inside another message. None by default: the
+	/// Push 2 sends none the surface wants. USB MIDI in (Dex v6gzc943) takes a keyboard's clock and transport here.
+	virtual void realTime(uint8_t /*byte*/) {}
+	/// A system common message (F1 MTC quarter frame, F2 song position pointer, F3 song select, F6 tune request), its
+	/// missing data bytes 0. None by default.
+	virtual void systemCommon(uint8_t /*status*/, uint8_t /*data1*/, uint8_t /*data2*/) {}
 };
 
 class MidiInParser {
@@ -37,7 +43,7 @@ private:
 	std::vector<uint8_t> sysex_; ///< The sysex message being read, from its F0
 	bool inSysex_ = false;
 	bool sysexTooLong_ = false;  ///< Whether it has run past kMaxSysex
-	uint8_t status_ = 0;     ///< The channel message being read
+	uint8_t status_ = 0;     ///< The channel or system common message being read
 	uint8_t data_[2]{};      ///< Its data bytes so far
 	int dataCount_ = 0;
 	uint64_t sysexDropped_ = 0;

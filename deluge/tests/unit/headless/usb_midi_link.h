@@ -4,10 +4,20 @@
 // playback stops, sends all notes off on each channel with a note held. What the engine sends to a port goes into its
 // ring, never to the port itself. With it, and only with it, the main loop dispatches the MIDI/gate output timer
 // (pv7czb8k), which sends the engine's queued MIDI.
+//
+// USB MIDI in (Dex v6gzc943): what each port sent, read by the writer into the slot's input ring, is turned into
+// USB-MIDI packets (usb_midi_in.h) and handed to the engine as the hosted device's received data, through the USB
+// stack's stand-in (host_usb_midi.h), so the engine's own MIDI routine reads it, as a Deluge's does. A port that goes:
+// what it sent before it went is read, then a release for each note it held and its pedal up, and only once the
+// engine has read those is it detached (a Deluge leaves a held note held). Ports found meanwhile wait for that.
 #pragma once
 #include "usb_midi_out.h"
 
 namespace usb_midi_link {
+
+/// How many passes of service() a gone port waits for the engine to read its releases: past that (about a second at the
+/// task's 5 ms) it is detached anyway, so that one the engine never reads can't hold up the ports found after it.
+constexpr int kDetachWaitPasses = 200;
 
 /// The engine sends to these rings from now on, and the task and the MIDI/gate timer's dispatch run. Firmware thread,
 /// while the main loop isn't running.
