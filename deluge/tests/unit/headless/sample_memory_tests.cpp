@@ -3,6 +3,7 @@
 // pressure, as on the Deluge. The tests write their own samples to the card (a sine, made here), so they need it
 // (HEADLESS_CARD). Their instruments render while the booted song is set aside, as output_meters_song_tests.cpp's do.
 #include "CppUTest/TestHarness.h"
+#include "dsp/dx/engine.h"
 #include "boot_once.h"
 #include "instruments.h"
 #include "memory/general_memory_allocator.h"
@@ -271,8 +272,9 @@ struct SynthWithDelayAndReverb {
 } // namespace
 
 // A synth with its delay and reverb on plays: the delay's buffer comes from the firmware's allocator once it plays
-// (DelayBuffer::init(), allocLowSpeed()), and what it sends the reverb is there.
-TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlays) {
+// (DelayBuffer::init(), allocLowSpeed()), and what it sends the reverb is there. Its echo rings after the note has
+// ended. The delay is synced to the song's tempo, which in these tests is slow: the echo comes about a second later.
+TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlaysAndItsEchoRings) {
 	SynthWithDelayAndReverb synth;
 	synth.play();
 	auto const playing = synth.peaksOver(40);
@@ -280,6 +282,21 @@ TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlays) {
 	CHECK(synth.world.synth->delay.isActive());
 	CHECK(playing.reverb > 0);
 	synth.release();
+	synth.peaksOver(40); // The note's own release
+	CHECK_EQUAL(0, synth.world.synth->numActiveVoices());
+	CHECK(synth.peaksOver(600).mix > 1 << 20); // 1.7 s
+}
+
+// A synth's oscillator turned to the DX7 gets its patch: the DX7 engine comes from the firmware's fastest memory once a
+// sound needs it (dsp/dx/engine.cpp, allocMaxSpeed()). Not played here: the DX7 renders through an ARM NEON kernel
+// (neon_fm_kernel), which the PC build hasn't got.
+TEST(SamplesInTheFirmwaresMemory, ASynthsOscillatorTurnedToTheDx7GetsItsPatch) {
+	SynthWithDelayAndReverb synth;
+	synth.world.synth->sources[0].setOscType(OscType::DX7);
+	CHECK(synth.world.synth->sources[0].dxPatch != nullptr);
+	CHECK(dxEngine != nullptr);
+	CHECK_EQUAL(MEMORY_REGION_INTERNAL, GeneralMemoryAllocator::get().getRegion(dxEngine));
+	synth.world.synth->sources[0].setOscType(OscType::SINE);
 }
 
 // Under memory pressure the allocator steals back a sample's cluster that nothing plays from any more (one the
