@@ -425,7 +425,7 @@ scrolling stops, at the clip's start and end. In the Arranger and song view's ro
 | Keyboard screen and menus | Whatever the X knob does there |
 
 - **With Shift held, or sticky shift on,** Page Left and Right do nothing, because Shift + X changes the clip's
-  length. DeluQ reads the Deluge's own shift state, so this holds even when the SHIFT light is set to stay dark.
+  length. DeluQ reads the Deluge's own shift state, so this holds even when the SHIFT light is set not to light.
   Track encoder 7 still works with Shift.
 - **With something held, Page edits,** as the X knob does: with a step held the first press shows its velocity and
   the next changes it, with an audition button held it changes its row's length, with a clip held in song view's grid
