@@ -117,9 +117,10 @@ Deluge's screen again, as at start-up. The song plays on meanwhile. Tried on the
 in late (after the engine started with no Push) has not been tried.
 
 While the Push is unplugged, note repeat is switched off and the pads it was repeating are released (tried on the
-board: pulling the cable while holding a repeating pad stopped the repeats, with no stuck note). Other pads or
-buttons you were holding when you pulled the cable may stay held for the firmware: press and release them once the Push
-is back.
+board: pulling the cable while holding a repeating pad stopped the repeats, with no stuck note). Everything else you
+were holding when you pulled the cable is released for the firmware too: pads (at the column where you pressed them,
+even if the window moved since), buttons such as Shift, and the scene and upper-row buttons. Each is released once,
+as you would by letting go. This is covered by the engine's own tests; it has not yet been tried on the real Push.
 
 ### ENGINE STARTING and ENGINE NOT RUNNING
 
@@ -586,7 +587,7 @@ also stops the engine's MIDI timer, which nothing else uses.
 |---|---|
 | A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
 | A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
-| Unplugging the Push 2 while holding a pad or a button: it may stay held for the firmware until you press and release it again. (Pads held in Note view are released: tried on the board with Repeat on; with Repeat off, only in the engine's own tests.) | xgxt6g5o |
+| Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
 | While recording over existing notes, a repeat that falls on a note already in the clip is neither heard nor recorded until that note ends. | xgxt6g5o |
 | Two pads on the same note each retrigger it. | (from PR #41) |
@@ -657,8 +658,7 @@ here works today. The features for later have no plan or date yet.
   [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
-- **Note repeat follow-ups:** stutter in other views, releasing other held pads when the Push is unplugged (Dex
-  xgxt6g5o).
+- **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
 
 ### HDMI screen features
 
