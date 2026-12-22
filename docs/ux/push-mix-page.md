@@ -2,7 +2,8 @@
 
 The build design for the first page the host draws itself on the Push 2's display: the Mix view of
 [push2-ux-spec.md](../push2-ux-spec.md) (sections 4 and 4.4). The first version only showed; now the 8 encoders above
-the display set the 8 tracks' volumes, and each strip shows its volume under its encoder (section 12, Dex 8sy351of).
+the display set the 8 tracks' volumes, and each strip shows its volume under its encoder (section 12, Dex 8sy351of) and as a mark beside its meter (section 13,
+Dex q8h87qqc).
 Pan, sends and the upper strip's keys are still to come. Not yet tried on a real Push 2.
 
 ![All cases at 2x](push-mix-page/contact-sheet-2x.png)
@@ -17,8 +18,8 @@ RGB565 colors. If this text and a picture disagree, this text is right. `push_mi
 | Band (y) | Now | When the encoders carry volume and pan |
 |---|---|---|
 | 0-19 | Status line: song, health, transport, bank | The spec's upper strip. Keys [Volume] [Pan] [Reverb] [Delay] [Sidechain] take x 0-599 and [Master] x 840-959; transport stays at x 600-839. Song and bank go; a health readout that is not quiet takes the place of the BPM (x 720-839). |
-| 20-43 | Encoder header: track number, volume and its bar (section 12); MIDI and CV: number and type | The same, for whichever property the upper strip picks |
-| 44-139 | Meter, peak, MUTE, SOLO | The same |
+| 20-43 | Encoder header: track number and volume (section 12); MIDI and CV: number and type | The same, for whichever property the upper strip picks |
+| 44-139 | Meter, peak, fader mark, MUTE, SOLO | The same |
 | 140-159 | Track names | The same, as the lower row's labels |
 
 Nothing in y 44-159 moves between the two versions.
@@ -48,7 +49,6 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 |---|---|---|
 | Number | X+10, 25, 34, 14 | 2x, DIM: `2`. The track's place in the Session grid, from 1. A track without a volume (MIDI, CV) has its type after it, as before: `6 MIDI`. Always DIM: the name key shows the selection |
 | Volume | right edge X+74, y 25 | 2x, WHITE: `40`, 0 to 50 (section 12). DIM when the track is dimmed. Nothing for MIDI and CV |
-| Volume bar | X+80, 28, 36, 8 | TROUGH, then lit from the left: WHITE, or DIM when the track is dimmed. Nothing for MIDI and CV |
 | Color bar | X+4, 44, 112, 4 | Track color |
 | Over mark | X+6, 51, 52, 20 | RED box, only after an over (section 5); the peak on it is then black |
 | Peak, in dB | X+10, 54, 46, 14 | 2x, TEXT: `-12`, `0`, `+3`. Nothing below -48 |
@@ -56,6 +56,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 | Meter | X+76, 54, 32, 81 | TROUGH, then the level from the bottom (y 134) up |
 | Ticks | X+70, 4 x 1, at y 63, 81, 99, 117 | 0, -12, -24, -36 dB, DIM; the same rows are cut black through the meter, on top of the level |
 | Peak line | X+76, 135 - height, 32, 2 | White |
+| Fader mark | tip X+109, y 135 - mark height; 5 x 9 | A left-pointing triangle at the volume's place on the meter's scale (section 13). WHITE, or DIM when the track is dimmed. Nothing for MIDI and CV |
 | SOLO | box X+6, 94, 54, 20; text X+10, 97 | BLUE box, black 2x text. Only when soloed |
 | MUTE | box X+6, 117, 54, 20; text X+10, 120 | AMBER box, black 2x text. Only when muted |
 | No meter | centered in X+76, w 32, y 86 and 95 | `NO` / `METER`, 1x, DIM: MIDI and CV. No trough, ticks or peak |
@@ -87,14 +88,14 @@ All are RGB565 values, so nothing shifts on the wire. Contrast is against black 
 
 | Name | RGB565 | Shown as | Contrast | Used for |
 |---|---|---|---|---|
-| WHITE | 0xFFFF | #FFFFFF | 21 | Names, song, position, BPM, peak line, volume and its bar |
+| WHITE | 0xFFFF | #FFFFFF | 21 | Names, song, position, BPM, peak line, volume, fader mark |
 | TEXT | 0xCE59 | #CECBCE | 13.1 | Peak values, bank |
-| DIM | 0x8C71 | #8C8E8C | 6.4 | Numbers, types, quiet readouts, labels, ticks, a dimmed track's volume |
+| DIM | 0x8C71 | #8C8E8C | 6.4 | Numbers, types, quiet readouts, labels, ticks, a dimmed track's volume and fader mark |
 | GREEN | 0x4E2D | #4AC76B | 9.7 (7.2 on TROUGH) | Level to -6 dB, play |
 | AMBER | 0xFD00 | #FFA200 | 10.4 (7.8 on TROUGH) | Level -6 to 0 dB, MUTE, warnings |
 | RED | 0xFACA | #FF5952 | 6.8 (5.1 on TROUGH) | Level over 0 dB, alarms, record |
 | BLUE | 0x5D7F | #5AAEFF | 8.9 | SOLO |
-| TROUGH | 0x2124 | #212421 | 1.3 | Empty meter and volume bar: decoration, the ticks and the number carry the value |
+| TROUGH | 0x2124 | #212421 | 1.3 | Empty meter: decoration, the ticks and the number carry the value |
 
 **Track color.** `RGB::fromHue()` of the output's hue (section 10) (a raised cosine for each channel), scaled so its largest channel is 255, then mixed toward white an eighth at
 a time until it has 7:1 on black. Every one of the 192 hues then works as an outline, and as a fill under black text.
@@ -147,7 +148,7 @@ as the meters; under -60 it is `-INF`. The boxes have fixed places, so nothing m
 |---|---|---|
 | Meters, peaks | 10 times a second (`MirrorPublisher::kDashboardSeconds`) | Its height or number changed |
 | Position, play state, names, colors, mute, solo, selection | 10 times a second (`engine_status`) | It changed |
-| Volume | 10 times a second (`engine_status`), and at once after the Push's own encoder sets it | It changed |
+| Volume and fader mark | 10 times a second (`engine_status`), and at once after the Push's own encoder sets it | The number changed (volume), or the mark's height changed (mark: erase the old 5 x 9 box at X+109, draw the new) |
 | Audio load, output | 4 times a second | It changed |
 | Popup, dock | When the engine shows or hides one | It changed |
 
@@ -172,10 +173,10 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | Stopped | DIM square and `STOP`, BPM stays. Meters keep falling and showing tails | [stopped](push-mix-page/stopped.png) |
 | No song | Health readouts and `NO SONG`, 3x, centered at y 81. Only after 0.5 s without one, so loading a song doesn't flash | [no-song](push-mix-page/no-song.png) |
 | Nothing from the engine yet | As no song, same size and place, but `STARTING`, and `--` for the values | none |
-| Popup, with its text | Banner over y 44-71, full width: 2 px white frame, black inside, text 3x white at y 48. Peaks and the tops of the meters are hidden meanwhile, the rest keeps moving. An over's 3 s wait while it is covered, so it is seen afterward; CLIP is never covered and never waits | [popup](push-mix-page/popup.png) |
-| Volumes | 0 to 50 over each audio strip's encoder, with its bar: 0 is `0` and an empty bar, 50 a full one. MIDI shows its type and no bar. From track 100 on, the number still keeps 9 px clear of the volume | [volumes](push-mix-page/volumes.png) |
-| A dimmed track's volume | Number and bar in DIM, as its name. The selected track dimmed too | [volumes-dimmed](push-mix-page/volumes-dimmed.png) |
-| Popup, before its text is available; Deluge menu | The OLED dock, 2x: image at 352, 44, 256, 96, then a white 1 px frame at 351, 44, 258, 96 over it, which replaces the image's first and last rows. It covers tracks 4 and 5 between their types and their names (their overs wait), 5 px of track 3's color bar and 3 px of track 6's boxes, but no other text or meter. It also covers NO SONG. While it is open no banner is drawn: the popup is already in the image | [oled-dock](push-mix-page/oled-dock.png) (a stand-in image) |
+| Popup, with its text | Banner over y 44-71, full width: 2 px white frame, black inside, text 3x white at y 48. Peaks, the tops of the meters and of the fader marks (a mark wholly from position 86 up, its middle at y 67 or above) are hidden meanwhile, the rest keeps moving. An over's 3 s wait while it is covered, so it is seen afterward; CLIP is never covered and never waits | [popup](push-mix-page/popup.png) |
+| Volumes | 0 to 50 over each audio strip's encoder, and the fader mark beside its meter: 0 and 1 are `0` with the mark just under the meter, 50 has it at +4 dB. MIDI shows its type and no mark. From track 100 on, the number still keeps 9 px clear of the volume | [volumes](push-mix-page/volumes.png) |
+| A dimmed track's volume | Number and fader mark in DIM, as its name. The selected track dimmed too | [volumes-dimmed](push-mix-page/volumes-dimmed.png) |
+| Popup, before its text is available; Deluge menu | The OLED dock, 2x: image at 352, 44, 256, 96, then a white 1 px frame at 351, 44, 258, 96 over it, which replaces the image's first and last rows. It covers tracks 4 and 5 between their types and their names (their overs wait), 5 px of track 3's color bar, the right 3 px of track 3's fader mark (its tip shows) and 3 px of track 6's boxes, but no other text or meter. It also covers NO SONG. While it is open no banner is drawn: the popup is already in the image | [oled-dock](push-mix-page/oled-dock.png) (a stand-in image) |
 
 ## 10. Data the page needs
 
@@ -210,14 +211,15 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 6. **Type sizes**: the host's bitmap font (section 3).
 7. **A popup is white on black in a frame**, not a white bar: 28 x 960 white pixels are a flash on a dark stage.
 8. **Track colors are lightened** to 7:1: pure blue has 2.4:1 on black.
-9. **Volume as the Deluge's 0 to 50, not dB** (section 12).
+9. **Volume as the Deluge's 0 to 50, not dB** (section 12), and its place as a mark on the meter's dB scale (section 13).
 10. **No touch highlight** yet (spec 4.1's encoder touch): section 12.
 
 ## 12. Volume on the encoders
 
 Pressing Mix puts the 8 encoders above the display on the 8 tracks under them: turning encoder i sets the volume of the
 track in column i, through the firmware's own volume parameter, the one the Deluge's volume gold knob sets. The strip
-shows the volume in the encoder header, under the encoder, as Ableton's Push does: the number, then a bar.
+shows the volume in the encoder header, under the encoder, as Ableton's Push does, and its place on the meter's scale as
+a mark beside the meter (section 13).
 
 ![Volumes](push-mix-page/volumes.png)
 
@@ -229,13 +231,17 @@ and would put a second dB scale beside the meter's, which measures what the trac
 | Element | x, y, w, h | Rule |
 |---|---|---|
 | Number | right edge X+74, y 25 | 2x. `round(position / 128 x 50)`, halves away from zero (C++ `std::round`; in Python `floor(x + 0.5)`, not `round()`). Position 0: `0`; 1: `0`; 32: `13`; 64: `25`; 96: `38`; 102: `40`; 128: `50` |
-| Bar | X+80, 28, 36, 8 | TROUGH over all 36 px, then lit from X+80: `(position x 36 + 64) / 128` px, integers. 0: 0; 2: 1; 64: 18; 96: 27; 127 and 128: 36. The bar's middle row, y 31.5, is the number's |
 | Track number | X+10, 25 | 2x, DIM, as section 2. The widest, `128`, ends at X+43: 9 px clear of `50`, which starts at X+53 |
 
-- **Colors**: number and lit bar WHITE; for a dimmed track (section 4: muted, clip off, or silenced by another's solo),
-  both DIM. The trough stays TROUGH. Nothing else in the strip changes.
-- **0 is not none**: a track at 0 shows `0` and an empty trough. MIDI and CV have no volume: no number, no trough, and
-  the header keeps `6 MIDI` as before, so neither can look like the other.
+**No bar.** The first version had a 36 px bar after the number (X+80, 28, 36, 8), lit in proportion to the position. The
+fader mark (section 13) replaced it: the bar was linear in the knob's position and the mark is in dB, so the two would
+have shown one value on two scales (the default, 40, filled 80% of the bar but sits at 89% of the meter's height). The
+mark is on the scale the meter is read on; the number is the exact value. X+80 to X+119, y 20 to 43, is now empty.
+
+- **Colors**: number WHITE; for a dimmed track (section 4: muted, clip off, or silenced by another's solo), DIM, as the
+  fader mark.
+- **0 is not none**: a track at 0 shows `0`, and its fader mark sits just under the meter (section 13). MIDI and CV have
+  no volume: no number, no mark, and the header keeps `6 MIDI` as before, so neither can look like the other.
 - **What moves it**: anything that changes the parameter, the Push's encoder, the Deluge's gold knob, automation, undo, a
   clip launch that brings another clip's volume. The page shows the parameter, never a value of its own, so it can't
   drift. When the Push's encoder turns it, draw the new value at the next frame (section 8), not the next snapshot.
@@ -247,3 +253,121 @@ and would put a second dB scale beside the meter's, which measures what the trac
   are left to the encoder-touch work.
 - **Automated or per-clip** marks (spec 4.1's dot, D7's "this clip") are not drawn yet.
 
+
+## 13. Fader mark
+
+Each audio strip (synth, kit, audio) has a small left-pointing triangle just right of its meter, at the height on the
+meter's dB scale that its volume knob's gain reaches, so it reads against the same ticks as the level (Dex q8h87qqc,
+"a mark where the fader is set"). Ableton's Push draws the same kind of mark beside its meters.
+
+![Volumes](push-mix-page/volumes.png)
+
+### The volume curve: the same for every track type
+
+The page knows each track's knob position, 0 to 128 (section 10). The knob's gain against that position is the same
+curve for all three types, though they reach it by different code:
+
+- **Synth**: the patched `params::GLOBAL_VOLUME_POST_FX`. With no cables, `Patcher::combineCablesLinear()` gives
+  `linearBase(preset x paramRanges[p] >> 32) - 2^29`. The volume's range is the default 2^30 (`getParamRange()`), so that
+  is `preset >> 2` (the `& ~7` is under 0.0001 dB). `getFinalParameterValueVolume(134217728, preset >> 2)`
+  (`util/functions.cpp`) is the final value.
+- **Kit (the whole kit) and audio**: the unpatched `params::UNPATCHED_VOLUME`.
+  `GlobalEffectableForClip::RenderAdjustments::volume()` is `getFinalParameterValueVolume(134217728,
+  cableToLinearParamShortcut(preset)) >> 1`, and `cableToLinearParamShortcut()` is `preset >> 2`. The `>> 1`, the kit's
+  `+ 1/4` and filter-set gain, and audio's `+ 0.22` (`renderOutput()`) are fixed: they move every position by the same
+  dB and don't change the curve.
+
+Both then compute `positive = preset / 4 + 2^29` and a gain of `(positive >> 16) x (positive >> 15)`, a parabola. The
+knob's preset at position n (0 to 128) is `(n - 64) << 25` (`ParamCollection::knobPosToParamValue()`, 2^31 - 1 at 128),
+so `positive = n x 2^23` exactly and **the gain goes as n squared: 40 x log10(n / 102) dB against position 102**, exact
+in integers up to 127, and 0.001 dB under at 128. One host-side mapping from the position serves every type; **no new
+data is needed**.
+
+| Position | 0-50 | Synth | Kit | Audio |
+|---|---|---|---|---|
+| 0 | 0 | silence | silence | silence |
+| 1 | 0 | -80.3 dB | -80.3 dB | -80.3 dB |
+| 32 | 13 | -20.1 dB | -20.1 dB | -20.1 dB |
+| 64 | 25 | -8.1 dB | -8.1 dB | -8.1 dB |
+| 96 | 38 | -1.1 dB | -1.1 dB | -1.1 dB |
+| 102 | 40 | 0 | 0 | 0 |
+| 115 | 45 | +2.1 dB | +2.1 dB | +2.1 dB |
+| 128 | 50 | +3.9 dB | +3.9 dB | +3.9 dB |
+
+dB against position 102, the Deluge's 40.
+
+### What the mark's 0 dB means
+
+**The mark shows the knob's gain against position 102 (the Deluge's 40), on the meter's scale.** A fader at 40 points
+at the 0 tick; at 50 it is 4 dB above it; at 25, 8 dB below. It is not the meter's 0 dB (`kMixFullScale`, section 5),
+and not unity gain: position 102 is where a new synth starts (`kDefaultSoundVolumeUserValue`), and the anchor gives the
+whole knob a place on the scale (-48 dB is position 6.4, +6 dB is never reached), where unity, position 64, would put
+everything over 90 off the top. What it is good for: turning a fader down 6 dB moves its mark down to the -6 dB row
+(9 px), the same 9 px the track's level falls by.
+
+Honest limits:
+
+- **The default differs by type.** A new synth starts at 102 (40), a new kit at 64 (25, `GlobalEffectable::initParams()`:
+  UNPATCHED_VOLUME 0), a new audio track at 48 (19, `initParamsForAudioClip()`: -2^29). So a fresh kit's mark is at
+  -8 dB and a fresh audio track's at -13 dB. That is the knob's real place: they are turned lower.
+- **The same position doesn't mean the same mix level across types.** Kit and audio output stages add fixed gains a
+  synth doesn't (above). The meter shows what each track really adds; the mark shows only where the knob is.
+- **Patch cables to a synth's volume, and the sidechain, are not in the mark.** It shows the knob, as the number does.
+- **Between positions**: the page has the position, rounded (`paramValueToKnobPos()`); the param can sit between two. A
+  new synth's 40 is 0.4 of a position above 102, +0.14 dB: the same row.
+
+### Spec
+
+| Element | Rule |
+|---|---|
+| Mark height | `0` for position 0; else the meter's own height for `40 x log10(position / 102)` dB: `floor((dB + 48) x 1.5 + 0.5)`, clamped 0 to 81 (section 5). In Python `math.floor(x + 0.5)`, not `round()`. No position comes within 0.006 of a half, so float and double agree; the table below is the check |
+| Middle row | `y = 135 - mark height`. That is the row the meter's tick for the same dB is on (0 dB: y 63). Height 0 (positions 0 to 6, under -48 dB) puts it at y 135, one row under the meter: below the scale. No other clamp: the highest, position 128, is height 78, y 57 |
+| Shape | A left-pointing triangle, 9 rows by 5 px, tip at X+109 (a 1 px black gap after the meter's last column, X+107). Row middle + d, d from -4 to 4: x from X+109+abs(d) to X+113, so 5, 4, 3, 2, 1 px wide, flat right edge at X+113 |
+| Rows, listed | middle-4: X+113. middle-3: X+112-113. middle-2: X+111-113. middle-1: X+110-113. middle: X+109-113. middle+1 to +4: as -1 to -4 |
+| Clearances | Rows run from middle-4 to middle+4: y 53 to 61 at the top (color bar ends y 47), y 131 to 139 at the bottom (name key starts y 140). X+114 to X+119 stays black: 6 px to the next column, 8 to its first pixel |
+| Color | WHITE; DIM when the track is dimmed (section 4: muted, clip off, silenced by another's solo), as the number. Nothing for MIDI and CV |
+| Order | After the meter, its ticks and its `0`, before SOLO and MUTE, the popup and the dock. It shares no pixel with the meter or the peak line (X+76 to X+107), so their order doesn't matter |
+
+### Worked examples
+
+| Position | 0-50 | dB | Mark height | Middle row y | Rows |
+|---|---|---|---|---|---|
+| 0 | 0 | silence | 0 | 135 | 131-139 |
+| 1 | 0 | -80.3 | 0 | 135 | 131-139 |
+| 6 | 2 | -49.2 | 0 | 135 | 131-139 |
+| 7 | 3 | -46.5 | 2 | 133 | 129-137 |
+| 16 | 6 | -32.2 | 24 | 111 | 107-115 |
+| 32 | 13 | -20.1 | 42 | 93 | 89-97 |
+| 48 | 19 | -13.1 | 52 | 83 | 79-87 |
+| 64 | 25 | -8.1 | 60 | 75 | 71-79 |
+| 96 | 38 | -1.1 | 70 | 65 | 61-69 |
+| 100 | 39 | -0.3 | 71 | 64 | 60-68 |
+| 101 | 39 | -0.2 | 72 | 63 | 59-67 |
+| 102 | 40 | 0 | 72 | 63 | 59-67 |
+| 104 | 41 | +0.3 | 73 | 62 | 58-66 |
+| 115 | 45 | +2.1 | 75 | 60 | 56-64 |
+| 126 | 49 | +3.7 | 78 | 57 | 53-61 |
+| 127 | 50 | +3.8 | 78 | 57 | 53-61 |
+| 128 | 50 | +3.9 | 78 | 57 | 53-61 |
+
+The whole map, as "from this position on, this height" (a 129-entry table in C++ is fine too):
+
+| From position | 0 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Height | 0 | 2 | 6 | 9 | 11 | 14 | 16 | 18 | 20 | 22 | 24 | 25 | 27 | 28 | 30 | 31 |
+
+| From position | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 35 | 36 | 37 | 39 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Height | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 |
+
+| From position | 40 | 42 | 44 | 45 | 47 | 49 | 51 | 53 | 55 | 57 | 59 | 61 | 64 | 66 | 69 | 71 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Height | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 |
+
+| From position | 74 | 77 | 80 | 83 | 86 | 90 | 93 | 97 | 101 | 104 | 109 | 113 | 117 | 122 | 126 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Height | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 |
+
+- **What moves it**: whatever moves the number (section 12); it is redrawn with it (section 8).
+- **Hidden by**: the popup banner, from its middle at y 67 up (position 86 and up, section 9); the OLED dock covers track
+  3's mark but its tip (section 9).
