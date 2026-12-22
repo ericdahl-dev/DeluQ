@@ -111,7 +111,7 @@ run() {
 	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -q '^OK (0 tests'; then verdict=PASS
 	else verdict="FAIL (exit $rc)"; failed=1; fi
 	say "- $t: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
-	[ "$verdict" = PASS ] || tail_of "$out"
+	[ "$verdict" = PASS ] || { grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /' | while IFS= read -r l; do say "$l"; done; tail_of "$out"; }
 }
 
 if [ "${RUN:-1}" = 0 ]; then

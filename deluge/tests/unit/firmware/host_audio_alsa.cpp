@@ -2,6 +2,7 @@
 // drivers/ssi/ssi.c gives the firmware. audio_engine.cpp is built unchanged and renders into the TX ring ahead of the
 // DMA position, as on the Deluge; here an ALSA thread plays the ring and moves the DMA position on, a period at a time,
 // at the sound card's clock. The RX ring is silent: no input yet.
+#include "engine_late.h"
 #include "host_audio.h"
 #include "host_realtime.h"
 #include "master_record.h"
@@ -46,6 +47,18 @@ alignas(kTxRingBytes) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
 alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
 std::atomic<uint32_t> txFrame{0}; // the DMA's position in each ring, in frames
 std::atomic<uint32_t> rxFrame{0};
+
+// The engine-late counters' host count (engine_late.h): a period played before the engine rendered all of it. As the
+// player copies a sample out of the ring it writes a mark in its place; the engine renders over it before the player
+// is back a lap later, unless it is late. A period with a mark still in it is counted late, and each marked sample
+// plays what the player played from that place a lap before (lastLap), which is what the ring held there before marks:
+// the sound is as it was. Each channel is judged on its own, read once, so a frame the engine is writing as the player
+// copies it (a late engine's) never plays a mark. The engine can't render a mark: its output is shifted up 8 bits with
+// saturation (AUDIO_OUTPUT_GAIN_DOUBLINGS), so its low byte is 0 but at full scale, and the marks' are 0xB5 and 0xA1.
+// Left as it was: a mark written over a sample the late engine has just rendered (the ring's two threads were never
+// ordered sample by sample); that sample then plays a lap old, a glitch of the kind it already was.
+constexpr int32_t kUnrendered[2] = {INT32_MIN + 0x2B5, INT32_MIN + 0x3A1};
+int32_t lastLap[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels]; // the player's own
 
 std::atomic<bool> running{false};
 std::atomic<bool> cardLost{false}; // the card went away while playing (host_audio::lost())
@@ -101,17 +114,36 @@ void play() {
 	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
 	stats.realtime = host_audio::makeRealtime(host_realtime::kAudioPriority);
 	int32_t out[kPeriod * kCardChannels] = {};
+	bool copied = false; // out holds the period at txFrame: a write that didn't take it is tried again with the same
+	int32_t periodPeak = 0;
 	while (running.load(std::memory_order_relaxed)) {
 		uint32_t at = txFrame.load(std::memory_order_acquire);
-		int32_t periodPeak = 0;
-		for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
-			const int32_t* frame = &txRing[((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels];
-			out[i * kCardChannels + 0] = frame[0];
-			out[i * kCardChannels + 1] = frame[1];
-			for (int c = 0; c < 2; c++) {
-				const int32_t magnitude = frame[c] == INT32_MIN ? INT32_MAX : std::abs(frame[c]);
-				periodPeak = std::max(periodPeak, magnitude);
+		if (!copied) {
+			// The ring's frames, marked as taken (above): the engine may write them only once txFrame has moved past.
+			periodPeak = 0;
+			bool late = false;
+			for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
+				size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
+				for (size_t c = 0; c < 2; c++) {
+					int32_t* const place = &txRing[slot + c];
+					int32_t const sample = __atomic_load_n(place, __ATOMIC_RELAXED); // once: the engine may be writing it
+					if (sample == kUnrendered[c]) {
+						late = true;
+					}
+					else {
+						lastLap[slot + c] = sample;
+					}
+					__atomic_store_n(place, kUnrendered[c], __ATOMIC_RELAXED);
+					int32_t const played = lastLap[slot + c];
+					out[i * kCardChannels + c] = played;
+					const int32_t magnitude = played == INT32_MIN ? INT32_MAX : std::abs(played);
+					periodPeak = std::max(periodPeak, magnitude);
+				}
 			}
+			if (late) {
+				engine_late::periodPlayedLate();
+			}
+			copied = true;
 		}
 		stats.peak = std::max(stats.peak, periodPeak);
 		meter.period(periodPeak);
@@ -147,10 +179,24 @@ void play() {
 			tap->period(out, (size_t)n);
 		}
 		// The DMA has taken the period: the engine may now render over it.
+		copied = false;
 		txFrame.store((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), std::memory_order_release);
 		rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 		              std::memory_order_release);
 		stats.periods++;
+	}
+	if (copied) {
+		// A period copied and not played: its marks taken out again, so a player started again later doesn't count it
+		// late. Only where a mark still is: a late engine may have rendered over some of them since.
+		uint32_t const at = txFrame.load(std::memory_order_relaxed);
+		for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
+			size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
+			for (size_t c = 0; c < 2; c++) {
+				int32_t expected = kUnrendered[c];
+				__atomic_compare_exchange_n(&txRing[slot + c], &expected, lastLap[slot + c], false, __ATOMIC_RELAXED,
+				                            __ATOMIC_RELAXED);
+			}
+		}
 	}
 }
 } // namespace

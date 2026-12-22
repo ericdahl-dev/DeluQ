@@ -20,6 +20,8 @@ add_executable(InstrumentTests
   ../firmware/host_time_tests.cpp
   # The sound card's levels as another thread reads them.
   ../firmware/host_audio_levels_tests.cpp
+  # The engine-late counters' store, as another thread reads it.
+  ../firmware/engine_late_tests.cpp
   odd_meter_grid_tests.cpp
   # Each output's level in the song's mix (engine patch 0007).
   output_meters_tests.cpp)

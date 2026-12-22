@@ -405,6 +405,8 @@ void songSwapAboutToHappen() {
 
 enum CullType { HARD, FORCE, SOFT_ALWAYS, SOFT };
 
+CullCounts cullCounts{}; // DeluQ patch 0009: the culls counted by path
+
 #define AUDIO_LOG_SIZE 64
 bool definitelyLog = false;
 #if DO_AUDIO_LOG
@@ -432,6 +434,7 @@ void killOneVoice(size_t num_samples) {
 		// no active voices found, try to cull an audio clip instead
 		if (currentSong) {
 			currentSong->cullAudioClipVoice();
+			cullCounts.audioClips++; // DeluQ patch 0009: the culls counted by path
 		}
 		// return early since there are no active voices to kill
 		return;
@@ -443,6 +446,7 @@ void killOneVoice(size_t num_samples) {
 	if (!still_rendering) {
 		voice->sound.freeActiveVoice(voice);
 	}
+	cullCounts.killed++; // DeluQ patch 0009: the culls counted by path
 
 	D_PRINTLN("killed 1 voice.  numSamples:  %d. Voices left: %d. Audio clips left: %d", num_samples, getNumVoices(),
 	          getNumAudio());
@@ -479,6 +483,7 @@ void terminateOneVoice(size_t numSamples) {
 	if (!still_rendering) {
 		voice->sound.freeActiveVoice(voice);
 	}
+	cullCounts.terminated++; // DeluQ patch 0009: the culls counted by path
 
 	D_PRINTLN("terminated 1 voice.  numSamples:  %d. Voices left: %d. Audio clips left: %d", numSamples, getNumVoices(),
 	          getNumAudio());
@@ -525,6 +530,7 @@ void forceReleaseOneVoice(size_t num_samples) {
 	if (!still_rendering) {
 		voice->sound.freeActiveVoice(voice);
 	}
+	cullCounts.released++; // DeluQ patch 0009: the culls counted by path
 }
 
 int32_t getNumAudio() {
@@ -612,6 +618,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
 			}
 			// soft cull
 			forceReleaseOneVoice(numSamples);
+			cullCounts.hard++; // DeluQ patch 0009: the culls counted by path
 
 #if ALPHA_OR_BETA_VERSION
 			logAction("hard cull");
@@ -627,6 +634,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
 			bool afterTick = rendersSinceSongTick <= kTickRecoveryRenders;
 			if (!afterTick || (last_num_samples_over > 0 && num_samples_over_limit >= last_num_samples_over)) {
 				forceReleaseOneVoice(numSamples);
+				cullCounts.soft++; // DeluQ patch 0009: the culls counted by path
 				if (numRoutines > 0) {
 					culled = true;
 					D_PRINTLN("culling in second routine");
@@ -639,6 +647,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
 		if (num_samples_over_limit >= 40) {
 			D_PRINTLN("under min voices but culling anyway");
 			forceReleaseOneVoice(numSamples);
+			cullCounts.underMin++; // DeluQ patch 0009: the culls counted by path
 			culled = true;
 		}
 	}
@@ -753,6 +762,7 @@ inline void setDireness(size_t numSamples, int32_t timeTilNextTick) {
 			if (num_samples_over_limit >= 0) {
 				D_PRINTLN("numSamples %d, numVoice %d, numAudio %d", numSamples, numVoice, numAudio);
 				logAction("skipped cull");
+				cullCounts.skipped++; // DeluQ patch 0009: the culls counted by path
 			}
 		}
 	}

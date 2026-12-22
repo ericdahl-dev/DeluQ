@@ -226,6 +226,8 @@ Instance::Instance(Config config)
 	}
 	ready_ = true;
 	startedAt_ = periodStartedAt_ = nowSeconds();
+	engine_late::read(lateAtPeriodStart_);
+	engine_late::mark(); // the status line's direness max is its period's
 	housekeeping(); // a card that is there plays from the main loop's first slice
 }
 
@@ -289,6 +291,8 @@ void Instance::housekeeping() {
 	host_main::hurry(share_sync_engine::busy());
 	if (now - periodStartedAt_ >= config_.logEverySeconds) {
 		auto const timing = addTiming();
+		engine_late::Counts late = lateAtPeriodStart_;
+		engine_late::read(late);
 		log(statusLine({.upSeconds = now - startedAt_,
 		                .periodSeconds = now - periodStartedAt_,
 		                .songPlaying = playbackHandler.isEitherClockActive(),
@@ -296,10 +300,14 @@ void Instance::housekeeping() {
 		                .underruns = report_.underruns,
 		                .newUnderruns = periodUnderruns_,
 		                .worstCallSeconds = timing.worstSeconds,
-		                .audioSeconds = timing.seconds}));
+		                .audioSeconds = timing.seconds,
+		                .late = late,
+		                .lateBefore = lateAtPeriodStart_}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		periodUnderruns_ = 0;
+		lateAtPeriodStart_ = late;
+		engine_late::mark();
 	}
 }
 
@@ -326,6 +334,7 @@ Report const& Instance::stop() {
 	if (ready_) {
 		addTiming();
 		report_.playing = playbackHandler.isEitherClockActive();
+		engine_late::read(report_.late);
 	}
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
@@ -443,6 +452,21 @@ std::string Report::text() const {
 	}
 	add(text, "audio routine: %llu calls, %.1f %% of real time, worst call %.0f us\n", (unsigned long long)timing.calls,
 	    ran > 0 ? 100 * timing.seconds / ran : 0.0, timing.worstSeconds * 1e6);
+	add(text,
+	    "engine late: %llu of %llu renders started after the codec had played all that was queued, %llu periods played "
+	    "before the engine rendered them, fewest queued %u of %u, %llu near misses; direness max %d, risen from 0 %llu "
+	    "times\n",
+	    (unsigned long long)late.engineUnderruns, (unsigned long long)late.renders,
+	    (unsigned long long)late.latePeriods, (unsigned)late.fewestQueued, (unsigned)engine_late::kRingFrames,
+	    (unsigned long long)late.nearMisses, (int)late.direnessMax, (unsigned long long)late.direnessRises);
+	add(text,
+	    "culls: %llu (%llu hard, %llu soft, %llu under min voices), %llu skipped (culling bypassed); voices culled %llu "
+	    "(%llu killed, %llu terminated, %llu released), %llu tried on an audio clip\n",
+	    (unsigned long long)late.culls.all(), (unsigned long long)late.culls.hard,
+	    (unsigned long long)late.culls.soft, (unsigned long long)late.culls.underMin,
+	    (unsigned long long)late.culls.skipped, (unsigned long long)late.culls.voices(),
+	    (unsigned long long)late.culls.killed, (unsigned long long)late.culls.terminated,
+	    (unsigned long long)late.culls.released, (unsigned long long)late.culls.audioClips);
 	if (auto const realtime = host_realtime::stats(); realtime.realtime) {
 		add(text,
 		    "firmware thread: SCHED_FIFO %d, gave it up %u times (spinning); other real-time threads made ordinary: "
@@ -474,13 +498,26 @@ int Report::exitStatus() const {
 }
 
 std::string statusLine(Figures const& figures) {
-	char text[240];
+	engine_late::Counts const& late = figures.late;
+	engine_late::Counts const& before = figures.lateBefore;
+	char text[512];
 	std::snprintf(text, sizeof(text),
-	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%",
+	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%; "
+	              "engine late %llu (%llu new), late periods %llu (%llu new), fewest queued %u, near misses %llu, "
+	              "direness max %d, culls %llu (%llu new: %llu hard, %llu soft, %llu under min), voices culled %llu",
 	              figures.upSeconds, figures.songPlaying ? "playing" : "stopped",
 	              figures.soundCardPlaying ? "" : "no sound card, ", (unsigned long long)figures.underruns,
 	              (unsigned long long)figures.newUnderruns, figures.worstCallSeconds * 1e6,
-	              figures.periodSeconds > 0 ? 100 * figures.audioSeconds / figures.periodSeconds : 0.0);
+	              figures.periodSeconds > 0 ? 100 * figures.audioSeconds / figures.periodSeconds : 0.0,
+	              (unsigned long long)late.engineUnderruns,
+	              (unsigned long long)(late.engineUnderruns - before.engineUnderruns),
+	              (unsigned long long)late.latePeriods, (unsigned long long)(late.latePeriods - before.latePeriods),
+	              (unsigned)late.fewestQueued, (unsigned long long)late.nearMisses, (int)late.direnessMaxSinceMark,
+	              (unsigned long long)late.culls.all(), (unsigned long long)(late.culls.all() - before.culls.all()),
+	              (unsigned long long)(late.culls.hard - before.culls.hard),
+	              (unsigned long long)(late.culls.soft - before.culls.soft),
+	              (unsigned long long)(late.culls.underMin - before.culls.underMin),
+	              (unsigned long long)late.culls.voices());
 	return text;
 }
 

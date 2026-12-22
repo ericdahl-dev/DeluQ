@@ -4,6 +4,7 @@
 // the host clock (host_time.h). The PIC's start-up handshake is answered by the serial ports module (serial_ports.h).
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
+#include "engine_late.h"
 #include "host_realtime.h"
 #include "host_stop.h"
 #include "deluge.h"
@@ -73,8 +74,8 @@ void setUpTimers() {
 	setupRunningClock(TIMER_SYSTEM_FAST, 64);
 	setupRunningClock(TIMER_SYSTEM_SUPERFAST, 1);
 }
-// The audio routine as the scheduler runs it, timed: the scheduler's task, and routineWithClusterLoading()'s
-// runTask(), call this in its place.
+// The audio routine as the scheduler runs it, timed, then the engine-late counters collected: the scheduler's task,
+// and routineWithClusterLoading()'s runTask(), call this in its place.
 void timedAudioRoutineTask() {
 	const double start = monotonicSeconds();
 	AudioEngine::routine_task();
@@ -83,6 +84,8 @@ void timedAudioRoutineTask() {
 	timing.seconds += took;
 	timing.worstSeconds = std::max(timing.worstSeconds, took);
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
+	// The engine-late counters: its headroom, direness and culls as this call left them (engine_late.h).
+	engine_late::collect();
 }
 // The scheduler's idle hook (TaskManager::idleHook, engine patch 0006): with nothing due, the firmware's thread sleeps
 // until the next task is due or the audio routine's back-off (8 samples) is over, for at most kLongestIdle, instead of
