@@ -20,6 +20,7 @@ std::atomic<int> firmwareThread{0}; ///< Its thread id while it is a guarded rea
 std::atomic<bool> gaveUp{false};    ///< The guard made it ordinary, and it hasn't slept since
 std::atomic<uint32_t> timesGivenUp{0};
 std::atomic<uint32_t> othersGivenUp{0};
+std::atomic<uint32_t> midiWriterGivenUp{0}; ///< Not reset by a FirmwareThread: the writer lives longer
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 static_assert(std::atomic<bool>::is_always_lock_free && std::atomic<int>::is_always_lock_free
               && std::atomic<uint32_t>::is_always_lock_free);
@@ -161,7 +162,72 @@ void aboutToSleep() {
 	}
 }
 
+namespace {
+thread_local bool midiWriterRealtime = false; ///< What becomeMidiWriter() last made this thread
+thread_local int midiWriterTurnedOff = -1;    ///< HEADLESS_REALTIME=0, read once per thread (-1: not yet)
+/// What becomeMidiWriter() says while real-time: made once, and short enough to be copied without allocating.
+std::string const& midiWriterHow() {
+	static std::string const how = "SCHED_FIFO " + std::to_string(kMidiWriterPriority);
+	return how;
+}
+int myPolicy() {
+	return sched_getscheduler(0) & ~SCHED_RESET_ON_FORK;
+}
+/// This thread ordinary, if it isn't: false, how saying why (and if it couldn't be).
+bool midiWriterOrdinary(std::string why, std::string& how) {
+	if (myPolicy() != SCHED_OTHER && !setPolicy(SCHED_OTHER | SCHED_RESET_ON_FORK, 0)) {
+		why += std::string("; and it couldn't be made ordinary: ") + std::strerror(errno);
+	}
+	midiWriterRealtime = false;
+	how = std::move(why);
+	return false;
+}
+} // namespace
+
+bool becomeMidiWriter(std::string& how) {
+	if (midiWriterTurnedOff < 0) {
+		char const* const wanted = std::getenv("HEADLESS_REALTIME");
+		midiWriterTurnedOff = wanted != nullptr && std::strcmp(wanted, "0") == 0 ? 1 : 0;
+	}
+	if (midiWriterTurnedOff == 1) {
+		return midiWriterOrdinary("HEADLESS_REALTIME=0", how);
+	}
+	if (midiWriterRealtime && myPolicy() != SCHED_FIFO) {
+		// The guard's doing (giveUpRealtime()): it ran 100 ms without sleeping. Said; real-time again at the next ask.
+		midiWriterRealtime = false;
+		midiWriterGivenUp.fetch_add(1, std::memory_order_relaxed);
+		how = "given up by the spin guard: it ran 100 ms without sleeping";
+		return false;
+	}
+	// Only while the firmware's thread is real-time, guarded, itself (FirmwareThread: while the main loop runs).
+	if (firmwareThread.load(std::memory_order_relaxed) == 0 || !gotRealtime.load(std::memory_order_relaxed)) {
+		return midiWriterOrdinary("the engine's thread isn't real-time", how);
+	}
+	if (midiWriterRealtime) {
+		how = midiWriterHow(); // the usual answer, every second: no allocation
+		return true;
+	}
+	// The kernel's own answer to whether the sound card's priority is allowed: asked for, then come down from (coming
+	// down is always allowed), on this thread, for a moment.
+	if (!setPolicy(SCHED_FIFO | SCHED_RESET_ON_FORK, kAudioPriority)) {
+		return midiWriterOrdinary(std::string("not allowed (SCHED_FIFO ") + std::to_string(kAudioPriority) + ": "
+		                              + std::strerror(errno) + "; rtprio limit?)",
+		                          how);
+	}
+	if (!setPolicy(SCHED_FIFO | SCHED_RESET_ON_FORK, kMidiWriterPriority)) {
+		return midiWriterOrdinary(std::string("SCHED_FIFO ") + std::to_string(kMidiWriterPriority)
+		                              + " refused: " + std::strerror(errno),
+		                          how);
+	}
+	midiWriterRealtime = true;
+	how = midiWriterHow();
+	return true;
+}
+
 Stats stats() {
-	return {.realtime = gotRealtime, .timesGivenUp = timesGivenUp, .othersGivenUp = othersGivenUp};
+	return {.realtime = gotRealtime,
+	        .timesGivenUp = timesGivenUp,
+	        .othersGivenUp = othersGivenUp,
+	        .midiWriterGivenUp = midiWriterGivenUp};
 }
 } // namespace host_realtime
