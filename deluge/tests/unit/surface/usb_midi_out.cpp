@@ -167,6 +167,7 @@ bool Out::nextEvent(Event& event) {
 		channel.reset();
 	}
 	engine.owed.reset(); // a port found gets all notes off on every channel anyway; one gone gets nothing
+	engine.in = event.kind == Event::Kind::found ? Engine::In::seeking : engine.in;
 	if (event.kind == Event::Kind::found) {
 		// Marks where this connection starts in the ring: the writer drops whatever came before. If bytes for the old
 		// connection still fill it, the marker goes ahead of the next message instead.
@@ -191,6 +192,42 @@ void Out::allNotesOff() {
 			}
 		}
 	}
+}
+
+size_t Out::takeInput(int slot, std::span<uint8_t> into) {
+	if (slot < 0 || slot >= kSlots) {
+		return 0;
+	}
+	Engine& engine = engine_[slot];
+	auto& ring = inRings_[slot];
+	size_t taken = 0;
+	while (engine.in != Engine::In::none && ring.size() > 0 && taken < into.size()) {
+		uint8_t const length = ring.peek(0);
+		if (length == kAttached) { // a connection's start
+			if (engine.in == Engine::In::reading) {
+				break; // the next connection's: it waits for its found event
+			}
+			engine.in = Engine::In::reading;
+			ring.drop(1);
+			continue;
+		}
+		if (engine.in == Engine::In::seeking) { // an earlier connection's: dropped
+			ring.drop(1 + length);
+			engine.inOffset = 0;
+			continue;
+		}
+		size_t const n = std::min<size_t>(length - engine.inOffset, into.size() - taken);
+		for (size_t i = 0; i < n; i++) {
+			into[taken + i] = ring.peek(1 + engine.inOffset + i);
+		}
+		taken += n;
+		engine.inOffset += n;
+		if (engine.inOffset == length) {
+			ring.drop(1 + length);
+			engine.inOffset = 0;
+		}
+	}
+	return taken;
 }
 
 bool Out::held(int slot, uint8_t channel, uint8_t note) const {
@@ -368,6 +405,10 @@ void Out::takeHandoffs() {
 		writer.productId = handoff.productId;
 		writer.attached = false;
 		rings_[handoff.slot].clear(); // bytes for an earlier connection: the engine attaches only after the event below
+		// USB MIDI in: this connection's start, ahead of anything read from it; if an earlier connection's bytes fill
+		// the ring, the port isn't read until there's room for it.
+		uint8_t const start = kAttached;
+		writer.inMarkerWaiting = !inRings_[handoff.slot].push(std::span<uint8_t const>(&start, 1));
 		// All notes off on every channel, before anything else: what was held when it went, or before DeluQ started.
 		writer.pending.clear();
 		for (uint8_t channel = 0; channel < 16; channel++) {
@@ -383,6 +424,7 @@ void Out::takeHandoffs() {
 
 void Out::giveBack(int slot) {
 	Writer& writer = writers_[slot];
+	readIn(slot); // USB MIDI in: what it sent before it went, ahead of its gone event (here, the writer's thread)
 	Returned const back{.slot = slot, .port = writer.port};
 	returned_.push(std::span<Returned const>(&back, 1)); // always fits: one per slot at most
 	writer.port = nullptr;
@@ -400,6 +442,7 @@ void Out::writerPass() {
 	takeHandoffs();
 	for (int slot = 0; slot < kSlots; slot++) {
 		if (writers_[slot].port != nullptr) {
+			readIn(slot);
 			writeOut(slot);
 			if (writers_[slot].port->gone()) {
 				giveBack(slot);
@@ -424,6 +467,32 @@ void Out::pump(double now) {
 		look();
 		writerPass();
 		takeBack();
+	}
+}
+
+void Out::readIn(int slot) {
+	Writer& writer = writers_[slot];
+	auto& ring = inRings_[slot];
+	if (writer.inMarkerWaiting) {
+		uint8_t const start = kAttached;
+		if (!ring.push(std::span<uint8_t const>(&start, 1))) {
+			return;
+		}
+		writer.inMarkerWaiting = false;
+	}
+	// As much as the ring has room for now, no more, a record at a time: the rest stays in the port, read on a later
+	// pass. The reads never wait (the port is non-blocking), and the room is counted once, so a port that keeps sending
+	// while the engine keeps taking doesn't keep the writer here, from the other ports and from its deadline.
+	size_t room = kRingBytes - ring.size();
+	while (room >= 2) {
+		std::array<uint8_t, 255> bytes{};
+		size_t const n = writer.port->read(std::span<uint8_t>(bytes.data(), std::min<size_t>(bytes.size(), room - 1)));
+		if (n == 0) {
+			return;
+		}
+		ring.push(uint8_t(n), std::span<uint8_t const>(bytes.data(), n));
+		room -= 1 + n;
+		stats_.inBytes.fetch_add(n, std::memory_order_relaxed);
 	}
 }
 

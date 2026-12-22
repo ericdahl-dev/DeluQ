@@ -14,7 +14,10 @@ extern uint16_t g_usb_hmidi_tmp_ep_tbl[USB_NUM_USBIP][MAX_NUM_USB_MIDI_DEVICES][
 void giveDetailsOfDeviceBeingSetUp(int32_t ip, char const* name, uint16_t vendorId, uint16_t productId);
 void hostedDeviceConfigured(int32_t ip, int32_t midiDeviceNum);
 void hostedDeviceDetached(int32_t ip, int32_t midiDeviceNum);
+void usbReceiveComplete(int32_t ip, int32_t deviceNum, int32_t tranlen);
 }
+// The MIDI engine's (midi_engine.cpp): whether the USB stack is up. A Deluge's USB set-up sets it (USBConnection.c).
+extern uint8_t usbCurrentlyInitialized; // NOLINT(readability-identifier-naming)
 
 namespace host_usb_midi {
 namespace {
@@ -22,7 +25,19 @@ Sink sink = nullptr;
 void* sinkContext = nullptr;
 bool completing = false;      ///< usbSendCompleteAsHost() is running: a send from inside it completes after it
 bool completionWaiting = false; ///< A send made inside it, waiting for its completion
+Source source = nullptr;
+void* sourceContext = nullptr;
 } // namespace
+
+void setSource(Source newSource, void* context) {
+	source = newSource;
+	sourceContext = context;
+	usbCurrentlyInitialized = newSource != nullptr;
+}
+
+bool received(int slot) {
+	return connectedUSBMIDIDevices[0][slot].numBytesReceived == 0;
+}
 
 void setSink(Sink newSink, void* context) {
 	sink = newSink;
@@ -61,6 +76,30 @@ void detach(int slot) {
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
 uint16_t g_usb_usbmode = USB_HOST;
+
+// The USB stack's task, which the engine calls before it reads what its hosted devices sent
+// (MidiEngine::check_incoming_usb()): on a Deluge its callbacks complete the receive transfers the engine set up
+// (setupUSBHostReceiveTransfer()), the received USB-MIDI packets in the device's receiveData. Here each slot whose
+// receive is set up gets what the source has for it (USB MIDI in, Dex v6gzc943), and its transfer completes, as
+// usbReceiveCompletePeripheralOrA1() completes one: the engine reads it at once, in checkIncomingUsbMidi(). Nothing
+// arrived: the transfer stays waiting. The engine's timestamp for a clock (timeLastBRDY, the audio DMA's place at the
+// USB interrupt on a Deluge) stays 0 here, which the engine takes as "now", when it reads the clock.
+void usb_cstd_usb_task(void) {
+	if (host_usb_midi::source == nullptr) {
+		return;
+	}
+	for (int slot = 0; slot < MAX_NUM_USB_MIDI_DEVICES; slot++) {
+		ConnectedUSBMIDIDevice& connected = connectedUSBMIDIDevices[0][slot];
+		if (connected.cable[0] == nullptr || !connected.currentlyWaitingToReceive) {
+			continue;
+		}
+		constexpr size_t kTransfer = 64; // the engine's receive size (setupUSBHostReceiveTransfer())
+		size_t const n = host_usb_midi::source(host_usb_midi::sourceContext, slot, connected.receiveData, kTransfer);
+		if (n > 0) {
+			usbReceiveComplete(0, slot, int32_t(kTransfer - n)); // tranlen: what didn't arrive of the transfer
+		}
+	}
+}
 
 // The debug serial port's prints (drivers/uart/uart.c), which the MIDI device manager makes as a USB device is
 // attached or detached (hostedDeviceConfigured(), hostedDeviceDetached()): they go nowhere, as on a Deluge with nothing

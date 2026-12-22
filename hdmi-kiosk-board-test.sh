@@ -178,6 +178,105 @@ chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
 check kiosk-only-restarts-the-kiosk "$([ "$(cat "$T/home/deluq-kiosk/runs" 2>/dev/null)" = 3 ] ||
 	echo "; ran $(cat "$T/home/deluq-kiosk/runs" 2>/dev/null || echo 0) times, not 3")"
 
+# x2wc6nsg: the kiosk-only session's watch turns on a monitor plugged in after boot or plugged back (xrandr --auto,
+# which sizes the screen to it; the kiosk then starts again at that size). It reads the kernel's connector status
+# (DELUQ_DRM, /sys/class/drm, here a fake folder: card0-DP-1 and card0-HDMI-A-2, always disconnected) every 0.1 s, and
+# calls xrandr only when a status changes. A stand-in xrandr logs each call; --current prints xrandr.out, or fails once
+# if xrandr.fail is there; --auto gives DP-1 its mode (unless xrandr.nomode is there: a monitor whose EDID can't be
+# read), --off takes it away. DP-1's line on with its mode is the board's own (xrandr --current, 2026-12-21); off, it
+# follows xrandr's format (the board can't be put in that state by reading it).
+DP_ON='DP-1 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 340mm x 190mm'
+DP_OFF='DP-1 connected (normal left inverted right x axis y axis)'
+xrandr_listing() { # xrandr_listing <DP-1's line>
+	printf '%s\n' 'Screen 0: minimum 320 x 200, current 1024 x 768, maximum 16383 x 16383' "$1" \
+		'   1920x1080     60.00 +  50.00' 'HDMI-2 disconnected (normal left inverted right x axis y axis)' > "$T/xrandr.out"
+}
+cat > "$T/bin/xrandr" <<-XR
+	#!/bin/sh
+	echo "\$*" >> "$T/xrandr.log"
+	case "\$*" in
+	--current)
+		if [ -f "$T/xrandr.fail" ]; then rm -f "$T/xrandr.fail"; exit 1; fi
+		cat "$T/xrandr.out" ;;
+	"--output DP-1 --auto") [ -f "$T/xrandr.nomode" ] || sed -i 's/^DP-1 connected (.*/$DP_ON/' "$T/xrandr.out" ;;
+	"--output DP-1 --off") sed -i 's/^DP-1 connected .*/$DP_OFF/' "$T/xrandr.out" ;;
+	esac
+	XR
+chmod +x "$T/bin/xrandr"
+# watch_session <DP-1's status at the start> [<seconds later> <status>]...: a kiosk-only session of about 2 s, DP-1's
+# status changing after those waits, each from the one before.
+watch_session() {
+	rm -rf "${T:?}/home" "${T:?}/drm"
+	mkdir -p "$T/home/deluq-kiosk" "$T/drm/card0-DP-1" "$T/drm/card0-HDMI-A-2"
+	echo disconnected > "$T/drm/card0-HDMI-A-2/status"
+	echo "$1" > "$T/drm/card0-DP-1/status"
+	shift
+	sysd kiosk-only
+	: > "$T/xrandr.log"
+	printf '#!/bin/sh\nsleep 1\nn=$(($(cat runs 2>/dev/null || echo 0) + 1)); echo $n > runs; [ $n -lt 2 ] || kill $PPID\nexit 0\n' \
+		> "$T/home/deluq-kiosk/HdmiKiosk"
+	chmod +x "$T/home/deluq-kiosk/HdmiKiosk"
+	(while [ $# -ge 2 ]; do sleep "$1"; echo "$2" > "$T/drm/card0-DP-1/status"; shift 2; done) &
+	(cd "$T/home/deluq-kiosk" && PATH=$T/bin:$PATH HOME=$T/home DELUQ_DRM=$T/drm DELUQ_WATCH_SECONDS=0.1 \
+		timeout 20 sh ./kiosk-only-session.sh; true) > /dev/null 2>&1
+	wait
+	sleep 0.5
+}
+outputs_set() { grep -- '--output' "$T/xrandr.log" 2>/dev/null | tr '\n' ','; }
+said() { grep -c "monitor watch: DP-1 $1" "$T/home/deluq-kiosk/kiosk.log" 2>/dev/null; }
+
+# After boot: no monitor, then one plugged in; X leaves its output off. Turned on once, said once; HDMI-2 untouched;
+# the watch ends with the session.
+xrandr_listing "$DP_OFF"
+watch_session disconnected 0.5 connected
+bad=""
+[ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not exactly one xrandr --output DP-1 --auto ($(outputs_set))"
+grep -q 'HDMI' "$T/xrandr.log" && bad="$bad; touched HDMI-2, which is disconnected"
+[ "$(said 'is plugged in')" = 1 ] || bad="$bad; kiosk.log doesn't say once that DP-1 was plugged in"
+calls=$(wc -l < "$T/xrandr.log")
+echo disconnected > "$T/drm/card0-DP-1/status"
+sleep 0.5
+[ "$calls" = "$(wc -l < "$T/xrandr.log")" ] || bad="$bad; the watch goes on after the session ended"
+check kiosk-only-turns-a-late-monitor-on "$bad"
+
+# Plugged back: X keeps DP-1's mode while it is unplugged. Its mode is set afresh once (--off, then --auto), so the
+# monitor gets a picture whatever the link did meanwhile.
+xrandr_listing "$DP_ON"
+watch_session connected 0.4 disconnected 0.5 connected
+bad=""
+[ "$(outputs_set)" = "--output DP-1 --off,--output DP-1 --auto," ] || bad="$bad; not DP-1 off then on, once ($(outputs_set))"
+[ "$(said 'is plugged back')" = 1 ] || bad="$bad; kiosk.log doesn't say once that DP-1 was plugged back"
+check kiosk-only-turns-a-replugged-monitor-on "$bad"
+
+# A monitor there from boot, on: the watch leaves it alone (no blink at every boot), and asks xrandr once.
+xrandr_listing "$DP_ON"
+watch_session connected
+bad=""
+[ -z "$(outputs_set)" ] || bad="$bad; set outputs: $(outputs_set)"
+[ "$(wc -l < "$T/xrandr.log")" -le 1 ] || bad="$bad; called xrandr $(wc -l < "$T/xrandr.log") times"
+check kiosk-only-leaves-a-monitor-on-alone "$bad"
+
+# A monitor whose mode X can't set (its EDID unread): turned on once and said once, not again at every look.
+xrandr_listing "$DP_OFF"
+touch "$T/xrandr.nomode"
+watch_session disconnected 0.3 connected
+rm -f "$T/xrandr.nomode"
+bad=""
+[ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not exactly one xrandr --output DP-1 --auto ($(outputs_set))"
+[ "$(wc -l < "$T/xrandr.log")" -le 2 ] || bad="$bad; called xrandr $(wc -l < "$T/xrandr.log") times"
+[ "$(grep -c 'monitor watch' "$T/home/deluq-kiosk/kiosk.log")" = 1 ] || bad="$bad; said it more than once"
+check kiosk-only-tries-a-modeless-monitor-once "$bad"
+
+# xrandr failing once (X busy) doesn't end the watch: it tries again at its next look.
+xrandr_listing "$DP_OFF"
+touch "$T/xrandr.fail"
+watch_session disconnected 0.3 connected
+bad=""
+[ ! -f "$T/xrandr.fail" ] || bad="$bad; xrandr never called"
+[ "$(outputs_set)" = "--output DP-1 --auto," ] || bad="$bad; not turned on after xrandr failed once ($(outputs_set))"
+check kiosk-only-watch-outlives-an-xrandr-failure "$bad"
+rm -rf "$T/bin/xrandr" "$T/xrandr.out" "$T/xrandr.log" "$T/xrandr.fail" "${T:?}/drm"
+
 # install removes the shared memory an engine from before version 4 left, by its one name, and nothing else in
 # /dev/shm.
 mkdir -p "$T/root/dev/shm"

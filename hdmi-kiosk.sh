@@ -50,7 +50,8 @@ build() {
 
 # copy <board command> <files beside HdmiKiosk...>: unpacked beside, then renamed into place (a running kiosk or engine
 # keeps its old executable until it restarts), then the board command in ~/deluq-kiosk. A card image already there is
-# kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back).
+# kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back). A failed
+# unpack or move (a full disk) takes the half-unpacked ~/deluq-kiosk/.new away again.
 copy() {
 	cmd=$1; shift
 	prev=
@@ -62,8 +63,9 @@ copy() {
 	# shellcheck disable=SC2088
 	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 		-C "$PWD" hdmi-kiosk-board.sh |
-		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new && $prev
-			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ &&
+		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new && $prev
+			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
+			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
 			rmdir ~/deluq-kiosk/.new && $cmd"
 }
 
@@ -78,13 +80,38 @@ extra_card() {
 		return
 	fi
 	[ -d "$DELUQ_CARD_EXTRA" ] || { echo "DELUQ_CARD_EXTRA: the folder $DELUQ_CARD_EXTRA isn't there" >&2; exit 1; }
+	extra=$(cd "$DELUQ_CARD_EXTRA" && pwd -P)
+	repo=$(pwd -P)
+	case $extra/ in
+	//) echo "DELUQ_CARD_EXTRA: not the root folder" >&2; exit 1 ;;
+	"$repo"/*) echo "DELUQ_CARD_EXTRA: $extra is inside the repo; keep card content outside it" >&2; exit 1 ;;
+	esac
 	if [ -n "$DELUQ_START_SONG" ]; then
+		case $DELUQ_START_SONG in
+		/* | ../* | */../* | *"'"*)
+			echo "DELUQ_START_SONG: a path inside the folder, no leading /, no ../, no quotes: $DELUQ_START_SONG" >&2
+			exit 1 ;;
+		esac
 		[ -f "$DELUQ_CARD_EXTRA/$DELUQ_START_SONG" ] ||
 			{ echo "DELUQ_START_SONG: $DELUQ_START_SONG isn't in $DELUQ_CARD_EXTRA" >&2; exit 1; }
-		case $DELUQ_START_SONG in *"'"*) echo "DELUQ_START_SONG: no quotes in the path, please" >&2; exit 1 ;; esac
 	fi
+	# --copy-links: a link in the folder goes on the card as the file it points to. Left out: a Mac's .DS_Store, ._*
+	# and __MACOSX/ anywhere, and the folder's own tools/ at the top.
 	echo "copying $DELUQ_CARD_EXTRA to the devvm's ~/deluq-card-extra"
-	rsync -a --delete "${DELUQ_CARD_EXTRA%/}/" devvm-deluge-port-spike:deluq-card-extra/
+	rsync -a --copy-links --delete --exclude=.DS_Store '--exclude=._*' --exclude=__MACOSX/ --exclude=/tools/ \
+		"$extra/" devvm-deluge-port-spike:deluq-card-extra/
+}
+
+# board_room: stops unless the board has room for the new files beside the old ones (they are unpacked in
+# ~/deluq-kiosk/.new, then moved over the old), with 100 MiB to spare.
+board_room() {
+	need=$((($(cat deluge/build-cross-main/HdmiKiosk.stripped deluge/build-cross-main/deluq.stripped \
+		deluge/build-cross-main/card.img | wc -c) / 1024) + 102400))
+	free=$(ssh $BOARD 'df -Pk ~ | awk "NR == 2 { print \$4 }"')
+	[ "${free:-0}" -ge $need ] || {
+		echo "The board has ${free:-?} KiB free in its home folder; the copy needs $need KiB. Nothing copied." >&2
+		exit 1
+	}
 }
 
 case "$1" in
@@ -95,6 +122,7 @@ install)
 kiosk-only)
 	extra_card
 	build HdmiKiosk deluq
+	board_room
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
 	;;
 desktop)

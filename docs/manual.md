@@ -30,23 +30,29 @@ something you did wrong.
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
 6. [MIDI out](#midi-out)
-7. [Known limits and quirks](#known-limits-and-quirks)
-8. [Troubleshooting](#troubleshooting)
-9. [Coming](#coming)
-10. [Keeping this manual current](#keeping-this-manual-current)
+7. [MIDI in](#midi-in)
+8. [Known limits and quirks](#known-limits-and-quirks)
+9. [Troubleshooting](#troubleshooting)
+10. [Coming](#coming)
+11. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
 ### What to plug in, and in which order
 
-1. **HDMI monitor** into the UNO Q, and switched on. **Do this before the board powers up.** A monitor plugged in after
-   boot stays blank (Dex x2wc6nsg); see [A blank HDMI screen](#a-blank-hdmi-screen) to recover.
+1. **HDMI monitor** into the UNO Q, and switched on. Plugging it in before the board powers up is still the tried way.
+   A monitor plugged in after boot, or unplugged and plugged back, should come on by itself within a few seconds
+   (x2wc6nsg): the kiosk-only session turns the output on and the HDMI screen starts again at the monitor's size. That
+   passes its tests but is not yet tried on the board. It reaches a board with `./hdmi-kiosk.sh kiosk-only` (which
+   rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
+   see [A blank HDMI screen](#a-blank-hdmi-screen).
 2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
    waits for it: see [No sound card](#no-sound-card).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
 
-Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out).
+Optional: a **USB MIDI interface**, such as the Blokas Midihub, into the board over USB, any time. See [MIDI out](#midi-out)
+and [MIDI in](#midi-in).
 
 The Push 2 and the EVO 4 can also be plugged in later, or unplugged and plugged back: the engine finds them again by
 itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-or-back) and
@@ -496,8 +502,12 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs, synths and kits from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the
-box the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
+You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
+
+**Samples and delay crash the engine today.** Loading any song, kit or synth that plays samples (every kit, sampled
+synths), or any sound with delay turned on, ends the engine; the service starts it again with the start song. A fix
+is in progress (Dex j3j0pspo). Until it lands, load only synths and songs without samples or delay.
 
 ### Factory sounds and your own song on the card
 
@@ -505,6 +515,12 @@ Not yet tried on the board: the image is built and checked by tests, but no depl
 
 The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
+
+**Until sample playback lands (Dex j3j0pspo), the factory kits, sampled synths and samples are on the card but crash
+the engine when loaded,** as does any sound with delay on. **Pick a start song with no samples, no kits and no
+delay.** A start song that crashes the engine crash-loops: the service starts it again every 5 s, each time loading
+the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
+another start song, or without `DELUQ_START_SONG`.
 
 1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
    and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
@@ -522,13 +538,19 @@ What to know:
 - **Order on the card:** the repo's card first, then your folder, then the start song. A file in both the repo's card
   and your folder is your folder's. If your folder has its own `SONGS/HEADLESS.XML`, that is the start song, unless
   `DELUQ_START_SONG` names another.
-- A start song or folder that isn't there stops the deploy at once, before anything is built, saying which.
+- A start song or folder that isn't there stops the deploy at once, before anything is built, saying which. So does
+  a start song path that starts with `/` or holds `../`, the root folder, or a folder inside the repo.
 - The folder is copied to the build machine (the devvm's `~/deluq-card-extra`) with rsync, so after the first time
-  only what changed is sent.
+  only what changed is sent. Links in it are copied as the files they point to. Left out: a Mac's `.DS_Store`, `._*`
+  files and `__MACOSX` folders, and a `tools` folder at the top of your folder (for your own scripts).
 - **Size:** the card image grows to fit the folder, with 64 MB free for saving songs. With the factory content
   (about 420 MB, 819 files) it is about 516 MB.
 - **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
   factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
+  folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
+  15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
+  cleaned up.
 - **Saved songs are lost at the next deploy.** Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`. To keep a
   song you saved on the board, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`), take the
   song out with mtools on a machine that has it (the devvm does, the board doesn't:
@@ -541,8 +563,7 @@ Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on th
 this section has been heard on real gear yet.
 
 DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
-port: MIDI tracks and MIDI clock. MIDI in (playing or recording from a keyboard) isn't built yet:
-see [Coming](#coming).
+port: MIDI tracks and MIDI clock. For playing and recording from a keyboard, see [MIDI in](#midi-in).
 
 ### Which ports show up
 
@@ -613,11 +634,85 @@ What DeluQ does so that no note is left sounding. Each of these is All Notes Off
 To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the engine service's environment. That
 also stops the engine's MIDI timer, which nothing else uses.
 
+## MIDI in
+
+Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board, with the Midihub or with a
+real keyboard:** none of this section has been played on real gear yet.
+
+DeluQ takes MIDI in from the same USB MIDI ports as [MIDI out](#midi-out), as a Deluge takes it from the devices on its
+USB host port: notes, CCs, the sustain pedal, pitch bend and MIDI clock. A keyboard plugged into the Midihub can play a
+track, be recorded into a clip, turn a knob it has learned, and run the song on its clock. The Deluge's own MIDI
+handling does all of it: what works on a Deluge with a USB keyboard should work the same here.
+
+### Which ports
+
+Ports with both an in and an out are read: the Midihub's four (A to D), and any other USB MIDI port like them except the
+Push 2's. **Any of A to D works**: route the keyboard to whichever one your Midihub preset sends it to. Each port is a
+device of its own in the engine, named as in [Which ports show up](#which-ports-show-up). A device with only a MIDI
+input (no output) isn't read yet. A port whose input won't open is used for MIDI out alone; the log says
+`<name>: opened for output only, no MIDI in from it` once.
+
+The Push 2 is never MIDI in. Its pads, buttons and encoders play the Deluge's front panel, as before, and never reach the
+engine as notes or CCs from a MIDI device.
+
+### Playing a track from the keyboard
+
+On a Deluge, notes from a MIDI device play nothing until something listens to them. There are two ways (neither yet
+tried on the Push):
+
+- **Learn a track's input (recommended for now):** in song view (Session), hold Automate (the Deluge's LEARN) and press
+  one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
+  every view.
+- **MIDI Follow:** the track you have selected plays from a channel you set (Deluge settings: MIDI, MIDI-FOLLOW). It is
+  off by default (as on a Deluge), and it is set in the settings menu, which **can't be used yet**: leaving it ends the
+  engine (see [Known limits and quirks](#known-limits-and-quirks)).
+
+### Recording from the keyboard
+
+With a track's input learned (or MIDI Follow on), record as on the Deluge: press Record, then Play, and play. Notes go
+into the track's clip with the lengths you held them. If the Midihub is unplugged while a key is down, the note ends
+there (below).
+
+### MIDI learn: a knob on your controller
+
+Learn a CC to a parameter with the Deluge's MIDI learn steps (the Deluge manual, "MIDI learn"), with Automate as the
+Deluge's LEARN button and the Push's pads as the Deluge's: hold LEARN and the parameter, then move the knob on your
+controller. Not yet tried on the Push.
+
+The Deluge's MIDI input device differentiation setting (off by default, and in the settings menu) decides whether a
+learned knob listens only to the port it was learned from. Off, the same CC from any port turns it.
+
+### Following MIDI clock in
+
+Clock in is **on** by default, as on a Deluge: Start from the port starts the song on the outside clock, each MIDI clock
+moves it, Stop stops it, and the HDMI screen's BPM tile shows EXT. Song position pointer is followed too.
+
+How steady DeluQ follows an outside clock on the board hasn't been measured. A clock is timed when the engine's MIDI task
+reads it (that task runs every half millisecond to 2 ms), not when it arrived at the board (a Deluge times it to the USB
+interrupt). Clocks that pile up while the engine is held up (a stall) all come out stamped with the time they are read,
+so the tempo can wobble after one.
+
+DeluQ also sends clock out of every port (see [MIDI clock out](#midi-clock-out)). If the Midihub sends DeluQ's own clock
+back in, the Deluge ignores the echo at the start, but route the Midihub so that it doesn't.
+
+### Echoes and sysex
+
+- **MIDI thru:** the Deluge's MIDI thru setting (off by default, in the settings menu) sends what comes in back out of
+  every port. Leave it off: with the Midihub routing a port's out back to its in, or to a device that echoes, the
+  notes go round and round.
+- **Sysex** longer than 256 bytes is dropped whole; shorter sysex reaches the engine.
+
+### Unplugging with a key held
+
+When a port goes (the Midihub unplugged), the engine is given a note off for each key still down on it, and the sustain
+pedal up, before the port is let go. Nothing stays held, and a note being recorded ends where the cable was pulled. A
+Deluge leaves such a note held.
+
 ## Known limits and quirks
 
 | What happens | Ticket |
 |---|---|
-| A monitor plugged in after boot stays blank. Plug it in before power-up. | x2wc6nsg |
+| A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
 | A firmware freeze (an error the real Deluge would show on its screen) ends the engine instead. The service starts it again, and the song you were working on is lost. | 1xh6b3ca |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
@@ -627,6 +722,9 @@ also stops the engine's MIDI timer, which nothing else uses.
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
 | Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
+| MIDI Follow (notes to the selected track) is off by default and set in the settings menu, which can't be used yet: learn a track's input instead. | v6gzc943 |
+| MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
+| Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
 
 ## Troubleshooting
 
@@ -658,8 +756,12 @@ What to look for:
 
 ### A blank HDMI screen
 
-- **Monitor plugged in after boot** (x2wc6nsg): the board didn't turn the output on. Power-cycle the board with the
-  monitor connected. Or, from the development machine, turn the output on and restart the kiosk:
+- **Monitor plugged in after boot, or plugged back** (x2wc6nsg): wait 5 s. The kiosk-only session looks for a
+  monitor every 2 s, turns its output on, and the HDMI screen starts again at the monitor's size; `kiosk.log` on the
+  board says `monitor watch: DP-1 is plugged in: turning it on`, then `the screen is now 1920x1080: starting again`;
+  for a monitor plugged back, `monitor watch: DP-1 is plugged back: setting its mode again`. Not yet tried on the
+  board; a board gets it with `./hdmi-kiosk.sh kiosk-only`. If it stays blank, power-cycle the board with the monitor
+  connected, or, from the development machine, turn the output on and restart the kiosk by hand:
 
       ssh arduino@<board> 'DISPLAY=:0 xrandr --output DP-1 --auto; pkill -x HdmiKiosk'
 
@@ -702,10 +804,9 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **USB MIDI in:** playing and recording from a keyboard through the Midihub, MIDI learn, and following MIDI clock in
-  (Dex v6gzc943). [MIDI out](#midi-out) is built.
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+- **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
 - **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
 
 ### Features for later
