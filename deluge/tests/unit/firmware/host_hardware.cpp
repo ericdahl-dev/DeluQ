@@ -22,10 +22,9 @@ uint32_t triggerClockRisingEdgesProcessed = 0;
 void enqueueCVMessage(int /*channel*/, uint32_t /*message*/) {
 }
 
-// The USB stack (RZA1/usb, drivers/usb): nothing is attached.
+// The USB stack (RZA1/usb, drivers/usb): no USB audio, and receives are set up by nothing (the USB stack's task, which
+// completes them, is host_usb_midi.cpp's).
 void usbAudioServiceTask(void) {
-}
-void usb_cstd_usb_task(void) {
 }
 void usb_receive_start_rohan_midi(uint16_t /*pipe*/) {
 }
