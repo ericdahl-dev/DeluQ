@@ -1,6 +1,6 @@
 # Audit: the firmware's hardware-tuned timing on the UNO Q
 
-Checked at master 0819482 (upstream DelugeFirmware ea67ca5). Date: 2026-12-21. Dex ticket cnrywwp5.
+Checked at master 0819482 (upstream DelugeFirmware ea67ca5); line numbers in host files changed since by #73 and #74 updated to master 801ef27. Date: 2026-12-21. Dex ticket cnrywwp5.
 
 An upstream contributor warned that the Deluge firmware is full of hand-tuned "magic numbers" set on the Deluge's
 Renesas RZ/A1L (one Cortex-A9 core at 400 MHz), that 64-bit builds break its code, that NEON may be missing, and that
@@ -43,7 +43,7 @@ The headroom figures need the same care:
   between calls, which is where a late render comes from, and the queue figure is optimistic. Neither reading is
   reassurance.
 - The "audio load" of about 7 % is a mean of wall-clock time: the seconds spent inside `timedAudioRoutineTask()`
-  (`host_main.cpp:77-85`) over the status period (`deluq_instance.cpp:428`; the dashboard divides by the time since the
+  (`host_main.cpp:77-85`) over the status period (`deluq_instance.cpp:430`; the dashboard divides by the time since the
   last publish, `hdmi_shared.h:83`). It includes calls that do nothing, output, up to two renders, song ticks and any
   preemption. It is not CPU time, not scaled for the clock speed, and leaves out the other scheduler tasks, the player,
   the publisher and the surface threads. It is not what the engine culls by. A 7 % mean says nothing about a 64 % spike.
@@ -64,10 +64,13 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    (`sample_cluster.cpp:190-191`), which then segfaults (item 4). The engine service restarts the engine; if the card's
    own song uses a sample, every restart ends the same way (inferred). This is not a timing constant, but it is a
    hardware stand-in, and it blocks the contributor's sample-streaming test. Filed as Dex j3j0pspo.
-2. **Any sound with a delay ends the engine.** HIGH, found in the built binary, not run. A delay above 0, on a sound or
-   on the song's effects, sets up its buffer with the free function `allocLowSpeed()` (`dsp/delay/delay_buffer.cpp:48`,
-   from `Delay::setupWorkingState()`), whose host stand-in aborts (`unbuilt_memory.cpp:9-11`). Delay is common in
-   ordinary songs and presets, so this may be hit more often than samples. The stutter effect uses the same buffer.
+2. **Any sound with a delay ends the engine.** HIGH, found in the built binary, not run. A delay turned up (feedback
+   above its minimum), on a sound or on the song's effects, sets up its buffer with the free function `allocLowSpeed()`
+   (`dsp/delay/delay_buffer.cpp:48`, from `Delay::setupWorkingState()`; the armhf deluq's `DelayBuffer::init()` calls
+   it), whose host stand-in aborts (`unbuilt_memory.cpp:9-11`). The card's song and saved preset have every delay's
+   feedback at its minimum (`delayFeedback="0x80000000"`), which is why no board run has hit this. Delay is a common
+   setting in presets (not yet checked against the factory presets), so this may be hit more often than samples. The
+   stutter effect uses the same buffer.
 3. **Behind item 1, sample streaming never runs.** HIGH, code-verified, not run (the crash comes first). The host's
    card interrupt functions do nothing (`host_card.cpp:95-102`): `sd_async_init()` never registers the firmware's
    callback, so `nextClusterRead()` (`audio_file_manager.cpp:1368-1394`), the only reader of the loading queue, is never
@@ -182,7 +185,7 @@ service. "Inferred, not run" marks a claim read from the code and not tried. All
 | `src/deluge/io/midi/midi_queue.h:28`, `host_clock_real.cpp:37-40`, `src/OSLikeStuff/task_scheduler/task_scheduler_c_api.cpp:99-101` | System ticks are 33.33 MHz | Host clock ticks exactly 33.33 MHz from `CLOCK_MONOTONIC` | NONE | None |
 | `audio_engine.cpp:1107` | A render never takes 0.5 s (`ticks << 8` in 32 bits) | Same as the Deluge; wraps only on a stall | LOW | Leave |
 | `src/deluge/io/debug/log.h:38`, `audio_engine.cpp:109,1036-1041`, `tests/unit/firmware/unbuilt_memory.cpp:16` | Debug timing prints, CPU report, stack check | Compiled out (`ENABLE_TEXT_OUTPUT` unset, `REPORT_CPU_USAGE` commented out); `checkStack` is an empty host stand-in | NONE | None |
-| `host_main.cpp:77-85`, `deluq_instance.cpp:428`, `tests/unit/surface/hdmi_shared.h:83` | (host) "Audio load" shows CPU headroom | A mean of wall time in the audio task; see the summary | LOW: easy to misread | Show worst call and engine-late count beside it (with M1) |
+| `host_main.cpp:77-85`, `deluq_instance.cpp:430`, `tests/unit/surface/hdmi_shared.h:83` | (host) "Audio load" shows CPU headroom | A mean of wall time in the audio task; see the summary | LOW: easy to misread | Show worst call and engine-late count beside it (with M1) |
 | `host_main.cpp:205` | The audio task's intervals (8, 64, 128 samples) | Compiled into deluq: 181 us, 1.45 ms, 2.9 ms; observation lag up to about 230 us after an idle | NONE | None |
 | `audio_engine.cpp:534` | Physical voices are culled like any other | Compiled into deluq; same `getNumVoices()` path | LOW, inferred, not run | Check in M4 |
 
@@ -195,7 +198,7 @@ service. "Inferred, not run" marks a claim read from the code and not tried. All
 | `src/deluge/gui/ui/load/load_song_ui.cpp:490` | Queued sample starts load within 5 s | Compiled into deluq. They never load, so every song load with samples waits the full 5 s, polling at FIFO 40 until the spin guard steps in (about 100 ms) | MED, inferred, not run | Goes with the streaming fix |
 | `src/deluge/hid/display/oled.cpp:1293`; `src/RZA1/system/iodefines/dmac_iodefine.h:408` | The RZ/A1 DMA controller is at 0xE8200000 | Compiled into deluq. Reached by any `FREEZE_WITH_ERROR`, including the allocator one above; segmentation fault, service restart, unsaved song lost | MED-HIGH: crash where the Deluge recovers (segfault measured on PC) | Host: `PopupDisplay::freezeWithError` shows the error and stops cleanly with a log line, without the DMA and SPI waits or the select-knob wait below |
 | `src/deluge/hid/display/display.cpp:98-103` | The freeze screen waits for a press of the select knob | Compiled into deluq: `while (true)` polling the PIC's serial port, no timeout and no timer. Not reached today: the segfault above comes first | MED: once the segfault is fixed, the firmware's thread would spin here for good under the spin guard | Fold into the freeze fix: skip this wait on the host |
-| `tests/unit/headless/usb_midi_link.cpp:62` | The MIDI/gate output timer is a hardware compare-match interrupt (microseconds) | Compiled into deluq (PR #71). A scheduler task dispatches it every 0.2-0.5 ms (1 ms at most), only while USB MIDI out is on. Longer during long tasks, `yield()` or a card read | MED until measured | Measure (M9); if too loose, dispatch from the MIDI writer's clock |
+| `tests/unit/headless/usb_midi_link.cpp:115` | The MIDI/gate output timer is a hardware compare-match interrupt (microseconds) | Compiled into deluq (PR #71). A scheduler task dispatches it every 0.2-0.5 ms (1 ms at most), only while USB MIDI out is on. Longer during long tasks, `yield()` or a card read | MED until measured | Measure (M9); if too loose, dispatch from the MIDI writer's clock |
 | `src/deluge/hid/encoder_acceleration.h:68-69`, `tests/unit/firmware/host_encoder_pins.cpp` | Encoder edges arrive at the speed the hand turns | Host stand-in: one pin change per encoder poll (about 1 ms, `src/deluge/deluge.cpp:753`), several decoded events per Push detent. Events arrive 1-4 ms apart, well inside the 35 ms reset, so with the gold knobs' tuning (scale 0.07, cap 2.0, a user setting) the multiplier is at least 1.75 after one event and reaches the cap within the first two or three events of any turn, at any speed | MED for feel, inferred, not run | Space the synthetic edges by the Push's turn rate, or apply the Push's turn after the acceleration |
 | `load_song_ui.cpp:490,549`, `src/deluge/gui/views/session_view.cpp:3891`, `src/deluge/gui/ui/audio_recorder.cpp:357`, `src/deluge/processing/stem_export/stem_export.cpp` | `TaskManager::yield()` polls; free on the Deluge | Compiled into deluq. Busy-polls with no idle hook; holds ordinary threads off its core until the spin guard (ADR 0009) | MED, known | Leave until streaming is fixed; optionally an engine patch to sleep in `yield()` |
 | `host_card.cpp:31,64` | Card reads yield to audio (`yieldingRoutineForSD`) | Compiled into deluq: synchronous `pread`/`pwrite` on the firmware's thread; the yielding SD code isn't built. Page cache hides it today | LOW now, grows with streaming | Reads on the streaming fix's reader thread |
