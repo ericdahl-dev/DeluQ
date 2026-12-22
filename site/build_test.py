@@ -291,13 +291,13 @@ class PrivateAddresses(unittest.TestCase):
     """The public site never shows a home-network, carrier-NAT or tailnet address (a board's, a share's)."""
 
     def test_finds_each_private_range(self):
-        for addr in ("192.168.3.74", "10.0.0.12", "172.16.0.1", "172.31.255.2", "100.64.0.1", "100.127.9.9"):
+        for addr in ("192.168.50.20", "10.0.0.12", "172.16.0.1", "172.31.255.2", "100.64.0.1", "100.127.9.9"):
             with self.subTest(addr=addr):
                 self.assertEqual(build.private_addresses(f"ssh arduino@{addr} now"), [addr])
 
     def test_finds_them_inside_share_paths(self):
-        text = "`smb://192.168.3.74/deluq-share` or `\\\\192.168.3.74\\deluq-share`."
-        self.assertEqual(build.private_addresses(text), ["192.168.3.74", "192.168.3.74"])
+        text = "`smb://192.168.50.20/deluq-share` or `\\\\192.168.50.20\\deluq-share`."
+        self.assertEqual(build.private_addresses(text), ["192.168.50.20", "192.168.50.20"])
 
     def test_leaves_public_addresses_and_version_numbers(self):
         for text in ("8.8.8.8", "172.15.0.1", "172.32.0.1", "100.63.0.1", "100.128.0.1", "macOS 10.15.7",
@@ -310,10 +310,10 @@ class PrivateAddresses(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             site = Path(d)
             (site / "manual").mkdir()
-            (site / "manual" / "index.html").write_text("<p>smb://192.168.3.74/deluq-share</p>")
+            (site / "manual" / "index.html").write_text("<p>smb://192.168.50.20/deluq-share</p>")
             (site / "llms.txt").write_text("nothing private here")
             (site / "logo.png").write_bytes(b"\x89PNG 10.0.0.1.")
-            self.assertEqual(build.site_private_addresses(site), ["manual/index.html: 192.168.3.74"])
+            self.assertEqual(build.site_private_addresses(site), ["manual/index.html: 192.168.50.20"])
 
 
 if __name__ == "__main__":
