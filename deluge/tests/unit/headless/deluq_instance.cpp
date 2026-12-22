@@ -7,7 +7,9 @@
 #include "host_stop.h"
 #include "usb_midi_alsa.h"
 #include "usb_midi_link.h"
+#include "io/midi/midi_engine.h"
 #include "model/song/song.h"
+#include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
 #include "touch_strip_engine.h"
@@ -288,8 +290,13 @@ Report const& Instance::stop() {
 		playbackHandler.endPlayback();
 	}
 	if (usbMidi_) {
-		// The main loop has ended, so its timer sends nothing more: all notes off for any note still held, given the
-		// writer a moment to send, then the ports closed.
+		// The main loop has ended, so its timer sends nothing more: what the engine queued (the stop's note offs and
+		// MIDI Stop) sent now, all notes off for any note still held, the writer given a moment to send, then the
+		// ports closed.
+		{
+			CriticalSectionGuard guard;
+			midiEngine.flushAllQueuedMIDI(guard);
+		}
 		usb_midi_link::service();
 		usbMidi_->allNotesOff();
 		std::this_thread::sleep_for(std::chrono::milliseconds(20));

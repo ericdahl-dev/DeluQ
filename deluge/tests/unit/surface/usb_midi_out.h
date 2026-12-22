@@ -113,7 +113,7 @@ public:
 	struct Options {
 		/// Every rawmidi port there now. Called on the writer's thread.
 		std::function<std::vector<PortInfo>()> list;
-		/// The port opened non-blocking, or null if it won't open. Called on the writer's thread.
+		/// The port opened non-blocking, or null if it won't open (said once in the log). Called on the writer's thread.
 		std::function<std::unique_ptr<surface::MidiPort>(PortInfo const&)> open;
 		/// Where its log lines go (none: stdout).
 		std::function<void(std::string const&)> log;
@@ -185,6 +185,7 @@ private:
 	std::array<Engine, kSlots> engine_;
 	std::vector<Event> backlog_;     ///< Events the engine's side had no room for yet
 	std::set<std::string> unslotted_; ///< Ports left out for want of a slot, said once
+	std::set<std::string> unopened_;  ///< Ports that wouldn't open, said once until they do
 	double lookAt_ = 0;
 	bool looked_ = false;
 	Stats stats_;

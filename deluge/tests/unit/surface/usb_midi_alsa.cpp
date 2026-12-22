@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <fstream>
+#include <set>
 
 namespace usb_midi {
 namespace {
@@ -92,7 +93,11 @@ std::unique_ptr<surface::MidiPort> openAlsaOutput(PortInfo const& port) {
 	snd_rawmidi_t* out = nullptr;
 	int const r = snd_rawmidi_open(nullptr, &out, port.address.c_str(), SND_RAWMIDI_NONBLOCK);
 	if (r < 0) {
-		std::fprintf(stderr, "%s: can't open %s (%s)\n", port.name.c_str(), port.address.c_str(), snd_strerror(r));
+		// Why, once per port and reason: USB MIDI out tries again every second, and says so once itself.
+		static std::set<std::string> said;
+		if (said.insert(port.name + snd_strerror(r)).second) {
+			std::fprintf(stderr, "%s: can't open %s (%s)\n", port.name.c_str(), port.address.c_str(), snd_strerror(r));
+		}
 		return nullptr;
 	}
 	return std::make_unique<AlsaOutput>(out, port.name);

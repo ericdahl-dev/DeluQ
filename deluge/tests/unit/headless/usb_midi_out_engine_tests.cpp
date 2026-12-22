@@ -73,9 +73,9 @@ std::vector<uint8_t> allNotesOffEverywhere() {
 constexpr int kQuarter = 44100 * 60 / 100; ///< Samples in a quarter note of the card's song, at 100 BPM
 constexpr int kStep = 32;                  ///< Samples the tests move the song at once
 
-/// The instrument tests' song (a synth, a kit, an audio output), for a MIDI clip, the booted song set aside; or (withSong
-/// false) the card's song, which playback and the main loop play. The USB MIDI link installed on a writer the test
-/// pumps.
+/// The instrument tests' song (a synth, a kit, an audio output), for a MIDI clip, the booted song set aside; or
+/// (withSong false) the card's song, which playback and the main loop play. The USB MIDI link installed on a writer
+/// the test pumps.
 struct UsbMidiWorld {
 	Song* const booted;
 	std::vector<PortInfo> there;

@@ -199,8 +199,15 @@ void Out::look() {
 		}
 		std::unique_ptr<surface::MidiPort> opened = options_.open ? options_.open(port) : nullptr;
 		if (!opened) {
+			// Busy (another program has it) or not allowed: said once, until it opens.
+			if (unopened_.insert(port.name).second) {
+				char every[32];
+				std::snprintf(every, sizeof(every), "%g", options_.lookEverySeconds);
+				say(port.name + ": can't open; tried again every " + every + " s");
+			}
 			continue;
 		}
+		unopened_.erase(port.name);
 		Writer& writer = writers_[slot];
 		writer.port = std::move(opened);
 		writer.name = port.name;

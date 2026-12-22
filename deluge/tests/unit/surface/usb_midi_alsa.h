@@ -9,7 +9,8 @@ namespace usb_midi {
 /// (or its device's, where the subdevice has none), and the card's USB ID if it is a USB device
 /// (/proc/asound/cardN/usbid).
 std::vector<PortInfo> listAlsaPorts();
-/// The port opened for output, non-blocking, or null (one line on stderr says why).
+/// The port opened for output, non-blocking, or null (one line on stderr says why, once per port and reason). The
+/// MIDI writer's thread only.
 std::unique_ptr<surface::MidiPort> openAlsaOutput(PortInfo const& port);
 
 } // namespace usb_midi

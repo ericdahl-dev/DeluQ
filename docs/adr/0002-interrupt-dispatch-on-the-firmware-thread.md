@@ -38,3 +38,9 @@ The firmware also polls the running clocks' counters (`*TCNT[TIMER_SYSTEM_SLOW]`
   held off longer at the wrong moment, the wait runs one more 16-bit wrap of the slow timer (about 2 s). On the shared
   board it was, about 100 times a second: ADR 0003 changes the publisher so it can't.
 - The engine profile (RenderSpike) sets no timer up, so its counters read 0 as before and its render is unchanged.
+
+## Update, 2026-12-21 (Dex exz8vwb8)
+
+The headless profile's point is a task of the firmware's scheduler (`host_main.cpp`, priority 1, about every half
+millisecond), so the MIDI/gate output timer sends the MIDI the engine queues (USB MIDI out). Until then nothing
+dispatched it outside the stepped host clock's tests.

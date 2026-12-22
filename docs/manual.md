@@ -508,7 +508,7 @@ Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on th
 this section has been heard on real gear yet.
 
 DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
-port: MIDI tracks, MIDI drums in kits, and MIDI clock. MIDI in (playing or recording from a keyboard) isn't built yet:
+port: MIDI tracks and MIDI clock. MIDI in (playing or recording from a keyboard) isn't built yet:
 see [Coming](#coming).
 
 ### Which ports show up
@@ -524,8 +524,9 @@ device of its own, named as the board names it (`amidi -l` on the board lists th
 | D | Midihub MH-24V00BD D |
 
 The names don't change when the Midihub is unplugged and plugged back, or plugged into another USB socket, so the
-Deluge's settings for each port stay with it. They are in the Deluge's settings menu under MIDI, then DEVICES. A port
-past the sixth isn't used; the log says `<name>: not used`.
+engine knows each port as the same device every time (the Deluge keeps a device's settings by its name). A port past
+the sixth isn't used; the log says `<name>: not used`. A port another program has open is tried again every second;
+the log says `<name>: can't open` once.
 
 ### Where a MIDI track's notes go
 
@@ -545,12 +546,13 @@ Clock out is **on** by default: while the song plays, every port gets MIDI clock
 tempo, with Start when the song starts and Stop when it stops. Synths and drum machines set to follow MIDI clock follow
 DeluQ's tempo.
 
-- To turn it off or on for every port: hold Shift and press the Master button (the Deluge's settings menu), then
-  MIDI, CLOCK, OUTPUT.
-- For one port only: settings menu, MIDI, DEVICES, the port's name, CLOCK OUT.
+The Deluge's switches for it are in its settings menu (MIDI, CLOCK, OUTPUT for every port; MIDI, DEVICES, the port's
+name, CLOCK OUT for one), but **don't use the settings menu yet**: leaving it saves the settings to the Deluge's flash
+memory, which DeluQ doesn't have yet, and that ends the engine (the service starts it again, with the song afresh).
+So for now clock out stays on, on every port; set a device that shouldn't follow it to ignore clock.
 
-Neither has been tried on the Push. How steady the clock is on the board hasn't been measured: the engine hands each
-clock on within about a millisecond of when it is due.
+How steady the clock is on the board hasn't been measured. The engine's MIDI timer runs about every half
+millisecond.
 
 ### Plugging in, unplugging
 
@@ -580,6 +582,7 @@ To turn MIDI out off altogether (for a developer): `HEADLESS_USB_MIDI=0` in the 
 | Two pads on the same note each retrigger it. | (from PR #41) |
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
+| Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 
 ## Troubleshooting

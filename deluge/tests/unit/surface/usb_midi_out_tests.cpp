@@ -1,6 +1,6 @@
 // USB MIDI out (usb_midi_out.h): the USB MIDI ports other than the Push 2's, found by name, written from the MIDI
-// writer, never from the engine's side. The ports are the test's own (a fake rawmidi port behind surface::MidiPort), and
-// the times are seconds the test makes up.
+// writer, never from the engine's side. The ports are the test's own (a fake rawmidi port behind
+// surface::MidiPort), and the times are seconds the test makes up.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_out.h"
 #include <memory>
@@ -324,4 +324,26 @@ TEST(UsbMidiOut, APortOfNoKnownDeviceGetsIdsFromItsName) {
 	CHECK_EQUAL(0, a.first);
 	CHECK(a.second != 0);
 	CHECK(a.second != b.second);
+}
+
+// A port that won't open (busy: another program has it) is tried again every second, and said once, not every time.
+TEST(UsbMidiOut, APortThatWontOpenIsSaidOnce) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out::Options options = plugs.options();
+	bool busy = true;
+	auto open = options.open;
+	options.open = [&](PortInfo const& port) -> std::unique_ptr<surface::MidiPort> {
+		return busy ? nullptr : open(port);
+	};
+	Out out(options);
+	out.pump(0.0);
+	out.pump(1.0);
+	out.pump(2.0);
+	CHECK(std::vector<std::string>({"Midihub MH-24V00BD A: can't open; tried again every 1 s"}) == plugs.log);
+	CHECK_EQUAL(0, events(out).size());
+	busy = false;
+	out.pump(3.0);
+	CHECK_EQUAL("Midihub MH-24V00BD A: found", plugs.log.back());
+	CHECK_EQUAL(1, events(out).size());
 }
