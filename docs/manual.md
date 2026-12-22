@@ -294,13 +294,13 @@ blinks.
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing. |
 | Record | RECORD | Record, as on the Deluge. Lit red. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
-| Setup | (none) | Held, with Record: a WAV file (above). Tapped alone: leaves the Mix page, on its release. |
+| Setup | (none) | A modifier; hold it first. Setup + Record: starts or stops a WAV file (above). Setup + Browse: copies new files from the shared folder onto the card ([The shared folder](#the-shared-folder-on-your-network)); not while the song plays, stop it first. Both work in one hold. Tapped alone: on its release, leaves the Mix page and shows a two-line hint, "Setup+Rec: WAV take" over "Setup+Browse: sync". |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
-| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. |
+| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
@@ -579,11 +579,96 @@ What to know:
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
   cleaned up.
-- **Saved songs are lost at the next deploy.** Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`. To keep a
-  song you saved on the board, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`), take the
-  song out with mtools on a machine that has it (the devvm does, the board doesn't:
-  `mcopy -i card.img ::SONGS/MYSONG.XML .`), and put it in your folder's `SONGS`.
+- **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
+  installed, what you save on the board is already in the share, and the next start puts it back on the new card.
+  The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
+  folder, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`) and take the song out with mtools
+  on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
+
+### The shared folder on your network
+
+Not yet tried on the Push or with the engine on the board: the folder is installed on the board and a computer on
+the LAN can sign in, read and write it, but the engine that syncs it (the copying described below) is built and
+tested on a PC only, and waits for the next `kiosk-only` deploy. Not yet tried from a Windows PC.
+
+The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
+`SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
+and the engine copies them onto its card. What you save on the board comes back into the folder.
+
+**Connecting:**
+
+- **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
+  `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://192.168.3.74/deluq-share` works too).
+- **Windows:** `\\192.168.3.74\deluq-share` in File Explorer's address bar. DELUQ under Network, or
+  `\\DELUQ\deluq-share`, should work too (not yet tried).
+- **User name:** `deluq`. **Password:** in your password manager; for developers, Doppler key `DELUQ_SMB_PASSWORD`
+  (project ericdahl-dev, config dev_personal). There is no guest access.
+- Only the home network can connect: the board's Wi-Fi address on the LAN. Not over Tailscale, not over IPv6.
+
+**What is copied, and when:**
+
+- **Onto the card, when the engine starts:** new and changed files in the folder's `SONGS`, `SAMPLES`, `KITS` and
+  `SYNTHS` are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
+  the log says how far it is once a second.
+- **Onto the card, when you ask:** stop the song, hold **Setup** and press **Browse**. The popup says "Syncing", then
+  what happened. While the song plays (or records, or a browser is open) it says "Stop to sync share" and copies
+  nothing.
+- **Into the folder, right away:** a song, synth, kit or recording you save on the board is copied into the folder a
+  moment after it is saved. Saves waiting when the engine stops are copied first.
+- `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
+  **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
+  there, written straight into the folder; a take shows there once it is finished. The Deluge's own recordings
+  (`SAMPLES/RECORD`, `SAMPLES/RESAMPLE`) come into the folder with `SAMPLES`.
+
+**The rules:**
+
+- **Nothing is ever deleted,** on either side. A file you delete in the folder comes back from the card at the next
+  sync, and the other way round. To get rid of a file, delete it in both places.
+- **Changed on one side only:** that side's copy goes to the other.
+- **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
+  (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
+  browser doesn't list them. They aren't cleaned up for you.
+- **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
+  back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
+  folder's old one is kept as `SONGS/HEADLESS.XML.bak`.
+- **Left as they are, and listed in the log:**
+  - a file still being copied in (changed in the last few seconds), or changed while it syncs: the next sync takes it;
+  - a file the loaded song uses (a sample it plays): never replaced under the song;
+  - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
+    differ from another only in upper and lower case;
+  - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
+- **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
+  the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
+- Folder names match in any case: `Songs` in the folder is the card's `SONGS`.
+- `SYNC-LOG.TXT` in the folder lists every file each sync copied, kept as .bak, or left, and why. It is cut back when
+  it grows past 64 KB. The folder also holds a hidden `.deluq-sync`, the sync's record of what it last saw: leave it.
+
+**Popups:**
+
+| Popup | Meaning |
+|---|---|
+| Syncing | Copying onto the card. |
+| Share: nothing new | Nothing to copy. |
+| Share: 12 copied | Copied 12 files onto the card or into the folder. |
+| Share: 9 copied, 3 skipped: in use | 3 files the loaded song uses were left. |
+| Share: 9 copied, 3 skipped: bad name | 3 names the card can't hold were left. |
+| Share: 9 copied, 3 skipped: see log | Left for several reasons, or changed while syncing; `SYNC-LOG.TXT` says which. |
+| Share: card full, 9 of 12 copied | The card filled up. |
+| Share: 4 copied, 2 old kept as .bak | Changed on both sides: the older ones kept as .bak. |
+| Stop to sync share | Asked while the song plays. |
+| No share folder | The engine has no shared folder (not installed). |
+| Share: sync failed, see log | A read or write failed. |
+| Not copied to share | A save stayed on the card only; it is copied at the next sync. |
+
+At start-up a popup shows only if something was copied, kept or left. Saves going into the folder show no popup
+(the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
+
+**For developers:** `./hdmi-kiosk.sh share` installs or updates the folder on the board (Samba and its Mac and
+Windows discovery; the password goes from Doppler to the board on stdin, never on disk); run it again any time.
+`./hdmi-kiosk.sh share-remove` takes it away again; the packages and `~/deluq-share` with your files stay, and it
+says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
+`DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
 
 ## Recording what you hear to a WAV file
 
@@ -612,8 +697,9 @@ file it finds there into a WAV under its own name (`-RECOVERED` after it if that
 
 **Where:** `~/deluq-share/RECORDINGS` on the board (made if missing), beside the bounces. The engine service sets
 `DELUQ_SHARE=~/deluq-share` (the board user's home, on the board's own storage; `/tmp` there is in memory). Elsewhere:
-`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Until
-the SMB share is built (see [Coming](#coming)), copy takes off the board with `scp`. The board's storage had about
+`$DELUQ_SHARE/RECORDINGS`, else `$HOME/deluq-share/RECORDINGS`; `DELUQ_RECORDINGS` names another folder outright. Takes
+show in `RECORDINGS` of [the shared folder on your network](#the-shared-folder-on-your-network), or copy them off the
+board with `scp`. The board's storage had about
 750 MB free at the last look: about 47 minutes of takes. The log has a line for each file:
 `master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
 
@@ -925,6 +1011,8 @@ here works today. The features for later have no plan or date yet.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
+- **Setup view:** a Sync share key there, beside the Setup + Browse shortcut.
+- **Browse blinking** while Setup is held, as a hint for the shared folder's sync.
 
 ### HDMI screen features
 
@@ -937,13 +1025,10 @@ here works today. The features for later have no plan or date yet.
 ### Sound and engine
 
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
-- **WAV recordings on the network:** the board's `~/deluq-share` (with `RECORDINGS`, where takes and bounces go)
-  shared over SMB (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
-- **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
 
 ### Features for later
 

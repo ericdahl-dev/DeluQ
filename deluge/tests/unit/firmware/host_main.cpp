@@ -52,6 +52,7 @@ extern bool picSaysOLEDPresent;
 namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
+bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
 double monotonicSeconds() {
 	timespec now{};
@@ -216,17 +217,22 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its
 	// only way out, and each slice starts it again where its clock left off (TaskManager::getSecondsFromStart()).
 	constexpr double kSlice = 0.1;
+	constexpr double kHurriedSlice = 0.005;
 	auto const started = std::chrono::steady_clock::now();
 	auto ran = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 	// A slice under a millisecond could be Time(0) to the scheduler, which means "run forever": never run one.
 	constexpr double kShortestSlice = 0.001;
 	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
-		taskManager.start(Time(std::min(kSlice, seconds - done)));
+		taskManager.start(Time(std::min(hurried ? kHurriedSlice : kSlice, seconds - done)));
 		if (betweenSlices) {
 			betweenSlices();
 		}
 	}
 	return ran();
+}
+
+void hurry(bool often) {
+	hurried = often;
 }
 
 AudioRoutineTiming audioRoutineTiming() {
