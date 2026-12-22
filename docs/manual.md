@@ -97,9 +97,33 @@ The engine starts afresh (the card's song loaded again, unsaved changes gone) on
 service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
 
 Every 300 s the engine writes one status line to its log, for example
-`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %`. On the board it read
-`worst audio call 513 us, audio load 6.8 %` at 300 s. See
+`engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
+late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
+min), voices culled 0`. On the board it read `worst audio call 513 us, audio load 6.8 %` at 300 s (before the
+engine-late figures were added; those haven't been read on the board yet). See
 [Troubleshooting](#troubleshooting) for how to read the log.
+
+The underruns count only the sound card running dry. The figures after them say whether the engine itself ran late,
+which you hear as a click or a gap all the same:
+
+- **engine late**: the engine's own count of renders that started after the sound card had played everything the
+  render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
+  last reset it; DeluQ's keeps counting from the engine's start.
+- **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
+  that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
+- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started. Under 20 is close.
+  It reads about 32 too high on DeluQ (the audit's risk 6), so treat it as a best case. **near misses**: renders that
+  started with fewer than 16 waiting.
+- **direness max**: the highest the engine's CPU direness reached in these 300 s, 0 to 14. Above 0 the engine is
+  making oscillators and filters cheaper because it is short of time.
+- **culls**: times the engine cut voices to keep up, by how: hard (a voice or more at once, one for each 16 samples
+  it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
+  voices those culls went after.
+
+engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
+queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
+above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
+cull.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
@@ -511,32 +535,36 @@ the card holds only what the repo puts on it, and each time the engine starts it
 
 ### Samples, kits and delay
 
-Tested on a PC and on the board's processor emulated (armhf under qemu), **not yet tried on the board** (Dex j3j0pspo):
+Tested on a PC and on the board's processor emulated (armhf under qemu). Kits and delay are also tried on the board
+(Dex j3j0pspo): a demo song (120 BPM, a TR-909 kit and four factory synths, delay on) played through the EVO 4 for
+over 15 minutes with no underruns and no engine restarts, using about 27% of the audio time. The kit's samples played from the card, streamed. That run was measured, not yet listened to on the board; the
+same song was rendered on a PC and listened to there (2026-12-22). Everything else below is not yet tried on the board.
 
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
-  audio clips play samples the same way but have no test of their own yet; time-stretch has never been tried.
-- **Delay and reverb** work on a synth, and ring out after the notes end.
+  audio clips play samples the same way but are not tried on the board and have no test of their own yet;
+  time-stretch has never been tried.
+- **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
+  not yet.)
 - **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
   3nhdia8u). Don't load a DX7 sound or a song with one.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
 
-A demo song with factory kits was rendered with samples streamed from the card and listened to (2026-12-22).
-
 ### Factory sounds and your own song on the card
 
-Not yet tried on the board: the image is built and checked by tests, but no deploy with extra content has run yet.
+Tried on the board: a deploy with the factory content and `SONGS/DEMO.XML` as the start song ran, and the board boots
+into that song (see [Samples, kits and delay](#samples-kits-and-delay)).
 
 The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
-The factory kits, sampled synths and samples play ([Samples, kits and delay](#samples-kits-and-delay)), but not yet
-on the board. A start song that ends the engine crash-loops: the service starts it again every 5 s, each time loading
-the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
-another start song, or without `DELUQ_START_SONG`. For a first try on the board, start from the repo's own song and
-load a kit song with Browse.
+The factory kits and their samples play on the board ([Samples, kits and delay](#samples-kits-and-delay)); sampled
+synths and samples in audio clips are not tried there. A start song that ends the engine crash-loops: the service
+starts it again every 5 s, each time loading the same song, with no sound and no Push. Only
+`./hdmi-kiosk.sh desktop` gets out of that; then deploy again with another start song, or without `DELUQ_START_SONG`.
+Without a deploy like this, the board starts from the repo's own song; load a kit song with Browse.
 
 1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
    and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
@@ -577,8 +605,9 @@ What to know:
 ### The shared folder on your network
 
 Not yet tried on the Push or with the engine on the board: the folder is installed on the board and a computer on
-the LAN can sign in, read and write it, but the engine that syncs it (the copying described below) is built and
-tested on a PC only, and waits for the next `kiosk-only` deploy. Not yet tried from a Windows PC.
+the LAN can connect, read and write it (tried as a guest from an iPhone's Files app), but the engine that syncs it (the copying described below) is built and
+tested on a PC only, and waits for the next `kiosk-only` deploy. The Setup + Browse sync is not yet tried on the Push.
+Not yet tried from a Windows PC.
 
 The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
 `SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
@@ -589,10 +618,15 @@ and the engine copies them onto its card. What you save on the board comes back 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
   `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
   too).
+- **iPhone or iPad:** Files, the three dots, Connect to Server, and `smb://<board>/deluq-share` (the board's name or
+  address). Connect as Guest. Tried: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`, `RECORDINGS` and `SYNC-LOG.TXT`.
 - **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
   `\\DELUQ\deluq-share`, should work too (not yet tried).
-- **User name and password:** the share's own, in your password manager (for developers, the password is the
-  Doppler key `DELUQ_SMB_PASSWORD`). There is no guest access.
+- **No password:** the share is open to guests, because it is meant for a trusted home network. Connect as Guest, or
+  with no user name. **Caution:** anyone on your home network can read and write this folder.
+- **To turn the password back on** (developers): run `DELUQ_SHARE_GUEST=0 ./hdmi-kiosk.sh share`. The share then has its
+  own user name and password, in your password manager (the password is the Doppler key `DELUQ_SMB_PASSWORD`), and
+  guests are turned away. Running `./hdmi-kiosk.sh share` again turns guest access back on.
 - Only the home network can connect: the board's Wi-Fi address on the LAN. Not over Tailscale, not over IPv6.
 
 **What is copied, and when:**
@@ -654,7 +688,8 @@ At start-up a popup shows only if something was copied, kept or left. Saves goin
 (the Deluge's own SAVING is the sign), only "Not copied to share" if one fails.
 
 **For developers:** `./hdmi-kiosk.sh share` installs or updates the folder on the board (Samba and its Mac and
-Windows discovery; the password goes from Doppler to the board on stdin, never on disk); run it again any time.
+Windows discovery; open to guests by default, and with `DELUQ_SHARE_GUEST=0` the password goes from Doppler to the board
+on stdin, never on disk); run it again any time.
 `./hdmi-kiosk.sh share-remove` takes it away again; the packages and `~/deluq-share` with your files stay, and it
 says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
 `DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
@@ -942,14 +977,16 @@ To read the engine's log, from the development machine:
 
 What to look for:
 
-- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %`: the status line,
-  one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't there.
+- `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...`: the
+  status line, one every 300 s. `song stopped` means the song isn't playing; `no sound card` means the EVO 4 isn't
+  there. The figures after `engine late` are explained in [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
 - When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,
-  `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level.
+  `push 2 midi: User Port open` or `NOT found`) and how many times it was opened, the underruns and the peak level,
+  then `engine late: ...` and `culls: ...`, the engine-late figures for the whole run.
 
 ### No sound
 
@@ -1018,8 +1055,8 @@ here works today. The features for later have no plan or date yet.
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
-- **Samples, kits and delay on the board:** built and tested on a PC and in the board's processor emulated; the
-  board itself is next (Dex j3j0pspo).
+- **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
+  time-stretch are not (Dex j3j0pspo).
 - **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
 
 ### Features for later

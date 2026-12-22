@@ -23,12 +23,18 @@
 #   status   what is installed and running, and where smbd listens.
 # Idempotent: install again rewrites the same files. A file install would write that it didn't write is left as it
 # is, and said so.
-# Env (for share-board-test.sh): SHARE_ROOT (default /), SHARE_SUDO (default sudo), SHARE_USER (default $USER),
+# Guest mode (DELUQ_SHARE_GUEST=1, the default; Eric's home network is trusted, 2026-12-22): no password. The share is
+# open to guests (map to guest = bad user, restrict anonymous = 0, guest ok = yes, no valid users); install needs no
+# password, reads no stdin, and makes no SMB user and no deluq system user (a password-mode one already there stays).
+# Everything else is unchanged: LAN-only hosts allow, lo and the interface only, SMB2_10 and up, no NetBIOS, no
+# symlinks, files as SHARE_USER, the vetoes. DELUQ_SHARE_GUEST=0 gives the password mode described above.
+# Env (for share-board-test.sh): DELUQ_SHARE_GUEST (default 1), SHARE_ROOT (default /), SHARE_SUDO (default sudo), SHARE_USER (default $USER),
 # SHARE_IFACE (default wlan0).
 set -e
 ROOT=${SHARE_ROOT:-}
 SUDO=${SHARE_SUDO-sudo}
 SUSER=${SHARE_USER:-$USER}
+GUEST=${DELUQ_SHARE_GUEST:-1}
 IFACE=${SHARE_IFACE:-wlan0}
 MARK="Written by DeluQ's share-board.sh install; share-board.sh remove deletes it."
 SHARE=$HOME/deluq-share
@@ -84,13 +90,13 @@ install)
 	# --password-stdin: a password must come (hdmi-kiosk.sh share; an empty one means Doppler failed): none, and
 	# install stops before changing anything, the SMB password kept.
 	p=
-	if [ ! -t 0 ]; then IFS= read -r p || true; fi
-	if [ -z "$p" ] && [ "$2" = --password-stdin ]; then
+	if [ "$GUEST" != 1 ] && [ ! -t 0 ]; then IFS= read -r p || true; fi
+	if [ "$GUEST" != 1 ] && [ -z "$p" ] && [ "$2" = --password-stdin ]; then
 		echo "no password on stdin (--password-stdin): nothing changed, the SMB password kept" >&2
 		exit 1
 	fi
 	net=$(lan)
-	if [ -z "$p" ] && ! { installed samba && $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:"; }; then
+	if [ "$GUEST" != 1 ] && [ -z "$p" ] && ! { installed samba && $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:"; }; then
 		echo "no password on stdin, and $SMBUSER has no SMB password yet: pipe one in" >&2
 		exit 1
 	fi
@@ -115,11 +121,11 @@ install)
 	done
 	mkdir -p "$SHARE"
 	for d in SONGS SAMPLES KITS SYNTHS RECORDINGS; do mkdir -p "$SHARE/$d"; done
-	if ! getent passwd $SMBUSER > /dev/null; then
+	if [ "$GUEST" != 1 ] && ! getent passwd $SMBUSER > /dev/null; then
 		$SUDO useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin $SMBUSER
 		note "made user $SMBUSER"
 	fi
-	if [ -n "$p" ]; then
+	if [ "$GUEST" != 1 ] && [ -n "$p" ]; then
 		had=; $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:" && had=1
 		printf '%s\n%s\n' "$p" "$p" | $SUDO smbpasswd -s -a $SMBUSER > /dev/null
 		[ -n "$had" ] || note "made SMB user $SMBUSER"
@@ -129,6 +135,11 @@ install)
 	if [ -e "$CONF" ] && ! ours "$CONF" && [ -e "$ORIG" ]; then
 		echo "$CONF isn't ours and $ORIG is already there: left both as they are" >&2
 		exit 1
+	fi
+	if [ "$GUEST" = 1 ]; then
+		MAPGUEST="map to guest = bad user"; ANON=0; GOK=yes; VALID="   # guests: no password"
+	else
+		MAPGUEST="map to guest = never"; ANON=2; GOK=no; VALID="   valid users = $SMBUSER"
 	fi
 	# Ours is written beside it and checked by testparm first: one it turns down never goes in.
 	$SUDO mkdir -p "$(dirname "$CONF")"
@@ -144,8 +155,8 @@ install)
 	   bind interfaces only = yes
 	   hosts allow = $net 127.0.0.1 ::1
 	   hosts deny = ALL
-	   map to guest = never
-	   restrict anonymous = 2
+	   $MAPGUEST
+	   restrict anonymous = $ANON
 	   server min protocol = SMB2_10
 	   disable netbios = yes
 	   smb ports = 445
@@ -174,12 +185,12 @@ install)
 	[$NAME]
 	   comment = DeluQ songs, samples, kits, synths and recordings
 	   path = $SHARE
-	   valid users = $SMBUSER
+	$VALID
 	   force user = $SUSER
 	   force group = $SUSER
 	   read only = no
 	   browseable = yes
-	   guest ok = no
+	   guest ok = $GOK
 	   create mask = 0644
 	   directory mask = 0755
 	   veto files = /._*/.DS_Store/Thumbs.db/desktop.ini/
@@ -242,8 +253,9 @@ install)
 	done
 	$SUDO systemctl restart smbd
 	$SUDO systemctl restart wsdd2
-	printf 'sharing %s as \\\\DELUQ\\%s (smb://%s.local/%s) to %s, user %s\n' "$SHARE" "$NAME" "$(hostname 2>/dev/null || echo Q)" \
-		"$NAME" "$net" "$SMBUSER"
+	if [ "$GUEST" = 1 ]; then who="guest access, no password"; else who="user $SMBUSER"; fi
+	printf 'sharing %s as \\\\DELUQ\\%s (smb://%s.local/%s) to %s, %s\n' "$SHARE" "$NAME" "$(hostname 2>/dev/null || echo Q)" \
+		"$NAME" "$net" "$who"
 	;;
 remove)
 	for s in wsdd2 smbd; do
@@ -308,7 +320,7 @@ status)
 	ss -Hltn 'sport = :445' 2>/dev/null | awk '{print "  " $4}'
 	;;
 *)
-	echo "usage: $0 install|remove|status (install reads the SMB password from stdin)" >&2
+	echo "usage: $0 install|remove|status (with DELUQ_SHARE_GUEST=0, install reads the SMB password from stdin)" >&2
 	exit 2
 	;;
 esac

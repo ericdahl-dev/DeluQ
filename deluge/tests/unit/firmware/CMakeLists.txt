@@ -115,6 +115,7 @@ add_library(HostCommon OBJECT
   host_time.cpp
   serial_ports.cpp
   output_meters.cpp
+  engine_late.cpp
   popup_text.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp
@@ -182,7 +183,7 @@ target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
 set(headless_host_SOURCES
-  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
+  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
   host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp
   share_sync_engine.cpp)
 deluge_host_profile(HostHeadlessProfile
@@ -206,6 +207,6 @@ endforeach ()
 # a bounce takes them (../bounce, Dex liw2iywv). No sound card. The firmware's own allocator and the card reader, as
 # headless.
 deluge_host_profile(HostBounceProfile
-  host_memory.cpp host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp
+  host_memory.cpp host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp
   host_card.cpp card_reader.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${CMAKE_DL_LIBS})
 target_link_options(HostBounceProfile INTERFACE ${host_memory_LINK_OPTIONS})

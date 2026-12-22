@@ -102,7 +102,9 @@ echo "5: wlan0    inet 192.168.3.74/22 brd 192.168.3.255 scope global dynamic no
 EOF
 printf '#!/bin/sh\necho "LISTEN 0 50 192.168.3.74:445 0.0.0.0:*"\n' > "$T/bin/ss"
 chmod +x "$T"/bin/*
-board() { PATH=$T/bin:$PATH SHARE_ROOT=$T/root HOME=$T/home SHARE_SUDO= SHARE_USER=arduino sh ./share-board.sh "$@" > "$T/out.txt" 2>&1; }
+# board runs in password mode (DELUQ_SHARE_GUEST=0) unless G is set; guestboard leaves DELUQ_SHARE_GUEST unset, the default.
+board() { PATH=$T/bin:$PATH SHARE_ROOT=$T/root HOME=$T/home SHARE_SUDO= SHARE_USER=arduino DELUQ_SHARE_GUEST=${G:-0} sh ./share-board.sh "$@" > "$T/out.txt" 2>&1; }
+guestboard() { env -u DELUQ_SHARE_GUEST PATH=$T/bin:$PATH SHARE_ROOT=$T/root HOME=$T/home SHARE_SUDO= SHARE_USER=arduino sh ./share-board.sh "$@" > "$T/out.txt" 2>&1; }
 
 # install on a fresh board: samba and wsdd2 installed; our smb.conf (the package's kept beside it), a share for the
 # deluq user only, served on lo and wlan0 to the LAN alone; the folders; the SMB user, its password set from stdin;
@@ -242,6 +244,57 @@ grep -qx deluq "$T/users" || bad="$bad; removed the user deluq, there before"
 grep -qx deluq "$T/smbusers" || bad="$bad; removed the SMB user deluq, there before"
 grep -qx 'systemctl try-reload-or-restart smbd' "$T/cmd.log" || bad="$bad; smbd not reloaded on their smb.conf"
 check remove-keeps-what-was-there "$bad"
+
+# Guest mode, the default (DELUQ_SHARE_GUEST unset or 1): no password on stdin needed, no SMB user made, no smbpasswd run;
+# the share is open to guests (map to guest = bad user, restrict anonymous = 0, guest ok = yes, no valid users), and every
+# other hardening stays: LAN-only hosts allow, lo and wlan0 only, SMB2_10, no NetBIOS, no symlinks, forced user, vetoes.
+fresh
+bad=""
+guestboard install < /dev/null || bad="$bad; guest install failed ($(tail -1 "$T/out.txt"))"
+for l in '^[[:space:]]*map to guest = bad user$' '^[[:space:]]*restrict anonymous = 0$' '^[[:space:]]*guest ok = yes$' \
+	'^\[deluq-share\]$' '^[[:space:]]*force user = arduino$' '^[[:space:]]*force group = arduino$' \
+	'^[[:space:]]*interfaces = lo wlan0$' '^[[:space:]]*bind interfaces only = yes$' \
+	'^[[:space:]]*hosts allow = 192.168.0.0/22 127.0.0.1 ::1$' '^[[:space:]]*hosts deny = ALL$' \
+	'^[[:space:]]*server min protocol = SMB2_10$' '^[[:space:]]*disable netbios = yes$' '^[[:space:]]*wide links = no$' \
+	'^[[:space:]]*follow symlinks = no$' '^[[:space:]]*delete veto files = yes$' '^[[:space:]]*read only = no$'; do
+	grep -q -- "$l" "$T/$CONF" 2>/dev/null || bad="$bad; guest smb.conf has no '$l'"
+done
+grep -q 'valid users' "$T/$CONF" 2>/dev/null && bad="$bad; guest smb.conf has valid users"
+grep -q 'map to guest = never\|guest ok = no\|restrict anonymous = 2' "$T/$CONF" 2>/dev/null && bad="$bad; password-mode lines in guest smb.conf"
+grep -qE 'smbpasswd|useradd' "$T/cmd.log" && bad="$bad; made an SMB or system user in guest mode"
+[ -s "$T/smbusers" ] && bad="$bad; SMB user made"
+grep -qx 'systemctl restart smbd' "$T/cmd.log" || bad="$bad; smbd not restarted"
+grep -qi 'guest' "$T/out.txt" || bad="$bad; doesn't say it is a guest share"
+before=$(listing)
+: > "$T/cmd.log"
+guestboard install < /dev/null || bad="$bad; second guest install failed"
+[ "$before" = "$(listing)" ] || bad="$bad; guest install twice changed files"
+# Guest mode ignores stdin: a password piped in (an old caller) isn't used.
+printf 'made-up-pw' | G=1 board install || bad="$bad; guest install with stdin failed"
+[ -e "$T/smbpasswd.in" ] && bad="$bad; guest mode used a password"
+grep -q made-up-pw "$T/out.txt" "$T/cmd.log" "$T/$CONF" 2>/dev/null && bad="$bad; password shows"
+check guest-install "$bad"
+
+# Guest to password: DELUQ_SHARE_GUEST=0 with a password puts valid users and the SMB user back; password to guest drops them.
+bad=""
+printf 'made-up-pw' | board install --password-stdin || bad="$bad; password install over guest failed"
+grep -q '^[[:space:]]*valid users = deluq$' "$T/$CONF" && grep -q '^[[:space:]]*guest ok = no$' "$T/$CONF" ||
+	bad="$bad; password mode not back"
+grep -qx deluq "$T/smbusers" || bad="$bad; no SMB user in password mode"
+G=1 board install || bad="$bad; guest install over password failed"
+grep -q 'valid users' "$T/$CONF" && bad="$bad; valid users kept in guest mode"
+grep -q '^[[:space:]]*guest ok = yes$' "$T/$CONF" || bad="$bad; guest ok = yes missing"
+check guest-password-switch "$bad"
+
+# remove after a guest install: the package's smb.conf back, no SMB or system user to remove.
+fresh
+guestboard install < /dev/null
+: > "$T/cmd.log"
+bad=""
+board remove || bad="$bad; remove failed ($(tail -1 "$T/out.txt"))"
+[ "$(cat "$T/$CONF" 2>/dev/null)" = "# the package's smb.conf" ] || bad="$bad; the package's smb.conf not back"
+grep -qE 'smbpasswd|userdel' "$T/cmd.log" && bad="$bad; removed a user it never made"
+check guest-remove "$bad"
 
 rm -rf "$T"
 exit $failed

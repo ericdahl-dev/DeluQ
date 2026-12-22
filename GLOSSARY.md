@@ -225,6 +225,41 @@ The sound card's underruns and recent peak as another thread reads them while th
 atomics; a reader takes the peak, which then starts again from silence.
 _Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
 
+**Engine-late counters**
+What says the engine itself ran late, beside the sound card's underruns, which count only the player late
+(`engine_late::Counts`, `unit/firmware/engine_late.h`; docs/audits/hardware-timing.md, M1): the engine's own late count
+and headroom (`AudioEngine::renderHeadroom`), its highest direness, its culls by path (engine patch 0009) and the
+player's late periods. The firmware's thread collects them after each audio routine call and publishes them under a
+sequence lock; deluq's status line and stop report and the voice benchmark read them.
+_Avoid_: xruns, glitch count (say which count).
+
+**Late period**
+A 32-frame period the codec's player handed the sound card before the engine had rendered all of it, so playing
+frames from a lap of the ring (2.9 ms) before: a glitch the card's underrun count can't see. The player marks each
+sample it takes; a mark still there a lap later is a late period. The host's own count, not the engine's. It can read
+a little high: on armhf a sample the engine wrote just before the player's copy may not be seen yet (the sound is then
+as it was before marks).
+_Avoid_: underrun (that's the card running dry), engine late (that's the engine's own count).
+
+**Engine late (count)**
+The engine's own count of renders that started after the codec had played everything the render before them queued
+(`renderHeadroom.underruns`), judged by the time between renders; what the Deluge's render headroom menu shows as
+underruns. Reads the ring's position, so it shares that figure's 32-sample bias on DeluQ (the audit's risk 6).
+_Avoid_: underruns (on DeluQ that word is the sound card's).
+
+**Direness**
+`AudioEngine::cpuDireness`, 0 to 14: how short of time the engine judges itself, from what's queued against what the
+next render will cost. Above 0 it makes oscillators, filters and interpolation cheaper; it falls one step per 1/8 s.
+"Direness max" is the highest reached in a status line's period or a run.
+
+**Cull**
+The engine cutting voices to keep up (`cullVoices()`), counted by path: hard (a voice for each 16 samples over the
+limit, leaving 7: killed, terminated, and one force-released), soft (one voice, force-released), under min (one, with
+`MIN_VOICES` or fewer playing). A count of cull actions, and of the voices they went after; not the voice benchmark's
+`culled`, which is the voices held less the fewest still held at any time in a step (a voice already releasing can be
+culled again; an audio clip can be culled).
+_Avoid_: voice stealing (a new note taking an old voice, which isn't a cull).
+
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared

@@ -2,7 +2,7 @@
 # its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
 # this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
 # sides), the snapshot's popup text, the surface adapter's runner (its thread, talking MIDI with the Push 2) and the
-# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), and the master recorder's ring and writer. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), the master recorder's ring and writer, and the engine-late counters' store. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
 cmake_minimum_required(VERSION 3.24)
 project(ThreadTests C CXX)
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -53,7 +53,9 @@ add_executable(ThreadTests
   # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
   ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
-  ${unit}/firmware/master_record.cpp master_record_threads_tests.cpp)
+  ${unit}/firmware/master_record.cpp master_record_threads_tests.cpp
+  # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
+  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp engine_late_threads_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)

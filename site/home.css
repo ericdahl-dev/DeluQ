@@ -154,11 +154,11 @@
   .frame.roadmap__shot > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 }
 
-/* The roadmap: build.py writes it from the manual's Coming list, its groups in two columns on the split lines,
+/* The roadmap: build.py writes it from the manual's Coming list, its groups in three equal columns,
    each group's name and count over its items */
 .roadmap__lead { display: flex; flex-direction: column; gap: var(--s-1); }
 .roadmap__lead p { margin: 0; }
-.roadmap__col { display: flex; flex-direction: column; gap: var(--s-4); }
+.roadmap__col { display: flex; flex-direction: column; gap: var(--s-4); align-self: stretch; }
 .roadmap__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
 .roadmap__name h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
 .roadmap__count { font: 500 var(--t-label)/1 var(--font-mono); color: var(--muted); }
