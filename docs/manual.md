@@ -502,12 +502,60 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs, synths and kits from the card with Browse (the Deluge's LOAD), as on a Deluge, but the card
-holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
+You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
-There is no tested way yet to put your own song on the card. For developers: the card image is built from the repo's
-`deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
-`SONGS/HEADLESS.XML` is the one the service plays. This has only been done with the built-in song.
+**Samples and delay crash the engine today.** Loading any song, kit or synth that plays samples (every kit, sampled
+synths), or any sound with delay turned on, ends the engine; the service starts it again with the start song. A fix
+is in progress (Dex j3j0pspo). Until it lands, load only synths and songs without samples or delay.
+
+### Factory sounds and your own song on the card
+
+Not yet tried on the board: the image is built and checked by tests, but no deploy with extra content has run yet.
+
+The deploy can add a folder of your own to the card: Synthstrom's factory kits, synths and samples, and songs. The
+folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
+
+**Until sample playback lands (Dex j3j0pspo), the factory kits, sampled synths and samples are on the card but crash
+the engine when loaded,** as does any sound with delay on. **Pick a start song with no samples, no kits and no
+delay.** A start song that crashes the engine crash-loops: the service starts it again every 5 s, each time loading
+the same song, with no sound and no Push. Only `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with
+another start song, or without `DELUQ_START_SONG`.
+
+1. Make a folder laid out like a Deluge SD card, for example `~/deluq-card-extra` with `KITS`, `SYNTHS`, `SAMPLES`
+   and `SONGS` in it. The factory content is on Synthstrom's site: synthstrom.com, the Deluge product page,
+   Downloads. Unzip it into the folder.
+2. Put your song in the folder's `SONGS`, for example `SONGS/DEMO.XML`.
+3. From the development machine, in the repo:
+
+       DELUQ_CARD_EXTRA=~/deluq-card-extra DELUQ_START_SONG=SONGS/DEMO.XML ./hdmi-kiosk.sh kiosk-only
+
+   The song you name is written onto the card as `SONGS/HEADLESS.XML`, so it is the one the engine plays at start.
+   Leave out `DELUQ_START_SONG` to keep the built-in song.
+
+What to know:
+
+- **Order on the card:** the repo's card first, then your folder, then the start song. A file in both the repo's card
+  and your folder is your folder's. If your folder has its own `SONGS/HEADLESS.XML`, that is the start song, unless
+  `DELUQ_START_SONG` names another.
+- A start song or folder that isn't there stops the deploy at once, before anything is built, saying which. So does
+  a start song path that starts with `/` or holds `../`, the root folder, or a folder inside the repo.
+- The folder is copied to the build machine (the devvm's `~/deluq-card-extra`) with rsync, so after the first time
+  only what changed is sent. Links in it are copied as the files they point to. Left out: a Mac's `.DS_Store`, `._*`
+  files and `__MACOSX` folders, and a `tools` folder at the top of your folder (for your own scripts).
+- **Size:** the card image grows to fit the folder, with 64 MB free for saving songs. With the factory content
+  (about 420 MB, 819 files) it is about 516 MB.
+- **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
+  factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
+  folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
+  15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
+  cleaned up.
+- **Saved songs are lost at the next deploy.** Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`. To keep a
+  song you saved on the board, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`), take the
+  song out with mtools on a machine that has it (the devvm does, the board doesn't:
+  `mcopy -i card.img ::SONGS/MYSONG.XML .`), and put it in your folder's `SONGS`.
+- Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
 
 ## MIDI out
 
@@ -758,6 +806,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
+- **Sample playback (kits, sampled synths) and delay:** today they crash the engine (Dex j3j0pspo).
+- **Songs saved on the board kept** across a `kiosk-only` deploy: today the deploy replaces the card image.
 
 ### Features for later
 
