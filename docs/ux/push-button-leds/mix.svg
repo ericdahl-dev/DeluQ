@@ -265,7 +265,7 @@
 <rect x="16" y="910" width="22" height="14" rx="2" fill="#121212" stroke="#3a3a3a"/>
 <text x="44" y="921" fill="#d0d0d0" font-size="11">off: does nothing here (0)</text>
 <rect x="268" y="910" width="22" height="14" rx="2" fill="#4c4c4c" stroke="#777"/>
-<text x="296" y="921" fill="#d0d0d0" font-size="11">dim: does something (16 / 123 / 4 / 16)</text>
+<text x="296" y="921" fill="#d0d0d0" font-size="11">dim: does something (16, 123, 124, 4, 16)</text>
 <rect x="520" y="910" width="22" height="14" rx="2" fill="#f4f4f4" stroke="#ffffff"/>
 <text x="548" y="921" fill="#d0d0d0" font-size="11">bright: on, held or active</text>
 <rect x="772" y="910" width="22" height="14" rx="2" fill="#5c3cff" stroke="#9a8cff"/>

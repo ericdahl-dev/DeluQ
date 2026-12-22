@@ -15,6 +15,7 @@ WHITE_DIM = 16     # white buttons: the white palette's dark gray (32 of 128)
 WHITE_ON = 127     # white buttons: full white (128)
 RGB_WHITE = 122    # stock 204, 204, 204
 RGB_GRAY = 123     # stock "light gray" 64, 64, 64: the gray dim of the RGB buttons
+EMPTY_ROW = 124    # stock "dark gray" 20, 20, 20: a black audition square in a clip view, which still auditions
 GREEN = 126        # stock 0, 255, 0
 RED = 127          # stock 255, 0, 0
 DIM_GREEN = 4      # DeluQ's cube: 16 r + 4 g + b by level (0, 40, 120, 255): 0, 40, 0
@@ -62,6 +63,7 @@ class Surface:
     ms: int = 0                                  # the host's clock, for the take's blinks
     can: set = field(default_factory=lambda: {ARROW_RIGHT})  # arrows and Page that can move (Core::scrollLeds())
     sidebar: dict = field(default_factory=dict)  # scene and upper-row CCs: the Deluge pad color's palette index
+    clip_view: bool = False                      # the instrument clip view is up: the strip's RowPlace is present
 
 
 def rate_cc(rate):
@@ -103,8 +105,10 @@ def value(cc, s):
     """The palette index the button's LED shows."""
     if cc in SCENES and s.note_view and s.repeat:
         return RATE_ON if cc == rate_cc(s.rate) else RATE_DIM
+    if cc in SCENES and s.clip_view and s.sidebar.get(cc, OFF) == OFF:
+        return EMPTY_ROW  # black, but it auditions its row (section 3.3)
     if cc in SCENES or cc in UPPER_ROW:
-        return s.sidebar.get(cc, OFF)  # the Deluge's pad color; black stays black (open question 1)
+        return s.sidebar.get(cc, OFF)  # the Deluge's pad color; black stays black
     if cc == SETUP:
         return setup_value(s)
     if cc == MIX:
@@ -145,9 +149,9 @@ def look(cc, index, rgb):
 def state_of(cc, index):
     if index == OFF:
         return "off"
-    if cc in SCENES or cc in UPPER_ROW:
+    if (cc in SCENES or cc in UPPER_ROW) and index != EMPTY_ROW:
         return "deluge"
-    if index in (WHITE_DIM, RGB_GRAY, DIM_GREEN, DIM_RED, RATE_DIM):
+    if index in (WHITE_DIM, RGB_GRAY, DIM_GREEN, DIM_RED, RATE_DIM, EMPTY_ROW):
         return "dim"
     return "bright"
 
@@ -190,9 +194,13 @@ def layout():
 MODES = [
     ("session", "Session view, stopped", "SONG lit. Every mapped button is dim; Session bright (the Deluge's SONG LED).",
      Surface(lit={51}, sidebar={102: 12, 103: 12, 104: 32, 105: 32, 43: 51, 42: 15, 41: 60, 40: 7})),
-    ("clip-playing", "Clip view, kit, playing", "CLIP, KIT and PLAY lit by the Deluge: bright; the rest dim.",
-     Surface(lit={113, 23, 85}, can={ARROW_RIGHT, PAGE_RIGHT, PAGE_LEFT},
-             sidebar={**{102 + i: 12 for i in range(6)}, **{36 + i: 22 for i in range(2, 8)}})),
+    ("clip-kit", "Clip view, kit, playing", "CLIP, KIT, PLAY lit. One drum selected (its color); the other audition "
+     "squares are black on the Deluge but audition: dim 124.",
+     Surface(lit={113, 23, 85}, can={ARROW_RIGHT, PAGE_RIGHT, PAGE_LEFT}, clip_view=True,
+             sidebar={**{102 + i: 12 for i in range(6)}, 41: 51})),
+    ("clip-synth", "Clip view, synth, stopped", "CLIP, SYNTH lit. The root note's audition square lit; the rest black "
+     "on the Deluge, dim 124 here.",
+     Surface(lit={113, 22}, can={ARROW_RIGHT, PAGE_RIGHT}, clip_view=True, sidebar={38: 28})),
     ("note", "Note view, Repeat off", "KEYBOARD lit. Repeat is note repeat here: dim 16 (it was off).",
      Surface(lit={50}, note_view=True)),
     ("note-repeat", "Note view, Repeat on, playing", "Repeat 127; scene buttons are the rates: 1/16 white 63, others 21.",
@@ -265,7 +273,7 @@ def svg(mode):
                        f'font-size="9" font-weight="bold">{tag}</text>')
     # Legend.
     ly = H - 44
-    items = [("#121212", "#3a3a3a", "off: does nothing here (0)"), ("#4c4c4c", "#777", "dim: does something (16 / 123 / 4 / 16)"),
+    items = [("#121212", "#3a3a3a", "off: does nothing here (0)"), ("#4c4c4c", "#777", "dim: does something (16, 123, 124, 4, 16)"),
              ("#f4f4f4", "#ffffff", "bright: on, held or active"), ("#5c3cff", "#9a8cff", "Deluge pad color (sidebar)")]
     for i, (f, st, t) in enumerate(items):
         x = 16 + i * 252

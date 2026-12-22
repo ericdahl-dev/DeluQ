@@ -4,7 +4,7 @@ Design for Dex uvirjtad. Eric: "Are we able to half light the buttons on the Pus
 full dark." Yes. This document is the state table for every Push 2 button DeluQ maps. It changes LED values only and
 adds no new controls. **Nothing here has been tried on the Push.**
 
-![Every mode, 2 by 4](push-button-leds/contact-sheet.png)
+![Every mode, 2 by 5](push-button-leds/contact-sheet.png)
 
 The pictures (one SVG per mode in [push-button-leds/](push-button-leds/)) are made by
 [push_button_leds.py](push_button_leds.py) from the same rule as the table. `push_button_leds_test.py` checks that rule
@@ -31,8 +31,10 @@ has to be judged on the Push.
    UI and context menus, and RECORD while resampling. The master-record design made the same choice for Setup's
    recording pulse (127/16, "never reads as off"). Whether a 127/16 blink is still easy to notice must be judged on
    the Push (open question 3).
-6. **The sidebar keeps the Deluge's colors.** Scene and upper-row buttons show the Deluge pad they stand for, and
-   black stays black (open question 1). The pads are not part of this design.
+6. **The sidebar keeps the Deluge's colors, with one exception.** Scene and upper-row buttons show the Deluge pad
+   they stand for. In a clip view, a black **scene** (audition) button becomes dim **124**, because there black does
+   not mean "nothing": each square still auditions its row (section 3.3). Everywhere else black stays black. The pads
+   are not part of this design.
 
 ### 1.1 What the host can tell apart, and what this design uses
 
@@ -72,7 +74,7 @@ Palettes).
 | Record (86) | RGB | **16** (40, 0, 0) | 127 red | Same reasoning, in red. Before the palette is set: **123**. |
 | Automate (89) | RGB | **123** | 122 white | Its lit color is white, so its dim is gray. 123 is stock: right from the first message, with no wrong tint and no palette dependency. 64 of 204 is about 31%, close to the white buttons' 25% (32 of 128). |
 | Lower row 1-8 (20-27) | RGB | **123** | 122 white | As Automate. |
-| Scene buttons (36-43) | RGB | the Deluge's color | the Deluge's color | Sidebar: the audition or section column (section 3.3). In Note view with Repeat on: **21** (40, 40, 40) for rates not chosen and **63** white for the chosen one, as `note_repeat_page.cpp` sends today. |
+| Scene buttons (36-43) | RGB | the Deluge's color; black in a clip view: **124** | the Deluge's color | Sidebar: the audition or section column (section 3.3). 124 is stock (20, 20, 20): no palette dependency, and no Deluge color maps to it (each has a channel of 40 or more), so it never passes for a real dim Deluge color. In Note view with Repeat on: **21** (40, 40, 40) for rates not chosen and **63** white for the chosen one, as `note_repeat_page.cpp` sends today. |
 | Upper row (102-109) | RGB | the Deluge's color | the Deluge's color | Sidebar: the mute or clip-status column. |
 | Every other mapped button | white | **16** | 127 | `kLedDim`. Its white value is kept when DeluQ rewrites entry 16's r, g and b, so it is right from the start. |
 
@@ -88,7 +90,7 @@ Palettes).
 Cells give the state and the palette index: **off 0**, **dim N**, **bright N**. "dim 16 / bright 127 (LED)" means dim,
 and bright while the Deluge's LED for it is lit. Columns:
 
-- **Session / Clip**: normal, Note view off. Session, Clip and the arranger are the same (section 1.1).
+- **Session / Clip**: normal, Note view off. Session, Clip and the arranger are the same for the buttons (section 1.1); the scene buttons split song view from clip view (section 3.3).
 - **Note**: Note view, Repeat off.
 - **Note, repeat**: Note view, Repeat on.
 - **Mix**: the Mix page shown, over any view. Nothing changes from the view underneath except Mix itself.
@@ -161,10 +163,25 @@ TAP_TEMPO on Tap Tempo only. This table follows the code.
 
 ### 3.3 Sidebar
 
-| Buttons (CC) | Session / Clip | Note | Note, repeat | Mix | Setup held | Browse |
-|---|---|---|---|---|---|---|
-| Scene 1-8 (43 top to 36 bottom) | the Deluge's audition / section color; black = off 0 | the Deluge's colors | **the rates:** chosen **bright 63**, others **dim 21** (as today) | as the view under it | as the view | as the view |
-| Upper row 1-8 (102-109) | the Deluge's mute / clip-status color; black = off 0 | same | same | same | same | same |
+**The rule for a scene button:** in Note view with Repeat on, the rates (21 / 63). Otherwise, if the clip view is up
+(the strip's `RowPlace` is present: `placeNow()` in `touch_strip_engine.cpp`, true only while the current UI is
+`instrumentClipView`) and the Deluge's color is black, **dim 124**. Otherwise, the Deluge's color, with black as off 0.
+The upper row always shows the Deluge's color, with black as off 0.
+
+Why the clip view differs: the Deluge's audition column is black there although every square auditions its row.
+In a synth clip every audition square but the root's is black (`instrument_clip_view.cpp` around line 6660). In a kit
+clip only the selected drum is lit (around line 6634). Black there means "not the root" or "not selected", not
+"nothing". In song view the section column's black means no section there, which the off rule already covers.
+
+| Buttons (CC) | Song view | Clip view (synth, kit, MIDI, CV) | Note | Note, repeat | Mix | Setup held | Browse |
+|---|---|---|---|---|---|---|---|
+| Scene 1-8 (43 top to 36 bottom) | the Deluge's section color; black = off 0 | the Deluge's audition color; **black = dim 124** | the Deluge's colors; black = off 0 | **the rates:** chosen **bright 63**, others **dim 21** (as today) | as the view under it | as the view | off 0 for black (a UI is up: no `RowPlace`) |
+| Upper row 1-8 (102-109) | the Deluge's clip-status color; black = off 0 | the Deluge's mute color; black = off 0 | same | same | same | same | same |
+
+Known gaps: the host can't tell the **Arranger** from song view: neither has a `RowPlace`. The Arranger's audition
+column is black unless pressed, yet it auditions (`arranger_view.cpp:695`), so it stays dark there. The **audio clip
+view** and the **automation editor** have no `RowPlace` either, so their black squares stay off. Fixing that needs a
+view signal from the firmware.
 
 ## 4. The palette and start-up
 
@@ -184,7 +201,8 @@ Each transition sends only the CCs whose value changes. Keep one last-sent value
 
 | Event | Sent |
 |---|---|
-| `start()` | `blank()` (all 65 off, as today). Then every mapped button's value: bright where the Deluge LED is lit (as today), and **dim for the rest** (new). About 30 more CCs, sent once. Then arrows, Page, Mix and note repeat as today. |
+| `start()` | `blank()` (all 65 off, as today). Then every mapped button's value: bright where the Deluge LED is lit (as today), and **dim for the rest** (new). About 30 more CCs, sent once. Then arrows, Page, Mix and note repeat as today. **Setup:** the runner's writer sends 16 just after `blank()`, whether or not a WAV take exists (its last-sent value resets to 0 with `blank()`). |
+| Clip view up / gone (`RowPlace` appears / disappears) | Each scene button whose Deluge color is black: 124 / 0. |
 | Palette set | Play and Record, if dim: 123 changes to 4 and 16. |
 | A Deluge LED changes (`fromPanel`) | That button: bright, or **dim** in place of 0. A blink is the same change repeated. |
 | Mix pressed (shown) / again or a view button (hidden) | Mix 127 / Mix **16** (was 0). |
@@ -202,23 +220,24 @@ the same count as today.
 
 ## 6. Open questions for Eric
 
-1. **Black sidebar buttons: off, or dim gray?** Proposed: **keep them off.** Black there is the Deluge saying the row
-   has nothing, which matches the off rule. A gray stand-in would also look like a real dim Deluge color: (40, 40, 40)
-   is cube entry 21, the same value the note-repeat rates use. If you want dim, use stock **124** (20, 20, 20),
-   which no Deluge color maps to. It does override a Deluge meaning, though.
+1. **Black audition squares in a clip view: dim 124 (proposed), or off?** The evidence: in the firmware, a synth clip
+   shows every audition square but the root's black (`instrument_clip_view.cpp` around line 6660), and a kit only the
+   selected drum's (around line 6634), yet each one auditions. So black there doesn't mean "does nothing", and the
+   off rule would hide working buttons. 124 (20, 20, 20) over 123 (64, 64, 64): it is fainter than any real Deluge
+   color (every one has a channel of at least 40), so it can't be mistaken for one, and it sits well below the
+   lower row's 123 gray. If it is too faint on the Push, fall back to 123. Song view's black (no section) stays off,
+   and so does the mute column's black. The Arranger stays dark too (a known gap, section 3.3).
 2. **Setup's LED:** idle 16 (was 0), held 127, and starting/stopping changing from 16 to 127. This changes the WAV
    take's LED design (master-record.md 4.2). OK?
 3. **Blinks as 127/16 instead of 127/0** (Browse in the load UI, Record when resampling, New when saving): still easy
    to notice? If not, Deluge blinks could keep 0 for their off phase while steady unlit LEDs go dim. That rule is a
    little harder to implement (the surface would need to tell a blink from a steady off).
 4. **Dim levels:** Play 4 and Record 16 (40/255) or the brighter 8 and 32 (120/255)? Gray 123 for Automate and the
-   lower row? Judge on the Push.
+   lower row? Judge on the Push. Note that the rates' dim 21 (40, 40, 40) and the lower row's 123 (64, 64, 64) are
+   close grays. They never share a row, but if they look the same on the Push the rates could move to 124.
 5. **Page dark where it works as an X click** (section 3.2): leave it, or file a ticket for a firmware bit?
-6. **Found while designing, not an LED question:** the Push 2 prints the rate labels with **1/32t on the top scene
-   button (CC 43) and 1/4 on the bottom (CC 36)** (Push 2 doc, MIDI Mapping figure, and Push2-map.json). DeluQ puts
-   1/4 on the top button (`rateOf()` in `note_repeat_page.cpp`), so the printed labels are upside down from what the
-   buttons do. Flip DeluQ's order to match the printing?
-
+6. (Separate ticket suggested, not an LED question: the Push 2 prints 1/32t on the top scene button and 1/4 on the
+   bottom, while DeluQ's `rateOf()` puts 1/4 on top.)
 7. **Off per Deluge view?** Every Deluge-mapped button is dim in every mode (section 1.1). Some may do nothing in some
    views, for example SYNTH, KIT, MIDI and CV in song view with nothing held, or TRIPLETS in song view. Turning them off
    there needs a per-view list taken from the firmware's button handlers and a view signal the surface doesn't have
@@ -229,6 +248,7 @@ the same count as today.
 ## 7. Not in this design
 
 Pads, the touch strip and the display do not change. No new button gets a job, and the unmapped buttons stay off.
-Per-Deluge-view dimming is out too, because the surface cannot see the Deluge's view (section 1.1). Browse's Setup hint
+Per-Deluge-view dimming of the Deluge buttons is out too: it needs a per-view list from the firmware (section 1.1,
+open question 7). Browse's Setup hint
 blink stays on the manual's Coming list. When this is built, the pull request updates the manual: [Buttons](../manual.md#buttons),
 the arrow and Page lights, and note repeat's "Lit white while on".

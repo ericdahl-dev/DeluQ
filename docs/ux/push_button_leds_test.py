@@ -76,9 +76,20 @@ class NoteView(unittest.TestCase):
 
 
 class SidebarKeepsTheDelugeColors(unittest.TestCase):
-    def test_black_stays_black(self):
+    def test_black_stays_black_in_song_view(self):
         self.assertEqual(leds.value(36, S()), 0)
         self.assertEqual(leds.value(102, S(sidebar={102: 33})), 33)
+
+    def test_a_black_audition_square_is_dim_in_a_clip_view(self):
+        clip = S(clip_view=True, sidebar={40: 51})
+        self.assertEqual(leds.value(36, clip), 124)  # black there still auditions: stock dark gray
+        self.assertEqual(leds.value(40, clip), 51)   # a lit one keeps the Deluge's color
+
+    def test_the_mute_column_keeps_black_in_a_clip_view(self):
+        self.assertEqual(leds.value(102, S(clip_view=True)), 0)
+
+    def test_rates_win_over_the_clip_view(self):
+        self.assertEqual(leds.value(36, S(clip_view=True, note_view=True, repeat=True)), 21)
 
 
 if __name__ == "__main__":
