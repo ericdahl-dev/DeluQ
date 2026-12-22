@@ -26,8 +26,9 @@
 // thread looks for the display and the MIDI port again every second while either isn't there, never the firmware's
 // thread or the audio thread. A display found gets the image the firmware last showed. A port found gets the start
 // again: User mode, the identity request, then the link's start (the pads blanked and shown what the firmware shows,
-// the palette set). When the port goes, the link is stopped as far as the firmware goes (note repeat's pads released),
-// and what it sends is dropped until the port is back.
+// the palette set). When the port goes, every pad, button and sidebar button the Push 2 held is released to the
+// firmware (Link::portGone(), Core::releaseAll(); Dex cvkp2qx6), the link is stopped as far as the firmware goes (note
+// repeat off), and what it sends is dropped until the port is back.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"
