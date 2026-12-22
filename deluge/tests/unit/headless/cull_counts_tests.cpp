@@ -1,9 +1,9 @@
 // The engine's culls, counted by path (engine patch 0009, AudioEngine::cullCounts) and collected with the other
 // engine-late counters (engine_late.h). The firmware's own synth (instruments.h), its oscillators made sines (the blank
-// synth's supersaw renders only on ARM), plays 8 notes, all its voices; then the audio routine runs with the TX ring as a late engine
-// finds it, 4 samples queued for the codec: far over the cull limit, so a hard cull. With culling bypassed (as a long
-// synchronous job sets it, and the voice benchmark's lifted limits), the same is counted as skipped and nothing is
-// culled.
+// synth's supersaw renders only on ARM), plays 8 notes, all its voices; then the audio routine runs with the TX ring as
+// a late engine finds it, 4 samples queued for the codec: far over the cull limit, so a hard cull. With culling
+// bypassed (as a long synchronous job sets it, and the voice benchmark's lifted limits), the same is counted as skipped
+// and nothing is culled.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "engine_late.h"
@@ -32,8 +32,8 @@ constexpr int32_t kNotes = 8; // more than MIN_VOICES (7), and the synth's most 
 /// The booted song set aside while the test's synth plays, and the engine's state the test changes; all put back when
 /// the test ends, after the synth is torn down (a member declared before it), so later tests find the engine as it was:
 /// its song, its ring position (the next audio routine renders from there), its direness (14 here: cheaper voices for
-/// 1.75 s of renders), the voice starts counted since its last render, and nothing rendered left waiting for the codec. Not the headroom counts: put back, they would
-/// read to the engine-late collector as a reset.
+/// 1.75 s of renders), the voice starts counted since its last render, and nothing rendered left waiting for the codec.
+/// Not the headroom counts: put back, they would read to the engine-late collector as a reset.
 struct EngineAside {
 	Song* const booted = (bootOnce(), currentSong);
 	uint32_t const position = AudioEngine::i2sTXBufferPos;
