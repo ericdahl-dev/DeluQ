@@ -11,6 +11,7 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/engines/voice_culling.h"
 #include "processing/source.h"
+#include "processing/stem_export/stem_export.h"
 #include <array>
 #include <cstdint>
 extern "C" {
@@ -96,11 +97,18 @@ struct Playing {
 		AudioEngine::routine();
 	}
 	/// Every note's voice started: the engine starts at most 4 a render, the rest wait for the next. Renders with half
-	/// the ring queued, which is no hurry.
+	/// the ring queued, which is no hurry, and as an offline stem export renders: else a voice start is refused when the
+	/// renders' measured time leaves too little margin, as under qemu, where everything is slow.
 	void allVoicesStarted() {
+		bool const wasStarted = stemExport.processStarted;
+		bool const wasOffline = stemExport.renderOffline;
+		stemExport.processStarted = true;
+		stemExport.renderOffline = true;
 		for (int render = 0; render < 8 && AudioEngine::getNumVoices() < kNotes; render++) {
 			routineWithQueued(SSI_TX_BUFFER_NUM_SAMPLES / 2);
 		}
+		stemExport.processStarted = wasStarted;
+		stemExport.renderOffline = wasOffline;
 		CHECK_EQUAL(kNotes, AudioEngine::getNumVoices());
 		// One render more with no voice starting: the cull limit is widened by the last render's voice starts' time,
 		// which on a busy host could make the cull below soft, or none.

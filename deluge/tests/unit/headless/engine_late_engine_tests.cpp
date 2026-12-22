@@ -77,3 +77,25 @@ TEST(EngineLateCollect, DirenessHighestSinceTheMarkAndItsRises) {
 	engine_late::collect();
 	CHECK_EQUAL(1, now().direnessMaxSinceMark);
 }
+
+// The routine runs thousands of times a second, most of them rendering nothing: a collect with nothing moved since the
+// last publishes nothing. A render, a direness change or a mark publishes again.
+TEST(EngineLateCollect, NothingMovedNothingPublished) {
+	engine_late::collect();
+	engine_late::Counts const before = now();
+	engine_late::collect();
+	engine_late::collect();
+	CHECK_EQUAL(before.published, now().published);
+	AudioEngine::renderHeadroom.renders += 1;
+	engine_late::collect();
+	CHECK_EQUAL(before.published + 1, now().published);
+	AudioEngine::cpuDireness = AudioEngine::cpuDireness + 1;
+	engine_late::collect();
+	CHECK_EQUAL(before.published + 2, now().published);
+	engine_late::mark();
+	engine_late::collect();
+	CHECK_EQUAL(before.published + 3, now().published);
+	AudioEngine::cullCounts.skipped += 1;
+	engine_late::collect();
+	CHECK_EQUAL(before.published + 4, now().published);
+}

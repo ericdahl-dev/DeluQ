@@ -4,6 +4,7 @@
 #include "engine_late.h"
 #include "processing/engines/audio_engine.h"
 #include <algorithm>
+#include <cstring>
 
 namespace engine_late {
 namespace {
@@ -28,6 +29,13 @@ uint64_t rise(uint32_t now, uint32_t& last) {
 
 void collect() {
 	AudioEngine::RenderHeadroom const& headroom = AudioEngine::renderHeadroom;
+	AudioEngine::CullCounts const& culls = AudioEngine::cullCounts;
+	// Most routine calls render nothing (thousands a second, a render each 32 samples): nothing moved, nothing to add up
+	// or publish. The rest add up a few dozen words and publish them.
+	if (started && headroom.renders == lastHeadroom.renders && AudioEngine::cpuDireness == counts.direness
+	    && marks() == marksSeen && std::memcmp(&culls, &lastCulls, sizeof culls) == 0) {
+		return;
+	}
 	if (uint32_t(headroom.renders - lastHeadroom.renders) > kMostRenders) { // reset since: what it counts now is new
 		lastHeadroom = AudioEngine::RenderHeadroom{.renders = 0, .minQueued = kRingFrames, .nearMisses = 0, .underruns = 0};
 	}
@@ -36,7 +44,6 @@ void collect() {
 	counts.nearMisses += rise(headroom.nearMisses, lastHeadroom.nearMisses);
 	counts.fewestQueued = std::min(counts.fewestQueued, headroom.minQueued);
 
-	AudioEngine::CullCounts const& culls = AudioEngine::cullCounts;
 	counts.culls.hard += rise(culls.hard, lastCulls.hard);
 	counts.culls.soft += rise(culls.soft, lastCulls.soft);
 	counts.culls.underMin += rise(culls.underMin, lastCulls.underMin);

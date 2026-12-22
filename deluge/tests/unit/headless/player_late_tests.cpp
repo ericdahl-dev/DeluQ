@@ -7,6 +7,7 @@
 #include "definitions.h"
 #include "engine_late.h"
 #include "host_audio.h"
+#include "processing/engines/audio_engine.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -96,7 +97,19 @@ private:
 };
 } // namespace
 
-TEST_GROUP(PlayerLatePeriods){};
+// The player plays on a little after the card's last period, so the codec's place in the ring ends where it ends. The
+// engine's is moved with it, as far ahead as it was: else a later test finds the engine with the ring all but empty,
+// and the engine refuses voice starts.
+TEST_GROUP(PlayerLatePeriods) {
+	uint32_t queuedBytes = 0;
+	void setup() override { queuedBytes = AudioEngine::i2sTXBufferPos - codecPlace(); }
+	void teardown() override {
+		uint32_t const start = (uint32_t)(uintptr_t)getTxBufferStart();
+		uint32_t const ringBytes = kRingFrames * 2 * sizeof(int32_t);
+		AudioEngine::i2sTXBufferPos = start + (codecPlace() - start + queuedBytes) % ringBytes;
+	}
+	static uint32_t codecPlace() { return (uint32_t)(uintptr_t)getTxBufferCurrentPlace(); }
+};
 
 // An engine that keeps up: every period's frames are new, in order, and none is late.
 TEST(PlayerLatePeriods, AnEngineThatKeepsUpHasNoLatePeriods) {
