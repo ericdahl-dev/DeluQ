@@ -138,8 +138,11 @@ TEST(ShareSyncEngine, AnEngineSaveShowsUpInTheShare) {
 	}
 	configure();
 	saveSongTo("SONGS/SHARE-SAVE.XML");
-	CHECK(share_sync_engine::busy());
-	CHECK(ticksUntil([&] { return fs::exists(share / "SONGS/SHARE-SAVE.XML") && !share_sync_engine::busy(); }));
+	CHECK(share_sync_engine::savesWaiting());
+	CHECK(ticksUntil([&] {
+		return fs::exists(share / "SONGS/SHARE-SAVE.XML") && !share_sync_engine::busy()
+		       && !share_sync_engine::savesWaiting();
+	}));
 	std::string const onCard = readCard("SONGS/SHARE-SAVE.XML");
 	CHECK(onCard.find("<song") != std::string::npos);
 	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == onCard);
@@ -149,13 +152,29 @@ TEST(ShareSyncEngine, AnEngineSaveShowsUpInTheShare) {
 	CHECK(popupShown().find("share") == std::string::npos);
 }
 
+// A song is saved as the save-song UI saves it: under a temporary name, then renamed into place. Only its own name
+// reaches the share.
+TEST(ShareSyncEngine, ASaveRenamedIntoPlaceReachesTheShareUnderItsName) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	saveSongTo("SONGS/SHARE-SAVE.TMP");
+	f_unlink("SONGS/SHARE-SAVE.XML");
+	CHECK_EQUAL(FR_OK, f_rename("SONGS/SHARE-SAVE.TMP", "SONGS/SHARE-SAVE.XML"));
+	CHECK(ticksUntil([&] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+	CHECK_FALSE(fs::exists(share / "SONGS/SHARE-SAVE.TMP"));
+	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == readCard("SONGS/SHARE-SAVE.XML"));
+}
+
 // With no share configured, a save is noted nowhere.
 TEST(ShareSyncEngine, WithNoShareASaveIsNotNoted) {
 	if (!cardIn()) {
 		return;
 	}
 	saveSongTo("SONGS/SHARE-SAVE.XML");
-	CHECK_FALSE(share_sync_engine::busy());
+	CHECK_FALSE(share_sync_engine::savesWaiting());
 }
 
 // The start-up sync runs before the card's song loads: a SONGS/HEADLESS.XML changed in the share is the song that loads.
@@ -183,11 +202,13 @@ TEST(ShareSyncEngine, TheSharesStartSongIsOnTheCardBeforeTheInstanceLoadsIt) {
 	                                        .close = [] {}},
 	                          .log = [](std::string const&) {},
 	                          .share = share.string()});
-	CHECK(instance.stop().songLoaded);
 	CHECK_EQUAL(7, currentSong->swingAmount);
 	CHECK(readCard("SONGS/HEADLESS.XML") == changed);
-	// And the card's other files went into the share.
+	// The card's other files go into the share after the load, while it plays; then one popup says what happened.
+	instance.run(0.5);
+	CHECK(instance.stop().songLoaded);
 	CHECK(fs::exists(share / "SYNC-LOG.TXT"));
+	CHECK(popupShown().starts_with("Share: "));
 }
 
 // A sync asked for while the song plays copies nothing, and says why.

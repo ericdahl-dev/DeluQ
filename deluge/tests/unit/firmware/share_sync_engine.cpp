@@ -26,11 +26,17 @@ extern Song* currentSong;
 namespace share_sync_engine {
 namespace {
 Settings settings;
-/// The sync running between slices, and whether it was asked for from the Push 2 (else it is an export).
+/// The sync running between slices, and what kind it is.
+enum class Kind : uint8_t {
+	asked,     ///< From the Push 2: both ways, "Syncing" while it runs, a popup at the end
+	afterLoad, ///< The start-up sync's other half, the share's side, while the song plays
+	exported,  ///< Saves: into the share only, a popup only if it fails
+};
 std::unique_ptr<share_sync::Sync> running;
-bool runningAsked = false;
+Kind runningKind = Kind::exported;
 share_sync::Result last;
-std::optional<std::string> popupWaiting; ///< The start-up sync's, until the display is there
+share_sync::Result startResult; ///< The start-up sync's card side, until its share side is done too
+bool afterLoadWaiting = false;   ///< The start-up sync's share side, to run from the first tick
 /// Paths the engine wrote and closed, or renamed into place, not yet exported; and when the last came.
 std::set<std::string> saved;
 double lastSaveAt = 0;
@@ -120,19 +126,57 @@ bool stepRunning() {
 	return done;
 }
 
+/// A recording the share brought onto the card takes a number the firmware's count of them doesn't know yet: it counts
+/// again before its next recording.
+void recountRecordings(share_sync::Result const& result) {
+	if (result.copied > 0) {
+		audioFileManager.highestUsedAudioRecordingNumberNeedsReChecking.set();
+	}
+}
+
+/// The start-up sync's two halves as one.
+share_sync::Result both(share_sync::Result first, share_sync::Result const& second) {
+	first.noShare = first.noShare || second.noShare;
+	first.failed = first.failed || second.failed;
+	first.copied += second.copied;
+	first.toCopy += second.toCopy;
+	first.cardFull += second.cardFull;
+	first.baks += second.baks;
+	first.skippedInUse += second.skippedInUse;
+	first.skippedBadName += second.skippedBadName;
+	first.skippedBusy += second.skippedBusy;
+	first.log.insert(first.log.end(), second.log.begin(), second.log.end());
+	return first;
+}
+
 void finishRunning() {
 	last = running->result();
 	running.reset();
 	logResult(last);
-	if (runningAsked) {
+	switch (runningKind) {
+	case Kind::asked:
+		recountRecordings(last);
 		if (display != nullptr) {
 			display->removeLoadingAnimation();
 		}
 		popup(share_sync::popupText(last).c_str());
 		log(share_sync::popupText(last));
-	}
-	else if (last.failed || last.cardFull > 0) {
-		popup(share_sync::kNotExported);
+		break;
+	case Kind::afterLoad:
+		// The start-up sync whole: a popup only if something happened (the display is up by now). Skips are counted
+		// once: the second half plans them again.
+		last.skippedInUse = last.skippedBadName = last.skippedBusy = 0;
+		last = both(startResult, last);
+		log(last.noShare ? "no share folder at " + settings.shareRoot : share_sync::popupText(last));
+		if (share_sync::popupAtStart(last)) {
+			popup(share_sync::popupText(last).c_str());
+		}
+		break;
+	case Kind::exported:
+		if (last.failed || last.cardFull > 0) {
+			popup(share_sync::kNotExported);
+		}
+		break;
 	}
 }
 } // namespace
@@ -142,7 +186,7 @@ void configure(Settings s) {
 	running.reset();
 	saved.clear();
 	openForWriting.clear();
-	popupWaiting.reset();
+	afterLoadWaiting = false;
 	share_sync_request::asked.store(false);
 }
 
@@ -154,16 +198,23 @@ share_sync::Result atStart() {
 	if (!configured()) {
 		return {};
 	}
+	// The card's side only, before the song loads; the share's (the card's files copied into it, which may be many
+	// after a deploy) after it loads, in steps while it plays.
 	syncWriting = true;
 	share_sync::removeCardLeftovers();
-	share_sync::Sync sync(options(false));
+	auto o = options(false);
+	o.writeShare = false;
+	share_sync::Sync sync(o);
 	sync.run();
 	syncWriting = false;
-	last = sync.result();
+	startResult = last = sync.result();
 	logResult(last);
-	log(last.noShare ? "no share folder at " + settings.shareRoot : share_sync::popupText(last));
-	if (share_sync::popupAtStart(last)) {
-		popupWaiting = share_sync::popupText(last);
+	recountRecordings(last);
+	if (last.noShare) {
+		log("no share folder at " + settings.shareRoot);
+	}
+	else {
+		afterLoadWaiting = true;
 	}
 	saved.clear(); // what the sync itself wrote
 	return last;
@@ -177,11 +228,15 @@ void tick() {
 		share_sync_request::take(); // nothing to do it with
 		return;
 	}
-	if (popupWaiting && display != nullptr) {
-		popup(popupWaiting->c_str());
-		popupWaiting.reset();
+	if (afterLoadWaiting && !running) {
+		auto o = options();
+		o.writeCard = false;
+		running = std::make_unique<share_sync::Sync>(o);
+		runningKind = Kind::afterLoad;
+		afterLoadWaiting = false;
 	}
-	if (share_sync_request::take() && !(running && runningAsked)) { // pressed again while it runs: nothing
+	bool const askedRunning = running && runningKind == Kind::asked;
+	if (share_sync_request::take() && !askedRunning) { // pressed again while it runs: nothing
 		if (busyPlaying()) {
 			popup(share_sync::kStopToSync);
 			log("asked for while playing, recording or in a browser: not synced");
@@ -191,9 +246,9 @@ void tick() {
 			log("FAILED the card isn't there");
 		}
 		else {
-			running.reset(); // an export under way starts again as part of the whole sync
+			running.reset(); // an export or the start-up's share side under way: the whole sync does it all
 			running = std::make_unique<share_sync::Sync>(options());
-			runningAsked = true;
+			runningKind = Kind::asked;
 			if (display != nullptr) {
 				display->displayLoadingAnimationText(share_sync::kSyncing);
 			}
@@ -202,16 +257,22 @@ void tick() {
 	if (!running && !saved.empty() && nowSeconds() - lastSaveAt >= settings.quietSeconds
 	    && AudioEngine::firstRecorder == nullptr && !sdRoutineLock) {
 		running = std::make_unique<share_sync::Sync>(options(), std::vector<std::string>(saved.begin(), saved.end()));
-		runningAsked = false;
+		runningKind = Kind::exported;
 		saved.clear();
 	}
-	if (running && stepRunning()) {
+	// A sync asked for writes the card: it waits while the song plays (Play pressed while it ran), and goes on after.
+	bool const waits = running && runningKind == Kind::asked && busyPlaying();
+	if (running && !waits && stepRunning()) {
 		finishRunning();
 	}
 }
 
 bool busy() {
-	return running != nullptr || !saved.empty() || share_sync_request::asked.load(std::memory_order_relaxed);
+	return running != nullptr || share_sync_request::asked.load(std::memory_order_relaxed);
+}
+
+bool savesWaiting() {
+	return !saved.empty();
 }
 
 share_sync::Result const& lastResult() {
