@@ -183,8 +183,12 @@ target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
 deluge_host_profile(HostHeadlessProfile
   host_memory.cpp host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp popup_display.cpp host_usb_midi.cpp
+  share_sync_engine.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
 target_link_options(HostHeadlessProfile INTERFACE ${host_memory_LINK_OPTIONS})
+# The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
+# f_rename are wrapped at link time, for every executable on this profile.
+target_link_options(HostHeadlessProfile INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")
 # The card reader, which reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
 target_sources(HostHeadlessProfile PRIVATE card_reader.cpp)
 # bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer

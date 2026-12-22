@@ -1,0 +1,320 @@
+// The share sync in the engine (share_sync_engine.h, Dex xdxkitf0), on the firmware and the card image
+// (HEADLESS_CARD): a save the engine makes shows up in the share; a share's SONGS/HEADLESS.XML is on the card before
+// the instance loads it; a sync asked for from the Push 2 is refused while playing and otherwise copies, each with its
+// popup. Each test has a temp share folder of its own, and puts back what it changed on the card.
+#include "CppUTest/TestHarness.h"
+#include "boot_once.h"
+#include "deluq_instance.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/ui.h"
+#include "hid/display/display.h"
+#include "model/song/song.h"
+#include "playback/playback_handler.h"
+#include "popup_text.h"
+#include "share_sync.h"
+#include "share_sync_engine.h"
+#include "share_sync_popup.h"
+#include "share_sync_request.h"
+#include "storage/storage_manager.h"
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+
+extern "C" {
+#include "ff.h"
+}
+
+extern Song* currentSong;
+namespace fs = std::filesystem;
+
+namespace {
+bool cardIn() {
+	return std::getenv("HEADLESS_CARD") != nullptr;
+}
+
+std::string readCard(char const* path) {
+	FIL file{};
+	if (f_open(&file, path, FA_READ) != FR_OK) {
+		return "";
+	}
+	std::string text(f_size(&file), '\0');
+	UINT read = 0;
+	f_read(&file, text.data(), text.size(), &read);
+	f_close(&file);
+	return text;
+}
+
+void writeCard(char const* path, std::string const& text) {
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, path, FA_WRITE | FA_CREATE_ALWAYS));
+	UINT written = 0;
+	CHECK_EQUAL(FR_OK, f_write(&file, text.data(), text.size(), &written));
+	f_close(&file);
+}
+
+std::string readFile(fs::path const& path) {
+	std::ifstream in(path, std::ios::binary);
+	std::stringstream all;
+	all << in.rdbuf();
+	return all.str();
+}
+
+void writeFile(fs::path const& path, std::string const& content) {
+	fs::create_directories(path.parent_path());
+	std::ofstream(path, std::ios::binary) << content;
+	fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::seconds(60));
+}
+
+// The current song saved to path on the card, as the save-song UI writes it (more_sections_tests.cpp's).
+void saveSongTo(char const* path) {
+	f_unlink(path);
+	CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+	currentSong->writeToFile();
+	CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n",
+	                                            "\n</song>\n")
+	      == Error::NONE);
+}
+
+/// The engine's ticks between slices of the main loop, as the instance's housekeeping makes them, until done says so
+/// or a few seconds pass.
+template <typename Done>
+bool ticksUntil(Done done) {
+	for (int i = 0; i < 400; i++) {
+		share_sync_engine::tick();
+		if (done()) {
+			return true;
+		}
+		host_main::run(0.01);
+	}
+	return false;
+}
+
+std::string popupShown() {
+	return popup_text::slot().read().text.data();
+}
+} // namespace
+
+TEST_GROUP(ShareSyncEngine) {
+	fs::path share;
+	std::string headless; ///< The card's SONGS/HEADLESS.XML as it was
+	void setup() override {
+		bootOnce();
+		char name[] = "/tmp/share-engine-XXXXXX";
+		share = mkdtemp(name);
+		if (cardIn()) {
+			StorageManager::initSD();
+			headless = readCard("SONGS/HEADLESS.XML");
+		}
+	}
+	void teardown() override {
+		share_sync_engine::configure({});
+		if (cardIn()) {
+			if (!headless.empty() && readCard("SONGS/HEADLESS.XML") != headless) {
+				writeCard("SONGS/HEADLESS.XML", headless);
+				deluq::loadCardSong();
+			}
+			f_unlink("SONGS/SHARE-SAVE.XML");
+			f_unlink("SONGS/FROM-SHARE.XML");
+		}
+		if (playbackHandler.isEitherClockActive()) {
+			playbackHandler.endPlayback();
+		}
+		display->cancelPopup();
+		fs::remove_all(share);
+	}
+	void configure() {
+		share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0});
+	}
+};
+
+// The engine saves a song, as the save-song UI does: once the card is quiet, it is in the share, as it is on the card.
+TEST(ShareSyncEngine, AnEngineSaveShowsUpInTheShare) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	saveSongTo("SONGS/SHARE-SAVE.XML");
+	CHECK(share_sync_engine::savesWaiting());
+	CHECK(ticksUntil([&] {
+		return fs::exists(share / "SONGS/SHARE-SAVE.XML") && !share_sync_engine::busy()
+		       && !share_sync_engine::savesWaiting();
+	}));
+	std::string const onCard = readCard("SONGS/SHARE-SAVE.XML");
+	CHECK(onCard.find("<song") != std::string::npos);
+	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == onCard);
+	// Only what was saved: an export is no whole sync.
+	CHECK_FALSE(fs::exists(share / "SONGS/HEADLESS.XML"));
+	// A success has no popup.
+	CHECK(popupShown().find("share") == std::string::npos);
+}
+
+// A song is saved as the save-song UI saves it: under a temporary name, then renamed into place. Only its own name
+// reaches the share.
+TEST(ShareSyncEngine, ASaveRenamedIntoPlaceReachesTheShareUnderItsName) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	saveSongTo("SONGS/SHARE-SAVE.TMP");
+	f_unlink("SONGS/SHARE-SAVE.XML");
+	CHECK_EQUAL(FR_OK, f_rename("SONGS/SHARE-SAVE.TMP", "SONGS/SHARE-SAVE.XML"));
+	CHECK(ticksUntil([&] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); }));
+	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+	CHECK_FALSE(fs::exists(share / "SONGS/SHARE-SAVE.TMP"));
+	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == readCard("SONGS/SHARE-SAVE.XML"));
+}
+
+// With no share configured, a save is noted nowhere.
+TEST(ShareSyncEngine, WithNoShareASaveIsNotNoted) {
+	if (!cardIn()) {
+		return;
+	}
+	saveSongTo("SONGS/SHARE-SAVE.XML");
+	CHECK_FALSE(share_sync_engine::savesWaiting());
+}
+
+// The start-up sync runs before the card's song loads: a SONGS/HEADLESS.XML changed in the share is the song that loads.
+TEST(ShareSyncEngine, TheSharesStartSongIsOnTheCardBeforeTheInstanceLoadsIt) {
+	if (!cardIn() || headless.find("swingAmount=\"0\"") == std::string::npos) {
+		return;
+	}
+	// The last sync knew the card's song as it is: only the share's changed since (a swing of 7).
+	std::string changed = headless;
+	changed.replace(changed.find("swingAmount=\"0\""), 15, "swingAmount=\"7\"");
+	writeFile(share / "SONGS/HEADLESS.XML", changed);
+	FILINFO info{};
+	CHECK_EQUAL(FR_OK, f_stat("SONGS/HEADLESS.XML", &info));
+	share_sync::Manifest manifest{.cardSerial = share_sync::cardSerial()};
+	manifest.put({.path = "SONGS/HEADLESS.XML",
+	              .hash = share_sync::hashMore(share_sync::kHashStart, headless.data(), headless.size()),
+	              .shareSize = headless.size(),
+	              .shareMtimeNs = 1,
+	              .cardSize = info.fsize,
+	              .cardFatTime = uint32_t(info.fdate) << 16 | info.ftime});
+	std::ofstream(share / share_sync::kManifestName) << manifest.text();
+
+	deluq::Instance instance({.soundCard = {.open = [](std::string&) { return true; },
+	                                        .lost = [] { return false; },
+	                                        .close = [] {}},
+	                          .log = [](std::string const&) {},
+	                          .share = share.string()});
+	CHECK_EQUAL(7, currentSong->swingAmount);
+	CHECK(readCard("SONGS/HEADLESS.XML") == changed);
+	// The card's other files go into the share after the load, while it plays; then one popup says what happened.
+	instance.run(0.5);
+	CHECK(instance.stop().songLoaded);
+	CHECK(fs::exists(share / "SYNC-LOG.TXT"));
+	CHECK(popupShown().starts_with("Share: "));
+}
+
+// A sync asked for while the song plays copies nothing, and says why.
+TEST(ShareSyncEngine, ASyncAskedForWhilePlayingIsRefused) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	writeFile(share / "SONGS/FROM-SHARE.XML", "<song/>");
+	playbackHandler.setupPlaybackUsingInternalClock();
+	share_sync_request::ask();
+	share_sync_engine::tick();
+	STRCMP_EQUAL(share_sync::kStopToSync, popupShown().c_str());
+	CHECK_FALSE(share_sync_engine::busy());
+	CHECK(readCard("SONGS/FROM-SHARE.XML").empty());
+}
+
+// Stopped, it syncs in steps between slices, "Syncing" while it does, then says what it did.
+TEST(ShareSyncEngine, ASyncAskedForWhileStoppedCopiesAndSaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	writeFile(share / "SONGS/FROM-SHARE.XML", "<song/>");
+	share_sync_request::ask();
+	share_sync_engine::tick();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	STRCMP_EQUAL("<song/>", readCard("SONGS/FROM-SHARE.XML").c_str());
+	auto const& result = share_sync_engine::lastResult();
+	CHECK(result.copied >= 1);
+	STRCMP_EQUAL(share_sync::popupText(result).c_str(), popupShown().c_str());
+	// A second ask finds nothing new.
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	STRCMP_EQUAL("Share: nothing new", popupShown().c_str());
+}
+
+// The song open is in use: a share file of the same name isn't copied over it.
+TEST(ShareSyncEngine, TheOpenSongIsNotCopiedOver) {
+	if (!cardIn()) {
+		return;
+	}
+	CHECK(deluq::loadCardSong()); // the card's song open
+	configure();
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); })); // the first sync: both sides known
+	std::string const open = currentSong->getSongFullPath().get();
+	STRCMP_EQUAL("SONGS/HEADLESS.XML", open.starts_with('/') ? open.c_str() + 1 : open.c_str());
+	std::string const relative = open.starts_with('/') ? open.substr(1) : open;
+	std::string const before = readCard(relative.c_str());
+	writeFile(share / relative, "<song>changed in the share</song>");
+	fs::last_write_time(share / relative, fs::file_time_type::clock::now() - std::chrono::seconds(30));
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	CHECK_EQUAL(1, share_sync_engine::lastResult().skippedInUse);
+	CHECK(readCard(relative.c_str()) == before);
+}
+
+// Nothing in a share configured with no folder there: it says so.
+TEST(ShareSyncEngine, ASyncAskedForWithNoShareFolderSaysSo) {
+	if (!cardIn()) {
+		return;
+	}
+	share_sync_engine::configure({.shareRoot = (share / "not-there").string()});
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	STRCMP_EQUAL("No share folder", popupShown().c_str());
+}
+
+// Setup tapped alone on the Push 2: the combo's hint.
+TEST(ShareSyncEngine, SetupTappedAloneShowsTheCombosHint) {
+	share_sync_request::hint();
+	share_sync_engine::tick();
+	STRCMP_EQUAL(share_sync::kComboHint, popupShown().c_str());
+}
+
+// A save not yet exported when the engine stops is exported before it stops (S4).
+TEST(ShareSyncEngine, ASaveWaitingWhenTheEngineStopsIsExported) {
+	if (!cardIn()) {
+		return;
+	}
+	deluq::Instance instance({.soundCard = {.open = [](std::string&) { return true; },
+	                                        .lost = [] { return false; },
+	                                        .close = [] {}},
+	                          .log = [](std::string const&) {},
+	                          .share = share.string()});
+	saveSongTo("SONGS/SHARE-SAVE.XML");
+	CHECK(share_sync_engine::savesWaiting());
+	instance.stop();
+	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
+}
+
+// Only a file written and closed is a save: a read of it closed while it is open for writing isn't (S10).
+TEST(ShareSyncEngine, AReadClosedWhileTheFileIsOpenForWritingIsNoSave) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	FIL writing{};
+	CHECK_EQUAL(FR_OK, f_open(&writing, "SONGS/SHARE-SAVE.XML", FA_WRITE | FA_CREATE_ALWAYS));
+	FIL reading{};
+	CHECK_EQUAL(FR_OK, f_open(&reading, "SONGS/SHARE-SAVE.XML", FA_READ));
+	f_close(&reading);
+	CHECK_FALSE(share_sync_engine::savesWaiting());
+	UINT written = 0;
+	f_write(&writing, "<song/>", 7, &written);
+	f_close(&writing);
+	CHECK(share_sync_engine::savesWaiting());
+}

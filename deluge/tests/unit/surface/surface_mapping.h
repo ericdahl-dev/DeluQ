@@ -30,10 +30,12 @@ constexpr uint8_t kMixCC = 112;
 /// Deluge as it always does. Session, Clip, Note, Automate, Device, Browse, Setup.
 constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
 
-/// The WAV take's combo (docs/ux/master-record.md section 2): Setup held, then Record pressed. Setup isn't a Deluge
-/// button; Record is the Deluge's RECORD, except in the combo.
+/// Setup's combos: Setup held, then Record, is the WAV take's (docs/ux/master-record.md section 2); Setup held, then
+/// Browse, syncs the share folder (share_sync_request.h); Setup tapped alone shows both combos' hint. Setup isn't a
+/// Deluge button; Record is the Deluge's RECORD and Browse its LOAD, except in a combo.
 constexpr uint8_t kSetupCC = 30;
 constexpr uint8_t kRecordCC = 86;
+constexpr uint8_t kBrowseCC = 111;
 
 /// The arrow buttons that move the window across the main grid's 16 columns, and past them a screen at a time.
 /// Their LEDs are the window indicator: a dim arrow shows which way there is more grid.

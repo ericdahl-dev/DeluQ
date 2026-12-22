@@ -31,6 +31,7 @@ jobs:
           sh scripts/pc-suites-test.sh
           sh suites-board-test.sh
           sh scripts/hdmi-shot-test.sh
+          sh share-board-test.sh
           sh scripts/bounce-test.sh
           sh hdmi-kiosk-test.sh
 

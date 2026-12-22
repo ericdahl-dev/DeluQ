@@ -22,8 +22,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   # usb_midi_link.cpp: USB MIDI out's rings connected to the engine's USB host port (deluq too);
   # usb_midi_out_engine_tests.cpp: a MIDI track's notes and the clock reaching fake USB MIDI ports, hot-plug.
   # sample_memory_tests.cpp: samples, delay and reverb on the firmware's own allocator, and its stealing (host_memory.cpp).
+  # share_sync_engine_tests.cpp: the share sync in the engine: saves exported, the start-up sync, the Push 2's ask.
   # usb_midi_in_engine_tests.cpp: a keyboard on a fake USB MIDI port played, recorded, learned and clocked from.
-  add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
+  add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp

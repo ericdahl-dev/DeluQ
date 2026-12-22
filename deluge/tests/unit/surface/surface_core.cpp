@@ -1,5 +1,6 @@
 #include "surface_core.h"
 #include "note_repeat_page.h"
+#include "share_sync_request.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
@@ -42,7 +43,7 @@ Core::~Core() = default;
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
-	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = false; // a replug: nothing is held any more
+	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	blank(out);
 	for (int y = 0; y < kDelugeRows; y++) {
 		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
@@ -173,7 +174,7 @@ void Core::sendStripHeld(Output& out) {
 
 Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	Output out;
-	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = false;
+	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false;
 	apply(strip_.touched(false), out, nullptr);
 	for (auto& pressed : pressedPad_) {
 		if (pressed != kNotPressed && !noteRepeat_->release(pressed, panel)) {
@@ -255,11 +256,13 @@ void Core::setDelugePalette(Output& out) {
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
-	// The WAV take's combo (docs/ux/master-record.md section 2): Setup is the host's, and acts on its release.
+	// Setup is the host's, a modifier for two combos, and acts on its release: Setup held + Record is the WAV take's
+	// (docs/ux/master-record.md section 2), Setup held + Browse the share sync's (share_sync_request.h). Tapped with
+	// neither, it leaves the Mix page (a view button) and asks for the hint naming both combos.
 	if (type == kControlChange && message.data1 == mapping::kSetupCC) {
 		if (message.data2 != 0) {
 			setupHeld_ = true;
-			setupUsed_ = recordForwarded_; // with the Deluge's Record held, Setup does nothing
+			setupUsed_ = recordForwarded_ || browseForwarded_; // with the Deluge's Record or LOAD held, Setup does nothing
 			return out;
 		}
 		bool const tapped = setupHeld_ && !setupUsed_;
@@ -268,7 +271,23 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 			mixShown_ = false;
 			out.toPush.push_back({kControlChange, mapping::kMixCC, mapping::kLedOff});
 		}
+		if (tapped) {
+			share_sync_request::hint(); // until there is a Setup view
+		}
 		return out;
+	}
+	// Browse's press and release are the host's while Setup is held (a share sync asked for), and a LOAD otherwise.
+	if (type == kControlChange && message.data1 == mapping::kBrowseCC
+	    && (message.data2 != 0 ? setupHeld_ : browseEaten_)) {
+		browseEaten_ = message.data2 != 0;
+		if (browseEaten_) {
+			setupUsed_ = true;
+			share_sync_request::ask();
+		}
+		return out;
+	}
+	if (type == kControlChange && message.data1 == mapping::kBrowseCC) {
+		browseForwarded_ = message.data2 != 0; // and on to the Deluge's LOAD, below
 	}
 	if (type == kControlChange && message.data1 == mapping::kRecordCC) {
 		if (message.data2 != 0 && setupHeld_ && !recordForwarded_) {

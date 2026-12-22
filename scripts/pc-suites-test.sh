@@ -27,7 +27,7 @@ cat > "$T/bin/ninja" << EOF
 #!/bin/sh
 echo "\$*" >> "$T/ninja.args"
 for e in unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instruments/InstrumentTests \\
-	unit/render_spike/RenderSpike unit/headless/HeadlessTests unit/bounce/BounceTests; do
+	unit/render_spike/RenderSpike unit/headless/HeadlessTests unit/share_sync/ShareSyncTests unit/bounce/BounceTests; do
 	mkdir -p "\$2/\${e%/*}"
 	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES \$*" >> "%s/runs"\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" \\
 		> "\$2/\$e"
@@ -82,7 +82,7 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests HeadlessTests BounceTests section_reorder_tests " ]'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
 check pc-streaming-again-on-32k-clusters 'grep -q "^HeadlessTests .*-sg SampleStreaming" "$T/runs"'
 
 # SectionReorder: built, run, its own line as its count line.
@@ -106,11 +106,11 @@ check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
-check armhf-runs-all-seven '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests BounceTests section_reorder_tests " ]'
+check armhf-runs-all-eight '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests BounceTests ShareSyncTests section_reorder_tests " ]'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'
-check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 7 ]'
+check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 8 ]'
 check build-only-passes 'TOOLCHAIN=/src/cross/armhf.cmake RUN=0 BUILD="$T/again" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 
 # The build folder's default, from the repository's root: run on a copy of the script so nothing lands in the checkout.
