@@ -117,6 +117,17 @@ int main() {
 	// boot, or a new mode (x2wc6nsg). DisplayWidth() stays at the size the kiosk opened with, so it isn't asked.
 	Window const root = RootWindow(display, screen);
 	XSelectInput(display, root, StructureNotifyMask);
+	// A resize between XOpenDisplay() and the line above sent no event to the kiosk: the root's size asked now, after.
+	{
+		Window rootOfRoot;
+		int x, y;
+		unsigned int rootWidth, rootHeight, border, depth;
+		if (XGetGeometry(display, root, &rootOfRoot, &x, &y, &rootWidth, &rootHeight, &border, &depth)
+		    && hdmi::restartsForScreen(width, height, int(rootWidth), int(rootHeight))) {
+			std::fprintf(stderr, "hdmi kiosk: the screen is now %ux%u: starting again\n", rootWidth, rootHeight);
+			return 3; // the session script starts it again
+		}
+	}
 	askForFullscreen(display, window);
 	hideCursor(display, window);
 	XMapRaised(display, window);
