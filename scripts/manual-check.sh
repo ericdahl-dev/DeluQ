@@ -18,6 +18,7 @@
 #   deluge/tests/unit/firmware/popup_*           the firmware's popup text, for the Push screen and HDMI
 #   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
 #   deluge/tests/unit/firmware/output_meters*    the HDMI dashboard's track meters
+#   deluge/tests/unit/firmware/master_record*    the WAV take: what is recorded, the file's format, name and folder
 #   hdmi-kiosk.sh, hdmi-kiosk-board.sh  the board's boot, the kiosk session and deluq-engine.service (its unit file is
 #                                       written by hdmi-kiosk-board.sh: there is no separate service file)
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
@@ -39,6 +40,7 @@ user_facing() {
 	deluge/tests/unit/firmware/scroll_command* | deluge/tests/unit/firmware/touch_strip*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
+	deluge/tests/unit/firmware/master_record*) return 0 ;;
 	deluge/tests/unit/firmware/host_usb_midi* | deluge/tests/unit/headless/usb_midi_link*) return 0 ;;
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;

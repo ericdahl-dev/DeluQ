@@ -29,11 +29,12 @@ something you did wrong.
 3. [The Push 2](#the-push-2)
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
-6. [MIDI out](#midi-out)
-7. [Known limits and quirks](#known-limits-and-quirks)
-8. [Troubleshooting](#troubleshooting)
-9. [Coming](#coming)
-10. [Keeping this manual current](#keeping-this-manual-current)
+6. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+7. [MIDI out](#midi-out)
+8. [Known limits and quirks](#known-limits-and-quirks)
+9. [Troubleshooting](#troubleshooting)
+10. [Coming](#coming)
+11. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -260,7 +261,8 @@ blinks.
 | Push button | Deluge button | What it does |
 |---|---|---|
 | Play | PLAY | Starts and stops the song. Lit green while playing. |
-| Record | RECORD | Record, as on the Deluge. Lit red. |
+| Record | RECORD | Record, as on the Deluge. Lit red. With Setup held, it starts or stops a WAV file of what you hear instead: see [Recording what you hear](#recording-what-you-hear-to-a-wav-file). |
+| Setup | (none) | Held, with Record: a WAV file (above). Tapped alone: leaves the Mix page, on its release. |
 | Shift | SHIFT | Shift, for the Deluge's shift shortcuts. While it is held or stuck on, Page Left and Right do nothing (below). |
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
@@ -398,7 +400,7 @@ These Push controls do nothing today:
 | Foot pedals | Do nothing yet. |
 | Mute, Solo, Stop Clip | Do nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
-| Select, Setup, User, Add Device, Add Track | Do nothing yet. |
+| Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
 The Deluge's 8 parameter buttons beside its gold knobs have no Push button yet, so the gold knobs (track encoders 1
@@ -472,7 +474,8 @@ Browse is readable on the screen while you pick a song.
 
 ### After a change to the screen
 
-The engine and the screen share their data through a file whose layout changed with this screen (version 4): deploy
+The engine and the screen share their data through a file whose layout changes now and then (version 5 since the WAV
+take's block): deploy
 both together (`./hdmi-kiosk.sh kiosk-only` does). An engine and a screen of different versions don't see each other,
 and the screen says ENGINE NOT RUNNING.
 
@@ -501,6 +504,44 @@ holds only what the repo puts on it, and each time the engine starts it loads HE
 There is no tested way yet to put your own song on the card. For developers: the card image is built from the repo's
 `deluge/tests/unit/headless/card/` folder each time `./hdmi-kiosk.sh kiosk-only` deploys, so a song placed there as
 `SONGS/HEADLESS.XML` is the one the service plays. This has only been done with the built-in song.
+
+## Recording what you hear to a WAV file
+
+DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
+(Built and tested in the engine's own tests on a PC; **not yet tried on the Push or the board.**)
+
+- **Start:** hold **Setup** and press **Record**. The Push display shows a red-outlined `WAV 0:00` tag at the top
+  left, counting up, and the banner `WAV STARTED: DELUQ-20261221-213405.WAV`. The Setup button pulses. On the HDMI
+  screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
+  under the header.
+- **Stop:** hold **Setup** and press **Record** again. The banner says `WAV SAVED: <name>.WAV <time>`. A press less
+  than a second after the start is ignored (`WAV JUST STARTED: PRESS AGAIN TO STOP`), so a double hit can't start and
+  stop at once.
+- It runs whatever the transport does: it doesn't wait for Play or stop with the song, so tails and silences are kept.
+  Stopping the engine service saves a take that is running.
+- **Record alone** is still the Deluge's RECORD, and Shift + Record its resample. Pedals never start a take.
+
+**The file:** 44.1 kHz, stereo, 24-bit WAV (the top 24 bits of what the card is sent), named from the board's clock,
+`DELUQ-YYYYMMDD-HHMMSS.WAV`, with `-2`, `-3` after it if two start in the same second. While it is written it is a
+hidden `.DELUQ-....WAV.part`, renamed when finished, so a shared folder never offers half a file. Its header is
+brought up to date every 2 seconds, so even a power cut leaves a `.part` file that plays up to then.
+
+**Where:** the folder named by `DELUQ_RECORDINGS`, or else `$HOME/deluq-share/RECORDINGS` (made if missing). The
+engine service runs with `HOME=/tmp` today, so on the board the files land in `/tmp/deluq-share/RECORDINGS` until the
+SMB share sets the service's folder (see [Coming](#coming)). The log has a line for each file:
+`master record: <path>, <m:ss.mmm> (<frames> frames), <n> dropped`.
+
+**Limits:**
+
+- **Disk full** (or any write error): the take is saved with what was written, and the Push shows a red `WAV FULL`
+  tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
+- **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
+  `WAV 4 GB LIMIT`); it doesn't go on in a second file.
+- **A disk too slow:** the audio never waits for the disk. If the disk falls more than 4 seconds behind, the audio it
+  couldn't take is written as silence in its place, so the file keeps its length and stays in time. The tag turns
+  amber (`GAP` and the time), the banner says `DISK TOO SLOW: WAV GAP AT <time>`, and the log counts the frames.
+- The time on the tag is the audio in the file: while the EVO 4 is unplugged nothing plays, so nothing is recorded
+  and the time stands still.
 
 ## MIDI out
 
@@ -673,6 +714,8 @@ here works today. The features for later have no plan or date yet.
 - **USB MIDI in:** playing and recording from a keyboard through the Midihub, MIDI learn, and following MIDI clock in
   (Dex v6gzc943). [MIDI out](#midi-out) is built.
 - **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
+- **WAV recordings on the network:** the board's recordings folder shared over SMB, and the engine service set to
+  write there (Dex xdxkitf0). Recording itself is built: [Recording what you hear](#recording-what-you-hear-to-a-wav-file).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 
 ### Features for later
