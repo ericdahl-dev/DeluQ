@@ -170,42 +170,93 @@ TEST_GROUP(EngineStatusLine){};
 
 // The figures HeadlessPlayback printed at the end of a run, as one line: the worst audio routine call and the
 // routine's share of real time are the period's (300 s on the board), the underruns the run's, with the period's new
-// ones beside them. Worked by hand: 15 s of audio routine in 300 s is 5.0 %; 0.000312 s is 312 us.
+// ones beside them. Worked by hand: 15 s of audio routine in 300 s is 5.0 %; 0.000312 s is 312 us. A quiet engine:
+// nothing late, the ring never below 96 queued, no direness, no culls.
 TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
-	STRCMP_EQUAL("engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %",
+	STRCMP_EQUAL("engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine "
+	             "late 0 (0 new), late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 "
+	             "new: 0 hard, 0 soft, 0 under min), voices culled 0",
 	             deluq::statusLine({.upSeconds = 300.2,
-	                                         .periodSeconds = 300,
-	                                         .songPlaying = true,
-	                                         .soundCardPlaying = true,
-	                                         .underruns = 0,
-	                                         .newUnderruns = 0,
-	                                         .worstCallSeconds = 0.000312,
-	                                         .audioSeconds = 15})
+	                                .periodSeconds = 300,
+	                                .songPlaying = true,
+	                                .soundCardPlaying = true,
+	                                .underruns = 0,
+	                                .newUnderruns = 0,
+	                                .worstCallSeconds = 0.000312,
+	                                .audioSeconds = 15,
+	                                .late = {.fewestQueued = 96}})
 	                 .c_str());
-	STRCMP_EQUAL("engine up 86400 s: song stopped, 7 underruns (2 new), worst audio call 4361 us, audio load 12.5 %",
+	STRCMP_EQUAL("engine up 86400 s: song stopped, 7 underruns (2 new), worst audio call 4361 us, audio load 12.5 %; "
+	             "engine late 0 (0 new), late periods 0 (0 new), fewest queued 128, near misses 0, direness max 0, culls "
+	             "0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0",
 	             deluq::statusLine({.upSeconds = 86400,
-	                                         .periodSeconds = 300,
-	                                         .songPlaying = false,
-	                                         .soundCardPlaying = true,
-	                                         .underruns = 7,
-	                                         .newUnderruns = 2,
-	                                         .worstCallSeconds = 0.004361,
-	                                         .audioSeconds = 37.5})
+	                                .periodSeconds = 300,
+	                                .songPlaying = false,
+	                                .soundCardPlaying = true,
+	                                .underruns = 7,
+	                                .newUnderruns = 2,
+	                                .worstCallSeconds = 0.004361,
+	                                .audioSeconds = 37.5})
+	                 .c_str());
+}
+
+// The engine running late: its own late count and the player's late periods, each with the period's new ones (the
+// counts now less those at the period's start), the fewest samples queued and the near misses since the start, the
+// period's highest direness (direnessMaxSinceMark: the instance marks at each period's start), and the culls since
+// the start by path, with the period's new ones, then the voices they went after. Worked by hand: 5 engine late, 3 at
+// the start, 2 new; 40 late periods, 10 at the start, 30 new; culls 1 hard + 4 soft + 1 under min = 6, 2 at the start,
+// 4 new; voices 2 killed + 3 terminated + 6 released = 11.
+TEST(EngineStatusLine, SaysWhenTheEngineRanLate) {
+	engine_late::Counts before{.engineUnderruns = 3,
+	                           .culls = {.soft = 2, .released = 2},
+	                           .latePeriods = 10};
+	engine_late::Counts now{.renders = 400000,
+	                        .engineUnderruns = 5,
+	                        .nearMisses = 17,
+	                        .fewestQueued = 3,
+	                        .direness = 2,
+	                        .direnessMax = 14,
+	                        .direnessMaxSinceMark = 9,
+	                        .direnessRises = 4,
+	                        .culls = {.hard = 1,
+	                                  .soft = 4,
+	                                  .underMin = 1,
+	                                  .skipped = 8,
+	                                  .killed = 2,
+	                                  .terminated = 3,
+	                                  .released = 6,
+	                                  .audioClips = 1},
+	                        .latePeriods = 40,
+	                        .published = 400000};
+	STRCMP_EQUAL("engine up 600 s: song playing, 0 underruns (0 new), worst audio call 2900 us, audio load 9.0 %; engine "
+	             "late 5 (2 new), late periods 40 (30 new), fewest queued 3, near misses 17, direness max 9, culls 6 (4 "
+	             "new: 1 hard, 4 soft, 1 under min), voices culled 11",
+	             deluq::statusLine({.upSeconds = 600,
+	                                .periodSeconds = 300,
+	                                .songPlaying = true,
+	                                .soundCardPlaying = true,
+	                                .underruns = 0,
+	                                .newUnderruns = 0,
+	                                .worstCallSeconds = 0.0029,
+	                                .audioSeconds = 27,
+	                                .late = now,
+	                                .lateBefore = before})
 	                 .c_str());
 }
 
 // With no sound card the line says so: its figures are of an engine that renders nothing.
 TEST(EngineStatusLine, SaysWhenThereIsNoSoundCard) {
 	STRCMP_EQUAL("engine up 600 s: song stopped, no sound card, 0 underruns (0 new), worst audio call 20 us, audio "
-	             "load 0.1 %",
+	             "load 0.1 %; engine late 0 (0 new), late periods 0 (0 new), fewest queued 128, near misses 0, direness "
+	             "max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under min), voices culled 0",
 	             deluq::statusLine({.upSeconds = 600,
-	                                         .periodSeconds = 300,
-	                                         .songPlaying = false,
-	                                         .soundCardPlaying = false,
-	                                         .underruns = 0,
-	                                         .newUnderruns = 0,
-	                                         .worstCallSeconds = 0.00002,
-	                                         .audioSeconds = 0.3})
+	                                .periodSeconds = 300,
+	                                .songPlaying = false,
+	                                .soundCardPlaying = false,
+	                                .underruns = 0,
+	                                .newUnderruns = 0,
+	                                .worstCallSeconds = 0.00002,
+	                                .audioSeconds = 0.3})
 	                 .c_str());
 }
 

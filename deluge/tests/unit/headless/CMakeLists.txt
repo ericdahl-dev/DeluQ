@@ -19,6 +19,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # runs it too).
   # touch_strip_tests.cpp: the Push 2's touch strip bends in Note view and scrolls rows elsewhere (touch_strip_command.h).
   # master_record_player_tests.cpp: the master recorder on the codec's player, with a card of the test's own.
+  # player_late_tests.cpp: the codec's player counting the periods it plays before the engine rendered them.
   # usb_midi_link.cpp: USB MIDI out's rings connected to the engine's USB host port (deluq too);
   # usb_midi_out_engine_tests.cpp: a MIDI track's notes and the clock reaching fake USB MIDI ports, hot-plug.
   # usb_midi_in_engine_tests.cpp: a keyboard on a fake USB MIDI port played, recorded, learned and clocked from.
@@ -27,7 +28,8 @@ if (DELUGE_HOST_MAIN_LOOP)
                  surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp
-                 usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp)
+                 usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
+                 player_late_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).

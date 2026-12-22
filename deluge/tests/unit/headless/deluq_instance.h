@@ -17,6 +17,7 @@
 // One at a time, on one thread, the firmware's: the sound card is looked for and the status line logged between two
 // slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
 #pragma once
+#include "engine_late.h"
 #include "host_audio.h"
 #include "host_main.h"
 #include "master_record.h"
@@ -167,9 +168,13 @@ struct Figures {
 	uint64_t newUnderruns;   ///< In this period
 	double worstCallSeconds; ///< The longest audio routine call in this period
 	double audioSeconds;     ///< The time the audio routine took in this period
+	engine_late::Counts late{};       ///< The engine-late counters now (engine_late.h)
+	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
 };
-/// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %";
-/// with no sound card, "no sound card" after the song's state.
+/// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
+/// engine late 0 (0 new), late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0
+/// hard, 0 soft, 0 under min), voices culled 0"; with no sound card, "no sound card" after the song's state. The
+/// direness max is the period's (late.direnessMaxSinceMark); the rest after "engine late" run from the start.
 std::string statusLine(Figures const& figures);
 
 } // namespace deluq

@@ -103,6 +103,7 @@ add_library(HostCommon OBJECT
   host_time.cpp
   serial_ports.cpp
   output_meters.cpp
+  engine_late.cpp
   popup_text.cpp
   unbuilt_drivers.cpp
   unbuilt_dsp.cpp

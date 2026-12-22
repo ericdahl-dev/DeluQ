@@ -459,13 +459,24 @@ int Report::exitStatus() const {
 }
 
 std::string statusLine(Figures const& figures) {
-	char text[240];
+	engine_late::Counts const& late = figures.late;
+	engine_late::Counts const& before = figures.lateBefore;
+	char text[512];
 	std::snprintf(text, sizeof(text),
-	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%",
+	              "engine up %.0f s: song %s, %s%llu underruns (%llu new), worst audio call %.0f us, audio load %.1f %%; "
+	              "engine late %llu (%llu new), late periods %llu (%llu new), fewest queued %u, near misses %llu, "
+	              "direness max %d, culls %llu (%llu new: %llu hard, %llu soft, %llu under min), voices culled %llu",
 	              figures.upSeconds, figures.songPlaying ? "playing" : "stopped",
 	              figures.soundCardPlaying ? "" : "no sound card, ", (unsigned long long)figures.underruns,
 	              (unsigned long long)figures.newUnderruns, figures.worstCallSeconds * 1e6,
-	              figures.periodSeconds > 0 ? 100 * figures.audioSeconds / figures.periodSeconds : 0.0);
+	              figures.periodSeconds > 0 ? 100 * figures.audioSeconds / figures.periodSeconds : 0.0,
+	              (unsigned long long)late.engineUnderruns,
+	              (unsigned long long)(late.engineUnderruns - before.engineUnderruns),
+	              (unsigned long long)late.latePeriods, (unsigned long long)(late.latePeriods - before.latePeriods),
+	              (unsigned)late.fewestQueued, (unsigned long long)late.nearMisses, (int)late.direnessMaxSinceMark,
+	              (unsigned long long)late.culls.all(), (unsigned long long)(late.culls.all() - before.culls.all()),
+	              (unsigned long long)late.culls.hard, (unsigned long long)late.culls.soft,
+	              (unsigned long long)late.culls.underMin, (unsigned long long)late.culls.voices());
 	return text;
 }
 
