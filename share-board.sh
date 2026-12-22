@@ -6,15 +6,19 @@
 #            system user with no home and no login, as the share's only SMB user, its password read from stdin (sent
 #            twice to smbpasswd -s; never on a command line or in a file). The share deluq-share: valid users deluq,
 #            files as SHARE_USER (the engine's service runs as that user too), served by smbd on lo and SHARE_IFACE
-#            only (not tailscale0, not docker's bridges), to that interface's LAN and 127.0.0.1 alone, SMB2_10 and up,
+#            only (not tailscale0, not docker's bridges), to that interface's IPv4 LAN, 127.0.0.1 and ::1 alone (no
+#            other IPv6, link-local included), SMB2_10 and up,
 #            no guests, no NetBIOS (nmbd off), no printers, no symlinks out. Announced as DELUQ: to Macs by an avahi
 #            service file (_smb._tcp, 445), to Windows by wsdd2 limited to SHARE_IFACE (a drop-in). The package's
-#            smb.conf is kept once as smb.conf.deluq-orig. testparm -s checks ours, then smbd restarts on it. smbd's
+#            smb.conf is kept once as smb.conf.deluq-orig. apt runs under a policy-rc.d of ours saying 101, so nothing
+#            starts on the packages' default config. testparm -s checks ours beside the old one (smb.conf.deluq-new)
+#            before it goes in, then smbd restarts on it. smbd's
 #            restart touches nothing else: not the engine, not lightdm, not the sound card.
-#            Without a password on stdin, the SMB user must already be there (its password stays).
+#            Without a password on stdin, the SMB user must already be there (its password stays). With
+#            --password-stdin (hdmi-kiosk.sh share), no password stops install before it changes anything.
 #   remove   the package's smb.conf back, the SMB user and the system user gone, the avahi file and the drop-in gone,
 #            smbd and wsdd2 stopped and disabled, nmbd enabled again: each only if install did it (it notes what it did
-#            in /var/lib/deluq-share/state). The packages and ~/deluq-share (the user's files) stay; it says how to
+#            in /var/lib/deluq-share/state); smbd, if it was there before, reloads on the smb.conf put back. The packages and ~/deluq-share (the user's files) stay; it says how to
 #            delete them.
 #   status   what is installed and running, and where smbd listens.
 # Idempotent: install again rewrites the same files. A file install would write that it didn't write is left as it
@@ -35,6 +39,7 @@ ORIG=$CONF.deluq-orig
 AVAHI=$ROOT/etc/avahi/services/deluq-smb.service
 WSDD=$ROOT/etc/systemd/system/wsdd2.service.d/deluq.conf
 STATE=$ROOT/var/lib/deluq-share/state
+POLICY=$ROOT/usr/sbin/policy-rc.d
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
 did() { [ -f "$STATE" ] && grep -qx "$1" "$STATE"; }
@@ -76,17 +81,35 @@ lan() {
 case "$1" in
 install)
 	# The password first, before apt could read stdin. Never echoed; printf is the shell's own, so never in ps.
+	# --password-stdin: a password must come (hdmi-kiosk.sh share; an empty one means Doppler failed): none, and
+	# install stops before changing anything, the SMB password kept.
 	p=
 	if [ ! -t 0 ]; then IFS= read -r p || true; fi
+	if [ -z "$p" ] && [ "$2" = --password-stdin ]; then
+		echo "no password on stdin (--password-stdin): nothing changed, the SMB password kept" >&2
+		exit 1
+	fi
 	net=$(lan)
 	if [ -z "$p" ] && ! { installed samba && $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:"; }; then
 		echo "no password on stdin, and $SMBUSER has no SMB password yet: pipe one in" >&2
 		exit 1
 	fi
+	# The packages start smbd, nmbd and wsdd2 on their default config (every interface, guests as bad user): a
+	# policy-rc.d saying 101 keeps them from starting until ours is in. Only ours, and only while apt runs.
 	for pkg in samba wsdd2; do
 		if ! installed $pkg; then
+			if [ -e "$POLICY" ]; then
+				echo "$POLICY is there and isn't ours: install $pkg with it, then run install again" >&2
+				exit 1
+			fi
+			trap '$SUDO rm -f "$POLICY"' EXIT
+			$SUDO mkdir -p "$(dirname "$POLICY")"
+			printf '#!/bin/sh\n# %s\nexit 101\n' "$MARK" | $SUDO tee "$POLICY" > /dev/null
+			$SUDO chmod 755 "$POLICY"
 			$SUDO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l \
 				apt-get install -y --no-install-recommends $pkg < /dev/null
+			$SUDO rm -f "$POLICY"
+			trap - EXIT
 			note "installed $pkg"
 		fi
 	done
@@ -97,21 +120,19 @@ install)
 		note "made user $SMBUSER"
 	fi
 	if [ -n "$p" ]; then
+		had=; $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:" && had=1
 		printf '%s\n%s\n' "$p" "$p" | $SUDO smbpasswd -s -a $SMBUSER > /dev/null
-		note "made SMB user $SMBUSER"
+		[ -n "$had" ] || note "made SMB user $SMBUSER"
 		echo "set the SMB password of $SMBUSER"
 	fi
 	p=
-	if [ -e "$CONF" ] && ! ours "$CONF"; then
-		if [ -e "$ORIG" ]; then
-			echo "$CONF isn't ours and $ORIG is already there: left both as they are" >&2
-			exit 1
-		fi
-		$SUDO cp -p "$CONF" "$ORIG"
-		$SUDO rm -f "$CONF"
-		echo "kept the package's smb.conf as $ORIG"
+	if [ -e "$CONF" ] && ! ours "$CONF" && [ -e "$ORIG" ]; then
+		echo "$CONF isn't ours and $ORIG is already there: left both as they are" >&2
+		exit 1
 	fi
-	put "$CONF" 644 <<-CONF
+	# Ours is written beside it and checked by testparm first: one it turns down never goes in.
+	$SUDO mkdir -p "$(dirname "$CONF")"
+	$SUDO tee "$CONF.deluq-new" > /dev/null <<-CONF
 	# $MARK
 	# The package's own is smb.conf.deluq-orig. The deluq-share share for the LAN on $IFACE only.
 	[global]
@@ -121,8 +142,8 @@ install)
 	   server role = standalone server
 	   interfaces = lo $IFACE
 	   bind interfaces only = yes
-	   hosts allow = $net 127.0.0.1
-	   hosts deny = 0.0.0.0/0
+	   hosts allow = $net 127.0.0.1 ::1
+	   hosts deny = ALL
 	   map to guest = never
 	   restrict anonymous = 2
 	   server min protocol = SMB2_10
@@ -164,7 +185,22 @@ install)
 	   veto files = /._*/.DS_Store/Thumbs.db/desktop.ini/
 	   delete veto files = yes
 	CONF
-	$SUDO testparm -s > /dev/null
+	if ! $SUDO testparm -s "$CONF.deluq-new" > /dev/null; then
+		$SUDO rm -f "$CONF.deluq-new"
+		echo "testparm turned down the new smb.conf: $CONF left as it was" >&2
+		exit 1
+	fi
+	if [ -e "$CONF" ] && ! ours "$CONF"; then
+		$SUDO cp -p "$CONF" "$ORIG"
+		echo "kept the package's smb.conf as $ORIG"
+	fi
+	$SUDO chmod 644 "$CONF.deluq-new"
+	if [ -e "$CONF" ] && $SUDO cmp -s "$CONF.deluq-new" "$CONF"; then
+		$SUDO rm -f "$CONF.deluq-new"
+	else
+		$SUDO mv -f "$CONF.deluq-new" "$CONF"
+		echo "wrote $CONF"
+	fi
 	put "$AVAHI" 644 <<-XML
 	<?xml version="1.0" standalone='no'?>
 	<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
@@ -236,6 +272,9 @@ remove)
 		fi
 	elif [ -e "$CONF" ]; then
 		echo "left $CONF as it is: install didn't write it"
+	fi
+	if ! did "enabled smbd" && [ -e "$CONF" ]; then
+		$SUDO systemctl try-reload-or-restart smbd
 	fi
 	if did "made SMB user $SMBUSER" && $SUDO pdbedit -L 2>/dev/null | grep -q "^$SMBUSER:"; then
 		$SUDO smbpasswd -x $SMBUSER > /dev/null

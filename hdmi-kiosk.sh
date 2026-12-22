@@ -22,7 +22,8 @@
 #   ./hdmi-kiosk.sh status   what is installed and running on the board.
 #   ./hdmi-kiosk.sh share    (xdxkitf0) a Samba share of the board's ~/deluq-share for the LAN (share-board.sh):
 #                            copies share-board.sh to ~/deluq-kiosk and runs its install, the SMB password piped from
-#                            Doppler (DELUQ_SMB_PASSWORD, read on SECRETS_HOST) on stdin only. Leaves the kiosk, lightdm
+#                            Doppler (DELUQ_SMB_PASSWORD, read on SECRETS_HOST) on stdin only; if that fetch fails or
+#                            is empty, install stops with nothing changed. Leaves the kiosk, lightdm
 #                            and the engine as they are. Idempotent.
 #   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
 # The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-4) and /proc: it never takes the board's
@@ -48,14 +49,20 @@ build() {
 }
 
 # copy <board command> <files beside HdmiKiosk...>: unpacked beside, then renamed into place (a running kiosk or engine
-# keeps its old executable until it restarts), then the board command in ~/deluq-kiosk.
+# keeps its old executable until it restarts), then the board command in ~/deluq-kiosk. A card image already there is
+# kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back).
 copy() {
 	cmd=$1; shift
+	prev=
+	case " $* " in *" card.img "*)
+		# shellcheck disable=SC2088
+		prev='{ [ ! -f ~/deluq-kiosk/card.img ] || ln -f ~/deluq-kiosk/card.img ~/deluq-kiosk/card.img.prev; } &&' ;;
+	esac
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
 	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
 		-C "$PWD" hdmi-kiosk-board.sh |
-		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new &&
+		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new && $prev
 			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ &&
 			rmdir ~/deluq-kiosk/.new && $cmd"
 }
@@ -112,7 +119,7 @@ share)
 		mv -f ~/deluq-kiosk/.share-board.sh.new ~/deluq-kiosk/share-board.sh' < share-board.sh
 	ssh "${SECRETS_HOST:-skeyelab@omarchy-black2}" \
 		'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
-		ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh install'
+		ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh install --password-stdin'
 	;;
 share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null

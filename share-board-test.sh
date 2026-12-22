@@ -33,10 +33,14 @@ for p in "\$@"; do
 	grep -qx "\$p" "$T/pkgs" && continue
 	echo "\$p" >> "$T/pkgs"
 	case "\$p" in
-	samba) mkdir -p "$T/root/etc/samba"; echo "# the package's smb.conf" > "$T/root/etc/samba/smb.conf"
-		for s in smbd nmbd; do echo enabled > "$T/svc/\$s.enabled"; echo active > "$T/svc/\$s.active"; done ;;
-	wsdd2) echo enabled > "$T/svc/wsdd2.enabled"; echo active > "$T/svc/wsdd2.active" ;;
+	samba) mkdir -p "$T/root/etc/samba"; echo "# the package's smb.conf" > "$T/root/etc/samba/smb.conf"; svcs="smbd nmbd" ;;
+	wsdd2) svcs=wsdd2 ;;
+	*) svcs= ;;
 	esac
+	# Starts what it enables unless policy-rc.d says 101, as deb-systemd-invoke does.
+	rc=0; [ -x "$T/root/usr/sbin/policy-rc.d" ] && { "$T/root/usr/sbin/policy-rc.d" smbd start; rc=\$?; }
+	echo "apt-get policy-rc.d=\$rc" >> "$T/cmd.log"
+	for s in \$svcs; do echo enabled > "$T/svc/\$s.enabled"; [ \$rc = 101 ] || echo active > "$T/svc/\$s.active"; done
 done
 EOF
 cat > "$T/bin/dpkg-query" <<EOF
@@ -62,7 +66,7 @@ EOF
 cat > "$T/bin/testparm" <<EOF
 #!/bin/sh
 echo "testparm \$*" >> "$T/cmd.log"
-grep -q '^\[global\]' "$T/root/etc/samba/smb.conf"
+[ ! -e "$T/testparm-fails" ] && grep -q '^\[global\]' "\${2:-$T/root/etc/samba/smb.conf}"
 EOF
 cat > "$T/bin/smbpasswd" <<EOF
 #!/bin/sh
@@ -115,7 +119,7 @@ grep -q "^# the package's smb.conf" "$T/$ORIG" 2>/dev/null || bad="$bad; the pac
 for l in '^\[deluq-share\]$' "^[[:space:]]*path = $T/home/deluq-share$" '^[[:space:]]*valid users = deluq$' \
 	'^[[:space:]]*force user = arduino$' '^[[:space:]]*force group = arduino$' '^[[:space:]]*create mask = 0644$' \
 	'^[[:space:]]*directory mask = 0755$' '^[[:space:]]*interfaces = lo wlan0$' '^[[:space:]]*bind interfaces only = yes$' \
-	'^[[:space:]]*hosts allow = 192.168.0.0/22 127.0.0.1$' '^[[:space:]]*hosts deny = 0.0.0.0/0$' \
+	'^[[:space:]]*hosts allow = 192.168.0.0/22 127.0.0.1 ::1$' '^[[:space:]]*hosts deny = ALL$' \
 	'^[[:space:]]*map to guest = never$' '^[[:space:]]*restrict anonymous = 2$' '^[[:space:]]*server min protocol = SMB2_10$' \
 	'^[[:space:]]*disable netbios = yes$' '^[[:space:]]*load printers = no$' '^[[:space:]]*netbios name = DELUQ$' \
 	'^[[:space:]]*multicast dns register = no$' '^[[:space:]]*wide links = no$' '^[[:space:]]*follow symlinks = no$' \
@@ -132,7 +136,12 @@ grep -q '<name>DELUQ</name>' "$T/$AVAHI" 2>/dev/null && grep -q '<type>_smb._tcp
 	grep -q '<port>445</port>' "$T/$AVAHI" || bad="$bad; avahi doesn't announce DELUQ's _smb._tcp on 445"
 grep -q '^ExecStart=$' "$T/$WSDD" 2>/dev/null && grep -q '^ExecStart=/usr/sbin/wsdd2 -i wlan0 -N DELUQ' "$T/$WSDD" ||
 	bad="$bad; wsdd2 not limited to wlan0 as DELUQ"
-grep -qx 'testparm -s' "$T/cmd.log" || bad="$bad; testparm -s not run"
+grep -qx "testparm -s $T/root/etc/samba/smb.conf.deluq-new" "$T/cmd.log" || bad="$bad; testparm -s not run on the new smb.conf before it goes in"
+# No samba on the default config while apt runs: policy-rc.d keeps the packages from starting what they install, and
+# goes once apt is done.
+grep -q '^apt-get policy-rc.d=' "$T/cmd.log" && ! grep '^apt-get policy-rc.d=' "$T/cmd.log" | grep -qv '=101$' ||
+	bad="$bad; apt-get ran without policy-rc.d saying 101"
+[ -e "$T/root/usr/sbin/policy-rc.d" ] && bad="$bad; policy-rc.d left"
 [ "$(cat "$T/svc/smbd.enabled" "$T/svc/smbd.active")" = "$(printf 'enabled\nactive')" ] || bad="$bad; smbd not enabled and running"
 [ "$(cat "$T/svc/nmbd.enabled" "$T/svc/nmbd.active")" = "$(printf 'disabled\ninactive')" ] || bad="$bad; nmbd still on"
 grep -qx 'systemctl restart smbd' "$T/cmd.log" || bad="$bad; smbd not restarted on the new smb.conf"
@@ -161,6 +170,31 @@ board install < /dev/null && bad="$bad; install went on without a password"
 grep -q 'no password on stdin' "$T/out.txt" || bad="$bad; didn't say a password is needed"
 grep -qE '^(apt-get|useradd)' "$T/cmd.log" 2>/dev/null && bad="$bad; installed or made something first"
 check install-needs-password "$bad"
+
+# --password-stdin (what hdmi-kiosk.sh share sends): an empty stdin (Doppler failed) stops install before anything
+# changes, the SMB password kept.
+fresh
+printf 'made-up-pw' | board install
+listing_before=$(listing)
+: > "$T/cmd.log"
+bad=""
+board install --password-stdin < /dev/null && bad="$bad; went on with no password"
+grep -q 'no password on stdin' "$T/out.txt" || bad="$bad; didn't say why"
+[ -s "$T/cmd.log" ] && bad="$bad; ran $(head -1 "$T/cmd.log")"
+[ "$listing_before" = "$(listing)" ] || bad="$bad; files changed"
+check password-stdin-required "$bad"
+
+# A smb.conf testparm turns down never goes in: the package's stays, nothing restarts, install fails.
+fresh
+touch "$T/testparm-fails"
+bad=""
+printf 'made-up-pw' | board install && bad="$bad; install succeeded"
+[ "$(cat "$T/$CONF" 2>/dev/null)" = "# the package's smb.conf" ] || bad="$bad; the package's smb.conf replaced"
+[ -e "$T/$ORIG" ] && bad="$bad; smb.conf.deluq-orig made"
+[ -e "$T/$CONF.deluq-new" ] && bad="$bad; smb.conf.deluq-new left"
+grep -q 'systemctl restart smbd' "$T/cmd.log" && bad="$bad; smbd restarted"
+rm -f "$T/testparm-fails"
+check testparm-gate "$bad"
 
 # remove after an install on a fresh board: the package's smb.conf back, the SMB and system user gone, our avahi file
 # and drop-in gone, smbd and wsdd2 stopped and disabled. The packages and the user's files in ~/deluq-share stay, and
@@ -195,6 +229,8 @@ echo samba >> "$T/pkgs"
 mkdir -p "$T/root/etc/samba"
 echo "# my own smb.conf" > "$T/$CONF"
 for s in smbd nmbd; do echo enabled > "$T/svc/$s.enabled"; echo active > "$T/svc/$s.active"; done
+echo deluq > "$T/users"
+echo deluq > "$T/smbusers"
 bad=""
 printf 'made-up-pw' | board install || bad="$bad; install failed ($(tail -1 "$T/out.txt"))"
 board remove || bad="$bad; remove failed ($(tail -1 "$T/out.txt"))"
@@ -202,6 +238,9 @@ board remove || bad="$bad; remove failed ($(tail -1 "$T/out.txt"))"
 [ "$(cat "$T/svc/smbd.enabled" "$T/svc/smbd.active")" = "$(printf 'enabled\nactive')" ] || bad="$bad; smbd, on before, turned off"
 [ "$(cat "$T/svc/nmbd.enabled" "$T/svc/nmbd.active")" = "$(printf 'enabled\nactive')" ] || bad="$bad; nmbd, on before, not back on"
 [ "$(cat "$T/svc/wsdd2.enabled" "$T/svc/wsdd2.active")" = "$(printf 'disabled\ninactive')" ] || bad="$bad; wsdd2, which install brought, still on"
+grep -qx deluq "$T/users" || bad="$bad; removed the user deluq, there before"
+grep -qx deluq "$T/smbusers" || bad="$bad; removed the SMB user deluq, there before"
+grep -qx 'systemctl try-reload-or-restart smbd' "$T/cmd.log" || bad="$bad; smbd not reloaded on their smb.conf"
 check remove-keeps-what-was-there "$bad"
 
 rm -rf "$T"
