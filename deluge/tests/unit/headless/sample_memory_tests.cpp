@@ -271,8 +271,9 @@ struct SynthWithDelayAndReverb {
 } // namespace
 
 // A synth with its delay and reverb on plays: the delay's buffer comes from the firmware's allocator once it plays
-// (DelayBuffer::init(), allocLowSpeed()), and what it sends the reverb is there.
-TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlays) {
+// (DelayBuffer::init(), allocLowSpeed()), and what it sends the reverb is there. Its echo rings after the note has
+// ended. The delay is synced to the song's tempo, which in these tests is slow: the echo comes about a second later.
+TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlaysAndItsEchoRings) {
 	SynthWithDelayAndReverb synth;
 	synth.play();
 	auto const playing = synth.peaksOver(40);
@@ -280,6 +281,9 @@ TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlays) {
 	CHECK(synth.world.synth->delay.isActive());
 	CHECK(playing.reverb > 0);
 	synth.release();
+	synth.peaksOver(40); // The note's own release
+	CHECK_EQUAL(0, synth.world.synth->numActiveVoices());
+	CHECK(synth.peaksOver(600).mix > 1 << 20); // 1.7 s
 }
 
 // Under memory pressure the allocator steals back a sample's cluster that nothing plays from any more (one the
