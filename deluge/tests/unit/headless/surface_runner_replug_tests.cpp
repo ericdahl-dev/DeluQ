@@ -308,3 +308,23 @@ TEST(SurfaceRunnerReplug, APadHeldWhenThePush2IsUnpluggedIsReleasedToTheFirmware
 	runner.stop();
 	CHECK(released);
 }
+
+// The Push 2 unplugged while SHIFT and a pad are held (Dex cvkp2qx6): both are released to the firmware as the port
+// goes. SHIFT is CC 49 (surface_mapping.cpp), button {8, 0} (shiftButtonCoord), PIC byte 9 * 16 + 8 = 152
+// (front_panel_tests.cpp); pad (0, 0) is note 36, byte 0. A release is 252 then the byte.
+TEST(SurfaceRunnerReplug, AShiftAndAPadHeldWhenThePush2IsUnpluggedAreReleasedToTheFirmware) {
+	FakeUsb usb;
+	usb.plug();
+	surface::Runner runner;
+	runner.start(onUsb(usb));
+	CHECK(soon([&] { return contains(usb.written(), kFirstPadBlank); })); // the link started: presses go through
+	PicBytes pic;
+	usb.arrive({0xB0, 49, 127, 0x90, 36, 100});
+	CHECK(soon([&] { return pic.has({152, 0}); })); // SHIFT pressed, then the pad
+	CHECK_FALSE(pic.has({252, 152}));
+	CHECK_FALSE(pic.has({252, 0}));
+	usb.unplug();
+	bool const released = soon([&] { return pic.has({252, 0}) && pic.has({252, 152}); });
+	runner.stop();
+	CHECK(released);
+}

@@ -151,6 +151,45 @@ TEST(SurfacePads, APush2GoneReleasesEveryPadAndButtonStillHeld) {
 	CHECK(panel.verbs.empty());
 }
 
+// The Push 2 gone with a pad held that was pressed before the window moved (Dex cvkp2qx6): it is released where it was
+// pressed, pad (3, 2), not at the column the Push 2 pad shows now (11, 2), and only once.
+TEST(SurfacePads, APush2GoneReleasesAPadHeldAcrossAWindowMoveWhereItWasPressed) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0xB0, 45, 127}, panel); // arrow right: the window to column 8, no scroll
+	core.fromPush({0xB0, 45, 0}, panel);
+	CHECK_EQUAL(8, core.windowLeft());
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::release(Pad{3, 2})}));
+}
+
+// The Push 2 gone with nothing held: nothing is played on the panel.
+TEST(SurfacePads, APush2GoneWithNothingHeldReleasesNothing) {
+	Core core;
+	PanelPeer panel;
+	core.releaseAll(panel);
+	CHECK(panel.verbs.empty());
+}
+
+// The Push 2 gone with SHIFT (CC 49, button {8, 0}) and an upper-row button held (CC 102, track 1: the mute column's
+// top pad (16, 7), surface_mapping.h), and SESSION (CC 51, {3, 1}) and upper-row track 2 (CC 103, (16, 6)) pressed and
+// released: exactly the two still held are released, buttons before the sidebar, once each.
+TEST(SurfacePads, APush2GoneReleasesAHeldShiftAndUpperRowButtonOnce) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 102, 127}, panel);
+	core.fromPush({0xB0, 51, 127}, panel);
+	core.fromPush({0xB0, 51, 0}, panel);
+	core.fromPush({0xB0, 103, 127}, panel);
+	core.fromPush({0xB0, 103, 0}, panel);
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::release(Button{8, 0}), Verb::release(Pad{16, 7})}));
+}
+
 TEST_GROUP(SurfacePadColors){};
 
 // Push 2 doc, LEDs: a pad's color is a note on, velocity = palette index. Black is entry 0; red (255, 0, 0) the
