@@ -3,6 +3,7 @@
 // DMA position, as on the Deluge; here an ALSA thread plays the ring and moves the DMA position on, a period at a time,
 // at the sound card's clock. The RX ring is silent: no input yet.
 #include "host_audio.h"
+#include "host_realtime.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -54,7 +55,7 @@ std::FILE* tap = nullptr; // HOST_AUDIO_TAP: a raw copy of what the card is sent
 
 void play() {
 	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
-	stats.realtime = host_audio::makeRealtime(80);
+	stats.realtime = host_audio::makeRealtime(host_realtime::kAudioPriority);
 	int32_t out[kPeriod * kCardChannels] = {};
 	while (running.load(std::memory_order_relaxed)) {
 		uint32_t at = txFrame.load(std::memory_order_acquire);
