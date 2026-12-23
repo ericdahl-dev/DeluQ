@@ -1,0 +1,37 @@
+Subject: The scheduler's clock counts the OS timer's ticks as they are, not through seconds
+Purpose: TaskManager::getSecondsFromStart(), which the scheduler reads several times a loop, turned the timer's 32-bit
+  tick count into seconds (a double) and back into ticks (Time(double)) on every read, and counted a wrap of the
+  timer as UINT32_MAX ticks given in seconds. On the Deluge's Cortex-A9 with its FPU that is cheap. On the UNO Q, a
+  32-bit program, the double-to-64-bit conversions are libgcc calls (__aeabi_d2ulz, __aeabi_d2lz): about 1.3 % of the
+  firmware thread, plus part of getSecondsFromStart()'s own 1.6 % (perf, DEMO, Dex r6a0eulo). It now adds the
+  unsigned difference of two tick counts, which is exact across a wrap too (upstream's counted a wrap 1 or 2 ticks
+  short). getTimerValueSeconds() is unchanged.
+Why not host-side: the conversion is inside TaskManager::getSecondsFromStart(); the host only supplies the timer's
+  count (getTimerValue()).
+Upstream: could be proposed (exact, and cheaper on any target)
+Files: none
+Ticket: r6a0eulo
+Test: UnitTests, Scheduler theClockCountsEveryTickAcrossTheTimersWrap (32 ticks across the wrap read as 30 without
+  the patch) and theClockCountsEveryTickWithoutAWrap (deluge/tests/unit/scheduler_tests.cpp, mock timer)
+
+diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+index aab6513a0ee7bd2c3c9a84b538128431f44a9e02..b5d93dd56fabbbb550deca388ad3bdd12eeeaadf 100644
+--- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
++++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
+@@ -516,11 +516,10 @@ Time TaskManager::getSecondsFromStart() {
+ 	if (!running) [[unlikely]] {
+ 		startClock();
+ 	}
+-	auto timeNow = getTimerValueSeconds(0);
+-	if (timeNow < lastTime) {
+-		runningTime += rollTime;
+-	}
+-	runningTime += timeNow - lastTime;
+-	lastTime = timeNow;
++	// DeluQ patch 0011: the timer's ticks as they are, not through seconds (two conversions in software on a 32-bit
++	// host), and a wrap counted by the unsigned difference, which is exact
++	uint32_t const ticks = getTimerValue(0);
++	runningTime += Time(dTime(uint32_t(ticks - uint32_t(dTime(lastTime)))));
++	lastTime = Time(dTime(ticks));
+ 	return runningTime;
+ }

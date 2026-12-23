@@ -466,3 +466,26 @@ TEST(Scheduler, withTheIdleHookATaskThatFoundNothingToDoDoesntHoldOffTheOthers) 
 	mock().checkExpectations();
 	CHECK(idle_hook::longestGap[0] < 0.0007 + 0.00005);
 };
+
+// The scheduler's clock counts the OS timer's ticks exactly, across the 32-bit timer's wrap (about every 129 s at
+// 33.33 MHz) too: each tick the timer moves on is one tick of getSecondsFromStart(), none lost to a conversion through
+// seconds and back, none to a wrap counted one tick short (engine patch 0011).
+TEST(Scheduler, theClockCountsEveryTickAcrossTheTimersWrap) {
+	(void)taskManager.getSecondsFromStart(); // starts the clock
+	setTimerValue(0, UINT32_MAX - 15);
+	dTime const before = dTime(taskManager.getSecondsFromStart());
+	setTimerValue(0, 16); // 32 ticks on, past the wrap
+	dTime const after = dTime(taskManager.getSecondsFromStart());
+	CHECK_EQUAL(32, after - before);
+};
+
+TEST(Scheduler, theClockCountsEveryTickWithoutAWrap) {
+	(void)taskManager.getSecondsFromStart();
+	for (uint32_t at = 1000; at < 1000 + 3 * 1000; at += 3) {
+		setTimerValue(0, at);
+		dTime const before = dTime(taskManager.getSecondsFromStart());
+		setTimerValue(0, at + 1);
+		dTime const after = dTime(taskManager.getSecondsFromStart());
+		CHECK_EQUAL(1, after - before);
+	}
+};

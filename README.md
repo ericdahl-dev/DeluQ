@@ -46,8 +46,9 @@ what the HDMI screen shows.
   running the audio routine again at once), `0007-output-meters` (a tap after each output renders into the song's
   mix, for per-output meters), `0008-repeat-on-its-step` (a record quantize interval set for the moment, so a note
   repeat records on its own step), `0009-cull-counts` (the engine's voice culls counted by path, for the
-  engine-late counters) and `0010-seam-turns-quiet` (a seam turn shows no value popup, for the Push's Mix page, and
-  marks its own track edited). Each patch is paid for on every sync, so keep this count in view.
+  engine-late counters), `0010-seam-turns-quiet` (a seam turn shows no value popup, for the Push's Mix page, and
+  marks its own track edited) and `0011-scheduler-clock-in-ticks` (the scheduler's clock adds the OS timer's ticks as
+  they are, not through seconds and back, which on the 32-bit host were software conversions). Each patch is paid for on every sync, so keep this count in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).

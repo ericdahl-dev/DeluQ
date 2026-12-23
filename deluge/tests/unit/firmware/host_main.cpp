@@ -7,6 +7,8 @@
 #include "engine_late.h"
 #include "host_realtime.h"
 #include "host_stop.h"
+#include "host_time.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "deluge.h"
 #include "drivers/pic/pic.h"
 #include "extern.h"
@@ -52,7 +54,7 @@ extern bool picSaysOLEDPresent;
 namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
-double lastCallEnd = 0;    // the last audio routine call's end, monotonicSeconds(); 0: none yet
+double lastCallEnd = 0;    // the last audio routine call's end, hostSeconds(); 0: none yet
 double lastCallEndCpu = 0; // and the firmware thread's CPU time then, threadCpuSeconds()
 // The calling thread's CPU time, in seconds.
 double threadCpuSeconds() {
@@ -64,10 +66,10 @@ bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
 void (*hookBefore)() = nullptr;            // setAudioRoutineHooks()'s
 void (*hookAfter)(double) = nullptr;
-double monotonicSeconds() {
-	timespec now{};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
+// The host clock (host_time.h) in seconds: on the UNO Q the ARM counter, read in user space, where a CLOCK_MONOTONIC
+// read is a system call (two of them on every audio routine call, Dex r6a0eulo).
+double hostSeconds() {
+	return double(host_time::now()) / DELUGE_CLOCKS_PERf;
 }
 // main.c's MIDI and gate output timer interrupt: stop the timer and its interrupt, clear the compare match, then send
 // what's due (midiAndGateTimerGoneOff(), which arms the timer again for what's still to come).
@@ -100,13 +102,13 @@ void timedAudioRoutineTask() {
 	if (hookBefore != nullptr) {
 		hookBefore();
 	}
-	const double start = monotonicSeconds();
+	const double start = hostSeconds();
 	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
 		timing.longestGapSeconds = start - lastCallEnd;
 		timing.longestGapCpuSeconds = threadCpuSeconds() - lastCallEndCpu;
 	}
 	AudioEngine::routine_task();
-	const double end = monotonicSeconds();
+	const double end = hostSeconds();
 	const double took = end - start;
 	if (hookAfter != nullptr) {
 		hookAfter(took);
