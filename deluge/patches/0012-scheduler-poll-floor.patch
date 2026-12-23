@@ -8,8 +8,11 @@ Purpose: upstream polls some tasks far more often than their work needs: the clu
   finish at the soonest, its ideal and latest calls no sooner. That is what Task::updateNextTimes() gives such a
   schedule, and a maximum interval below the floor then only makes the task due once released, as it would at the
   floor. A task at the highest priority (the audio routine, which tops the codec's ring up) and a boosted task
-  (boostTask()) are left alone, so a task already at or above the floor runs exactly as before. The host sets
-  0.5 ms, upstream's shortest interval for any other task (usb MIDI in, the playback routine).
+  (boostTask()) are left alone, so a task already at or above the floor runs exactly as before. A run that found
+  nothing to do (ignoreForStats()) is held to the floor only with the idle hook (patch 0006) set. The host sets
+  0.5 ms, upstream's shortest interval for any other task (usb MIDI in, the playback routine); of DeluQ's own tasks
+  only the MIDI/gate timer's 0.2 ms back-off is below it (its 0.5 ms target is kept). The cluster loader, which also
+  restarts the card reader's chain of reads when it stops, does so up to 0.5 ms later than upstream's 0.1.
 Why not host-side: the next call times are set inside TaskManager::runTask() and yield(); the host registers the
   firmware's tasks through registerTasks() unchanged and can't change how often the scheduler runs them otherwise. The
   host sets the floor (deluge/tests/unit/firmware/host_main.cpp, with the idle hook).
@@ -19,7 +22,9 @@ Ticket: r6a0eulo
 Test: UnitTests, Scheduler aPollingTaskRunsNoMoreOftenThanThePollFloor (a 0.1 ms poller runs over 40 times in 9.5 ms
   without the floor), withoutAPollFloorAPollingTaskPollsAtItsOwnInterval, thePollFloorLeavesTheHighestPriorityTaskAlone,
   aPollThatFoundNothingToDoWaitsOutThePollFloor, thePollFloorLeavesTasksAtOrAboveItAlone (the same calls at the same
-  times with and without the floor) and aBoostedTaskKeepsItsBoostUnderThePollFloor
+  times with and without the floor), underThePollFloorATaskRunsAsIfRegisteredAtTheFloor (a 0.1/0.1/0.2 ms poller
+  under the floor makes the same calls as a 0.5/0.5/0.5 ms one without), aTaskThatYieldsWaitsOutThePollFloor and
+  aBoostedTaskKeepsItsBoostUnderThePollFloor
   (deluge/tests/unit/scheduler_tests.cpp, mock timer); every earlier scheduler test unchanged
 
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.cpp
@@ -79,17 +84,18 @@ index b5d93dd56fabbbb550deca388ad3bdd12eeeaadf..a93958a7906c838a23de87f53e7814bb
  	disableTimer(0);
  	setTimerValue(0, 0);
 diff --git a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-index 3942ed60e919d6b208c8940a83a87a0c0bd352b1..9b72348c161e9e10fbb74c7ae3d088b06fbd2a0a 100644
+index 3942ed60e919d6b208c8940a83a87a0c0bd352b1..7ee810c09ad4987f03e2ccdcf31d888fa18ef616 100644
 --- a/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
 +++ b/deluge/src/OSLikeStuff/task_scheduler/task_scheduler.h
-@@ -55,6 +55,13 @@ struct TaskManager {
+@@ -55,6 +55,14 @@ struct TaskManager {
  	double secondsUntilNextTaskIsDue();
  	bool highestPriTaskIsReady();
  	// DeluQ patch 0006 end
 +	// DeluQ patch 0012 begin: a floor on how often a task polls, for a host whose CPU has other work
 +	/// Every task below the highest priority (the audio routine's) runs as if registered with no back-off, target or
 +	/// maximum interval shorter than this; a boosted task (boostTask()) keeps its boost. 0 keeps upstream's behavior.
-+	/// Takes effect from each task's next run, so a host may set it after the tasks are registered.
++	/// Takes effect from each task's next run, so a host may set it after the tasks are registered. A run that found
++	/// nothing to do (ignoreForStats()) is held to it only with the idle hook set, which gives such a run a back-off.
 +	Time pollFloor{0};
 +	void floorNextTimes(TaskID id, Time finishTime);
 +	// DeluQ patch 0012 end

@@ -58,7 +58,8 @@ struct TaskManager {
 	// DeluQ patch 0012 begin: a floor on how often a task polls, for a host whose CPU has other work
 	/// Every task below the highest priority (the audio routine's) runs as if registered with no back-off, target or
 	/// maximum interval shorter than this; a boosted task (boostTask()) keeps its boost. 0 keeps upstream's behavior.
-	/// Takes effect from each task's next run, so a host may set it after the tasks are registered.
+	/// Takes effect from each task's next run, so a host may set it after the tasks are registered. A run that found
+	/// nothing to do (ignoreForStats()) is held to it only with the idle hook set, which gives such a run a back-off.
 	Time pollFloor{0};
 	void floorNextTimes(TaskID id, Time finishTime);
 	// DeluQ patch 0012 end

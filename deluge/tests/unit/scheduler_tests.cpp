@@ -5,9 +5,9 @@
 #include "cstdint"
 #include "mocks/timer_mocks.h"
 #include <iostream>
-#include <vector>
 #include <print>
 #include <stdlib.h>
+#include <vector>
 #ifdef _WIN32
 #include <Windows.h>
 #else
@@ -650,4 +650,62 @@ TEST(Scheduler, aBoostedTaskKeepsItsBoostUnderThePollFloor) {
 	taskManager.start(0.0095);
 	CHECK(poll_floor::shortestGap[1] < 0.0005);
 	CHECK(poll_floor::count[1] > 40);
+};
+
+namespace poll_floor {
+/// A highest-priority task and one below it with the given schedule, run for 9.5 ms with the given floor: every call.
+std::vector<Call> runPoller(double backOff, double target, double maxInterval, double floor) {
+	taskManager = TaskManager();
+	idle_hook::reset();
+	reset();
+	addRepeatingTask(top, 0, 0.0001, 0.001, 0.002, "top", RESOURCE_NONE);
+	addRepeatingTask(poller, 5, backOff, target, maxInterval, "poller", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.pollFloor = Time(floor);
+	taskManager.start(0.0095);
+	return calls;
+}
+int yieldDepth = 0;
+double yieldedAt = 0;
+/// Yields for 2 ms on its outer call, as a card busy-wait does; the scheduler may call it again meanwhile.
+void yielder() {
+	called(1);
+	passMockTime(0.00002);
+	if (yieldDepth == 0) {
+		yieldDepth++;
+		yieldedAt = double(taskManager.getSecondsFromStart());
+		yield([]() { return double(taskManager.getSecondsFromStart()) > yieldedAt + 0.002; });
+		yieldDepth--;
+	}
+}
+} // namespace poll_floor
+
+// A task registered below the floor runs exactly as if registered at it: a 0.1/0.1/0.2 ms poller under a 0.5 ms floor
+// makes the same calls, at the same times, as a 0.5/0.5/0.5 ms one without a floor.
+TEST(Scheduler, underThePollFloorATaskRunsAsIfRegisteredAtTheFloor) {
+	mock().clear();
+	mock().ignoreOtherCalls();
+	std::vector<poll_floor::Call> const floored = poll_floor::runPoller(0.0001, 0.0001, 0.0002, 0.0005);
+	std::vector<poll_floor::Call> const atTheFloor = poll_floor::runPoller(0.0005, 0.0005, 0.0005, 0);
+	CHECK(floored.size() > 30);
+	CHECK_EQUAL(atTheFloor.size(), floored.size());
+	CHECK(atTheFloor == floored);
+};
+
+// A task that yields (as the card's busy-waits do) is held to the floor while it yields, too: the scheduler calls it
+// again meanwhile no sooner than the floor after it yielded, its next call times being set in yield().
+TEST(Scheduler, aTaskThatYieldsWaitsOutThePollFloor) {
+	mock().clear();
+	mock().ignoreOtherCalls();
+	idle_hook::reset();
+	poll_floor::reset();
+	poll_floor::yieldDepth = 0;
+	addRepeatingTask(poll_floor::top, 0, 0.0001, 0.001, 0.002, "top", RESOURCE_NONE);
+	addRepeatingTask(poll_floor::yielder, 5, 0.0001, 0.0001, 0.0002, "yielder", RESOURCE_NONE);
+	taskManager.idleHook = idle_hook::hook;
+	taskManager.pollFloor = Time(0.0005);
+	taskManager.start(0.0095);
+	CHECK(poll_floor::count[1] >= 10);
+	CHECK(poll_floor::shortestGap[1] >= 0.0005);
+	CHECK_EQUAL(0, poll_floor::yieldDepth);
 };

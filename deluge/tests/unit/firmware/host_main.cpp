@@ -140,8 +140,10 @@ constexpr double kTimerSlack = 0.000050;
 // than every half a millisecond. Upstream polls the cluster loader every 0.1 ms, SysEx every 0.2 ms and the ui routine
 // after a 0.1 ms back-off, which is free on the Deluge, but here was most of the scheduler's passes, about 10 % of the
 // firmware's thread in chooseBestTask() alone (Dex r6a0eulo). Half a millisecond is the shortest interval upstream gives
-// any other task (usb MIDI in, the playback routine), so those keep their timing; the card's reads go on chaining
-// from the card reader without the loader, which only finishes them, 32 at most in flight.
+// any other task (usb MIDI in, the playback routine), so those keep their timing. The MIDI/gate timer
+// (usb_midi_link.cpp) keeps its 0.5 ms target and 1 ms maximum; only its 0.2 ms back-off rises, a few microseconds
+// on each call. The card reader chains the card's reads itself, 32 at most in flight; the loader finishes them and
+// restarts a stopped chain, now up to 0.5 ms later than upstream's 0.1.
 constexpr double kPollFloor = 0.0005;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
