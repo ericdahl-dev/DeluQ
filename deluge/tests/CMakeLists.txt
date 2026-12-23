@@ -52,14 +52,20 @@ if (UNIX AND NOT APPLE)
         add_compile_options(-m32)
         add_link_options(-m32)
     endif ()
-    # DELUGE_HOST_OPT: -Og to debug (default); -O2 to time code as the firmware ships it.
-    set(DELUGE_HOST_OPT "-Og" CACHE STRING "Optimization for the hosted build")
-    add_compile_options(${DELUGE_HOST_OPT} -ggdb3)
+    # Signed char everywhere, as the firmware is built (deluge/CMakeLists.txt): ARM's is unsigned otherwise. The host's
+    # own code too, since it includes the engine's headers. The firmware's -ffast-math is the engine sources' alone
+    # (unit/firmware/CMakeLists.txt).
+    add_compile_options(-fsigned-char)
     if (DELUGE_HOST_IS_A9)
         # The Deluge's own A9 + NEON target. -fpermissive: argon casts vld1q_*_x3 pointers for an old GCC.
         add_compile_options(-mcpu=cortex-a9 -mfpu=neon -mfp16-format=ieee -mfloat-abi=hard -Wno-psabi $<$<COMPILE_LANGUAGE:CXX>:-fpermissive>)
         add_link_options(-mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard)
     endif ()
+    # DELUGE_HOST_OPT: -Og to debug (default); -O2 to time code as the firmware ships it. More than one flag may be
+    # given, separated by spaces, to compare builds: "-O3 -mtune=cortex-a53". After the target's, so that they win.
+    set(DELUGE_HOST_OPT "-Og" CACHE STRING "Optimization for the hosted build")
+    separate_arguments(host_opt UNIX_COMMAND "${DELUGE_HOST_OPT}")
+    add_compile_options(${host_opt} -ggdb3)
     # The allocator's tests: on a 64-bit host built -m32, as they link (32bit_unit_tests/CMakeLists.txt). Not in a
     # 64-bit build, whose CppUTest is 64-bit too, nor on an ARM host, whose gcc has no -m32.
     if (DELUGE_HOST_M32)
