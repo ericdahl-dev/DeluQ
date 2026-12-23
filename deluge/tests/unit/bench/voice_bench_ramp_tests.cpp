@@ -68,6 +68,51 @@ TEST(VoiceBenchRamp, StoppingTheCoarseRampConfirmsTheLastPass) {
 	CHECK_EQUAL(16, ramp.edge());
 }
 
+// A cap that passes while a failed N waits to be run again doesn't end the ramp there: the retry decides, so a ramp is
+// never told as one where nothing failed when something did.
+TEST(VoiceBenchRamp, TheCapWaitsForAFailedStepsRetry) {
+	Ramp ramp({.from = 8, .step = 8, .bisect = false, .confirmRuns = 0});
+	ramp.record(true);  // 8
+	ramp.record(false); // 16, once
+	ramp.stopCoarse();
+	CHECK_EQUAL(16, ramp.next()->voices);
+	ramp.record(false); // 16, twice: it failed
+	CHECK_FALSE(ramp.next().has_value());
+	CHECK_EQUAL(16, ramp.firstBad());
+}
+
+// How a ramp ended, in words: a limit found, or only a floor (nothing failed) and what stopped it.
+TEST(VoiceBenchRamp, AFailureIsToldAsALimit) {
+	Ramp ramp({.from = 8, .step = 8});
+	runPlan(ramp, [](Probe const& p, int) { return p.voices <= 37; });
+	STRCMP_EQUAL("a limit: 36 held, 38 failed", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, AFailureAtTheFirstStepIsToldAsALimitOfNothing) {
+	Ramp ramp({.from = 8, .step = 8, .bisect = false});
+	runPlan(ramp, [](Probe const&, int) { return false; });
+	STRCMP_EQUAL("a limit: nothing held, 8 failed", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, ATimeCapIsToldAsAFloor) {
+	Ramp ramp({.from = 8, .step = 8, .confirmRuns = 0});
+	ramp.record(true);
+	ramp.stopCoarse();
+	STRCMP_EQUAL("only a floor: 8 held and nothing failed before the time cap", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, TheTopIsToldAsAFloor) {
+	Ramp ramp({.from = 8, .step = 8, .to = 16});
+	runPlan(ramp, [](Probe const&, int) { return true; });
+	STRCMP_EQUAL("only a floor: 16 held and nothing failed up to the ramp's top", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, ARampStoppedHalfwayIsToldAsUnfinished) {
+	Ramp ramp({.from = 8, .step = 8, .to = 16});
+	ramp.record(true);
+	STRCMP_EQUAL("not finished: 8 held so far", ramp.ending().c_str());
+}
+
 TEST_GROUP(VoiceBenchFit){};
 
 TEST(VoiceBenchFit, AStraightLineThroughTheCostsPredictsTheVoicesThatFillTheBudget) {

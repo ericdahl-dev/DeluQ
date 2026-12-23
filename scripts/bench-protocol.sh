@@ -8,6 +8,9 @@
 #   MODE=full   the offline curve; the full ramp (halving to 2 voices, the edge confirmed with 3 x 60 s) under the
 #               performance governor, raw with a 5-minute hold at its edge; the ramp again under schedutil, capped
 #               shorter. Without BENCH_SET_GOVERNOR only the first, under whatever governor there is.
+#   MODE=dx7    the DX7 synth on each of its engines, and a wavetable synth: the offline curve, then a ramp to a limit
+#               (up to 160 voices, no time cap), halving to 2 voices and confirming the edge with 3 x 60 s, limits as is
+#               and lifted, under whatever governor there is (bench-board.sh's: performance).
 #
 # Env: VOICEBENCH (the program), OUT (the folder, made if missing), MODE (short), COMMIT (the source's commit, for
 #   env.txt), BENCH_ARGS (more VoiceBench options, e.g. --allow-ordinary on a PC without real-time rights),
@@ -24,7 +27,7 @@ set -u
 MODE=${MODE:-short}
 SYS=${SYS:-/sys}
 PROC=${PROC:-/proc}
-case "$MODE" in short|full) ;; *) echo "bench-protocol.sh: MODE is short or full, not '$MODE'"; exit 2 ;; esac
+case "$MODE" in short|full|dx7) ;; *) echo "bench-protocol.sh: MODE is short, full or dx7, not '$MODE'"; exit 2 ;; esac
 mkdir -p "$OUT" || exit 1
 
 # bench_state: what the machine is doing, read-only (method review B3): each cpufreq policy's governor, current
@@ -52,11 +55,15 @@ governor() {
 	echo "${g:-none}" | tr ' ' '+'
 }
 
-COMMON="--scenario all --settle 2.5"
+COMMON="--scenario raw,filtered,fm --settle 2.5"
+[ "$MODE" = dx7 ] && COMMON="--scenario dx7-modern,dx7-mki,wavetable --settle 2.5"
 OFFLINE="--mode offline --voices 8,16,32,64,96 --block 32,128 --seconds 2"
 if [ "$MODE" = short ]; then
 	PASSES="offline|$OFFLINE
 realtime|--limits both --from 8 --step 8 --to 0 --time-cap 120 --no-bisect --confirm-runs 0 --seconds 5"
+elif [ "$MODE" = dx7 ]; then
+	PASSES="offline|$OFFLINE
+realtime|--limits both --from 8 --step 8 --to 160 --time-cap 0 --resolution 2 --confirm-runs 3 --confirm-seconds 60 --seconds 5"
 else
 	FULLRAMP="--limits both --from 8 --step 8 --to 0 --resolution 2 --confirm-runs 3 --confirm-seconds 60 --seconds 10"
 	PASSES="offline|$OFFLINE

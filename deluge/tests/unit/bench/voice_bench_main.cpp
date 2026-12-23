@@ -8,7 +8,8 @@
 // Offline (--mode offline): the engine's render alone, timed at each block size in --block for each N in --voices, and
 // a straight-line fit of its cost per block.
 //
-//   VoiceBench [--scenario raw,filtered,fm|all] [--limits asis|lifted|both] [--mode realtime|offline]
+//   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all] [--limits asis|lifted|both]
+//              [--mode realtime|offline]
 //              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
 //              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
 //              [--voices 8,16,32,64] [--block 32,128] [--codec-position alsa|edge] [--cpu N] [--pacer-cpu N]
@@ -182,8 +183,12 @@ int runChild(Options const& o) {
 			break;
 		}
 		if (probe->phase == Phase::Coarse && o.timing.timeCapSeconds > 0 && now() - start > o.timing.timeCapSeconds) {
+			// Not while a failed step waits for its retry: then the loop runs it, and comes back here after.
 			ramp.stopCoarse();
-			continue;
+			auto const after = ramp.next();
+			if (!after || after->phase != Phase::Coarse) {
+				continue;
+			}
 		}
 		StepOptions s{.scenario = scenario, .voices = probe->voices, .mode = Mode::Realtime, .limits = limits,
 		              .settleSeconds = o.timing.settleSeconds,
@@ -199,9 +204,8 @@ int runChild(Options const& o) {
 		invalidInARow = 0;
 		ramp.record(passed(row));
 	}
-	std::printf("<!-- EDGE %s %s: %d%s; first failure %d -->\n", nameOf(scenario),
-	            limits == Limits::AsIs ? "asis" : "lifted", ramp.edge(), ramp.confirmed() ? " (confirmed)" : "",
-	            ramp.firstBad());
+	std::printf("<!-- EDGE %s %s: %d%s; %s -->\n", nameOf(scenario), limits == Limits::AsIs ? "asis" : "lifted",
+	            ramp.edge(), ramp.confirmed() ? " (confirmed)" : "", ramp.ending().c_str());
 	if (o.timing.holdSeconds > 0 && ramp.edge() > 0 && !host_stop::requested()) {
 		StepOptions s{.scenario = scenario, .voices = ramp.edge(), .mode = Mode::Realtime, .limits = limits,
 		              .settleSeconds = o.timing.settleSeconds, .measureSeconds = o.timing.holdSeconds,

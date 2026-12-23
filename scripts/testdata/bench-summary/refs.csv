@@ -1,5 +1,5 @@
-scenario,reference,status
-raw,~100 [1],
-filtered,~60 [1],
-fm,~100 [1],
-kit,not found,blocked
+scenario,reference,status,target
+raw,~100 [1],,14
+filtered,~60 [1],,
+fm,~100 [1],,
+kit,not found,blocked,

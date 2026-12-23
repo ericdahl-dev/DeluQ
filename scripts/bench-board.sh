@@ -13,7 +13,7 @@
 #
 # Usage: sh bench-board.sh            (the run: MODE, OUT and the rest from the environment)
 #        sh bench-board.sh governor G (sets every policy's governor to G: the protocol's BENCH_SET_GOVERNOR)
-# Env: MODE (short|full), OUT (results folder), VOICEBENCH (default ./VoiceBench), COMMIT, BENCH_TUNE (1),
+# Env: MODE (short|full|dx7), OUT (results folder), VOICEBENCH (default ./VoiceBench), COMMIT, BENCH_TUNE (1),
 #   ENGINE_CPU, and for the tests SYS, PROC, SUDO (default sudo -n) and SYSTEMCTL (default systemctl).
 # Checked by board-scripts-test.sh.
 set -u

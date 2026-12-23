@@ -1,7 +1,7 @@
 # Voices: how many the engine keeps up with
 
 Dex hfb41yd4. How many voices DeluQ's engine (the Deluge firmware's own, hosted) renders in time, by scenario, as N
-goes up, set beside the figures for the Deluge itself. Synth and FM only for now: sample streaming (d) and the sample
+goes up, set beside the figures for the Deluge itself. Synths, the Deluge's own FM, the DX7 and wavetables for now: sample streaming (d) and the sample
 kit (e) are not in the bench yet (below).
 
 Every measured number in this page is in the generated tables under "Results", which `scripts/bench-summary.py` writes
@@ -35,9 +35,15 @@ priority and stops (exit 3) if not, unless `--allow-ordinary`. A step is **inval
 host's spin guard gave the firmware thread's CPU up or the pacer woke a period late.
 
 The **ramp**: coarse steps of 8 from 8 up, 10 s each, until a step fails twice (a first fail is retried: 2 of 3) or a
-time cap; then halving between the last good N and the first bad one down to 2 voices; then the edge confirmed by
+time cap (which waits for that second run); then halving between the last good N and the first bad one down to 2 voices; then the edge confirmed by
 3 runs of 60 s, 2 of which must pass (a failed confirm moves down by 2). Optionally the edge held for 5 minutes
 (`--hold-seconds`), for heat. Short mode skips the halving and the confirm runs.
+
+A ramp ends in one of two ways, and VoiceBench's `EDGE` line and the "How each ramp ended" table say which: at a
+**limit** (some N failed) or only at a **floor** (nothing failed before the time cap or the ramp's top, so the real
+limit is higher). The short and full modes play `raw`, `filtered` and `fm` under a time cap, so theirs can be floors.
+The `dx7` mode plays `dx7-modern`, `dx7-mki` and `wavetable` with no time cap and a top of 160 voices, nearly three
+times the target of 56, then halves the gap and confirms the edge with long runs.
 
 The **offline** curve: each scenario rendered at a fixed 32- and 128-frame block, no codec, limits lifted; the mean
 render time against N, fitted with a least-squares line, gives the N at which a block's render takes its whole budget.
@@ -49,8 +55,26 @@ render time against N, fitted with a least-squares line, gives the N at which a 
 | a | `raw` | Subtractive, osc 1 and 2 SAW, LPF mode OFF, HPF mode OFF. Not the new synth's supersaw: that renders only on ARM. |
 | b | `filtered` | The same with LPF TRANSISTOR_24DB and HPF HPLADDER, their frequencies inside their ranges so neither is bypassed: each held voice's `filterSet.isLPFOn()` / `isHPFOn()` after its last render is counted in the CSV's `lpf_on` / `hpf_on`. |
 | c | `fm` | `setSynthMode(FM)` (which turns both filters off, as on the Deluge), modulators 1 and 2 up. |
+| f | `dx7-modern` | The firmware's new DX7 synth (`setupAsBlankSynth(..., true)`: oscillator 2 down) with the patch below, engine mode set to Modern, LPF and HPF OFF. |
+| g | `dx7-mki` | The same patch and synth, engine mode set to MkI. |
+| h | `wavetable` | Oscillator 1 WAVETABLE, oscillator 2 down, LPF and HPF OFF. The table is made in code (4 waves of 2048 samples, from a sine to a saw of 200 harmonics) and set up by the firmware's own `WaveTable::setup()`; its position is fixed between the second and third waves, so a voice reads both and crossfades. |
 | d | samples, time stretch off and on | **Not yet in the bench** (below). |
 | e | kit, many sample rows | **Not yet in the bench.** |
+
+The CSV's `on_engine` counts the held voices sounding from what their scenario is about: for the DX7, a voice with a DX7
+voice of its own whose patch renders on that scenario's engine; for the wavetable, a voice on the bench's table. A step
+where any held voice isn't is invalid. CSVs from before the DX7 scenarios lack the column.
+
+**The DX7 patch** (`dx7Patch()` in `voice_bench.cpp`; made for the bench, not a factory voice): algorithm 5, three pairs
+of a modulator on a carrier. Carriers (operators 1, 3, 5) at level 90 and 1, 2 and 3 times the note; modulators (2, 4,
+6) at level 78 and the same ratios; feedback 6 on operator 6; every envelope at full rate and level until the note
+ends; no LFO, velocity, key scaling or detune. `VoiceBenchTests` checks that switching off any operator, or the
+feedback, changes the sound by over a tenth in both engines, and that it holds its level. The engine mode is set
+because Auto changes to MkI by itself for algorithms 4 and 6 with feedback.
+
+On ARM the Modern engine renders five of these six operators with the Deluge's own NEON kernel; the one with feedback
+goes through plain C, as on the Deluge, so a patch without feedback would be cheaper. The MkI engine is plain C
+throughout. A PC has no NEON: both are C there, one more reason its figures say nothing about the board's.
 
 ### Not yet: (d) and (e)
 
@@ -146,6 +170,22 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 
 † not confirmed by long runs. ≥: no step failed before the ramp stopped.
 
+#### How each ramp ended
+
+A limit (voices failed at some N) or only a floor (nothing failed before the ramp stopped, so the real limit is higher).
+
+| Run | Governor | Scenario | As is | Lifted |
+| --- | --- | --- | --- | --- |
+| black2-20261222-full | powersave | raw | floor: nothing failed up to 120 | floor: nothing failed up to 120 |
+| black2-20261222-full | powersave | filtered | floor: nothing failed up to 136 | floor: nothing failed up to 152 |
+| black2-20261222-full | powersave | fm | limit: 134 failed (late audio) | floor: nothing failed up to 120 |
+| black2-20261222-short-late2 | powersave | raw | floor: nothing failed up to 128 | floor: nothing failed up to 80 |
+| black2-20261222-short-late2 | powersave | filtered | floor: nothing failed up to 128 | floor: nothing failed up to 128 |
+| black2-20261222-short-late2 | powersave | fm | floor: nothing failed up to 128 | floor: nothing failed up to 128 |
+| uno-q-20261222-short | performance | raw | floor: nothing failed up to 128 | floor: nothing failed up to 112 |
+| uno-q-20261222-short | performance | filtered | limit: 104 failed (late audio) | limit: 112 failed (late audio) |
+| uno-q-20261222-short | performance | fm | floor: nothing failed up to 112 | limit: 104 failed (late audio) |
+
 #### Excluded runs
 
 | Run | Why |
@@ -159,8 +199,19 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥80 (black2-20261222-short-late2, powersave) | ≥128 / ≥112 (uno-q-20261222-short, performance) |
 | filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | 96 † / 104 † (uno-q-20261222-short, performance) |
 | fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | ≥112 / 96 † (uno-q-20261222-short, performance) |
+| dx7-modern | "~48-56 ish voices is reasonable" (its author [4]); "about 50 voices" (a second tester [4]); informal, no patch or version given | - | pending board run |
+| dx7-mki | not found: [4] says only that the "modern" engine is the one with high polyphony | - | pending board run |
+| wavetable | not found | - | pending board run |
 | kit | not found | not in the bench yet | not in the bench yet |
 | samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | not in the bench yet | not in the bench yet |
+
+#### Targets
+
+Only the UNO Q's runs answer a target; a PC's say nothing about the board.
+
+| Scenario | Target (voices, as is) | UNO Q |
+| --- | --- | --- |
+| dx7-modern | 56 | pending board run |
 <!-- bench-summary:end -->
 
 Reading the runs: black2 is shared with other lanes, and the bench isolates neither its CPUs nor their IRQs on a
@@ -179,6 +230,14 @@ Sources:
 2. Synthstrom's product page, official and undated: https://synthstrom.com/product/deluge/
 3. Deluge manual for firmware 3.0.0, official, about 2020:
    https://docs.google.com/document/d/1FAeJ5f1sl3kKJgvbKmGRe3PIMjkaYrh3eAXF05PAV6k/mobilebasic
+
+4. The pull request that added the DX7, https://github.com/SynthstromAudible/DelugeFirmware/pull/1114: its author,
+   2024-01-29: "polyphony is quite high, at least with the "modern" style engine which has a SIMD implementation.
+   (~48-56 ish voices is reasonable)"; a second developer trying it, 2024-03-17: "Seems to get about 50 voices".
+
+**The DX7 reference is an informal developer figure, not a measured spec**: neither says the patch, the filters, the
+firmware build, or what counted as too many. The target for `dx7-modern` is the top of that range, 56, sustained (limits
+as is). No figure for the MkI engine was found; the same comment implies only that it is lower.
 
 Firmware 2.0.0 claimed "30 - 50% or more" better CPU efficiency (https://forums.synthstrom.com/discussion/comment/4668),
 so older counts don't carry over to today's firmware. The engine's culling constants are margins in samples of time,
@@ -217,6 +276,7 @@ On the UNO Q, from the repo root on the dev machine, with deluq-engine.service s
 
     BENCH_PAUSE_ENGINE=1 ./bench-run.sh                    # short
     BENCH_PAUSE_ENGINE=1 BENCH_MODE=full ./bench-run.sh    # full
+    BENCH_PAUSE_ENGINE=1 BENCH_MODE=dx7 ./bench-run.sh     # the DX7 and wavetable scenarios
 
 `bench-run.sh` cross-builds VoiceBench (-O2) on the devvm, copies it with `scripts/bench-board.sh` and
 `scripts/bench-protocol.sh` to `~/deluge-run/bench/`, and runs them under the board's lock and `BOARD_RUN_GUARD`.

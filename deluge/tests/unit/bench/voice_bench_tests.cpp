@@ -9,9 +9,16 @@
 #include "host_audio_null.h"
 #include "host_main.h"
 #include "voice_bench.h"
+
+#include "dsp/dx/engine.h"
+
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <memory>
+#include <vector>
 
 using namespace voice_bench;
 
@@ -42,6 +49,7 @@ Row smokeRow(Scenario scenario) {
 	CHECK(row.rendering > 0);
 	CHECK(row.worstUs > 0);
 	CHECK(row.peak > 0); // the codec got something louder than silence
+	CHECK_EQUAL(8, row.onEngine); // every one of them sounding from what the scenario is about
 	return row;
 }
 } // namespace
@@ -64,6 +72,142 @@ TEST(VoiceBenchSmoke, FmSynthVoicesSoundWithTheFiltersOff) {
 	Row const row = smokeRow(Scenario::Fm);
 	CHECK_EQUAL(0, row.lpfOn);
 	CHECK_EQUAL(0, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, Dx7ModernVoicesSoundWithTheFiltersOff) {
+	Row const row = smokeRow(Scenario::Dx7Modern);
+	CHECK_EQUAL(0, row.lpfOn);
+	CHECK_EQUAL(0, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, Dx7MkiVoicesSoundWithTheFiltersOff) {
+	Row const row = smokeRow(Scenario::Dx7Mki);
+	CHECK_EQUAL(0, row.lpfOn);
+	CHECK_EQUAL(0, row.hpfOn);
+}
+
+TEST(VoiceBenchSmoke, WavetableVoicesSoundWithTheFiltersOff) {
+	Row const row = smokeRow(Scenario::Wavetable);
+	CHECK_EQUAL(0, row.lpfOn);
+	CHECK_EQUAL(0, row.hpfOn);
+}
+
+// Past the target (56) and past one synth's 48 notes, offline: every voice a scenario claims is there, on its engine.
+// No timing in it, so it holds on any machine.
+TEST(VoiceBenchSmoke, SixtyFourVoicesAreSixtyFourVoicesOnTheScenariosEngine) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	for (Scenario const scenario : {Scenario::Dx7Modern, Scenario::Dx7Mki, Scenario::Wavetable}) {
+		StepOptions o = smoke(scenario);
+		o.mode = Mode::Offline;
+		o.voices = 64;
+		o.measureSeconds = 0.1;
+		Row const row = bench().run(o);
+		CHECK_EQUAL_TEXT(64, row.started, nameOf(scenario));
+		CHECK_EQUAL_TEXT(64, row.heldMin, nameOf(scenario));
+		CHECK_EQUAL_TEXT(64, row.onEngine, nameOf(scenario));
+	}
+}
+
+// The benchmark's DX7 patch (dx7Patch()), rendered by the DX7 engine alone, one voice.
+TEST_GROUP(VoiceBenchDx7Patch) {
+	static constexpr int kBlock = 128;
+	void setup() override {
+		CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+		CHECK(getDxEngine() != nullptr); // made on first use, and a DxPatch needs it
+	}
+
+	/// Middle C held for this many blocks, its last 64 blocks' samples.
+	static std::vector<double> play(DxPatch & patch, int blocks) {
+		alignas(64) int32_t buffer[DX_MAX_N];
+		auto voice = std::make_unique<DxVoice>();
+		voice->init(patch, 60, 100);
+		std::vector<double> heard;
+		for (int k = 0; k < blocks; k++) {
+			std::fill(std::begin(buffer), std::end(buffer), 0);
+			DxVoiceCtrl const ctrl{};
+			// The pitch voice.cpp gives a voice: its phase increment as a logarithm.
+			double const increment = 261.6256 / 44100 * 4294967296.0;
+			patch.computeLfo(kBlock);
+			CHECK(voice->compute(buffer, kBlock, (int)(std::log2(increment) * (1 << 24)) - 278023814, &patch, &ctrl));
+			if (k >= blocks - 64) {
+				heard.insert(heard.end(), buffer, buffer + kBlock);
+			}
+		}
+		return heard;
+	}
+	static double rms(std::vector<double> const& a) {
+		double sum = 0;
+		for (double const x : a) {
+			sum += x * x;
+		}
+		return std::sqrt(sum / (double)a.size());
+	}
+	static double difference(std::vector<double> a, std::vector<double> const& b) {
+		for (size_t i = 0; i < a.size(); i++) {
+			a[i] -= b[i];
+		}
+		return rms(a);
+	}
+	static void load(DxPatch & patch, int engineMode) {
+		auto const bytes = dx7Patch();
+		std::copy(bytes.begin(), bytes.end(), patch.params);
+		patch.setEngineMode(engineMode);
+	}
+};
+
+// Each operator switched off changes the sound by a good part of it (over a tenth, -20 dB), and so does the feedback:
+// all six are heard, in both engines.
+TEST(VoiceBenchDx7Patch, EveryOperatorAndTheFeedbackAreHeard) {
+	for (int const mode : {1, 2}) {
+		DxPatch patch;
+		load(patch, mode);
+		auto const whole = play(patch, 80);
+		CHECK(rms(whole) > 0);
+		for (int op = 0; op < 6; op++) {
+			patch.setOpSwitch(op, false);
+			double const lost = difference(play(patch, 80), whole) / rms(whole);
+			patch.setOpSwitch(op, true);
+			std::printf("\nmode %d, without operator %d: %.2f", mode, 6 - op, lost);
+			CHECK(lost > 0.1);
+		}
+		patch.params[135] = 0;
+		double const lost = difference(play(patch, 80), whole) / rms(whole);
+		std::printf("\nmode %d, without feedback: %.2f\n", mode, lost);
+		CHECK(lost > 0.1);
+	}
+}
+
+// It holds its level: a second in, and ten seconds in.
+TEST(VoiceBenchDx7Patch, ItSustainsWhileHeld) {
+	for (int const mode : {1, 2}) {
+		DxPatch patch;
+		load(patch, mode);
+		double const early = rms(play(patch, 345));
+		double const late = rms(play(patch, 3445));
+		DOUBLES_EQUAL(1, late / early, 0.05);
+	}
+}
+
+// The engine a mode names is the one that renders: Modern (1) and MkI (2) sound different, and Auto (0) keeps Modern
+// for this algorithm, feedback and all (it changes to MkI for algorithms 4 and 6 only).
+TEST(VoiceBenchDx7Patch, ModernAndMkiAreDifferentEngines) {
+	DxPatch patch;
+	load(patch, 1);
+	POINTERS_EQUAL(&dxEngine->engineModern, patch.core);
+	CHECK(dxEngine->engineModern.neon);
+	auto const modern = play(patch, 80);
+	load(patch, 2);
+	POINTERS_EQUAL(&dxEngine->engineMkI, patch.core);
+	auto const mki = play(patch, 80);
+	// The same patch and nearly the same sound, but not the same numbers: MkI's sine comes from the DX7's own coarse
+	// logarithm tables.
+	double const apart = difference(modern, mki) / rms(modern);
+	std::printf("\nModern and MkI differ by %.5f of the sound\n", apart);
+	CHECK(apart > 1e-5);
+	CHECK(apart < 0.1);
+	load(patch, 0);
+	POINTERS_EQUAL(&dxEngine->engineModern, patch.core);
+	DOUBLES_EQUAL(0, difference(modern, play(patch, 80)), 0);
 }
 
 // Limits as is: 8 voices at a few percent load are all held, through the warm-up and the measuring. Before the idle fix

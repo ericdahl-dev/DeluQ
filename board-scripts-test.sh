@@ -207,6 +207,9 @@ grep -q "results: $T/data/uno-q-[0-9]*-short" "$T/out.txt" || { echo "FAIL bench
 BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
 	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=full BENCH_TUNE=0 .*OUT=uno-q-[0-9]*-full sh bench-board\.sh'
 # Its settings go into the board's command line: anything else stops it before it sends anything.
+# The dx7 mode: the DX7 and wavetable scenarios only, to a limit; its own time limit and folder.
+BENCH_MODE=dx7 expect bench-dx7 "bench-run.sh" 0 \
+	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=dx7 BENCH_TUNE=1 .*OUT=uno-q-[0-9]*-dx7 sh bench-board\.sh'
 for v in "BENCH_MODE=long" "BENCH_MODE=short;touch" "BENCH_TUNE=yes"; do
 	rm -f "$T/board.log"
 	if env "$v" PATH=$T/bin:$PATH sh bench-run.sh > "$T/out.txt" 2>&1; then
@@ -243,6 +246,7 @@ EOF
 	cat > "$B/vb" <<EOF
 #!/bin/sh
 csv=""; env=""; est=0
+case "\$*" in *--estimate*) ;; *) echo "\$*" >> "$B/args" ;; esac
 while [ \$# -gt 0 ]; do case "\$1" in --csv) csv=\$2; shift ;; --env) env=\$2; shift ;; --estimate) est=1 ;; esac; shift; done
 [ \$est = 1 ] && { echo "<!-- VoiceBench: at most 10 s (0.2 min), retries aside -->"; exit 0; }
 echo "\$(cat "$B/sys/devices/system/cpu/cpufreq/policy0/scaling_governor") \$(cat "$B/proc/irq/10/smp_affinity_list") \$(cat "$B/slice-system.slice")" >> "$B/during"
@@ -328,6 +332,22 @@ bad=$(restored "$T/out.txt")
 	bad="$bad; passes ran under $(cut -d' ' -f1 "$B/during" | tr '\n' ' ')"
 [ -s "$B/out/realtime-schedutil.csv" ] || bad="$bad; no realtime-schedutil.csv"
 check bench-board-full-two-governors "$bad"
+
+# What each mode asks VoiceBench to play: short and full the first three scenarios, dx7 the DX7 and wavetable ones, whose
+# ramps have a top (160) and no time cap, and confirm their edge.
+for m in short full dx7; do
+	board_standin
+	MODE=$m bench_board > "$T/out.txt" 2>&1; rc=$?
+	bad=""; [ $rc = 0 ] || bad="exited $rc"
+	case $m in
+	dx7)
+		[ "$(grep -c -- '--scenario dx7-modern,dx7-mki,wavetable ' "$B/args")" = 2 ] || bad="$bad; not the three new scenarios in both passes"
+		grep -- '--limits both' "$B/args" | grep -q -- '--to 160 .*--confirm-runs 3 --confirm-seconds 60' || bad="$bad; no top and confirm runs"
+		grep -- '--limits both' "$B/args" | grep -q -- '--time-cap 0' || bad="$bad; the ramp has a time cap" ;;
+	*) ! grep -q 'dx7\|wavetable\|--scenario all' "$B/args" || bad="$bad; plays more than raw, filtered and fm" ;;
+	esac
+	check bench-board-$m-scenarios "$bad"
+done
 
 # kes4doxa: a Ctrl-C (or any drop) ends the ssh, not the run on the board, which kept the board's lock until
 # HEADLESS_TIMEOUT. board-pause.sh's BOARD_RUN_GUARD, put in front of each run's command for the board, defines
