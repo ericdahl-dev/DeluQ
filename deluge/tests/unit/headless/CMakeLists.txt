@@ -4,7 +4,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # With the surface adapter (../surface: surface::Link and the Push 2 surface core), whose encoder turns the tests
   # also send to the firmware's encoders' pins.
   # patch_level_tests.cpp: the engine patch series is in the tree that is built (ADR 0006).
-  # build_flags_tests.cpp: the engine is built with the firmware's -fsigned-char and -ffast-math, the host's code isn't fast.
+  # build_flags_tests.cpp: the engine is built with the firmware's -fsigned-char and (on ARM) -ffast-math.
   # param_edit_seam_tests.cpp: the parameter-edit seam (engine patch 0002).
   # more_sections_tests.cpp: 64 sections, saved past 23 as deluqSection (engine patch 0003).
   # next_section_tests.cpp: the grid layout's next section stays inside the sections array (engine patch 0004).

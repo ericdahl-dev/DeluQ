@@ -53,8 +53,8 @@ if (UNIX AND NOT APPLE)
         add_link_options(-m32)
     endif ()
     # Signed char everywhere, as the firmware is built (deluge/CMakeLists.txt): ARM's is unsigned otherwise. The host's
-    # own code too, since it includes the engine's headers. The firmware's -ffast-math is the engine sources' alone
-    # (unit/firmware/CMakeLists.txt).
+    # own code too, since it includes the engine's headers. The firmware's -ffast-math is for the engine's sources alone,
+    # on ARM (unit/firmware/CMakeLists.txt).
     add_compile_options(-fsigned-char)
     if (DELUGE_HOST_IS_A9)
         # The Deluge's own A9 + NEON target. -fpermissive: argon casts vld1q_*_x3 pointers for an old GCC.

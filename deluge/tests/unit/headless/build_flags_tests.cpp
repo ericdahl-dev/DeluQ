@@ -1,6 +1,6 @@
 // The hosted engine is built with the flags the Deluge's firmware is built with (deluge/CMakeLists.txt) that change what
-// its code computes: -fsigned-char, which matters on ARM, where char is otherwise unsigned, and -ffast-math. The host's
-// own code keeps strict floating point.
+// its code computes: -fsigned-char, which matters on ARM, where char is otherwise unsigned, and -ffast-math, on
+// ARM only (../firmware/CMakeLists.txt says why). The host's own code keeps strict floating point.
 #include "CppUTest/TestHarness.h"
 #include "engine_build_flags.h"
 #include <cmath>
@@ -18,7 +18,11 @@ TEST(BuildFlags, TheHostsCharIsTheEnginesChar) {
 }
 
 TEST(BuildFlags, TheEngineIsBuiltWithFastMathAsOnTheDeluge) {
+#ifdef __arm__
 	CHECK_TRUE(engine_build_flags::fastMath());
+#else
+	CHECK_FALSE(engine_build_flags::fastMath());
+#endif
 }
 
 TEST(BuildFlags, TheHostsOwnCodeStillTellsInfinityAndNaNApart) {

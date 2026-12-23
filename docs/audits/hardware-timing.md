@@ -117,7 +117,7 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    them `audio_engine.cpp`, `sound.cpp`, `voice_sample.cpp` and `song.cpp`. Whether any difference is a bug is not
    known. x86 CI has signed `char`, so CI matches the Deluge and the board doesn't: a firmware difference that would
    look like a hardware one.
-   Fixed since (3lvylvm2): both flags are on, `-ffast-math` for the engine's sources only. An offline render of the
+   Fixed since (3lvylvm2): both flags are on, `-ffast-math` for the engine's sources only, on ARM. An offline render of the
    demo song, the same to the bit every time, is unchanged by either on armhf. With the engine's floating-point parts
    turned on (the Mutable and Digital reverbs, the VA and physical synths, the trio effect) `-ffast-math` moves single
    samples by at most 1 step of 16 bits; `-fsigned-char` moves none.
@@ -341,5 +341,5 @@ Suggested tickets:
 | Allocator stand-in lookups | someday | Hash map or tagged blocks in `mocks/memory.cpp` |
 | SSE float on x86 CI | someday | Global `-msse2 -mfpmath=sse` so CI rounds as the Deluge |
 | Gold knob edge pacing | someday | Space synthetic encoder edges by the Push's turn rate, if M10 confirms |
-| `-ffast-math` check | done (3lvylvm2) | On for the engine's sources; at most 1 step of 16 bits (item 8) |
+| `-ffast-math` check | done (3lvylvm2) | On for the engine's sources on ARM; at most 1 step of 16 bits (item 8) |
 | Counter publisher trim | someday | Publish on demand or at 1 kHz, after M14 |

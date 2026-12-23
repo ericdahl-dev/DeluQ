@@ -82,8 +82,12 @@ function(deluge_firmware_library name type)
   target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
   # -ffast-math as in deluge/CMakeLists.txt, and only here: it lets the compiler assume no infinity and no NaN, and the
   # host's own code uses both. Not at link time, as in the firmware: there it would also flush denormals to zero in
-  # every thread. (-fsigned-char, its other flag that changes results, is everyone's: ../../CMakeLists.txt.)
-  target_compile_options(${name} PRIVATE -ffast-math)
+  # every thread. On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
+  # an x86 build is a test's reference to the byte (headless/more_sections_tests.cpp). (-fsigned-char, the firmware's
+  # other flag that changes results, is everyone's: ../../CMakeLists.txt.)
+  if (DELUGE_HOST_IS_A9)
+    target_compile_options(${name} PRIVATE -ffast-math)
+  endif ()
   target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
 endfunction()
