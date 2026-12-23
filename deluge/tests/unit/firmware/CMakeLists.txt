@@ -37,6 +37,27 @@ if (DELUGE_HOST_IS_A9)
 else ()
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/live/live_pitch_shifter_play_head\\.cpp$")
 endif ()
+# NE10's int32 real FFTs (wavetables and sample pitch detection) and the DX7 operators' kernel. On the A9, the Deluge's
+# own NEON: NE10's intrinsics and the kernel's assembly. Any other host has no assembler for the one and no "fpu=neon"
+# target for the other, so it runs the C that NE10 and the DX7 engine have beside them, under the NEON's names
+# (host_dsp_c.cpp).
+set(ne10 ${firmware}/../NE10)
+set(ne10_SOURCES ${ne10}/modules/dsp/NE10_fft.c ${ne10}/modules/dsp/NE10_fft_int32.c
+  ${ne10}/modules/dsp/NE10_fft_generic_int32.cpp)
+if (DELUGE_HOST_IS_A9)
+  list(APPEND ne10_SOURCES ${ne10}/modules/dsp/NE10_fft_int32.neonintrinsic.c
+    ${ne10}/modules/dsp/NE10_fft_generic_int32.neonintrinsic.cpp)
+  enable_language(ASM)
+  set(fm_kernel ${firmware}/dsp/dx/neon_fm_kernel.s)
+  list(APPEND firmware_SOURCES ${fm_kernel})
+  # It is written in ARM instructions, and Debian's compiler assembles Thumb unless told; and it doesn't say that it
+  # needs no executable stack, without which the linker gives the whole program one.
+  set_source_files_properties(${fm_kernel} PROPERTIES COMPILE_OPTIONS "-marm;-Wa,--noexecstack")
+else ()
+  list(APPEND firmware_SOURCES ${CMAKE_CURRENT_LIST_DIR}/host_dsp_c.cpp)
+endif ()
+set_source_files_properties(${ne10_SOURCES} PROPERTIES INCLUDE_DIRECTORIES "${ne10}/common;${ne10}/modules/dsp")
+list(APPEND firmware_SOURCES ${ne10_SOURCES})
 # On the A9, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp stands in.
 if (DELUGE_HOST_IS_A9)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/util/chainload\\.cpp$")

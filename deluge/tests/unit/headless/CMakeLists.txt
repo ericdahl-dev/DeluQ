@@ -44,6 +44,10 @@ if (DELUGE_HOST_MAIN_LOOP)
   # song_render_tests.cpp: the card's song rendered offline, the same to the bit every time (HEADLESS_RENDER_WAV), for
   # scripts/song-render-check.sh.
   target_sources(HeadlessTests PRIVATE song_render_tests.cpp)
+  # wavetable_dx7_tests.cpp: a wavetable and a DX7 synth loaded from the card and played, and sample pitch detection;
+  # dsp_known_answers_tests.cpp: the FFTs and the FM kernel they run on, against known answers.
+  # usb_input_tests.cpp: an audio track set to a USB input, with no computer connected.
+  target_sources(HeadlessTests PRIVATE wavetable_dx7_tests.cpp dsp_known_answers_tests.cpp usb_input_tests.cpp)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
