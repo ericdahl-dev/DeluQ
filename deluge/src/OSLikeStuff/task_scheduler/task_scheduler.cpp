@@ -516,11 +516,10 @@ Time TaskManager::getSecondsFromStart() {
 	if (!running) [[unlikely]] {
 		startClock();
 	}
-	auto timeNow = getTimerValueSeconds(0);
-	if (timeNow < lastTime) {
-		runningTime += rollTime;
-	}
-	runningTime += timeNow - lastTime;
-	lastTime = timeNow;
+	// DeluQ patch 0011: the timer's ticks as they are, not through seconds (two conversions in software on a 32-bit
+	// host), and a wrap counted by the unsigned difference, which is exact
+	uint32_t const ticks = getTimerValue(0);
+	runningTime += Time(dTime(uint32_t(ticks - uint32_t(dTime(lastTime)))));
+	lastTime = Time(dTime(ticks));
 	return runningTime;
 }
