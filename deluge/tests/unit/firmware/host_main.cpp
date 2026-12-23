@@ -136,6 +136,15 @@ constexpr double kLongestIdle = 0.000180;
 // An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
 // the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
 constexpr double kTimerSlack = 0.000050;
+// The scheduler's poll floor (TaskManager::pollFloor, engine patch 0012): no task but the audio routine polls more often
+// than every half a millisecond. Upstream polls the cluster loader every 0.1 ms, SysEx every 0.2 ms and the ui routine
+// after a 0.1 ms back-off, which is free on the Deluge, but here was most of the scheduler's passes, about 10 % of the
+// firmware's thread in chooseBestTask() alone (Dex r6a0eulo). Half a millisecond is the shortest interval upstream gives
+// any other task (usb MIDI in, the playback routine), so those keep their timing. The MIDI/gate timer
+// (usb_midi_link.cpp) keeps its 0.5 ms target and 1 ms maximum; only its 0.2 ms back-off rises, a few microseconds
+// on each call. The card reader chains the card's reads itself, 32 at most in flight; the loader finishes them and
+// restarts a stopped chain, now up to 0.5 ms later than upstream's 0.1.
+constexpr double kPollFloor = 0.0005;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
 	if (wait <= 0) {
@@ -251,6 +260,7 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
+		taskManager.pollFloor = Time(kPollFloor);
 		registered = true;
 	}
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its
