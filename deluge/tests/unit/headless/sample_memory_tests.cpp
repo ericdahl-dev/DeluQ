@@ -294,8 +294,7 @@ TEST(SamplesInTheFirmwaresMemory, ASynthWithItsDelayAndReverbOnPlaysAndItsEchoRi
 }
 
 // A synth's oscillator turned to the DX7 gets its patch: the DX7 engine comes from the firmware's fastest memory once a
-// sound needs it (dsp/dx/engine.cpp, allocMaxSpeed()). Not played here: the DX7 renders through an ARM NEON kernel
-// (neon_fm_kernel), which the PC build hasn't got.
+// sound needs it (dsp/dx/engine.cpp, allocMaxSpeed()). It is played in wavetable_dx7_tests.cpp.
 TEST(SamplesInTheFirmwaresMemory, ASynthsOscillatorTurnedToTheDx7GetsItsPatch) {
 	SynthWithDelayAndReverb synth;
 	synth.world.synth->sources[0].setOscType(OscType::DX7);

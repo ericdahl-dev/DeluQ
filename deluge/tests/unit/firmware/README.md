@@ -47,15 +47,17 @@ and headless profiles add or answer otherwise.
 - **The firmware's** (instrument profile). `CMakeLists.txt` builds every source under `src/deluge` but start-up
   (`deluge.cpp`), the firmware's own allocator, the drivers, the encoders' interrupts, the debug port and the audio
   engine, which the codec drives; and builds FatFs, the firmware's `printf` and the virtual analog oscillators
-  (`src/dsp`). That's the song, clips, instruments, sounds, parameters, playback, MIDI input, the MIDI engine, the UI
-  and what it draws into. The UI's objects (the views, the sound editor, the browsers) are the firmware's, made by
-  their own constructors, so what the firmware reads of them is what it reads on the device. The linker takes from all
-  of it what the tests reach.
-- **Stand-ins, written out.** What those sources refer to and isn't built is in the `unbuilt_*.cpp` files, one for
-  each part of the firmware left out: start-up, the scheduler, the allocator's fast paths, the audio engine, the
-  drivers, the SD card below its file system, and ARM-only signal processing. Each function has the firmware's
-  signature, declared by the firmware's own header, so a change to one stops the build; each variable its type and
-  the value the firmware gives it.
+  (`src/dsp`), NE10's int32 FFTs (`src/NE10`: wavetables, sample pitch detection) and the DX7 operators' kernel. On an
+  ARM host those last two are the Deluge's own NEON; elsewhere they are the C that NE10 and the DX7 engine have beside
+  it, under the NEON's names (`host_dsp_c.cpp`). That's the song, clips, instruments, sounds, parameters, playback,
+  MIDI input, the MIDI engine, the UI and what it draws into. The UI's objects (the views, the sound editor, the
+  browsers) are the firmware's, made by their own constructors, so what the firmware reads of them is what it reads on
+  the device. The linker takes from all of it what the tests reach.
+- **Stand-ins, written out.** What those sources refer to and isn't built is in the `unbuilt_*.cpp` files, one for each
+  part of the firmware left out: start-up, the scheduler, the allocator's fast paths, the audio engine, the drivers,
+  the SD card below its file system, and, on a host that isn't ARM, the live pitch shifter's and the supersaw's NEON.
+  Each function has the firmware's signature, declared by the firmware's own header, so a change to one stops the
+  build; each variable its type and the value the firmware gives it.
 - **What a stand-in does** (instrument profile). A question about the hardware is answered as the hardware answers
   with nothing connected: no card is in, there's no USB controller, and with no codec no audio runs, so the audio
   routine has nothing to render, no gate is scheduled and no voice starts: a note waits for a render to start it in.
