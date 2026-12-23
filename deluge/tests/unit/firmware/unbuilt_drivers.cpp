@@ -46,10 +46,10 @@ void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
 
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
-// (serial_ports.cpp). Its prints are each profile's own: the headless profile's go nowhere (host_usb_midi.cpp), the
-// others' stop the test (unbuilt_usb_host.cpp).
+// (serial_ports.cpp). Its other prints are each profile's own: the headless profile's go nowhere (host_usb_midi.cpp),
+// the others' stop the test (unbuilt_usb_host.cpp). This one, which only finding a sample's pitch prints with, goes
+// nowhere in any.
 void uartPrintlnFloat(float /*number*/) {
-	unbuiltFirmware();
 }
 
 // The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
@@ -101,8 +101,10 @@ usb_utr_t* g_p_usb_pipe[USB_MAX_PIPE_NO + 1U] = {};
 }
 
 namespace deluge::usb_audio {
+// An audio track monitoring a USB input asks which it is. With no computer connected every one is the first, as
+// usb_audio.cpp resolves one the computer hasn't got, and that is silence (host_engine_io.cpp).
 uint8_t resolveInput(uint8_t /*input*/) {
-	unbuiltFirmware();
+	return 0;
 }
 std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 	unbuiltFirmware();

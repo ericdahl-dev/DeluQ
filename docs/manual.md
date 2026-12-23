@@ -609,8 +609,11 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   time-stretch has never been tried.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
-- **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
-  3nhdia8u). Don't load a DX7 sound or a song with one.
+- **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
+  included. Not yet tried on the board, and not yet listened to: the tests check their pitch and harmonics. How many
+  DX7 voices the board plays at once isn't measured yet.
+- **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
+  Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1122,7 +1125,8 @@ here works today. The features for later have no plan or date yet.
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
   time-stretch are not (Dex j3j0pspo).
-- **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
+- **Wavetable and DX7 synths, the rest:** they play in the tests; a try on the board, a listen and a measure of how
+  many voices it plays are to come (Dex 3nhdia8u).
 
 ### Features for later
 
