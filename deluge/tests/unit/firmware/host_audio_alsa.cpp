@@ -50,6 +50,11 @@ alignas(kTxRingBytes) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
 alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
 host_audio::RingPosition txPosition; // the DMA's position in the TX ring, as the player moves it and the engine sees it
 std::atomic<uint32_t> rxFrame{0};    // and in the RX ring, in frames
+std::atomic<uint64_t (*)()> clockSet{nullptr}; // host_audio::setClock()
+uint64_t ticksNow() {
+	auto* const ticks = clockSet.load(std::memory_order_relaxed);
+	return ticks != nullptr ? ticks() : host_time::now();
+}
 
 // The engine-late counters' host count (engine_late.h): a period played before the engine rendered all of it. As the
 // player copies a sample out of the ring it writes a mark in its place; the engine renders over it before the player
@@ -210,7 +215,7 @@ void play() {
 		}
 		// The DMA has taken the period: the engine may now render over it.
 		copied = false;
-		txPosition.moved((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), host_time::now());
+		txPosition.moved((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), ticksNow());
 		rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 		              std::memory_order_release);
 		stats.periods++;
@@ -272,6 +277,11 @@ bool startOn(Output& to) {
 	}
 	output = &to;
 	return startPlayer();
+}
+
+void setClock(uint64_t (*ticks)()) {
+	clockSet.store(ticks, std::memory_order_relaxed);
+	txPosition.settle(); // its times were the other clock's
 }
 
 void silence(bool on) {
@@ -388,7 +398,7 @@ uint64_t underruns() {
 // The codec's DMA rings (drivers/ssi/ssi.c), with C linkage as there.
 extern "C" {
 void* getTxBufferCurrentPlace() {
-	return &txRing[txPosition.shown(host_time::now()) * kOutChannels];
+	return &txRing[txPosition.shown(ticksNow()) * kOutChannels];
 }
 void* getRxBufferCurrentPlace() {
 	return &rxRing[rxFrame.load(std::memory_order_acquire) * kInChannels];

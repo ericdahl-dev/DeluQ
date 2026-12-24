@@ -1,6 +1,7 @@
 #include "simulated_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions_cxx.hpp"
+#include "host_audio.h"
 #include "host_realtime.h"
 #include "task_scheduler/task_scheduler.h"
 #include <algorithm>
@@ -21,6 +22,12 @@ void (*realIdleHook)(double) = nullptr;
 // Each read takes a tick (30 ns): a loop that polls the clock until some time has passed still ends.
 uint64_t read() {
 	return ++now;
+}
+
+// The same for the ring's place, read by the codec's player too: it reads while the firmware's thread waits for it to
+// take a period (idle(), below), so never as the time moves.
+uint64_t look() {
+	return now;
 }
 
 void idle(double secondsUntilDue) {
@@ -46,12 +53,14 @@ SimulatedTime::SimulatedTime(std::function<void()> takePeriod) {
 	periods = 0;
 	takeOne = std::move(takePeriod);
 	host_os_timers::setClock(&read);
+	host_audio::setClock(&look);
 	realIdleHook = std::exchange(taskManager.idleHook, &idle);
 }
 
 SimulatedTime::~SimulatedTime() {
 	taskManager.idleHook = realIdleHook;
 	host_os_timers::setClock(nullptr);
+	host_audio::setClock(nullptr);
 	takeOne = nullptr;
 }
 

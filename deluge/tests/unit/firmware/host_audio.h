@@ -44,6 +44,9 @@ void setSink(master_record::PeriodSink* sink);
 /// otherwise play again and again, a loud buzz, as it does on a frozen Deluge. What the ring held is dropped, and no
 /// period is counted late meanwhile.
 void silence(bool silent);
+/// The clock the ring's place is timed by (ring_position.h), in the host clock's ticks; null: the host clock. For
+/// simulated time (simulated_time.h), which moves only as the scheduler idles. While the player waits for its card.
+void setClock(uint64_t (*ticks)());
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();
