@@ -14,9 +14,13 @@ int image = -1;
 unsigned diskWrites = 0;
 unsigned long diskSectors = 0;
 FATFS fs;
+time_t heldTime = 0; // holdTime()'s; 0: the host's clock
 } // namespace
 
 namespace test_card {
+void holdTime(long long seconds) {
+	heldTime = time_t(seconds);
+}
 bool mount(std::string const& path) {
 	unmount();
 	image = open(path.c_str(), O_RDWR | O_CLOEXEC);
@@ -78,7 +82,7 @@ DRESULT disk_ioctl(BYTE /*pdrv*/, BYTE cmd, void* buff) {
 	}
 }
 DWORD get_fattime(void) {
-	const time_t now = time(nullptr);
+	const time_t now = heldTime != 0 ? heldTime : time(nullptr);
 	tm local{};
 	localtime_r(&now, &local);
 	return (DWORD)(local.tm_year - 80) << 25 | (DWORD)(local.tm_mon + 1) << 21 | (DWORD)local.tm_mday << 16

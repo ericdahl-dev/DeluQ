@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # scripts/ci-scope.sh compares the merge with its base
 
       - name: Scripts' tests
         run: |
@@ -29,6 +30,7 @@ jobs:
           sh scripts/engine-patches-test.sh
           sh scripts/upstream-sync-ci-test.sh
           sh scripts/pc-suites-test.sh
+          sh scripts/ci-scope-test.sh
           sh suites-board-test.sh
           sh scripts/hdmi-shot-test.sh
           sh share-board-test.sh
@@ -51,9 +53,19 @@ jobs:
           git -C "$RUNNER_TEMP/upstream" fetch -q --depth=1 --filter=blob:none origin "$(cat UPSTREAM)"
           sh scripts/engine-patches.sh check "$RUNNER_TEMP/upstream"
 
+      # The engine suites are skipped, and the job passes, when only the site, docs or Markdown change. Decided in here:
+      # a required check that never starts would block the merge.
+      - name: Can this change reach the engine suites?
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh scripts/ci-scope.sh "$EVENT" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.scope.outputs.suites != 'skip'
 
       - name: Build the deluge-host image
+        if: steps.scope.outputs.suites != 'skip'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: cross
@@ -67,6 +79,7 @@ jobs:
       # root), in deluge-host as on the devvm: they need sh, awk, setsid and env --default-signal. The card image's
       # test too: it needs mkfs.fat and mtools.
       - name: Board scripts' tests
+        if: steps.scope.outputs.suites != 'skip'
         run: |
           rc=0
           for t in board-scripts-test.sh hdmi-kiosk-board-test.sh board-tuning-test.sh scripts/card-image-test.sh; do
@@ -78,6 +91,7 @@ jobs:
       # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh
       # (scripts/pc-suites.sh puts them in build-deps, and builds from there either way).
       - name: Cache FetchContent sources
+        if: steps.scope.outputs.suites != 'skip'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-deps
@@ -86,6 +100,7 @@ jobs:
       # ccache's cache, kept between runs: every run saves its own, and a run starts from the newest one its branch can
       # see (its own, else master's) built with the same image.
       - name: Restore the compiler cache
+        if: steps.scope.outputs.suites != 'skip'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
@@ -93,6 +108,7 @@ jobs:
           restore-keys: ccache-${{ hashFiles('cross/Dockerfile.host') }}-
 
       - name: PC suites
+        if: steps.scope.outputs.suites != 'skip'
         id: pc
         run: |
           mkdir -p deluge/build-deps deluge/build-ccache
