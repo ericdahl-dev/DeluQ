@@ -25,7 +25,7 @@ import time
 
 FOLDER = "SETTINGS"
 MOST_BYTES = 1024 * 1024  # all of the folder's files: they are a few KiB, so more than this is damage
-MOST_DEPTH = 4  # folders in folders: SETTINGS has one level, FAVOURITES
+MOST_DEPTH = 4  # folders in folders: SETTINGS has one level, the favorites
 TRIES = 3
 RETRY_SECONDS = 0.5
 FREE, END = 0, 0x0FFFFFFF

@@ -35,21 +35,21 @@ features() {
 	printf '<?xml version="1.0" encoding="UTF-8"?>\n<runtimeFeatureSettings\n\tfirmwareVersion="c1.4.0"\n\tearliestCompatibleFirmware="4.1.3"\n\tstartupSong="SONGS/A > B.XML">\n\t<setting name="masterGlue" value="%s"></setting>\n\t<setting name="masterLimiter" value="%s"></setting>\n</runtimeFeatureSettings>\n' "$2" "${3:-0}" > "$1"
 }
 
-# The settings arrive, names and bytes, folders in the folder too, and nothing else on the new card changes.
+# The settings arrive, names and bytes, folders in the folder too (the firmware keeps its favorites in one), and nothing else on the new card changes.
 features "$T/on.xml" 1 1
 echo '<midiDevices firmwareVersion="c1.4.0"></midiDevices>' > "$T/midi.xml"
-echo '<favourites><favourite position="1"/></favourites>' > "$T/fav.xml"
+echo '<list><item position="1"/></list>' > "$T/fav.xml"
 card "$T/old.img"
 put "$T/old.img" "$T/on.xml" SETTINGS/CommunityFeatures.XML
 put "$T/old.img" "$T/midi.xml" SETTINGS/MIDIDevices.XML
-put "$T/old.img" "$T/fav.xml" SETTINGS/FAVOURITES/SONG_Bank0.xml
+put "$T/old.img" "$T/fav.xml" SETTINGS/LISTS/SONG_Bank0.xml
 card "$T/new.img"
 cksum < "$T/old.img" > "$T/oldsum"
 listing "$T/new.img" > "$T/before"
 carry "$T/old.img" "$T/new.img"
 holds "$T/new.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "the community features arrive" || bad "community features: $(cat "$T/said")"
 holds "$T/new.img" SETTINGS/MIDIDevices.XML "$T/midi.xml" && ok "the MIDI devices arrive" || bad "MIDI devices"
-holds "$T/new.img" SETTINGS/FAVOURITES/SONG_Bank0.xml "$T/fav.xml" && ok "a folder in SETTINGS arrives" || bad "favorites"
+holds "$T/new.img" SETTINGS/LISTS/SONG_Bank0.xml "$T/fav.xml" && ok "a folder in SETTINGS arrives" || bad "favorites"
 listing "$T/new.img" | grep -v '^SETTINGS' | cmp -s - "$T/before" && ok "nothing else is added or gone" || bad "listing: $(listing "$T/new.img")"
 holds "$T/new.img" SONGS/HEADLESS.XML ../deluge/tests/unit/headless/card/SONGS/HEADLESS.XML && ok "the start song is untouched" || bad "start song"
 [ "$(cksum < "$T/old.img")" = "$(cat "$T/oldsum")" ] && ok "the old card is only read" || bad "the old card changed"
@@ -57,17 +57,17 @@ holds "$T/new.img" SONGS/HEADLESS.XML ../deluge/tests/unit/headless/card/SONGS/H
 # A deploy that has SETTINGS files of its own (the extra folder's): the board's win, the rest of the deploy's stay.
 features "$T/off.xml" 0
 echo '<defaults></defaults>' > "$T/perf.xml"
-mkdir -p "$T/extra/SETTINGS/FAVOURITES"
+mkdir -p "$T/extra/SETTINGS/LISTS"
 cp "$T/off.xml" "$T/extra/SETTINGS/communityfeatures.xml"
 cp "$T/perf.xml" "$T/extra/SETTINGS/PerformanceView.XML"
-echo '<favourites></favourites>' > "$T/extra/SETTINGS/FAVOURITES/KITS_Bank0.xml"
+echo '<list></list>' > "$T/extra/SETTINGS/LISTS/KITS_Bank0.xml"
 card "$T/own.img" "$T/extra"
 carry "$T/old.img" "$T/own.img"
 holds "$T/own.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "the board's file beats the deploy's" || bad "conflict: $(cat "$T/said")"
 [ "$(listing "$T/own.img" | grep -ci 'communityfeatures')" = 1 ] && ok "one file of that name, whatever its case" || bad "$(listing "$T/own.img")"
 holds "$T/own.img" SETTINGS/PerformanceView.XML "$T/perf.xml" && ok "the deploy's other files stay" || bad "PerformanceView.XML"
-holds "$T/own.img" SETTINGS/FAVOURITES/SONG_Bank0.xml "$T/fav.xml" &&
-	holds "$T/own.img" SETTINGS/FAVOURITES/KITS_Bank0.xml "$T/extra/SETTINGS/FAVOURITES/KITS_Bank0.xml" &&
+holds "$T/own.img" SETTINGS/LISTS/SONG_Bank0.xml "$T/fav.xml" &&
+	holds "$T/own.img" SETTINGS/LISTS/KITS_Bank0.xml "$T/extra/SETTINGS/LISTS/KITS_Bank0.xml" &&
 	ok "folders in both are merged" || bad "favorites: $(listing "$T/own.img")"
 rm "$T/own.img"
 
@@ -88,10 +88,10 @@ for i in o n; do
 done
 put "$T/o.img" "$T/long.xml" SETTINGS/MIDIDevices.XML
 mkdir "$T/many"; i=0; while [ $i -lt 90 ]; do echo "<f n=\"$i\"/>" > "$T/many/Favorite of songs $i.xml"; i=$((i + 1)); done
-mcopy -s -i "$T/o.img" "$T/many" ::SETTINGS/FAVOURITES
+mcopy -s -i "$T/o.img" "$T/many" ::SETTINGS/LISTS
 carry "$T/o.img" "$T/n.img"
 holds "$T/n.img" SETTINGS/MIDIDevices.XML "$T/long.xml" && ok "a file over many clusters" || bad "long file: $(cat "$T/said")"
-holds "$T/n.img" "SETTINGS/FAVOURITES/Favorite of songs 89.xml" "$T/many/Favorite of songs 89.xml" && ok "a folder over many clusters" || bad "many files"
+holds "$T/n.img" "SETTINGS/LISTS/Favorite of songs 89.xml" "$T/many/Favorite of songs 89.xml" && ok "a folder over many clusters" || bad "many files"
 rm "$T/o.img" "$T/n.img"
 
 # A root folder with no room for one more entry (512-byte clusters: 16 a cluster).
