@@ -498,8 +498,15 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
 				inATask([] { loadSong("SONGS/ST3.XML"); });
-				Clip* const clip = currentSong->sessionClips.getClipAtIndex(7);
-				CHECK(clip != nullptr && clip->type == ClipType::AUDIO);
+				STRCMP_EQUAL_TEXT("ST3", currentSong->name.get(), "another song was loaded than the one asked for");
+				Clip* clip = nullptr; // the empty audio clip
+				for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+					Clip* const one = currentSong->sessionClips.getClipAtIndex(i);
+					if (one->type == ClipType::AUDIO && static_cast<AudioClip*>(one)->isEmpty()) {
+						clip = one;
+					}
+				}
+				CHECK_TEXT(clip != nullptr, "the song loaded has no empty audio clip");
 				playbackHandler.recording = RecordingMode::NORMAL;
 				playbackHandler.playButtonPressed(0);
 				host_main::run(0.1);
