@@ -37,6 +37,8 @@ public:
 	/// Every index below count, once each, on some lane.
 	/// @return how long the caller waited for helpers after its own last piece, in nanoseconds
 	long run(int count, Piece piece, void* context);
+	/// How long helpers have spun with nothing to take, all of them together, since the start: CPU time that did nothing.
+	[[nodiscard]] uint64_t spunUs() const { return spunUs_.load(std::memory_order_relaxed); }
 
 private:
 	struct Helper {
@@ -55,6 +57,7 @@ private:
 	alignas(64) std::atomic<uint32_t> finished_{0};
 	alignas(64) std::atomic<uint32_t> asleep_{0};
 	std::atomic<bool> stopping_{false};
+	std::atomic<uint32_t> spunUs_{0};
 	Piece piece_ = nullptr;
 	void* context_ = nullptr;
 	Woken woken_;

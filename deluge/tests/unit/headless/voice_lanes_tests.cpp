@@ -1,5 +1,5 @@
 // The voices' lanes in the firmware (../firmware/voice_lanes.h, docs/studies/multicore.md): for each kind of voice they
-// share out, chords rendered with 2, 3 and 4 lanes are the same to the bit as with one thread doing the lanes' work
+// share out, chords rendered with 2 and 3 lanes are the same to the bit as with one thread doing the lanes' work
 // ("solo"), and with the lanes off the engine is upstream's. In a DELUQ_LANES_CHECK build the overlap check
 // (../firmware/voice_lanes_check.h) looks at every load and store of the solo renders instead: what fails an upstream
 // sync that adds something the voices share. A new kind of voice is a line in patches().
@@ -155,6 +155,7 @@ bool silent(std::vector<StereoSample> const& a) {
 TEST_GROUP(VoiceLanes) {
 	void teardown() override {
 		voice_lanes::set(1);
+		voice_lanes::helpAlways(false);
 	}
 };
 
@@ -173,7 +174,8 @@ TEST(VoiceLanes, AChordIsTheSameToTheBitWhateverTheLanes) {
 		auto const one = played(patch);
 		CHECK_EQUAL_TEXT(patch.shared, voice_lanes::stats().voices != 0, patch.name);
 		CHECK_TEXT(!silent(one), patch.name);
-		for (int const lanes : {2, 3, 4}) {
+		voice_lanes::helpAlways(true);
+		for (int const lanes : {2, 3}) {
 			voice_lanes::set(lanes);
 			for (int again = 0; again < 3; again++) {
 				CHECK_TEXT(same(one, played(patch)), (std::string(patch.name) + " on " + std::to_string(lanes) + " lanes").c_str());

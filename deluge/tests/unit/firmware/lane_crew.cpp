@@ -80,8 +80,11 @@ void LaneCrew::help(int lane) {
 		woken_();
 	}
 	timespec idleSince = now();
+	long spun = 0;
 	while (!stopping_.load(std::memory_order_acquire)) {
+		long const idle = sinceNs(idleSince);
 		if (takePieces(lane)) {
+			spun += idle;
 			idleSince = now();
 			continue;
 		}
@@ -89,7 +92,9 @@ void LaneCrew::help(int lane) {
 		if (takenOf(o) < piecesOf(o)) {
 			continue;
 		}
-		if (sinceNs(idleSince) > kSpinNs) {
+		if (idle > kSpinNs) {
+			spunUs_.fetch_add(static_cast<uint32_t>((spun + idle) / 1000), std::memory_order_relaxed);
+			spun = 0;
 			asleep_.fetch_add(1, std::memory_order_seq_cst);
 			futex(FUTEX_WAIT, o); // returns at once if the offer has changed since
 			asleep_.fetch_sub(1, std::memory_order_seq_cst);

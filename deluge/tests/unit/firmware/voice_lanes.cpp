@@ -5,6 +5,7 @@
 #include "lane_crew.h"
 #include "model/model_stack.h"
 #include "model/voice/voice.h"
+#include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
 #include "util/waves.h"
 #include "voice_lanes_check.h"
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <pthread.h>
 #include <ios>
 #include <sched.h>
@@ -31,6 +33,8 @@ void __real__ZN8DxEngine17dxVoiceUnassignedEP7DxVoice(DxVoice*);
 
 namespace voice_lanes {
 namespace {
+constexpr int kHelperPriority = 25;
+static_assert(host_realtime::kPipeWirePriority < kHelperPriority && kHelperPriority < host_realtime::kMidiWriterPriority);
 constexpr int kMostFrames = SSI_TX_BUFFER_NUM_SAMPLES;
 constexpr int kMostVoices = 64; ///< Of one sound, shared out at once; a sound with more is rendered as upstream does
 constexpr int kMostReleases = kMaxNumVoicesUnison * kNumSources;
@@ -73,6 +77,7 @@ struct alignas(64) Lane {
 	alignas(64) std::array<int32_t, kMostFrames * 2> sum; ///< Its voices, added up
 	uint32_t batch = 0;                                   ///< The batch `sum` is of
 	std::atomic<uint32_t> voices{0};
+	float workedUs = 0; ///< In this batch: the lane's own, then read by the firmware's thread once the batch is done
 };
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
@@ -81,7 +86,18 @@ std::array<Lane, kMostLanes> lanes; ///< [0] is the firmware's thread, which add
 std::atomic<int> realtimeHelpers{0};
 bool alone = false; ///< solo()
 bool started = false;
+bool always = false;
+/// Whether helpers help now, and what decides it (voice_lanes.h, kHelpFrom).
+struct Load {
+	bool helping = false;
+	uint32_t window = 0;       ///< The render the work below is of: when it began, in samples
+	int32_t frames = 0;
+	float workedUs = 0;
+	uint32_t lastHeavy = 0;    ///< The last render over kHelpUntil
+} load;
 Stats counts;
+double workedUs = 0; ///< Stats::workedUs
+uint64_t spunBefore = 0; ///< The crew's count when the stats were last reset
 thread_local Job* rendering = nullptr;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -109,6 +125,36 @@ void setFloatSettings(uint32_t settings) {
 #endif
 }
 
+uint64_t nanoseconds() {
+	timespec t{};
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return static_cast<uint64_t>(t.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(t.tv_nsec);
+}
+
+/// Before a batch: whether the render before this one, all its batches together, says helpers should help.
+void decide(int32_t frames) {
+	uint32_t const now = AudioEngine::audioSampleTimer;
+	if (now == load.window && load.frames != 0) {
+		return; // the same render
+	}
+	if (load.frames != 0) {
+		float const share = load.workedUs * 0.0441F / static_cast<float>(load.frames);
+		if (share > kHelpUntil) {
+			load.lastHeavy = now;
+		}
+		if (!load.helping && share > kHelpFrom) {
+			load.helping = true;
+			counts.turnedOn++;
+		}
+		else if (load.helping && now - load.lastHeavy > kHelpForSamples) {
+			load.helping = false;
+		}
+	}
+	load.window = now;
+	load.frames = frames;
+	load.workedUs = 0;
+}
+
 /// A sequence of its own for each voice, from the sound's one draw: neighbors' first numbers have nothing in common.
 uint32_t seedFor(uint32_t draw, uint32_t voice) {
 	uint32_t x = draw + voice * 0x9E3779B9u;
@@ -118,7 +164,7 @@ uint32_t seedFor(uint32_t draw, uint32_t voice) {
 }
 
 /// Renders the job's voice into `sum`. Only the voice, `sum` and what is the thread's own are written.
-void render(Job& job, int32_t* sum) {
+void renderJob(Job& job, int32_t* sum) {
 	Voice& voice = *job.voice;
 	// A note-off it still has to act on changes more than the voice.
 	if (voice.previouslyIgnoredNoteOff) [[unlikely]] {
@@ -151,21 +197,22 @@ void renderPiece(void* /*context*/, int laneNumber, int index) {
 		}
 	}
 	check::segment(check::Kind::Voice, index, sum, batch.arguments.frames * (batch.arguments.stereo ? 8 : 4));
-	render(batch.jobs[index], sum);
+	uint64_t const start = nanoseconds();
+	renderJob(batch.jobs[index], sum);
+	lane.workedUs += static_cast<float>(static_cast<uint32_t>(nanoseconds() - start)) * 1e-3F;
 	check::segment(check::Kind::None, 0, nullptr, 0);
 	lane.voices.fetch_add(1, std::memory_order_relaxed);
 }
 
-/// Each helper, as it starts and as it wakes. The firmware thread's own priority, so what may hold a helper up is what may
-/// hold the firmware up, and no more: the card player, the interrupts' threads and the card reader all come before it.
-/// Ordinary while that is.
+/// Each helper, as it starts and as it wakes: real-time while the firmware's thread is, below every thread that has a
+/// clock to keep (the MIDI writer, and Ableton Link's to come), which run for microseconds and have a core free of lanes.
 void followTheFirmwaresThread() {
 	thread_local bool realtime = false;
 	bool const want = host_realtime::stats().realtime;
 	if (want == realtime) {
 		return;
 	}
-	sched_param const param{.sched_priority = want ? host_realtime::kFirmwarePriority : 0};
+	sched_param const param{.sched_priority = want ? kHelperPriority : 0};
 	if (pthread_setschedparam(pthread_self(), want ? SCHED_FIFO : SCHED_OTHER, &param) == 0) {
 		realtimeHelpers.fetch_add(want ? 1 : -1, std::memory_order_relaxed);
 	}
@@ -227,7 +274,21 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 	}
 	batch.number++;
 	check::beginBatch();
-	double const waited = static_cast<double>(crew.run(batch.count, &renderPiece, nullptr)) * 1e-3;
+	decide(arguments.frames);
+	double waited = 0;
+	if (crew.lanes() > 1 && (load.helping || always)) {
+		waited = static_cast<double>(crew.run(batch.count, &renderPiece, nullptr)) * 1e-3;
+	}
+	else {
+		for (int i = 0; i < batch.count; i++) {
+			renderPiece(nullptr, 0, i);
+		}
+	}
+	for (Lane& lane : lanes) {
+		load.workedUs += lane.workedUs;
+		workedUs += lane.workedUs;
+		lane.workedUs = 0;
+	}
 	counts.worstWaitUs = std::max(counts.worstWaitUs, waited);
 	counts.longWaits += waited > kLongWaitUs ? 1 : 0;
 	jcong = mine;
@@ -289,6 +350,7 @@ bool renderVoice(Voice* voice, Arguments const& arguments) {
 
 void startOnce() {
 	started = true;
+	always = std::getenv("DELUQ_LANES_ALWAYS") != nullptr;
 	char const* const lanesWanted = std::getenv("DELUQ_LANES");
 	if (lanesWanted == nullptr) {
 		return;
@@ -308,6 +370,9 @@ void set(int lanesWanted) {
 	crew.set(lanesWanted);
 }
 
+void helpAlways(bool wanted) {
+	always = wanted;
+}
 void solo() {
 	set(1);
 	alone = true;
@@ -316,6 +381,8 @@ void solo() {
 Stats stats() {
 	Stats s = counts;
 	s.lanes = crew.lanes();
+	s.spunUs = crew.spunUs() - spunBefore;
+	s.workedUs = static_cast<uint64_t>(workedUs);
 	for (int l = 1; l < kMostLanes; l++) {
 		s.helped += lanes[l].voices;
 	}
@@ -324,6 +391,8 @@ Stats stats() {
 }
 void resetStats() {
 	counts = {};
+	workedUs = 0;
+	spunBefore = crew.spunUs();
 	for (Lane& lane : lanes) {
 		lane.voices = 0; // a helper may be adding to it only during a render
 	}
@@ -334,7 +403,7 @@ std::string describe() {
 	text.precision(1);
 	text << std::fixed << s.lanes << " lanes" << (alone ? " (solo)" : "") << (s.realtime ? ", real-time" : "") << ": " << s.sounds
 	     << " sounds' " << s.voices << " voices shared out, helpers rendered " << s.helped << ", " << s.aloneVoices
-	     << " alone; worst wait " << s.worstWaitUs << " us, " << s.longWaits << " long; " << s.misfits << " misfits";
+	     << " alone; worst wait " << s.worstWaitUs << " us, " << s.longWaits << " long; worked " << static_cast<double>(s.workedUs) * 1e-6 << " s, spun " << static_cast<double>(s.spunUs) * 1e-6 << " s, on " << s.turnedOn << " times; " << s.misfits << " misfits";
 	return text.str();
 }
 } // namespace voice_lanes
