@@ -11,8 +11,10 @@
 #include "pad_latency_run.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "pic_pads.h"
 #include "pump_pace.h"
 #include "sampled_song.h"
+#include "scheduler_api.h"
 #include "simulated_time.h"
 #include "surface_link.h"
 #include "model/voice/voice.h"
@@ -100,8 +102,8 @@ double meanMs(pad_latency::Result const& result, pad_latency::Nanos pad_latency:
 	return sum / double(result.hits.size());
 }
 
-/// Which way a pad's press goes: Note view's, or over the PIC link, as in every other view (and here with note repeat not
-/// installed, so the surface takes no view for Note view).
+/// Which way a pad's press goes: Note view's, or over the PIC link, as in every other view (here with only that half of note
+/// repeat's task, pic_pads.h, so the surface takes no view for Note view).
 enum class Way { noteView, picLink };
 
 /// The measurement in simulated time.
@@ -115,8 +117,12 @@ pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, 
 		CardByHand card;
 		SimulatedTime time([&card] { card.takePeriod(); });
 		run.emplace(hits, std::string(), &SimulatedTime::nanoseconds);
+		int8_t picPads = -1;
 		if (way == Way::noteView) {
 			note_repeat::install();
+		}
+		else {
+			picPads = addRepeatingTask(&pic_pads::poll, 10, 0.0005, 0.001, 0.002, "PIC pads", RESOURCE_NONE);
 		}
 		{
 			SimulatedRunner const runner(time, *run);
@@ -133,6 +139,9 @@ pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, 
 		}
 		if (way == Way::noteView) {
 			note_repeat::uninstall();
+		}
+		else {
+			removeTask(picPads);
 		}
 		playbackHandler.endPlayback();
 		time.run(0.1);
@@ -201,7 +210,7 @@ TEST(PadLatencyRun, EveryHitIsHeardAndEachStepWaitsAsItsCodeSays) {
 	}
 }
 
-TEST(PadLatencyRun, APadOverThePicLinkWaitsForTheButtonsAndPadsTask) {
+TEST(PadLatencyRun, APadOverThePicLinkIsTakenWithinAMillisecondOrSo) {
 	if (!putSongOnCard()) {
 		return;
 	}
@@ -210,10 +219,9 @@ TEST(PadLatencyRun, APadOverThePicLinkWaitsForTheButtonsAndPadsTask) {
 	auto const result = simulated(hits, Way::picLink);
 	CHECK_EQUAL(hits, result.hits.size());
 	for (Hit const& hit : result.hits) {
-		CHECK(hit.firmware >= hit.read && hit.firmware - hit.read < 11'000'000); // every 5 ms, 10 at most
+		CHECK(hit.firmware >= hit.read && hit.firmware - hit.read < 2'500'000); // the task's 2 ms at most
 	}
-	double const wait = meanMs(result, &Hit::read, &Hit::firmware);
-	CHECK(wait > 1.5 && wait < 4);
+	CHECK(meanMs(result, &Hit::read, &Hit::firmware) < 1); // 2.5 when only the firmware's own task took it
 }
 
 TEST(PadLatencyRun, DeluqMeasuresOnTheNullCardAndStops) {
