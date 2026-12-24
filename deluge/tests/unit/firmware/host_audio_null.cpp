@@ -52,6 +52,7 @@ std::atomic<bool> alsaPosition{true};
 std::atomic<uint32_t> rxFrame{0};
 
 std::atomic<bool> running{false};
+std::atomic<bool> byHand{false}; // paceByHand()'s: the pacing thread stops
 std::atomic<bool> bypassCulling{false};
 std::atomic<uint64_t> late{0};
 std::thread pacer;
@@ -140,7 +141,7 @@ void pace() {
 	// Period k is due at start + (k + 1) periods, from one start time, so the pace doesn't drift with rounding.
 	timespec const start = next;
 	uint64_t k = 0;
-	while (running.load(std::memory_order_relaxed)) {
+	while (running.load(std::memory_order_relaxed) && !byHand.load(std::memory_order_relaxed)) {
 		k++;
 		next = start;
 		uint64_t const ns = k * kPeriod * 1'000'000'000ULL / (uint64_t)kSampleRate;
@@ -199,7 +200,10 @@ void stop() {
 	if (!running.exchange(false)) {
 		return;
 	}
-	pacer.join();
+	if (pacer.joinable()) { // not while it is paced by hand
+		pacer.join();
+	}
+	byHand = false;
 }
 Stats const& getStats() {
 	return stats;
@@ -235,6 +239,20 @@ bool pinPacer(int cpu) {
 	CPU_ZERO(&set);
 	CPU_SET(cpu, &set);
 	return pthread_setaffinity_np(pacer.native_handle(), sizeof set, &set) == 0;
+}
+void paceByHand(bool on) {
+	if (!running.load() || byHand.exchange(on) == on) {
+		return;
+	}
+	if (on) {
+		pacer.join();
+	}
+	else {
+		pacer = std::thread(pace);
+	}
+}
+void takePeriodByHand() {
+	takePeriod();
 }
 uint64_t latePeriods() {
 	return late.load(std::memory_order_relaxed);

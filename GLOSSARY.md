@@ -67,6 +67,12 @@ publisher** is its thread that writes the running clocks' counters every 100 us,
 hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
 _Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
 
+**Simulated time**
+A test's clock for the task scheduler and the engine's own timing of its renders (`SimulatedTime`,
+`deluge/tests/unit/firmware/simulated_time.h`): it moves only as the scheduler idles, and the test's sound card takes its
+periods by it. For what the engine does by the clock, the same on any machine; not for whether it is fast enough.
+_Avoid_: fake clock, mock clock.
+
 **Firmware thread**
 The thread that calls `host_main::run()`: the firmware's scheduler and every task of it, the audio routine among them.
 SCHED_FIFO 40 while the main loop runs, between the sound card's thread (80) and the counter publisher (1), where the

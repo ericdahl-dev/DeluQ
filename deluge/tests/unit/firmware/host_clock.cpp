@@ -3,6 +3,7 @@
 // reads it through getTimerValue() (task_scheduler.cpp), so its getSystemTime() and getSystemTicks() are real time.
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "host_time.h"
+#include "simulated_time.h"
 #include <cstdint>
 extern "C" {
 #include "RZA1/ostm/ostm.h"
@@ -10,14 +11,27 @@ extern "C" {
 
 namespace {
 constexpr int kTimers = 2;
+uint64_t (*simulated)() = nullptr; // host_os_timers::setClock()'s; null: the host clock
 uint64_t ticksNow() {
-	return host_time::now();
+	return simulated != nullptr ? simulated() : host_time::now();
 }
 // What each timer read when it was last set, and the host's ticks then; a stopped timer holds its value.
 uint32_t setTo[kTimers] = {};
 uint64_t setAt[kTimers] = {};
 bool enabled[kTimers] = {};
 } // namespace
+
+namespace host_os_timers {
+void setClock(uint64_t (*ticks)()) {
+	for (int t = 0; t < kTimers; t++) {
+		setTo[t] = getTimerValue(t);
+	}
+	simulated = ticks;
+	for (uint64_t& at : setAt) {
+		at = ticksNow();
+	}
+}
+} // namespace host_os_timers
 
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
