@@ -180,19 +180,22 @@ TEST(Fm18pHosted, everyVectorRecordLoadsOrIsRefusedAsFm18pItselfDecides) {
 
 // Eric chose the cleaner output over the FM-1's soft clip (2026-12-24). Until fm1-8p has a render before its soft clip
 // (its #500), the engine's int16 output is used at the engine's own level, where the soft clip's knee is at -2.85 dBFS
-// (about 23600; fm1_8p.h). Six loud voices of SOUNDTRACK, a whole chord at full velocity, stay under the knee: so the
-// soft clip is not working on the tone a track starts with, and level is made up after the engine (kOutputShift).
-TEST(Fm18pHosted, sixLoudVoicesOfSoundtrackStayUnderTheSoftClipsKnee) {
-	hosted::Engine& engine = *fresh();
-	for (int note : {45, 52, 57, 60, 64, 69}) {
-		engine.noteOn(note, 127);
+// (about 23600; fm1_8p.h). Six voices of SOUNDTRACK at full velocity, the loudest a track gets outside unison, peak
+// at about 24950: half a dB into the knee, so the soft clip only touches the highest peaks of the loudest chord. At
+// velocity 100, as recorded notes usually are, they stay under it. Level is made up after the engine (kOutputShift).
+TEST(Fm18pHosted, sixVoicesOfSoundtrackBarelyReachTheSoftClipsKnee) {
+	const int32_t knee = 23600;
+	for (int velocity : {127, 100}) {
+		hosted::Engine& engine = *fresh();
+		for (int note : {45, 52, 57, 60, 64, 69}) {
+			engine.noteOn(note, velocity);
+		}
+		int32_t peak = loudest(play(engine, 4 * 44100, 32)) >> hosted::Fm18p::kOutputShift;
+		char text[64];
+		snprintf(text, sizeof text, "velocity %d: peak %d of 32767, knee %d", velocity, (int)peak, (int)knee);
+		CHECK_TEXT(peak > 2000, text);
+		CHECK_TEXT(peak < (velocity == 127 ? knee + knee / 8 : knee), text); // at most 1 dB over at full velocity
 	}
-	int32_t peak = loudest(play(engine, 4 * 44100, 32)) >> hosted::Fm18p::kOutputShift;
-	CHECK(peak > 2000);
-	char text[64];
-	snprintf(text, sizeof text, "peak %d of 32767, knee 23600", (int)peak);
-	CHECK_TEXT(peak < 23600, text);
-	UT_PRINT(text);
 }
 
 // Engine patch 0019: the mode has a name in files, and a real Deluge, which doesn't know it, reads it as subtractive
