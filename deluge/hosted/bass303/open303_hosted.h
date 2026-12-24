@@ -6,6 +6,10 @@
 // it for kChunk frames and hands them out: the samples do not depend on how the caller cuts time. The price is
 // that a note or a param takes effect at the next chunk edge of the engine's own count, up to kChunk - 1 frames
 // (0.34 ms) late.
+//
+// Float: the port computes in single-precision float (no double, its own maths in place of libm, denormals flushed
+// each block), and this class adds one std::exp2 a pitch bend. Built with -ffp-contract=off; armhf and x86 make the
+// same samples (PIN.md).
 #pragma once
 
 #include "../hosted_engine.h"
@@ -32,6 +36,17 @@ public:
 	static constexpr int32_t kLiveControls[8] = {kCutoff, kResonance, kEnvMod, kDecay,
 	                                             kAccent, kDrive,     kSlideTime, kWave};
 
+	/// The sounds a 303 track can start from: the first is what a new 303 sound is. Each is a record, as hex.
+	struct Preset {
+		const char* name;
+		uint8_t pots[kParamCount];
+	};
+	static constexpr int32_t kPresets = 5;
+	static const Preset kPreset[kPresets];
+	/// Sets preset 0..kPresets-1; false for any other index.
+	bool loadPreset(int32_t index);
+
+	/// Starts with preset 0, a classic saw line.
 	Open303();
 
 	void noteOn(int32_t note, int32_t velocity) override;
@@ -52,7 +67,7 @@ public:
 	size_t save(std::span<uint8_t> record) const override;
 	bool load(std::span<const uint8_t> record) override;
 	[[nodiscard]] int32_t soundRevision() const override { return kSoundRevision; }
-	[[nodiscard]] const char* name() const override { return "OPEN303"; }
+	[[nodiscard]] const char* name() const override { return "303"; }
 
 private:
 	static constexpr int32_t kHeldMax = 8;

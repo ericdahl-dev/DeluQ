@@ -67,5 +67,6 @@ fuse multiplies and adds differently from one build to the next.
 Compared on 2026-12-24: the 8-bar acid line through both voices gives the same samples, bit for bit, on x86-64
 (g++ -O2) and on armhf with the board's flags (arm-linux-gnueabihf-g++ 14.2, `-O3 -mtune=cortex-a53`, run under
 qemu-user in the deluge-cross image): `bass303_render --hash` prints `dbdcf9c494260d27` for DeluQ's own and
-`91231c711728b687` for Open303 on both. All the tests pass there too. `armhf.sh` does it again. Not run on the
+`91231c711728b687` for Open303 on both (at commit 872ab30; the number
+for Open303 changed when its first sound did). All the tests pass there too. `armhf.sh` does it again. Not run on the
 board itself; qemu's timing says nothing about the A53's.

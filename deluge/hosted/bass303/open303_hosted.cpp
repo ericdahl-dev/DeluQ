@@ -21,8 +21,28 @@ int32_t Open303::paramMax(int32_t id) {
 	return p != nullptr ? p->max : 0;
 }
 
+//                                  cutoff reso env decay accent wave tune vol drive type slide accent decay
+const Open303::Preset Open303::kPreset[Open303::kPresets] = {
+    {"SAW LINE", {64, 80, 80, 45, 90, 0, 64, 96, 0, 1, 21, 7}},      // a classic saw line: what a new sound is
+    {"ACID", {50, 100, 95, 40, 105, 0, 64, 96, 0, 1, 21, 7}},        // more resonance and envelope: it squeals
+    {"SQUELCH", {25, 105, 115, 110, 90, 0, 64, 96, 0, 1, 40, 40}},   // closed, a long sweep a note: for slow lines
+    {"SQUARE BASS", {45, 60, 70, 30, 110, 1, 64, 96, 0, 1, 21, 7}},  // the square, short and hollow
+    {"DRIVEN", {70, 118, 100, 60, 115, 0, 64, 106, 80, 2, 30, 20}},  // high resonance into the RAT drive
+};
+
+bool Open303::loadPreset(int32_t index) {
+	if (index < 0 || index >= kPresets) {
+		return false;
+	}
+	for (int32_t id = 0; id < kParamCount; id++) {
+		bass303_set(&voice_, id, kPreset[index].pots[id]);
+	}
+	return true;
+}
+
 Open303::Open303() {
 	bass303_init(&voice_);
+	loadPreset(0);
 }
 
 void Open303::noteOn(int32_t note, int32_t velocity) {

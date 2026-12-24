@@ -253,8 +253,10 @@ TEST(Fm18pHosted, insideTheAudioRoutineNoEngineIsMadeOrFreed) {
 // an upstream change to what FM means fails this test: no noise, osc types or samples on such a sound. (The Deluge's
 // filters are per Voice, and a hosted sound has none.)
 TEST(Fm18pHosted, theEnginesAreATableAndAHostedSoundIsInTheFmMode) {
-	LONGS_EQUAL(1, hosted::kNumEngines);
+	LONGS_EQUAL(2, hosted::kNumEngines);
 	CHECK(hosted::kindOfSavedName("fm1-8p") == hosted::Kind::FM1_8P);
+	CHECK(hosted::kindOfSavedName("303") == hosted::Kind::BASS_303);
+	STRCMP_EQUAL("303", hosted::infoOf(hosted::Kind::BASS_303)->menuName);
 	for (const char* unknown : {"", "fm18p", "FM1-8P", "open303", "fm1-8p "}) {
 		CHECK(hosted::kindOfSavedName(unknown) == hosted::Kind::NONE);
 	}

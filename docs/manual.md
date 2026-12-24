@@ -33,14 +33,15 @@ something you did wrong.
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [The physical synth's exciters](#the-physical-synths-exciters)
 9. [The FM1-8P synth](#the-fm1-8p-synth)
-10. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-11. [MIDI out](#midi-out)
-12. [MIDI in](#midi-in)
-13. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-14. [Known limits and quirks](#known-limits-and-quirks)
-15. [Troubleshooting](#troubleshooting)
-16. [Coming](#coming)
-17. [Keeping this manual current](#keeping-this-manual-current)
+10. [The 303 synth](#the-303-synth)
+11. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+12. [MIDI out](#midi-out)
+13. [MIDI in](#midi-in)
+14. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+15. [Known limits and quirks](#known-limits-and-quirks)
+16. [Troubleshooting](#troubleshooting)
+17. [Coming](#coming)
+18. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1071,6 +1072,33 @@ no pan, and the Deluge's mono, legato and unison settings do nothing for it. The
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
+## The 303 synth
+
+The 303 is a bass synth in the manner of the TB-303, an option of the synth mode menu beside FM1-8P: one voice a
+track, a saw or a square through a resonant filter, with the two things that make a 303 line. It is Open303 (Robin
+Schmidt) as the fm1-x0x firmware ported it. TB-303 is a trademark of Roland; DeluQ is not affiliated with or endorsed
+by Roland.
+
+**Not yet tried on the board or from the Push, and nobody has listened to it inside the engine.** What works today,
+in the tests on a PC:
+
+- **Choosing it:** 303 is an option of the synth mode menu, after FM1-8P. In a file it is an FM synth with
+  `hostedEngine="303"`.
+- **Accent:** a note with velocity 100 or more is accented: louder, brighter, with a short filter sweep. Accents in
+  a row build up. Under 100, velocity changes nothing.
+- **Slide:** a note that starts while another is still held slides to its pitch and keeps the envelope going. In a
+  clip, make the first note long enough to reach into the next one. Notes that do not overlap start anew.
+- **Five presets** on the card, in `SYNTHS/303`: `A01 SAW LINE` (what a new 303 sound is), `A02 ACID`,
+  `A03 SQUELCH`, `A04 SQUARE BASS`, `A05 DRIVEN`.
+- Pitch bend moves it up to 2 semitones. The Deluge's effects (delay, reverb, EQ, sidechain, mod FX) come after it,
+  as for any synth. A note you let go ends with the 303's own short release.
+- A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
+
+Not there yet: no knobs or automation of cutoff, resonance, envelope amount, decay, accent, drive, slide time and
+waveform (the eight meant for the Push's encoders): they are the preset's. The sustain pedal does nothing. With the
+arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
+guess.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1404,6 +1432,11 @@ What to look for:
 
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
+
+### 303
+
+- **Knobs and automation:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the
+  Push encoders, and recorded into a clip.
 
 ### FM1-8P
 

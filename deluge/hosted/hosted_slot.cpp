@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "hosted_slot.h"
+#include "bass303/open303_hosted.h"
 #include "fm18p_hosted.h"
 #include <cstring>
 #include <new>
@@ -55,6 +56,9 @@ void Slot::set(Kind kind) {
 		break;
 	case Kind::FM1_8P:
 		engine_ = new (std::nothrow) Fm18p();
+		break;
+	case Kind::BASS_303:
+		engine_ = new (std::nothrow) Open303();
 		break;
 	}
 	if (engine_ == nullptr) {
