@@ -59,6 +59,17 @@ TEST(VoiceBenchRamp, AnEdgeThatDoesntConfirmMovesDown) {
 	CHECK(ramp.confirmed());
 }
 
+// Each further N whose long runs fail drops twice as far as the one before: a ramp whose long runs fail well under its
+// short ones ends in a few, not in one every two voices.
+TEST(VoiceBenchRamp, AnEdgeThatGoesOnFailingMovesDownFasterEachTime) {
+	Ramp ramp({.from = 8, .step = 8, .to = 40});
+	STRCMP_EQUAL("C8 C16 C24 C32 C40 F40 F40 F38 F38 F34 F34 F26 F26 F10 F10",
+	             runPlan(ramp, [](Probe const& p, int) { return p.phase != Phase::Confirm || p.voices <= 20; }).c_str());
+	CHECK_EQUAL(10, ramp.edge());
+	CHECK_EQUAL(26, ramp.firstBad());
+	CHECK(ramp.confirmed());
+}
+
 TEST(VoiceBenchRamp, StoppingTheCoarseRampConfirmsTheLastPass) {
 	Ramp ramp({.from = 8, .step = 8});
 	ramp.record(true); // 8
@@ -66,6 +77,51 @@ TEST(VoiceBenchRamp, StoppingTheCoarseRampConfirmsTheLastPass) {
 	ramp.stopCoarse();
 	STRCMP_EQUAL("F16 F16", runPlan(ramp, [](Probe const&, int) { return true; }).c_str());
 	CHECK_EQUAL(16, ramp.edge());
+}
+
+// A cap that passes while a failed N waits to be run again doesn't end the ramp there: the retry decides, so a ramp is
+// never told as one where nothing failed when something did.
+TEST(VoiceBenchRamp, TheCapWaitsForAFailedStepsRetry) {
+	Ramp ramp({.from = 8, .step = 8, .bisect = false, .confirmRuns = 0});
+	ramp.record(true);  // 8
+	ramp.record(false); // 16, once
+	ramp.stopCoarse();
+	CHECK_EQUAL(16, ramp.next()->voices);
+	ramp.record(false); // 16, twice: it failed
+	CHECK_FALSE(ramp.next().has_value());
+	CHECK_EQUAL(16, ramp.firstBad());
+}
+
+// How a ramp ended, in words: a limit found, or only a floor (nothing failed) and what stopped it.
+TEST(VoiceBenchRamp, AFailureIsToldAsALimit) {
+	Ramp ramp({.from = 8, .step = 8});
+	runPlan(ramp, [](Probe const& p, int) { return p.voices <= 37; });
+	STRCMP_EQUAL("a limit: 36 held, 38 failed", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, AFailureAtTheFirstStepIsToldAsALimitOfNothing) {
+	Ramp ramp({.from = 8, .step = 8, .bisect = false});
+	runPlan(ramp, [](Probe const&, int) { return false; });
+	STRCMP_EQUAL("a limit: nothing held, 8 failed", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, ATimeCapIsToldAsAFloor) {
+	Ramp ramp({.from = 8, .step = 8, .confirmRuns = 0});
+	ramp.record(true);
+	ramp.stopCoarse();
+	STRCMP_EQUAL("only a floor: 8 held and nothing failed before the time cap", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, TheTopIsToldAsAFloor) {
+	Ramp ramp({.from = 8, .step = 8, .to = 16});
+	runPlan(ramp, [](Probe const&, int) { return true; });
+	STRCMP_EQUAL("only a floor: 16 held and nothing failed up to the ramp's top", ramp.ending().c_str());
+}
+
+TEST(VoiceBenchRamp, ARampStoppedHalfwayIsToldAsUnfinished) {
+	Ramp ramp({.from = 8, .step = 8, .to = 16});
+	ramp.record(true);
+	STRCMP_EQUAL("not finished: 8 held so far", ramp.ending().c_str());
 }
 
 TEST_GROUP(VoiceBenchFit){};

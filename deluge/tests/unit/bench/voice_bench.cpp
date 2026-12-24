@@ -7,6 +7,7 @@
 #include "host_realtime.h"
 
 #include "definitions_cxx.hpp"
+#include "dsp/dx/engine.h"
 #include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
@@ -17,7 +18,10 @@
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
+#include "storage/multi_range/multi_wave_table_range.h"
 #include "storage/storage_manager.h"
+#include "storage/wave_table/wave_table.h"
+#include "storage/wave_table/wave_table_reader.h"
 #include "util/functions.h"
 
 #include <algorithm>
@@ -93,6 +97,51 @@ ModelStackWithThreeMainThings* synthStack(SoundInstrument* synth, InstrumentClip
 	    ->addOtherTwoThingsButNoNoteRow(synth, &clip->paramManager);
 }
 
+// The wavetable scenario's table: 4 waves of 2048 samples (a Serum table's cycle), wave k (0 to 3) a sum of 8^k
+// harmonics at 1/n, at most 200: from a sine to a bright saw. Built once by the firmware's own set-up (its bands, by
+// FFT), which reads a file's first cluster from its card buffer: the bench has no card, so the table is put there.
+// 16 KiB, half that buffer.
+constexpr int kWaves = 4;
+constexpr int kWaveSamples = 2048;
+WaveTable* benchTable() {
+	static WaveTable* table = nullptr;
+	if (table != nullptr) {
+		return table;
+	}
+	constexpr int32_t bytes = kWaves * kWaveSamples * (int32_t)sizeof(int16_t);
+	if (smDeserializer.fileClusterBuffer == nullptr || Cluster::size < (size_t)bytes) {
+		return nullptr;
+	}
+	std::vector<int16_t> samples;
+	for (int wave = 0; wave < kWaves; wave++) {
+		int const harmonics = std::min(200, 1 << (3 * wave));
+		for (int i = 0; i < kWaveSamples; i++) {
+			double sum = 0;
+			for (int n = 1; n <= harmonics; n++) {
+				sum += std::sin(2 * M_PI * n * i / kWaveSamples) / n;
+			}
+			samples.push_back((int16_t)std::lround(32767 * 0.4 * sum));
+		}
+	}
+	auto* made = create<WaveTable>();
+	if (made == nullptr) {
+		return nullptr;
+	}
+	made->addReason(); // for good: the bench never lets go of it
+	made->numChannels = 1;
+	WaveTableReader reader;
+	reader.currentClusterIndex = 0;
+	reader.byteIndexWithinCluster = 0;
+	reader.fileSize = bytes;
+	reader.audioFile = made;
+	std::memcpy(smDeserializer.fileClusterBuffer, samples.data(), bytes);
+	if (made->setup(nullptr, kWaveSamples, 0, bytes, sizeof(int16_t), RawDataFormat::NATIVE, &reader) != Error::NONE) {
+		return nullptr;
+	}
+	table = made;
+	return table;
+}
+
 // A new synth and its clip, as a new song's first clip gets one (Song::ensureAtLeastOneSessionClip(), instruments.h).
 bool addSynth(Setup& setup) {
 	Song* song = currentSong;
@@ -101,7 +150,8 @@ bool addSynth(Setup& setup) {
 	if (synth == nullptr) {
 		return false;
 	}
-	synth->setupAsBlankSynth(&synthParams);
+	bool const dx7 = setup.scenario == Scenario::Dx7Modern || setup.scenario == Scenario::Dx7Mki;
+	synth->setupAsBlankSynth(&synthParams, dx7);
 	auto* clip = create<InstrumentClip>(song);
 	if (clip == nullptr) {
 		return false;
@@ -149,6 +199,36 @@ bool addSynth(Setup& setup) {
 		setParam(p, params::LOCAL_MODULATOR_0_VOLUME, getParamFromUserValue(params::LOCAL_MODULATOR_0_VOLUME, 25));
 		setParam(p, params::LOCAL_MODULATOR_1_VOLUME, getParamFromUserValue(params::LOCAL_MODULATOR_1_VOLUME, 25));
 		break;
+	case Scenario::Dx7Modern:
+	case Scenario::Dx7Mki: {
+		// The firmware's new DX7 synth (oscillator 2 down, no velocity to volume), with the bench's patch. The engine is
+		// set, not left on Auto, which changes to MkI by itself for some patches.
+		synth->lpfMode = FilterMode::OFF;
+		synth->hpfMode = FilterMode::OFF;
+		DxPatch* const patch = synth->sources[0].ensureDxPatch();
+		if (patch == nullptr) {
+			return false;
+		}
+		auto const bytes = dx7Patch();
+		std::copy(bytes.begin(), bytes.end(), patch->params);
+		patch->setEngineMode(setup.scenario == Scenario::Dx7Modern ? 1 : 2);
+		break;
+	}
+	case Scenario::Wavetable: {
+		// Halfway through the table, so between its second and third waves: a voice reads both and crossfades.
+		synth->lpfMode = FilterMode::OFF;
+		synth->hpfMode = FilterMode::OFF;
+		WaveTable* const table = benchTable();
+		synth->sources[0].setOscType(OscType::WAVETABLE);
+		MultiRange* const range = synth->sources[0].getOrCreateFirstRange();
+		if (table == nullptr || range == nullptr) {
+			return false;
+		}
+		range->getAudioFileHolder()->setAudioFile(table);
+		setParam(p, params::LOCAL_OSC_A_WAVE_INDEX, 0);
+		setParam(p, params::LOCAL_OSC_B_VOLUME, std::numeric_limits<int32_t>::min());
+		break;
+	}
 	}
 	synth->doneReadingFromFile();
 	setup.synths.push_back(synth);
@@ -157,7 +237,35 @@ bool addSynth(Setup& setup) {
 	return true;
 }
 
-int heldVoices(Setup const& setup, int* lpf = nullptr, int* hpf = nullptr) {
+// Whether a voice sounds from what its scenario is about (Row::onEngine).
+bool isOnEngine(Scenario scenario, Sound& sound, Voice& voice) {
+	Source& source = sound.sources[0];
+	bool const subtractive = sound.synthMode == SynthMode::SUBTRACTIVE;
+	switch (scenario) {
+	case Scenario::Raw:
+	case Scenario::Filtered:
+		return subtractive && source.oscType == OscType::SAW && sound.sources[1].oscType == OscType::SAW;
+	case Scenario::Fm:
+		return sound.synthMode == SynthMode::FM;
+	case Scenario::Dx7Modern:
+	case Scenario::Dx7Mki: {
+		if (!subtractive || source.oscType != OscType::DX7 || source.dxPatch == nullptr
+		    || voice.unisonParts[0].sources[0].dxVoice == nullptr) {
+			return false;
+		}
+		// patch->core is what DxVoice::compute() renders with; Modern's own `neon` picks its kernel.
+		return scenario == Scenario::Dx7Mki
+		           ? source.dxPatch->core == &dxEngine->engineMkI
+		           : source.dxPatch->core == &dxEngine->engineModern && dxEngine->engineModern.neon;
+	}
+	case Scenario::Wavetable:
+		return subtractive && source.oscType == OscType::WAVETABLE && voice.guides[0].audioFileHolder != nullptr
+		       && voice.guides[0].audioFileHolder->audioFile == benchTable();
+	}
+	return false;
+}
+
+int heldVoices(Setup const& setup, int* lpf = nullptr, int* hpf = nullptr, int* onEngine = nullptr) {
 	int held = 0;
 	for (Sound* sound : setup.sounds()) {
 		for (auto const& voice : sound->voices()) {
@@ -168,6 +276,9 @@ int heldVoices(Setup const& setup, int* lpf = nullptr, int* hpf = nullptr) {
 				}
 				if (hpf != nullptr && voice->filterSet.isHPFOn()) {
 					(*hpf)++;
+				}
+				if (onEngine != nullptr && isOnEngine(setup.scenario, *sound, *voice)) {
+					(*onEngine)++;
 				}
 			}
 		}
@@ -264,11 +375,41 @@ char const* nameOf(Scenario scenario) {
 		return "filtered";
 	case Scenario::Fm:
 		return "fm";
+	case Scenario::Dx7Modern:
+		return "dx7-modern";
+	case Scenario::Dx7Mki:
+		return "dx7-mki";
+	case Scenario::Wavetable:
+		return "wavetable";
 	}
 	return "?";
 }
 std::vector<Scenario> allScenarios() {
-	return {Scenario::Raw, Scenario::Filtered, Scenario::Fm};
+	return {Scenario::Raw,       Scenario::Filtered, Scenario::Fm,
+	        Scenario::Dx7Modern, Scenario::Dx7Mki,   Scenario::Wavetable};
+}
+
+std::array<uint8_t, 156> dx7Patch() {
+	std::array<uint8_t, 156> patch{};
+	// Operators 1 to 6: 1, 3 and 5 are the carriers, at the note's pitch, its octave and its twelfth; 2, 4 and 6 each
+	// modulate the one before, at 1, 2 and 3 times the note.
+	constexpr std::array<uint8_t, 6> kLevel = {90, 78, 90, 78, 90, 78};
+	constexpr std::array<uint8_t, 6> kCoarse = {1, 1, 2, 2, 3, 3};
+	for (int op = 1; op <= 6; op++) {
+		uint8_t* const o = &patch[(6 - op) * 21]; // the sixth comes first
+		std::fill_n(o, 7, 99);                    // rates, and levels 1 to 3; level 4 is 0: it ends with the note
+		o[16] = kLevel[op - 1];
+		o[18] = kCoarse[op - 1];
+		o[20] = 7; // no detune
+	}
+	std::fill_n(&patch[126], 4, 99); // the pitch envelope's rates
+	std::fill_n(&patch[130], 4, 50); // and levels: no bend
+	patch[134] = 4;                  // algorithm 5: 2 on 1, 4 on 3, 6 on 5
+	patch[135] = 6;                  // feedback, on operator 6
+	patch[136] = 1;                  // the operators' phases start together
+	patch[144] = 24;                 // no transpose
+	patch[155] = 0x3F;               // every operator switched on
+	return patch;
 }
 
 Bench::Bench() : impl_(new Impl) {
@@ -420,7 +561,7 @@ Row Bench::run(StepOptions const& options) {
 	}
 
 	// The figures.
-	row.heldAtEnd = heldVoices(setup, &row.lpfOn, &row.hpfOn);
+	row.heldAtEnd = heldVoices(setup, &row.lpfOn, &row.hpfOn, &row.onEngine);
 	row.heldMin = std::min(row.heldMin, row.heldAtEnd);
 	row.culled = std::max(0, row.started - row.heldMin);
 	row.direnessMax = recording.direnessMax;
@@ -430,6 +571,11 @@ Row Bench::run(StepOptions const& options) {
 	if (row.guardGivenUp > 0) {
 		row.valid = false;
 		row.note += "invalid: the spin guard made the firmware thread ordinary; ";
+	}
+	if (row.onEngine < row.heldAtEnd) {
+		row.valid = false;
+		row.note += "invalid: only " + std::to_string(row.onEngine) + " of " + std::to_string(row.heldAtEnd)
+		            + " held voices on the scenario's engine; ";
 	}
 	if (row.latePeriods > 0) {
 		row.valid = false;
@@ -527,7 +673,7 @@ std::string csvHeader() {
 	       "direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,"
 	       "engine_min_queued,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,p999_ratio,"
 	       "worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,culls_hard,"
-	       "culls_soft,culls_under_min,culls_skipped,direness_rises,note";
+	       "culls_soft,culls_under_min,culls_skipped,direness_rises,on_engine,note";
 }
 
 std::string csvRow(Row const& r) {
@@ -551,7 +697,7 @@ std::string csvRow(Row const& r) {
 	                                 (unsigned long long)r.cullsSoft, (unsigned long long)r.cullsUnderMin,
 	                                 (unsigned long long)r.cullsSkipped, (unsigned long long)r.direnessRises)
 	                           : std::string(",,,,,"))
-	       + fmt("\"%s\"", note.c_str());
+	       + fmt("%d,\"%s\"", r.onEngine, note.c_str());
 }
 
 } // namespace voice_bench
@@ -586,11 +732,11 @@ void Ramp::record(bool held) {
 	}
 }
 void Ramp::stopCoarse() {
-	if (done_ || phase_ != Phase::Coarse) {
+	if (done_ || phase_ != Phase::Coarse || fails_ > 0) {
 		return;
 	}
-	passes_ = fails_ = 0;
-	firstBad_ = 0;
+	passes_ = 0;
+	capped_ = true;
 	startConfirm();
 }
 void Ramp::startConfirm() {
@@ -641,7 +787,8 @@ void Ramp::decided(bool held) {
 			return;
 		}
 		firstBad_ = current_;
-		lastGood_ = current_ - options_.resolution;
+		confirmDrop_ = confirmDrop_ > 0 ? 2 * confirmDrop_ : options_.resolution;
+		lastGood_ = current_ - confirmDrop_;
 		if (lastGood_ < 1) {
 			lastGood_ = 0;
 			done_ = true;
@@ -656,6 +803,17 @@ bool passed(Row const& row) {
 		return false;
 	}
 	return row.options.limits != Limits::AsIs || (row.culledAtStart == 0 && row.culled == 0);
+}
+std::string Ramp::ending() const {
+	std::string const held = (lastGood_ > 0 ? std::to_string(lastGood_) : std::string("nothing")) + " held";
+	if (!done_) {
+		return "not finished: " + held + " so far";
+	}
+	if (firstBad_ > 0) {
+		return "a limit: " + held + ", " + std::to_string(firstBad_) + " failed";
+	}
+	return "only a floor: " + held + " and nothing failed "
+	       + (capped_ ? "before the time cap" : "up to the ramp's top");
 }
 char const* nameOf(Phase phase) {
 	return phase == Phase::Coarse ? "coarse" : phase == Phase::Bisect ? "bisect" : "confirm";
