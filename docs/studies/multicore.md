@@ -16,9 +16,9 @@ A sound's voices are rendered at the same time; everything else stays on the fir
   first voice, `voice_lanes.cpp` renders all of its voices with `lane_crew.cpp`'s threads; the loop's later calls are
   answered with those results. A changed signature stops the build (a `static_assert`); a call that isn't the one foreseen
   is counted and turns the lanes off.
-- The engine patch only makes what voices use as working memory one per thread (`DELUQ_LANE_LOCAL`): 12 files, a line or
+- The engine patch only makes what voices use as working memory one per thread (`DELUQ_LANE_LOCAL`): 14 files, a line or
   two in most (waves.h/.cpp, voice.cpp, voice_virtual_analog.cpp, patcher.cpp, patch_cable_set.cpp, fm_core.h, filter.h/.cpp,
-  filter_set.cpp, audio_engine.h/.cpp). Without the
+  filter_set.cpp, audio_engine.h/.cpp, oscillator.cpp, wave_table.cpp). Without the
   build flag `DELUQ_LANES` each of them is upstream's code. Written as plain edits here, not yet as a numbered patch.
 - Random numbers: each shared-out voice gets a sequence of its own, from one draw per sound, so the number of lanes
   changes nothing.
@@ -180,11 +180,29 @@ Ways back, if a sync breaks this: build without `DELUQ_LANES` (upstream's code),
 ## Where it gives nothing
 
 - A song of samples: DEMO's kit four times over, its synths stopped. No voice is shared out, no gain (*measured*).
-- The FM1-8P being built: it has no Deluge voices; one engine renders its sound's block inside `Sound::render()`. One such
-  block is one job, and its sound needs the result at once, so a helper would only trade places with the caller. To gain, the
-  blocks of several FM1-8P tracks would have to be started together at the head of a render and collected by each sound. That
-  is possible because the call is ours, but changes made inside `Sound::render()` (patching, the arpeggiator's notes) would
-  then be a render late. At 3 to 5 % of a core each it is worth a look only with several such tracks. Not built.
+- One FM1-8P track by itself: see the next section.
+
+## Hosted engines as jobs (FM1-8P, later others): not built
+
+A hosted engine is one engine per track, no Deluge voices, 3 to 5 % of a core each (the FM1-8P lane's figure): about 29 us of
+a 726 us period at 4 %. One engine may only be touched by one thread at a time, so its block is one job. Its sound needs
+the result at once, so a job started inside `Sound::render()` only trades places with the caller. To gain, every such
+track's block is started at the head of the song's render, into a buffer of the engine's own, and collected by its sound.
+
+| | A sound's voices (the prototype) | Hosted engines' blocks |
+| --- | --- | --- |
+| Gain, *modeled* on 2 lanes | dense song: 337 to 220 us a render | at most what the engines cost: 4 tracks at 4 %, 116 us off the caller |
+| Helps songs with | many ordinary synth voices | several such tracks; nothing with none |
+| Shares | what the guard found; upstream can add more | by design nothing: no voice pool, no culling, no working memory of the Deluge's. `Sound::render()`'s static `sound_memory` stays out of it if the engine has its own buffer |
+| Order | exact | notes of the window's tick are known at the head; what `Sound::render()` itself decides (arpeggiator notes, patching) is not, and would come a render (0.7 ms) late, or need to be worked out first |
+| Upkeep | 14 upstream files, a line or two in most, and the guard | one call at the head of the song's render, near patch 0007's; the engine is our own code |
+| Late helper | waits for one voice | the same rule: the caller takes a block nobody has begun, and waits for one begun, up to 29 us and any hold-up |
+
+So hosted engines are the safer job and the cheaper one to keep, and the smaller gain: they can't help a heavy song of today.
+The two fit one helper. `LaneCrew` runs any job; engines' blocks would be offered first and taken while the caller is busy
+with what can't be shared (effects, kits, the song's own effects, about 50 us of the dense song's render), voices between.
+By hand, for the dense song with 4 such tracks: 453 us on one lane, about 280 with both kinds shared out. That needs a crew
+that can hold two offers at a time; today's holds one.
 
 ## Left to do
 
