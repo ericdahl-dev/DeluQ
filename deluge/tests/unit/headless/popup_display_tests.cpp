@@ -227,10 +227,10 @@ TEST(PopupDisplay, PopupsAreReadAgainAfterTheSevenSegmentEmulation) {
 	STRCMP_EQUAL("Back", shown().text.data());
 }
 
-// Ticket 1xh6b3ca: the firmware freezing with an error (FREEZE_WITH_ERROR) on the host. The Deluge shows the code and
-// waits for the select knob; the host hasn't got the OLED's SPI and DMA registers or the knob, so it shows the code as
-// a freeze, says it, and stops the process, through the host's failure path (a test sees it as a failure it can catch).
-TEST(PopupDisplay, AFreezeShowsItsCodeAndStopsThroughTheHostsFailure) {
+// The firmware freezing with an error (FREEZE_WITH_ERROR) where nobody can press the select encoder, as in any test that
+// doesn't ask for more (freeze_tests.cpp does): the program stops through the host's failure path, which a test sees as
+// a failure it can catch.
+TEST(PopupDisplay, AFreezeNobodyCanResumeStopsThroughTheHostsFailure) {
 	struct Stopped {
 		std::string message;
 	};

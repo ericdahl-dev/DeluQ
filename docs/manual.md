@@ -95,7 +95,7 @@ any more:
   board: Play stopped the song, and Play again started it, with the engine still running).
 
 The engine starts afresh (the card's song loaded again, unsaved changes gone) only when the board boots, when the
-service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
+service is restarted, or when the engine crashes; the service then starts it again 5 s later.
 
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
@@ -131,6 +131,28 @@ engine late, late periods and culls have the 300 s period's new ones in brackets
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
 above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
 cull.
+
+### If the engine freezes with an error
+
+Not yet tried on the board. When the Deluge's firmware finds something wrong inside itself, it freezes and shows an
+error code (such as E123). DeluQ does what a Deluge does, so you can save your song:
+
+1. The sound fades out and stays silent. (A Deluge buzzes, repeating the last instant.) Nothing plays, and the pads and
+   the other buttons do nothing.
+2. The Push display shows `Error:` with the code, then "Press select knob to attempt resume. Then save to new file."
+   The select knob is the Push's **Master** button. The Mix page and the HDMI screen show it as a banner:
+   `E123: PRESS MASTER, SAVE TO NEW FILE`.
+3. Press **Master**. The engine carries on from where it stopped, the song too if it was playing, and a popup says
+   "Operation resumed. Save to new file then reboot."
+4. Save the song under a **new name**, in case the error damaged it, then restart the engine or the board.
+
+It waits as long as you like, also with the Push unplugged: plug it in and press Master. It can freeze again after
+that; do the same. The code is in the engine's log too (`firmware froze with error E123`). If the engine is stopped or
+the board shut down while frozen, it stops as usual, and unsaved changes are lost. While it is frozen, a note held on a
+MIDI device you play from DeluQ keeps sounding.
+
+For a developer: `HEADLESS_FREEZE_AFTER=20` in the engine service's environment freezes the engine once, with the
+error TEST, 20 s after it has started.
 
 ### The board's tuning
 
@@ -1067,7 +1089,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | What happens | Ticket |
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
-| A firmware freeze (an error the real Deluge would show on its screen, an E or i code) ends the engine at once. The Push and HDMI screens go blank (they don't get to show the code); the code is in the engine's log (`sudo journalctl -u deluq-engine`). The service starts the engine again, and the song you were working on is lost. | 1xh6b3ca |
+| After a firmware freeze ([If the engine freezes with an error](#if-the-engine-freezes-with-an-error)), a pad or button let go while it was frozen still counts as held: press and release it again. The Deluge's screen can stay blank until you change the view or turn something. Both as on a Deluge. A crash (not a freeze) still ends the engine and loses unsaved changes; the service starts it again. | 1xh6b3ca |
 | Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
 | The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
@@ -1165,7 +1187,6 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
