@@ -2,8 +2,11 @@
 #include "CppUTest/TestHarness.h"
 #include "fm18p_hosted.h"
 #include "fm18p_vector_records.h"
+#include "processing/sound/synth_mode_traits.h"
+#include "util/functions.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <new>
 #include <cstring>
@@ -173,4 +176,34 @@ TEST(Fm18pHosted, everyVectorRecordLoadsOrIsRefusedAsFm18pItselfDecides) {
 		}
 	}
 	CHECK(loaded >= 32);
+}
+
+// Eric chose the cleaner output over the FM-1's soft clip (2026-12-24). Until fm1-8p has a render before its soft clip
+// (its #500), the engine's int16 output is used at the engine's own level, where the soft clip's knee is at -2.85 dBFS
+// (about 23600; fm1_8p.h). Six loud voices of SOUNDTRACK, a whole chord at full velocity, stay under the knee: so the
+// soft clip is not working on the tone a track starts with, and level is made up after the engine (kOutputShift).
+TEST(Fm18pHosted, sixLoudVoicesOfSoundtrackStayUnderTheSoftClipsKnee) {
+	hosted::Engine& engine = *fresh();
+	for (int note : {45, 52, 57, 60, 64, 69}) {
+		engine.noteOn(note, 127);
+	}
+	int32_t peak = loudest(play(engine, 4 * 44100, 32)) >> hosted::Fm18p::kOutputShift;
+	CHECK(peak > 2000);
+	char text[64];
+	snprintf(text, sizeof text, "peak %d of 32767, knee 23600", (int)peak);
+	CHECK_TEXT(peak < 23600, text);
+	UT_PRINT(text);
+}
+
+// Engine patch 0019: the mode has a name in files, and a real Deluge, which doesn't know it, reads it as subtractive
+// (stringToSynthMode's answer for any name it doesn't know), so the song opens there with its notes.
+TEST(Fm18pHosted, theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode) {
+	STRCMP_EQUAL("fm18p", synthModeToString(SynthMode::FM1_8P));
+	CHECK(stringToSynthMode("fm18p") == SynthMode::FM1_8P);
+	CHECK(synth_mode::isHosted(SynthMode::FM1_8P));
+	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG,
+	                       SynthMode::PHYSICAL}) {
+		CHECK_FALSE(synth_mode::isHosted(mode));
+	}
+	LONGS_EQUAL(6, kNumSynthModes);
 }

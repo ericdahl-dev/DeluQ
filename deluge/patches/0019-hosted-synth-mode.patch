@@ -1,0 +1,420 @@
+Subject: A hosted synth mode: FM1-8P, played by an engine of its own in place of Voices
+Purpose: SynthMode::FM1_8P (saved as mode="fm18p"). A Sound in it keeps a hosted engine (hosted::Slot, deluge/hosted:
+  Eric's fm1-8p, 6 voices) that writeSynthMode() makes and frees with the mode. Post-arpeggiator note-ons and
+  note-offs go to the engine and no Voice is made; Sound::render adds the engine's block where the voices are summed,
+  in stereo, before the Sound's effects; hasActiveVoices() counts the engine's notes and tails, and is what render
+  skipping, the delay and the effects ask in place of voices_.empty(); killAllVoices() cuts the engine too. The sound
+  is saved after "mode" as hostedRecord (the engine's record as hex), hostedSoundRevision and hostedVoices. The mode
+  answers every synth_mode predicate as FM does (no Deluge filter, noise or osc types), and synth_mode::isHosted()
+  names it. It is not in the synth mode menu yet: a sound gets it from a preset or song file.
+Why not host-side: which Voices a note makes, what Sound::render sums and when a Sound stops rendering are decided
+  inside Sound; the host sees a Sound only through its notes and its output. The engine, its choice and its memory
+  are host-side (deluge/hosted): the patch adds one member and calls on it.
+Upstream: not proposed (it hosts a synth that is not the Deluge's; a real Deluge reads mode="fm18p" as subtractive
+  and skips the three attributes, so the song opens with its notes and a plain sound)
+Files: none
+Ticket: d28dpwb5
+Test: BounceTests, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail (deluge/tests/unit/bounce): a song whose synth has
+  mode="fm18p" bounces to four sounding chords and a release after the song's end (fails without the patch: the mode
+  reads as subtractive, so a plain Deluge sound plays instead). ParameterTests, Fm18pHosted,
+  theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode (does not compile without the patch).
+
+diff --git a/deluge/src/definitions_cxx.hpp b/deluge/src/definitions_cxx.hpp
+index 95bf2c7f82c0116eca1e55839f87087d263805a0..714aed15eac0bf36abbac4934f01b262f7f6f58d 100644
+--- a/deluge/src/definitions_cxx.hpp
++++ b/deluge/src/definitions_cxx.hpp
+@@ -428,8 +428,9 @@ enum class SynthMode : uint8_t {
+ 	RINGMOD,
+ 	VIRTUAL_ANALOG, ///< Two oscillators, each with a warper (src/dsp/fixed/osc/analog)
+ 	PHYSICAL,       ///< Two exciters, each driving a resonator (src/dsp/fixed/osc/physical)
++	FM1_8P, ///< DeluQ patch 0019: a hosted engine (deluge/hosted), which plays the notes itself: no Voice
+ };
+-constexpr int kNumSynthModes = util::to_underlying(::SynthMode::PHYSICAL) + 1;
++constexpr int kNumSynthModes = util::to_underlying(::SynthMode::FM1_8P) + 1; // DeluQ patch 0019
+ 
+ constexpr int32_t SAMPLE_MAX_TRANSPOSE = 24;
+ constexpr int32_t SAMPLE_MIN_TRANSPOSE = (-96);
+diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
+index 538a7a39f71bf784d60b75cd58c6bf5a1983ab00..d6633beb045d8788d9355d328c0fe750d04950e4 100644
+--- a/deluge/src/deluge/gui/menu_item/synth_mode.h
++++ b/deluge/src/deluge/gui/menu_item/synth_mode.h
+@@ -93,9 +93,10 @@ public:
+ 	    l10n::String::STRING_FOR_VIRTUAL_ANALOG, // SynthMode::VIRTUAL_ANALOG
+ 	    l10n::String::STRING_FOR_PHYSICAL,       // SynthMode::PHYSICAL
+ 	};
+-	static_assert(kOptionNames.size() == kNumSynthModes);
++	// DeluQ patch 0019: FM1-8P is not in this menu yet; a sound gets the mode from its preset or song file
++	static_assert(kOptionNames.size() == kNumSynthModes - 1);
+ 	// The physical mode's option is last, so leaving it out leaves the others' indices as they are
+-	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 1);
++	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 2); // DeluQ patch 0019
+ 
+ 	deluge::vector<std::string_view> getOptions(OptType optType) override {
+ 		(void)optType;
+diff --git a/deluge/src/deluge/model/voice/voice.cpp b/deluge/src/deluge/model/voice/voice.cpp
+index c16e3ad7c7c245b78a91cbbdce0571a53fd8f1a8..5df278f9312e196db32f298551d02230178fcbe3 100644
+--- a/deluge/src/deluge/model/voice/voice.cpp
++++ b/deluge/src/deluge/model/voice/voice.cpp
+@@ -1761,6 +1761,10 @@ skipUnisonPart: { } break; }
+ 		renderPhysical(sound, oscBuffer, numSamples, stereoUnison, overwriteOscBuffer, overallPitchAdjust,
+ 		               sourceAmplitudesNow, sourceAmplitudes);
+ 		break;
++
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode makes no Voice, so nothing comes here
++		break;
++		break;
+ 	}
+ 
+ 	const Sound::VoiceSaturation saturation = sound.voiceSaturation;
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 56a0888b257604e3887824e20dc7d628b3ddebff..7d55e75803ab5927d8af8bedd8da7b6fcbc9d5de 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -490,6 +490,15 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
+ 		reader.exitTag("osc2", true);
+ 	}
+ 
++	// DeluQ patch 0019: a hosted engine's sound, its own record as hex. Written after "mode", which makes the engine;
++	// a record that isn't one leaves the engine's first sound
++	else if (!strcmp(tagName, "hostedRecord")) {
++		String hostedRecord;
++		reader.readTagOrAttributeValueString(&hostedRecord);
++		hosted_.loadRecordText(hostedRecord.get());
++		reader.exitTag("hostedRecord");
++	}
++
+ 	else if (!strcmp(tagName, "mode")) {
+ 		char const* contents = reader.readTagOrAttributeValue();
+ 		if (synthMode != SynthMode::RINGMOD) { // Compatibility with old XML files
+@@ -1729,6 +1738,11 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+                                   int32_t velocity, int16_t const* mpeValues, uint32_t sampleSyncLength,
+                                   int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
+                                   bool noteMightBeConstant) {
++	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
++		hosted_->noteOn(noteCodePostArp, velocity);
++		reassessRenderSkippingStatus(modelStack);
++		return;
++	}
+ 	const ActiveVoice* voiceToReuse = nullptr;
+ 	const ActiveVoice* voiceForLegato = nullptr;
+ 
+@@ -2001,6 +2015,15 @@ void Sound::noteOffPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+ 		midiEngine.sendAllNotesOff(this, outputMidiChannel, kMIDIOutputFilterNoMPE);
+ 	}
+ 
++	if (hosted_) { // DeluQ patch 0019: the hosted engine releases the note, or every note; its tail rings out
++		if (noteCode == ALL_NOTES_OFF) {
++			hosted_->allNotesOff();
++		}
++		else {
++			hosted_->noteOff(noteCode);
++		}
++		return;
++	}
+ 	if (voices_.empty()) {
+ 		return;
+ 	}
+@@ -2332,7 +2355,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
+ 	// A note still waiting for a voice doesn't need us rendering: DeferredNoteOns starts it, and the new voice takes us
+ 	// out of render-skipping
+ 	bool skippingStatusNow =
+-	    (voices_.empty() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
++	    // DeluQ patch 0019: hasActiveVoices(), so a hosted engine's notes and tails count as voices do
++	    (!hasActiveVoices() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
+ 	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
+ 
+ 	if (skippingStatusNow != skippingRendering) {
+@@ -2640,7 +2664,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	}
+ 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
+ 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
+-	delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
++	// DeluQ patch 0019: hasActiveVoices(), which counts a hosted engine
++	delay.setupWorkingState(delayWorkingState, timePerTickInverse, hasActiveVoices());
+ 	delayWorkingState.analog_saturation = 8;
+ 
+ 	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
+@@ -2655,7 +2680,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 
+ 	// Render each voice into a local buffer here
+ 	bool voice_rendered_in_stereo = renderingVoicesInStereo(modelStackWithSoundFlags)
+-	                                || ((lockedParams & VoiceNoteLocks::kStereo) && AudioEngine::renderInStereo);
++	                                || ((lockedParams & VoiceNoteLocks::kStereo) && AudioEngine::renderInStereo)
++	                                || hosted_; // DeluQ patch 0019: a hosted engine renders stereo
+ 
+ 	// FIXME(@stellar-aria): if we have simulataneous sounds rendering, they'll overwrite
+ 	// each other in this buffer. It probably should be object or thread-local
+@@ -2681,6 +2707,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 		voiceSaturation = on ? VoiceSaturation::SMOOTH : VoiceSaturation::OFF;
+ 	}
+ 
++	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
++		hosted_->renderAdd(sound_memory, output.size());
++	}
++
+ 	if (!voices_.empty()) {
+ 
+ 		// Very often, we'll just apply panning here at the Sound level rather than the Voice level
+@@ -2782,7 +2812,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 
+ 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
+ 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
+-	          !voices_.empty(), reverbSendAmount >> 1);
++	          hasActiveVoices(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
+ 	processStutter(sound_stereo, paramManager);
+ 	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
+ 
+@@ -3539,6 +3569,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
+ 		// Change mod knob functions over. Switching *from* FM...
+ 		switch (oldSynthMode) {
+ 		case SynthMode::FM:
++		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
+ 			for (int32_t f = 0; f < kNumModButtons; f++) {
+ 				if (modKnobs[f][0].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_1_VOLUME)
+ 				    && modKnobs[f][1].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_0_VOLUME)) {
+@@ -3564,6 +3595,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
+ 		// ... and switching *to* FM
+ 		switch (synthMode) {
+ 		case SynthMode::FM:
++		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
+ 			for (int32_t f = 0; f < kNumModButtons; f++) {
+ 				if (modKnobs[f][0].paramDescriptor.isJustAParam() && modKnobs[f][1].paramDescriptor.isJustAParam()) {
+ 					int32_t p0 = modKnobs[f][0].paramDescriptor.getJustTheParam();
+@@ -3623,6 +3655,8 @@ void Sound::writeSynthMode(SynthMode value) {
+ 	numPhysical_ +=
+ 	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
+ 	synthMode = value;
++	// DeluQ patch 0019: a hosted mode's engine comes and goes with the mode
++	hosted_.set(synth_mode::isHosted(value) ? hosted::Kind::FM1_8P : hosted::Kind::NONE);
+ }
+ 
+ void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
+@@ -3761,7 +3795,7 @@ bool Sound::anyNoteIsOn() {
+ 		return (getArp()->hasAnyInputNotesActive());
+ 	}
+ 
+-	return !voices_.empty();
++	return hasActiveVoices(); // DeluQ patch 0019: counts a hosted engine
+ }
+ 
+ bool Sound::hasFilters() {
+@@ -4937,6 +4971,14 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
+ 	}
+ 
+ 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
++	if (hosted_) { // DeluQ patch 0019: the hosted engine's sound, the code's sound revision and the voice count
++		char hostedRecord[hosted::Slot::kMaxRecordText];
++		if (hosted_.recordText(hostedRecord) != 0) {
++			writer.writeAttribute("hostedRecord", hostedRecord);
++			writer.writeAttribute("hostedSoundRevision", hosted_->soundRevision());
++			writer.writeAttribute("hostedVoices", hosted_->voiceLimit());
++		}
++	}
+ 
+ 	if (transpose != 0) {
+ 		writer.writeAttribute("transpose", transpose);
+@@ -5737,6 +5779,9 @@ void Sound::killAllVoices() {
+ 		voice->setAsUnassigned(nullptr);
+ 	}
+ 	voices_.clear();
++	if (hosted_) { // DeluQ patch 0019: and the hosted engine's voices, cut as these are
++		hosted_->allSoundOff();
++	}
+ }
+ 
+ const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {
+diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
+index 14de4c8dd329e5325fedb289011c4be562e00f08..64cd1a95158df5dceb75efeaf83afc793c6b0f34 100644
+--- a/deluge/src/deluge/processing/sound/sound.h
++++ b/deluge/src/deluge/processing/sound/sound.h
+@@ -18,6 +18,7 @@
+ #pragma once
+ 
+ #include "definitions_cxx.hpp"
++#include "hosted_slot.h" // DeluQ patch 0019: deluge/hosted
+ #include "model/clip/deferred_note_ons.h"
+ #include "model/mod_controllable/mod_controllable_audio.h"
+ #include "model/sample/sample_recorder.h"
+@@ -401,7 +402,12 @@ public:
+ 	uint32_t getSyncedLFOPhaseIncrement(const LFOConfig& config);
+ 
+ 	/// @brief Does this sound have any active voices?
+-	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
++	/// DeluQ patch 0019: or a hosted engine with a note or a tail out
++	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty() || hosted_.sounding(); }
++
++	/// DeluQ patch 0019: the hosted engine of a hosted synth mode (synth_mode::isHosted), which plays this sound's
++	/// notes in place of Voices; empty otherwise. writeSynthMode() keeps it in step with synthMode
++	hosted::Slot hosted_;
+ 
+ 	/// @brief Get the number of active voices
+ 	[[nodiscard]] size_t numActiveVoices() const { return voices_.size(); }
+diff --git a/deluge/src/deluge/processing/sound/synth_mode_traits.h b/deluge/src/deluge/processing/sound/synth_mode_traits.h
+index 1f6d6938ad9f173c93987291bc7434c1c43c0f82..bf6e8c68b6730d02aa753cbfa359734ad4192aae 100644
+--- a/deluge/src/deluge/processing/sound/synth_mode_traits.h
++++ b/deluge/src/deluge/processing/sound/synth_mode_traits.h
+@@ -35,6 +35,7 @@ constexpr bool hasModulators(SynthMode mode) {
+ 	case SynthMode::RINGMOD:
+ 		return false;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+@@ -52,6 +53,7 @@ constexpr bool allowsModulatorRouting(SynthMode mode) {
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 		return false;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+ 	}
+@@ -65,6 +67,7 @@ constexpr bool hasCarrierFeedback(SynthMode mode) {
+ 	case SynthMode::RINGMOD:
+ 		return false;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+@@ -82,6 +85,7 @@ constexpr bool oscTypeApplies(SynthMode mode) {
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 		return false;
+ 	}
+ 	return true; // not a SynthMode: answer as the compare this replaced did
+@@ -95,6 +99,7 @@ constexpr bool mayHaveResourceOscillators(SynthMode mode) {
+ 	case SynthMode::RINGMOD:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return false;
+@@ -109,6 +114,7 @@ constexpr bool allowsSampleOscillators(SynthMode mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::RINGMOD:
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+@@ -122,6 +128,7 @@ constexpr bool limitsToRingmoddableOscTypes(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 		return false;
+ 	case SynthMode::RINGMOD:
+ 	case SynthMode::VIRTUAL_ANALOG:
+@@ -137,6 +144,7 @@ constexpr bool sourceVolumeApplies(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+@@ -151,6 +159,7 @@ constexpr bool requiresBothSources(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return false;
+@@ -169,6 +178,7 @@ constexpr bool hasNoise(SynthMode mode) {
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 		return false;
+ 	}
+ 	return true; // not a SynthMode: answer as the compare this replaced did
+@@ -181,6 +191,7 @@ constexpr bool allowsOscSync(SynthMode mode) {
+ 	case SynthMode::RINGMOD:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 	case SynthMode::PHYSICAL:
+ 		return false;
+@@ -198,6 +209,7 @@ constexpr bool appliesOverallAmplitudeAfterFilter(SynthMode mode) {
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 		return false;
+ 	}
+ 	return true; // not a SynthMode: answer as the compare this replaced did
+@@ -212,6 +224,7 @@ constexpr bool allowsFilterCycling(SynthMode mode) {
+ 	case SynthMode::PHYSICAL:
+ 		return true;
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 		return false;
+ 	}
+ 	return true; // not a SynthMode: answer as the compare this replaced did
+@@ -223,6 +236,7 @@ constexpr bool usesAnalogOscillators(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::RINGMOD:
+ 	case SynthMode::PHYSICAL:
+ 		return false;
+@@ -240,6 +254,7 @@ constexpr bool hasPairedSources(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::RINGMOD:
+ 		return false;
+ 	case SynthMode::VIRTUAL_ANALOG:
+@@ -255,6 +270,7 @@ constexpr bool usesPhysicalModels(SynthMode mode) {
+ 	switch (mode) {
+ 	case SynthMode::SUBTRACTIVE:
+ 	case SynthMode::FM:
++	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
+ 	case SynthMode::RINGMOD:
+ 	case SynthMode::VIRTUAL_ANALOG:
+ 		return false;
+@@ -264,6 +280,12 @@ constexpr bool usesPhysicalModels(SynthMode mode) {
+ 	return false;
+ }
+ 
++/// DeluQ patch 0019: the sound is played by a hosted engine (deluge/hosted/hosted_engine.h), which picks its own
++/// voices and has its own filter and envelopes. No Voice is made for a note; the Sound's effects still run.
++constexpr bool isHosted(SynthMode mode) {
++	return mode == SynthMode::FM1_8P;
++}
++
+ // Pin every answer, so a change to one is deliberate.
+ namespace pinned {
+ constexpr SynthMode S = SynthMode::SUBTRACTIVE;
+diff --git a/deluge/src/deluge/util/functions.cpp b/deluge/src/deluge/util/functions.cpp
+index 95df1e6292fe16fa061c45f991d0880f103464ac..e727eab22f133fe375c3770cb3118435e33a5865 100644
+--- a/deluge/src/deluge/util/functions.cpp
++++ b/deluge/src/deluge/util/functions.cpp
+@@ -811,6 +811,9 @@ char const* synthModeToString(SynthMode synthMode) {
+ 
+ 	case SynthMode::PHYSICAL:
+ 		return "physical";
++
++	case SynthMode::FM1_8P: // DeluQ patch 0019
++		return "fm18p";
+ 	}
+ 	__builtin_unreachable();
+ }
+@@ -828,6 +831,9 @@ SynthMode stringToSynthMode(char const* string) {
+ 	else if (!strcmp(string, "physical")) {
+ 		return SynthMode::PHYSICAL;
+ 	}
++	else if (!strcmp(string, "fm18p")) { // DeluQ patch 0019
++		return SynthMode::FM1_8P;
++	}
+ 	else {
+ 		return SynthMode::SUBTRACTIVE;
+ 	}
