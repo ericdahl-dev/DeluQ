@@ -27,6 +27,9 @@ bool lost();
 class Output {
 public:
 	virtual ~Output() = default;
+	/// Returns once the card has room for a period, before the player copies it out of the ring. Nothing by default: the
+	/// card's write() waits instead.
+	virtual void waitForRoom() {}
 	/// frames frames of 4 channels (S32, interleaved). The frames taken, or -errno (-EPIPE: the card ran dry).
 	virtual long write(int32_t const* frames, unsigned long count) = 0;
 };

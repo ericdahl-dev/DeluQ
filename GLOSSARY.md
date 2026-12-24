@@ -249,10 +249,17 @@ a little high: on armhf a sample the engine wrote just before the player's copy 
 as it was before marks).
 _Avoid_: underrun (that's the card running dry), engine late (that's the engine's own count).
 
+**Bunched periods**
+Periods the sound card takes together after a stall (on the UNO Q three or four within about 15 us, after 2 to 3 ms with
+none), its own buffer having covered the gap. The ring position (`host_audio::RingPosition`,
+`unit/firmware/ring_position.h`) shows them to the engine half a period apart, never ahead of the player, so that it
+doesn't cull for them.
+_Avoid_: xrun (nothing ran dry), jitter.
+
 **Engine late (count)**
 The engine's own count of renders that started after the codec had played everything the render before them queued
 (`renderHeadroom.underruns`), judged by the time between renders; what the Deluge's render headroom menu shows as
-underruns. Reads the ring's position, so it shares that figure's 32-sample bias on DeluQ (the audit's risk 6).
+underruns. Reads the ring position as shown to the engine, so it can miss one just after bunched periods.
 _Avoid_: underruns (on DeluQ that word is the sound card's).
 
 **Direness**

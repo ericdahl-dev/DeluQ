@@ -5,7 +5,9 @@
 #include "engine_late.h"
 #include "host_audio.h"
 #include "host_realtime.h"
+#include "host_time.h"
 #include "master_record.h"
+#include "ring_position.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "definitions.h"
@@ -35,7 +37,8 @@ constexpr unsigned kOutChannels = NUM_MONO_OUTPUT_CHANNELS;               // the
 constexpr unsigned kInChannels = NUM_MONO_INPUT_CHANNELS;                  // the RX ring's
 constexpr unsigned kCardChannels = 4;                                      // the EVO 4's: outputs 1-2, loopback 3-4
 static_assert(kCardChannels == master_record::kCardChannels);
-constexpr snd_pcm_uframes_t kPeriod = 32;                                  // what the "DMA" takes at a time
+constexpr snd_pcm_uframes_t kPeriod = host_audio::RingPosition::kPeriod;   // what the "DMA" takes at a time
+static_assert(host_audio::RingPosition::kRing == SSI_TX_BUFFER_NUM_SAMPLES);
 
 // The TX ring is aligned to its own size. The engine profile (RenderSpike) doesn't run AudioEngine::init(), so the
 // engine's ring position stays 0, and the audio routine finds as many samples to render as the ring's address is into
@@ -45,8 +48,8 @@ constexpr snd_pcm_uframes_t kPeriod = 32;                                  // wh
 constexpr size_t kTxRingBytes = SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels * sizeof(int32_t);
 alignas(kTxRingBytes) int32_t txRing[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels];
 alignas(64) int32_t rxRing[SSI_RX_BUFFER_NUM_SAMPLES * kInChannels];
-std::atomic<uint32_t> txFrame{0}; // the DMA's position in each ring, in frames
-std::atomic<uint32_t> rxFrame{0};
+host_audio::RingPosition txPosition; // the DMA's position in the TX ring, as the player moves it and the engine sees it
+std::atomic<uint32_t> rxFrame{0};    // and in the RX ring, in frames
 
 // The engine-late counters' host count (engine_late.h): a period played before the engine rendered all of it. As the
 // player copies a sample out of the ring it writes a mark in its place; the engine renders over it before the player
@@ -106,6 +109,20 @@ bool tapping = false;
 
 constexpr int32_t kFullGain = kPeriod; // the fade into and out of silence(), in frames
 
+// Waits until the card has room for a period, so that the player takes it from the ring only then. A write that waited
+// for the room would have copied the period a period's time (0.73 ms) before the card needed it, and an engine that
+// rendered it in that time was late (docs/audits/hardware-timing.md, risk 6). What ends the wait early (the card ran
+// dry, or is gone) the write that follows meets too, and handles; so with a card that says nothing for this long.
+constexpr int kLongestWaitMs = 100;
+void waitForRoom() {
+	if (output != nullptr) {
+		output->waitForRoom();
+	}
+	else {
+		snd_pcm_wait(pcm, kLongestWaitMs);
+	}
+}
+
 long writePeriod(int32_t const* frames) {
 	if (output != nullptr) {
 		return output->write(frames, kPeriod);
@@ -117,13 +134,14 @@ void play() {
 	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
 	stats.realtime = host_audio::makeRealtime(host_realtime::kAudioPriority);
 	int32_t out[kPeriod * kCardChannels] = {};
-	bool copied = false; // out holds the period at txFrame: a write that didn't take it is tried again with the same
+	bool copied = false; // out holds the period at txPosition: a write that didn't take it is tried again with the same
 	int32_t periodPeak = 0;
 	int32_t gain = kFullGain; // silence()'s fade: a step a frame
 	while (running.load(std::memory_order_relaxed)) {
-		uint32_t at = txFrame.load(std::memory_order_acquire);
+		uint32_t const at = txPosition.taken();
 		if (!copied) {
-			// The ring's frames, marked as taken (above): the engine may write them only once txFrame has moved past.
+			waitForRoom();
+			// The ring's frames, marked as taken (above): the engine may write them only once txPosition has moved past.
 			periodPeak = 0;
 			bool late = false;
 			bool const silenced = silent.load(std::memory_order_relaxed);
@@ -192,7 +210,7 @@ void play() {
 		}
 		// The DMA has taken the period: the engine may now render over it.
 		copied = false;
-		txFrame.store((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), std::memory_order_release);
+		txPosition.moved((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), host_time::now());
 		rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 		              std::memory_order_release);
 		stats.periods++;
@@ -200,7 +218,7 @@ void play() {
 	if (copied) {
 		// A period copied and not played: its marks taken out again, so a player started again later doesn't count it
 		// late. Only where a mark still is: a late engine may have rendered over some of them since.
-		uint32_t const at = txFrame.load(std::memory_order_relaxed);
+		uint32_t const at = txPosition.taken();
 		for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
 			size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
 			for (size_t c = 0; c < 2; c++) {
@@ -335,6 +353,7 @@ void stop() {
 		return;
 	}
 	player.join();
+	txPosition.settle();
 	if (pcm != nullptr) {
 		if (!cardLost.load(std::memory_order_relaxed)) {
 			snd_pcm_drain(pcm); // not on a card that is gone: there is nothing to wait for
@@ -369,7 +388,7 @@ uint64_t underruns() {
 // The codec's DMA rings (drivers/ssi/ssi.c), with C linkage as there.
 extern "C" {
 void* getTxBufferCurrentPlace() {
-	return &txRing[txFrame.load(std::memory_order_acquire) * kOutChannels];
+	return &txRing[txPosition.shown(host_time::now()) * kOutChannels];
 }
 void* getRxBufferCurrentPlace() {
 	return &rxRing[rxFrame.load(std::memory_order_acquire) * kInChannels];
