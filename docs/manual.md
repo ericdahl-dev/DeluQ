@@ -665,7 +665,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
-  16 and 24 bit, mono and stereo are tested. Not yet tried on the board.
+  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade** works only on a loop at
+  least twice as long as the crossfade you set. On a shorter loop it does nothing, so you may hear a click each time
+  round: set a shorter crossfade. A sound you saved with a longer one played with a shortened crossfade before, and now
+  plays with none.
 - **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
@@ -972,8 +975,9 @@ The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are 
 
 **Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only where its TIMBRE is 0 and
 nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so most do change). One whose oscillator
-was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK,
-STRIKE and every other synth mode sound as before.
+was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
+and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
+synth mode sounds as before.
 
 ## Recording what you hear to a WAV file
 
