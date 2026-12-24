@@ -9,6 +9,7 @@
 #   RUN=0 nothing runs.
 # - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
 #   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
+# - HeadlessTests in parts: together they run each test once, and a test lost between them fails the run.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
@@ -44,6 +45,43 @@ mkdir -p "\$2/section_reorder"
 printf '#!/bin/sh\\necho "section_reorder_tests \$*" >> "%s/runs"\\nif [ -f "%s/reorder.out" ]; then cat "%s/reorder.out"; exit \$(cat "%s/reorder.rc"); fi\\necho "Passed 266112 confirmed-placement scenarios, repeated undo/redo and successive moves"\\n' \\
 	"$T" "$T" "$T" "$T" > "\$2/section_reorder/section_reorder_tests"
 chmod +x "\$2/section_reorder/section_reorder_tests"
+cp "$T/headless" "\$2/unit/headless/HeadlessTests"
+EOF
+# The stand-in HeadlessTests: its tests are $T/tests' lines (Group.Name). -lg and -ln list them as CppUTest does; a run
+# logs its arguments, and each test it runs in $T/headless-ran, by CppUTest's rules for -sg and -xn. A test named
+# Group.Fails fails; $T/lose holds a group it leaves out unasked.
+cat > "$T/headless" << EOF
+#!/bin/sh
+case "\$1" in
+-lg) cut -d. -f1 "$T/tests" | sort -u | tr '\n' ' '; echo; exit 0 ;;
+-ln) tr '\n' ' ' < "$T/tests"; echo; exit 0 ;;
+esac
+echo "HeadlessTests card=\$HEADLESS_CARD \$*" >> "$T/runs"
+sg=""; xn=""
+while [ \$# -gt 0 ]; do case "\$1" in -sg) sg="\$sg \$2"; shift ;; -xn) xn=\$2; shift ;; esac; shift; done
+n=0; bad=0
+while IFS=. read -r g t; do
+	case " \$sg " in *" \$g "*) ;; *) [ -z "\$sg" ] || continue ;; esac
+	[ -z "\$xn" ] || case "\$t" in *"\$xn"*) continue ;; esac
+	[ "\$g" != "\$(cat "$T/lose" 2> /dev/null)" ] || continue
+	echo "\$g.\$t" >> "$T/headless-ran"; n=\$((n + 1))
+	[ "\$t" != Fails ] || { bad=1; echo "x.cpp:1: error: Failure in TEST(\$g, \$t)"; }
+done < "$T/tests"
+all=\$(grep -c . "$T/tests")
+if [ \$bad = 0 ]; then echo "OK (\$all tests, \$n ran, 9 checks, 0 ignored, 1 ms)"
+else echo "Errors (1 failures, \$all tests, \$n ran, 9 checks, 0 ignored, 1 ms)"; exit 1; fi
+EOF
+chmod +x "$T/headless"
+cat > "$T/tests" << 'EOF'
+ScrollCommand.One
+ScrollCommand.Two
+SettingsRestart.One
+ShareSyncEngine.One
+SampleStreaming.One
+PopupDisplay.One
+HeadlessTime.One
+HeadlessTime.SkipsOnThePublishersCoreAfterAHoldOff
+AGroupNobodyNamed.One
 EOF
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/mkfs.fat"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/mcopy"
@@ -59,7 +97,7 @@ EOF
 chmod +x "$T/bin/"*
 
 # pc <case>: runs pc-suites.sh with the stand-ins, in a fresh build folder ($T/<case>); the summary in $T/<case>/summary.md.
-pc() { rm -f "$T/cmake.args" "$T/ccache.args" "$T/runs" "$T/ninja.args"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
+pc() { rm -f "$T/cmake.args" "$T/ccache.args" "$T/runs" "$T/ninja.args" "$T/headless-ran"; BUILD="$T/$1" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1; }
 
 # check <case> <condition...>: PASS if the condition (a shell command) holds.
 check() {
@@ -111,7 +149,28 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests HeadlessTests HeadlessTests BounceTests ShareSyncTests VoiceBenchTests section_reorder_tests " ]'
+# (They run at once, so in any order; HeadlessTests is its four parts and Streaming32K.)
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests ParameterTests ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 HeadlessTests-4 Streaming32K BounceTests ShareSyncTests VoiceBenchTests SectionReorder " ]'
+
+# HeadlessTests' parts: each test but the one left out runs once between them (SampleStreaming's again as Streaming32K),
+# a group no part names among them, and each part has a card image of its own.
+check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming\|AfterAHoldOff" "$T/tests" | sort)" ]'
+check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
+check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 4 parts" "$T/pc/summary.md"'
+check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 5 ]'
+echo PopupDisplay > "$T/lose"
+check a-lost-test-fails '! BUILD="$T/lost" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+check a-lost-test-in-summary 'grep -q "^- HeadlessTests: FAIL: its parts ran 7 tests, and it has 8 to run" "$T/lost/summary.md"'
+rm -f "$T/lose"
+cp "$T/tests" "$T/tests.good"; echo ScrollCommand.Fails >> "$T/tests"
+check a-failing-part-fails '! BUILD="$T/part-fails" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+check a-failing-part-in-summary 'grep -q "^- HeadlessTests-1: FAIL (exit 1)" "$T/part-fails/summary.md" &&
+	grep -q "Failure in TEST(ScrollCommand, Fails)" "$T/part-fails/summary.md" &&
+	grep -q "^- HeadlessTests-2: PASS" "$T/part-fails/summary.md"'
+: > "$T/tests"
+check no-list-fails '! BUILD="$T/no-list" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+mv "$T/tests.good" "$T/tests"
 check pc-streaming-again-on-32k-clusters 'grep -q "^HeadlessTests .*-sg SampleStreaming" "$T/runs"'
 
 # SectionReorder: built, run, its own line as its count line.
@@ -136,7 +195,7 @@ check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
-check armhf-runs-all-nine '[ "$(cut -d" " -f1 "$T/runs" | tr "\n" " ")" = "SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests BounceTests ShareSyncTests VoiceBenchTests section_reorder_tests " ]'
+check armhf-runs-all-nine '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort -u | tr "\n" " ")" = "BounceTests HeadlessTests InstrumentTests ParameterTests RenderSpike ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'
