@@ -610,8 +610,9 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
-  included. Not yet tried on the board, and not yet listened to: the tests check their pitch and harmonics. How many
-  DX7 voices the board plays at once isn't measured yet.
+  included. Heard once, in a song rendered by the board's build (2026-12-23); not yet played on the board. In the voice
+  benchmark the board held 100 DX7 voices on the Modern engine, 68 on the more faithful MkI engine, and 140 wavetable
+  voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
 - **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
   Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
@@ -1125,8 +1126,8 @@ here works today. The features for later have no plan or date yet.
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
   time-stretch are not (Dex j3j0pspo).
-- **Wavetable and DX7 synths, the rest:** they play in the tests; a try on the board, a listen and a measure of how
-  many voices it plays are to come (Dex 3nhdia8u).
+- **Wavetable and DX7 synths, the rest:** a try on the board, with real DX7 patches and wavetables, is to come
+  (Dex sqebbd6o).
 
 ### Features for later
 
