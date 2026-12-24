@@ -29,6 +29,7 @@ jobs:
           sh scripts/engine-patches-test.sh
           sh scripts/upstream-sync-ci-test.sh
           sh scripts/pc-suites-test.sh
+          sh scripts/ccache-trim-test.sh
           sh suites-board-test.sh
           sh scripts/hdmi-shot-test.sh
           sh share-board-test.sh
@@ -83,8 +84,8 @@ jobs:
           path: deluge/build-deps
           key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
 
-      # ccache's cache, kept between runs: every run saves its own, and a run starts from the newest one its branch can
-      # see (its own, else master's) built with the same image.
+      # ccache's cache, kept between runs: a run starts from the newest one its branch can see (its own,
+      # else master's) built with the same image.
       - name: Restore the compiler cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -105,16 +106,18 @@ jobs:
         if: always()
         run: cat deluge/build-pc/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
 
-      # Saved even when the suites fail. Only what this run used is kept (ccache stamps an entry when it hits).
+      # Even when the suites fail. What this run used is kept, and saved if enough of it is new: scripts/ccache-trim.sh.
       - name: Trim the compiler cache
+        id: trim
         if: always() && steps.pc.outcome != 'skipped'
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -e CCACHE_MAXSIZE=2G \
-            -v "$PWD/deluge/build-ccache:/c" deluge-host \
-            sh -c 'ccache --evict-older-than 1d && ccache -s'
+          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_MAXSIZE=2G \
+            -v "$PWD:/src" -w /src deluge-host sh scripts/ccache-trim.sh "$EVENT" >> "$GITHUB_OUTPUT"
 
       - name: Save the compiler cache
-        if: always() && steps.pc.outcome != 'skipped'
+        if: always() && steps.trim.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
