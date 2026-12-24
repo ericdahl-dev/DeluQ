@@ -64,6 +64,7 @@ surface::Runner::Options runnerOptions(Config const& config) {
 	                                 .hdmiMirror = config.hdmiMirror,
 	                                 .push2Midi = config.push2Midi,
 	                                 .logPush2Midi = config.logPush2Midi,
+	                                 .pushPaletteFile = config.pushPaletteFile,
 	                                 .lookAgainSeconds = config.push2LookAgainSeconds};
 	options.levels = [] {
 		const auto levels = host_audio::takeLevels();
@@ -182,6 +183,9 @@ Config Config::fromEnvironment() {
 	config.freezeAfterSeconds = envSeconds("HEADLESS_FREEZE_AFTER", 0);
 	if (char const* settings = std::getenv("DELUQ_SETTINGS"); settings != nullptr) {
 		config.settingsFile = settings;
+	}
+	if (char const* palette = std::getenv("DELUQ_PUSH_PALETTE"); palette != nullptr) {
+		config.pushPaletteFile = palette;
 	}
 	config.notesSoundAtOnce = envFlag("DELUQ_NOTES_AT_ONCE");
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();

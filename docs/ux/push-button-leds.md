@@ -191,8 +191,8 @@ the clip view's arrival by that much.
   a wrong tint, a known transient. White buttons (16, 127) and the stock RGB entries (122, 123, 126, 127) are right
   from the first message.
 - **Play and Record wait for DeluQ's colors.** They are the only buttons whose dim is a cube entry (4, 16). Until
-  `paletteSet_` they show **123** gray. When the palette is set, the surface resends those two CCs, and only if they
-  are dim. If the read gives up (`paletteReadGaveUp_`), entries 1 to 63 stay stock for the whole run, and Play and
+  `PushPalette::set()` they show **123** gray. When the palette is set, the surface resends those two CCs, and only if
+  they are dim. If the read gives up (`PushPalette::gaveUp()`), entries 1 to 63 stay stock for the whole run, and Play and
   Record stay at 123 until the Push is plugged in again. They never show a random stock hue.
 - `stop()` is **unchanged**: every button black (`blank()`), the palette restored, the Push given back to Live.
 

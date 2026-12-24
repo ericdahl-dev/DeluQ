@@ -334,16 +334,18 @@ to 3 times, then the read is given up and the palette left as it is.
   buttons in `doc/Push2-map.json`) black, so nothing an earlier run or Ableton lit stays lit, then what the firmware
   shows: the window's pads, the sidebar, the lit LEDs and the window arrows, and the touch strip's mode for the view
   (`Core::start()`).
-- **Stop:** the palette entries put back as read, the palette reapplied, the touch strip's default mode put back
+- **Stop:** the palette's factory colors put back, the palette reapplied, the touch strip's default mode put back
   (`F0 00 21 1D 01 01 17 68 F7`), every pad and button LED black, then Set MIDI
   Mode to Live (`F0 00 21 1D 01 01 0A 00 F7`), last, all within 700 ms: out of the port's buffer to the driver, whose transfers under way the port waits for as it
   closes.
   SIGTERM (`systemctl stop` or `restart`, the run scripts' board
   pause), SIGINT and SIGHUP run this same stop (`host_stop.h`).
-- **A palette left by a run that didn't stop cleanly:** if every entry read already holds its Deluge color, it isn't
-  kept to put back; the run logs one line, and the palette stays as it is at the stop. The doc lists only some stock
-  entries and has no reset command, so a power cycle of the Push 2 brings its own colors back (palette edits are RAM
-  only, 7t1js4ih).
+- **The factory colors** (`PushPalette`, `push_palette.h`; Dex 1ju3sf73): the doc lists only some stock entries and has no
+  reset command, and palette edits are RAM only (7t1js4ih), so they are learned from a Push 2 that has been power-cycled
+  and kept in a file (`DELUQ_PUSH_PALETTE`; `push_palette_file.h`). Each port opened is read afresh. A read is taken for
+  the factory colors only if none of its 63 entries holds its Deluge color; the first one is kept for good. With
+  them known, every clean stop puts them back, whatever the read found and however far it got. Without, the stop puts
+  back what was read if some of it was the Push 2's own, and the run logs one line.
 
 ## Not covered here
 
