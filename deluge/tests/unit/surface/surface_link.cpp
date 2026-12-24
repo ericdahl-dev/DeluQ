@@ -18,7 +18,7 @@ void Link::stop() {
 	// The palette put back (sysex) before the pads and buttons are blanked: as Core::stop() says, whatever order
 	// route() takes for other output.
 	auto const out = core_.stop(panel_);
-	panel_.pump(); // A bend held is centered: that is a command, which goes at a pump
+	panel_.send(); // A bend held is centered: a command, which waits on the panel until it is sent
 	for (auto const& message : out.sysexToPush) {
 		push_.sendSysex(message);
 	}
