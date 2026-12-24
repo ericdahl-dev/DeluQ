@@ -150,7 +150,7 @@ def clap():
                 tau = 0.013 if index == len(starts) - 1 else 0.0028
                 level += math.exp(-(t - start) / tau)
         return level
-    return finished(shaped(mixed((hands, 1.0), (air, 0.06)), envelope))
+    return finished(shaped(mixed((hands, 1.0), (air, 0.06)), envelope), peak_db=-2.3)
 
 
 HAT_RATIOS = (1.0, 1.342, 1.617, 1.931, 2.540, 3.127)
@@ -159,7 +159,7 @@ HAT_RATIOS = (1.0, 1.342, 1.617, 1.931, 2.540, 3.127)
 def hat(length, envelope, seed):
     ring = biquad(biquad(metal(length, 317.0, HAT_RATIOS), "high", 3000, 0.9), "high", 1500)
     hiss = biquad(noise(seed, int(length * RATE)), "high", 4000)
-    return finished(shaped(biquad(mixed((ring, 1.0), (hiss, 0.35)), "low", 13000), envelope))
+    return finished(shaped(biquad(mixed((ring, 1.0), (hiss, 0.35)), "low", 13000), envelope), peak_db=-1.3)
 
 
 def closed_hat():

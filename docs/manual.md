@@ -732,6 +732,20 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
 
+### DeluQ's own drum kit
+
+The card has a drum kit of its own, **DELUQ DRUMS** (`KITS/DELUQ DRUMS.XML`, samples in `SAMPLES/DELUQ DRUMS`), so a
+song can have drums without Synthstrom's factory content. **Not yet tried on the board or from the Push.** A song with
+the kit inside it was rendered on a PC from a card that held nothing else, and its drums came out at the level the
+factory kit's have in the same song; loading the kit as a preset from Browse has not been tried.
+
+- Twelve drums, in this order: kick, snare, closed hat, open hat, ride, crash, clap, rim, low tom, mid tom, high tom,
+  ghost snare (a softer snare). The two hats cut each other's tails.
+- Every sound is synthesized by `scripts/deluq-drums.py` from oscillators, noise and envelopes, in the manner of an
+  analog drum machine. Nothing is sampled. The samples are 44.1 kHz, 24 bit, mono, under 700 KB in all.
+- The samples are in the public domain (CC0 1.0; `SAMPLES/DELUQ DRUMS/LICENSE.TXT` says so): use them in anything.
+- To change a sound, change its numbers in the script, run `scripts/deluq-drums.py`, and deploy.
+
 ### Compared with a real Deluge
 
 42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
