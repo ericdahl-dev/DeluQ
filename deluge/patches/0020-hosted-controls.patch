@@ -1,0 +1,184 @@
+Subject: Hosted controls: eight params of a Sound that its hosted engine names, scales and plays
+Purpose: A Sound gets eight more unpatched params, UNPATCHED_HOSTED_1 to 8 ("hosted control 1 to 8"), after
+  portamento. They are ordinary params: a knob turns them, they automate, record, undo and link across clips as any
+  unpatched param does. What each one is belongs to the sound's hosted engine (deluge/hosted, patch 0019): FM1-8P's
+  are cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus. Sound hands the
+  eight, as this block has them, to the Slot before the engine renders, and before a note-on, since a silent Sound
+  isn't rendered. They start at a marker, hosted::Slot::kUnset: an unset control plays the engine's record, so a
+  preset that says nothing of them sounds as it did. An unset one is not written, to a preset (hostedControl1 to 8
+  among the default params) or to a song (the same names in layeredUnpatchedParams), so a file of plain sounds is the
+  file it was. With the sound known, the display name is the engine's (getParamDisplayName with a mod controllable);
+  without, "Hosted 1" to "Hosted 8". The names, the marker and the engines are all in deluge/hosted: another
+  engine, or another choice of eight, changes nothing here. A param that automation moves through the marker's
+  value plays the record for that one block (one value in 2^32).
+Why not host-side: automation, recording, per-clip values, undo and saving belong to the Deluge's params; a control
+  kept outside them would need all of that again, and would not be in the song file the Deluge writes. Which params
+  a Sound has, how they are named in a file and when Sound::render reads them are inside the engine.
+Upstream: local-only (it follows patch 0019, which is local)
+Files: adds the attributes hostedControl1 to hostedControl8, to a preset's defaultParams and to a song's
+  layeredUnpatchedParams, each only for a control that is set or automated. A file with none set is unchanged.
+  Firmware without this patch has no param of those names and skips them (not tried on a Deluge).
+Ticket: d28dpwb5
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp), which do not build
+  without the params: an unset control is in neither the song nor the preset, of a plain synth or a hosted one, and
+  loads back unset; a set one is saved in both under its own name and loads back, and the song saved again is the
+  same text; an unknown engine's controls are kept as read and saved again; a kit drum's are saved and load back.
+  The suite's whole-song round trip sets and compares the eight with every other param.
+  HeadlessTests, Fm18pSound (deluge/tests/unit/headless/fm18p_sound_tests.cpp): a preset without controls plays its
+  record, param for param; a control changed while a note sounds is the engine's from the next block, and the
+  record's value is back when it is unset again; a control changed in a rest shapes the next note from its start
+  (fails without the hand-over before the note-on); a preset's hostedControl attributes are read and played.
+  ParameterTests, HostedControls (deluge/tests/unit/parameters/hosted_controls_tests.cpp): the Slot's unset rule, the
+  file names and the engine's eight, without the firmware.
+
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+index 56a4c43df744a5bd71b7aa9a5614248655f09d01..7dac26d9d594e42e2f813c29a74434de5ad863a3 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio.cpp
+@@ -725,6 +725,13 @@ void ModControllableAudio::writeLayeredParamTags(Serializer& writer, ParamManage
+ 			if (strcmp(name, "none") == 0) {
+ 				continue;
+ 			}
++			// DeluQ patch 0020: a hosted control nobody has set is not written, so a song of plain sounds is as it was;
++			// read back, the param is unset again
++			if (kind == params::Kind::UNPATCHED_SOUND && p >= params::UNPATCHED_HOSTED_1
++			    && p <= params::UNPATCHED_HOSTED_8
++			    && hosted::Slot::isUnset(set->params[p].getCurrentValue(), set->params[p].isAutomated())) {
++				continue;
++			}
+ 			// Copy each parameter just before writing it: writing can run playback and MIDI input, which may change
+ 			// it.
+ 			AutoParamSnapshot copy;
+diff --git a/deluge/src/deluge/modulation/params/param.cpp b/deluge/src/deluge/modulation/params/param.cpp
+index 5b452206b55631c16904a48845a3006d7ed9715c..ec62088428098e69d4c171d1e92eef162751c0d0 100644
+--- a/deluge/src/deluge/modulation/params/param.cpp
++++ b/deluge/src/deluge/modulation/params/param.cpp
+@@ -395,6 +395,11 @@ char const* getParamDisplayName(Kind kind, int32_t p) {
+ 
+ 	constexpr ParamType unc = UNPATCHED_NUM_SHARED;
+ 
++	// DeluQ patch 0020: a hosted control's plain name; with the sound known, the engine's own (below)
++	if (kind == Kind::UNPATCHED_SOUND && p >= UNPATCHED_HOSTED_1 && p <= UNPATCHED_HOSTED_8) {
++		return hosted::control::kPlainNames[p - UNPATCHED_HOSTED_1];
++	}
++
+ 	if (kind == Kind::UNPATCHED_SOUND && p < util::to_underlying(UNPATCHED_SOUND_MAX_NUM)) {
+ 		using enum UnpatchedSound;
+ 		static l10n::String const NAMES[UNPATCHED_SOUND_MAX_NUM - unc] = {
+@@ -435,6 +440,13 @@ char const* getParamDisplayName(Kind kind, int32_t p, ModControllableAudio* modC
+ 	using enum l10n::String;
+ 
+ 	if (modControllable != nullptr) {
++		// DeluQ patch 0020: a hosted control is called what the sound's engine calls it
++		if (kind == Kind::UNPATCHED_SOUND && p >= UNPATCHED_HOSTED_1 && p <= UNPATCHED_HOSTED_8) {
++			auto const& slot = static_cast<Sound*>(modControllable)->hosted_;
++			if (char const* name = slot.controlName(p - UNPATCHED_HOSTED_1)) {
++				return name;
++			}
++		}
+ 		if (kind == Kind::PATCHED) {
+ 			if (char const* name = envelopeParamNameForMode(p, modControllable, false)) {
+ 				return name;
+@@ -518,6 +530,10 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
+ 			return "portamento";
+ 
+ 		default:
++			// DeluQ patch 0020: hostedControl1 to 8
++			if (param - UNPATCHED_START >= UNPATCHED_HOSTED_1 && param - UNPATCHED_START <= UNPATCHED_HOSTED_8) {
++				return hosted::control::kFileNames[param - UNPATCHED_START - UNPATCHED_HOSTED_1];
++			}
+ 		    // Fall through to the other param kind handling
+ 		    ;
+ 		}
+diff --git a/deluge/src/deluge/modulation/params/param.h b/deluge/src/deluge/modulation/params/param.h
+index 59b379815fa3c7d3b9f287e74821e6df190609f3..f5ac7da139eb69c931b7fb1aab982d591641a8c3 100644
+--- a/deluge/src/deluge/modulation/params/param.h
++++ b/deluge/src/deluge/modulation/params/param.h
+@@ -216,6 +216,10 @@ enum UnpatchedShared : ParamType {
+ /// Unpatched params which are only used for Sounds
+ enum UnpatchedSound : ParamType {
+ 	UNPATCHED_PORTAMENTO = UNPATCHED_NUM_SHARED,
++	/// DeluQ patch 0020: a hosted engine's eight live controls (deluge/hosted), 1 to 8 in a row. Each engine names,
++	/// scales and prints its own; unset (hosted::Slot::kUnset), a control plays the engine's record
++	UNPATCHED_HOSTED_1,
++	UNPATCHED_HOSTED_8 = UNPATCHED_HOSTED_1 + 7,
+ 	UNPATCHED_SOUND_MAX_NUM,
+ };
+ 
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4a99b0cff 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -79,6 +79,15 @@ extern "C" {
+ }
+ 
+ namespace {
++// DeluQ patch 0020: hands the Sound's eight hosted control params, as this block has them, to its hosted engine
++void applyHostedControls(hosted::Slot& slot, ParamManager* paramManager) {
++	std::array<int32_t, hosted::Engine::kControls> positions;
++	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
++		positions[control] = paramManager->getUnpatchedValueForRender(params::UNPATCHED_HOSTED_1 + control);
++	}
++	slot.applyControls(positions);
++}
++
+ struct ParamValue {
+ 	int32_t param;
+ 	int32_t value;
+@@ -199,6 +208,10 @@ PLACE_SDRAM_TEXT void Sound::initParams(ParamManager* paramManager) {
+ 	unpatchedParams->kind = params::Kind::UNPATCHED_SOUND;
+ 
+ 	unpatchedParams->params[params::UNPATCHED_PORTAMENTO].setCurrentValueBasicForSetup(-2147483648);
++	// DeluQ patch 0020: the hosted controls start unset, where each plays its engine's record
++	for (int32_t p = params::UNPATCHED_HOSTED_1; p <= params::UNPATCHED_HOSTED_8; p++) {
++		unpatchedParams->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
++	}
+ 
+ 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
+ 	patchedParams->params[params::LOCAL_VOLUME].setCurrentValueBasicForSetup(0);
+@@ -1745,6 +1758,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+                                   int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
+                                   bool noteMightBeConstant) {
+ 	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
++		// DeluQ patch 0020: with the controls as they stand now: a silent Sound isn't rendered, so render hasn't
++		applyHostedControls(hosted_, modelStack->paramManager);
+ 		hosted_->noteOn(noteCodePostArp, velocity);
+ 		reassessRenderSkippingStatus(modelStack);
+ 		return;
+@@ -2714,6 +2729,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+ 	}
+ 
+ 	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
++		applyHostedControls(hosted_, paramManager); // DeluQ patch 0020: the eight live controls, automation in them
+ 		hosted_.renderAdd(sound_memory, output.size());
+ 	}
+ 
+@@ -4559,6 +4575,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
+ 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
+ 		reader.exitTag("portamento");
+ 	}
++	// DeluQ patch 0020: a preset's hosted controls, hostedControl1 to 8 (which one is worked out before the value is
++	// read: tagName points into the reader's buffer)
++	else if (int32_t const hostedControl = hosted::control::indexOfFileName(tagName); hostedControl >= 0) {
++		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_HOSTED_1 + hostedControl,
++		                           readAutomationUpToPos);
++		reader.exitTag(hosted::control::kFileNames[hostedControl]);
++	}
+ 	else if (!strcmp(tagName, "compressorShape")) {
+ 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
+ 		                           readAutomationUpToPos);
+@@ -4858,6 +4881,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
+ 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
+ 
+ 	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);
++	// DeluQ patch 0020: a preset's hosted controls: those that are set, so a plain sound's preset is as it was
++	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
++		AutoParam& param = unpatchedParams->params[params::UNPATCHED_HOSTED_1 + control];
++		if (!hosted::Slot::isUnset(param.getCurrentValue(), param.isAutomated())) {
++			unpatchedParams->writeParamAsAttribute(writer, hosted::control::kFileNames[control],
++			                                       params::UNPATCHED_HOSTED_1 + control, writeAutomation);
++		}
++	}
+ 	unpatchedParams->writeParamAsAttribute(writer, "compressorShape", params::UNPATCHED_SIDECHAIN_SHAPE,
+ 	                                       writeAutomation);
+ 

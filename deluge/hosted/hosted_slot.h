@@ -55,6 +55,35 @@ void addNames(Options& options, int32_t at) {
 }
 } // namespace menu
 
+/// The Deluge's side of the live controls (hosted_engine.h): eight ordinary unpatched params of a Sound, "hosted
+/// control 1 to 8" (engine patch 0020), whose names here are all the firmware knows of them.
+namespace control {
+/// In a song or a preset. Never change once files exist.
+inline constexpr const char* kFileNames[Engine::kControls] = {
+    "hostedControl1", "hostedControl2", "hostedControl3", "hostedControl4",
+    "hostedControl5", "hostedControl6", "hostedControl7", "hostedControl8",
+};
+/// On a screen that doesn't know the sound (the engine's own names are Engine::controlInfo's).
+inline constexpr const char* kPlainNames[Engine::kControls] = {
+    "Hosted 1", "Hosted 2", "Hosted 3", "Hosted 4", "Hosted 5", "Hosted 6", "Hosted 7", "Hosted 8",
+};
+/// Which control a file's name is, 0 to 7, or -1.
+constexpr int32_t indexOfFileName(const char* name) {
+	for (int32_t control = 0; control < Engine::kControls; control++) {
+		const char* a = name;
+		const char* b = kFileNames[control];
+		while (*a != 0 && *a == *b) {
+			a++;
+			b++;
+		}
+		if (*a == 0 && *b == 0) {
+			return control;
+		}
+	}
+	return -1;
+}
+} // namespace control
+
 /// Alive while the audio routine runs: AudioEngine::routine() holds one (engine patch 0019). The trap that keeps
 /// an engine from being made or freed there (Slot::set).
 class InAudioRoutine {
@@ -93,6 +122,14 @@ public:
 	/// preset or song from before the controls, and a new sound, play as their records. A knob's steps are 2^25
 	/// apart, so a knob never stands on it, and no engine's patchPosition() gives it.
 	static constexpr int32_t kUnset = 1;
+	/// Whether a control's param is unset: the marker, on a param with no automation. Such a param is not saved, so
+	/// a song or preset of plain sounds is the file it was before the controls.
+	[[nodiscard]] static constexpr bool isUnset(int32_t value, bool automated) { return !automated && value == kUnset; }
+	/// The engine's name for a control, for a screen; nullptr for an empty slot or a control the engine doesn't use.
+	[[nodiscard]] const char* controlName(int32_t control) const {
+		const char* name = engine_ != nullptr ? engine_->controlInfo(control).name : "";
+		return name[0] != 0 ? name : nullptr;
+	}
 	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
 	/// hears only of a change. No allocation.
 	void applyControls(std::span<const int32_t, Engine::kControls> positions);

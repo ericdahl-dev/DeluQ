@@ -157,3 +157,106 @@ TEST(Fm18pSound, LeavingTheModeWithNotesOnFreesTheEngine) {
 	track.preset.note(true, 60);
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 2) > 0);
 }
+
+// The live controls (engine patch 0020): eight params of the Sound, which the engine hears before each block it
+// renders and before each note.
+namespace {
+hosted::Fm18p& engineOf(Track& track) {
+	return *static_cast<hosted::Fm18p*>(track.sound().hosted_.get());
+}
+AutoParam& control(Track& track, int32_t which) {
+	return track.preset.params().getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + which];
+}
+void playsItsRecord(Track& track) {
+	hosted::Fm18p& engine = engineOf(track);
+	for (int32_t id = 0; id < engine.paramCount(); id++) {
+		LONGS_EQUAL(engine.param(id), engine.playing(id));
+	}
+}
+} // namespace
+
+// A preset that says nothing of the controls plays its record, to the value
+TEST(Fm18pSound, APresetWithoutControlsPlaysItsRecord) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	Track track;
+	for (int32_t which = 0; which < hosted::Engine::kControls; which++) {
+		LONGS_EQUAL(hosted::Slot::kUnset, control(track, which).getCurrentValue());
+	}
+	track.preset.note(true, 60);
+	playsItsRecord(track);
+	track.preset.loudestOf(kSecond / 10);
+	playsItsRecord(track);
+}
+
+// A control changed while a note sounds is the engine's by the next block; unset again, the record's value is back
+TEST(Fm18pSound, AControlChangedWhileANoteSoundsIsPlayedFromTheNextBlock) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	Track track;
+	hosted::Fm18p& engine = engineOf(track);
+	track.preset.note(true, 60);
+	track.preset.loudestOf(10);
+	const int32_t records = engine.param(FM_PARAM_FILTER_CUTOFF_CENTS);
+	control(track, hosted::Fm18p::kCutoff).setCurrentValueBasicForSetup(INT32_MAX);
+	track.preset.loudestOf(1);
+	LONGS_EQUAL(14400, engine.playing(FM_PARAM_FILTER_CUTOFF_CENTS));
+	LONGS_EQUAL(records, engine.param(FM_PARAM_FILTER_CUTOFF_CENTS));
+	control(track, hosted::Fm18p::kCutoff).setCurrentValueBasicForSetup(hosted::Slot::kUnset);
+	track.preset.loudestOf(1);
+	playsItsRecord(track);
+}
+
+// A silent Sound isn't rendered, so a control changed in a rest is given to the engine with the next note: that note
+// starts with it. Here the longest attack: half a second in, the note is far quieter than with the preset's own
+TEST(Fm18pSound, AControlChangedInARestShapesTheNextNoteFromItsStart) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	double own = 0;
+	{
+		Track track;
+		track.preset.note(true, 60);
+		own = track.preset.loudestOf(kSecond / 2);
+	}
+	Track track;
+	CHECK_TRUE(track.sound().skippingRendering);
+	control(track, hosted::Fm18p::kAttack).setCurrentValueBasicForSetup(INT32_MAX);
+	track.preset.note(true, 60);
+	LONGS_EQUAL(40000, engineOf(track).playing(FM_PARAM_AMP_ATTACK_MS)); // before any block
+	const double slow = track.preset.loudestOf(kSecond / 2);
+	CHECK_TRUE(own > 0);
+	CHECK_TRUE(slow < own / 4);
+}
+
+// A preset's own controls: read from its file, and played
+TEST(Fm18pSound, APresetsControlsAreReadFromItsFile) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	std::string xml = soundtrack();
+	const size_t at = xml.find("<defaultParams");
+	CHECK_TRUE(at != std::string::npos);
+	xml.insert(at + 14, "\n\t\thostedControl1=\"0x7FFFFFFF\"\n\t\thostedControl8=\"0x80000000\"");
+	const uint32_t refusedBefore = hosted::Slot::refusedSets();
+	{
+		PresetFromTheCard preset{"FM8PCTL", xml};
+		auto& engine = *static_cast<hosted::Fm18p*>(preset.synth->hosted_.get());
+		auto* set = preset.params().getUnpatchedParamSet();
+		LONGS_EQUAL(INT32_MAX, set->params[params::UNPATCHED_HOSTED_1].getCurrentValue());
+		LONGS_EQUAL(INT32_MIN, set->params[params::UNPATCHED_HOSTED_8].getCurrentValue());
+		LONGS_EQUAL(hosted::Slot::kUnset, set->params[params::UNPATCHED_HOSTED_1 + 1].getCurrentValue());
+		preset.note(true, 60);
+		LONGS_EQUAL(14400, engine.playing(FM_PARAM_FILTER_CUTOFF_CENTS));
+		LONGS_EQUAL(0, engine.playing(FM_PARAM_CHORUS_MODE));
+		LONGS_EQUAL(engine.param(FM_PARAM_FILTER_RESONANCE), engine.playing(FM_PARAM_FILTER_RESONANCE));
+		CHECK_TRUE(preset.loudestOf(kSecond / 4) > 0);
+	}
+	LONGS_EQUAL(refusedBefore, hosted::Slot::refusedSets());
+}

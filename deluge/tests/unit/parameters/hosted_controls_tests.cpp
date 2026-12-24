@@ -458,3 +458,23 @@ TEST(HostedControls, aKeptRecordIsNotSavedOverASoundThePlayerHasTurned) {
 	empty.controlsEdited();
 	CHECK_FALSE(empty.saved());
 }
+
+// The controls' names in a file, and the marker's rule: unset is the marker with no automation
+TEST(HostedControls, theControlsFileNamesAndTheUnsetRule) {
+	static_assert(hosted::control::indexOfFileName("hostedControl1") == 0);
+	static_assert(hosted::control::indexOfFileName("hostedControl8") == 7);
+	static_assert(hosted::control::indexOfFileName("hostedControl9") == -1);
+	static_assert(hosted::control::indexOfFileName("hostedControl") == -1);
+	static_assert(hosted::control::indexOfFileName("hostedControl10") == -1);
+	static_assert(hosted::control::indexOfFileName("hostedRecord") == -1);
+	static_assert(hosted::control::indexOfFileName("") == -1);
+	static_assert(hosted::Slot::isUnset(hosted::Slot::kUnset, false));
+	static_assert(!hosted::Slot::isUnset(hosted::Slot::kUnset, true));
+	static_assert(!hosted::Slot::isUnset(0, false));
+	hosted::Slot slot;
+	CHECK(slot.controlName(0) == nullptr);
+	slot.set(hosted::Kind::FM1_8P);
+	STRCMP_EQUAL("CUTOFF", slot.controlName(0));
+	STRCMP_EQUAL("CHORUS", slot.controlName(7));
+	CHECK(slot.controlName(8) == nullptr);
+}
