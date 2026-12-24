@@ -470,6 +470,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				break;
 			}
 			case 5: { // a recording of the mix into an audio clip, and a save and a file written meanwhile
+				someone.pause(); // until it records: the clip that does could be moved or gone by then
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
 				inATask([] { loadSong("SONGS/ST3.XML"); });
@@ -479,6 +480,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				playbackHandler.playButtonPressed(0);
 				host_main::run(0.1);
 				bool const began = AudioEngine::firstRecorder != nullptr;
+				someone.goOn();
 				writeAFile();
 				saveTheSong();
 				host_main::run(0.5);
