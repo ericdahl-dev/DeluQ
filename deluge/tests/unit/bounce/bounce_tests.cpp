@@ -174,9 +174,9 @@ TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 }
 
 // BOUNCESAW.XML without its clips' <soundParams>, as an old or a hand-made song can be. The engine fills them in only for
-// a file from before V2.0; for any other, it froze with E412 as the song loaded (Song::setupPatchingForAllParamManagers).
-// With synthDefaultsVolume, each synth has the first clip's params as its own <defaultParams>, at that volume. Gives the
-// path of the song it writes.
+// a file from before V2.0; for any other it froze, without engine patch 0024, with E412 as the song loaded
+// (Song::setupPatchingForAllParamManagers). With synthDefaultsVolume, each synth has the first clip's params as its own
+// <defaultParams>, at that volume. Gives the path of the song it writes.
 std::string songWithoutClipParams(char const* name, char const* synthDefaultsVolume = nullptr) {
 	std::ifstream in(sourceDir() + "/BOUNCESAW.XML", std::ios::binary);
 	std::string song((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
