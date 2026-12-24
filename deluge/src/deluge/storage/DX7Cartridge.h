@@ -96,8 +96,8 @@ public:
 		}
 
 		if (pos[0] != std::byte{0xF0}) {
-			// it is not, just copy the first 4096 bytes
-			std::copy_n(pos, 4096, &voiceData[6]);
+			// it is not, just copy the first 4096 bytes, or what there is of them (DeluQ patch 0013)
+			std::copy_n(pos, std::min<size_t>(stream.size(), 4096), &voiceData[6]);
 			return String::STRING_FOR_DX_ERROR_NO_SYSEX_START;
 		}
 
@@ -115,6 +115,10 @@ public:
 		int msgSize = i + 1;
 
 		if (msgSize != kSysexSize && msgSize != kSmallSysexSize) {
+			return String::STRING_FOR_DX_ERROR_INVALID_LEN;
+		}
+		// a single voice's worth of data that claims to be a cartridge (DeluQ patch 0013)
+		if (msgSize == kSmallSysexSize && pos[3] == std::byte{9}) {
 			return String::STRING_FOR_DX_ERROR_INVALID_LEN;
 		}
 
