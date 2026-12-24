@@ -4972,13 +4972,19 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
-	if (hosted_) { // DeluQ patch 0019: which hosted engine, its sound, the code's sound revision and the voice count
-		char hostedRecord[hosted::Slot::kMaxRecordText];
+	// DeluQ patch 0019: which hosted engine, its sound, the code's sound revision and the voice count; also for an
+	// engine this build doesn't have, as the file it came from said them
+	if (hosted_.saved()) {
+		char hostedScratch[hosted::Slot::kMaxRecordText];
 		writer.writeAttribute("hostedEngine", hosted_.savedName());
-		if (hosted_.recordText(hostedRecord) != 0) {
+		if (char const* hostedRecord = hosted_.savedRecord(hostedScratch)) {
 			writer.writeAttribute("hostedRecord", hostedRecord);
-			writer.writeAttribute("hostedSoundRevision", hosted_->soundRevision());
-			writer.writeAttribute("hostedVoices", hosted_->voiceLimit());
+		}
+		if (hosted_.savedSoundRevision() >= 0) {
+			writer.writeAttribute("hostedSoundRevision", hosted_.savedSoundRevision());
+		}
+		if (hosted_.savedVoices() >= 0) {
+			writer.writeAttribute("hostedVoices", hosted_.savedVoices());
 		}
 	}
 
