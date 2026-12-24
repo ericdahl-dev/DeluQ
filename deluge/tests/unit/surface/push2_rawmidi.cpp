@@ -1,6 +1,8 @@
 #include "push2_rawmidi.h"
+#include "port_wait.h"
 #include <alsa/asoundlib.h>
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -26,6 +28,8 @@ public:
 				bufferSize_ = snd_rawmidi_status_get_avail(status);
 			}
 		}
+		int const files = snd_rawmidi_poll_descriptors(in_, polled_.data(), polled_.size());
+		polledCount_ = size_t(std::clamp(files, 0, int(polled_.size())));
 		// One read right away, before anything is sent: the kernel starts taking a rawmidi port's input at its first
 		// read (rawmidi.c triggers the input substream there), and the USB MIDI driver drops what arrives before that
 		// (snd_usbmidi_input_data() checks input_triggered). The User mode reply, sent within a millisecond or two,
@@ -69,6 +73,28 @@ public:
 		}
 		return size_t(n);
 	}
+	bool wait(std::chrono::nanoseconds atMost) override {
+		if (!early_.empty()) {
+			return true;
+		}
+		auto const until = std::chrono::steady_clock::now() + atMost;
+		if (!readFailed_) {
+			switch (waitForBytes(std::span(polled_).first(polledCount_), atMost)) {
+			case PortSays::bytes:
+				return true;
+			case PortSays::nothing:
+				return false;
+			case PortSays::gone: // the runner closes it at its next pump
+				readFailed_ = true;
+				std::fputs("Push 2 MIDI: the port hung up; it is taken as gone\n", stderr);
+				break;
+			case PortSays::error: // as before there was a wait: read at the next pump
+				break;
+			}
+		}
+		std::this_thread::sleep_until(until);
+		return false;
+	}
 	/// Whether the output buffer holds nothing more: everything written has reached the driver (its USB transfers may
 	/// still be under way; the destructor's drain waits for them). Never waits. A port that failed to write, or whose
 	/// buffer size is unknown, is taken as empty: nothing more will go, or there is no telling.
@@ -109,6 +135,8 @@ private:
 	bool writeFailed_ = false;
 	size_t bufferSize_ = 0; ///< The output buffer's size: avail equals it when the buffer is empty; 0 unknown
 	bool emptySeen_ = false; ///< Whether outputEmpty() has found the buffer empty
+	std::array<pollfd, 4> polled_{}; ///< The input's files, for wait()
+	size_t polledCount_ = 0;
 	std::vector<uint8_t> early_; ///< Bytes the read at open took, for the first read()
 };
 

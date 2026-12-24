@@ -11,10 +11,11 @@
 // to Live mode, last, so Ableton finds it as it expects. With no port, what the link sends the Push 2 over MIDI or
 // sysex is dropped, and counted.
 //
-// The thread is an ordinary one (SCHED_OTHER, nice 10), below the audio thread, whatever the starting thread's policy.
+// The thread is an ordinary one (SCHED_OTHER), below the audio thread, whatever the starting thread's policy.
 // The Push screen works on a thread of its own (push_screen.h, Dex l1efivvt, 3m7kc3yg), started from this one and so
-// ordinary too: a frame's USB transfers (about 17 ms) never hold up the pump, which plays the Push 2's presses to the
-// firmware and drains what the firmware sends over the PIC link every 5 ms. It never makes the firmware wait: the OLED
+// ordinary too, at nice 10: a frame's USB transfers (about 17 ms) never hold up the pump, which drains what the firmware
+// sends over the PIC link every 5 ms. The Push 2's bytes don't wait for it: they wake the thread as they arrive, and are
+// played to the firmware at once (pump_pace.h), a millisecond apart at least, so held pads' pressure can't keep it busy. It never makes the firmware wait: the OLED
 // frame comes through the serial ports module's latest-frame slot (ADR 0001), and a frame the display can't take yet is
 // replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
 // nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
@@ -112,8 +113,9 @@ public:
 		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped
-		/// The longest time from one pump's start to the next's: how long a Push 2 press could wait, at worst, to be
-		/// played to the firmware, and the firmware's PIC bytes to be drained.
+		uint64_t readsBetweenPumps = 0; ///< Times bytes from the Push 2 woke the thread between two pumps
+		/// The longest time from one pump's start to the next's: how long the firmware's PIC bytes could wait, at worst, to be
+		/// drained. (A press waits less: it is read as it arrives.)
 		double worstPumpGapSeconds = 0;
 		double seconds = 0;          ///< From the display opening to the stop
 		bool mirrorOpen = false;     ///< Whether the HDMI mirror's shared memory was open
