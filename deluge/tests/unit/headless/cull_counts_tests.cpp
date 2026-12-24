@@ -111,8 +111,11 @@ struct Playing {
 		stemExport.renderOffline = wasOffline;
 		CHECK_EQUAL(kNotes, AudioEngine::getNumVoices());
 		// One render more with no voice starting: the cull limit is widened by the last render's voice starts' time,
-		// which on a busy host could make the cull below soft, or none.
+		// which on a busy host could make the cull below soft, or none. Not to cull itself: where renders are slow (qemu, a
+		// busy host) half a ring is a hurry too, and a voice let go of here leaves MIN_VOICES, which no hard cull goes after.
+		AudioEngine::bypassCulling = true; // for one render: the routine takes it back
 		routineWithQueued(SSI_TX_BUFFER_NUM_SAMPLES / 2);
+		CHECK_EQUAL(kNotes, AudioEngine::getNumVoices());
 	}
 	/// The audio routine as a late engine meets the ring: 4 samples queued, far over the cull limit.
 	static void routineWithTheRingAlmostEmpty() { routineWithQueued(4); }

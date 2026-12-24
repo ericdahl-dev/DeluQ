@@ -9,3 +9,11 @@ and renders a block. A Sound with one plays through it, then through the Deluge'
   as armhf.
 
 Nothing here is upstream Deluge code, so none of it is part of the engine patch series (docs/adr/0006).
+
+## The 303
+
+`bass303/open303_hosted.*` is Open303 as fm1-x0x ported it (`bass303/open303/`, vendored unchanged, GPL-3.0-only:
+a build with it is GPL-3.0-only as a whole) behind the same seam: `Kind::BASS_303`, saved as `hostedEngine="303"`,
+in menus 303. One voice; accent from velocity 100 up, slide from overlapping notes. `bass303/PIN.md` says where it
+comes from. `bass303/run.sh` builds and runs the voice's own tests with plain g++, without the firmware;
+`bass303_hosted.*`, DeluQ's own first voice, is only in those tests, as a second voice the same tests judge.

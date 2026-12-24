@@ -73,7 +73,9 @@ TEST_GROUP(VoiceBenchSmoke){};
 
 // Renders by length, over a step on a card that takes its periods on time. Upstream's rule on room that comes 32 frames
 // at a time renders 60, then the 4 left over; with whole periods (engine patch 0025) every render is of 64, half as many
-// for the same sound. Either way no voice is let go of, the engine isn't in dire straits and no period is late.
+// for the same sound. Each run is judged by itself: how much simulated time a step takes in depends on the machine's
+// speed, so the two runs' counts can't be compared. Either way no voice is let go of, the engine isn't in dire straits
+// and no period is late.
 TEST(VoiceBenchSmoke, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	struct PeriodAside {
@@ -81,9 +83,14 @@ TEST(VoiceBenchSmoke, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver) {
 		~PeriodAside() { AudioEngine::codecPeriod = was; }
 	} const aside;
 	using Lengths = decltype(AudioEngine::renderLengths);
+	struct Renders {
+		Lengths byLength;
+		double meanFrames;
+	};
 	auto const rendersWith = [](uint32_t codecPeriod) {
 		AudioEngine::codecPeriod = codecPeriod;
 		Lengths const before = AudioEngine::renderLengths;
+		uint32_t const framesBefore = AudioEngine::audioSampleTimer;
 		StepOptions o = smoke(Scenario::Raw);
 		o.limits = Limits::AsIs;
 		Row row;
@@ -102,16 +109,20 @@ TEST(VoiceBenchSmoke, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver) {
 			renders[i] -= before[i];
 			std::printf(" %u", (unsigned)renders[i]);
 		}
-		std::printf("\n");
-		return renders;
+		uint32_t const count = std::accumulate(renders.begin(), renders.end(), 0u);
+		CHECK(count > 0);
+		double const mean = static_cast<double>(AudioEngine::audioSampleTimer - framesBefore) / count;
+		std::printf(", %.1f frames each\n", mean);
+		return Renders{renders, mean};
 	};
 	auto const all = [](Lengths const& renders) { return std::accumulate(renders.begin(), renders.end(), 0u); };
-	Lengths const upstreams = rendersWith(0);
+	auto const [upstreams, upstreamsMean] = rendersWith(0);
 	CHECK(upstreams[0] > all(upstreams) * 2 / 5); // of 4
 	CHECK(upstreams[3] > all(upstreams) * 2 / 5); // of 60
-	Lengths const whole = rendersWith(32);
+	DOUBLES_EQUAL(32, upstreamsMean, 2);
+	auto const [whole, wholeMean] = rendersWith(32);
 	CHECK(whole[4] > all(whole) * 9 / 10); // of 64
-	CHECK(all(whole) < all(upstreams) * 6 / 10);
+	DOUBLES_EQUAL(64, wholeMean, 2);
 }
 
 // Six notes at once: the engine starts four in the first render and the other two in the next, whichever render they
