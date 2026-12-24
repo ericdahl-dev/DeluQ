@@ -31,6 +31,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # usb_midi_link.cpp: USB MIDI out's rings connected to the engine's USB host port (deluq too);
   # usb_midi_out_engine_tests.cpp: a MIDI track's notes and the clock reaching fake USB MIDI ports, hot-plug.
   # sample_memory_tests.cpp: samples, delay and reverb on the firmware's own allocator, and its stealing (host_memory.cpp).
+  # settings_menu_tests.cpp: the settings menu used from the front panel, its settings kept over a restart (host_flash.h).
   # share_sync_engine_tests.cpp: the share sync in the engine: saves exported, the start-up sync, the Push 2's ask.
   # usb_midi_in_engine_tests.cpp: a keyboard on a fake USB MIDI port played, recorded, learned and clocked from.
   add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
@@ -39,11 +40,14 @@ if (DELUGE_HOST_MAIN_LOOP)
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp mix_command_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
-                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp build_flags_tests.cpp)
+                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp build_flags_tests.cpp
+                 settings_menu_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
   target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
+  # The settings' flash and its file (../firmware/host_flash.h; ThreadTests runs them too).
+  target_sources(HeadlessTests PRIVATE ../firmware/host_flash_tests.cpp)
   # sample_streaming_tests.cpp: a long sample played to its end, its clusters streamed from the card.
   target_sources(HeadlessTests PRIVATE sample_streaming_tests.cpp)
   # song_render_tests.cpp: the card's song rendered offline, the same to the bit every time (HEADLESS_RENDER_WAV), for

@@ -5,6 +5,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "headless_env.h"
+#include "host_flash.h"
 #include "host_realtime.h"
 #include "host_stop.h"
 #include "usb_midi_alsa.h"
@@ -152,6 +153,9 @@ Config Config::fromEnvironment() {
 		config.share = share;
 	}
 	config.freezeAfterSeconds = envSeconds("HEADLESS_FREEZE_AFTER", 0);
+	if (char const* settings = std::getenv("DELUQ_SETTINGS"); settings != nullptr) {
+		config.settingsFile = settings;
+	}
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
@@ -161,6 +165,10 @@ Instance::Instance(Config config)
       card_(report_.config.soundCard.open ? report_.config.soundCard : hostCard(report_.config.audioDevice)),
       keeper_(report_.config.audioDevice, card_, report_.config.soundCardRetrySeconds,
               [this](std::string const& line) { log(line); }) {
+	if (!config_.settingsFile.empty()) { // before the boot, which reads them
+		host_flash::flash().open(
+		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
+	}
 	bootOnce();
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
@@ -404,6 +412,7 @@ Report const& Instance::stop() {
 		recorder_->shutdown();
 		host_audio::setSink(nullptr);
 	}
+	host_flash::flash().close(); // settings just changed are in their file before the engine goes
 	output_meters::uninstall();
 	engine_status::uninstall();
 	share_sync_engine::configure({}); // its saves no longer noted

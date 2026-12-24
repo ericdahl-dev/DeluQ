@@ -10,10 +10,12 @@
 #include "popup_text.h"
 #include "scheduler_api.h"
 #include "sound_card_keeper.h"
+#include "storage/flash_storage.h"
 #include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <string>
 #include <thread>
@@ -341,7 +343,8 @@ TEST(DeluqInstance, GivenATimeItPlaysThatLong) {
 }
 
 // The developer's test freeze (HEADLESS_FREEZE_AFTER) in an instance that resumes freezes, as deluq's: the firmware
-// waits, and a stop ends the instance cleanly all the same.
+// waits, and a stop ends the instance cleanly all the same, the Deluge's settings saved: here a save that failed (its
+// folder was gone) before the freeze, which only the stop tries again (host_flash.h, close()).
 TEST(DeluqInstance, AStopWhileTheFirmwareIsFrozenEndsItCleanly) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
@@ -351,19 +354,34 @@ TEST(DeluqInstance, AStopWhileTheFirmwareIsFrozenEndsItCleanly) {
 	o.push2Midi = true;
 	o.resumeFreezes = true;
 	o.freezeAfterSeconds = 0.2;
+	char name[] = "/tmp/deluq-freeze-XXXXXX";
+	CHECK(mkdtemp(name) != nullptr);
+	std::filesystem::path const folder = name;
+	o.settingsFile = folder / "settings.flash";
 	deluq::Instance instance(o);
+	std::filesystem::remove(folder);
+	FlashStorage::writeSettings();
 	bool frozen = false;
-	std::thread asker([&frozen] {
+	bool savedBeforeTheStop = true;
+	std::thread asker([&] {
 		for (int i = 0; i < 1000 && !frozen; i++) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			frozen = popup_text::slot().read().kind == popup_text::Kind::freeze;
 		}
+		std::filesystem::create_directory(folder);
+		std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		savedBeforeTheStop = std::filesystem::exists(o.settingsFile);
 		kill(getpid(), SIGTERM);
 	});
 	double const ran = instance.run();
 	asker.join();
 	auto const result = instance.stop();
+	bool const saved = std::filesystem::exists(o.settingsFile);
+	std::filesystem::remove(o.settingsFile);
+	std::filesystem::remove(folder);
 	CHECK(frozen);
+	CHECK_FALSE(savedBeforeTheStop);
+	CHECK(saved);
 	CHECK(ran < 6);
 	CHECK(result.playing);
 	CHECK_EQUAL(SIGTERM, result.stopSignal);

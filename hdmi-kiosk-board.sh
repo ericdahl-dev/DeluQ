@@ -339,6 +339,9 @@ kiosk-only)
 		# The WAV takes (RECORDINGS/) and bounces go in the user's share, on the card: /tmp is in memory on the board; the
 		# share sync keeps the share and the card image in step.
 		Environment=DELUQ_SHARE=$HOME/deluq-share
+		# The Deluge's settings (its flash memory), beside the card image but not in it: a deploy replaces the card image
+		# and leaves this file alone (nsapv3zr). Without the file the engine starts with the Deluge's defaults.
+		Environment=DELUQ_SETTINGS=$DIR/settings.flash
 		Environment=HEADLESS_AUDIO=hw:EVO4
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1

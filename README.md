@@ -123,6 +123,9 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
   Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host) and `hdmi-kiosk-test.sh` (the
   deploy's own checks, the rsync and the board's free space, with stand-ins for ssh and rsync).
+  The Deluge's settings (its flash memory; `host_flash.h`) are in `~/deluq-kiosk/settings.flash`, which the service names
+  as `DELUQ_SETTINGS`: no deploy touches it. Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
+  starts with the defaults and keeps nothing.
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
@@ -132,7 +135,7 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `hdmi-kiosk-board-test.sh`).
 - **The engine's program**, `deluq` (target `deluq` in `deluge/tests/unit/headless`; `deluq_main.cpp`), is one DeluQ
   instance (`deluq_instance.h`: boot, the card's song, the sound card, the surface runner, run, stop, report) made from
-  the `HEADLESS_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
+  the `HEADLESS_*` and `DELUQ_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
   palette back, the Push 2 handed to Live) and prints its report. While it runs: one status line every 300 s
   (`HEADLESS_LOG_SECONDS`), a missing or unplugged sound card tried again every 5 s with the firmware running on, and
   a Push 2 plugged in late or back found within a second, from the surface runner's thread. `HEADLESS_PLAY_SECONDS`

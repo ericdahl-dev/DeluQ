@@ -44,7 +44,6 @@ extern "C" {
 
 // deluge.cpp's, which it doesn't declare in a header.
 void setupBlankSong();
-void setupStartupSong();
 void registerTasks();
 extern bool sdRoutineLock;
 extern "C" void init_crc_table();
@@ -104,8 +103,8 @@ void timedAudioRoutineTask() {
 	if (hookBefore != nullptr) {
 		hookBefore();
 	}
-	const double start = hostSeconds();
 	const double frozen = freeze_wait::secondsWaited();
+	const double start = hostSeconds();
 	const double gap = start - lastCallEnd - (frozen - lastCallEndFrozen);
 	if (lastCallEnd > 0 && gap > timing.longestGapSeconds) {
 		timing.longestGapSeconds = gap;
@@ -231,8 +230,10 @@ void boot() {
 		}
 	});
 
-	// The flash holds no settings: a device's as blank flash leaves them (FlashStorage::readSettings() finds none).
+	// The settings, from the flash (host_flash.h: blank, unless a file keeps it). Every one has its default first:
+	// readSettings() leaves some alone (the color of ONCE), which on the Deluge then keep what the program starts with.
 	FlashStorage::resetSettings();
+	FlashStorage::readSettings();
 	runtimeFeatureSettings.init();
 
 	runtimeFeatureSettings.readSettingsFromFile();
@@ -241,7 +242,9 @@ void boot() {
 	midiFollow.readDefaultsFromFile();
 	PadLEDs::setBrightnessLevel(FlashStorage::defaultPadBrightness);
 	setupBlankSong(); // we always need to do this
-	addConditionalTask(setupStartupSong, 100, isCardReady, "load startup song", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	// Not setupStartupSong(), which deluge_main() has the scheduler run once the card is ready: the song at start is the
+	// host's to load (deluq's is the card's SONGS/HEADLESS.XML). With the STARTUP SONG setting saved as anything but a
+	// new song, that task would load another in its place.
 
 	uiTimerManager.setTimer(TimerName::GRAPHICS_ROUTINE, 50);
 	sdRoutineLock = false; // Allow SD routine to start happening
