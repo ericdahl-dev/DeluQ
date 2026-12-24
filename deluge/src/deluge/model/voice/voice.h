@@ -101,6 +101,9 @@ public:
 	int32_t overrideAmplitudeEnvelopeReleaseRate;
 
 	bool justCreated{false};
+	/// DeluQ patch 0018: whether a voice sounds from the render its note starts in, not from the next one, for a host
+	/// that can afford it. False is upstream's behavior. May be changed at any time: it applies to voices started after.
+	static inline bool soundsAtOnce{false};
 
 	/// Parameter locks of the note this voice is playing. Read by `patcher`.
 	VoiceNoteLocks noteLocks;
