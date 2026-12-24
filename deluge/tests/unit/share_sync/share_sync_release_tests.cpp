@@ -6,6 +6,7 @@
 #include "test_card_image.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -44,7 +45,10 @@ TEST_GROUP(ShareSyncRelease) {
 		for (char const* folder : {"SONGS", "SYNTHS", "KITS"}) {
 			fs::create_directories(dir / "share" / folder);
 			for (int i = 0; i < 400; i++) {
-				std::ofstream(dir / "share" / folder / ("FILE" + std::to_string(i) + ".XML")) << i;
+				fs::path const file = dir / "share" / folder / ("FILE" + std::to_string(i) + ".XML");
+				std::ofstream(file) << i;
+				// Not still being copied in, which the result's log would say of each.
+				fs::last_write_time(file, fs::file_time_type::clock::now() - std::chrono::minutes(1));
 			}
 		}
 	}

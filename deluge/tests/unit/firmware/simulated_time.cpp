@@ -72,5 +72,9 @@ void SimulatedTime::run(double seconds) {
 }
 
 void SimulatedTime::spend(double seconds) {
-	pass(seconds);
+	// A little at a time, so each period is taken at its own time.
+	constexpr double kAtATime = 10e-6;
+	for (double left = seconds; left > 0; left -= kAtATime) {
+		pass(std::min(left, kAtATime));
+	}
 }
