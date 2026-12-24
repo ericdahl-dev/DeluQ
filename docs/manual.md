@@ -382,6 +382,9 @@ at a time:** an 8-column window onto it.
   window goes back where it was.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
+- **How soon a pad sounds:** the engine now takes a pad's press as it arrives, where it looked for one every 5 ms. That is
+  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push, nor measured
+  on the board: `docs/benchmarks/pad-latency.md`.)
 - **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
   and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
   the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the

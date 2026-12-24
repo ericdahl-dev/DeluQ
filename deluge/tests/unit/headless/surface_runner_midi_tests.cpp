@@ -56,6 +56,10 @@ public:
 		written_.insert(written_.end(), bytes.begin(), bytes.begin() + n);
 		return n;
 	}
+	bool waiting() {
+		std::lock_guard lock(mutex_);
+		return !arrived_.empty();
+	}
 	void arrive(Bytes burst) {
 		std::lock_guard lock(mutex_);
 		arrived_.push_back(std::move(burst));
@@ -138,6 +142,58 @@ TEST(SurfaceRunnerMidi, APush2ButtonPressReadFromThePortReachesTheFirmware) {
 	CHECK(pressed);
 	CHECK(released);
 	CHECK_EQUAL(2, stats.midiIn);
+}
+
+// Presses at moments of their own, on a port that says when bytes come, as ALSA's does: they wake the runner between two
+// pumps. Held pads' pressure without end wakes it no more than once a millisecond, and the pumps go on.
+TEST(SurfaceRunnerMidi, WhatThePush2SendsWakesTheRunnerBetweenPumps) {
+	bootOnce();
+	struct WakingPort : FakePort {
+		bool wait(std::chrono::nanoseconds atMost) override {
+			auto const until = std::chrono::steady_clock::now() + atMost;
+			while (!waiting() && std::chrono::steady_clock::now() < until) {
+				std::this_thread::sleep_for(std::chrono::microseconds(50));
+			}
+			return waiting();
+		}
+	} port;
+	auto const options = [&port] {
+		surface::Runner::Options o = midiOnly(port);
+		o.openPush2Midi = [&port] {
+			struct Borrowed : surface::MidiPort {
+				explicit Borrowed(WakingPort& p) : port(p) {}
+				size_t read(std::span<uint8_t> into) override { return port.read(into); }
+				size_t write(std::span<uint8_t const> bytes) override { return port.write(bytes); }
+				bool outputEmpty() override { return port.outputEmpty(); }
+				bool wait(std::chrono::nanoseconds atMost) override { return port.wait(atMost); }
+				WakingPort& port;
+			};
+			return std::unique_ptr<surface::MidiPort>(new Borrowed(port));
+		};
+		return o;
+	};
+	surface::Runner runner;
+	runner.start(options());
+	for (int i = 0; i < 20; i++) {
+		std::this_thread::sleep_for(std::chrono::microseconds(7300));
+		port.arrive({0xB0, 0x31, uint8_t(i % 2 == 0 ? 0x7F : 0x00)});
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	auto const taps = runner.stop();
+	CHECK_EQUAL(20, taps.midiIn);
+	CHECK(taps.readsBetweenPumps >= 5); // nearly all, unless the machine is busy
+
+	surface::Runner pressed;
+	pressed.start(options());
+	auto const end = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+	while (std::chrono::steady_clock::now() < end) {
+		port.arrive({0xD0, 0x40});
+		std::this_thread::sleep_for(std::chrono::microseconds(100));
+	}
+	auto const pressure = pressed.stop();
+	CHECK(double(pressure.readsBetweenPumps) <= pressure.seconds * 1000);
+	CHECK(pressure.pumps > 5);
+	shiftBecomes(false);
 }
 
 namespace {

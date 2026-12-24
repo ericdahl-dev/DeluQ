@@ -1,11 +1,13 @@
-// A raw MIDI port, as ALSA's rawmidi has it in non-blocking mode: bytes in and bytes out, neither ever waiting. The
-// surface runner talks to the Push 2's User Port through it (push2_rawmidi.h opens the real one); the tests give one of
-// their own.
+// A raw MIDI port, as ALSA's rawmidi has it in non-blocking mode: bytes in and bytes out, neither ever waiting; only
+// wait() does, for bytes to come. The surface runner talks to the Push 2's User Port through it (push2_rawmidi.h opens
+// the real one); the tests give one of their own.
 #pragma once
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <thread>
 
 namespace surface {
 
@@ -14,6 +16,13 @@ public:
 	virtual ~MidiPort() = default;
 	/// Takes bytes that have arrived, at most into.size(): how many, 0 if none have. Never waits.
 	virtual size_t read(std::span<uint8_t> into) = 0;
+	/// Waits until bytes have arrived, at most this long: whether to read now. It never returns at once with nothing to
+	/// read, whatever has become of the port, so a loop around it can't spin. This one, for a port that can't tell when bytes
+	/// come, waits the whole time.
+	virtual bool wait(std::chrono::nanoseconds atMost) {
+		std::this_thread::sleep_for(atMost);
+		return false;
+	}
 	/// Offers bytes to send: how many the port took, which may be fewer than offered, or 0, when its buffer is full.
 	/// Never waits.
 	virtual size_t write(std::span<uint8_t const> bytes) = 0;

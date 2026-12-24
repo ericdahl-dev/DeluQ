@@ -16,7 +16,7 @@ namespace surface {
 class PushScreen {
 public:
 	/// Starts the screen's thread, which from now until stop() is the only one that uses sink. The thread takes the
-	/// scheduling policy and nice level of the one that makes the screen.
+	/// scheduling policy of the one that makes the screen, at nice 10: below the ones that play.
 	/// repeatSeconds: as DisplayWriter's.
 	explicit PushScreen(DisplaySink& sink, double repeatSeconds = DisplayWriter::kKeepAliveSeconds);
 	/// As stop().

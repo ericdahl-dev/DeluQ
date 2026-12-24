@@ -1,8 +1,7 @@
 // The pad latency measurement (pad_latency_run.h; docs/benchmarks/pad-latency.md) on the whole way a pad hit goes, with its own song: in
 // simulated time, where only the waits count and no code takes any, and as deluq runs it, in real time on the null
 // card. How long it takes on the board only the board can say.
-// PAD_LATENCY_HITS: how many hits in simulated time, for figures worth quoting (100). PAD_LATENCY_PUMP_MS: how often the
-// surface runner reads the Push 2's port there (5.1), to see what another pace would give.
+// PAD_LATENCY_HITS: how many hits in simulated time, for figures worth quoting (100).
 #include "CppUTest/TestHarness.h"
 #include "card_by_hand.h"
 #include "headless_env.h"
@@ -12,8 +11,8 @@
 #include "pad_latency_run.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "pump_pace.h"
 #include "sampled_song.h"
-#include "scheduler_api.h"
 #include "simulated_time.h"
 #include "surface_link.h"
 #include "model/voice/voice.h"
@@ -42,35 +41,54 @@ bool putSongOnCard() {
 	return true;
 }
 
-/// The surface runner's part, in a task of the scheduler, since simulated time has the one thread: every 5.1 ms, as the
-/// runner sleeps 5 ms and then works.
+/// The surface runner's thread, in simulated time: the whole pump and the reads between, at the runner's own pace
+/// (pump_pace.h), a pump taking 0.1 ms.
 class SimulatedRunner : surface::Push2Io, surface::MidiInSink {
 public:
-	explicit SimulatedRunner(pad_latency::Run& run) : port_(run.port(nullptr)), link_(*this) {
-		running = this;
-		double const every = envSeconds("PAD_LATENCY_PUMP_MS", 5.1) / 1e3;
-		task_ = addRepeatingTask([] { running->pump(); }, 60, every, every, every, "pretend runner", RESOURCE_NONE);
+	SimulatedRunner(SimulatedTime& time, pad_latency::Run& run)
+	    : time_(time), probe_(run.probe()), port_(run.port(nullptr)), link_(*this) {
+		time_.alongside([this] { return step(); });
 	}
-	~SimulatedRunner() override { removeTask(task_); }
+	~SimulatedRunner() override { time_.alongside(nullptr); }
 
 private:
-	void pump() {
+	/// What the runner does at this moment: how long until the next, in seconds.
+	double step() {
+		surface::PumpPace::Time const now(SimulatedTime::nanoseconds());
+		auto const [what, atMost] = pace_.next(now);
+		if (what == surface::PumpPace::Do::pump) {
+			read();
+			link_.pump();
+			pace_.pumped(now + std::chrono::microseconds(100));
+			return 1e-4;
+		}
+		std::chrono::nanoseconds const untilBytes(probe_.untilBytes());
+		if (what == surface::PumpPace::Do::wait && untilBytes == untilBytes.zero()) {
+			read();
+			link_.sendToFirmware();
+			pace_.read(now);
+			return 0;
+		}
+		auto const rest = what == surface::PumpPace::Do::wait ? std::min(atMost, untilBytes) : atMost;
+		return double(rest.count()) / 1e9;
+	}
+	void read() {
 		uint8_t bytes[256];
 		while (size_t const n = port_->read(bytes)) {
 			parser_.feed({bytes, n}, *this);
 		}
-		link_.pump();
 	}
 	void send(surface::MidiMessage /*message*/) override {}
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
 	void message(surface::MidiMessage message) override { link_.fromPush(message); }
 	void sysex(std::span<uint8_t const> /*message*/) override {}
 
-	static inline SimulatedRunner* running = nullptr;
+	SimulatedTime& time_;
+	pad_latency::Probe& probe_;
+	surface::PumpPace pace_;
 	std::unique_ptr<surface::MidiPort> port_;
 	surface::MidiInParser parser_;
 	surface::Link link_;
-	int8_t task_ = -1;
 };
 
 double meanMs(pad_latency::Result const& result, pad_latency::Nanos pad_latency::Hit::*from,
@@ -101,7 +119,7 @@ pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, 
 			note_repeat::install();
 		}
 		{
-			SimulatedRunner const runner(*run);
+			SimulatedRunner const runner(time, *run);
 			playbackHandler.setupPlaybackUsingInternalClock();
 			time.run(0.5);
 			run->probe().begin();
@@ -165,7 +183,7 @@ TEST(PadLatencyRun, EveryHitIsHeardAndEachStepWaitsAsItsCodeSays) {
 	auto const today = simulated(hits, Way::noteView);
 	CHECK_EQUAL(hits, today.hits.size());
 	for (Hit const& hit : today.hits) {
-		CHECK(hit.read >= hit.arrived && hit.read - hit.arrived < 6'000'000);        // the runner's 5.1 ms
+		CHECK(hit.read >= hit.arrived && hit.read - hit.arrived <= 1'100'000);       // the reads' least distance, a pump
 		CHECK(hit.firmware >= hit.read && hit.firmware - hit.read < 2'500'000);      // note repeat's task: 2 ms at most
 		CHECK(hit.rendered >= hit.firmware && hit.taken >= hit.rendered);
 		CHECK(hit.taken - hit.firmware < 8'000'000);                                 // two renders and the ring
