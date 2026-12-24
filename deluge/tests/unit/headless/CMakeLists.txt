@@ -1,9 +1,9 @@
 # The firmware run headless (the headless host profile, see ../firmware): start-up, scheduler, card and songs. Built
 # when DELUGE_HOST_MAIN_LOOP turns it on.
 if (DELUGE_HOST_MAIN_LOOP)
-  # The DeluQ instance (boot, song, sound card, surface, run, stop), and USB MIDI's rings connected to the engine's USB
-  # host port: what deluq, below, runs and HeadlessTests tests.
-  set(deluq_SOURCES deluq_instance.cpp usb_midi_link.cpp)
+  # The DeluQ instance (boot, song, sound card, surface, run, stop), the pad latency measurement, and USB MIDI's rings
+  # connected to the engine's USB host port: what deluq, below, runs and HeadlessTests tests.
+  set(deluq_SOURCES deluq_instance.cpp usb_midi_link.cpp pad_latency_run.cpp ../firmware/pad_latency.cpp)
 
   # HeadlessTests: every *_tests.cpp in this folder, each of which says at its top what it tests. A new one needs no line
   # here: it is found, and runs after the others.
@@ -60,6 +60,8 @@ if (DELUGE_HOST_MAIN_LOOP)
     dsp_known_answers_tests.cpp
     usb_input_tests.cpp
     dx7_bank_tests.cpp
+    fm18p_presets_tests.cpp
+    fm18p_sound_tests.cpp
     master_bus_tests.cpp
     physical_exciter_tests.cpp)
   list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
@@ -70,6 +72,8 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile Surface Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
+  # pad_latency_tests.cpp: the measurement's own song.
+  target_compile_definitions(HeadlessTests PRIVATE PAD_LATENCY_SONG="${CMAKE_CURRENT_LIST_DIR}/pad_latency/SONGS/PADTEST.XML")
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one

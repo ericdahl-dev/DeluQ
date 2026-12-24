@@ -60,6 +60,10 @@ size_t picRepliesWaiting();
 /// what the plug has queued (its thread only).
 size_t picBytesWaiting();
 
+/// Calls hook on the firmware's thread with each byte it takes from the PIC link, a byte it had put back too; null, the
+/// default: none. For the pad latency probe (pad_latency.h).
+void setPicByteHook(void (*hook)(uint8_t byte));
+
 /// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
 /// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of
 /// lost bytes is left as it is.

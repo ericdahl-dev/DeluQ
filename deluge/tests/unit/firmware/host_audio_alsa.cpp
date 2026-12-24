@@ -57,6 +57,12 @@ public:
 		pcm_ = nullptr;
 	}
 
+	/// host_audio::framesInCard()'s, on the player's thread.
+	long queued() {
+		snd_pcm_sframes_t frames = 0;
+		return pcm_ != nullptr && snd_pcm_delay(pcm_, &frames) == 0 ? long(frames) : -1;
+	}
+
 private:
 	snd_pcm_t* pcm_ = nullptr;
 	bool gone_ = false; ///< The player's, then close()'s once it has ended
@@ -129,5 +135,9 @@ bool start(char const* device, std::string* whyNot) {
 		return startOn(nullCard);
 	}
 	return alsaCard.open(device, whyNot) && startOn(alsaCard);
+}
+
+long framesInCard() {
+	return alsaCard.queued();
 }
 } // namespace host_audio

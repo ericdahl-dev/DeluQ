@@ -24,7 +24,7 @@ a pad held) still polls without the idle hook, `delayMS()` spins, and the engine
   | the kernel's threaded interrupts (the card reader's, the USB PHY's) | FIFO 50 |
   | the firmware's | FIFO 40 |
   | PipeWire's | RR 20 |
-  | the counter publisher (ADR 0003) | FIFO 1 |
+  | the counter publisher (ADR 0003; removed 2026-12-24, ADR 0010) | FIFO 1 |
   | the surface runner, the Push 2's display, the HDMI mirror, everything else | ordinary |
 
   40, not 70: the firmware waits for what the interrupt threads do, so it must never starve them.
@@ -73,7 +73,7 @@ core, and everything real-time on it would stop meanwhile, the sound card's thre
   on the card every period. The publisher sleeps every step; in its spinning fallback (ADR 0003), where a whole wrap of
   the counter takes 94 ms or more, it sleeps once every 1000 steps (~10 ms), so it stays far from the limit.
 - On one CPU, `delayMS()` on the firmware's thread would hold off the counter publisher (FIFO 1) it waits for, until
-  the guard steps in. On the UNO Q's four the kernel moves the publisher to another core.
+  the guard steps in. On the UNO Q's four the kernel moves the publisher to another core. (No longer: ADR 0010.)
 - The SIGXCPU handler stays installed after `run()`, so a signal still on its way can't end the process. It would also
   swallow a SIGXCPU from a CPU time limit (RLIMIT_CPU), which nothing here sets.
 

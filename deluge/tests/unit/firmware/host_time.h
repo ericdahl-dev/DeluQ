@@ -18,20 +18,11 @@ uint64_t now();
 void dispatchInterrupts();
 
 // The stepped host clock's (host_clock_stepped.cpp; an executable on the real one doesn't link):
-// moves the clock on by this many P0 ticks, brings the running clocks' counters up to it, then dispatches interrupts.
+// moves the clock on by this many P0 ticks, then dispatches interrupts.
 void step(uint64_t ticks);
+// From now on, each read of the clock (now()) also moves it on by this many P0 ticks, dispatching nothing: time passing
+// while the firmware busy-waits, a big step being its thread held off between two looks. 0, as at the start: none.
+void stepEachRead(uint64_t ticks);
 // Back to 0, with every timer and interrupt as before start-up set any up: what a test leaves behind for the next.
 void reset();
-
-// The real host clock's (host_clock_real.cpp; an executable on the stepped one doesn't link): what the thread that
-// publishes the running clocks' counters (ADR 0003) has done.
-struct PublisherStats {
-	bool started = false;  // start-up started the running clocks, and the publisher has set its priority
-	bool realtime = false; // it got SCHED_FIFO 1; else it's an ordinary thread
-	uint64_t catchUps = 0; // times it found the host clock more than a step on from what it last published
-	int thread = 0;        // its Linux thread ID (gettid()), e.g. to pin it to a core
-	double longestStepMicroseconds = 0; // the longest a catch-up step's sleep took
-	uint64_t spunCatchUps = 0; // catch-ups that spun their remaining steps, a sleep having taken half a step or more
-};
-PublisherStats publisherStats();
 } // namespace host_time

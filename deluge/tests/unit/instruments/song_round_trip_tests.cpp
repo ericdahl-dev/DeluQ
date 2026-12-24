@@ -2,6 +2,12 @@
 // Song::readFromFile()), with every parameter of every kind set: each clip's and the song's values, a synth's and a
 // drum's routes, a MIDI clip's CCs, and automation. Everything loads back as it was saved.
 #include "CppUTest/TestHarness.h"
+#include "fm18p_hosted.h"
+#include "gui/menu_item/synth_mode.h"
+#include "firmware_host.h"
+#include "gui/ui/sound_editor.h"
+#include "gui/ui/ui.h"
+#include "gui/views/instrument_clip_view.h"
 #include "instruments.h"
 #include "model/clip/clip.h"
 #include "modulation/automation/auto_param.h"
@@ -12,6 +18,7 @@
 #include "song_files.h"
 #include <format>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -476,6 +483,282 @@ TEST(SongRoundTripTests, TheStereoWidthsLoadBackAsSaved) {
 		CHECK_EQUAL(width, song);
 		CHECK_EQUAL(-width, synth);
 	}
+}
+
+// FM1-8P (engine patch 0019): a synth in the hosted mode, saved in a song and loaded back.
+namespace {
+
+// What an FM1-8P engine plays for a fixed handful of notes: the sound, to the bit
+std::vector<int32_t> played(hosted::Engine& engine) {
+	std::vector<int32_t> out(2 * 22050, 0);
+	engine.allSoundOff();
+	for (int note : {48, 60, 67}) {
+		engine.noteOn(note, 100);
+	}
+	for (size_t at = 0; at < 22050; at += 126) {
+		engine.renderAdd(&out[2 * at], 126);
+	}
+	return out;
+}
+
+std::string recordOf(Sound& sound) {
+	char text[hosted::Slot::kMaxRecordText];
+	CHECK_TRUE(sound.hosted_.recordText(text) != 0);
+	return text;
+}
+
+struct LoadedSynth {
+	Song* song;
+	SoundInstrument* synth;
+	~LoadedSynth() {
+		song->~Song();
+		delugeDealloc(song);
+	}
+};
+
+// The synth of @p world's song after a save and a load, with @p edit applied to the saved text between them
+template <class Edit>
+LoadedSynth fm18pAfterLoad(Instruments& world, Edit edit) {
+	std::string text = save(*world.song);
+	edit(text);
+	Song* loaded = load(text);
+	return {loaded, static_cast<SoundInstrument*>(clipFor(*loaded, OutputType::SYNTH)->output)};
+}
+
+// The saved text with its hostedRecord's value replaced
+void replaceRecord(std::string& text, std::string const& value) {
+	const size_t at = text.find("hostedRecord=\"");
+	CHECK_TRUE(at != std::string::npos);
+	const size_t from = at + 14;
+	text.replace(from, text.find('"', from) - from, value);
+}
+
+} // namespace
+
+namespace {
+// As choosing FM1-8P in the synth mode menu does
+void makeFm18p(Instruments& world) {
+	world.synth->setSynthMode(SynthMode::FM, world.song);
+	world.synth->hosted_.set(hosted::Kind::FM1_8P);
+}
+} // namespace
+
+TEST(SongRoundTripTests, AnFm18pSynthLoadsBackWithTheSameRecordAndTheSameSoundToTheBit) {
+	for (int tone : {0, 9, 31}) {
+		Instruments world;
+		makeFm18p(world);
+		CHECK_TRUE(world.synth->hosted_);
+		CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(tone));
+		const std::string record = recordOf(*world.synth);
+		const std::string text = save(*world.song);
+		CHECK_TRUE(text.find("mode=\"fm\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedEngine=\"fm1-8p\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedRecord=\"" + record + "\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedSoundRevision=\"1\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedVoices=\"6\"") != std::string::npos);
+
+		LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
+		CHECK_TRUE(loaded.synth->hosted_.kind() == hosted::Kind::FM1_8P);
+		CHECK_TRUE(loaded.synth->hosted_);
+		STRCMP_EQUAL(record.c_str(), recordOf(*loaded.synth).c_str());
+		CHECK_TRUE(played(*world.synth->hosted_.get()) == played(*loaded.synth->hosted_.get()));
+	}
+}
+
+// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: it plays SOUNDTRACK, never a
+// crash, and the text it could not read is saved again as it was, not SOUNDTRACK's in its place
+TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
+	Instruments fresh;
+	makeFm18p(fresh);
+	STRCMP_EQUAL("SOUNDTRACK", fresh.synth->hosted_->name());
+	const std::string soundtrack = recordOf(*fresh.synth);
+
+	for (char const* damage : {"", "zz", "c0", "c001", "ffffffffffffffff", "c0015049414e4f2031000000", "0"}) {
+		Instruments world;
+		makeFm18p(world);
+		CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(9));
+		LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, damage); });
+		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
+		CHECK_TRUE(loaded.synth->hosted_.kind() == hosted::Kind::FM1_8P);
+		CHECK_TRUE(loaded.synth->hosted_);
+		STRCMP_EQUAL_TEXT("SOUNDTRACK", loaded.synth->hosted_->name(), damage);
+		CHECK_TRUE_TEXT(save(*loaded.song).find(std::string("hostedRecord=\"") + damage + "\"") != std::string::npos,
+		                damage);
+	}
+	// far longer than any record
+	Instruments world;
+	makeFm18p(world);
+	LoadedSynth loaded =
+	    fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, std::string(4000, 'a')); });
+	STRCMP_EQUAL("SOUNDTRACK", loaded.synth->hosted_->name());
+	CHECK_TRUE(save(*loaded.song).find(std::string(4000, 'a')) != std::string::npos);
+}
+
+// Songs always play with the newest sound: a record saved by a later sound revision, or with another voice count, or
+// beside an attribute this firmware doesn't know, still loads, and the rest of the song with it
+TEST(SongRoundTripTests, AnFm18pSynthFromALaterRevisionStillLoadsItsRecord) {
+	Instruments world;
+	makeFm18p(world);
+	CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(9));
+	const std::string record = recordOf(*world.synth);
+	LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) {
+		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"99\"\n\t\t\thostedFuture=\"1\"");
+		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"8\"");
+	});
+	STRCMP_EQUAL(record.c_str(), recordOf(*loaded.synth).c_str());
+	LONGS_EQUAL(6, loaded.synth->hosted_->voiceLimit());
+}
+
+// The engine goes when the sound leaves the FM mode, and a sound without one saves nothing of it
+TEST(SongRoundTripTests, TheHostedEngineGoesWhenTheSoundLeavesTheFmMode) {
+	Instruments world;
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
+	makeFm18p(world);
+	CHECK_TRUE(world.synth->hosted_);
+	world.synth->setSynthMode(SynthMode::FM, world.song); // the same mode: it stays
+	CHECK_TRUE(world.synth->hosted_);
+	world.synth->setSynthMode(SynthMode::SUBTRACTIVE, world.song);
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_FALSE(world.synth->hasActiveVoices());
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
+}
+
+// A plain FM synth is none of this: no engine, nothing "hosted" in its file, the same file after a load and a save,
+// and a note is a Voice
+TEST(SongRoundTripTests, APlainFmSynthIsUntouched) {
+	Instruments world;
+	world.synth->setSynthMode(SynthMode::FM, world.song);
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_TRUE(world.synth->hosted_.kind() == hosted::Kind::NONE);
+	const std::string text = save(*world.song);
+	CHECK_TRUE(text.find("mode=\"fm\"") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, text.find("hosted"));
+	LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+	CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
+	CHECK_FALSE(loaded.synth->hosted_);
+}
+
+// A file that names an engine this build doesn't have (a later DeluQ's): a plain FM synth here, which makes Voices,
+// and the engine's name, record, revision and voice count are saved again as they were, so nothing of the sound is
+// lost by opening and saving the song on this build. Choosing a mode here drops them.
+TEST(SongRoundTripTests, AnUnknownHostedEngineLoadsAsAPlainFmSynthAndIsSavedAgainAsItWas) {
+	Instruments world;
+	makeFm18p(world);
+	const std::string record(2600, 'd');
+	const auto later = [&](std::string& text) {
+		replaceOnce(text, "hostedEngine=\"fm1-8p\"", "hostedEngine=\"later\"");
+		replaceRecord(text, record);
+		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"12\"");
+		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"1\"");
+	};
+	LoadedSynth loaded = fm18pAfterLoad(world, later);
+	CHECK_FALSE(loaded.synth->hosted_);
+	CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
+	const std::string again = save(*loaded.song);
+	CHECK_TRUE(again.find("hostedEngine=\"later\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedRecord=\"" + record + "\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedSoundRevision=\"12\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedVoices=\"1\"") != std::string::npos);
+
+	loaded.synth->setSynthMode(SynthMode::SUBTRACTIVE, loaded.song);
+	CHECK_EQUAL(std::string::npos, save(*loaded.song).find("hosted"));
+}
+
+// A file that names FM1-8P beside another mode: hosted, and in the FM mode
+TEST(SongRoundTripTests, AHostedSoundIsAlwaysInTheFmMode) {
+	Instruments world;
+	makeFm18p(world);
+	LoadedSynth wrongMode = fm18pAfterLoad(world, [](std::string& text) {
+		const size_t at = text.find("hostedEngine=");
+		const size_t mode = text.rfind("mode=\"fm\"", at);
+		text.replace(mode, 9, "mode=\"subtractive\"");
+	});
+	CHECK_TRUE(wrongMode.synth->hosted_);
+	CHECK_TRUE(wrongMode.synth->synthMode == SynthMode::FM);
+}
+
+// No Sound is ever copied: a clone would share the engine, and free it twice. (The firmware makes a Sound new or
+// reads it from a file; hosted::Slot has no copy, so a copy written one day does not compile.)
+static_assert(!std::is_copy_constructible_v<SoundInstrument> && !std::is_copy_assignable_v<SoundInstrument>);
+static_assert(!std::is_move_constructible_v<SoundInstrument> && !std::is_move_assignable_v<SoundInstrument>);
+static_assert(!std::is_copy_constructible_v<SoundDrum> && !std::is_copy_assignable_v<SoundDrum>);
+static_assert(!std::is_move_constructible_v<SoundDrum> && !std::is_move_assignable_v<SoundDrum>);
+
+// Had the engine not been made (no memory, or the trap: a mode chosen inside the audio routine, which nothing does),
+// the sound is a plain FM synth and the menu says FM, not FM1-8P
+TEST(SongRoundTripTests, AnEngineThatCouldNotBeMadeLeavesAPlainFmSynthAndTheMenuSaysSo) {
+	Instruments world;
+	deluge::gui::setRootUILowLevel(&instrumentClipView);
+	world.song->setCurrentClip(world.synth_clip);
+	soundEditor.currentSound = world.synth;
+	soundEditor.currentModControllable = world.synth;
+	soundEditor.currentParamManager = &world.synth_clip->paramManager;
+	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
+	const uint32_t before = hosted::Slot::refusedSets();
+	{
+		hosted::InAudioRoutine inRoutine;
+		menu.setValue(util::to_underlying(SynthMode::PHYSICAL)); // FM1-8P's option
+		menu.writeCurrentValue();
+	}
+	LONGS_EQUAL(before + 1, hosted::Slot::refusedSets());
+	CHECK_TRUE(world.synth->synthMode == SynthMode::FM);
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_EQUAL(util::to_underlying(SynthMode::FM), static_cast<int32_t>(menu.getValue()));
+
+	soundEditor.currentSound = nullptr;
+	soundEditor.currentModControllable = nullptr;
+	soundEditor.currentParamManager = nullptr;
+	firmware_host::showNoUI();
+}
+
+// The synth mode menu: each hosted engine is an option by its own name, before the physical mode's. Choosing it puts
+// the sound in the FM mode with the engine; choosing FM, or any other mode, takes the engine away
+TEST(SongRoundTripTests, TheSynthModeMenuOffersFm18pAsIfItWereAMode) {
+	Instruments world;
+	deluge::gui::setRootUILowLevel(&instrumentClipView);
+	world.song->setCurrentClip(world.synth_clip);
+	soundEditor.currentSound = world.synth;
+	soundEditor.currentModControllable = world.synth;
+	soundEditor.currentParamManager = &world.synth_clip->paramManager;
+	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
+	const int32_t fm18p = util::to_underlying(SynthMode::PHYSICAL);
+	deluge::gui::menu_item::Selection& selection = menu;
+	CHECK_TRUE(selection.getOptions()[fm18p] == "FM1-8P");
+
+	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG}) {
+		world.synth->setSynthMode(mode, world.song);
+		menu.readCurrentValue();
+		CHECK_EQUAL(util::to_underlying(mode), static_cast<int32_t>(menu.getValue()));
+	}
+	menu.setValue(fm18p);
+	menu.writeCurrentValue();
+	CHECK_TRUE(world.synth->synthMode == SynthMode::FM);
+	CHECK_TRUE(world.synth->hosted_.kind() == hosted::Kind::FM1_8P);
+	STRCMP_EQUAL("SOUNDTRACK", world.synth->hosted_->name());
+	menu.readCurrentValue();
+	CHECK_EQUAL(fm18p, static_cast<int32_t>(menu.getValue()));
+	CHECK_TRUE(static_cast<size_t>(menu.getValue()) < selection.getOptions().size());
+
+	menu.setValue(util::to_underlying(SynthMode::FM)); // from FM1-8P to the Deluge's FM: the mode stays, the engine goes
+	menu.writeCurrentValue();
+	CHECK_TRUE(world.synth->synthMode == SynthMode::FM);
+	CHECK_FALSE(world.synth->hosted_);
+	menu.readCurrentValue();
+	CHECK_EQUAL(util::to_underlying(SynthMode::FM), static_cast<int32_t>(menu.getValue()));
+
+	menu.setValue(fm18p);
+	menu.writeCurrentValue();
+	menu.setValue(util::to_underlying(SynthMode::SUBTRACTIVE));
+	menu.writeCurrentValue();
+	CHECK_TRUE(world.synth->synthMode == SynthMode::SUBTRACTIVE);
+	CHECK_FALSE(world.synth->hosted_);
+
+	soundEditor.currentSound = nullptr;
+	soundEditor.currentModControllable = nullptr;
+	soundEditor.currentParamManager = nullptr;
+	firmware_host::showNoUI();
 }
 
 namespace {
