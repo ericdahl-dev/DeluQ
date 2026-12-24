@@ -3,14 +3,15 @@
 # with the factory content added and the demo song as SONGS/HEADLESS.XML, renders it offline twice
 # (deluge/tests/unit/headless/song_render_tests.cpp: a test mode, every cluster read before each window renders, which
 # the hardware's real time can't promise), checks the two renders are the same to the bit, then checks the render's
-# SHA-256 against scripts/song-render.sha256's for this architecture (x86 now; another without one is checked only for
-# rendering the same twice), from a render a person has listened to.
+# SHA-256 against scripts/song-render.sha256's for the architecture it is built for: x86, or arm (the board's build, on the
+# board or under qemu-user on a PC). Another without one is checked only for rendering the same twice.
 # The factory content and the renders are Synthstrom's samples and what was made from them: never in the repo, only the
 # hash is. Without the factory content (CI) it says so and passes.
 # Runs inside deluge-host (cross/Dockerfile.host), with the factory content mounted in, e.g. on the devvm:
 #   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp \
 #     -v \$HOME/deluq-card-extra:/extra:ro -e CARD_EXTRA=/extra -v \$PWD:/src -w /src deluge-host sh scripts/song-render-check.sh"
-# Env: CARD_EXTRA (the factory content: KITS, SYNTHS, SAMPLES and SONGS/DEMO.XML; default $HOME/deluq-card-extra),
+# The board's build, in deluge-cross (cross/Dockerfile): the same with -e TOOLCHAIN=/src/cross/armhf.cmake.
+# Env: TOOLCHAIN (a CMake toolchain file, as pc-suites.sh's: the armhf cross build; BUILD defaults to deluge/build-armhf), CARD_EXTRA (the factory content: KITS, SYNTHS, SAMPLES and SONGS/DEMO.XML; default $HOME/deluq-card-extra),
 #   RENDER_SECONDS (default 40), BUILD (default deluge/build-pc), JOBS (default: every CPU), PC_DEPS (as pc-suites.sh),
 #   RENDER_KEEP (a path: the render is copied there, to listen to).
 # Exit status: 0 if it matched (or was skipped), 1 if the render differs from itself or from the golden hash, 2 if it
@@ -22,7 +23,9 @@ if [ ! -f "$CARD_EXTRA/SONGS/DEMO.XML" ]; then
 	exit 0
 fi
 SECONDS_=${RENDER_SECONDS:-40}
-BUILD=${BUILD:-deluge/build-pc}
+if [ -n "${TOOLCHAIN:-}" ]; then
+	BUILD=${BUILD:-deluge/build-armhf}; target="-C cross/board-build.cmake -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN"
+else BUILD=${BUILD:-deluge/build-pc}; target=""; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 deps=""
 if [ -n "${PC_DEPS:-}" ]; then
@@ -31,7 +34,7 @@ if [ -n "${PC_DEPS:-}" ]; then
 		deps="$deps -DFETCHCONTENT_SOURCE_DIR_$(basename "$d" -src | tr a-z A-Z)=$d"
 	done
 fi
-cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $deps \
+cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $target $deps \
 	> "$BUILD/song-render-configure.log" 2>&1 || { tail -20 "$BUILD/song-render-configure.log"; exit 2; }
 cmake --build "$BUILD" -j "${JOBS:-$(nproc)}" --target HeadlessTests > "$BUILD/song-render-build.log" 2>&1 ||
 	{ grep -E -m20 "error|undefined|multiple def|FAILED" "$BUILD/song-render-build.log"; exit 2; }
@@ -56,8 +59,9 @@ if ! cmp -s "$BUILD/song-render-1.wav" "$BUILD/song-render-2.wav"; then
 	exit 1
 fi
 got=$(sha256sum "$BUILD/song-render-1.wav" | cut -d' ' -f1)
-# The golden hash is the host's architecture's: floating point and the DSP's ARM-only paths differ between them.
-case $(uname -m) in x86_64 | i?86) arch=x86 ;; armv7* | armhf | aarch64 | arm64) arch=arm ;; *) arch=$(uname -m) ;; esac
+# The golden hash is the build's architecture's: floating point and the DSP's ARM-only paths differ between them.
+if [ -n "${TOOLCHAIN:-}" ]; then machine=armhf; else machine=$(uname -m); fi
+case $machine in x86_64 | i?86) arch=x86 ;; armv7* | armhf | aarch64 | arm64) arch=arm ;; *) arch=$machine ;; esac
 key="demo-${SECONDS_}s-$arch"
 want=$(grep -E "^[0-9a-f]{64} +$key\$" scripts/song-render.sha256 | cut -d' ' -f1)
 echo "song render check: two offline renders are the same to the bit, sha256 $got"
