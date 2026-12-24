@@ -181,5 +181,17 @@ if run; then bad "too little room: exits 0"; else ok "too little room on the boa
 grep -q 'tar -xzmf' "$T/ssh.log" && bad "copied anyway" || ok "nothing copied"
 grep -qi "free" "$T/said" && ok "says why ($(grep -i free "$T/said" | head -1))" || bad "message: $(cat "$T/said")"
 
+# setup (5zyydb78): board-setup.sh copied and run, each over a connection of its own (a confirm only counts over a new
+# one). No other command runs it: it may cut the board's Wi-Fi for a moment. Strange arguments never reach the board.
+rm "${T:?}/ssh.log"
+PATH="$T/bin:$PATH" sh ./hdmi-kiosk.sh setup --dry-run wifi tie 5 > "$T/said" 2>&1 && ok "setup runs" || bad "setup: $(cat "$T/said")"
+grep 'board-setup.sh --dry-run wifi tie 5$' "$T/ssh.log" | grep -q 'ControlPath=none' &&
+	ok "setup passes its arguments on, over a new connection" || bad "setup: $(cat "$T/ssh.log")"
+rm "${T:?}/ssh.log"
+PATH="$T/bin:$PATH" sh ./hdmi-kiosk.sh setup 'status; x' > "$T/said" 2>&1 && bad "setup took '; x'" || ok "setup turns down '; x'"
+[ ! -s "$T/ssh.log" ] && ok "and connects to nothing" || bad "setup: $(cat "$T/ssh.log")"
+[ "$(grep -v '^#' hdmi-kiosk.sh hdmi-kiosk-board.sh | grep -c 'sh ~/deluq-kiosk/board-setup.sh')" = 1 ] && ok "no deploy runs board-setup.sh" ||
+	bad "board-setup.sh is run by more than setup"
+
 [ $failed = 0 ] && echo "all passed"
 exit $failed
