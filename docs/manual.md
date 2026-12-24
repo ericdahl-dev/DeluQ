@@ -29,14 +29,15 @@ something you did wrong.
 3. [The Push 2](#the-push-2)
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
-6. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-7. [MIDI out](#midi-out)
-8. [MIDI in](#midi-in)
-9. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-10. [Known limits and quirks](#known-limits-and-quirks)
-11. [Troubleshooting](#troubleshooting)
-12. [Coming](#coming)
-13. [Keeping this manual current](#keeping-this-manual-current)
+6. [The Deluge's settings](#the-deluges-settings)
+7. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+8. [MIDI out](#midi-out)
+9. [MIDI in](#midi-in)
+10. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+11. [Known limits and quirks](#known-limits-and-quirks)
+12. [Troubleshooting](#troubleshooting)
+13. [Coming](#coming)
+14. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -386,7 +387,8 @@ otherwise. Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no 
 and white while you hold them.
 
 Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
-at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting.
+at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting. To reset them, see
+[Back to the defaults](#back-to-the-defaults).
 
 ### Encoders
 
@@ -761,6 +763,53 @@ on stdin, never on disk); run it again any time.
 says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
 `DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
 
+## The Deluge's settings
+
+The Deluge's settings menu works as on a Deluge: what you set there is saved when you leave the menu, and is still set
+after a restart. (Not yet tried on the board or the Push; tested on a PC.)
+
+1. In song view or a clip, hold **Shift** and press the **Master button**. The settings menu opens on the Push display
+   and the HDMI screen.
+2. Turn the Master encoder to an item and press the Master button to open it. Turn to change a value.
+3. Press **Undo** (the Deluge's BACK) until you are out of the menu. Leaving it saves everything. The song plays on.
+
+Global MIDI commands you learn outside the menu (Play, Record, Loop and the rest) are saved too, as on a Deluge.
+
+### Where they are kept
+
+- **Most settings**, those a Deluge keeps in its flash memory: in `~/deluq-kiosk/settings.flash` on the board, beside
+  the card. **A deploy leaves this file alone**, though it replaces the card. It is written a moment after you leave
+  the menu, away from the audio, and always whole: if the power goes during a save, you have the old settings or the new
+  ones. The log says `settings: saved to ...`, or `settings: NOT saved to ...` and why (a full disk, say).
+- **Community features, MIDI devices, MIDI Follow and mic velocity:** on the card, in `SETTINGS`, as on a Deluge. A
+  `kiosk-only` deploy replaces the card, and the shared folder doesn't copy `SETTINGS`, so **a deploy resets these**.
+
+With no settings file, or a damaged one, the engine starts with the Deluge's defaults; the log says which
+(`settings: no file ... yet`, `settings: ... is damaged`).
+
+### Back to the defaults
+
+In the settings menu: ACTIONS, RESET SETTINGS, then what to reset (the flash settings, community features, MIDI Follow,
+MIDI devices, or all of them), then OK.
+
+If the menu can't be used, delete the file and restart the engine, from the development machine:
+
+    ssh arduino@<board> 'rm deluq-kiosk/settings.flash && sudo systemctl restart deluq-engine'
+
+### Settings that do nothing here, or need care
+
+- **CV, gate and trigger clock** are saved but do nothing: DeluQ has no such jacks. The same goes for **USB audio** (the
+  board is no computer's sound card), **pad brightness** (the Push's pads keep their own) and **mic velocity** and input
+  monitoring (there is no mic or line in).
+- **Startup song** does nothing: DeluQ always starts with the card's `SONGS/HEADLESS.XML`.
+- **Community features, Emulated Display:** leave it at the hardware display. The others show the Deluge's
+  seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
+  the screen back, whatever was saved.
+- **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
+- **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
+  gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
+  own firmware.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -854,10 +903,8 @@ Clock out is **on** by default: while the song plays, every port gets MIDI clock
 tempo, with Start when the song starts and Stop when it stops. Synths and drum machines set to follow MIDI clock follow
 DeluQ's tempo.
 
-The Deluge's switches for it are in its settings menu (MIDI, CLOCK, OUTPUT for every port; MIDI, DEVICES, the port's
-name, CLOCK OUT for one), but **don't use the settings menu yet**: leaving it saves the settings to the Deluge's flash
-memory, which DeluQ doesn't have yet, and that ends the engine (the service starts it again, with the song afresh).
-So for now clock out stays on, on every port; set a device that shouldn't follow it to ignore clock.
+The Deluge's switches for it are in its [settings menu](#the-deluges-settings): MIDI, CLOCK, OUTPUT for every port, and
+MIDI, DEVICES, the port's name, CLOCK OUT for one. Not yet tried on the board.
 
 The engine's MIDI timer runs about every half millisecond, and the MIDI writer, which hands what it sends to the USB
 ports, wakes every half millisecond too (and sleeps while no port is plugged in). The writer runs real-time, just
@@ -912,12 +959,11 @@ engine as notes or CCs from a MIDI device.
 On a Deluge, notes from a MIDI device play nothing until something listens to them. There are two ways (neither yet
 tried on the Push):
 
-- **Learn a track's input (recommended for now):** in song view (Session), hold Automate (the Deluge's LEARN) and press
+- **Learn a track's input:** in song view (Session), hold Automate (the Deluge's LEARN) and press
   one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
   every view.
-- **MIDI Follow:** the track you have selected plays from a channel you set (Deluge settings: MIDI, MIDI-FOLLOW). It is
-  off by default (as on a Deluge), and it is set in the settings menu, which **can't be used yet**: leaving it ends the
-  engine (see [Known limits and quirks](#known-limits-and-quirks)).
+- **MIDI Follow:** the track you have selected plays from a channel you set (MIDI, LEARN, FOLLOW in the
+  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge, and a deploy turns it off again.
 
 ### Recording from the keyboard
 
@@ -1031,9 +1077,8 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
+| A deploy replaces the card, and with it the settings the Deluge keeps there: community features, MIDI devices, MIDI Follow and mic velocity go back to their defaults. The other [settings](#the-deluges-settings) stay. | nsapv3zr |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
-| MIDI Follow (notes to the selected track) is off by default and set in the settings menu, which can't be used yet: learn a track's input instead. | v6gzc943 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
 
