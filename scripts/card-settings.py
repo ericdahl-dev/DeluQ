@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Carries the card's SETTINGS folder from the board's old card image to a deploy's new one (Dex pbcoalp8).
+"""Carries the card's SETTINGS folder from the board's old card image to a deploy's new one (Dex pbcoalp8), and names
+the files that the deploy takes off the card and that are nowhere else (zrpaae49).
 
-    python3 -I card-settings.py <old card.img> <new card.img>
+    python3 -I card-settings.py <old card.img> <new card.img> [--share <folder>] [--no-settings]
 
 A kiosk-only deploy replaces the whole card image. hdmi-kiosk.sh runs this on the board, on the new image, just before
 it takes the old one's place, so the Deluge's settings on the card (community features, MIDI devices, MIDI Follow, mic
@@ -11,13 +12,18 @@ velocity, the performance view's defaults, favorites) are still there afterwards
 - A file on both cards: the old card's wins, as that is what the board was set to. The new card's other files stay.
 - Left behind, and said so: a file that is empty or cut short (an XML file whose tags don't all close), or that the
   card's own tables no longer lead to. The engine starts with its defaults for it.
+- Named, never carried: a file on the old card that is neither on the new one nor in the share (--share), by its path,
+  case ignored, and its size. The engine's own temporary files and SETTINGS are left out of the list. --no-settings: the
+  list alone.
 - It never stops a deploy: whatever is wrong, it says so and exits 0. Nothing is written to the new card before all of
   the old one's settings have been read, and the folder is linked in last, so a failure leaves the new card as built.
 
 FAT32 images only, which is what scripts/card-image.sh makes. Python's standard library only, so nothing needs
 installing on the board. Tests: scripts/card-settings-test.sh.
 """
+import argparse
 import array
+import os
 import re
 import struct
 import sys
@@ -29,6 +35,7 @@ MOST_DEPTH = 4  # folders in folders: SETTINGS has one level, the favorites
 TRIES = 3
 RETRY_SECONDS = 0.5
 FREE, END = 0, 0x0FFFFFFF
+MOST_NAMED = 40  # files named as dropped; how many more is said
 DIRECTORY, VOLUME, LONG_NAME = 0x10, 0x08, 0x0F
 
 
@@ -351,6 +358,50 @@ def files_in(entries, path=""):
             yield path + entry.name
 
 
+def files_on(card):
+    """Every file on the card, path to size. The engine's temporary files are left out."""
+    found, seen, todo = {}, set(), [(card.root, "")]
+    while todo:
+        cluster, path = todo.pop()
+        if cluster in seen:
+            raise Damaged("its folders are damaged")
+        seen.add(cluster)
+        for entry in card.entries(cluster):
+            if entry.name.startswith("."):
+                continue
+            if not entry.folder:
+                found[path + entry.name] = entry.size
+            elif entry.name.upper() != "TEMP":  # recordings not yet saved with a song
+                todo.append((entry.cluster, path + entry.name + "/"))
+    return found
+
+
+def files_in_folder(top):
+    """The same of a folder on the disk."""
+    found = {}
+    for folder, _, names in os.walk(top):
+        for name in names:
+            path = os.path.join(folder, name)
+            found[os.path.relpath(path, top)] = os.lstat(path).st_size
+    return found
+
+
+def name_dropped(old_path, new_path, share):
+    """Says which files are only on the old card."""
+    kept = set()
+    for files in (files_on(Card(new_path, "rb")), files_in_folder(share) if share else {}):
+        kept.update((path.upper(), size) for path, size in files.items())
+    dropped = sorted(path for path, size in files_on(Card(old_path, "rb")).items()
+                     if (path.upper(), size) not in kept and not path.upper().startswith(FOLDER + "/"))
+    if not dropped:
+        return
+    print("card: only on the old card, so not on the new one (it is kept as card.img.prev until the next deploy):")
+    for path in dropped[:MOST_NAMED]:
+        print("card:   " + path)
+    if len(dropped) > MOST_NAMED:
+        print("card: and %d more" % (len(dropped) - MOST_NAMED))
+
+
 def carry(old_path, new_path):
     found, left = old_settings(old_path)
     for line in left:
@@ -380,15 +431,26 @@ def carry(old_path, new_path):
 
 
 def main():
-    if len(sys.argv) != 3:
-        print(__doc__, file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("old")
+    parser.add_argument("new")
+    parser.add_argument("--share", help="the share folder, whose files the engine puts back on the card")
+    parser.add_argument("--no-settings", action="store_true", help="carry nothing over")
+    args = parser.parse_args()
+    # Whatever goes wrong in either, the deploy goes on.
+    if not args.no_settings:
+        try:
+            carry(args.old, args.new)
+        except FileNotFoundError as missing:
+            print("card settings: none to keep: no %s" % missing.filename)
+        except Exception as why:
+            print("card settings: NOT kept, the engine starts with its defaults for them: %s" % (why or type(why).__name__))
     try:
-        carry(sys.argv[1], sys.argv[2])
-    except FileNotFoundError as missing:
-        print("card settings: none to keep: no %s" % missing.filename)
-    except Exception as why:  # whatever it is, the deploy goes on
-        print("card settings: NOT kept, the engine starts with its defaults for them: %s" % (why or type(why).__name__))
+        name_dropped(args.old, args.new, args.share)
+    except FileNotFoundError:
+        pass  # no old card: nothing to drop
+    except Exception as why:
+        print("card: can't list what is only on the old card: %s" % (why or type(why).__name__))
     return 0
 
 

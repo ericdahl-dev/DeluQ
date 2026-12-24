@@ -13,7 +13,9 @@ set(fatfs ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs)
 find_package(Threads REQUIRED)
 target_link_libraries(ShareSync PUBLIC Threads::Threads)
 
-add_executable(ShareSyncTests ../RunAllTests.cpp share_sync_plan_tests.cpp share_sync_tests.cpp share_sync_popup_tests.cpp test_card_image.cpp
+# Its tests are every *_tests.cpp in this folder.
+file(GLOB share_sync_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
+add_executable(ShareSyncTests ../RunAllTests.cpp ${share_sync_TESTS} test_card_image.cpp
   ${fatfs}/ff.c ${fatfs}/ffunicode.c)
 target_link_libraries(ShareSyncTests PRIVATE ShareSync CppUTest)
 target_compile_definitions(ShareSyncTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)

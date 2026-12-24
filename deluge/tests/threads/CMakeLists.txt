@@ -25,45 +25,39 @@ FetchContent_MakeAvailable(CppUTest)
 
 set(unit ${CMAKE_CURRENT_SOURCE_DIR}/../unit)
 set(src ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
+# The surface adapter: the link, the runner on its thread and the Push screen on its own (Surface, SurfaceRunner).
+include(${unit}/surface/surface_library.cmake)
+
+# This folder's tests: every *_tests.cpp in it. The host layer's modules, and the tests shared with the other suites, are
+# picked one by one below: only what runs without the firmware, on more than one thread, can be here.
+file(GLOB thread_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
 add_executable(ThreadTests
   ${unit}/RunAllTests.cpp
+  ${thread_TESTS}
   # The serial ports module, and its tests on two threads (shared with HeadlessTests).
   ${unit}/firmware/serial_ports.cpp
   ${unit}/headless/pic_link_threads_tests.cpp
   # The scroll command's ordering against the PIC link, on two threads (shared with HeadlessTests).
   ${unit}/headless/scroll_command_threads_tests.cpp
-  # The Mix page's volume turns, asked on one thread and taken on another (mix_command.h).
-  mix_command_threads_tests.cpp
   # The snapshot's popup text, and its tests (shared with HeadlessTests).
   ${unit}/firmware/popup_text.cpp ${unit}/headless/popup_text_tests.cpp
-  # The surface adapter: the link, the runner on its thread and the Push screen on its own.
-  ${unit}/surface/surface_link.cpp ${unit}/surface/surface_core.cpp ${unit}/surface/touch_strip.cpp ${unit}/surface/midi_in.cpp
-  ${unit}/surface/surface_mapping.cpp ${unit}/surface/push2_frame.cpp ${unit}/surface/push2_display.cpp ${unit}/surface/push_screen.cpp
-  ${unit}/surface/hdmi_mirror.cpp ${unit}/surface/hdmi_shared.cpp ${unit}/surface/font5x7.cpp
-  ${unit}/surface/readout.cpp ${unit}/surface/push_mix_page.cpp ${unit}/surface/engine_feed.cpp
-  ${unit}/surface/hdmi_shm.cpp ${unit}/surface/push2_usb.cpp ${unit}/surface/surface_runner.cpp ${unit}/surface/wav_take.cpp
-  ${unit}/firmware/front_panel.cpp ${unit}/firmware/front_panel_plug.cpp ${unit}/firmware/host_encoder_pins.cpp
-  # Note repeat, with its tests (one on two threads): the repeater between the surface and the firmware.
-  ${unit}/firmware/note_repeat.cpp ${unit}/surface/note_repeat_page.cpp ${unit}/surface/note_repeat_tests.cpp
-  ${unit}/surface/push_screen_tests.cpp
-  no_rawmidi.cpp
-  # USB MIDI out and in: the engine's side and the MIDI writer on their two threads.
-  ${unit}/surface/usb_midi_out.cpp usb_midi_out_threads_tests.cpp usb_midi_in_threads_tests.cpp
+  # What the surface adapter plugs into, and a stand-in for its MIDI port.
+  ${unit}/firmware/host_encoder_pins.cpp no_rawmidi.cpp
+  # The surface adapter's own tests that use a second thread (shared with SurfaceTests and HeadlessTests).
+  ${unit}/surface/note_repeat_tests.cpp ${unit}/surface/push_screen_tests.cpp
   ${unit}/headless/surface_runner_display_tests.cpp
   ${unit}/headless/surface_runner_replug_tests.cpp
-  surface_runner_threads_tests.cpp
   # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
   ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp
   # The settings' flash: the firmware's thread changes it, a thread of its own saves it (shared with HeadlessTests).
   ${unit}/firmware/host_flash.cpp ${unit}/firmware/host_flash_tests.cpp
   # The master recorder: the player's ring and the writer thread (master_record.h).
-  ${unit}/firmware/master_record.cpp master_record_threads_tests.cpp
+  ${unit}/firmware/master_record.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
-  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp engine_late_threads_tests.cpp)
+  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)
 target_compile_definitions(ThreadTests PRIVATE IN_UNIT_TESTS=1 CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
-find_package(Threads REQUIRED)
-target_link_libraries(ThreadTests PRIVATE CppUTest Threads::Threads ${CMAKE_DL_LIBS})
+target_link_libraries(ThreadTests PRIVATE SurfaceRunner CppUTest)
 set_target_properties(ThreadTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

@@ -198,50 +198,80 @@ foreach (symbol IN ITEMS __sdram_bss_start=0x0C200000 __sdram_bss_end=0x0C200000
   list(APPEND host_memory_LINK_OPTIONS -Wl,--defsym=${symbol})
 endforeach ()
 
+# The profiles' own stand-ins and adapters. What two profiles share is one list; a profile that differs is that list with
+# its own files in place of the ones it leaves out.
+# The codec's ring played through a sound card (ALSA), and the master recorder on its player.
+set(sound_card_SOURCES host_audio_alsa.cpp master_record.cpp)
+# With no start-up and no scheduler: each a stand-in, no card, no USB, and the display the tests' own.
+set(no_start_up_SOURCES
+  host_system_clock.cpp
+  unbuilt_scheduler.cpp
+  unbuilt_startup.cpp
+  unbuilt_card.cpp
+  unbuilt_hardware.cpp
+  unbuilt_encoders.cpp
+  unbuilt_usb_host.cpp
+  test_display.cpp)
+# With the firmware's start-up and scheduler (the headless host layer): all but the codec, which each profile picks.
+# card_reader.cpp reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
+set(headless_host_SOURCES
+  host_memory.cpp
+  host_engine_io.cpp
+  host_main.cpp
+  host_realtime.cpp
+  engine_status.cpp
+  engine_late_engine.cpp
+  host_stop.cpp
+  host_clock_real.cpp
+  host_clock.cpp
+  host_hardware.cpp
+  host_flash.cpp
+  host_card.cpp
+  note_repeat_engine.cpp
+  scroll_command_engine.cpp
+  touch_strip_engine.cpp
+  mix_command_engine.cpp
+  popup_display.cpp
+  freeze_wait.cpp
+  host_usb_midi.cpp
+  share_sync_engine.cpp
+  card_reader.cpp)
+
 # instrument: the firmware runs straight from the tests' calls. No audio engine, no scheduler, no start-up, no card:
 # each is a stand-in, the clock stands still, the display is the tests' own, and the allocator is the parameter tests'
 # (../parameters/mocks/memory.cpp), which can fail a chosen allocation.
 deluge_host_profile(HostInstrumentProfile
-  unbuilt_memory.cpp ../parameters/mocks/memory.cpp host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp host_system_clock.cpp unbuilt_scheduler.cpp
-  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp)
+  unbuilt_memory.cpp ../parameters/mocks/memory.cpp host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp
+  ${no_start_up_SOURCES})
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock, with the firmware's
 # own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_memory.cpp host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
-  unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp
+  host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp host_clock_real.cpp ${no_start_up_SOURCES}
   FIRMWARE FirmwareAudioEngine FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
 target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
+# deluge_headless_profile(<name> <host sources>... [LIBS <libraries>...]): a host profile on the firmware's start-up,
+# task scheduler, audio engine and allocator.
+function(deluge_headless_profile name)
+  cmake_parse_arguments(PARSE_ARGV 1 profile "" "" "LIBS")
+  deluge_host_profile(${name} ${profile_UNPARSED_ARGUMENTS}
+    FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${profile_LIBS} ${CMAKE_DL_LIBS})
+  # The firmware's freeze (FREEZE_WITH_ERROR) goes to the host's own (popup_display.cpp), whichever display is on.
+  target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError")
+endfunction()
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
-set(headless_host_SOURCES
-  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp host_flash.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp freeze_wait.cpp host_usb_midi.cpp
-  share_sync_engine.cpp)
-deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp master_record.cpp ${headless_host_SOURCES}
-  FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
-# bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of ALSA and its master recorder:
-# the engine renders in real time with no sound card (the voice benchmark, ../bench).
-deluge_host_profile(HostBenchProfile
-  host_audio_null.cpp ${headless_host_SOURCES}
-  FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
+deluge_headless_profile(HostHeadlessProfile ${sound_card_SOURCES} ${headless_host_SOURCES} LIBS asound ShareSync)
+# bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of the sound card: the engine
+# renders in real time with no sound card (the voice benchmark, ../bench).
+deluge_headless_profile(HostBenchProfile host_audio_null.cpp ${headless_host_SOURCES} LIBS asound ShareSync)
 foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile)
-  target_link_options(${profile} INTERFACE ${host_memory_LINK_OPTIONS})
   # The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
   # f_rename are wrapped at link time, for every executable on this profile.
   target_link_options(${profile} INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")
-  # The card reader, which reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
-  target_sources(${profile} PRIVATE card_reader.cpp)
 endforeach ()
-# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer
-# (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered while
-# a bounce takes them (../bounce, Dex liw2iywv). No sound card. The firmware's own allocator and the card reader, as
-# headless.
-deluge_host_profile(HostBounceProfile
-  host_memory.cpp host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp host_flash.cpp
-  host_card.cpp card_reader.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp freeze_wait.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${CMAKE_DL_LIBS})
-target_link_options(HostBounceProfile INTERFACE ${host_memory_LINK_OPTIONS})
-# The firmware's freeze (FREEZE_WITH_ERROR) goes to the host's own (popup_display.cpp), whichever display is on.
-foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile HostBounceProfile)
-  target_link_options(${profile} INTERFACE "LINKER:--wrap=freezeWithError")
-endforeach ()
+# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of the sound card and of the OS
+# timer (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered
+# while a bounce takes them (../bounce, Dex liw2iywv). No sound card, and no share sync.
+set(bounce_host_SOURCES ${headless_host_SOURCES})
+list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp)
+deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})
