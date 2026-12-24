@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // Renders a 16-step acid line through the 303 voice to a 16-bit stereo WAV: 8 bars at 130 BPM, dry, the cutoff
-// and resonance opening over the bars. Also prints the render's cost. Usage: bass303_render out.wav [own|open303 [slides]], or --bench
+// and resonance opening over the bars. Also prints the render's cost. Usage: bass303_render out.wav [own|open303 [slides]|patterns], --bench, or
+// --hash [folder]
 #include "bass303_hosted.h"
 #include "open303_hosted.h"
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -117,25 +119,146 @@ template <class E> std::vector<int32_t> play(const Step* line, int bars, bool sl
 	return mix;
 }
 
+// Four patterns in a row for a listener, Open303 only: a rolling acid line, a slow squelch, a square-wave bass with
+// accents, and high resonance with drive. Three bars each at 130 BPM, half a second between.
+struct Pattern {
+	const Step* line;
+	int stepsPerNote; // 16ths a step of the line lasts
+	int pots[Open303::kParamCount];
+};
+constexpr Step kSquelch[16] = { // long notes, so the envelope's whole sweep is heard
+    {33, false, false}, {33, true, false},  {36, false, true},  {33, false, false},
+    {40, true, false},  {33, false, true},  {31, false, false}, {33, true, false},
+    {33, false, false}, {45, true, true},   {33, false, false}, {36, false, false},
+    {33, true, false},  {31, false, true},  {33, false, false}, {40, true, false},
+};
+constexpr Step kSquareBass[16] = {
+    {33, true, false},  {0, false, false},  {33, false, false}, {33, true, false},
+    {0, false, false},  {33, false, false}, {45, true, false},  {33, false, false},
+    {36, true, false},  {0, false, false},  {36, false, false}, {36, true, false},
+    {0, false, false},  {31, false, true},  {33, true, false},  {45, false, false},
+};
+constexpr Step kScream[16] = {
+    {45, true, false},  {57, false, true},  {45, false, false}, {48, true, true},
+    {60, false, false}, {45, false, false}, {57, true, false},  {45, false, true},
+    {52, false, false}, {45, true, false},  {64, true, true},   {57, false, false},
+    {45, false, false}, {55, true, true},   {57, false, false}, {45, true, false},
+};
+//                    cutoff reso env decay accent wave tune vol drive type slide accdec
+constexpr Pattern kPatterns[4] = {
+    {kLine, 1,        {50, 90, 85, 40, 100, 0, 64, 96, 0, 1, 21, 7}},
+    {kSquelch, 4,     {25, 105, 115, 110, 90, 0, 64, 96, 0, 1, 40, 40}},
+    {kSquareBass, 1,  {45, 60, 70, 30, 110, 1, 64, 96, 0, 1, 21, 7}},
+    {kScream, 1,      {70, 122, 100, 60, 120, 0, 64, 106, 80, 2, 30, 20}},
+};
+
+std::vector<int32_t> playPatterns() {
+	const int bars = 3;
+	const int section = static_cast<int>(bars * 16 * kStepFrames);
+	const int gap = kRate / 2;
+	const int total = 4 * (section + gap) + kRate; // the last tail in full
+	std::vector<int32_t> mix(static_cast<size_t>(total) * 2, 0);
+	Open303 e;
+	int at = 0;
+	auto renderTo = [&](int to) {
+		while (at < to) {
+			const int n = to - at < 128 ? to - at : 128;
+			e.renderAdd(mix.data() + 2 * at, static_cast<size_t>(n));
+			at += n;
+		}
+	};
+	for (int p = 0; p < 4; p++) {
+		const Pattern& pattern = kPatterns[p];
+		const int base = p * (section + gap);
+		renderTo(base);
+		for (int id = 0; id < Open303::kParamCount; id++) {
+			e.setParam(id, pattern.pots[id]);
+		}
+		const int steps = bars * 16 / pattern.stepsPerNote;
+		const double stepFrames = kStepFrames * pattern.stepsPerNote;
+		int held = 0;
+		bool heldSlides = false;
+		for (int s = 0; s < steps; s++) {
+			const int start = base + static_cast<int>(s * stepFrames);
+			renderTo(start);
+			if (p == 0) { // the rolling line opens up as it goes
+				e.setParam(Open303::kCutoff, 50 + 60 * s / (steps - 1));
+			}
+			const Step& step = pattern.line[s % 16];
+			const int before = held;
+			if (step.note != 0) {
+				e.noteOn(step.note, step.accent ? 127 : 80);
+			}
+			if (before != 0 && heldSlides) {
+				e.noteOff(before);
+			}
+			held = step.note;
+			heldSlides = step.slide && step.note != 0;
+			if (held != 0 && !heldSlides) {
+				renderTo(start + static_cast<int>(stepFrames * (pattern.stepsPerNote > 1 ? 0.85 : 0.55)));
+				e.noteOff(held);
+				held = 0;
+			}
+		}
+		renderTo(base + section);
+		e.allNotesOff();
+	}
+	renderTo(total);
+	return mix;
+}
+
+// The samples as one number, and as a file of raw int32 if a folder is given: to compare one build with another.
+template <class E> void hash(const char* name, const char* folder) {
+	const std::vector<int32_t> mix = play<E>(kLine, kBars, false);
+	uint64_t h = 1469598103934665603ULL;
+	int64_t top = 0;
+	for (int32_t v : mix) {
+		h = (h ^ static_cast<uint32_t>(v)) * 1099511628211ULL;
+		top = (v < 0 ? -static_cast<int64_t>(v) : v) > top ? (v < 0 ? -static_cast<int64_t>(v) : v) : top;
+	}
+	std::printf("HASH %s %016llx frames %zu peak %lld\n", name, static_cast<unsigned long long>(h), mix.size() / 2,
+	            static_cast<long long>(top));
+	if (folder != nullptr) {
+		const std::string path = std::string(folder) + "/" + name + ".raw";
+		if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
+			std::fwrite(mix.data(), sizeof(int32_t), mix.size(), f);
+			std::fclose(f);
+		}
+	}
+}
+
 int main(int argc, char** argv) {
 	if (argc == 2 && std::string_view(argv[1]) == "--bench") {
 		bench<Bass303>("own");
 		bench<Open303>("open303");
 		return 0;
 	}
+	if (argc >= 2 && std::string_view(argv[1]) == "--hash") {
+		hash<Bass303>("own", argc > 2 ? argv[2] : nullptr);
+		hash<Open303>("open303", argc > 2 ? argv[2] : nullptr);
+		return 0;
+	}
 	if (argc < 2) {
-		std::fprintf(stderr, "usage: %s out.wav [own|open303 [slides]] | --bench\n", argv[0]);
+		std::fprintf(stderr, "usage: %s out.wav [own|open303 [slides]|patterns] | --bench | --hash [folder]\n", argv[0]);
 		return 2;
 	}
 	const bool open303 = argc > 2 && std::string_view(argv[2]) == "open303";
 	const bool slides = argc > 3 && std::string_view(argv[3]) == "slides";
-	const std::vector<int32_t> mix = open303 ? play<Open303>(slides ? kSlideLine : kLine, slides ? 6 : kBars, slides)
+	const bool patterns = argc > 2 && std::string_view(argv[2]) == "patterns";
+	const std::vector<int32_t> mix = patterns ? playPatterns() : open303 ? play<Open303>(slides ? kSlideLine : kLine, slides ? 6 : kBars, slides)
 	                                         : play<Bass303>(kLine, kBars, false);
 	const int total = static_cast<int>(mix.size() / 2);
 	std::FILE* f = std::fopen(argv[1], "wb");
 	if (f == nullptr) {
 		return 1;
 	}
+	// Q31 to 16 bits with the gain that puts this render's peak at -3 dBFS (the level in a mix is the engine's
+	// business, kOutputScale; a clip is for listening).
+	int32_t top = 1;
+	for (int32_t v : mix) {
+		top = (v < 0 ? -v : v) > top ? (v < 0 ? -v : v) : top;
+	}
+	const int32_t wavDivide = top / 23197 + 1;
 	const uint32_t bytes = static_cast<uint32_t>(total) * 4;
 	std::fputs("RIFF", f);
 	put(f, 36 + bytes, 4);
@@ -149,9 +272,8 @@ int main(int argc, char** argv) {
 	put(f, 16, 2);
 	std::fputs("data", f);
 	put(f, bytes, 4);
-	// Q31 at the Sound's level to 16 bits, with 22 dB of gain so the clip peaks a few dB under full scale.
 	for (int32_t v : mix) {
-		int32_t s16 = v / 2600;
+		int32_t s16 = v / wavDivide;
 		s16 = s16 > 32767 ? 32767 : (s16 < -32768 ? -32768 : s16);
 		put(f, static_cast<uint32_t>(s16) & 0xFFFF, 2);
 	}
