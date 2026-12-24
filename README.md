@@ -168,6 +168,8 @@ cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kio
 (x86-64, -m32) with the audio engine and main loop on, the nine suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
 run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
+FetchContent's sources are always built from `deluge/build-deps`, fetched or cached: their path is part of ccache's key,
+so a build that took them from anywhere else would miss on nearly every compile.
 
 - SurfaceTests, ParameterTests, InstrumentTests: run.
 - RenderSpike: built, not run. Its synth renders through `Supersaw::render`, which is ARM-only (`supersaw.cpp`, built

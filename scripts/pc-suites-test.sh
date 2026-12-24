@@ -19,7 +19,14 @@ trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
 # Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4 (or $T/ccache.stats, if
 # there); mkfs.fat and mcopy do nothing.
-printf '#!/bin/sh\necho "$*" >> "%s/cmake.args"\n' "$T" > "$T/bin/cmake"
+# cmake also does FetchContent's part: argon is put in <build>/_deps/argon-src unless its source folder is given.
+cat > "$T/bin/cmake" << EOF
+#!/bin/sh
+echo "\$*" >> "$T/cmake.args"
+case "\$*" in *FETCHCONTENT_SOURCE_DIR_ARGON=*) exit 0 ;; esac
+while [ "\$1" != -B ]; do shift; done
+mkdir -p "\$2/_deps/argon-src" && echo argon > "\$2/_deps/argon-src/argon.hpp"
+EOF
 # ninja -C <build> ...: logs its arguments, and writes each suite as a stand-in that logs its name, RENDER_VOICES and
 # arguments, and passes. section_reorder_tests prints its own line ("Passed N ..."), or $T/reorder.out and its exit
 # status $T/reorder.rc, if there.
@@ -78,6 +85,22 @@ printf 'direct_cache_hit\t0\npreprocessed_cache_hit\t0\ncache_miss\t0\n' > "$T/c
 CCACHE_DIR=$T/cache pc cached-nothing-compiled
 rm -f "$T/ccache.stats"
 check cache-nothing-compiled-no-summary-line '! grep -q ccache "$T/cached-nothing-compiled/summary.md"'
+
+# FetchContent's sources: the compiler sees them at the same path whether this run fetched them or found them in PC_DEPS,
+# or no compile would hit a cache filled the other way (their include paths are part of ccache's key).
+mkdir "$T/deps"
+PC_DEPS=$T/deps pc deps-fetched
+check deps-fetched-kept '[ "$(cat "$T/deps/argon-src/argon.hpp")" = argon ]'
+sed -n '$s|deps-fetched|BUILD|gp' "$T/cmake.args" > "$T/fetched.last"
+check deps-fetched-used-from-pc-deps 'grep -q -- "-DFETCHCONTENT_SOURCE_DIR_ARGON=$T/deps/argon-src" "$T/fetched.last"'
+PC_DEPS=$T/deps pc deps-found
+sed 's|deps-found|BUILD|g' "$T/cmake.args" > "$T/found.all"
+check deps-found-configures-the-same 'cmp -s "$T/fetched.last" "$T/found.all"'
+# A PC_DEPS that can't be written (mounted read-only, say): the build's own copy is used, as with none.
+chmod a-w "$T/deps" && rm -rf "$T/ro" && mkdir "$T/ro" && chmod a-w "$T/ro"
+PC_DEPS=$T/ro pc deps-read-only
+check deps-read-only-still-builds 'grep -q "^- Build: PASS" "$T/deps-read-only/summary.md"'
+chmod u+w "$T/deps" "$T/ro"
 
 unset CCACHE_DIR
 pc pc
