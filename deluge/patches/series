@@ -23,3 +23,6 @@
 0024-clip-params-after-loading.patch
 0025-renders-end-with-the-codecs-period.patch
 0026-no-current-clip-to-name.patch
+0027-a-recording-moved-or-deleted-is-closed-first.patch
+0029-a-clip-taken-to-the-arranger.patch
+0030-a-track-is-recorded-as-it-renders.patch
