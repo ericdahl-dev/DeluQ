@@ -108,7 +108,11 @@ void timedAudioRoutineTask() {
 	const double gap = start - lastCallEnd - (frozen - lastCallEndFrozen);
 	if (lastCallEnd > 0 && gap > timing.longestGapSeconds) {
 		timing.longestGapSeconds = gap;
-		timing.longestGapCpuSeconds = threadCpuSeconds() - lastCallEndCpu;
+		// Never more than the gap: the CPU clock is read a moment after the host clock at each end, and the two needn't
+		// tick at quite the same rate (NTP slews the monotonic clock, not the CPU's), so a gap worked right through
+		// could read as a few microseconds more CPU time than it lasted. Nor what a freeze's wait, left out of the gap,
+		// spent on the CPU.
+		timing.longestGapCpuSeconds = std::min(threadCpuSeconds() - lastCallEndCpu, gap);
 	}
 	AudioEngine::routine_task();
 	const double end = hostSeconds();
