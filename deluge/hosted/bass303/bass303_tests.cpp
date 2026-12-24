@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // The 303 voice through hosted::Engine only. No firmware and no test framework: run.sh builds it with g++.
 #include "bass303_hosted.h"
+#include "open303_hosted.h"
 
 #include <cmath>
 #include <cstdio>
@@ -8,6 +9,20 @@
 #include <vector>
 
 using hosted::Bass303;
+using hosted::Open303;
+
+// What differs between the two voices and is not a fault of either.
+template <class E> struct Facts;
+template <> struct Facts<Bass303> {
+	static constexpr double kTuneZeroA2 = 103.83; // 100 cents down
+	static constexpr bool kBends = true, kAccentBuilds = false;
+	static int max(int id) { return id == Bass303::kWave ? 1 : 127; }
+};
+template <> struct Facts<Open303> {
+	static constexpr double kTuneZeroA2 = 100.0; // A4 = 400 Hz
+	static constexpr bool kBends = false, kAccentBuilds = true;
+	static int max(int id) { return Open303::paramMax(id); }
+};
 
 static int failures = 0;
 #define CHECK(what)                                                                                                    \
@@ -82,13 +97,15 @@ static double pitchHz(const std::vector<float>& x, int from, int length) {
 	return kRate / (bestLag + shift);
 }
 
-static void open(Bass303& e) { // a plain, open sound for pitch measurements
+template <class E> static void open(E& e) { // a plain, open sound for pitch measurements
 	e.setParam(Bass303::kCutoff, 110);
 	e.setParam(Bass303::kResonance, 0);
 	e.setParam(Bass303::kEnvMod, 0);
 }
 
-int main() {
+template <class Bass303> static void suite(const char* name) {
+	const int before = failures;
+	using F = Facts<Bass303>;
 	{ // pitch: A2 is 110 Hz, saw and square; tuning moves it
 		for (int wave = 0; wave < 2; wave++) {
 			Bass303 e;
@@ -101,10 +118,10 @@ int main() {
 		}
 		Bass303 e;
 		open(e);
-		e.setParam(Bass303::kTune, 0); // 100 cents down: 103.83 Hz
+		e.setParam(Bass303::kTune, 0); // the pot at its lowest
 		e.noteOn(45, 80);
 		auto x = render(e, kRate);
-		CHECK(std::fabs(pitchHz(x, 8000, 16000) - 103.83) < 0.3);
+		CHECK(std::fabs(pitchHz(x, 8000, 16000) - F::kTuneZeroA2) < 0.3);
 	}
 	{ // slide: an overlapping note glides (between the two pitches at 10 ms, there by 150 ms); a note after a
 	  // release jumps
@@ -129,6 +146,7 @@ int main() {
 	{ // accent: velocity 100 and up is louder and brighter; 99 is not accented
 		auto play = [](int velocity) {
 			Bass303 e;
+			e.setParam(Bass303::kAccent, 127);
 			e.noteOn(40, velocity);
 			return render(e, 8000);
 		};
@@ -189,7 +207,7 @@ int main() {
 		CHECK(rms(render(e, 4000), 0, 4000) > 0.001);
 		e.noteOff(40);
 		CHECK(e.sounding()); // the release is still out
-		render(e, kRate / 2);
+		render(e, 2 * kRate); // an accented release in Open303 is 50 ms a time constant: 0.7 s to -120 dB
 		CHECK(!e.sounding());
 		CHECK(rms(render(e, 1000), 0, 1000) == 0.0);
 		e.noteOn(40, 127);
@@ -204,7 +222,10 @@ int main() {
 	}
 	{ // the record: save and load give the sound back; a bad record changes nothing
 		Bass303 a, b;
-		const int values[Bass303::kParamCount] = {11, 22, 33, 44, 55, 1, 77};
+		int values[Bass303::kParamCount];
+		for (int id = 0; id < Bass303::kParamCount; id++) {
+			values[id] = (11 + 17 * id) % (F::max(id) + 1);
+		}
 		for (int id = 0; id < Bass303::kParamCount; id++) {
 			a.setParam(id, values[id]);
 		}
@@ -220,6 +241,7 @@ int main() {
 		}
 		render(b, kRate / 2); // a good load released the note
 		CHECK(!b.sounding());
+		b.allSoundOff(); // b played before: both from cold
 		a.noteOn(40, 100);
 		b.noteOn(40, 100);
 		CHECK(render(a, 4000) == render(b, 4000));
@@ -232,21 +254,24 @@ int main() {
 		bad[0] = 'B';
 		bad[5] = 200; // a value over the limit
 		CHECK(!b.load(std::span<const uint8_t>(bad, bytes)));
+		bad[5] = record[5];
+		bad[5 + Bass303::kWave] = 2;
+		CHECK(!b.load(std::span<const uint8_t>(bad, bytes)));
 		CHECK(!b.load(std::span<const uint8_t>(record, bytes - 1)));
 		CHECK(b.param(Bass303::kCutoff) == 11);
 	}
 	{ // limits: values clamp, ids out of range do nothing
 		Bass303 e;
-		CHECK(e.paramCount() == 7);
+		CHECK(e.paramCount() == Bass303::kParamCount);
 		for (int id = 0; id < e.paramCount(); id++) {
 			e.setParam(id, 9999);
-			CHECK(e.param(id) == (id == Bass303::kWave ? 1 : 127));
+			CHECK(e.param(id) == F::max(id));
 			e.setParam(id, -9999);
 			CHECK(e.param(id) == 0);
 		}
 		e.setParam(-1, 5);
-		e.setParam(7, 5);
-		CHECK(e.param(7) == 0 && e.param(-1) == 0);
+		e.setParam(Bass303::kParamCount, 5);
+		CHECK(e.param(Bass303::kParamCount) == 0 && e.param(-1) == 0);
 		CHECK(e.voiceLimit() == 1);
 	}
 	{ // full resonance, everything open, both waves, low and high notes: finite, and under 0 dBFS with room
@@ -271,10 +296,42 @@ int main() {
 					e.noteOff(note);
 					render(e, 3000);
 				}
+				std::printf("  full resonance, wave %d, cutoff %d: peak %.3f of full scale\n", wave, cutoff, peak);
 				CHECK(peak > 0.001 && peak < 0.25);
 			}
 		}
 	}
-	std::printf(failures == 0 ? "bass303: all passed\n" : "bass303: %d FAILED\n", failures);
+	if (F::kAccentBuilds) {
+		// The accent builds up: the third accented 16th in a row opens the filter further than the first (the
+		// 303's accent capacitor has not drained). And it works with the resonance: at full resonance an accent
+		// adds more brightness than at none.
+		auto run = [](int resonance, int velocity, int count) {
+			Bass303 e;
+			e.setParam(Bass303::kResonance, resonance);
+			e.setParam(Bass303::kAccent, 127);
+			std::vector<float> last;
+			for (int n = 0; n < count; n++) {
+				e.noteOn(40, velocity);
+				last = render(e, 2800);
+				e.noteOff(40);
+				auto gap = render(e, 2288);
+				last.insert(last.end(), gap.begin(), gap.end());
+			}
+			return last;
+		};
+		const double first = brightness(run(100, 127, 1), 0, 2800), third = brightness(run(100, 127, 3), 0, 2800);
+		std::printf("  accent build-up: brightness of accent 1 %.4f, accent 3 %.4f\n", first, third);
+		CHECK(third > 1.05 * first);
+		const double dry = brightness(run(0, 127, 1), 0, 2800) / brightness(run(0, 80, 1), 0, 2800);
+		const double wet = brightness(run(127, 127, 1), 0, 2800) / brightness(run(127, 80, 1), 0, 2800);
+		std::printf("  accent against plain, brightness ratio: resonance 0 %.3f, resonance 127 %.3f\n", dry, wet);
+		CHECK(wet > 1.1 * dry);
+	}
+	std::printf("%s: %s\n", name, failures == before ? "passed" : "FAILED");
+}
+
+int main() {
+	suite<Bass303>("bass303 (DeluQ's own)");
+	suite<Open303>("open303 (fm1-x0x's port)");
 	return failures == 0 ? 0 : 1;
 }
