@@ -82,6 +82,7 @@ configure_file(${firmware}/version/version.cpp.in ${firmware_version}/version.cp
 
 set(firmware_INCLUDES
   ${firmware_version}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../hosted
   ${CMAKE_CURRENT_SOURCE_DIR}/host
   ${CMAKE_CURRENT_SOURCE_DIR}/../parameters
   ${CMAKE_CURRENT_SOURCE_DIR}/../../32bit_unit_tests/mocks
@@ -102,13 +103,17 @@ function(deluge_firmware_library name type)
   # The firmware's own warnings are the firmware build's to report.
   target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
   # -ffast-math as in deluge/CMakeLists.txt, and only here: it lets the compiler assume no infinity and no NaN, and the
-  # host's own code uses both. Not at link time, as in the firmware: there it would also flush denormals to zero in
-  # every thread. On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
+  # host's own code uses both. Not at link time, though the firmware has it there too: on Linux that links GCC's
+  # crtfastmath.o, which flushes denormals to zero in every thread. The Deluge doesn't flush them: its firmware is linked
+  # with -nostartfiles, so without that file, and nothing in it sets FPSCR's flush-to-zero bit (NEON always flushes, on
+  # both). So nor do we (docs/benchmarks/hardware-compare.md). On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
   # an x86 build is a test's reference to the byte (headless/more_sections_tests.cpp). (-fsigned-char, the firmware's
   # other flag that changes results, is everyone's: ../../CMakeLists.txt.)
   if (DELUGE_HOST_IS_A9)
     target_compile_options(${name} PRIVATE -ffast-math)
   endif ()
+  # Fm18pEngine: the hosted engines (deluge/hosted), which a Sound in a hosted synth mode plays through.
+  target_link_libraries(${name} PUBLIC Fm18pEngine)
   target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
 endfunction()
@@ -117,6 +122,8 @@ endfunction()
 deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES} engine_build_flags.cpp)
 # The firmware's own sync helpers, not the unit tests' mocks of what they call.
 set_source_files_properties(${firmware}/model/sync.cpp PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
+# Upstream's delayMS() can wait 2 s when its thread is held off: its name is moved aside, and host_time.cpp defines it.
+set_source_files_properties(${firmware}/util/cfunctions.c PROPERTIES COMPILE_DEFINITIONS "delayMS=delayMSOnTheDeluge")
 # The audio engine (engine and headless profiles), and the start-up, the task scheduler and the encoders' file
 # (headless profile). Built only when a profile that runs them is.
 deluge_firmware_library(FirmwareAudioEngine OBJECT EXCLUDE_FROM_ALL ${firmware}/processing/engines/audio_engine.cpp)

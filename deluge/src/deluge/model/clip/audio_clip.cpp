@@ -1291,6 +1291,13 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 		return Error::FILE_CORRUPTED;
 	}
 
+	// DeluQ patch 0024 begin
+	Error error = ensureParamManagerAfterLoading(modelStack->song);
+	if (error != Error::NONE) {
+		return error;
+	}
+	// DeluQ patch 0024 end
+
 	output->toModControllable()->bindPresetValues(&paramManager);
 	return Error::NONE;
 }

@@ -16,6 +16,7 @@
 #include "../headless/song_content.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -161,6 +162,36 @@ TEST(Bounce, TheCardImageIsUnchangedByEveryBounce) {
 	UNSIGNED_LONGLONGS_EQUAL(cardHash, hashOf(card));
 }
 
+// BOUNCEFM18P.XML (beside this file): BOUNCESAW.XML with one synth, played by the hosted engine FM1-8P (hostedEngine="fm1-8p", engine
+// patch 0019) with no record of its own, so it plays the tone a new FM1-8P sound starts with, SOUNDTRACK; its clip is
+// four slow chords over eight bars. No Deluge Voice plays it: what is heard is the hosted engine through the Sound.
+TEST(Bounce, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail) {
+	bounce::Options options;
+	options.card = card;
+	options.songFile = sourceDir() + "/BOUNCEFM18P.XML";
+	options.out = tempPath("fm18p.wav");
+	options.tailSeconds = 4;
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(8 * kOneBarFrames + 4 * 44100, wav.frames);
+	CHECK_TEXT(wav.peak > kSilent, "the FM1-8P track is silent");
+	// each chord sounds, and the last one's release is still out after the song's end
+	auto const heard = samplesOf(options.out);
+	for (int part = 0; part < 5; part++) {
+		size_t const from = part < 4 ? (2 * part + 1) * kOneBarFrames : 8 * kOneBarFrames + 4410;
+		double loudest = 0;
+		for (size_t i = from; i < from + 22050; i++) {
+			loudest = std::max(loudest, std::abs(heard.left[i]));
+		}
+		CHECK_TEXT(loudest > 0.001, part < 4 ? "a chord is silent" : "no release after the song's end");
+	}
+	if (getenv("FM18P_KEEP_CLIP") == nullptr) {
+		std::remove(options.out.c_str());
+	}
+}
+
 TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 	auto const options = sawSong("loop.wav");
 	auto const result = bounce::run(options);
@@ -171,6 +202,66 @@ TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, wav.frames);
 	CHECK_TEXT(wav.peak > kSilent, "the bounce is silent");
 	std::remove(options.out.c_str());
+}
+
+// BOUNCESAW.XML without its clips' <soundParams>, as an old or a hand-made song can be. The engine fills them in only for
+// a file from before V2.0; for any other it froze, without engine patch 0024, with E412 as the song loaded
+// (Song::setupPatchingForAllParamManagers). With synthDefaultsVolume, each synth has the first clip's params as its own
+// <defaultParams>, at that volume. Gives the path of the song it writes.
+std::string songWithoutClipParams(char const* name, char const* synthDefaultsVolume = nullptr) {
+	std::ifstream in(sourceDir() + "/BOUNCESAW.XML", std::ios::binary);
+	std::string song((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	std::string const open = "<soundParams", close = "</soundParams>";
+	std::string defaults;
+	for (size_t from; (from = song.find(open)) != std::string::npos;) {
+		size_t const end = song.find(close, from);
+		CHECK(end != std::string::npos);
+		if (defaults.empty()) {
+			defaults = song.substr(from + open.size(), end - from - open.size());
+		}
+		song.erase(from, end + close.size() - from);
+	}
+	CHECK(!defaults.empty());
+	if (synthDefaultsVolume != nullptr) {
+		std::string const volume = "\tvolume=\"";
+		size_t const at = defaults.find(volume);
+		CHECK(at != std::string::npos);
+		defaults.replace(at + volume.size(), 10, synthDefaultsVolume); // 0x and 8 digits
+		defaults = "<defaultParams" + defaults + "</defaultParams>";
+		int synths = 0;
+		for (size_t at = 0; (at = song.find("</sound>", at)) != std::string::npos; synths++) {
+			song.insert(at, defaults);
+			at += defaults.size() + 1;
+		}
+		LONGS_EQUAL(2, synths);
+	}
+	std::string const path = tempPath(name);
+	std::ofstream(path, std::ios::binary) << song;
+	return path;
+}
+
+int32_t peakOfSong(std::string const& song) {
+	bounce::Options options;
+	options.card = card;
+	options.songFile = song;
+	options.out = song + ".wav";
+	auto const result = bounce::run(options);
+	std::remove(song.c_str());
+	CHECK_TEXT(result.ok, result.error.c_str());
+	int32_t const peak = readWav(options.out).peak;
+	std::remove(options.out.c_str());
+	return peak;
+}
+
+TEST(Bounce, AClipWithoutParamsLoadsAndPlaysAPlainSynth) {
+	CHECK_TEXT(peakOfSong(songWithoutClipParams("no-params.XML")) > kSilent, "the song is silent");
+}
+
+// The synth's own params, not plain ones: heard at its volume, and silent when that is off.
+TEST(Bounce, AClipWithoutParamsTakesItsSynthsOwn) {
+	CHECK_TEXT(peakOfSong(songWithoutClipParams("synth-params.XML", "0x4CCCCCA8")) > kSilent, "the song is silent");
+	CHECK_TEXT(peakOfSong(songWithoutClipParams("synth-quiet.XML", "0x80000000")) <= kSilent,
+	           "the clip didn't take its synth's volume");
 }
 
 // BOUNCEARR.XML (beside this file): BOUNCESAW.XML with an arrangement on its first synth: clipInstances "0x" then 24

@@ -16,7 +16,12 @@
 0016-short-loop-crossfade.patch
 0017-a-step-for-each-detent.patch
 0018-notes-sound-at-once.patch
+0019-hosted-synth-mode.patch
 0021-backspace-waits-for-the-card.patch
 0022-swap-keeps-a-shared-track.patch
 0023-no-ui-over-none.patch
+0024-clip-params-after-loading.patch
 0025-renders-end-with-the-codecs-period.patch
+0026-no-current-clip-to-name.patch
+0027-a-recording-moved-or-deleted-is-closed-first.patch
+0029-a-clip-taken-to-the-arranger.patch

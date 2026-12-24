@@ -24,6 +24,7 @@
 #include "hid/led/pad_leds.h"
 #include "io/debug/log.h"
 #include "model/sample/sample.h"
+#include "model/sample/sample_recorder.h" // DeluQ patch 0027
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "storage/audio/audio_file_manager.h"
@@ -189,7 +190,9 @@ gotError:
 				// If this is a recording which still exists at its temporary location, move the file
 				if (!sample.tempFilePathForRecording.isEmpty()) {
 					StorageManager::buildPathToFile(audioFile->filePath.get());
-					FRESULT result = f_rename(sample.tempFilePathForRecording.get(), audioFile->filePath.get());
+					// DeluQ patch 0027: it may still be recorded
+					FRESULT result = SampleRecorder::moveFileOf(sample, sample.tempFilePathForRecording.get(),
+					                                            audioFile->filePath.get());
 					if (result == FR_OK) {
 						sample.tempFilePathForRecording.clear();
 					}

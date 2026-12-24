@@ -136,6 +136,7 @@ public:
 	UIModControllableContext getUIModControllableContext() override { return UIModControllableContext::SONG; }
 
 	Clip* getClipForSelection();
+	friend class SessionView; // DeluQ patch 0029: it hands the arranger the clip held (SessionView::buttonAction())
 
 	void requestRendering(UI* ui, uint32_t whichMainRows = 0xFFFFFFFF, uint32_t whichSideRows = 0xFFFFFFFF);
 

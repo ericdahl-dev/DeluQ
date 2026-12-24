@@ -122,6 +122,10 @@ void InstrumentClipMinder::renderOLED(deluge::hid::display::oled_canvas::Canvas&
 		stemExport.displayStemExportProgressOLED(StemExportType::DRUM);
 		return;
 	}
+	// DeluQ patch 0026: the arranger's automation view draws this too, and a song may have no current clip
+	if (getCurrentClip() == nullptr) {
+		return;
+	}
 	view.displayOutputName(getCurrentOutput(), false, getCurrentClip());
 }
 
