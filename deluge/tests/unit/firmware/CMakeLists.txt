@@ -101,11 +101,20 @@ function(deluge_firmware_library name type)
   target_compile_definitions(${name} PRIVATE IN_UNIT_TESTS=1 USE_TASK_MANAGER CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
   # The firmware's own warnings are the firmware build's to report.
   target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
+  # -ffast-math as in deluge/CMakeLists.txt, and only here: it lets the compiler assume no infinity and no NaN, and the
+  # host's own code uses both. Not at link time, as in the firmware: there it would also flush denormals to zero in
+  # every thread. On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
+  # an x86 build is a test's reference to the byte (headless/more_sections_tests.cpp). (-fsigned-char, the firmware's
+  # other flag that changes results, is everyone's: ../../CMakeLists.txt.)
+  if (DELUGE_HOST_IS_A9)
+    target_compile_options(${name} PRIVATE -ffast-math)
+  endif ()
   target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
 endfunction()
 # What every profile runs. The linker takes from it what each executable reaches.
-deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES})
+# engine_build_flags.cpp: the flags they are built with, for the tests to check.
+deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES} engine_build_flags.cpp)
 # The firmware's own sync helpers, not the unit tests' mocks of what they call.
 set_source_files_properties(${firmware}/model/sync.cpp PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
 # The audio engine (engine and headless profiles), and the start-up, the task scheduler and the encoders' file

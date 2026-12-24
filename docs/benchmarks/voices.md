@@ -191,8 +191,8 @@ not CPU percentages:
 
 ## Caveats (audit cnrywwp5, `docs/audits/hardware-timing.md`)
 
-- **Build flags**: the hosted build drops the firmware's `-fsigned-char` and `-ffast-math` (audit item 8). Render cost
-  may differ from the firmware's on the same CPU.
+- **Build flags**: the runs above were built without the firmware's `-fsigned-char` and `-ffast-math` (audit item 8).
+  The engine is built with both since 3lvylvm2, so new runs are not like for like with these until both are rerun.
 - **Clock speed**: the board runs schedutil (audit item 7); a render at a low clock costs more, and the engine reads it
   as load. The board's full run measures under performance and under schedutil, and records the clock before and after
   each pass. The PC runs record the governor they ran under (a VM has none).

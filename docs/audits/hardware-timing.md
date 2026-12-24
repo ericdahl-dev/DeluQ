@@ -117,6 +117,10 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    them `audio_engine.cpp`, `sound.cpp`, `voice_sample.cpp` and `song.cpp`. Whether any difference is a bug is not
    known. x86 CI has signed `char`, so CI matches the Deluge and the board doesn't: a firmware difference that would
    look like a hardware one.
+   Fixed since (3lvylvm2): both flags are on, `-ffast-math` for the engine's sources only, on ARM. An offline render of the
+   demo song, the same to the bit every time, is unchanged by either on armhf. With the engine's floating-point parts
+   turned on (the Mutable and Digital reverbs, the VA and physical synths, the trio effect) `-ffast-math` moves single
+   samples by at most 1 step of 16 bits; `-fsigned-char` moves none.
 9. **Wavetables and pitch detection end the engine.** MED, read in the code and found in the binary; not reachable from
    today's card. Loading a wavetable oscillator sets up its NE10 FFTs on load (`wave_table.cpp:210,699,719`, through
    `fft_config_manager.cpp:32`), and sample pitch detection does too (`sample.cpp:1324`); their host stand-ins abort
@@ -327,7 +331,7 @@ Suggested tickets:
 | Engine-late count on the status line and dashboard | urgent | Print `renderHeadroom`, most direness, culls, and a host engine-late count (M1) |
 | Sample streaming on the host | urgent | After the allocator fix: `sd_async` that serves the loading queue from a reader thread; removes the 5 s load wait |
 | DX7 NEON kernel on armhf | urgent | After the allocator stand-ins: assemble `neon_fm_kernel.s` on armhf; keep the stand-in for x86 only |
-| `-fsigned-char` in the hosted build | this_week | One line in `tests/CMakeLists.txt`; then M12 |
+| `-fsigned-char` in the hosted build | done (3lvylvm2) | One line in `tests/CMakeLists.txt`; then M12 |
 | Firmware errors without RZ/A1 registers | urgent | `freezeWithError` on the host shows the error and stops cleanly, skipping the DMA waits and the select-knob wait |
 | Settings menu without flash | this_week | Settings written to a file on the card (or not at all) instead of the `R_SFLASH` stand-ins |
 | Clock speed for the engine service | this_week | Performance governor or a uclamp minimum, decided by M2 |
@@ -337,5 +341,5 @@ Suggested tickets:
 | Allocator stand-in lookups | someday | Hash map or tagged blocks in `mocks/memory.cpp` |
 | SSE float on x86 CI | someday | Global `-msse2 -mfpmath=sse` so CI rounds as the Deluge |
 | Gold knob edge pacing | someday | Space synthetic encoder edges by the Push's turn rate, if M10 confirms |
-| `-ffast-math` check | someday | Try it with the spec suites; adopt only if bit parity holds |
+| `-ffast-math` check | done (3lvylvm2) | On for the engine's sources on ARM; at most 1 step of 16 bits (item 8) |
 | Counter publisher trim | someday | Publish on demand or at 1 kHz, after M14 |

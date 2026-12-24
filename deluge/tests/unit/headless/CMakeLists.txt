@@ -4,6 +4,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # With the surface adapter (../surface: surface::Link and the Push 2 surface core), whose encoder turns the tests
   # also send to the firmware's encoders' pins.
   # patch_level_tests.cpp: the engine patch series is in the tree that is built (ADR 0006).
+  # build_flags_tests.cpp: the engine is built with the firmware's -fsigned-char and (on ARM) -ffast-math.
   # param_edit_seam_tests.cpp: the parameter-edit seam (engine patch 0002).
   # more_sections_tests.cpp: 64 sections, saved past 23 as deluqSection (engine patch 0003).
   # next_section_tests.cpp: the grid layout's next section stays inside the sections array (engine patch 0004).
@@ -34,7 +35,7 @@ if (DELUGE_HOST_MAIN_LOOP)
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp mix_command_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
-                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp)
+                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp build_flags_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
