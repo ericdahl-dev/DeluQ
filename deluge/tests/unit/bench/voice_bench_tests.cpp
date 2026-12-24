@@ -1,34 +1,45 @@
 // The voice benchmark's seams (Dex hfb41yd4), fast enough for the regular suites: a step of each scenario at N = 8
-// gives its row (the voices sound, the filters run where they should and only there, the calls are timed), and the
-// paced null codec counts an underrun when the engine doesn't keep up, and none when it does. No card needed; the ramp
+// gives its row (the voices sound, the filters run where they should and only there, the calls are timed), with a late
+// period when the engine doesn't keep up, and none when it does. No card needed; the ramp
 // itself is VoiceBench's (voice_bench_main.cpp).
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
-#include "host_audio.h"
-#include "engine_late.h"
-#include "host_audio_null.h"
-#include "host_main.h"
+#include "card_by_hand.h"
+#include "null_card.h"
 #include "simulated_time.h"
 #include "voice_bench.h"
 
 #include "dsp/dx/engine.h"
+#include "processing/engines/voice_culling.h"
+extern "C" {
+#include "drivers/ssi/ssi.h" // C, as the firmware includes it
+}
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace voice_bench;
 
 namespace {
+host_audio::NullCard nullCard;
 Bench& bench() {
-	static Bench* b = new Bench(); // never destroyed: the firmware never exits
+	static Bench* b = new Bench(nullCard); // never destroyed: the firmware never exits
 	return *b;
 }
+/// While one exists, the bench plays to a card the test takes the periods of, and not to the null card.
+struct ByHand {
+	struct Off {
+		Off() { host_audio::stop(); }
+		~Off() { CHECK(host_audio::startOn(nullCard)); }
+	} off;
+	CardByHand card;
+};
 StepOptions smoke(Scenario scenario) {
 	StepOptions o;
 	o.scenario = scenario;
@@ -220,13 +231,12 @@ TEST(VoiceBenchSmoke, AsIsHoldsEightVoices) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	StepOptions o = smoke(Scenario::Raw);
 	o.limits = Limits::AsIs;
-	host_audio_null::paceByHand(true);
 	Row row;
 	{
-		SimulatedTime const time(&host_audio_null::takePeriodByHand);
+		ByHand byHand;
+		SimulatedTime const time([&byHand] { byHand.card.takePeriod(); });
 		row = bench().run(o);
 	}
-	host_audio_null::paceByHand(false);
 	std::printf("\n%s\n", csvRow(row).c_str());
 	CHECK_EQUAL(8, row.started);
 	CHECK_EQUAL(0, row.culledAtStart);
@@ -236,6 +246,8 @@ TEST(VoiceBenchSmoke, AsIsHoldsEightVoices) {
 	// The engine's own cull counts (engine_late.h, patch 0009) agree: none by any path in the step.
 	CHECK(row.lateCountsRead);
 	CHECK_EQUAL(0, row.cullsHard + row.cullsSoft + row.cullsUnderMin);
+	CHECK_EQUAL(0, row.latePeriods);
+	CHECK(passed(row));
 }
 
 TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
@@ -250,73 +262,64 @@ TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
 	CHECK(row.calls >= 500); // 0.4 s of 32-frame blocks is 551
 }
 
-// The null codec (host_audio_null.cpp): with the main loop running, the engine keeps up with it and it counts no
-// underrun; with the engine rendering nothing, it counts one for every period past what was queued. Paced by hand in
-// simulated time, so what it counts is the engine's doing, not a busy machine's.
-TEST_GROUP(NullCodec) {
-	void setup() override {
-		CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-		host_audio_null::paceByHand(true);
-	}
-	void teardown() override { host_audio_null::paceByHand(false); }
-};
+// A step on a card that every hundred periods takes six more at once, more than the ring holds: some of them the engine
+// can't have rendered. In simulated time, so it is the same on any machine.
+namespace {
+Row stepOnAHurriedCard() {
+	StepOptions o = smoke(Scenario::Raw);
+	ByHand byHand;
+	int period = 0;
+	SimulatedTime const time([&] {
+		byHand.card.takePeriod();
+		if (++period % 100 == 0) {
+			for (int more = 0; more < 6; more++) {
+				byHand.card.takePeriod();
+			}
+		}
+	});
+	Row const row = bench().run(o);
+	std::printf("\n%s\n", csvRow(row).c_str());
+	return row;
+}
+} // namespace
 
-TEST(NullCodec, CountsNoUnderrunWhileTheEngineKeepsUp) {
-	SimulatedTime time(&host_audio_null::takePeriodByHand);
-	time.run(0.2);
-	uint64_t const before = host_audio::underruns();
-	size_t const periodsBefore = host_audio::getStats().periods;
-	host_audio_null::resetHeadroom();
-	time.run(0.5);
-	host_audio_null::Headroom const headroom = host_audio_null::headroom();
-	std::printf("\nidle: fewest queued %u, near misses %llu\n", headroom.fewestQueued,
-	            (unsigned long long)headroom.nearMisses);
-	CHECK(host_audio::getStats().periods - periodsBefore >= 680); // 0.5 s is 689
-	CHECK_EQUAL(before, host_audio::underruns());
-	CHECK(headroom.fewestQueued >= host_audio_null::kPeriodFrames);
+// What the engine hasn't rendered by the time the card takes it is a late period, counted by the Codec ring as deluq
+// counts it, and a step with one doesn't pass.
+TEST(VoiceBenchSmoke, AStepWithLatePeriodsDoesntPass) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	Row const row = stepOnAHurriedCard();
+	CHECK(row.valid);
+	CHECK(row.latePeriods > 0);
+	CHECK_FALSE(passed(row));
 }
 
-TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
-	{
-		SimulatedTime time(&host_audio_null::takePeriodByHand);
-		time.run(0.2);
-	}
-	uint64_t const before = host_audio::underruns();
-	engine_late::Counts start{};
-	CHECK(engine_late::read(start));
-	host_audio_null::resetHeadroom();
-	for (int period = 0; period < 20; period++) {
-		host_audio_null::takePeriodByHand();
-	}
-	uint64_t const underruns = host_audio::underruns() - before;
-	CHECK(underruns >= 16); // the ring holds 4 periods at most
-	CHECK(underruns < 20);  // and it wasn't empty
-	CHECK_EQUAL(0, host_audio_null::headroom().fewestQueued);
-	// Each such period is the engine-late counters' "played late" too, as ALSA's player counts it in deluq.
-	engine_late::Counts counts{};
-	CHECK(engine_late::read(counts));
-	CHECK_EQUAL(underruns, counts.latePeriods - start.latePeriods);
-}
-
-// Not by hand, a thread takes the periods at the card's pace: never early, however late a busy machine runs it.
-TEST(NullCodec, TakesItsPeriodsAtTheCardsPace) {
-	size_t const before = host_audio::getStats().periods;
-	auto const started = std::chrono::steady_clock::now();
-	auto const seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
-	host_audio_null::paceByHand(false);
-	host_main::run(0.2);
-	while (host_audio::getStats().periods - before < 200 && seconds() < 60) { // 0.2 s is 276
-		host_main::run(0.05);
-	}
-	host_audio_null::paceByHand(true); // stopped: the count stands still
-	double const took = seconds();
-	size_t const taken = host_audio::getStats().periods - before;
-	double const due = took * kSampleRate / host_audio_null::kPeriodFrames;
-	std::string const text = std::to_string(taken) + " periods in " + std::to_string(took) + " s, " + std::to_string(due)
-	                         + " due";
-	std::printf("\npaced: %s\n", text.c_str());
-	CHECK_TEXT(taken >= 200, text.c_str());
-	CHECK_TEXT((double)taken <= due + 1, text.c_str());
+// Limits lifted: each time the engine looks for the codec's place, as it does at the start of every render, its culling is
+// off. As is, and once a lifted step is over, looking changes nothing. (That a flag set there stops the culls is the
+// firmware's own: AudioEngine::cullVoices().)
+TEST(VoiceBenchSmoke, LiftedLimitsTurnCullingOffAtEveryRendersStart) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	auto const looksWithCullingOff = [](Limits limits) {
+		StepOptions o = smoke(Scenario::Raw);
+		o.limits = limits;
+		ByHand byHand;
+		int looks = 0;
+		int off = 0;
+		{
+			SimulatedTime const time([&] {
+				byHand.card.takePeriod();
+				bool const before = std::exchange(AudioEngine::bypassCulling, false);
+				getTxBufferCurrentPlace();
+				looks++;
+				off += AudioEngine::bypassCulling ? 1 : 0;
+				AudioEngine::bypassCulling = before;
+			});
+			bench().run(o);
+		}
+		CHECK(looks > 1000);
+		return (double)off / looks;
+	};
+	CHECK(looksWithCullingOff(Limits::Lifted) > 0.9); // all but the moment before the step and the one after it
+	DOUBLES_EQUAL(0, looksWithCullingOff(Limits::AsIs), 0);
 }
 
 int main(int argc, char** argv) {

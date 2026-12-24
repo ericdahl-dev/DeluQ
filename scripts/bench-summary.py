@@ -15,14 +15,14 @@ Nothing else in the doc changes. Stdlib only; run with python3 -I.
 Options: --doc, --data, --refs (paths; the defaults are the repository's). Exit 2 on a doc without the markers.
 
 Definitions (voices.md, "Definitions"):
-- A step passes if it is valid (the firmware thread kept its real-time priority and the codec's pacer never woke
-  late), all N voices were held at the end of the warm-up, and the null codec counted no underrun; limits as is, also
+- A step passes if it is valid (the firmware thread kept its real-time priority and the null card never woke
+  late), all N voices were held at the end of the warm-up, and there was no late period (codec_underruns); limits as is, also
   no voice culled in the warm-up or the measuring.
 - An N holds if its passing steps outnumber its failing ones (pass; fail-pass-pass), counting only its confirm runs if
   it has any. Hold steps (the thermal hold) don't decide anything.
 - Sustained N (limits as is) and the lifted ceiling (lifted): the largest N that holds, below the smallest N that
   doesn't; if any N held its confirm runs, the largest of those. "≥N" when none failed; "†" when that N had no confirm runs.
-- A ramp ended at a limit (some N doesn't hold: "late audio" is a host underrun there) or only at a floor (none).
+- A ramp ended at a limit (some N doesn't hold: "late audio" is a late period there) or only at a floor (none).
 - A target is reached if the board's sustained N is at least it.
 - Runs under data/excluded/ (each with a REASON.txt) are in no table but "Excluded runs", with their reasons.
 - Offline predicted N_max: a least-squares line through each block size's mean render time against N; the N at which

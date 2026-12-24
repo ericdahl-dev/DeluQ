@@ -12,18 +12,17 @@
 //              [--mode realtime|offline]
 //              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
 //              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
-//              [--voices 8,16,32,64] [--block 32,128] [--codec-position alsa|edge] [--cpu N] [--pacer-cpu N]
+//              [--voices 8,16,32,64] [--block 32,128] [--cpu N] [--pacer-cpu N]
 //              [--allow-ordinary]
 //              [--csv FILE] [--env FILE] [--estimate]
 //
 // Each scenario and limits runs in a process of its own (this program again, with --child), so no scenario's synths
 // are in the song while another's are measured. The firmware's thread runs pinned to --cpu (default the last CPU),
-// SCHED_FIFO (ADR 0009); the codec's pacer on --pacer-cpu (default the one before). Without real-time priority for
-// both it stops, unless --allow-ordinary. --estimate prints how long the run will take at most, and stops.
-#include "host_audio.h"
-#include "host_audio_null.h"
+// SCHED_FIFO (ADR 0009); the Codec ring's player, which the null card paces, on --pacer-cpu (default the one before).
+// Without real-time priority for both it stops, unless --allow-ordinary. --estimate prints how long the run will take at most, and stops.
 #include "host_realtime.h"
 #include "host_stop.h"
+#include "null_card.h"
 #include "voice_bench.h"
 #include <cmath>
 #include <cstdio>
@@ -90,7 +89,6 @@ struct Options {
 	int cpu = (int)sysconf(_SC_NPROCESSORS_ONLN) - 1;
 	int pacerCpu = -1;
 	bool allowOrdinary = false;
-	bool alsaPosition = true;
 	bool child = false;
 	bool estimateOnly = false;
 	std::string csv;
@@ -129,7 +127,8 @@ void emit(std::FILE* csv, Row const& row) {
 // One scenario and limits (realtime) or one scenario (offline), in this process.
 int runChild(Options const& o) {
 	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
-	Bench bench;
+	host_audio::NullCard card(o.pacerCpu);
+	Bench bench(card);
 	if (!bench.why().empty()) {
 		std::fprintf(stderr, "VoiceBench: %s\n", bench.why().c_str());
 		return 1;
@@ -137,7 +136,7 @@ int runChild(Options const& o) {
 	bool const firmwareRealtime = host_realtime::stats().realtime;
 	bool const pacerRealtime = host_audio::getStats().realtime;
 	bool const pinned = pinTo(o.cpu);
-	bool const pacerPinned = host_audio_null::pinPacer(o.pacerCpu);
+	bool const pacerPinned = card.pinned();
 	std::printf("<!-- %s: firmware thread %s, CPU %d %s; pacer %s, CPU %d %s; memory %s -->\n", nameOf(o.scenarios[0]),
 	            firmwareRealtime ? "SCHED_FIFO" : "ORDINARY", o.cpu, pinned ? "pinned" : "NOT pinned",
 	            pacerRealtime ? "SCHED_FIFO" : "ORDINARY", o.pacerCpu, pacerPinned ? "pinned" : "NOT pinned",
@@ -161,7 +160,7 @@ int runChild(Options const& o) {
 				}
 				StepOptions s{.scenario = scenario, .voices = n, .mode = Mode::Offline, .block = block,
 				              .limits = Limits::Lifted, .settleSeconds = o.timing.settleSeconds,
-				              .measureSeconds = o.timing.stepSeconds, .alsaPosition = o.alsaPosition};
+				              .measureSeconds = o.timing.stepSeconds};
 				Row row = bench.run(s);
 				row.phase = "offline";
 				emit(csv, row);
@@ -192,8 +191,7 @@ int runChild(Options const& o) {
 		}
 		StepOptions s{.scenario = scenario, .voices = probe->voices, .mode = Mode::Realtime, .limits = limits,
 		              .settleSeconds = o.timing.settleSeconds,
-		              .measureSeconds = probe->phase == Phase::Confirm ? o.timing.confirmSeconds : o.timing.stepSeconds,
-		              .alsaPosition = o.alsaPosition};
+		              .measureSeconds = probe->phase == Phase::Confirm ? o.timing.confirmSeconds : o.timing.stepSeconds};
 		Row row = bench.run(s);
 		row.phase = nameOf(probe->phase);
 		emit(csv, row);
@@ -208,8 +206,7 @@ int runChild(Options const& o) {
 	            ramp.edge(), ramp.confirmed() ? " (confirmed)" : "", ramp.ending().c_str());
 	if (o.timing.holdSeconds > 0 && ramp.edge() > 0 && !host_stop::requested()) {
 		StepOptions s{.scenario = scenario, .voices = ramp.edge(), .mode = Mode::Realtime, .limits = limits,
-		              .settleSeconds = o.timing.settleSeconds, .measureSeconds = o.timing.holdSeconds,
-		              .alsaPosition = o.alsaPosition};
+		              .settleSeconds = o.timing.settleSeconds, .measureSeconds = o.timing.holdSeconds};
 		Row row = bench.run(s);
 		row.phase = "hold";
 		emit(csv, row);
@@ -348,10 +345,6 @@ int main(int argc, char** argv) {
 		}
 		else if (arg == "--pacer-cpu") {
 			o.pacerCpu = (int)number();
-		}
-		else if (arg == "--codec-position") {
-			std::string const p = value();
-			o.alsaPosition = p == "alsa" ? true : p == "edge" ? false : (usage("--codec-position is alsa or edge"), true);
 		}
 		else if (arg == "--allow-ordinary") {
 			o.allowOrdinary = true;

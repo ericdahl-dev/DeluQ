@@ -19,7 +19,7 @@
 #   BounceTests    the offline bounce (deluge/tests/unit/bounce): songs bounced from a read-only copy of the card image to
 #                  WAV files. The card's own song (Supersaw::render) only on ARM; on a PC a copy of it with saws.
 #   VoiceBenchTests the voice benchmark's seams (deluge/tests/unit/bench): a step of each synth scenario at 8 voices and
-#                  the paced null codec's underrun count. No card, no sound card; a few seconds.
+#                  its late periods, and the null card. No card image, no sound card; a few seconds.
 #   SectionReorder deluge/tests/section_reorder (ninja target section_reorder_tests): every section move's undo/redo
 #                  round trip, 266,112 scenarios at 64 sections. Not CppUTest: its "Passed N ..." line is its count line.
 # Runs inside deluge-host (cross/Dockerfile.host: gcc-multilib, 32-bit ALSA, dosfstools, mtools). On the devvm:
