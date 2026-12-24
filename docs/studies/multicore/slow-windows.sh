@@ -3,8 +3,8 @@
 # multicore.md, "Slow windows"). The card's song, 32 frames at a time, on CPU 2, with the core's counters read around each window
 # (deluge/tests/unit/headless/slow_windows_tests.cpp): asleep between windows as live, awake between them, and with nothing
 # between them; three rounds, in turns. Then: python3 -I slow-windows.py <folder>
-# Stop the engine service first, and start it after. It changes no setting and installs nothing. Ordinary threads, on purpose: a
-# real-time one that never sleeps would be throttled by the kernel for 50 ms of each second. The card is copied to /tmp for each
+# Only if rolling.py finds a tail worth a hunt (windows.sh first). Stop the engine service first, and start it after. It changes no setting and installs nothing. The runs that never sleep are
+# ordinary threads: a real-time one would be throttled by the kernel for 50 ms of each second. The card is copied to /tmp for each
 # run and the copy removed.
 set -u
 bin=$1; card=$2; out=$3; seconds=${4:-30}
@@ -22,7 +22,7 @@ for round in 1 2 3; do
 		cp "$card" "$T/card.img" || exit 1
 		echo "round $round, $pace: idle before" >> "$out/machine.txt"; idle >> "$out/machine.txt" 2>&1
 		DELUQ_LANES=1 HEADLESS_PACE=$pace HEADLESS_SLOW_WINDOWS="$out/$pace-$round.csv" HEADLESS_CARD="$T/card.img" \
-			HEADLESS_RENDER_SECONDS="$seconds" HEADLESS_RENDER_WINDOW=32 HEADLESS_HDMI_MIRROR=0 taskset -c 2 "$bin" -sg SlowWindows \
+			HEADLESS_RENDER_SECONDS="$seconds" HEADLESS_RENDER_WINDOW=32 HEADLESS_HDMI_MIRROR=0 HEADLESS_SLOW_CPU=2 HEADLESS_SLOW_COUNTERS=1 "$bin" -sg SlowWindows \
 			> "$T/log" 2>&1 || { echo "round $round, $pace: it failed"; tail -5 "$T/log"; exit 1; }
 		echo "round $round: $(grep -a counters "$T/log")"
 	done

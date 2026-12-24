@@ -2,6 +2,8 @@
 // offline a window at a time, as song_render_tests.cpp does, with the core's own counters read before the song tick, the
 // held-back note starts and the render, and after them. A line for each window goes to HEADLESS_SLOW_WINDOWS (a CSV);
 // docs/studies/multicore/slow-windows.py reads it. Runs only when that is set, with HEADLESS_CARD.
+//   HEADLESS_SLOW_CPU  the CPU this thread renders on.
+//   HEADLESS_SLOW_COUNTERS=1  the core's counters too; otherwise only the times.
 //   HEADLESS_PACE  sleep: each window starts when the sound card would want it, asleep until then (as live);
 //                  spin: the same times, awake until then, so the core never idles;
 //                  none: one after another.
@@ -11,16 +13,22 @@
 #include "boot_once.h"
 #include "headless_env.h"
 #include "headless_song.h"
+#include "host_realtime.h"
 #include "offline_render.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "util/waves.h"
+#ifdef DELUQ_LANES
+#include "voice_lanes.h"
+#endif
 #include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <linux/perf_event.h>
+#include <optional>
+#include <sched.h>
 #include <string>
 #include <sys/ioctl.h>
 #include <sys/resource.h>
@@ -38,7 +46,10 @@ constexpr char const* kNames = "cycles,instructions,l1i_miss,l1d_miss,l2_miss,dt
 /// This thread's counters, all started and read together.
 class Counters {
 public:
-	Counters() {
+	explicit Counters(bool wanted) {
+		if (!wanted) {
+			return;
+		}
 		for (int i = 0; i < kCounters; i++) {
 			perf_event_attr a{};
 			a.size = sizeof a;
@@ -108,7 +119,20 @@ TEST(SlowWindows, TheCardsSongWithTheCoresCounters) {
 	auto const total = static_cast<uint64_t>(seconds * 44100);
 	std::vector<Window> windows;
 	windows.reserve(total / 8);
-	Counters const counters;
+	// Only this thread, once the others are made: with the whole process on one CPU the clock's thread (ADR 0003) shares it and
+	// interrupts nearly every window.
+	if (char const* const cpu = std::getenv("HEADLESS_SLOW_CPU"); cpu != nullptr) {
+		cpu_set_t set;
+		CPU_ZERO(&set);
+		CPU_SET(std::atoi(cpu), &set);
+		CHECK_EQUAL(0, sched_setaffinity(0, sizeof set, &set));
+	}
+	Counters const counters(std::getenv("HEADLESS_SLOW_COUNTERS") != nullptr);
+	// As live: SCHED_FIFO 40, and the lanes' helpers after it. Not where this thread never sleeps: its guard would stop that.
+	std::optional<host_realtime::FirmwareThread> realtime;
+	if (pace == "sleep") {
+		realtime.emplace();
+	}
 	auto const since = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<float, std::micro>(b - a).count(); };
 	auto const less = [](auto const& a, auto const& b) {
 		std::array<uint32_t, kCounters> d{};
@@ -141,6 +165,7 @@ TEST(SlowWindows, TheCardsSongWithTheCoresCounters) {
 		DeferredNoteOns::sendWhatCanStart();
 		auto const t2 = Clock::now();
 		auto const c2 = counters.read();
+		auto const before2 = Clock::now();
 		AudioEngine::renderAudio(length);
 		auto const t3 = Clock::now();
 		auto const c3 = counters.read();
@@ -153,7 +178,7 @@ TEST(SlowWindows, TheCardsSongWithTheCoresCounters) {
 		}
 		windows.push_back({static_cast<int>(length), AudioEngine::getNumVoices(),
 		                   static_cast<int>(after.ru_nivcsw - before.ru_nivcsw), late ? 1 : 0,
-		                   {since(t0, t1), since(t1, t2), since(t2, t3)}, less(c0, c2), less(c2, c3)});
+		                   {since(t0, t1), since(t1, t2), since(before2, t3)}, less(c0, c2), less(c2, c3)});
 		frames += length;
 	}
 	playbackHandler.endPlayback();
@@ -181,5 +206,9 @@ TEST(SlowWindows, TheCardsSongWithTheCoresCounters) {
 		std::fputs("\n", file);
 	}
 	CHECK_EQUAL(0, std::fclose(file));
-	printf("\n%zu windows, pace %s, %d counters\n", windows.size(), pace.c_str(), counters.open());
+	printf("\n%zu windows, pace %s, %d counters, %s\n", windows.size(), pace.c_str(), counters.open(),
+	       host_realtime::stats().realtime ? "real-time" : "an ordinary thread");
+#ifdef DELUQ_LANES
+	printf("%s\n", voice_lanes::describe().c_str());
+#endif
 }
