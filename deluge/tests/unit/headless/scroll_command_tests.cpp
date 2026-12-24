@@ -2,7 +2,8 @@
 // Push 2 doc, MIDI Implementation Chart) go through the surface link, and the scroll command's task on the firmware's own
 // scheduler (scroll_command_engine.h) scrolls the view that is up: one bar a press at any zoom (docs/push2-ux-spec.md
 // 7.1, Q3). Needs the card's song (HEADLESS_CARD), which opens in clip view on a synth clip at 96 ticks a quarter
-// note: a bar is 384 ticks. Nothing plays and no pad of the grid is pressed, so no synth renders.
+// note: a bar is 384 ticks. Nothing renders: with no sound card the audio routine has nothing to fill, so a voice that a pad
+// pressed here starts makes no sound.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "headless_song.h"
@@ -36,6 +37,10 @@
 #include <cstdlib>
 #include <memory>
 #include <thread>
+
+namespace AudioEngine {
+extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
+} // namespace AudioEngine
 
 namespace {
 constexpr uint8_t kPageLeft = 62;
@@ -80,12 +85,16 @@ TEST_GROUP(ScrollCommand) {
 	}
 	/// Plays what waits on the link, and runs the firmware long enough to take it and finish a scroll's animation. The
 	/// firmware's UI timers, which the animation runs on, count the samples played, and with no sound card none are: the
-	/// count is moved on here, as the card would move it. (Not run(): that is CppUTest's own, Utest::run().)
+	/// count is moved on here, as the card would move it. And so are the voices started since the last render, which each
+	/// render counts from 0: the engine starts 4 at most between two renders and keeps the next notes for the one that
+	/// follows, so the pads pressed here, never rendered, would leave a later test's note waiting for good (Dex
+	/// ivchytsu). (Not run(): that is CppUTest's own, Utest::run().)
 	void runFirmware() {
 		for (int i = 0; i < 40; i++) {
 			link->pump(); // Also drains the pads' colors, which the animation waits to have room for
 			host_main::run(0.01);
 			AudioEngine::audioSampleTimer += 441 * 2;
+			AudioEngine::voices_started_this_render = 0;
 		}
 		link->pump();
 		CHECK_FALSE(isUIModeActive(UI_MODE_HORIZONTAL_SCROLL));
