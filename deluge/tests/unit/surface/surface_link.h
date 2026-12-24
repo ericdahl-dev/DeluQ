@@ -9,6 +9,7 @@
 #include "scroll_command.h"
 #include "surface_core.h"
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -25,8 +26,9 @@ public:
 
 class Link {
 public:
-	/// Plugs into the PIC's serial port item; while the link lives, the Push 2 is what's connected to it.
-	explicit Link(Push2Io& push);
+	/// Plugs into the PIC's serial port item; while the link lives, the Push 2 is what's connected to it. factoryColors:
+	/// as Core's.
+	explicit Link(Push2Io& push, std::optional<PushPalette::Colors> factoryColors = std::nullopt);
 
 	/// When the Push 2 is (re)initialized: as Core::start().
 	void start();
@@ -37,15 +39,10 @@ public:
 	/// The Push 2's port gone (unplugged): as Core::releaseAll(), on the panel, so the firmware holds no press of it.
 	void portGone() { route(core_.releaseAll(panel_)); }
 
-	/// As Core::paletteAlreadyDelugeColors().
-	bool paletteAlreadyDelugeColors() const { return core_.paletteAlreadyDelugeColors(); }
-	/// As Core::paletteEntriesAlreadyDeluge().
-	int paletteEntriesAlreadyDeluge() const { return core_.paletteEntriesAlreadyDeluge(); }
 	/// As Core::retryPaletteRead(), its messages sent.
 	void retryPaletteRead() { route(core_.retryPaletteRead()); }
-	/// As Core::paletteEntryAwaited() and Core::paletteReadGaveUp().
-	uint8_t paletteEntryAwaited() const { return core_.paletteEntryAwaited(); }
-	bool paletteReadGaveUp() const { return core_.paletteReadGaveUp(); }
+	/// As Core::palette().
+	PushPalette const& palette() const { return core_.palette(); }
 
 	/// A message from the Push 2. What it means for the firmware goes at the next pump(): presses, releases and encoder
 	/// turns, in the order they came.

@@ -212,6 +212,17 @@ TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
 	                 .c_str());
 }
 
+// The period's renders by length, those there were: upstream's two in turns, then with whole periods (engine patch 0025).
+TEST(EngineStatusLine, SaysHowLongTheRendersWere) {
+	auto const endOf = [](std::array<uint32_t, 9> const& renders) {
+		std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012, .renders = renders});
+		return line.substr(line.find(" on CPU)"));
+	};
+	STRCMP_EQUAL(" on CPU); renders of 0-15 frames 20655, 48-63 20654", endOf({20655, 0, 0, 20654}).c_str());
+	STRCMP_EQUAL(" on CPU); renders of 64-79 frames 20655, 128-128 2", endOf({0, 0, 0, 0, 20655, 0, 0, 0, 2}).c_str());
+	STRCMP_EQUAL(" on CPU)", endOf({}).c_str());
+}
+
 // Divisions by zero (host_divide.h) are said once there are any, with where the first was.
 TEST(EngineStatusLine, SaysHowManyDivisionsByZeroThereWere) {
 	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,
@@ -406,6 +417,8 @@ TEST(DeluqInstance, ASongThatIsStoppedIsNoFailure) {
 	auto o = options();
 	o.seconds = std::numeric_limits<double>::infinity();
 	deluq::Instance instance(o);
+	instance.run(0.1); // the song starts a slice or two after the card has opened
+	CHECK(playbackHandler.isEitherClockActive());
 	addOnceTask(&stopTheSong, 40, 0.2, "the test's stop", RESOURCE_NONE); // on the firmware's thread, as a press is
 	auto asker = sigtermAfter(std::chrono::milliseconds(600));
 	instance.run();

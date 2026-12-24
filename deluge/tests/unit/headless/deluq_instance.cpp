@@ -12,6 +12,7 @@
 #include "usb_midi_link.h"
 #include "io/midi/midi_engine.h"
 #include "model/song/song.h"
+#include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
@@ -31,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <thread>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -62,6 +64,7 @@ surface::Runner::Options runnerOptions(Config const& config) {
 	                                 .hdmiMirror = config.hdmiMirror,
 	                                 .push2Midi = config.push2Midi,
 	                                 .logPush2Midi = config.logPush2Midi,
+	                                 .pushPaletteFile = config.pushPaletteFile,
 	                                 .lookAgainSeconds = config.push2LookAgainSeconds};
 	options.levels = [] {
 		const auto levels = host_audio::takeLevels();
@@ -181,6 +184,10 @@ Config Config::fromEnvironment() {
 	if (char const* settings = std::getenv("DELUQ_SETTINGS"); settings != nullptr) {
 		config.settingsFile = settings;
 	}
+	if (char const* palette = std::getenv("DELUQ_PUSH_PALETTE"); palette != nullptr) {
+		config.pushPaletteFile = palette;
+	}
+	config.notesSoundAtOnce = envFlag("DELUQ_NOTES_AT_ONCE");
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
@@ -195,6 +202,10 @@ Instance::Instance(Config config)
 		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
 	}
 	bootOnce();
+	Voice::soundsAtOnce = config_.notesSoundAtOnce;
+	if (config_.notesSoundAtOnce) {
+		log("notes sound at once (DELUQ_NOTES_AT_ONCE)");
+	}
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
 	// (hdmi_shm.h). With the Push 2 as the surface it talks MIDI too (its User Port: pads, buttons and encoders in, pad
@@ -269,7 +280,7 @@ Instance::Instance(Config config)
 	startedAt_ = periodStartedAt_ = nowSeconds();
 	engine_late::read(lateAtPeriodStart_);
 	engine_late::mark(); // the status line's direness max is its period's
-	housekeeping(); // a card that is there plays from the main loop's first slice
+	host_main::hurry(true); // the sound card is looked for after the main loop's first slice, a short one
 }
 
 Instance::~Instance() {
@@ -320,6 +331,19 @@ void Instance::count() {
 void Instance::housekeeping() {
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	cardFilled_ = cardFilled_ && cardPlaying; // a card plugged in again starts empty too
+	if (cardPlaying && !cardFilled_) {
+		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
+		// the ring again before anything else is done, or the song would start with its first periods late (Dex
+		// ea1nswib). It sees the room a period at a time (ring_position.h), so it takes a few goes. The song starts after
+		// the next slice.
+		for (int i = 0; i < 15; i++) {
+			host_main::audioRoutineNow();
+			std::this_thread::sleep_for(std::chrono::microseconds(100));
+		}
+		cardFilled_ = true;
+		return;
+	}
 	if (cardPlaying && !playStarted_) {
 		// The card's song plays by itself, from the firmware's own play button's code, as at every boot; unless Play was
 		// pressed while the card was looked for: the song then plays on as it was started, not again from the top.
@@ -342,6 +366,11 @@ void Instance::housekeeping() {
 		auto const timing = addTiming();
 		engine_late::Counts late = lateAtPeriodStart_;
 		engine_late::read(late);
+		static_assert(std::is_same_v<decltype(AudioEngine::renderLengths), decltype(rendersAtPeriodStart_)>);
+		auto renders = AudioEngine::renderLengths;
+		for (size_t i = 0; i < renders.size(); i++) {
+			renders[i] -= rendersAtPeriodStart_[i];
+		}
 		log(statusLine({.upSeconds = now - startedAt_,
 		                .periodSeconds = now - periodStartedAt_,
 		                .songPlaying = playbackHandler.isEitherClockActive(),
@@ -354,9 +383,11 @@ void Instance::housekeeping() {
 		                .longestGapCpuSeconds = timing.longestGapCpuSeconds,
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
+		                .renders = renders,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
+		rendersAtPeriodStart_ = AudioEngine::renderLengths;
 		periodUnderruns_ = 0;
 		lateAtPeriodStart_ = late;
 		engine_late::mark();
@@ -584,6 +615,15 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)late.culls.voices(), figures.longestGapSeconds * 1e6,
 	              figures.longestGapCpuSeconds * 1e6);
 	std::string line = text;
+	char const* separator = "; renders of";
+	for (size_t i = 0; i < figures.renders.size(); i++) {
+		if (figures.renders[i] != 0) {
+			bool const last = i + 1 == figures.renders.size(); // 128, the most there are
+			add(line, "%s %u-%u%s %u", separator, (unsigned)(i * 16), (unsigned)(i * 16 + (last ? 0 : 15)),
+			    *separator == ';' ? " frames" : "", (unsigned)figures.renders[i]);
+			separator = ",";
+		}
+	}
 	if (figures.dividedByZero.count > 0) {
 		add(line, "; %u integer divisions by zero, the first at 0x%x", (unsigned)figures.dividedByZero.count,
 		    (unsigned)figures.dividedByZero.firstAt);

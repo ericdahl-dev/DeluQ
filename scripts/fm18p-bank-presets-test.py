@@ -82,6 +82,13 @@ class Presets(unittest.TestCase):
             self.assertEqual([sound.get(k) for k in ("mode", "hostedEngine", "hostedSoundRevision", "hostedVoices")],
                              ["fm", "fm1-8p", "1", "6"])
 
+    def test_the_factory_bank_gives_the_cards_factory_presets(self):
+        # scripts/fm18p-presets.py's, "T01 PIANO 1.XML", which HeadlessTests loads and plays
+        self.run_tool(FACTORY_SYX, self.out)
+        card = HERE.parent / "deluge" / "tests" / "unit" / "headless" / "card" / "SYNTHS" / "FM1-8P"
+        self.assertEqual({"T" + p.name: p.read_text() for p in self.out.iterdir()},
+                         {p.name: p.read_text() for p in card.iterdir()})
+
     def test_a_real_deluge_plays_one_plain_sine(self):
         self.run_tool(self.bank(tone("ONE")), self.out)
         sound, = self.sounds()

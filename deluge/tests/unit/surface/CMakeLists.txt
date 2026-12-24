@@ -3,8 +3,9 @@
 include(${CMAKE_CURRENT_LIST_DIR}/surface_library.cmake)
 # The adapter's core and screens, tested with no I/O and no firmware sources: this builds wherever CppUTest does.
 file(GLOB surface_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
-# The master recorder's own tests too (../firmware/master_record.h): they need no firmware either.
-add_executable(SurfaceTests ${surface_TESTS} ../firmware/master_record.cpp ../firmware/master_record_tests.cpp)
+# The master recorder's own tests too (../firmware/master_record.h): they need no firmware either. push_palette_file.cpp
+# is SurfaceRunner's, which SurfaceTests doesn't link.
+add_executable(SurfaceTests ${surface_TESTS} push_palette_file.cpp ../firmware/master_record.cpp ../firmware/master_record_tests.cpp)
 target_link_libraries(SurfaceTests PRIVATE Surface CppUTest)
 # As the other unit tests build CppUTest: without its leak-checking operator new.
 target_compile_definitions(SurfaceTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)

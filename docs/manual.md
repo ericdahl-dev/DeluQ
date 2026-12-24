@@ -92,8 +92,9 @@ any more:
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
-  Live connected it has nothing to show. It does not return to a stock Ableton screen or its usual colors. Starting the
-  service again lights it up (tried on the board).
+  Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
+  for the next program that uses it ([The Push's own colors](#the-pushs-own-colors)). Starting the service again lights
+  it up (tried on the board).
 - Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again (tried on the
   board: Play stopped the song, and Play again started it, with the engine still running).
 
@@ -267,7 +268,8 @@ colors back and goes back to Live mode.
 ## The Push 2
 
 The Push 2 talks to the engine on its User Port. While DeluQ runs, the Push is in User mode; when the engine stops cleanly
-it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards.
+it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards. DeluQ has to learn
+those colors once: see [The Push's own colors](#the-pushs-own-colors).
 
 Status on the hardware: the Push 2's display, its MIDI link and the palette have run on the board with the real Push
 (PRs #21, #28, #33). Eric's own playing session with the Push (Dex 11q8sne2) is still to come, so treat every control
@@ -541,6 +543,37 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 - **Changing view with your finger on the strip** ends the swipe or the bend (a held bend springs back); lift and touch
   again to use the strip in the new view.
 
+### The Push's own colors
+
+DeluQ loads the Deluge's colors into the Push, and when the engine stops cleanly it puts the Push's factory colors
+back, even if the run before crashed or was killed. The Push has no command for that, so DeluQ keeps a copy of the
+factory colors on the board, and **you teach it that copy once**. (All of this passes the tests with a pretend Push; not
+yet tried on the real one.)
+
+1. Stop DeluQ, from the development machine: `ssh arduino@<board> sudo systemctl stop deluq-engine`. The song's unsaved
+   changes are lost, so save first.
+2. Switch the Push off with its own power button. Every light must go out. If any stays lit, unplug its USB cable and
+   its power supply too. Unplugging the USB cable alone is not enough: the Push keeps DeluQ's colors.
+3. Wait 5 seconds, plug back what you unplugged, and switch the Push on. Don't connect it to a computer in between:
+   Ableton Live may load colors of its own.
+4. Start DeluQ: `ssh arduino@<board> sudo systemctl start deluq-engine`. Wait until the pads light up.
+5. Check it: `ssh arduino@<board> 'journalctl -u deluq-engine -n 200 | grep "Push 2 colors"'`. It worked if it says
+   `read from the Push, none of them DeluQ's: its factory colors`, then `saved to` and the file's name.
+
+From then on each start says `Push 2 colors: the factory colors, from ...`, and there is nothing more to do. The copy is
+`~/deluq-kiosk/push-palette.txt`, beside the Deluge's settings, and a deploy leaves it alone.
+
+**Until DeluQ knows them**, the log says so once at each start: `Push 2 colors: the factory colors aren't known`, with
+how many of the 63 colors it read were DeluQ's own. It never keeps a copy with even one of those in it. DeluQ plays as
+usual meanwhile; only the colors after a stop are affected. If the line still comes after the steps above, the Push
+wasn't fully off: do them again.
+
+To teach it again (another Push, or colors that came from another program), stop DeluQ, delete the file
+(`ssh arduino@<board> rm deluq-kiosk/push-palette.txt`), and go on from step 2.
+
+When the Push is unplugged and plugged back, or switched off and on, while DeluQ runs, DeluQ reads its colors afresh
+before it loads the Deluge's, as at a start. For that moment the pads can show wrong colors, and Play and Record are gray.
+
 ### Controls that do nothing yet
 
 These Push controls do nothing today. Their buttons stay dark.
@@ -685,9 +718,25 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
 - **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
   Not yet tried on the board.
+- **Loading or saving while a song plays:** the samples that are playing are read from the card first, and the sound
+  goes on while a song, kit or synth is read or saved, as on a Deluge. Pads, buttons and encoders wait for each read or
+  write of the card to end, so on a slow card they can feel late for a moment. A save waits for the card however long it
+  takes. Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
+
+### Compared with a real Deluge
+
+42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
+differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
+design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+
+This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
+playing live, and nobody has listened to the clips side by side. The recordings are from
+[webluge](https://github.com/tamlyn/webluge) by tamlyn. All the figures:
+[docs/benchmarks/hardware-compare.md](https://github.com/ericdahl-dev/DeluQ/blob/master/docs/benchmarks/hardware-compare.md).
 
 ### Factory sounds and your own song on the card
 
@@ -728,12 +777,20 @@ What to know:
   content (about 420 MB, 819 files) it is about 516 MB, with about 78 MB free: room for some 2,300 more songs (each
   small file takes 32 KB). The card is laid out in 32 KB pieces, as a Deluge's own is, so several long samples can
   stream from it at once without cutting out. Not yet tried on the board.
-- **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
-  factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
+  and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
+  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  up to about 8 when most of it is new. It prints how long
+  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
+  music stutter.
+  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
+    full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
-  cleaned up.
+  cleaned up, and the old card and engine play on.
 - **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
   installed, what you save on the board is already in the share, and the next start puts it back on the new card.
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
@@ -991,23 +1048,28 @@ FM1-8P is a synth mode of its own: Eric's [fm1-8p](https://github.com/ericdahl-d
 by mid-80s two-oscillator polysynths with a chorus, running whole inside the engine. fm1-8p is not affiliated with or
 endorsed by Roland or M-VAVE.
 
-**Not yet tried on the board or from the Push.** What works today, in the tests and the bounce on a PC:
+**Not yet tried on the board or from the Push.** What works today, in the tests on a PC:
 
-- A synth whose file says `mode="fm18p"` plays in this mode. It has **6 voices** a track; with more notes than that,
-  the synth itself takes a voice from an older note. The Deluge's own voices are not used, so its voice culling
-  never cuts an FM1-8P track.
-- A new FM1-8P sound starts with the tone **SOUNDTRACK**.
-- It has its own filter, envelopes and chorus. The Deluge's filters are off in this mode; its effects (delay, reverb,
+- **Choosing it:** FM1-8P is an option of the synth mode menu (sound menu, Synth mode), after Virtual analog, as if it
+  were a synth mode. In a file it is an FM synth with `hostedEngine="fm1-8p"`.
+- **The 32 factory tones** are synth presets on the card, in the folder `SYNTHS/FM1-8P`: `T01 PIANO 1` to
+  `T32 PSYCHMELLO`, in the original order. Load one as any synth preset. A new FM1-8P sound starts with **SOUNDTRACK**
+  (`T17 SOUNDTRACK`).
+- It has **6 voices** a track; with more notes than that, the synth itself takes a voice from an older note. The
+  Deluge's own voices are not used, so its voice culling never cuts an FM1-8P track.
+- It has its own filter, envelopes and chorus. The Deluge's own oscillators and filters are not in the sound; its effects (delay, reverb,
   EQ, sidechain, mod FX) come after, as for any synth. The arpeggiator works as for any synth.
-- A song or preset saved with it is written with the sound (`hostedRecord`, with `hostedSoundRevision` and
-  `hostedVoices`) and reads it back. This is built but no test saves and loads a song with it yet, so check a
-  saved song before relying on it.
-- On a real Deluge such a song opens with its notes; the track plays a plain sound.
+- A note you let go rings out with the tone's own release; so does stopping the song. Changing the preset, removing
+  the track or loading another song cuts it at once.
+- A song or preset saved with it keeps the sound (`hostedRecord`, with `hostedSoundRevision` and `hostedVoices`) and
+  loads back with the same sound, to the bit. A file whose record is damaged or missing loads as SOUNDTRACK.
+- On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
+  Deluge.)
 
-Not there yet: FM1-8P is **not in the synth mode menu** (don't open that menu on an FM1-8P sound: it has no entry for
-it), the 32 factory tones are in the engine but not yet presets on the card, no knobs or automation of the synth's own
-parameters, pan, and the Deluge's mono, legato and unison settings do nothing in this mode. The level against other
-tracks is a first guess.
+Not there yet: no knobs or automation of the synth's own parameters (cutoff, resonance and the rest are the tone's),
+no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
+first guess.
 
 ### Your own patch banks as FM1-8P presets
 
@@ -1286,7 +1348,6 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
 | After a firmware freeze ([If the engine freezes with an error](#if-the-engine-freezes-with-an-error)), a pad or button let go while it was frozen still counts as held: press and release it again. The Deluge's screen can stay blank until you change the view or turn something. Both as on a Deluge. A crash (not a freeze) still ends the engine and loses unsaved changes; the service starts it again. | 1xh6b3ca |
-| Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
 | The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
@@ -1313,6 +1374,8 @@ What to look for:
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
+- `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
+  [The Push's own colors](#the-pushs-own-colors).
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
@@ -1352,8 +1415,9 @@ What to look for:
 2. Wait a few seconds: the engine looks for the Push every second. Unplug its USB cable and plug it back.
 3. Check the log for `Push 2 display: found` and `Push 2 MIDI: found`. If they never come, restart the service
    (`ssh arduino@<board> sudo systemctl restart deluq-engine`; this loads the song afresh).
-4. **Strange colors on the pads** after an earlier run that didn't stop cleanly: power-cycle the Push 2 once. Its own
-   palette comes back, and the next clean stop keeps it.
+4. **Strange colors on the pads in another program**, after DeluQ: DeluQ's colors are still in the Push. Switch the Push
+   off and on: its own come back. To have DeluQ put them back by itself at every stop, teach it once: see
+   [The Push's own colors](#the-pushs-own-colors).
 
 ## Coming
 
@@ -1362,7 +1426,6 @@ here works today. The features for later have no plan or date yet.
 
 ### FM1-8P
 
-- **The 32 factory tones as presets** in a folder of their own on the card, and FM1-8P in the synth mode menu.
 - **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
   chorus on the Push encoders.
 - **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make them

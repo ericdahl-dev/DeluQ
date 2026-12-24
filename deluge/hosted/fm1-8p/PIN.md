@@ -29,3 +29,5 @@ or M-VAVE.
    `deluge/hosted/gate/gate-reference.sh <clone> <commit>` prints the table for `deluge/hosted/gate/fm18p_gate_expected.h`.
    If a hash moves, the sound has changed: stop and tell Eric.
 4. Run ParameterTests (the `Fm18pGate` group).
+5. Make the card's presets anew: `scripts/fm18p-presets.py` (the 32 factory tones in
+   `deluge/tests/unit/headless/card/SYNTHS/FM1-8P`). `scripts/fm18p-presets-test.sh` fails in CI until that is done.

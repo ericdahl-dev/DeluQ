@@ -7,9 +7,11 @@
 // with --hold-seconds, one more run at the edge for that long (a thermal hold).
 // Offline (--mode offline): the engine's render alone, timed at each block size in --block for each N in --voices, and
 // a straight-line fit of its cost per block.
+// Note-on (--mode note-on): what a chord's start costs, for each N in --voices and block in --block, with voices
+// sounding from the render after their note's (upstream's way) and from the note's own (engine patch 0018).
 //
 //   VoiceBench [--scenario raw,filtered,fm,dx7-modern,dx7-mki,wavetable|all] [--limits asis|lifted|both]
-//              [--mode realtime|offline]
+//              [--mode realtime|offline|note-on]
 //              [--from 8] [--step 8] [--to 0] [--time-cap 600] [--resolution 2] [--no-bisect] [--confirm-runs 3]
 //              [--confirm-seconds 60] [--hold-seconds 0] [--seconds 10] [--settle 2.5]
 //              [--voices 8,16,32,64] [--block 32,128] [--cpu N] [--pacer-cpu N]
@@ -82,6 +84,7 @@ struct Options {
 	std::vector<Scenario> scenarios = allScenarios();
 	std::vector<Limits> limits = {Limits::AsIs, Limits::Lifted};
 	Mode mode = Mode::Realtime;
+	bool noteOn = false; ///< --mode note-on
 	RampOptions ramp;
 	RampTiming timing;
 	std::vector<int> voices = {8, 16, 32, 64};
@@ -124,7 +127,33 @@ void emit(std::FILE* csv, Row const& row) {
 	}
 }
 
-// One scenario and limits (realtime) or one scenario (offline), in this process.
+// A row for each chord, block and way of starting: the first four renders and the held one, in % of the render's time.
+void noteOnTable(Bench& bench, Options const& o) {
+	std::printf("| scenario | notes | block | sounds | 1st %% (p99) | 2nd %% (p99) | 3rd %% (p99) | 4th %% (p99) | held %% | "
+	            "started by 1st, 2nd, 3rd, 4th |\n|---|---|---|---|---|---|---|---|---|---|\n");
+	for (int const n : o.voices) {
+		for (size_t const block : o.blocks) {
+			for (bool const atOnce : {false, true}) {
+				if (host_stop::requested()) {
+					return;
+				}
+				auto const cost = bench.noteOnCost(o.scenarios[0], n, block, atOnce);
+				if (!cost.note.empty() || cost.held < n) {
+					std::printf("<!-- %s, %d notes: %s, %d held -->\n", nameOf(o.scenarios[0]), n, cost.note.c_str(),
+					            cost.held);
+				}
+				std::printf("| %s | %d | %zu | %s ", nameOf(o.scenarios[0]), n, block, atOnce ? "at once" : "next render");
+				for (size_t k = 0; k < 4; k++) {
+					std::printf("| %.1f (%.1f) ", 100 * cost.medianUs[k] / cost.budgetUs, 100 * cost.p99Us[k] / cost.budgetUs);
+				}
+				std::printf("| %.1f | %d, %d, %d, %d |\n", 100 * cost.steadyUs / cost.budgetUs, cost.started[0],
+				            cost.started[1], cost.started[2], cost.started[3]);
+			}
+		}
+	}
+}
+
+// One scenario and limits (realtime) or one scenario (offline, note-on), in this process.
 int runChild(Options const& o) {
 	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE) == 0;
 	host_audio::NullCard card(o.pacerCpu);
@@ -150,6 +179,10 @@ int runChild(Options const& o) {
 	}
 	std::FILE* csv = openCsv(o.csv);
 	Scenario const scenario = o.scenarios[0];
+	if (o.noteOn) {
+		noteOnTable(bench, o);
+		return 0;
+	}
 	if (o.mode == Mode::Offline) {
 		for (size_t block : o.blocks) {
 			std::vector<std::pair<int, double>> points;
@@ -291,9 +324,11 @@ int main(int argc, char** argv) {
 		}
 		else if (arg == "--mode") {
 			std::string const m = value();
-			o.mode = m == "realtime" ? Mode::Realtime
-			         : m == "offline" ? Mode::Offline
-			                          : (usage("--mode is realtime or offline"), Mode::Realtime);
+			if (m != "realtime" && m != "offline" && m != "note-on") {
+				usage("--mode is realtime, offline or note-on");
+			}
+			o.noteOn = m == "note-on";
+			o.mode = m == "realtime" ? Mode::Realtime : Mode::Offline;
 		}
 		else if (arg == "--from") {
 			o.ramp.from = (int)number();

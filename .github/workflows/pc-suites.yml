@@ -32,13 +32,16 @@ jobs:
           sh scripts/pc-suites-test.sh
           sh scripts/ccache-trim-test.sh
           sh scripts/ci-scope-test.sh
+          sh scripts/fm18p-presets-test.sh
           sh suites-board-test.sh
+          sh scripts/suites-manifest-test.sh
           sh scripts/hdmi-shot-test.sh
           sh share-board-test.sh
           sh board-setup-test.sh
           sh scripts/bounce-test.sh
           python3 -I scripts/bench-summary-test.py
           python3 -I scripts/fm18p-bank-presets-test.py
+          python3 -I scripts/hardware-compare-test.py
 
       # docs/benchmarks/voices.md's tables are generated from the saved results (Dex hfb41yd4): they must match.
       - name: Benchmark tables match their results

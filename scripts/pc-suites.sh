@@ -39,11 +39,12 @@ cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
-SUITES="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests ShareSyncTests BounceTests VoiceBenchTests SectionReorder"
+# The suites and what is built besides them are the lines of suites.txt: column 5 run (a suite) or build (built only).
+SUITES=$(echo $(awk '$1 !~ /^#/ && NF && $5 == "run" { print $1 }' suites.txt))
 # deluq: the engine service's program (deluge/tests/unit/headless/deluq_main.cpp), built here so a break in it stops
 # CI; not a suite, and not run (it plays until it is stopped). deluq-bounce: the bounce's program (bounce.sh runs it).
 # VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
-TARGETS="$(echo "$SUITES" | sed 's/SectionReorder/section_reorder_tests/') deluq deluq-bounce VoiceBench"
+TARGETS=$(echo $(awk '$1 !~ /^#/ && NF && $5 != "-" { print $2 }' suites.txt))
 failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
@@ -117,13 +118,10 @@ if [ -n "$launch" ]; then
 fi
 
 # exe <suite>: where its executable builds.
+# Streaming32K is HeadlessTests again; the rest are in suites.txt.
 exe() {
-	case $1 in
-	SurfaceTests) echo "$BUILD/unit/surface/$1" ;; ParameterTests) echo "$BUILD/unit/parameters/$1" ;;
-	InstrumentTests) echo "$BUILD/unit/instruments/$1" ;; RenderSpike) echo "$BUILD/unit/render_spike/$1" ;;
-	HeadlessTests) echo "$BUILD/unit/headless/$1" ;; Streaming32K) echo "$BUILD/unit/headless/HeadlessTests" ;; ShareSyncTests) echo "$BUILD/unit/share_sync/$1" ;; BounceTests) echo "$BUILD/unit/bounce/$1" ;;
-	VoiceBenchTests) echo "$BUILD/unit/bench/$1" ;; SectionReorder) echo "$BUILD/section_reorder/section_reorder_tests" ;;
-	esac
+	[ "$1" != Streaming32K ] || set -- HeadlessTests
+	awk -v b="$BUILD" -v n="$1" '$1 == n { print b "/" $3 }' suites.txt
 }
 
 # The suites run several at once (HeadlessTests in parts), each writing its lines of the summary to a file of its own;
@@ -237,7 +235,7 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 } &
 {
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg AudioClipRecording
+		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg AudioClipRecording -sg ClipExport
 	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
 	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --

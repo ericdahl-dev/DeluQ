@@ -886,7 +886,9 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 	// avoids the cpu spike at note on
 	if (justCreated == false) {
 		justCreated = true;
-		return true;
+		if (!soundsAtOnce) { // DeluQ patch 0018
+			return true;
+		} // DeluQ patch 0018
 	}
 	GeneralMemoryAllocator::get().checkStack("Voice::render");
 
@@ -1760,10 +1762,6 @@ skipUnisonPart: { } break; }
 		}
 		renderPhysical(sound, oscBuffer, numSamples, stereoUnison, overwriteOscBuffer, overallPitchAdjust,
 		               sourceAmplitudesNow, sourceAmplitudes);
-		break;
-
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode makes no Voice, so nothing comes here
-		break;
 		break;
 	}
 

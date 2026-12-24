@@ -4716,6 +4716,16 @@ ActionResult InstrumentClipView::scrollVertical(int32_t scrollAmount, bool inCar
 		return ActionResult::DEALT_WITH;
 	}
 
+	// DeluQ patch 0017: a kit's row held moves one place a call, so a fast turn's detents are taken one at a time
+	if (draggingNoteRow && (scrollAmount > 1 || scrollAmount < -1)) {
+		int32_t const step = scrollAmount > 0 ? 1 : -1;
+		ActionResult result = ActionResult::DEALT_WITH;
+		for (int32_t i = 0; i != scrollAmount && result == ActionResult::DEALT_WITH; i += step) {
+			result = scrollVertical(step, inCardRoutine, draggingNoteRow, modelStack);
+		}
+		return result;
+	}
+
 	InstrumentClip* clip = getCurrentInstrumentClip();
 	Output* output = clip->output;
 	OutputType outputType = output->type;

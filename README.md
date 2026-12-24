@@ -80,6 +80,7 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 your board's address or hostname (the scripts have it set already).
 
 - All five suites on the board: `./suites-run.sh` (cross-builds, copies, runs, one summary line per suite).
+- The test executables are listed once, in `suites.txt`, which `suites-run.sh`, `suites-board.sh` and `scripts/pc-suites.sh` read. A new suite is one line there; `scripts/suites-manifest-test.sh` fails when CMake builds an executable that is neither listed nor deliberately left out.
 - The PC suites on the devvm (as CI runs them; `docker build -t deluge-host -f cross/Dockerfile.host cross` first):
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \
@@ -129,7 +130,8 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   Tests: `scripts/card-image-test.sh` and `hdmi-kiosk-test.sh` (the deploy's own checks, the rsync, the board's free
   space and what a deploy keeps, with stand-ins for ssh and rsync). Both need mtools; CI runs them in deluge-host.
   The Deluge's settings (its flash memory; `host_flash.h`) are in `~/deluq-kiosk/settings.flash`, which the service names
-  as `DELUQ_SETTINGS`: no deploy touches it. Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
+  as `DELUQ_SETTINGS`: no deploy touches it. Beside it, `push-palette.txt` (`DELUQ_PUSH_PALETTE`) keeps the Push 2's
+  factory colors, learned once (`docs/manual.md`, "The Push's own colors"). Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
   starts with the defaults and keeps nothing.
   The settings the Deluge keeps on its card (the `SETTINGS` folder) go from the old card image into the new one on the
   board, just before the swap, while the old engine plays: `scripts/card-settings.py` (python3's standard library, so
