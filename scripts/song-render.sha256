@@ -1,5 +1,8 @@
 # The demo song (~/deluq-card-extra/SONGS/DEMO.XML) rendered offline by scripts/song-render-check.sh, 40 s, 16-bit
 # stereo WAV: its SHA-256. The render sounds as AB-STREAM.wav, the paced real-time render kept to listen to (2026-12-22),
 # within 0.2 dB in every band. A change that alters the render on purpose updates it, after a listen. Keyed by the
-# architecture that rendered it: x86 is the PC build (32-bit, as CI builds it).
+# architecture that rendered it: x86 is the PC build (32-bit, as CI builds it), arm the board's build, rendered under
+# qemu-user (2026-12-24; not yet on the board itself). No sample of the arm render is more than 1 (of 16 bits) from the
+# x86 one's, so it is the render that was listened to.
 bac33508869a8226a37324295c43d4b635d0dd6078a5fb99c7d6ce7e7e3063cf  demo-40s-x86
+d703175f0d296dc233ae9d1166b6007da34527e6a7bafa14100555b470782897  demo-40s-arm

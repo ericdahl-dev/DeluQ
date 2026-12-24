@@ -186,6 +186,31 @@ yet 0 of each, which is the aim: what is left is in the engine itself.
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
 
+### Only DeluQ: what is turned off on the board
+
+Things the board did by itself stalled the sound, so they are turned off. The Wi-Fi tie and the timers were done by hand on
+the board on 2026-12-24. The commands here (`./hdmi-kiosk.sh setup ...`, from the development machine) are **not yet tried on the
+board**: they pass their tests on a PC.
+
+| What is off | Why | To turn it back on |
+|---|---|---|
+| The Wi-Fi's search for other access points, about every 5 minutes: the board is tied to the access point it is on (the network profile `deluq-tied`) | Each search stalled the board for 2 to 3 ms | `./hdmi-kiosk.sh setup wifi undo` (the Wi-Fi drops for a moment) |
+| Wi-Fi power saving, if it was on | The Wi-Fi sleeping and waking | `./hdmi-kiosk.sh setup powersave undo` |
+| Updates and upkeep by themselves: `apt-daily`, `apt-daily-upgrade`, `fwupd-refresh`, `man-db` | They take the processor and the disk at any time | `./hdmi-kiosk.sh setup timers undo` (what was missed may start at once) |
+
+- **To see it:** `./hdmi-kiosk.sh setup status`.
+- **To turn it all off** (a new board, or after an undo): `./hdmi-kiosk.sh setup all`, then within 5 minutes
+  `./hdmi-kiosk.sh setup wifi confirm`. Without the confirm the Wi-Fi goes back to how it was by itself, so a mistake can't lock you
+  out. The Wi-Fi drops for a moment: expect a click or two if a song plays.
+- **To update the board**, now that it doesn't by itself: `./hdmi-kiosk.sh setup update`, when you aren't playing. It says what it
+  will do first, and at the end if a restart is needed. The kernel, the boot loader and firmware stay as they are unless you add
+  `--with-kernel`; only do that when you can reach the board, in case it doesn't start again.
+- **If you replace the router** with the same network name and password, the board should connect to it by itself, with the
+  searches back. Then run `setup wifi tie` and `setup wifi confirm`. With another name or password the board can't connect:
+  it needs a cable, or a screen and keyboard.
+
+Docker and Arduino's own services stay on. A new board from a fresh flash, step by step: `docs/board-setup.md`.
+
 ### No sound card
 
 With no EVO 4 plugged in, the engine runs on without sound (not yet tried on the board): the Push 2 and the HDMI
@@ -640,7 +665,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
-  16 and 24 bit, mono and stereo are tested. Not yet tried on the board.
+  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade**
+  can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
+  44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
+  its crossfade has none at all, so it can click where it repeats.
 - **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
@@ -949,8 +977,9 @@ The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are 
 
 **Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only where its TIMBRE is 0 and
 nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so most do change). One whose oscillator
-was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK,
-STRIKE and every other synth mode sound as before.
+was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
+and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
+synth mode sounds as before.
 
 ## Recording what you hear to a WAV file
 
