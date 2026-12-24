@@ -406,6 +406,8 @@ TEST(DeluqInstance, ASongThatIsStoppedIsNoFailure) {
 	auto o = options();
 	o.seconds = std::numeric_limits<double>::infinity();
 	deluq::Instance instance(o);
+	instance.run(0.1); // the song starts a slice or two after the card has opened
+	CHECK(playbackHandler.isEitherClockActive());
 	addOnceTask(&stopTheSong, 40, 0.2, "the test's stop", RESOURCE_NONE); // on the firmware's thread, as a press is
 	auto asker = sigtermAfter(std::chrono::milliseconds(600));
 	instance.run();
