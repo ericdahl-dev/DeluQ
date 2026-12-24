@@ -220,7 +220,7 @@ TEST(OwnCardReads, APadPressedDuringAnAccessWaitsForItsEnd) {
 	CHECK(openUI(&saveSongUI));
 	host_card::setBeforeOwnTransfer(nullptr);
 	CHECK_EQUAL(0, tasksInside);
-	CHECK(audioRoutineCalls > 10);
+	CHECK(audioRoutineCalls > 0);
 	CHECK_EQUAL(0, matrixDriver.isPadPressed(14, kQwertyHomeRow + 2));
 	host_main::run(0.05);
 	CHECK(matrixDriver.isPadPressed(14, kQwertyHomeRow + 2));

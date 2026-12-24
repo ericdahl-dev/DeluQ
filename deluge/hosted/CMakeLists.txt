@@ -6,7 +6,8 @@
 file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine/*.c)
 add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
   ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c)
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -14,6 +15,14 @@ set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED O
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp
   PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
 target_compile_options(Fm18pEngine PRIVATE -ffunction-sections -fdata-sections)
+# The 303 (bass303/PIN.md): Open303 as fm1-x0x ported it, vendored unchanged in bass303/open303, GPL-3.0-only, with
+# its wrapper. Single-precision float, built without fused multiply-add so that every build makes the same samples
+# (bass303/armhf.sh compared armhf with x86). bass303_hosted.cpp, DeluQ's own first voice, is not built here: only
+# bass303/run.sh's standalone tests use it.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp
+  PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-ffp-contract=off")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c
+  PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-w")
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
 # {id, hex} for each, in the file's order.

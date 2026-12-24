@@ -16,6 +16,7 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/note_repeat_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/touch_strip.cpp
   ${CMAKE_CURRENT_LIST_DIR}/midi_in.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/port_wait.cpp
   ${CMAKE_CURRENT_LIST_DIR}/surface_mapping.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push2_frame.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push2_display.cpp

@@ -4,6 +4,7 @@
 #include "master_record.h"
 #include "note_repeat_engine.h"
 #include "serial_ports.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -57,6 +58,15 @@ public:
 		// for the replies at its start, long before the first hit.
 		size_t const n = push_ ? push_->read(into) : 0;
 		return n > 0 ? n : probe_.read(into);
+	}
+	/// As a real port's: until the pad's bytes, or the Push's own if it is there.
+	bool wait(std::chrono::nanoseconds atMost) override {
+		std::chrono::nanoseconds const pad(probe_.untilBytes());
+		if (pad == pad.zero()) {
+			return true;
+		}
+		bool const push = push_ ? push_->wait(std::min(pad, atMost)) : MidiPort::wait(std::min(pad, atMost));
+		return push || probe_.untilBytes() == 0;
 	}
 	size_t write(std::span<uint8_t const> bytes) override { return push_ ? push_->write(bytes) : bytes.size(); }
 	bool outputEmpty() override { return !push_ || push_->outputEmpty(); }
