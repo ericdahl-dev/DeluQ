@@ -11,6 +11,8 @@
 #include "model/output.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
+#include "storage/audio/audio_file_manager.h"
 #include "storage/storage_manager.h"
 #include "task_scheduler/task_scheduler.h"
 extern "C" {
@@ -28,6 +30,8 @@ extern "C" {
 #include <vector>
 
 extern Song* currentSong;
+extern bool sdRoutineLock;
+extern "C" uint8_t currentlyAccessingCard;
 extern TaskManager taskManager;
 
 namespace bounce {
@@ -120,6 +124,23 @@ bool snapshot(std::string const& card, std::string const& tempDir, std::string& 
 	return false;
 }
 
+// The render waits for the card (its reads done before each call of the audio routine, which renders at most two of the
+// offline codec's rooms, 32 frames each): it runs ahead of real time, and a sample's next cluster read too late would
+// end its voice. As the firmware's own offline stem export waits (audio_engine.cpp, routine()).
+bool readsStuck = false; // reads not done after kStallSeconds: the render goes on without them, and the bounce fails
+void waitForTheCard() {
+	// Called from inside a card access or a render (an allocation there can reach the audio routine), nothing would
+	// finish the reads.
+	if (sdRoutineLock || currentlyAccessingCard != 0 || AudioEngine::audioRoutineLocked) {
+		return;
+	}
+	double const started = now();
+	while (!readsStuck && audioFileManager.hasClusterLoadsPending() && audioFileManager.canLoadClusters()) {
+		audioFileManager.loadAnyEnqueuedClusters();
+		readsStuck = now() - started > kStallSeconds;
+	}
+}
+
 // The firmware started on the snapshot, once in the process; the snapshot's file is unlinked once the engine has it
 // open, so nothing is left behind however the process ends.
 bool startOn(std::string const& card, std::string const& tempDir, std::string& why) {
@@ -148,6 +169,7 @@ bool startOn(std::string const& card, std::string const& tempDir, std::string& w
 	// wait for ever (host_audio_offline.h).
 	host_main::run(0);
 	taskManager.idleHook = &host_audio_offline::idle;
+	host_main::setAudioRoutineHooks(&waitForTheCard, nullptr);
 	snapshotOf = card;
 	return true;
 }
@@ -310,6 +332,7 @@ Result run(Options const& options) {
 		return result;
 	}
 	bool writeFailed = false;
+	readsStuck = false;
 	auto const sink = [&](int32_t const* frames, size_t count) {
 		for (size_t i = 0; i < count * 2; i++) {
 			int32_t const magnitude = frames[i] == INT32_MIN ? INT32_MAX : std::abs(frames[i]);
@@ -332,6 +355,10 @@ Result run(Options const& options) {
 	host_audio_offline::take(0, nullptr);
 	result.wallSeconds = now() - started;
 	result.frames = wav.frames();
+	if (readsStuck) {
+		ok = false;
+		result.error = "the card's reads never ended";
+	}
 	if (writeFailed) {
 		ok = false;
 		result.error = options.out + ": a write failed (disk full?)";

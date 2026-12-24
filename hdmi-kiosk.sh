@@ -33,6 +33,10 @@
 #                            stdin only; if that fetch fails or is empty, install stops with nothing changed. Leaves
 #                            the kiosk, lightdm and the engine as they are. Idempotent.
 #   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
+#   ./hdmi-kiosk.sh setup <arguments>  (5zyydb78) copies board-setup.sh to ~/deluq-kiosk and runs it there with those
+#                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
+#                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
+#                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
 # The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-6) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
@@ -168,6 +172,15 @@ share)
 			'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
 			ssh $BOARD 'DELUQ_SHARE_GUEST=0 sh ~/deluq-kiosk/share-board.sh install --password-stdin'
 	fi
+	;;
+setup)
+	shift
+	case "$*" in "" | *[!a-z0-9\ -]*) echo "usage: $0 setup <board-setup.sh's arguments: all, status...>" >&2; exit 2 ;; esac
+	# shellcheck disable=SC2088
+	ssh $BOARD 'mkdir -p ~/deluq-kiosk && cat > ~/deluq-kiosk/.board-setup.sh.new &&
+		mv -f ~/deluq-kiosk/.board-setup.sh.new ~/deluq-kiosk/board-setup.sh' < board-setup.sh
+	# A connection of its own, never a shared one: "wifi confirm" counts only over a new one.
+	ssh -o ControlPath=none $BOARD "sh ~/deluq-kiosk/board-setup.sh $*" < /dev/null
 	;;
 share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null

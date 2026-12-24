@@ -7,17 +7,17 @@
 // The map (the Deluge's from its linker script, linker_script_rz_a1l.ld, and RZA1/cpu_specific.h; the symbols are
 // set in CMakeLists.txt):
 //   SDRAM      0x0C000000-0x10000000 (64 MiB), at its own address. The firmware's own SDRAM sections end at
-//              __sdram_bss_end, taken as 2 MiB in; the general ("external") region starts there, about 2 MiB of it,
-//              then 128 KiB of small external, then from the next 1 MiB boundary to the end the stealable region
-//              (about 59 MiB), which caches sample clusters and takes what the others can't.
+//              __sdram_bss_end, 1.3 MiB in; the general ("external") region starts there, about 2.6 MiB of it, then
+//              128 KiB of small external, then from the next 1 MiB boundary to the end the stealable region (60 MiB),
+//              which caches sample clusters and takes what the others can't.
 //   Internal   the CPU's 3 MiB of on-chip RAM, which the Deluge has at 0x20000000: moved down to 0x10000000, because a
 //              32-bit AddressSanitizer keeps its shadow at 0x20000000. Its layout is the Deluge's: the small internal
-//              region from the end of the frunk statics (taken as 32 KiB) to 0x...20000, then the firmware's own
-//              internal sections (taken as 1 MiB, with the MMU table and the exception stacks), the internal region
+//              region from the end of the frunk statics (21 KiB) to 0x...20000, then the firmware's own
+//              internal sections (1.3 MiB, with the MMU table and the exception stacks), the internal region (1.5 MiB)
 //              to the program stack, and the 32 KiB stack itself (unused: the host thread has its own).
-// The firmware's own sizes (its SDRAM bss, its internal sections, the frunk statics) are estimates, not read from a
-// firmware build's .map file: the host's code and data aren't in these regions, so only the regions' sizes matter, and
-// they are within a few hundred KiB of the Deluge's.
+// The firmware's own sizes are a real firmware's: the linker symbols of a deluge.elf built from upstream's d064a9f with
+// Synthstrom's toolchain (v22), its internal RAM moved down with the rest. They change a little with each version; the
+// host's code and data aren't in these regions, so only the regions' sizes matter.
 //
 // Only what the firmware asks its allocator for comes from these regions. On the Deluge, plain new and the standard
 // containers go to the allocator too (memory/operators.cpp, into the external region); here they use the host's own
