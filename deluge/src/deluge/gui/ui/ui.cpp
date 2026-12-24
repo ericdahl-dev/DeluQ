@@ -234,6 +234,11 @@ void closeUI(UI* uiToClose) {
 }
 
 bool openUI(UI* newUI) {
+	// DeluQ patch 0023: none is open while a loaded song waits to start (nullifyUIs()), though presses still go to the one
+	// that was. Opened then, a menu would be taken for the view under all others
+	if (numUIsOpen == 0) {
+		return false;
+	}
 	newUI = newUI->getUI();
 	UI* oldUI = getCurrentUI();
 	uiNavigationHierarchy[numUIsOpen] = newUI;
