@@ -215,10 +215,33 @@ void renderPiece(void* /*context*/, int laneNumber, int index) {
 	lane.voices.fetch_add(1, std::memory_order_relaxed);
 }
 
+/// DELUQ_LANES_CPUS=2,3: lane 0 (the firmware's thread) on CPU 2 and the first helper on CPU 3. Unset, the kernel chooses.
+void placeOnItsCpu(int lane) {
+	char const* at = std::getenv("DELUQ_LANES_CPUS");
+	for (int l = 0; at != nullptr && l < lane; l++) {
+		at = std::strchr(at, ',');
+		at = at != nullptr ? at + 1 : nullptr;
+	}
+	if (at == nullptr || *at < '0' || *at > '9') {
+		return;
+	}
+	cpu_set_t set;
+	CPU_ZERO(&set);
+	CPU_SET(std::atoi(at), &set);
+	if (sched_setaffinity(0, sizeof set, &set) != 0) {
+		std::fprintf(stderr, "voice lanes: lane %d couldn't be placed on CPU %d\n", lane, std::atoi(at));
+	}
+}
+
 /// Each helper, as it starts and as it wakes: real-time while the firmware's thread is, below every thread that has a
 /// clock to keep (the MIDI writer, and Ableton Link's to come), which run for microseconds and have a core free of lanes.
-void followTheFirmwaresThread() {
+void wokenHelper(int lane) {
+	thread_local bool placed = false;
 	thread_local bool realtime = false;
+	if (!placed) {
+		placed = true;
+		placeOnItsCpu(lane);
+	}
 	bool const want = host_realtime::stats().realtime;
 	if (want == realtime) {
 		return;
@@ -230,7 +253,7 @@ void followTheFirmwaresThread() {
 	realtime = want; // asked for once: refused, it stays as it is
 }
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-LaneCrew crew{&followTheFirmwaresThread};
+LaneCrew crew{&wokenHelper};
 
 /// Whether a voice of this sound, rendered beside its others, touches nothing they share: only what is named here.
 bool mayShareOut(Sound const& sound) {
@@ -393,6 +416,9 @@ void startOnce() {
 		return;
 	}
 	set(std::atoi(lanesWanted));
+	if (crew.lanes() > 1) {
+		placeOnItsCpu(0); // after the helpers: a thread starts where the one that starts it may run
+	}
 }
 } // namespace
 

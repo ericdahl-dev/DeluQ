@@ -77,7 +77,7 @@ long LaneCrew::run(int count, Piece piece, void* context) {
 
 void LaneCrew::help(int lane) {
 	if (woken_ != nullptr) {
-		woken_();
+		woken_(lane);
 	}
 	timespec idleSince = now();
 	long spun = 0;
@@ -99,7 +99,7 @@ void LaneCrew::help(int lane) {
 			futex(FUTEX_WAIT, o); // returns at once if the offer has changed since
 			asleep_.fetch_sub(1, std::memory_order_seq_cst);
 			if (woken_ != nullptr) {
-				woken_();
+				woken_(lane);
 			}
 			idleSince = now();
 			continue;

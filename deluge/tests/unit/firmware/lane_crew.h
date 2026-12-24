@@ -22,7 +22,7 @@ public:
 	static constexpr long kSpinNs = 50'000;
 	using Piece = void (*)(void* context, int lane, int index);
 	/// Called on each helper when it starts and each time it wakes: for its priority.
-	using Woken = void (*)();
+	using Woken = void (*)(int lane);
 
 	explicit LaneCrew(Woken woken = nullptr) : woken_(woken) {}
 	~LaneCrew() { set(1); }
