@@ -92,10 +92,10 @@ struct Sides {
 		fs::remove_all(dir);
 	}
 	// Another image (a deploy rebuilding card.img): a new volume serial.
-	void newCard(unsigned kib = 33 * 1024) {
+	void newCard(unsigned kib = 33 * 1024, std::string const& format = "-F 32") {
 		test_card::unmount();
 		fs::remove(image);
-		run("mkfs.fat -C -F 32 -n DELUGE " + image + " " + std::to_string(kib) + " > /dev/null 2>&1");
+		run("mkfs.fat -C " + format + " -n DELUGE " + image + " " + std::to_string(kib) + " > /dev/null 2>&1");
 		run("mmd -i " + image + " ::SONGS ::SAMPLES ::KITS ::SYNTHS 2> /dev/null");
 		CHECK(test_card::mount(image));
 	}
@@ -218,6 +218,28 @@ TEST(ShareSync, ACardThatFillsUpLeavesNoPartialFile) {
 	std::string const samples = sides.cardDir("SAMPLES");
 	CHECK(samples.find("HUGE") == std::string::npos);
 	CHECK(samples.find(".deluq-sync.tmp") == std::string::npos);
+}
+
+// The deploy that changes the card from FAT32 to FAT16 with 32 KiB clusters (scripts/card-image.sh, Dex 6es2yqh8), then
+// syncs on the new card: what the share has comes back onto it, and new files go both ways.
+TEST(ShareSync, ACardChangedToFat16GetsTheShareBackAndSyncsBothWays) {
+	Sides sides;
+	sides.onCard("SONGS/SAVED1.XML", "saved on the old card");
+	writeFile(sides.share / "SAMPLES/DRUMS/KICK.WAV", std::string(100000, 'k')); // over four clusters
+	CHECK_EQUAL(2, sides.sync().copied);
+	sides.newCard(192 * 1024, "-F 16 -s 64");
+	CHECK_FALSE(sides.sync().failed);
+	STRCMP_EQUAL("saved on the old card", sides.card("SONGS/SAVED1.XML").c_str());
+	CHECK(sides.card("SAMPLES/DRUMS/KICK.WAV") == std::string(100000, 'k'));
+	writeFile(sides.share / "KITS/A LONG NAME FROM THE SHARE.XML", "share");
+	sides.onCard("SYNTHS/FROMCARD.XML", "card");
+	CHECK_EQUAL(2, sides.sync().copied);
+	CHECK(sides.cardDir("KITS").find("A LONG NAME FROM THE SHARE.XML") != std::string::npos);
+	STRCMP_EQUAL("card", readFile(sides.share / "SYNTHS/FROMCARD.XML").c_str());
+	CHECK_EQUAL(0, sides.sync().copied);
+	test_card::unmount();
+	STRCMP_EQUAL("sound\n", run("fsck.fat -n " + sides.image + " > /dev/null 2>&1 && echo sound").c_str());
+	CHECK(test_card::mount(sides.image));
 }
 
 // Free space that the size check passes but the write runs out of (another file took it): no partial file either.
