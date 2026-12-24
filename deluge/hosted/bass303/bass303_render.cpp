@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // Renders a 16-step acid line through the 303 voice to a 16-bit stereo WAV: 8 bars at 130 BPM, dry, the cutoff
-// and resonance opening over the bars. Also prints the render's cost. Usage: bass303_render out.wav [own|open303 [slides]|patterns], --bench, or
+// and resonance opening over the bars. Also prints the render's cost. Usage: bass303_render out.wav [own|open303 [slides]|patterns|events <file> <frames>], --bench, or
 // --hash [folder]
 #include "bass303_hosted.h"
 #include "open303_hosted.h"
@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -207,6 +208,46 @@ std::vector<int32_t> playPatterns() {
 	return mix;
 }
 
+// A list of events through Open303, for a line written elsewhere (a song's 303 before the engine hosts it): each
+// line is "<frame> on <note> <velocity>", "<frame> off <note> 0" or "<frame> p <param> <value>", in order of frame.
+std::vector<int32_t> playEvents(const char* path, int total) {
+	std::vector<int32_t> mix(static_cast<size_t>(total) * 2, 0);
+	std::FILE* f = std::fopen(path, "r");
+	if (f == nullptr) {
+		std::fprintf(stderr, "no event file at %s\n", path);
+		return mix;
+	}
+	Open303 e;
+	int at = 0;
+	long frame;
+	char kind[8];
+	int a, b;
+	auto renderTo = [&](int to) {
+		to = to > total ? total : to;
+		while (at < to) {
+			const int n = to - at < 128 ? to - at : 128;
+			e.renderAdd(mix.data() + 2 * at, static_cast<size_t>(n));
+			at += n;
+		}
+	};
+	while (std::fscanf(f, "%ld %7s %d %d", &frame, kind, &a, &b) == 4) {
+		renderTo(static_cast<int>(frame));
+		if (kind[0] == 'p') {
+			e.setParam(a, b);
+		}
+		else if (kind[1] == 'n') {
+			e.noteOn(a, b);
+		}
+		else {
+			e.noteOff(a);
+		}
+	}
+	std::fclose(f);
+	e.allNotesOff();
+	renderTo(total);
+	return mix;
+}
+
 // The samples as one number, and as a file of raw int32 if a folder is given: to compare one build with another.
 template <class E> void hash(const char* name, const char* folder) {
 	const std::vector<int32_t> mix = play<E>(kLine, kBars, false);
@@ -239,13 +280,14 @@ int main(int argc, char** argv) {
 		return 0;
 	}
 	if (argc < 2) {
-		std::fprintf(stderr, "usage: %s out.wav [own|open303 [slides]|patterns] | --bench | --hash [folder]\n", argv[0]);
+		std::fprintf(stderr, "usage: %s out.wav [own|open303 [slides]|patterns|events <file> <frames>] | --bench | --hash [folder]\n", argv[0]);
 		return 2;
 	}
 	const bool open303 = argc > 2 && std::string_view(argv[2]) == "open303";
 	const bool slides = argc > 3 && std::string_view(argv[3]) == "slides";
 	const bool patterns = argc > 2 && std::string_view(argv[2]) == "patterns";
-	const std::vector<int32_t> mix = patterns ? playPatterns() : open303 ? play<Open303>(slides ? kSlideLine : kLine, slides ? 6 : kBars, slides)
+	const bool events = argc > 4 && std::string_view(argv[2]) == "events";
+	const std::vector<int32_t> mix = events ? playEvents(argv[3], std::atoi(argv[4])) : patterns ? playPatterns() : open303 ? play<Open303>(slides ? kSlideLine : kLine, slides ? 6 : kBars, slides)
 	                                         : play<Bass303>(kLine, kBars, false);
 	const int total = static_cast<int>(mix.size() / 2);
 	std::FILE* f = std::fopen(argv[1], "wb");
