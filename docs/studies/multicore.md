@@ -24,7 +24,9 @@ A sound's voices are rendered at the same time; everything else stays on the fir
   oscillator that upstream adds, until somebody has looked at it.
 - A voice that ends during its render is freed at its own call, as upstream does. A DX7 voice's memory goes back to its
   pool there too, not on the helper.
-- `DELUQ_LANES` in the environment: 1 (off, the default), 2 to 4, or `solo` (the lanes' way on one thread).
+- Helpers sleep, at no cost, until the voices' work passes 35 % of the time it is for, and again when it has been under 20 %
+  for 2 s. The work is counted over all lanes, so helping doesn't switch itself off. At most 3 lanes of 4 cores; 2 is the plan.
+- `DELUQ_LANES` in the environment: 1 (off, the default), 2, 3, or `solo` (the lanes' way on one thread).
 
 ## Results so far (measured, x86, 32-frame windows, 20 s, one run each)
 
@@ -39,14 +41,59 @@ A sound's voices are rendered at the same time; everything else stays on the fir
 | dense | 2 | 17.26 | 1.44x | 49.6 % | 88.0 % | 26 us | to the bit |
 | dense | 3 | 15.09 | 1.64x | 47.2 % | 83.8 % | 38 us | to the bit |
 
-The worst windows barely improve, and they are what matters most. They hold a song tick (*guessed*: note starts, which stay
-on one thread, and new voices); one run on a busy PC says little either way. A window is its render over its own length.
+The worst and 99.9 % windows above are the busy PC's noise, not the songs': see the next section. A window is its render
+over its own length.
 
 - Off is upstream: 40 s of DEMO in 128-frame windows has the golden hash (`scripts/song-render.sha256`, demo-40s-x86).
 - Lanes against off, DEMO: signal -16.4 dBFS, difference -63.2 dBFS, largest 279 of 32768. Expected from the random
   numbers' new order (the ladder filter's noise, random phases); not yet shown to be only that.
 - "dense" is DEMO with its four synths three times over and reverb and delay up (`tools/dense.py`; factory content, so the
   song isn't in the repo).
+
+## The worst renders (measured by instruction count, so without noise)
+
+ARM build under qemu, one thread, 20 s in 32-frame windows, the song tick and the note starts counted in
+(`tools/windows.c`, `tools/wwin.py`):
+
+| Thousand instructions | DEMO, median | DEMO, worst 20 | dense, median | dense, worst 20 |
+| --- | --- | --- | --- | --- |
+| whole window | 147 | 199 (mean of the 20) | 418 | 518 |
+| `Voice::render()` | 123 (mean window) | 131 | 357 (mean window) | 390 |
+| song tick | 0.4 | 42 | 0.5 | 56 |
+| of it, starting 3.5 / 4 notes | | 21 | | 23 |
+
+- The worst window is 1.4 times DEMO's median and 1.25 times dense's. 75 % of dense's worst windows is still voices, which
+  the lanes share out; the tick is 11 %.
+- The tick's note starts are mostly `Voice::noteOn()` (19 of dense's 23), of it 8 the new voices' first patching (seen in the
+  worst window). Finding a voice is 1; there is no allocation to speak of. The other half of the tick is the clips' own work.
+  Neither is worth moving to another core. Upstream already spreads the starts over windows (at most 4 a render).
+- What this can't show is cache misses. A tick runs code and data that are cold, so on the board it costs more than its
+  instructions say: there, two-render calls, a quarter of them with a tick, took 8.6 us a sample against 5.1.
+
+## With the board's hand-over (modeled, `tools/model2.py`)
+
+The board ran `handoff.c` while DEMO played (`multicore/handoff-board-20261224.txt`). A spinning helper starts in 0.1 us
+(median), a sleeping one in 9.5 us; waking it takes the caller 3 us. The tails are the trouble. Microseconds of a 726 us
+period, dense song, hand-over drawn from those figures:
+
+| Lanes | Medians only: mean / worst | Tails as measured: mean / 99 % / 99.9 % / worst |
+| --- | --- | --- |
+| 1 | 337 / 397 | 337 / 388 / 397 / 397 (the model gives one lane no hold-ups, which flatters it) |
+| 2 | 219 / 259 | 246 / 339 / 387 / 445 |
+| 3 | 184 / 196 | 231 / 458 / 676 / 742 |
+
+With the tails as they are, 2 lanes help the mean and the 99 %, not the worst render; 3 lanes make it worse than one. So the
+idea stands or falls with the tail for one helper. How much of it is the tool's own situation isn't known: the engine ran
+beside it at a higher priority, for 160 us at a time (400 us with two renders), and the tool's first helper sat on CPU 0,
+where every device's interrupts go. Both fit the size of the tail (99 % 69 us, worst 258 us); neither is shown to be its
+cause. In the real thing the engine is the caller, and the helper would have a core without interrupts. Next on the board:
+`handoff --main-cpu 2 --helpers 1` (helper on CPU 3) with the engine stopped, then again with it running.
+
+**The wait's bound.** Choice: no copy of a voice, and no promise the design can't keep. The firmware's thread waits for at
+most one voice per helper, already begun: its render (5 to 10 us, *modeled*) plus however long the kernel holds that helper up.
+The second part has no bound in software. It is made small by placement (the helper on a core with no interrupts and no
+real-time thread above it), and the lanes turn themselves off when waits are long. Handing out voices in another order
+shortens the first part, which is the small one.
 
 ## Where a render's time goes
 
