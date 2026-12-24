@@ -132,6 +132,9 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
+- **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
+  in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
+  finding the slip in the code; you needn't do anything.
 
 engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well

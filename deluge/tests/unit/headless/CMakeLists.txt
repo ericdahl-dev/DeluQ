@@ -78,4 +78,10 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_link_libraries(deluq PRIVATE HostHeadlessProfile Surface Push2Surface)
   target_link_options(deluq PRIVATE -Wl,--gc-sections)
   set_target_properties(deluq PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+  # Its divisions are its own: one from the shared libgcc would end the engine when it is by zero (host_divide.cpp).
+  if (DELUGE_HOST_IS_A9)
+    add_custom_command(TARGET deluq POST_BUILD VERBATIM
+      COMMAND sh -c "if \"$1\" -D \"$2\" | grep '__aeabi_[a-z]*div'; then echo 'deluq divides with the shared libgcc'; exit 1; fi"
+              sh ${CMAKE_NM} $<TARGET_FILE:deluq>)
+  endif ()
 endif ()
