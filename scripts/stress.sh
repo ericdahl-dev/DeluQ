@@ -11,12 +11,12 @@
 # Env: ROUNDS (steps a seed, default 300: a few minutes), SLOW (the most a card access takes, in microseconds, default 0:
 #   as fast as the disk; 20000 is a bad card), HANDS (what goes on meanwhile, a sum of 1 pads, 2 buttons, 4 scroll
 #   encoders, 8 knobs, 16 MIDI; default all, 31: leave some out to narrow a failure down), PARALLEL (seeds at the same
-#   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as pc-suites.sh's: the
-#   board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or deluge/build-armhf with
-#   TOOLCHAIN), JOBS and PC_DEPS (as pc-suites.sh's).
+#   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as
+#   pc-suites.sh's: the board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or
+#   deluge/build-armhf with TOOLCHAIN), JOBS and PC_DEPS (as pc-suites.sh's).
 # A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a file reads back
 # other than it was saved, or fsck.fat finds the card's file system broken after. Its log and card image are left in
-# $BUILD/stress, and what it was doing is printed: the last round, and the functions of a check's trace.
+# $BUILD/stress, and what it was doing is printed: the last round, and where a check's or a crash's trace leads.
 # Exit status: 0 if every seed passed, 1 if one failed, 2 if it didn't build.
 cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then
@@ -80,8 +80,9 @@ for name in $names; do
 	echo "seed ${name#*-}: FAIL ($status), last $(grep -a '^round' "$log" | tail -n 1). Log: $log, card: $OUT/$name.img"
 	grep -a 'STRESS:\|froze\|differs\|Failure in\|failed' "$log" | head -5 | sed 's/^/    /'
 	[ "$status" != fsck ] || sed 's/^/    /' "$OUT/$name.fsck"
+	# The trace, up to the test: function and line, inlined ones too. A return address is past its call: one less is in it.
 	grep -ao '\[0x[0-9a-f]*\]' "$log" | tr -d '[]' | head -40 | while read -r address; do
-		$addr2line -Cfe "$exe" "$address" | head -1
-	done | grep -v '^??' | cut -c1-120 | sed 's/^/    in /'
+		$addr2line -Cfpie "$exe" "$(printf '0x%x' $(( address - 1 )))"
+	done | grep -v '^??' | sed -n '/Utest::run\|runOneTest\|PlatformSpecific/q; s#/src/deluge/##; s#([^()]*) at# at#; s/^/    /p' | cut -c1-200
 done
 exit $failed
