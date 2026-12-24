@@ -1,0 +1,13 @@
+scenario,mode,block,limits,phase,voices,started,culled_at_start,held_min,held_end,culled,direness_max,direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,engine_min_queued,late_periods,calls,rendering_calls,mean_us,p99_us,p999_us,worst_us,p999_ratio,worst_ratio,budget_us,load_pct,lpf_on,hpf_on,peak,guard_given_up,valid,passed,codec_position,culls_hard,culls_soft,culls_under_min,culls_skipped,direness_rises,note
+raw,offline,32,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,26.1,45.5,76.5,88.2,0.105,0.122,725.6,3.60,0,0,0.0000,0,1,0,alsa,,,,,,""
+raw,offline,32,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,88.5,165.6,228.1,239.5,0.314,0.330,725.6,12.19,0,0,0.0000,0,1,0,alsa,,,,,,""
+raw,offline,128,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,689,689,53.8,112.8,133.0,133.0,0.046,0.046,2902.5,1.86,0,0,0.0000,0,1,0,alsa,,,,,,""
+raw,offline,128,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,689,689,179.6,336.3,367.6,367.6,0.127,0.127,2902.5,6.20,0,0,0.0000,0,1,0,alsa,,,,,,""
+filtered,offline,32,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,62.0,88.2,115.9,128.2,0.160,0.177,725.6,8.55,16,16,0.0000,0,1,0,alsa,,,,,,""
+filtered,offline,32,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,231.7,304.3,395.5,404.7,0.545,0.558,725.6,31.94,64,64,0.0000,0,1,0,alsa,,,,,,""
+filtered,offline,128,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,689,689,191.6,259.5,290.4,290.4,0.100,0.100,2902.5,6.61,16,16,0.0000,0,1,0,alsa,,,,,,""
+filtered,offline,128,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,689,689,731.7,912.9,942.8,942.8,0.325,0.325,2902.5,25.24,64,64,0.0000,0,1,0,alsa,,,,,,""
+fm,offline,32,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,28.6,44.2,68.5,73.1,0.094,0.101,725.6,3.94,0,0,0.0000,0,1,0,alsa,,,,,,""
+fm,offline,32,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,2756,2756,98.9,151.0,220.3,235.9,0.304,0.325,725.6,13.63,0,0,0.0000,0,1,0,alsa,,,,,,""
+fm,offline,128,lifted,offline,16,16,0,16,16,0,0,-1.000,0,0,0,0,0,0,0,689,689,72.4,118.6,141.2,141.2,0.049,0.049,2902.5,2.50,0,0,0.0000,0,1,0,alsa,,,,,,""
+fm,offline,128,lifted,offline,64,64,0,64,64,0,0,-1.000,0,0,0,0,0,0,0,689,689,255.3,398.4,411.3,411.3,0.142,0.142,2902.5,8.81,0,0,0.0000,0,1,0,alsa,,,,,,""

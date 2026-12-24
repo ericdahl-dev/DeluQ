@@ -72,6 +72,8 @@ for opt in --delete --copy-links "--exclude=__MACOSX/" "--exclude=._*" "--exclud
 done
 grep -q "sh scripts/card-image.sh deluge/build-cross-main/card.img ~/deluq-card-extra 'SONGS/MY SONG.XML'" \
 	"$T/ssh.log" && ok "the card image's command keeps the song's spaces" || bad "card command: $(cat "$T/ssh.log")"
+grep -q -- "cmake -C /src/cross/board-build.cmake " "$T/ssh.log" && ok "builds with the board's optimization" ||
+	bad "not the board's build: $(cat "$T/ssh.log")"
 grep -q 'deluq-kiosk/.new/card.img' "$T/ssh.log" && ok "copies to the board" || bad "board copy: $(cat "$T/ssh.log")"
 grep -q 'deluq-kiosk/.new/board-tuning.sh' "$T/ssh.log" && ok "copies board-tuning.sh beside the engine (1bh1qsw7)" ||
 	bad "board-tuning.sh not copied: $(cat "$T/ssh.log")"

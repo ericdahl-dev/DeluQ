@@ -17,7 +17,7 @@ cat > "$T/bin/ssh" <<EOF
 #!/bin/sh
 n=0; [ "\$1" = -n ] && { n=1; shift; }
 [ \$n = 1 ] || cat > /dev/null
-case "\$1" in arduino@*) ;; *) exit 0 ;; esac
+case "\$1" in arduino@*) ;; *) echo "\$*" >> "$T/devvm.log"; exit 0 ;; esac
 shift
 echo "\$*" >> "$T/board.log"
 case "\$*" in
@@ -65,6 +65,15 @@ expect() {
 	for p in "$@"; do grep -qE -- "$p" "$T/board1.log" 2>/dev/null || bad="$bad; no '$p'"; done
 	if [ -z "$bad" ]; then echo "PASS $c"; else echo "FAIL $c: ${bad#; }"; failed=1; fi
 }
+
+# board_build <script and args>: the devvm is asked for the board's build (cross/board-build.cmake), the one deployed.
+board_build() {
+	rm -f "$T/devvm.log"
+	PATH=$T/bin:$PATH HOST_AUDIO_TAP= sh $1 > "$T/out.txt" 2>&1
+	if grep -q -- 'cmake -C /src/cross/board-build.cmake ' "$T/devvm.log" 2> /dev/null; then echo "PASS board-build ${1%% *}"
+	else echo "FAIL board-build ${1%% *}: $(cat "$T/devvm.log" 2> /dev/null)"; failed=1; fi
+}
+for s in "headless-run.sh -sg HeadlessBoot" "engine-run.sh 5" suites-run.sh bench-run.sh; do board_build "$s"; done
 
 expect headless-native "headless-run.sh -sg HeadlessBoot" 0 \
 	'HEADLESS_CARD=\$HOME/deluge-run/card.img' 'HEADLESS_AUDIO=hw:EVO4 HEADLESS_SECONDS=10 HEADLESS_PLAY_SECONDS=60' \

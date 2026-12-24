@@ -187,7 +187,8 @@ This is a build check. The board suites are the test of the port.
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
 runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the nine suites
-cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
+cross-built with the deployed build's optimization (`cross/board-build.cmake`) and with the audio engine and main loop
+on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
 to the job summary. `RUN=0` builds without running.

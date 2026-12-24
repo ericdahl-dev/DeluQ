@@ -287,7 +287,7 @@ On the UNO Q, from the repo root on the dev machine, with deluq-engine.service s
     BENCH_PAUSE_ENGINE=1 BENCH_MODE=full ./bench-run.sh    # full
     BENCH_PAUSE_ENGINE=1 BENCH_MODE=dx7 ./bench-run.sh     # the DX7 and wavetable scenarios
 
-`bench-run.sh` cross-builds VoiceBench (-O2) on the devvm, copies it with `scripts/bench-board.sh` and
+`bench-run.sh` cross-builds VoiceBench (the deployed build's optimization, `cross/board-build.cmake`) on the devvm, copies it with `scripts/bench-board.sh` and
 `scripts/bench-protocol.sh` to `~/deluge-run/bench/`, and runs them under the board's lock and `BOARD_RUN_GUARD`.
 `bench-board.sh` prints the time estimate as it starts. By default it tunes the board for the run only: every cpufreq
 policy to performance, every IRQ that can move and `system.slice` / `init.scope` (`systemctl set-property --runtime`)
