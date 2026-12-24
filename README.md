@@ -61,7 +61,8 @@ what the HDMI screen shows.
   (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`,
   `hdmi-kiosk-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
-  `card-image.sh` (the board's card image, with its test),
+  `card-image.sh` (the board's card image, with its test), `card-settings.py` (the card's settings kept over a deploy,
+  with its test),
   `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
@@ -121,11 +122,15 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   The card image is `scripts/card-image.sh`'s: the repo's card folder, then, with `DELUQ_CARD_EXTRA=<folder>`, that
   folder's contents (rsynced to the devvm's `~/deluq-card-extra` first; never into the repo), then, with
   `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
-  Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host) and `hdmi-kiosk-test.sh` (the
-  deploy's own checks, the rsync and the board's free space, with stand-ins for ssh and rsync).
+  Tests: `scripts/card-image-test.sh` and `hdmi-kiosk-test.sh` (the deploy's own checks, the rsync, the board's free
+  space and what a deploy keeps, with stand-ins for ssh and rsync). Both need mtools; CI runs them in deluge-host.
   The Deluge's settings (its flash memory; `host_flash.h`) are in `~/deluq-kiosk/settings.flash`, which the service names
   as `DELUQ_SETTINGS`: no deploy touches it. Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
   starts with the defaults and keeps nothing.
+  The settings the Deluge keeps on its card (the `SETTINGS` folder) go from the old card image into the new one on the
+  board, just before the swap, while the old engine plays: `scripts/card-settings.py` (python3's standard library, as
+  the board has no mtools; `scripts/card-settings-test.sh`). `DELUQ_KEEP_SETTINGS=0` leaves them behind. They aren't in
+  the share sync: a file edited or restored there would change the engine's settings.
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
@@ -181,6 +186,9 @@ so a build that took them from anywhere else would miss on nearly every compile.
 - HeadlessTests: run with the card image and no sound card. The tests that play through a card skip themselves (and
   would reach `Supersaw::render` too); the hold-off test that pins to the UNO Q's core 3 is excluded. The container
   gets real-time rights for the timing tests.
+  It runs in three parts at once, by test group, each with a card image of its own, and the other suites run beside
+  them: most of its time is spent waiting. The script checks that the parts ran every test the program lists. A new
+  test group needs no change: it runs in the last part. To move one, see `HEADLESS_1` and on in `scripts/pc-suites.sh`.
 - SectionReorder (`deluge/tests/section_reorder`, ninja target `section_reorder_tests`): run. Every section move's
   undo/redo round trip against a mock song, 266,112 scenarios at 64 sections. Not CppUTest: its `Passed N ...` line is
   its count line.
