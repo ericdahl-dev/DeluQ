@@ -6,8 +6,9 @@ The engine renders about twice the room it finds in the ring. On a Deluge that r
 card takes 32 frames at a time, and the engine ends up rendering 60 frames and 4 in turns. VoiceBench on a PC, 48 filtered
 voices, 2026-12-24: 5171 renders of 60 and 5171 of 4 (measured). A render has a cost whatever its length: 42 % (the demo
 song) and 38 % (a dense one) of a 32-frame render's instructions (measured, `docs/studies/multicore.md`). With whole periods
-each render is of 64 frames, so there are half as many: 19 to 21 % fewer instructions for those two songs (modeled; the board
-hasn't measured it yet).
+each render is of 64 frames, so there are half as many. Offline, 20 s of each song in windows of 64 instead of 32 take 20.8 %
+(demo) and 19.0 % (dense) fewer ARM instructions (measured under qemu). Renders of 60 and 4 are as many as of 32 for the same
+sound, so that is what to expect. The board hasn't measured it yet.
 
 ## When notes are heard
 
