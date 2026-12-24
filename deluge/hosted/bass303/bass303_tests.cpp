@@ -20,7 +20,7 @@ template <> struct Facts<Bass303> {
 };
 template <> struct Facts<Open303> {
 	static constexpr double kTuneZeroA2 = 100.0; // A4 = 400 Hz
-	static constexpr bool kBends = false, kAccentBuilds = true;
+	static constexpr bool kBends = true, kAccentBuilds = true;
 	static int max(int id) { return Open303::paramMax(id); }
 };
 
@@ -301,6 +301,29 @@ template <class Bass303> static void suite(const char* name) {
 			}
 		}
 	}
+	if (F::kBends) { // bend: 2 semitones at the ends, on a held note and on the next one; the center gives the note back
+		Bass303 e;
+		open(e);
+		e.noteOn(45, 80);
+		render(e, 4000);
+		e.pitchBend(8191);
+		auto x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 2000, 16000) - 123.47) < 0.4);
+		e.pitchBend(-8192);
+		x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 2000, 16000) - 98.0) < 0.4);
+		e.noteOff(45);
+		render(e, 4000);
+		e.noteOn(45, 80); // a new note starts bent
+		x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 2000, 16000) - 98.0) < 0.4);
+		e.pitchBend(0);
+		x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 2000, 16000) - 110.0) < 0.3);
+		e.pitchBend(99999); // clamped
+		x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 2000, 16000) - 123.47) < 0.4);
+	}
 	if (F::kAccentBuilds) {
 		// The accent builds up: the third accented 16th in a row opens the filter further than the first (the
 		// 303's accent capacitor has not drained). And it works with the resonance: at full resonance an accent
@@ -330,8 +353,105 @@ template <class Bass303> static void suite(const char* name) {
 	std::printf("%s: %s\n", name, failures == before ? "passed" : "FAILED");
 }
 
+// The pots only the port has: drive, slide time, accent decay. And the Push's eight.
+static void open303Controls() {
+	const int before = failures;
+	using E = Open303;
+	auto peakOf = [](const std::vector<float>& x) {
+		double peak = 0;
+		for (float v : x) {
+			CHECK(std::isfinite(v));
+			peak = std::fabs(v) > peak ? std::fabs(v) : peak;
+		}
+		return peak;
+	};
+	{ // drive: both types change the sound, stay finite and stay in range, at any
+	  // drive and at full resonance
+		auto play = [](int type, int drive, int resonance) {
+			E e;
+			e.setParam(E::kDriveType, type);
+			e.setParam(E::kDrive, drive);
+			e.setParam(E::kResonance, resonance);
+			e.noteOn(40, 127);
+			auto x = render(e, kRate / 2);
+			e.noteOff(40);
+			auto tail = render(e, kRate / 2);
+			x.insert(x.end(), tail.begin(), tail.end());
+			return x;
+		};
+		const auto clean = play(BASS303_DRV_SOFT, 0, 64);
+		CHECK(play(BASS303_DRV_RAT, 0, 64) == clean); // drive 0 is a bypass, whatever the type
+		for (int type = BASS303_DRV_SOFT; type <= BASS303_DRV_RAT; type++) {
+			const auto half = play(type, 64, 64), full = play(type, 127, 64), worst = play(type, 127, 127);
+			std::printf("  drive type %d: brightness clean %.3f, at 64 %.3f, at 127 %.3f; peak clean %.3f, at 127 %.3f, "
+			            "at 127 with full resonance %.3f\n",
+			            type, brightness(clean, 0, 8000), brightness(half, 0, 8000), brightness(full, 0, 8000),
+			            peakOf(clean), peakOf(full), peakOf(worst));
+			CHECK(half != clean && full != half);
+			// audible: the driven note is far from the clean one, sample by sample, and squashed (peak over level)
+			std::vector<float> apart(8000);
+			for (size_t i = 0; i < apart.size(); i++) {
+				apart[i] = full[i] - clean[i];
+			}
+			const double crestClean = peakOf(clean) / rms(clean, 0, 8000), crestFull = peakOf(full) / rms(full, 0, 8000);
+			std::printf("    apart from clean %.2f of its level; peak over level: clean %.2f, driven %.2f\n",
+			            rms(apart, 0, 8000) / rms(clean, 0, 8000), crestClean, crestFull);
+			CHECK(rms(apart, 0, 8000) > 0.3 * rms(clean, 0, 8000));
+			CHECK(crestFull < 0.9 * crestClean);
+			CHECK(peakOf(full) < 4 * peakOf(clean) && peakOf(full) > 0.25 * peakOf(clean)); // the makeup gain holds
+			CHECK(peakOf(worst) < 0.25);
+		}
+	}
+	{ // slide time: 30 ms into a slide of an octave, a short time is there and a long one is not; both arrive
+		auto play = [](int slideTime) {
+			E e;
+			open(e);
+			e.setParam(E::kSlideTime, slideTime);
+			e.noteOn(45, 80);
+			render(e, 8000);
+			e.noteOn(57, 80);
+			return render(e, 2 * kRate);
+		};
+		const auto fast = play(0), stock = play(21), slow = play(127);
+		const double fastHz = pitchHz(fast, 1323, 2000), stockHz = pitchHz(stock, 1323, 2000),
+		             slowHz = pitchHz(slow, 1323, 2000);
+		std::printf("  slide of an octave, 30 to 75 ms in: pot 0 %.1f Hz, pot 21 %.1f Hz, pot 127 %.1f Hz\n", fastHz,
+		            stockHz, slowHz);
+		CHECK(std::fabs(fastHz - 220.0) < 1.0);
+		CHECK(stockHz > slowHz + 10.0 && stockHz <= 221.0);
+		CHECK(slowHz > 110.0 && slowHz < 175.0);
+		CHECK(std::fabs(pitchHz(slow, 60000, 8000) - 220.0) < 1.0);
+	}
+	{ // accent decay: only accented notes hear it; a long one keeps the filter open at 250 ms
+		auto play = [](int accentDecay, int velocity) {
+			E e;
+			e.setParam(E::kResonance, 0);
+			e.setParam(E::kEnvMod, 100);
+			e.setParam(E::kAccentDecay, accentDecay);
+			e.noteOn(40, velocity);
+			return render(e, kRate);
+		};
+		const auto shortDecay = play(0, 127), longDecay = play(127, 127);
+		std::printf("  accent decay, brightness 250 to 340 ms in: pot 0 %.4f, pot 127 %.4f\n",
+		            brightness(shortDecay, 11000, 15000), brightness(longDecay, 11000, 15000));
+		CHECK(brightness(longDecay, 11000, 15000) > 1.5 * brightness(shortDecay, 11000, 15000));
+		CHECK(play(0, 80) == play(127, 80));
+		peakOf(shortDecay);
+		peakOf(longDecay);
+	}
+	{ // the Push's eight: cutoff, resonance, envelope amount, decay, accent, drive, slide time, waveform
+		const int want[8] = {E::kCutoff, E::kResonance, E::kEnvMod, E::kDecay,
+		                     E::kAccent, E::kDrive,     E::kSlideTime, E::kWave};
+		for (int i = 0; i < 8; i++) {
+			CHECK(E::kLiveControls[i] == want[i]);
+		}
+	}
+	std::printf("open303's own controls: %s\n", failures == before ? "passed" : "FAILED");
+}
+
 int main() {
 	suite<Bass303>("bass303 (DeluQ's own)");
 	suite<Open303>("open303 (fm1-x0x's port)");
+	open303Controls();
 	return failures == 0 ? 0 : 1;
 }

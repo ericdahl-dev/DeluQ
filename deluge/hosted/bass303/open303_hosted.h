@@ -28,6 +28,9 @@ public:
 	static constexpr size_t kRecordBytes = 5 + kParamCount; // "O303", a version, the pots
 	static constexpr int32_t kChunk = 16;
 	static int32_t paramMax(int32_t id);
+	/// The eight live controls, in the order of the Push's encoders.
+	static constexpr int32_t kLiveControls[8] = {kCutoff, kResonance, kEnvMod, kDecay,
+	                                             kAccent, kDrive,     kSlideTime, kWave};
 
 	Open303();
 
@@ -36,8 +39,9 @@ public:
 	void allNotesOff() override;
 	void allSoundOff() override;
 	void sustainPedal(bool) override {}
-	/// Not done yet: the port has no bend, and this class does not reach into it.
-	void pitchBend(int32_t) override {}
+	/// Over +-2 semitones. The port has no bend: this class scales the two pitch fields of its struct (the target
+	/// and the slide's state), so the port's files stay unchanged and a bend is not slowed by the slide time.
+	void pitchBend(int32_t bend) override;
 	[[nodiscard]] int32_t paramCount() const override { return kParamCount; }
 	void setParam(int32_t id, int32_t value) override { bass303_set(&voice_, id, value); }
 	[[nodiscard]] int32_t param(int32_t id) const override { return bass303_get(&voice_, id); }
@@ -57,6 +61,7 @@ private:
 	int32_t at_ = kChunk; // frames of chunk_ handed out
 	bool live_ = false;   // the last chunk still had a note or its tail in it
 	bool accent_ = false;
+	float bendRatio_ = 1.0f; // what the port's pitch fields are multiplied by now
 	int8_t held_[kHeldMax];
 	int32_t heldCount_ = 0;
 };

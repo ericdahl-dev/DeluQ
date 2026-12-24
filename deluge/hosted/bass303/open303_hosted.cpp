@@ -1,13 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "open303_hosted.h"
 
+#include <cmath>
 #include <cstring>
 
 namespace hosted {
 namespace {
-// The port's float to the Sound's Q31. Its default Volume peaks near 0.5, but full resonance with an accent reaches
-// 5.4 (bass303_tests.cpp), so 1.0 is 2^26: that worst case stays 15 dB under full scale.
-constexpr float kOutputScale = 67108864.0f;
+// The port's float to the Sound's Q31: 1.0 is 2^25, which is where FM1-8P puts its int16 full scale (kOutputShift
+// 10). A plain note at the default Volume peaks near 0.5, so near 2^24: -6 dB of FM1-8P's full scale, where its
+// chords peak (-6.5 dBFS in its clip, taken to be the engine's own int16). Accents go over that, as they should;
+// the worst case, full resonance with an accent (5.4, bass303_tests.cpp), stays 21 dB under the Q31's limit.
+// By arithmetic, not by ear or by a bounce.
+constexpr float kOutputScale = 33554432.0f;
 constexpr uint8_t kMagic[4] = {'O', '3', '0', '3'};
 constexpr uint8_t kRecordVersion = 1;
 } // namespace
@@ -33,6 +37,10 @@ void Open303::noteOn(int32_t note, int32_t velocity) {
 	held_[heldCount_++] = static_cast<int8_t>(note);
 	accent_ = velocity >= kAccentVelocity;
 	bass303_note_on(&voice_, note, accent_ ? 1 : 0, slide ? 1 : 0);
+	voice_.osc_freq *= bendRatio_; // the port set the plain pitch
+	if (!slide) {
+		voice_.slew_y *= bendRatio_;
+	}
 }
 
 void Open303::noteOff(int32_t note) {
@@ -48,7 +56,17 @@ void Open303::noteOff(int32_t note) {
 	}
 	else if (voice_.gate != 0) {
 		bass303_note_on(&voice_, held_[heldCount_ - 1], accent_ ? 1 : 0, 1); // back to the note still held
+		voice_.osc_freq *= bendRatio_;
 	}
+}
+
+void Open303::pitchBend(int32_t bend) {
+	bend = bend < -8192 ? -8192 : (bend > 8191 ? 8191 : bend);
+	const float ratio = std::exp2(static_cast<float>(bend) / (8192.0f * 6.0f)); // 2 semitones at the ends
+	const float step = ratio / bendRatio_;
+	voice_.osc_freq *= step;
+	voice_.slew_y *= step;
+	bendRatio_ = ratio;
 }
 
 void Open303::allNotesOff() {
@@ -60,6 +78,8 @@ void Open303::allSoundOff() {
 	uint8_t pots[kParamCount];
 	std::memcpy(pots, voice_.pot, kParamCount);
 	bass303_init(&voice_); // the only way the port has to cut a tail
+	voice_.osc_freq *= bendRatio_;
+	voice_.slew_y *= bendRatio_;
 	for (int32_t id = 0; id < kParamCount; id++) {
 		bass303_set(&voice_, id, pots[id]);
 	}
