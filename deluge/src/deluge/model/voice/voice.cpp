@@ -886,7 +886,9 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
 	// avoids the cpu spike at note on
 	if (justCreated == false) {
 		justCreated = true;
-		return true;
+		if (!soundsAtOnce) { // DeluQ patch 0018
+			return true;
+		} // DeluQ patch 0018
 	}
 	GeneralMemoryAllocator::get().checkStack("Voice::render");
 

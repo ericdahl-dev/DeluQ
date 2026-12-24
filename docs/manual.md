@@ -91,8 +91,9 @@ any more:
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
-  Live connected it has nothing to show. It does not return to a stock Ableton screen or its usual colors. Starting the
-  service again lights it up (tried on the board).
+  Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
+  for the next program that uses it ([The Push's own colors](#the-pushs-own-colors)). Starting the service again lights
+  it up (tried on the board).
 - Stopping the song with Play is just that: the engine runs on, stopped, until you press Play again (tried on the
   board: Play stopped the song, and Play again started it, with the engine still running).
 
@@ -266,7 +267,8 @@ colors back and goes back to Live mode.
 ## The Push 2
 
 The Push 2 talks to the engine on its User Port. While DeluQ runs, the Push is in User mode; when the engine stops cleanly
-it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards.
+it is put back in Live mode with its own colors, so you can plug it into Ableton Live afterwards. DeluQ has to learn
+those colors once: see [The Push's own colors](#the-pushs-own-colors).
 
 Status on the hardware: the Push 2's display, its MIDI link and the palette have run on the board with the real Push
 (PRs #21, #28, #33). Eric's own playing session with the Push (Dex 11q8sne2) is still to come, so treat every control
@@ -540,6 +542,37 @@ layout), Repeat turns note repeat on and off, and held pads play again and again
 - **Changing view with your finger on the strip** ends the swipe or the bend (a held bend springs back); lift and touch
   again to use the strip in the new view.
 
+### The Push's own colors
+
+DeluQ loads the Deluge's colors into the Push, and when the engine stops cleanly it puts the Push's factory colors
+back, even if the run before crashed or was killed. The Push has no command for that, so DeluQ keeps a copy of the
+factory colors on the board, and **you teach it that copy once**. (All of this passes the tests with a pretend Push; not
+yet tried on the real one.)
+
+1. Stop DeluQ, from the development machine: `ssh arduino@<board> sudo systemctl stop deluq-engine`. The song's unsaved
+   changes are lost, so save first.
+2. Switch the Push off with its own power button. Every light must go out. If any stays lit, unplug its USB cable and
+   its power supply too. Unplugging the USB cable alone is not enough: the Push keeps DeluQ's colors.
+3. Wait 5 seconds, plug back what you unplugged, and switch the Push on. Don't connect it to a computer in between:
+   Ableton Live may load colors of its own.
+4. Start DeluQ: `ssh arduino@<board> sudo systemctl start deluq-engine`. Wait until the pads light up.
+5. Check it: `ssh arduino@<board> 'journalctl -u deluq-engine -n 200 | grep "Push 2 colors"'`. It worked if it says
+   `read from the Push, none of them DeluQ's: its factory colors`, then `saved to` and the file's name.
+
+From then on each start says `Push 2 colors: the factory colors, from ...`, and there is nothing more to do. The copy is
+`~/deluq-kiosk/push-palette.txt`, beside the Deluge's settings, and a deploy leaves it alone.
+
+**Until DeluQ knows them**, the log says so once at each start: `Push 2 colors: the factory colors aren't known`, with
+how many of the 63 colors it read were DeluQ's own. It never keeps a copy with even one of those in it. DeluQ plays as
+usual meanwhile; only the colors after a stop are affected. If the line still comes after the steps above, the Push
+wasn't fully off: do them again.
+
+To teach it again (another Push, or colors that came from another program), stop DeluQ, delete the file
+(`ssh arduino@<board> rm deluq-kiosk/push-palette.txt`), and go on from step 2.
+
+When the Push is unplugged and plugged back, or switched off and on, while DeluQ runs, DeluQ reads its colors afresh
+before it loads the Deluge's, as at a start. For that moment the pads can show wrong colors, and Play and Record are gray.
+
 ### Controls that do nothing yet
 
 These Push controls do nothing today. Their buttons stay dark.
@@ -692,6 +725,18 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
 
+### Compared with a real Deluge
+
+42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
+differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
+design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+
+This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
+playing live, and nobody has listened to the clips side by side. The recordings are from
+[webluge](https://github.com/tamlyn/webluge) by tamlyn. All the figures:
+[docs/benchmarks/hardware-compare.md](https://github.com/ericdahl-dev/DeluQ/blob/master/docs/benchmarks/hardware-compare.md).
+
 ### Factory sounds and your own song on the card
 
 Tried on the board: a deploy with the factory content and `SONGS/DEMO.XML` as the start song ran, and the board boots
@@ -731,12 +776,20 @@ What to know:
   content (about 420 MB, 819 files) it is about 516 MB, with about 78 MB free: room for some 2,300 more songs (each
   small file takes 32 KB). The card is laid out in 32 KB pieces, as a Deluge's own is, so several long samples can
   stream from it at once without cutting out. Not yet tried on the board.
-- **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
-  factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
+  and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
+  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  up to about 8 when most of it is new. It prints how long
+  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
+  music stutter.
+  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
+    full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
-  cleaned up.
+  cleaned up, and the old card and engine play on.
 - **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
   installed, what you save on the board is already in the share, and the next start puts it back on the new card.
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
@@ -1272,6 +1325,8 @@ What to look for:
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
+- `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
+  [The Push's own colors](#the-pushs-own-colors).
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
@@ -1311,8 +1366,9 @@ What to look for:
 2. Wait a few seconds: the engine looks for the Push every second. Unplug its USB cable and plug it back.
 3. Check the log for `Push 2 display: found` and `Push 2 MIDI: found`. If they never come, restart the service
    (`ssh arduino@<board> sudo systemctl restart deluq-engine`; this loads the song afresh).
-4. **Strange colors on the pads** after an earlier run that didn't stop cleanly: power-cycle the Push 2 once. Its own
-   palette comes back, and the next clean stop keeps it.
+4. **Strange colors on the pads in another program**, after DeluQ: DeluQ's colors are still in the Push. Switch the Push
+   off and on: its own come back. To have DeluQ put them back by itself at every stop, teach it once: see
+   [The Push's own colors](#the-pushs-own-colors).
 
 ## Coming
 

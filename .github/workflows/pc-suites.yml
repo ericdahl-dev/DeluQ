@@ -39,6 +39,7 @@ jobs:
           sh board-setup-test.sh
           sh scripts/bounce-test.sh
           python3 -I scripts/bench-summary-test.py
+          python3 -I scripts/hardware-compare-test.py
 
       # docs/benchmarks/voices.md's tables are generated from the saved results (Dex hfb41yd4): they must match.
       - name: Benchmark tables match their results

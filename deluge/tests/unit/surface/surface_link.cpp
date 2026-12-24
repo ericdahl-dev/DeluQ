@@ -7,7 +7,8 @@
 
 namespace surface {
 
-Link::Link(Push2Io& push) : push_(push), core_(&note_repeat::surfaceRepeater()) {
+Link::Link(Push2Io& push, std::optional<PushPalette::Colors> factoryColors)
+    : push_(push), core_(&note_repeat::surfaceRepeater(), factoryColors) {
 }
 
 void Link::start() {
