@@ -1,6 +1,6 @@
 #!/bin/sh
 # The voice benchmark on the UNO Q (Dex hfb41yd4, docs/benchmarks/voices.md): cross-builds VoiceBench (cross/board-build.cmake, the bench
-# profile: the paced null codec, no sound card, no card) on the devvm, strips it, copies it with
+# profile: the null card, no sound card, no card) on the devvm, strips it, copies it with
 # scripts/bench-board.sh and scripts/bench-protocol.sh to the board's ~/deluge-run/bench/, and runs bench-board.sh
 # there under the board's lock and BOARD_RUN_GUARD. The results come back to docs/benchmarks/data/uno-q-<date>-<mode>/
 # (env.txt, a CSV a pass, the board's state before and after each); then python3 -I scripts/bench-summary.py puts them
@@ -18,7 +18,7 @@
 #
 # It stops nothing by itself. If deluq-engine.service is active it refuses, and says how to stop it; with
 # BENCH_PAUSE_ENGINE=1 it stops it for the run and starts it again after (board-pause.sh). The EVO 4 isn't opened:
-# the null codec stands in for it.
+# the null card stands in for it.
 #
 # Usage: ./bench-run.sh
 # Env: BENCH_MODE, BENCH_TUNE, BENCH_PAUSE_ENGINE, BENCH_TIMEOUT (seconds; default 1800 short, 4800 full and dx7),

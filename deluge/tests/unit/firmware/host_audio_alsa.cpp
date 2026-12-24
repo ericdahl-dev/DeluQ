@@ -1,44 +1,20 @@
-// The sound cards the Codec ring (codec_ring.h) plays to: the EVO 4 (or any ALSA device), and "null", no card at a card's
-// pace.
+// The sound card the Codec ring (codec_ring.h) plays to: the EVO 4 (or any ALSA device), or "null", no card at a card's
+// pace (null_card.h).
 #include "host_audio.h"
+#include "null_card.h"
 #include "definitions.h"
 #include "definitions_cxx.hpp"
 
 #include <alsa/asoundlib.h>
 #include <cerrno>
 #include <cstdio>
-#include <ctime>
 #include <string>
 
 namespace {
 constexpr snd_pcm_uframes_t kPeriod = host_audio::Period::kFrames;
 constexpr unsigned kCardChannels = host_audio::Period::kChannels;
 
-/// "null": no card, at a card's pace. The player sleeps until each period's time, counted from the first, as a card's
-/// clock would hold it.
-class NullCard : public host_audio::Card {
-public:
-	void reset() { frames_ = 0; }
-	long take(host_audio::Period& period) override {
-		period.frames(); // played as the wait below goes by
-		if (frames_ == 0) {
-			clock_gettime(CLOCK_MONOTONIC, &start_);
-		}
-		frames_ += host_audio::Period::kFrames;
-		// Whole seconds, then the rest in nanoseconds: no product that overflows, however long it plays.
-		uint64_t const ns = (uint64_t)start_.tv_nsec + frames_ % kSampleRate * 1000000000ull / kSampleRate;
-		timespec due{.tv_sec = start_.tv_sec + (time_t)(frames_ / kSampleRate) + (time_t)(ns / 1000000000ull),
-		             .tv_nsec = (long)(ns % 1000000000ull)};
-		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, nullptr) == EINTR) {
-		}
-		return host_audio::Period::kFrames;
-	}
-
-private:
-	timespec start_{};
-	uint64_t frames_ = 0; ///< Since reset()
-};
-NullCard nullCard;
+host_audio::NullCard nullCard; // "null"
 
 // ALSA's own line on stderr for an error ("ALSA lib ... Cannot get card index for EVO4"), dropped: a caller that tries
 // again every few seconds (whyNot given) says it itself, once.
@@ -150,7 +126,6 @@ bool start(char const* device, std::string* whyNot) {
 	if (std::string(device) == "null") {
 		std::printf("host_audio: no sound card (null), played at %d Hz in %lu-frame periods\n", kSampleRate,
 		            (unsigned long)kPeriod);
-		nullCard.reset();
 		return startOn(nullCard);
 	}
 	return alsaCard.open(device, whyNot) && startOn(alsaCard);

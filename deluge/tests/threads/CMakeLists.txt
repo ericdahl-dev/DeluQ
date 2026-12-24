@@ -58,7 +58,7 @@ add_executable(ThreadTests
   # The Codec ring and its cards: the player's thread, the counts read by others, and the EVO 4's card on a stand-in for
   # ALSA (the ring's own tests shared with HeadlessTests).
   ${unit}/firmware/codec_ring.cpp ${unit}/firmware/host_audio_alsa.cpp ${unit}/firmware/codec_ring_tests.cpp
-  monotonic_host_clock.cpp fake_alsa.cpp)
+  ${unit}/firmware/null_card.cpp ${unit}/firmware/null_card_tests.cpp monotonic_host_clock.cpp fake_alsa.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)
