@@ -16,6 +16,7 @@
 #include "simulated_time.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/cluster/cluster.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -57,6 +58,13 @@ struct OpenFile {
 		return f_read(&file, into.data(), into.size(), &got);
 	}
 };
+/// A song's file but for the preview of the pads it is saved with, which is what they show at that moment.
+std::string withoutPreview(std::string song) {
+	std::string const name = " preview=\"";
+	std::replace(song.begin(), song.end(), '\t', ' ');
+	size_t const from = song.find(name);
+	return from == std::string::npos ? song : song.erase(from, song.find('"', from + name.size()) + 1 - from);
+}
 /// The scheduler's clock, the host's plus jumps, while it lives.
 class JumpingClock {
 public:
@@ -153,7 +161,7 @@ TEST(OwnCardReads, ASaveOutlastsAStallOfAnyOfItsAccesses) {
 	sampled_song::loadSong(sampled_song::SongFile().audioClip(sampled_song::putWav("STALL", 1, sampled_song::sine(300)), 0, 44100, 192));
 	CHECK(save("STALL"));
 	CHECK(save("STALL"));
-	std::string const whole = sampled_song::readCardFile("SONGS/STALL.XML");
+	std::string const whole = withoutPreview(sampled_song::readCardFile("SONGS/STALL.XML"));
 	CHECK(whole.ends_with("</song>\n"));
 	static std::atomic<int> accesses;
 	static std::atomic<int> stalled;
@@ -181,7 +189,7 @@ TEST(OwnCardReads, ASaveOutlastsAStallOfAnyOfItsAccesses) {
 		stalled = -1;
 		std::string const what = "the save's access " + std::to_string(i);
 		CHECK_TRUE_TEXT(saved, what.c_str());
-		CHECK_TRUE_TEXT(sampled_song::readCardFile("SONGS/STALL.XML") == whole, what.c_str());
+		CHECK_TRUE_TEXT(withoutPreview(sampled_song::readCardFile("SONGS/STALL.XML")) == whole, what.c_str());
 	}
 }
 
