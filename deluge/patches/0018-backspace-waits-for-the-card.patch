@@ -1,0 +1,39 @@
+Subject: The on-screen keyboard's backspace waits while the card is being read
+Purpose: On the save and load screens a backspace may read the card, to find the name that is left. A Deluge runs the
+  buttons' task and the UI's timers while it waits for the card, so a backspace pressed or held then read the card inside
+  a read, and the firmware froze with E259. Enter and the letters already wait for the read to end (sdRoutineLock); now
+  the backspace and its repeats while held do too. On DeluQ nothing but the audio routine runs during a read
+  (host_card.cpp), so this guards against a later change there.
+Why not host-side: the key is handled inside the firmware's UI.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: none (asked for by the review of pull request 149, 2026-12-24)
+Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_steps_tests.cpp):
+  ABackspaceWaitsForTheCard. Fails without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/qwerty_ui.cpp b/deluge/src/deluge/gui/ui/qwerty_ui.cpp
+index aa8c6f8f7ecb5ad193b8fc2bbc190fe285f76931..2430b63eef63a631bfab7944172860272345471f 100644
+--- a/deluge/src/deluge/gui/ui/qwerty_ui.cpp
++++ b/deluge/src/deluge/gui/ui/qwerty_ui.cpp
+@@ -269,6 +269,10 @@ ActionResult QwertyUI::padAction(int32_t x, int32_t y, int32_t on) {
+ 			}
+ 
+ 			else if (!currentUIMode) {
++				// DeluQ patch 0018: as Enter and the letters below: it may read the card to find the name
++				if (sdRoutineLock) {
++					return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
++				}
+ 				currentUIMode = UI_MODE_HOLDING_BACKSPACE;
+ 				processBackspace();
+ 				uiTimerManager.setTimer(TimerName::UI_SPECIFIC, 500);
+@@ -509,6 +513,10 @@ doDisplayText:
+ 
+ ActionResult QwertyUI::timerCallback() {
+ 	if (currentUIMode == UI_MODE_HOLDING_BACKSPACE) {
++		// DeluQ patch 0018: the held key's repeats too
++		if (sdRoutineLock) {
++			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
++		}
+ 		processBackspace();
+ 		uiTimerManager.setTimer(TimerName::UI_SPECIFIC, display->haveOLED() ? 80 : 125);
+ 	}
