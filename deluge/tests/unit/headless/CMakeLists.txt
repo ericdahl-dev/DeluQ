@@ -14,6 +14,10 @@ if (DELUGE_HOST_MAIN_LOOP)
   # deluq_instance.cpp: the DeluQ instance (boot, song, sound card, surface, run, stop), which deluq below runs and
   # HeadlessPlayback tests; deluq_instance_tests.cpp: it, the sound card keeper and the status line.
   # surface_runner_replug_tests.cpp: the Push 2 plugged in late, or unplugged and plugged back (ThreadTests runs it too).
+  # freeze_tests.cpp: a firmware freeze shows its error, waits for the select encoder and resumes (freeze_wait.h).
+  # Listed before engine_status_tests.cpp, so it runs after it (CppUTest runs the last listed first): once the main loop
+  # has run a while, a song loaded outside a task is billed to the task in the scheduler's first slot, there the status
+  # task, which is then held off past what ASongLoadsWithTheTaskInstalled waits.
   # resizeable_array_tests.cpp: the firmware's ResizeableArray on the host's allocator, which never shortens a block.
   # scroll_command_tests.cpp: Page Left/Right and Left/Right scroll the views in the firmware (scroll_command.h).
   # scroll_command_threads_tests.cpp: a scroll taken in order with the PIC bytes around it, on two threads (ThreadTests
@@ -32,7 +36,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # usb_midi_in_engine_tests.cpp: a keyboard on a fake USB MIDI port played, recorded, learned and clocked from.
   add_executable(HeadlessTests deluq_instance.cpp deluq_instance_tests.cpp share_sync_engine_tests.cpp surface_runner_replug_tests.cpp headless_tests.cpp pic_link_tests.cpp pic_link_threads_tests.cpp surface_link_tests.cpp patch_level_tests.cpp
                  param_edit_seam_tests.cpp more_sections_tests.cpp next_section_tests.cpp
-                 surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp idle_tests.cpp realtime_tests.cpp
+                 surface_runner_midi_tests.cpp surface_runner_display_tests.cpp clean_stop_tests.cpp freeze_tests.cpp idle_tests.cpp realtime_tests.cpp
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp mix_command_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
