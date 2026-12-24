@@ -2077,15 +2077,16 @@ TEST(InstrumentInputTests, ThePhysicalModeIsOfferedOnceItsFeatureIsOnOrTheSoundI
 	const auto offered = [&] { return static_cast<int32_t>(menu.size()); };
 
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, RuntimeFeatureStateToggle::Off);
-	CHECK_EQUAL(kNumSynthModes - 1, offered());
+	const int32_t hostedEngines = hosted::kNumEngines; // each an option of its own (engine patch 0019)
+	CHECK_EQUAL(kNumSynthModes - 1 + hostedEngines, offered());
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, RuntimeFeatureStateToggle::On);
-	CHECK_EQUAL(kNumSynthModes, offered());
+	CHECK_EQUAL(kNumSynthModes + hostedEngines, offered());
 
 	world.synth->setSynthMode(SynthMode::PHYSICAL, world.song);
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, RuntimeFeatureStateToggle::Off);
-	CHECK_EQUAL(kNumSynthModes, offered());
+	CHECK_EQUAL(kNumSynthModes + hostedEngines, offered());
 	world.synth->setSynthMode(SynthMode::SUBTRACTIVE, world.song);
-	CHECK_EQUAL(kNumSynthModes - 1, offered());
+	CHECK_EQUAL(kNumSynthModes - 1 + hostedEngines, offered());
 
 	runtimeFeatureSettings.set(RuntimeFeatureSettingType::EnablePhysicalEngine, enabled);
 	soundEditor.currentSound = nullptr;

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "hosted_slot.h" // DeluQ patch 0019: deluge/hosted
 #include "model/clip/deferred_note_ons.h"
 #include "model/mod_controllable/mod_controllable_audio.h"
 #include "model/sample/sample_recorder.h"
@@ -401,7 +402,12 @@ public:
 	uint32_t getSyncedLFOPhaseIncrement(const LFOConfig& config);
 
 	/// @brief Does this sound have any active voices?
-	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
+	/// DeluQ patch 0019: or a hosted engine with a note or a tail out
+	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty() || hosted_.sounding(); }
+
+	/// DeluQ patch 0019: the hosted engine (deluge/hosted), which plays this sound's notes in place of Voices; empty
+	/// for the Deluge's own synths. A sound with one is in the FM mode: writeSynthMode() frees it in any other
+	hosted::Slot hosted_;
 
 	/// @brief Get the number of active voices
 	[[nodiscard]] size_t numActiveVoices() const { return voices_.size(); }

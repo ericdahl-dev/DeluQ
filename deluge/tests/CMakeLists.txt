@@ -84,6 +84,8 @@ add_subdirectory(unit/surface)
 # The tests built on the firmware above its hardware: its sources need 32-bit pointers, as the firmware's are (with
 # DELUGE_HOST_64BIT they are configured 64-bit, but don't compile yet).
 if (UNIX AND NOT APPLE)
+    # Hosted engines (../hosted/README.md): not upstream's, so outside src/.
+    add_subdirectory(../hosted hosted)
     add_subdirectory(unit/firmware)
     add_subdirectory(unit/share_sync)
     add_subdirectory(unit/instruments)

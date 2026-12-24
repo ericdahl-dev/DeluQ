@@ -82,6 +82,7 @@ configure_file(${firmware}/version/version.cpp.in ${firmware_version}/version.cp
 
 set(firmware_INCLUDES
   ${firmware_version}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../hosted
   ${CMAKE_CURRENT_SOURCE_DIR}/host
   ${CMAKE_CURRENT_SOURCE_DIR}/../parameters
   ${CMAKE_CURRENT_SOURCE_DIR}/../../32bit_unit_tests/mocks
@@ -111,6 +112,8 @@ function(deluge_firmware_library name type)
   if (DELUGE_HOST_IS_A9)
     target_compile_options(${name} PRIVATE -ffast-math)
   endif ()
+  # Fm18pEngine: the hosted engines (deluge/hosted), which a Sound in a hosted synth mode plays through.
+  target_link_libraries(${name} PUBLIC Fm18pEngine)
   target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
 endfunction()

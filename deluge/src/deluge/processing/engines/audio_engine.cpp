@@ -1688,6 +1688,7 @@ void routine_task() {
 	calledFromScheduler = false;
 }
 void routine() {
+	hosted::InAudioRoutine inAudioRoutine; // DeluQ patch 0019: no hosted engine is made or freed in here
 
 	logAction("AudioDriver::routine");
 
