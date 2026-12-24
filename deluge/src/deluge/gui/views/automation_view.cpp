@@ -136,7 +136,7 @@ const uint32_t mutePadActionUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITION
 
 const uint32_t verticalScrollUIModes[] = {UI_MODE_NOTES_PRESSED, UI_MODE_AUDITIONING, UI_MODE_RECORD_COUNT_IN, 0};
 
-constexpr int32_t kNumNonGlobalParamsForAutomation = 84;
+constexpr int32_t kNumNonGlobalParamsForAutomation = 84 + 8; // DeluQ patch 0020: and the eight hosted controls
 constexpr int32_t kNumGlobalParamsForAutomation = 40;
 
 // synth and kit rows FX - sorted in the order that Parameters are scrolled through on the display
@@ -250,6 +250,15 @@ const std::array<std::pair<params::Kind, ParamType>, kNumNonGlobalParamsForAutom
     {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_STUTTER_RATE},
     // Compressor Threshold
     {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_COMPRESSOR_THRESHOLD},
+    // DeluQ patch 0020: a hosted engine's controls 1 to 8, lanes of a sound that has one (hostedLaneHidden())
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 0},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 1},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 2},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 3},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 4},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 5},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 6},
+    {params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1 + 7},
     // Mono Expression: X - Pitch Bend
     {params::Kind::EXPRESSION, Expression::X_PITCH_BEND},
     // Mono Expression: Y - Mod Wheel
@@ -2969,6 +2978,25 @@ void AutomationView::selectGlobalParam(int32_t offset, Clip* clip) {
 	automationParamType = AutomationParamType::PER_SOUND;
 }
 
+// DeluQ patch 0020: whether a lane is a hosted control that this clip's sound (a kit's selected drum) doesn't have: it
+// has no hosted engine, or one that doesn't use that control
+static bool hostedLaneHidden(Clip* clip, params::Kind kind, int32_t id) {
+	if (kind != params::Kind::UNPATCHED_SOUND || id < params::UNPATCHED_HOSTED_1 || id > params::UNPATCHED_HOSTED_8) {
+		return false;
+	}
+	Sound* sound = nullptr;
+	if (clip->output->type == OutputType::SYNTH) {
+		sound = static_cast<SoundInstrument*>(clip->output);
+	}
+	else if (clip->output->type == OutputType::KIT) {
+		Drum* drum = static_cast<Kit*>(clip->output)->selectedDrum;
+		if (drum != nullptr && drum->type == DrumType::SOUND) {
+			sound = static_cast<SoundDrum*>(drum);
+		}
+	}
+	return sound == nullptr || sound->hosted_.controlName(id - params::UNPATCHED_HOSTED_1) == nullptr;
+}
+
 // used with SelectEncoderAction to get the next synth or kit non-affect entire param
 void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
 	bool foundPatchCable = false;
@@ -3014,6 +3042,13 @@ void AutomationView::selectNonGlobalParam(int32_t offset, Clip* clip) {
 				idx = getNextSelectedParamArrayPosition(offset, clip->lastSelectedParamArrayPosition,
 				                                        kNumNonGlobalParamsForAutomation);
 			}
+		}
+		// DeluQ patch 0020: past the hosted controls of a sound that has none
+		while (offset != 0
+		       && hostedLaneHidden(clip, nonGlobalParamsForAutomation[idx].first, nonGlobalParamsForAutomation[idx].second)) {
+			offset += (offset < 0) ? -1 : 1;
+			idx = getNextSelectedParamArrayPosition(offset, clip->lastSelectedParamArrayPosition,
+			                                        kNumNonGlobalParamsForAutomation);
 		}
 
 		// did we reach beginning or end of list?

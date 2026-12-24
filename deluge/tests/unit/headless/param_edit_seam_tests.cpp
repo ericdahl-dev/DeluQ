@@ -458,3 +458,85 @@ TEST(ParamEditSeam, ASeamTurnWithTrackLinkWhileArrangementRecordingCreatesAMissi
 	LONGS_EQUAL_TEXT(byGoldKnob.clip, bySeam.clip, "seam: clip");
 	LONGS_EQUAL_TEXT(byGoldKnob.other, bySeam.other, "seam: other clip");
 }
+
+// A hosted engine's controls (engine patch 0020) are ordinary unpatched params, so a turn of one does what a turn of
+// any unpatched param does. The card's synth is given FM1-8P for these.
+namespace {
+ModelStackWithAutoParam* hostedControl(char* memory, int32_t control) {
+	auto* sound = static_cast<Sound*>(view.activeModControllableModelStack.modControllable);
+	if (!sound->hosted_) {
+		sound->hosted_.set(hosted::Kind::FM1_8P);
+	}
+	CHECK(sound->hosted_);
+	copyModelStack(memory, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+	auto* stack = reinterpret_cast<ModelStackWithThreeMainThings*>(memory)->getUnpatchedAutoParamFromId(
+	    params::UNPATCHED_HOSTED_1 + control);
+	CHECK(stack->autoParam != nullptr);
+	return stack;
+}
+} // namespace
+
+// Playing with record on, a turn of a hosted control records automation, and undo takes it back
+TEST(ParamEditSeam, ATurnOfAHostedControlWhileRecordingRecordsAutomationAndUndoTakesItBack) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInClipView();
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* cutoff = hostedControl(memory, 0);
+	CHECK_FALSE(cutoff->autoParam->isAutomated());
+	LONGS_EQUAL(hosted::Slot::kUnset, cutoff->autoParam->getCurrentValue());
+	LONGS_EQUAL(64, knobPosOf(cutoff)); // unset, a knob starts from the middle
+	{
+		Recording recording(RecordingMode::NORMAL);
+		view.modEncoderActionForParam(cutoff, 3);
+		CHECK(cutoff->autoParam->isAutomated());
+		LONGS_EQUAL(67, knobPosOf(cutoff));
+	}
+	actionLogger.undo();
+	CHECK_FALSE(cutoff->autoParam->isAutomated());
+	LONGS_EQUAL(hosted::Slot::kUnset, cutoff->autoParam->getCurrentValue());
+}
+
+// With a step held, a turn of a hosted control writes automation over that step and makes no note lock: a lock is
+// played by a Deluge voice, which a hosted sound doesn't have. The automation moves every sounding note, since the
+// engine's settings are the whole sound's
+TEST(ParamEditSeam, ATurnOfAHostedControlWithAStepHeldAutomatesThatStepAndLocksNothing) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	openTheCardsSongInClipView();
+	InstrumentClip* clip = getCurrentInstrumentClip();
+	int padX = -1;
+	int padY = -1;
+	for (int y = 0; y < kDisplayHeight && padY < 0; y++) {
+		NoteRow* row = clip->getNoteRowOnScreen(y, currentSong);
+		for (int x = 0; row != nullptr && x < kDisplayWidth && padY < 0; x++) {
+			int32_t const pos = instrumentClipView.getPosFromSquare(x);
+			for (int i = 0; i < row->notes.getNumElements(); i++) {
+				if (row->notes.getElement(i)->pos == pos) {
+					padX = x;
+					padY = y;
+				}
+			}
+		}
+	}
+	CHECK(padY >= 0);
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* cutoff = hostedControl(memory, 0);
+	CHECK_FALSE(cutoff->autoParam->isAutomated());
+
+	instrumentClipView.padAction(padX, padY, 64);
+	view.modEncoderActionForParam(cutoff, 3);
+	int32_t locked = 0;
+	HeldNoteLock const held = instrumentClipView.noteLocks.getHeldValue(cutoff, &locked);
+	instrumentClipView.padAction(padX, padY, 0);
+
+	CHECK(held == HeldNoteLock::NONE);
+	CHECK(cutoff->autoParam->isAutomated());
+	int32_t const stepPos = instrumentClipView.getPosFromSquare(padX);
+	int32_t const elsewhere = instrumentClipView.getPosFromSquare(padX == 0 ? kDisplayWidth - 1 : 0);
+	LONGS_EQUAL(67, cutoff->paramCollection->paramValueToKnobPos(cutoff->autoParam->getValueAtPos(stepPos, cutoff), cutoff));
+	LONGS_EQUAL(64,
+	            cutoff->paramCollection->paramValueToKnobPos(cutoff->autoParam->getValueAtPos(elsewhere, cutoff), cutoff));
+}

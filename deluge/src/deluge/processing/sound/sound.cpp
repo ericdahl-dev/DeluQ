@@ -208,10 +208,6 @@ PLACE_SDRAM_TEXT void Sound::initParams(ParamManager* paramManager) {
 	unpatchedParams->kind = params::Kind::UNPATCHED_SOUND;
 
 	unpatchedParams->params[params::UNPATCHED_PORTAMENTO].setCurrentValueBasicForSetup(-2147483648);
-	// DeluQ patch 0020: the hosted controls start unset, where each plays its engine's record
-	for (int32_t p = params::UNPATCHED_HOSTED_1; p <= params::UNPATCHED_HOSTED_8; p++) {
-		unpatchedParams->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
-	}
 
 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
 	patchedParams->params[params::LOCAL_VOLUME].setCurrentValueBasicForSetup(0);

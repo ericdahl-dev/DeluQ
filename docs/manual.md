@@ -1071,8 +1071,19 @@ endorsed by Roland or M-VAVE.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
-Not there yet: no knobs or automation of the synth's own parameters (cutoff, resonance and the rest are the tone's),
-no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+- **Eight controls of the synth can be automated:** cutoff, resonance, filter envelope amount, attack, decay,
+  release (those three of the loudness envelope), oscillator mix (a fade between the two oscillators) and chorus
+  (off, I, II, fast). They are parameters of the track as any other: in the automation editor, turning through the
+  parameters reaches them after the compressor threshold, as CUTOFF, RES, ENV AMT, ATTACK, DECAY, RELEASE, OSC MIX
+  and CHORUS. Only an FM1-8P track has them. They are saved with the song and the preset.
+  - A control you have never set plays the tone's own value. The 32 factory presets have none set; a preset you
+    save keeps those you have set.
+  - A control changes the whole track at once, every sounding note with it. So holding a step and turning one
+    writes automation over that step; it is not a lock on that one note.
+  - In the automation editor a control never set shows in the middle, wherever the tone has it, and the first edit
+    starts from there. The Push page to come starts from the tone's own position.
+
+Not there yet: the eight controls are not on the Push encoders, there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -1412,8 +1423,8 @@ here works today. The features for later have no plan or date yet.
 
 ### FM1-8P
 
-- **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
-  chorus on the Push encoders.
+- **Knobs:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus on the
+  Push encoders, a page that opens with Device, with each one's value shown as the synth has it (Hz, ms, percent).
 - **Bank import:** `.syx` and `.fm18p` files dropped on the share become presets.
 - **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
 

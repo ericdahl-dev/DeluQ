@@ -2930,3 +2930,60 @@ TEST(AutomationViewTests, AnEditInTheArrangementsEditorUndoneFromTheArrangerGoes
 	CHECK(getRootUI() == &automationView);
 	CHECK(automationView.onArrangerView);
 }
+
+// A hosted engine's eight controls (engine patch 0020) are lanes of a sound that has one, after the compressor
+// threshold, under the engine's own names; a plain sound has no such lanes, whichever way select is turned
+TEST(AutomationViewTests, TheHostedControlsAreLanesOfAHostedSoundOnly) {
+	for (bool hosted_sound : {false, true}) {
+		for (int32_t turn : {1, -1}) {
+			Instruments world;
+			if (hosted_sound) {
+				world.synth->setSynthMode(SynthMode::FM, world.song);
+				world.synth->hosted_.set(hosted::Kind::FM1_8P);
+			}
+			ParamEditor editor(world, world.synth_clip, params::Kind::UNPATCHED_SOUND,
+			                   turn > 0 ? params::UNPATCHED_COMPRESSOR_THRESHOLD : params::UNPATCHED_STUTTER_RATE);
+			automationView.getLastSelectedParamArrayPosition(world.synth_clip);
+			std::string lanes;
+			bool compressor_next = false;
+			for (int32_t turns = 0; turns < 150; turns++) {
+				const bool was_hosted_lane = world.synth_clip->lastSelectedParamKind == params::Kind::UNPATCHED_SOUND
+				                             && world.synth_clip->lastSelectedParamID == params::UNPATCHED_HOSTED_1;
+				automationView.selectEncoderAction(turn);
+				const params::Kind kind = world.synth_clip->lastSelectedParamKind;
+				const int32_t id = world.synth_clip->lastSelectedParamID;
+				if (kind == params::Kind::UNPATCHED_SOUND && id >= params::UNPATCHED_HOSTED_1
+				    && id <= params::UNPATCHED_HOSTED_8) {
+					lanes += params::getParamDisplayName(kind, id, world.synth);
+					lanes += ' ';
+				}
+				if (was_hosted_lane && turn < 0) {
+					compressor_next = id == params::UNPATCHED_COMPRESSOR_THRESHOLD;
+				}
+			}
+			if (!hosted_sound) {
+				STRCMP_EQUAL("", lanes.c_str());
+			}
+			else if (turn > 0) {
+				STRCMP_EQUAL("CUTOFF RES ENV AMT ATTACK DECAY RELEASE OSC MIX CHORUS ", lanes.substr(0, 55).c_str());
+			}
+			else {
+				CHECK(lanes.size() >= 48);
+				STRCMP_EQUAL("CHORUS OSC MIX RELEASE DECAY ENV AMT RES CUTOFF ", lanes.substr(lanes.size() - 48).c_str());
+				CHECK(compressor_next);
+			}
+		}
+	}
+}
+
+// Without the sound, a hosted control has a plain name
+TEST(AutomationViewTests, AHostedControlHasAPlainNameWithoutItsSound) {
+	Instruments world;
+	STRCMP_EQUAL("Hosted 1", params::getParamDisplayName(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1));
+	STRCMP_EQUAL("Hosted 8", params::getParamDisplayName(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_8));
+	// and with a plain sound
+	STRCMP_EQUAL("Hosted 1",
+	             params::getParamDisplayName(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_HOSTED_1, world.synth));
+	STRCMP_EQUAL("hostedControl3",
+	             params::paramKeyForFile(params::Kind::UNPATCHED_SOUND, params::UNPATCHED_START + params::UNPATCHED_HOSTED_1 + 2));
+}
