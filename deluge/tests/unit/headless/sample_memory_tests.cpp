@@ -341,7 +341,7 @@ TEST(SamplesInTheFirmwaresMemory, UnderPressureACachedClusterIsStolenAndTheDrumS
 		}
 		blocks.push_back(block);
 	}
-	CHECK(blocks.size() > 40); // The stealable region is about 59 MiB
+	CHECK(blocks.size() > 40); // The stealable region is 60 MiB
 	CHECK(holder->cluster == cached);
 	// Nothing plays from the cluster now: it stays loaded, queued as memory that may be stolen. Blocks of its size are
 	// then taken from what the queues hold, until it is.
