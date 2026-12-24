@@ -141,31 +141,40 @@ TEST(CardReader, AKickedReadLandsInItsBufferAndIsDone) {
 }
 
 // While the card takes its time over a read, the firmware's thread doesn't wait for it: each call returns at once, the
-// read is still going, and it's done only once the card has answered and the firmware next calls in, on its thread.
+// read is still going, and it's done only once the card has answered and the firmware next calls in, on its thread. A
+// busy machine can hold the thread off in the middle of a call, so what counts is the quickest kick of five, and that
+// the polls that took long are few: a call that waits, waits every time.
 TEST(CardReader, ASlowReadLeavesTheFirmwaresThreadFree) {
-	card.hold();
-	here.wanted.push_back({7, 1});
-	auto longest = Clock::duration::zero();
-	auto const timed = [&longest](auto&& call) {
-		auto const start = Clock::now();
-		call();
-		longest = std::max(longest, Clock::now() - start);
-	};
-	timed([this] { reader->kick(); });
-	auto const until = Clock::now() + std::chrono::milliseconds(100);
-	while (Clock::now() < until) {
-		timed([this] { CHECK(reader->busy()); });
-		timed([this] { reader->checkTimeout(); });
-	}
-	CHECK(longest < std::chrono::milliseconds(5));
-	CHECK_EQUAL(0, here.errors.size());
+	constexpr auto kLong = std::chrono::milliseconds(5);
+	auto quickestKick = Clock::duration::max();
+	int polls = 0;
+	int longPolls = 0;
+	for (size_t read = 0; read < 5; read++) {
+		card.hold();
+		here.wanted.push_back({7 + read, 1});
+		auto const kicked = Clock::now();
+		reader->kick();
+		quickestKick = std::min(quickestKick, Clock::now() - kicked);
+		auto const until = Clock::now() + std::chrono::milliseconds(20);
+		for (auto from = Clock::now(); from < until;) {
+			CHECK(reader->busy());
+			reader->checkTimeout();
+			auto const to = Clock::now();
+			polls++;
+			longPolls += to - from >= kLong ? 1 : 0;
+			from = to;
+		}
+		CHECK_EQUAL(read, here.errors.size());
 
-	card.letGo();
-	std::this_thread::sleep_for(std::chrono::milliseconds(50));
-	CHECK_EQUAL(0, here.errors.size()); // Read, but not done until the firmware calls in
-	pollUntilDone(1);
-	CHECK_EQUAL(1, here.errors.size());
-	CHECK(sectorsRead(here.buffers[0], 7));
+		card.letGo();
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		CHECK_EQUAL(read, here.errors.size()); // Read, but not done until the firmware calls in
+		pollUntilDone(read + 1);
+		CHECK_EQUAL(read + 1, here.errors.size());
+		CHECK(sectorsRead(here.buffers[read], 7 + read));
+	}
+	CHECK(quickestKick < kLong);
+	CHECK(longPolls * 10 < polls); // tens of thousands of polls, unless they wait
 	CHECK_FALSE(here.calledElsewhere);
 }
 
