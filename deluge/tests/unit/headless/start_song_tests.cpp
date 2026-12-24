@@ -28,7 +28,7 @@ TEST_GROUP(StartSong){};
 // scheduler must run while the song loads. In a process whose main loop has never run, as deluq's when it starts (this
 // test by itself: -n), it had no tasks yet, and every start took those 5 s.
 TEST(StartSong, TheSchedulerRunsWhileItLoadsSoItsSamplesAreRead) {
-	if (noCard()) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) { // not noRealCard(): that too gives the scheduler its tasks
 		return;
 	}
 	StartSongAside aside;
