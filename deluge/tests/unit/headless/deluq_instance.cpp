@@ -342,6 +342,12 @@ void Instance::housekeeping() {
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 		}
 		cardFilled_ = true;
+		if (!playStarted_) {
+			// The engine's first renders are now: with none to go by, it took this one for as long as it lasts, and itself for
+			// overloaded (direness 14, which takes 1.75 s to fall). Nothing has played yet, so the song starts without it.
+			AudioEngine::cpuDireness = 0;
+			engine_late::mark(); // the first status line's highest is the song's
+		}
 		return;
 	}
 	if (cardPlaying && !playStarted_) {
