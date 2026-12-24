@@ -75,9 +75,9 @@ jobs:
           done
           exit $rc
 
-      # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh.
+      # FetchContent's sources (argon, simde, CppUTest...), kept between runs; any CMake change fetches them afresh
+      # (scripts/pc-suites.sh puts them in build-deps, and builds from there either way).
       - name: Cache FetchContent sources
-        id: deps
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-deps
@@ -104,10 +104,6 @@ jobs:
       - name: Results to the job summary
         if: always()
         run: cat deluge/build-pc/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
-
-      - name: Keep FetchContent sources for the cache
-        if: steps.deps.outputs.cache-hit != 'true'
-        run: cp -R deluge/build-pc/_deps/*-src deluge/build-deps/
 
       # Saved even when the suites fail. Only what this run used is kept (ccache stamps an entry when it hits).
       - name: Trim the compiler cache

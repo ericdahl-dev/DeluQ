@@ -38,7 +38,6 @@ jobs:
 
       # FetchContent's sources: the same cache as pc-suites (same key), since the sources don't depend on the target.
       - name: Cache FetchContent sources
-        id: deps
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-deps
@@ -65,10 +64,6 @@ jobs:
       - name: Build results to the job summary
         if: always() && steps.build.outcome != 'skipped'
         run: cat deluge/build-armhf/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
-
-      - name: Keep FetchContent sources for the cache
-        if: steps.deps.outputs.cache-hit != 'true'
-        run: cp -R deluge/build-armhf/_deps/*-src deluge/build-deps/
 
       # Saved even when the build fails. Only what this run used is kept (ccache stamps an entry when it hits).
       - name: Trim the compiler cache
