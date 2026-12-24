@@ -7,6 +7,7 @@
 #include "deluq_instance.h"
 #include "host_stop.h"
 #include "playback/playback_handler.h"
+#include "popup_text.h"
 #include "scheduler_api.h"
 #include "sound_card_keeper.h"
 #include <atomic>
@@ -337,6 +338,37 @@ TEST(DeluqInstance, GivenATimeItPlaysThatLong) {
 	auto const result = play(o);
 	DOUBLES_EQUAL(0.4, result.ran, 0.1);
 	CHECK(result.playing);
+}
+
+// The developer's test freeze (HEADLESS_FREEZE_AFTER) in an instance that resumes freezes, as deluq's: the firmware
+// waits, and a stop ends the instance cleanly all the same.
+TEST(DeluqInstance, AStopWhileTheFirmwareIsFrozenEndsItCleanly) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	o.push2Display = true; // the surface runner, which looks for a Push 2
+	o.push2Midi = true;
+	o.resumeFreezes = true;
+	o.freezeAfterSeconds = 0.2;
+	deluq::Instance instance(o);
+	bool frozen = false;
+	std::thread asker([&frozen] {
+		for (int i = 0; i < 1000 && !frozen; i++) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			frozen = popup_text::slot().read().kind == popup_text::Kind::freeze;
+		}
+		kill(getpid(), SIGTERM);
+	});
+	double const ran = instance.run();
+	asker.join();
+	auto const result = instance.stop();
+	CHECK(frozen);
+	CHECK(ran < 6);
+	CHECK(result.playing);
+	CHECK_EQUAL(SIGTERM, result.stopSignal);
+	CHECK_EQUAL(1, card.closes);
+	CHECK_EQUAL(0, result.exitStatus());
 }
 
 // The song stopped (the Push 2's Play button) is an engine doing what it was told: the instance runs on, and ends with

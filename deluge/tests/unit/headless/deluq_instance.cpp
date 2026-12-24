@@ -1,5 +1,7 @@
 #include "deluq_instance.h"
+#include "definitions.h"
 #include "engine_status.h"
+#include "freeze_wait.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "headless_env.h"
@@ -149,6 +151,7 @@ Config Config::fromEnvironment() {
 	if (char const* share = std::getenv("DELUQ_SHARE"); share != nullptr) {
 		config.share = share;
 	}
+	config.freezeAfterSeconds = envSeconds("HEADLESS_FREEZE_AFTER", 0);
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
@@ -179,6 +182,9 @@ Instance::Instance(Config config)
 		options.wav = wavControl_.get();
 		surfaceRunner_.start(std::move(options));
 		runnerStarted_ = true;
+		if (config_.resumeFreezes && config_.push2Midi) {
+			freeze_wait::enable(&host_audio::silence); // from now on the runner brings the select encoder's presses
+		}
 	}
 	// The share folder and the card in step before the song loads, so a new SONGS/HEADLESS.XML in the share is the one
 	// that loads (share_sync_engine.h). With no share, the share sync is off.
@@ -292,6 +298,10 @@ void Instance::housekeeping() {
 		playStarted_ = true;
 		report_.soundCardStarted = true;
 	}
+	if (config_.freezeAfterSeconds > 0 && !testFroze_ && now - startedAt_ >= config_.freezeAfterSeconds) {
+		testFroze_ = true;
+		freezeWithError("TEST");
+	}
 	count();
 	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
 	host_main::hurry(share_sync_engine::busy());
@@ -388,6 +398,7 @@ Report const& Instance::stop() {
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop(); // no combo after this
 	}
+	freeze_wait::disable(); // nobody to press the select encoder any more
 	if (recorder_) {
 		// The card and the surface have stopped: a take running is saved whole (its line logged), and none starts.
 		recorder_->shutdown();

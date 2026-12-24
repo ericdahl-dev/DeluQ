@@ -23,7 +23,8 @@ enum class Kind : uint8_t {
 	notification, ///< The strip at the top while a value changes: "name: value"
 	working,      ///< The loading or saving animation. The text is empty when the firmware started it without any, and
 	              ///< while a notification shows over it
-	freeze,       ///< The firmware stopped at an error and waits for a press of the select encoder
+	freeze,       ///< The firmware stopped at an error and waits for a press of the select encoder. The text is the error's
+	              ///< code and what to do
 };
 
 struct State {

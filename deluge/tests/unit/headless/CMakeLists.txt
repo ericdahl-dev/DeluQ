@@ -14,6 +14,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # deluq_instance.cpp: the DeluQ instance (boot, song, sound card, surface, run, stop), which deluq below runs and
   # HeadlessPlayback tests; deluq_instance_tests.cpp: it, the sound card keeper and the status line.
   # surface_runner_replug_tests.cpp: the Push 2 plugged in late, or unplugged and plugged back (ThreadTests runs it too).
+  # freeze_tests.cpp: a firmware freeze shows its error, waits for the select encoder and resumes (freeze_wait.h).
   # resizeable_array_tests.cpp: the firmware's ResizeableArray on the host's allocator, which never shortens a block.
   # scroll_command_tests.cpp: Page Left/Right and Left/Right scroll the views in the firmware (scroll_command.h).
   # scroll_command_threads_tests.cpp: a scroll taken in order with the PIC bytes around it, on two threads (ThreadTests
@@ -35,7 +36,7 @@ if (DELUGE_HOST_MAIN_LOOP)
                  output_meters_song_tests.cpp engine_status_tests.cpp note_repeat_tests.cpp popup_text_tests.cpp popup_display_tests.cpp
                  resizeable_array_tests.cpp scroll_command_tests.cpp scroll_command_threads_tests.cpp touch_strip_tests.cpp mix_command_tests.cpp
                  usb_midi_link.cpp usb_midi_out_engine_tests.cpp usb_midi_in_engine_tests.cpp master_record_player_tests.cpp
-                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp build_flags_tests.cpp)
+                 sample_memory_tests.cpp player_late_tests.cpp engine_late_engine_tests.cpp cull_counts_tests.cpp build_flags_tests.cpp freeze_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
   # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).

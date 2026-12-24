@@ -60,6 +60,7 @@ std::atomic<uint32_t> rxFrame{0};
 constexpr int32_t kUnrendered[2] = {INT32_MIN + 0x2B5, INT32_MIN + 0x3A1};
 int32_t lastLap[SSI_TX_BUFFER_NUM_SAMPLES * kOutChannels]; // the player's own
 
+std::atomic<bool> silent{false}; // host_audio::silence()
 std::atomic<bool> running{false};
 std::atomic<bool> cardLost{false}; // the card went away while playing (host_audio::lost())
 std::thread player;
@@ -103,6 +104,8 @@ std::atomic<bool> sinkBusy{false};
 std::unique_ptr<master_record::RawTap> tap;
 bool tapping = false;
 
+constexpr int32_t kFullGain = kPeriod; // the fade into and out of silence(), in frames
+
 long writePeriod(int32_t const* frames) {
 	if (output != nullptr) {
 		return output->write(frames, kPeriod);
@@ -116,14 +119,17 @@ void play() {
 	int32_t out[kPeriod * kCardChannels] = {};
 	bool copied = false; // out holds the period at txFrame: a write that didn't take it is tried again with the same
 	int32_t periodPeak = 0;
+	int32_t gain = kFullGain; // silence()'s fade: a step a frame
 	while (running.load(std::memory_order_relaxed)) {
 		uint32_t at = txFrame.load(std::memory_order_acquire);
 		if (!copied) {
 			// The ring's frames, marked as taken (above): the engine may write them only once txFrame has moved past.
 			periodPeak = 0;
 			bool late = false;
+			bool const silenced = silent.load(std::memory_order_relaxed);
 			for (snd_pcm_uframes_t i = 0; i < kPeriod; i++) {
 				size_t const slot = ((at + i) & (SSI_TX_BUFFER_NUM_SAMPLES - 1)) * kOutChannels;
+				gain = silenced ? std::max(gain - 1, 0) : std::min(gain + 1, kFullGain);
 				for (size_t c = 0; c < 2; c++) {
 					int32_t* const place = &txRing[slot + c];
 					int32_t const sample = __atomic_load_n(place, __ATOMIC_RELAXED); // once: the engine may be writing it
@@ -134,13 +140,19 @@ void play() {
 						lastLap[slot + c] = sample;
 					}
 					__atomic_store_n(place, kUnrendered[c], __ATOMIC_RELAXED);
-					int32_t const played = lastLap[slot + c];
+					int32_t played = lastLap[slot + c];
+					if (gain != kFullGain) {
+						played = (int32_t)((int64_t)played * gain / kFullGain);
+					}
+					if (silenced) {
+						lastLap[slot + c] = 0; // not played again once the engine is back but still late
+					}
 					out[i * kCardChannels + c] = played;
 					const int32_t magnitude = played == INT32_MIN ? INT32_MAX : std::abs(played);
 					periodPeak = std::max(periodPeak, magnitude);
 				}
 			}
-			if (late) {
+			if (late && !silenced) {
 				engine_late::periodPlayedLate();
 			}
 			copied = true;
@@ -242,6 +254,10 @@ bool startOn(Output& to) {
 	}
 	output = &to;
 	return startPlayer();
+}
+
+void silence(bool on) {
+	silent.store(on, std::memory_order_relaxed);
 }
 
 void setSink(master_record::PeriodSink* to) {

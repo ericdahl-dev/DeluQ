@@ -5,6 +5,7 @@
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
 #include "engine_late.h"
+#include "freeze_wait.h"
 #include "host_realtime.h"
 #include "host_stop.h"
 #include "host_time.h"
@@ -55,6 +56,7 @@ namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
 double lastCallEnd = 0;    // the last audio routine call's end, hostSeconds(); 0: none yet
+double lastCallEndFrozen = 0; // and how long freezes had waited in all (freeze_wait.h): no timing counts that
 double lastCallEndCpu = 0; // and the firmware thread's CPU time then, threadCpuSeconds()
 // The calling thread's CPU time, in seconds.
 double threadCpuSeconds() {
@@ -103,13 +105,16 @@ void timedAudioRoutineTask() {
 		hookBefore();
 	}
 	const double start = hostSeconds();
-	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
-		timing.longestGapSeconds = start - lastCallEnd;
+	const double frozen = freeze_wait::secondsWaited();
+	const double gap = start - lastCallEnd - (frozen - lastCallEndFrozen);
+	if (lastCallEnd > 0 && gap > timing.longestGapSeconds) {
+		timing.longestGapSeconds = gap;
 		timing.longestGapCpuSeconds = threadCpuSeconds() - lastCallEndCpu;
 	}
 	AudioEngine::routine_task();
 	const double end = hostSeconds();
-	const double took = end - start;
+	lastCallEndFrozen = freeze_wait::secondsWaited();
+	const double took = std::max(end - start - (lastCallEndFrozen - frozen), 0.0);
 	if (hookAfter != nullptr) {
 		hookAfter(took);
 	}
