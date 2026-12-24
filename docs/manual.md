@@ -673,6 +673,9 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
   plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
+- **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
+  lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
+  the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
