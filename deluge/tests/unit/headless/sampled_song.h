@@ -1,6 +1,6 @@
 // Songs with samples in them (song_content.h), as a user's card has them: written to the card, loaded as one chosen in the
 // load-song UI is, and what they play rendered offline (offline_render.h). For the tests of sampled synths
-// (sampled_synth_tests.cpp) and of audio clips (audio_clip_tests.cpp).
+// (sampled_synth_tests.cpp), of audio clips (audio_clip_tests.cpp) and of the song at start (start_song_tests.cpp).
 #pragma once
 #include "CppUTest/TestHarness.h"
 #include "allocator_blocks.h"
