@@ -156,6 +156,7 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | black2-20261222-short-late2 | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | 775b126 | 2026-12-22T13:47:18Z | short | 1.14 1.29 1.77 | 15.4 / 14.8 |
 | black2-20261223-dx7 | omarchy-black2: bare metal, rootless podman deluge-host, -m32 -O2 | Intel(R) Core(TM) i7-10700T CPU @ 2.00GHz, 16 CPUs | -O2 x86_64 GNU 14.2.0 | eb61e3f | 2026-12-24T00:23:50Z | dx7 | 0.98 0.63 1.00 | 32.3 / 42.5 |
 | uno-q-20261222-short | UNO Q (4 x Cortex-A53), board | CPU part 0x801, 4 CPUs | -O2 armv7l GNU 14.2.0 | 68cc912 | 2026-12-22T15:22:43Z | short | 0.74 0.64 0.64 | 15.4 / 14.6 |
+| uno-q-20261223-dx7 | UNO Q (4 x Cortex-A53), board | CPU part 0x801, 4 CPUs | -O2 armv7l GNU 14.2.0 | 83b17d0 | 2026-12-24T01:30:17Z | dx7 | 0.77 0.50 0.47 | 32.3 / 66.7 |
 
 #### Headline
 
@@ -173,6 +174,9 @@ clock, time in each frequency, thermal zones, `sched_rt_runtime_us`, load, deluq
 | uno-q-20261222-short | performance | raw | ≥128 | ≥112 | 497 / 1051 | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] |
 | uno-q-20261222-short | performance | filtered | 96 † | 104 † | 192 / 253 | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 |
 | uno-q-20261222-short | performance | fm | ≥112 | 96 † | 485 / 788 | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure |
+| uno-q-20261223-dx7 | performance | dx7-modern | 100 | 102 | 192 / 351 | "~48-56 ish voices is reasonable" (its author [4]); "about 50 voices" (a second tester [4]); informal, no patch or version given |
+| uno-q-20261223-dx7 | performance | dx7-mki | 68 | 56 | 130 / 177 | not found: [4] says only that the "modern" engine is the one with high polyphony |
+| uno-q-20261223-dx7 | performance | wavetable | 140 | 78 | 278 / 415 | not found |
 
 † not confirmed by long runs. ≥: no step failed before the ramp stopped.
 
@@ -194,6 +198,9 @@ A limit (voices failed at some N) or only a floor (nothing failed before the ram
 | uno-q-20261222-short | performance | raw | floor: nothing failed up to 128 | floor: nothing failed up to 112 |
 | uno-q-20261222-short | performance | filtered | limit: 104 failed (late audio) | limit: 112 failed (late audio) |
 | uno-q-20261222-short | performance | fm | floor: nothing failed up to 112 | limit: 104 failed (late audio) |
+| uno-q-20261223-dx7 | performance | dx7-modern | limit: 116 failed (voices culled) | limit: 104 failed (late audio) |
+| uno-q-20261223-dx7 | performance | dx7-mki | limit: 72 failed (late audio, voices culled) | limit: 88 failed (late audio) |
+| uno-q-20261223-dx7 | performance | wavetable | limit: 148 failed (late audio) | limit: 80 failed (late audio) |
 
 #### Excluded runs
 
@@ -208,9 +215,9 @@ A limit (voices failed at some N) or only a floor (nothing failed before the ram
 | raw | ~100 (community [1]); official: "up to 64" [2], "around 64" for the simplest [3] | ≥120 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥80 (black2-20261222-short-late2, powersave) | ≥128 / ≥112 (uno-q-20261222-short, performance) |
 | filtered | ~60 "for normal synths" (community [1]); the upstream contributor says 50-60 | ≥136 / ≥152 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | 96 † / 104 † (uno-q-20261222-short, performance) |
 | fm | ~100 without filters (community [1]); filters "double the cpu load per voice" in FM [1]; no official figure | 132 / ≥120 (black2-20261222-full, powersave); ≥128 / ≥128 (black2-20261222-short-late2, powersave) | ≥112 / 96 † (uno-q-20261222-short, performance) |
-| dx7-modern | "~48-56 ish voices is reasonable" (its author [4]); "about 50 voices" (a second tester [4]); informal, no patch or version given | ≥160 / 158 (black2-20261223-dx7, powersave) | pending board run |
-| dx7-mki | not found: [4] says only that the "modern" engine is the one with high polyphony | ≥160 / ≥160 (black2-20261223-dx7, powersave) | pending board run |
-| wavetable | not found | ≥160 / 146 (black2-20261223-dx7, powersave) | pending board run |
+| dx7-modern | "~48-56 ish voices is reasonable" (its author [4]); "about 50 voices" (a second tester [4]); informal, no patch or version given | ≥160 / 158 (black2-20261223-dx7, powersave) | 100 / 102 (uno-q-20261223-dx7, performance) |
+| dx7-mki | not found: [4] says only that the "modern" engine is the one with high polyphony | ≥160 / ≥160 (black2-20261223-dx7, powersave) | 68 / 56 (uno-q-20261223-dx7, performance) |
+| wavetable | not found | ≥160 / 146 (black2-20261223-dx7, powersave) | 140 / 78 (uno-q-20261223-dx7, performance) |
 | kit | not found | not in the bench yet | not in the bench yet |
 | samples | 24 mono / 12 stereo streaming "with a good SD card" (community [1]); official: "up to 90 unaffected sample voices" [2], "measured up to 110" [3]; time stretch: not found | not in the bench yet | not in the bench yet |
 
@@ -220,8 +227,13 @@ Only the UNO Q's runs answer a target; a PC's say nothing about the board.
 
 | Scenario | Target (voices, as is) | UNO Q |
 | --- | --- | --- |
-| dx7-modern | 56 | pending board run |
+| dx7-modern | 56 | reached (100) (uno-q-20261223-dx7, performance) |
 <!-- bench-summary:end -->
+
+Reading uno-q-20261223-dx7: its lifted figures for dx7-mki (56) and wavetable (78) are lower than the as-is ones, though
+lifting limits costs nothing. One underrun fails a step, and each failed long run moves the edge down by twice as much as
+the one before: dx7-mki went from 88 straight to 56, trying nothing between, and wavetable stopped at 80 on late audio
+with an average render well inside its budget. Read them as floors. The build was -O2; the deployed one is now -O3.
 
 Reading the runs: black2 is shared with other lanes, and the bench isolates neither its CPUs nor their IRQs on a
 PC. A run disturbed that way is moved to `docs/benchmarks/data/excluded/` with a `REASON.txt`, and the "Excluded runs"
