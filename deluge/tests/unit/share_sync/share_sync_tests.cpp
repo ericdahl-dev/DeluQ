@@ -238,7 +238,7 @@ TEST(ShareSync, ACardChangedToFat16GetsTheShareBackAndSyncsBothWays) {
 	STRCMP_EQUAL("card", readFile(sides.share / "SYNTHS/FROMCARD.XML").c_str());
 	CHECK_EQUAL(0, sides.sync().copied);
 	test_card::unmount();
-	STRCMP_EQUAL("sound\n", run("fsck.fat -n " + sides.image + " > /dev/null 2>&1 && echo sound").c_str());
+	STRCMP_EQUAL("sound\n", ::run("fsck.fat -n " + sides.image + " > /dev/null 2>&1 && echo sound").c_str());
 	CHECK(test_card::mount(sides.image));
 }
 
