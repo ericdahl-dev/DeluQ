@@ -720,8 +720,10 @@ What to know:
 - The folder is copied to the build machine (the devvm's `~/deluq-card-extra`) with rsync, so after the first time
   only what changed is sent. Links in it are copied as the files they point to. Left out: a Mac's `.DS_Store`, `._*`
   files and `__MACOSX` folders, and a `tools` folder at the top of your folder (for your own scripts).
-- **Size:** the card image grows to fit the folder, with 64 MB free for saving songs. With the factory content
-  (about 420 MB, 819 files) it is about 516 MB.
+- **Size:** the card image is 192 MB, or as big as the folder needs with 64 MB free for saving songs. With the factory
+  content (about 420 MB, 819 files) it is about 516 MB, with about 78 MB free: room for some 2,300 more songs (each
+  small file takes 32 KB). The card is laid out in 32 KB pieces, as a Deluge's own is, so several long samples can
+  stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
   factory content. Not yet timed; expect it to take minutes, not seconds.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
@@ -1217,8 +1219,8 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 What it leaves alone, so the live engine plays on:
 
 - **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
-  favorites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
-  and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
+  favorites), so the bounce never runs on the card itself: it copies the card image (192 MB, about 516 MB with the
+  factory content, into `/tmp`, a RAM disk) and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
   live engine saves while the copy is made, the copy is made again (up to 5 times). That catches a save that changes
   the image during the copy, not one the engine has only half written to the image when the copy starts and
   finishes after it: a bounce made while you save a song may then not find that song. Bounce when you aren't saving.

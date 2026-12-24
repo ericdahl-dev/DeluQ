@@ -17,9 +17,18 @@ kib() { echo $(($(wc -c < "$1") / 1024)); }
 # listing <image>: every path on it, sorted.
 listing() { mdir -/ -b -i "$1" :: 2> /dev/null | sed 's,^::/,,; s,/$,,' | sort; }
 
-# No extra folder: today's image, 64 MiB with the repo's card on it.
+# format <image>: its cluster size, its file system and whether it is sound, as fsck.fat finds them.
+format() {
+	fsck.fat -n -v "$1" > "$T/fsck" 2>&1 && sound=sound || sound=damaged
+	bytes=$(sed -n 's/^ *\([0-9]*\) bytes per cluster$/\1/p' "$T/fsck")
+	bits=$(sed -n 's/.*[ (]\([0-9]*\)[ -]bit.* entries.*/\1/p; s/^ *2 FATs, \([0-9]*\) bit entries.*/\1/p' "$T/fsck" | head -1)
+	echo "$bytes FAT$bits $sound"
+}
+
+# No extra folder: 192 MiB with the repo's card on it.
 if sh "$IMAGE" "$T/plain.img" > "$T/said" 2>&1; then ok "builds with no extra folder"; else bad "no extra: $(cat "$T/said")"; fi
-[ "$(kib "$T/plain.img")" = 65536 ] && ok "64 MiB" || bad "size $(kib "$T/plain.img") KiB"
+[ "$(kib "$T/plain.img")" = 196608 ] && ok "192 MiB" || bad "size $(kib "$T/plain.img") KiB"
+[ "$(format "$T/plain.img")" = "32768 FAT16 sound" ] && ok "32 KiB clusters, FAT16, sound" || bad "format: $(format "$T/plain.img") $(cat "$T/fsck")"
 (cd "$CARD" && find . -mindepth 1 | sed 's,^\./,,' | sort) > "$T/want"
 listing "$T/plain.img" > "$T/got"
 cmp -s "$T/want" "$T/got" && ok "holds the repo's card" || bad "listing: $(diff "$T/want" "$T/got")"
@@ -54,15 +63,42 @@ rm -f "$T/extra/SONGS/HEADLESS.XML" "$T"/*.img
 
 # Big extra content: the image grows to fit it, with room left for saving songs.
 mkdir -p "$T/big/SAMPLES"
-for i in 1 2 3 4 5 6 7 8; do head -c 10485760 /dev/zero > "$T/big/SAMPLES/S$i.WAV"; done
-if sh "$IMAGE" "$T/big.img" "$T/big" > "$T/said" 2>&1; then ok "builds with 80 MiB of extra"; else bad "big: $(cat "$T/said")"; fi
+for i in 1 2 3 4 5 6 7 8; do head -c 26214400 /dev/zero > "$T/big/SAMPLES/S$i.WAV"; done
+if sh "$IMAGE" "$T/big.img" "$T/big" > "$T/said" 2>&1; then ok "builds with 200 MiB of extra"; else bad "big: $(cat "$T/said")"; fi
 size=$(kib "$T/big.img")
-[ "$size" -gt 65536 ] && ok "grows past 64 MiB ($size KiB)" || bad "did not grow: $size KiB"
+[ "$size" -gt 196608 ] && ok "grows past 192 MiB ($size KiB)" || bad "did not grow: $size KiB"
 [ "$(listing "$T/big.img" | grep -c '^SAMPLES/S.\.WAV$')" = 8 ] && ok "every big file on it" || bad "big files: $(listing "$T/big.img")"
 # Room for saving songs: the free bytes on mdir's last line.
 freebytes=$(mdir -i "$T/big.img" :: 2> /dev/null | sed -n 's/ bytes free//p' | tr -d ' ')
+[ "$(format "$T/big.img")" = "32768 FAT16 sound" ] && ok "32 KiB clusters still" || bad "format: $(format "$T/big.img")"
 [ "${freebytes:-0}" -ge 60000000 ] && ok "room left to save songs ($freebytes bytes free)" || bad "free: $freebytes"
 rm -f "$T"/*.img
+
+# Many small files: each takes a whole 32 KiB cluster, and there is still room for saving songs.
+mkdir -p "$T/small/KITS"
+i=0; while [ $i -lt 4500 ]; do echo x > "$T/small/KITS/K$i.XML"; i=$((i + 1)); done
+sh "$IMAGE" "$T/small.img" "$T/small" > "$T/said" 2>&1 || bad "small: $(cat "$T/said")"
+freebytes=$(mdir -i "$T/small.img" :: 2> /dev/null | sed -n 's/ bytes free//p' | tr -d ' ')
+[ "${freebytes:-0}" -ge 60000000 ] && ok "room left beside 4500 small files ($freebytes bytes free)" || bad "small files: $freebytes free"
+rm -f "${T:?}/small.img"
+
+# More than FAT16 holds: FAT32, of 32 KiB clusters too. The folder is one sparse file, and nothing is copied (an mcopy
+# that does nothing), so it takes no room here.
+mkdir -p "$T/huge/SAMPLES" "$T/fake"
+truncate -s 2200M "$T/huge/SAMPLES/HUGE.WAV"
+printf '#!/bin/sh\nexit 0\n' > "$T/fake/mcopy"; chmod +x "$T/fake/mcopy"
+PATH="$T/fake:$PATH" sh "$IMAGE" "$T/huge.img" "$T/huge" > "$T/said" 2>&1 && [ "$(format "$T/huge.img")" = "32768 FAT32 sound" ] &&
+	ok "past 2 GiB: FAT32, 32 KiB clusters" || bad "huge: $(cat "$T/said") $(format "$T/huge.img")"
+rm -f "${T:?}/huge.img" "${T:?}/huge/SAMPLES/HUGE.WAV"
+# An mkfs.fat that makes anything else: no image, and it says what it got.
+cat > "$T/fake/mkfs.fat" <<EOF
+#!/bin/sh
+for out; do case \$out in *.img) break ;; esac; done
+PATH="$PATH" exec mkfs.fat -C -F 32 -s 1 -n DELUGE "\$out" 65536
+EOF
+chmod +x "$T/fake/mkfs.fat"
+if PATH="$T/fake:$PATH" sh "$IMAGE" "$T/wrong.img" > "$T/said" 2>&1; then bad "small clusters pass"; else ok "a card of other clusters fails the build"; fi
+grep -q "FAT32, 1 sectors a cluster" "$T/said" && [ ! -e "$T/wrong.img" ] && ok "says what it got, leaves no image" || bad "wrong: $(cat "$T/said")"
 
 # A folder holding only dotfiles (a Mac's .DS_Store) adds nothing: the repo's card alone.
 mkdir -p "$T/dots"
