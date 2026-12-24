@@ -653,6 +653,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
 - **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
   Not yet tried on the board.
+- **Loading or saving while a song plays:** the samples that are playing are read from the card first, and the sound
+  goes on while a song, kit or synth is read or saved, as on a Deluge. Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1208,7 +1210,6 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
 | After a firmware freeze ([If the engine freezes with an error](#if-the-engine-freezes-with-an-error)), a pad or button let go while it was frozen still counts as held: press and release it again. The Deluge's screen can stay blank until you change the view or turn something. Both as on a Deluge. A crash (not a freeze) still ends the engine and loses unsaved changes; the service starts it again. | 1xh6b3ca |
-| Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
 | The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |
