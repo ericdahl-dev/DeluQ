@@ -33,6 +33,7 @@ struct InterruptsDisabled;
 
 extern "C" {
 #include "fatfs/ff.h"
+#include "util/waves.h" // DeluQ multicore study
 }
 
 class Song;
@@ -265,7 +266,7 @@ extern CullCounts cullCounts;
 // DeluQ patch 0009 end
 extern deluge::fast_vector<Sound*> sounds;
 extern deluge::dsp::Reverb reverb;
-extern uint32_t nextVoiceState;
+extern DELUQ_LANE_LOCAL uint32_t nextVoiceState; // DeluQ multicore study
 extern SoundDrum* sampleForPreview;
 extern ParamManagerForTimeline* paramManagerForSamplePreview;
 extern int32_t reverbSidechainVolume;

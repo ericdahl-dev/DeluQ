@@ -37,6 +37,9 @@ constexpr int kHelperPriority = 25;
 static_assert(host_realtime::kPipeWirePriority < kHelperPriority && kHelperPriority < host_realtime::kMidiWriterPriority);
 constexpr int kMostFrames = SSI_TX_BUFFER_NUM_SAMPLES;
 constexpr int kMostVoices = 64; ///< Of one sound, shared out at once; a sound with more is rendered as upstream does
+/// The engine numbers each envelope stage a voice enters, in order, to tell which voices are older when it needs to stop
+/// one. A voice numbers its own from a range of its own; afterwards they get the numbers upstream's order gives.
+constexpr uint32_t kStatesEach = 1 << 16;
 constexpr int kMostReleases = kMaxNumVoicesUnison * kNumSources;
 
 enum class Outcome : uint8_t { Going, Ended, Refused };
@@ -57,8 +60,10 @@ struct Arguments {
 
 struct Job {
 	Voice* voice;
+	uint32_t index;
 	uint32_t seed; ///< Its random numbers start here, whichever lane takes it
 	Outcome outcome;
+	uint32_t states; ///< Envelope stages it entered, numbered from the batch's firstState and its index
 	uint8_t releases;
 	std::array<DxVoice*, kMostReleases> released; ///< DX7 voices it let go of, for the pool at its own call
 };
@@ -70,6 +75,7 @@ struct Batch {
 	int count = 0;
 	int handedBack = 0; ///< Calls answered; the batch is open until it is `count`
 	uint32_t number = 0; ///< From 1
+	uint32_t firstState = 0; ///< AudioEngine::nextVoiceState before the batch
 	uint32_t floatSettings = 0;
 };
 
@@ -176,11 +182,14 @@ void renderJob(Job& job, int32_t* sum) {
 	std::memcpy(copy.data(), static_cast<void const*>(batch.arguments.stack), copy.size());
 	Arguments const& a = batch.arguments;
 	jcong = job.seed;
+	uint32_t const firstState = batch.firstState + kStatesEach * job.index;
+	AudioEngine::nextVoiceState = firstState;
 	rendering = &job;
 	bool const going = __real__ZN5Voice6renderEP24ModelStackWithSoundFlagsPiibbjbbi(
 	    &voice, reinterpret_cast<ModelStackWithSoundFlags*>(copy.data()), sum, a.frames, a.stereo, a.pan, a.sourcesChanged, a.lpf,
 	    a.hpf, a.pitchAdjust);
 	rendering = nullptr;
+	job.states = AudioEngine::nextVoiceState - firstState;
 	job.outcome = going ? Outcome::Going : Outcome::Ended;
 }
 
@@ -270,9 +279,17 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 		Job& job = batch.jobs[i];
 		job.voice = sound.voices()[i].get();
 		job.seed = seedFor(draw, i);
+		job.index = static_cast<uint32_t>(i);
+		job.states = 0;
 		job.releases = 0;
 	}
 	batch.number++;
+	batch.firstState = AudioEngine::nextVoiceState;
+	// What the voices read of the parameters is worked out again at the first read after a change: here, not in a voice.
+	auto& params = *static_cast<ParamManagerForTimeline*>(arguments.stack->paramManager);
+	(void)params.patchedRenderValues();
+	(void)params.unpatchedRenderValues();
+	(void)params.getPatchCableSet()->getStrengthForRender(0);
 	check::beginBatch();
 	decide(arguments.frames);
 	double waited = 0;
@@ -292,6 +309,20 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 	counts.worstWaitUs = std::max(counts.worstWaitUs, waited);
 	counts.longWaits += waited > kLongWaitUs ? 1 : 0;
 	jcong = mine;
+	uint32_t nextState = batch.firstState;
+	for (int i = 0; i < batch.count; i++) {
+		Job const& job = batch.jobs[i];
+		if (job.states != 0) {
+			uint32_t const from = batch.firstState + kStatesEach * job.index;
+			for (Envelope& envelope : job.voice->envelopes) {
+				if (envelope.timeEnteredState - from < job.states) {
+					envelope.timeEnteredState = envelope.timeEnteredState - from + nextState;
+				}
+			}
+			nextState += job.states;
+		}
+	}
+	AudioEngine::nextVoiceState = nextState;
 	size_t const samples = arguments.frames * (arguments.stereo ? 2 : 1);
 	for (int l = 1; l < crew.lanes(); l++) {
 		if (lanes[l].batch == batch.number) {

@@ -16,6 +16,7 @@
  */
 #include "definitions.h"
 #include "util/fixedpoint.h"
+#include "util/waves.h" // DeluQ multicore study
 namespace deluge::dsp::filter {
-q31_t blendBuffer[SSI_TX_BUFFER_NUM_SAMPLES * 2] = {0};
+DELUQ_LANE_LOCAL q31_t blendBuffer[SSI_TX_BUFFER_NUM_SAMPLES * 2] = {0}; // DeluQ multicore study
 }
