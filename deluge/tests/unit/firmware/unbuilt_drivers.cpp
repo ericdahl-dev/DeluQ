@@ -1,5 +1,5 @@
 // The hardware's drivers, which no host profile builds, as every profile has them (the common host library): the
-// display's and CV's links, the debug serial port, the flash, pins, caches, USB audio and the USB host stack. Each
+// display's and CV's links, the debug serial port, pins, caches, USB audio and the USB host stack. Each
 // function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and
 // the value its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
@@ -12,7 +12,6 @@ extern "C" {
 #include "RZA1/gpio/gpio.h"
 #include "RZA1/intc/devdrv_intc.h"
 #include "RZA1/oled/oled_low_level.h"
-#include "RZA1/spibsc/r_spibsc_flash_api.h"
 #include "RZA1/uart/sio_char.h"
 #include "RZA1/usb/r_usb_basic/r_usb_basic_if.h"
 #include "RZA1/usb/r_usb_basic/src/hw/inc/r_usb_reg_access.h"
@@ -46,10 +45,10 @@ void R_RSPI_WaitEnd(uint8_t /*channel*/) {
 }
 
 // The debug serial port (drivers/uart/uart.c). The PIC's and MIDI's serial ports are the serial ports module's
-// (serial_ports.cpp). Its prints are each profile's own: the headless profile's go nowhere (host_usb_midi.cpp), the
-// others' stop the test (unbuilt_usb_host.cpp).
+// (serial_ports.cpp). Its other prints are each profile's own: the headless profile's go nowhere (host_usb_midi.cpp),
+// the others' stop the test (unbuilt_usb_host.cpp). This one, which only finding a sample's pitch prints with, goes
+// nowhere in any.
 void uartPrintlnFloat(float /*number*/) {
-	unbuiltFirmware();
 }
 
 // The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
@@ -59,15 +58,7 @@ void uartPrintlnFloat(float /*number*/) {
 // The ADC's registers, whose reading never completes (host/RZA1/system/iodefine.h).
 struct st_adc host_adc = {};
 
-// The flash, the GPIO pins, interrupts and caches.
-int32_t R_SFLASH_EraseSector(uint32_t /*addr*/, uint32_t /*ch_no*/, uint32_t /*dual*/, uint8_t /*data_width*/,
-                             uint8_t /*addr_mode*/) {
-	unbuiltFirmware();
-}
-int32_t R_SFLASH_ByteProgram(uint32_t /*addr*/, uint8_t* /*buf*/, int32_t /*size*/, uint32_t /*ch_no*/,
-                             uint32_t /*dual*/, uint8_t /*data_width*/, uint8_t /*addr_mode*/) {
-	unbuiltFirmware();
-}
+// The GPIO pins, interrupts and caches.
 // An output pin, e.g. a gate output's, which a device's settings reset sets: the host has none.
 void setOutputState(uint8_t /*p*/, uint8_t /*q*/, uint16_t /*state*/) {
 }
@@ -101,8 +92,10 @@ usb_utr_t* g_p_usb_pipe[USB_MAX_PIPE_NO + 1U] = {};
 }
 
 namespace deluge::usb_audio {
+// An audio track monitoring a USB input asks which it is. With no computer connected every one is the first, as
+// usb_audio.cpp resolves one the computer hasn't got, and that is silence (host_engine_io.cpp).
 uint8_t resolveInput(uint8_t /*input*/) {
-	unbuiltFirmware();
+	return 0;
 }
 std::span<StereoSample> trackBus(uint8_t /*bus*/, size_t /*numSamples*/) {
 	unbuiltFirmware();

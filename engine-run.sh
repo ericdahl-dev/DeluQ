@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-build RenderSpike with the firmware's real audio engine (-O2), copy it to the UNO Q, play through the EVO 4.
+# Cross-build RenderSpike with the firmware's real audio engine (cross/board-build.cmake), copy it to the UNO Q, play through the EVO 4.
 # It runs directly on the board (its armhf libraries, real-time rights from /etc/security/limits.d), under the board's
 # lock (~/deluge-run/.board.lock: the board is shared), its tap in ~/deluge-run/tap.raw; DELUGE_DOCKER=1 runs it in
 # deluge-armhf instead.
@@ -7,7 +7,7 @@
 set -e
 cd "$(dirname "$0")"
 . ./board-pause.sh
-ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-engine -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON > /src/build-engine.log 2>&1 && ninja -C build-cross-engine -j12 RenderSpike >> /src/build-engine.log 2>&1" || { grep -m8 "error:\|undefined reference\|multiple definition" build-engine.log | cut -c1-220; exit 1; }'
+ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -C /src/cross/board-build.cmake -S tests -B build-cross-engine -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON > /src/build-engine.log 2>&1 && ninja -C build-cross-engine -j12 RenderSpike >> /src/build-engine.log 2>&1" || { grep -m8 "error:\|undefined reference\|multiple definition" build-engine.log | cut -c1-220; exit 1; }'
 # deluq-engine.service, if active, steps aside until this ends (board-pause.sh).
 board_pause
 scp -q deluge/build-cross-engine/unit/render_spike/RenderSpike arduino@192.168.3.74:deluge-run/RenderSpikeEngine

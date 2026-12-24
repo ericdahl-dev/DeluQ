@@ -1,6 +1,6 @@
 #!/bin/sh
 # Every test executable from one configure: cross-build SurfaceTests, ParameterTests, InstrumentTests, RenderSpike and
-# HeadlessTests for the UNO Q in one devvm build folder (deluge/build-cross-all, -O2, with the audio engine and the main
+# HeadlessTests for the UNO Q in one devvm build folder (deluge/build-cross-all, cross/board-build.cmake, with the audio engine and the main
 # loop on), strip them, copy them to the board under ~/deluge-run/suites/ with the card image and the instrument tests'
 # recorded values, and run each suite there (suites-board.sh), one summary line per suite, each suite's output in
 # suite-<name>.txt beside it. The board is shared: the copy and the run wait for its lock, ~/deluge-run/.board.lock. ninja -k 0 builds all it can and reports every link error; any error stops the script before anything is
@@ -25,7 +25,7 @@ BOARD=arduino@192.168.3.74
 # Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
 RECORDED=/home/arduino/deluge-run/suites/recorded
 
-ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
+ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -e TZ=America/New_York -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -C /src/cross/board-build.cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON -DINSTRUMENT_RECORDED_DIR=$RECORDED > /src/build-all.log 2>&1 && ninja -C $B -k 0 -j12 $TARGETS >> /src/build-all.log 2>&1 && mkdir -p $B/stripped && for e in $EXECUTABLES; do arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/\$(basename \$e) $B/\$e || exit 1; done' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-all.log | cut -c1-260 | head -24; exit 1; }
 cd deluge && rm -f $B/card.img && mkfs.fat -C -F 32 -n DELUGE $B/card.img 65536 > /dev/null && mcopy -s -i $B/card.img tests/unit/headless/card/* ::"
 
 # The free space where the suites go, in MB; anything but a number (no answer, a bad threshold) copies nothing.

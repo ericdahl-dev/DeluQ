@@ -29,14 +29,15 @@ something you did wrong.
 3. [The Push 2](#the-push-2)
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
-6. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-7. [MIDI out](#midi-out)
-8. [MIDI in](#midi-in)
-9. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-10. [Known limits and quirks](#known-limits-and-quirks)
-11. [Troubleshooting](#troubleshooting)
-12. [Coming](#coming)
-13. [Keeping this manual current](#keeping-this-manual-current)
+6. [The Deluge's settings](#the-deluges-settings)
+7. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+8. [MIDI out](#midi-out)
+9. [MIDI in](#midi-in)
+10. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+11. [Known limits and quirks](#known-limits-and-quirks)
+12. [Troubleshooting](#troubleshooting)
+13. [Coming](#coming)
+14. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -94,7 +95,7 @@ any more:
   board: Play stopped the song, and Play again started it, with the engine still running).
 
 The engine starts afresh (the card's song loaded again, unsaved changes gone) only when the board boots, when the
-service is restarted, or when the engine ends by itself on an error; the service then starts it again 5 s later.
+service is restarted, or when the engine crashes; the service then starts it again 5 s later.
 
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
@@ -111,15 +112,19 @@ which you hear as a click or a gap all the same:
   last reset it; DeluQ's keeps counting from the engine's start.
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
-- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started. Under 20 is close.
-  It reads about 32 too high on DeluQ (the audit's risk 6), so treat it as a best case. **near misses**: renders that
-  started with fewer than 16 waiting.
+  The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
+  was taken, and counted, 0.73 ms before that, so counts from before then read higher.
+- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started, as the engine sees
+  it. Under 20 is close. After the card has stalled and then taken several periods at once, the engine is shown them
+  half a period apart, so for up to 1.1 ms this reads up to 96 too high; the late periods don't. **near misses**:
+  renders that started with fewer than 16 waiting.
 - **direness max**: the highest the engine's CPU direness reached in these 300 s, 0 to 14. Above 0 the engine is
   making oscillators and filters cheaper because it is short of time.
 - **culls**: times the engine cut voices to keep up, by how: hard (a voice or more at once, one for each 16 samples
   it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
-  voices those culls went after.
-
+  voices those culls went after. The sound card on the board stalls for 2 to 3 ms about every 306 s, then takes three
+  or four periods at once; the engine used to take that for overload and cut a voice. It should no longer (not yet
+  tried on the board), so a cull now means the engine really was short of time.
 - **longest gap between audio calls**: in these 300 s, the longest time between the end of one call of the engine's
   audio routine and the start of the next. Nothing is rendered in a gap, so a gap near 2900 us (the 128-sample
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
@@ -130,6 +135,28 @@ engine late, late periods and culls have the 300 s period's new ones in brackets
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
 above 20) in normal playing. When the service stops, its last lines give the whole run's figures, with each kind of
 cull.
+
+### If the engine freezes with an error
+
+Not yet tried on the board. When the Deluge's firmware finds something wrong inside itself, it freezes and shows an
+error code (such as E123). DeluQ does what a Deluge does, so you can save your song:
+
+1. The sound fades out and stays silent. (A Deluge buzzes, repeating the last instant.) Nothing plays, and the pads and
+   the other buttons do nothing.
+2. The Push display shows `Error:` with the code, then "Press select knob to attempt resume. Then save to new file."
+   The select knob is the Push's **Master** button. The Mix page and the HDMI screen show it as a banner:
+   `E123: PRESS MASTER, SAVE TO NEW FILE`.
+3. Press **Master**. The engine carries on from where it stopped, the song too if it was playing, and a popup says
+   "Operation resumed. Save to new file then reboot."
+4. Save the song under a **new name**, in case the error damaged it, then restart the engine or the board.
+
+It waits as long as you like, also with the Push unplugged: plug it in and press Master. It can freeze again after
+that; do the same. The code is in the engine's log too (`firmware froze with error E123`). If the engine is stopped or
+the board shut down while frozen, it stops as usual, and unsaved changes are lost. While it is frozen, a note held on a
+MIDI device you play from DeluQ keeps sounding.
+
+For a developer: `HEADLESS_FREEZE_AFTER=20` in the engine service's environment freezes the engine once, with the
+error TEST, 20 s after it has started.
 
 ### The board's tuning
 
@@ -386,7 +413,8 @@ otherwise. Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no 
 and white while you hold them.
 
 Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
-at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting.
+at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting. To reset them, see
+[Back to the defaults](#back-to-the-defaults).
 
 ### Encoders
 
@@ -609,8 +637,12 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   time-stretch has never been tried.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
-- **DX7 sounds load but don't play yet:** playing a note on one ends the engine (its sound code isn't built yet; Dex
-  3nhdia8u). Don't load a DX7 sound or a song with one.
+- **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
+  included. Heard once, in a song rendered by the board's build (2026-12-23); not yet played on the board. In the voice
+  benchmark the board held 100 DX7 voices on the Modern engine, 68 on the more faithful MkI engine, and 140 wavetable
+  voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
+- **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
+  Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -757,6 +789,53 @@ on stdin, never on disk); run it again any time.
 says how to delete them. `./hdmi-kiosk.sh status` shows it. The engine finds the folder through the service's
 `DELUQ_SHARE` (set by `kiosk-only`); without it, nothing syncs.
 
+## The Deluge's settings
+
+The Deluge's settings menu works as on a Deluge: what you set there is saved when you leave the menu, and is still set
+after a restart. (Not yet tried on the board or the Push; tested on a PC.)
+
+1. In song view or a clip, hold **Shift** and press the **Master button**. The settings menu opens on the Push display
+   and the HDMI screen.
+2. Turn the Master encoder to an item and press the Master button to open it. Turn to change a value.
+3. Press **Undo** (the Deluge's BACK) until you are out of the menu. Leaving it saves everything. The song plays on.
+
+Global MIDI commands you learn outside the menu (Play, Record, Loop and the rest) are saved too, as on a Deluge.
+
+### Where they are kept
+
+- **Most settings**, those a Deluge keeps in its flash memory: in `~/deluq-kiosk/settings.flash` on the board, beside
+  the card. **A deploy leaves this file alone**, though it replaces the card. It is written a moment after you leave
+  the menu, away from the audio, and always whole: if the power goes during a save, you have the old settings or the new
+  ones. The log says `settings: saved to ...`, or `settings: NOT saved to ...` and why (a full disk, say).
+- **Community features, MIDI devices, MIDI Follow and mic velocity:** on the card, in `SETTINGS`, as on a Deluge. A
+  `kiosk-only` deploy replaces the card, and the shared folder doesn't copy `SETTINGS`, so **a deploy resets these**.
+
+With no settings file, or a damaged one, the engine starts with the Deluge's defaults; the log says which
+(`settings: no file ... yet`, `settings: ... is damaged`).
+
+### Back to the defaults
+
+In the settings menu: ACTIONS, RESET SETTINGS, then what to reset (the flash settings, community features, MIDI Follow,
+MIDI devices, or all of them), then OK.
+
+If the menu can't be used, delete the file and restart the engine, from the development machine:
+
+    ssh arduino@<board> 'rm deluq-kiosk/settings.flash && sudo systemctl restart deluq-engine'
+
+### Settings that do nothing here, or need care
+
+- **CV, gate and trigger clock** are saved but do nothing: DeluQ has no such jacks. The same goes for **USB audio** (the
+  board is no computer's sound card), **pad brightness** (the Push's pads keep their own) and **mic velocity** and input
+  monitoring (there is no mic or line in).
+- **Startup song** does nothing: DeluQ always starts with the card's `SONGS/HEADLESS.XML`.
+- **Community features, Emulated Display:** leave it at the hardware display. The others show the Deluge's
+  seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
+  the screen back, whatever was saved.
+- **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
+- **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
+  gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
+  own firmware.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -850,10 +929,8 @@ Clock out is **on** by default: while the song plays, every port gets MIDI clock
 tempo, with Start when the song starts and Stop when it stops. Synths and drum machines set to follow MIDI clock follow
 DeluQ's tempo.
 
-The Deluge's switches for it are in its settings menu (MIDI, CLOCK, OUTPUT for every port; MIDI, DEVICES, the port's
-name, CLOCK OUT for one), but **don't use the settings menu yet**: leaving it saves the settings to the Deluge's flash
-memory, which DeluQ doesn't have yet, and that ends the engine (the service starts it again, with the song afresh).
-So for now clock out stays on, on every port; set a device that shouldn't follow it to ignore clock.
+The Deluge's switches for it are in its [settings menu](#the-deluges-settings): MIDI, CLOCK, OUTPUT for every port, and
+MIDI, DEVICES, the port's name, CLOCK OUT for one. Not yet tried on the board.
 
 The engine's MIDI timer runs about every half millisecond, and the MIDI writer, which hands what it sends to the USB
 ports, wakes every half millisecond too (and sleeps while no port is plugged in). The writer runs real-time, just
@@ -908,12 +985,11 @@ engine as notes or CCs from a MIDI device.
 On a Deluge, notes from a MIDI device play nothing until something listens to them. There are two ways (neither yet
 tried on the Push):
 
-- **Learn a track's input (recommended for now):** in song view (Session), hold Automate (the Deluge's LEARN) and press
+- **Learn a track's input:** in song view (Session), hold Automate (the Deluge's LEARN) and press
   one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
   every view.
-- **MIDI Follow:** the track you have selected plays from a channel you set (Deluge settings: MIDI, MIDI-FOLLOW). It is
-  off by default (as on a Deluge), and it is set in the settings menu, which **can't be used yet**: leaving it ends the
-  engine (see [Known limits and quirks](#known-limits-and-quirks)).
+- **MIDI Follow:** the track you have selected plays from a channel you set (MIDI, LEARN, FOLLOW in the
+  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge, and a deploy turns it off again.
 
 ### Recording from the keyboard
 
@@ -1017,7 +1093,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | What happens | Ticket |
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
-| A firmware freeze (an error the real Deluge would show on its screen, an E or i code) ends the engine at once. The Push and HDMI screens go blank (they don't get to show the code); the code is in the engine's log (`sudo journalctl -u deluq-engine`). The service starts the engine again, and the song you were working on is lost. | 1xh6b3ca |
+| After a firmware freeze ([If the engine freezes with an error](#if-the-engine-freezes-with-an-error)), a pad or button let go while it was frozen still counts as held: press and release it again. The Deluge's screen can stay blank until you change the view or turn something. Both as on a Deluge. A crash (not a freeze) still ends the engine and loses unsaved changes; the service starts it again. | 1xh6b3ca |
 | Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
 | The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
@@ -1027,9 +1103,8 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| Leaving the Deluge's settings menu (Shift + Master button) ends the engine: it saves to the Deluge's flash memory, which DeluQ doesn't have. The service starts the engine again, with the song afresh. | (found in exz8vwb8) |
+| A deploy replaces the card, and with it the settings the Deluge keeps there: community features, MIDI devices, MIDI Follow and mic velocity go back to their defaults. The other [settings](#the-deluges-settings) stay. | nsapv3zr |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
-| MIDI Follow (notes to the selected track) is off by default and set in the settings menu, which can't be used yet: learn a track's input instead. | v6gzc943 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
 
@@ -1116,13 +1191,13 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **Firmware errors shown,** not ending the engine (Dex 1xh6b3ca).
 - **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
   time-stretch are not (Dex j3j0pspo).
-- **DX7 sounds playing:** they load today, but a note on one ends the engine (Dex 3nhdia8u).
+- **Wavetable and DX7 synths, the rest:** a try on the board, with real DX7 patches and wavetables, is to come
+  (Dex sqebbd6o).
 
 ### Features for later
 

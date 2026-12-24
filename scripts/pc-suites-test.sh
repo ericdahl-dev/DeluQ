@@ -4,8 +4,8 @@
 # - the compiler cache: with CCACHE_DIR set, CMake gets ccache as its C and C++ compiler launcher, the counters are
 #   zeroed first, and the summary gets a hit-rate line; with it unset, none of that. A run that compiled nothing (the
 #   qemu step, say, where everything is already built) gets no hit-rate line, not "0 of 0".
-# - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file and -O2 (as suites-run.sh builds for
-#   the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
+# - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file, and the board's
+#   optimization (cross/board-build.cmake, as suites-run.sh builds for the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
 #   RUN=0 nothing runs.
 # - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
 #   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
@@ -19,7 +19,14 @@ trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
 # Stand-ins: cmake and ccache log their arguments; ccache --print-stats prints 3 hits of 4 (or $T/ccache.stats, if
 # there); mkfs.fat and mcopy do nothing.
-printf '#!/bin/sh\necho "$*" >> "%s/cmake.args"\n' "$T" > "$T/bin/cmake"
+# cmake also does FetchContent's part: argon is put in <build>/_deps/argon-src unless its source folder is given.
+cat > "$T/bin/cmake" << EOF
+#!/bin/sh
+echo "\$*" >> "$T/cmake.args"
+case "\$*" in *FETCHCONTENT_SOURCE_DIR_ARGON=*) exit 0 ;; esac
+while [ "\$1" != -B ]; do shift; done
+mkdir -p "\$2/_deps/argon-src" && echo argon > "\$2/_deps/argon-src/argon.hpp"
+EOF
 # ninja -C <build> ...: logs its arguments, and writes each suite as a stand-in that logs its name, RENDER_VOICES and
 # arguments, and passes. section_reorder_tests prints its own line ("Passed N ..."), or $T/reorder.out and its exit
 # status $T/reorder.rc, if there.
@@ -62,9 +69,15 @@ check() {
 
 unset CCACHE_DIR
 pc plain
+check pc-not-the-board-build '! grep -q board-build "$T/cmake.args"'
 check no-cache-no-launcher '! grep -q LAUNCHER "$T/cmake.args"'
 check no-cache-no-ccache-calls '[ ! -e "$T/ccache.args" ]'
 check no-cache-no-summary-line '! grep -q ccache "$T/plain/summary.md"'
+
+# Debug info for a readable failure, not for a debugger: most of the compiler cache would be debug info.
+check light-debug-info 'grep -q -- "-DDELUGE_HOST_DEBUG_INFO=-g1" "$T/cmake.args"'
+DEBUG_INFO=-ggdb3 pc debugger
+check debug-info-for-a-debugger 'grep -q -- "-DDELUGE_HOST_DEBUG_INFO=-ggdb3" "$T/cmake.args"'
 
 CCACHE_DIR=$T/cache pc cached
 check cache-c-launcher 'grep -q -- "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "$T/cmake.args"'
@@ -77,6 +90,22 @@ printf 'direct_cache_hit\t0\npreprocessed_cache_hit\t0\ncache_miss\t0\n' > "$T/c
 CCACHE_DIR=$T/cache pc cached-nothing-compiled
 rm -f "$T/ccache.stats"
 check cache-nothing-compiled-no-summary-line '! grep -q ccache "$T/cached-nothing-compiled/summary.md"'
+
+# FetchContent's sources: the compiler sees them at the same path whether this run fetched them or found them in PC_DEPS,
+# or no compile would hit a cache filled the other way (their include paths are part of ccache's key).
+mkdir "$T/deps"
+PC_DEPS=$T/deps pc deps-fetched
+check deps-fetched-kept '[ "$(cat "$T/deps/argon-src/argon.hpp")" = argon ]'
+sed -n '$s|deps-fetched|BUILD|gp' "$T/cmake.args" > "$T/fetched.last"
+check deps-fetched-used-from-pc-deps 'grep -q -- "-DFETCHCONTENT_SOURCE_DIR_ARGON=$T/deps/argon-src" "$T/fetched.last"'
+PC_DEPS=$T/deps pc deps-found
+sed 's|deps-found|BUILD|g' "$T/cmake.args" > "$T/found.all"
+check deps-found-configures-the-same 'cmp -s "$T/fetched.last" "$T/found.all"'
+# A PC_DEPS that can't be written (mounted read-only, say): the build's own copy is used, as with none.
+chmod a-w "$T/deps" && rm -rf "$T/ro" && mkdir "$T/ro" && chmod a-w "$T/ro"
+PC_DEPS=$T/ro pc deps-read-only
+check deps-read-only-still-builds 'grep -q "^- Build: PASS" "$T/deps-read-only/summary.md"'
+chmod u+w "$T/deps" "$T/ro"
 
 unset CCACHE_DIR
 pc pc
@@ -103,7 +132,7 @@ rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
-check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
+check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'

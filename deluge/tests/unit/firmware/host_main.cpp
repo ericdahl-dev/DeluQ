@@ -5,6 +5,7 @@
 // The display is the firmware's own OLED, whose frames go to whatever is plugged into the PIC (nowhere if nothing is).
 #include "host_main.h"
 #include "engine_late.h"
+#include "freeze_wait.h"
 #include "host_realtime.h"
 #include "host_stop.h"
 #include "host_time.h"
@@ -43,7 +44,6 @@ extern "C" {
 
 // deluge.cpp's, which it doesn't declare in a header.
 void setupBlankSong();
-void setupStartupSong();
 void registerTasks();
 extern bool sdRoutineLock;
 extern "C" void init_crc_table();
@@ -55,6 +55,7 @@ namespace host_main {
 namespace {
 AudioRoutineTiming timing{};
 double lastCallEnd = 0;    // the last audio routine call's end, hostSeconds(); 0: none yet
+double lastCallEndFrozen = 0; // and how long freezes had waited in all (freeze_wait.h): no timing counts that
 double lastCallEndCpu = 0; // and the firmware thread's CPU time then, threadCpuSeconds()
 // The calling thread's CPU time, in seconds.
 double threadCpuSeconds() {
@@ -102,14 +103,21 @@ void timedAudioRoutineTask() {
 	if (hookBefore != nullptr) {
 		hookBefore();
 	}
+	const double frozen = freeze_wait::secondsWaited();
 	const double start = hostSeconds();
-	if (lastCallEnd > 0 && start - lastCallEnd > timing.longestGapSeconds) {
-		timing.longestGapSeconds = start - lastCallEnd;
-		timing.longestGapCpuSeconds = threadCpuSeconds() - lastCallEndCpu;
+	const double gap = start - lastCallEnd - (frozen - lastCallEndFrozen);
+	if (lastCallEnd > 0 && gap > timing.longestGapSeconds) {
+		timing.longestGapSeconds = gap;
+		// Never more than the gap: the CPU clock is read a moment after the host clock at each end, and the two needn't
+		// tick at quite the same rate (NTP slews the monotonic clock, not the CPU's), so a gap worked right through
+		// could read as a few microseconds more CPU time than it lasted. Nor what a freeze's wait, left out of the gap,
+		// spent on the CPU.
+		timing.longestGapCpuSeconds = std::min(threadCpuSeconds() - lastCallEndCpu, gap);
 	}
 	AudioEngine::routine_task();
 	const double end = hostSeconds();
-	const double took = end - start;
+	lastCallEndFrozen = freeze_wait::secondsWaited();
+	const double took = std::max(end - start - (lastCallEndFrozen - frozen), 0.0);
 	if (hookAfter != nullptr) {
 		hookAfter(took);
 	}
@@ -136,6 +144,15 @@ constexpr double kLongestIdle = 0.000180;
 // An ordinary thread's sleep runs up to 50 us over (the kernel's default timer slack), a real-time one's doesn't, and
 // the loop then wakes about twice as often for the same work (ADR 0009): a real-time sleep has the 50 us added.
 constexpr double kTimerSlack = 0.000050;
+// The scheduler's poll floor (TaskManager::pollFloor, engine patch 0012): no task but the audio routine polls more often
+// than every half a millisecond. Upstream polls the cluster loader every 0.1 ms, SysEx every 0.2 ms and the ui routine
+// after a 0.1 ms back-off, which is free on the Deluge, but here was most of the scheduler's passes, about 10 % of the
+// firmware's thread in chooseBestTask() alone (Dex r6a0eulo). Half a millisecond is the shortest interval upstream gives
+// any other task (usb MIDI in, the playback routine), so those keep their timing. The MIDI/gate timer
+// (usb_midi_link.cpp) keeps its 0.5 ms target and 1 ms maximum; only its 0.2 ms back-off rises, a few microseconds
+// on each call. The card reader chains the card's reads itself, 32 at most in flight; the loader finishes them and
+// restarts a stopped chain, now up to 0.5 ms later than upstream's 0.1.
+constexpr double kPollFloor = 0.0005;
 void idleUntilNextTaskIsDue(double secondsUntilDue) {
 	double const wait = std::min(secondsUntilDue, kLongestIdle);
 	if (wait <= 0) {
@@ -217,8 +234,10 @@ void boot() {
 		}
 	});
 
-	// The flash holds no settings: a device's as blank flash leaves them (FlashStorage::readSettings() finds none).
+	// The settings, from the flash (host_flash.h: blank, unless a file keeps it). Every one has its default first:
+	// readSettings() leaves some alone (the color of ONCE), which on the Deluge then keep what the program starts with.
 	FlashStorage::resetSettings();
+	FlashStorage::readSettings();
 	runtimeFeatureSettings.init();
 
 	runtimeFeatureSettings.readSettingsFromFile();
@@ -227,7 +246,9 @@ void boot() {
 	midiFollow.readDefaultsFromFile();
 	PadLEDs::setBrightnessLevel(FlashStorage::defaultPadBrightness);
 	setupBlankSong(); // we always need to do this
-	addConditionalTask(setupStartupSong, 100, isCardReady, "load startup song", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	// Not setupStartupSong(), which deluge_main() has the scheduler run once the card is ready: the song at start is the
+	// host's to load (deluq's is the card's SONGS/HEADLESS.XML). With the STARTUP SONG setting saved as anything but a
+	// new song, that task would load another in its place.
 
 	uiTimerManager.setTimer(TimerName::GRAPHICS_ROUTINE, 50);
 	sdRoutineLock = false; // Allow SD routine to start happening
@@ -251,6 +272,7 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 		addRepeatingTask(&popup_display::update, 50, popup_display::kUpdateEvery / 2, popup_display::kUpdateEvery,
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
+		taskManager.pollFloor = Time(kPollFloor);
 		registered = true;
 	}
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its

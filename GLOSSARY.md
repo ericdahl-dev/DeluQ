@@ -49,6 +49,13 @@ thread, e.g. a Push 2 encoder's from the front panel) walks the pins round the q
 time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
 _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).
 
+**Settings' flash**
+The sector of the Deluge's flash memory its settings are in, on the host (`host_flash.h`, headless profiles): in memory
+behind the flash driver's functions, so the firmware's own `readSettings()` and `writeSettings()` run unchanged, and
+kept over a restart in the **settings file** (`DELUQ_SETTINGS`, on the board `~/deluq-kiosk/settings.flash`), which a
+thread of its own writes. With no file open it is blank at every start.
+_Avoid_: config file, EEPROM, flash card (the card is the SD card's image).
+
 **Host clock**
 The one clock every counter the firmware can see comes from on the host: the MTU2 timers' registers, the OS timer and
 the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program
@@ -59,6 +66,12 @@ only when a test steps it: instrument profile, where time otherwise stands still
 publisher** is its thread that writes the running clocks' counters every 100 us, at SCHED_FIFO 1, catching up after a
 hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
 _Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
+
+**Simulated time**
+A test's clock for the task scheduler and the engine's own timing of its renders (`SimulatedTime`,
+`deluge/tests/unit/firmware/simulated_time.h`): it moves only as the scheduler idles, and the test's sound card takes its
+periods by it. For what the engine does by the clock, the same on any machine; not for whether it is fast enough.
+_Avoid_: fake clock, mock clock.
 
 **Firmware thread**
 The thread that calls `host_main::run()`: the firmware's scheduler and every task of it, the audio routine among them.
@@ -242,10 +255,17 @@ a little high: on armhf a sample the engine wrote just before the player's copy 
 as it was before marks).
 _Avoid_: underrun (that's the card running dry), engine late (that's the engine's own count).
 
+**Bunched periods**
+Periods the sound card takes together after a stall (on the UNO Q three or four within about 15 us, after 2 to 3 ms with
+none), its own buffer having covered the gap. The ring position (`host_audio::RingPosition`,
+`unit/firmware/ring_position.h`) shows them to the engine half a period apart, never ahead of the player, so that it
+doesn't cull for them.
+_Avoid_: xrun (nothing ran dry), jitter.
+
 **Engine late (count)**
 The engine's own count of renders that started after the codec had played everything the render before them queued
 (`renderHeadroom.underruns`), judged by the time between renders; what the Deluge's render headroom menu shows as
-underruns. Reads the ring's position, so it shares that figure's 32-sample bias on DeluQ (the audit's risk 6).
+underruns. Reads the ring position as shown to the engine, so it can miss one just after bunched periods.
 _Avoid_: underruns (on DeluQ that word is the sound card's).
 
 **Direness**

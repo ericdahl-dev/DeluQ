@@ -1,8 +1,11 @@
 #include "deluq_instance.h"
+#include "definitions.h"
 #include "engine_status.h"
+#include "freeze_wait.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "headless_env.h"
+#include "host_flash.h"
 #include "host_realtime.h"
 #include "host_stop.h"
 #include "usb_midi_alsa.h"
@@ -149,6 +152,10 @@ Config Config::fromEnvironment() {
 	if (char const* share = std::getenv("DELUQ_SHARE"); share != nullptr) {
 		config.share = share;
 	}
+	config.freezeAfterSeconds = envSeconds("HEADLESS_FREEZE_AFTER", 0);
+	if (char const* settings = std::getenv("DELUQ_SETTINGS"); settings != nullptr) {
+		config.settingsFile = settings;
+	}
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
@@ -158,6 +165,10 @@ Instance::Instance(Config config)
       card_(report_.config.soundCard.open ? report_.config.soundCard : hostCard(report_.config.audioDevice)),
       keeper_(report_.config.audioDevice, card_, report_.config.soundCardRetrySeconds,
               [this](std::string const& line) { log(line); }) {
+	if (!config_.settingsFile.empty()) { // before the boot, which reads them
+		host_flash::flash().open(
+		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
+	}
 	bootOnce();
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
@@ -179,6 +190,9 @@ Instance::Instance(Config config)
 		options.wav = wavControl_.get();
 		surfaceRunner_.start(std::move(options));
 		runnerStarted_ = true;
+		if (config_.resumeFreezes && config_.push2Midi) {
+			freeze_wait::enable(&host_audio::silence); // from now on the runner brings the select encoder's presses
+		}
 	}
 	// The share folder and the card in step before the song loads, so a new SONGS/HEADLESS.XML in the share is the one
 	// that loads (share_sync_engine.h). With no share, the share sync is off.
@@ -292,6 +306,10 @@ void Instance::housekeeping() {
 		playStarted_ = true;
 		report_.soundCardStarted = true;
 	}
+	if (config_.freezeAfterSeconds > 0 && !testFroze_ && now - startedAt_ >= config_.freezeAfterSeconds) {
+		testFroze_ = true;
+		freezeWithError("TEST");
+	}
 	count();
 	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
 	host_main::hurry(share_sync_engine::busy());
@@ -388,11 +406,13 @@ Report const& Instance::stop() {
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop(); // no combo after this
 	}
+	freeze_wait::disable(); // nobody to press the select encoder any more
 	if (recorder_) {
 		// The card and the surface have stopped: a take running is saved whole (its line logged), and none starts.
 		recorder_->shutdown();
 		host_audio::setSink(nullptr);
 	}
+	host_flash::flash().close(); // settings just changed are in their file before the engine goes
 	output_meters::uninstall();
 	engine_status::uninstall();
 	share_sync_engine::configure({}); // its saves no longer noted

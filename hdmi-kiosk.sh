@@ -47,7 +47,7 @@ build() {
 		[ -z "$DELUQ_CARD_EXTRA" ] || card="$card ~/deluq-card-extra '$DELUQ_START_SONG'"
 		;;
 	esac
-	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 '"$*"' >> /src/build-main.log 2>&1 && '"$strip"'" || { grep -m12 "error:\|undefined reference\|Xlib\|HdmiKiosk" build-main.log | cut -c1-260; echo "No HdmiKiosk target? The deluge-cross image needs libx11-dev:armhf: docker build -t deluge-cross -f cross/Dockerfile cross"; exit 1; }
+	ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -C /src/cross/board-build.cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 '"$*"' >> /src/build-main.log 2>&1 && '"$strip"'" || { grep -m12 "error:\|undefined reference\|Xlib\|HdmiKiosk" build-main.log | cut -c1-260; echo "No HdmiKiosk target? The deluge-cross image needs libx11-dev:armhf: docker build -t deluge-cross -f cross/Dockerfile cross"; exit 1; }
 	'"$card"
 }
 
@@ -135,9 +135,9 @@ remove)
 	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
 	# this very command line.
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
-	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq and card.img"
-	echo "too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img && cd && rmdir ~/deluq-kiosk'"
+	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
+	echo "and the Deluge's saved settings, settings.flash, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img settings.flash && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'

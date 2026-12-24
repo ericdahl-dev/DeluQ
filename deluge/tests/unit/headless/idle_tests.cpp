@@ -5,9 +5,13 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "host_main.h"
+#include "simulated_time.h"
+#include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <ctime>
 #include "host_audio.h"
@@ -20,10 +24,12 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/engines/voice_culling.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/storage_manager.h"
 #include <array>
 #include <limits>
+#include <mutex>
 #include <new>
 
 namespace {
@@ -138,15 +144,141 @@ TEST_GROUP(HeadlessIdleRing) {
 	}
 };
 
-// Eight held voices, the main loop playing them to a card's pace (the null card: 32-frame periods from the 128-frame
-// ring), at a load of a few percent: after the note-ons' moment has passed, all 8 still sound, the direness is 0, the
-// routine renders once a period, and every render found at least half the ring still queued for the codec (upstream's
-// routine, rerun whenever nothing else is due, keeps it near full: 96 frames, the ring less the period just taken).
-// Without the rerun: 7 held, direness 14, half as many renders, 32 queued, every time. One wake-up late by a period
-// (a busy host's, not the engine's) gives a render only 64 queued, so direness 14 for the next 2 s: so up to 3 tries,
-// each with the notes played afresh, and the first clean one counts. The held notes and the renders a second are
-// always checked; the direness and the fewest queued, worst cases, only with DELUQ_STRICT_TIMING=1.
+namespace {
+/// A sound card for simulated time: the codec's player hands it a period, and it takes that only when takePeriod() says
+/// so. takePeriod() returns once the player has the next period ready, so the engine finds the ring as the period left
+/// it, however late the machine runs the player.
+class CardByHand : public host_audio::Output {
+public:
+	CardByHand() { CHECK(host_audio::startOn(*this)); }
+	~CardByHand() override {
+		{
+			std::lock_guard const lock(mutex_);
+			gone_ = true;
+		}
+		changed_.notify_all();
+		host_audio::stop();
+	}
+	long write(int32_t const* /*frames*/, unsigned long count) override {
+		std::unique_lock lock(mutex_);
+		offered_ = true;
+		changed_.notify_all();
+		changed_.wait(lock, [this] { return wanted_ || gone_; });
+		if (!wanted_) {
+			return -ENODEV; // the player ends, and the ring stays as it is
+		}
+		wanted_ = false;
+		offered_ = false;
+		return (long)count;
+	}
+	void takePeriod() {
+		std::unique_lock lock(mutex_);
+		changed_.wait(lock, [this] { return offered_; });
+		wanted_ = true;
+		changed_.notify_all();
+		changed_.wait(lock, [this] { return offered_ && !wanted_; });
+	}
+
+private:
+	std::mutex mutex_;
+	std::condition_variable changed_;
+	bool offered_ = false; ///< The player waits in write() with a period
+	bool wanted_ = false;  ///< takePeriod()'s
+	bool gone_ = false;
+};
+} // namespace
+
+// Eight held voices, the main loop playing them to a card's pace (32-frame periods from the 128-frame ring): after the
+// note-ons' moment has passed, all 8 still sound, the direness is 0, the routine renders once a period, and every render
+// found at least half the ring still queued for the codec (upstream's routine, rerun whenever nothing else is due, keeps
+// it near full: 96 frames, the ring less the period just taken). Without the rerun there are half as many renders; in
+// real time that also culled a voice, with the direness at 14. In simulated time, which only the scheduler's idling
+// moves: one wake-up late by a period, a busy machine's and not the engine's, would spoil all of that for the next 2 s.
 TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	SimulatedTime time([&card] { card.takePeriod(); });
+	HeldSynth& synth = heldSynth;
+	synth.make();
+	synth.play(8, true);
+	time.run(2.0); // the note-ons' direness, if any, falls 1 per 1/8 s
+	AudioEngine::resetRenderHeadroom();
+	int heldFewest = synth.held();
+	int direnessMost = 0;
+	for (int slice = 0; slice < 100; slice++) {
+		time.run(0.01);
+		direnessMost = std::max<int>(direnessMost, AudioEngine::cpuDireness);
+		heldFewest = std::min(heldFewest, synth.held());
+	}
+	auto const headroom = AudioEngine::renderHeadroom;
+	synth.play(8, false);
+	printf("8 voices: fewest held %d, direness at most %d; %u renders in 1 s; fewest queued %u, %u near misses, %u "
+	       "underruns\n",
+	       heldFewest, direnessMost, (unsigned)headroom.renders, (unsigned)headroom.minQueued,
+	       (unsigned)headroom.nearMisses, (unsigned)headroom.underruns);
+	CHECK_EQUAL(8, heldFewest);
+	CHECK_EQUAL(0, direnessMost);
+	CHECK(headroom.renders > 0.9 * kSampleRate / 32); // one render a period
+	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
+}
+
+// The sound card stalls, as the UNO Q's does about every 306 s: nothing for three periods (2.2 ms), then the three at
+// once, here twice a second. Its own buffer covers that, so no voice is culled for it and the direness stays 0. Before
+// the ring's position showed bunched periods one after another (ring_position.h), the engine saw 96 frames go in no
+// time, with 32 left, and culled a voice at the first.
+TEST(HeadlessIdleRing, PeriodsTheCardTakesInABunchCullNothing) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	int period = 0;
+	int bunches = 0;
+	bool bunching = false; // not until the note-ons' moment has passed
+	SimulatedTime time([&] {
+		int const at = period++ % 689; // half a second
+		if (bunching && at < 2) {
+			return; // stalled: these two come with the next
+		}
+		if (bunching && at == 2) {
+			card.takePeriod();
+			card.takePeriod();
+			bunches++;
+		}
+		card.takePeriod();
+	});
+	HeldSynth& synth = heldSynth;
+	synth.make();
+	synth.play(8, true);
+	time.run(2.0);
+	period = 3;
+	bunching = true;
+	auto const culls = [] {
+		auto const& counts = AudioEngine::cullCounts;
+		return counts.soft + counts.hard + counts.underMin;
+	};
+	auto const before = culls();
+	int direnessMost = 0;
+	for (int slice = 0; slice < 300; slice++) {
+		time.run(0.01);
+		direnessMost = std::max<int>(direnessMost, AudioEngine::cpuDireness);
+	}
+	int const held = synth.held();
+	synth.play(8, false);
+	CHECK(bunches >= 5);
+	CHECK_EQUAL(before, culls());
+	CHECK_EQUAL(8, held);
+	CHECK_EQUAL(0, direnessMost);
+}
+
+// EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls in real time, which means something only on the board (a sound card named, HEADLESS_AUDIO): there the idle
+// hook's sleeps are real ones too, and the renders take the time they take. Played to the null card. One wake-up late by
+// a period gives a render only 64 queued, so direness 14 for the next 2 s: so up to 3 tries, each with the notes played
+// afresh, and the first clean one counts. The held notes and the renders a second are always checked; the direness and
+// the fewest queued, worst cases, only with DELUQ_STRICT_TIMING=1.
+TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullInRealTimeOnTheBoard) {
+	if (std::getenv("HEADLESS_AUDIO") == nullptr) {
+		return;
+	}
 	bootOnce();
 	CHECK(host_audio::start("null"));
 	host_main::run(0.2);
@@ -207,42 +339,59 @@ TEST(HeadlessIdleRing, TheMainLoopsThreadIdlesWhileTheCardPlaysSilence) {
 }
 
 // The longest gap between two audio routine calls (1bh1qsw7), and the firmware thread's CPU time in it: work between
-// two slices of the main loop that spins on the CPU for 5 ms of the thread's own CPU time is a gap of at least 5 ms,
-// nearly all of it on the CPU; a sleep of 5 ms there is a gap of at least 5 ms with little of it on the CPU. A reset
-// clears both.
+// two runs of the main loop that spins on the CPU for 6 ms of the thread's own CPU time is a gap of at least 5 ms,
+// nearly all of it on the CPU; a sleep of 6 ms there is a gap with at least 5 ms of it off the CPU. A reset clears both.
+// Each is the timing of the one gap the work or the sleep is in: a busy host holds the thread off for longer than that
+// elsewhere in the run now and then, and such a gap would be the longest.
 namespace {
 double threadCpu() {
 	timespec now{};
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
 	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
 }
+
+// What the audio routine's timing said at the end of the first call after gapWanted was set.
+bool gapWanted = false;
+host_main::AudioRoutineTiming gapTiming{};
+void takeGapTiming(double /*tookSeconds*/) {
+	if (gapWanted) {
+		gapWanted = false;
+		gapTiming = host_main::audioRoutineTiming();
+	}
+}
+
+// The timing of the one gap that inGap() is called in, between two runs of the main loop (as between two of its slices).
+host_main::AudioRoutineTiming timingOfGapWith(std::function<void()> const& inGap) {
+	auto const hooks = host_main::audioRoutineHooks();
+	host_main::setAudioRoutineHooks(hooks.before, &takeGapTiming);
+	host_main::run(0.05);
+	host_main::resetAudioRoutineTiming();
+	gapTiming = {};
+	gapWanted = true;
+	inGap();
+	for (int tries = 0; gapWanted && tries < 100; tries++) {
+		host_main::run(0.05);
+	}
+	host_main::setAudioRoutineHooks(hooks.before, hooks.after);
+	CHECK_FALSE(gapWanted); // the routine ran again after it
+	return gapTiming;
+}
 } // namespace
 TEST(HeadlessIdleRing, TheLongestGapBetweenAudioCallsSaysWhetherTheThreadWorkedOrSlept) {
 	bootOnce();
 	CHECK(host_audio::start("null"));
 	host_main::run(0.2);
-	host_main::resetAudioRoutineTiming();
-	bool spun = false;
-	host_main::run(0.3, [&] {
-		if (!spun) {
-			spun = true;
-			double const from = threadCpu();
-			while (threadCpu() - from < 0.005) {
-			}
+	auto const working = timingOfGapWith([] {
+		double const from = threadCpu();
+		while (threadCpu() - from < 0.006) {
 		}
 	});
-	auto const working = host_main::audioRoutineTiming();
 	host_main::resetAudioRoutineTiming();
 	auto const reset = host_main::audioRoutineTiming();
-	bool slept = false;
-	host_main::run(0.3, [&] {
-		if (!slept) {
-			slept = true;
-			timespec const fiveMilliseconds{.tv_sec = 0, .tv_nsec = 5000000};
-			nanosleep(&fiveMilliseconds, nullptr);
-		}
+	auto const sleeping = timingOfGapWith([] {
+		timespec const sixMilliseconds{.tv_sec = 0, .tv_nsec = 6000000};
+		nanosleep(&sixMilliseconds, nullptr);
 	});
-	auto const sleeping = host_main::audioRoutineTiming();
 	host_audio::stop();
 	printf("longest gap: working %.0f us (%.0f us on CPU), sleeping %.0f us (%.0f us on CPU)\n",
 	       working.longestGapSeconds * 1e6, working.longestGapCpuSeconds * 1e6, sleeping.longestGapSeconds * 1e6,
@@ -253,5 +402,5 @@ TEST(HeadlessIdleRing, TheLongestGapBetweenAudioCallsSaysWhetherTheThreadWorkedO
 	CHECK_EQUAL(0.0, reset.longestGapSeconds);
 	CHECK_EQUAL(0.0, reset.longestGapCpuSeconds);
 	CHECK(sleeping.longestGapSeconds >= 0.005);
-	CHECK(sleeping.longestGapCpuSeconds < sleeping.longestGapSeconds - 0.004);
+	CHECK(sleeping.longestGapCpuSeconds <= sleeping.longestGapSeconds - 0.005);
 }

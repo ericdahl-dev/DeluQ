@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-build HeadlessTests (the firmware's start-up and scheduler, headless, -O2) in the devvm, copy it (stripped) to
+# Cross-build HeadlessTests (the firmware's start-up and scheduler, headless, cross/board-build.cmake) in the devvm, copy it (stripped) to
 # the UNO Q with the card image (the folder deluge/tests/unit/headless/card made into a FAT32 disk image), and run it
 # there through the EVO 4, under the board's lock (~/deluge-run/.board.lock: the board is shared). The devvm needs
 # dosfstools and mtools (mkfs.fat, mcopy).
@@ -18,7 +18,7 @@ cd "$(dirname "$0")"
 # HEADLESS_TAIL goes into the board's command line: a number only.
 case "${HEADLESS_TAIL:-40}" in '' | *[!0-9]*) echo "HEADLESS_TAIL must be a number of lines, not '$HEADLESS_TAIL'" >&2; exit 2 ;; esac
 . ./board-pause.sh
-ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
+ssh devvm-deluge-port-spike 'cd '"$PWD"' && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD:/src -w /src/deluge deluge-cross sh -c "cmake -C /src/cross/board-build.cmake -S tests -B build-cross-main -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-main.log 2>&1 && ninja -C build-cross-main -j12 HeadlessTests >> /src/build-main.log 2>&1 && arm-linux-gnueabihf-strip --strip-debug -o build-cross-main/HeadlessTests.stripped build-cross-main/unit/headless/HeadlessTests" || { grep -m12 "error:\|undefined reference\|multiple definition" build-main.log | cut -c1-260; exit 1; }
 cd deluge && rm -f build-cross-main/card.img && mkfs.fat -C -F 32 -n DELUGE build-cross-main/card.img 65536 > /dev/null && mcopy -s -i build-cross-main/card.img tests/unit/headless/card/* ::'
 # The board is shared: the copy and the run take its lock, ~/deluge-run/.board.lock, waiting for whoever has
 # it. One ssh carries HeadlessTests and the card image as a tar. The run's output goes to ~/deluge-run/headless-out.txt

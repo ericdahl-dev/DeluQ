@@ -8,13 +8,16 @@
 #include "host_stop.h"
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 int main() {
 	host_stop::install(); // first, before any thread starts: SIGTERM, SIGINT and SIGHUP ask for a clean stop
 	std::setvbuf(stdout, nullptr, _IOLBF, 0); // a line at a time, so the journal has each as it is said
 	int status = 0;
 	{
-		deluq::Instance instance(deluq::Config::fromEnvironment());
+		auto config = deluq::Config::fromEnvironment();
+		config.resumeFreezes = true;
+		deluq::Instance instance(std::move(config));
 		instance.run();
 		auto const& report = instance.stop();
 		std::printf("\n%s", report.text().c_str());

@@ -5,16 +5,24 @@
 // it) and the firmware's own PIC handling.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "definitions.h"
 #include "drivers/pic/pic.h"
+#include "freeze_wait.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "host_main.h"
+#include "host_stop.h"
+#include "popup_text.h"
+#include "scheduler_api.h"
 #include "surface_runner.h"
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 // The buttons-and-pads task (deluge.cpp's registerTasks()).
@@ -467,4 +475,88 @@ TEST(SurfaceRunnerMidi, AMessageAFullPortWontTakeGoesOutWholeOnceItTakesBytesAga
 	CHECK(lit);
 	PIC::setLEDOff(8);
 	PIC::flush();
+}
+
+// The firmware frozen by an error (freeze_wait.h) with the Push 2 as the surface: the runner's thread goes on.
+TEST_GROUP(SurfaceRunnerFreeze) {
+	void setup() override {
+		bootOnce();
+		freeze_wait::enable(nullptr);
+	}
+	void teardown() override {
+		freeze_wait::disable();
+		std::this_thread::sleep_for(std::chrono::milliseconds(50)); // the stop thread done with a signal sent
+		host_stop::reset();
+	}
+};
+
+namespace {
+/// Waits up to two seconds for the popup slot to show a freeze.
+bool frozenShows() {
+	for (int i = 0; i < 400; i++) {
+		if (popup_text::slot().read().kind == popup_text::Kind::freeze) {
+			return true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return false;
+}
+void freezeInATask() {
+	freezeWithError("TEST");
+}
+} // namespace
+
+// The Push 2's Master button is CC 28 (Push 2 doc, MIDI Mapping): its press resumes the firmware.
+TEST(SurfaceRunnerFreeze, ThePush2sMasterButtonResumesTheFirmware) {
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	bool shown = false;
+	std::thread player([&] {
+		shown = frozenShows();
+		port.arrive({0xB0, 28, 0x7F});
+		port.arrive({0xB0, 28, 0x00});
+	});
+	freezeWithError("TEST"); // returns: resumed
+	player.join();
+	runner.stop();
+	CHECK(shown);
+	CHECK_FALSE(host_stop::requested());
+}
+
+// SIGTERM while the firmware is frozen in one of its tasks: the main loop ends, and the runner's stop gives the Push 2
+// back, its palette put back and Live mode last. The palette is read during the freeze, on the runner's own thread.
+TEST(SurfaceRunnerFreeze, AStopWhileFrozenEndsTheRunAndGivesThePush2Back) {
+	FakePort port;
+	surface::Runner runner;
+	runner.start(midiOnly(port));
+	bool shown = false;
+	bool asked = true;
+	std::chrono::steady_clock::time_point stoppedAt;
+	std::thread player([&] {
+		shown = frozenShows();
+		answerUserModeAndIdentity(port);
+		for (uint8_t entry = 1; entry <= 63 && asked; entry++) {
+			asked = written(port, getEntry(entry));
+			port.arrive(entryReply(entry));
+		}
+		asked = asked && written(port, kReapply);
+		stoppedAt = std::chrono::steady_clock::now();
+		kill(getpid(), SIGTERM);
+	});
+	addOnceTask(&freezeInATask, 0, 0.01, "freeze", RESOURCE_NONE);
+	host_main::run(60);
+	auto const ended = std::chrono::steady_clock::now();
+	player.join();
+	runner.stop();
+	CHECK(shown);
+	CHECK(asked);
+	CHECK(host_stop::requested());
+	CHECK(std::chrono::duration<double>(ended - stoppedAt).count() < 1.0);
+	Bytes const all = port.written();
+	Bytes const firstPutBack{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x03, 1, 1, 0, 0, 0, 0, 0, 0x7F, 0, 0xF7};
+	auto const putBack = std::search(all.begin(), all.end(), firstPutBack.begin(), firstPutBack.end());
+	CHECK(putBack != all.end());
+	CHECK(all.size() >= kLiveMode.size());
+	CHECK(std::equal(kLiveMode.begin(), kLiveMode.end(), all.end() - kLiveMode.size()));
 }

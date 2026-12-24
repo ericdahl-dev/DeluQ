@@ -1,4 +1,4 @@
-# The five suites cross-built for armhf (the UNO Q's build: cross/Dockerfile's deluge-cross, cross/armhf.cmake, -O2),
+# The five suites cross-built for armhf (the UNO Q's build: cross/Dockerfile's deluge-cross, cross/armhf.cmake, cross/board-build.cmake),
 # on a GitHub-hosted runner, then run under qemu-user. A break that only shows in the cross build stops here, not on
 # the board. README.md, "CI".
 name: armhf-cross
@@ -23,10 +23,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # scripts/ci-scope.sh compares the merge with its base
+
+      # The engine suites are skipped, and the job passes, when only the site, docs or Markdown change. Decided in here:
+      # a required check that never starts would block the merge.
+      - name: Can this change reach the engine suites?
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: sh scripts/ci-scope.sh "$EVENT" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.scope.outputs.suites != 'skip'
 
       - name: Build the deluge-cross image
+        if: steps.scope.outputs.suites != 'skip'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: cross
@@ -38,15 +49,16 @@ jobs:
 
       # FetchContent's sources: the same cache as pc-suites (same key), since the sources don't depend on the target.
       - name: Cache FetchContent sources
-        id: deps
+        if: steps.scope.outputs.suites != 'skip'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-deps
           key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
 
-      # ccache's cache, as pc-suites keeps its own: every run saves its own, and a run starts from the newest one its
-      # branch can see (its own, else master's) built with the same image.
+      # ccache's cache, as pc-suites keeps its own: a run starts from the newest one its branch can see
+      # (its own, else master's) built with the same image.
       - name: Restore the compiler cache
+        if: steps.scope.outputs.suites != 'skip'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
@@ -54,6 +66,7 @@ jobs:
           restore-keys: ccache-armhf-${{ hashFiles('cross/Dockerfile') }}-
 
       - name: Cross-build the suites
+        if: steps.scope.outputs.suites != 'skip'
         id: build
         run: |
           mkdir -p deluge/build-deps deluge/build-ccache
@@ -66,20 +79,18 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: cat deluge/build-armhf/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
 
-      - name: Keep FetchContent sources for the cache
-        if: steps.deps.outputs.cache-hit != 'true'
-        run: cp -R deluge/build-armhf/_deps/*-src deluge/build-deps/
-
-      # Saved even when the build fails. Only what this run used is kept (ccache stamps an entry when it hits).
+      # Even when the build fails. What this run used is kept, and saved if enough of it is new: scripts/ccache-trim.sh.
       - name: Trim the compiler cache
+        id: trim
         if: always() && steps.build.outcome != 'skipped'
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -e CCACHE_MAXSIZE=2G \
-            -v "$PWD/deluge/build-ccache:/c" deluge-cross \
-            sh -c 'ccache --evict-older-than 1d && ccache -s'
+          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_MAXSIZE=2G \
+            -v "$PWD:/src" -w /src deluge-cross sh scripts/ccache-trim.sh "$EVENT" >> "$GITHUB_OUTPUT"
 
       - name: Save the compiler cache
-        if: always() && steps.build.outcome != 'skipped'
+        if: always() && steps.trim.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
@@ -89,10 +100,12 @@ jobs:
       # runs too: its Supersaw::render is built for ARM. The same ccache settings as the build, so that if anything were
       # stale its rebuild would hit the cache; PC_DEPS stays unset, since the configure keeps the build's sources.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: steps.scope.outputs.suites != 'skip'
         with:
           platforms: arm
 
       - name: Run the suites under qemu
+        if: steps.scope.outputs.suites != 'skip'
         id: qemu
         run: |
           docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 -u "$(id -u):$(id -g)" -e HOME=/tmp \

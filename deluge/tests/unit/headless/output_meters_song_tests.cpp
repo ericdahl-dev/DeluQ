@@ -183,31 +183,40 @@ TEST(OutputMetersInTheSong, TheContributionsTheTapSeesSumToTheOutputsMix) {
 
 // What the meters cost the audio routine, per output and render of 128 frames: the tap's copy of the mix plus the
 // meters' pass over it, timed on the synth playing a note. Printed, for the board check to compare; it fails only if
-// over 20 us, a gross regression (an output's render of 128 frames is about 2.9 ms of audio).
+// over 20 us, a gross regression (an output's render of 128 frames is about 2.9 ms of audio). In the thread's own CPU
+// time, and between the quickest of many short batches with the meters and without, taken in turn: other work on the
+// machine slows some batches, and the figure is the meters', not the machine's.
 TEST(OutputMetersInTheSong, TheMetersCostPerOutputAndRender) {
 	Rendering song;
 	song.play(60);
-	auto seconds = [] {
-		timespec at{};
-		clock_gettime(CLOCK_MONOTONIC, &at);
-		return at.tv_sec + at.tv_nsec / 1e9;
-	};
-	constexpr int kRenders = 2000;
-	deluq::outputRenderedTap = nullptr;
-	double const plainStart = seconds();
-	for (int block = 0; block < kRenders; block++) {
-		song.render();
-	}
-	double const plain = seconds() - plainStart;
+	constexpr int kBatches = 80;
+	constexpr int kRenders = 25; // a batch
 	output_meters::install();
-	double const meteredStart = seconds();
-	for (int block = 0; block < kRenders; block++) {
-		song.render();
+	auto* const meters = deluq::outputRenderedTap;
+	CHECK(meters != nullptr);
+	auto const batch = [&song] {
+		auto const seconds = [] {
+			timespec at{};
+			clock_gettime(CLOCK_THREAD_CPUTIME_ID, &at);
+			return (double)at.tv_sec + (double)at.tv_nsec / 1e9;
+		};
+		double const start = seconds();
+		for (int block = 0; block < kRenders; block++) {
+			song.render();
+		}
+		return (seconds() - start) / kRenders;
+	};
+	double plain = 1;
+	double metered = 1;
+	for (int i = 0; i < kBatches; i++) {
+		deluq::outputRenderedTap = nullptr;
+		plain = std::min(plain, batch());
+		deluq::outputRenderedTap = meters;
+		metered = std::min(metered, batch());
 	}
-	double const metered = seconds() - meteredStart;
-	double const perOutput = (metered - plain) / kRenders / output_meters::meters().outputs() * 1e6;
+	double const perOutput = (metered - plain) / output_meters::meters().outputs() * 1e6;
 	printf("meters: %.2f us per output and render of 128 frames (render %.1f us plain, %.1f us metered, %d outputs)\n",
-	       perOutput, plain / kRenders * 1e6, metered / kRenders * 1e6, (int)output_meters::meters().outputs());
+	       perOutput, plain * 1e6, metered * 1e6, (int)output_meters::meters().outputs());
 	CHECK(perOutput < 20);
 }
 

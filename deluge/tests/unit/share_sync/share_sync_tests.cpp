@@ -57,6 +57,21 @@ void writeFile(fs::path const& path, std::string const& content, int64_t ageSeco
 	fs::last_write_time(path, when);
 }
 
+// The bound on a sync run a step at a time. Steps that only look whether the share's disk has flushed (in the
+// background) do no work, so their count follows the disk's speed, not the sync's: a busy disk's flush takes hundreds
+// of thousands of them. So the bound is time, far more than any flush takes: it ends a sync that never would.
+class EndsInTime {
+public:
+	void check() const {
+		if (std::chrono::steady_clock::now() - started_ > std::chrono::seconds(60)) {
+			FAIL("the sync didn't end within 60 s");
+		}
+	}
+
+private:
+	std::chrono::steady_clock::time_point const started_ = std::chrono::steady_clock::now();
+};
+
 // A temp share folder and a temp card image, made fresh for each test.
 struct Sides {
 	fs::path dir;
@@ -72,6 +87,7 @@ struct Sides {
 		newCard(kib);
 	}
 	~Sides() {
+		test_card::holdTime(0);
 		test_card::unmount();
 		fs::remove_all(dir);
 	}
@@ -291,15 +307,11 @@ TEST(ShareSync, StepByStepEndsAsAllAtOnce) {
 	auto o = sides.options();
 	o.chunkBytes = 4096;
 	Sync s(o);
-	// Steps that only look whether the share's disk has flushed (in the background) do no work, so their count follows
-	// the disk's speed, not the sync's: the bound is time (a sync that never ends), not steps.
 	unsigned steps = 0;
-	auto const started = std::chrono::steady_clock::now();
+	EndsInTime const inTime;
 	while (!s.step([] { return true; })) {
 		steps++;
-		if (std::chrono::steady_clock::now() - started > std::chrono::seconds(60)) {
-			FAIL("the sync didn't end within 60 s");
-		}
+		inTime.check();
 	}
 	CHECK(steps > 70); // at least a piece a chunk
 	CHECK_EQUAL(2, s.result().copied);
@@ -436,12 +448,13 @@ std::string logOf(share_sync::Result const& r) {
 // Runs a sync a piece at a time; after the first piece when `when()` holds, `between()` runs, once.
 share_sync::Result stepWith(Sync& s, std::function<bool()> const& when, std::function<void()> const& between) {
 	bool ran = false;
-	for (unsigned n = 0; !s.step([] { return true; }); n++) {
+	EndsInTime const inTime;
+	while (!s.step([] { return true; })) {
 		if (!ran && when()) {
 			between();
 			ran = true;
 		}
-		CHECK(n < 100000);
+		inTime.check();
 	}
 	CHECK(ran);
 	return s.result();
@@ -581,6 +594,37 @@ TEST(ShareSync, ACardFileSavedAfterThePlanIsNotCopiedOver) {
 	CHECK_EQUAL(0, r.copied);
 	STRCMP_EQUAL("saved on the box", sides.card("SAMPLES/A.WAV").c_str());
 	CHECK(readFile(sides.share / "SAMPLES/A.WAV") == std::string(40000, 'b'));
+}
+
+// The same with a save FAT can't tell from the file listed: the same size, in the same two seconds. The engine's count of
+// its writes tells (Options::cardWrites). The save stays on the card, and the next sync takes it as a change of the
+// card's: with the share's changed too, both are kept.
+TEST(ShareSync, ASaveTheSameSizeInTheSameTwoSecondsIsNotCopiedOver) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	engineWrites("SONGS/A.XML", std::string(40000, 'a'));
+	sides.sync(); // the share has it: both sides known
+	std::string const theirs(40000, 'c');
+	writeFile(sides.share / "SONGS/A.XML", theirs, 30);
+	std::string const saved(40000, 'S');
+	uint64_t writes = 0;
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	o.cardWrites = [&](std::string const& path) { return path == "SONGS/A.XML" ? writes : 0; };
+	Sync s(o);
+	auto const r = stepWith(s, [] { return copyingOntoTheCard("SONGS"); },
+	                        [&] {
+		                        engineWrites("SONGS/A.XML", saved);
+		                        writes++;
+	                        });
+	CHECK_EQUAL(0, r.copied);
+	CHECK(logOf(r).find("changed while syncing") != std::string::npos);
+	CHECK(sides.card("SONGS/A.XML") == saved);
+	auto const next = sides.sync();
+	CHECK_EQUAL(1, next.baks);
+	CHECK(sides.card("SONGS/A.XML") == saved);
+	CHECK(readFile(sides.share / "SONGS/A.XML") == saved);
+	CHECK(readFile(sides.share / "SONGS/A.XML.bak") == theirs);
 }
 
 // A file the engine loads after the sync listed the card: checked again before it is copied over (S2).

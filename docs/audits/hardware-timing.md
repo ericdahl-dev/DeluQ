@@ -103,6 +103,17 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    than its render safety margin of 20 (`kRenderSafetyMargin`, `audio_engine.cpp:238`) and more than the hard cull's
    16 samples above empty: what the engine takes for empty is really 32 past empty. Its own late-render count
    (`noteRenderHeadroom()`) has the same bias. Near overload the engine culls too late: a silent glitch.
+   Fixed since (3cvz1lmx, ea1nswib), not yet tried on the board: the player waits for the card to have room before it
+   copies a period, so the frames at the position are still the engine's to render until the position moves, and the
+   queue figure is right to within a period, with no bias either way. The position still moves 32 frames at a time.
+   Measured on the board (M3, 2 h of the demo song with a recorder): the card's periods do bunch. In events about 306 s
+   apart, often two about 1.05 s apart, the player hears nothing from the card for 2.1 to 2.8 ms, then hands it three or
+   four periods within about 15 us. The engine's own calls ran on time meanwhile, and the card's 128-frame buffer
+   (2.9 ms) covered it, once with only a few frames to spare by our estimate; but the engine saw 96 frames go at once and culled a
+   voice: 33 of that run's 36 culls. The engine is now shown such periods half a period apart
+   (`tests/unit/firmware/ring_position.h`). What stalls the card's periods is not known. The intervals between
+   events cluster at 305.2 to 305.3 s and about 1.1 s more over the 2 h, which points to a periodic job or driver on the board rather than two clocks drifting past each
+   other; one of the engine's own late wake-ups fell at the same point, so it may be the 2 ms stall seen there too.
 7. **The clock speed is not fixed, and the engine reads slow renders as load.** MED, inferred, not run. The board runs
    the schedutil governor from 300 MHz to 2016 MHz. The four A53s likely share one clock, which follows the busiest
    thread (the player, the counter publisher at about 5 % of a core, the surface) and which schedutil updates at most
@@ -117,6 +128,10 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    them `audio_engine.cpp`, `sound.cpp`, `voice_sample.cpp` and `song.cpp`. Whether any difference is a bug is not
    known. x86 CI has signed `char`, so CI matches the Deluge and the board doesn't: a firmware difference that would
    look like a hardware one.
+   Fixed since (3lvylvm2): both flags are on, `-ffast-math` for the engine's sources only, on ARM. An offline render of the
+   demo song, the same to the bit every time, is unchanged by either on armhf. With the engine's floating-point parts
+   turned on (the Mutable and Digital reverbs, the VA and physical synths, the trio effect) `-ffast-math` moves single
+   samples by at most 1 step of 16 bits; `-fsigned-char` moves none.
 9. **Wavetables and pitch detection end the engine.** MED, read in the code and found in the binary; not reachable from
    today's card. Loading a wavetable oscillator sets up its NE10 FFTs on load (`wave_table.cpp:210,699,719`, through
    `fft_config_manager.cpp:32`), and sample pitch detection does too (`sample.cpp:1324`); their host stand-ins abort
@@ -223,7 +238,7 @@ service. "Inferred, not run" marks a claim read from the code and not tried. All
 | `src/deluge/model/note/note.cpp:25-27` | Struct layouts as ARM EABI | Board matches (armhf). x86 `-m32` aligns 64-bit fields to 4, so CI layouts differ; the size check runs on ARM only | NONE board, LOW CI | None |
 | `tests/unit/parameters/mocks/memory.cpp:34-37,163-166`; `src/deluge/model/voice/physical_pool.cpp:53` | The Deluge's allocator: fast, fixed regions | Compiled into deluq. Every allocation is a glibc `new`; free and region lookups search all live allocations, inside renders | LOW-MED: cost grows with voices | Hash map or header-tagged blocks; measure with M13 |
 | `tests/unit/firmware/CMakeLists.txt:30-32`; `src/dsp/fixed/osc/physical/state.h:34-41,102`; `src/deluge/model/settings/runtime_feature_settings.cpp:216-217`; `src/deluge/deluge.cpp:800` | Physical engine budgeted on the A9 | Compiled into deluq (PR #70). Argon NEON, no ARM-only branches; fixed sizes (2016-sample string, 8 modes) are capacity, not timing. The setting gates only choosing it; a song that has it plays it. Cost per voice on the A53 unknown | MED until measured | Measure (M11); keep it off the Push mapping until then |
-| `tests/CMakeLists.txt:58-60` | Code scheduled for the A9 | `-mcpu=cortex-a9 -mfpu=neon`, -O2 in every deploy and CI script | LOW: performance only | Leave. `-mtune=cortex-a53` alone is a safe experiment; not `-mcpu=cortex-a53` or `neon-vfpv4`, which fuse multiply-adds and break bit parity |
+| `tests/CMakeLists.txt:58-60` | Code scheduled for the A9 | `-mcpu=cortex-a9 -mfpu=neon`, -O2 in every deploy and CI script | LOW: performance only | Done (ea1nswib): `-O3 -mtune=cortex-a53`, `docs/benchmarks/build-flags.md`; not `-mcpu=cortex-a53` or `neon-vfpv4`, which fuse multiply-adds and break bit parity |
 
 ### Not built
 
@@ -327,15 +342,15 @@ Suggested tickets:
 | Engine-late count on the status line and dashboard | urgent | Print `renderHeadroom`, most direness, culls, and a host engine-late count (M1) |
 | Sample streaming on the host | urgent | After the allocator fix: `sd_async` that serves the loading queue from a reader thread; removes the 5 s load wait |
 | DX7 NEON kernel on armhf | urgent | After the allocator stand-ins: assemble `neon_fm_kernel.s` on armhf; keep the stand-in for x86 only |
-| `-fsigned-char` in the hosted build | this_week | One line in `tests/CMakeLists.txt`; then M12 |
+| `-fsigned-char` in the hosted build | done (3lvylvm2) | One line in `tests/CMakeLists.txt`; then M12 |
 | Firmware errors without RZ/A1 registers | urgent | `freezeWithError` on the host shows the error and stops cleanly, skipping the DMA waits and the select-knob wait |
 | Settings menu without flash | this_week | Settings written to a file on the card (or not at all) instead of the `R_SFLASH` stand-ins |
 | Clock speed for the engine service | this_week | Performance governor or a uclamp minimum, decided by M2 |
 | Contributor-style stress test | this_week | Script M4; run after the engine-late count and the allocator and streaming fixes |
 | NE10 FFTs on armhf | this_week | Build NE10's int32 FFT; unblocks wavetable oscillators and pitch detection |
-| Honest ring position | this_week | Report the copied-through position while the player holds a period; confirm with M3 |
+| Honest ring position | done (3cvz1lmx) | A period is copied when the card has room for it; bunched periods are shown to the engine half a period apart (item 6) |
 | Allocator stand-in lookups | someday | Hash map or tagged blocks in `mocks/memory.cpp` |
 | SSE float on x86 CI | someday | Global `-msse2 -mfpmath=sse` so CI rounds as the Deluge |
 | Gold knob edge pacing | someday | Space synthetic encoder edges by the Push's turn rate, if M10 confirms |
-| `-ffast-math` check | someday | Try it with the spec suites; adopt only if bit parity holds |
+| `-ffast-math` check | done (3lvylvm2) | On for the engine's sources on ARM; at most 1 step of 16 bits (item 8) |
 | Counter publisher trim | someday | Publish on demand or at 1 kHz, after M14 |

@@ -8,6 +8,7 @@
 // render (AudioEngine::renderAudio()) is timed alone at a fixed block, paced to real time. The timing is the host's own
 // (CLOCK_MONOTONIC around each call), never the engine's estimate of its load.
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -21,10 +22,16 @@ enum class Scenario {
 	Raw,             ///< (a) subtractive synth, two saw oscillators, both filters off
 	Filtered,        ///< (b) the same with the LPF and the HPF both running
 	Fm,              ///< (c) FM synth, both modulators on
+	Dx7Modern,       ///< (f) DX7 synth, dx7Patch() on the Modern engine (NEON on ARM), filters off
+	Dx7Mki,          ///< (g) the same patch on the MkI engine (plain C everywhere), filters off
+	Wavetable,       ///< (h) one wavetable oscillator between two of its waves, filters off
 };
+/// The DX7 scenarios' patch (156 bytes, Dexed's unpacked voice), made here: algorithm 5, three pairs of a modulator on a
+/// carrier, feedback 6 on operator 6, every operator heard and held level for as long as the note is.
+std::array<uint8_t, 156> dx7Patch();
 std::optional<Scenario> scenarioNamed(std::string_view name);
 char const* nameOf(Scenario scenario);
-/// raw, filtered, fm
+/// raw, filtered, fm, dx7-modern, dx7-mki, wavetable
 std::vector<Scenario> allScenarios();
 
 enum class Mode { Realtime, Offline };
@@ -60,6 +67,10 @@ struct Row {
 	int culled = 0;         ///< started - heldMin: notes the engine let go of while measured (engine view)
 	int lpfOn = 0;          ///< Held voices whose LPF ran in their last render (filterSet), at the end
 	int hpfOn = 0;          ///< ... and HPF
+	/// Held voices sounding from what the scenario is about, at the end: its oscillator or FM mode; for a DX7 one, a
+	/// DX7 voice whose patch renders on the scenario's engine; for the wavetable, the bench's table. A step where any
+	/// held voice isn't is invalid.
+	int onEngine = 0;
 	int direnessMax = 0;    ///< The highest AudioEngine::cpuDireness of the step (engine view)
 	double direnessFirst = -1; ///< Seconds after the note-ons that it first went above 0, or -1
 	uint64_t codecUnderruns = 0;  ///< Host view: periods the null codec took before the engine had rendered them
@@ -117,7 +128,8 @@ private:
 /// The ramp's plan (realtime): which N to run next, from each step's pass or fail. Coarse steps from `from` up by
 /// `step`; a failed N is run again, and fails if it fails 2 of 3 (pass, or fail-pass-pass, passes). Then, from the last
 /// N that passed and the first that failed, halves the gap down to `resolution`; then confirms the edge with
-/// `confirmRuns` long runs, 2 of which must pass, moving down by `resolution` while it doesn't.
+/// `confirmRuns` long runs, 2 of which must pass, moving down while it doesn't: by `resolution`, then twice as far each
+/// time, since a long run takes a minute and one stray underrun in it fails it.
 struct RampOptions {
 	int from = 8;
 	int step = 8;
@@ -138,13 +150,17 @@ public:
 	std::optional<Probe> next() const;
 	/// That N's result.
 	void record(bool passed);
-	/// Ends the coarse ramp (a time cap) as if it had reached `to`.
+	/// Ends the coarse ramp (a time cap) as if it had reached `to`; not while a failed N waits to be run again, which
+	/// decides it first.
 	void stopCoarse();
 	/// The largest N that held (confirmed, when confirming), or 0.
 	int edge() const { return lastGood_; }
 	/// The smallest N that failed, or 0 if none did.
 	int firstBad() const { return firstBad_; }
 	bool confirmed() const { return confirmed_; }
+	/// How it ended, in words: "a limit" (the N that held and the one that failed), or "only a floor" (nothing failed)
+	/// and what stopped it: the real limit is higher.
+	std::string ending() const;
 
 private:
 	void decided(bool held);
@@ -157,7 +173,9 @@ private:
 	int firstBad_ = 0;
 	int passes_ = 0, fails_ = 0; ///< This N's runs so far
 	bool done_ = false;
+	int confirmDrop_ = 0; ///< How far the last failed confirm moved down
 	bool confirmed_ = false;
+	bool capped_ = false; ///< The time cap ended the coarse ramp
 };
 char const* nameOf(Phase phase);
 

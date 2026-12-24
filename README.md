@@ -36,7 +36,7 @@ what the HDMI screen shows.
   and nothing else (ADR 0006).
 - `deluge/patches/`: the engine patch series: `series` lists the patches in the order they apply (quilt's format), and
   each `NNNN-short-name.patch` is a header (Subject, Purpose, Why not host-side, Upstream, Files, Ticket, Test) and a
-  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 11 patches long:
+  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 12 patches long:
   `0001-deluq-patch-level` (defines `DELUQ_PATCH_LEVEL`, proving the mechanism), `0002-param-edit-seam`
   (`View::modEncoderActionForParam()`: the host turns any parameter as a gold knob turns its own),
   `0003-more-sections` (64 sections, what is past 23 saved as `deluqSection`), `0004-next-section-in-bounds` (an
@@ -47,8 +47,10 @@ what the HDMI screen shows.
   mix, for per-output meters), `0008-repeat-on-its-step` (a record quantize interval set for the moment, so a note
   repeat records on its own step), `0009-cull-counts` (the engine's voice culls counted by path, for the
   engine-late counters), `0010-seam-turns-quiet` (a seam turn shows no value popup, for the Push's Mix page, and
-  marks its own track edited) and `0011-scheduler-clock-in-ticks` (the scheduler's clock adds the OS timer's ticks as
-  they are, not through seconds and back, which on the 32-bit host were software conversions). Each patch is paid for on every sync, so keep this count in view.
+  marks its own track edited), `0011-scheduler-clock-in-ticks` (the scheduler's clock adds the OS timer's ticks as
+  they are, not through seconds and back, which on the 32-bit host were software conversions) and
+  `0012-scheduler-poll-floor` (a floor the host sets on how often the scheduler polls any task below the audio
+  routine's priority; the host's is 0.5 ms). Each patch is paid for on every sync, so keep this count in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).
@@ -121,6 +123,9 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
   Tests: `scripts/card-image-test.sh` (needs mtools; CI runs it in deluge-host) and `hdmi-kiosk-test.sh` (the
   deploy's own checks, the rsync and the board's free space, with stand-ins for ssh and rsync).
+  The Deluge's settings (its flash memory; `host_flash.h`) are in `~/deluq-kiosk/settings.flash`, which the service names
+  as `DELUQ_SETTINGS`: no deploy touches it. Without `DELUQ_SETTINGS` (a run by hand, the tests, a bounce) the engine
+  starts with the defaults and keeps nothing.
 - `./hdmi-kiosk.sh desktop` is the one command back: the engine service stopped and removed, the Xfce desktop with the
   kiosk over it, at once. On the board itself: `sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now`.
 - `./hdmi-kiosk.sh install` sets up ADR 0007's kiosk over the desktop only: lightdm autologin with X's screen saver and
@@ -130,7 +135,7 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   `hdmi-kiosk-board-test.sh`).
 - **The engine's program**, `deluq` (target `deluq` in `deluge/tests/unit/headless`; `deluq_main.cpp`), is one DeluQ
   instance (`deluq_instance.h`: boot, the card's song, the sound card, the surface runner, run, stop, report) made from
-  the `HEADLESS_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
+  the `HEADLESS_*` and `DELUQ_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
   palette back, the Push 2 handed to Live) and prints its report. While it runs: one status line every 300 s
   (`HEADLESS_LOG_SECONDS`), a missing or unplugged sound card tried again every 5 s with the firmware running on, and
   a Push 2 plugged in late or back found within a second, from the surface runner's thread. `HEADLESS_PLAY_SECONDS`
@@ -164,8 +169,11 @@ the tree, or adds a hunk without its marker or a patch without its header. Then 
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the nine suites' executables built, and those a PC can run run.
-The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
-run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
+The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (master
+saves what it used if it compiled anything new, a pull request if that was over a tenth of its compiles:
+`scripts/ccache-trim.sh`; the nightly sync only restores master's), and the summary gives the hit rate.
+FetchContent's sources are always built from `deluge/build-deps`, fetched or cached: their path is part of ccache's key,
+so a build that took them from anywhere else would miss on nearly every compile.
 
 - SurfaceTests, ParameterTests, InstrumentTests: run.
 - RenderSpike: built, not run. Its synth renders through `Supersaw::render`, which is ARM-only (`supersaw.cpp`, built
@@ -179,13 +187,19 @@ run saves what it used; the nightly sync only restores master's), and the summar
 
 This is a build check. The board suites are the test of the port.
 
+A pull request that changes only `site/`, `docs/` or Markdown skips the image, the board scripts' tests in it and the
+suites, here and in armhf-cross: `scripts/ci-scope.sh` decides, inside the job, since both are required checks and must
+report. The scripts' tests, the benchmark tables' checks and the engine patch check always run. Anything it can't tell
+(a push to master, a failed diff) runs everything.
+
 ### CI: armhf-cross
 
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
 runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the nine suites
-cross-built at -O2 with the audio engine and main loop on, as `suites-run.sh` builds them for the board. Compiles go
+cross-built with the deployed build's optimization (`cross/board-build.cmake`) and with the audio engine and main loop
+on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user
 (binfmt), RenderSpike too, since its `Supersaw::render` is built for ARM, and SectionReorder; each step's results go
 to the job summary. `RUN=0` builds without running.

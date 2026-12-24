@@ -18,6 +18,7 @@
 #include "storage/storage_manager.h"
 #include <chrono>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -79,18 +80,33 @@ void saveSongTo(char const* path) {
 	      == Error::NONE);
 }
 
-/// The engine's ticks between slices of the main loop, as the instance's housekeeping makes them, until done says so
-/// or a few seconds pass.
-template <typename Done>
-bool ticksUntil(Done done) {
-	for (int i = 0; i < 400; i++) {
-		share_sync_engine::tick();
+/// Runs step() again and again until done() says so, or a minute passes. A copy into the share waits for the share's disk
+/// to flush, which on a busy machine takes as long as it takes: what a test waits for is the sync's end, not a time.
+template <typename Step, typename Done>
+bool stepsUntil(Step step, Done done) {
+	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	while (std::chrono::steady_clock::now() < giveUp) {
+		step();
 		if (done()) {
 			return true;
 		}
-		host_main::run(0.01);
 	}
 	return false;
+}
+
+/// The engine's ticks between slices of the main loop, as the instance's housekeeping makes them, until done says so.
+template <typename Done>
+bool ticksUntil(Done done) {
+	bool first = true;
+	return stepsUntil(
+	    [&first] {
+		    if (!first) {
+			    host_main::run(0.01);
+		    }
+		    first = false;
+		    share_sync_engine::tick();
+	    },
+	    done);
 }
 
 std::string popupShown() {
@@ -205,10 +221,10 @@ TEST(ShareSyncEngine, TheSharesStartSongIsOnTheCardBeforeTheInstanceLoadsIt) {
 	CHECK_EQUAL(7, currentSong->swingAmount);
 	CHECK(readCard("SONGS/HEADLESS.XML") == changed);
 	// The card's other files go into the share after the load, while it plays; then one popup says what happened.
-	instance.run(0.5);
+	// One slice of the main loop at a time, so the popup is looked for as soon as it is up, before it can time out.
+	CHECK(stepsUntil([&] { instance.run(0.001); }, [] { return popupShown().starts_with("Share: "); }));
 	CHECK(instance.stop().songLoaded);
 	CHECK(fs::exists(share / "SYNC-LOG.TXT"));
-	CHECK(popupShown().starts_with("Share: "));
 }
 
 // A sync asked for while the song plays copies nothing, and says why.
@@ -265,6 +281,47 @@ TEST(ShareSyncEngine, TheOpenSongIsNotCopiedOver) {
 	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
 	CHECK_EQUAL(1, share_sync_engine::lastResult().skippedInUse);
 	CHECK(readCard(relative.c_str()) == before);
+}
+
+// A preset saved while the share's is being copied over it, at the same size and in FAT's same two seconds, so that only
+// the engine's count of its writes tells the two apart: the save stays. An open preset needs no more than this: it is
+// read whole when it loads, so nothing streams from the file it came from.
+TEST(ShareSyncEngine, APresetSavedWhileTheSharesIsCopiedOverItStays) {
+	if (!cardIn()) {
+		return;
+	}
+	constexpr char const* kPreset = "SYNTHS/SHARE-SAVE.XML";
+	std::string const before(40000, 'a');
+	std::string const theirs(40000, 'c');
+	std::string const saved(40000, 'S');
+	auto const stampOf = [](char const* path) {
+		FILINFO info{};
+		return f_stat(path, &info) == FR_OK ? uint32_t(info.fdate) << 16 | info.ftime : 0u;
+	};
+	f_mkdir("SYNTHS");
+	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0, .stepSeconds = 0}); // a piece a tick
+	// Two seconds can pass on a busy machine between the two saves: then once more.
+	bool sameTime = false;
+	for (int tries = 0; tries < 20 && !sameTime; tries++) {
+		while (time(nullptr) % 2 != 0) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		writeCard(kPreset, before);
+		writeFile(share / kPreset, theirs);
+		fs::last_write_time(share / kPreset, fs::file_time_type::clock::now() + std::chrono::hours(1)); // the newer
+		uint32_t const listed = stampOf(kPreset);
+		share_sync_request::ask();
+		CHECK(ticksUntil([] {
+			FILINFO info{};
+			return f_stat("SYNTHS/.deluq-sync.tmp", &info) == FR_OK && info.fsize > 0;
+		}));
+		writeCard(kPreset, saved);
+		sameTime = stampOf(kPreset) == listed;
+		CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+		CHECK(readCard(kPreset) == saved);
+	}
+	f_unlink(kPreset);
+	CHECK(sameTime);
 }
 
 // Nothing in a share configured with no folder there: it says so.

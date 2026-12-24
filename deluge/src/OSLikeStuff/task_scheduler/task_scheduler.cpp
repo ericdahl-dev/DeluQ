@@ -273,6 +273,7 @@ void TaskManager::runTask(TaskID id) {
 					          current_task->yielded ? " (yielded)" : "");
 				}
 				current_task->updateNextTimes(start_time, runtime, timeNow);
+				floorNextTimes(id, timeNow); // DeluQ patch 0012
 			}
 			else {
 				current_task->lastFinishTime = timeNow;
@@ -284,6 +285,7 @@ void TaskManager::runTask(TaskID id) {
 					current_task->earliestCallTime = earliest;
 					current_task->idealCallTime = std::max(current_task->idealCallTime, earliest);
 					current_task->latestCallTime = std::max(current_task->latestCallTime, earliest);
+					floorNextTimes(id, timeNow); // DeluQ patch 0012
 				}
 				// DeluQ patch 0006 end
 			}
@@ -330,6 +332,7 @@ bool TaskManager::yield(RunCondition until, Time timeout, bool returnOnIdle) {
 			D_PRINTLN("Task %s took too long before yielding: %.3fms", yielding_task->name, double(runtime) * 1000.);
 		}
 		yielding_task->updateNextTimes(start_time, runtime, time_now);
+		floorNextTimes(currentID, time_now); // DeluQ patch 0012
 	}
 
 	// continue the main loop. The yielding task is still on the stack but that should be fine
@@ -432,6 +435,27 @@ bool TaskManager::highestPriTaskIsReady() {
 	return numActiveTasks > 0 && list[sortedList[numActiveTasks - 1].task].isReady(getSecondsFromStart());
 }
 // DeluQ patch 0006 end
+// DeluQ patch 0012 begin: the poll floor
+/// A run of task id that finished at finishTime: its next call times as if it were registered with no interval shorter
+/// than pollFloor. Its earliest call is pollFloor after the finish at the soonest, and its ideal and latest calls no
+/// sooner than that, which is what Task::updateNextTimes() gives such a schedule; its maximum interval, left as it is,
+/// can then only make it due once released, as it would at the floor. A task at the highest priority (the audio
+/// routine's) and a boosted one are left alone.
+void TaskManager::floorNextTimes(TaskID id, Time finishTime) {
+	if (pollFloor <= Time(0) || id < 0 || id >= kMaxTasks || numActiveTasks == 0) {
+		return;
+	}
+	Task& t = list[id];
+	// by priority, not by place: a once task at the same priority may sort above the audio routine
+	if (t.boosted || t.handle == nullptr || t.schedule.priority <= sortedList[numActiveTasks - 1].priority) {
+		return;
+	}
+	Time const earliest = finishTime + pollFloor;
+	t.earliestCallTime = std::max(t.earliestCallTime, earliest);
+	t.idealCallTime = std::max(t.idealCallTime, earliest);
+	t.latestCallTime = std::max(t.latestCallTime, earliest);
+}
+// DeluQ patch 0012 end
 void TaskManager::startClock() {
 	disableTimer(0);
 	setTimerValue(0, 0);

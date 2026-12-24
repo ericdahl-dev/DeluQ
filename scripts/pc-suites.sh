@@ -26,11 +26,12 @@
 #     -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 # Env: BUILD (build folder, default deluge/build-pc), SUMMARY (default $BUILD/summary.md), PC_DEPS (a folder of
 #   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
-#   anything missing is fetched), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
+#   anything missing is fetched, and kept there if it can be written), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
 #   there, and the summary gets the hit rate, if anything compiled; CI keeps that folder between runs).
-#   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, at -O2 as
-#   suites-run.sh builds it for the board; BUILD defaults to deluge/build-armhf; RenderSpike runs too, being ARM: under
-#   qemu-user on a PC), RUN (0: build only, run nothing).
+#   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
+#   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
+#   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
+#   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
@@ -47,14 +48,28 @@ say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
 # tail_of <file>: the last lines of a failure's output, as a code block.
 tail_of() { say '```'; grep -vE '^$' "$1" | tail -15 | cut -c1-200 | tee -a "$SUMMARY"; say '```'; }
 
-deps=""
-if [ -n "${PC_DEPS:-}" ]; then
+# find_deps: $deps, the CMake options that use PC_DEPS' sources.
+find_deps() {
+	deps=""
+	[ -n "${PC_DEPS:-}" ] || return 0
 	for d in "$PC_DEPS"/*-src; do
 		[ -d "$d" ] || continue
 		n=$(basename "$d" -src | tr a-z A-Z)
 		deps="$deps -DFETCHCONTENT_SOURCE_DIR_$n=$d"
 	done
-fi
+}
+# keep_deps: copies the sources the configure had to fetch into PC_DEPS; true if it copied any. A copy that fails (a
+# read-only PC_DEPS) is left out, and the build uses its own.
+keep_deps() {
+	kept=1
+	[ -n "${PC_DEPS:-}" ] && [ -w "$PC_DEPS" ] || return 1
+	for d in "$BUILD"/_deps/*-src; do
+		k="$PC_DEPS/$(basename "$d")"
+		[ -d "$d" ] && [ ! -e "$k" ] || continue
+		if cp -R "$d" "$k.part" && mv "$k.part" "$k"; then kept=0; else rm -rf "$k.part"; fi
+	done
+	return $kept
+}
 
 # The compiler cache: its counters zeroed so the hit rate is this run's.
 launch=""
@@ -66,13 +81,21 @@ fi
 # The target: this PC as CI builds it, or the toolchain file's (armhf).
 target=""
 if [ -n "${TOOLCHAIN:-}" ]; then
-	target="-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN -DDELUGE_HOST_OPT=-O2"
-	say "**armhf suites** (cross-built with $(basename "$TOOLCHAIN"), -O2, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
+	target="-C cross/board-build.cmake -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN"
+	say "**armhf suites** (cross-built with $(basename "$TOOLCHAIN"), $(sed -n 's/^set(DELUGE_HOST_OPT "\([^"]*\)".*/\1/p' cross/board-build.cmake), upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
 else say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"; fi
 say ""
 start=$(date +%s)
-if cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $target $deps $launch \
-	> "$BUILD/configure.log" 2>&1; then
+configure() {
+	find_deps
+	cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON \
+		-DDELUGE_HOST_DEBUG_INFO="${DEBUG_INFO:--g1}" $target $deps $launch \
+		> "$BUILD/configure.log" 2>&1
+}
+# Sources fetched just now are copied to PC_DEPS and configured again from there. The build must see them at the same path
+# whether they were fetched or found: the path is in every compile's -I options, so in ccache's key, and a cache filled
+# with one path misses on nearly every compile with the other.
+if configure && { ! keep_deps || configure; }; then
 	ninja -C "$BUILD" -k 0 -j "${JOBS:-$(nproc)}" $TARGETS > "$BUILD/build.log" 2>&1 && built=1 || built=0
 	if [ $built = 1 ]; then say "- Build: PASS ($(( $(date +%s) - start )) s)"
 	else

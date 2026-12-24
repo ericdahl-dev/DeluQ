@@ -35,6 +35,10 @@ void deleteOldSongBeforeLoadingNew() {
 bool isShortPress(uint32_t pressTime) {
 	return ((int32_t)(AudioEngine::audioSampleTimer - pressTime) < FlashStorage::holdTime);
 }
+// NE10 calls it between the two halves of an FFT's setup (NE10_fft_int32.c), so it has deluge.cpp's body.
+extern "C" void routineWithClusterLoading() {
+	AudioEngine::routineWithClusterLoading();
+}
 namespace Deluge {
 void factoryReset() {
 	unbuiltFirmware();

@@ -37,6 +37,27 @@ if (DELUGE_HOST_IS_A9)
 else ()
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/processing/live/live_pitch_shifter_play_head\\.cpp$")
 endif ()
+# NE10's int32 real FFTs (wavetables and sample pitch detection) and the DX7 operators' kernel. On the A9, the Deluge's
+# own NEON: NE10's intrinsics and the kernel's assembly. Any other host has no assembler for the one and no "fpu=neon"
+# target for the other, so it runs the C that NE10 and the DX7 engine have beside them, under the NEON's names
+# (host_dsp_c.cpp).
+set(ne10 ${firmware}/../NE10)
+set(ne10_SOURCES ${ne10}/modules/dsp/NE10_fft.c ${ne10}/modules/dsp/NE10_fft_int32.c
+  ${ne10}/modules/dsp/NE10_fft_generic_int32.cpp)
+if (DELUGE_HOST_IS_A9)
+  list(APPEND ne10_SOURCES ${ne10}/modules/dsp/NE10_fft_int32.neonintrinsic.c
+    ${ne10}/modules/dsp/NE10_fft_generic_int32.neonintrinsic.cpp)
+  enable_language(ASM)
+  set(fm_kernel ${firmware}/dsp/dx/neon_fm_kernel.s)
+  list(APPEND firmware_SOURCES ${fm_kernel})
+  # It is written in ARM instructions, and Debian's compiler assembles Thumb unless told; and it doesn't say that it
+  # needs no executable stack, without which the linker gives the whole program one.
+  set_source_files_properties(${fm_kernel} PROPERTIES COMPILE_OPTIONS "-marm;-Wa,--noexecstack")
+else ()
+  list(APPEND firmware_SOURCES ${CMAKE_CURRENT_LIST_DIR}/host_dsp_c.cpp)
+endif ()
+set_source_files_properties(${ne10_SOURCES} PROPERTIES INCLUDE_DIRECTORIES "${ne10}/common;${ne10}/modules/dsp")
+list(APPEND firmware_SOURCES ${ne10_SOURCES})
 # On the A9, __arm__ selects the firmware's hardware paths: chainload.cpp is replaced, and unbuilt_arm.cpp stands in.
 if (DELUGE_HOST_IS_A9)
   list(FILTER firmware_SOURCES EXCLUDE REGEX "/util/chainload\\.cpp$")
@@ -80,11 +101,20 @@ function(deluge_firmware_library name type)
   target_compile_definitions(${name} PRIVATE IN_UNIT_TESTS=1 USE_TASK_MANAGER CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
   # The firmware's own warnings are the firmware build's to report.
   target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
+  # -ffast-math as in deluge/CMakeLists.txt, and only here: it lets the compiler assume no infinity and no NaN, and the
+  # host's own code uses both. Not at link time, as in the firmware: there it would also flush denormals to zero in
+  # every thread. On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
+  # an x86 build is a test's reference to the byte (headless/more_sections_tests.cpp). (-fsigned-char, the firmware's
+  # other flag that changes results, is everyone's: ../../CMakeLists.txt.)
+  if (DELUGE_HOST_IS_A9)
+    target_compile_options(${name} PRIVATE -ffast-math)
+  endif ()
   target_link_libraries(${name} PRIVATE CppUTestExt argon etl::etl)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON C_STANDARD 23)
 endfunction()
 # What every profile runs. The linker takes from it what each executable reaches.
-deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES})
+# engine_build_flags.cpp: the flags they are built with, for the tests to check.
+deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES} engine_build_flags.cpp)
 # The firmware's own sync helpers, not the unit tests' mocks of what they call.
 set_source_files_properties(${firmware}/model/sync.cpp PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
 # The audio engine (engine and headless profiles), and the start-up, the task scheduler and the encoders' file
@@ -184,8 +214,8 @@ target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
 set(headless_host_SOURCES
-  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp
-  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp host_usb_midi.cpp
+  host_memory.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_clock.cpp host_hardware.cpp host_flash.cpp
+  host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp freeze_wait.cpp host_usb_midi.cpp
   share_sync_engine.cpp)
 deluge_host_profile(HostHeadlessProfile
   host_audio_alsa.cpp master_record.cpp ${headless_host_SOURCES}
@@ -208,6 +238,10 @@ endforeach ()
 # a bounce takes them (../bounce, Dex liw2iywv). No sound card. The firmware's own allocator and the card reader, as
 # headless.
 deluge_host_profile(HostBounceProfile
-  host_memory.cpp host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp
-  host_card.cpp card_reader.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${CMAKE_DL_LIBS})
+  host_memory.cpp host_audio_offline.cpp host_engine_io.cpp host_main.cpp host_realtime.cpp engine_status.cpp engine_late_engine.cpp host_stop.cpp host_clock_real.cpp host_hardware.cpp host_flash.cpp
+  host_card.cpp card_reader.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp freeze_wait.cpp host_usb_midi.cpp FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${CMAKE_DL_LIBS})
 target_link_options(HostBounceProfile INTERFACE ${host_memory_LINK_OPTIONS})
+# The firmware's freeze (FREEZE_WITH_ERROR) goes to the host's own (popup_display.cpp), whichever display is on.
+foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile HostBounceProfile)
+  target_link_options(${profile} INTERFACE "LINKER:--wrap=freezeWithError")
+endforeach ()
