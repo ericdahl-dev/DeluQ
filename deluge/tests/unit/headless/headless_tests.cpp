@@ -505,19 +505,29 @@ static bool delayMSWaitsPass(const double (&ms)[5]) {
 // (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it. Five waits: none
 // runs on for a wrap of the slow counter (2 s), and at most two, which the shared board held off at their start, end
 // early. Under the shared board's load about 1 wait in 25 ends early (ADR 0003), so this fails about 0.06% of runs,
-// assuming independent waits.
+// assuming independent waits. A wait in which the machine held this thread off for longer than the 8 counts delayMS()
+// ends in (0.2 ms; it spins, so the time it wasn't on the CPU) says nothing about the counter, and is made again.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	bootOnce();
 	double ms[5];
+	int heldOff = 0;
 	for (double& took : ms) {
-		timespec before{};
-		timespec after{};
-		clock_gettime(CLOCK_MONOTONIC, &before);
-		delayMS(10);
-		clock_gettime(CLOCK_MONOTONIC, &after);
-		took = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
-		printf("delayMS(10) took %.3f ms\n", took);
+		double offCpu = 0;
+		do {
+			auto const milliseconds = [](clockid_t clock) {
+				timespec at{};
+				clock_gettime(clock, &at);
+				return (double)at.tv_sec * 1e3 + (double)at.tv_nsec / 1e6;
+			};
+			double const cpuBefore = milliseconds(CLOCK_THREAD_CPUTIME_ID);
+			double const before = milliseconds(CLOCK_MONOTONIC);
+			delayMS(10);
+			took = milliseconds(CLOCK_MONOTONIC) - before;
+			offCpu = took - (milliseconds(CLOCK_THREAD_CPUTIME_ID) - cpuBefore);
+			printf("delayMS(10) took %.3f ms, %.3f of them off the CPU\n", took, offCpu);
+		} while (offCpu > 0.2 && ++heldOff < 200);
 	}
+	CHECK(heldOff < 200); // five waits it wasn't held off in
 	CHECK(delayMSWaitsPass(ms));
 }
 
