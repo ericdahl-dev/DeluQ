@@ -4,11 +4,10 @@
 // the ALSA player's thread (host_audio_alsa.cpp), which this frees the CPU for.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "card_by_hand.h"
 #include "host_main.h"
 #include "simulated_time.h"
-#include <cerrno>
 #include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -29,7 +28,6 @@
 #include "storage/storage_manager.h"
 #include <array>
 #include <limits>
-#include <mutex>
 #include <new>
 
 namespace {
@@ -143,50 +141,6 @@ TEST_GROUP(HeadlessIdleRing) {
 		heldSynth.remove();
 	}
 };
-
-namespace {
-/// A sound card for simulated time: the codec's player hands it a period, and it takes that only when takePeriod() says
-/// so. takePeriod() returns once the player has the next period ready, so the engine finds the ring as the period left
-/// it, however late the machine runs the player.
-class CardByHand : public host_audio::Output {
-public:
-	CardByHand() { CHECK(host_audio::startOn(*this)); }
-	~CardByHand() override {
-		{
-			std::lock_guard const lock(mutex_);
-			gone_ = true;
-		}
-		changed_.notify_all();
-		host_audio::stop();
-	}
-	long write(int32_t const* /*frames*/, unsigned long count) override {
-		std::unique_lock lock(mutex_);
-		offered_ = true;
-		changed_.notify_all();
-		changed_.wait(lock, [this] { return wanted_ || gone_; });
-		if (!wanted_) {
-			return -ENODEV; // the player ends, and the ring stays as it is
-		}
-		wanted_ = false;
-		offered_ = false;
-		return (long)count;
-	}
-	void takePeriod() {
-		std::unique_lock lock(mutex_);
-		changed_.wait(lock, [this] { return offered_; });
-		wanted_ = true;
-		changed_.notify_all();
-		changed_.wait(lock, [this] { return offered_ && !wanted_; });
-	}
-
-private:
-	std::mutex mutex_;
-	std::condition_variable changed_;
-	bool offered_ = false; ///< The player waits in write() with a period
-	bool wanted_ = false;  ///< takePeriod()'s
-	bool gone_ = false;
-};
-} // namespace
 
 // Eight held voices, the main loop playing them to a card's pace (32-frame periods from the 128-frame ring): after the
 // note-ons' moment has passed, all 8 still sound, the direness is 0, the routine renders once a period, and every render
