@@ -31,6 +31,7 @@
 #   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
 #   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
 #   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
+#   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
@@ -87,7 +88,8 @@ say ""
 start=$(date +%s)
 configure() {
 	find_deps
-	cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON $target $deps $launch \
+	cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON \
+		-DDELUGE_HOST_DEBUG_INFO="${DEBUG_INFO:--g1}" $target $deps $launch \
 		> "$BUILD/configure.log" 2>&1
 }
 # Sources fetched just now are copied to PC_DEPS and configured again from there. The build must see them at the same path
