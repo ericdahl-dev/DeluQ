@@ -1,6 +1,7 @@
 # 0002: Interrupt dispatch runs on the firmware's thread; only counters are published from another
 
-Date: 2026-12-12. Ticket peuaufx3 (one host time module).
+Date: 2026-12-12. Ticket peuaufx3 (one host time module). The counters' thread was removed on 2026-12-24: ADR 0010
+supersedes that part. Interrupt dispatch stands as decided here.
 
 ## Context
 

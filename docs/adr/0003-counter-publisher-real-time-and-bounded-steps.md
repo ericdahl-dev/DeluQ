@@ -1,6 +1,8 @@
 # 0003: The running clocks' publisher runs at SCHED_FIFO 1 and catches up in steps delayMS() can't skip, sleeping
 # between them
 
+**Superseded by ADR 0010 (2026-12-24): there is no publisher any more.**
+
 Date: 2026-12-12 (revised the same day: sleeping between catch-up steps). Changes part of ADR 0002 (its "ordinary
 thread" and its ~240 us consequence).
 

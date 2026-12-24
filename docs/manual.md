@@ -1078,9 +1078,9 @@ first guess.
 
 ### Your own patch banks as FM1-8P presets
 
-`scripts/fm18p-bank-presets.py` turns a bank of JX-8P patches (a SysEx dump, `.syx`) or an fm1-8p patch file (`.fm18p`) into
-ordinary synth presets. **Not yet tried on the board.** It runs on a computer with this repository and Python 3, and
-needs nothing else:
+`scripts/fm18p-bank-presets.py` turns a bank of JX-8P patches (a SysEx dump, `.syx`) or an fm1-8p patch file (`.fm18p`)
+into ordinary synth presets. **Not yet tried on the board.** It runs on a computer with this repository and Python 3,
+and needs nothing else:
 
 ```sh
 scripts/fm18p-bank-presets.py my-bank.syx "SYNTHS/MY BANK"
@@ -1433,8 +1433,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
   chorus on the Push encoders.
-- **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make them
-  on a computer ([Your own patch banks](#your-own-patch-banks-as-fm1-8p-presets)).
+- **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make
+  them on a computer ([Your own patch banks](#your-own-patch-banks-as-fm1-8p-presets)).
 - **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
 
 ### Push 2
