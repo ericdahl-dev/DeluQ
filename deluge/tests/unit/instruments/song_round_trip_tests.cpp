@@ -477,3 +477,97 @@ TEST(SongRoundTripTests, TheStereoWidthsLoadBackAsSaved) {
 		CHECK_EQUAL(-width, synth);
 	}
 }
+
+namespace {
+// A song file's text without the first of a tag, after the first `after`: its attributes and all inside it.
+void removeFirst(std::string& text, std::string const& tag, std::string const& after = "") {
+	size_t const from = text.find("<" + tag, text.find(after) + 1);
+	size_t const end = text.find("</" + tag + ">", from);
+	CHECK(from != std::string::npos && end != std::string::npos);
+	text.erase(from, end + tag.size() + 3 - from);
+}
+
+void setVersion(std::string& text, std::string const& version) {
+	for (std::string const attribute : {"firmwareVersion=\"", "earliestCompatibleFirmware=\""}) {
+		size_t const from = text.find(attribute) + attribute.size();
+		text.replace(from, text.find('"', from) - from, version);
+	}
+}
+
+// The song loaded back from its file without the tag, as an old or a hand-made file can be, for `check` to look at.
+template <typename Check>
+void loadedWithout(Song& song, std::string const& tag, char const* version, Check const& check) {
+	std::string text = save(song);
+	removeFirst(text, tag);
+	if (version != nullptr) {
+		setVersion(text, version);
+	}
+	Song* loaded = load(text);
+	check(*loaded);
+	loaded->~Song();
+	delugeDealloc(loaded);
+}
+
+int32_t volumeOf(Clip* synth_clip) {
+	return synth_clip->paramManager.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].getCurrentValue();
+}
+} // namespace
+
+// A clip whose file has no parameters for it still has a set of its own once loaded: without one, the engine froze (E412
+// as the song loaded, for a synth's).
+TEST(SongRoundTripTests, ASynthClipWithoutParametersGetsPlainOnes) {
+	Instruments world;
+	ParamManagerForTimeline plain;
+	CHECK(plain.setupWithPatching() == Error::NONE);
+	Sound::initParams(&plain);
+	int32_t const volume = plain.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].getCurrentValue();
+	// before 4.0, a load adds the default expression routes to each synth clip's
+	for (char const* version : {static_cast<char const*>(nullptr), "3.1.5"}) {
+		loadedWithout(*world.song, "soundParams", version, [&](Song& song) {
+			CHECK(clipFor(song, OutputType::SYNTH)->paramManager.containsAnyMainParamCollections());
+			LONGS_EQUAL(volume, volumeOf(clipFor(song, OutputType::SYNTH)));
+		});
+	}
+}
+
+// An earlier clip of the same synth has some: a copy of those.
+TEST(SongRoundTripTests, ASynthClipWithoutParametersGetsItsSynthsEarlierClips) {
+	Instruments world;
+	auto* second = create<InstrumentClip>(world.song);
+	second->loopLength = 96;
+	CHECK(world.song->sessionClips.insertClipAtIndex(second, 0) == Error::NONE);
+	CHECK(second->setAudioInstrument(world.synth, world.song, false, nullptr, world.synth_clip) == Error::NONE);
+	constexpr int32_t kVolume = 0x12345678;
+	for (Clip* clip : {static_cast<Clip*>(world.synth_clip), static_cast<Clip*>(second)}) {
+		clip->paramManager.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].setCurrentValueBasicForSetup(
+		    kVolume);
+	}
+	std::string text = save(*world.song);
+	removeFirst(text, "soundParams", "</soundParams>"); // the second clip's
+	Song* loaded = load(text);
+	for (int32_t c = 0; c < 2; c++) {
+		Clip* clip = loaded->sessionClips.getClipAtIndex(c);
+		CHECK(clip->output->type == OutputType::SYNTH && clip->paramManager.containsAnyMainParamCollections());
+		LONGS_EQUAL(kVolume, volumeOf(clip));
+	}
+	loaded->~Song();
+	delugeDealloc(loaded);
+}
+
+// Only its parameters say in the file that a clip is a kit's: without them it is read as a synth's, and goes to the synth
+// of its name if there is one (here neither has a name), or else the load is refused. It doesn't freeze.
+TEST(SongRoundTripTests, AKitClipWithoutParametersGoesToTheSynthOfItsName) {
+	Instruments world;
+	loadedWithout(*world.song, "kitParams", nullptr, [](Song& song) {
+		Clip* clip = song.sessionClips.getClipAtIndex(1);
+		CHECK(clip->output == clipFor(song, OutputType::SYNTH)->output);
+		CHECK(clip->paramManager.containsAnyMainParamCollections());
+	});
+}
+
+TEST(SongRoundTripTests, AnAudioClipWithoutParametersGetsPlainOnes) {
+	Instruments world;
+	loadedWithout(*world.song, "params", nullptr, [](Song& song) {
+		CHECK(clipFor(song, OutputType::AUDIO)->paramManager.containsAnyMainParamCollections());
+	});
+}
