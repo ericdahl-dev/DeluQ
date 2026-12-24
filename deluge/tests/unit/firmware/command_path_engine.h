@@ -10,11 +10,12 @@ namespace command_path {
 
 /// Starts the task, dropping any command asked for before. On the firmware's thread, after start-up.
 void install();
-/// What the task runs: the commands whose turn it is, for at most about kLongestRun.
+/// What the task runs: the commands whose turn it is, for at most about kLongestRun; then it says what the surface shows
+/// (command_path::says()).
 void poll();
 /// A song is being deleted (the wrapped call in command_path_engine.cpp).
 void songDestroyed(Song const* song);
-/// Stops the task; commands still waiting are dropped.
+/// Stops the task; commands still waiting are dropped, and nothing is said any more.
 void uninstall();
 
 /// A run of the task starts no further command once this long has passed, in seconds: the rest are for the next run, a
@@ -29,6 +30,7 @@ inline constexpr double kPublishEvery = 0.01;
 
 // What each command does. One a command, each in its own feature's file, called with a song there and the card free. True if
 // it changed what the engine's status says (engine_status.h), which is then published.
-bool act(TurnParam const& command); // mix_command_engine.cpp
+bool act(TurnParam const& command);              // mix_command_engine.cpp
+bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 
 } // namespace command_path

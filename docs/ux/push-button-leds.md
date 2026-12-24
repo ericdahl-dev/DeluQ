@@ -164,7 +164,7 @@ TAP_TEMPO on Tap Tempo only. This table follows the code.
 ### 3.3 Sidebar
 
 **The rule for a scene button:** in Note view with Repeat on, the rates (21 / 63). Otherwise, if the clip view is up
-(the strip's `RowPlace` is present: `placeNow()` in `touch_strip_engine.cpp`, true only while the current UI is
+(the strip's `RowPlace` is present: `rowPlace()` in `touch_strip_engine.cpp`, true only while the current UI is
 `instrumentClipView`) and the Deluge's color is black, **dim 124**. Otherwise, the Deluge's color, with black as off 0.
 The upper row always shows the Deluge's color, with black as off 0.
 

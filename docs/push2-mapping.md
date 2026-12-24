@@ -133,7 +133,7 @@ also where a press is an X encoder detent.
 | Deluge | Push 2 | Notes |
 |---|---|---|
 | `scrollY` detents (outside Note view) | Touch strip: touch note 12, position as pitch bend (0xE0) | `touch_strip.h`, 0vla6e1z. |
-| The instrument's pitch bend (Note view) | The same | `touch_strip_command.h`, `touch_strip_engine.cpp`. |
+| The instrument's pitch bend (Note view) | The same | `command.h` (`Bend`), `touch_strip_engine.cpp`. |
 
 The strip sends note 12 (velocity 127 touched, 0 released) and its position as 14-bit pitch bend, 0 at the bottom to
 16320 at the top, only the top 8 bits used (*Push doc*, "2.10 Touch Strip"). Outside Note view a swipe, counted from

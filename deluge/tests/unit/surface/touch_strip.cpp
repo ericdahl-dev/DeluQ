@@ -98,7 +98,7 @@ TouchStrip::Effect TouchStrip::place(std::optional<RowPlace> place) {
 
 void TouchStrip::center(Effect& out) {
 	if (bending_) {
-		out.bend = touch_strip_command::kCenter;
+		out.bend = command_path::Bend::kCenter;
 		bending_ = false;
 	}
 }

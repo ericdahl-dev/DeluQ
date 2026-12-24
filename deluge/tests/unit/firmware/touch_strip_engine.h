@@ -1,15 +1,18 @@
-// The touch strip (touch_strip_command.h) in the running firmware (headless profile): a task of the firmware's own
-// scheduler bends the instrument of the clip that is up as the surface asks, and publishes where the view that is up
-// stands among its rows.
+// The touch strip in the running firmware (headless profile): what a Bend command does (command_path_engine.h), and where
+// the view that is up stands among its rows, for its LEDs.
 #pragma once
+#include "touch_strip_command.h"
+#include <optional>
 
 namespace touch_strip_command {
 
-/// Starts the task. On the firmware's thread, after start-up.
-void install();
-/// What the task runs: applies the latest bend asked for, and publishes the row place.
-void poll();
-/// Stops the task; a bend still waiting is dropped, and no place is published.
-void uninstall();
+/// Another song has taken the last one's place. A bend held then stays with the one that has gone: the new song isn't bent
+/// until the strip has been let go.
+void forgetSong();
+/// Nobody plays the strip any more, or not yet: no bend is held.
+void reset();
+
+/// Where the view that is up stands among its rows: a clip's rows in the clip view; nothing elsewhere. Reads only.
+std::optional<RowPlace> rowPlace();
 
 } // namespace touch_strip_command

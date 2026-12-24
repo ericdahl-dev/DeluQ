@@ -1,5 +1,5 @@
 // The Push 2's touch strip in the running firmware (docs/push2-ux-spec.md 7.3): the strip's MIDI through the surface
-// link, and the touch strip's task on the firmware's scheduler (touch_strip_engine.h). In Note view the instrument of
+// link, and the Command path's task on the firmware's scheduler (command_path_engine.h). In Note view the instrument of
 // the clip that is up is bent as a MIDI keyboard's pitch wheel bends it: X_PITCH_BEND in its expression parameters, which
 // the voices scale by the sound's main bend range (model/voice/voice.cpp, BEND_RANGE_MAIN), and back to none on
 // release. Outside it a swipe turns the Y encoder, and the task says where the view is among its rows.
@@ -7,6 +7,8 @@
 // 7 bits first, 0 the bottom to 16320 the top (0x40 0x7F). Needs the card (HEADLESS_CARD).
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "command_path.h"
+#include "command_path_engine.h"
 #include "headless_song.h"
 #include "instruments.h"
 #include "note_repeat.h"
@@ -21,8 +23,6 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
 #include "surface_link.h"
-#include "touch_strip_command.h"
-#include "touch_strip_engine.h"
 #include <climits>
 #include <cstdlib>
 #include <memory>
@@ -33,7 +33,6 @@ struct SilentPush : surface::Push2Io {
 	void sendSysex(std::span<uint8_t const> /*message*/) override {}
 };
 constexpr int kTop = 16320;
-constexpr int kCenter = 8192;
 } // namespace
 
 TEST_GROUP(TouchStripInTheFirmware) {
@@ -48,14 +47,14 @@ TEST_GROUP(TouchStripInTheFirmware) {
 		bootOnce();
 		link = std::make_unique<surface::Link>(push);
 		note_repeat::install(); // Says whether the firmware is in Note view
-		touch_strip_command::install();
+		command_path::install();
 		ready = true;
 	}
 	void teardown() override {
 		if (!ready) {
 			return;
 		}
-		touch_strip_command::uninstall();
+		command_path::uninstall();
 		note_repeat::uninstall();
 		link.reset();
 	}
@@ -69,7 +68,7 @@ TEST_GROUP(TouchStripInTheFirmware) {
 			link->pump();
 			host_main::run(0.01);
 			note_repeat::poll();
-			touch_strip_command::poll();
+			command_path::poll();
 		}
 		link->pump();
 	}
@@ -149,7 +148,7 @@ TEST(TouchStripInTheFirmware, OutsideNoteViewASwipeScrollsTheClipsRows) {
 		return;
 	}
 	openClipView();
-	auto const before = touch_strip_command::place();
+	auto const before = command_path::says().rows;
 	CHECK(before.has_value());
 	int32_t const yScroll = getCurrentInstrumentClip()->yScroll;
 	touch(true);
@@ -157,7 +156,7 @@ TEST(TouchStripInTheFirmware, OutsideNoteViewASwipeScrollsTheClipsRows) {
 	at(2048);
 	touch(false);
 	CHECK_EQUAL(yScroll + 1, getCurrentInstrumentClip()->yScroll);
-	auto const after = touch_strip_command::place();
+	auto const after = command_path::says().rows;
 	CHECK(after.has_value());
 	CHECK_EQUAL(before->below + 1, after->below);
 	CHECK_EQUAL(before->above - 1, after->above);
@@ -172,8 +171,7 @@ TEST(TouchStripInTheFirmware, StoppingWithTheBendHeldAsksForTheCenter) {
 	touch(true);
 	at(kTop);
 	link->stop();
-	CHECK_EQUAL(kCenter, touch_strip_command::bendAsked.load());
-	touch_strip_command::poll();
+	command_path::poll();
 	CHECK_EQUAL(0, synthBend());
 }
 
@@ -210,9 +208,59 @@ TEST(TouchStripInTheFirmware, ABendAskedWhileUninstalledIsDroppedAtInstall) {
 		return;
 	}
 	openNoteView();
-	touch_strip_command::uninstall();
-	touch_strip_command::askBend(kTop);
-	touch_strip_command::install();
-	touch_strip_command::poll();
+	command_path::uninstall();
+	touch(true);
+	at(kTop);
+	command_path::install();
+	command_path::poll();
 	CHECK_EQUAL(0, synthBend());
+}
+
+// A bend held while another song takes this one's place, one that opens in Note view too, as a song started by a MIDI
+// "next song" can: the new song isn't bent, however the finger moves, until it has been lifted. Then the strip bends it.
+TEST(TouchStripInTheFirmware, ABendHeldWhileASongLoadsLeavesTheNewSongAlone) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	touch(true);
+	at(kTop);
+	CHECK_EQUAL(0x7F000000, synthBend());
+	link->fromPush({0xE0, 0x00, 0x70}); // moved during the load
+	link->pump();
+	loadHeadlessSong();
+	changeRootUI(&deluge::gui::keyboardScreen);
+	at(kTop);
+	CHECK_EQUAL(0, synthBend());
+	at(4096);
+	CHECK_EQUAL(0, synthBend());
+	touch(false);
+	CHECK_EQUAL(0, synthBend());
+	touch(true);
+	at(kTop);
+	CHECK_EQUAL(0x7F000000, synthBend());
+	touch(false);
+	CHECK_EQUAL(0, synthBend());
+}
+
+// Put down only while the song loads: the same, as the bend is asked for on the song before.
+TEST(TouchStripInTheFirmware, ABendBegunWhileASongLoadsLeavesTheNewSongAlone) {
+	if (!ready) {
+		return;
+	}
+	openNoteView();
+	link->fromPush({0x90, 12, 127});
+	link->fromPush({0xE0, 0x40, 0x7F});
+	link->pump();
+	loadHeadlessSong();
+	changeRootUI(&deluge::gui::keyboardScreen);
+	command_path::poll();
+	CHECK_EQUAL(0, synthBend());
+	at(kTop);
+	CHECK_EQUAL(0, synthBend());
+	touch(false);
+	touch(true);
+	at(kTop);
+	CHECK_EQUAL(0x7F000000, synthBend());
+	touch(false);
 }

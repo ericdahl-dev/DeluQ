@@ -10,6 +10,7 @@
 #include "scheduler_api.h"
 #include "serial_ports.h"
 #include "timers_interrupts/clock_type.h"
+#include "touch_strip_engine.h"
 
 namespace command_path {
 namespace {
@@ -29,6 +30,16 @@ double seconds() {
 command_times::What whatIs(TurnParam const& /*command*/) {
 	return command_times::What::volume;
 }
+command_times::What whatIs(Bend const& /*command*/) {
+	return command_times::What::bend;
+}
+
+bool doIt(TurnParam const& command, bool /*songIsGone*/) {
+	return act(command);
+}
+bool doIt(Bend const& command, bool songIsGone) {
+	return act(command, songIsGone);
+}
 
 bool unpublished = false; ///< Whether a command has changed the status since it was last published
 double publishedAt = 0;
@@ -44,22 +55,23 @@ void publishWhenDue() {
 /// What the commands keep from one to the next is the last song's.
 void forgetSong() {
 	mix_command::forgetSong();
+	touch_strip_command::forgetSong();
 }
 
 void run() {
-	auto command = queue().take(serial_ports::picBytesRead());
-	if (!command) { // Nearly always: no clock is read for it
+	auto taken = queue().take(serial_ports::picBytesRead());
+	if (!taken) { // Nearly always: no clock is read for it
 		publishWhenDue();
 		return;
 	}
 	double const started = seconds();
 	double before = started;
-	while (command) {
-		unpublished |= std::visit([](auto const& c) { return act(c); }, *command);
+	while (taken) {
+		unpublished |= std::visit([&taken](auto const& c) { return doIt(c, taken->songIsGone); }, taken->command);
 		double const after = seconds();
-		command_times::add(std::visit([](auto const& c) { return whatIs(c); }, *command), after - before);
+		command_times::add(std::visit([](auto const& c) { return whatIs(c); }, taken->command), after - before);
 		before = after;
-		command = after - started < kLongestRun ? queue().take(serial_ports::picBytesRead()) : std::nullopt;
+		taken = after - started < kLongestRun ? queue().take(serial_ports::picBytesRead()) : std::nullopt;
 	}
 	publishWhenDue();
 	command_times::add(command_times::What::run, seconds() - started);
@@ -79,9 +91,12 @@ void poll() {
 		queue().newSong();
 		forgetSong();
 	}
+	Says said;
 	if (currentSong != nullptr) {
 		run();
+		said.rows = touch_strip_command::rowPlace();
 	}
+	say(said);
 	polling = false;
 }
 
@@ -95,6 +110,7 @@ void install() {
 	unpublished = false;
 	publishedAt = 0;
 	forgetSong();
+	touch_strip_command::reset();
 	if (task < 0) {
 		// Often enough for a turn to feel immediate, and for a command to run between a pad's press and its release, whose
 		// two PIC bytes the firmware reads one every 5 ms. Not while the card is busy.
@@ -110,6 +126,8 @@ void uninstall() {
 		task = -1;
 	}
 	forgetSong();
+	touch_strip_command::reset();
+	say({});
 }
 
 } // namespace command_path

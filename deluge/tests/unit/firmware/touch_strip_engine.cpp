@@ -1,6 +1,6 @@
 #include "touch_strip_engine.h"
+#include "command_path_engine.h"
 #include "definitions_cxx.hpp"
-#include "extern.h"
 #include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "io/midi/midi_device.h"
@@ -11,17 +11,18 @@
 #include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
-#include "scheduler_api.h"
-#include "touch_strip_command.h"
 #include <algorithm>
 
 namespace touch_strip_command {
 namespace {
 
-int8_t task = -1;
+using command_path::Bend;
 
 /// The instrument last bent off the center, until it is centered: the center goes to it, whatever clip is up by then.
 Output* bent = nullptr;
+
+bool offCenter = false; ///< Whether the strip was last heard of off the center: held, or on its way back
+bool heldOver = false;  ///< Whether it has been held since the song before this one
 
 /// Whether this output is still one of the song's (a clip change may have replaced or deleted the one bent).
 bool inSong(Output const* output) {
@@ -53,7 +54,7 @@ void bendOutput(Output* output, int value) {
 	}
 	else if (output->type == OutputType::SYNTH || output->type == OutputType::MIDI_OUT
 	         || output->type == OutputType::CV) {
-		int32_t const newValue = int32_t(uint32_t(value - kCenter) << 18); // As receivedPitchBend() makes it
+		int32_t const newValue = int32_t(uint32_t(value - Bend::kCenter) << 18); // As receivedPitchBend() makes it
 		static_cast<MelodicInstrument*>(output)->processParamFromInputMIDIChannel(CC_NUMBER_PITCH_BEND, newValue,
 		                                                                          modelStack);
 	}
@@ -61,20 +62,16 @@ void bendOutput(Output* output, int value) {
 
 /// The instrument of the clip that is up bent to this; the center to the one bent, if another was.
 void bend(int value) {
-	if (currentSong == nullptr) {
-		bent = nullptr;
-		return;
-	}
 	if (bent != nullptr && !inSong(bent)) {
 		bent = nullptr;
 	}
 	Clip* clip = getCurrentClip();
 	Output* up = clip != nullptr && clip->type == ClipType::INSTRUMENT ? clip->output : nullptr;
-	if (bent != nullptr && (value == kCenter || bent != up)) {
-		bendOutput(bent, kCenter);
+	if (bent != nullptr && (value == Bend::kCenter || bent != up)) {
+		bendOutput(bent, Bend::kCenter);
 		bent = nullptr;
 	}
-	if (value != kCenter && up != nullptr) {
+	if (value != Bend::kCenter && up != nullptr) {
 		bendOutput(up, value);
 		bent = up;
 	}
@@ -105,49 +102,43 @@ int rowsThatWay(InstrumentClip* clip, int direction) {
 	return std::max<int>(far, kReach);
 }
 
-/// Where the view that is up stands among its rows: a clip's rows in the clip view; nothing elsewhere.
-std::optional<RowPlace> placeNow() {
+} // namespace
+
+std::optional<RowPlace> rowPlace() {
 	if (currentSong == nullptr || getCurrentUI() != &instrumentClipView) {
 		return std::nullopt;
 	}
-	InstrumentClip* clip = getCurrentInstrumentClip();
-	if (clip == nullptr || clip->output == nullptr) {
+	Clip* const current = getCurrentClip(); // None in a song just made (getCurrentInstrumentClip() takes it there is one)
+	if (current == nullptr || current->type != ClipType::INSTRUMENT || current->output == nullptr) {
 		return std::nullopt;
 	}
+	auto* const clip = static_cast<InstrumentClip*>(current);
 	return RowPlace{rowsThatWay(clip, -1), rowsThatWay(clip, 1)};
 }
 
-} // namespace
-
-void poll() {
-	static bool polling = false; // What a bend sounds can reach the scheduler again, and so this
-	if (polling || sdRoutineLock) {
-		return;
-	}
-	polling = true;
-	if (int32_t const value = takeBend(); value != kNone) {
-		bend(value);
-	}
-	publishPlace(placeNow());
-	polling = false;
+void forgetSong() {
+	heldOver = offCenter;
+	bent = nullptr;
 }
 
-void install() {
-	takeBend(); // One asked for while uninstalled is stale
-	if (task < 0) {
-		// Often enough for a bend to feel smooth; not while the card is busy
-		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "touch strip", RESOURCE_SD | RESOURCE_SD_ROUTINE);
-	}
-}
-
-void uninstall() {
-	if (task >= 0) {
-		removeTask(task);
-		task = -1;
-	}
-	takeBend();
-	bent = nullptr; // The song it was in may go before the next install
-	publishPlace(std::nullopt);
+void reset() {
+	heldOver = offCenter = false;
+	bent = nullptr;
 }
 
 } // namespace touch_strip_command
+
+namespace command_path {
+
+bool act(Bend const& command, bool songIsGone) {
+	using namespace touch_strip_command;
+	offCenter = command.value != Bend::kCenter;
+	if (songIsGone || heldOver) {
+		heldOver = offCenter; // The center ends it, and has nothing to put back: what was bent went with its song
+		return false;
+	}
+	bend(command.value);
+	return false;
+}
+
+} // namespace command_path

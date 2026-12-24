@@ -57,7 +57,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 		}
 	}
 	noteRepeat_->show(out);
-	apply(strip_.start(inNoteView()), out, nullptr);
+	show(strip_.start(inNoteView()), out);
 	palette_.start(out.sysexToPush);
 	// The button LEDs last: Play's and Record's dims depend on whether the palette is set, which it isn't until it has
 	// been read. blank() put every one out, so each that shows something is sent.
@@ -131,13 +131,15 @@ Output Core::scrollable(scroll_command::Possible possible) {
 	return out;
 }
 
-Output Core::stop() {
+Output Core::stop(front_panel::FrontPanel& panel) {
 	Output out;
 	heldArrow_ = 0;
 	noteRepeat_->stop();
 	stripHeld_.clear(); // The strip's default mode goes back below
 	palette_.stop(out.sysexToPush);
-	apply(strip_.stop(), out, nullptr);
+	auto const strip = strip_.stop();
+	play(strip, panel);
+	show(strip, out);
 	blank(out);
 	std::fill(std::begin(ledSent_), std::end(ledSent_), mapping::kLedOff);
 	return out;
@@ -150,7 +152,7 @@ Output Core::rowPlace(std::optional<touch_strip_command::RowPlace> place) {
 	if (place != place_ || !strip_.touched()) {
 		bool const wasClipView = clipView();
 		place_ = place;
-		apply(strip_.place(place), out, nullptr);
+		show(strip_.place(place), out);
 		for (int y = 0; wasClipView != clipView() && y < kDelugeRows; y++) { // the black audition squares, dim or off
 			uint8_t const cc = mapping::sidebarCC({mapping::kAuditionColumn, y});
 			if (sceneColor_[y] == 0 && !noteRepeat_->shows(cc)) {
@@ -165,17 +167,22 @@ bool Core::inNoteView() const {
 	return noteRepeat_->inNoteView();
 }
 
-void Core::followView(Output& out) {
-	apply(strip_.view(inNoteView()), out, nullptr);
+void Core::followView(Output& out, front_panel::FrontPanel& panel) {
+	auto const effect = strip_.view(inNoteView());
+	play(effect, panel);
+	show(effect, out);
 }
 
-void Core::apply(TouchStrip::Effect const& effect, Output& out, front_panel::FrontPanel* panel) {
-	if (effect.rows != 0 && panel != nullptr) {
-		panel->turn(DelugeEncoder::SCROLL_Y, effect.rows);
+void Core::play(TouchStrip::Effect const& effect, front_panel::FrontPanel& panel) {
+	if (effect.rows != 0) {
+		panel.turn(DelugeEncoder::SCROLL_Y, effect.rows);
 	}
 	if (effect.bend) {
-		out.bend = effect.bend;
+		panel.command(command_path::Bend{*effect.bend});
 	}
+}
+
+void Core::show(TouchStrip::Effect const& effect, Output& out) {
 	for (auto const& message : effect.sysex) {
 		if (palette_.awaited() == 0) {
 			out.sysexToPush.push_back(message);
@@ -195,7 +202,9 @@ void Core::sendStripHeld(Output& out) {
 Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	Output out;
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false;
-	apply(strip_.touched(false), out, nullptr);
+	auto const strip = strip_.touched(false);
+	play(strip, panel);
+	show(strip, out);
 	for (auto& pressed : pressedPad_) {
 		if (pressed != kNotPressed && !noteRepeat_->release(pressed, panel)) {
 			panel.release(pressed);
@@ -318,10 +327,11 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	if ((type == kNoteOn || type == kNoteOff || type == kPitchBend)
 	    && (type == kPitchBend || message.data1 == TouchStrip::kTouchNote)) {
-		followView(out); // A view left since the last pump ends the swipe or bend before this counts
-		apply(type == kPitchBend ? strip_.moved(message.data1 | message.data2 << 7)
-		                         : strip_.touched(type == kNoteOn && message.data2 != 0),
-		      out, &panel);
+		followView(out, panel); // A view left since the last pump ends the swipe or bend before this counts
+		auto const strip = type == kPitchBend ? strip_.moved(message.data1 | message.data2 << 7)
+		                                      : strip_.touched(type == kNoteOn && message.data2 != 0);
+		play(strip, panel);
+		show(strip, out);
 	}
 	else if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
 	    && message.data1 < mapping::kFirstPadNote + mapping::kPadColumns * kDelugeRows) {
@@ -466,6 +476,7 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
+	followView(out, panel);
 	if (heldArrow_ == 0) {
 		return out;
 	}
@@ -515,7 +526,6 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 		}
 	}
 	noteRepeat_->refresh(out, shown, clipView());
-	followView(out);
 	showLeds(out);
 	return out;
 }

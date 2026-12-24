@@ -72,7 +72,7 @@ TEST(CommandPathThreads, NoStepIsLostOrTakenTwice) {
 	for (bool last = false;;) {
 		readAll();
 		while (auto const command = command_path::queue().take(serial_ports::picBytesRead())) {
-			auto const& turn = std::get<TurnParam>(*command);
+			auto const& turn = std::get<TurnParam>(command->command);
 			taken[turn.window + turn.strip] += turn.steps;
 		}
 		if (last) {
@@ -107,7 +107,7 @@ TEST(CommandPathThreads, ACommandNeverComesBeforeThePressBeforeIt) {
 	auto const take = [&] {
 		while (auto const command = command_path::queue().take(serial_ports::picBytesRead())) {
 			turns++;
-			tooEarly += std::get<TurnParam>(*command).steps > read;
+			tooEarly += std::get<TurnParam>(command->command).steps > read;
 		}
 	};
 	auto const readOne = [&] {

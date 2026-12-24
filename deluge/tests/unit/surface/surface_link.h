@@ -53,8 +53,8 @@ public:
 
 	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2, and
 	/// which ways it says the view can scroll (Core::scrollable()) and where among its rows (Core::rowPlace()); moves a
-	/// held arrow on (Core::tick()). A touch strip bend goes to the firmware as it is asked for (touch_strip_command.h). Returns
-	/// whether the firmware has shown a new OLED image since the last pump: mirror().oled is the latest.
+	/// held arrow on (Core::tick()). Returns whether the firmware has shown a new OLED image since the last pump:
+	/// mirror().oled is the latest.
 	bool pump();
 
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.

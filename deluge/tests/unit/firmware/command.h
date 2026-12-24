@@ -24,22 +24,41 @@ struct TurnParam {
 	bool operator==(TurnParam const&) const = default;
 };
 
-using Command = std::variant<TurnParam>;
+/// The instrument of the clip that is up bent, as a MIDI keyboard's pitch wheel bends it: the Push 2's touch strip in Note
+/// view (docs/push2-ux-spec.md 7.3). The center, once the strip is let go, is for the instrument that was bent.
+struct Bend {
+	/// 14 bits, as MIDI has it: 0 the bottom, kCenter none, kMost the top
+	int value;
+	static constexpr int kCenter = 8192;
+	static constexpr int kMost = 16383;
+	bool operator==(Bend const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
-	/// What becomes of it when one of the same kind, for the same target, still waits and nothing was pressed between:
-	/// their amounts add up in the one waiting.
-	enum class Merge : uint8_t { addUp } merge;
+	/// What becomes of it when one of the same kind, for the same target, still waits and nothing was pressed between: their
+	/// amounts add up in the one waiting, or the one waiting takes on the later amount.
+	enum class Merge : uint8_t { addUp, latest } merge;
+	/// Whether its act() is told of it even when the song it was asked for on has gone: for a command that is one moment of
+	/// a gesture, which goes on in the next song. Any other is dropped then.
+	bool toldOnceSongIsGone;
 };
 
 constexpr Rule ruleOf(TurnParam const& /*command*/) {
-	return {.merge = Rule::Merge::addUp};
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false};
+}
+constexpr Rule ruleOf(Bend const& /*command*/) {
+	return {.merge = Rule::Merge::latest, .toldOnceSongIsGone = true};
 }
 
 /// The part of a command that merges: the rest of it is its target.
 constexpr int& amountOf(TurnParam& command) {
 	return command.steps;
+}
+constexpr int& amountOf(Bend& command) {
+	return command.value;
 }
 
 inline Rule ruleOf(Command const& command) {
