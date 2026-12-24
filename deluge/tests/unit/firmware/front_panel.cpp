@@ -60,6 +60,10 @@ void PicFrontPanel::scroll(Scroll unit, int direction) {
 	waiting_.emplace_back(ScrollBy{unit, direction});
 }
 
+void PicFrontPanel::command(command_path::Command const& command) {
+	waiting_.emplace_back(Asked{command, port_.song()});
+}
+
 void PicFrontPanel::inTurn(std::function<void()> then) {
 	waiting_.emplace_back(std::move(then));
 }
@@ -72,7 +76,7 @@ Changes PicFrontPanel::pump() {
 	for (;;) {
 		// Nothing goes while a scroll asked for hasn't been taken
 		bool const held = full || port_.scrollPending();
-		// The bytes at the front of the queue, up to its first turn or scroll
+		// The bytes at the front of the queue, up to the first verb that is none
 		bytes.clear();
 		for (auto it = waiting_.begin(); !held && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
 			bytes.push_back(std::get<uint8_t>(*it));
@@ -96,6 +100,12 @@ Changes PicFrontPanel::pump() {
 				waiting_.pop_front(); // First: what it calls may ask for more
 				call();
 				continue;
+			}
+			else if (auto const* asked = std::get_if<Asked>(&waiting_.front())) {
+				if (!port_.command(asked->command, asked->song)) {
+					gated = true; // It, and what's behind it, wait for a later pump
+					break;
+				}
 			}
 			else {
 				auto const scroll = std::get<ScrollBy>(waiting_.front());

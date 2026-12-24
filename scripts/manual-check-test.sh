@@ -38,6 +38,8 @@ for f in deluge/tests/unit/firmware/note_repeat.cpp deluge/tests/unit/firmware/n
 	deluge/tests/unit/firmware/front_panel.cpp deluge/tests/unit/firmware/popup_text.h \
 	deluge/tests/unit/firmware/scroll_command.h deluge/tests/unit/firmware/scroll_command_engine.cpp \
 	deluge/tests/unit/firmware/touch_strip_command.h deluge/tests/unit/firmware/touch_strip_engine.cpp \
+	deluge/tests/unit/firmware/command.h deluge/tests/unit/firmware/command_path_engine.cpp \
+	deluge/tests/unit/firmware/mix_command_engine.cpp \
 	deluge/tests/unit/firmware/engine_status.cpp deluge/tests/unit/firmware/output_meters.cpp \
 	hdmi-kiosk.sh hdmi-kiosk-board.sh scripts/card-settings.py scripts/card-pace.py board-tuning.sh board-setup.sh deluge/patches/series deluge/patches/0007-output-meters.patch \
 	deluge/tests/unit/headless/card/SONGS/HEADLESS.XML deluge/tests/unit/headless/deluq_instance.cpp \

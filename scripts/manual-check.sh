@@ -14,6 +14,8 @@
 #   deluge/tests/unit/firmware/note_repeat*      note repeat's timing and recording
 #   deluge/tests/unit/firmware/front_panel*      how a Push press, release or turn reaches the firmware
 #   deluge/tests/unit/firmware/scroll_command*   how Page Left/Right and the arrows scroll the view, and their LEDs
+#   deluge/tests/unit/firmware/command*, mix_command*   what the Push asks of the engine beyond the Deluge's own controls,
+#                                       when it is done, and the Mix page's volumes
 #   deluge/tests/unit/firmware/touch_strip*      how the touch strip bends in Note view, and where its LEDs say the rows are
 #   deluge/tests/unit/firmware/popup_*           the firmware's popup text, for the Push screen and HDMI
 #   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
@@ -49,6 +51,7 @@ user_facing() {
 	deluge/tests/unit/surface/*) return 0 ;;
 	deluge/tests/unit/firmware/note_repeat* | deluge/tests/unit/firmware/front_panel*) return 0 ;;
 	deluge/tests/unit/firmware/scroll_command* | deluge/tests/unit/firmware/touch_strip*) return 0 ;;
+	deluge/tests/unit/firmware/command* | deluge/tests/unit/firmware/mix_command*) return 0 ;;
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
 	deluge/tests/unit/firmware/master_record*) return 0 ;;

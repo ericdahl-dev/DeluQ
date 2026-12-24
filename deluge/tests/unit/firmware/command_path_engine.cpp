@@ -1,0 +1,129 @@
+#include "command_path_engine.h"
+#include "command_path.h"
+#include "command_times.h"
+#include "definitions_cxx.hpp"
+#include "engine_status.h"
+#include "extern.h"
+#include "host_time.h"
+#include "mix_command_engine.h"
+#include "model/song/song.h"
+#include "scheduler_api.h"
+#include "serial_ports.h"
+#include "timers_interrupts/clock_type.h"
+
+namespace command_path {
+namespace {
+
+int8_t task = -1;
+
+/// The song as the task last saw it. Commands asked for on it are dropped once another has its place.
+Song const* songSeen = nullptr;
+/// Whether that song has been deleted since. With nothing playing the firmware deletes the old song before it makes the new
+/// one, which then is often at the very same address: comparing the two wouldn't tell.
+bool songGone = false;
+
+double seconds() {
+	return double(host_time::now()) / DELUGE_CLOCKS_PERf;
+}
+
+command_times::What whatIs(TurnParam const& /*command*/) {
+	return command_times::What::volume;
+}
+
+bool unpublished = false; ///< Whether a command has changed the status since it was last published
+double publishedAt = 0;
+
+void publishWhenDue() {
+	if (unpublished && seconds() - publishedAt >= kPublishEvery) {
+		engine_status::publishNow();
+		unpublished = false;
+		publishedAt = seconds();
+	}
+}
+
+/// What the commands keep from one to the next is the last song's.
+void forgetSong() {
+	mix_command::forgetSong();
+}
+
+void run() {
+	auto command = queue().take(serial_ports::picBytesRead());
+	if (!command) { // Nearly always: no clock is read for it
+		publishWhenDue();
+		return;
+	}
+	double const started = seconds();
+	double before = started;
+	while (command) {
+		unpublished |= std::visit([](auto const& c) { return act(c); }, *command);
+		double const after = seconds();
+		command_times::add(std::visit([](auto const& c) { return whatIs(c); }, *command), after - before);
+		before = after;
+		command = after - started < kLongestRun ? queue().take(serial_ports::picBytesRead()) : std::nullopt;
+	}
+	publishWhenDue();
+	command_times::add(command_times::What::run, seconds() - started);
+}
+
+} // namespace
+
+void poll() {
+	static bool polling = false; // What a command does can reach the scheduler again, and so this
+	if (polling || sdRoutineLock) {
+		return;
+	}
+	polling = true;
+	if (songGone || currentSong != songSeen) {
+		songSeen = currentSong;
+		songGone = false;
+		queue().newSong();
+		forgetSong();
+	}
+	if (currentSong != nullptr) {
+		run();
+	}
+	polling = false;
+}
+
+void songDestroyed(Song const* song) {
+	songGone |= song == songSeen;
+}
+
+void install() {
+	songSeen = currentSong;
+	songGone = false;
+	unpublished = false;
+	publishedAt = 0;
+	forgetSong();
+	if (task < 0) {
+		// Often enough for a turn to feel immediate, and for a command to run between a pad's press and its release, whose
+		// two PIC bytes the firmware reads one every 5 ms. Not while the card is busy.
+		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "command path", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	}
+	queue().open();
+}
+
+void uninstall() {
+	queue().close();
+	if (task >= 0) {
+		removeTask(task);
+		task = -1;
+	}
+	forgetSong();
+}
+
+} // namespace command_path
+
+// The first thing a song's destructor does (Song::~Song(), song.cpp), wrapped at link time (CMakeLists.txt): the one call
+// that says a song has gone. NoteClipboard::songDestroyed(Song const*), by the compiler's name for it. Were it to change,
+// CommandPath's AVolumeTurnedWhileASongLoadsIsForgotten would fail.
+// NOLINTBEGIN(bugprone-reserved-identifier,readability-identifier-naming)
+extern "C" {
+void __real__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard, Song const* song);
+void __wrap__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard, Song const* song);
+void __wrap__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard, Song const* song) {
+	command_path::songDestroyed(song);
+	__real__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(clipboard, song);
+}
+}
+// NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

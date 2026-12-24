@@ -1,15 +1,18 @@
 // The Push 2's Mix page sets the tracks' volumes (mix_command.h, Dex 8sy351of): the surface asks for a turn of a
-// strip's encoder, and the firmware's task (mix_command_engine.h) turns the volume of the track in that strip as the
+// strip's encoder with a command (command.h, TurnParam), which the Command path's task (command_path_engine.h) does: it turns the volume of the track in that strip as the
 // Deluge's volume gold knob turns it. Read back through the gold knob's own binding (knob mode 0, the upper knob), so
 // these tests don't name the parameter the code turns. On the instrument tests' song (a synth, a kit, an audio output).
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "command_path.h"
+#include "command_path_engine.h"
 #include "engine_status.h"
 #include "hid/display/display.h"
 #include "instruments.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
 #include "popup_text.h"
+#include "serial_ports.h"
 #include "surface_link.h"
 #include "gui/ui_timer_manager.h"
 #include "gui/views/view.h"
@@ -28,7 +31,7 @@
 namespace params = deluge::modulation::params;
 
 namespace {
-// The instrument tests' song, the booted one set aside, and the mix task installed and run once on the song, as it runs
+// The instrument tests' song, the booted one set aside, and the Command path's task installed and run once on the song, as it runs
 // all the time on the board.
 struct MixWorld {
 	Song* const booted;
@@ -36,12 +39,12 @@ struct MixWorld {
 	MixWorld() : booted((bootOnce(), currentSong)) {
 		AudioEngine::audioRoutineLocked = true;
 		instruments.emplace();
-		mix_command::install();
-		mix_command::poll();
+		command_path::install();
+		command_path::poll();
 	}
 	~MixWorld() {
 		instruments.reset();
-		mix_command::uninstall();
+		command_path::uninstall();
 		currentSong = booted;
 		AudioEngine::audioRoutineLocked = false;
 	}
@@ -150,7 +153,15 @@ bool volumeAutomated(Output* output) {
 }
 
 void runTheTask() {
-	mix_command::poll();
+	command_path::poll();
+}
+
+/// A strip's volume turned on the song now playing, with nothing pressed before that the firmware hasn't read.
+void askTurn(int window, int strip, int steps) {
+	auto& commands = command_path::queue();
+	CHECK(commands.post(
+	    command_path::TurnParam{.window = window, .strip = strip, .param = command_path::Param::volume, .steps = steps},
+	    commands.song(), serial_ports::picBytesRead()));
 }
 
 /// A kit's or an audio output's render adjustments, as its renderOutput() makes them (protected there).
@@ -195,7 +206,7 @@ TEST(MixCommand, AStripsTurnMovesTheSynthsVolumeAsItsGoldKnobSeesIt) {
 	Instruments& world = mix.world();
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	CHECK(start > -64 + 6);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	askTurn(0, stripOf(engine_status::Kind::synth), -9);
 	runTheTask();
 	CHECK_EQUAL(start - 6, goldKnobVolume(world.synth_clip));
 }
@@ -208,8 +219,8 @@ TEST(MixCommand, AStripsTurnMovesAKitsVolumeAndAnAudioTracksAsTheirGoldKnobsSeeT
 	Volumes const start = volumesOf(world);
 	CHECK(start.kit < 64 - 4 && start.audio > -64 + 2);
 	CHECK(world.kit_clip->affectEntire);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 6));
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::audio), -3));
+	askTurn(0, stripOf(engine_status::Kind::kit), 6);
+	askTurn(0, stripOf(engine_status::Kind::audio), -3);
 	runTheTask();
 	CHECK((Volumes{start.synth, start.kit + 4, start.audio - 2} == volumesOf(world)));
 }
@@ -223,16 +234,16 @@ TEST(MixCommand, StepsShortOfAPositionWaitAndTurningBackDropsThem) {
 	int const strip = stripOf(engine_status::Kind::synth);
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	CHECK(start > -64 + 2);
-	mix_command::askTurn(0, strip, -1);
+	askTurn(0, strip, -1);
 	runTheTask();
 	CHECK_EQUAL(start, goldKnobVolume(world.synth_clip));
-	mix_command::askTurn(0, strip, -1);
+	askTurn(0, strip, -1);
 	runTheTask();
 	CHECK_EQUAL(start - 1, goldKnobVolume(world.synth_clip));
-	mix_command::askTurn(0, strip, 1); // back: the unit left over is dropped, and two are short of a position
+	askTurn(0, strip, 1); // back: the unit left over is dropped, and two are short of a position
 	runTheTask();
 	CHECK_EQUAL(start - 1, goldKnobVolume(world.synth_clip));
-	mix_command::askTurn(0, strip, 1);
+	askTurn(0, strip, 1);
 	runTheTask();
 	CHECK_EQUAL(start, goldKnobVolume(world.synth_clip));
 }
@@ -245,8 +256,8 @@ TEST(MixCommand, AQuickTurnAndANudgeBackAreTheirNet) {
 	int const strip = stripOf(engine_status::Kind::kit);
 	Volumes const start = volumesOf(world);
 	CHECK(start.kit <= 64 - 19);
-	CHECK(mix_command::askTurn(0, strip, 30));
-	CHECK(mix_command::askTurn(0, strip, -1));
+	askTurn(0, strip, 30);
+	askTurn(0, strip, -1);
 	runTheTask();
 	CHECK((Volumes{start.synth, start.kit + 19, start.audio} == volumesOf(world)));
 }
@@ -258,7 +269,7 @@ TEST(MixCommand, UndoPutsTheVolumeBack) {
 	Instruments& world = mix.world();
 	actionLogger.deleteAllLogs();
 	int32_t const start = goldKnobVolume(world.synth_clip);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -15));
+	askTurn(0, stripOf(engine_status::Kind::synth), -15);
 	runTheTask();
 	CHECK_EQUAL(start - 10, goldKnobVolume(world.synth_clip));
 	CHECK(actionLogger.revert(BEFORE, false, false));
@@ -272,26 +283,26 @@ TEST(MixCommand, AMidiOrCvTracksStripTurnsNothing) {
 	world.addMidiClip();
 	world.addCvClip();
 	Volumes const start = volumesOf(world);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::midi), 30));
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::cv), -30));
+	askTurn(0, stripOf(engine_status::Kind::midi), 30);
+	askTurn(0, stripOf(engine_status::Kind::cv), -30);
 	runTheTask();
 	CHECK(start == volumesOf(world));
 }
 
-// A strip the page leaves empty, past the grid's last track, turns nothing; strips past 8, and windows other than 0 and
-// 8, aren't taken.
+// A strip the page leaves empty, past the grid's last track, turns nothing; nor does a strip past 8, or a window other than
+// 0 and 8, of which there are none.
 TEST(MixCommand, AnEmptyStripTurnsNothing) {
 	MixWorld mix;
 	Instruments& world = mix.world();
 	Volumes const start = volumesOf(world);
 	CHECK_EQUAL(3, collected().gridCount);
 	for (int strip = 3; strip < mix_command::kStrips; strip++) {
-		CHECK(mix_command::askTurn(0, strip, 30));
+		askTurn(0, strip, 30);
 	}
-	CHECK(mix_command::askTurn(mix_command::kStrips, 0, 30));
-	CHECK_FALSE(mix_command::askTurn(0, mix_command::kStrips, 30));
-	CHECK_FALSE(mix_command::askTurn(0, -1, 30));
-	CHECK_FALSE(mix_command::askTurn(4, 0, 30));
+	askTurn(mix_command::kStrips, 0, 30);
+	askTurn(0, mix_command::kStrips, 30);
+	askTurn(0, -1, 30);
+	askTurn(4, 0, 30);
 	runTheTask();
 	CHECK(start == volumesOf(world));
 }
@@ -307,7 +318,7 @@ TEST(MixCommand, WithTheWindowAt8AStripIsTheTrack8ColumnsOn) {
 	int const strip = columnOf(engine_status::Kind::synth) - mix_command::kStrips;
 	CHECK(strip >= 0 && strip < 3);
 	Volumes const start = volumesOf(world);
-	CHECK(mix_command::askTurn(mix_command::kStrips, strip, -6));
+	askTurn(mix_command::kStrips, strip, -6);
 	runTheTask();
 	CHECK((Volumes{start.synth - 4, start.kit, start.audio} == volumesOf(world)));
 }
@@ -322,7 +333,7 @@ TEST(MixCommand, ScrolledOnTheDelugeAStripIsTheTrackThatManyColumnsOn) {
 	engine_status::Kind const kind = status.tracks[status.grid[last]].kind;
 	currentSong->songGridScrollX = last;
 	Volumes const start = volumesOf(world);
-	CHECK(mix_command::askTurn(0, 0, -6));
+	askTurn(0, 0, -6);
 	runTheTask();
 	currentSong->songGridScrollX = 0;
 	Volumes expected = start;
@@ -340,7 +351,7 @@ TEST(MixCommand, InArrangerAStripIsTheSameGridsTrack) {
 	PlaybackMode* const mode = currentPlaybackMode;
 	currentPlaybackMode = &arrangement;
 	CHECK_TRUE(collected().arranger);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -3));
+	askTurn(0, stripOf(engine_status::Kind::synth), -3);
 	runTheTask();
 	currentPlaybackMode = mode;
 	CHECK((Volumes{start.synth - 2, start.kit, start.audio} == volumesOf(world)));
@@ -356,7 +367,7 @@ TEST(MixCommand, AStepHeldInAnotherTracksClipLeavesTheTurnAPlainValue) {
 	CHECK(start.kit < 64 - 4);
 	{
 		StepHeldIn held(world.synth_clip);
-		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 6));
+		askTurn(0, stripOf(engine_status::Kind::kit), 6);
 		runTheTask();
 		CHECK_EQUAL(24u, view.modLength);
 	}
@@ -373,7 +384,7 @@ TEST(MixCommand, AStepHeldInTheTurnedTracksOwnClipIsStepAutomated) {
 	CHECK_FALSE(volumeAutomated(world.synth_clip->output));
 	{
 		StepHeldIn held(world.synth_clip);
-		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+		askTurn(0, stripOf(engine_status::Kind::synth), -9);
 		runTheTask();
 	}
 	CHECK_TRUE(volumeAutomated(world.synth_clip->output));
@@ -390,7 +401,7 @@ TEST(MixCommand, ATurnMarksTheTurnedTrackEditedNotTheViewsOwn) {
 	synth->editedByUser = false;
 	{
 		StepHeldIn knobsOnTheSynth(world.synth_clip, 0);
-		CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 6));
+		askTurn(0, stripOf(engine_status::Kind::kit), 6);
 		runTheTask();
 	}
 	CHECK_TRUE(kit->editedByUser);
@@ -405,7 +416,7 @@ TEST(MixCommand, TurnsWaitingWhenTheSongChangesAreDropped) {
 	Instruments& first = mix.world();
 	int const strip = stripOf(engine_status::Kind::synth);
 	int32_t const firstStart = goldKnobVolume(first.synth_clip);
-	CHECK(mix_command::askTurn(0, strip, -9));
+	askTurn(0, strip, -9);
 	sdRoutineLock = true;
 	runTheTask(); // can't run: the turn waits
 	sdRoutineLock = false;
@@ -415,7 +426,7 @@ TEST(MixCommand, TurnsWaitingWhenTheSongChangesAreDropped) {
 	CHECK(nextStart > -64 + 6);
 	runTheTask();
 	CHECK_EQUAL(nextStart, goldKnobVolume(next.synth_clip));
-	CHECK(mix_command::askTurn(0, strip, -9));
+	askTurn(0, strip, -9);
 	runTheTask();
 	CHECK_EQUAL(nextStart - 6, goldKnobVolume(next.synth_clip));
 }
@@ -438,7 +449,7 @@ TEST(MixCommand, TheStatusReportsEachTracksVolume) {
 	Instruments& world = mix.world();
 	world.addMidiClip();
 	world.addCvClip();
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	askTurn(0, stripOf(engine_status::Kind::synth), -9);
 	runTheTask();
 	Volumes const volumes = volumesOf(world);
 	engine_status::Status const status = collected();
@@ -467,7 +478,7 @@ TEST(MixCommand, ATurnsValueIsPublishedAtOnce) {
 	MixWorld mix;
 	Instruments& world = mix.world();
 	CHECK_TRUE(engine_status::install()); // publishes once, now; its task doesn't run here
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	askTurn(0, stripOf(engine_status::Kind::synth), -9);
 	runTheTask();
 	int32_t const volume = goldKnobVolume(world.synth_clip) + 64;
 	engine_status::Status status{};
@@ -505,13 +516,13 @@ TEST(MixCommand, ATurnRaisesNoPopupAndLeavesOneUpAsItIs) {
 	Instruments& world = mix.world();
 	display->cancelPopup();
 	uiTimerManager.unsetTimer(TimerName::MOD_ENCODER_POPUP_FLUSH);
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::synth), -9));
+	askTurn(0, stripOf(engine_status::Kind::synth), -9);
 	runTheTask();
 	CHECK_FALSE(display->hasPopup());
 	CHECK_FALSE(uiTimerManager.isTimerSet(TimerName::MOD_ENCODER_POPUP_FLUSH));
 	CHECK(popup_text::Kind::none == popup_text::slot().read().kind);
 	display->displayPopup("Clip cleared");
-	CHECK(mix_command::askTurn(0, stripOf(engine_status::Kind::kit), 9));
+	askTurn(0, stripOf(engine_status::Kind::kit), 9);
 	runTheTask();
 	popup_text::State const shown = popup_text::slot().read();
 	CHECK(popup_text::Kind::popup == shown.kind);
@@ -537,6 +548,7 @@ TEST(MixCommand, FromThePushMixThenATrackEncoderTurnsThatStripsVolume) {
 	link.fromPush({0xB0, 112, 127});
 	link.fromPush({0xB0, 112, 0});
 	link.fromPush({0xB0, uint8_t(71 + stripOf(engine_status::Kind::synth)), 128 - 9});
+	link.pump();
 	runTheTask();
 	CHECK_EQUAL(start - 6, goldKnobVolume(world.synth_clip));
 }

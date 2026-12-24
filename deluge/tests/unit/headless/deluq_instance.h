@@ -17,6 +17,7 @@
 // One at a time, on one thread, the firmware's: the sound card is looked for and the status line logged between two
 // slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
 #pragma once
+#include "command_times.h"
 #include "engine_late.h"
 #include "host_divide.h"
 #include "host_audio.h"
@@ -215,6 +216,7 @@ struct Figures {
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
 	/// The period's renders by length: under 16 frames, under 32 and so on, 128 (AudioEngine::renderLengths)
 	std::array<uint32_t, 9> renders{};
+	command_times::Times commands{};     ///< Since the program started (command_times.h)
 	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
 /// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
@@ -223,7 +225,9 @@ struct Figures {
 /// card, "no sound card" after the song's state. The direness max is the period's (late.direnessMaxSinceMark), the
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
 /// gap is the period's (host_main.h). Then the period's renders by length, if there were any: "; renders of 0-15 frames
-/// 20655, 48-63 20655". Then, only if there were any, "; 12 integer divisions by zero, the first at
+/// 20655, 48-63 20655". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
+/// "; the longest a command held the engine's thread: volume 90 us (1234, mean 41 us), scroll 800 us (12, mean 500 us), a
+/// run 130 us (1200, mean 60 us)", a run being all those done in one go (command_path_engine.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
 /// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).
 std::string statusLine(Figures const& figures);
 

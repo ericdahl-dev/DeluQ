@@ -95,12 +95,16 @@ public:
 	}
 
 	/// The firmware's thread: how many wait to be read.
-	size_t size() const {
-		uint32_t const tail = tail_.load(std::memory_order_acquire);
+	size_t size() const { return tail_.load(std::memory_order_acquire) - taken(); }
+
+	/// The firmware's thread: how many have been read, ever, or dropped with their plug.
+	uint32_t taken() const {
 		uint32_t const head = head_.load(std::memory_order_relaxed);
 		uint32_t const discardTo = discardTo_.load(std::memory_order_acquire);
-		return tail - (static_cast<int32_t>(discardTo - head) > 0 ? discardTo : head);
+		return static_cast<int32_t>(discardTo - head) > 0 ? discardTo : head;
 	}
+	/// The far end: how many it has queued, ever.
+	uint32_t queued() const { return tail_.load(std::memory_order_relaxed); }
 
 	/// The far end, as it unplugs: what it queued and the firmware hasn't read is dropped. Bytes a later plug queues
 	/// are after this point, so the firmware's thread can't drop them by mistake.
@@ -191,6 +195,9 @@ public:
 	/// How many bytes getChar() has to read.
 	size_t waiting() const { return (putBack_ ? 1 : 0) + replies_.size() + rx_.size(); }
 
+	/// How many of the far end's bytes it is done with. One put back isn't, wherever it came from.
+	uint32_t read() const { return rx_.taken() - (putBack_ ? 1 : 0); }
+
 	/// The firmware puts back the byte it just read. One byte only, as on the Deluge: a flag, not a stack, so putting
 	/// back twice without a read between reads that byte again once.
 	void putCharBack() { putBack_ = true; }
@@ -211,6 +218,8 @@ public:
 		rx_.discardQueued();
 		plugged_.store(false, std::memory_order_release);
 	}
+	/// How many bytes the far end has queued, ever.
+	uint32_t queued() const { return rx_.queued(); }
 	bool plugged() const { return plugged_.load(std::memory_order_acquire); }
 
 	/// Tests only, unplugged: as if bytesSent bytes had been flushed and drained.
@@ -366,6 +375,9 @@ Plug::~Plug() {
 Moved Plug::exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) {
 	return port(item_).exchange(toFirmware, fromFirmware);
 }
+uint32_t Plug::queuedBytes() const {
+	return port(item_).queued();
+}
 bool Plug::takeFrame(OledFrame& frame) {
 	return item_ == Item::pic && oledFrames.take(frame);
 }
@@ -376,6 +388,10 @@ size_t picRepliesWaiting() {
 
 size_t picBytesWaiting() {
 	return ports[UART_ITEM_PIC].waiting();
+}
+
+uint32_t picBytesRead() {
+	return ports[UART_ITEM_PIC].read();
 }
 
 void setPicByteHook(void (*hook)(uint8_t byte)) {

@@ -34,7 +34,13 @@ struct Scrolled {
 	int direction;
 	bool operator==(Scrolled const&) const = default;
 };
-using Sent = std::variant<uint8_t, Turned, Scrolled>;
+/// A command, with the song it was posted for.
+struct Commanded {
+	command_path::Command command;
+	uint32_t song;
+	bool operator==(Commanded const&) const = default;
+};
+using Sent = std::variant<uint8_t, Turned, Scrolled, Commanded>;
 
 struct FakePort : PicPort {
 	std::vector<Sent> sent;          ///< What reached the firmware, in order
@@ -73,6 +79,15 @@ struct FakePort : PicPort {
 		return scrollWaits;
 	}
 	bool scrollPending() const override { return scrollWaits; }
+	uint32_t playing = 1;       ///< The song that plays
+	bool commandsFull = false;  ///< Whether there is no room for a command
+	uint32_t song() const override { return playing; }
+	bool command(command_path::Command const& command, uint32_t song) override {
+		if (!commandsFull) {
+			sent.emplace_back(Commanded{command, song});
+		}
+		return !commandsFull;
+	}
 
 	Bytes bytes() const {
 		Bytes b;
@@ -394,4 +409,62 @@ TEST(FrontPanelMirror, TheReaderStaysInStepOverASidebarMessage) {
 	CHECK((panel.mirror().pad({16, 0}) == Rgb{248, 223, 0}));
 	CHECK((changes.leds == std::vector<Button>{{8, 3}}));
 	CHECK(port.sent.empty());
+}
+
+namespace {
+constexpr command_path::TurnParam kTurn{.window = 0, .strip = 3, .param = command_path::Param::volume, .steps = 5};
+} // namespace
+
+TEST_GROUP(FrontPanelCommands){};
+
+// A command goes in turn with what was asked for before and after it. Play: 179 (above).
+TEST(FrontPanelCommands, ACommandGoesInTurnWithPressesAndTurns) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	panel.press(Button{8, 3});
+	panel.command(kTurn);
+	panel.release(Button{8, 3});
+	panel.turn(Encoder::TEMPO, 1);
+	panel.pump();
+	CHECK((port.sent
+	       == std::vector<Sent>{uint8_t(179), Commanded{kTurn, 1}, uint8_t(252), uint8_t(179), Turned{Encoder::TEMPO, 1}}));
+}
+
+// With the firmware's buffer full, a press waits, and a command asked for after it too.
+TEST(FrontPanelCommands, ACommandDoesNotOvertakeAPressTheFirmwareHasNoRoomFor) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.room = 0;
+	panel.press(Button{8, 3});
+	panel.command(kTurn);
+	panel.pump();
+	CHECK(port.sent.empty());
+	port.room = 10;
+	panel.pump();
+	CHECK((port.sent == std::vector<Sent>{uint8_t(179), Commanded{kTurn, 1}}));
+}
+
+// With no room for a command it waits, and what follows it too; both go once there is.
+TEST(FrontPanelCommands, ACommandThereIsNoRoomForWaitsAndSoDoesWhatFollowsIt) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.commandsFull = true;
+	panel.command(kTurn);
+	panel.press(Button{8, 3});
+	panel.pump();
+	CHECK(port.sent.empty());
+	port.commandsFull = false;
+	panel.pump();
+	CHECK((port.sent == std::vector<Sent>{Commanded{kTurn, 1}, uint8_t(179)}));
+}
+
+// A command is for the song that plays when it is asked for, however long it waits here.
+TEST(FrontPanelCommands, ACommandIsForTheSongItWasAskedForOn) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	panel.command(kTurn);
+	port.playing = 2;
+	panel.command(kTurn);
+	panel.pump();
+	CHECK((port.sent == std::vector<Sent>{Commanded{kTurn, 1}, Commanded{kTurn, 2}}));
 }

@@ -1,4 +1,5 @@
 #include "scroll_command_engine.h"
+#include "command_times.h"
 #include "definitions_cxx.hpp"
 #include "extern.h"
 #include "gui/ui/ui.h"
@@ -10,6 +11,7 @@
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "gui/views/timeline_view.h"
+#include "host_time.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "model/clip/clip.h"
@@ -18,6 +20,7 @@
 #include "scheduler_api.h"
 #include "scroll_command.h"
 #include "serial_ports.h"
+#include "timers_interrupts/clock_type.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -206,7 +209,10 @@ void takeOne() {
 	auto const [unit, direction] = decode(what);
 	UI* ui = getCurrentUI();
 	int32_t const before = position(ui);
-	if (scroll(unit, direction) == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
+	uint64_t const started = host_time::now();
+	ActionResult const result = scroll(unit, direction);
+	command_times::add(command_times::What::scroll, double(host_time::now() - started) / DELUGE_CLOCKS_PERf);
+	if (result == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
 		// Unclaimed, for the next poll. Safe as a plain store: while the claim bit is set, cancel() can't change asked,
 		// and the surface asks nothing new
 		asked.store(what, std::memory_order_release);
