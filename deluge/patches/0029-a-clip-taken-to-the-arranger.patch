@@ -1,0 +1,51 @@
+Subject: A clip taken to the arranger is the one held there
+Purpose: Song pressed with a clip held in the song view puts an instance of it in the arranger, held. The arranger knows
+  the instance held by a pointer too, which this didn't set: it still pointed to the one last touched in the arranger.
+  With another instance put in since, or another song loaded, that memory is anything, and MIDI Follow takes the clip a
+  keyboard plays from it: the next note or knob crashed the engine (found by the stress test, scripts/stress.sh). Now the
+  pointer is set. And if there is no clip under the pad held any more, its row scrolled past the list's end, nothing is
+  taken, where a null clip was read.
+Why not host-side: the clip is handed over inside the firmware's views.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, ClipToArranger (deluge/tests/unit/headless/clip_to_arranger_tests.cpp): TheClipHeldIsTheOneSelected
+  and WithNoClipUnderThePadNothingIsTaken. Both fail without the patch
+
+diff --git a/deluge/src/deluge/gui/views/arranger_view.h b/deluge/src/deluge/gui/views/arranger_view.h
+index 35c92501d065a69bfdbdd62b3654aafe1706f96d..1f28ecf979e5b340e38dac62c03396daa1698362 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.h
++++ b/deluge/src/deluge/gui/views/arranger_view.h
+@@ -136,6 +136,7 @@ public:
+ 	UIModControllableContext getUIModControllableContext() override { return UIModControllableContext::SONG; }
+ 
+ 	Clip* getClipForSelection();
++	friend class SessionView; // DeluQ patch 0029: it hands the arranger the clip held (SessionView::buttonAction())
+ 
+ 	void requestRendering(UI* ui, uint32_t whichMainRows = 0xFFFFFFFF, uint32_t whichSideRows = 0xFFFFFFFF);
+ 
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index 085b6f83f894b846350dad2c451b3e20a10055f9..f75852ae9c767d91418495ef7d0f393222160546 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -314,6 +314,10 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
+ 				actionLogger.deleteAllLogs();
+ 
+ 				Clip* clip = getClipOnScreen(selectedClipYDisplay);
++				// DeluQ patch 0029: the clip held may have gone, or its row been scrolled away
++				if (clip == nullptr) {
++					return ActionResult::DEALT_WITH;
++				}
+ 				Output* output = clip->output;
+ 				int32_t instrumentIndex = currentSong->getOutputIndex(output);
+ 				currentSong->arrangementYScroll = instrumentIndex - selectedClipPressYDisplay;
+@@ -378,6 +382,9 @@ moveAfterClipInstance:
+ 				arrangerView.pressedClipInstanceIsInValidPosition = true;
+ 
+ 				currentUIMode = UI_MODE_HOLDING_ARRANGEMENT_ROW;
++				// DeluQ patch 0029: this is the instance held now, not the one last touched in the arranger, which MIDI
++				// Follow would take the clip from, and which may not be there any more
++				arrangerView.rememberInteractionWithClipInstance(selectedClipPressYDisplay, newInstance);
+ 
+ 				arrangerView.repopulateOutputsOnScreen(false);
+ 				arrangerView.putDraggedClipInstanceInNewPosition(output);
