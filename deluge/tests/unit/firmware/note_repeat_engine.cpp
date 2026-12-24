@@ -22,6 +22,8 @@
 namespace note_repeat {
 namespace {
 
+void (*pressHook)() = nullptr; // setPressHook()'s
+
 class FirmwarePort : public Port {
 public:
 	Moment now() override {
@@ -52,6 +54,9 @@ public:
 		}
 		// As deluge.cpp's readButtonsAndPads() and sendPadOrButton() have it
 		deluge::hid::display::Screensaver::noteActivity();
+		if (pressHook != nullptr && velocity != 0) {
+			pressHook();
+		}
 		bool const taken =
 		    matrixDriver.padAction(pad.x, pad.y, velocity) != ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 		if (velocity != 0) {
@@ -156,6 +161,10 @@ void install() {
 		// or so of its step.
 		task = addRepeatingTask(&poll, 10, 0.0005, 0.001, 0.002, "note repeat", RESOURCE_NONE);
 	}
+}
+
+void setPressHook(void (*hook)()) {
+	pressHook = hook;
 }
 
 void uninstall() {

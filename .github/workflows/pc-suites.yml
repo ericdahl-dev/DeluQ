@@ -38,6 +38,7 @@ jobs:
           sh share-board-test.sh
           sh board-setup-test.sh
           sh scripts/bounce-test.sh
+          sh scripts/pad-latency-board-test.sh
           python3 -I scripts/bench-summary-test.py
           python3 -I scripts/hardware-compare-test.py
 

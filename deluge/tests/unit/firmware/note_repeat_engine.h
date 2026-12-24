@@ -13,4 +13,8 @@ void poll();
 /// Releases every pad the repeater holds and stops polling. On the firmware's thread.
 void uninstall();
 
+/// Calls hook on the firmware's thread just before each press the repeater gives the firmware, one it can't take yet
+/// too; null, the default: none. For the pad latency probe (pad_latency.h).
+void setPressHook(void (*hook)());
+
 } // namespace note_repeat

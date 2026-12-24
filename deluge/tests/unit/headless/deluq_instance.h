@@ -22,6 +22,7 @@
 #include "host_audio.h"
 #include "host_main.h"
 #include "master_record.h"
+#include "pad_latency_run.h"
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
 #include "usb_midi_out.h"
@@ -40,6 +41,8 @@ void bootOnce();
 /// Loads the card's song SONGS/HEADLESS.XML as a song chosen in the load-song UI is: whether it could (the card
 /// initialized and the load-song UI opened).
 bool loadCardSong();
+/// The song at this path on the card, which must be there.
+bool loadCardSong(char const* path);
 
 /// What an instance is made with. fromEnvironment() is the one place the HEADLESS_* variables it uses are read.
 struct Config {
@@ -91,12 +94,19 @@ struct Config {
 	/// sooner, for more work in that render. To be tried on the board; off, as upstream.
 	bool notesSoundAtOnce = false;
 
+	/// For a developer: how many pretend pad hits to time from the Push 2's MIDI port to the sound card (pad_latency_run.h,
+	/// docs/benchmarks/pad-latency.md), and the instance then stops. It plays the measurement's own song, from a card that has
+	/// it (any other is refused), and touches no share, settings file or recordings folder. 0: none, an engine as usual.
+	unsigned padLatencyHits = 0;
+	/// The file each hit's times go to. Empty: only the report's table.
+	std::string padLatencyCsv;
+
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
-	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never) and
-	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never),
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -124,6 +134,7 @@ struct Report {
 	std::string usbMidiWriter;         ///< USB MIDI out: what its writer's thread last was ("real-time (...)", ...)
 	uint32_t usbMidiWriterGivenUp = 0; ///< USB MIDI out: times the spin guard made its writer ordinary
 	uint64_t usbMidiIn = 0;            ///< USB MIDI in: bytes read from the ports
+	std::string padLatency;            ///< The pad latency measurement's table, if it was one
 	int stopSignal = 0;                ///< The signal that asked for the stop, or 0
 
 	/// The report as text, a few lines (what HeadlessPlayback printed at the end of a run).
@@ -173,9 +184,11 @@ private:
 	/// The WAV take's recorder, fed by the sound card's player (host_audio::setSink()), and the surface's handle on it.
 	std::unique_ptr<master_record::Recorder> recorder_;
 	std::unique_ptr<surface::take::Control> wavControl_;
+	std::unique_ptr<pad_latency::Run> padLatency_; ///< The pad latency measurement, if this is one
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool testFroze_ = false;     ///< freezeAfterSeconds' freeze has been
 	bool playStarted_ = false;
+	double playStartedAt_ = 0;
 	uint32_t lastSample_ = 0;
 	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again
 	uint64_t lastUnderruns_ = 0; ///< host_audio's count when last read: it starts again each time the card is opened
