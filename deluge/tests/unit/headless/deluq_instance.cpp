@@ -1,3 +1,6 @@
+#ifdef DELUQ_LANES
+#include "voice_lanes.h"
+#endif
 #include "deluq_instance.h"
 #include "definitions.h"
 #include "engine_status.h"
@@ -355,6 +358,10 @@ void Instance::housekeeping() {
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
 		                .dividedByZero = host_divide::byZero()}));
+#ifdef DELUQ_LANES // the multi-core study's figures, since the last line
+		log(voice_lanes::describe());
+		voice_lanes::resetStats();
+#endif
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		periodUnderruns_ = 0;

@@ -15,8 +15,9 @@ A sound's voices are rendered at the same time; everything else stays on the fir
   first voice, `voice_lanes.cpp` renders all of its voices with `lane_crew.cpp`'s threads; the loop's later calls are
   answered with those results. A changed signature stops the build (a `static_assert`); a call that isn't the one foreseen
   is counted and turns the lanes off.
-- The engine patch only makes what voices use as working memory one per thread (`DELUQ_LANE_LOCAL`): 7 files, about 30
-  lines (waves.h/.cpp, voice.cpp, voice_virtual_analog.cpp, patcher.cpp, patch_cable_set.cpp, fm_core.h). Without the
+- The engine patch only makes what voices use as working memory one per thread (`DELUQ_LANE_LOCAL`): 12 files, a line or
+  two in most (waves.h/.cpp, voice.cpp, voice_virtual_analog.cpp, patcher.cpp, patch_cable_set.cpp, fm_core.h, filter.h/.cpp,
+  filter_set.cpp, audio_engine.h/.cpp). Without the
   build flag `DELUQ_LANES` each of them is upstream's code. Written as plain edits here, not yet as a numbered patch.
 - Random numbers: each shared-out voice gets a sequence of its own, from one draw per sound, so the number of lanes
   changes nothing.
@@ -72,22 +73,26 @@ ARM build under qemu, one thread, 20 s in 32-frame windows, the song tick and th
 
 ## With the board's hand-over (modeled, `tools/model2.py`)
 
-The board ran `handoff.c` while DEMO played (`multicore/handoff-board-20261224.txt`). A spinning helper starts in 0.1 us
-(median), a sleeping one in 9.5 us; waking it takes the caller 3 us. The tails are the trouble. Microseconds of a 726 us
-period, dense song, hand-over drawn from those figures:
+`handoff.c` on the board, the main thread on CPU 2 and one helper on CPU 3, 13,774 periods a mode (10 s: short; rare events
+would be missed). Microseconds, median / 99 % / 99.9 % / worst:
 
-| Lanes | Medians only: mean / worst | Tails as measured: mean / 99 % / 99.9 % / worst |
+| | A sleeping helper starts | The caller then waits for it | A spinning one starts |
+| --- | --- | --- | --- |
+| engine stopped | 5.9 / 8.8 / 16.7 / 40.7 | 4.4 / 6.5 / 13 / 37 | 0.1 / 0.1 / 0.1 / 0.6 |
+| engine playing | 9.1 / 52 / 263 / 378 | 5.6 / 34 / 264 / 526 | 0.1 / 0.2 / 3.9 / 18 |
+
+So the long tails were the engine holding the tool's threads up. In the real thing the engine is the caller. (A first run,
+`multicore/handoff-board-20261224.txt`, had the engine playing and helpers on CPU 0, which takes every device's interrupts,
+and was worse.) The model with the "engine stopped" figures, microseconds of a 726 us period, mean / 99 % / worst:
+
+| Lanes | DEMO | dense |
 | --- | --- | --- |
-| 1 | 337 / 397 | 337 / 388 / 397 / 397 (the model gives one lane no hold-ups, which flatters it) |
-| 2 | 219 / 259 | 246 / 339 / 387 / 445 |
-| 3 | 184 / 196 | 231 / 458 / 676 / 742 |
+| 1 | 115 / 135 / 136 | 337 / 388 / 397 |
+| 2 | 78 / 92 / 103 | 220 / 250 / 269 |
+| 3 | 67 / 75 / 91 | 181 / 198 / 212 |
 
-With the tails as they are, 2 lanes help the mean and the 99 %, not the worst render; 3 lanes make it worse than one. So the
-idea stands or falls with the tail for one helper. How much of it is the tool's own situation isn't known: the engine ran
-beside it at a higher priority, for 160 us at a time (400 us with two renders), and the tool's first helper sat on CPU 0,
-where every device's interrupts go. Both fit the size of the tail (99 % 69 us, worst 258 us); neither is shown to be its
-cause. In the real thing the engine is the caller, and the helper would have a core without interrupts. Next on the board:
-`handoff --main-cpu 2 --helpers 1` (helper on CPU 3) with the engine stopped, then again with it running.
+Two lanes: 1.5 times the mean and the worst render of the dense song. A third takes a further fifth off, for a core that has
+other uses. Not in the model: song ticks, cache misses, and the two cores' share of one L2 cache and memory.
 
 **The wait's bound.** Choice: no copy of a voice, and no promise the design can't keep. The firmware's thread waits for at
 most one voice per helper, already begun: its render (5 to 10 us, *modeled*) plus however long the kernel holds that helper up.
@@ -130,13 +135,37 @@ At 10 us to hand over, the first falls to 1.29 / 1.48 / 1.65. Handing over, on t
 - Splitting whole outputs instead would mean making the allocator, the voice pools, sample reasons and arpeggiator
   note-ons safe, in files upstream changes often (sound.cpp 45 commits, song.cpp 57, kit.cpp 24).
 
+## Threads and cores
+
+Two lanes are the plan. Priorities are *read* from `host_realtime.h` and ADR 0009 where they exist; CPU needs are from
+`docs/benchmarks/board-tuning.md` where given, else not measured.
+
+| Thread | Priority | Core | CPU |
+| --- | --- | --- | --- |
+| card player (ALSA) | FIFO 80 | any | not measured alone; copies 32 frames a period |
+| device interrupts: USB, eMMC, Wi-Fi | above all threads, or FIFO 50 where threaded | CPU 0 | not measured |
+| card reader | FIFO 45 | any | nearly always waiting for the card |
+| firmware | FIFO 40 | any; proposed CPU 2 | 42 % of a core with DEMO |
+| Ableton Link (to come) | proposed FIFO 35 | proposed CPU 0 or 1 | unknown |
+| MIDI writer | FIFO 30 | any; proposed CPU 0 or 1 | wakes every 0.5 ms |
+| voice helper | FIFO 25 | proposed CPU 3 | 0 while asleep; the voices it takes, and its waiting awake |
+| recorder, kiosk, HDMI, LED grid (to come), Wi-Fi's software | ordinary | any; best off CPU 3 | not measured |
+
+A helper below those can be held by each for as long as it runs; the kernel moves a waking real-time thread to a core with
+less urgent work, so with a core free that should be rare (*guessed*). Keeping them off CPU 3 is a CPU mask per thread, which
+`board-tuning.sh` could set and undo; not written.
+
 ## Written, not yet run
 
 - The overlap check (`voice_lanes_check.cpp`, `DELUQ_LANES_CHECK`): every load and store of a serial render, failing if two
   voices touch the same byte, or if what the sound does between two calls touches what a later voice uses. It is meant to
   answer whether computing ahead is safe.
 - `voice_lanes_tests.cpp`: 19 kinds of voice (20 on ARM), 1 to 4 lanes, to the bit. `lane_crew_tests.cpp`, for the thread
-  sanitizer. `scripts/lane-globals.py`: the list of writable globals a voice reaches; its list doesn't exist yet.
+  sanitizer. 
+- `scripts/lane-globals.py`: the writable globals a voice can reach, from the object files. First run: 29, and it found three
+  this study had missed: two filter buffers (`blendBuffer`, `tempRenderBuffer`) and the envelope stages' counter
+  (`nextVoiceState`), all real races that DEMO's bits hadn't shown. Now fixed; the list to compare with isn't written yet.
+- `lane_crew_tests.cpp` passes under the thread sanitizer (built by hand; with a memory order weakened on purpose it fails).
 
 ## Left to do
 
