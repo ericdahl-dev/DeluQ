@@ -1,19 +1,21 @@
 // The host's time (host_time.h), in every profile (the common host library): the Deluge's timers and interrupts on the
 // host clock. The MTU2 timers' registers are in the host's memory (host/RZA1/mtu/mtu.h): the running clocks main.c
-// sets up count from the host clock, published by the clock's adapter; an interrupt timer (main.c's MIDI and gate
+// sets up count from the host clock, each time the firmware reads one; an interrupt timer (main.c's MIDI and gate
 // output timer) counts, while the firmware has it started, each time interrupts are dispatched, and its compare match
 // calls the handler registered for it (RZA1/intc), on the dispatching thread.
 #include "host_time.h"
 #include "host_clock_adapter.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "timers_interrupts/timers_interrupts.h"
-#include <algorithm>
+#include "util/cfunctions.h"
 #include <array>
-#include <atomic>
 #include <cstdint>
 extern "C" {
 #include "RZA1/intc/devdrv_intc.h"
 #include "deluge/drivers/mtu/mtu.h"
 }
+// Here, the registers' own table: the firmware's TCNT (host/RZA1/mtu/mtu.h) comes back to this file.
+#undef TCNT
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 extern "C" {
@@ -25,12 +27,10 @@ volatile uint32_t intc_func_active = 0;
 
 namespace {
 constexpr int kTimers = 5;
-// A running clock: the host clock when it started, and its prescaler, 0 while it isn't running. The adapter may publish
-// from another thread: the prescaler is stored last and loaded first, so a clock it sees running has its start, and
-// the host clock it reads after that is no earlier than the start.
+// A running clock: the host clock when it started, and its prescaler, 0 while it isn't running.
 struct RunningClock {
-	std::atomic<uint64_t> startedAt;
-	std::atomic<uint32_t> prescale;
+	uint64_t startedAt;
+	uint32_t prescale;
 };
 std::array<RunningClock, kTimers> runningClocks{};
 
@@ -81,41 +81,8 @@ void count(int t, uint64_t at) {
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace host_time::adapter {
-void publishRunningClocks(uint64_t at) {
-	for (int t = 0; t < kTimers; t++) {
-		const RunningClock& clock = runningClocks[t];
-		const uint32_t prescale = clock.prescale.load(std::memory_order_acquire);
-		if (prescale == 0) {
-			continue;
-		}
-		const uint64_t startedAt = clock.startedAt.load(std::memory_order_relaxed);
-		const uint64_t counted = at > startedAt ? (at - startedAt) / prescale : 0; // 0 if it started after at
-		// One aligned halfword store, which the firmware's plain reads see whole (ADR 0002).
-		__atomic_store_n(TCNT[t], (uint16_t)counted, __ATOMIC_RELAXED);
-	}
-}
-uint64_t largestPublishingStep() {
-	uint64_t slowest = 0;
-	for (const RunningClock& clock : runningClocks) {
-		slowest = std::max<uint64_t>(slowest, clock.prescale.load(std::memory_order_acquire));
-	}
-	return 7 * slowest;
-}
-uint64_t nextPublished(uint64_t published, uint64_t to, uint64_t step) {
-	if (step == 0) {
-		return to;
-	}
-	// A step is 7 slow counts: whole wraps of the slow counter (65,536 counts) leave every running counter as it reads,
-	// as every running clock's prescaler divides the slow one's, so a stall of seconds isn't stepped through.
-	const uint64_t wrap = step / 7 * 65536;
-	published += (to - published) / wrap * wrap;
-	return to - published > step ? published + step : to;
-}
 void resetTimers() {
-	for (RunningClock& clock : runningClocks) {
-		clock.prescale.store(0, std::memory_order_relaxed);
-		clock.startedAt.store(0, std::memory_order_relaxed);
-	}
+	runningClocks = {};
 	interruptTimers = {};
 	handlers = {};
 	enabled = {};
@@ -150,10 +117,26 @@ extern "C" {
 // A timer counting from now, at the host clock's rate over preScale, wrapping at 16 bits. Once set up it counts
 // whatever TSTR says: main.c never stops a running clock, so only the interrupt timers heed it.
 void setupRunningClock(int timer, int preScale) {
-	runningClocks[timer].startedAt.store(host_time::now(), std::memory_order_relaxed);
-	runningClocks[timer].prescale.store((uint32_t)preScale, std::memory_order_release);
+	runningClocks[timer] = {.startedAt = host_time::now(), .prescale = (uint32_t)preScale};
 	enableTimer(timer);
-	host_time::adapter::runningClocksStarted();
+}
+// Every running clock's counter as the host clock has it now, then the counters' table. The clocks stay in step with
+// each other, as one read brings them all up to the same moment.
+volatile uint16_t* const* host_timer_counters(void) {
+	const uint64_t at = host_time::now();
+	for (int t = 0; t < kTimers; t++) {
+		const RunningClock& clock = runningClocks[t];
+		if (clock.prescale != 0) {
+			*TCNT[t] = (uint16_t)((at - clock.startedAt) / clock.prescale);
+		}
+	}
+	return TCNT;
+}
+// In place of upstream's own (util/cfunctions.c), which ends only if it looks while the slow counter is within 8 counts
+// (about 245 us) past its end: a thread held off as it should end waits another 2 s, and a Linux host's can be (ADR 0010).
+void delayMS(uint32_t ms) {
+	const uint64_t until = host_time::now() + (uint64_t)ms * DELUGE_CLOCKS_PER / 1000;
+	while (host_time::now() < until) {}
 }
 // An interrupt timer, stopped, which clears at its compare match A and interrupts with the handler then.
 void setupTimerWithInterruptHandler(int timerNo, int scale, void (*handler)(uint32_t intSense), uint8_t priority) {

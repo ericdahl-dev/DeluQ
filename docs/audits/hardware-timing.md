@@ -218,7 +218,7 @@ service. "Inferred, not run" marks a claim read from the code and not tried. All
 | `load_song_ui.cpp:490,549`, `src/deluge/gui/views/session_view.cpp:3891`, `src/deluge/gui/ui/audio_recorder.cpp:357`, `src/deluge/processing/stem_export/stem_export.cpp` | `TaskManager::yield()` polls; free on the Deluge | Compiled into deluq. Busy-polls with no idle hook; holds ordinary threads off its core until the spin guard (ADR 0009) | MED, known | Leave until streaming is fixed; optionally an engine patch to sleep in `yield()` |
 | `host_card.cpp:31,64` | Card reads yield to audio (`yieldingRoutineForSD`) | Compiled into deluq: synchronous `pread`/`pwrite` on the firmware's thread; the yielding SD code isn't built. Page cache hides it today | LOW now, grows with streaming | Reads on the streaming fix's reader thread |
 | `src/deluge/drivers/pic/pic.h:252`, `host_main.cpp:139` | The PIC answers within a timeout of fast-timer counts | Compiled into deluq. The handler returns 0 for every answer it gets, so boot waits the full 32768 counts, about 63 ms at the real rate, at any CPU speed | LOW, inferred, not run | Leave, or stop on the version answer |
-| `src/deluge/util/cfunctions.c:191-204` | `delayMS()`/`delayUS()` spin on the slow and fast timers | Compiled, not linked. The counter publisher (ADR 0003) mainly serves these; its live readers are the PIC read above and `seedRandom()` | LOW: the publisher costs about 5 % of a core | Publish on demand or at 1 kHz; check the symbols on master first (M14) |
+| `src/deluge/util/cfunctions.c:191-204` | `delayMS()`/`delayUS()` spin on the slow and fast timers | Compiled, not linked. The counter publisher (ADR 0003) mainly serves these; its live readers are the PIC read above and `seedRandom()` | LOW: the publisher costs about 5 % of a core | Done 2026-12-24 (ADR 0010): read on demand, no publisher; `delayMS()` still not linked on master |
 | `cfunctions.c:171-189` | `XTAL_SPEED_MHZ` conversions, `msToSlowTimerCount` (x33) | Compiled; used only by debug code and the freeze waits; 1-2.5 % off the exact 33.33 MHz | NONE | None |
 | `tests/unit/firmware/host_clock.cpp:43`, `src/deluge/util/functions.cpp:1661` | Scheduler clock and random seed read the OS timer | Host clock at 33.33 MHz; handles the 128.9 s wrap | NONE | None |
 
@@ -353,4 +353,4 @@ Suggested tickets:
 | SSE float on x86 CI | someday | Global `-msse2 -mfpmath=sse` so CI rounds as the Deluge |
 | Gold knob edge pacing | someday | Space synthetic encoder edges by the Push's turn rate, if M10 confirms |
 | `-ffast-math` check | done (3lvylvm2) | On for the engine's sources on ARM; at most 1 step of 16 bits (item 8) |
-| Counter publisher trim | someday | Publish on demand or at 1 kHz, after M14 |
+| Counter publisher trim | done 2026-12-24 | Removed: the counters are read on demand (ADR 0010) |

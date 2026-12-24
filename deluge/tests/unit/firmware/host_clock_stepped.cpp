@@ -5,26 +5,28 @@
 #include "host_time.h"
 
 namespace {
-uint64_t ticksSinceStart = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
+uint64_t ticksSinceStart = 0;
+uint64_t ticksEachRead = 0; // stepEachRead()'s
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 }
 
 namespace host_time {
 uint64_t now() {
-	return ticksSinceStart;
+	const uint64_t at = ticksSinceStart;
+	ticksSinceStart += ticksEachRead;
+	return at;
 }
 void step(uint64_t ticks) {
 	ticksSinceStart += ticks;
-	adapter::publishRunningClocks(ticksSinceStart);
 	dispatchInterrupts();
+}
+void stepEachRead(uint64_t ticks) {
+	ticksEachRead = ticks;
 }
 void reset() {
 	ticksSinceStart = 0;
+	ticksEachRead = 0;
 	adapter::resetTimers();
 }
 } // namespace host_time
-
-namespace host_time::adapter {
-// The running clocks' counters move only when the clock does (step()).
-void runningClocksStarted() {
-}
-} // namespace host_time::adapter

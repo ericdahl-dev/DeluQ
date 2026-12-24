@@ -91,7 +91,8 @@ and headless profiles add or answer otherwise.
   (the MTU2 timers' registers, the OS timer, the scheduler's clock) comes from one host clock, real or stepped by
   linking (the profiles above), and interrupt dispatch calls the handler of each interrupt timer that's due, on the
   thread which dispatches (`docs/adr/0002-interrupt-dispatch-on-the-firmware-thread.md`). `host_time_tests.cpp`, built
-  into `InstrumentTests`, tests it on the stepped clock.
+  into `InstrumentTests`, tests it on the stepped clock. A running clock's counter is worked out as the firmware reads
+  it (`TCNT` is a call here: `docs/adr/0010-running-counters-are-read-on-demand.md`), and `delayMS()` is the host's own.
 - **The serial ports** (`serial_ports.h`, every profile). One module owns the PIC link and the MIDI port: the
   firmware's TX buffers and positions, space reporting, flush, an RX queue, the TX tap and the OLED's frames; the
   firmware's C functions for them are one-line forwards into it. It plays the PIC chip's own answers (its version at

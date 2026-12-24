@@ -1,0 +1,121 @@
+Subject: A clip the song file has no parameters for gets a set as it loads
+Purpose: A clip's parameters are in the song file with it, and nothing checked that they were there: only a file from
+  before V2.0 had them filled in. A song without them for one synth clip, as an old file or one another program made
+  can be, froze the firmware as it loaded (E412), and an audio clip was left with none. Now, as a clip is matched
+  up with its track, one without parameters copies the track's own, or those of another clip already matched up with the
+  track, or else starts with the ones a new track has. A song with every clip's parameters loads as before.
+Why not host-side: the song is read inside the firmware.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: none (found while trying presets in a song made by hand, 2026-12-24)
+Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp):
+  ASynthClipWithoutParametersGetsPlainOnes, ASynthClipWithoutParametersGetsItsSynthsEarlierClips,
+  AKitClipWithoutParametersGoesToTheSynthOfItsName and AnAudioClipWithoutParametersGetsPlainOnes. BounceTests, Bounce
+  (deluge/tests/unit/bounce/bounce_tests.cpp): AClipWithoutParamsLoadsAndPlaysAPlainSynth and
+  AClipWithoutParamsTakesItsSynthsOwn. Each fails without the patch
+
+diff --git a/deluge/src/deluge/model/clip/audio_clip.cpp b/deluge/src/deluge/model/clip/audio_clip.cpp
+index 5ed7b92d7aa20eefece0c1e4a3714746d2e9c6ab..99d4fd7e46e587381147bec12999c2e6d0f1f35b 100644
+--- a/deluge/src/deluge/model/clip/audio_clip.cpp
++++ b/deluge/src/deluge/model/clip/audio_clip.cpp
+@@ -1291,6 +1291,13 @@ Error AudioClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+ 		return Error::FILE_CORRUPTED;
+ 	}
+ 
++	// DeluQ patch 0024 begin
++	Error error = ensureParamManagerAfterLoading(modelStack->song);
++	if (error != Error::NONE) {
++		return error;
++	}
++	// DeluQ patch 0024 end
++
+ 	output->toModControllable()->bindPresetValues(&paramManager);
+ 	return Error::NONE;
+ }
+diff --git a/deluge/src/deluge/model/clip/clip.cpp b/deluge/src/deluge/model/clip/clip.cpp
+index b0c423536a2651aa745ed06d7287e0be672b4f83..555fe5f0053eb83a821a4e0e026b83214349c96d 100644
+--- a/deluge/src/deluge/model/clip/clip.cpp
++++ b/deluge/src/deluge/model/clip/clip.cpp
+@@ -30,6 +30,7 @@
+ #include "model/consequence/consequence_clip_begin_linear_record.h"
+ #include "model/consequence/consequence_output_existence.h"
+ #include "model/output.h"
++#include "model/song/clip_iterators.h" // DeluQ patch 0024
+ #include "model/song/song.h"
+ #include "playback/mode/playback_mode.h"
+ #include "playback/playback_handler.h"
+@@ -1059,6 +1060,41 @@ trimFoundParamManager:
+ 	return Error::NONE;
+ }
+ 
++// DeluQ patch 0024 begin: a file may hold no params for a Clip, which would freeze when they're first used. Copy the
++// Output's own, or another of its Clips' (one already matched up with the Output), or else start with plain ones.
++Error Clip::ensureParamManagerAfterLoading(Song* song) {
++	if (paramManager.containsAnyMainParamCollections()) {
++		return Error::NONE;
++	}
++
++	ParamManager* source =
++	    song->getBackedUpParamManagerPreferablyWithClip((ModControllableAudio*)output->toModControllable(), this);
++	if (source == nullptr) {
++		for (Clip* clip : AllClips::everywhere(song)) {
++			if (clip->output == output && clip->paramManager.containsAnyMainParamCollections()) {
++				source = &clip->paramManager;
++				break;
++			}
++		}
++	}
++	if (source != nullptr) {
++		return paramManager.cloneParamCollectionsFrom(source, false);
++	}
++
++	bool const is_synth = output->type == OutputType::SYNTH;
++	Error error = is_synth ? paramManager.setupWithPatching() : paramManager.setupUnpatched();
++	if (error == Error::NONE) {
++		if (is_synth) {
++			Sound::initParams(&paramManager);
++		}
++		else {
++			GlobalEffectableForClip::initParams(&paramManager);
++		}
++	}
++	return error;
++}
++// DeluQ patch 0024 end
++
+ void Clip::clear(Action* action, ModelStackWithTimelineCounter* modelStack, bool clearAutomation,
+                  bool clearSequenceAndMPE) {
+ 	// the following code iterates through all param collections and clears automation and MPE separately
+diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
+index d47daa5e0c80a4e2470a630d074b3a0a4723884a..a5d11219d1dcbff30539dd372fb9cde67b5a4c5e 100644
+--- a/deluge/src/deluge/model/clip/clip.h
++++ b/deluge/src/deluge/model/clip/clip.h
+@@ -108,6 +108,8 @@ public:
+ 
+ 	// To be called after Song loaded, to link to the relevant Output object
+ 	virtual Error claimOutput(ModelStackWithTimelineCounter* modelStack) = 0;
++	// DeluQ patch 0024: for claimOutput(), once the Output is known: a synth's or an AudioOutput
++	Error ensureParamManagerAfterLoading(Song* song);
+ 	virtual void finishLinearRecording(ModelStackWithTimelineCounter* modelStack, Clip* nextPendingLoop = nullptr,
+ 	                                   int32_t buttonLatencyForTempolessRecord = 0) = 0;
+ 	virtual Error beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int32_t buttonPressLatency) = 0;
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index c3402c9ddcca316e385c2ffde8209f5026afc4d5..7856ad1a9b840d2025d884a43b8d4a7ee80a074d 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -3953,6 +3953,15 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
+ 		}
+ 	}
+ 
++	// DeluQ patch 0024 begin
++	if (output->type == OutputType::SYNTH) { // a kit's params are what tell its Clip from a synth's, so it has them
++		Error error = ensureParamManagerAfterLoading(modelStack->song);
++		if (error != Error::NONE) {
++			return error;
++		}
++	}
++	// DeluQ patch 0024 end
++
+ 	// If Instrument is a Kit, match each NoteRow to its Drum
+ 	if (output->type == OutputType::KIT) {
+ 		Kit* kit = (Kit*)output;
