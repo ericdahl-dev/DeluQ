@@ -1,0 +1,60 @@
+#include "simulated_time.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
+#include "definitions_cxx.hpp"
+#include "host_realtime.h"
+#include "task_scheduler/task_scheduler.h"
+#include <algorithm>
+#include <ctime>
+#include <utility>
+
+extern TaskManager taskManager;
+
+namespace {
+constexpr uint64_t kPeriodFrames = 32; // the codec's (host_audio_alsa.cpp, host_audio_null.h)
+constexpr uint64_t kTicksPerSecond = DELUGE_CLOCKS_PER;
+
+uint64_t now = 0;     // in ticks
+uint64_t periods = 0; // taken so far
+std::function<void()> takeOne;
+void (*realIdleHook)(double) = nullptr;
+
+// Each read takes a tick (30 ns): a loop that polls the clock until some time has passed still ends.
+uint64_t read() {
+	return ++now;
+}
+
+void idle(double secondsUntilDue) {
+	// 0: a task is due but held off (TaskManager::idleHook). Something must pass, or nothing ever would.
+	double const seconds = std::max(secondsUntilDue, 1e-6);
+	now += uint64_t(seconds * double(kTicksPerSecond));
+	while ((periods + 1) * kPeriodFrames * kTicksPerSecond / kSampleRate <= now) {
+		periods++;
+		takeOne();
+		// In simulated time the thread never waits for anything. host_main::run() makes it real-time, and the kernel's guard
+		// against a real-time thread that spins (host_realtime.h) counts until it sleeps: so a moment's real sleep.
+		if (periods % 16 == 0) {
+			host_realtime::aboutToSleep();
+			timespec const moment{.tv_sec = 0, .tv_nsec = 1000};
+			nanosleep(&moment, nullptr);
+		}
+	}
+}
+} // namespace
+
+SimulatedTime::SimulatedTime(std::function<void()> takePeriod) {
+	now = 0;
+	periods = 0;
+	takeOne = std::move(takePeriod);
+	host_os_timers::setClock(&read);
+	realIdleHook = std::exchange(taskManager.idleHook, &idle);
+}
+
+SimulatedTime::~SimulatedTime() {
+	taskManager.idleHook = realIdleHook;
+	host_os_timers::setClock(nullptr);
+	takeOne = nullptr;
+}
+
+void SimulatedTime::run(double seconds) {
+	taskManager.start(Time(seconds));
+}

@@ -44,6 +44,8 @@ if (DELUGE_HOST_MAIN_LOOP)
                  settings_menu_tests.cpp)
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile SurfaceLink Push2Surface)
+  # Simulated time (../firmware/simulated_time.h), for idle_tests.cpp.
+  target_sources(HeadlessTests PRIVATE ../firmware/simulated_time.cpp)
   # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
   target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
   # The settings' flash and its file (../firmware/host_flash.h; ThreadTests runs them too).
