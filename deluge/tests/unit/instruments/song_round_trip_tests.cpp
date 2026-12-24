@@ -566,7 +566,8 @@ TEST(SongRoundTripTests, AnFm18pSynthLoadsBackWithTheSameRecordAndTheSameSoundTo
 	}
 }
 
-// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: plain SOUNDTRACK, never a crash
+// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: it plays SOUNDTRACK, never a
+// crash, and the text it could not read is saved again as it was, not SOUNDTRACK's in its place
 TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
 	Instruments fresh;
 	makeFm18p(fresh);
@@ -581,14 +582,17 @@ TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
 		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
 		CHECK_TRUE(loaded.synth->hosted_.kind() == hosted::Kind::FM1_8P);
 		CHECK_TRUE(loaded.synth->hosted_);
-		STRCMP_EQUAL_TEXT(soundtrack.c_str(), recordOf(*loaded.synth).c_str(), damage);
+		STRCMP_EQUAL_TEXT("SOUNDTRACK", loaded.synth->hosted_->name(), damage);
+		CHECK_TRUE_TEXT(save(*loaded.song).find(std::string("hostedRecord=\"") + damage + "\"") != std::string::npos,
+		                damage);
 	}
 	// far longer than any record
 	Instruments world;
 	makeFm18p(world);
 	LoadedSynth loaded =
 	    fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, std::string(4000, 'a')); });
-	STRCMP_EQUAL(soundtrack.c_str(), recordOf(*loaded.synth).c_str());
+	STRCMP_EQUAL("SOUNDTRACK", loaded.synth->hosted_->name());
+	CHECK_TRUE(save(*loaded.song).find(std::string(4000, 'a')) != std::string::npos);
 }
 
 // Songs always play with the newest sound: a record saved by a later sound revision, or with another voice count, or

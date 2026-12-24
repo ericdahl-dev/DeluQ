@@ -64,7 +64,21 @@ const char* Slot::savedName() const {
 	return keptName_ != nullptr ? keptName_ : "";
 }
 
+void Slot::loadOrKeep(const char* text, char* owned) {
+	delete[] keptRecord_;
+	keptRecord_ = nullptr;
+	if (loadRecordText(text)) {
+		delete[] owned;
+		return;
+	}
+	unread_++;
+	keptRecord_ = owned != nullptr ? owned : copyOf(text);
+}
+
 const char* Slot::savedRecord(std::span<char> scratch) const {
+	if (engine_ != nullptr && keptRecord_ != nullptr) {
+		return keptRecord_; // the record this engine could not read, as the file had it
+	}
 	if (engine_ != nullptr) {
 		return recordText(scratch) != 0 ? scratch.data() : nullptr;
 	}
@@ -93,8 +107,9 @@ bool Slot::readTag(const char* name, const char* value) {
 		const Kind kind = kindOfSavedName(value);
 		set(kind);
 		if (engine_ != nullptr) {
-			loadRecordText(record);
-			delete[] record;
+			if (record != nullptr) {
+				loadOrKeep(record, record);
+			}
 		}
 		else {
 			keptRecord_ = record;
@@ -105,7 +120,7 @@ bool Slot::readTag(const char* name, const char* value) {
 	}
 	else if (std::strcmp(name, "hostedRecord") == 0) {
 		if (engine_ != nullptr) {
-			loadRecordText(value);
+			loadOrKeep(value, nullptr);
 		}
 		else {
 			delete[] keptRecord_;

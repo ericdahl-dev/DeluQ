@@ -82,6 +82,10 @@ public:
 	/// the Sound is a plain FM synth. Trapped: a call inside the audio routine (InAudioRoutine), or while this slot renders, does
 	/// nothing but count itself (refusedSets()), so a wrong caller costs a mode change and never the audio.
 	void set(Kind kind);
+	/// How many hostedRecord texts an engine has refused since start-up (each kept, see savedRecord()).
+	[[nodiscard]] static uint32_t unreadRecords() { return unread_; }
+	/// Room for a "hosted..." tag's name with its closing 0; a longer one is no tag of ours.
+	static constexpr size_t kMaxTagName = 32;
 	/// How many set() calls the trap has refused since start-up: 0 unless something is wrong.
 	[[nodiscard]] static uint32_t refusedSets() { return refused_; }
 
@@ -102,7 +106,8 @@ public:
 	/// The engine's name in a file; "" when there is nothing to save.
 	[[nodiscard]] const char* savedName() const;
 	/// The record as text: the engine's, written into `scratch` (kMaxRecordText always fits), or the kept one;
-	/// nullptr for none.
+	/// nullptr for none. A record the engine could not read is a kept one too: the engine plays its first sound, and
+	/// the text is written back as it was, so a save never puts the default in place of a sound that didn't load.
 	[[nodiscard]] const char* savedRecord(std::span<char> scratch) const;
 	/// The engine's sound revision and voice count, or the kept ones; -1 for none.
 	[[nodiscard]] int32_t savedSoundRevision() const;
@@ -138,6 +143,10 @@ private:
 	int32_t keptVoices_ = -1;
 	volatile bool rendering_ = false;
 	static inline uint32_t refused_ = 0;
+	static inline uint32_t unread_ = 0;
+
+	/// Loads the record into the engine, or keeps the text if the engine refuses it. Takes over `owned` if given.
+	void loadOrKeep(const char* text, char* owned);
 };
 
 } // namespace hosted

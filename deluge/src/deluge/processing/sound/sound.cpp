@@ -492,10 +492,14 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 
 	// DeluQ patch 0019: every "hosted..." tag is the hosted engine's (which engine, its sound, tags to come): the Slot
 	// reads it. A hosted sound is in the FM mode, whatever the file says
+	// (the name is copied first: tagName points into the reader's buffer, which reading a long value loads over)
 	else if (!strncmp(tagName, "hosted", 6)) {
+		char hostedName[hosted::Slot::kMaxTagName];
+		strncpy(hostedName, tagName, sizeof hostedName - 1);
+		hostedName[sizeof hostedName - 1] = 0;
 		String hostedText;
 		reader.readTagOrAttributeValueString(&hostedText);
-		if (hosted_.readTag(tagName, hostedText.get())) {
+		if (hosted_.readTag(hostedName, hostedText.get())) {
 			writeSynthMode(SynthMode::FM);
 		}
 		reader.exitTag();
