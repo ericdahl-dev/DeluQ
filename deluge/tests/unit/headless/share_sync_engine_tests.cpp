@@ -168,6 +168,28 @@ TEST(ShareSyncEngine, AnEngineSaveShowsUpInTheShare) {
 	CHECK(popupShown().find("share") == std::string::npos);
 }
 
+// So does a save in each of the other folders the firmware saves in or a file arrives in (zrpaae49).
+TEST(ShareSyncEngine, APatternAMidiPresetADeviceDefinitionAndADx7BankShowUpInTheShare) {
+	if (!cardIn()) {
+		return;
+	}
+	configure();
+	char const* const paths[] = {"PATTERNS/MELODIC/SHARE-SAVE.XML", "MIDI/SHARE-SAVE.XML",
+	                             "MIDI_DEVICES/DEFINITION/SHARE-SAVE.XML", "DX7/SHARE-SAVE.SYX"};
+	for (char const* folder : {"PATTERNS", "PATTERNS/MELODIC", "MIDI", "MIDI_DEVICES", "MIDI_DEVICES/DEFINITION", "DX7"}) {
+		f_mkdir(folder);
+	}
+	for (char const* path : paths) {
+		writeCard(path, path);
+	}
+	CHECK(share_sync_engine::savesWaiting());
+	CHECK(ticksUntil([] { return !share_sync_engine::busy() && !share_sync_engine::savesWaiting(); }));
+	for (char const* path : paths) {
+		STRCMP_EQUAL(path, readFile(share / path).c_str());
+		f_unlink(path);
+	}
+}
+
 // A song is saved as the save-song UI saves it: under a temporary name, then renamed into place. Only its own name
 // reaches the share.
 TEST(ShareSyncEngine, ASaveRenamedIntoPlaceReachesTheShareUnderItsName) {

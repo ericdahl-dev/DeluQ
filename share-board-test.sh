@@ -130,7 +130,7 @@ for l in '^\[deluq-share\]$' "^[[:space:]]*path = $T/home/deluq-share$" '^[[:spa
 	grep -q -- "$l" "$T/$CONF" 2>/dev/null || bad="$bad; smb.conf has no '$l'"
 done
 grep -qi 'guest ok = yes' "$T/$CONF" 2>/dev/null && bad="$bad; guests allowed"
-for d in SONGS SAMPLES KITS SYNTHS RECORDINGS; do [ -d "$T/home/deluq-share/$d" ] || bad="$bad; no $d folder"; done
+for d in SONGS SAMPLES KITS SYNTHS PATTERNS MIDI MIDI_DEVICES DX7 RECORDINGS; do [ -d "$T/home/deluq-share/$d" ] || bad="$bad; no $d folder"; done
 grep -q 'useradd --system --no-create-home .*--shell /usr/sbin/nologin deluq$' "$T/cmd.log" || bad="$bad; no nologin system user deluq"
 grep -qx 'smbpasswd -s -a deluq' "$T/cmd.log" || bad="$bad; smbpasswd -s -a deluq not run"
 [ "$(cat "$T/smbpasswd.in" 2>/dev/null)" = "$(printf 'made-up-pw\nmade-up-pw')" ] || bad="$bad; smbpasswd didn't get the password twice"

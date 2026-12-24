@@ -2,7 +2,7 @@
 # The board's side of hdmi-kiosk.sh share (Dex xdxkitf0): a Samba share of ~/deluq-share on the UNO Q, for getting
 # songs, samples, kits, synths and recordings on and off from a Mac or a Windows PC on the LAN. Run on the board as its
 # desktop user (arduino), who may use sudo; hdmi-kiosk.sh share copies it to ~/deluq-kiosk and runs it.
-#   install  samba and wsdd2 from apt if missing; ~/deluq-share with SONGS SAMPLES KITS SYNTHS RECORDINGS; deluq, a
+#   install  samba and wsdd2 from apt if missing; ~/deluq-share with its folders (SONGS ... RECORDINGS); deluq, a
 #            system user with no home and no login, as the share's only SMB user, its password read from stdin (sent
 #            twice to smbpasswd -s; never on a command line or in a file). The share deluq-share: valid users deluq,
 #            files as SHARE_USER (the engine's service runs as that user too), served by smbd on lo and SHARE_IFACE
@@ -120,7 +120,7 @@ install)
 		fi
 	done
 	mkdir -p "$SHARE"
-	for d in SONGS SAMPLES KITS SYNTHS RECORDINGS; do mkdir -p "$SHARE/$d"; done
+	for d in SONGS SAMPLES KITS SYNTHS PATTERNS MIDI MIDI_DEVICES DX7 RECORDINGS; do mkdir -p "$SHARE/$d"; done
 	if [ "$GUEST" != 1 ] && ! getent passwd $SMBUSER > /dev/null; then
 		$SUDO useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin $SMBUSER
 		note "made user $SMBUSER"
