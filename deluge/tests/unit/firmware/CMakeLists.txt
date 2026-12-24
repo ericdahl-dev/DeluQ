@@ -102,8 +102,10 @@ function(deluge_firmware_library name type)
   # The firmware's own warnings are the firmware build's to report.
   target_compile_options(${name} PRIVATE -w -ffunction-sections -fdata-sections)
   # -ffast-math as in deluge/CMakeLists.txt, and only here: it lets the compiler assume no infinity and no NaN, and the
-  # host's own code uses both. Not at link time, as in the firmware: there it would also flush denormals to zero in
-  # every thread. On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
+  # host's own code uses both. Not at link time, though the firmware has it there too: on Linux that links GCC's
+  # crtfastmath.o, which flushes denormals to zero in every thread. The Deluge doesn't flush them: its firmware is linked
+  # with -nostartfiles, so without that file, and nothing in it sets FPSCR's flush-to-zero bit (NEON always flushes, on
+  # both). So nor do we (docs/benchmarks/hardware-compare.md). On the Deluge's own target only: x86's x87 math rounds unlike the Deluge's either way, and a save from
   # an x86 build is a test's reference to the byte (headless/more_sections_tests.cpp). (-fsigned-char, the firmware's
   # other flag that changes results, is everyone's: ../../CMakeLists.txt.)
   if (DELUGE_HOST_IS_A9)
