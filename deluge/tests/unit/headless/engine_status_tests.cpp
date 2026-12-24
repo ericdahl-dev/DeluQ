@@ -11,6 +11,7 @@
 #include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -60,6 +61,20 @@ TEST(EngineStatus, WithNoSongEverythingIsEmpty) {
 	STRCMP_EQUAL("", status.songName);
 }
 
+namespace {
+/// Runs the main loop until the task publishes this song name, or a minute passes; the state last published. How long
+/// that takes is the machine's: the task gives way to all the others, so a loop held off for a while runs it late.
+engine_status::Status publishedWith(char const* songName) {
+	engine_status::Status status{};
+	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	do {
+		host_main::run(0.05);
+		CHECK_TRUE(engine_status::read(status));
+	} while (std::strcmp(status.songName, songName) != 0 && std::chrono::steady_clock::now() < giveUp);
+	return status;
+}
+} // namespace
+
 // Once installed, the firmware's scheduler publishes the state, and any thread reads it; after uninstall() there is
 // nothing to read.
 TEST(EngineStatus, TheSchedulerPublishesItForOtherThreads) {
@@ -68,9 +83,9 @@ TEST(EngineStatus, TheSchedulerPublishesItForOtherThreads) {
 	CHECK_FALSE(engine_status::read(status));
 	CHECK_TRUE(engine_status::install());
 	currentSong->name.set("FIRST");
-	host_main::run(0.25);
+	publishedWith("FIRST");
 	currentSong->name.set("SECOND");
-	host_main::run(0.25);
+	publishedWith("SECOND");
 	bool read = false;
 	std::thread([&] { read = engine_status::read(status); }).join();
 	currentSong->name.clear();
@@ -190,8 +205,7 @@ TEST(EngineStatus, ASongLoadsWithTheTaskInstalled) {
 	for (int load = 0; load < 3; load++) {
 		loadHeadlessSong();
 	}
-	host_main::run(0.25);
-	CHECK_TRUE(engine_status::read(status));
+	status = publishedWith("HEADLESS");
 	STRCMP_EQUAL("HEADLESS", status.songName);
 	CHECK_EQUAL(2, status.trackCount);
 }

@@ -13,6 +13,7 @@
 #include "output_meters.h"
 #include "host_audio.h"
 #include "host_time.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "host_encoder_pins.h"
 #include "surface_link.h"
 #include "surface_runner.h"
@@ -63,27 +64,39 @@ TEST(HeadlessBoot, LeavesACurrentSong) {
 // OLED's waits poll, counts in real time, about 33 a millisecond, even while no host code runs.
 TEST_GROUP(HeadlessTime){};
 
+namespace {
+uint64_t monotonicNanoseconds() {
+	timespec at{};
+	clock_gettime(CLOCK_MONOTONIC, &at);
+	return (uint64_t)at.tv_sec * 1000000000ULL + (uint64_t)at.tv_nsec;
+}
+} // namespace
+
 TEST(HeadlessTime, TheSlowTimerCountsInRealTime) {
 	bootOnce();
+	const uint64_t from = monotonicNanoseconds();
 	const uint16_t start = *TCNT[TIMER_SYSTEM_SLOW];
-	timespec twentyMilliseconds{.tv_sec = 0, .tv_nsec = 20000000};
-	nanosleep(&twentyMilliseconds, nullptr);
-	const uint16_t counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
-	CHECK(counted >= 600);  // 20 ms is 651
-	CHECK(counted <= 3300); // allowing the sleep 80 ms more: the board is shared
+	const timespec twentyMilliseconds{.tv_sec = 0, .tv_nsec = 20000000};
+	uint16_t counted = 0;
+	double due = 0; // the counts in the time that has really passed, however long the machine held this thread off
+	// Its publisher may be held off too, and catches up: so for up to 1.5 s (the counter wraps at 2).
+	do {
+		nanosleep(&twentyMilliseconds, nullptr);
+		counted = *TCNT[TIMER_SYSTEM_SLOW] - start;
+		due = (double)(monotonicNanoseconds() - from) * 1e-9 * DELUGE_CLOCKS_PER / 1024;
+	} while (counted < 0.9 * due && due < 1.5 * DELUGE_CLOCKS_PER / 1024);
+	CHECK(counted >= 0.9 * due);
+	CHECK(counted <= due + 2650); // 80 ms: how far behind the publisher may have been at the first read
 }
 
 // The host clock, whichever counter it reads (on the UNO Q the ARM counter, host_clock_real.cpp), never goes back from
 // one read to the next, and keeps the monotonic clock's time: over 50 ms of reads, its ticks are the monotonic clock's
-// nanoseconds at 33.33 MHz within 0.1% (the two read a few microseconds apart at each end). Prints what a read costs.
+// nanoseconds at 33.33 MHz within 0.1%. Each end's read lies between two monotonic reads, so the ticks are held to the
+// time between them, however long the thread was held off there. Prints what a read costs.
 TEST(HeadlessTime, TheHostClockNeverGoesBackAndKeepsTheMonotonicClocksTime) {
-	auto nanoseconds = [] {
-		timespec at{};
-		clock_gettime(CLOCK_MONOTONIC, &at);
-		return (uint64_t)at.tv_sec * 1000000000ULL + (uint64_t)at.tv_nsec;
-	};
-	const uint64_t fromNs = nanoseconds();
+	const uint64_t beforeFirst = monotonicNanoseconds();
 	const uint64_t fromTicks = host_time::now();
+	const uint64_t afterFirst = monotonicNanoseconds();
 	uint64_t last = fromTicks;
 	uint64_t reads = 0;
 	uint64_t wentBack = 0;
@@ -95,14 +108,18 @@ TEST(HeadlessTime, TheHostClockNeverGoesBackAndKeepsTheMonotonicClocksTime) {
 			last = at;
 		}
 		reads += 1000;
-		ns = nanoseconds() - fromNs;
+		ns = monotonicNanoseconds() - afterFirst;
 	} while (ns < 50000000);
+	const uint64_t beforeLast = monotonicNanoseconds();
 	const uint64_t ticks = host_time::now() - fromTicks;
-	const double expected = (double)nanoseconds() - (double)fromNs;
+	const uint64_t afterLast = monotonicNanoseconds();
 	printf("host clock: %llu reads in %.1f ms, %.1f ns a read (with the loop and a monotonic read every 1,000)\n",
 	       (unsigned long long)reads, (double)ns / 1e6, (double)ns / (double)reads);
 	CHECK_EQUAL(0, wentBack);
-	DOUBLES_EQUAL(expected * 0.03333, (double)ticks, expected * 0.03333 * 0.001 + 1000);
+	const double leastTicks = (double)(beforeLast - afterFirst) * 0.03333;
+	const double mostTicks = (double)(afterLast - beforeFirst) * 0.03333;
+	CHECK((double)ticks >= leastTicks * 0.999 - 1);
+	CHECK((double)ticks <= mostTicks * 1.001 + 1);
 }
 
 namespace {
