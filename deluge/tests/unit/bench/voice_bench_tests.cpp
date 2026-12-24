@@ -8,15 +8,16 @@
 #include "engine_late.h"
 #include "host_audio_null.h"
 #include "host_main.h"
+#include "simulated_time.h"
 #include "voice_bench.h"
 
 #include "dsp/dx/engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <memory>
 #include <vector>
 
@@ -211,16 +212,25 @@ TEST(VoiceBenchDx7Patch, ModernAndMkiAreDifferentEngines) {
 }
 
 // Limits as is: 8 voices at a few percent load are all held, through the warm-up and the measuring. Before the idle fix
-// (469ya8a6, engine patch 0006) the hosted engine culled to MIN_VOICES (7) here.
+// (469ya8a6, engine patch 0006) the hosted engine culled to MIN_VOICES (7) here. In simulated time: in real time a busy
+// machine that wakes the engine late empties the ring, and the engine culls as it should. (In simulated time that fix
+// undone shows as half the renders, not as a cull: HeadlessIdleRing's eight held voices, idle_tests.cpp, checks those.)
 TEST(VoiceBenchSmoke, AsIsHoldsEightVoices) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
 	StepOptions o = smoke(Scenario::Raw);
 	o.limits = Limits::AsIs;
-	Row const row = bench().run(o);
+	host_audio_null::paceByHand(true);
+	Row row;
+	{
+		SimulatedTime const time(&host_audio_null::takePeriodByHand);
+		row = bench().run(o);
+	}
+	host_audio_null::paceByHand(false);
 	std::printf("\n%s\n", csvRow(row).c_str());
 	CHECK_EQUAL(8, row.started);
 	CHECK_EQUAL(0, row.culledAtStart);
 	CHECK_EQUAL(0, row.culled);
+	CHECK_EQUAL(0, row.direnessMax);
 	CHECK(row.calls > 0);
 	// The engine's own cull counts (engine_late.h, patch 0009) agree: none by any path in the step.
 	CHECK(row.lateCountsRead);
@@ -239,60 +249,68 @@ TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
 	CHECK(row.calls >= 500); // 0.4 s of 32-frame blocks is 551
 }
 
-// The paced null codec (host_audio_null.cpp): with the main loop running, the engine keeps up with a few voices, and
-// the codec counts no underrun; with the firmware's thread held off for 30 ms (the engine renders nothing), it does.
-TEST_GROUP(NullCodec){};
-
-// What the codec had counted at the end of the last audio routine call, taken on the firmware's thread after each call:
-// once host_main::run() returns nothing renders, but the codec's thread goes on taking periods, so a read after the run
-// would see the ring drain (under qemu, where a printf can take a period or more, it did).
-struct AtLastCall {
-	uint64_t underruns = 0;
-	host_audio_null::Headroom headroom{};
-};
-AtLastCall atLastCall{};
-host_main::AudioRoutineHooks benchHooks{}; // the benchmark's, which takeAtLastCall() goes on calling
-void takeAtLastCall(double tookSeconds) {
-	if (benchHooks.after != nullptr) {
-		benchHooks.after(tookSeconds);
+// The null codec (host_audio_null.cpp): with the main loop running, the engine keeps up with it and it counts no
+// underrun; with the engine rendering nothing, it counts one for every period past what was queued. Paced by hand in
+// simulated time, so what it counts is the engine's doing, not a busy machine's.
+TEST_GROUP(NullCodec) {
+	void setup() override {
+		CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+		host_audio_null::paceByHand(true);
 	}
-	atLastCall = {.underruns = host_audio::underruns(), .headroom = host_audio_null::headroom()};
-}
+	void teardown() override { host_audio_null::paceByHand(false); }
+};
 
 TEST(NullCodec, CountsNoUnderrunWhileTheEngineKeepsUp) {
-	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-	host_main::run(0.2);
+	SimulatedTime time(&host_audio_null::takePeriodByHand);
+	time.run(0.2);
 	uint64_t const before = host_audio::underruns();
+	size_t const periodsBefore = host_audio::getStats().periods;
 	host_audio_null::resetHeadroom();
-	benchHooks = host_main::audioRoutineHooks();
-	host_main::setAudioRoutineHooks(benchHooks.before, &takeAtLastCall);
-	host_main::run(0.5);
-	host_main::setAudioRoutineHooks(benchHooks.before, benchHooks.after);
-	// Long enough after the run for the codec to drain the ring (128 frames, 2.9 ms): the figures are the run's.
-	timespec const drain{.tv_sec = 0, .tv_nsec = 5'000'000};
-	nanosleep(&drain, nullptr);
-	CHECK_EQUAL(before, atLastCall.underruns);
-	std::printf("\nidle: fewest queued %u, near misses %llu\n", atLastCall.headroom.fewestQueued,
-	            (unsigned long long)atLastCall.headroom.nearMisses);
-	CHECK(atLastCall.headroom.fewestQueued >= host_audio_null::kPeriodFrames);
+	time.run(0.5);
+	host_audio_null::Headroom const headroom = host_audio_null::headroom();
+	std::printf("\nidle: fewest queued %u, near misses %llu\n", headroom.fewestQueued,
+	            (unsigned long long)headroom.nearMisses);
+	CHECK(host_audio::getStats().periods - periodsBefore >= 680); // 0.5 s is 689
+	CHECK_EQUAL(before, host_audio::underruns());
+	CHECK(headroom.fewestQueued >= host_audio_null::kPeriodFrames);
 }
 
 TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
-	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-	host_main::run(0.2);
+	{
+		SimulatedTime time(&host_audio_null::takePeriodByHand);
+		time.run(0.2);
+	}
 	uint64_t const before = host_audio::underruns();
 	engine_late::Counts start{};
-	engine_late::read(start);
-	timespec const stall{.tv_sec = 0, .tv_nsec = 30'000'000}; // 1323 frames: the ring is 128
+	CHECK(engine_late::read(start));
 	host_audio_null::resetHeadroom();
-	nanosleep(&stall, nullptr);
-	CHECK(host_audio::underruns() > before);
+	for (int period = 0; period < 20; period++) {
+		host_audio_null::takePeriodByHand();
+	}
+	uint64_t const underruns = host_audio::underruns() - before;
+	CHECK(underruns >= 16); // the ring holds 4 periods at most
+	CHECK(underruns < 20);  // and it wasn't empty
 	CHECK_EQUAL(0, host_audio_null::headroom().fewestQueued);
 	// Each such period is the engine-late counters' "played late" too, as ALSA's player counts it in deluq.
 	engine_late::Counts counts{};
 	CHECK(engine_late::read(counts));
-	CHECK(counts.latePeriods - start.latePeriods >= host_audio::underruns() - before);
-	host_main::run(0.1);
+	CHECK_EQUAL(underruns, counts.latePeriods - start.latePeriods);
+}
+
+// Not by hand, a thread takes the periods at the card's pace: never early, and all of them in the end.
+TEST(NullCodec, TakesItsPeriodsAtTheCardsPace) {
+	size_t const before = host_audio::getStats().periods;
+	auto const started = std::chrono::steady_clock::now();
+	auto const seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
+	host_audio_null::paceByHand(false);
+	host_main::run(0.2);
+	host_audio_null::paceByHand(true); // stopped: the count stands still
+	double const took = seconds();
+	size_t const taken = host_audio::getStats().periods - before;
+	double const due = took * kSampleRate / host_audio_null::kPeriodFrames;
+	std::printf("\npaced: %zu periods in %.3f s, %.1f due\n", taken, took, due);
+	CHECK(taken > 0);
+	CHECK((double)taken <= due + 1);
 }
 
 int main(int argc, char** argv) {

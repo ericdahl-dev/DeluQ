@@ -5,7 +5,10 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "host_main.h"
+#include "simulated_time.h"
+#include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -24,6 +27,7 @@
 #include "storage/storage_manager.h"
 #include <array>
 #include <limits>
+#include <mutex>
 #include <new>
 
 namespace {
@@ -138,15 +142,94 @@ TEST_GROUP(HeadlessIdleRing) {
 	}
 };
 
-// Eight held voices, the main loop playing them to a card's pace (the null card: 32-frame periods from the 128-frame
-// ring), at a load of a few percent: after the note-ons' moment has passed, all 8 still sound, the direness is 0, the
-// routine renders once a period, and every render found at least half the ring still queued for the codec (upstream's
-// routine, rerun whenever nothing else is due, keeps it near full: 96 frames, the ring less the period just taken).
-// Without the rerun: 7 held, direness 14, half as many renders, 32 queued, every time. One wake-up late by a period
-// (a busy host's, not the engine's) gives a render only 64 queued, so direness 14 for the next 2 s: so up to 3 tries,
-// each with the notes played afresh, and the first clean one counts. The held notes and the renders a second are
-// always checked; the direness and the fewest queued, worst cases, only with DELUQ_STRICT_TIMING=1.
+namespace {
+/// A sound card for simulated time: the codec's player hands it a period, and it takes that only when takePeriod() says
+/// so. takePeriod() returns once the player has the next period ready, so the engine finds the ring as the period left
+/// it, however late the machine runs the player.
+class CardByHand : public host_audio::Output {
+public:
+	CardByHand() { CHECK(host_audio::startOn(*this)); }
+	~CardByHand() override {
+		{
+			std::lock_guard const lock(mutex_);
+			gone_ = true;
+		}
+		changed_.notify_all();
+		host_audio::stop();
+	}
+	long write(int32_t const* /*frames*/, unsigned long count) override {
+		std::unique_lock lock(mutex_);
+		offered_ = true;
+		changed_.notify_all();
+		changed_.wait(lock, [this] { return wanted_ || gone_; });
+		if (!wanted_) {
+			return -ENODEV; // the player ends, and the ring stays as it is
+		}
+		wanted_ = false;
+		offered_ = false;
+		return (long)count;
+	}
+	void takePeriod() {
+		std::unique_lock lock(mutex_);
+		changed_.wait(lock, [this] { return offered_; });
+		wanted_ = true;
+		changed_.notify_all();
+		changed_.wait(lock, [this] { return offered_ && !wanted_; });
+	}
+
+private:
+	std::mutex mutex_;
+	std::condition_variable changed_;
+	bool offered_ = false; ///< The player waits in write() with a period
+	bool wanted_ = false;  ///< takePeriod()'s
+	bool gone_ = false;
+};
+} // namespace
+
+// Eight held voices, the main loop playing them to a card's pace (32-frame periods from the 128-frame ring): after the
+// note-ons' moment has passed, all 8 still sound, the direness is 0, the routine renders once a period, and every render
+// found at least half the ring still queued for the codec (upstream's routine, rerun whenever nothing else is due, keeps
+// it near full: 96 frames, the ring less the period just taken). Without the rerun there are half as many renders; in
+// real time that also culled a voice, with the direness at 14. In simulated time, which only the scheduler's idling
+// moves: one wake-up late by a period, a busy machine's and not the engine's, would spoil all of that for the next 2 s.
 TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	SimulatedTime time([&card] { card.takePeriod(); });
+	HeldSynth& synth = heldSynth;
+	synth.make();
+	synth.play(8, true);
+	time.run(2.0); // the note-ons' direness, if any, falls 1 per 1/8 s
+	AudioEngine::resetRenderHeadroom();
+	int heldFewest = synth.held();
+	int direnessMost = 0;
+	for (int slice = 0; slice < 100; slice++) {
+		time.run(0.01);
+		direnessMost = std::max<int>(direnessMost, AudioEngine::cpuDireness);
+		heldFewest = std::min(heldFewest, synth.held());
+	}
+	auto const headroom = AudioEngine::renderHeadroom;
+	synth.play(8, false);
+	printf("8 voices: fewest held %d, direness at most %d; %u renders in 1 s; fewest queued %u, %u near misses, %u "
+	       "underruns\n",
+	       heldFewest, direnessMost, (unsigned)headroom.renders, (unsigned)headroom.minQueued,
+	       (unsigned)headroom.nearMisses, (unsigned)headroom.underruns);
+	CHECK_EQUAL(8, heldFewest);
+	CHECK_EQUAL(0, direnessMost);
+	CHECK(headroom.renders > 0.9 * kSampleRate / 32); // one render a period
+	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
+}
+
+// The same in real time, which means something only on the board (a sound card named, HEADLESS_AUDIO): there the idle
+// hook's sleeps are real ones too, and the renders take the time they take. Played to the null card. One wake-up late by
+// a period gives a render only 64 queued, so direness 14 for the next 2 s: so up to 3 tries, each with the notes played
+// afresh, and the first clean one counts. The held notes and the renders a second are always checked; the direness and
+// the fewest queued, worst cases, only with DELUQ_STRICT_TIMING=1.
+TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullInRealTimeOnTheBoard) {
+	if (std::getenv("HEADLESS_AUDIO") == nullptr) {
+		return;
+	}
 	bootOnce();
 	CHECK(host_audio::start("null"));
 	host_main::run(0.2);
