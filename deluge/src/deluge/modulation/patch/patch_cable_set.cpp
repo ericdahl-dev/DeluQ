@@ -154,7 +154,7 @@ Destination* PatchCableSet::getDestinationForParam(int32_t p) {
 }
 
 const int32_t neutralRangeAdjustmentValue = 536870912;
-extern int32_t rangeFinalValues[];
+extern DELUQ_LANE_LOCAL int32_t rangeFinalValues[]; // DeluQ multicore study
 
 void PatchCableSet::clipValueChanged(ModelStackWithAutoParam const* modelStack) {
 	modelStack->autoParam->clipValueChangedLocally(resolvedValueSlot(modelStack->paramId));
