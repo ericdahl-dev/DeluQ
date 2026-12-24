@@ -89,6 +89,22 @@ public:
 	/// How many set() calls the trap has refused since start-up: 0 unless something is wrong.
 	[[nodiscard]] static uint32_t refusedSets() { return refused_; }
 
+	/// A hosted control's param value that means "nobody has set it": the control plays the record's own value, so a
+	/// preset or song from before the controls, and a new sound, play as their records. A knob's steps are 2^25
+	/// apart, so a knob never stands on it, and no engine's patchPosition() gives it.
+	static constexpr int32_t kUnset = 1;
+	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
+	/// hears only of a change. No allocation.
+	void applyControls(std::span<const int32_t, Engine::kControls> positions);
+	/// A player has turned a control (not automation playing): the sound is no longer the one a kept, unreadable
+	/// record stood for, so that text is not saved again; the engine's own record is, with the controls beside it.
+	/// No allocation and nothing freed: callable from anywhere.
+	void controlsEdited() { keptStale_ = keptStale_ || (engine_ != nullptr && keptRecord_ != nullptr); }
+	/// Where a control stands: its param value, or for an unset one the record's position. For a screen.
+	[[nodiscard]] int32_t controlPosition(int32_t control, int32_t paramValue) const {
+		return (paramValue == kUnset && engine_ != nullptr) ? engine_->patchPosition(control) : paramValue;
+	}
+
 	/// The engine's renderAdd, with the slot marked as rendering meanwhile; nothing for an empty slot.
 	void renderAdd(int32_t* stereo, size_t frames) {
 		if (engine_ != nullptr) {
@@ -134,11 +150,14 @@ public:
 
 private:
 	void dropKept();
+	void forgetApplied();
 
 	Engine* engine_ = nullptr;
 	Kind kind_ = Kind::NONE;
 	char* keptName_ = nullptr;   ///< an engine this build doesn't have, as its file named it
 	char* keptRecord_ = nullptr; ///< a record read with no engine to take it
+	bool keptStale_ = false; ///< the kept record is no longer this sound: a control has been moved since
+	int32_t applied_[Engine::kControls] = {kUnset, kUnset, kUnset, kUnset, kUnset, kUnset, kUnset, kUnset};
 	int32_t keptSoundRevision_ = -1;
 	int32_t keptVoices_ = -1;
 	volatile bool rendering_ = false;

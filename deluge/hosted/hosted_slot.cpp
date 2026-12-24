@@ -54,6 +54,7 @@ void Slot::dropKept() {
 	keptRecord_ = nullptr;
 	keptSoundRevision_ = -1;
 	keptVoices_ = -1;
+	keptStale_ = false;
 }
 
 const char* Slot::savedName() const {
@@ -75,8 +76,28 @@ void Slot::loadOrKeep(const char* text, char* owned) {
 	keptRecord_ = owned != nullptr ? owned : copyOf(text);
 }
 
+void Slot::forgetApplied() {
+	for (int32_t& position : applied_) {
+		position = kUnset;
+	}
+}
+
+void Slot::applyControls(std::span<const int32_t, Engine::kControls> positions) {
+	if (engine_ == nullptr) {
+		return;
+	}
+	for (int32_t control = 0; control < Engine::kControls; control++) {
+		const int32_t position = positions[control];
+		if (position == applied_[control]) {
+			continue;
+		}
+		applied_[control] = position;
+		engine_->setControl(control, position == kUnset ? engine_->patchPosition(control) : position);
+	}
+}
+
 const char* Slot::savedRecord(std::span<char> scratch) const {
-	if (engine_ != nullptr && keptRecord_ != nullptr) {
+	if (engine_ != nullptr && keptRecord_ != nullptr && !keptStale_) {
 		return keptRecord_; // the record this engine could not read, as the file had it
 	}
 	if (engine_ != nullptr) {
@@ -162,6 +183,7 @@ void Slot::set(Kind kind) {
 	if (engine_ == nullptr) {
 		kind_ = Kind::NONE; // no memory: an empty slot, a plain sound
 	}
+	forgetApplied();
 }
 
 size_t Slot::recordText(std::span<char> text) const {
@@ -179,7 +201,11 @@ bool Slot::loadRecordText(const char* text) {
 		return false;
 	}
 	size_t n = hexToRecord(text, record);
-	return n != 0 && engine_->load(std::span<const uint8_t>(record, n));
+	if (n == 0 || !engine_->load(std::span<const uint8_t>(record, n))) {
+		return false;
+	}
+	forgetApplied(); // a new record: the engine plays it bare until the controls are applied again
+	return true;
 }
 
 } // namespace hosted

@@ -25,9 +25,35 @@
 
 namespace hosted {
 
+/// One of an engine's live controls, as a screen needs it.
+struct ControlInfo {
+	const char* name; ///< at most 8 characters; "" for a slot the engine doesn't use
+	bool bipolar;     ///< the bar starts at the center
+	uint8_t choices;  ///< 0: continuous; otherwise the number of positions
+};
+
 class Engine {
 public:
 	virtual ~Engine() = default;
+
+	/// Live controls: the eight things of this engine a player turns and automates. The Deluge keeps each as an
+	/// ordinary param ("hosted control 1 to 8"), so recording, drawing, undo and saving are the Deluge's own; what
+	/// a control is called, what it does and how its value reads are the engine's. A position is a Deluge param
+	/// value, the whole signed 32-bit range (control_curves.h), so the caller knows nothing about units.
+	/// The controls lie on top of the record: save() gives the record's own values whatever the controls play, and
+	/// a control nobody has set plays the record's value. An engine with fewer than eight leaves the rest nameless.
+	static constexpr int32_t kControls = 8;
+	[[nodiscard]] virtual ControlInfo controlInfo(int32_t /*control*/) const { return {"", false, 0}; }
+	/// Where the control stands for the loaded record: setControl(i, patchPosition(i)) plays exactly the record.
+	[[nodiscard]] virtual int32_t patchPosition(int32_t /*control*/) const { return 0; }
+	/// Plays the control at a position, from the next render on. No allocation: the audio routine calls it.
+	virtual void setControl(int32_t /*control*/, int32_t /*position*/) {}
+	/// The value at a position as a screen shows it, unit included ("1.20 kHz"), with a closing 0; "" for no room.
+	virtual void controlText(int32_t /*control*/, int32_t /*position*/, std::span<char> text) const {
+		if (!text.empty()) {
+			text[0] = 0;
+		}
+	}
 
 	/// MIDI note 0..127 and velocity 1..127; anything else is ignored.
 	virtual void noteOn(int32_t note, int32_t velocity) = 0;
@@ -40,7 +66,8 @@ public:
 	/// -8192..8191 around the center, over the engine's own bend range.
 	virtual void pitchBend(int32_t bend) = 0;
 
-	/// The engine's own params, 0..paramCount()-1, in its own units; a value out of range is clamped.
+	/// The engine's own params, 0..paramCount()-1, in its own units; a value out of range is clamped. These are the
+	/// record's values: a live control on top of one goes on playing its own position.
 	[[nodiscard]] virtual int32_t paramCount() const = 0;
 	virtual void setParam(int32_t id, int32_t value) = 0;
 	[[nodiscard]] virtual int32_t param(int32_t id) const = 0;

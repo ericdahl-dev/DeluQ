@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "fm18p_hosted.h"
+#include "control_curves.h"
 #include "fm18p_factory_tones.h" // generated (CMakeLists.txt)
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
+
+extern "C" {
+#include "fm1-8p/engine/chorus_state.h"
+}
 
 namespace hosted {
 
@@ -13,6 +20,13 @@ constexpr size_t kChunk = 64; // frames rendered at a time, on the stack: 256 by
 
 Fm18p::Fm18p() {
 	fm_engine_init(&engine_, kSampleRate, kVoices);
+	for (uint16_t id = 0; id < FM_PARAM_COUNT; id++) {
+		record_[id] = fm_engine_get_param(&engine_, id);
+	}
+	for (int32_t control = 0; control < kControls; control++) {
+		live_[control] = 0;
+		liveSet_[control] = false;
+	}
 	savedName_[0] = 0;
 	sanitizeName("", name_, "FM1-8P");
 	for (int32_t i = 0; i < kFactoryTones; i++) {
@@ -71,13 +85,217 @@ void Fm18p::pitchBend(int32_t bend) {
 }
 
 void Fm18p::setParam(int32_t id, int32_t value) {
-	if (id >= 0 && id < FM_PARAM_COUNT) {
-		fm_engine_set_param(&engine_, static_cast<uint16_t>(id), value);
+	if (id < 0 || id >= FM_PARAM_COUNT) {
+		return;
+	}
+	// Into the engine to be clamped as it clamps, and kept as the record's value; then the live controls again,
+	// which lie on top of it
+	fm_engine_set_param(&engine_, static_cast<uint16_t>(id), value);
+	record_[id] = fm_engine_get_param(&engine_, static_cast<uint16_t>(id));
+	for (int32_t control = 0; control < kControls; control++) {
+		if (liveSet_[control]) {
+			setControl(control, live_[control]);
+		}
 	}
 }
 
 int32_t Fm18p::param(int32_t id) const {
+	return (id >= 0 && id < FM_PARAM_COUNT) ? record_[id] : 0;
+}
+
+int32_t Fm18p::playing(int32_t id) const {
 	return (id >= 0 && id < FM_PARAM_COUNT) ? fm_engine_get_param(&engine_, static_cast<uint16_t>(id)) : 0;
+}
+
+void Fm18p::play(uint16_t id, int32_t value) {
+	if (fm_engine_get_param(&engine_, id) != value) {
+		fm_engine_set_param(&engine_, id, value);
+	}
+}
+
+namespace {
+struct Range {
+	int32_t min;
+	int32_t max;
+};
+Range rangeOf(uint16_t id) {
+	const fm_param_info* info = fm_param_info_get(id);
+	return info != nullptr ? Range{info->min, info->max} : Range{0, 0};
+}
+// A position is never Slot's "unset" marker (hosted_slot.h): the next one plays the same value
+int32_t notTheMarker(int32_t position) {
+	return position == 1 ? 2 : position;
+}
+void print(std::span<char> text, const char* format, long a = 0, long b = 0) {
+	if (!text.empty()) {
+		std::snprintf(text.data(), text.size(), format, a, b);
+	}
+}
+void printMs(std::span<char> text, int32_t ms) {
+	if (ms < 1000) {
+		print(text, "%ld ms", ms);
+	}
+	else if (ms < 10000) {
+		print(text, "%ld.%02ld s", ms / 1000, (ms % 1000) / 10);
+	}
+	else {
+		print(text, "%ld.%ld s", ms / 1000, (ms % 1000) / 100);
+	}
+}
+} // namespace
+
+ControlInfo Fm18p::controlInfo(int32_t control) const {
+	switch (control) {
+	case kCutoff:
+		return {"CUTOFF", false, 0};
+	case kResonance:
+		return {"RES", false, 0};
+	case kEnvAmount:
+		return {"ENV AMT", true, 0};
+	case kAttack:
+		return {"ATTACK", false, 0};
+	case kDecay:
+		return {"DECAY", false, 0};
+	case kRelease:
+		return {"RELEASE", false, 0};
+	case kOscMix:
+		return {"OSC MIX", true, 0};
+	case kChorus:
+		return {"CHORUS", false, FM_CHORUS_MODE_COUNT};
+	default:
+		return {"", false, 0};
+	}
+}
+
+int32_t Fm18p::patchPosition(int32_t control) const {
+	const auto linear = [&](uint16_t id) {
+		return curve::linearPosition(record_[id], rangeOf(id).min, rangeOf(id).max);
+	};
+	switch (control) {
+	case kCutoff:
+		return notTheMarker(linear(FM_PARAM_FILTER_CUTOFF_CENTS));
+	case kResonance:
+		return notTheMarker(linear(FM_PARAM_FILTER_RESONANCE));
+	case kEnvAmount:
+		return notTheMarker(linear(FM_PARAM_FILTER_ENV_AMOUNT_CENTS));
+	case kAttack:
+		return notTheMarker(curve::tablePosition(record_[FM_PARAM_AMP_ATTACK_MS], curve::kAttackMs));
+	case kDecay:
+		return notTheMarker(curve::tablePosition(record_[FM_PARAM_AMP_DECAY_MS], curve::kDecayMs));
+	case kRelease:
+		return notTheMarker(curve::tablePosition(record_[FM_PARAM_AMP_RELEASE_MS], curve::kDecayMs));
+	case kOscMix:
+		return notTheMarker(curve::balancePosition({record_[FM_PARAM_OSC1_LEVEL], record_[FM_PARAM_OSC2_LEVEL]}));
+	case kChorus:
+		return notTheMarker(curve::choicePosition(record_[FM_PARAM_CHORUS_MODE], FM_CHORUS_MODE_COUNT));
+	default:
+		return 0;
+	}
+}
+
+void Fm18p::setControl(int32_t control, int32_t position) {
+	if (control < 0 || control >= kControls) {
+		return;
+	}
+	live_[control] = position;
+	liveSet_[control] = true;
+	const auto linear = [&](uint16_t id) { play(id, curve::linear(position, rangeOf(id).min, rangeOf(id).max)); };
+	switch (control) {
+	case kCutoff:
+		linear(FM_PARAM_FILTER_CUTOFF_CENTS);
+		break;
+	case kResonance:
+		linear(FM_PARAM_FILTER_RESONANCE);
+		break;
+	case kEnvAmount:
+		linear(FM_PARAM_FILTER_ENV_AMOUNT_CENTS);
+		break;
+	case kAttack:
+		play(FM_PARAM_AMP_ATTACK_MS, curve::table(position, curve::kAttackMs));
+		break;
+	case kDecay:
+		play(FM_PARAM_AMP_DECAY_MS, curve::table(position, curve::kDecayMs));
+		break;
+	case kRelease:
+		play(FM_PARAM_AMP_RELEASE_MS, curve::table(position, curve::kDecayMs));
+		break;
+	case kOscMix: {
+		// The louder of the record's two levels stays the level of whichever oscillator is up; with both at
+		// nothing there is nothing to fade between
+		const int32_t loud = std::max(record_[FM_PARAM_OSC1_LEVEL], record_[FM_PARAM_OSC2_LEVEL]);
+		const curve::Pair levels = curve::balance(position, loud);
+		play(FM_PARAM_OSC1_LEVEL, levels.first);
+		play(FM_PARAM_OSC2_LEVEL, levels.second);
+		break;
+	}
+	case kChorus:
+		play(FM_PARAM_CHORUS_MODE, curve::choice(position, FM_CHORUS_MODE_COUNT));
+		break;
+	default:
+		break;
+	}
+}
+
+void Fm18p::controlText(int32_t control, int32_t position, std::span<char> text) const {
+	const auto linear = [&](uint16_t id) { return curve::linear(position, rangeOf(id).min, rangeOf(id).max); };
+	// With the amp as a gate (VCA MODE GATE) the loudness envelope's times shape nothing
+	const bool gate = record_[FM_PARAM_AMP_GATE] != 0;
+	switch (control) {
+	case kCutoff: {
+		const int32_t cents = linear(FM_PARAM_FILTER_CUTOFF_CENTS);
+		const long hz = static_cast<long>((curve::milliHzOfCents(cents) + 500) / 1000);
+		if (cents >= rangeOf(FM_PARAM_FILTER_CUTOFF_CENTS).max) {
+			print(text, "OPEN");
+		}
+		else if (hz < 1000) {
+			print(text, "%ld Hz", hz);
+		}
+		else if (hz < 10000) {
+			print(text, "%ld.%02ld kHz", hz / 1000, (hz % 1000) / 10);
+		}
+		else {
+			print(text, "%ld.%ld kHz", hz / 1000, (hz % 1000) / 100);
+		}
+		break;
+	}
+	case kResonance:
+		print(text, "%ld %%", (linear(FM_PARAM_FILTER_RESONANCE) + 5) / 10);
+		break;
+	case kEnvAmount: {
+		const int32_t cents = linear(FM_PARAM_FILTER_ENV_AMOUNT_CENTS);
+		const int32_t top = rangeOf(FM_PARAM_FILTER_ENV_AMOUNT_CENTS).max;
+		const long percent = (static_cast<long>(cents < 0 ? -cents : cents) * 100 + top / 2) / top;
+		print(text, cents < 0 && percent != 0 ? "-%ld %%" : (percent != 0 ? "+%ld %%" : "0 %%"), percent);
+		break;
+	}
+	case kAttack:
+		gate ? print(text, "GATE") : printMs(text, curve::table(position, curve::kAttackMs));
+		break;
+	case kDecay:
+	case kRelease:
+		gate ? print(text, "GATE") : printMs(text, curve::table(position, curve::kDecayMs));
+		break;
+	case kOscMix: {
+		const int32_t loud = std::max(record_[FM_PARAM_OSC1_LEVEL], record_[FM_PARAM_OSC2_LEVEL]);
+		const curve::Pair levels = curve::balance(position, loud);
+		if (loud <= 0) {
+			print(text, "--");
+		}
+		else {
+			print(text, "1:%ld 2:%ld", (levels.first + 5) / 10, (levels.second + 5) / 10);
+		}
+		break;
+	}
+	case kChorus: {
+		static constexpr const char* kModes[] = {"OFF", "I", "II", "FAST"};
+		const int32_t mode = curve::choice(position, FM_CHORUS_MODE_COUNT);
+		print(text, mode >= 0 && mode < 4 ? kModes[mode] : "?");
+		break;
+	}
+	default:
+		print(text, "");
+		break;
+	}
 }
 
 void Fm18p::renderAdd(int32_t* stereo, size_t frames) {
@@ -119,7 +337,7 @@ size_t Fm18p::save(std::span<uint8_t> record) const {
 	store_patch patch;
 	std::memcpy(patch.name, savedName_, sizeof patch.name);
 	for (uint16_t id = 0; id < FM_PARAM_COUNT; id++) {
-		patch.v[id] = fm_engine_get_param(&engine_, id);
+		patch.v[id] = record_[id]; // the record's, not what a live control plays
 	}
 	return store_encode(&patch, record.data());
 }
@@ -133,8 +351,12 @@ bool Fm18p::load(std::span<const uint8_t> record) {
 	fm_engine_controller(&engine_, 123, 0);
 	for (uint16_t id = 0; id < FM_PARAM_COUNT; id++) {
 		fm_engine_set_param(&engine_, id, patch.v[id]);
+		record_[id] = fm_engine_get_param(&engine_, id);
 	}
 	fm_engine_patch_loaded(&engine_);
+	for (bool& set : liveSet_) {
+		set = false; // a new record: every control plays its value until set again
+	}
 	std::memcpy(savedName_, patch.name, sizeof savedName_);
 	savedName_[STORE_NAME_LEN] = 0;
 	sanitizeName(savedName_, name_, "FM1-8P");
