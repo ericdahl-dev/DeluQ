@@ -212,6 +212,14 @@ TEST(EngineStatusLine, SaysTheUnderrunsTheWorstAudioCallAndTheAudioLoad) {
 	                 .c_str());
 }
 
+// Divisions by zero (host_divide.h) are said once there are any, with where the first was.
+TEST(EngineStatusLine, SaysHowManyDivisionsByZeroThereWere) {
+	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,
+	                                            .dividedByZero = {.count = 12, .firstAt = 0x1a2b3c}});
+	std::string const end = "(12 us on CPU); 12 integer divisions by zero, the first at 0x1a2b3c";
+	CHECK(line.size() > end.size() && line.compare(line.size() - end.size(), end.size(), end) == 0);
+}
+
 // The engine running late: its own late count and the player's late periods, each with the period's new ones (the
 // counts now less those at the period's start), the fewest samples queued and the near misses since the start, the
 // period's highest direness (direnessMaxSinceMark: the instance marks at each period's start), and the culls since
