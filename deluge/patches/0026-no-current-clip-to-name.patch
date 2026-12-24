@@ -1,0 +1,26 @@
+Subject: The arranger's automation view opens in a song with no current clip
+Purpose: The view's screen shows the current clip's track, which it took for granted. A song has no current clip until one
+  is opened, if it wasn't saved with one, and Clip in the arranger opens the view without one: a null clip was read, and
+  the engine crashed (found by the stress test, scripts/stress.sh). With none, that line isn't drawn.
+Why not host-side: the screen is drawn inside the firmware's view.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_tests.cpp):
+  ClipInTheArrangerOpensItsAutomation. Crashes without the patch
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
+index e24c7c55f120645181c1b1454d9cc7b6fd3e3ef6..a3bbeea269403f72b82e3d001c57d1dae7dfe37f 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip_minder.cpp
+@@ -122,6 +122,10 @@ void InstrumentClipMinder::renderOLED(deluge::hid::display::oled_canvas::Canvas&
+ 		stemExport.displayStemExportProgressOLED(StemExportType::DRUM);
+ 		return;
+ 	}
++	// DeluQ patch 0026: the arranger's automation view draws this too, and a song may have no current clip
++	if (getCurrentClip() == nullptr) {
++		return;
++	}
+ 	view.displayOutputName(getCurrentOutput(), false, getCurrentClip());
+ }
+ 

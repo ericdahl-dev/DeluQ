@@ -30,6 +30,7 @@
 #include "model/consequence/consequence_clip_begin_linear_record.h"
 #include "model/consequence/consequence_output_existence.h"
 #include "model/output.h"
+#include "model/song/clip_iterators.h" // DeluQ patch 0024
 #include "model/song/song.h"
 #include "playback/mode/playback_mode.h"
 #include "playback/playback_handler.h"
@@ -1058,6 +1059,41 @@ trimFoundParamManager:
 	output->toModControllable()->bindPresetValues(&paramManager);
 	return Error::NONE;
 }
+
+// DeluQ patch 0024 begin: a file may hold no params for a Clip, which would freeze when they're first used. Copy the
+// Output's own, or another of its Clips' (one already matched up with the Output), or else start with plain ones.
+Error Clip::ensureParamManagerAfterLoading(Song* song) {
+	if (paramManager.containsAnyMainParamCollections()) {
+		return Error::NONE;
+	}
+
+	ParamManager* source =
+	    song->getBackedUpParamManagerPreferablyWithClip((ModControllableAudio*)output->toModControllable(), this);
+	if (source == nullptr) {
+		for (Clip* clip : AllClips::everywhere(song)) {
+			if (clip->output == output && clip->paramManager.containsAnyMainParamCollections()) {
+				source = &clip->paramManager;
+				break;
+			}
+		}
+	}
+	if (source != nullptr) {
+		return paramManager.cloneParamCollectionsFrom(source, false);
+	}
+
+	bool const is_synth = output->type == OutputType::SYNTH;
+	Error error = is_synth ? paramManager.setupWithPatching() : paramManager.setupUnpatched();
+	if (error == Error::NONE) {
+		if (is_synth) {
+			Sound::initParams(&paramManager);
+		}
+		else {
+			GlobalEffectableForClip::initParams(&paramManager);
+		}
+	}
+	return error;
+}
+// DeluQ patch 0024 end
 
 void Clip::clear(Action* action, ModelStackWithTimelineCounter* modelStack, bool clearAutomation,
                  bool clearSequenceAndMPE) {
