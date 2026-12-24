@@ -117,6 +117,8 @@ endfunction()
 deluge_firmware_library(HostedFirmware STATIC ${firmware_SOURCES} engine_build_flags.cpp)
 # The firmware's own sync helpers, not the unit tests' mocks of what they call.
 set_source_files_properties(${firmware}/model/sync.cpp PROPERTIES COMPILE_OPTIONS -UIN_UNIT_TESTS)
+# Upstream's delayMS() can wait 2 s when its thread is held off: its name is moved aside, and host_time.cpp defines it.
+set_source_files_properties(${firmware}/util/cfunctions.c PROPERTIES COMPILE_DEFINITIONS "delayMS=delayMSOnTheDeluge")
 # The audio engine (engine and headless profiles), and the start-up, the task scheduler and the encoders' file
 # (headless profile). Built only when a profile that runs them is.
 deluge_firmware_library(FirmwareAudioEngine OBJECT EXCLUDE_FROM_ALL ${firmware}/processing/engines/audio_engine.cpp)

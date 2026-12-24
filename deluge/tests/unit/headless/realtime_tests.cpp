@@ -92,7 +92,7 @@ TEST(HeadlessRealtime, TheMainLoopsThreadIsRealtimeBelowTheSoundCardsWhileItRuns
 	host_main::run(0.1);
 	Scheduling const after = myScheduling();
 	CHECK_EQUAL(SCHED_FIFO, inTask.policy);
-	CHECK(inTask.priority > 1);  // above the counter publisher (ADR 0003)
+	CHECK(inTask.priority > 20); // above PipeWire's threads
 	CHECK(inTask.priority < 50); // below the kernel's interrupt threads, and so the sound card's thread at 80
 	CHECK_EQUAL(before.policy, after.policy);
 	CHECK_EQUAL(before.priority, after.priority);
@@ -277,7 +277,7 @@ TEST(HeadlessRealtime, ASecondOneInsideTheFirstChangesNothing) {
 }
 
 // The MIDI writer (USB MIDI out, Dex exz8vwb8): real-time below the firmware's thread, which sends it the MIDI, and
-// above the counter publisher (1) and every ordinary thread (the surface runner, the Push's), so a busy board doesn't
+// above every ordinary thread (the surface runner, the Push's), so a busy board doesn't
 // hold the MIDI clock up; but only while the firmware's thread is real-time itself, so it never outranks it. Asked on a
 // thread of its own, as the writer's is, again and again (about every second).
 namespace {
@@ -347,7 +347,7 @@ TEST(HeadlessRealtime, TheMidiWriterIsRealtimeBelowTheFirmwareOnlyWhileTheFirmwa
 	CHECK_EQUAL(SCHED_FIFO, writerThread.first.scheduling.policy);
 	CHECK_EQUAL(host_realtime::kMidiWriterPriority, writerThread.first.scheduling.priority);
 	CHECK(writerThread.first.scheduling.priority < host_realtime::kFirmwarePriority);
-	CHECK(writerThread.first.scheduling.priority > 1); // the counter publisher's (ADR 0003)
+	CHECK(writerThread.first.scheduling.priority > 20); // PipeWire's
 	STRCMP_EQUAL("SCHED_FIFO 30", writerThread.first.how.c_str());
 	// Made ordinary by the spin guard: said, then real-time again at the next ask.
 	CHECK_FALSE(writerThread.afterTheGuard.realtime);

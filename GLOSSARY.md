@@ -74,10 +74,9 @@ the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz pe
 started). Each executable links one of its two adapters: the **real host clock** (`host_clock_real.cpp`, the host's
 monotonic clock, or on 32-bit ARM Linux such as the UNO Q the ARM generic timer's counter read in user space:
 engine and headless profiles) or the **stepped host clock** (`host_clock_stepped.cpp`, which moves
-only when a test steps it: instrument profile, where time otherwise stands still). The real host clock's **counter
-publisher** is its thread that writes the running clocks' counters every 100 us, at SCHED_FIFO 1, catching up after a
-hold-off in steps `delayMS()` can't skip (ADR 0002, 0003).
-_Avoid_: system clock, wall clock, fake clock, mock clock; timer thread (for the counter publisher).
+only when a test steps it: instrument profile, where time otherwise stands still). The running clocks'
+counters are worked out from it as the firmware reads them (ADR 0010).
+_Avoid_: system clock, wall clock, fake clock, mock clock.
 
 **Simulated time**
 A test's clock for the task scheduler and the engine's own timing of its renders (`SimulatedTime`,
@@ -87,7 +86,7 @@ _Avoid_: fake clock, mock clock.
 
 **Firmware thread**
 The thread that calls `host_main::run()`: the firmware's scheduler and every task of it, the audio routine among them.
-SCHED_FIFO 40 while the main loop runs, between the sound card's thread (80) and the counter publisher (1), where the
+SCHED_FIFO 40 while the main loop runs, between the sound card's thread (80) and every ordinary thread, where the
 host allows it (`host_realtime.h`, ADR 0009).
 _Avoid_: main thread (it is, but that says nothing), audio thread (the sound card's).
 

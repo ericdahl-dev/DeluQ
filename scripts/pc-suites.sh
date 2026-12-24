@@ -9,9 +9,7 @@
 #   HeadlessTests  run in parts, at the same time as each other and as the other suites, and checked to have run every
 #                  test between them. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
 #                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
-#                  Excluded: TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the
-#                  UNO Q's core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the
-#                  container with --cap-add SYS_NICE --ulimit rtprio=95.
+#                  Its timing tests want real-time rights: run the container with --cap-add SYS_NICE --ulimit rtprio=95.
 #   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
 #                  as a real card has (the image above has 512-byte ones).
 #   ShareSyncTests the share sync (Dex xdxkitf0): its planner, and its executor end to end on temp FAT images made with
@@ -165,7 +163,6 @@ show() {
 # between them. (Four parts, with the others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
 HEADLESS_1="ScrollCommand"
 HEADLESS_2="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
-HEADLESS_LEFT_OUT=OnThePublishersCoreAfterAHoldOff
 HEADLESS_PARTS="1 2 3"
 # headless_groups <part>: its groups, one a line.
 headless_groups() {
@@ -181,13 +178,13 @@ headless() {
 	# With no group to run it would run them all: a build with no HeadlessTests, or whose list couldn't be read.
 	[ -n "$args" ] || args="-sg no-groups-found"
 	cp "$BUILD/card.img" "$BUILD/card-$1.img"
-	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args -xn $HEADLESS_LEFT_OUT
+	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args
 }
-# all_ran: whether the parts ran, between them, each of the program's tests but the one left out. The program's own list
+# all_ran: whether the parts ran, between them, each of the program's tests. The program's own list
 # against the counts the parts printed.
 all_ran() {
 	names=$("$(exe HeadlessTests)" -ln 2> /dev/null | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$')
-	want=$(printf '%s\n' "$names" | grep -vc "$HEADLESS_LEFT_OUT")
+	want=$(printf '%s\n' "$names" | grep -c .)
 	ran=0
 	for p in $HEADLESS_PARTS; do
 		n=$(sed -nE 's/^(OK|Errors) \(.* ([0-9]+) ran,.*/\2/p' "$BUILD/suite-HeadlessTests-$p.txt" 2> /dev/null | tail -1)
