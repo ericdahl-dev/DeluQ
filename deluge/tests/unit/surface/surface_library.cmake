@@ -12,6 +12,7 @@ add_library(Surface STATIC EXCLUDE_FROM_ALL)
 target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/surface_link.cpp
   ${CMAKE_CURRENT_LIST_DIR}/surface_core.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_palette.cpp
   ${CMAKE_CURRENT_LIST_DIR}/note_repeat_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/touch_strip.cpp
   ${CMAKE_CURRENT_LIST_DIR}/midi_in.cpp
@@ -46,6 +47,7 @@ target_include_directories(Surface PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURR
 add_library(SurfaceRunner STATIC EXCLUDE_FROM_ALL)
 target_sources(SurfaceRunner PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/surface_runner.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_palette_file.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push2_usb.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_shm.cpp)
 target_link_libraries(SurfaceRunner PUBLIC Surface ${CMAKE_DL_LIBS})

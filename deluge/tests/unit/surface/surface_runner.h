@@ -26,7 +26,7 @@
 // thread looks for the display and the MIDI port again every second while either isn't there, never the firmware's
 // thread or the audio thread. A display found gets the image the firmware last showed. A port found gets the start
 // again: User mode, the identity request, then the link's start (the pads blanked and shown what the firmware shows,
-// the palette set). When the port goes, every pad, button and sidebar button the Push 2 held is released to the
+// the palette read afresh, as the Push 2 may have been switched off and on, and set). When the port goes, every pad, button and sidebar button the Push 2 held is released to the
 // firmware (Link::portGone(), Core::releaseAll(); Dex cvkp2qx6), the link is stopped as far as the firmware goes (note
 // repeat off), and what it sends is dropped until the port is back.
 #pragma once
@@ -40,6 +40,7 @@
 #include <future>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <thread>
 
 namespace surface {
@@ -75,6 +76,10 @@ public:
 		/// How long a command with a reply (User mode, the identity request) waits for it before the next one goes
 		/// anyway (Push 2 doc, General Command Format: one command at a time).
 		double replyTimeoutSeconds = 0.3;
+		/// The file the Push 2's factory colors are kept in (push_palette_file.h): read at the start; written once, when
+		/// there is none that can be used and a read of the Push 2 gives them (push_palette.h). Empty: they are known for
+		/// this run only.
+		std::string pushPaletteFile;
 		/// How often a Push 2 that isn't there is looked for again, its display and its MIDI port each: plugged in
 		/// late, or unplugged (a display that fails two frames running, a port that says it is gone) and plugged back.
 		/// 0: never, it is looked for once, at the start, and never let go of.

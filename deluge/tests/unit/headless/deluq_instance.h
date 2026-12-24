@@ -25,6 +25,7 @@
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
 #include "usb_midi_out.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -73,6 +74,9 @@ struct Config {
 	/// The file the Deluge's settings (its flash) are kept in over a restart (host_flash.h). Empty: they are the
 	/// defaults at every start. Read as the firmware boots, so by the process's first instance.
 	std::string settingsFile;
+	/// The file the Push 2's factory colors are kept in, for the clean stop to put back (push_palette.h). Empty: they
+	/// are known only once a run has read them itself.
+	std::string pushPaletteFile;
 	/// The WAV take's folder (master_record.h; docs/ux/master-record.md): with the Push 2's MIDI on, Setup held +
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.
@@ -83,12 +87,16 @@ struct Config {
 	/// For a developer, to try the freeze: the firmware freezes once, with error TEST, this long after the engine is
 	/// up. 0: never.
 	double freezeAfterSeconds = 0;
+	/// A voice sounds from the render its note starts in, not from the next one (engine patch 0018): up to 2.9 ms
+	/// sooner, for more work in that render. To be tried on the board; off, as upstream.
+	bool notesSoundAtOnce = false;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
-	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept) and HEADLESS_FREEZE_AFTER
-	/// (freezeAfterSeconds; unset: never). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
+	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never) and
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -156,6 +164,7 @@ private:
 	surface::Runner surfaceRunner_;
 	SoundCardKeeper::Card card_;
 	SoundCardKeeper keeper_;
+	bool cardFilled_ = false;    ///< The ring filled again since the sound card opened
 	bool ready_ = false;         ///< The song is loaded and nothing stops run() from running
 	bool stopped_ = false;
 	bool runnerStarted_ = false;
@@ -174,6 +183,7 @@ private:
 	engine_late::Counts lateAtPeriodStart_{}; ///< The engine-late counters when the status line's period started
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;
+	std::array<uint32_t, 9> rendersAtPeriodStart_{}; ///< AudioEngine::renderLengths when the status line's period started
 };
 
 /// The figures of one status line.
@@ -190,6 +200,8 @@ struct Figures {
 	double longestGapCpuSeconds; ///< The firmware thread's CPU time in that gap
 	engine_late::Counts late{};       ///< The engine-late counters now (engine_late.h)
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
+	/// The period's renders by length: under 16 frames, under 32 and so on, 128 (AudioEngine::renderLengths)
+	std::array<uint32_t, 9> renders{};
 	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
 /// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
@@ -197,7 +209,8 @@ struct Figures {
 /// hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)"; with no sound
 /// card, "no sound card" after the song's state. The direness max is the period's (late.direnessMaxSinceMark), the
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
-/// gap is the period's (host_main.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
+/// gap is the period's (host_main.h). Then the period's renders by length, if there were any: "; renders of 0-15 frames
+/// 20655, 48-63 20655". Then, only if there were any, "; 12 integer divisions by zero, the first at
 /// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).
 std::string statusLine(Figures const& figures);
 

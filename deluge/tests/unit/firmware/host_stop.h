@@ -1,7 +1,7 @@
 // A clean stop asked for by a signal (Dex 59jyduv9). SIGTERM (systemctl stop or restart, the run scripts' board pause
 // and their guard), SIGINT (Ctrl-C) and SIGHUP used to end the process where it stood: the Push 2 kept DeluQ's palette
 // and stayed in User mode. Now they only ask for a stop: host_main::run() returns soon after, and the run ends as it
-// would at the end of its time (the surface runner puts the palette back and hands the Push 2 to Live).
+// would at the end of its time (the surface runner puts the factory colors back and hands the Push 2 to Live).
 //
 // install(), called first thing in main(), before any thread starts, blocks the three signals in the calling thread,
 // so every thread started after it inherits the block (no system call in the audio, display or MIDI threads is ever

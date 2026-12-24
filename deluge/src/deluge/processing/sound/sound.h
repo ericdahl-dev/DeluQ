@@ -405,8 +405,8 @@ public:
 	/// DeluQ patch 0019: or a hosted engine with a note or a tail out
 	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty() || hosted_.sounding(); }
 
-	/// DeluQ patch 0019: the hosted engine of a hosted synth mode (synth_mode::isHosted), which plays this sound's
-	/// notes in place of Voices; empty otherwise. writeSynthMode() keeps it in step with synthMode
+	/// DeluQ patch 0019: the hosted engine (deluge/hosted), which plays this sound's notes in place of Voices; empty
+	/// for the Deluge's own synths. A sound with one is in the FM mode: writeSynthMode() frees it in any other
 	hosted::Slot hosted_;
 
 	/// @brief Get the number of active voices

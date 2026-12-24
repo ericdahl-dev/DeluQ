@@ -10,6 +10,7 @@
 #include "voice_bench.h"
 
 #include "dsp/dx/engine.h"
+#include "processing/engines/audio_engine.h"
 #include "processing/engines/voice_culling.h"
 extern "C" {
 #include "drivers/ssi/ssi.h" // C, as the firmware includes it
@@ -20,6 +21,7 @@ extern "C" {
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,6 +70,65 @@ Row smokeRow(Scenario scenario) {
 } // namespace
 
 TEST_GROUP(VoiceBenchSmoke){};
+
+// Renders by length, over a step on a card that takes its periods on time. Upstream's rule on room that comes 32 frames
+// at a time renders 60, then the 4 left over; with whole periods (engine patch 0025) every render is of 64, half as many
+// for the same sound. Either way no voice is let go of, the engine isn't in dire straits and no period is late.
+TEST(VoiceBenchSmoke, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	struct PeriodAside {
+		uint32_t const was = AudioEngine::codecPeriod;
+		~PeriodAside() { AudioEngine::codecPeriod = was; }
+	} const aside;
+	using Lengths = decltype(AudioEngine::renderLengths);
+	auto const rendersWith = [](uint32_t codecPeriod) {
+		AudioEngine::codecPeriod = codecPeriod;
+		Lengths const before = AudioEngine::renderLengths;
+		StepOptions o = smoke(Scenario::Raw);
+		o.limits = Limits::AsIs;
+		Row row;
+		{
+			ByHand byHand;
+			SimulatedTime const time([&byHand] { byHand.card.takePeriod(); });
+			row = bench().run(o);
+		}
+		CHECK_EQUAL(8, row.started);
+		CHECK_EQUAL(0, row.culled);
+		CHECK_EQUAL(0, row.latePeriods);
+		CHECK_EQUAL(0, row.direnessMax);
+		Lengths renders = AudioEngine::renderLengths;
+		std::printf("\ncodec period %u, fewest queued %u, renders by length:", (unsigned)codecPeriod, (unsigned)row.engineMinQueued);
+		for (size_t i = 0; i < renders.size(); i++) {
+			renders[i] -= before[i];
+			std::printf(" %u", (unsigned)renders[i]);
+		}
+		std::printf("\n");
+		return renders;
+	};
+	auto const all = [](Lengths const& renders) { return std::accumulate(renders.begin(), renders.end(), 0u); };
+	Lengths const upstreams = rendersWith(0);
+	CHECK(upstreams[0] > all(upstreams) * 2 / 5); // of 4
+	CHECK(upstreams[3] > all(upstreams) * 2 / 5); // of 60
+	Lengths const whole = rendersWith(32);
+	CHECK(whole[4] > all(whole) * 9 / 10); // of 64
+	CHECK(all(whole) < all(upstreams) * 6 / 10);
+}
+
+// Six notes at once: the engine starts four in the first render and the other two in the next, whichever render they
+// sound from.
+TEST(VoiceBenchSmoke, AChordsStartIsTimedRenderByRender) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	for (bool const atOnce : {false, true}) {
+		auto const cost = bench().noteOnCost(Scenario::Raw, 6, 32, atOnce, 3);
+		CHECK_TEXT(cost.note.empty(), cost.note.c_str());
+		CHECK_EQUAL(6, cost.held);
+		CHECK_EQUAL(4, cost.started[0]);
+		CHECK_EQUAL(6, cost.started[1]);
+		CHECK(cost.medianUs[0] > 0);
+		CHECK(cost.steadyUs > 0);
+		DOUBLES_EQUAL(1e6 * 32 / 44100, cost.budgetUs, 0.01);
+	}
+}
 
 TEST(VoiceBenchSmoke, RawSynthVoicesSoundWithBothFiltersOff) {
 	Row const row = smokeRow(Scenario::Raw);

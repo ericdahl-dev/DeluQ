@@ -664,6 +664,11 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
 	}
 }
 
+// DeluQ patch 0025 begin: renders that end where the codec's do
+uint32_t codecPeriod = 0;
+std::array<uint32_t, SSI_TX_BUFFER_NUM_SAMPLES / 16 + 1> renderLengths{};
+// DeluQ patch 0025 end
+
 // not in header (private to audio engine)
 /// How many samples to render, given how many there's space for in the output buffer. Can be up to 128
 size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
@@ -680,6 +685,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
 		}
 	}
 	numSamples = std::min(numSamples, maxAdjustedNumSamples);
+	// DeluQ patch 0025 begin: renders that end where the codec's do
+	// With room that comes a period at a time, doubling 32 gives 60: the ring then has 4 samples of room left over, and the
+	// next render is of those 4, at nearly half the cost of a whole one. So past the room there is, whole periods, the
+	// number nearest to the doubling
+	if (codecPeriod != 0) {
+		size_t const past = (numSamples - spaceInBuffer + codecPeriod / 2) / codecPeriod * codecPeriod;
+		numSamples = std::min(spaceInBuffer + past, maxAdjustedNumSamples);
+	}
+	// DeluQ patch 0025 end
 
 	// But not so many that the render (and a song tick before it) would use up what's still queued for the codec -
 	// when the CPU's busy, doubling can make a render take longer than the backlog it's catching up on. Never fewer
@@ -692,6 +706,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
 			numSamples = std::max(spaceInBuffer, (size_t)std::max(sizeAllowed, 0.f));
 		}
 	}
+
+	// DeluQ patch 0025 begin: renders that end where the codec's do
+	// Fewer whole periods, if there's no time for them all. Up to a multiple of 4: what is over fits the next period, where a
+	// sample short would be a render of its own
+	if (codecPeriod != 0) {
+		numSamples = spaceInBuffer + (numSamples - spaceInBuffer) / codecPeriod * codecPeriod;
+		return std::min<size_t>((numSamples + 3) & ~3, maxAdjustedNumSamples);
+	}
+	// DeluQ patch 0025 end
 
 	// Want to round to be doing a multiple of 4 samples so the NEON functions can be utilized most efficiently.
 	// Note - this can take numSamples up as high as SSI_TX_BUFFER_NUM_SAMPLES (currently 128).
@@ -1108,6 +1131,7 @@ bool calledFromScheduler = false;
 	DeferredNoteOns::sendWhatCanStart();
 
 	numSamplesLastTime = numSamples;
+	renderLengths[std::min<size_t>(numSamples / 16, renderLengths.size() - 1)]++; // DeluQ patch 0025
 
 	// Bring the USB input up to where this render will read it, just like the codec's DMA has for the SSI RX buffer
 	usb_audio::fillInputRing(i2sRXBufferPos, numSamples, txQueued);
@@ -1664,6 +1688,7 @@ void routine_task() {
 	calledFromScheduler = false;
 }
 void routine() {
+	hosted::InAudioRoutine inAudioRoutine; // DeluQ patch 0019: no hosted engine is made or freed in here
 
 	logAction("AudioDriver::routine");
 

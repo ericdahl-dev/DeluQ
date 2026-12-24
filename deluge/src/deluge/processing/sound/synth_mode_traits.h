@@ -35,7 +35,6 @@ constexpr bool hasModulators(SynthMode mode) {
 	case SynthMode::RINGMOD:
 		return false;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return true;
@@ -53,7 +52,6 @@ constexpr bool allowsModulatorRouting(SynthMode mode) {
 	case SynthMode::VIRTUAL_ANALOG:
 		return false;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::PHYSICAL:
 		return true;
 	}
@@ -67,7 +65,6 @@ constexpr bool hasCarrierFeedback(SynthMode mode) {
 	case SynthMode::RINGMOD:
 		return false;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return true;
@@ -85,7 +82,6 @@ constexpr bool oscTypeApplies(SynthMode mode) {
 	case SynthMode::PHYSICAL:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 		return false;
 	}
 	return true; // not a SynthMode: answer as the compare this replaced did
@@ -99,7 +95,6 @@ constexpr bool mayHaveResourceOscillators(SynthMode mode) {
 	case SynthMode::RINGMOD:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return false;
@@ -114,7 +109,6 @@ constexpr bool allowsSampleOscillators(SynthMode mode) {
 	case SynthMode::SUBTRACTIVE:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::RINGMOD:
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
@@ -128,7 +122,6 @@ constexpr bool limitsToRingmoddableOscTypes(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 		return false;
 	case SynthMode::RINGMOD:
 	case SynthMode::VIRTUAL_ANALOG:
@@ -144,7 +137,6 @@ constexpr bool sourceVolumeApplies(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return true;
@@ -159,7 +151,6 @@ constexpr bool requiresBothSources(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return false;
@@ -178,7 +169,6 @@ constexpr bool hasNoise(SynthMode mode) {
 	case SynthMode::PHYSICAL:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 		return false;
 	}
 	return true; // not a SynthMode: answer as the compare this replaced did
@@ -191,7 +181,6 @@ constexpr bool allowsOscSync(SynthMode mode) {
 	case SynthMode::RINGMOD:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::VIRTUAL_ANALOG:
 	case SynthMode::PHYSICAL:
 		return false;
@@ -209,7 +198,6 @@ constexpr bool appliesOverallAmplitudeAfterFilter(SynthMode mode) {
 	case SynthMode::PHYSICAL:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 		return false;
 	}
 	return true; // not a SynthMode: answer as the compare this replaced did
@@ -224,7 +212,6 @@ constexpr bool allowsFilterCycling(SynthMode mode) {
 	case SynthMode::PHYSICAL:
 		return true;
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 		return false;
 	}
 	return true; // not a SynthMode: answer as the compare this replaced did
@@ -236,7 +223,6 @@ constexpr bool usesAnalogOscillators(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::RINGMOD:
 	case SynthMode::PHYSICAL:
 		return false;
@@ -254,7 +240,6 @@ constexpr bool hasPairedSources(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::RINGMOD:
 		return false;
 	case SynthMode::VIRTUAL_ANALOG:
@@ -270,7 +255,6 @@ constexpr bool usesPhysicalModels(SynthMode mode) {
 	switch (mode) {
 	case SynthMode::SUBTRACTIVE:
 	case SynthMode::FM:
-	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode answers as FM does
 	case SynthMode::RINGMOD:
 	case SynthMode::VIRTUAL_ANALOG:
 		return false;
@@ -278,12 +262,6 @@ constexpr bool usesPhysicalModels(SynthMode mode) {
 		return true;
 	}
 	return false;
-}
-
-/// DeluQ patch 0019: the sound is played by a hosted engine (deluge/hosted/hosted_engine.h), which picks its own
-/// voices and has its own filter and envelopes. No Voice is made for a note; the Sound's effects still run.
-constexpr bool isHosted(SynthMode mode) {
-	return mode == SynthMode::FM1_8P;
 }
 
 // Pin every answer, so a change to one is deliberate.

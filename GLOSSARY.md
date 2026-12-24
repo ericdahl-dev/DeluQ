@@ -56,6 +56,12 @@ kept over a restart in the **settings file** (`DELUQ_SETTINGS`, on the board `~/
 thread of its own writes. With no file open it is blank at every start.
 _Avoid_: config file, EEPROM, flash card (the card is the SD card's image).
 
+**Factory colors**
+The Push 2's own LED palette, entries 1 to 63, as it holds it after a power cycle. DeluQ sets those entries to the
+Deluge's colors while it runs and puts the factory colors back at a clean stop. Learned once from a read with none of
+DeluQ's colors in it (`push_palette.h`), and kept in `DELUQ_PUSH_PALETTE` (`push_palette_file.h`).
+_Avoid_: stock palette, Ableton's colors (Live may load its own).
+
 **Card settings**
 The settings the Deluge keeps on its card, not in its flash: the `SETTINGS` folder (community features, MIDI devices,
 MIDI Follow, mic velocity, the performance view's defaults, favorites). A deploy carries them from the old card image to

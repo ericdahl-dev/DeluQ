@@ -5,7 +5,7 @@
 # the deluge-armhf container instead, as before the board had the armhf libraries.
 # Env (from suites-run.sh): RECORDED (where InstrumentTests looks for its recorded values: the container mounts them
 #   there), HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT, DELUGE_DOCKER
-# Checked off the board by suites-board-test.sh.
+# suites.txt (copied with this script) says which suites are pure. Checked off the board by suites-board-test.sh.
 cd ~/deluge-run/suites || exit 1
 S=$PWD
 ulimit -c 0
@@ -41,12 +41,11 @@ pure() {
 		$(in_docker $v -- "$@") timeout -s KILL 600 /run/$t > "$S/suite-$t.txt" 2>&1
 	else env HOME=/tmp "$@" timeout -s KILL 600 "$S/$t" > "$S/suite-$t.txt" 2>&1; fi
 }
-for t in SurfaceTests ParameterTests; do
+# The suites that need nothing of their own are those suites.txt marks pure (column 4); the others follow, each with its own.
+for t in $(awk '$1 !~ /^#/ && NF && $4 == "pure" { print $1 }' "$S/suites.txt"); do
 	pure $t && rc=0 || rc=$?
 	report $t $rc "$S/suite-$t.txt"
 done
-pure InstrumentTests && rc=0 || rc=$?
-report InstrumentTests $rc "$S/suite-InstrumentTests.txt"
 # As spike-run.sh runs it: one voice, offline, into a WAV.
 pure RenderSpike RENDER_VOICES=1 RENDER_WAV="$S/render_spike_1v.wav" && rc=0 || rc=$?
 report RenderSpike $rc "$S/suite-RenderSpike.txt" 'voices sounding|rendered'

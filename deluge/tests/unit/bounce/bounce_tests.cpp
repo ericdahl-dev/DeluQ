@@ -162,7 +162,7 @@ TEST(Bounce, TheCardImageIsUnchangedByEveryBounce) {
 	UNSIGNED_LONGLONGS_EQUAL(cardHash, hashOf(card));
 }
 
-// BOUNCEFM18P.XML (beside this file): BOUNCESAW.XML with one synth, in the hosted mode FM1-8P (mode="fm18p", engine
+// BOUNCEFM18P.XML (beside this file): BOUNCESAW.XML with one synth, played by the hosted engine FM1-8P (hostedEngine="fm1-8p", engine
 // patch 0019) with no record of its own, so it plays the tone a new FM1-8P sound starts with, SOUNDTRACK; its clip is
 // four slow chords over eight bars. No Deluge Voice plays it: what is heard is the hosted engine through the Sound.
 TEST(Bounce, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail) {
