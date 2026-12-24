@@ -3,14 +3,16 @@
 # (DELUQ_CARD_EXTRA, DELUQ_START_SONG) checked before anything is built, the folder's rsync to the devvm, the card
 # image's command there, and the board's free space checked before the copy. A copy of the script runs in a scratch
 # repo with stand-ins for ssh and rsync on PATH; the devvm's build "succeeds" and the board says how much is free.
-# Needs sh and tar.
+# The last deploys put real card images in place, in a scratch home, to check what a deploy keeps. Needs sh, tar, python3,
+# mtools and dosfstools (mkfs.fat): run it in deluge-host, as CI does.
 # Usage: sh hdmi-kiosk-test.sh
 cd "$(dirname "$0")" || exit 1
 failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/extra/SONGS"
+mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/repo/scripts" "$T/extra/SONGS"
 cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
+cp scripts/card-settings.py "$T/repo/scripts/"
 for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.
 head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
@@ -104,6 +106,67 @@ if run; then ok "a deploy onto a scratch home succeeds"; else bad "scratch home:
 [ "$(wc -c < "$T/home/deluq-kiosk/card.img")" = 2097152 ] && ok "it replaces the card image" || bad "card image not replaced"
 [ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] && ok "it keeps the saved settings" ||
 	bad "the saved settings changed or gone"
+[ -z "$(ls -A "$T/home/deluq-kiosk/.new" 2> /dev/null)" ] && ok "nothing half-copied is left" || bad "left: $(ls -A "$T/home/deluq-kiosk/.new")"
+
+# The settings on the card (its SETTINGS folder, pbcoalp8) outlive deploys too: real card images from here on.
+BUILT=$T/repo/deluge/build-cross-main/card.img
+CARD=$T/home/deluq-kiosk/card.img
+# built [<extra folder>]: the card image the next deploy brings.
+built() { sh scripts/card-image.sh "$BUILT" "$@" || bad "building the card image"; }
+deploy() { if run "$@"; then ok "deploys"; else bad "deploy: $(cat "$T/said")"; fi; }
+# features <file> <glue>: community features with the master glue's switch, as the engine writes them.
+features() {
+	printf '<runtimeFeatureSettings\n\tfirmwareVersion="c1.4.0">\n\t<setting name="masterGlue" value="%s"></setting>\n</runtimeFeatureSettings>\n' "$2" > "$1"
+}
+# kept <file>: whether the board's card has this file as its community features.
+kept() { mtype -i "$CARD" ::SETTINGS/CommunityFeatures.XML 2> /dev/null | cmp -s - "$1"; }
+features "$T/on.xml" 1
+features "$T/off.xml" 0
+
+# A first install: no card on the board.
+rm -f "$CARD" "$CARD.prev"
+built
+deploy
+cmp -s "$BUILT" "$CARD" && ok "a first install puts the card in as built" || bad "first install: $(cat "$T/said")"
+# The engine saves a changed community features file and a song; two deploys follow.
+mmd -i "$CARD" ::SETTINGS
+mcopy -i "$CARD" "$T/on.xml" ::SETTINGS/CommunityFeatures.XML
+mcopy -i "$CARD" "$T/extra/SONGS/MY SONG.XML" ::SONGS/MINE.XML
+built "$T/extra"
+deploy
+kept "$T/on.xml" && ok "changed community features survive a deploy" || bad "first deploy: $(cat "$T/said")"
+mtype -i "$CARD" "::SONGS/MY SONG.XML" 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the deploy's songs are on it" || bad "the deploy's song"
+mtype -i "$CARD.prev" ::SONGS/MINE.XML 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the card before it is kept, songs and all" || bad "card.img.prev"
+deploy
+kept "$T/on.xml" && ok "and a second one" || bad "second deploy: $(cat "$T/said")"
+
+# A deploy with SETTINGS of its own: the board's stay, unless the deploy is told not to keep them.
+mkdir "$T/extra/SETTINGS"
+cp "$T/off.xml" "$T/extra/SETTINGS/CommunityFeatures.XML"
+built "$T/extra"
+deploy
+kept "$T/on.xml" && ok "the board's settings beat the extra folder's" || bad "own SETTINGS: $(cat "$T/said")"
+deploy DELUQ_KEEP_SETTINGS=0
+kept "$T/off.xml" && ok "DELUQ_KEEP_SETTINGS=0: the extra folder's replace them" || bad "DELUQ_KEEP_SETTINGS=0: $(cat "$T/said")"
+rm -r "$T/extra/SETTINGS"
+built
+deploy DELUQ_KEEP_SETTINGS=0
+mdir -i "$CARD" ::SETTINGS > /dev/null 2>&1 && bad "settings still there" || ok "DELUQ_KEEP_SETTINGS=0 with none in the folder: the card has none (the defaults)"
+
+# Settings that can't be read never stop a deploy: a cut-short file, a damaged old card, a board without python3.
+head -c 60 "$T/on.xml" > "$T/cut.xml"
+mmd -i "$CARD" ::SETTINGS
+mcopy -i "$CARD" "$T/cut.xml" ::SETTINGS/CommunityFeatures.XML
+deploy
+cmp -s "$BUILT" "$CARD" && ok "a cut-short file stays behind" || bad "cut short: $(cat "$T/said")"
+head -c 100000 /dev/urandom > "$CARD"
+deploy
+cmp -s "$BUILT" "$CARD" && ok "a damaged old card is replaced all the same" || bad "damaged card: $(cat "$T/said")"
+printf '#!/bin/sh\nexit 127\n' > "$T/bin/python3"
+chmod +x "$T/bin/python3"
+deploy
+cmp -s "$BUILT" "$CARD" && grep -q "card settings: NOT kept" "$T/said" && ok "no python3: replaced, and it says so" || bad "no python3: $(cat "$T/said")"
+rm "$T/bin/python3"
 mv "$T/ssh.plain" "$T/bin/ssh"
 
 # Too little room on the board for the new card image beside the old one: stops before copying, says how much.

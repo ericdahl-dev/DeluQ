@@ -695,6 +695,12 @@ What to know:
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
   folder, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`) and take the song out with mtools
   on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
+- **The settings on the card stay** (its `SETTINGS` folder): the deploy carries them over to the new card. See
+  [Where they are kept](#where-they-are-kept).
+- **What a deploy still takes off the card,** as neither the shared folder nor the deploy keeps it: note patterns
+  (`PATTERNS`), MIDI track presets (`MIDI`), MIDI device definitions (`MIDI_DEVICES`), DX7 banks (`DX7`), and any
+  other folder you added to the card yourself. They are still on `card.img.prev`, for one deploy. What you put in your
+  own folder (`DELUQ_CARD_EXTRA`) is on every new card.
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
 
 ### The shared folder on your network
@@ -807,8 +813,17 @@ Global MIDI commands you learn outside the menu (Play, Record, Loop and the rest
   the card. **A deploy leaves this file alone**, though it replaces the card. It is written a moment after you leave
   the menu, away from the audio, and always whole: if the power goes during a save, you have the old settings or the new
   ones. The log says `settings: saved to ...`, or `settings: NOT saved to ...` and why (a full disk, say).
-- **Community features, MIDI devices, MIDI Follow and mic velocity:** on the card, in `SETTINGS`, as on a Deluge. A
-  `kiosk-only` deploy replaces the card, and the shared folder doesn't copy `SETTINGS`, so **a deploy resets these**.
+- **Community features, MIDI devices, MIDI Follow, mic velocity, the performance view's defaults and favorites:** on
+  the card, in `SETTINGS`, as on a Deluge. **A deploy keeps these too:** it carries the folder over from the old card to
+  the new one, just before it swaps them, and prints `card settings: kept ...` with the files' names. There is nothing
+  for you to do. (Not yet tried on the board; tested on a PC.)
+  - Don't change a setting in the last seconds of a deploy, between that line and the engine's restart: it would go on
+    the old card.
+  - A file that is damaged or cut short stays behind, and the deploy says which: the engine starts with its defaults for
+    it. Settings that can't be read never stop a deploy.
+  - The shared folder doesn't copy `SETTINGS`.
+  - If your own folder for the card (`DELUQ_CARD_EXTRA`) has a `SETTINGS` folder, the board's files win over the same
+    ones in it. To use your folder's instead, deploy once with `DELUQ_KEEP_SETTINGS=0`.
 
 With no settings file, or a damaged one, the engine starts with the Deluge's defaults; the log says which
 (`settings: no file ... yet`, `settings: ... is damaged`).
@@ -821,6 +836,11 @@ MIDI devices, or all of them), then OK.
 If the menu can't be used, delete the file and restart the engine, from the development machine:
 
     ssh arduino@<board> 'rm deluq-kiosk/settings.flash && sudo systemctl restart deluq-engine'
+
+That file doesn't hold the settings on the card. To reset those without the menu, deploy once with
+`DELUQ_KEEP_SETTINGS=0` in front (and `DELUQ_CARD_EXTRA` and `DELUQ_START_SONG`, if you use them):
+
+    DELUQ_KEEP_SETTINGS=0 ./hdmi-kiosk.sh kiosk-only
 
 ### Settings that do nothing here, or need care
 
@@ -989,7 +1009,7 @@ tried on the Push):
   one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
   every view.
 - **MIDI Follow:** the track you have selected plays from a channel you set (MIDI, LEARN, FOLLOW in the
-  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge, and a deploy turns it off again.
+  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge; once on, it stays on, over a deploy too.
 
 ### Recording from the keyboard
 
@@ -1103,7 +1123,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| A deploy replaces the card, and with it the settings the Deluge keeps there: community features, MIDI devices, MIDI Follow and mic velocity go back to their defaults. The other [settings](#the-deluges-settings) stay. | nsapv3zr |
+| A deploy replaces the card, and with it the note patterns, MIDI track presets, MIDI device definitions and DX7 banks you put there; [what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card) says more. Songs, synths, kits and samples come back from the shared folder, and the [settings](#the-deluges-settings) stay. | pbcoalp8 |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
