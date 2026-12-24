@@ -223,6 +223,28 @@ TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
 	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
 }
 
+// The engine starts at most 4 voices between two renders (kMaxVoiceStartsPerRender) and keeps the next notes for the
+// render that follows. So a note struck when 4 have started is silent only until then, some 0.7 ms: with a card playing
+// nothing holds it back longer. (With none nothing renders, and it waits: Dex ivchytsu, a test's kit silent after the
+// scroll command's pads.)
+TEST(HeadlessIdleRing, ANoteStruckPastARendersVoiceStartsSoundsAtTheNextRender) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	SimulatedTime time([&card] { card.takePeriod(); });
+	time.run(0.1); // The last render started no voice
+	HeldSynth& synth = heldSynth;
+	synth.make();
+	synth.play(4, true);
+	CHECK_EQUAL(4, synth.held());
+	synth.synth->sendNote(synth.stack(), true, 60, kNoExpression, 0, 100, 0, 0, 0);
+	CHECK_EQUAL(4, synth.held()); // It waits
+	time.run(0.002);
+	CHECK_EQUAL(5, synth.held());
+	synth.synth->sendNote(synth.stack(), false, 60, kNoExpression, 0, 64, 0, 0, 0);
+	synth.play(4, false);
+}
+
 // The sound card stalls, as the UNO Q's does about every 306 s: nothing for three periods (2.2 ms), then the three at
 // once, here twice a second. Its own buffer covers that, so no voice is culled for it and the direness stays 0. Before
 // the ring's position showed bunched periods one after another (ring_position.h), the engine saw 96 frames go in no

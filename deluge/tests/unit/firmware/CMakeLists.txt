@@ -144,6 +144,7 @@ add_library(HostCommon OBJECT
   host_encoder_pins.cpp
   host_time.cpp
   host_clock_scale.cpp
+  host_divide.cpp
   serial_ports.cpp
   output_meters.cpp
   engine_late.cpp
@@ -185,6 +186,18 @@ function(deluge_host_profile name)
   # The objects first, so the firmware library after them resolves what they reach.
   target_link_libraries(${name} INTERFACE ${objects})
   target_link_libraries(${name} PUBLIC HostCommon HostedFirmware ${profile_LIBS})
+  # Integer divisions (host_divide.cpp). On ARM, the static libgcc's, asked for by name (--undefined, so wherever in the
+  # link it comes) and before the driver's own libraries, where a C++ program finds the shared one's. Only what is asked
+  # for is taken: exceptions stay the shared one's, as libstdc++'s. On x86, wrapped.
+  if (DELUGE_HOST_IS_A9)
+    foreach (division IN ITEMS uidiv idiv uidivmod idivmod uldivmod ldivmod)
+      target_link_options(${name} INTERFACE -Wl,--undefined=__aeabi_${division})
+    endforeach ()
+    target_link_libraries(${name} PUBLIC gcc)
+  elseif (DELUGE_HOST_M32)
+    target_link_options(${name} INTERFACE
+      LINKER:--wrap=__udivdi3,--wrap=__divdi3,--wrap=__umoddi3,--wrap=__moddi3,--wrap=__udivmoddi4,--wrap=__divmoddi4)
+  endif ()
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endfunction()
 

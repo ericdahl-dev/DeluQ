@@ -8,11 +8,12 @@ if (DELUGE_HOST_MAIN_LOOP)
   # HeadlessTests: every *_tests.cpp in this folder, each of which says at its top what it tests. A new one needs no line
   # here: it is found, and runs after the others.
   file(GLOB found_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
-  # The order the others run in: CppUTest runs the last listed first. They share one running firmware, and some pass only
-  # after what they follow today: sample_streaming_tests.cpp's kit is silent straight after scroll_command_tests.cpp; and
-  # engine_status_tests.cpp must run before freeze_tests.cpp, since once the main loop has run a while, a song loaded
+  # The order the others run in: CppUTest runs the last listed first. They share one running firmware, and what some
+  # leave behind others trip over: this order passes, and so does that of the file names, but shuffled (-s<seed>) they
+  # don't (Dex ivchytsu: a preset loaded with a clip view open, whose song the test took away, and more). And
+  # engine_status_tests.cpp is to run before freeze_tests.cpp, since once the main loop has run a while, a song loaded
   # outside a task is billed to the task in the scheduler's first slot, there the status task, which is then held off past
-  # what ASongLoadsWithTheTaskInstalled waits. The two in ../firmware are the host layer's own (ThreadTests runs them too).
+  # what ASongLoadsWithTheTaskInstalled waits. So the order is fixed until they stand on their own. The two in ../firmware are the host layer's own (ThreadTests runs them too).
   set(ordered_TESTS
     deluq_instance_tests.cpp
     share_sync_engine_tests.cpp
@@ -78,4 +79,10 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_link_libraries(deluq PRIVATE HostHeadlessProfile Surface Push2Surface)
   target_link_options(deluq PRIVATE -Wl,--gc-sections)
   set_target_properties(deluq PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+  # Its divisions are its own: one from the shared libgcc would end the engine when it is by zero (host_divide.cpp).
+  if (DELUGE_HOST_IS_A9)
+    add_custom_command(TARGET deluq POST_BUILD VERBATIM
+      COMMAND sh -c "if \"$1\" -D \"$2\" | grep '__aeabi_[a-z]*div'; then echo 'deluq divides with the shared libgcc'; exit 1; fi"
+              sh ${CMAKE_NM} $<TARGET_FILE:deluq>)
+  endif ()
 endif ()

@@ -18,6 +18,7 @@
 // slices of the main loop (host_main::run()'s betweenSlices), never from the audio thread.
 #pragma once
 #include "engine_late.h"
+#include "host_divide.h"
 #include "host_audio.h"
 #include "host_main.h"
 #include "master_record.h"
@@ -103,6 +104,7 @@ struct Report {
 	uint64_t rendered = 0;             ///< Samples the engine rendered since the song started
 	host_main::AudioRoutineTiming timing{}; ///< The audio routine's calls over the whole run
 	engine_late::Counts late{};        ///< The engine-late counters at the stop (engine_late.h), since the program started
+	host_divide::ByZero dividedByZero{}; ///< Integer divisions by zero, since the program started (host_divide.h)
 	host_audio::Stats audio{};         ///< The sound card's figures since it was last opened
 	uint64_t underruns = 0;            ///< The card's underruns over the whole run
 	unsigned soundCardOpens = 0;       ///< How many times the card was opened (more than once: it went away)
@@ -188,13 +190,15 @@ struct Figures {
 	double longestGapCpuSeconds; ///< The firmware thread's CPU time in that gap
 	engine_late::Counts late{};       ///< The engine-late counters now (engine_late.h)
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
+	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
 /// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
 /// engine late 0 (0 new), late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0
 /// hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)"; with no sound
 /// card, "no sound card" after the song's state. The direness max is the period's (late.direnessMaxSinceMark), the
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
-/// gap is the period's (host_main.h).
+/// gap is the period's (host_main.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
+/// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).
 std::string statusLine(Figures const& figures);
 
 } // namespace deluq
