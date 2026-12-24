@@ -7,6 +7,10 @@
 #   ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -v \$PWD:/src -w /src deluge-host sh suites-board-test.sh"
 cd "$(dirname "$0")" || exit 1
 SCRIPT=$PWD/suites-board.sh
+MANIFEST=$PWD/suites.txt
+# The suites the board runs: suites.txt's lines whose board column isn't -.
+BOARD_SUITES=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $1 }' "$MANIFEST"))
+N_SUITES=$(echo $BOARD_SUITES | wc -w)
 failed=0
 fail() { echo "FAIL $case: $*"; failed=1; }
 
@@ -15,7 +19,8 @@ setup() {
 	T=$(mktemp -d)
 	S=$T/deluge-run/suites
 	mkdir -p "$S/recorded" "$T/bin"
-	for t in SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests; do
+	cp "$MANIFEST" "$S/suites.txt"
+	for t in $BOARD_SUITES; do
 		cat > "$S/$t" <<EOF
 #!/bin/sh
 echo "$t args=\$* HOME=\$HOME RENDER_WAV=\${RENDER_WAV:-} HEADLESS_AUDIO=\${HEADLESS_AUDIO:-} HEADLESS_CARD=\${HEADLESS_CARD:-} HEADLESS_SECONDS=\${HEADLESS_SECONDS:-} HEADLESS_PLAY_SECONDS=\${HEADLESS_PLAY_SECONDS:-}" >> "$T/ran.log"
@@ -38,7 +43,7 @@ run() {
 
 case=native; setup; run 95 env
 [ -e "$T/docker.log" ] && fail "docker was called: $(head -1 "$T/docker.log" | cut -c1-160)"
-for t in SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests; do
+for t in $BOARD_SUITES; do
 	grep -q "^$t: PASS" "$T/out.txt" || fail "no '$t: PASS' line"
 	grep -q "^$t " "$T/ran.log" 2>/dev/null || fail "$t didn't run"
 done
@@ -68,7 +73,7 @@ rm -rf "$T"
 # The fallback: DELUGE_DOCKER=1 runs every suite in deluge-armhf, as before, and nothing natively.
 case=docker; failed_before=$failed; failed=0; setup; run 0 env DELUGE_DOCKER=1
 n=$(grep -c ' deluge-armhf ' "$T/docker.log" 2>/dev/null)
-[ "${n:-0}" = 5 ] || fail "${n:-0} docker runs of deluge-armhf, not 5"
+[ "${n:-0}" = "$N_SUITES" ] || fail "${n:-0} docker runs of deluge-armhf, not $N_SUITES"
 [ -e "$T/ran.log" ] && fail "ran natively: $(head -1 "$T/ran.log" | cut -c1-80)"
 grep -q -- "-v $S/recorded:/r:ro .*deluge-armhf timeout -s KILL 600 /run/InstrumentTests" "$T/docker.log" 2>/dev/null ||
 	fail "InstrumentTests' docker run doesn't mount the recorded values at RECORDED"
