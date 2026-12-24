@@ -1153,9 +1153,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 
 - **The song:** a name (`MYSONG` or `MYSONG.XML`, in the card's `SONGS` folder), a path on the card
   (`SONGS/MYSONG.XML`), or a song file on the board (e.g. one copied into `~/deluq-share`), which the bounce puts into
-  its own copy of the card first. The synths and kits a song uses must be on the card either way. **Songs that play
-  samples are not yet tried:** every bounce so far has been of synths only, and a sample may not have loaded from
-  the card in time for a bounce that renders faster than real time.
+  its own copy of the card first. The synths, kits and samples a song uses must be on the card either way.
+  **Samples** play in full: the bounce waits for each to be read from the card, however far ahead of real time it
+  renders.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
   a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
