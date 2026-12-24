@@ -1,9 +1,10 @@
 # Rendering on several cores: a study
 
-**Where this is (2026-12-24): in progress, never to be merged from here.** The prototype renders DEMO and a dense song on
-2 and 3 threads (DEMO on 4 too), the same to the bit as one thread doing the lanes' work. With the lanes off, the same
-binary gives master's golden render of DEMO. All on a PC (omarchy-black2, x86, a busy machine); nothing has run on ARM or
-on the board yet. The list under "Left to do" is what comes next.
+**Where this is (2026-12-24, afternoon): in progress, never to be merged from here.** So far it says go on, with 2 lanes: the
+worst renders are mostly voices, which the lanes share out, and the board hands work over in 6 us (41 at worst). The
+prototype renders DEMO and a dense song the same to the bit on 1, 2 and 3 lanes, and 18 kinds of voice too; a check of every
+load and store finds nothing they share. With the lanes off it is upstream. All of that on a PC. The ARM build is being
+tried under qemu; nothing has rendered on the board yet, and only that can say what is gained.
 
 Marks: *measured*, *read* (from the source), *modeled*, *guessed*.
 
@@ -155,21 +156,39 @@ A helper below those can be held by each for as long as it runs; the kernel move
 less urgent work, so with a core free that should be rare (*guessed*). Keeping them off CPU 3 is a CPU mask per thread, which
 `board-tuning.sh` could set and undo; not written.
 
-## Written, not yet run
+## The guard: what stops an upstream sync from adding something the voices share
 
-- The overlap check (`voice_lanes_check.cpp`, `DELUQ_LANES_CHECK`): every load and store of a serial render, failing if two
-  voices touch the same byte, or if what the sound does between two calls touches what a later voice uses. It is meant to
-  answer whether computing ahead is safe.
-- `voice_lanes_tests.cpp`: 19 kinds of voice (20 on ARM), 1 to 4 lanes, to the bit. `lane_crew_tests.cpp`, for the thread
-  sanitizer. 
-- `scripts/lane-globals.py`: the writable globals a voice can reach, from the object files. First run: 29, and it found three
-  this study had missed: two filter buffers (`blendBuffer`, `tempRenderBuffer`) and the envelope stages' counter
-  (`nextVoiceState`), all real races that DEMO's bits hadn't shown. Now fixed; the list to compare with isn't written yet.
-- `lane_crew_tests.cpp` passes under the thread sanitizer (built by hand; with a memory order weakened on purpose it fails).
+Three checks. Between them they found five shared things the source reading had missed, all now one per thread or put
+right: the two filter buffers, the envelope stages' counter, the oscillator sync buffer, and parameter values worked out at
+a voice's first read (seen while following up the list; the lanes now do it before a batch).
+
+- **The list** (`scripts/lane-globals.py`): from the object files, every writable global `Voice::render()` can reach, against
+  `multicore/lane-globals.txt`, where a person says why each is safe. Takes 4 s, needs no song, and names the way it was
+  reached. It can't see shared heap objects. Its first form also missed the sync buffer, which is in a section of its own;
+  fixed. 19 are on the list now.
+- **The overlap check** (`DELUQ_LANES_CHECK`): the engine built so that every load and store is looked at, rendered on one
+  thread. Fails if two voices touch the same byte, or if what the sound does between two calls touches what a later voice
+  uses. Finds it on every run, without luck, but only in what is rendered: 18 kinds of voice (0 overlaps), DEMO (747 million
+  accesses, 0) and the dense song (2.2 billion, 0). So computing the voices ahead of their calls is safe for these.
+- **The bits** (`voice_lanes_tests.cpp`): each kind of voice on 2 and 3 lanes against one. Before the fix it failed on the
+  sync buffer as well.
+- The lanes' threads (`lane_crew_tests.cpp`) pass the thread sanitizer, built by hand; with a memory order weakened on
+  purpose they fail it. The engine itself is 32-bit, which that sanitizer doesn't do.
+
+Ways back, if a sync breaks this: build without `DELUQ_LANES` (upstream's code), or run with one lane.
+
+## Where it gives nothing
+
+- A song of samples: DEMO's kit four times over, its synths stopped. No voice is shared out, no gain (*measured*).
+- The FM1-8P being built: it has no Deluge voices; one engine renders its sound's block inside `Sound::render()`. One such
+  block is one job, and its sound needs the result at once, so a helper would only trade places with the caller. To gain, the
+  blocks of several FM1-8P tracks would have to be started together at the head of a render and collected by each sound. That
+  is possible because the call is ours, but changes made inside `Sound::render()` (patching, the arpeggiator's notes) would
+  then be a render late. At 3 to 5 % of a core each it is worth a look only with several such tracks. Not built.
 
 ## Left to do
 
-1. Run those four, fix what they find, and check that each fails when a `DELUQ_LANE_LOCAL` is taken away.
+1. Put the list and the overlap check into a CI job (proposed; the overlap build is a second full build).
 2. Worst calls and 99.9 % over several quiet runs, for off, 1, 2 and 3 lanes, and what is in the worst windows.
 3. Peak voices (DX7 Modern, MkI, filtered, wavetable) with VoiceBench, by lanes.
 4. A song that is mostly samples, where this gives little.
