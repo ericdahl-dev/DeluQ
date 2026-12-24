@@ -342,6 +342,8 @@ kiosk-only)
 		# The Deluge's settings (its flash memory), beside the card image but not in it: a deploy replaces the card image
 		# and leaves this file alone (nsapv3zr). Without the file the engine starts with the Deluge's defaults.
 		Environment=DELUQ_SETTINGS=$DIR/settings.flash
+		# The Push 2's factory colors, learned once and put back at each clean stop (1ju3sf73): no deploy touches it either.
+		Environment=DELUQ_PUSH_PALETTE=$DIR/push-palette.txt
 		Environment=HEADLESS_AUDIO=hw:EVO4
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1

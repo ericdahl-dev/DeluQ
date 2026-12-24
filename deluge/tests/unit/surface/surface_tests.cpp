@@ -1019,39 +1019,37 @@ TEST(SurfacePalette, AReplyIsTakenOnlyForTheEntryAskedFor) {
 	CHECK((paletteOf(core.fromPushSysex(entryReply(1, 10, 20))) == std::vector<Bytes>{sysex({0x04, 2})}));
 }
 
-// The Push 2 opened again without a power cycle still holds the Deluge colors, so reading it again would save those as
-// the entries to put back. Once all 63 entries are read, a later start() reads nothing: it sets the 63 entries and
-// reapplies at once (64 messages, no Get), and stop() still puts back the first values read (entry i read as i).
-TEST(SurfacePalette, ALaterStartSetsThePaletteWithoutReadingItAgain) {
+// The Push 2 plugged back in may have been switched off and on, and hold its own colors again, or not, and hold DeluQ's.
+// So a later start() reads all 63 entries afresh, and sets nothing until it has. Here they are DeluQ's (the cable alone
+// was out: 16 r + 4 g + b by level, 0 40 120 255); stop() still puts back the first values read (entry i read as i).
+TEST(SurfacePalette, ALaterStartReadsThePaletteAfresh) {
+	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
 	Core core;
 	core.start(kDark);
 	for (uint8_t i = 1; i <= 63; i++) {
 		core.fromPushSysex(entryReply(i, i, i));
 	}
-	auto again = core.start(kDark);
-	CHECK_EQUAL(64, paletteOf(again).size());
-	CHECK((paletteOf(again)[0] == sysex({0x03, 1, 0, 0, 0, 0, 0x28, 0, 1, 0})));
-	CHECK((paletteOf(again)[63] == sysex({0x05})));
+	CHECK((paletteOf(core.start(kDark)) == std::vector<Bytes>{sysex({0x04, 1})}));
+	surface::Output last;
+	for (uint8_t i = 1; i <= 63; i++) {
+		auto const* r = kLevelBytes[i / 16];
+		auto const* g = kLevelBytes[i / 4 % 4];
+		auto const* b = kLevelBytes[i % 4];
+		last = core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], i, 0}));
+	}
+	CHECK_EQUAL(64, paletteOf(last).size());
 	auto out = core.stop();
 	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));
 	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
 }
 
 // stop() ends the palette work: a reply that arrives after it (here entry 1's, stop() having come mid-read) asks for
-// nothing more, and once stop() has put the palette back, a second stop() has nothing to put back.
-TEST(SurfacePalette, AfterStopALateReplyOrASecondStopSendsNothing) {
+// nothing more.
+TEST(SurfacePalette, AfterStopALateReplySendsNothing) {
 	Core reading;
 	reading.start(kDark);
 	reading.stop();
 	CHECK(paletteOf(reading.fromPushSysex(entryReply(1, 10, 20))).empty());
-
-	Core core;
-	core.start(kDark);
-	for (uint8_t i = 1; i <= 63; i++) {
-		core.fromPushSysex(entryReply(i, 10, i));
-	}
-	CHECK_EQUAL(64, paletteOf(core.stop()).size());
-	CHECK(paletteOf(core.stop()).empty());
 }
 
 // Ticket 59jyduv9: on exit the Push 2 is blank. stop() sends every pad and every button with an LED black, after the
@@ -1072,13 +1070,14 @@ TEST(SurfacePalette, StopBlanksEveryPadAndButtonLed) {
 	}
 }
 
-// An earlier run that didn't stop cleanly (killed, before this ticket) left DeluQ's colors in the palette: entry i
-// reads back as its Deluge color (surface_mapping: 16 r + 4 g + b by level, 0 40 120 255). Those aren't the Push 2's
-// own, so the core doesn't keep them to put back: it says so (the runner logs it) and stop() leaves the palette as it
-// is (a power cycle brings the stock colors back; the doc has no reset command), sending no Set and no reapply.
-TEST(SurfacePalette, APaletteThatAlreadyHoldsTheDelugeColorsIsNotPutBack) {
+// An earlier run that was killed left DeluQ's colors in the palette: entry i reads back as its Deluge color
+// (surface_mapping: 16 r + 4 g + b by level, 0 40 120 255). With the Push 2's factory colors known (kept from an earlier
+// run; here every entry 10, 20, 30 with w 200, so C8: 48 01), the stop puts those back.
+TEST(SurfacePalette, ThePaletteAKilledRunLeftIsPutBackToTheFactoryColorsKept) {
 	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
-	Core core;
+	surface::PushPalette::Colors factory;
+	factory.fill({10, 20, 30, 200});
+	Core core(nullptr, factory);
 	core.start(kDark);
 	for (uint8_t i = 1; i <= 63; i++) {
 		auto const* r = kLevelBytes[i / 16];
@@ -1086,12 +1085,16 @@ TEST(SurfacePalette, APaletteThatAlreadyHoldsTheDelugeColorsIsNotPutBack) {
 		auto const* b = kLevelBytes[i % 4];
 		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
 	}
-	CHECK(core.paletteAlreadyDelugeColors());
-	CHECK(paletteOf(core.stop()).empty());
+	auto const out = core.stop();
+	CHECK_EQUAL(64, paletteOf(out).size());
+	for (uint8_t i = 1; i <= 63; i++) {
+		CHECK((paletteOf(out)[i - 1] == sysex({0x03, i, 10, 0, 20, 0, 30, 0, 0x48, 1})));
+	}
+	CHECK((paletteOf(out)[63] == sysex({0x05})));
 }
 
-// One entry that isn't its Deluge color (entry 63 read as 254, 255, 255) makes it the Push 2's own palette: kept, and
-// put back at the stop.
+// With no factory colors known, a palette with one entry that isn't its Deluge color (entry 63 read as 254, 255, 255) is
+// put back at the stop as it was read: that entry is the Push 2's own.
 TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
 	Core core;
@@ -1103,7 +1106,7 @@ TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
 	}
 	core.fromPushSysex(sysex({0x04, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0}));
-	CHECK_FALSE(core.paletteAlreadyDelugeColors());
+	CHECK_FALSE(core.palette().factory().has_value());
 	auto out = core.stop();
 	CHECK_EQUAL(64, paletteOf(out).size());
 	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
@@ -1112,7 +1115,7 @@ TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 // A palette reply can be lost (Push 2 doc, General Command Format: "pending replies might be dropped"), and the read
 // waits for each before the next. retryPaletteRead() (the runner calls it when no reply has come for a while) asks for
 // the awaited entry again, at most 3 times for an entry; then the read gives up (nothing changed, nothing to put back,
-// paletteReadGaveUp() says so). A reply after a retry goes on as usual.
+// palette().gaveUp() says so). A reply after a retry goes on as usual.
 TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
 	Core core;
 	core.start(kDark);
@@ -1120,9 +1123,9 @@ TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
 	for (int i = 0; i < 3; i++) {
 		CHECK((paletteOf(core.retryPaletteRead()) == std::vector<Bytes>{sysex({0x04, 2})}));
 	}
-	CHECK_FALSE(core.paletteReadGaveUp());
+	CHECK_FALSE(core.palette().gaveUp());
 	CHECK(paletteOf(core.retryPaletteRead()).empty());
-	CHECK(core.paletteReadGaveUp());
+	CHECK(core.palette().gaveUp());
 	CHECK(paletteOf(core.fromPushSysex(entryReply(2, 10, 20))).empty()); // too late: the read is over
 	CHECK(paletteOf(core.stop()).empty());
 }
@@ -1147,12 +1150,12 @@ TEST(SurfacePalette, ARetryWithNoReadUnderWaySendsNothing) {
 		core.fromPushSysex(entryReply(i, 10, i));
 	}
 	CHECK(paletteOf(core.retryPaletteRead()).empty());
-	CHECK_FALSE(core.paletteReadGaveUp());
+	CHECK_FALSE(core.palette().gaveUp());
 }
 
 // A palette some of whose entries read back as their Deluge colors (here entries 1-30; 31-63 as entry i in r, g and b,
-// not their Deluge colors) is kept as the Push 2's own and put back, and the core counts the ones that matched (30)
-// for the runner to log: a mix may mean a killed run on another palette, worth a look.
+// not their Deluge colors) is put back as read when the factory colors aren't known, but not taken for them, and the
+// core counts the ones that matched (30) for the runner to log.
 TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
 	constexpr uint8_t kLevelBytes[4][2] = {{0x00, 0}, {0x28, 0}, {0x78, 0}, {0x7F, 1}};
 	Core core;
@@ -1168,8 +1171,8 @@ TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
 			core.fromPushSysex(entryReply(i, i, 0x7F));
 		}
 	}
-	CHECK_EQUAL(30, core.paletteEntriesAlreadyDeluge());
-	CHECK_FALSE(core.paletteAlreadyDelugeColors());
+	CHECK_EQUAL(30, core.palette().delugeEntriesRead());
+	CHECK_FALSE(core.palette().factory().has_value());
 	CHECK_EQUAL(64, paletteOf(core.stop()).size());
 }
 
@@ -1180,9 +1183,9 @@ TEST(SurfacePalette, AStartAfterAReadWasGivenUpReadsAgainWithItsOwnRetries) {
 	for (int i = 0; i < 4; i++) {
 		core.retryPaletteRead();
 	}
-	CHECK(core.paletteReadGaveUp());
+	CHECK(core.palette().gaveUp());
 	CHECK((paletteOf(core.start(kDark)) == std::vector<Bytes>{sysex({0x04, 1})}));
-	CHECK_FALSE(core.paletteReadGaveUp());
+	CHECK_FALSE(core.palette().gaveUp());
 	for (int i = 0; i < 3; i++) {
 		CHECK((paletteOf(core.retryPaletteRead()) == std::vector<Bytes>{sysex({0x04, 1})}));
 	}
@@ -1205,9 +1208,9 @@ TEST(SurfacePalette, PlayAndRecordDimInTheirOwnHueOnceThePaletteIsSet) {
 	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 4}}));
 }
 
-// A later start (the Push 2 plugged back in) sets the palette again with no read: Play and Record are 4 and 16 from
-// the start, not 123 (which no reply would come to put right).
-TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHue) {
+// A later start (the Push 2 plugged back in) reads the palette first, so Play and Record are gray, 123, until it has:
+// the Push 2 may hold its own colors again. Then they are 4 and 16, as at the first start.
+TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHueOnceItHasReadThePalette) {
 	Core core;
 	core.start(kDark);
 	for (uint8_t i = 1; i <= 63; i++) {
@@ -1215,8 +1218,13 @@ TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHue) {
 	}
 	core.stop();
 	Shown const again(core.start(kDark).toPush);
-	CHECK_EQUAL(4, again.ccs[85]);
-	CHECK_EQUAL(16, again.ccs[86]);
+	CHECK_EQUAL(123, again.ccs[85]);
+	CHECK_EQUAL(123, again.ccs[86]);
+	surface::Output last;
+	for (uint8_t i = 1; i <= 63; i++) {
+		last = core.fromPushSysex(entryReply(i, i, i));
+	}
+	CHECK((last.toPush == std::vector<MidiMessage>{{0xB0, 85, 4}, {0xB0, 86, 16}}));
 }
 
 // The read given up (section 4): entries 1 to 63 stay the Push 2's own, so Play and Record stay 123 and never show a
@@ -1227,7 +1235,7 @@ TEST(SurfacePalette, AReadGivenUpLeavesPlayAndRecordGray) {
 	for (int i = 0; i < 4; i++) {
 		CHECK(core.retryPaletteRead().toPush.empty());
 	}
-	CHECK(core.paletteReadGaveUp());
+	CHECK(core.palette().gaveUp());
 	Mirror mirror;
 	core.fromPanel(led(mirror, {8, 3}, true), mirror);
 	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 123}}));

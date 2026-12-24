@@ -112,7 +112,8 @@ grep -q 'xset -dpms' "$T/$ONLY" 2>/dev/null || bad="$bad; the kiosk-only session
 grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kiosk-only session starts Xfce"
 for l in "^User=arduino$" "^After=sound.target time-sync.target deluq-tuning.service$" "^Wants=time-sync.target deluq-tuning.service$" "^Environment=HEADLESS_AUDIO=hw:EVO4$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" \
-	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^Environment=DELUQ_SETTINGS=$T/home/deluq-kiosk/settings.flash$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
+	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^Environment=DELUQ_SETTINGS=$T/home/deluq-kiosk/settings.flash$" \
+	"^Environment=DELUQ_PUSH_PALETTE=$T/home/deluq-kiosk/push-palette.txt$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
 	"^Restart=always$" "^WantedBy=multi-user.target$"; do
 	grep -q -- "$l" "$T/$SERVICE" 2>/dev/null || bad="$bad; service has no '$l'"
@@ -182,6 +183,7 @@ check desktop-is-one-command-back "$bad"
 
 # kiosk-only again after desktop, then remove: nothing of either is left, and the service is stopped.
 echo "saved settings" > "$T/home/deluq-kiosk/settings.flash"
+echo "factory colors" > "$T/home/deluq-kiosk/push-palette.txt"
 sysd kiosk-only
 sysd desktop
 sysd kiosk-only
@@ -190,6 +192,7 @@ sysd remove
 bad=""
 # nsapv3zr: the Deluge's saved settings are the engine's to write; no step of this script touches them.
 [ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] || bad="$bad; the saved settings changed or gone"
+[ "$(cat "$T/home/deluq-kiosk/push-palette.txt")" = "factory colors" ] || bad="$bad; the Push 2's colors changed or gone"
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped"
 [ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"

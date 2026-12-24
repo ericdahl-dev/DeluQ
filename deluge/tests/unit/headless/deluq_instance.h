@@ -73,6 +73,9 @@ struct Config {
 	/// The file the Deluge's settings (its flash) are kept in over a restart (host_flash.h). Empty: they are the
 	/// defaults at every start. Read as the firmware boots, so by the process's first instance.
 	std::string settingsFile;
+	/// The file the Push 2's factory colors are kept in, for the clean stop to put back (push_palette.h). Empty: they
+	/// are known only once a run has read them itself.
+	std::string pushPaletteFile;
 	/// The WAV take's folder (master_record.h; docs/ux/master-record.md): with the Push 2's MIDI on, Setup held +
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.
@@ -87,8 +90,8 @@ struct Config {
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
-	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept) and HEADLESS_FREEZE_AFTER
-	/// (freezeAfterSeconds; unset: never). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
+	/// (pushPaletteFile; unset: not kept) and HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };

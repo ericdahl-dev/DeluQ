@@ -90,6 +90,7 @@ grep -q "scripts/card-image.sh deluge/build-cross-main/card.img\$" "$T/ssh.log" 
 # both. The board's side of the copy runs here for real, in a scratch home, with a board script that does nothing.
 mkdir -p "$T/home/deluq-kiosk"
 echo "saved settings" > "$T/home/deluq-kiosk/settings.flash"
+echo "factory colors" > "$T/home/deluq-kiosk/push-palette.txt" # the Push 2's, learned once (1ju3sf73)
 echo "old card" > "$T/home/deluq-kiosk/card.img"
 mv "$T/bin/ssh" "$T/ssh.plain"
 cat > "$T/bin/ssh" <<EOF
@@ -106,6 +107,8 @@ if run; then ok "a deploy onto a scratch home succeeds"; else bad "scratch home:
 [ "$(wc -c < "$T/home/deluq-kiosk/card.img")" = 2097152 ] && ok "it replaces the card image" || bad "card image not replaced"
 [ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] && ok "it keeps the saved settings" ||
 	bad "the saved settings changed or gone"
+[ "$(cat "$T/home/deluq-kiosk/push-palette.txt")" = "factory colors" ] && ok "it keeps the Push 2's factory colors" ||
+	bad "the Push 2's factory colors changed or gone"
 [ -z "$(ls -A "$T/home/deluq-kiosk/.new" 2> /dev/null)" ] && ok "nothing half-copied is left" || bad "left: $(ls -A "$T/home/deluq-kiosk/.new")"
 
 # The settings on the card (its SETTINGS folder, pbcoalp8) outlive deploys too: real card images from here on.
