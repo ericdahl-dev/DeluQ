@@ -634,9 +634,14 @@ over 15 minutes with no underruns and no engine restarts, using about 27% of the
 same song was rendered on a PC and listened to there (2026-12-22). Everything else below is not yet tried on the board.
 
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
-  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
-  audio clips play samples the same way but are not tried on the board and have no test of their own yet;
-  time-stretch has never been tried.
+  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
+- **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
+  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 48 kHz,
+  16 and 24 bit, mono and stereo are tested. Not yet tried on the board.
+- **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
+  muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
+  the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
+  plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
@@ -658,7 +663,7 @@ The deploy can add a folder of your own to the card: Synthstrom's factory kits, 
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
 The factory kits and their samples play on the board ([Samples, kits and delay](#samples-kits-and-delay)); sampled
-synths and samples in audio clips are not tried there. A start song that ends the engine crash-loops: the service
+synths and audio clips are tested, but not yet tried there. A start song that ends the engine crash-loops: the service
 starts it again every 5 s, each time loading the same song, with no sound and no Push. Only
 `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with another start song, or without `DELUQ_START_SONG`.
 Without a deploy like this, the board starts from the repo's own song; load a kit song with Browse.
@@ -1272,7 +1277,7 @@ here works today. The features for later have no plan or date yet.
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
-  time-stretch are not (Dex j3j0pspo).
+  time-stretch are tested but not tried there yet (Dex 6es2yqh8).
 - **Wavetable and DX7 synths, the rest:** a try on the board, with real DX7 patches and wavetables, is to come
   (Dex sqebbd6o).
 
