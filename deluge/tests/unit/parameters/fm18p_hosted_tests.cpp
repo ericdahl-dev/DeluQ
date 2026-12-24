@@ -209,4 +209,5 @@ TEST(Fm18pHosted, theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode) {
 		CHECK_FALSE(synth_mode::isHosted(mode));
 	}
 	LONGS_EQUAL(6, kNumSynthModes);
+	CHECK(hosted::kindOfSynthMode(util::to_underlying(SynthMode::FM1_8P)) == hosted::Kind::FM1_8P);
 }

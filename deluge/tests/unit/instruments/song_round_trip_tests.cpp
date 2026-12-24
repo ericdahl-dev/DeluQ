@@ -604,8 +604,6 @@ TEST(SongRoundTripTests, TheHostedEngineComesAndGoesWithTheMode) {
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
 }
 
-extern deluge::gui::menu_item::SynthModeSelection synthModeMenu; // gui/ui/menus.cpp
-
 // The synth mode menu on an FM1-8P sound: its value is one of its options, the last, named FM1-8P
 TEST(SongRoundTripTests, TheSynthModeMenuHasFm18pAsItsLastOption) {
 	Instruments world;
@@ -613,6 +611,7 @@ TEST(SongRoundTripTests, TheSynthModeMenuHasFm18pAsItsLastOption) {
 	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG,
 	                       SynthMode::FM1_8P}) {
 		world.synth->setSynthMode(mode, world.song);
+		deluge::gui::menu_item::SynthModeSelection synthModeMenu{l10n::String::STRING_FOR_SYNTH_MODE};
 		deluge::gui::menu_item::Selection& menu = synthModeMenu;
 		menu.readCurrentValue();
 		auto options = menu.getOptions();

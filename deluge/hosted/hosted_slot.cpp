@@ -9,6 +9,10 @@ void Slot::set(Kind kind) {
 	if (kind == kind_ && (engine_ != nullptr || kind == Kind::NONE)) {
 		return;
 	}
+	if (InAudioRoutine::now() || rendering_) { // the trap: no making or freeing here
+		refused_++;
+		return;
+	}
 	delete engine_;
 	engine_ = nullptr;
 	kind_ = kind;

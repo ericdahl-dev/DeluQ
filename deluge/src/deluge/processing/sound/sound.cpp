@@ -2708,7 +2708,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 
 	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
-		hosted_->renderAdd(sound_memory, output.size());
+		hosted_.renderAdd(sound_memory, output.size());
 	}
 
 	if (!voices_.empty()) {
@@ -3656,7 +3656,7 @@ void Sound::writeSynthMode(SynthMode value) {
 	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
 	synthMode = value;
 	// DeluQ patch 0019: a hosted mode's engine comes and goes with the mode
-	hosted_.set(synth_mode::isHosted(value) ? hosted::Kind::FM1_8P : hosted::Kind::NONE);
+	hosted_.set(hosted::kindOfSynthMode(util::to_underlying(value)));
 }
 
 void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {

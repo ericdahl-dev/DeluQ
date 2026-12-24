@@ -7,7 +7,11 @@
 // What a caller must know:
 // - One context at a time. An engine takes no locks: every call, render included, comes from the audio routine (or
 //   from wherever nothing else is calling it). With Sounds rendered on several cores, one engine is one unit of work.
-// - No call allocates, blocks or uses floating point.
+// - No call allocates or blocks. Fixed point is preferred; single-precision float is allowed if the engine is
+//   deterministic for a given build: the same calls give the same samples, whatever the block sizes and from run to
+//   run (no denormal, rounding-mode or fast-math surprises).
+// - An engine shares no state with another engine or with the rest of the program (no statics that change), so a
+//   whole engine can be one job on another core.
 // - There is no Deluge Voice behind a note. The engine has voiceLimit() voices of its own and steals among them; the
 //   Deluge's culler neither sees nor frees them. sounding() is the Sound's only way to know that a tail is still out.
 // - Wherever the Sound ends its own voices (stop, a song swap, a preset change, a clip deleted while it plays), it

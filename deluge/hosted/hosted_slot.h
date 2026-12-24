@@ -9,6 +9,27 @@ namespace hosted {
 
 enum class Kind : uint8_t { NONE, FM1_8P };
 
+/// The engine a synth mode is played by, from SynthMode's number (definitions_cxx.hpp; this side has no firmware
+/// types): NONE for the Deluge's own modes. A new hosted mode is a new SynthMode and a line here; Sound and
+/// synth_mode::isHosted() ask this, so the engine patch's hunks in Sound stay as they are.
+constexpr Kind kindOfSynthMode(int32_t synthMode) {
+	return synthMode == 5 ? Kind::FM1_8P : Kind::NONE; // SynthMode::FM1_8P (checked in fm18p_hosted_tests.cpp)
+}
+
+/// Alive while the audio routine runs: AudioEngine::routine() holds one (engine patch 0019). The trap that keeps
+/// an engine from being made or freed there (Slot::set).
+class InAudioRoutine {
+public:
+	InAudioRoutine() { depth_++; }
+	~InAudioRoutine() { depth_--; }
+	InAudioRoutine(const InAudioRoutine&) = delete;
+	InAudioRoutine& operator=(const InAudioRoutine&) = delete;
+	[[nodiscard]] static bool now() { return depth_ > 0; }
+
+private:
+	static inline int32_t depth_ = 0;
+};
+
 class Slot {
 public:
 	Slot() = default;
@@ -19,8 +40,20 @@ public:
 	/// Makes the engine of `kind`, or frees the one there for NONE; the same kind again keeps the engine and its
 	/// sound. It allocates: never from the audio routine, and not while the audio routine may be rendering this
 	/// Sound (a mode change or a file load, as for the Sound's other state). Without memory the slot stays empty and
-	/// the Sound is silent.
+	/// the Sound is silent. Trapped: a call inside the audio routine (InAudioRoutine), or while this slot renders, does
+	/// nothing but count itself (refusedSets()), so a wrong caller costs a mode change and never the audio.
 	void set(Kind kind);
+	/// How many set() calls the trap has refused since start-up: 0 unless something is wrong.
+	[[nodiscard]] static uint32_t refusedSets() { return refused_; }
+
+	/// The engine's renderAdd, with the slot marked as rendering meanwhile; nothing for an empty slot.
+	void renderAdd(int32_t* stereo, size_t frames) {
+		if (engine_ != nullptr) {
+			rendering_ = true;
+			engine_->renderAdd(stereo, frames);
+			rendering_ = false;
+		}
+	}
 	[[nodiscard]] Kind kind() const { return kind_; }
 
 	[[nodiscard]] Engine* get() const { return engine_; }
@@ -39,6 +72,8 @@ public:
 private:
 	Engine* engine_ = nullptr;
 	Kind kind_ = Kind::NONE;
+	volatile bool rendering_ = false;
+	static inline uint32_t refused_ = 0;
 };
 
 } // namespace hosted

@@ -5,12 +5,14 @@
 # optimization level, which is the hosted build's.
 file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine/*.c)
 add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp)
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 # The audio routine calls it: no exceptions or run-time type information to pay for, as in the firmware.
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp
+  PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
 target_compile_options(Fm18pEngine PRIVATE -ffunction-sections -fdata-sections)
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:

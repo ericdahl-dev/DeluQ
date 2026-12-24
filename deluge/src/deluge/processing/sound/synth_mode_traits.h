@@ -17,6 +17,7 @@
 #pragma once
 
 #include "definitions_cxx.hpp"
+#include "hosted_slot.h" // DeluQ patch 0019: deluge/hosted
 
 /// What each SynthMode does, as one table of predicates.
 ///
@@ -283,7 +284,7 @@ constexpr bool usesPhysicalModels(SynthMode mode) {
 /// DeluQ patch 0019: the sound is played by a hosted engine (deluge/hosted/hosted_engine.h), which picks its own
 /// voices and has its own filter and envelopes. No Voice is made for a note; the Sound's effects still run.
 constexpr bool isHosted(SynthMode mode) {
-	return mode == SynthMode::FM1_8P;
+	return hosted::kindOfSynthMode(util::to_underlying(mode)) != hosted::Kind::NONE;
 }
 
 // Pin every answer, so a change to one is deliberate.
