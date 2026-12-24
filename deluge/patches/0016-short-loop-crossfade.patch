@@ -1,0 +1,32 @@
+Subject: A loop too short for its crossfade gets a shorter one, unless it is tiny
+Purpose: A sample's loop crossfade can be at most half its loop. Upstream shortened a longer one to that, until #5535
+  (d064a9f), which leaves it out: any loop under twice its crossfade then plays with none, and one that relied on it
+  clicks at its seam. #5535 is for tiny loops (its example is 15 samples), which screeched. Decided by Eric,
+  2026-12-24: keep the shortened crossfade, but for extremely short loops. Tiny is where the shortened crossfade, half
+  the loop, is less than the 128 samples the engine renders at once: it looks for the start of a crossfade once a render
+  at the sample's own pitch, so it steps over a shorter one on some passes and not on others. That is a loop under 256
+  samples. Measured, a loop of 127 to 251 samples at its own pitch misses 98 % down to 2 % of its passes, one of 256 or
+  more under 1 %.
+Why not host-side: the choice is inside the engine's sample voice.
+Upstream: not proposed (for Eric to raise)
+Files: none
+Ticket: none (Eric, 2026-12-24, on the upstream sync to d064a9f)
+Test: HeadlessTests, SampledSynth (deluge/tests/unit/headless/sampled_synth_tests.cpp): 100 ms on a loop of 40 or 80 ms
+  renders the same to the bit as 20 or 40 ms, and on loops of 15, 100 and 255 samples the same as none, but not on 256.
+  Both fail without the patch
+
+diff --git a/deluge/src/deluge/model/voice/voice_sample.cpp b/deluge/src/deluge/model/voice/voice_sample.cpp
+index f862b07dd137fe4ebf9005d5a4052e93d2ddb5e1..5fdfcd1588347726b9b039122a3b173e94592463 100644
+--- a/deluge/src/deluge/model/voice/voice_sample.cpp
++++ b/deluge/src/deluge/model/voice/voice_sample.cpp
+@@ -100,7 +100,9 @@ void VoiceSample::considerStartingLoopCrossfade(SamplePlaybackGuide* guide, Samp
+ 	int32_t loopLength = (loopEndByte - loopStartByte) * guide->playDirection / bytesPerSample;
+ 	int32_t length = std::min(wantedLength, loopLength >> 1);
+ 	int32_t samplesLeft = bytesLeft / bytesPerSample;
+-	if (length <= 0 || samplesLeft <= 0 || samplesLeft > length || length < wantedLength) {
++	// DeluQ patch 0016: a shortened crossfade is left out only where a render window could step over it
++	bool const tooShort = length < wantedLength && length < SSI_TX_BUFFER_NUM_SAMPLES;
++	if (length <= 0 || samplesLeft <= 0 || samplesLeft > length || tooShort) {
+ 		return;
+ 	}
+ 
