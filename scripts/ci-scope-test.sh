@@ -75,5 +75,14 @@ for w in pc-suites armhf-cross; do
 	f=.github/workflows/$w.yml
 	if ! grep -qE '^ *paths(-ignore)?:' $f && grep -q 'sh scripts/ci-scope.sh' $f && grep -q "fetch-depth: 2" $f
 	then echo "PASS $w-asks"; else echo "FAIL $w-asks"; failed=1; fi
+	# Every step after the question is skipped with the suites: by the answer, or by the suites' step not having run.
+	# (The job summary's steps run always, and pass with nothing to show.)
+	open=$(awk '
+		function done() { if (asked && step != "" && !gated) print step }
+		/^      - / { done(); if (scope) asked = 1; scope = 0; step = $0; gated = 0 }
+		/^        id: scope$/ { scope = 1 }
+		/^        if: .*(steps\.scope\.outputs\.suites != .skip.|\.outcome != .skipped.)/ || /GITHUB_STEP_SUMMARY.*\|\| true/ { gated = 1 }
+		END { done() }' $f)
+	if [ -z "$open" ]; then echo "PASS $w-skips-every-step"; else echo "FAIL $w-skips-every-step: $open"; failed=1; fi
 done
 exit $failed
