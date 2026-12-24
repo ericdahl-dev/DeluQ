@@ -13,6 +13,7 @@
 #include "hid/led/pad_leds.h"
 #include "host_encoder_pins.h"
 #include "serial_test_peer.h"
+#include "simulated_time.h"
 #include "deluq_instance.h"
 #include "host_flash.h"
 #include "model/song/song.h"
@@ -41,16 +42,18 @@ extern menu_item::Submenu resetSettingsSubmenu;
 using deluge::gui::flashStatusMenu;
 
 namespace {
-/// The front panel, as a hand uses it, with the firmware's main loop running meanwhile.
+/// The front panel, as a hand uses it, with the firmware's main loop running meanwhile. In simulated time, with no sound
+/// card playing: the scheduler has all of a step to notice a button in, however busy the machine is, and a step takes no
+/// longer than the work in it.
 class Hand {
 public:
 	void press(uint8_t button) {
 		serial_test_peer::press(pic_, button);
-		host_main::run(kStep);
+		time_.run(kStep);
 	}
 	void release(uint8_t button) {
 		serial_test_peer::release(pic_, button);
-		host_main::run(kStep);
+		time_.run(kStep);
 	}
 	void tap(uint8_t button) {
 		press(button);
@@ -59,7 +62,7 @@ public:
 	void turnSelect(int detents) {
 		for (int i = 0; i < std::abs(detents); i++) {
 			host_encoder_pins::turn(front_panel::Encoder::SELECT, detents > 0 ? 1 : -1);
-			host_main::run(kStep);
+			time_.run(kStep);
 		}
 	}
 	/// Shift + the select knob's push, from a view.
@@ -86,6 +89,7 @@ private:
 	/// Long enough for the scheduler to read the button, or the four pin changes of a detent, and act on it.
 	static constexpr double kStep = 0.012;
 	serial_ports::Plug pic_{serial_ports::Item::pic};
+	SimulatedTime time_{[] {}};
 };
 
 /// Which item of a menu is selected, which the menu keeps to itself.
