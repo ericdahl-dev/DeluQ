@@ -52,7 +52,7 @@ void uartPrintlnFloat(float /*number*/) {
 }
 
 // The audio codec's DMA buffers (drivers/ssi/ssi.c) are the host profile's (unbuilt_engine_io.cpp,
-// host_audio_alsa.cpp).
+// codec_ring.cpp).
 
 // The timers' registers are the host's time's (host_time.cpp).
 // The ADC's registers, whose reading never completes (host/RZA1/system/iodefine.h).

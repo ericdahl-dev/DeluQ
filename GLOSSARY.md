@@ -13,8 +13,8 @@ _Avoid_: harness (that's the whole repo), shim, mocks.
 A function or variable the host layer defines in place of firmware that isn't built, with the firmware's own
 signature, type and value. The file names lean one way, not strictly: an `unbuilt_*.cpp` file is mostly stand-ins that
 fail the test that reaches them (`unbuilt.h`), but also holds answers that need no host, such as the drivers' no-ops
-and nothing-connected answers (`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the codec through
-ALSA, the card as a disk image, the timers and interrupts on the host clock) or answers as the hardware does with
+and nothing-connected answers (`unbuilt_drivers.cpp`); a `host_*.cpp` file does the job on the host (the sound card
+through ALSA, the SD card as a disk image, the timers and interrupts on the host clock) or answers as the hardware does with
 nothing connected. `test_display.cpp` is neither: it is the tests' own display, which the instrument and engine
 profiles point the firmware at.
 _Avoid_: stub, fake, mock (the parameter tests' allocator is the only mock).
@@ -210,10 +210,10 @@ a process apart from the engine service's, on a snapshot of the card image, fast
 _Avoid_: export, offline render, stem export (the Deluge's own, which writes to the card).
 
 **Offline codec**
-The bounce profile's stand-in for the SSI's DMA rings and the OS timer (`host_audio_offline.h`): it takes what the
+The bounce profile's stand-in for the Codec ring and the OS timer (`host_audio_offline.h`): it takes what the
 engine renders the moment the engine asks where the DMA is, always leaving it the same room, and while it takes
 frames the scheduler's clock moves only with them (and to the next task's time when nothing is due), so the song's
-length and the engine's render-cost figures don't depend on the wall's time.
+length and the engine's render-cost figures don't depend on the wall's time. It has no card.
 _Avoid_: fake DMA, null sound card.
 
 **DeluQ instance**
@@ -233,11 +233,26 @@ When the surface runner looks for the Push 2's display or MIDI port, and when it
 `unit/surface/replug.h`): at once, then every second while it isn't there; a device that is gone is closed and looked
 for again. On the surface runner's thread.
 
+**Codec ring**
+The SSI's DMA rings as the firmware has them, the buffer the engine renders into and everything counted on it
+(`unit/firmware/codec_ring.h`): the DMA position the engine sees (bunched periods), late periods, underruns and the
+peak, the fade to silence of a firmware freeze, and what was played handed on to the master recorder. Its **player**, a
+thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) at a time. The voice benchmark's null
+codec and the offline codec still have rings of their own.
+_Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
+
+**Card**
+What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 through
+ALSA, the null card, which only keeps time (both `unit/firmware/host_audio_alsa.cpp`), or a test's, which follows a
+script or takes a period when told to. "Sound card" where the SD card's image, "the card" of the firmware's files, could
+be meant.
+_Avoid_: output, sink (that's what is handed the periods played, `master_record::PeriodSink`), device, backend.
+
 **Level meter**
-The sound card's underruns and recent peak as another thread reads them while the codec's player plays
+The sound card's underruns and recent peak as another thread reads them while the Codec ring's player plays
 (`host_audio::LevelMeter`, `unit/firmware/host_audio_levels.h`): the player adds to it once a period with relaxed
 atomics; a reader takes the peak, which then starts again from silence.
-_Avoid_: VU meter, stats (that's `host_audio::Stats`, read after the run).
+_Avoid_: VU meter, stats (that's `host_audio::Stats`, the figures since the start, which any thread may read too).
 
 **Engine-late counters**
 What says the engine itself ran late, beside the sound card's underruns, which count only the player late
@@ -248,7 +263,7 @@ sequence lock; deluq's status line and stop report and the voice benchmark read 
 _Avoid_: xruns, glitch count (say which count).
 
 **Late period**
-A 32-frame period the codec's player handed the sound card before the engine had rendered all of it, so playing
+A 32-frame period the Codec ring's player offered the card before the engine had rendered all of it, so playing
 frames from a lap of the ring (2.9 ms) before: a glitch the card's underrun count can't see. The player marks each
 sample it takes; a mark still there a lap later is a late period. The host's own count, not the engine's. It can read
 a little high: on armhf a sample the engine wrote just before the player's copy may not be seen yet (the sound is then

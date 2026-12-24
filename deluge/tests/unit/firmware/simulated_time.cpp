@@ -11,7 +11,7 @@
 extern TaskManager taskManager;
 
 namespace {
-constexpr uint64_t kPeriodFrames = 32; // the codec's (host_audio_alsa.cpp, host_audio_null.h)
+constexpr uint64_t kPeriodFrames = 32; // the codec's (codec_ring.h, host_audio_null.h)
 constexpr uint64_t kTicksPerSecond = DELUGE_CLOCKS_PER;
 
 uint64_t now = 0;     // in ticks

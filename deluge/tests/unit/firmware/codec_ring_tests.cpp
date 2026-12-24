@@ -1,12 +1,12 @@
-// The Codec ring (host_audio_alsa.cpp) through its interface: a Card that does what the test wrote down, the firmware's
+// The Codec ring (codec_ring.h) through its interface: a Card that does what the test wrote down, the firmware's
 // view of the ring (getTxBufferCurrentPlace() and the rest), and the counts. Every test runs on a clock of its own
 // (host_audio::setClock()), which moves only as the card's script says, so each has one answer on any machine. The card
 // plays the engine too: it writes numbered frames into the ring just before the card has room for the period.
 // HeadlessTests and ThreadTests (under ThreadSanitizer) both run it.
 #include "CppUTest/TestHarness.h"
+#include "codec_ring.h"
 #include "definitions.h"
 #include "engine_late.h"
-#include "host_audio.h"
 #include "master_record.h"
 #include <algorithm>
 #include <atomic>
@@ -58,12 +58,16 @@ struct Step {
 };
 
 /// A card that follows a script, then is gone (-ENODEV), which ends the player.
-class ScriptedCard : public host_audio::Output {
+class ScriptedCard : public host_audio::Card {
 public:
 	explicit ScriptedCard(std::vector<Step> script) : script_(std::move(script)), slot_(place()) {}
 
-	void waitForRoom() override { hasRoom(); }
-	long write(int32_t const* frames, unsigned long /*count*/) override { return offered(frames); }
+	long take(host_audio::Period& period) override {
+		if (!period.again()) {
+			hasRoom();
+		}
+		return offered(period.frames());
+	}
 
 	/// Plays the script to its end and stops the player.
 	void play() {
@@ -79,7 +83,7 @@ public:
 	std::vector<int32_t> left, right; ///< Every offer's frames, in order (the last one's, as the card goes, too)
 	std::vector<uint32_t> places;     ///< Where the engine saw the codec: at each offer, and each 50 us of each wait
 	std::vector<uint64_t> lateAt;     ///< The late periods counted by each offer
-	unsigned waits = 0;               ///< Times the player waited for room
+	unsigned waits = 0;               ///< Periods it made room for
 	bool loopbackSilent = true;
 
 private:

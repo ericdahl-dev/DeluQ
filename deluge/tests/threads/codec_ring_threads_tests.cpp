@@ -1,11 +1,7 @@
 // The Codec ring's counts read by other threads while the player adds to them, as the engine's status line, the HDMI
 // mirror's publisher and the tests do. Under ThreadSanitizer, any data race between them stops the run.
 #include "CppUTest/TestHarness.h"
-#include "drivers/ssi/ssi.h"
 #include "host_audio.h"
-#include <atomic>
-#include <cerrno>
-#include <thread>
 #include <unistd.h>
 
 TEST_GROUP(CodecRingThreads){};

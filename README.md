@@ -82,7 +82,7 @@ your board's address or hostname (the scripts have it set already).
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 
 - ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the snapshot's popup
-  text, the surface runner and the Push screen (the Push 2's display), built 64-bit with ThreadSanitizer
+  text, the surface runner, the Push screen (the Push 2's display) and the Codec ring with its cards, built 64-bit with ThreadSanitizer
   (`deluge/tests/threads`). Fails on any data race but the known one on the firmware's serial TX rings
   (`deluge/tests/threads/tsan.supp`). Under a minute:
 

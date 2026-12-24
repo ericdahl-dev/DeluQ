@@ -234,7 +234,7 @@ TEST(RenderSpike, LiveToAlsa) {
 
 // The firmware's own audio engine (audio_engine.cpp, unchanged), playing through ALSA: with RENDER_ENGINE set to a
 // device (e.g. hw:EVO4), AudioEngine::routine() runs in a loop as the firmware's scheduler runs it, rendering into
-// the SSI TX ring that host_audio_alsa.cpp plays. Same arpeggio as LiveToAlsa, for RENDER_SECONDS (default 8).
+// the SSI TX ring that codec_ring.cpp plays. Same arpeggio as LiveToAlsa, for RENDER_SECONDS (default 8).
 TEST(RenderSpike, LiveEngine) {
 	const char* device = std::getenv("RENDER_ENGINE");
 	if (device == nullptr) {

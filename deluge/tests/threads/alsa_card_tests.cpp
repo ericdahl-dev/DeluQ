@@ -6,7 +6,6 @@
 #include <cerrno>
 #include <cstdio>
 #include <string>
-#include <thread>
 #include <unistd.h>
 #include <vector>
 

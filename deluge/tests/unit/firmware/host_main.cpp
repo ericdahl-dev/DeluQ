@@ -137,7 +137,7 @@ void timedAudioRoutineTask() {
 // until the next task is due or the audio routine's back-off (8 samples) is over, for at most kLongestIdle, instead of
 // running the routine again at once. On the Deluge that rerun is free: the CPU has nothing else to do. Here it kept one
 // of the UNO Q's cores busy all the time. The routine still runs again after its back-off, which keeps the ring it
-// renders ahead into (and the ALSA player's thread plays, host_audio_alsa.cpp) full (Dex 469ya8a6). The cap keeps the
+// renders ahead into (and the codec's player plays, codec_ring.cpp) full (Dex 469ya8a6). The cap keeps the
 // loop polling what no due time covers (conditional tasks, such as the card being ready) and bounds what a late
 // wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;

@@ -118,7 +118,7 @@ A follow-up ticket, after this one.
 
 ### What the engine sees of the ring
 
-The Deluge's DMA moves one sample at a time. The null codec, like ALSA's player in deluq (`host_audio_alsa.cpp`),
+The Deluge's DMA moves one sample at a time. The null codec, like ALSA's player in deluq (`codec_ring.cpp`),
 takes 32 frames at a time. By default (`--codec-position alsa`) it shows the engine the position as deluq does: the
 period being taken still counts as queued until the next is taken, so the engine's figure is up to 32 samples
 optimistic, as in production (audit cnrywwp5, item 6). `--codec-position edge` moves the position past the period at

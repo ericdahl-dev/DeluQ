@@ -207,7 +207,7 @@ deluge_host_profile(HostInstrumentProfile
 # engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock, with the firmware's
 # own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_memory.cpp host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
+  host_memory.cpp codec_ring.cpp host_audio_alsa.cpp master_record.cpp host_engine_io.cpp host_clock_real.cpp host_system_clock.cpp unbuilt_scheduler.cpp
   unbuilt_startup.cpp unbuilt_card.cpp unbuilt_hardware.cpp unbuilt_encoders.cpp unbuilt_usb_host.cpp test_display.cpp
   FIRMWARE FirmwareAudioEngine FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
 target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
@@ -218,9 +218,9 @@ set(headless_host_SOURCES
   host_card.cpp note_repeat_engine.cpp scroll_command_engine.cpp touch_strip_engine.cpp mix_command_engine.cpp popup_display.cpp freeze_wait.cpp host_usb_midi.cpp
   share_sync_engine.cpp)
 deluge_host_profile(HostHeadlessProfile
-  host_audio_alsa.cpp master_record.cpp ${headless_host_SOURCES}
+  codec_ring.cpp host_audio_alsa.cpp master_record.cpp ${headless_host_SOURCES}
   FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS asound ShareSync ${CMAKE_DL_LIBS})
-# bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of ALSA and its master recorder:
+# bench: the headless profile with the paced null codec (host_audio_null.cpp) in place of the Codec ring, ALSA and the master recorder:
 # the engine renders in real time with no sound card (the voice benchmark, ../bench).
 deluge_host_profile(HostBenchProfile
   host_audio_null.cpp ${headless_host_SOURCES}
@@ -233,7 +233,7 @@ foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile)
   # The card reader, which reads the headless card's sample clusters on a thread of its own (card_reader.h, host_card.cpp).
   target_sources(${profile} PRIVATE card_reader.cpp)
 endforeach ()
-# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of ALSA and of the OS timer
+# bounce: the headless profile with the offline codec (host_audio_offline.cpp) in place of the Codec ring, ALSA and the OS timer
 # (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered while
 # a bounce takes them (../bounce, Dex liw2iywv). No sound card. The firmware's own allocator and the card reader, as
 # headless.
