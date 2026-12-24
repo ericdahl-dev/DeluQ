@@ -57,8 +57,9 @@ tests, that it runs under ThreadSanitizer. `InstrumentTests` and `ParameterTests
 upstream sync merges them. A test in this folder goes to the suite whose profile it needs, by name. A test whose file isn't
 named `*_tests.cpp` isn't built.
 
-The order of a suite's files is the order its tests run in, reversed. A test that must run after another file's says so
-in its suite's `CMakeLists.txt` (`freeze_tests.cpp`, in `../headless`).
+CppUTest runs a suite's files last listed first. `HeadlessTests`' tests share one running firmware, and some pass only
+in the order they have now, so `../headless/CMakeLists.txt` keeps that order. A new test there needs no line: it runs
+after them.
 
 ## What's built, and what stands in for the rest
 

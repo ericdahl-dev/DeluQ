@@ -5,19 +5,64 @@ if (DELUGE_HOST_MAIN_LOOP)
   # host port: what deluq, below, runs and HeadlessTests tests.
   set(deluq_SOURCES deluq_instance.cpp usb_midi_link.cpp)
 
-  # HeadlessTests: every *_tests.cpp in this folder, each of which says at its top what it tests.
-  file(GLOB headless_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
-  # freeze_tests.cpp is listed before engine_status_tests.cpp, so it runs after it (CppUTest runs the last listed first):
-  # once the main loop has run a while, a song loaded outside a task is billed to the task in the scheduler's first slot,
-  # there the status task, which is then held off past what ASongLoadsWithTheTaskInstalled waits.
-  list(PREPEND headless_TESTS ${CMAKE_CURRENT_LIST_DIR}/freeze_tests.cpp)
-  list(REMOVE_DUPLICATES headless_TESTS)
-  # With the host layer's own tests that need no other profile (ThreadTests runs them too): the card reader and the
-  # settings' flash. And simulated time (../firmware/simulated_time.h), for idle_tests.cpp.
-  add_executable(HeadlessTests ${deluq_SOURCES} ${headless_TESTS}
-    ../firmware/simulated_time.cpp
+  # HeadlessTests: every *_tests.cpp in this folder, each of which says at its top what it tests. A new one needs no line
+  # here: it is found, and runs after the others.
+  file(GLOB found_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
+  # The order the others run in: CppUTest runs the last listed first. They share one running firmware, and some pass only
+  # after what they follow today: sample_streaming_tests.cpp's kit is silent straight after scroll_command_tests.cpp; and
+  # engine_status_tests.cpp must run before freeze_tests.cpp, since once the main loop has run a while, a song loaded
+  # outside a task is billed to the task in the scheduler's first slot, there the status task, which is then held off past
+  # what ASongLoadsWithTheTaskInstalled waits. The two in ../firmware are the host layer's own (ThreadTests runs them too).
+  set(ordered_TESTS
+    deluq_instance_tests.cpp
+    share_sync_engine_tests.cpp
+    surface_runner_replug_tests.cpp
+    headless_tests.cpp
+    pic_link_tests.cpp
+    pic_link_threads_tests.cpp
+    surface_link_tests.cpp
+    patch_level_tests.cpp
+    param_edit_seam_tests.cpp
+    more_sections_tests.cpp
+    next_section_tests.cpp
+    surface_runner_midi_tests.cpp
+    surface_runner_display_tests.cpp
+    clean_stop_tests.cpp
+    freeze_tests.cpp
+    idle_tests.cpp
+    realtime_tests.cpp
+    output_meters_song_tests.cpp
+    engine_status_tests.cpp
+    note_repeat_tests.cpp
+    popup_text_tests.cpp
+    popup_display_tests.cpp
+    resizeable_array_tests.cpp
+    scroll_command_tests.cpp
+    scroll_command_threads_tests.cpp
+    touch_strip_tests.cpp
+    mix_command_tests.cpp
+    usb_midi_out_engine_tests.cpp
+    usb_midi_in_engine_tests.cpp
+    master_record_player_tests.cpp
+    sample_memory_tests.cpp
+    player_late_tests.cpp
+    engine_late_engine_tests.cpp
+    cull_counts_tests.cpp
+    build_flags_tests.cpp
+    settings_menu_tests.cpp
     ../firmware/card_reader_tests.cpp
-    ../firmware/host_flash_tests.cpp)
+    ../firmware/host_flash_tests.cpp
+    sample_streaming_tests.cpp
+    song_render_tests.cpp
+    wavetable_dx7_tests.cpp
+    dsp_known_answers_tests.cpp
+    usb_input_tests.cpp
+    master_bus_tests.cpp
+    physical_exciter_tests.cpp)
+  list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
+  list(REMOVE_ITEM found_TESTS ${ordered_TESTS})
+  # simulated_time.cpp: simulated time (../firmware/simulated_time.h), for idle_tests.cpp.
+  add_executable(HeadlessTests ${deluq_SOURCES} ../firmware/simulated_time.cpp ${found_TESTS} ${ordered_TESTS})
   # Push2Surface: the surface adapter on its own thread, driving the Push 2 display (HEADLESS_PUSH2_DISPLAY=1).
   target_link_libraries(HeadlessTests PRIVATE HostHeadlessProfile Surface Push2Surface)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
