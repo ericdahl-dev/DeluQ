@@ -54,3 +54,4 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. The vendored firmware under
 `deluge/` is upstream code, not a separate context.
+
