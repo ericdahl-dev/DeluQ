@@ -9,8 +9,9 @@
 # BENCH_MODE=short (the default; at most ~15 min): the offline cost curve and a coarse real-time ramp, as is and
 #   lifted, of raw, filtered and fm. BENCH_MODE=full (at most ~53 min): halving to 2 voices, the edge confirmed with
 #   3 x 60 s, a 5-minute hold, and the ramp again under schedutil. bench-board.sh prints the estimate as it starts.
-#   BENCH_MODE=dx7 (at most ~33 min): the DX7 synth on its Modern and MkI engines and a wavetable synth, to a limit with
-#   the edge confirmed: does the UNO Q play as many DX7 voices as the Deluge?
+#   BENCH_MODE=dx7 (~33 min, and some minutes more for each long run that fails and moves the edge down): the DX7 synth on
+#   its Modern and MkI engines and a wavetable synth, to a limit with the edge confirmed: does the UNO Q play as many DX7
+#   voices as the Deluge?
 # BENCH_TUNE=1 (the default; Eric, 2026-12-22): for the run only, the governor to performance and IRQs and the services
 #   off the engine's CPU, all put back as the run ends however it ends, each value printed (bench-board.sh).
 #   BENCH_TUNE=0: the board as it is.

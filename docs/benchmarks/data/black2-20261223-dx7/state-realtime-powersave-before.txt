@@ -1,0 +1,29 @@
+date: 2026-12-24T00:26:14Z
+loadavg: 0.64 0.73 0.98 1/2417 187
+sched_rt_runtime_us: 1000000
+policy0: governor powersave cur_khz 3877990 cpus 0
+policy1: governor powersave cur_khz 4063867 cpus 1
+policy10: governor powersave cur_khz 800000 cpus 10
+policy11: governor powersave cur_khz 800000 cpus 11
+policy12: governor powersave cur_khz 3914242 cpus 12
+policy13: governor powersave cur_khz 4064284 cpus 13
+policy14: governor powersave cur_khz 3999575 cpus 14
+policy15: governor powersave cur_khz 4098144 cpus 15
+policy2: governor powersave cur_khz 3884171 cpus 2
+policy3: governor powersave cur_khz 3696443 cpus 3
+policy4: governor powersave cur_khz 3765918 cpus 4
+policy5: governor powersave cur_khz 800000 cpus 5
+policy6: governor powersave cur_khz 3718046 cpus 6
+policy7: governor powersave cur_khz 4080356 cpus 7
+policy8: governor powersave cur_khz 3786266 cpus 8
+policy9: governor powersave cur_khz 3783364 cpus 9
+thermal_zone0: pch_cometlake 39000
+thermal_zone1: SEN3 60050
+thermal_zone2: INT3400 Thermal 20000
+thermal_zone3: SEN4 24050
+thermal_zone4: SEN5 41050
+thermal_zone5: B0D4 57000
+thermal_zone6: iwlwifi_1 49000
+thermal_zone7: x86_pkg_temp 57000
+deluq-engine: 
+kiosk (lightdm): 
