@@ -62,4 +62,10 @@ What the wrapper adds, without a change to the port's files (`open303_hosted.h`)
 Both voices compute in single-precision float. `hosted_engine.h` says no call uses floating point; that line has to
 change, or this voice has to be rewritten in fixed point, before it joins the firmware.
 The samples are the same for any block size (tested), and the build uses `-ffp-contract=off` so a compiler does not
-fuse multiplies and adds differently from one build to the next. Samples on armhf have not been compared with x86.
+fuse multiplies and adds differently from one build to the next.
+
+Compared on 2026-12-24: the 8-bar acid line through both voices gives the same samples, bit for bit, on x86-64
+(g++ -O2) and on armhf with the board's flags (arm-linux-gnueabihf-g++ 14.2, `-O3 -mtune=cortex-a53`, run under
+qemu-user in the deluge-cross image): `bass303_render --hash` prints `dbdcf9c494260d27` for DeluQ's own and
+`91231c711728b687` for Open303 on both. All the tests pass there too. `armhf.sh` does it again. Not run on the
+board itself; qemu's timing says nothing about the A53's.

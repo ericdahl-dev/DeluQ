@@ -11,7 +11,6 @@ flags=(-std=c++20 -O3 -mtune=cortex-a53 -ffp-contract=off -Wall -Wextra)
 arm-linux-gnueabihf-g++ "${flags[@]}" $here/bass303_tests.cpp $here/bass303_hosted.cpp $here/open303_hosted.cpp $out/bass303.o -o $out/bass303_tests
 arm-linux-gnueabihf-g++ "${flags[@]}" $here/bass303_render.cpp $here/bass303_hosted.cpp $here/open303_hosted.cpp $out/bass303.o -o $out/bass303_render
 arm-linux-gnueabihf-g++ -v 2>&1 | tail -1
-file $out/bass303_render | cut -c1-120 || true
 run() { if "$@" 2>/dev/null; then :; else qemu-arm -L /usr/arm-linux-gnueabihf "$@"; fi; }
 run $out/bass303_tests | grep -v 'full resonance, wave' || echo "TESTS FAILED under qemu"
 run $out/bass303_render --hash $out
