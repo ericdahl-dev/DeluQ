@@ -636,7 +636,7 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
-  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 48 kHz,
+  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
   16 and 24 bit, mono and stereo are tested. Not yet tried on the board.
 - **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps

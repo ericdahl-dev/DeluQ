@@ -33,7 +33,7 @@ void isTheBar(Heard const& heard, double from, double beat, double times, char c
 TEST_GROUP(AudioClip){};
 
 TEST(AudioClip, AtItsOwnTempoItPlaysAndLoopsInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
@@ -49,7 +49,7 @@ TEST(AudioClip, AtItsOwnTempoItPlaysAndLoopsInTime) {
 
 // Time-stretch: at slower and faster tempos the bar takes its new time, at the same pitch, with no gap.
 TEST(AudioClip, AtOtherTemposItKeepsItsPitchAndTheSongsTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -64,7 +64,7 @@ TEST(AudioClip, AtOtherTemposItKeepsItsPitchAndTheSongsTime) {
 
 // Speed linked to pitch, as tape: in time too, its pitch following the tempo.
 TEST(AudioClip, LinkedItsPitchFollowsTheTempo) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -78,7 +78,7 @@ TEST(AudioClip, LinkedItsPitchFollowsTheTempo) {
 }
 
 TEST(AudioClip, ATempoChangeWhileItPlaysKeepsItInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
@@ -93,7 +93,7 @@ TEST(AudioClip, ATempoChangeWhileItPlaysKeepsItInTime) {
 }
 
 TEST(AudioClip, ReversedItPlaysFromItsEnd) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -109,7 +109,7 @@ TEST(AudioClip, ReversedItPlaysFromItsEnd) {
 }
 
 TEST(AudioClip, TransposedAnOctaveItStaysInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, std::string(kSpeedIndependent) + " transpose=\"12\""));
@@ -120,7 +120,7 @@ TEST(AudioClip, TransposedAnOctaveItStaysInTime) {
 
 // Its pad in the song view mutes it at the end of its loop, and starts it again at the next.
 TEST(AudioClip, MutedItIsSilentAndLaunchedAgainItIsInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -148,7 +148,7 @@ TEST(AudioClip, MutedItIsSilentAndLaunchedAgainItIsInTime) {
 
 // clipInstances: 8 hex digits each of position, length and clip: here the clip from the second bar, a bar long.
 TEST(AudioClip, InTheArrangementItPlaysWhereItIsPutAndASavedSongKeepsIt) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(100).audioClip(steps(), 0, kTwoSeconds, kBar, std::string(kSpeedIndependent) + " transpose=\"-12\"",
@@ -162,7 +162,7 @@ TEST(AudioClip, InTheArrangementItPlaysWhereItIsPutAndASavedSongKeepsIt) {
 }
 
 TEST(AudioClip, WithNoMemoryLeftTheEnginePlaysOnAndTheClipComesBack) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(100).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
