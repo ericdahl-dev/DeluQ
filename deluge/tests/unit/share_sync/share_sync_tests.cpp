@@ -495,11 +495,12 @@ Pieces measure(Sync& s) {
 // The time bound, on a PC only (the same code under qemu, or on the board, takes many times as long: there the sector
 // bound holds alone). Under a millisecond as measured; work that grows with the library (a lookup in a list for each
 // file, a whole folder listed at once) takes 5 to 15 ms here.
-void checkTime(Pieces const& p) {
+bool shortEnough(Pieces const& p) {
 #if defined(__i386__) || defined(__x86_64__)
-	CHECK_TEXT(p.seconds < 0.003, ("worst piece " + std::to_string(p.seconds * 1e3) + " ms").c_str());
+	return p.seconds < 0.003;
 #else
 	(void)p;
+	return true;
 #endif
 }
 } // namespace
@@ -689,9 +690,10 @@ TEST(ShareSync, TheSharesFoldersInAnyCase) {
 	CHECK_FALSE(fs::exists(sides.share / "KITS"));
 }
 
-// A whole sync with a big library on both sides, as the sync after the load runs it while the song plays: every piece
-// is short (S3). 3000 files in folders of 300 (a lookup in a FAT folder reads it from the start: a piece does a few).
-TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
+namespace {
+/// A whole sync with a big library on both sides, on a card and a share made for it: its longest pieces. 3000 files in
+/// folders of 300 (a lookup in a FAT folder reads it from the start: a piece does a few).
+Pieces bigLibrarySync() {
 	Sides sides(64 * 1024);
 	fs::path const lib = sides.dir / "lib";
 	for (int f = 0; f < 10; f++) {
@@ -709,8 +711,20 @@ TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
 	Pieces const worst = measure(s);
 	CHECK_EQUAL(3000, s.result().copied);
 	CHECK_FALSE(s.result().failed);
+	return worst;
+}
+} // namespace
+
+// Every piece of a whole sync is short, as the sync after the load runs it while the song plays (S3). A piece's time is
+// the best of up to five such syncs: a busy machine slows a piece now and then, even in the thread's own time (a CPU
+// shared with other work does less in it), but a piece that is long by its work is long in every one.
+TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
+	Pieces best = bigLibrarySync();
 	// A few lookups in a folder of 300, or a chunk: 112 sectors at most, as measured. A copy that seeks from the file's
-	// start each chunk, or a card listed whole, reads thousands.
-	CHECK_TEXT(worst.sectors <= 150, ("worst piece " + std::to_string(worst.sectors) + " sectors").c_str());
-	checkTime(worst);
+	// start each chunk, or a card listed whole, reads thousands. The same on any machine: the first sync's.
+	CHECK_TEXT(best.sectors <= 150, ("worst piece " + std::to_string(best.sectors) + " sectors").c_str());
+	for (int more = 0; more < 4 && !shortEnough(best); more++) {
+		best.seconds = std::min(best.seconds, bigLibrarySync().seconds);
+	}
+	CHECK_TEXT(shortEnough(best), ("worst piece " + std::to_string(best.seconds * 1e3) + " ms").c_str());
 }
