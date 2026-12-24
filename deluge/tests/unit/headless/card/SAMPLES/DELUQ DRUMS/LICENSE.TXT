@@ -1,0 +1,10 @@
+DeluQ Drums
+
+The WAV files in this folder were made by DeluQ's script scripts/deluq-drums.py: every sound is synthesized
+from oscillators, noise and envelopes. Nothing in them is sampled or copied from another instrument.
+
+To the extent possible under law, the DeluQ project has waived all copyright and related or neighboring
+rights to these sound files (CC0 1.0 Universal). Use them for anything, with or without credit.
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The script that makes them is free software under the GNU General Public License, version 3 or later.
