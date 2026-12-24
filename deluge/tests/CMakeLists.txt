@@ -76,6 +76,13 @@ if (UNIX AND NOT APPLE)
         add_subdirectory(32bit_unit_tests)
     endif ()
 endif ()
+# DELUQ_LANES: the engine built so that threads of the host's can render a sound's voices at the same time (the multi-core
+# study, docs/studies/multicore.md; unit/firmware/voice_lanes.h). OFF: the engine is upstream's code, token for token
+# after the preprocessor. Everywhere, since the engine's headers declare what is one for each thread.
+option(DELUQ_LANES "Voices can render on several threads" OFF)
+if (DELUQ_LANES)
+    add_compile_definitions(DELUQ_LANES)
+endif ()
 add_subdirectory(oled_handshake)
 add_subdirectory(cv_gate)
 add_subdirectory(spec)

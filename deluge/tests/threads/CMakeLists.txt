@@ -54,7 +54,9 @@ add_executable(ThreadTests
   # The master recorder: the player's ring and the writer thread (master_record.h).
   ${unit}/firmware/master_record.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
-  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp)
+  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp
+  # The voices' lanes' threads, without the engine (lane_crew.h; docs/studies/multicore.md).
+  ${unit}/firmware/lane_crew.cpp ${unit}/firmware/lane_crew_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)

@@ -201,6 +201,32 @@ function(deluge_host_profile name)
   set_target_properties(${name} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endfunction()
 
+# The voices' lanes (voice_lanes.h), for the profiles that run the audio engine, when they are built in: the engine's calls
+# of these two functions go to the host's first. No source of the engine's changes for it.
+# DELUQ_LANES_CHECK: the overlap check (voice_lanes_check.cpp) instead of speed: the engine calls it for every load and
+# store, and it proves that the voices shared out could have been rendered at the same time.
+option(DELUQ_LANES_CHECK "Check that voices rendered on several threads share nothing" OFF)
+if (DELUQ_LANES_CHECK)
+  foreach (library HostedFirmware FirmwareAudioEngine FirmwareMemory)
+    target_compile_options(${library} PRIVATE -fsanitize=kernel-address --param=asan-instrumentation-with-call-threshold=0
+      --param=asan-stack=0 --param=asan-globals=0 --param=asan-instrument-allocas=0
+      --param=asan-kernel-mem-intrinsic-prefix=1)
+  endforeach ()
+endif ()
+function(deluq_voice_lanes profile)
+  if (DELUQ_LANES)
+    target_sources(${profile} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/voice_lanes.cpp
+      ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/lane_crew.cpp)
+    if (DELUQ_LANES_CHECK)
+      target_sources(${profile} PRIVATE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/voice_lanes_check.cpp)
+      target_compile_definitions(${profile} PUBLIC DELUQ_LANES_CHECK)
+    endif ()
+    target_link_options(${profile} INTERFACE
+      LINKER:--wrap=_ZN5Voice6renderEP24ModelStackWithSoundFlagsPiibbjbbi
+      LINKER:--wrap=_ZN8DxEngine17dxVoiceUnassignedEP7DxVoice)
+  endif ()
+endfunction()
+
 # The firmware's own allocator on the Deluge's memory map (host_memory.cpp): its linker symbols, which bound the
 # regions, at fixed addresses. They are absolute, so the executable is linked at a fixed address too (-no-pie): a
 # position-independent one would move them with itself.
@@ -278,6 +304,7 @@ deluge_headless_profile(HostHeadlessProfile ${sound_card_SOURCES} ${headless_hos
 # renders in real time with no sound card (the voice benchmark, ../bench).
 deluge_headless_profile(HostBenchProfile host_audio_null.cpp ${headless_host_SOURCES} LIBS asound ShareSync)
 foreach (profile IN ITEMS HostHeadlessProfile HostBenchProfile)
+  deluq_voice_lanes(${profile})
   # The share sync (share_sync_engine.h) notes the firmware's saves on their way to FatFs: its f_open, f_close and
   # f_rename are wrapped at link time, for every executable on this profile.
   target_link_options(${profile} INTERFACE "LINKER:--wrap=f_open,--wrap=f_close,--wrap=f_rename,--wrap=f_mount")

@@ -70,6 +70,14 @@ if (DELUGE_HOST_MAIN_LOOP)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)
+  # The multi-core study's trace of what each voice and sound costs (../firmware/render_trace.cpp).
+  option(DELUQ_RENDER_TRACE "HeadlessTests can trace the render's cost by voice and sound" OFF)
+  if (DELUQ_RENDER_TRACE)
+    target_sources(HeadlessTests PRIVATE ../firmware/render_trace.cpp)
+    target_link_options(HeadlessTests PRIVATE
+      LINKER:--wrap=_ZN5Voice6renderEP24ModelStackWithSoundFlagsPiibbjbbi
+      LINKER:--wrap=_ZN5Sound6renderEP29ModelStackWithThreeMainThingsSt4spanI12StereoSampleLj4294967295EEPiiibiP14SampleRecorder)
+  endif ()
   set_target_properties(HeadlessTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # deluq: the engine as a program of its own, which the engine service on the UNO Q runs (deluq-engine.service): one
   # DeluQ instance until SIGTERM (deluq_main.cpp). The same host profile and surface as HeadlessTests, and no tests. It

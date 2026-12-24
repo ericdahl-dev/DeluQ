@@ -147,6 +147,16 @@ public:
 		released_ = true;
 		return heard;
 	}
+	/// This many frames after the notes' release.
+	std::vector<StereoSample> released(size_t frames) {
+		CHECK(released_);
+		std::vector<StereoSample> heard;
+		while (heard.size() < frames) {
+			render();
+			heard.insert(heard.end(), mix_.begin(), mix_.end());
+		}
+		return heard;
+	}
 	/// From here on what's played is the whole master's: the song's effects and what follows them, as the codec gets it
 	/// before the master volume.
 	void throughTheMaster() { master_ = true; }

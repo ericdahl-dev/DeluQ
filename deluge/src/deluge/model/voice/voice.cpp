@@ -68,6 +68,11 @@ namespace params = deluge::modulation::params;
 
 PLACE_INTERNAL_FRUNK int32_t spareRenderingBuffer[4][SSI_TX_BUFFER_NUM_SAMPLES]
     __attribute__((aligned(CACHE_LINE_SIZE)));
+#ifdef DELUQ_LANES // DeluQ multicore study: the voices' own rows, one set per render thread
+static __thread int32_t laneSpareRenderingBuffer[4][SSI_TX_BUFFER_NUM_SAMPLES]
+    __attribute__((aligned(CACHE_LINE_SIZE)));
+#define spareRenderingBuffer laneSpareRenderingBuffer
+#endif
 
 namespace {
 
@@ -2710,7 +2715,7 @@ dontUseCache: {}
 			}
 		}
 		else if (sound.sources[s].oscType == OscType::DX7) {
-			static int32_t uniBuf[DX_MAX_N] __attribute__((aligned(CACHE_LINE_SIZE)));
+			static DELUQ_LANE_LOCAL int32_t uniBuf[DX_MAX_N] /* DeluQ multicore study */ __attribute__((aligned(CACHE_LINE_SIZE)));
 			memset(uniBuf, 0, sizeof uniBuf);
 
 			// TODO: 1. use existing int log function?

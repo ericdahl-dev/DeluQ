@@ -21,7 +21,7 @@
 #include <vector>
 
 extern Song* currentSong;
-extern uint32_t jcong; // util/waves.cpp
+#include "util/waves.h" // jcong
 
 namespace sampled_song {
 constexpr char const* kSamples = "SAMPLES/DELUQTST";

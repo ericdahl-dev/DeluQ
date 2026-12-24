@@ -59,11 +59,11 @@ inline bool readWhatWasAskedFor() {
 
 /// Renders the next window, of at most 128 frames (the song's ticks end one early), and says what was rendered, before
 /// the master volume. The audio routine must be locked (AudioEngine::audioRoutineLocked), so nothing else renders.
-inline std::span<StereoSample const> window() {
+inline std::span<StereoSample const> window(size_t most = 128) {
 	// The per-render voice-start limit, which routine_() resets.
 	AudioEngine::voices_started_this_render = 0;
 	AudioEngine::voiceStartTimeThisRender = 0;
-	size_t frames = 128;
+	size_t frames = most;
 	AudioEngine::tickSongFinalizeWindows(frames);
 	DeferredNoteOns::sendWhatCanStart();
 	AudioEngine::renderAudio(frames);

@@ -56,7 +56,12 @@
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
 
+#ifdef DELUQ_LANES // DeluQ multicore study: the voices' own rows, one set per render thread
+static __thread int32_t spareRenderingBuffer[4][SSI_TX_BUFFER_NUM_SAMPLES]
+    __attribute__((aligned(CACHE_LINE_SIZE)));
+#else
 extern int32_t spareRenderingBuffer[][SSI_TX_BUFFER_NUM_SAMPLES];
+#endif
 
 namespace params = deluge::modulation::params;
 
@@ -111,7 +116,7 @@ static_assert(params::LOCAL_MODULATOR_1_PHASE_WIDTH == params::LOCAL_MODULATOR_0
 static_assert(kNumSources == 2 && kNumModulators == 2);
 
 /// One part's working memory, shared by every part of every voice: they render one after another
-Scratch scratch;
+DELUQ_LANE_LOCAL Scratch scratch; // DeluQ multicore study
 
 } // namespace virtual_analog_internal
 

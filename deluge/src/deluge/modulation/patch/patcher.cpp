@@ -72,7 +72,7 @@ void Patcher::recalculateFinalValueForParamWithNoCablesImpl(int32_t p, Sound& so
 	param_final_values_[p - config.firstParam] = final_value;
 }
 
-int32_t rangeFinalValues[kMaxNumPatchCables]; // TODO: storing these in permanent memory per voice could save a tiny bit
+DELUQ_LANE_LOCAL /* DeluQ multicore study */ int32_t rangeFinalValues[kMaxNumPatchCables]; // TODO: storing these in permanent memory per voice could save a tiny bit
                                               // of time... actually so minor though, maybe not worth it.
 
 // You may as well check sourcesChanged before calling this.
