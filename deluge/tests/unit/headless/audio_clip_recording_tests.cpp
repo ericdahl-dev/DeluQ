@@ -11,6 +11,12 @@
 
 using namespace sampled_song;
 
+// audio_engine.cpp's own, which its header doesn't declare: what of the last render is still to be played.
+namespace AudioEngine {
+extern StereoSample* renderingBufferOutputPos;
+extern StereoSample* renderingBufferOutputEnd;
+} // namespace AudioEngine
+
 namespace {
 /// The main loop, playing to a card the test takes the periods of; every read asked for is done by the next period.
 class MainLoop {
@@ -38,8 +44,9 @@ private:
 };
 
 /// A song of a synth playing a steady 441 Hz and an empty audio clip, a bar long, recording from this input; plays and
-/// records a bar of it, as Record then Play then the clip's pad do, and stops. The clip.
-AudioClip& recordABarFrom(std::string const& input, MainLoop& loop) {
+/// records a bar of it, as Record then Play then the clip's pad do, and stops. The clip. As Play is pressed, this many
+/// samples of the last render are still to be played.
+AudioClip& recordABarFrom(std::string const& input, MainLoop& loop, int left = 0) {
 	loadSong(SongFile(120)
 	             .synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
 	                    "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
@@ -49,6 +56,8 @@ AudioClip& recordABarFrom(std::string const& input, MainLoop& loop) {
 	CHECK(clip->type == ClipType::AUDIO);
 	auto& audio = static_cast<AudioClip&>(*clip);
 	CHECK(audio.isEmpty());
+	AudioEngine::renderingBufferOutputPos = AudioEngine::renderingMemory.data();
+	AudioEngine::renderingBufferOutputEnd = AudioEngine::renderingBufferOutputPos + left;
 	playbackHandler.recordButtonPressed();
 	playbackHandler.playButtonPressed(0);
 	loop.run(0.5);
@@ -146,6 +155,25 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 	CHECK(wav.size() > 2 * 44100 * 3 * 2); // a bar of 2 s, 24 bits, stereo
 	CHECK(wav.starts_with("RIFF"));
 	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
+
+// Play pressed while some of the last render waits for room in the codec's ring, as it can be. That is no part of a
+// recording of a track, which takes what the track renders from then on; it was waited for all the same, so the recording came
+// out that much short, its start missing (engine patch 0030).
+TEST(AudioClipRecording, ItsLengthIsTheBarsWhateverTheLastRenderLeft) {
+	if (noRealCard()) {
+		return;
+	}
+	for (char const* const input : {"specificTrack", "mix", "output"}) {
+		for (int const left : {0, 16, 100}) {
+			mountTheCard();
+			MainLoop loop;
+			AudioClip& clip = recordABarFrom(input, loop, left);
+			CHECK_FALSE(clip.isEmpty());
+			std::string const what = std::string(input) + ", with " + std::to_string(left) + " samples left";
+			CHECK_EQUAL_TEXT(2 * 44100, static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples, what.c_str());
+		}
+	}
 }
 
 TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {

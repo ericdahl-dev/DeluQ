@@ -173,7 +173,8 @@ gotError:
 
 	// Apart from the MIX option, all other audio sources are fed to us during the "outputting" routine. Occasionally,
 	// there'll be some more of that going to happen for the previous render, so we have to compensate for that
-	if (mode != AudioInputChannel::MIX) {
+	// DeluQ patch 0030: only the inputs and the final output are. A track is fed as it renders, as MIX is
+	if (mode < AUDIO_INPUT_CHANNEL_FIRST_INTERNAL_OPTION || mode == AudioInputChannel::OUTPUT) {
 		numSamplesToRunBeforeBeginningCapturing += AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
 	}
 
