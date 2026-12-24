@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace voice_bench;
@@ -297,20 +298,25 @@ TEST(NullCodec, CountsAnUnderrunWhenTheEngineStopsRendering) {
 	CHECK_EQUAL(underruns, counts.latePeriods - start.latePeriods);
 }
 
-// Not by hand, a thread takes the periods at the card's pace: never early, and all of them in the end.
+// Not by hand, a thread takes the periods at the card's pace: never early, however late a busy machine runs it.
 TEST(NullCodec, TakesItsPeriodsAtTheCardsPace) {
 	size_t const before = host_audio::getStats().periods;
 	auto const started = std::chrono::steady_clock::now();
 	auto const seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 	host_audio_null::paceByHand(false);
 	host_main::run(0.2);
+	while (host_audio::getStats().periods - before < 200 && seconds() < 60) { // 0.2 s is 276
+		host_main::run(0.05);
+	}
 	host_audio_null::paceByHand(true); // stopped: the count stands still
 	double const took = seconds();
 	size_t const taken = host_audio::getStats().periods - before;
 	double const due = took * kSampleRate / host_audio_null::kPeriodFrames;
-	std::printf("\npaced: %zu periods in %.3f s, %.1f due\n", taken, took, due);
-	CHECK(taken > 0);
-	CHECK((double)taken <= due + 1);
+	std::string const text = std::to_string(taken) + " periods in " + std::to_string(took) + " s, " + std::to_string(due)
+	                         + " due";
+	std::printf("\npaced: %s\n", text.c_str());
+	CHECK_TEXT(taken >= 200, text.c_str());
+	CHECK_TEXT((double)taken <= due + 1, text.c_str());
 }
 
 int main(int argc, char** argv) {
