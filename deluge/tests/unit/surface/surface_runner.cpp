@@ -6,6 +6,7 @@
 #include "push2_frame.h"
 #include "push2_usb.h"
 #include "push_mix_page.h"
+#include "push_palette_file.h"
 #include "push_screen.h"
 #include "replug.h"
 #include "surface_link.h"
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <future>
 #include <optional>
 #include <utility>
 #include <pthread.h>
@@ -275,6 +277,50 @@ private:
 	std::vector<uint16_t> shown_;   ///< The last given out
 };
 
+// The Push 2's factory colors, over the run: the file they are kept in, and what the log says about them, each once.
+class FactoryColors {
+public:
+	explicit FactoryColors(std::string file) : file_(std::move(file)) {
+		if (file_.empty()) {
+			return;
+		}
+		auto const loaded = push_palette_file::load(file_);
+		std::printf("Push 2 colors: %s\n", loaded.line.c_str());
+		kept_ = loaded.colors;
+	}
+	std::optional<PushPalette::Colors> const& kept() const { return kept_; }
+	/// The palette as it is now: factory colors not kept yet go to the file, on a thread of its own, as a disk can take
+	/// longer than the pump may wait; a read that didn't give them is said.
+	void look(PushPalette const& palette) {
+		if (palette.factory() && !kept_) {
+			kept_ = palette.factory();
+			std::printf("Push 2 colors: read from the Push, none of them DeluQ's: its factory colors\n");
+			if (!file_.empty()) {
+				saving_ = std::async(std::launch::async, [file = file_, colors = *kept_] {
+					std::string const why = push_palette_file::save(file, colors);
+					std::printf("Push 2 colors: %s %s%s\n", why.empty() ? "saved to" : "NOT saved to", file.c_str(),
+					            why.empty() ? "" : (" (" + why + ")").c_str());
+				});
+			}
+		}
+		else if (!kept_ && !saidUnknown_ && (palette.set() || palette.gaveUp())) {
+			saidUnknown_ = true;
+			std::string const why = palette.set() ? std::to_string(palette.delugeEntriesRead())
+			                                            + " of the 63 colors read are DeluQ's, left by an earlier run"
+			                                      : "they couldn't be read";
+			std::printf("Push 2 colors: the factory colors aren't known (%s), so a stop can't bring them all back. To teach "
+			            "DeluQ: stop it, switch the Push off and on, start it (the manual, \"The Push's own colors\")\n",
+			            why.c_str());
+		}
+	}
+
+private:
+	std::string file_;
+	std::optional<PushPalette::Colors> kept_;
+	bool saidUnknown_ = false;
+	std::future<void> saving_; ///< Its end waits for the save
+};
+
 constexpr auto kPumpEvery = std::chrono::milliseconds(5);
 /// How long the stop waits, at most, for its messages to go out to the Push 2.
 constexpr double kStopDeadlineSeconds = 0.7;
@@ -322,6 +368,8 @@ void Runner::run(Options options) {
 		return options.openPush2Midi ? options.openPush2Midi() : openPush2UserPort(quiet);
 	};
 	double const started = nowSeconds();
+	// Here, so a save under way is waited for last, after the Push 2 has had its goodbye
+	FactoryColors factoryColors(options.push2Midi ? options.pushPaletteFile : std::string());
 	std::unique_ptr<WatchedSink> display;
 	if (options.push2Display) {
 		display = openDisplay(false);
@@ -402,7 +450,7 @@ void Runner::run(Options options) {
 			}
 		};
 		PushIo io(midi.get());
-		Link link(io); // plugs into the PIC link, from this thread, which uses it from now on
+		Link link(io, factoryColors.kept()); // plugs into the PIC link, from this thread, which uses it from now on
 		MidiInParser parser;
 		uint64_t sysexDroppedBefore = 0; // by the parsers of ports that have gone
 		LinkFromPush fromPush(link, options.logPush2Midi);
@@ -423,7 +471,6 @@ void Runner::run(Options options) {
 		if (midi) {
 			beginStart();
 		}
-		bool paletteWarned = false;
 		uint8_t lastAwaited = 0; // The palette entry awaited at the last pump, 0 for none
 		double awaitedSince = 0;  // When it was asked for (again)
 		plugged_.set_value(); // start() returns
@@ -485,7 +532,6 @@ void Runner::run(Options options) {
 						stats_.midiOpens++;
 						parser = MidiInParser{};
 						fromPush.forgetReplies();
-						paletteWarned = false;
 						io.setPort(midi.get());
 						beginStart();
 						std::printf("Push 2 MIDI: found\n");
@@ -527,8 +573,8 @@ void Runner::run(Options options) {
 					std::printf("Push 2 MIDI: surface link started\n");
 				}
 				// A palette reply lost: the same entry asked for again once no reply has come for the timeout, a few times
-				// (Core::retryPaletteRead()), then the read is given up, with a line in the log.
-				uint8_t const awaited = link.paletteEntryAwaited();
+				// (PushPalette::retry()), then the read is given up, with a line in the log.
+				uint8_t const awaited = link.palette().awaited();
 				if (awaited != lastAwaited) {
 					lastAwaited = awaited;
 					awaitedSince = pumpAt;
@@ -536,21 +582,12 @@ void Runner::run(Options options) {
 				else if (awaited != 0 && pumpAt - awaitedSince > options.replyTimeoutSeconds) {
 					link.retryPaletteRead();
 					awaitedSince = pumpAt;
-					if (link.paletteReadGaveUp()) {
+					if (link.palette().gaveUp()) {
 						std::printf("Push 2 MIDI: no reply for palette entry %d after %d tries; the palette is left as it is\n",
-						            awaited, Core::kPaletteRetries + 1);
+						            awaited, PushPalette::kRetries + 1);
 					}
 				}
-				if (!paletteWarned && link.paletteAlreadyDelugeColors()) {
-					paletteWarned = true;
-					std::printf("Push 2 palette already holds DeluQ's colors: an earlier run didn't stop cleanly; "
-					            "power-cycle the Push 2 for its stock colors\n");
-				}
-				else if (!paletteWarned && link.paletteEntriesAlreadyDeluge() > 0) {
-					paletteWarned = true; // some, not all: kept as the Push 2's own, but worth a look
-					std::printf("Push 2 palette: %d of 63 entries read back as DeluQ's colors; kept as the Push 2's own\n",
-					            link.paletteEntriesAlreadyDeluge());
-				}
+				factoryColors.look(link.palette());
 			}
 			bool const newOled = link.pump();
 			if (newOled) {

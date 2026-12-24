@@ -20,3 +20,4 @@
 0022-swap-keeps-a-shared-track.patch
 0023-no-ui-over-none.patch
 0024-clip-params-after-loading.patch
+0025-renders-end-with-the-codecs-period.patch
