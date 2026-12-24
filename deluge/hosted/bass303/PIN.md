@@ -45,9 +45,17 @@ control rate 4.
 `open303/` is GPL-3.0-only as a whole**, not "or later" (the PM's call, 2026-12-24: upstream's firmware is GPL-3.0).
 `bass303_hosted.*` and the tests stay GPL-3.0-or-later.
 
-What the wrapper adds and leaves out: `open303_hosted.h`. In short: the port renders by the block, so the wrapper
-always asks it for 16 frames, which makes the samples independent of the caller's blocks and a note or param up to
-15 frames late; pitch bend is not done; a stop that must not ring re-initializes the voice.
+What the wrapper adds, without a change to the port's files (`open303_hosted.h`):
+
+- The port renders by the block, so the wrapper always asks it for 16 frames: the samples do not depend on the
+  caller's blocks, and a note or a param is up to 15 frames late.
+- Pitch bend, which the port lacks: the wrapper multiplies the two pitch fields of the port's struct (`osc_freq`,
+  the target, and `slew_y`, the slide's state) by the bend's ratio. It relies on those two fields meaning what they
+  mean at this commit; a newer copy of the port has to be checked for that.
+- A stop that must not ring re-initializes the voice and sets its pots again.
+- The Push's eight controls (`kLiveControls`): cutoff, resonance, envelope amount, decay, accent, drive, slide time,
+  waveform. The pots keep the port's ranges: slide time 2 to 360 ms (21 is the stock 60), accent decay 30 ms to 3 s
+  (7 is the stock 200), drive 0 a bypass.
 
 ## Floating point
 
