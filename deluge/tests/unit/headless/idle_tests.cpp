@@ -24,6 +24,7 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/engines/voice_culling.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/storage_manager.h"
 #include <array>
@@ -222,7 +223,54 @@ TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
 	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
 }
 
-// The same in real time, which means something only on the board (a sound card named, HEADLESS_AUDIO): there the idle
+// The sound card stalls, as the UNO Q's does about every 306 s: nothing for three periods (2.2 ms), then the three at
+// once, here twice a second. Its own buffer covers that, so no voice is culled for it and the direness stays 0. Before
+// the ring's position showed bunched periods one after another (ring_position.h), the engine saw 96 frames go in no
+// time, with 32 left, and culled a voice at the first.
+TEST(HeadlessIdleRing, PeriodsTheCardTakesInABunchCullNothing) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	int period = 0;
+	int bunches = 0;
+	bool bunching = false; // not until the note-ons' moment has passed
+	SimulatedTime time([&] {
+		int const at = period++ % 689; // half a second
+		if (bunching && at < 2) {
+			return; // stalled: these two come with the next
+		}
+		if (bunching && at == 2) {
+			card.takePeriod();
+			card.takePeriod();
+			bunches++;
+		}
+		card.takePeriod();
+	});
+	HeldSynth& synth = heldSynth;
+	synth.make();
+	synth.play(8, true);
+	time.run(2.0);
+	period = 3;
+	bunching = true;
+	auto const culls = [] {
+		auto const& counts = AudioEngine::cullCounts;
+		return counts.soft + counts.hard + counts.underMin;
+	};
+	auto const before = culls();
+	int direnessMost = 0;
+	for (int slice = 0; slice < 300; slice++) {
+		time.run(0.01);
+		direnessMost = std::max<int>(direnessMost, AudioEngine::cpuDireness);
+	}
+	int const held = synth.held();
+	synth.play(8, false);
+	CHECK(bunches >= 5);
+	CHECK_EQUAL(before, culls());
+	CHECK_EQUAL(8, held);
+	CHECK_EQUAL(0, direnessMost);
+}
+
+// EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls in real time, which means something only on the board (a sound card named, HEADLESS_AUDIO): there the idle
 // hook's sleeps are real ones too, and the renders take the time they take. Played to the null card. One wake-up late by
 // a period gives a render only 64 queued, so direness 14 for the next 2 s: so up to 3 tries, each with the notes played
 // afresh, and the first clean one counts. The held notes and the renders a second are always checked; the direness and

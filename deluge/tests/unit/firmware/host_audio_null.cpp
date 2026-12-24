@@ -205,6 +205,9 @@ void stop() {
 	}
 	byHand = false;
 }
+void setClock(uint64_t (* /*ticks*/)()) {
+	// This codec shows the engine its place as it is, by no clock.
+}
 Stats const& getStats() {
 	return stats;
 }

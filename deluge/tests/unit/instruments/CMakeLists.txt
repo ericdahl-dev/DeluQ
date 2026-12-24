@@ -23,6 +23,8 @@ add_executable(InstrumentTests
   ../firmware/host_clock_scale_tests.cpp
   # The sound card's levels as another thread reads them.
   ../firmware/host_audio_levels_tests.cpp
+  # The codec's place in the TX ring as the engine sees it.
+  ../firmware/ring_position_tests.cpp
   # The engine-late counters' store, as another thread reads it.
   ../firmware/engine_late_tests.cpp
   odd_meter_grid_tests.cpp

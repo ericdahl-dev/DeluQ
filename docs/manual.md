@@ -112,15 +112,19 @@ which you hear as a click or a gap all the same:
   last reset it; DeluQ's keeps counting from the engine's start.
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
-- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started. Under 20 is close.
-  It reads about 32 too high on DeluQ (the audit's risk 6), so treat it as a best case. **near misses**: renders that
-  started with fewer than 16 waiting.
+  The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
+  was taken, and counted, 0.73 ms before that, so counts from before then read higher.
+- **fewest queued**: the fewest samples, of 128, waiting for the sound card when a render started, as the engine sees
+  it. Under 20 is close. After the card has stalled and then taken several periods at once, the engine is shown them
+  half a period apart, so for up to 1.1 ms this reads up to 96 too high; the late periods don't. **near misses**:
+  renders that started with fewer than 16 waiting.
 - **direness max**: the highest the engine's CPU direness reached in these 300 s, 0 to 14. Above 0 the engine is
   making oscillators and filters cheaper because it is short of time.
 - **culls**: times the engine cut voices to keep up, by how: hard (a voice or more at once, one for each 16 samples
   it is short), soft (one, with a fast release), under min (one, with 7 or fewer playing). **voices culled**: the
-  voices those culls went after.
-
+  voices those culls went after. The sound card on the board stalls for 2 to 3 ms about every 306 s, then takes three
+  or four periods at once; the engine used to take that for overload and cut a voice. It should no longer (not yet
+  tried on the board), so a cull now means the engine really was short of time.
 - **longest gap between audio calls**: in these 300 s, the longest time between the end of one call of the engine's
   audio routine and the start of the next. Nothing is rendered in a gap, so a gap near 2900 us (the 128-sample
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread

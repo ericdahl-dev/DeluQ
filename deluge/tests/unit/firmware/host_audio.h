@@ -27,6 +27,9 @@ bool lost();
 class Output {
 public:
 	virtual ~Output() = default;
+	/// Returns once the card has room for a period, before the player copies it out of the ring. Nothing by default: the
+	/// card's write() waits instead.
+	virtual void waitForRoom() {}
 	/// frames frames of 4 channels (S32, interleaved). The frames taken, or -errno (-EPIPE: the card ran dry).
 	virtual long write(int32_t const* frames, unsigned long count) = 0;
 };
@@ -41,6 +44,9 @@ void setSink(master_record::PeriodSink* sink);
 /// otherwise play again and again, a loud buzz, as it does on a frozen Deluge. What the ring held is dropped, and no
 /// period is counted late meanwhile.
 void silence(bool silent);
+/// The clock the ring's place is timed by (ring_position.h), in the host clock's ticks; null: the host clock. For
+/// simulated time (simulated_time.h), which moves only as the scheduler idles. While the player waits for its card.
+void setClock(uint64_t (*ticks)());
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();

@@ -103,6 +103,17 @@ engine", after the table, lists all 16 linked into deluq, ranked by how likely a
    than its render safety margin of 20 (`kRenderSafetyMargin`, `audio_engine.cpp:238`) and more than the hard cull's
    16 samples above empty: what the engine takes for empty is really 32 past empty. Its own late-render count
    (`noteRenderHeadroom()`) has the same bias. Near overload the engine culls too late: a silent glitch.
+   Fixed since (3cvz1lmx, ea1nswib), not yet tried on the board: the player waits for the card to have room before it
+   copies a period, so the frames at the position are still the engine's to render until the position moves, and the
+   queue figure is right to within a period, with no bias either way. The position still moves 32 frames at a time.
+   Measured on the board (M3, 2 h of the demo song with a recorder): the card's periods do bunch. In events about 306 s
+   apart, often two about 1.05 s apart, the player hears nothing from the card for 2.1 to 2.8 ms, then hands it three or
+   four periods within about 15 us. The engine's own calls ran on time meanwhile, and the card's 128-frame buffer
+   (2.9 ms) covered it, once with only a few frames to spare by our estimate; but the engine saw 96 frames go at once and culled a
+   voice: 33 of that run's 36 culls. The engine is now shown such periods half a period apart
+   (`tests/unit/firmware/ring_position.h`). What stalls the card's periods is not known. The intervals between
+   events cluster at 305.2 to 305.3 s and about 1.1 s more over the 2 h, which points to a periodic job or driver on the board rather than two clocks drifting past each
+   other; one of the engine's own late wake-ups fell at the same point, so it may be the 2 ms stall seen there too.
 7. **The clock speed is not fixed, and the engine reads slow renders as load.** MED, inferred, not run. The board runs
    the schedutil governor from 300 MHz to 2016 MHz. The four A53s likely share one clock, which follows the busiest
    thread (the player, the counter publisher at about 5 % of a core, the surface) and which schedutil updates at most
@@ -337,7 +348,7 @@ Suggested tickets:
 | Clock speed for the engine service | this_week | Performance governor or a uclamp minimum, decided by M2 |
 | Contributor-style stress test | this_week | Script M4; run after the engine-late count and the allocator and streaming fixes |
 | NE10 FFTs on armhf | this_week | Build NE10's int32 FFT; unblocks wavetable oscillators and pitch detection |
-| Honest ring position | this_week | Report the copied-through position while the player holds a period; confirm with M3 |
+| Honest ring position | done (3cvz1lmx) | A period is copied when the card has room for it; bunched periods are shown to the engine half a period apart (item 6) |
 | Allocator stand-in lookups | someday | Hash map or tagged blocks in `mocks/memory.cpp` |
 | SSE float on x86 CI | someday | Global `-msse2 -mfpmath=sse` so CI rounds as the Deluge |
 | Gold knob edge pacing | someday | Space synthetic encoder edges by the Push's turn rate, if M10 confirms |
