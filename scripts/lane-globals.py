@@ -29,6 +29,8 @@ CUTS = {
     "freezeWithError": "a fault", "getDxEngine(": "made at the first DX7 note-on",
 }
 
+PER_THREAD = " [one for each thread]"
+
 def tool(*args, text=None):
     return subprocess.run(args, input=text, capture_output=True, text=True, check=True).stdout
 
@@ -41,18 +43,20 @@ def main():
     if not objects:
         sys.exit(f"lane-globals: no object files in {build}")
     refers = defaultdict(set)   # a section (by its symbol's name) -> the names it refers to
-    writable = set()
+    writable, threads = set(), set()  # what is one for all, and what is one for each thread
     for start in range(0, len(objects), 200):
         out = tool("readelf", "-rW", "-SW", "-sW", *objects[start:start + 200])
         section, sections, unit = None, {}, ""
         aliases = {}
-        pending = []
+        pending, own = [], set()
         def finish():
             for a, b in pending:
-                refers[aliases.get(a, a)].add(aliases.get(b, b))
+                b = aliases.get(b, b)
+                # A name this file has one of for each thread is that one, whatever another file calls by the same name.
+                refers[aliases.get(a, a)].add(b + PER_THREAD if b in own else b)
         for line in out.splitlines():
             if line.startswith("File: "):
-                finish(); pending = []; sections = {}; aliases = {}; section = None
+                finish(); pending = []; sections = {}; aliases = {}; section = None; own = set()
                 unit = os.path.basename(line[6:].strip())
                 continue
             m = re.match(r"\s*\[\s*(\d+)\] (\S+)\s+(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+(\w*)\s", line)
@@ -60,7 +64,11 @@ def main():
                 sections[m[1]] = m[2]
                 name = m[2]
                 if re.match(r"\.t?(data|bss)(\.|$)", name) and ".rel.ro" not in name:
-                    writable.add(re.sub(r"^\.t?(data|bss)\.?", "", name) or f"{unit}:{name}")
+                    of = strip(name, unit)
+                    if name.startswith(".t"):
+                        threads.add(of); own.add(of)
+                    else:
+                        writable.add(of)
                 continue
             m = re.match(r"Relocation section '\.rela?(\.\S+)'", line)
             if m:
@@ -77,9 +85,10 @@ def main():
                 if target != m[4]:
                     aliases[m[4]] = target
         finish()
-    writable = {strip("." + w) if w.startswith(".") else w for w in writable}
+    writable -= threads - {w for w in writable if any(w + PER_THREAD in r for r in refers.values())}
     names = sorted(set(refers) | {n for r in refers.values() for n in r})
     plain = dict(zip(names, tool("c++filt", text="\n".join(re.sub(r"\.(part|constprop|isra|cold|lto_priv)\b.*", "", n) for n in names)).splitlines()))
+    plain.update({n: n for n in names if n.endswith(PER_THREAD)})
     seen, todo, used, via = set(), list(ROOTS), set(), {}
     missing = [r for r in ROOTS if r not in refers]
     if missing:
@@ -103,7 +112,9 @@ def main():
         print(f"lane-globals: {len(found)} written, {sum(1 for n in found if n not in old)} new: say what each is"); return
     known = read(listing)
     new = [n for n in found if n not in known or known[n].startswith("NOT LOOKED")]
-    print(f"lane-globals: {len(seen)} functions and variables reached, {len(found)} of them writable globals, {len(new)} not looked at")
+    lanes = sum(1 for n in seen if n.endswith(PER_THREAD) or n in threads)
+    print(f"lane-globals: {len(seen)} functions and variables reached; {lanes} variables are one for each thread; {len(found)} are "
+          f"shared and writable, {len(new)} of them not looked at")
     for n in new:
         raw = next(k for k in seen if plain.get(k, k) == n)
         path = []
@@ -117,7 +128,7 @@ def main():
     sys.exit(1 if new else 0)
 
 HEADER = """# The writable globals a voice's render can reach (scripts/lane-globals.py), and why voices rendered at the same time may.
-# lane: one for each thread (DELUQ_LANE_LOCAL). read: voices only read it, and nothing writes it during a batch.
+# What is one for each thread isn't here. "read": voices only read it, and nothing writes it while they render.
 """
 def read(path):
     try:

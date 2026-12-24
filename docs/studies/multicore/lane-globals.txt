@@ -1,0 +1,21 @@
+# The writable globals a voice's render can reach (scripts/lane-globals.py), and why voices rendered at the same time may.
+# What is one for each thread isn't here. "read": voices only read it, and nothing writes it while they render.
+AudioEngine::cpuDireness	read: set before a render
+AudioEngine::i2sRXBufferPos	live inputs only: not shared out
+AudioEngine::lineInPluggedIn	live inputs only
+AudioEngine::micPluggedIn	live inputs only
+AudioEngine::renderInStereo	read
+Env::sr_multiplier	read: set when the DX7 engine is made
+FlashStorage::defaultBendRange	read: a setting
+GeneralMemoryAllocator::get()::generalMemoryAllocator	for checkStack(), empty on the host
+PitchEnv::unit_	read: set when the DX7 engine is made
+deluge::dsp::SineOsc::sineWaveDiff	read: a table made at start-up
+dxEngine	read: tables, and the operators' cores, whose buffer is one for each thread
+guard variable for GeneralMemoryAllocator::get()::generalMemoryAllocator	read once it is made, at start-up
+paramNeutralValues	read: a table made at start-up
+paramRanges	read: a table made at start-up
+parameter_baseline_epoch	read: moved by a change of a parameter, on the firmware's thread
+parameter_value_epoch	the same; what it makes stale is worked out before a batch (voice_lanes.cpp, shareOut())
+playbackHandler	read: the tempo, for a synced LFO
+sinExpTable	read: a table made with the DX7 engine
+sinLogTable	read: a table made with the DX7 engine

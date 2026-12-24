@@ -5,6 +5,8 @@
 #include "lane_crew.h"
 #include "model/model_stack.h"
 #include "model/voice/voice.h"
+#include "modulation/params/param_manager.h"
+#include "modulation/patch/patch_cable_set.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound.h"
 #include "util/waves.h"
