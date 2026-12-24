@@ -65,7 +65,10 @@ if (UNIX AND NOT APPLE)
     # given, separated by spaces, to compare builds: "-O3 -mtune=cortex-a53". After the target's, so that they win.
     set(DELUGE_HOST_OPT "-Og" CACHE STRING "Optimization for the hosted build")
     separate_arguments(host_opt UNIX_COMMAND "${DELUGE_HOST_OPT}")
-    add_compile_options(${host_opt} -ggdb3)
+    # DELUGE_HOST_DEBUG_INFO: for a debugger, macros and all (default); -g1 for no more than a file and line, which CI
+    # builds (scripts/pc-suites.sh). It changes no code.
+    set(DELUGE_HOST_DEBUG_INFO "-ggdb3" CACHE STRING "Debug info for the hosted build")
+    add_compile_options(${host_opt} ${DELUGE_HOST_DEBUG_INFO})
     # The allocator's tests: on a 64-bit host built -m32, as they link (32bit_unit_tests/CMakeLists.txt). Not in a
     # 64-bit build, whose CppUTest is 64-bit too, nor on an ARM host, whose gcc has no -m32.
     if (DELUGE_HOST_M32)

@@ -74,6 +74,11 @@ check no-cache-no-launcher '! grep -q LAUNCHER "$T/cmake.args"'
 check no-cache-no-ccache-calls '[ ! -e "$T/ccache.args" ]'
 check no-cache-no-summary-line '! grep -q ccache "$T/plain/summary.md"'
 
+# Debug info for a readable failure, not for a debugger: most of the compiler cache would be debug info.
+check light-debug-info 'grep -q -- "-DDELUGE_HOST_DEBUG_INFO=-g1" "$T/cmake.args"'
+DEBUG_INFO=-ggdb3 pc debugger
+check debug-info-for-a-debugger 'grep -q -- "-DDELUGE_HOST_DEBUG_INFO=-ggdb3" "$T/cmake.args"'
+
 CCACHE_DIR=$T/cache pc cached
 check cache-c-launcher 'grep -q -- "-DCMAKE_C_COMPILER_LAUNCHER=ccache" "$T/cmake.args"'
 check cache-cxx-launcher 'grep -q -- "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache" "$T/cmake.args"'

@@ -169,8 +169,9 @@ the tree, or adds a hunk without its marker or a patch without its header. Then 
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
 (x86-64, -m32) with the audio engine and main loop on, the nine suites' executables built, and those a PC can run run.
-The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (each
-run saves what it used; the nightly sync only restores master's), and the summary gives the hit rate.
+The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (master
+saves what it used if it compiled anything new, a pull request if that was over a tenth of its compiles:
+`scripts/ccache-trim.sh`; the nightly sync only restores master's), and the summary gives the hit rate.
 FetchContent's sources are always built from `deluge/build-deps`, fetched or cached: their path is part of ccache's key,
 so a build that took them from anywhere else would miss on nearly every compile.
 

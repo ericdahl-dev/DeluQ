@@ -55,8 +55,8 @@ jobs:
           path: deluge/build-deps
           key: fetchcontent-${{ hashFiles('deluge/**/CMakeLists.txt', 'deluge/**/*.cmake') }}
 
-      # ccache's cache, as pc-suites keeps its own: every run saves its own, and a run starts from the newest one its
-      # branch can see (its own, else master's) built with the same image.
+      # ccache's cache, as pc-suites keeps its own: a run starts from the newest one its branch can see
+      # (its own, else master's) built with the same image.
       - name: Restore the compiler cache
         if: steps.scope.outputs.suites != 'skip'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -79,16 +79,18 @@ jobs:
         if: always() && steps.build.outcome != 'skipped'
         run: cat deluge/build-armhf/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
 
-      # Saved even when the build fails. Only what this run used is kept (ccache stamps an entry when it hits).
+      # Even when the build fails. What this run used is kept, and saved if enough of it is new: scripts/ccache-trim.sh.
       - name: Trim the compiler cache
+        id: trim
         if: always() && steps.build.outcome != 'skipped'
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
-          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/c -e CCACHE_MAXSIZE=2G \
-            -v "$PWD/deluge/build-ccache:/c" deluge-cross \
-            sh -c 'ccache --evict-older-than 1d && ccache -s'
+          docker run --rm -u "$(id -u):$(id -g)" -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_MAXSIZE=2G \
+            -v "$PWD:/src" -w /src deluge-cross sh scripts/ccache-trim.sh "$EVENT" >> "$GITHUB_OUTPUT"
 
       - name: Save the compiler cache
-        if: always() && steps.build.outcome != 'skipped'
+        if: always() && steps.trim.outputs.save == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: deluge/build-ccache
