@@ -1,0 +1,25 @@
+# The test executables, one line each: the one list that suites-run.sh, suites-board.sh, scripts/pc-suites.sh and their
+# tests read. A new suite is one line here (plus its code, if it needs arguments, an environment or notes of its own).
+# Columns, separated by blanks:
+#   name    what the summary calls it, and the executable's name
+#   target  the ninja target that builds it
+#   exe     where it builds, under the build folder
+#   board   suites-run.sh and suites-board.sh (the UNO Q): pure (run plainly, no sound card: suites-board.sh's loop),
+#           special (copied and run, with code of its own in suites-board.sh), - (not on the board)
+#   pc      scripts/pc-suites.sh: run (built, and run or reported in that script), build (built, not a suite), - (neither)
+# What is special stays in the scripts: the parts HeadlessTests runs in, Streaming32K (HeadlessTests again on another card
+# image), RenderSpike's WAV, each suite's environment and notes. Order matters: it is the order of the builds, the board's
+# runs and the summary, and the build-only lines come last.
+# scripts/suites-manifest-test.sh fails when a CMake add_executable isn't here or listed there as deliberately left out.
+SurfaceTests     SurfaceTests         unit/surface/SurfaceTests              pure     run
+ParameterTests   ParameterTests       unit/parameters/ParameterTests         pure     run
+InstrumentTests  InstrumentTests      unit/instruments/InstrumentTests       pure     run
+RenderSpike      RenderSpike          unit/render_spike/RenderSpike          special  run
+HeadlessTests    HeadlessTests        unit/headless/HeadlessTests            special  run
+ShareSyncTests   ShareSyncTests       unit/share_sync/ShareSyncTests         -        run
+BounceTests      BounceTests          unit/bounce/BounceTests                -        run
+VoiceBenchTests  VoiceBenchTests      unit/bench/VoiceBenchTests             -        run
+SectionReorder   section_reorder_tests section_reorder/section_reorder_tests -        run
+deluq            deluq                unit/headless/deluq                    -        build
+deluq-bounce     deluq-bounce         unit/bounce/deluq-bounce               -        build
+VoiceBench       VoiceBench           unit/bench/VoiceBench                  -        build
