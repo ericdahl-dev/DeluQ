@@ -5,7 +5,9 @@ UP=$1; D=$2; T=$(dirname $D)/replay; git -C $UP worktree list | grep -q "$T" || 
 cd $T; git config user.name study; git config user.email study@invalid; git config rerere.enabled false
 base=$(git rev-parse HEAD); echo "base $(git log -1 --format='%h %cs' $base)"
 sed -E 's# (a|b)/deluge/src/# \1/src/#g' $D > /tmp/claude-1000/s/826781027805/scratchpad/mc/up.diff
-git apply --3way --include='src/deluge/util/*' --include='src/deluge/modulation/*' --include='src/deluge/dsp/*' --include='src/deluge/model/voice/voice.cpp' ../up.diff && echo "applied to the oldest with $(git diff --cached --stat | tail -1)"
+# patch, not git apply: the context has DeluQ's other patches in it. The virtual analog file isn't in upstream yet then.
+filterdiff() { awk '/^diff --git/ { keep = !/voice_virtual_analog/ } keep' ../up.diff; }
+filterdiff | patch -p1 -F3 --no-backup-if-mismatch | grep -vE '^patching'; git add -u; echo "applied to the oldest: $(git diff --cached --shortstat)"
 git commit -qam "lanes on the oldest"
 n=0; c=0
 for u in $(git -C $UP rev-list --reverse --first-parent $base..HEAD 2>/dev/null || true); do :; done

@@ -1,10 +1,11 @@
 # Rendering on several cores: a study
 
-**Where this is (2026-12-24, afternoon): in progress, never to be merged from here.** So far it says go on, with 2 lanes: the
-worst renders are mostly voices, which the lanes share out, and the board hands work over in 6 us (41 at worst). The
-prototype renders DEMO and a dense song the same to the bit on 1, 2 and 3 lanes, and 18 kinds of voice too; a check of every
-load and store finds nothing they share. With the lanes off it is upstream. All of that on a PC. The ARM build is being
-tried under qemu; nothing has rendered on the board yet, and only that can say what is gained.
+**Where this is (2026-12-24, evening): ready to be measured on the board; never to be merged from here.** So far it says go
+on, with 2 lanes. The worst renders are mostly voices, which the lanes share out, and the board hands work over in 6 us (41
+at worst). The prototype renders DEMO and a dense song the same to the bit on 1, 2 and 3 lanes, on x86 and as the ARM build
+under qemu, and 18 kinds of voice on a PC (19 on ARM); a check of every load and store finds nothing they share. With the
+lanes off, DEMO has master's golden hash on both. What it gains on the board is a model until `multicore/board-run.sh` has
+run there: 1.5 times, mean and worst, for the dense song.
 
 Marks: *measured*, *read* (from the source), *modeled*, *guessed*.
 
@@ -43,7 +44,7 @@ A sound's voices are rendered at the same time; everything else stays on the fir
 | dense | 2 | 17.26 | 1.44x | 49.6 % | 88.0 % | 26 us | to the bit |
 | dense | 3 | 15.09 | 1.64x | 47.2 % | 83.8 % | 38 us | to the bit |
 
-The worst and 99.9 % windows above are the busy PC's noise, not the songs': see the next section. A window is its render
+The gains above are from before helpers slept when a song is light. The worst and 99.9 % windows are the busy PC's noise, not the songs': see the next section. A window is its render
 over its own length.
 
 - Off is upstream: 40 s of DEMO in 128-frame windows has the golden hash (`scripts/song-render.sha256`, demo-40s-x86).
@@ -128,9 +129,9 @@ At 10 us to hand over, the first falls to 1.29 / 1.48 / 1.65. Handing over, on t
 ## Upstream (709 commits in 12 months, measured)
 
 - `Voice::render(`'s signature and its one call: no change. The existing declarations the patch marks: no change.
-- An earlier form of the patch (5 files; the virtual analog file didn't exist, and patch_cable_set.cpp wasn't in it yet)
-  put on upstream of 2025-12-17, then upstream's 704 later commits merged one by one: 0 conflicts. That tests the text
-  only, not a build.
+- The patch as it is now, but for the virtual analog file, which didn't exist yet, put on upstream of 2025-12-17
+  (`tools/replay.sh`; `patch` with fuzz, since its context has DeluQ's other patches in it), then upstream's 704 later commits
+  merged one by one: 0 conflicts. That tests the text, not that each step builds.
 - The silent danger is real: upstream gave the voices' path new shared working memory twice, on 2026-12-05 (virtual analog)
   and 2026-12-21 (physical models). Neither would have conflicted.
 - Splitting whole outputs instead would mean making the allocator, the voice pools, sample reasons and arpeggiator
@@ -206,14 +207,14 @@ that can hold two offers at a time; today's holds one.
 
 ## Left to do
 
-1. Put the list and the overlap check into a CI job (proposed; the overlap build is a second full build).
-2. Worst calls and 99.9 % over several quiet runs, for off, 1, 2 and 3 lanes, and what is in the worst windows.
-3. Peak voices (DX7 Modern, MkI, filtered, wavetable) with VoiceBench, by lanes.
-4. A song that is mostly samples, where this gives little.
-5. The armhf build: the bits, and the helpers' FPSCR (copied from the firmware's thread; untested).
-6. The late helper: today the firmware's thread takes every voice not begun, but waits without a bound for one a helper has
-   begun, and the lanes turn off after 20 waits over 300 us. Taking a begun voice back needs a copy of it, and a `Voice`
-   holds references into itself. Decide, and state the bound.
-7. Replay the present patch with builds, and the numbered patch.
-8. On the board: `handoff.c` (built: omarchy-black2, `~/deluq-blitz/multicore-img/handoff-armhf`), then DEMO by lanes.
-9. The full map with file and line, the other threads on the board, and the five hot functions on one core.
+1. On the board, engine stopped: `multicore/board-run.sh`, DEMO and dense. The build is any board build with
+   `-DDELUQ_LANES=ON`, target HeadlessTests. Then live: `deluq` from that build with `DELUQ_LANES=2` and
+   `DELUQ_LANES_CPUS=2,3`; each status line is followed by the lanes' own, with the longest wait for a helper and how long
+   helpers waited awake.
+2. Peak voices by lanes (DX7 Modern, MkI, filtered, wavetable), on the board: `VoiceBench` obeys `DELUQ_LANES` too. On the PC
+   the figures were too noisy to use.
+3. How much CPU waiting awake costs live. On the PC at the sound card's pace, dense song, one helper: 2.4 s in 20 (12 % of a
+   core), next to about 2 s of voices rendered by it. That is a lot; a shorter spin than 50 us is the first thing to try.
+4. The list and the overlap check as CI jobs, and the patch as a numbered one, if Eric wants to go on.
+5. The replay with builds. The full map with file and line. The five hot functions on one core, with what each could give:
+   they come first in any comparison, since they free CPU for everything.
