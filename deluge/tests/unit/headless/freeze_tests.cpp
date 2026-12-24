@@ -74,22 +74,24 @@ double threadCpuSeconds() {
 	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
 }
 
-/// Waits up to two seconds for it to hold.
-bool soon(std::function<bool()> const& holds) {
-	for (int i = 0; i < 400; i++) {
-		if (holds()) {
-			return true;
+/// Waits up to this long for it to hold: a minute, far more than a busy machine takes.
+bool soon(std::function<bool()> const& holds, std::chrono::milliseconds most = 60s) {
+	auto const until = std::chrono::steady_clock::now() + most;
+	while (!holds()) {
+		if (std::chrono::steady_clock::now() >= until) {
+			return false;
 		}
 		std::this_thread::sleep_for(5ms);
 	}
-	return false;
+	return true;
 }
 bool frozenShows() {
 	return popup_text::slot().read().kind == Kind::freeze;
 }
 
 /// Someone at the panel, on a thread of its own: at each freeze, for as many as there are, waits this long, presses
-/// the select encoder and lets it go.
+/// the select encoder and lets it go. The freeze shows a moment before the firmware starts to wait, and a press in
+/// that moment is taken for one from before the freeze: so a player still frozen after a second presses again.
 class Player {
 public:
 	Player(int freezes, std::chrono::milliseconds wait) : thread_([this, freezes, wait] {
@@ -105,8 +107,11 @@ public:
 			}
 			last = popup_text::slot().read().changes;
 			std::this_thread::sleep_for(wait);
-			serial_test_peer::press(pic, deluge::hid::button::SELECT_ENC);
-			serial_test_peer::release(pic, deluge::hid::button::SELECT_ENC);
+			auto const over = [&last] { return !frozenShows() || popup_text::slot().read().changes != last; };
+			do {
+				serial_test_peer::press(pic, deluge::hid::button::SELECT_ENC);
+				serial_test_peer::release(pic, deluge::hid::button::SELECT_ENC);
+			} while (!soon(over, 1s));
 			seen_++;
 		}
 		soon([] { return !frozenShows(); }); // plugged until the press is read: unplugging drops it
