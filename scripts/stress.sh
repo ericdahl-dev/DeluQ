@@ -11,14 +11,18 @@
 # Env: ROUNDS (steps a seed, default 300: a few minutes), SLOW (the most a card access takes, in microseconds, default 0:
 #   as fast as the disk; 20000 is a bad card), HANDS (what goes on meanwhile, a sum of 1 pads, 2 buttons, 4 scroll
 #   encoders, 8 knobs, 16 MIDI; default all, 31: leave some out to narrow a failure down), PARALLEL (seeds at the same
-#   time, default 4), LIMIT (seconds a seed may take, default 1200), BUILD (default deluge/build-pc), JOBS and PC_DEPS
-#   (as pc-suites.sh's).
+#   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as pc-suites.sh's: the
+#   board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or deluge/build-armhf with
+#   TOOLCHAIN), JOBS and PC_DEPS (as pc-suites.sh's).
 # A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a file reads back
 # other than it was saved, or fsck.fat finds the card's file system broken after. Its log and card image are left in
 # $BUILD/stress, and what it was doing is printed: the last round, and the functions of a check's trace.
 # Exit status: 0 if every seed passed, 1 if one failed, 2 if it didn't build.
 cd "$(dirname "$0")/.." || exit 2
-BUILD=${BUILD:-deluge/build-pc}
+if [ -n "${TOOLCHAIN:-}" ]; then
+	BUILD=${BUILD:-deluge/build-armhf}; target="-C cross/board-build.cmake -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN"
+	addr2line=arm-linux-gnueabihf-addr2line
+else BUILD=${BUILD:-deluge/build-pc}; target=""; addr2line=addr2line; fi
 mkdir -p "$BUILD/stress" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 OUT="$BUILD/stress"
 [ $# -gt 0 ] || set -- 1 2 3 4
@@ -33,7 +37,7 @@ fi
 launch=""
 [ -z "${CCACHE_DIR:-}" ] || launch="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
 cmake -S deluge/tests -B "$BUILD" -G Ninja -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON \
-	-DDELUGE_HOST_DEBUG_INFO="${DEBUG_INFO:--g1}" $deps $launch > "$OUT/configure.log" 2>&1 ||
+	-DDELUGE_HOST_DEBUG_INFO="${DEBUG_INFO:--g1}" $target $deps $launch > "$OUT/configure.log" 2>&1 ||
 	{ tail -20 "$OUT/configure.log"; exit 2; }
 ninja -C "$BUILD" -j "${JOBS:-$(nproc)}" HeadlessTests > "$OUT/build.log" 2>&1 ||
 	{ grep -E 'error|undefined|FAILED' "$OUT/build.log" | head -20; exit 2; }
@@ -77,7 +81,7 @@ for name in $names; do
 	grep -a 'STRESS:\|froze\|differs\|Failure in\|failed' "$log" | head -5 | sed 's/^/    /'
 	[ "$status" != fsck ] || sed 's/^/    /' "$OUT/$name.fsck"
 	grep -ao '\[0x[0-9a-f]*\]' "$log" | tr -d '[]' | head -40 | while read -r address; do
-		addr2line -Cfe "$exe" "$address" | head -1
+		$addr2line -Cfe "$exe" "$address" | head -1
 	done | grep -v '^??' | cut -c1-120 | sed 's/^/    in /'
 done
 exit $failed

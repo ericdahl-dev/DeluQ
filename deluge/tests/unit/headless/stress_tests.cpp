@@ -32,6 +32,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <csignal>
+#include <cstddef>
 #include <execinfo.h>
 #include <map>
 #include <memory>
@@ -58,6 +60,19 @@ int fromEnvironment(char const* name, int otherwise) {
 	             (unsigned)currentUIMode, currentlyAccessingCard);
 	backtrace_symbols_fd(frames.data(), depth, STDERR_FILENO);
 	_exit(3);
+}
+
+/// A crash says who was running too. On a stack of its own: the crash may be the firmware's running out.
+void sayCrashes() {
+	static std::array<std::byte, 1 << 16> stack;
+	stack_t const ours{.ss_sp = stack.data(), .ss_flags = 0, .ss_size = stack.size()};
+	sigaltstack(&ours, nullptr);
+	struct sigaction action {};
+	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	action.sa_sigaction = [](int signal, siginfo_t* what, void*) { bad("a crash at an address: signal", signal, what->si_addr); };
+	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
+		sigaction(signal, &action, nullptr);
+	}
 }
 
 /// Every clip of the song's list is one. From inside anything the audio routine runs in.
@@ -305,6 +320,11 @@ private:
 	LearnedMIDI const followWas_;
 };
 
+int freeClusters() {
+	DWORD clusters = 0;
+	FATFS* card = nullptr;
+	return f_getfree("", &clusters, &card) == FR_OK ? int(clusters) : -1;
+}
 int filesIn(char const* folder) {
 	DIR directory{};
 	FILINFO file{};
@@ -332,6 +352,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int const slow = fromEnvironment("STRESS_SLOW", 0);
 	int const hands = fromEnvironment("STRESS_HANDS", kAll);
 	std::mt19937 random(seed);
+	sayCrashes();
 	for (char const* folder : {"SYNTHS", "KITS"}) {
 		f_mkdir(folder);
 	}
@@ -430,7 +451,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			someone.goOn();
 
 			int const step = random() % 8;
-			printf("round %d: %d at %.1f s\n", round, step, seconds());
+			printf("round %d: %d at %.1f s, %d clusters of the card free\n", round, step, seconds(), freeClusters());
 			std::fflush(stdout);
 			switch (step) {
 			case 0:
