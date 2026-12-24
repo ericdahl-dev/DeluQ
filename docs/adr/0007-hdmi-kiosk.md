@@ -38,7 +38,7 @@ Amended 2026-12-13 (Eric, ADR 0008): the headless session publishes by default; 
 **The audio threads are untouched but for one meter.** The firmware's audio routine is not changed. The ALSA player
 thread (the codec's stand-in) adds each period's peak and each underrun to a `host_audio::LevelMeter`: relaxed atomics,
 no waiting. Nothing the kiosk does can block either thread: the publisher runs on the surface runner's thread
-(SCHED_OTHER, nice 10) and never waits for the kiosk.
+(SCHED_OTHER) and never waits for the kiosk.
 
 **The board's configuration is scripted and reversible** (`hdmi-kiosk.sh install|remove|status`, board side
 `hdmi-kiosk-board.sh`): a lightdm drop-in for autologin and `X -s 0 -dpms`, an autostart entry that turns blanking off

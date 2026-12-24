@@ -65,8 +65,16 @@ void PicFrontPanel::inTurn(std::function<void()> then) {
 }
 
 Changes PicFrontPanel::pump() {
-	Changes changes;
 	std::array<uint8_t, 256> fromFirmware{};
+	Changes changes = exchange(fromFirmware);
+	if (port_.takeFrame(mirror_.oled)) {
+		changes.oled = true;
+	}
+	return changes;
+}
+
+Changes PicFrontPanel::exchange(std::span<uint8_t> fromFirmware) {
+	Changes changes;
 	std::vector<uint8_t> bytes;
 	bool full = false; // Whether the firmware's buffer had no room for all that was offered
 	for (;;) {
@@ -103,12 +111,9 @@ Changes PicFrontPanel::pump() {
 			}
 			waiting_.pop_front();
 		}
-		if (moved.drained < fromFirmware.size() && (full || gated || waiting_.empty())) {
+		if ((fromFirmware.empty() || moved.drained < fromFirmware.size()) && (full || gated || waiting_.empty())) {
 			break;
 		}
-	}
-	if (port_.takeFrame(mirror_.oled)) {
-		changes.oled = true;
 	}
 	return changes;
 }
