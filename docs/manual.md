@@ -132,6 +132,9 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
+- **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
+  in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
+  finding the slip in the code; you needn't do anything.
 
 engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
@@ -738,6 +741,15 @@ the engine before it never copied them into the folder: the deploy names the fil
 is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a voice. A file that is no DX7 bank, or a
 damaged one, is refused with a popup ("error: invalid length", say). A bank with a wrong checksum still opens, as on a
 Deluge.
+
+Voices from a bank sound closer to a DX7 here than on a Deluge with the same firmware, which misreads two parts of
+them: vibrato (the LFO's wave and pitch sensitivity) and how the high notes fade (the right scaling depth). A song or
+preset saved from a bank before this was mended, here or on a Deluge, keeps the wrong values: load the voice from the
+bank again and save. Not yet tried on the board.
+
+**DX7 sounds with a deep vibrato change with this version:** songs and presets you already have, too. Above an LFO pitch
+depth of 50 the vibrato used to get weaker, down to none at 99; now it gets deeper all the way. Not yet tried on the
+board.
 
 **Connecting:**
 
