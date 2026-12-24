@@ -76,7 +76,7 @@ TEST_GROUP(AudioClipRecording) {
 };
 
 TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	for (char const* const input : {"specificTrack", "mix"}) {
@@ -95,7 +95,7 @@ TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {
 
 // DeluQ has no audio input yet: a clip that records one records silence, and the engine plays on.
 TEST(AudioClipRecording, AnInputRecordsSilence) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	for (char const* const input : {"left", "right", "stereo", "balanced", "usb"}) {
