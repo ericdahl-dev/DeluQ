@@ -4,8 +4,8 @@
 // however long the machine holds the thread off, or a render takes there, no period is played meanwhile. What it can't
 // see is real time: whether a render is fast enough, or the thread wakes when it asked to. Those are for the board.
 //
-// Only the OS timers (host_clock.cpp), which the scheduler keeps its clock on and the engine times its renders by, are
-// simulated. The MTU2 timers (host_time.h) stay on the host clock.
+// Only the OS timers (host_clock.cpp), which the scheduler keeps its clock on and the engine times its renders by, and
+// the times of the ring's place (host_audio::setClock()) are simulated. The MTU2 timers (host_time.h) stay on the host clock.
 #pragma once
 #include <cstdint>
 #include <functional>
