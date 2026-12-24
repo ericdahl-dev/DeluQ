@@ -167,23 +167,22 @@ TEST(VoiceBenchPassed, AsIsFailsOnACullInTheWarmUpOrTheMeasuring) {
 	CHECK_FALSE(passed(measuring));
 }
 
-TEST(VoiceBenchPassed, AnyHostUnderrunFails) {
+TEST(VoiceBenchPassed, AnyLatePeriodFails) {
 	Row asIs = clean(Limits::AsIs);
-	asIs.codecUnderruns = 1;
+	asIs.latePeriods = 1;
 	CHECK_FALSE(passed(asIs));
 	Row lifted = clean(Limits::Lifted);
-	lifted.codecUnderruns = 1;
+	lifted.latePeriods = 1;
 	CHECK_FALSE(passed(lifted));
 }
 
-// Near misses happen idle on the host (the audio routine runs every 64 samples, engine patch 0006), so they don't
-// decide a step: they are reported beside their idle baseline. Lifted, culls don't decide it either.
+// Near misses, renders that began with little queued and were in time, don't decide a step: they are reported. Lifted, culls don't decide it either.
 TEST(VoiceBenchPassed, NearMissesDontFailAStep) {
 	Row lifted = clean(Limits::Lifted);
-	lifted.hostNearMisses = 40;
+	lifted.engineNearMisses = 40;
 	CHECK(passed(lifted));
 	Row asIs = clean(Limits::AsIs);
-	asIs.hostNearMisses = 40;
+	asIs.engineNearMisses = 40;
 	CHECK(passed(asIs));
 }
 

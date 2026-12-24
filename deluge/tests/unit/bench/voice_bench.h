@@ -1,10 +1,10 @@
 // The voice benchmark (Dex hfb41yd4): how many synth voices the firmware's own engine keeps up with on this host, by
 // scenario, as N goes up. Sample voices streaming off the card, and a kit of sample rows, aren't here: the hosted
-// engine can't load a sample yet (docs/benchmarks/voices.md, "Blocked"). The bench profile (../firmware: headless, with the paced null codec in place of
-// ALSA) runs it; docs/benchmarks/voices.md says what each figure means and why it is measured so.
+// engine can't load a sample yet (docs/benchmarks/voices.md, "Blocked"). The bench profile (../firmware: headless, the
+// Codec ring on the null card) runs it; docs/benchmarks/voices.md says what each figure means and why it is measured so.
 //
 // One step: N voices of a scenario, all held, started fresh; then the figures. In real time, the firmware's own main
-// loop runs (its scheduler and the audio routine) against the null codec; offline, the engine's
+// loop runs (its scheduler and the audio routine) against the null card; offline, the engine's
 // render (AudioEngine::renderAudio()) is timed alone at a fixed block, paced to real time. The timing is the host's own
 // (CLOCK_MONOTONIC around each call), never the engine's estimate of its load.
 #pragma once
@@ -15,6 +15,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace host_audio {
+class NullCard;
+}
 
 namespace voice_bench {
 
@@ -37,7 +41,7 @@ std::vector<Scenario> allScenarios();
 enum class Mode { Realtime, Offline };
 enum class Limits {
 	AsIs,   ///< the engine's culling as it is
-	Lifted, ///< culling off for every render (the null codec sets AudioEngine::bypassCulling); direness still on
+	Lifted, ///< culling off for every render (AudioEngine::bypassCulling); direness still on
 };
 
 struct StepOptions {
@@ -47,16 +51,15 @@ struct StepOptions {
 	size_t block = 128;          ///< Offline: the render block, in frames
 	Limits limits = Limits::AsIs;
 	/// Warm-up: the note-ons go in a few at a time (as many as a render may start, kMaxVoiceStartsPerRender), then the
-	/// engine runs this long from the first before anything is measured; its direness, headroom count and the codec's
-	/// counts are reset at the end of it.
+	/// engine runs this long from the first before anything is measured; its direness and headroom count are reset at the
+	/// end of it, and the ring's counts taken from there.
 	double settleSeconds = 2.5;
 	double measureSeconds = 10;  ///< Measured for this long after the warm-up
-	bool alsaPosition = true;    ///< The null codec's DMA position as ALSA's player shows it; false: at period edges
 };
 
 /// One step's figures. "Engine view": what the firmware's own state says (its direness, its voices, its headroom
 /// count), which rests on its load estimate (renderCost, on the host clock). "Host view": the host's own clock and the
-/// null codec's count, which don't.
+/// Codec ring's late periods, which don't.
 struct Row {
 	StepOptions options;
 	std::string phase;      ///< The ramp's phase (coarse, bisect, confirm, hold), or offline / smoke: set by the caller
@@ -73,12 +76,12 @@ struct Row {
 	int onEngine = 0;
 	int direnessMax = 0;    ///< The highest AudioEngine::cpuDireness of the step (engine view)
 	double direnessFirst = -1; ///< Seconds after the note-ons that it first went above 0, or -1
-	uint64_t codecUnderruns = 0;  ///< Host view: periods the null codec took before the engine had rendered them
+	/// Host view: late periods over the measuring (engine_late.h), the ones the card took before the engine had rendered
+	/// them, as deluq counts them.
+	uint64_t latePeriods = 0;
 	uint64_t engineUnderruns = 0; ///< Engine view: renderHeadroom.underruns over the measuring
 	uint64_t engineNearMisses = 0; ///< Engine view: renderHeadroom.nearMisses (renders started with < 16 queued)
 	uint32_t engineMinQueued = 0; ///< Engine view: renderHeadroom.minQueued
-	uint32_t hostFewestQueued = 0; ///< Host view: the fewest frames the engine had queued when the codec took a period
-	uint64_t hostNearMisses = 0;  ///< Host view: periods taken with fewer than 32 + 16 frames queued (not underruns)
 	/// The engine-late counters' (engine_late.h, patch 0009) culls over the measuring, by path, and the direness rises.
 	bool lateCountsRead = false;  ///< engine_late::read() answered, before and after
 	uint64_t cullsHard = 0;
@@ -86,31 +89,31 @@ struct Row {
 	uint64_t cullsUnderMin = 0;
 	uint64_t cullsSkipped = 0;    ///< Over the limit with culling bypassed (lifted): no voice culled
 	uint64_t direnessRises = 0;
-	uint64_t latePeriods = 0;     ///< The null codec's own late wake-ups over the measuring
+	uint64_t lateWakeUps = 0;     ///< The null card's own over the measuring: the machine's lateness, not the engine's
 	size_t calls = 0;             ///< Audio routine calls (realtime) or blocks (offline) timed
 	size_t rendering = 0;         ///< Of them, those that rendered anything
 	double meanUs = 0, p99Us = 0, p999Us = 0, worstUs = 0; ///< Host clock, each call / block
 	double p999Ratio = 0, worstRatio = 0; ///< Each rendering call's time over its budget: what it rendered, in time
 	double budgetUs = 0;          ///< Offline: the block's time. Realtime: a full ring, 128 frames
 	double loadPercent = 0;       ///< Time in calls (or renders) over the measured time
-	double peak = 0;              ///< The null codec's loudest sample over the measuring, 0 to 1 (realtime)
+	double peak = 0;              ///< The loudest sample played over the measuring, 0 to 1 (realtime)
 	uint32_t guardGivenUp = 0;    ///< Times the spin guard made the firmware's thread ordinary in the step (ADR 0009)
 	/// False when the step's timing can't be trusted: the spin guard gave up the firmware thread's real-time priority,
-	/// or the codec's pacer woke late (realtime). Such a step neither passes nor fails a ramp: it is run again.
+	/// or the null card woke late (realtime). Such a step neither passes nor fails a ramp: it is run again.
 	bool valid = true;
 	std::string note;             ///< Why the step stopped short, or isn't valid
 };
 
-/// Whether a step holds N. Limits as is: all N started and none culled, no host underrun ("sustained").
-/// Lifted: all N started and no host underrun (the "lifted ceiling"). Near misses don't decide it: the host has them
-/// idle (the audio routine runs every 64 samples, engine patch 0006); they are reported. An invalid step doesn't pass.
+/// Whether a step holds N. Limits as is: all N started and none culled, no late period ("sustained").
+/// Lifted: all N started and no late period (the "lifted ceiling"). Near misses don't decide it; they are
+/// reported. An invalid step doesn't pass.
 bool passed(Row const& row);
 
 class Bench {
 public:
-	/// Boots the firmware (once) and the paced null codec; runs the main loop a moment so the
-	/// start-up song's task is done. Then why() is empty, or says what failed.
-	Bench();
+	/// Boots the firmware (once) and starts the Codec ring on card, which outlives the bench; runs the main loop a moment
+	/// so the start-up song's task is done. Then why() is empty, or says what failed.
+	explicit Bench(host_audio::NullCard& card);
 	~Bench();
 	std::string const& why() const { return why_; }
 
@@ -137,6 +140,7 @@ public:
 
 private:
 	struct Impl;
+	host_audio::NullCard& card_;
 	Impl* impl_;
 	std::string why_;
 };

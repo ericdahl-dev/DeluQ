@@ -243,14 +243,15 @@ for again. On the surface runner's thread.
 The SSI's DMA rings as the firmware has them, the buffer the engine renders into and everything counted on it
 (`unit/firmware/codec_ring.h`): the DMA position the engine sees (bunched periods), late periods, underruns and the
 peak, the fade to silence of a firmware freeze, and what was played handed on to the master recorder. Its **player**, a
-thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) at a time. The voice benchmark's null
-codec and the offline codec still have rings of their own.
+thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) at a time. The offline codec still has
+rings of its own.
 _Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
 
 **Card**
 What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 through
-ALSA, the null card, which only keeps time (both `unit/firmware/host_audio_alsa.cpp`), or a test's, which follows a
-script or takes a period when told to. "Sound card" where the SD card's image, "the card" of the firmware's files, could
+ALSA (`unit/firmware/host_audio_alsa.cpp`), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
+voice benchmark's, and deluq's with no sound card), or a test's, which follows a script or takes a period when told to
+(`unit/firmware/card_by_hand.h`). "Sound card" where the SD card's image, "the card" of the firmware's files, could
 be meant.
 _Avoid_: output, sink (that's what is handed the periods played, `master_record::PeriodSink`), device, backend.
 
