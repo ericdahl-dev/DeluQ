@@ -458,3 +458,22 @@ TEST(SongRoundTripTests, AVirtualAnalogSynthWritesNoRouting) {
 	world.synth->physicalRouting = PhysicalRouting::PARALLEL;
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("routing=\""));
 }
+
+// The stereo widths of the song and of a synth load back as saved, and a song with none, as every song from before
+// there was one, saves none and loads at 0: unchanged sound
+TEST(SongRoundTripTests, TheStereoWidthsLoadBackAsSaved) {
+	for (const int8_t width : {-25, 0, 7}) {
+		Instruments world;
+		world.song->globalEffectable.stereoWidth = width;
+		world.synth->stereoWidth = -width;
+		std::string text = save(*world.song);
+		CHECK_EQUAL(width != 0, text.find("stereoWidth") != std::string::npos);
+		Song* loaded = load(text);
+		const int32_t song = loaded->globalEffectable.stereoWidth;
+		const int32_t synth = static_cast<SoundInstrument*>(clipFor(*loaded, OutputType::SYNTH)->output)->stereoWidth;
+		loaded->~Song();
+		delugeDealloc(loaded);
+		CHECK_EQUAL(width, song);
+		CHECK_EQUAL(-width, synth);
+	}
+}
