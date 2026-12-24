@@ -13,7 +13,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_link_options(deluq-bounce PRIVATE -Wl,--gc-sections)
   set_target_properties(deluq-bounce PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 
-  add_executable(BounceTests bounce_tests.cpp $<TARGET_OBJECTS:BounceCore>)
+  # Every *_tests.cpp in this folder.
+  file(GLOB bounce_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
+  add_executable(BounceTests ${bounce_TESTS} $<TARGET_OBJECTS:BounceCore>)
   target_compile_definitions(BounceTests PRIVATE BOUNCE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(BounceTests PRIVATE HostBounceProfile)
   target_link_options(BounceTests PRIVATE -Wl,--gc-sections)

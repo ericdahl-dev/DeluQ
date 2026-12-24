@@ -39,6 +39,27 @@ each time the firmware has read both of that encoder's pins, four a detent. Only
 `HostedFirmware` (an archive of what every profile runs), and `FirmwareAudioEngine` and `FirmwareMainLoop` (objects,
 for the profiles that run them). A stand-in that differs by profile is a file of that profile's, never an `#if`.
 
+## Adding a file
+
+Each source is listed once, in the place for its kind:
+
+| The new file | Where it goes |
+| --- | --- |
+| A test, `*_tests.cpp`, in `../headless`, `../surface`, `../share_sync`, `../bench`, `../bounce` or `../../threads` | nowhere: that folder's suite builds every `*_tests.cpp` in it, found at the next build |
+| A source of the surface adapter or the HDMI screen | `../surface/surface_library.cmake`. The engine, the kiosk, the page shots, `SurfaceTests` and `ThreadTests` link that library, and get the files they reach |
+| Host code every profile runs | `HostCommon`, in `CMakeLists.txt` here |
+| Host code for the start-up and scheduler (headless, bench and bounce) | `headless_host_SOURCES` there. If the bounce needs its own in place of it, take it out of `bounce_host_SOURCES` too |
+| Host code for the sound card (engine and headless) | `sound_card_SOURCES` there |
+| A stand-in for the profiles with no start-up (instrument and engine) | `no_start_up_SOURCES` there |
+
+Some lists are still written out, since each line is a choice. `ThreadTests` names the host modules, and the other suites'
+tests, that it runs under ThreadSanitizer. `InstrumentTests` and `ParameterTests` list their tests as upstream does, so an
+upstream sync merges them. A test in this folder goes to the suite whose profile it needs, by name. A test whose file isn't
+named `*_tests.cpp` isn't built.
+
+The order of a suite's files is the order its tests run in, reversed. A test that must run after another file's says so
+in its suite's `CMakeLists.txt` (`freeze_tests.cpp`, in `../headless`).
+
 ## What's built, and what stands in for the rest
 
 The bullets below describe the instrument profile, which the other two build on; the table above says what the engine
