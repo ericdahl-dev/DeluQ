@@ -160,7 +160,7 @@ show() {
 # take about as long as each other, and a last part with every group not named here, so a new group runs without being
 # added. all_ran checks that no test was lost between them.
 HEADLESS_1="ScrollCommand"
-HEADLESS_2="SettingsRestart ShareSyncEngine"
+HEADLESS_2="SettingsRestart ShareSyncEngine HeadlessTime HeadlessCleanStop SurfaceRunnerDisplay FirmwareFreeze TouchStripInTheFirmware"
 HEADLESS_3="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_LEFT_OUT=OnThePublishersCoreAfterAHoldOff
 HEADLESS_PARTS="1 2 3 4"
@@ -219,23 +219,24 @@ card() {
 card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
 card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
 
-# Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
+# Everything at once: HeadlessTests' parts, and the others in three rows, one after another in each. Under qemu
+# InstrumentTests takes as long as the longest part, so it has a row of its own.
 if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
+run InstrumentTests InstrumentTests "" -- -- &
 {
 	run SurfaceTests SurfaceTests "" -- --
 	run ParameterTests ParameterTests "" -- --
-	run InstrumentTests InstrumentTests "" -- --
 	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.
 	[ -z "${TOOLCHAIN:-}" ] || run RenderSpike RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
-	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
-	[ $has_card = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
+	run SectionReorder SectionReorder "" -- --
 } &
 {
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample streaming tests on a card of 32 KiB clusters." \
 		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming
+	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
+	[ $has_card = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
 	run VoiceBenchTests VoiceBenchTests "" -- --
-	run SectionReorder SectionReorder "" -- --
 } &
 wait
 
