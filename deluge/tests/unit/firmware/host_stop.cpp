@@ -10,6 +10,7 @@
 namespace host_stop {
 namespace {
 std::atomic<int> asked{0}; ///< The signal that asked for the stop, 0 for none
+std::atomic<bool> askedByProgram{false}; ///< request()
 /// A signal this soon after the one that asked for the stop is the same stop, sent again (one stop can come as several
 /// signals at once); a later one ends the process.
 constexpr auto kSameStop = std::chrono::seconds(1);
@@ -63,8 +64,12 @@ void install() {
 	std::thread(takeSignals).detach();
 }
 
+void request() {
+	askedByProgram.store(true, std::memory_order_relaxed);
+}
+
 bool requested() {
-	return asked.load(std::memory_order_relaxed) != 0;
+	return asked.load(std::memory_order_relaxed) != 0 || askedByProgram.load(std::memory_order_relaxed);
 }
 
 int signalNumber() {
@@ -78,5 +83,6 @@ char const* signalName() {
 
 void reset() {
 	asked.store(0, std::memory_order_relaxed);
+	askedByProgram.store(false, std::memory_order_relaxed);
 }
 } // namespace host_stop

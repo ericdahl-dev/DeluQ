@@ -14,9 +14,12 @@
 namespace host_stop {
 /// Blocks SIGTERM, SIGINT and SIGHUP and starts the thread that takes them. Call it once, before any other thread.
 void install();
+/// Asks for the same clean stop from the program itself, its work done (pad_latency_run.h): no signal, no line. From
+/// any thread.
+void request();
 /// Whether a stop has been asked for. From any thread.
 bool requested();
-/// The signal that asked for it, or 0.
+/// The signal that asked for it, or 0 for none (request()).
 int signalNumber();
 /// Its name ("SIGTERM", "SIGINT", "SIGHUP"), or "no signal".
 char const* signalName();

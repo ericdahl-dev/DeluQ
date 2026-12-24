@@ -1,0 +1,232 @@
+// The pad latency measurement (pad_latency_run.h; docs/benchmarks/pad-latency.md) on the whole way a pad hit goes, with its own song: in
+// simulated time, where only the waits count and no code takes any, and as deluq runs it, in real time on the null
+// card. How long it takes on the board only the board can say.
+// PAD_LATENCY_HITS: how many hits in simulated time, for figures worth quoting (100). PAD_LATENCY_PUMP_MS: how often the
+// surface runner reads the Push 2's port there (5.1), to see what another pace would give.
+#include "CppUTest/TestHarness.h"
+#include "card_by_hand.h"
+#include "headless_env.h"
+#include "host_stop.h"
+#include "midi_in.h"
+#include "note_repeat_engine.h"
+#include "pad_latency_run.h"
+#include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
+#include "sampled_song.h"
+#include "scheduler_api.h"
+#include "simulated_time.h"
+#include "surface_link.h"
+#include "model/voice/voice.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#undef printf
+
+namespace {
+/// Whether there are a card and the song's file (a run on the board has only the program); the song is then on the card.
+bool putSongOnCard() {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return false;
+	}
+	std::ifstream file(PAD_LATENCY_SONG, std::ios::binary);
+	if (!file) {
+		printf("pad latency: %s isn't here: not run\n", PAD_LATENCY_SONG);
+		return false;
+	}
+	std::string const text{std::istreambuf_iterator<char>(file), {}};
+	sampled_song::mountTheCard();
+	sampled_song::writeCardFile(pad_latency::kSong, text.data(), text.size());
+	return true;
+}
+
+/// The surface runner's part, in a task of the scheduler, since simulated time has the one thread: every 5.1 ms, as the
+/// runner sleeps 5 ms and then works.
+class SimulatedRunner : surface::Push2Io, surface::MidiInSink {
+public:
+	explicit SimulatedRunner(pad_latency::Run& run) : port_(run.port(nullptr)), link_(*this) {
+		running = this;
+		double const every = envSeconds("PAD_LATENCY_PUMP_MS", 5.1) / 1e3;
+		task_ = addRepeatingTask([] { running->pump(); }, 60, every, every, every, "pretend runner", RESOURCE_NONE);
+	}
+	~SimulatedRunner() override { removeTask(task_); }
+
+private:
+	void pump() {
+		uint8_t bytes[256];
+		while (size_t const n = port_->read(bytes)) {
+			parser_.feed({bytes, n}, *this);
+		}
+		link_.pump();
+	}
+	void send(surface::MidiMessage /*message*/) override {}
+	void sendSysex(std::span<uint8_t const> /*message*/) override {}
+	void message(surface::MidiMessage message) override { link_.fromPush(message); }
+	void sysex(std::span<uint8_t const> /*message*/) override {}
+
+	static inline SimulatedRunner* running = nullptr;
+	std::unique_ptr<surface::MidiPort> port_;
+	surface::MidiInParser parser_;
+	surface::Link link_;
+	int8_t task_ = -1;
+};
+
+double meanMs(pad_latency::Result const& result, pad_latency::Nanos pad_latency::Hit::*from,
+              pad_latency::Nanos pad_latency::Hit::*to) {
+	double sum = 0;
+	for (auto const& hit : result.hits) {
+		sum += double(hit.*to - hit.*from) / 1e6;
+	}
+	return sum / double(result.hits.size());
+}
+
+/// Which way a pad's press goes: Note view's, or over the PIC link, as in every other view (and here with note repeat not
+/// installed, so the surface takes no view for Note view).
+enum class Way { noteView, picLink };
+
+/// The measurement in simulated time.
+pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, bool wholePeriods = false) {
+	sampled_song::loadSong(pad_latency::kSong);
+	Voice::soundsAtOnce = notesAtOnce;
+	AudioEngine::codecPeriod = wholePeriods ? 32 : 0;
+	pad_latency::Result result;
+	{
+		std::optional<pad_latency::Run> run;
+		CardByHand card;
+		SimulatedTime time([&card] { card.takePeriod(); });
+		run.emplace(hits, std::string(), &SimulatedTime::nanoseconds);
+		if (way == Way::noteView) {
+			note_repeat::install();
+		}
+		{
+			SimulatedRunner const runner(*run);
+			playbackHandler.setupPlaybackUsingInternalClock();
+			time.run(0.5);
+			run->probe().begin();
+			for (unsigned i = 0; i < hits && !run->probe().done(); i++) {
+				time.run(0.6); // the longest one hit can take
+			}
+			if (!run->probe().done()) {
+				printf("%s", run->probe().result().text().c_str());
+				FAIL("the hits didn't all come and go");
+			}
+		}
+		if (way == Way::noteView) {
+			note_repeat::uninstall();
+		}
+		playbackHandler.endPlayback();
+		time.run(0.1);
+		result = run->probe().result();
+	}
+	Voice::soundsAtOnce = false;
+	AudioEngine::codecPeriod = 0;
+	printf("\n%s, notes at once %d, whole periods %d, in simulated time:\n%s",
+	       way == Way::noteView ? "Note view" : "the PIC link", notesAtOnce, wholePeriods, result.text().c_str());
+	return result;
+}
+} // namespace
+
+TEST_GROUP(PadLatencyRun) {
+	void teardown() override {
+		host_stop::reset();
+		if (std::getenv("HEADLESS_CARD") != nullptr) { // the song view again, for the tests after
+			sampled_song::loadSong(sampled_song::SongFile());
+		}
+	}
+};
+
+// What lets the probe tell a hit's note: nothing of the song on the right.
+TEST(PadLatencyRun, ItsSongPlaysOnTheLeftAlone) {
+	if (!putSongOnCard()) {
+		return;
+	}
+	sampled_song::loadSong(pad_latency::kSong);
+	sampled_song::Playing song;
+	song.render(4.0);
+	double left = 0;
+	double right = 0;
+	for (size_t i = 0; i < song.heard.left.size(); i++) {
+		left = std::max(left, std::abs(song.heard.left[i]));
+		right = std::max(right, std::abs(song.heard.right[i]));
+	}
+	printf("its song's peak: left %.1f dBFS, right %.1f dBFS\n", 20 * std::log10(left), 20 * std::log10(right));
+	CHECK(left > 0.0001);
+	CHECK(right < pad_latency::Probe::kSound / 2147483648.0);
+}
+
+TEST(PadLatencyRun, EveryHitIsHeardAndEachStepWaitsAsItsCodeSays) {
+	if (!putSongOnCard()) {
+		return;
+	}
+	using pad_latency::Hit;
+	unsigned const hits = unsigned(envSeconds("PAD_LATENCY_HITS", 100));
+	auto const today = simulated(hits, Way::noteView);
+	CHECK_EQUAL(hits, today.hits.size());
+	for (Hit const& hit : today.hits) {
+		CHECK(hit.read >= hit.arrived && hit.read - hit.arrived < 6'000'000);        // the runner's 5.1 ms
+		CHECK(hit.firmware >= hit.read && hit.firmware - hit.read < 2'500'000);      // note repeat's task: 2 ms at most
+		CHECK(hit.rendered >= hit.firmware && hit.taken >= hit.rendered);
+		CHECK(hit.taken - hit.firmware < 8'000'000);                                 // two renders and the ring
+	}
+	// Worked out from the engine's rules: 3.57 ms from the engine having a note to the ring giving it out
+	// (docs/benchmarks/render-lengths.md), and 2.85 with notes at once.
+	double const engine = meanMs(today, &Hit::firmware, &Hit::taken);
+	CHECK(engine > 2.8 && engine < 5.0);
+	auto const atOnce = simulated(hits, Way::noteView, true);
+	CHECK_EQUAL(hits, atOnce.hits.size());
+	CHECK(meanMs(atOnce, &Hit::firmware, &Hit::taken) < engine - 0.3);
+	if (std::getenv("PAD_LATENCY_HITS") != nullptr) { // the other two, for the figures
+		simulated(hits, Way::noteView, false, true);
+		simulated(hits, Way::noteView, true, true);
+	}
+}
+
+TEST(PadLatencyRun, APadOverThePicLinkWaitsForTheButtonsAndPadsTask) {
+	if (!putSongOnCard()) {
+		return;
+	}
+	using pad_latency::Hit;
+	unsigned const hits = unsigned(envSeconds("PAD_LATENCY_HITS", 100));
+	auto const result = simulated(hits, Way::picLink);
+	CHECK_EQUAL(hits, result.hits.size());
+	for (Hit const& hit : result.hits) {
+		CHECK(hit.firmware >= hit.read && hit.firmware - hit.read < 11'000'000); // every 5 ms, 10 at most
+	}
+	double const wait = meanMs(result, &Hit::read, &Hit::firmware);
+	CHECK(wait > 1.5 && wait < 4);
+}
+
+TEST(PadLatencyRun, DeluqMeasuresOnTheNullCardAndStops) {
+	if (!putSongOnCard()) {
+		return;
+	}
+	deluq::Instance instance({.audioDevice = "null",
+	                          .seconds = 60,
+	                          .share = "/nowhere",
+	                          .recordingsFolder = "/nowhere",
+	                          .padLatencyHits = 20});
+	double const ran = instance.run();
+	auto const& report = instance.stop();
+	printf("\n%s", report.padLatency.c_str());
+	CHECK(report.songLoaded);
+	CHECK(ran < 50); // it stopped itself: 1 s of song, then 20 hits
+	CHECK(report.config.share.empty() && report.config.recordingsFolder.empty());
+	CHECK(report.text().find("pad to sound") != std::string::npos);
+	CHECK_EQUAL(0, report.exitStatus());
+}
+
+TEST(PadLatencyRun, ACardWithoutItsSongIsRefused) {
+	if (!putSongOnCard()) {
+		return;
+	}
+	CHECK_EQUAL(FR_OK, f_unlink(pad_latency::kSong));
+	std::string said;
+	deluq::Instance instance({.audioDevice = "null",
+	                          .log = [&said](std::string const& line) { said += line; },
+	                          .padLatencyHits = 20});
+	CHECK_EQUAL(0, int(instance.run()));
+	CHECK_EQUAL(1, instance.stop().exitStatus());
+	CHECK(said.find("a card of its own") != std::string::npos);
+}
