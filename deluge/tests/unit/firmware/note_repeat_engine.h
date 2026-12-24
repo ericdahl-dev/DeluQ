@@ -6,7 +6,8 @@
 namespace note_repeat {
 
 /// Starts polling surfaceRepeater(). On the firmware's thread, after start-up; until then, and after uninstall(), the
-/// surface sees no Note view, so it plays every pad on the front panel.
+/// surface sees no Note view, so it plays every pad on the front panel. Its task takes the pads waiting on the PIC link
+/// too (pic_pads.h).
 void install();
 /// What the task runs, about every millisecond: the tests call it as they step the song.
 void poll();

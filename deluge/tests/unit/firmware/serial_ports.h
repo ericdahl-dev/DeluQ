@@ -64,6 +64,22 @@ size_t picBytesWaiting();
 /// default: none. For the pad latency probe (pad_latency.h).
 void setPicByteHook(void (*hook)(uint8_t byte));
 
+/// What the PIC says about its pads and buttons, a byte for a press and two for a release.
+enum class PicEvent {
+	none, ///< Nothing, or the first half of a release whose other half hasn't come
+	padPress,
+	padRelease,
+	other, ///< A button pressed or released, or anything else
+};
+/// The firmware's thread only: the next event it has to read, whole, left where it is.
+PicEvent picNext();
+/// The firmware's thread only: how many events it has read, and the last one. One it put back isn't read yet.
+struct PicTaken {
+	uint32_t count = 0;
+	PicEvent last = PicEvent::none;
+};
+PicTaken picTaken();
+
 /// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
 /// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of
 /// lost bytes is left as it is.

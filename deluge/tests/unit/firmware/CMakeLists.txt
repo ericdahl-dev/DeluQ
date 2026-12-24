@@ -248,6 +248,7 @@ set(headless_host_SOURCES
   host_flash.cpp
   host_card.cpp
   note_repeat_engine.cpp
+  pic_pads.cpp
   scroll_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp

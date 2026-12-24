@@ -387,6 +387,9 @@ at a time:** an 8-column window onto it.
   Deluge (not tested here). Elsewhere pads play at the Deluge's default velocity, as a Deluge's pads do: the clip
   view's audition column is on the scene buttons, which have no velocity. A pad you press just after Shift is still a
   shortcut.
+- **Several at once:** pads or scene buttons you press together outside Note view (auditioned rows, clips, sections)
+  start together, within about 3 ms. They used to start one every 5 ms, as on a Deluge, so eight were spread over 35 ms.
+  In Note view they always did start together. (Tested in the engine's own tests; not yet tried on the Push.)
 
 ### The sidebar: scene and upper-row buttons
 
