@@ -21,4 +21,5 @@
 0023-no-ui-over-none.patch
 0024-clip-params-after-loading.patch
 0025-renders-end-with-the-codecs-period.patch
+0026-no-current-clip-to-name.patch
 0029-a-clip-taken-to-the-arranger.patch
