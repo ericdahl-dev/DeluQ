@@ -12,6 +12,7 @@
 #include "offline_render.h"
 #include "playback/playback_handler.h"
 #include "song_content.h"
+#include "storage/cluster/cluster.h"
 #include "storage/storage_manager.h"
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <vector>
 
 extern Song* currentSong;
+extern uint32_t jcong; // util/waves.cpp
 
 namespace sampled_song {
 constexpr char const* kSamples = "SAMPLES/DELUQTST";
@@ -76,6 +78,7 @@ public:
 	explicit Playing(bool arrangement = false) {
 		AudioEngine::audioRoutineLocked = true;
 		currentSong->lastClipInstanceEnteredStartPos = arrangement ? 0 : -1;
+		jcong = 380116160; // The firmware's random numbers (time-stretch's hops use them) from their start-up value
 		playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 	}
 	~Playing() {
@@ -127,7 +130,15 @@ inline void takeAllMemory(Blocks& blocks) {
 	}
 }
 
-inline bool noCard() {
-	return std::getenv("HEADLESS_CARD") == nullptr;
+/// Whether there is no card like a Deluge's to play from: none at all, or one of small clusters. A playing sample holds
+/// the cluster it is in and the next, and time-stretch reads around both, so from clusters of 512 bytes (the headless
+/// tests' usual card's: less than a render of wide samples) samples cut out and stretched ones dip, however fast they are
+/// read. scripts/pc-suites.sh runs these tests on a card of 32 KiB clusters, as a Deluge's own (Streaming32K).
+inline bool noRealCard() {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return true;
+	}
+	mountTheCard();
+	return Cluster::size < 4096;
 }
 } // namespace sampled_song

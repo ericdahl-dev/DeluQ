@@ -353,7 +353,8 @@ void Instance::housekeeping() {
 		                .longestGapSeconds = timing.longestGapSeconds,
 		                .longestGapCpuSeconds = timing.longestGapCpuSeconds,
 		                .late = late,
-		                .lateBefore = lateAtPeriodStart_}));
+		                .lateBefore = lateAtPeriodStart_,
+		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		periodUnderruns_ = 0;
@@ -428,6 +429,7 @@ Report const& Instance::stop() {
 		cardOpen_ = false;
 	}
 	report_.audio = host_audio::getStats();
+	report_.dividedByZero = host_divide::byZero();
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop(); // no combo after this
 	}
@@ -533,6 +535,10 @@ std::string Report::text() const {
 	else {
 		add(text, "firmware thread: ordinary, NOT real-time\n");
 	}
+	if (dividedByZero.count > 0) {
+		add(text, "%u integer divisions by zero, the first at 0x%x\n", (unsigned)dividedByZero.count,
+		    (unsigned)dividedByZero.firstAt);
+	}
 	if (stopSignal != 0) {
 		if (std::isfinite(config.seconds)) {
 			add(text, "stopped early after %.1f s of %.0f (%s)\n", ran, config.seconds, host_stop::signalName());
@@ -577,7 +583,12 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)(late.culls.underMin - before.culls.underMin),
 	              (unsigned long long)late.culls.voices(), figures.longestGapSeconds * 1e6,
 	              figures.longestGapCpuSeconds * 1e6);
-	return text;
+	std::string line = text;
+	if (figures.dividedByZero.count > 0) {
+		add(line, "; %u integer divisions by zero, the first at 0x%x", (unsigned)figures.dividedByZero.count,
+		    (unsigned)figures.dividedByZero.firstAt);
+	}
+	return line;
 }
 
 } // namespace deluq
