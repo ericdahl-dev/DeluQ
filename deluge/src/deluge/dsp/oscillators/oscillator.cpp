@@ -23,7 +23,7 @@
 #include "util/fixedpoint.h"
 
 namespace deluge::dsp {
-PLACE_INTERNAL_FRUNK int32_t oscSyncRenderingBuffer[SSI_TX_BUFFER_NUM_SAMPLES + 4]
+DELUQ_LANE_PLACED(PLACE_INTERNAL_FRUNK) /* DeluQ multicore study */ int32_t oscSyncRenderingBuffer[SSI_TX_BUFFER_NUM_SAMPLES + 4]
     __attribute__((aligned(CACHE_LINE_SIZE)));
 __attribute__((optimize("unroll-loops"))) void
 Oscillator::renderOsc(OscType type, int32_t amplitude, int32_t* bufferStart, int32_t* bufferEnd, int32_t numSamples,

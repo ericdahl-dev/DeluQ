@@ -8,9 +8,11 @@
 #ifdef DELUQ_LANES
 #define DELUQ_LANE_LOCAL __thread
 #define DELUQ_LANE_STATIC inline static __thread
+#define DELUQ_LANE_PLACED(section) __thread // a thread's own can't be in a section of its own
 #else
 #define DELUQ_LANE_LOCAL
 #define DELUQ_LANE_STATIC
+#define DELUQ_LANE_PLACED(section) section
 #endif
 extern uint32_t z, w;
 extern DELUQ_LANE_LOCAL uint32_t jcong;

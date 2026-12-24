@@ -48,7 +48,7 @@ def main():
         out = tool("readelf", "-rW", "-SW", "-sW", *objects[start:start + 200])
         section, sections, unit = None, {}, ""
         aliases = {}
-        pending, own = [], set()
+        pending, own, elsewhere = [], set(), set()
         def finish():
             for a, b in pending:
                 b = aliases.get(b, b)
@@ -56,13 +56,15 @@ def main():
                 refers[aliases.get(a, a)].add(b + PER_THREAD if b in own else b)
         for line in out.splitlines():
             if line.startswith("File: "):
-                finish(); pending = []; sections = {}; aliases = {}; section = None; own = set()
+                finish(); pending = []; sections = {}; aliases = {}; section = None; own = set(); elsewhere = set()
                 unit = os.path.basename(line[6:].strip())
                 continue
             m = re.match(r"\s*\[\s*(\d+)\] (\S+)\s+(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+(\w*)\s", line)
             if m:
                 sections[m[1]] = m[2]
                 name = m[2]
+                if "W" in m[4] and not re.match(r"\.(t?data|t?bss|init_array|fini_array|ctors|dtors)(\.|$)", name):
+                    elsewhere.add(m[1])  # a section the engine names itself (PLACE_INTERNAL_FRUNK): by its symbols
                 if re.match(r"\.t?(data|bss)(\.|$)", name) and ".rel.ro" not in name:
                     of = strip(name, unit)
                     if name.startswith(".t"):
@@ -80,6 +82,9 @@ def main():
                     pending.append((strip(section), strip(f[4], unit)))
                 continue
             m = re.match(r"\s*\d+: [0-9a-f]+\s+\S+ (FUNC|OBJECT|TLS)\s+(\w+)\s+\S+\s+(\S+) (\S+)", line)
+            if m and m[3] in elsewhere and m[1] == "OBJECT":
+                writable.add(m[4])
+                continue
             if m and m[3] in sections:  # a symbol in a section of another name (a constructor's twin, a clone)
                 target = strip(sections[m[3]], unit)
                 if target != m[4]:

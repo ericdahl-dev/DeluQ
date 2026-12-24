@@ -170,6 +170,8 @@ extern "C" {
 void __asan_loadN_noabort(uintptr_t a, size_t n) { voice_lanes::check::touch(a, n, false, HERE); }
 void __asan_storeN_noabort(uintptr_t a, size_t n) { voice_lanes::check::touch(a, n, true, HERE); }
 void __asan_handle_no_return() {}
+void __asan_before_dynamic_init(void const*) {}
+void __asan_after_dynamic_init() {}
 void* __asan_memcpy(void* to, void const* from, size_t n) {
 	voice_lanes::check::touch(reinterpret_cast<uintptr_t>(from), n, false, HERE);
 	voice_lanes::check::touch(reinterpret_cast<uintptr_t>(to), n, true, HERE);

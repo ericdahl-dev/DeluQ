@@ -34,7 +34,7 @@
 #include <limits>
 #include <new>
 
-extern int32_t oscSyncRenderingBuffer[];
+extern DELUQ_LANE_LOCAL int32_t oscSyncRenderingBuffer[]; // DeluQ multicore study
 
 WaveTableBand::~WaveTableBand() {
 	if (data) { // It might be NULL if that BandData was just "stolen".
