@@ -1,6 +1,7 @@
 #!/bin/sh
 # Checks card-settings.py, which carries the card's SETTINGS folder from the board's old card image to a deploy's new
-# one (Dex pbcoalp8), on real FAT32 images made here with card-image.sh, mkfs.fat and mtools: what arrives, which file
+# one (Dex pbcoalp8), on real images made here with card-image.sh (FAT16), mkfs.fat (FAT32, as
+# card-image.sh made them before 6es2yqh8) and mtools: what arrives, which file
 # wins, what a damaged file or image does (never an error, never a changed new card), and that nothing else on the card
 # moves. hdmi-kiosk-test.sh runs whole deploys. Needs sh, python3, mtools and dosfstools: run it in deluge-host, as CI
 # does.
@@ -17,6 +18,11 @@ bad() { echo "FAIL: $1"; failed=1; }
 listing() { mdir -/ -b -i "$1" :: 2> /dev/null | sed 's,^::/,,; s,/$,,' | sort; }
 # card <image> [<extra folder>]: a card image as a deploy builds it.
 card() { sh "$IMAGE" "$@" || bad "building $1"; }
+# card32 <image>: a card image as a deploy built it before: FAT32, 4 KiB clusters.
+card32() {
+	rm -f "${1:?}"
+	mkfs.fat -C -F 32 -s 8 -n DELUGE "$1" 400000 > /dev/null && mcopy -s -i "$1" ../deluge/tests/unit/headless/card/* :: || bad "building $1"
+}
 # put <image> <file> <path on the card>: as the engine would save it there (folders made as needed).
 put() {
 	d=$(dirname "$3")
@@ -82,10 +88,7 @@ holds "$T/n.img" "SETTINGS/Performance One.XML" "$T/a.xml" && holds "$T/n.img" "
 
 # A file over many clusters, 4 KiB clusters (the size of a card with the factory sounds), and a folder of many files.
 { echo '<midiDevices>'; i=0; while [ $i -lt 3000 ]; do echo "<device n=\"$i\"/>"; i=$((i + 1)); done; echo '</midiDevices>'; } > "$T/long.xml"
-for i in o n; do
-	rm -f "$T/$i.img"; mkfs.fat -C -F 32 -s 8 -n DELUGE "$T/$i.img" 400000 > /dev/null
-	mcopy -s -i "$T/$i.img" ../deluge/tests/unit/headless/card/SONGS ::
-done
+card32 "$T/o.img"; card32 "$T/n.img"
 put "$T/o.img" "$T/long.xml" SETTINGS/MIDIDevices.XML
 mkdir "$T/many"; i=0; while [ $i -lt 90 ]; do echo "<f n=\"$i\"/>" > "$T/many/Favorite of songs $i.xml"; i=$((i + 1)); done
 mcopy -s -i "$T/o.img" "$T/many" ::SETTINGS/LISTS
@@ -94,14 +97,67 @@ holds "$T/n.img" SETTINGS/MIDIDevices.XML "$T/long.xml" && ok "a file over many 
 holds "$T/n.img" "SETTINGS/LISTS/Favorite of songs 89.xml" "$T/many/Favorite of songs 89.xml" && ok "a folder over many clusters" || bad "many files"
 rm "$T/o.img" "$T/n.img"
 
-# A root folder with no room for one more entry (512-byte clusters: 16 a cluster).
-card "$T/n.img"
+# From one kind of card to the other: the deploy that changes over (FAT32 to FAT16), card.img.prev going back again
+# (FAT16 to FAT32), and later deploys (FAT16 to FAT16). All of a big SETTINGS folder.
+fill() { # <image>: a file over many clusters, one more file, and a folder of 90
+	put "$1" "$T/long.xml" SETTINGS/MIDIDevices.XML
+	put "$1" "$T/on.xml" SETTINGS/CommunityFeatures.XML
+	mcopy -s -i "$1" "$T/many" ::SETTINGS/LISTS
+}
+filled() { # <image>
+	holds "$1" SETTINGS/MIDIDevices.XML "$T/long.xml" && holds "$1" SETTINGS/CommunityFeatures.XML "$T/on.xml" &&
+		holds "$1" "SETTINGS/LISTS/Favorite of songs 0.xml" "$T/many/Favorite of songs 0.xml" &&
+		holds "$1" "SETTINGS/LISTS/Favorite of songs 89.xml" "$T/many/Favorite of songs 89.xml" &&
+		[ "$(listing "$1" | grep -c '^SETTINGS/')" = 93 ]
+}
+card32 "$T/o.img"; fill "$T/o.img"
+for i in 1 2 3; do put "$T/o.img" "$T/midi.xml" "SONGS/Only on the old one $i.XML"; done
+card "$T/n.img"; listing "$T/n.img" > "$T/before"
+carry "$T/o.img" "$T/n.img"
+filled "$T/n.img" && ok "FAT32 to FAT16: every setting" || bad "FAT32 to FAT16: $(cat "$T/said") $(listing "$T/n.img" | wc -l)"
+listing "$T/n.img" | grep -v '^SETTINGS' | cmp -s - "$T/before" && ok "and nothing else moves" || bad "FAT32 to FAT16: $(listing "$T/n.img")"
+[ "$(grep -c '^card:   SONGS/Only on the old one [123].XML$' "$T/said")" = 3 ] && ok "and what is only on the FAT32 card is named" ||
+	bad "FAT32 to FAT16: $(cat "$T/said")"
+put "$T/n.img" "$T/midi.xml" SONGS/NEWER.XML
+card32 "$T/p.img"
+carry "$T/n.img" "$T/p.img"
+filled "$T/p.img" && grep -q '^card:   SONGS/NEWER.XML$' "$T/said" && ok "FAT16 back to FAT32: the settings, and the list" || bad "FAT16 to FAT32: $(cat "$T/said")"
+card "$T/p.img"; put "$T/p.img" "$T/a.xml" SETTINGS/MIDIDevices.XML
+carry "$T/n.img" "$T/p.img"
+filled "$T/p.img" && ok "FAT16 to FAT16, over the deploy's own" || bad "FAT16 to FAT16: $(cat "$T/said")"
+
+# A root folder with no room for one more entry. FAT32's grows (512-byte clusters: 16 entries a cluster).
+rm -f "${T:?}/n.img"; mkfs.fat -C -F 32 -s 1 -n DELUGE "$T/n.img" 65536 > /dev/null
+mcopy -s -i "$T/n.img" ../deluge/tests/unit/headless/card/* ::
 # The label, HEADLESS.TXT, SAVED and SONGS are four of them.
 i=0; while [ $i -lt 12 ]; do put "$T/n.img" "$T/a.xml" "F$i.TXT"; i=$((i + 1)); done
 listing "$T/n.img" > "$T/before"
 carry "$T/old.img" "$T/n.img"
-holds "$T/n.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "a full root folder grows" || bad "full root: $(cat "$T/said")"
+holds "$T/n.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "a full FAT32 root folder grows" || bad "full root: $(cat "$T/said")"
 listing "$T/n.img" | grep -v '^SETTINGS' | cmp -s - "$T/before" && ok "its other entries stay" || bad "root listing"
+# FAT16's has a fixed size (1024 entries, on a card of 32 KiB clusters) and can't: said, and the card is as it was. One
+# short of full, there is room.
+card "$T/n.img"
+most=$(od -An -j 17 -N 2 -t u2 "$T/n.img" | tr -d ' ')
+mkdir "$T/root"; i=0; while [ $i -lt $((most - 5)) ]; do echo x > "$T/root/F$i.TXT"; i=$((i + 1)); done
+mcopy -i "$T/n.img" "$T"/root/* :: || bad "filling the root folder"
+cp "$T/n.img" "$T/p.img"
+carry "$T/old.img" "$T/p.img"
+holds "$T/p.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "FAT16's root folder: its last entry" || bad "last entry: $(cat "$T/said")"
+put "$T/n.img" "$T/a.xml" LAST.TXT; cp "$T/n.img" "$T/built.img"
+carry "$T/old.img" "$T/n.img"
+cmp -s "$T/n.img" "$T/built.img" && ok "FAT16's full root folder: the new card is as built" || bad "full FAT16 root: the card changed"
+grep -q "NOT kept.*root folder is full ($most entries)" "$T/said" && ok "and it says so ($most entries)" || bad "full FAT16 root: $(cat "$T/said")"
+
+# A new card with no room left for the settings: said, no lost clusters (carry() checks), nothing on it changed.
+card "$T/n.img"
+free=$(mdir -i "$T/n.img" :: | sed -n 's/ bytes free//p' | tr -d ' ')
+truncate -s $((free - 65536)) "$T/fill"
+mcopy -i "$T/n.img" "$T/fill" ::FILL
+listing "$T/n.img" > "$T/before"
+carry "$T/o.img" "$T/n.img"
+listing "$T/n.img" | cmp -s - "$T/before" && grep -q "NOT kept.*full" "$T/said" && ok "a full new card: said, and as it was" || bad "full card: $(cat "$T/said")"
+rm -f "${T:?}/p.img" "${T:?}/fill"
 
 # Files cut short or empty are left behind, by name; the whole ones still arrive.
 card "$T/o.img"
@@ -141,11 +197,11 @@ untouched "$T/o.img" "an old card with no SETTINGS"
 untouched "$T/o.img" "an empty old image"
 head -c 3000000 /dev/urandom > "$T/o.img"
 untouched "$T/o.img" "an old image of noise"
-head -c 600000 "$T/old.img" > "$T/o.img"
+head -c 100000 "$T/old.img" > "$T/o.img"
 untouched "$T/o.img" "an old image cut short"
-# The first FAT all pointing at cluster 5: every chain is damaged (32 reserved sectors come before it).
+# The first FAT all pointing at cluster 5: every chain is damaged.
 cp "$T/old.img" "$T/o.img"
-python3 -c 'import sys; f = open(sys.argv[1], "r+b"); f.seek(32 * 512); f.write(b"\5\0\0\0" * 5000)' "$T/o.img"
+python3 -c 'import sys; f = open(sys.argv[1], "r+b"); f.seek(14); f.seek(int.from_bytes(f.read(2), "little") * 512); f.write(b"\5\0" * 5000)' "$T/o.img"
 untouched "$T/o.img" "an old image with a damaged table"
 
 # A new image that isn't a card: said, exit 0, unchanged.
@@ -197,7 +253,7 @@ dropped "$T/o.img" "$T/n.img" --share "$S" --no-settings > "$T/got"
 grep -q '^PATTERNS/M0.XML$' "$T/got" && ! grep -q SETTINGS "$T/got" && ! listing "$T/n.img" | grep -q SETTINGS &&
 	ok "--no-settings: the list only" || bad "--no-settings: $(cat "$T/said")"
 # A damaged old card: said, exit 0 (dropped() checks), the new card as built.
-head -c 600000 "$T/old.img" > "$T/o.img"
+head -c 100000 "$T/old.img" > "$T/o.img"
 dropped "$T/o.img" "$T/n.img" --share "$S" > /dev/null
 grep -q "^card: can't list" "$T/said" && ok "a damaged old card: says it can't list" || bad "damaged: $(cat "$T/said")"
 

@@ -137,7 +137,7 @@ void timedAudioRoutineTask() {
 // until the next task is due or the audio routine's back-off (8 samples) is over, for at most kLongestIdle, instead of
 // running the routine again at once. On the Deluge that rerun is free: the CPU has nothing else to do. Here it kept one
 // of the UNO Q's cores busy all the time. The routine still runs again after its back-off, which keeps the ring it
-// renders ahead into (and the ALSA player's thread plays, host_audio_alsa.cpp) full (Dex 469ya8a6). The cap keeps the
+// renders ahead into (and the codec's player plays, codec_ring.cpp) full (Dex 469ya8a6). The cap keeps the
 // loop polling what no due time covers (conditional tasks, such as the card being ready) and bounds what a late
 // wake-up costs: a quarter of an ALSA period (32 frames, 0.73 ms).
 constexpr double kLongestIdle = 0.000180;
@@ -286,10 +286,20 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 	for (double done = 0; seconds - done >= kShortestSlice && !host_stop::requested(); done = ran()) {
 		taskManager.start(Time(std::min(hurried ? kHurriedSlice : kSlice, seconds - done)));
 		if (betweenSlices) {
+			// After the host's work the scheduler would first run every task that went past its longest interval meanwhile,
+			// and the audio routine only once that is past its own, 2.9 ms, all the ring holds (chooseBestTask()'s
+			// mandatoryTask): the engine was then a lap behind, 4 periods late (Dex ea1nswib). The Deluge never leaves its
+			// scheduler, so there no such crowd gathers.
+			audioRoutineNow();
 			betweenSlices();
+			audioRoutineNow();
 		}
 	}
 	return ran();
+}
+
+void audioRoutineNow() {
+	runTask(AudioEngine::routine_task_id);
 }
 
 void hurry(bool often) {

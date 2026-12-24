@@ -296,9 +296,11 @@ TEST(FirmwareFreeze, AStopEndsTheWait) {
 namespace {
 /// A card that keeps the left channel of what it is sent, as fast as it comes. No engine renders: the ring holds
 /// what the test put there.
-class KeepingCard : public host_audio::Output {
+class KeepingCard : public host_audio::Card {
 public:
-	long write(int32_t const* frames, unsigned long count) override {
+	long take(host_audio::Period& period) override {
+		int32_t const* const frames = period.frames();
+		constexpr unsigned long count = host_audio::Period::kFrames;
 		{
 			std::lock_guard const lock(mutex_);
 			for (unsigned long i = 0; i < count; i++) {

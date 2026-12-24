@@ -1,0 +1,79 @@
+Subject: What the vertical encoder drags moves a place for each detent
+Purpose: The encoders hand over all the detents turned since they were last looked at as one offset, so a fast turn gives
+  2 or more. Three handlers move what is held by the scroll's whole offset, or by one place, but check the ends for one:
+  a clip held in the song view was swapped with a place past the end of the song's clips, and a bad clip pointer crashed
+  the firmware later (found by the stress test of pull request 149); a track held in the arranger and a kit's row held in
+  the clip view moved one place while the view scrolled several, so the pad held another one afterwards. Now each takes
+  such a turn a detent at a time.
+Why not host-side: the offset is taken and used inside the firmware's encoder task and views.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: none (asked for by the review of pull request 149, 2026-12-24)
+Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_steps_tests.cpp):
+  AHeldClipMovesAPlaceForEachDetentAndNoFurtherThanTheEnds, AHeldTrackInTheArrangerMovesAPlaceForEachDetent and
+  AHeldKitRowMovesAPlaceForEachDetent. All fail without the patch
+
+diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
+index 2751d83d11ac092026bd1eb1c3d8721abefbb7e4..d2c02fd75a7c0c136516d3b232f1b2d1a81e5e79 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.cpp
++++ b/deluge/src/deluge/gui/views/arranger_view.cpp
+@@ -3058,6 +3058,17 @@ void ArrangerView::reassessWhetherDoingAutoScroll(int32_t pos) {
+ }
+ 
+ ActionResult ArrangerView::verticalScrollOneSquare(int32_t direction) {
++	// DeluQ patch 0017: a fast turn hands over several detents at once: a square for each, so what is dragged along moves
++	// with the scroll, and stops at the ends
++	if (direction > 1 || direction < -1) {
++		int32_t const step = direction > 0 ? 1 : -1;
++		ActionResult result = ActionResult::DEALT_WITH;
++		for (int32_t i = 0; i != direction && result == ActionResult::DEALT_WITH; i += step) {
++			result = verticalScrollOneSquare(step);
++		}
++		return result;
++	}
++
+ 	if (direction >= 0) { // Up
+ 		if (currentSong->arrangementYScroll >= currentSong->getNumOutputs() - 1) {
+ 			return ActionResult::DEALT_WITH;
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index f66ebfa3a8a8bb799870517ef198568bd5aa7e48..3f5341b3b2ad1135132ce55d8f70516b7999304a 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -4716,6 +4716,16 @@ ActionResult InstrumentClipView::scrollVertical(int32_t scrollAmount, bool inCar
+ 		return ActionResult::DEALT_WITH;
+ 	}
+ 
++	// DeluQ patch 0017: a kit's row held moves one place a call, so a fast turn's detents are taken one at a time
++	if (draggingNoteRow && (scrollAmount > 1 || scrollAmount < -1)) {
++		int32_t const step = scrollAmount > 0 ? 1 : -1;
++		ActionResult result = ActionResult::DEALT_WITH;
++		for (int32_t i = 0; i != scrollAmount && result == ActionResult::DEALT_WITH; i += step) {
++			result = scrollVertical(step, inCardRoutine, draggingNoteRow, modelStack);
++		}
++		return result;
++	}
++
+ 	InstrumentClip* clip = getCurrentInstrumentClip();
+ 	Output* output = clip->output;
+ 	OutputType outputType = output->type;
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index 2b1fb0b9e5ed22b59a2cb106b79ce29ab3eed264..085b6f83f894b846350dad2c451b3e20a10055f9 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -1495,6 +1495,16 @@ ActionResult SessionView::verticalEncoderAction(int32_t offset, bool inCardRouti
+ }
+ 
+ ActionResult SessionView::verticalScrollOneSquare(int32_t direction) {
++	// DeluQ patch 0017: a fast turn hands over several detents at once: a square for each, so what is dragged along moves
++	// with the scroll, and stops at the ends
++	if (direction > 1 || direction < -1) {
++		int32_t const step = direction > 0 ? 1 : -1;
++		ActionResult result = ActionResult::DEALT_WITH;
++		for (int32_t i = 0; i != direction && result == ActionResult::DEALT_WITH; i += step) {
++			result = verticalScrollOneSquare(step);
++		}
++		return result;
++	}
+ 
+ 	if (direction == 1) {
+ 		if (currentSong->songViewYScroll >= currentSong->sessionClips.getNumElements() - 1) {

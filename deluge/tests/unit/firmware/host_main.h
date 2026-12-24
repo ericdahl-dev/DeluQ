@@ -12,8 +12,11 @@ void boot();
 // With no time limit (infinity: the engine service's way, Dex drxaap06) only a stop ends it.
 // betweenSlices, if given, is called on this thread after each tenth of a second of the loop, with no task running:
 // the place for the host's own housekeeping beside the firmware (the sound card looked for again, a line in the log).
-// It must be short: the audio routine waits for it.
+// It must be short: the audio routine waits for it. It runs just before, so the ring is full, and first thing after.
 double run(double seconds, std::function<void()> const& betweenSlices = nullptr);
+// The firmware's thread, while no task runs: the audio routine now, not when the scheduler gets to it. run() calls it
+// before and after betweenSlices.
+void audioRoutineNow();
 // The firmware's thread: whether the host has work between slices that wants them often (the share sync's steps,
 // share_sync_engine.h): then a slice is 5 ms, not a tenth of a second, until it is set back.
 void hurry(bool often);

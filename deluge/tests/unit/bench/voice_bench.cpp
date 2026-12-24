@@ -1,10 +1,9 @@
 // The voice benchmark (voice_bench.h): the scenarios built as the firmware builds a new synth, and the steps.
 #include "voice_bench.h"
 #include "engine_late.h"
-#include "host_audio.h"
-#include "host_audio_null.h"
 #include "host_main.h"
 #include "host_realtime.h"
+#include "null_card.h"
 
 #include "definitions_cxx.hpp"
 #include "dsp/dx/engine.h"
@@ -17,6 +16,7 @@
 #include "modulation/params/param_manager.h"
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/engines/voice_culling.h"
 #include "processing/sound/sound_instrument.h"
 #include "storage/multi_range/multi_wave_table_range.h"
 #include "storage/storage_manager.h"
@@ -46,6 +46,23 @@ void renderAudio(size_t numSamples);
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
 } // namespace AudioEngine
+
+namespace {
+// Limits lifted: the engine's culling off for every render. routine() clears AudioEngine::bypassCulling at its end and may
+// render more than once, so it is set as each render begins: when the engine asks where the codec is in the ring
+// (drivers/ssi/ssi.h), on its own thread. That call is wrapped at link time (CMakeLists.txt), so the Codec ring needn't
+// know of it.
+bool cullingLifted = false;
+} // namespace
+extern "C" {
+void* __real_getTxBufferCurrentPlace();
+void* __wrap_getTxBufferCurrentPlace() {
+	if (cullingLifted) {
+		AudioEngine::bypassCulling = true;
+	}
+	return __real_getTxBufferCurrentPlace();
+}
+}
 
 namespace params = deluge::modulation::params;
 
@@ -412,7 +429,7 @@ std::array<uint8_t, 156> dx7Patch() {
 	return patch;
 }
 
-Bench::Bench() : impl_(new Impl) {
+Bench::Bench(host_audio::NullCard& card) : card_(card), impl_(new Impl) {
 	static bool booted = false;
 	if (!booted) {
 		host_main::boot();
@@ -422,9 +439,8 @@ Bench::Bench() : impl_(new Impl) {
 	if (std::getenv("HEADLESS_CARD") != nullptr) {
 		StorageManager::initSD();
 	}
-	std::string whyNot;
-	if (!host_audio::start("null", &whyNot)) {
-		why_ = "the null codec didn't start: " + whyNot;
+	if (!host_audio::startOn(card_)) {
+		why_ = "the Codec ring plays to another card already";
 		return;
 	}
 	host_main::setAudioRoutineHooks(&beforeRoutine, &afterRoutine);
@@ -453,9 +469,7 @@ Row Bench::run(StepOptions const& options) {
 		row.note = "couldn't set up the scenario";
 		return row;
 	}
-	host_audio_null::setAlsaPosition(options.alsaPosition);
-	host_audio_null::setBypassCullingOnEveryRender(options.limits == Limits::Lifted
-	                                                || options.mode == Mode::Offline);
+	cullingLifted = options.limits == Limits::Lifted || options.mode == Mode::Offline;
 
 	// Nothing left from the step before: every voice gone.
 	allOff(setup, setup.capacity);
@@ -480,7 +494,7 @@ Row Bench::run(StepOptions const& options) {
 	row.culledAtStart = n - row.started;
 	row.heldMin = row.started;
 
-	// The counts start afresh for the measuring: the engine's direness and headroom, the codec's.
+	// The counts start afresh for the measuring: the engine's direness and headroom, the ring's.
 	AudioEngine::cpuDireness = 0;
 	recording.direnessMax = 0;
 	recording.direnessFirst = -1;
@@ -488,9 +502,7 @@ Row Bench::run(StepOptions const& options) {
 	recording.took.clear();
 	recording.rendered.clear();
 	AudioEngine::resetRenderHeadroom();
-	host_audio_null::resetHeadroom();
-	uint64_t const codecBefore = host_audio::underruns();
-	uint64_t const lateBefore = host_audio_null::latePeriods();
+	uint64_t const lateWakeUpsBefore = card_.lateWakeUps();
 	host_audio::takeLevels();
 	engine_late::Counts lateStart{};
 	bool const lateStartRead = engine_late::read(lateStart);
@@ -509,14 +521,11 @@ Row Bench::run(StepOptions const& options) {
 		row.engineUnderruns = AudioEngine::renderHeadroom.underruns;
 		row.engineNearMisses = AudioEngine::renderHeadroom.nearMisses;
 		row.engineMinQueued = AudioEngine::renderHeadroom.minQueued;
-		host_audio_null::Headroom const host = host_audio_null::headroom();
-		row.hostFewestQueued = host.fewestQueued;
-		row.hostNearMisses = host.nearMisses;
-		row.codecUnderruns = host_audio::underruns() - codecBefore;
-		row.latePeriods = host_audio_null::latePeriods() - lateBefore;
+		row.lateWakeUps = card_.lateWakeUps() - lateWakeUpsBefore;
 		engine_late::Counts lateEnd{};
 		row.lateCountsRead = lateStartRead && engine_late::read(lateEnd);
 		if (row.lateCountsRead) {
+			row.latePeriods = lateEnd.latePeriods - lateStart.latePeriods;
 			row.cullsHard = lateEnd.culls.hard - lateStart.culls.hard;
 			row.cullsSoft = lateEnd.culls.soft - lateStart.culls.soft;
 			row.cullsUnderMin = lateEnd.culls.underMin - lateStart.culls.underMin;
@@ -567,7 +576,7 @@ Row Bench::run(StepOptions const& options) {
 	row.direnessMax = recording.direnessMax;
 	row.direnessFirst = recording.direnessFirst;
 	row.guardGivenUp = host_realtime::stats().timesGivenUp - guardBefore;
-	// Timing that can't be trusted: the firmware's thread lost its real-time priority, or the codec's pacer woke late.
+	// Timing that can't be trusted: the firmware's thread lost its real-time priority, or the null card woke late.
 	if (row.guardGivenUp > 0) {
 		row.valid = false;
 		row.note += "invalid: the spin guard made the firmware thread ordinary; ";
@@ -577,9 +586,13 @@ Row Bench::run(StepOptions const& options) {
 		row.note += "invalid: only " + std::to_string(row.onEngine) + " of " + std::to_string(row.heldAtEnd)
 		            + " held voices on the scenario's engine; ";
 	}
-	if (row.latePeriods > 0) {
+	if (row.lateWakeUps > 0) {
 		row.valid = false;
-		row.note += "invalid: the codec's pacer woke late; ";
+		row.note += "invalid: the null card woke late; ";
+	}
+	if (options.mode == Mode::Realtime && !row.lateCountsRead) {
+		row.valid = false;
+		row.note += "invalid: the late periods couldn't be read; ";
 	}
 	std::vector<double> us;
 	std::vector<double> ratios;
@@ -610,7 +623,7 @@ Row Bench::run(StepOptions const& options) {
 	}
 
 	allOff(setup, n);
-	host_audio_null::setBypassCullingOnEveryRender(false);
+	cullingLifted = false;
 	host_main::run(kSlice);
 	return row;
 }
@@ -648,7 +661,7 @@ char const* limitsName(StepOptions const& o) {
 
 std::string markdownHeader() {
 	return "| Scenario | Limits | Phase | Block | N | Started (culled at start) | Culled measuring | Direness max "
-	       "| Underruns host / engine | Near misses host / engine | Fewest queued host / engine "
+	       "| Late periods | Engine underruns / near misses | Fewest queued "
 	       "| Mean / p99.9 / worst us | p99.9 / worst x budget | Load % | LPF / HPF on | Passed | Note |\n"
 	       "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |";
 }
@@ -659,15 +672,19 @@ std::string markdownRow(Row const& r) {
 	bool const realtime = o.mode == Mode::Realtime;
 	return fmt("| %s | %s | %s | %s | %d | %d (%d) | %d | %d ", nameOf(o.scenario), limitsName(o), r.phase.c_str(),
 	           block.c_str(), o.voices, r.started, r.culledAtStart, r.culled, r.direnessMax)
-	       + (realtime ? fmt("| %llu / %llu | %llu / %llu | %u / %u ", (unsigned long long)r.codecUnderruns,
-	                         (unsigned long long)r.engineUnderruns, (unsigned long long)r.hostNearMisses,
-	                         (unsigned long long)r.engineNearMisses, r.hostFewestQueued, r.engineMinQueued)
+	       + (realtime ? fmt("| %llu | %llu / %llu | %u ", (unsigned long long)r.latePeriods,
+	                         (unsigned long long)r.engineUnderruns, (unsigned long long)r.engineNearMisses,
+	                         r.engineMinQueued)
 	                   : std::string("| - | - | - "))
 	       + fmt("| %.0f / %.0f / %.0f | %.2f / %.2f | %.1f | %d / %d | %s | %s |", r.meanUs, r.p999Us, r.worstUs,
 	             r.p999Ratio, r.worstRatio, r.loadPercent, r.lpfOn, r.hpfOn,
 	             realtime ? (passed(r) ? "yes" : "no") : "-", r.note.c_str());
 }
 
+// The columns are as they were before the bench ran on the Codec ring, so bench-summary.py reads old and new results alike:
+// codec_underruns is the late periods, late_periods the null card's late wake-ups, the null codec's own headroom
+// (host_near_misses, host_fewest_queued) is empty, and codec_position says "ring", where the old codec's rows say "alsa"
+// or "edge".
 std::string csvHeader() {
 	return "scenario,mode,block,limits,phase,voices,started,culled_at_start,held_min,held_end,culled,direness_max,"
 	       "direness_first_s,codec_underruns,engine_underruns,host_near_misses,engine_near_misses,host_fewest_queued,"
@@ -682,17 +699,16 @@ std::string csvRow(Row const& r) {
 	std::string note = r.note;
 	std::replace(note.begin(), note.end(), '"', '\'');
 	return fmt("%s,%s,%zu,%s,%s,%d,%d,%d,%d,%d,%d,%d,%.3f,", nameOf(o.scenario), modeName(o),
-	           realtime ? (size_t)host_audio_null::kPeriodFrames : o.block, o.limits == Limits::AsIs ? "asis" : "lifted",
+	           realtime ? (size_t)host_audio::Period::kFrames : o.block, o.limits == Limits::AsIs ? "asis" : "lifted",
 	           r.phase.c_str(), o.voices, r.started, r.culledAtStart, r.heldMin, r.heldAtEnd, r.culled, r.direnessMax,
 	           r.direnessFirst)
-	       + fmt("%llu,%llu,%llu,%llu,%u,%u,%llu,%zu,%zu,", (unsigned long long)r.codecUnderruns,
-	             (unsigned long long)r.engineUnderruns, (unsigned long long)r.hostNearMisses,
-	             (unsigned long long)r.engineNearMisses, r.hostFewestQueued, r.engineMinQueued,
-	             (unsigned long long)r.latePeriods, r.calls, r.rendering)
+	       + fmt("%llu,%llu,,%llu,,%u,%llu,%zu,%zu,", (unsigned long long)r.latePeriods,
+	             (unsigned long long)r.engineUnderruns, (unsigned long long)r.engineNearMisses, r.engineMinQueued,
+	             (unsigned long long)r.lateWakeUps, r.calls, r.rendering)
 	       + fmt("%.1f,%.1f,%.1f,%.1f,%.3f,%.3f,%.1f,%.2f,", r.meanUs, r.p99Us, r.p999Us, r.worstUs, r.p999Ratio,
 	             r.worstRatio, r.budgetUs, r.loadPercent)
-	       + fmt("%d,%d,%.4f,%u,%d,%d,%s,", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.valid ? 1 : 0,
-	             realtime && passed(r) ? 1 : 0, o.alsaPosition ? "alsa" : "edge")
+	       + fmt("%d,%d,%.4f,%u,%d,%d,ring,", r.lpfOn, r.hpfOn, r.peak, r.guardGivenUp, r.valid ? 1 : 0,
+	             realtime && passed(r) ? 1 : 0)
 	       + (r.lateCountsRead ? fmt("%llu,%llu,%llu,%llu,%llu,", (unsigned long long)r.cullsHard,
 	                                 (unsigned long long)r.cullsSoft, (unsigned long long)r.cullsUnderMin,
 	                                 (unsigned long long)r.cullsSkipped, (unsigned long long)r.direnessRises)
@@ -799,7 +815,7 @@ void Ramp::decided(bool held) {
 	}
 }
 bool passed(Row const& row) {
-	if (!row.valid || row.started < row.options.voices || row.codecUnderruns > 0) {
+	if (!row.valid || row.started < row.options.voices || row.latePeriods > 0) {
 		return false;
 	}
 	return row.options.limits != Limits::AsIs || (row.culledAtStart == 0 && row.culled == 0);

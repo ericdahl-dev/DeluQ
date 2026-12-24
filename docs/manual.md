@@ -673,6 +673,9 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
   plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
+- **Recording into an audio clip** works from another track or the mix (the clip's track set to record from it): it
+  lasts the bars it was recorded for and plays back in time. DeluQ has no audio input yet, so a clip that records from
+  the line in, the mic or USB records silence; it does no harm. Not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
@@ -681,6 +684,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
 - **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
   Not yet tried on the board.
+- **Loading or saving while a song plays:** the samples that are playing are read from the card first, and the sound
+  goes on while a song, kit or synth is read or saved, as on a Deluge. Pads, buttons and encoders wait for each read or
+  write of the card to end, so on a slow card they can feel late for a moment. A save waits for the card however long it
+  takes. Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -720,8 +727,10 @@ What to know:
 - The folder is copied to the build machine (the devvm's `~/deluq-card-extra`) with rsync, so after the first time
   only what changed is sent. Links in it are copied as the files they point to. Left out: a Mac's `.DS_Store`, `._*`
   files and `__MACOSX` folders, and a `tools` folder at the top of your folder (for your own scripts).
-- **Size:** the card image grows to fit the folder, with 64 MB free for saving songs. With the factory content
-  (about 420 MB, 819 files) it is about 516 MB.
+- **Size:** the card image is 192 MB, or as big as the folder needs with 64 MB free for saving songs. With the factory
+  content (about 420 MB, 819 files) it is about 516 MB, with about 78 MB free: room for some 2,300 more songs (each
+  small file takes 32 KB). The card is laid out in 32 KB pieces, as a Deluge's own is, so several long samples can
+  stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
   factory content. Not yet timed; expect it to take minutes, not seconds.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
@@ -1217,8 +1226,8 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 What it leaves alone, so the live engine plays on:
 
 - **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
-  favorites), so the bounce never runs on the card itself: it copies the card image (64 MB, into `/tmp`, a RAM disk)
-  and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
+  favorites), so the bounce never runs on the card itself: it copies the card image (192 MB, about 516 MB with the
+  factory content, into `/tmp`, a RAM disk) and works on the copy, which it deletes again. The card image is only read, so it can even be read-only. If the
   live engine saves while the copy is made, the copy is made again (up to 5 times). That catches a save that changes
   the image during the copy, not one the engine has only half written to the image when the copy starts and
   finishes after it: a bounce made while you save a song may then not find that song. Bounce when you aren't saving.
@@ -1237,7 +1246,6 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 |---|---|
 | A monitor plugged in after boot, or plugged back, should come on by itself within a few seconds; not yet tried on the board. Only in the kiosk-only session (the one DeluQ boots into), not the desktop. | x2wc6nsg |
 | After a firmware freeze ([If the engine freezes with an error](#if-the-engine-freezes-with-an-error)), a pad or button let go while it was frozen still counts as held: press and release it again. The Deluge's screen can stay blank until you change the view or turn something. Both as on a Deluge. A crash (not a freeze) still ends the engine and loses unsaved changes; the service starts it again. | 1xh6b3ca |
-| Loading or saving a song, kit or synth while samples stream from the card could make the audio stutter on the board: the engine reads those files itself, without letting the sample reads go first. Not yet tried on the board; on a PC it doesn't. | j3j0pspo |
 | The engine has more memory than a Deluge: its own objects use the board's memory, not the Deluge's 64 MB, so samples are freed later than a Deluge would (a song that runs out on a Deluge may not here). | j3j0pspo |
 | Unplugging the Push 2 while holding pads or buttons releases them all for the firmware, but only pads held in Note view with Repeat on have been tried on the board. Everything else (Shift and the other buttons, the scene and upper-row buttons, pads in other views) is covered by the engine's own tests and not yet tried on the real Push. If one ever stays held, press and release it again. | cvkp2qx6 |
 | Repeat outside Note view is still TRIPLETS; stutter isn't built. | xgxt6g5o |

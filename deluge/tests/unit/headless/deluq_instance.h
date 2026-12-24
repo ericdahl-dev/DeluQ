@@ -156,6 +156,7 @@ private:
 	surface::Runner surfaceRunner_;
 	SoundCardKeeper::Card card_;
 	SoundCardKeeper keeper_;
+	bool cardFilled_ = false;    ///< The ring filled again since the sound card opened
 	bool ready_ = false;         ///< The song is loaded and nothing stops run() from running
 	bool stopped_ = false;
 	bool runnerStarted_ = false;

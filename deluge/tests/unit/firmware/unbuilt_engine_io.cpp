@@ -2,7 +2,7 @@
 // engine (unbuilt_audio.cpp): the codec's DMA buffers and USB audio. Each function has the firmware's signature and
 // fails the test which calls it (unbuilt.h), but whether a USB audio session is active, which a test may set. The
 // profiles that run the engine answer as the hardware does with nothing connected (host_engine_io.cpp,
-// host_audio_alsa.cpp).
+// codec_ring.cpp).
 #include "drivers/usb/usb_audio.h"
 #include "firmware_host.h"
 #include "unbuilt.h"

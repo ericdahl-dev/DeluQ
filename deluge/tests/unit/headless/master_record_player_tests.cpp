@@ -1,7 +1,7 @@
-// The master recorder on the codec's player (host_audio_alsa.cpp, master_record.h): the file holds the top 24 bits of
+// The master recorder on the codec's player (codec_ring.cpp, master_record.h): the file holds the top 24 bits of
 // every frame the card took, in order, and so does HOST_AUDIO_TAP's raw copy, all 32 bits; and the player keeps the
 // card's pace while the recorder's writer is stalled on its disk. No sound card and no engine: a card of the test's own
-// (host_audio::Output), which plays the part of the engine too, writing numbered frames into the TX ring behind the
+// (host_audio::Card), which plays the part of the engine too, writing numbered frames into the TX ring behind the
 // player, so every frame says which it was; or the null card, at a card's pace. No song renders, so no Supersaw: this
 // runs on a PC (-m32) as on the board.
 #include "CppUTest/TestHarness.h"
@@ -38,7 +38,7 @@ int32_t leftOf(uint32_t n) {
 
 /// A sound card that takes every period at once, keeps what it was sent, and plays the engine: after taking a
 /// period, it writes the next numbered frames into the ring slots just played (as the engine renders behind the DMA).
-class NumberingCard : public host_audio::Output {
+class NumberingCard : public host_audio::Card {
 public:
 	explicit NumberingCard(size_t keepPeriods) : got_(keepPeriods * kPeriodFrames * kChannels) {
 		// The ring numbered from where the player is now, frames 0 to kRingFrames - 1.
@@ -49,7 +49,9 @@ public:
 		}
 		next_ = kRingFrames;
 	}
-	long write(int32_t const* frames, unsigned long count) override {
+	long take(host_audio::Period& period) override {
+		int32_t const* const frames = period.frames();
+		constexpr unsigned long count = host_audio::Period::kFrames;
 		size_t const at = (size_t)taken_.load(std::memory_order_relaxed) * kChannels;
 		if (at + count * kChannels <= got_.size()) {
 			std::memcpy(&got_[at], frames, count * kChannels * sizeof(int32_t));

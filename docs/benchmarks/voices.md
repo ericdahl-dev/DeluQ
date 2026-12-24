@@ -12,27 +12,27 @@ are quoted from the code.
 ## What is measured
 
 The harness is `deluge/tests/unit/bench/` on the **bench host profile** (`deluge/tests/unit/firmware/CMakeLists.txt`:
-the headless profile with `host_audio_null.cpp` in place of `host_audio_alsa.cpp`):
+the headless profile, its Codec ring played to the null card, `null_card.h`, in place of the EVO 4):
 
 - `VoiceBench`: the ramp and the offline cost curve. Its options are listed at the top of `voice_bench_main.cpp`; `--estimate` prints how
   long a run takes at most and runs nothing. Each scenario and limits setting runs in a fresh process, so no setup
   leaks into the next. Built by `scripts/pc-suites.sh` so CI catches a break; run by `scripts/bench-protocol.sh`.
 - `VoiceBenchTests`: the seams, a suite in `scripts/pc-suites.sh`: the ramp's plan (coarse, halving, confirm runs,
   2 of 3), the cost fit, the pass rule, the time estimate, a step of each scenario (limits lifted, and as is with the
-  warm-up's culls counted apart), the offline block budget, and the null codec's counts (an idle engine keeps every
-  period filled; a stalled one doesn't).
+  warm-up's culls counted apart), the offline block budget, a step whose card gets ahead of the engine (late periods
+  counted, and the step failed), the culling off at every render with the limits lifted, and the null card's pace.
 
 One **step**: N voices of one scenario, every voice of the step before gone. The note-ons go in 4 at a time, a render
 apart (a render starts at most 4, `kMaxVoiceStartsPerRender`), then a **warm-up** to 2.5 s from the first note-on; then
-the engine's direness, its `renderHeadroom` and the codec's counts are reset and the step is measured. Culls in the
+the engine's direness and its `renderHeadroom` are reset, the ring's counts are taken, and the step is measured. Culls in the
 warm-up are counted apart ("culled at start") from culls while measuring. Every synth plays the same 48 pitches,
 MIDI 36-83, one voice each, and synths are added as N grows, so a voice's pitch doesn't depend on N. Synths are built
 in code as the firmware builds a new synth (`setupAsBlankSynth`); every voice holds at full sustain.
 
-The firmware thread runs at SCHED_FIFO 40 (ADR 0009) on one CPU (`--cpu`, default the last); the codec's pacer at
-SCHED_FIFO 80 on another (`--pacer-cpu`, default the one before); memory locked. VoiceBench checks both got real-time
-priority and stops (exit 3) if not, unless `--allow-ordinary`. A step is **invalid** (rerun, up to 3 times) if the
-host's spin guard gave the firmware thread's CPU up or the pacer woke a period late.
+The firmware thread runs at SCHED_FIFO 40 (ADR 0009) on one CPU (`--cpu`, default the last); the Codec ring's
+player, which the null card paces, at SCHED_FIFO 80 on another (`--pacer-cpu`, default the one before); memory locked.
+VoiceBench checks both got real-time priority and stops (exit 3) if not, unless `--allow-ordinary`. A step is **invalid** (rerun, up to 3 times) if the
+host's spin guard gave the firmware thread's CPU up or the null card woke a period late.
 
 The **ramp**: coarse steps of 8 from 8 up, 10 s each, until a step fails twice (a first fail is retried: 2 of 3) or a
 time cap (which waits for that second run); then halving between the last good N and the first bad one down to 2
@@ -98,37 +98,39 @@ A follow-up ticket, after this one.
 ## Definitions
 
 - **Sustained N** (limits as is, the engine's culling as it ships): the largest N whose steps pass with every voice
-  started, none culled in the warm-up or while measuring, and no host underrun; below the smallest N that doesn't. If
+  started, none culled in the warm-up or while measuring, and no late period; below the smallest N that doesn't. If
   any N held its confirm runs, the largest of those, here and for the lifted ceiling.
-- **Lifted ceiling** (limits lifted: the null codec sets `AudioEngine::bypassCulling` before every render, so no voice
-  is culled): the largest N whose steps pass with every voice started and no host underrun. Near misses are reported
-  (the CSVs' `host_near_misses`, `engine_near_misses`) and don't decide a step: before the idle fix (below) they
+- **Lifted ceiling** (limits lifted: the bench sets `AudioEngine::bypassCulling` before every render, so no voice
+  is culled): the largest N whose steps pass with every voice started and no late period. Near misses are reported
+  (the CSVs' `engine_near_misses`) and don't decide a step: before the idle fix (below) they
   happened with the engine idle.
 - An N **holds** if its passing steps outnumber its failing ones (pass, or fail-pass-pass), counting its confirm runs
   only if it has any. Invalid steps don't count. "†": the edge had no confirm runs (short mode). "≥": nothing failed
   before the ramp stopped (time cap).
 - **Offline predicted N_max**: from the fit of mean render time against N, the N at which a block's render takes its
   budget (32 frames = 725.6 us, 128 frames = 2902.5 us), rounded down.
-- **Host underrun**: the null codec takes a period whose 32 frames the engine hasn't rendered. This is the count the
-  audit's M1 asks for (a period the player takes before the engine rendered it), which ALSA's -EPIPE count can't see.
-- **Host near miss**: a period taken with fewer than 16 frames to spare (`kNearMissFrames`); **fewest queued**: the
-  fewest frames rendered ahead when a period was taken.
+- **Late period**: a period the card takes before the engine has rendered all its 32 frames (GLOSSARY.md), counted by the
+  Codec ring exactly as in deluq. ALSA's -EPIPE count can't see it. The CSVs' `codec_underruns`.
+- **Late wake-up**: the null card itself woke after a period's time, so the engine had less than real time to render in:
+  the machine's lateness, which makes the step invalid. The CSVs' `late_periods`, a name from before the Codec ring.
 - **Engine view**: `AudioEngine::cpuDireness`, `renderHeadroom` (underruns, near misses, fewest queued), culls. The
   engine's own opinion, from its own clock and its own reading of the ring position.
 
 ### What the engine sees of the ring
 
-The Deluge's DMA moves one sample at a time. The null codec, like ALSA's player in deluq (`host_audio_alsa.cpp`),
-takes 32 frames at a time. By default (`--codec-position alsa`) it shows the engine the position as deluq does: the
-period being taken still counts as queued until the next is taken, so the engine's figure is up to 32 samples
-optimistic, as in production (audit cnrywwp5, item 6). `--codec-position edge` moves the position past the period at
-once, which is up to 32 samples pessimistic instead. The host-view counts (underruns, near misses, fewest queued) are
-the codec's own and don't depend on it. Results on the null codec are kinder than on the EVO 4: there is no USB
-scheduling and no ALSA buffer between the ring and the "DMA". A claim about deluq with the EVO 4 needs the
-engine-late counters in deluq itself (M1, #81, `engine_late.h`) first. The bench records the same counters per step:
-the null codec's late periods are counted as deluq's player counts its own, and each step's CSV row carries the engine's
-culls by path (`culls_hard`, `culls_soft`, `culls_under_min`, `culls_skipped`) and its direness rises, from engine
-patch 0009. Runs from before #81 lack those columns.
+The Deluge's DMA moves one sample at a time. The bench runs deluq's own Codec ring (`codec_ring.cpp`) and its player, with
+the null card where deluq has the EVO 4. So the engine sees the ring as in deluq: a period leaves it once the card has room
+for it, the position moves on at once, up to 32 samples pessimistic, and periods taken close together are shown apart. Late
+periods are counted in one place, by the ring. Results on the null card are kinder than on the EVO 4: there is no USB
+scheduling, and no bunched periods but the machine's own. A claim about deluq with the EVO 4 needs the engine-late counters
+in deluq itself (`engine_late.h`). Each step's CSV row carries the engine's culls by path (`culls_hard`, `culls_soft`,
+`culls_under_min`, `culls_skipped`) and its direness rises, from engine patch 0009. Runs from before #81 lack those columns.
+
+**Every result below is from the old setup** (`codec_position` is `alsa` or `edge` in its CSVs, and `ring` from now on).
+The bench then had a codec and a ring of its own. It showed the engine the position as deluq's player did before #122,
+with the period being taken still counted as queued, up to 32 samples optimistic; and it counted late periods
+from the engine's write position. The old figures are kept, but don't compare them with deluq as it is now, or with new ones.
+The board hasn't been measured on the Codec ring yet.
 
 ### History: the hosted engine culled at the first step (fixed by #83)
 

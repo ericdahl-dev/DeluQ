@@ -469,10 +469,36 @@ std::string describe() {
 } // namespace voice_lanes
 
 // The engine's calls (--wrap).
+namespace {
+/// DELUQ_WINDOW_SIZES=1: how long the renders with a voice in them are, said at the program's end (docs/studies/multicore.md, "Bigger
+/// blocks"): what the audio routine really asks for, live or in VoiceBench.
+struct WindowSizes {
+	std::array<uint32_t, SSI_TX_BUFFER_NUM_SAMPLES + 1> count{};
+	uint32_t last = ~0u;
+	bool const wanted = std::getenv("DELUQ_WINDOW_SIZES") != nullptr;
+	void saw(int32_t frames) {
+		if (wanted && AudioEngine::audioSampleTimer != last && frames <= SSI_TX_BUFFER_NUM_SAMPLES) {
+			last = AudioEngine::audioSampleTimer;
+			count[frames]++;
+		}
+	}
+	~WindowSizes() { say(); }
+	void say() const {
+		for (size_t i = 0; wanted && i < count.size(); i++) {
+			if (count[i] != 0) {
+				std::fprintf(stderr, "render of %zu frames: %u times\n", i, count[i]);
+			}
+		}
+	}
+} windowSizes;
+} // namespace
+extern "C" void deluqSayWindowSizes() { windowSizes.say(); }
+
 extern "C" bool __wrap__ZN5Voice6renderEP24ModelStackWithSoundFlagsPiibbjbbi(Voice* voice, ModelStackWithSoundFlags* stack,
                                                                             int32_t* buffer, int32_t frames, bool stereo,
                                                                             bool pan, uint32_t sourcesChanged, bool lpf,
                                                                             bool hpf, int32_t pitchAdjust) {
+	windowSizes.saw(frames);
 	if (!voice_lanes::started) [[unlikely]] {
 		voice_lanes::startOnce();
 	}
