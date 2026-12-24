@@ -9,6 +9,7 @@
 #include "definitions_cxx.hpp"
 #include "dsp/dx/engine.h"
 #include "memory/general_memory_allocator.h"
+#include "model/clip/deferred_note_ons.h"
 #include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/song/song.h"
@@ -18,6 +19,7 @@
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_instrument.h"
+#include "processing/stem_export/stem_export.h"
 #include "storage/multi_range/multi_wave_table_range.h"
 #include "storage/storage_manager.h"
 #include "storage/wave_table/wave_table.h"
@@ -37,6 +39,7 @@
 #include <new>
 #include <sstream>
 #include <unistd.h>
+#include <utility>
 
 extern Song* currentSong;
 
@@ -45,6 +48,8 @@ namespace AudioEngine {
 void renderAudio(size_t numSamples);
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
+extern volatile int voices_started_this_render;
+extern float voiceStartTimeThisRender;
 } // namespace AudioEngine
 
 namespace params = deluge::modulation::params;
@@ -613,6 +618,80 @@ Row Bench::run(StepOptions const& options) {
 	host_audio_null::setBypassCullingOnEveryRender(false);
 	host_main::run(kSlice);
 	return row;
+}
+
+Bench::NoteOnCost Bench::noteOnCost(Scenario scenario, int voices, size_t block, bool soundsAtOnce, int chords) {
+	constexpr size_t kSteady = 32; // renders after the timed ones, for what the chord costs held
+	NoteOnCost cost;
+	block = std::clamp<size_t>(block, 4, SSI_TX_BUFFER_NUM_SAMPLES);
+	cost.budgetUs = 1e6 * (double)block / kSampleRate;
+	cost.held = voices;
+	cost.started.fill(voices);
+	Setup& setup = impl_->setupFor(scenario);
+	if (!impl_->ensure(setup, voices)) {
+		cost.note = "couldn't set up the scenario";
+		return cost;
+	}
+	host_audio_null::setBypassCullingOnEveryRender(true);
+	allOff(setup, setup.capacity);
+	host_main::run(kSlice);
+	bool const was = std::exchange(Voice::soundsAtOnce, soundsAtOnce);
+	// As in the firmware's offline export: up to its limit of voice starts a render, whatever its estimate of the time
+	// left says (there is no codec to be in time for here). So it is the most a render may have to start.
+	bool const exporting = std::exchange(stemExport.processStarted, true);
+	bool const offline = std::exchange(stemExport.renderOffline, true);
+	std::array<std::vector<double>, NoteOnCost::kRenders> took;
+	std::vector<double> steady;
+	{
+		host_realtime::FirmwareThread const realtime;
+		AudioEngine::audioRoutineLocked = true;
+		auto const render = [&](bool noteOns) {
+			double const t0 = now();
+			// The per-render voice-start limit, which routine_() resets.
+			AudioEngine::voices_started_this_render = 0;
+			AudioEngine::voiceStartTimeThisRender = 0;
+			AudioEngine::cpuDireness = 0;
+			if (noteOns) {
+				for (int voice = 0; voice < voices; voice++) {
+					noteOn(setup, voice);
+				}
+			}
+			DeferredNoteOns::sendWhatCanStart();
+			AudioEngine::renderAudio(block);
+			double const us = (now() - t0) * 1e6;
+			AudioEngine::audioSampleTimer += block;
+			AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd; // nothing to play
+			return us;
+		};
+		for (int chord = 0; chord < chords; chord++) {
+			for (int k = 0; k < 4; k++) {
+				render(false);
+			}
+			for (size_t k = 0; k < NoteOnCost::kRenders; k++) {
+				took[k].push_back(render(k == 0));
+				cost.started[k] = std::min(cost.started[k], heldVoices(setup));
+			}
+			for (size_t k = 0; k < kSteady; k++) {
+				steady.push_back(render(false));
+			}
+			cost.held = std::min(cost.held, heldVoices(setup));
+			allOff(setup, voices);
+			timespec const rest{.tv_sec = 0, .tv_nsec = 2'000'000}; // the other threads' turn: this one is real-time
+			clock_nanosleep(CLOCK_MONOTONIC, 0, &rest, nullptr);
+		}
+		AudioEngine::audioRoutineLocked = false;
+	}
+	Voice::soundsAtOnce = was;
+	stemExport.processStarted = exporting;
+	stemExport.renderOffline = offline;
+	host_audio_null::setBypassCullingOnEveryRender(false);
+	for (size_t k = 0; k < NoteOnCost::kRenders; k++) {
+		cost.medianUs[k] = percentile(took[k], 0.5);
+		cost.p99Us[k] = percentile(took[k], 0.99);
+	}
+	cost.steadyUs = percentile(steady, 0.5);
+	host_main::run(kSlice);
+	return cost;
 }
 
 std::string Bench::hostDescription() {

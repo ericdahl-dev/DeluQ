@@ -1,0 +1,43 @@
+Subject: A voice can sound from the render its note starts in (off by default)
+Purpose: Upstream leaves out the first render of every voice (#3229, dde5623, January 2025: "separate voice creation from
+  first render"), since starting a voice costs a Deluge more than rendering it, and doing both at once is a spike. So a
+  note sounds from the render after the one it starts in: up to 128 samples, 2.9 ms, late. It still ends on time, so it
+  is that much shorter too. Firmware 1.2.1 has no such delay. Voice::soundsAtOnce, false by default (upstream's
+  behavior), has a voice render from its own first render on. The host sets it from DELUQ_NOTES_AT_ONCE. Eric wants it
+  tried on the board before he decides (2026-12-24); docs/benchmarks/note-starts.md has what it costs.
+Why not host-side: the choice is inside the engine's voice render.
+Upstream: local-only (a host's choice; upstream chose the delay on purpose)
+Files: none
+Ticket: none (Eric, 2026-12-24)
+Test: HeadlessTests, NotesAtOnce (deluge/tests/unit/headless/notes_at_once_tests.cpp): a note is heard exactly one render,
+  128 samples, sooner with it, and it is off by default. VoiceBenchTests, AChordsStartIsTimedRenderByRender
+
+diff --git a/deluge/src/deluge/model/voice/voice.cpp b/deluge/src/deluge/model/voice/voice.cpp
+index c16e3ad7c7c245b78a91cbbdce0571a53fd8f1a8..849ca146a1bed0f9ccead16e076cfcffc5ab677e 100644
+--- a/deluge/src/deluge/model/voice/voice.cpp
++++ b/deluge/src/deluge/model/voice/voice.cpp
+@@ -886,7 +886,9 @@ uint32_t Voice::getLocalLFOPhaseIncrement(LFO_ID lfoId, deluge::modulation::para
+ 	// avoids the cpu spike at note on
+ 	if (justCreated == false) {
+ 		justCreated = true;
+-		return true;
++		if (!soundsAtOnce) { // DeluQ patch 0018
++			return true;
++		} // DeluQ patch 0018
+ 	}
+ 	GeneralMemoryAllocator::get().checkStack("Voice::render");
+ 
+diff --git a/deluge/src/deluge/model/voice/voice.h b/deluge/src/deluge/model/voice/voice.h
+index 315dd59a194a553f22dc9094f7972b95e17aec46..2a4e8cb259c690ae77cc18337e1b4c1cf755e150 100644
+--- a/deluge/src/deluge/model/voice/voice.h
++++ b/deluge/src/deluge/model/voice/voice.h
+@@ -101,6 +101,9 @@ public:
+ 	int32_t overrideAmplitudeEnvelopeReleaseRate;
+ 
+ 	bool justCreated{false};
++	/// DeluQ patch 0018: whether a voice sounds from the render its note starts in, not from the next one, for a host
++	/// that can afford it. False is upstream's behavior. May be changed at any time: it applies to voices started after.
++	static inline bool soundsAtOnce{false};
+ 
+ 	/// Parameter locks of the note this voice is playing. Read by `patcher`.
+ 	VoiceNoteLocks noteLocks;

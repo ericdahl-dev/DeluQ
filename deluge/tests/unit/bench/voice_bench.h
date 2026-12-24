@@ -116,6 +116,22 @@ public:
 
 	Row run(StepOptions const& options);
 
+	/// What a chord's start costs: `voices` notes on at the start of one render of `block` frames, over silence, then
+	/// the renders after it. The engine starts as many as one render may (kMaxVoiceStartsPerRender) and the rest in the
+	/// next ones; in a song it starts fewer when it reckons it has no time for them, so this is the worst case. Each render's time, its voice starts included, over `chords` chords.
+	struct NoteOnCost {
+		static constexpr size_t kRenders = 8; ///< timed, from the one the notes start in
+		std::array<double, kRenders> medianUs{};
+		std::array<double, kRenders> p99Us{};
+		std::array<int, kRenders> started{}; ///< voices started by the end of it (the fewest of any chord)
+		double steadyUs = 0;                 ///< the median render once all of them sound
+		double budgetUs = 0;                 ///< a render's own time
+		int held = 0;                        ///< voices held at the end (the fewest of any chord)
+		std::string note;                    ///< why it stopped short
+	};
+	/// soundsAtOnce: Voice::soundsAtOnce (engine patch 0018) while it is measured, put back after.
+	NoteOnCost noteOnCost(Scenario scenario, int voices, size_t block, bool soundsAtOnce, int chords = 200);
+
 	/// For the CPU the firmware's thread is pinned to (the bench's own: the caller pins), the host's description.
 	static std::string hostDescription();
 
