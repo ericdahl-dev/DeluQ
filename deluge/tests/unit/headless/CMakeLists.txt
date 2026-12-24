@@ -57,6 +57,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     wavetable_dx7_tests.cpp
     dsp_known_answers_tests.cpp
     usb_input_tests.cpp
+    dx7_bank_tests.cpp
     master_bus_tests.cpp
     physical_exciter_tests.cpp)
   list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)

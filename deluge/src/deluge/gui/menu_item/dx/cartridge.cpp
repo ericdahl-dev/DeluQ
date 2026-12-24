@@ -56,14 +56,15 @@ static bool openFile(std::string_view path, DX7Cartridge* data) {
 	});
 
 	l10n::String error = EMPTY_STRING;
-	int readsize = std::min((int)filesize, 8192);
+	// Never read more than was allocated: any more of a longer file isn't part of a cartridge (DeluQ patch 0013)
+	size_t readsize = std::min<size_t>(filesize, 8192);
 
 	std::unique_ptr buffer = D_TRY_CATCH_MOVE((allocate_unique<std::byte, memory::sdram_allocator>(readsize)), error, {
 		display->displayPopup(l10n::get(STRING_FOR_DX_ERROR_READ_ERROR));
 		return false;
 	});
 
-	std::span<std::byte> readbuffer = D_TRY_CATCH(file.read({buffer.get(), filesize}), error, {
+	std::span<std::byte> readbuffer = D_TRY_CATCH(file.read({buffer.get(), readsize}), error, {
 		return false; //
 	});
 

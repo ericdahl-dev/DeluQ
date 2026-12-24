@@ -675,6 +675,10 @@ void Sync::State::listStart() {
 		inUse = options.inUse();
 	}
 	for (char const* folder : kFolders) {
+		// One the share lacks is made: somewhere to drop files. (A file or a link of that name: left, and not listed.)
+		if (!shareTop.contains(folder) && mkdir(root(folder).c_str(), 0775) == 0) {
+			shareTop[folder] = folder;
+		}
 		toList.emplace_back(true, folder);
 		if (auto const at = shareTop.find(folder); at != shareTop.end()) {
 			toList.emplace_back(false, at->second);
