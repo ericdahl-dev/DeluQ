@@ -59,6 +59,17 @@ TEST(VoiceBenchRamp, AnEdgeThatDoesntConfirmMovesDown) {
 	CHECK(ramp.confirmed());
 }
 
+// Each further N whose long runs fail drops twice as far as the one before: a ramp whose long runs fail well under its
+// short ones ends in a few, not in one every two voices.
+TEST(VoiceBenchRamp, AnEdgeThatGoesOnFailingMovesDownFasterEachTime) {
+	Ramp ramp({.from = 8, .step = 8, .to = 40});
+	STRCMP_EQUAL("C8 C16 C24 C32 C40 F40 F40 F38 F38 F34 F34 F26 F26 F10 F10",
+	             runPlan(ramp, [](Probe const& p, int) { return p.phase != Phase::Confirm || p.voices <= 20; }).c_str());
+	CHECK_EQUAL(10, ramp.edge());
+	CHECK_EQUAL(26, ramp.firstBad());
+	CHECK(ramp.confirmed());
+}
+
 TEST(VoiceBenchRamp, StoppingTheCoarseRampConfirmsTheLastPass) {
 	Ramp ramp({.from = 8, .step = 8});
 	ramp.record(true); // 8

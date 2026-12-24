@@ -787,7 +787,8 @@ void Ramp::decided(bool held) {
 			return;
 		}
 		firstBad_ = current_;
-		lastGood_ = current_ - options_.resolution;
+		confirmDrop_ = confirmDrop_ > 0 ? 2 * confirmDrop_ : options_.resolution;
+		lastGood_ = current_ - confirmDrop_;
 		if (lastGood_ < 1) {
 			lastGood_ = 0;
 			done_ = true;

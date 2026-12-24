@@ -35,9 +35,10 @@ priority and stops (exit 3) if not, unless `--allow-ordinary`. A step is **inval
 host's spin guard gave the firmware thread's CPU up or the pacer woke a period late.
 
 The **ramp**: coarse steps of 8 from 8 up, 10 s each, until a step fails twice (a first fail is retried: 2 of 3) or a
-time cap (which waits for that second run); then halving between the last good N and the first bad one down to 2 voices; then the edge confirmed by
-3 runs of 60 s, 2 of which must pass (a failed confirm moves down by 2). Optionally the edge held for 5 minutes
-(`--hold-seconds`), for heat. Short mode skips the halving and the confirm runs.
+time cap (which waits for that second run); then halving between the last good N and the first bad one down to 2
+voices; then the edge confirmed by 3 runs of 60 s, 2 of which must pass (a failed confirm moves down by 2, then 4, 8
+and so on). Optionally the edge held for 5 minutes (`--hold-seconds`), for heat. Short mode skips the halving and the
+confirm runs.
 
 A ramp ends in one of two ways, and VoiceBench's `EDGE` line and the "How each ramp ended" table say which: at a
 **limit** (some N failed) or only at a **floor** (nothing failed before the time cap or the ramp's top, so the real
@@ -97,7 +98,8 @@ A follow-up ticket, after this one.
 ## Definitions
 
 - **Sustained N** (limits as is, the engine's culling as it ships): the largest N whose steps pass with every voice
-  started, none culled in the warm-up or while measuring, and no host underrun; below the smallest N that doesn't.
+  started, none culled in the warm-up or while measuring, and no host underrun; below the smallest N that doesn't. If
+  any N held its confirm runs, the largest of those, here and for the lifted ceiling.
 - **Lifted ceiling** (limits lifted: the null codec sets `AudioEngine::bypassCulling` before every render, so no voice
   is culled): the largest N whose steps pass with every voice started and no host underrun. Near misses are reported
   (the CSVs' `host_near_misses`, `engine_near_misses`) and don't decide a step: before the idle fix (below) they

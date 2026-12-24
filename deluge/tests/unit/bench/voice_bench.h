@@ -128,7 +128,8 @@ private:
 /// The ramp's plan (realtime): which N to run next, from each step's pass or fail. Coarse steps from `from` up by
 /// `step`; a failed N is run again, and fails if it fails 2 of 3 (pass, or fail-pass-pass, passes). Then, from the last
 /// N that passed and the first that failed, halves the gap down to `resolution`; then confirms the edge with
-/// `confirmRuns` long runs, 2 of which must pass, moving down by `resolution` while it doesn't.
+/// `confirmRuns` long runs, 2 of which must pass, moving down while it doesn't: by `resolution`, then twice as far each
+/// time, since a long run takes a minute and one stray underrun in it fails it.
 struct RampOptions {
 	int from = 8;
 	int step = 8;
@@ -172,6 +173,7 @@ private:
 	int firstBad_ = 0;
 	int passes_ = 0, fails_ = 0; ///< This N's runs so far
 	bool done_ = false;
+	int confirmDrop_ = 0; ///< How far the last failed confirm moved down
 	bool confirmed_ = false;
 	bool capped_ = false; ///< The time cap ended the coarse ramp
 };

@@ -21,7 +21,7 @@ Definitions (voices.md, "Definitions"):
 - An N holds if its passing steps outnumber its failing ones (pass; fail-pass-pass), counting only its confirm runs if
   it has any. Hold steps (the thermal hold) don't decide anything.
 - Sustained N (limits as is) and the lifted ceiling (lifted): the largest N that holds, below the smallest N that
-  doesn't. "≥N" when none failed; "†" when that N had no confirm runs.
+  doesn't; if any N held its confirm runs, the largest of those. "≥N" when none failed; "†" when that N had no confirm runs.
 - A ramp ended at a limit (some N doesn't hold: "late audio" is a host underrun there) or only at a floor (none).
 - A target is reached if the board's sustained N is at least it.
 - Runs under data/excluded/ (each with a REASON.txt) are in no table but "Excluded runs", with their reasons.
@@ -95,7 +95,9 @@ def ramp(rows):
         confirmed[n] = bool(confirms)
     bad = [n for n, ok in holds.items() if not ok]
     first_bad = min(bad) if bad else None
-    best = max([n for n, ok in holds.items() if ok and (first_bad is None or n < first_bad)], default=0)
+    good = [n for n, ok in holds.items() if ok and (first_bad is None or n < first_bad)]
+    # Once some N has held its long runs, only such an N counts: a short run's pass between it and the failure doesn't.
+    best = max([n for n in good if confirmed[n]] or good, default=0)
     return {"best": best, "first_bad": first_bad, "confirmed": confirmed.get(best, False),
             "failing": [r for r in used.get(first_bad, []) if not step_passes(r)]}
 

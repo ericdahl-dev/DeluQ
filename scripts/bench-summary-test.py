@@ -123,6 +123,9 @@ for name, rows, ended, answer in [
      "limit: 16 failed (voices not started)", None),
     ("steps whose timing can't be trusted", [row(8), row(16, valid=0), row(16, valid=0), row(16, valid=0)],
      "limit: 16 failed (no valid run)", "not answered: no valid run at 16"),
+    ("long runs that fail far below the short ones", [row(n) for n in (56, 64, 72, 80)]
+     + [row(n, "confirm", underruns=1) for n in (80, 80, 78, 78, 74, 74)] + [row(66, "confirm"), row(66, "confirm")],
+     "limit: 74 failed (late audio)", "reached (66)"),
     ("no rows", [], "-", "-"),
 ]:
     got = bench_summary.ended(rows)
