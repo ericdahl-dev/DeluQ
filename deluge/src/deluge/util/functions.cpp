@@ -811,6 +811,9 @@ char const* synthModeToString(SynthMode synthMode) {
 
 	case SynthMode::PHYSICAL:
 		return "physical";
+
+	case SynthMode::FM1_8P: // DeluQ patch 0019
+		return "fm18p";
 	}
 	__builtin_unreachable();
 }
@@ -827,6 +830,9 @@ SynthMode stringToSynthMode(char const* string) {
 	}
 	else if (!strcmp(string, "physical")) {
 		return SynthMode::PHYSICAL;
+	}
+	else if (!strcmp(string, "fm18p")) { // DeluQ patch 0019
+		return SynthMode::FM1_8P;
 	}
 	else {
 		return SynthMode::SUBTRACTIVE;

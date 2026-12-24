@@ -5,7 +5,7 @@
 # optimization level, which is the hosted build's.
 file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine/*.c)
 add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp)
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

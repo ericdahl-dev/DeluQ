@@ -1761,6 +1761,10 @@ skipUnisonPart: { } break; }
 		renderPhysical(sound, oscBuffer, numSamples, stereoUnison, overwriteOscBuffer, overallPitchAdjust,
 		               sourceAmplitudesNow, sourceAmplitudes);
 		break;
+
+	case SynthMode::FM1_8P: // DeluQ patch 0019: a hosted mode makes no Voice, so nothing comes here
+		break;
+		break;
 	}
 
 	const Sound::VoiceSaturation saturation = sound.voiceSaturation;

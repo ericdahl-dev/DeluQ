@@ -490,6 +490,15 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		reader.exitTag("osc2", true);
 	}
 
+	// DeluQ patch 0019: a hosted engine's sound, its own record as hex. Written after "mode", which makes the engine;
+	// a record that isn't one leaves the engine's first sound
+	else if (!strcmp(tagName, "hostedRecord")) {
+		String hostedRecord;
+		reader.readTagOrAttributeValueString(&hostedRecord);
+		hosted_.loadRecordText(hostedRecord.get());
+		reader.exitTag("hostedRecord");
+	}
+
 	else if (!strcmp(tagName, "mode")) {
 		char const* contents = reader.readTagOrAttributeValue();
 		if (synthMode != SynthMode::RINGMOD) { // Compatibility with old XML files
@@ -1729,6 +1738,11 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t 
                                   int32_t velocity, int16_t const* mpeValues, uint32_t sampleSyncLength,
                                   int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                   bool noteMightBeConstant) {
+	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
+		hosted_->noteOn(noteCodePostArp, velocity);
+		reassessRenderSkippingStatus(modelStack);
+		return;
+	}
 	const ActiveVoice* voiceToReuse = nullptr;
 	const ActiveVoice* voiceForLegato = nullptr;
 
@@ -2001,6 +2015,15 @@ void Sound::noteOffPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
 		midiEngine.sendAllNotesOff(this, outputMidiChannel, kMIDIOutputFilterNoMPE);
 	}
 
+	if (hosted_) { // DeluQ patch 0019: the hosted engine releases the note, or every note; its tail rings out
+		if (noteCode == ALL_NOTES_OFF) {
+			hosted_->allNotesOff();
+		}
+		else {
+			hosted_->noteOff(noteCode);
+		}
+		return;
+	}
 	if (voices_.empty()) {
 		return;
 	}
@@ -2332,7 +2355,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
 	// A note still waiting for a voice doesn't need us rendering: DeferredNoteOns starts it, and the new voice takes us
 	// out of render-skipping
 	bool skippingStatusNow =
-	    (voices_.empty() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
+	    // DeluQ patch 0019: hasActiveVoices(), so a hosted engine's notes and tails count as voices do
+	    (!hasActiveVoices() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
 	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
 
 	if (skippingStatusNow != skippingRendering) {
@@ -2640,7 +2664,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
-	delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
+	// DeluQ patch 0019: hasActiveVoices(), which counts a hosted engine
+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, hasActiveVoices());
 	delayWorkingState.analog_saturation = 8;
 
 	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
@@ -2655,7 +2680,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	// Render each voice into a local buffer here
 	bool voice_rendered_in_stereo = renderingVoicesInStereo(modelStackWithSoundFlags)
-	                                || ((lockedParams & VoiceNoteLocks::kStereo) && AudioEngine::renderInStereo);
+	                                || ((lockedParams & VoiceNoteLocks::kStereo) && AudioEngine::renderInStereo)
+	                                || hosted_; // DeluQ patch 0019: a hosted engine renders stereo
 
 	// FIXME(@stellar-aria): if we have simulataneous sounds rendering, they'll overwrite
 	// each other in this buffer. It probably should be object or thread-local
@@ -2679,6 +2705,10 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 		const int32_t drive = paramManager->getUnpatchedValueForRender(params::UNPATCHED_SATURATION);
 		const bool on = saturationRamp.update(drive, kSoundUnit);
 		voiceSaturation = on ? VoiceSaturation::SMOOTH : VoiceSaturation::OFF;
+	}
+
+	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
+		hosted_->renderAdd(sound_memory, output.size());
 	}
 
 	if (!voices_.empty()) {
@@ -2782,7 +2812,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
-	          !voices_.empty(), reverbSendAmount >> 1);
+	          hasActiveVoices(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
 	processStutter(sound_stereo, paramManager);
 	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
 
@@ -3539,6 +3569,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 		// Change mod knob functions over. Switching *from* FM...
 		switch (oldSynthMode) {
 		case SynthMode::FM:
+		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
 			for (int32_t f = 0; f < kNumModButtons; f++) {
 				if (modKnobs[f][0].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_1_VOLUME)
 				    && modKnobs[f][1].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_0_VOLUME)) {
@@ -3564,6 +3595,7 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 		// ... and switching *to* FM
 		switch (synthMode) {
 		case SynthMode::FM:
+		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
 			for (int32_t f = 0; f < kNumModButtons; f++) {
 				if (modKnobs[f][0].paramDescriptor.isJustAParam() && modKnobs[f][1].paramDescriptor.isJustAParam()) {
 					int32_t p0 = modKnobs[f][0].paramDescriptor.getJustTheParam();
@@ -3623,6 +3655,8 @@ void Sound::writeSynthMode(SynthMode value) {
 	numPhysical_ +=
 	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
 	synthMode = value;
+	// DeluQ patch 0019: a hosted mode's engine comes and goes with the mode
+	hosted_.set(synth_mode::isHosted(value) ? hosted::Kind::FM1_8P : hosted::Kind::NONE);
 }
 
 void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
@@ -3761,7 +3795,7 @@ bool Sound::anyNoteIsOn() {
 		return (getArp()->hasAnyInputNotesActive());
 	}
 
-	return !voices_.empty();
+	return hasActiveVoices(); // DeluQ patch 0019: counts a hosted engine
 }
 
 bool Sound::hasFilters() {
@@ -4937,6 +4971,14 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
+	if (hosted_) { // DeluQ patch 0019: the hosted engine's sound, the code's sound revision and the voice count
+		char hostedRecord[hosted::Slot::kMaxRecordText];
+		if (hosted_.recordText(hostedRecord) != 0) {
+			writer.writeAttribute("hostedRecord", hostedRecord);
+			writer.writeAttribute("hostedSoundRevision", hosted_->soundRevision());
+			writer.writeAttribute("hostedVoices", hosted_->voiceLimit());
+		}
+	}
 
 	if (transpose != 0) {
 		writer.writeAttribute("transpose", transpose);
@@ -5737,6 +5779,9 @@ void Sound::killAllVoices() {
 		voice->setAsUnassigned(nullptr);
 	}
 	voices_.clear();
+	if (hosted_) { // DeluQ patch 0019: and the hosted engine's voices, cut as these are
+		hosted_->allSoundOff();
+	}
 }
 
 const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {

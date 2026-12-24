@@ -56,6 +56,8 @@ TEST(Fm18pHosted, itIsSilentUntilANoteThenSoundsThenFallsSilentAfterTheRelease) 
 		play(engine, 44100, 128);
 	}
 	CHECK_FALSE(engine.sounding());
+	// and by then the tail is out: what follows is silence, so a Sound that stops rendering now cuts nothing
+	LONGS_EQUAL(0, loudest(play(engine, 44100, 32)));
 }
 
 TEST(Fm18pHosted, allSoundOffSilencesAtOnceAndAllNotesOffLeavesTheTail) {

@@ -103,6 +103,9 @@ bool Fm18p::loadFactoryTone(int32_t index) {
 void Fm18p::noteOn(int32_t note, int32_t velocity) {
 	if (note >= 0 && note <= 127 && velocity >= 1 && velocity <= 127) {
 		fm_engine_note_on(&engine_, static_cast<uint8_t>(note), static_cast<uint8_t>(velocity));
+		rang_ = true;
+		zeroRun_ = 0;
+		idleFrames_ = 0;
 	}
 }
 
@@ -118,6 +121,7 @@ void Fm18p::allNotesOff() {
 
 void Fm18p::allSoundOff() {
 	fm_engine_controller(&engine_, 120, 0);
+	rang_ = false; // cut: no tail is owed
 }
 
 void Fm18p::sustainPedal(bool down) {
@@ -144,6 +148,20 @@ void Fm18p::renderAdd(int32_t* stereo, size_t frames) {
 	while (frames != 0) {
 		size_t n = frames < kChunk ? frames : kChunk;
 		fm_engine_render(&engine_, chunk, static_cast<uint32_t>(n));
+		if (rang_) {
+			for (size_t f = 0; f < n; f++) {
+				zeroRun_ = (chunk[2 * f] == 0 && chunk[2 * f + 1] == 0) ? zeroRun_ + 1 : 0;
+			}
+			if (fm_engine_active_voices(&engine_) == 0) {
+				idleFrames_ += static_cast<uint32_t>(n);
+				if (zeroRun_ >= kQuietFrames || idleFrames_ >= kTailCapFrames) {
+					rang_ = false;
+				}
+			}
+			else {
+				idleFrames_ = 0;
+			}
+		}
 		for (size_t i = 0; i < 2 * n; i++) {
 			// |chunk| <= 32767, so the product fits in 31 bits.
 			stereo[i] += static_cast<int32_t>(chunk[i]) * (1 << kOutputShift);
@@ -154,7 +172,7 @@ void Fm18p::renderAdd(int32_t* stereo, size_t frames) {
 }
 
 bool Fm18p::sounding() const {
-	return fm_engine_active_voices(&engine_) != 0;
+	return rang_ || fm_engine_active_voices(&engine_) != 0;
 }
 
 size_t Fm18p::save(std::span<uint8_t> record) const {

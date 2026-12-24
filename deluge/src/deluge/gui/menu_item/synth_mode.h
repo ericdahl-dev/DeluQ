@@ -93,9 +93,10 @@ public:
 	    l10n::String::STRING_FOR_VIRTUAL_ANALOG, // SynthMode::VIRTUAL_ANALOG
 	    l10n::String::STRING_FOR_PHYSICAL,       // SynthMode::PHYSICAL
 	};
-	static_assert(kOptionNames.size() == kNumSynthModes);
+	// DeluQ patch 0019: FM1-8P is not in this menu yet; a sound gets the mode from its preset or song file
+	static_assert(kOptionNames.size() == kNumSynthModes - 1);
 	// The physical mode's option is last, so leaving it out leaves the others' indices as they are
-	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 1);
+	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 2); // DeluQ patch 0019
 
 	deluge::vector<std::string_view> getOptions(OptType optType) override {
 		(void)optType;

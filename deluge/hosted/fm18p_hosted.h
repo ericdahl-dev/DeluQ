@@ -54,6 +54,14 @@ private:
 	fm_engine engine_;
 	char savedName_[STORE_NAME_LEN + 1]; // as the record had it, so a save gives the record back
 	char name_[STORE_NAME_LEN + 1];      // sanitized
+	// The tail after the voices end (the chorus line drains): sounding() holds until kQuietFrames of zeros have come
+	// out in a row, or kTailCapFrames at most, since nobody has checked that the chorus reaches exact zero in every
+	// mode. While a Sound skips rendering, the engine's LFO, chorus and releases stand still.
+	static constexpr uint32_t kQuietFrames = 2048;
+	static constexpr uint32_t kTailCapFrames = 5 * 44100;
+	bool rang_ = false;        // a note has played since the last silence
+	uint32_t zeroRun_ = 0;     // frames of zeros in a row, up to now
+	uint32_t idleFrames_ = 0;  // frames rendered since the voices ended
 };
 
 } // namespace hosted
