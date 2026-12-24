@@ -1,5 +1,5 @@
 // The hardware's drivers, which no host profile builds, as every profile has them (the common host library): the
-// display's and CV's links, the debug serial port, the flash, pins, caches, USB audio and the USB host stack. Each
+// display's and CV's links, the debug serial port, pins, caches, USB audio and the USB host stack. Each
 // function has the firmware's signature and fails the test which calls it (unbuilt.h); each variable has its type and
 // the value its driver gives it. What a profile answers its own way is in its own files (CMakeLists.txt).
 #include "drivers/usb/usb_audio.h"
@@ -12,7 +12,6 @@ extern "C" {
 #include "RZA1/gpio/gpio.h"
 #include "RZA1/intc/devdrv_intc.h"
 #include "RZA1/oled/oled_low_level.h"
-#include "RZA1/spibsc/r_spibsc_flash_api.h"
 #include "RZA1/uart/sio_char.h"
 #include "RZA1/usb/r_usb_basic/r_usb_basic_if.h"
 #include "RZA1/usb/r_usb_basic/src/hw/inc/r_usb_reg_access.h"
@@ -59,15 +58,7 @@ void uartPrintlnFloat(float /*number*/) {
 // The ADC's registers, whose reading never completes (host/RZA1/system/iodefine.h).
 struct st_adc host_adc = {};
 
-// The flash, the GPIO pins, interrupts and caches.
-int32_t R_SFLASH_EraseSector(uint32_t /*addr*/, uint32_t /*ch_no*/, uint32_t /*dual*/, uint8_t /*data_width*/,
-                             uint8_t /*addr_mode*/) {
-	unbuiltFirmware();
-}
-int32_t R_SFLASH_ByteProgram(uint32_t /*addr*/, uint8_t* /*buf*/, int32_t /*size*/, uint32_t /*ch_no*/,
-                             uint32_t /*dual*/, uint8_t /*data_width*/, uint8_t /*addr_mode*/) {
-	unbuiltFirmware();
-}
+// The GPIO pins, interrupts and caches.
 // An output pin, e.g. a gate output's, which a device's settings reset sets: the host has none.
 void setOutputState(uint8_t /*p*/, uint8_t /*q*/, uint16_t /*state*/) {
 }

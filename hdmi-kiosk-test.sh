@@ -84,6 +84,28 @@ if run; then ok "no extra folder succeeds"; else bad "plain: $(cat "$T/said")"; 
 grep -q "scripts/card-image.sh deluge/build-cross-main/card.img\$" "$T/ssh.log" && ok "plain card command" ||
 	bad "plain card command: $(cat "$T/ssh.log")"
 
+# The Deluge's saved settings (nsapv3zr) are beside the card image and the program, and outlive a deploy that replaces
+# both. The board's side of the copy runs here for real, in a scratch home, with a board script that does nothing.
+mkdir -p "$T/home/deluq-kiosk"
+echo "saved settings" > "$T/home/deluq-kiosk/settings.flash"
+echo "old card" > "$T/home/deluq-kiosk/card.img"
+mv "$T/bin/ssh" "$T/ssh.plain"
+cat > "$T/bin/ssh" <<EOF
+#!/bin/sh
+echo "\$*" >> "$T/ssh.log"
+case "\$*" in
+*df\ *) cat "$T/free" ;;
+arduino@*) shift; HOME="$T/home" sh -c "\$*" ;;
+esac
+EOF
+chmod +x "$T/bin/ssh"
+echo ':' > "$T/repo/hdmi-kiosk-board.sh"
+if run; then ok "a deploy onto a scratch home succeeds"; else bad "scratch home: $(cat "$T/said")"; fi
+[ "$(wc -c < "$T/home/deluq-kiosk/card.img")" = 2097152 ] && ok "it replaces the card image" || bad "card image not replaced"
+[ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] && ok "it keeps the saved settings" ||
+	bad "the saved settings changed or gone"
+mv "$T/ssh.plain" "$T/bin/ssh"
+
 # Too little room on the board for the new card image beside the old one: stops before copying, says how much.
 echo 1024 > "$T/free"
 if run; then bad "too little room: exits 0"; else ok "too little room on the board fails"; fi

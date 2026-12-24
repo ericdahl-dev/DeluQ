@@ -135,9 +135,9 @@ remove)
 	# The session's loop first (it would start the kiosk again), then the kiosk. The [k] keeps pkill -f from matching
 	# this very command line.
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
-	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq and card.img"
-	echo "too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img && cd && rmdir ~/deluq-kiosk'"
+	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
+	echo "and the Deluge's saved settings, settings.flash, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img settings.flash && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'
