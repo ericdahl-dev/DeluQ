@@ -6,11 +6,12 @@
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
 #   RenderSpike    built, not run: its blank synth renders through Supersaw::render, whose source (supersaw.cpp) is
 #                  ARM-only and built only for the A9, so on x86 it stops at the unbuilt function.
-#   HeadlessTests  run with the card image (HEADLESS_CARD) and no sound card (HEADLESS_AUDIO unset): the tests that play
-#                  through a card skip themselves (and would reach Supersaw::render too). Excluded:
-#                  TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the UNO Q's
-#                  core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the container with
-#                  --cap-add SYS_NICE --ulimit rtprio=95.
+#   HeadlessTests  run in parts, at the same time as each other and as the other suites, and checked to have run every
+#                  test between them. With the card image (HEADLESS_CARD, a copy a part) and no sound card (HEADLESS_AUDIO
+#                  unset): the tests that play through a card skip themselves (and would reach Supersaw::render too).
+#                  Excluded: TheSlowCounterNeverSkipsDelayMSsWindowOnThePublishersCoreAfterAHoldOff, which pins to the
+#                  UNO Q's core 3 (a 2-CPU runner has none). Its other timing tests want real-time rights: run the
+#                  container with --cap-add SYS_NICE --ulimit rtprio=95.
 #   Streaming32K   HeadlessTests' sample streaming tests (SampleStreaming) again, on a FAT16 card image of 32 KiB clusters,
 #                  as a real card has (the image above has 512-byte ones).
 #   ShareSyncTests the share sync (Dex xdxkitf0): its planner, and its executor end to end on temp FAT images made with
@@ -31,6 +32,7 @@
 #   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
 #   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
 #   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
+#   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 240).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
@@ -124,21 +126,81 @@ exe() {
 	esac
 }
 
-# run <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or
-# SectionReorder's "Passed N ..."), and the note.
+# The suites run several at once (HeadlessTests in parts), each writing its lines of the summary to a file of its own;
+# show then puts them in the summary, in the same order every time.
+# The longest a run may take, in seconds: three times the longest one under qemu, so a test that hangs costs minutes.
+LIMIT=${LIMIT:-240}
+# report <name> <line>: a line for the summary, kept for show.
+report() { printf '%s\n' "$2" >> "$BUILD/result-$1.md"; }
+# run <name> <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or
+# SectionReorder's "Passed N ..."), and the note. A FAIL also leaves result-<name>.failed.
 run() {
-	t=$1; note=$2; shift 3
+	name=$1; t=$2; note=$3; shift 4
 	v=""; while [ "$1" != -- ]; do v="$v $1"; shift; done; shift
-	out="$BUILD/suite-$t.txt"
-	if [ ! -x "$(exe $t)" ]; then say "- $t: FAIL (not built)"; failed=1; return; fi
+	out="$BUILD/suite-$name.txt"
+	if [ ! -x "$(exe $t)" ]; then report $name "- $name: FAIL (not built)"; : > "$BUILD/result-$name.failed"; return; fi
 	s=$(date +%s)
-	env HOME=/tmp $v timeout -s KILL 600 "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
+	# -v: CppUTest names each test as it starts it, so a run stopped at its time limit says which one it was in.
+	[ $t = SectionReorder ] || set -- -v "$@"
+	env HOME=/tmp $v timeout -s KILL $LIMIT "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
 	counts=$(grep -E '^(OK|Errors) \(|^Passed [0-9]+ ' "$out" | tail -1)
 	# A run of no tests (all filtered out, say) is no pass.
-	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -q '^OK (0 tests'; then verdict=PASS
-	else verdict="FAIL (exit $rc)"; failed=1; fi
-	say "- $t: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
-	[ "$verdict" = PASS ] || { grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /' | while IFS= read -r l; do say "$l"; done; tail_of "$out"; }
+	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)'; then verdict=PASS
+	else verdict="FAIL (exit $rc)"; : > "$BUILD/result-$name.failed"; fi
+	report $name "- $name: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
+	[ "$verdict" = PASS ] || {
+		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1)"
+		grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /'
+		echo '```'; grep -vE '^$' "$out" | tail -15 | cut -c1-200; echo '```'
+	} >> "$BUILD/result-$name.md"
+}
+# show <name>: that run's lines, in the summary. One with none didn't finish, which is no pass.
+show() {
+	if [ -s "$BUILD/result-$1.md" ]; then while IFS= read -r l; do say "$l"; done < "$BUILD/result-$1.md"
+	else say "- $1: FAIL (it left no result)"; failed=1; fi
+	[ ! -e "$BUILD/result-$1.failed" ] || failed=1
+}
+
+# HeadlessTests' parts, each a process of its own at the same time as the others. Most of its time is spent waiting (for
+# the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these two, and a last
+# part with every group not named here, so a new group runs without being added. all_ran checks that no test was lost
+# between them. (Four parts, with the others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
+HEADLESS_1="ScrollCommand"
+HEADLESS_2="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
+HEADLESS_LEFT_OUT=OnThePublishersCoreAfterAHoldOff
+HEADLESS_PARTS="1 2 3"
+# headless_groups <part>: its groups, one a line.
+headless_groups() {
+	case $1 in
+	1) printf '%s\n' $HEADLESS_1 ;; 2) printf '%s\n' $HEADLESS_2 ;;
+	*) "$(exe HeadlessTests)" -lg 2> /dev/null | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+$' | sort -u |
+		grep -vxF "$(printf '%s\n' $HEADLESS_1 $HEADLESS_2)" ;;
+	esac
+}
+# headless <part>: runs it, with a card image of its own (the tests write to it).
+headless() {
+	args=""; for g in $(headless_groups $1); do args="$args -sg $g"; done
+	# With no group to run it would run them all: a build with no HeadlessTests, or whose list couldn't be read.
+	[ -n "$args" ] || args="-sg no-groups-found"
+	cp "$BUILD/card.img" "$BUILD/card-$1.img"
+	run HeadlessTests-$1 HeadlessTests "" -- HEADLESS_CARD="$BUILD/card-$1.img" -- $args -xn $HEADLESS_LEFT_OUT
+}
+# all_ran: whether the parts ran, between them, each of the program's tests but the one left out. The program's own list
+# against the counts the parts printed.
+all_ran() {
+	names=$("$(exe HeadlessTests)" -ln 2> /dev/null | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$')
+	want=$(printf '%s\n' "$names" | grep -vc "$HEADLESS_LEFT_OUT")
+	ran=0
+	for p in $HEADLESS_PARTS; do
+		n=$(sed -nE 's/^(OK|Errors) \(.* ([0-9]+) ran,.*/\2/p' "$BUILD/suite-HeadlessTests-$p.txt" 2> /dev/null | tail -1)
+		ran=$(( ran + ${n:-0} ))
+	done
+	if [ "$want" -gt 0 ] && [ $ran = "$want" ]; then
+		report HeadlessTests "- HeadlessTests: PASS, all $want tests ran, in $(echo $HEADLESS_PARTS | wc -w) parts. $1"
+	else
+		report HeadlessTests "- HeadlessTests: FAIL: its parts ran $ran tests, and it has $want to run (scripts/pc-suites.sh, HEADLESS_1 and on)"
+		: > "$BUILD/result-HeadlessTests.failed"
+	fi
 }
 
 if [ "${RUN:-1}" = 0 ]; then
@@ -150,34 +212,56 @@ if [ "${RUN:-1}" = 0 ]; then
 	exit $failed
 fi
 
-run SurfaceTests "" -- --
-run ParameterTests "" -- --
-run InstrumentTests "" -- --
-if [ -n "${TOOLCHAIN:-}" ]; then
+rm -f "$BUILD"/result-*.md "$BUILD"/result-*.failed "$BUILD"/suite-*.txt
+# The card image, as headless-run.sh makes it. And one with a real card's 32 KiB clusters (FAT16, as the Deluge formats one
+# this size), where few clusters are loaded up front and each read is 64 sectors: the sample streaming tests run again on
+# it. The first has 512-byte clusters.
+# card <image> <KiB> <mkfs.fat options>
+card() {
+	i=$1; k=$2; shift 2; rm -f "$i"
+	mkfs.fat -C "$@" -n DELUGE "$i" "$k" > /dev/null && mcopy -s -i "$i" deluge/tests/unit/headless/card/* ::
+}
+card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
+card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
+
+# Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
+if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
+{
+	run InstrumentTests InstrumentTests "" -- --
+	run SurfaceTests SurfaceTests "" -- --
+	run ParameterTests ParameterTests "" -- --
 	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.
-	run RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
+	[ -z "${TOOLCHAIN:-}" ] || run RenderSpike RenderSpike "" -- RENDER_VOICES=1 RENDER_WAV="$BUILD/render_spike_1v.wav" --
+	run SectionReorder SectionReorder "" -- --
+} &
+{
+	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample streaming tests on a card of 32 KiB clusters." \
+		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming
+	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
+	[ $has_card = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
+	run ShareSyncTests ShareSyncTests "" -- --
+	run VoiceBenchTests VoiceBenchTests "" -- --
+} &
+wait
+
+show SurfaceTests
+show ParameterTests
+show InstrumentTests
+if [ -n "${TOOLCHAIN:-}" ]; then show RenderSpike
 elif [ -x "$(exe RenderSpike)" ]; then
 	say "- RenderSpike: BUILT, not run on a PC: its synth renders through Supersaw::render, which is ARM-only (supersaw.cpp, built for the A9). Runs on the board."
 else say "- RenderSpike: FAIL (not built)"; failed=1; fi
-# The card image, as headless-run.sh makes it.
-rm -f "$BUILD/card.img"
-if mkfs.fat -C -F 32 -n DELUGE "$BUILD/card.img" 65536 > /dev/null && mcopy -s -i "$BUILD/card.img" deluge/tests/unit/headless/card/* ::; then
+if [ $has_card = 1 ]; then
 	rt=""; r=$(ulimit -r); [ "$r" = unlimited ] || [ "$r" -ge 80 ] 2> /dev/null || rt=" No real-time rights here (ulimit -r $r): its timing tests may fail."
-	run HeadlessTests "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt" \
-		-- HEADLESS_CARD="$BUILD/card.img" -- -xn OnThePublishersCoreAfterAHoldOff
-	# The sample streaming tests again on a card with a real card's 32 KiB clusters (FAT16, as the Deluge formats one this
-	# size), where few clusters are loaded up front and each read is 64 sectors; the image above has 512-byte clusters.
-	rm -f "$BUILD/card32k.img"
-	if mkfs.fat -C -F 16 -s 64 -n DELUGE "$BUILD/card32k.img" 196608 > /dev/null && mcopy -s -i "$BUILD/card32k.img" deluge/tests/unit/headless/card/* ::; then
-		run Streaming32K "HeadlessTests' sample streaming tests on a card of 32 KiB clusters." \
-			-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming
-	else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
-	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
-	run BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
-else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; say "- BounceTests: FAIL (no card image)"; fi
-run ShareSyncTests "" -- --
-run VoiceBenchTests "" -- --
-run SectionReorder "" -- --
+	all_ran "No sound card: the tests that play through one skip, and the core-3 hold-off test is excluded. Those run on the board.$rt"
+	show HeadlessTests
+	for p in $HEADLESS_PARTS; do show HeadlessTests-$p; done
+else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
+if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
+if [ $has_card = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
+show ShareSyncTests
+show VoiceBenchTests
+show SectionReorder
 say ""
 say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log, suite-<name>.txt)."
 exit $failed
