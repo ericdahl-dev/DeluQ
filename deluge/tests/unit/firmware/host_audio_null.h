@@ -25,6 +25,10 @@ void resetHeadroom();
 void setAlsaPosition(bool alsa);
 /// Pins the pacing thread to one CPU (the voice benchmark keeps it off the firmware thread's). False if it can't.
 bool pinPacer(int cpu);
+/// By hand (true): the pacing thread stops, and the "DMA" takes a period only when takePeriodByHand() is called, on the
+/// firmware's thread. False: the pacing thread again, from now. While the codec plays (host_audio::start()).
+void paceByHand(bool byHand);
+void takePeriodByHand();
 /// Periods the pacing thread woke too late for, and so took at once to catch up (the "DMA" never waits).
 uint64_t latePeriods();
 } // namespace host_audio_null
