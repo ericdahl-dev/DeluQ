@@ -1,0 +1,28 @@
+Subject: A track's recording begins with what it renders from then on
+Purpose: A recording of the inputs or of the final output is fed as the rendered audio is output, so one that begins while
+  some of the last render still waits to be output skips that much first. An audio clip recording another track skipped it
+  too, though a track is fed as it renders, as the mix is. Recording started with Play, whenever the codec's ring had no
+  room for the whole last render, then missed its first samples and came out that much short: up to a render, 128
+  samples or 2.9 ms, and so out of step with its bar. Found as a test's bar of 88200 samples that was 88184 depending on
+  what ran before it.
+Why not host-side: the skip is worked out inside the firmware's sample recorder.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: none (review of pull request 171, 2026-12-24)
+Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
+  ItsLengthIsTheBarsWhateverTheLastRenderLeft, of a track, the mix and the output. Fails without the patch, for the track
+
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index a0d3483091f9bfdd30e588743bb66c952fdcbb52..d6bac57989fffec69efd9f3dbcffcf8ce533abf8 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -173,7 +173,8 @@ gotError:
+ 
+ 	// Apart from the MIX option, all other audio sources are fed to us during the "outputting" routine. Occasionally,
+ 	// there'll be some more of that going to happen for the previous render, so we have to compensate for that
+-	if (mode != AudioInputChannel::MIX) {
++	// DeluQ patch 0030: only the inputs and the final output are. A track is fed as it renders, as MIX is
++	if (mode < AUDIO_INPUT_CHANNEL_FIRST_INTERNAL_OPTION || mode == AudioInputChannel::OUTPUT) {
+ 		numSamplesToRunBeforeBeginningCapturing += AudioEngine::getNumSamplesLeftToOutputFromPreviousRender();
+ 	}
+ 
