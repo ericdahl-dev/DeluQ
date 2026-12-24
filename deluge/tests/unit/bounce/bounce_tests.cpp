@@ -13,6 +13,7 @@
 #include "bounce.h"
 #include "host_failure.h"
 #include "host_stop.h"
+#include "../headless/song_content.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -117,6 +118,21 @@ Wav readWav(std::string const& path, uint64_t from = 0, uint64_t to = UINT64_MAX
 	return wav;
 }
 
+/// A WAV file's samples, full scale 1.
+sampled_song::Heard samplesOf(std::string const& path) {
+	std::ifstream in(path, std::ios::binary);
+	std::vector<uint8_t> const b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	sampled_song::Heard heard;
+	std::string const file(b.begin(), b.end());
+	size_t const data = file.find("data");
+	CHECK(data != std::string::npos);
+	for (size_t at = data + 8; at + 6 <= b.size(); at += 6) {
+		heard.left.push_back((int32_t)(le(b, at, 3) << 8) / 2147483648.0);
+		heard.right.push_back((int32_t)(le(b, at + 3, 3) << 8) / 2147483648.0);
+	}
+	return heard;
+}
+
 bounce::Options sawSong(char const* out) {
 	bounce::Options options;
 	options.card = card;
@@ -171,6 +187,43 @@ TEST(Bounce, AnArrangementIsBouncedToItsEnd) {
 	CHECK_TEXT(readWav(options.out, kOneBarFrames).peak > kSilent, "the arrangement's clip, in the second bar, is silent");
 	CHECK_TEXT(readWav(options.out, 0, kOneBarFrames).peak < kSilent,
 	           "the first bar, where the arrangement has nothing, isn't silent: played as the session?");
+	std::remove(options.out.c_str());
+}
+
+// A song of samples, bounced: a synth looping a 1.2 kHz sine on the right of a stereo file, and a 3 s audio clip of
+// 441 Hz on the left, stretched to a bar of 4 s. The render is far faster than real time, and waits for every read:
+// each is there from the first beat to the last, with no gap. The files go into the snapshot, once a first bounce has
+// made it: on a card of small clusters (this one's are 512 bytes) every few milliseconds of them is a read.
+TEST(Bounce, ASongsSamplesPlayWithoutAGap) {
+	auto options = sawSong("samples.wav");
+	options.bars = 0.25;
+	CHECK(bounce::run(options).ok);
+	auto const side = [](double hz, int on) {
+		return [hz, on](double t, int channel) { return channel == on ? 0.4 * std::sin(2 * M_PI * hz * t) : 0.0; };
+	};
+	f_mkdir("SAMPLES");
+	auto const clip = sampled_song::wavFile(3, side(441, 0), {.rate = 22050, .channels = 2});
+	sampled_song::writeCardFile("SAMPLES/CLIP.WAV", clip.data(), clip.size());
+	auto const loop = sampled_song::wavFile(1, side(1200, 1), {.rate = 22050, .channels = 2});
+	sampled_song::writeCardFile("SAMPLES/LOOP.WAV", loop.data(), loop.size());
+	std::string const song =
+	    sampled_song::SongFile(60)
+	        .audioClip("SAMPLES/CLIP.WAV", 0, 3 * 22050, 384, "pitchSpeedIndependent=\"1\"")
+	        .synth("type=\"sample\" loopMode=\"2\" fileName=\"SAMPLES/LOOP.WAV\"",
+	               "<zone startSamplePos=\"0\" endSamplePos=\"22050\" />\n", sampled_song::SongFile::row(60, {{0, 768}}), 768)
+	        .text();
+	sampled_song::writeCardFile("SONGS/SAMPLED.XML", song.data(), song.size());
+
+	options = {.card = card, .song = "SONGS/SAMPLED.XML", .out = tempPath("samples.wav")};
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	auto heard = samplesOf(options.out);
+	UNSIGNED_LONGLONGS_EQUAL(8 * 44100, heard.left.size()); // the synth's clip: two bars at 60 BPM
+	for (double const bar : {0.0, 4.0}) {
+		SOUNDS_AS(441, heard, bar + 0.1, bar + 3.9);
+	}
+	std::swap(heard.left, heard.right);
+	SOUNDS_AS(1200, heard, 0.1, 7.9);
 	std::remove(options.out.c_str());
 }
 
