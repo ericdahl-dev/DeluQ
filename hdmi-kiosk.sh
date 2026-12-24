@@ -104,8 +104,9 @@ copy() {
 #   checksum, tries again if it is wrong, and ends with 23 if it is wrong again; then the file is sent whole.
 #   --ignore-times: a card of the same size is never taken as unchanged.
 # - Gently: over the Wi-Fi at most 2 MiB/s, and on the board (card-pace.py) at the lowest priority, at most 16 MiB/s read
-#   and written, flushed every 4 MiB. A 516 MB card is read twice and written once: about 100 s. Both limits are chosen,
-#   not measured: the old copy did about 6 MB/s of both at once, in bursts. Not yet tried on the board.
+#   and written, flushed every 4 MiB. A 516 MB card of which 20 MB changed took 160 s
+#   at these limits on a PC. Both limits are chosen, not measured: the old copy did about 6 MB/s of both, with no limit.
+#   Not yet tried on the board.
 # DELUQ_COPY_SPEED (1) times both limits; 0: none.
 # Cut off or out of room, it takes .new away again and the deploy ends there: the old card and engine play on.
 quiet_copy() {

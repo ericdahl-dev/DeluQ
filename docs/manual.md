@@ -733,8 +733,8 @@ What to know:
   stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
   and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
-  board, and slowly, so that the music doesn't stutter. Expect about 2 minutes for a 516 MB card with small changes, and
-  up to about 5 more when most of it is new, as on the first deploy that changes the card's format. It prints how long
+  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  up to about 8 when most of it is new. It prints how long
   the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
   music stutter.
   - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
