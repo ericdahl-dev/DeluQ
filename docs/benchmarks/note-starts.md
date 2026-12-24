@@ -32,7 +32,8 @@ nothing. Percent of the render's own time, medians. All rows are in [the raw tab
 
 - The render the notes start in is where it costs: a chord of 4 takes about twice what it takes held, for a synth that is
   cheap to hold, and about the same as held for one that isn't.
-- Later renders cost the same either way. A chord of 8 or 16 is spread over 2 or 4 renders in both.
+- Once every note has started, renders cost the same either way. A chord of 8 or 16 starts over 2 or 4 renders in both,
+  and each of those costs more at once.
 - In 128-sample renders the voice starts weigh a quarter as much: 4 saws took 3.8 % at once, 2.9 % held.
 
 **Not measured on the board yet.** There the engine has to do this next to a playing song, so what decides is whether
