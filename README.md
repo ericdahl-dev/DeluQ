@@ -66,7 +66,7 @@ what the HDMI screen shows.
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
   `card-image.sh` (the board's card image, with its test), `card-settings.py` (the card's settings kept over a deploy,
   with its test),
-  `thread-tests.sh` (ThreadTests, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
+  `thread-tests.sh` (ThreadTests, below), `stress.sh` (the stress test, below), and `engine-patches.sh`, which owns the patch series (below, "Engine
   patches"), with its tests in `engine-patches-test.sh`.
 - `docs/adr/`: decisions. `GLOSSARY.md`: the host layer's terms. `docs/patches/`: local changes parked off `deluge/src`.
   `docs/push2-mapping.md`: which Push 2 control stands for each Deluge control.
@@ -92,6 +92,14 @@ your board's address or hostname (the scripts have it set already).
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --security-opt seccomp=unconfined \
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/thread-tests.sh"
+
+- The stress test, after a change to the card's code, the scheduler or the engine patches, and after an upstream sync: a
+  random hand on the pads, buttons, encoders and a MIDI keyboard while songs are loaded, saved and recorded, checked as
+  it goes. A few minutes a seed; not part of CI. What it takes and what a failure leaves are at the top of
+  `scripts/stress.sh`:
+
+      ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE \
+        -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/stress.sh 1 2 3 4"
 
 ### HDMI kiosk
 
