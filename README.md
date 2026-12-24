@@ -62,7 +62,7 @@ what the HDMI screen shows.
 - `*.sh` at the root: build on the devvm and run on the board (`suites-run.sh`, `headless-run.sh`, `spike-run.sh`,
   `engine-run.sh`, `hdmi-kiosk.sh`; the first four source `board-pause.sh`), and their checks
   (`board-scripts-test.sh`, `suites-board-test.sh`, `host-config-check.sh`, `hdmi-kiosk-board-test.sh`,
-  `hdmi-kiosk-test.sh`).
+  `hdmi-kiosk-test.sh`, `board-setup-test.sh`).
 - `scripts/`: CI and the upstream sync (`pc-suites.sh`, `upstream-sync.sh`, `upstream-sync-ci.sh`, their tests),
   `card-image.sh` (the board's card image, with its test), `card-settings.py` (the card's settings kept over a deploy,
   with its test),
@@ -143,6 +143,10 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   light-locker and the Arduino App Lab window kept from starting. Idempotent; takes effect at the next boot.
 - `./hdmi-kiosk.sh remove` undoes all of it; `./hdmi-kiosk.sh status` shows it (`hdmi-kiosk-board.sh`; checked by
   `hdmi-kiosk-board-test.sh`).
+- `./hdmi-kiosk.sh setup <arguments>` copies `board-setup.sh` to the board and runs it: the Wi-Fi tied to its access point, its
+  power saving and the unattended updates off, each with its undo, and `setup update`. The tie reconnects the Wi-Fi, so no
+  deploy runs it, and it undoes itself unless confirmed over a new connection. `docs/board-setup.md` has the details and
+  the way from a fresh flash to a board that boots into DeluQ. Checked by `board-setup-test.sh`.
 - **The engine's program**, `deluq` (target `deluq` in `deluge/tests/unit/headless`; `deluq_main.cpp`), is one DeluQ
   instance (`deluq_instance.h`: boot, the card's song, the sound card, the surface runner, run, stop, report) made from
   the `HEADLESS_*` and `DELUQ_*` variables, with no test runner. It plays until SIGTERM or Ctrl-C, then stops cleanly (the Push 2's
