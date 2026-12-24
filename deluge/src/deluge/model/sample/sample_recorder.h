@@ -70,6 +70,8 @@ public:
 		outputRecordingFrom = nullptr;
 	};
 	void abort();
+	// DeluQ patch 0027: f_rename() for a recording's file, which its recorder may still have open
+	static FRESULT moveFileOf(Sample const& sample, char const* from, char const* to);
 
 	SampleRecorder* next;
 

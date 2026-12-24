@@ -3,6 +3,7 @@
 // the recording as it is made).
 #include "sampled_song.h"
 #include "card_by_hand.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
 #include "playback/mode/session.h"
@@ -74,6 +75,78 @@ Heard playedAlone(MainLoop& loop) {
 TEST_GROUP(AudioClipRecording) {
 	void teardown() override { playbackHandler.recording = RecordingMode::OFF; }
 };
+
+// A recording given up, here by loading another song in the middle of it, leaves nothing on the card: its file is deleted
+// with its clusters. They stayed taken, by no file, until the card was full (engine patch 0027).
+TEST(AudioClipRecording, OneGivenUpLeavesTheCardAsItWas) {
+	if (noRealCard()) {
+		return;
+	}
+	auto const freeClusters = [] {
+		DWORD clusters = 0;
+		FATFS* card = nullptr;
+		CHECK_EQUAL(FR_OK, f_getfree("", &clusters, &card));
+		return clusters;
+	};
+	MainLoop loop;
+	SongFile song(120);
+	song.synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	           "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
+	    .audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
+	               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
+	loadSong(song);
+	DWORD before = 0;
+	for (int i = 0; i < 2; i++) { // the first makes the folder for them, which stays
+		before = freeClusters();
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		loop.run(2);
+		CHECK(currentSong->sessionClips.getClipAtIndex(1)->getCurrentlyRecordingLinearly());
+		CHECK(freeClusters() < before);
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		loop.run(0.2);
+		loadSong(song);
+		loop.run(0.2);
+	}
+	CHECK_EQUAL(before, freeClusters());
+}
+
+// A song saved while one of its clips is still recording moves the recording's file to its place among the clips'
+// recordings, and the rest is recorded there. The file moved was empty, for good: what had been recorded was lost, and
+// its clusters taken by no file (engine patch 0027).
+TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadSong(SongFile(120)
+	             .synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	                    "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
+	             .audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	Clip* const clip = currentSong->sessionClips.getClipAtIndex(1);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(1);
+	CHECK(clip->getCurrentlyRecordingLinearly());
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("MIDTAKE");
+	CHECK(saveSongUI.performSave(true));
+	CHECK(clip->getCurrentlyRecordingLinearly());
+	session.toggleClipStatus(clip, nullptr, false, 0); // Its pad: the recording ends with the bar
+	loop.run(2);
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(0.5);
+	std::string const path = static_cast<AudioClip*>(clip)->sampleHolder.filePath.get();
+	STRCMP_CONTAINS("SAMPLES/CLIPS/", path.c_str());
+	std::string const wav = readCardFile(path);
+	CHECK(wav.size() > 2 * 44100 * 3 * 2); // a bar of 2 s, 24 bits, stereo
+	CHECK(wav.starts_with("RIFF"));
+	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
 
 TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {
 	if (noRealCard()) {

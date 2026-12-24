@@ -14,10 +14,12 @@ add_executable(ParameterTests
   param_render_values_tests.cpp
   physical_memory_tests.cpp
   physical_pool_tests.cpp
+  fm18p_gate_tests.cpp
+  fm18p_hosted_tests.cpp
   ../../32bit_unit_tests/container/lazy_param_node_vector.cpp)
 target_include_directories(ParameterTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(ParameterTests PRIVATE -ffunction-sections -fdata-sections)
-target_link_libraries(ParameterTests PRIVATE HostInstrumentProfile)
+target_link_libraries(ParameterTests PRIVATE HostInstrumentProfile Fm18pEngine)
 target_link_options(ParameterTests PRIVATE -Wl,--gc-sections)
 set_target_properties(ParameterTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME ParameterTests COMMAND ParameterTests)

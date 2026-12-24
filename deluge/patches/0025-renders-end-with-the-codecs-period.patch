@@ -18,7 +18,7 @@ Test: VoiceBenchTests, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver
   EngineStatusLine SaysHowLongTheRendersWere
 
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..e16816b822a8443769913b42883e1eacb824d20d 100644
+index 9ab3e4be6e18589446970c8c8487b76377c06dfa..6fc703cf1fcf5bddc413b29ece9770070b050a4b 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
 @@ -664,6 +664,11 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {

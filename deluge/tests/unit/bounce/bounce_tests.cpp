@@ -16,6 +16,7 @@
 #include "../headless/song_content.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -159,6 +160,36 @@ TEST(Bounce, TheCardImageIsUnchangedByEveryBounce) {
 	CHECK(stat(card.c_str(), &st) == 0);
 	CHECK_EQUAL(0, (int)(st.st_mode & 0222)); // still read-only
 	UNSIGNED_LONGLONGS_EQUAL(cardHash, hashOf(card));
+}
+
+// BOUNCEFM18P.XML (beside this file): BOUNCESAW.XML with one synth, played by the hosted engine FM1-8P (hostedEngine="fm1-8p", engine
+// patch 0019) with no record of its own, so it plays the tone a new FM1-8P sound starts with, SOUNDTRACK; its clip is
+// four slow chords over eight bars. No Deluge Voice plays it: what is heard is the hosted engine through the Sound.
+TEST(Bounce, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail) {
+	bounce::Options options;
+	options.card = card;
+	options.songFile = sourceDir() + "/BOUNCEFM18P.XML";
+	options.out = tempPath("fm18p.wav");
+	options.tailSeconds = 4;
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(8 * kOneBarFrames + 4 * 44100, wav.frames);
+	CHECK_TEXT(wav.peak > kSilent, "the FM1-8P track is silent");
+	// each chord sounds, and the last one's release is still out after the song's end
+	auto const heard = samplesOf(options.out);
+	for (int part = 0; part < 5; part++) {
+		size_t const from = part < 4 ? (2 * part + 1) * kOneBarFrames : 8 * kOneBarFrames + 4410;
+		double loudest = 0;
+		for (size_t i = from; i < from + 22050; i++) {
+			loudest = std::max(loudest, std::abs(heard.left[i]));
+		}
+		CHECK_TEXT(loudest > 0.001, part < 4 ? "a chord is silent" : "no release after the song's end");
+	}
+	if (getenv("FM18P_KEEP_CLIP") == nullptr) {
+		std::remove(options.out.c_str());
+	}
 }
 
 TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {

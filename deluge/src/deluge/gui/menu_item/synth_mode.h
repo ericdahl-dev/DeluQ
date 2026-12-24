@@ -33,10 +33,20 @@ namespace deluge::gui::menu_item {
 class SynthModeSelection final : public Selection {
 public:
 	using Selection::Selection;
-	void readCurrentValue() override { this->setValue(soundEditor.currentSound->synthMode); }
+	// DeluQ patch 0019: each hosted engine is an option of its own (hosted::menu, deluge/hosted), before the physical
+	// mode's; a sound with one is in the FM mode
+	void readCurrentValue() override {
+		this->setValue(hosted::menu::optionOf(util::to_underlying(soundEditor.currentSound->synthMode),
+		                                      soundEditor.currentSound->hosted_.kind(), kHostedAt));
+	}
+	static constexpr int32_t kHostedAt = util::to_underlying(::SynthMode::PHYSICAL);
 	bool usesAffectEntire() override { return true; }
 	void writeCurrentValue() override {
-		auto current_value = this->getValue<::SynthMode>();
+		// DeluQ patch 0019: the option's mode (FM for a hosted engine's) and its engine, none for the Deluge's own
+		const int32_t option = this->getValue();
+		const hosted::Kind engine = hosted::menu::kindOf(option, kHostedAt);
+		auto current_value = static_cast<::SynthMode>(
+		    hosted::menu::modeOf(option, kHostedAt, util::to_underlying(::SynthMode::FM)));
 		// Sound::changeSynthMode() switches each sound. A sound switched into the physical mode gets the cables and
 		// params it wants there: in this clip, its params and cables being the clip's own, and, with Track Link, in
 		// every clip sharing the sound. Each drum of a kit gets its cables all or none, by itself. The mode switches
@@ -63,6 +73,7 @@ public:
 						        ? getModelStackFromSoundDrum(modelStackMemory, soundDrum)
 						        : nullptr;
 						const Error drum_error = soundDrum->changeSynthMode(current_value, currentSong, drumStack);
+						soundDrum->hosted_.set(engine); // DeluQ patch 0019
 						if (error == Error::NONE) {
 							error = drum_error;
 						}
@@ -75,6 +86,9 @@ public:
 			char modelStackMemory[MODEL_STACK_MAX_SIZE];
 			error = soundEditor.currentSound->changeSynthMode(current_value, currentSong,
 			                                                  soundEditor.getCurrentModelStack(modelStackMemory));
+			// DeluQ patch 0019: the option's engine, then the option the sound really has: FM, had the engine not been made
+			soundEditor.currentSound->hosted_.set(engine);
+			readCurrentValue();
 		}
 		cables_refused_ = error != Error::NONE;
 		if (cables_refused_) {
@@ -103,6 +117,7 @@ public:
 		for (l10n::String name : kOptionNames) {
 			options.push_back(l10n::getView(name));
 		}
+		hosted::menu::addNames(options, kHostedAt); // DeluQ patch 0019: the hosted engines, by their own names
 		if (!physicalSelectable()) {
 			options.pop_back();
 		}

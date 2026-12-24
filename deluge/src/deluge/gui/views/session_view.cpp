@@ -314,6 +314,10 @@ ActionResult SessionView::buttonAction(deluge::hid::Button b, bool on, bool inCa
 				actionLogger.deleteAllLogs();
 
 				Clip* clip = getClipOnScreen(selectedClipYDisplay);
+				// DeluQ patch 0029: the clip held may have gone, or its row been scrolled away
+				if (clip == nullptr) {
+					return ActionResult::DEALT_WITH;
+				}
 				Output* output = clip->output;
 				int32_t instrumentIndex = currentSong->getOutputIndex(output);
 				currentSong->arrangementYScroll = instrumentIndex - selectedClipPressYDisplay;
@@ -378,6 +382,9 @@ moveAfterClipInstance:
 				arrangerView.pressedClipInstanceIsInValidPosition = true;
 
 				currentUIMode = UI_MODE_HOLDING_ARRANGEMENT_ROW;
+				// DeluQ patch 0029: this is the instance held now, not the one last touched in the arranger, which MIDI
+				// Follow would take the clip from, and which may not be there any more
+				arrangerView.rememberInteractionWithClipInstance(selectedClipPressYDisplay, newInstance);
 
 				arrangerView.repopulateOutputsOnScreen(false);
 				arrangerView.putDraggedClipInstanceInNewPosition(output);
