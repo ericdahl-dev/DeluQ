@@ -20,6 +20,7 @@
 #include "model/song/song.h"
 #include "modulation/automation/auto_param.h"
 #include "processing/engines/audio_engine.h"
+#include "note_repeat_engine.h"
 #include "surface_link.h"
 #include "extern.h"
 #include <cstdlib>
@@ -50,6 +51,7 @@ TEST_GROUP(CommandPath) {
 		}
 		bootOnce();
 		link = std::make_unique<surface::Link>(push);
+		note_repeat::install(); // As deluq has it: its task reads pads too
 		command_path::install();
 		ready = true;
 	}
@@ -58,6 +60,7 @@ TEST_GROUP(CommandPath) {
 			return;
 		}
 		command_path::uninstall();
+		note_repeat::uninstall();
 		link.reset();
 		AudioEngine::killAllVoices(); // Never rendered, so never over; and the count of starts, for the tests after
 		AudioEngine::voices_started_this_render = 0;
@@ -130,8 +133,8 @@ TEST(CommandPath, ATurnRightAfterAStepIsPressedIsTheStepsAtEveryPhase) {
 	CHECK_EQUAL(20, steps);
 }
 
-// Let go at once too, all in one pump: the firmware reads the release's two bytes one at a time, 5 ms apart, and the turn
-// is done between the press and them.
+// Let go at once too, all in one pump: the firmware reads the release 5 ms after the press at the earliest, and the turn is
+// done between them.
 TEST(CommandPath, ATurnBetweenAStepsPressAndItsReleaseIsTheStepsAtEveryPhase) {
 	if (!ready) {
 		return;

@@ -89,6 +89,25 @@ TEST(PadLatency, AHitIsTimedAtEachStepOfItsWay) {
 	CHECK_EQUAL(106 * 100'000 / 441, (hit.heard - hit.taken) / 100);
 }
 
+// What a port waits by, so a wait ends as a real one would when the bytes come.
+TEST(PadLatency, ItSaysHowLongUntilTheNextBytes) {
+	Bench bench(1);
+	CHECK(bench.probe.untilBytes() == 1'000 * kMs);
+	bench.probe.begin();
+	bench.silence();
+	bench.probe.read(bench.bytes); // sets the moment of the first hit
+	Nanos const until = bench.probe.untilBytes();
+	CHECK(until >= Probe::kLeastRest && until <= Probe::kLongestRest);
+	theTime += until - 1;
+	CHECK_EQUAL(0u, bench.probe.read(bench.bytes));
+	theTime += 1;
+	CHECK(bench.probe.untilBytes() == 0);
+	CHECK_EQUAL(3u, bench.probe.read(bench.bytes));
+	bench.probe.picByte(100);
+	bench.period(0);
+	CHECK(bench.probe.untilBytes() == Probe::kHeldFor); // the release's
+}
+
 TEST(PadLatency, NoMoreHitsComeOnceDone) {
 	Bench bench(1);
 	bench.probe.begin();

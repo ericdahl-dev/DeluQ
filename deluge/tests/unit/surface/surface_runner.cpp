@@ -7,6 +7,7 @@
 #include "push2_usb.h"
 #include "push_mix_page.h"
 #include "push_palette_file.h"
+#include "pump_pace.h"
 #include "push_screen.h"
 #include "replug.h"
 #include "surface_link.h"
@@ -21,7 +22,6 @@
 #include <utility>
 #include <pthread.h>
 #include <sched.h>
-#include <sys/resource.h>
 
 namespace surface {
 namespace {
@@ -231,11 +231,12 @@ private:
 	std::atomic<int> failedRunning_{0};
 };
 
-// This thread an ordinary one, below the audio thread, even if it was started from a real-time one.
+// This thread an ordinary one, below the audio thread, even if it was started from a real-time one. At the usual nice
+// level, not below other ordinary threads: it plays the pads. (It was at nice 10 from its first day, to stay below the
+// audio thread, which has been real-time since ADR 0009; the Push screen's thread, which only draws, still is.)
 void makeThisThreadOrdinary() {
 	sched_param const ordinary{.sched_priority = 0};
 	pthread_setschedparam(pthread_self(), SCHED_OTHER, &ordinary);
-	setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10);
 }
 
 // The Mix page as the runner draws it (push_mix_page.h): its model follows the engine all the time, so the page is
@@ -321,7 +322,10 @@ private:
 	std::future<void> saving_; ///< Its end waits for the save
 };
 
-constexpr auto kPumpEvery = std::chrono::milliseconds(5);
+/// Now, for PumpPace.
+PumpPace::Time paceNow() {
+	return std::chrono::steady_clock::now().time_since_epoch();
+}
 /// How long the stop waits, at most, for its messages to go out to the Push 2.
 constexpr double kStopDeadlineSeconds = 0.7;
 } // namespace
@@ -475,6 +479,7 @@ void Runner::run(Options options) {
 		double awaitedSince = 0;  // When it was asked for (again)
 		plugged_.set_value(); // start() returns
 		double lastPump = 0;
+		PumpPace pace;
 		while (!stopping_) {
 			double const pumpAt = nowSeconds();
 			if (stats_.pumps > 0) {
@@ -687,7 +692,23 @@ void Runner::run(Options options) {
 			if (publisher) {
 				publisher->tick(now);
 			}
-			std::this_thread::sleep_for(kPumpEvery);
+			// Until the next pump: what the Push 2 sends is played on the firmware as it arrives, and nothing else done.
+			pace.pumped(paceNow());
+			while (!stopping_) {
+				auto const [what, atMost] = pace.next(paceNow());
+				if (what == PumpPace::Do::pump) {
+					break;
+				}
+				if (what == PumpPace::Do::sleep || !midi) {
+					std::this_thread::sleep_for(atMost);
+				}
+				else if (midi->wait(atMost)) {
+					readAll(*midi, parser, fromPush);
+					link.sendToFirmware();
+					pace.read(paceNow());
+					stats_.readsBetweenPumps++;
+				}
+			}
 		}
 		if (screen) {
 			screen->requestStop(); // no repeats while the MIDI below goes out, nor after Live mode; waited for after it

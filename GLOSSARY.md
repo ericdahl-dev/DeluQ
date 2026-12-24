@@ -310,10 +310,10 @@ _Avoid_: voice stealing (a new note taking an old voice, which isn't a cull).
 
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
-an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
+an ordinary thread (SCHED_OTHER), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
-handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, each pump
-first reads the Push MIDI port and plays what came on the link. A missing Push 2 is one log line.
+handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, what the
+Push 2 sends wakes it between pumps too, and is played on the link at once (`pump_pace.h`). A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
 **Push MIDI port**

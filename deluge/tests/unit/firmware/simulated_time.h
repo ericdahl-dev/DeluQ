@@ -29,6 +29,11 @@ public:
 	/// The time now, in nanoseconds, from any thread that runs while time stands still (the card's player's, say).
 	static int64_t nanoseconds();
 
+	/// Another thread of the machine, one that does a little and sleeps: step is called when its time comes, by the thread
+	/// that made this while the firmware's idles, and says in how many seconds to call it next. Null: none any more. One
+	/// at a time.
+	void alongside(std::function<double()> step);
+
 	/// Runs the firmware's main loop for this long, in simulated time.
 	void run(double seconds);
 	/// From a task, or between slices of the main loop: the firmware's thread busy for this long. The card plays on.
