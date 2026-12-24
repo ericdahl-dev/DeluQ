@@ -97,6 +97,18 @@ figures; we haven't run webluge.
 
 The clips have no DX7 vibrato, so they say nothing about engine patch 0015.
 
+## Very small numbers (flush-to-zero)
+
+A processor can be told to round the very smallest floating-point numbers (denormals) to zero. DeluQ doesn't tell it to,
+and neither does the Deluge's firmware: it is built with `-ffast-math`, but linked with `-nostartfiles`, which leaves out
+the start-up file through which GCC would switch it on. In a firmware built from the same sources, the only instruction
+that writes the setting is the interrupt handler's, putting back what it found. We can't see what the Deluge's boot
+loader leaves there. (NEON instructions always flush, on both.)
+
+Checked on 2026-12-24 with the board's build under qemu, with the setting forced on and off: the demo song's 40 s render
+is the same to the bit, and all 42 clips here are as expected either way, with the same figures except for the three
+that are random by design (chorus, stereo chorus and phaser), which moved by 0.4 dB or less.
+
 ## To run it again
 
 After an upstream sync, with webluge's `reference/1.2.1` folder somewhere outside the repository:
