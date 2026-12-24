@@ -132,6 +132,9 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
+- **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
+  in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
+  finding the slip in the code; you needn't do anything.
 
 engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
@@ -182,6 +185,31 @@ yet 0 of each, which is the aim: what is left is in the engine itself.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
+
+### Only DeluQ: what is turned off on the board
+
+Things the board did by itself stalled the sound, so they are turned off. The Wi-Fi tie and the timers were done by hand on
+the board on 2026-12-24. The commands here (`./hdmi-kiosk.sh setup ...`, from the development machine) are **not yet tried on the
+board**: they pass their tests on a PC.
+
+| What is off | Why | To turn it back on |
+|---|---|---|
+| The Wi-Fi's search for other access points, about every 5 minutes: the board is tied to the access point it is on (the network profile `deluq-tied`) | Each search stalled the board for 2 to 3 ms | `./hdmi-kiosk.sh setup wifi undo` (the Wi-Fi drops for a moment) |
+| Wi-Fi power saving, if it was on | The Wi-Fi sleeping and waking | `./hdmi-kiosk.sh setup powersave undo` |
+| Updates and upkeep by themselves: `apt-daily`, `apt-daily-upgrade`, `fwupd-refresh`, `man-db` | They take the processor and the disk at any time | `./hdmi-kiosk.sh setup timers undo` (what was missed may start at once) |
+
+- **To see it:** `./hdmi-kiosk.sh setup status`.
+- **To turn it all off** (a new board, or after an undo): `./hdmi-kiosk.sh setup all`, then within 5 minutes
+  `./hdmi-kiosk.sh setup wifi confirm`. Without the confirm the Wi-Fi goes back to how it was by itself, so a mistake can't lock you
+  out. The Wi-Fi drops for a moment: expect a click or two if a song plays.
+- **To update the board**, now that it doesn't by itself: `./hdmi-kiosk.sh setup update`, when you aren't playing. It says what it
+  will do first, and at the end if a restart is needed. The kernel, the boot loader and firmware stay as they are unless you add
+  `--with-kernel`; only do that when you can reach the board, in case it doesn't start again.
+- **If you replace the router** with the same network name and password, the board should connect to it by itself, with the
+  searches back. Then run `setup wifi tie` and `setup wifi confirm`. With another name or password the board can't connect:
+  it needs a cable, or a screen and keyboard.
+
+Docker and Arduino's own services stay on. A new board from a fresh flash, step by step: `docs/board-setup.md`.
 
 ### No sound card
 
@@ -634,9 +662,17 @@ over 15 minutes with no underruns and no engine restarts, using about 27% of the
 same song was rendered on a PC and listened to there (2026-12-22). Everything else below is not yet tried on the board.
 
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
-  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time. Sampled synths and
-  audio clips play samples the same way but are not tried on the board and have no test of their own yet;
-  time-stretch has never been tried.
+  at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
+- **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
+  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
+  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade**
+  can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
+  44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
+  its crossfade has none at all, so it can click where it repeats.
+- **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
+  muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
+  the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it
+  plays); with speed linked to pitch, the pitch follows the tempo, as on tape. Not yet tried on the board.
 - **Delay and reverb** work on a synth, and ring out after the notes end. (Delay is tried on the board; reverb is
   not yet.)
 - **Wavetable and DX7 synths** load and play, in a song or as a synth preset, every DX7 algorithm and engine mode
@@ -658,7 +694,7 @@ The deploy can add a folder of your own to the card: Synthstrom's factory kits, 
 folder stays outside the repo (the factory content is Synthstrom's, all rights reserved, and is never committed).
 
 The factory kits and their samples play on the board ([Samples, kits and delay](#samples-kits-and-delay)); sampled
-synths and samples in audio clips are not tried there. A start song that ends the engine crash-loops: the service
+synths and audio clips are tested, but not yet tried there. A start song that ends the engine crash-loops: the service
 starts it again every 5 s, each time loading the same song, with no sound and no Push. Only
 `./hdmi-kiosk.sh desktop` gets out of that; then deploy again with another start song, or without `DELUQ_START_SONG`.
 Without a deploy like this, the board starts from the repo's own song; load a kit song with Browse.
@@ -697,6 +733,12 @@ What to know:
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared
   folder, copy the image off first (`scp arduino@<board>:deluq-kiosk/card.img .`) and take the song out with mtools
   on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
+- **The settings on the card stay** (its `SETTINGS` folder): the deploy carries them over to the new card. See
+  [Where they are kept](#where-they-are-kept).
+- **What a deploy takes off the card for good** is what is only there: any other folder you added to the card yourself,
+  or a file whose copy into the shared folder failed. The deploy names each one before it replaces the card, under
+  `card: only on the old card`, and goes on. They are still on `card.img.prev`, until the next deploy. What you put in
+  your own folder (`DELUQ_CARD_EXTRA`) is on every new card. (Not yet tried on the board.)
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
 
 ### The shared folder on your network
@@ -707,8 +749,35 @@ tested on a PC only, and waits for the next `kiosk-only` deploy. The Setup + Bro
 Not yet tried from a Windows PC.
 
 The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
-`SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
-and the engine copies them onto its card. What you save on the board comes back into the folder.
+and `RECORDINGS`. Drop songs, sounds and samples there from your computer, and the engine copies them onto its card.
+What you save on the board comes back into the folder.
+
+| Folder | What goes in it |
+|---|---|
+| `SONGS`, `SAMPLES`, `KITS`, `SYNTHS` | As on a Deluge's card. |
+| `PATTERNS` | Note patterns, saved from a clip. |
+| `MIDI` | MIDI track presets. |
+| `MIDI_DEVICES` | MIDI device definitions (in `DEFINITION`). |
+| `DX7` | DX7 banks: `.syx` files of 32 voices, or of one. Folders in it are fine. |
+| `RECORDINGS` | WAV takes and bounces. These stay in the folder. |
+
+The engine makes the ones that are missing when it starts. `PATTERNS`, `MIDI`, `MIDI_DEVICES` and `DX7` are new here,
+and not yet tried on the board. **The first deploy with them** takes what was already in those four off the card, since
+the engine before it never copied them into the folder: the deploy names the files, and `card.img.prev` has them.
+
+**A DX7 bank:** put it in `DX7`, and sync (below) or restart the engine. Then, in the menu of a synth whose oscillator
+is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a voice. A file that is no DX7 bank, or a
+damaged one, is refused with a popup ("error: invalid length", say). A bank with a wrong checksum still opens, as on a
+Deluge.
+
+Voices from a bank sound closer to a DX7 here than on a Deluge with the same firmware, which misreads two parts of
+them: vibrato (the LFO's wave and pitch sensitivity) and how the high notes fade (the right scaling depth). A song or
+preset saved from a bank before this was mended, here or on a Deluge, keeps the wrong values: load the voice from the
+bank again and save. Not yet tried on the board.
+
+**DX7 sounds with a deep vibrato change with this version:** songs and presets you already have, too. Above an LFO pitch
+depth of 50 the vibrato used to get weaker, down to none at 99; now it gets deeper all the way. Not yet tried on the
+board.
 
 **Connecting:**
 
@@ -716,7 +785,8 @@ and the engine copies them onto its card. What you save on the board comes back 
   `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
   too).
 - **iPhone or iPad:** Files, the three dots, Connect to Server, and `smb://<board>/deluq-share` (the board's name or
-  address). Connect as Guest. Tried: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`, `RECORDINGS` and `SYNC-LOG.TXT`.
+  address). Connect as Guest. Tried, with the folders it had then: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`,
+  `RECORDINGS` and `SYNC-LOG.TXT`.
 - **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
   `\\DELUQ\deluq-share`, should work too (not yet tried).
 - **No password:** the share is open to guests, because it is meant for a trusted home network. Connect as Guest, or
@@ -728,13 +798,14 @@ and the engine copies them onto its card. What you save on the board comes back 
 
 **What is copied, and when:**
 
-- **Onto the card, when the engine starts:** new and changed files in the folder's `SONGS`, `SAMPLES`, `KITS` and
-  `SYNTHS` are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
+- **Onto the card, when the engine starts:** new and changed files in the folder (but for `RECORDINGS`)
+  are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
   the log says how far it is once a second.
 - **Onto the card, when you ask:** stop the song, hold **Setup** and press **Browse**. The popup says "Syncing", then
   what happened. While the song plays (or records, or a browser is open) it says "Stop to sync share" and copies
   nothing.
-- **Into the folder, right away:** a song, synth, kit or recording you save on the board is copied into the folder a
+- **Into the folder, right away:** a song, synth, kit, note pattern, MIDI preset, device definition or
+  recording you save on the board is copied into the folder a
   moment after it is saved. Saves waiting when the engine stops are copied first.
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
@@ -809,8 +880,17 @@ Global MIDI commands you learn outside the menu (Play, Record, Loop and the rest
   the card. **A deploy leaves this file alone**, though it replaces the card. It is written a moment after you leave
   the menu, away from the audio, and always whole: if the power goes during a save, you have the old settings or the new
   ones. The log says `settings: saved to ...`, or `settings: NOT saved to ...` and why (a full disk, say).
-- **Community features, MIDI devices, MIDI Follow and mic velocity:** on the card, in `SETTINGS`, as on a Deluge. A
-  `kiosk-only` deploy replaces the card, and the shared folder doesn't copy `SETTINGS`, so **a deploy resets these**.
+- **Community features, MIDI devices, MIDI Follow, mic velocity, the performance view's defaults and favorites:** on
+  the card, in `SETTINGS`, as on a Deluge. **A deploy keeps these too:** it carries the folder over from the old card to
+  the new one, just before it swaps them, and prints `card settings: kept ...` with the files' names. There is nothing
+  for you to do. (Not yet tried on the board; tested on a PC.)
+  - Don't change a setting in the last seconds of a deploy, between that line and the engine's restart: it would go on
+    the old card.
+  - A file that is damaged or cut short stays behind, and the deploy says which: the engine starts with its defaults for
+    it. Settings that can't be read never stop a deploy.
+  - The shared folder doesn't copy `SETTINGS`.
+  - If your own folder for the card (`DELUQ_CARD_EXTRA`) has a `SETTINGS` folder, the board's files win over the same
+    ones in it. To use your folder's instead, deploy once with `DELUQ_KEEP_SETTINGS=0`.
 
 With no settings file, or a damaged one, the engine starts with the Deluge's defaults; the log says which
 (`settings: no file ... yet`, `settings: ... is damaged`).
@@ -823,6 +903,11 @@ MIDI devices, or all of them), then OK.
 If the menu can't be used, delete the file and restart the engine, from the development machine:
 
     ssh arduino@<board> 'rm deluq-kiosk/settings.flash && sudo systemctl restart deluq-engine'
+
+That file doesn't hold the settings on the card. To reset those without the menu, deploy once with
+`DELUQ_KEEP_SETTINGS=0` in front (and `DELUQ_CARD_EXTRA` and `DELUQ_START_SONG`, if you use them):
+
+    DELUQ_KEEP_SETTINGS=0 ./hdmi-kiosk.sh kiosk-only
 
 ### Settings that do nothing here, or need care
 
@@ -871,7 +956,7 @@ Both have fixed settings: they are only on or off. To switch one, open
 turn to MASTER GLUE or MASTER LIMITER and press the Master button. Press Undo until you are out.
 
 **They belong to the instrument, not the song:** every song you play goes through them until you switch them off. They
-are kept on the card, so a restart keeps them and **a deploy switches them off**. A WAV you record has them in it, as has
+are kept on the card, so a restart keeps them, and so does a deploy. A WAV you record has them in it, as has
 a bounce made from that card.
 
 ## The physical synth's exciters
@@ -890,8 +975,9 @@ The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are 
 
 **Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only where its TIMBRE is 0 and
 nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so most do change). One whose oscillator
-was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK,
-STRIKE and every other synth mode sound as before.
+was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK
+and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
+synth mode sounds as before.
 
 ## Recording what you hear to a WAV file
 
@@ -1046,7 +1132,7 @@ tried on the Push):
   one of the track's clip pads, then play a note on the keyboard. That track now plays from that port and channel, in
   every view.
 - **MIDI Follow:** the track you have selected plays from a channel you set (MIDI, LEARN, FOLLOW in the
-  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge, and a deploy turns it off again.
+  [settings menu](#the-deluges-settings)). It is off by default, as on a Deluge; once on, it stays on, over a deploy too.
 
 ### Recording from the keyboard
 
@@ -1108,9 +1194,9 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 
 - **The song:** a name (`MYSONG` or `MYSONG.XML`, in the card's `SONGS` folder), a path on the card
   (`SONGS/MYSONG.XML`), or a song file on the board (e.g. one copied into `~/deluq-share`), which the bounce puts into
-  its own copy of the card first. The synths and kits a song uses must be on the card either way. **Songs that play
-  samples are not yet tried:** every bounce so far has been of synths only, and a sample may not have loaded from
-  the card in time for a bounce that renders faster than real time.
+  its own copy of the card first. The synths, kits and samples a song uses must be on the card either way.
+  **Samples** play in full: the bounce waits for each to be read from the card, however far ahead of real time it
+  renders.
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
   a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
@@ -1160,7 +1246,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| A deploy replaces the card, and with it the settings the Deluge keeps there: community features, MIDI devices, MIDI Follow and mic velocity go back to their defaults. The other [settings](#the-deluges-settings) stay. | nsapv3zr |
+| A deploy replaces the card, and with it any file that is only there; the deploy names each one ([what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card)). Songs, sounds, samples, note patterns, MIDI presets, device definitions and DX7 banks come back from the shared folder, and the [settings](#the-deluges-settings) stay. | zrpaae49 |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |
@@ -1252,7 +1338,7 @@ here works today. The features for later have no plan or date yet.
   tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
-  time-stretch are not (Dex j3j0pspo).
+  time-stretch are tested but not tried there yet (Dex 6es2yqh8).
 - **Wavetable and DX7 synths, the rest:** a try on the board, with real DX7 patches and wavetables, is to come
   (Dex sqebbd6o).
 

@@ -495,11 +495,12 @@ Pieces measure(Sync& s) {
 // The time bound, on a PC only (the same code under qemu, or on the board, takes many times as long: there the sector
 // bound holds alone). Under a millisecond as measured; work that grows with the library (a lookup in a list for each
 // file, a whole folder listed at once) takes 5 to 15 ms here.
-void checkTime(Pieces const& p) {
+bool shortEnough(Pieces const& p) {
 #if defined(__i386__) || defined(__x86_64__)
-	CHECK_TEXT(p.seconds < 0.003, ("worst piece " + std::to_string(p.seconds * 1e3) + " ms").c_str());
+	return p.seconds < 0.003;
 #else
 	(void)p;
+	return true;
 #endif
 }
 } // namespace
@@ -676,6 +677,66 @@ TEST(ShareSync, AFileDatedInTheFutureIsCopied) {
 	STRCMP_EQUAL("future", sides.card("SONGS/F.XML").c_str());
 }
 
+// Note patterns, MIDI track presets, MIDI device definitions and DX7 banks (zrpaae49) go both ways as songs do, whatever
+// is in them: a DX7 bank is a binary file, with zeros, line ends and bytes over 127 in it.
+TEST(ShareSync, PatternsMidiPresetsDeviceDefinitionsAndDx7BanksGoBothWays) {
+	Sides sides;
+	std::string bank("\xF0\x43\x00\x09\x20\x00", 6);
+	for (int i = 0; i < 4096; i++) {
+		bank += char(i * 7);
+	}
+	bank += "\r\n\x1A\xF7";
+	std::string const paths[] = {"PATTERNS/MELODIC/RIFF.XML", "PATTERNS/RHYTHMIC/KIT/BEAT.XML", "MIDI/STRINGS.XML",
+	                             "MIDI_DEVICES/DEFINITION/JX8P.XML", "DX7/ROM1A.SYX", "DX7/JX-8P/bank 1.syx"};
+	unsigned files = 0;
+	for (auto const& path : paths) {
+		writeFile(sides.share / path, bank);
+		std::string folder;
+		for (size_t slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
+			folder = path.substr(0, slash);
+			f_mkdir(folder.c_str());
+		}
+		sides.onCard("\"" + folder + "/FROMCARD.SYX\"", bank);
+		files += 2;
+	}
+	auto const r = sides.sync();
+	CHECK_FALSE(r.failed);
+	CHECK_EQUAL(files, r.copied);
+	for (auto const& path : paths) {
+		CHECK_TEXT(sides.card("\"" + path + "\"") == bank, path.c_str());
+		CHECK_TEXT(readFile((sides.share / path).parent_path() / "FROMCARD.SYX") == bank, path.c_str());
+	}
+}
+
+// The same rules as a song's: both changed, the newer wins and the other stays in the share as .bak.
+TEST(ShareSync, ADx7BankChangedOnBothSidesKeepsTheOldOneAsBak) {
+	Sides sides;
+	writeFile(sides.share / "DX7/MINE.SYX", "base");
+	sides.sync();
+	writeFile(sides.share / "DX7/MINE.SYX", "share edit", 600);
+	sides.onCard("DX7/MINE.SYX", "card edit, newer");
+	auto const r = sides.sync();
+	CHECK_EQUAL(1, r.baks);
+	STRCMP_EQUAL("card edit, newer", readFile(sides.share / "DX7/MINE.SYX").c_str());
+	STRCMP_EQUAL("share edit", readFile(sides.share / "DX7/MINE.SYX.bak").c_str());
+}
+
+// The share shows a folder for each kind of file it takes, so there is somewhere to drop the first DX7 bank. An export
+// makes none.
+TEST(ShareSync, AWholeSyncMakesTheSharesMissingFolders) {
+	Sides sides;
+	engineWrites("SONGS/S.XML", "s");
+	Sync(sides.options(), {"SONGS/S.XML"}).run();
+	CHECK_FALSE(fs::exists(sides.share / "DX7"));
+	fs::create_directories(sides.share / "Patterns");
+	auto const r = sides.sync();
+	CHECK_FALSE(r.failed);
+	for (char const* folder : {"SONGS", "SAMPLES", "KITS", "SYNTHS", "MIDI", "MIDI_DEVICES", "DX7"}) {
+		CHECK_TEXT(fs::is_directory(sides.share / folder), folder);
+	}
+	CHECK_FALSE(fs::exists(sides.share / "PATTERNS")); // there already, as Patterns
+}
+
 // The share's folders named in any case (Windows makes "Songs"): the card's files go into them, no second folder.
 TEST(ShareSync, TheSharesFoldersInAnyCase) {
 	Sides sides;
@@ -689,9 +750,10 @@ TEST(ShareSync, TheSharesFoldersInAnyCase) {
 	CHECK_FALSE(fs::exists(sides.share / "KITS"));
 }
 
-// A whole sync with a big library on both sides, as the sync after the load runs it while the song plays: every piece
-// is short (S3). 3000 files in folders of 300 (a lookup in a FAT folder reads it from the start: a piece does a few).
-TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
+namespace {
+/// A whole sync with a big library on both sides, on a card and a share made for it: its longest pieces. 3000 files in
+/// folders of 300 (a lookup in a FAT folder reads it from the start: a piece does a few).
+Pieces bigLibrarySync() {
 	Sides sides(64 * 1024);
 	fs::path const lib = sides.dir / "lib";
 	for (int f = 0; f < 10; f++) {
@@ -709,8 +771,20 @@ TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
 	Pieces const worst = measure(s);
 	CHECK_EQUAL(3000, s.result().copied);
 	CHECK_FALSE(s.result().failed);
+	return worst;
+}
+} // namespace
+
+// Every piece of a whole sync is short, as the sync after the load runs it while the song plays (S3). A piece's time is
+// the best of up to five such syncs: a busy machine slows a piece now and then, even in the thread's own time (a CPU
+// shared with other work does less in it), but a piece that is long by its work is long in every one.
+TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
+	Pieces best = bigLibrarySync();
 	// A few lookups in a folder of 300, or a chunk: 112 sectors at most, as measured. A copy that seeks from the file's
-	// start each chunk, or a card listed whole, reads thousands.
-	CHECK_TEXT(worst.sectors <= 150, ("worst piece " + std::to_string(worst.sectors) + " sectors").c_str());
-	checkTime(worst);
+	// start each chunk, or a card listed whole, reads thousands. The same on any machine: the first sync's.
+	CHECK_TEXT(best.sectors <= 150, ("worst piece " + std::to_string(best.sectors) + " sectors").c_str());
+	for (int more = 0; more < 4 && !shortEnough(best); more++) {
+		best.seconds = std::min(best.seconds, bigLibrarySync().seconds);
+	}
+	CHECK_TEXT(shortEnough(best), ("worst piece " + std::to_string(best.seconds * 1e3) + " ms").c_str());
 }

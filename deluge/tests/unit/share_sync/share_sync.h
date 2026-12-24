@@ -9,7 +9,9 @@
 // renamed), so a card that fills up, or a failure, leaves no partial file. The same in the share (rename(2)). A file
 // is opened again for each chunk on the card, never held open between steps: the firmware may mount the card again
 // meanwhile (StorageManager::initSD()), which leaves open files invalid.
-// Synced: SONGS, SAMPLES, KITS and SYNTHS, with their subfolders. Never: RECORDINGS (the share's own), the firmware's
+// Synced: SONGS, SAMPLES, KITS, SYNTHS, PATTERNS (note patterns), MIDI (MIDI track presets), MIDI_DEVICES (device
+// definitions) and DX7 (banks, .syx), with their subfolders: every file in them, whatever its type. A whole sync makes
+// the ones the share lacks. Never: SETTINGS (a deploy carries it, scripts/card-settings.py), RECORDINGS (the share's own), the firmware's
 // TEMP folders, hidden (dot) files, .bak files, Thumbs.db and desktop.ini (left out, not reported).
 #pragma once
 #include "share_sync_plan.h"
@@ -29,7 +31,8 @@ constexpr char const* kLogName = "SYNC-LOG.TXT";
 /// The temporary name a copy is written under, in the folder it goes to, on either side.
 constexpr char const* kTempName = ".deluq-sync.tmp";
 /// The folders synced, on both sides.
-constexpr char const* kFolders[] = {"SONGS", "SAMPLES", "KITS", "SYNTHS"};
+constexpr char const* kFolders[] = {"SONGS",    "SAMPLES", "KITS",         "SYNTHS",
+                                    "PATTERNS", "MIDI",    "MIDI_DEVICES", "DX7"};
 /// The share's log is cut back to its newest half when it grows past this.
 constexpr size_t kLogLimit = 64 * 1024;
 

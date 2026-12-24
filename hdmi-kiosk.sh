@@ -18,6 +18,10 @@
 #                            core's cpufreq governor at performance while the engine's service is installed.
 #                            DELUQ_CARD_EXTRA=<folder> adds a folder's contents to the card (factory sounds, songs), and
 #                            DELUQ_START_SONG=<path in it> picks the song played at start: see extra_card below.
+#                            The settings on the board's card (its SETTINGS folder: community features, MIDI devices, MIDI
+#                            Follow...) are carried over to the new card (scripts/card-settings.py, pbcoalp8), over any
+#                            the extra folder has. DELUQ_KEEP_SETTINGS=0 leaves them behind: the extra folder's SETTINGS,
+#                            or with none there the Deluge's defaults.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
@@ -29,6 +33,10 @@
 #                            stdin only; if that fetch fails or is empty, install stops with nothing changed. Leaves
 #                            the kiosk, lightdm and the engine as they are. Idempotent.
 #   ./hdmi-kiosk.sh share-remove  share-board.sh remove on the board: the share off, ~/deluq-share and the packages kept.
+#   ./hdmi-kiosk.sh setup <arguments>  (5zyydb78) copies board-setup.sh to ~/deluq-kiosk and runs it there with those
+#                            arguments: the board set up only for DeluQ (Wi-Fi tied to its access point, power saving and
+#                            unattended updates off, "update" on purpose). No other command runs it: the tie reconnects the Wi-Fi.
+#                            setup all, then within 5 minutes setup wifi confirm; setup status. See docs/board-setup.md.
 # The kiosk only reads the engine's shared memory (/dev/shm/deluq-hdmi-mirror-6) and /proc: it never takes the board's
 # lock or opens the Push 2 or the sound card, so it needn't wait for the lock, and the suites run while it shows.
 # The engine publishes to it unless told not to (HEADLESS_HDMI_MIRROR=0): ./headless-run.sh -sg HeadlessPlayback.
@@ -55,19 +63,28 @@ build() {
 # keeps its old executable until it restarts), then the board command in ~/deluq-kiosk. A card image already there is
 # kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back). A failed
 # unpack or move (a full disk) takes the half-unpacked ~/deluq-kiosk/.new away again.
+# The card's settings go from the old image into the new one before it is put in place, so no deploy, not even one cut
+# off here, ever leaves a card without them. Files that are only on the old card (not on the new one, not in the share)
+# are named before they go. All of it while the old engine plays on, so the sound is off no longer for it: it reads both
+# cards' tables and folders and a few small files. Whatever goes wrong with it, the deploy goes on.
 copy() {
 	cmd=$1; shift
 	prev=
+	settings=
 	case " $* " in *" card.img "*)
 		# shellcheck disable=SC2088
-		prev='{ [ ! -f ~/deluq-kiosk/card.img ] || ln -f ~/deluq-kiosk/card.img ~/deluq-kiosk/card.img.prev; } &&' ;;
+		prev='{ [ ! -f ~/deluq-kiosk/card.img ] || ln -f ~/deluq-kiosk/card.img ~/deluq-kiosk/card.img.prev; } &&'
+		settings='{ timeout 60 python3 -I ~/deluq-kiosk/.new/card-settings.py ~/deluq-kiosk/card.img ~/deluq-kiosk/.new/card.img --share ~/deluq-share'
+		[ "${DELUQ_KEEP_SETTINGS:-1}" != 0 ] || settings="$settings --no-settings"
+		settings="$settings"' < /dev/null ||
+			echo "card settings: NOT kept (card-settings.py failed: $?); the old card is ~/deluq-kiosk/card.img.prev"; } &&' ;;
 	esac
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
 	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
-		-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh |
-		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new && $prev
-			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
+		-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py |
+		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new && $prev $settings
+			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh ~/deluq-kiosk/.new/card-settings.py $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
 			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
 			rmdir ~/deluq-kiosk/.new && $cmd"
 }
@@ -137,7 +154,7 @@ remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
 	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
 	echo "and the Deluge's saved settings, settings.flash, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh kiosk.log deluq HeadlessTests card.img settings.flash && cd && rmdir ~/deluq-kiosk'"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh card-settings.py kiosk.log deluq HeadlessTests card.img settings.flash && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'
@@ -155,6 +172,15 @@ share)
 			'bash -lc "doppler secrets get DELUQ_SMB_PASSWORD --project ericdahl-dev --config dev_personal --plain"' |
 			ssh $BOARD 'DELUQ_SHARE_GUEST=0 sh ~/deluq-kiosk/share-board.sh install --password-stdin'
 	fi
+	;;
+setup)
+	shift
+	case "$*" in "" | *[!a-z0-9\ -]*) echo "usage: $0 setup <board-setup.sh's arguments: all, status...>" >&2; exit 2 ;; esac
+	# shellcheck disable=SC2088
+	ssh $BOARD 'mkdir -p ~/deluq-kiosk && cat > ~/deluq-kiosk/.board-setup.sh.new &&
+		mv -f ~/deluq-kiosk/.board-setup.sh.new ~/deluq-kiosk/board-setup.sh' < board-setup.sh
+	# A connection of its own, never a shared one: "wifi confirm" counts only over a new one.
+	ssh -o ControlPath=none $BOARD "sh ~/deluq-kiosk/board-setup.sh $*" < /dev/null
 	;;
 share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null

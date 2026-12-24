@@ -1,0 +1,95 @@
+Subject: A DX7 bank file (.syx) is never read past its buffer, and a bad one can't end the engine
+Purpose: the DX7 bank browser takes any .syx file on the card. openFile() allocates at most 8192 bytes, then read the
+  whole file into them, so a file over 8 KiB was written over whatever the allocator had after it (then crashes). It now
+  reads no more than it allocated; a bank is 4104 bytes. DX7Cartridge::load() copied 4096 bytes from a file with no
+  sysex start, however short the file; it now copies what there is. A single voice's worth of data (163 bytes) that
+  claims to be a bank of 32 is refused (invalid length): the other 31 were memory never written. And unpackProgram()
+  took a single voice's 155 bytes as they were, where a bank's are masked and brought into range (normparm()): its
+  algorithm, up to 255, picked a row of a 32-row table, and a note crashed. They now go through normparm() too, each
+  with the most a DX7 has for it. Every refusal is one of the firmware's own popups, as before. With the share sync
+  (zrpaae49) such a file can come from anyone on the home network.
+Why not host-side: the read, the copy and the unpacking are inside the firmware's functions; the host only sees reads of
+  the card.
+Upstream: proposed (a generic bug fix in upstream's code; not opened yet; still there in d064a9f)
+Files: none
+Ticket: zrpaae49
+Test: HeadlessTests, Dx7Bank (deluge/tests/unit/headless/dx7_bank_tests.cpp), through the firmware's browser: a file
+  over 8 KiB leaves the memory around its buffer alone, a short file and a truncated bank are refused with their popup,
+  a voice with every byte out of range is brought into range and plays, random bytes never end the engine (each fails or
+  crashes without the patch, but for the short file), and a good bank's 32 voices play as before. Run once under
+  AddressSanitizer too
+
+diff --git a/deluge/src/deluge/gui/menu_item/dx/cartridge.cpp b/deluge/src/deluge/gui/menu_item/dx/cartridge.cpp
+index 69f080427585d307369fc26a7ee6374b5fc39295..bda48485d4b9bb5604f8a6958ae87c09d3f9c52e 100644
+--- a/deluge/src/deluge/gui/menu_item/dx/cartridge.cpp
++++ b/deluge/src/deluge/gui/menu_item/dx/cartridge.cpp
+@@ -56,14 +56,15 @@ static bool openFile(std::string_view path, DX7Cartridge* data) {
+ 	});
+ 
+ 	l10n::String error = EMPTY_STRING;
+-	int readsize = std::min((int)filesize, 8192);
++	// Never read more than was allocated: any more of a longer file isn't part of a cartridge (DeluQ patch 0013)
++	size_t readsize = std::min<size_t>(filesize, 8192);
+ 
+ 	std::unique_ptr buffer = D_TRY_CATCH_MOVE((allocate_unique<std::byte, memory::sdram_allocator>(readsize)), error, {
+ 		display->displayPopup(l10n::get(STRING_FOR_DX_ERROR_READ_ERROR));
+ 		return false;
+ 	});
+ 
+-	std::span<std::byte> readbuffer = D_TRY_CATCH(file.read({buffer.get(), filesize}), error, {
++	std::span<std::byte> readbuffer = D_TRY_CATCH(file.read({buffer.get(), readsize}), error, {
+ 		return false; //
+ 	});
+ 
+diff --git a/deluge/src/deluge/storage/DX7Cartridge.cpp b/deluge/src/deluge/storage/DX7Cartridge.cpp
+index 08c47b6667ece92814e70d40e3aecc49d99f634b..8f3fb2d9e71fcd6a80c48001d4c44fe1f6152dfa 100644
+--- a/deluge/src/deluge/storage/DX7Cartridge.cpp
++++ b/deluge/src/deluge/storage/DX7Cartridge.cpp
+@@ -152,9 +152,20 @@ constexpr T clearTopBit(T b) {
+ 
+ // For details on the DX7 SYSEX specification, please see contrib/sysex-format.txt
+ 
++// The most each byte of a single voice can be: an operator's 21, then what follows the six operators, up to the name
++// (DeluQ patch 0013)
++constexpr std::array<uint8_t, 21> kMaxOperatorParams = {99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
++                                                        3,  3,  7,  3,  7,  99, 1,  31, 99, 14};
++constexpr std::array<uint8_t, 19> kMaxGlobalParams = {99, 99, 99, 99, 99, 99, 99, 99, 31, 7,
++                                                      1,  99, 99, 99, 99, 1,  5,  7,  48};
++
+ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) {
+ 	if (!isCartridge()) {
+-		std::memcpy(unpackPgm.data(), &voiceData[6], 155);
++		// Out of range, some of these index past the end of the engine's tables (DeluQ patch 0013)
++		for (size_t i = 0; i < 155; i++) {
++			uint8_t max = i < 126 ? kMaxOperatorParams[i % 21] : i < 145 ? kMaxGlobalParams[i - 126] : 127;
++			unpackPgm[i] = normparm(clearTopBit(std::to_integer<uint8_t>(voiceData[6 + i])), max, i);
++		}
+ 		return;
+ 	}
+ 
+diff --git a/deluge/src/deluge/storage/DX7Cartridge.h b/deluge/src/deluge/storage/DX7Cartridge.h
+index a1cba9901fc58bf93273cbb82a65bafe98ec00ca..40c3fba2ec9f82b1eb9cb4412ebb2ecb055244f6 100644
+--- a/deluge/src/deluge/storage/DX7Cartridge.h
++++ b/deluge/src/deluge/storage/DX7Cartridge.h
+@@ -96,8 +96,8 @@ public:
+ 		}
+ 
+ 		if (pos[0] != std::byte{0xF0}) {
+-			// it is not, just copy the first 4096 bytes
+-			std::copy_n(pos, 4096, &voiceData[6]);
++			// it is not, just copy the first 4096 bytes, or what there is of them (DeluQ patch 0013)
++			std::copy_n(pos, std::min<size_t>(stream.size(), 4096), &voiceData[6]);
+ 			return String::STRING_FOR_DX_ERROR_NO_SYSEX_START;
+ 		}
+ 
+@@ -117,6 +117,10 @@ public:
+ 		if (msgSize != kSysexSize && msgSize != kSmallSysexSize) {
+ 			return String::STRING_FOR_DX_ERROR_INVALID_LEN;
+ 		}
++		// a single voice's worth of data that claims to be a cartridge (DeluQ patch 0013)
++		if (msgSize == kSmallSysexSize && pos[3] == std::byte{9}) {
++			return String::STRING_FOR_DX_ERROR_INVALID_LEN;
++		}
+ 
+ 		std::copy_n(pos, msgSize, voiceData.begin());
+ 		size_t dataSize = (msgSize == kSysexSize) ? 4096 : 155;

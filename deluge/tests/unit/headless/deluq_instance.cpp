@@ -22,6 +22,7 @@
 #include "playback/playback_handler.h"
 #include "popup_text.h"
 #include "processing/engines/audio_engine.h"
+#include "scheduler_api.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
 #include <chrono>
@@ -29,6 +30,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -132,6 +134,29 @@ bool loadCardSong() {
 	return true;
 }
 
+namespace {
+std::optional<bool> startSongLoaded; ///< loadStartSong()'s, once its task has run
+}
+
+/// The song at start, loaded in a task of the firmware's scheduler, as the firmware loads its own (deluge.cpp's
+/// setupStartupSong()). The load waits for the starts of the song's samples to be read, which another of the
+/// scheduler's tasks does: loaded before there are any tasks, it waited in vain, for all the 5 s it gives them. In a
+/// task of its own, its time isn't counted as another task's. Whether it loaded; false too if a stop is asked for
+/// before it could begin.
+static bool loadStartSong() {
+	host_main::run(0); // The scheduler's tasks, if they aren't there yet
+	startSongLoaded.reset();
+	TaskID const task = addOnceTask([] { startSongLoaded = loadCardSong(); }, 100, 0, "load start song",
+	                                RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	while (!startSongLoaded && !host_stop::requested()) {
+		host_main::run(0.01);
+	}
+	if (!startSongLoaded) {
+		removeTask(task);
+	}
+	return startSongLoaded.value_or(false);
+}
+
 Config Config::fromEnvironment() {
 	Config config;
 	if (char const* device = std::getenv("HEADLESS_AUDIO"); device != nullptr && device[0] != '\0') {
@@ -200,8 +225,8 @@ Instance::Instance(Config config)
 	if (share_sync_engine::configured() && StorageManager::initSD() == Error::NONE) {
 		share_sync_engine::atStart();
 	}
-	report_.songLoaded = loadCardSong();
-	if (!report_.songLoaded) {
+	report_.songLoaded = loadStartSong();
+	if (!report_.songLoaded && !host_stop::requested()) {
 		log("the card's song SONGS/HEADLESS.XML didn't load (HEADLESS_CARD names the card image)");
 		return;
 	}
@@ -328,7 +353,8 @@ void Instance::housekeeping() {
 		                .longestGapSeconds = timing.longestGapSeconds,
 		                .longestGapCpuSeconds = timing.longestGapCpuSeconds,
 		                .late = late,
-		                .lateBefore = lateAtPeriodStart_}));
+		                .lateBefore = lateAtPeriodStart_,
+		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		periodUnderruns_ = 0;
@@ -403,6 +429,7 @@ Report const& Instance::stop() {
 		cardOpen_ = false;
 	}
 	report_.audio = host_audio::getStats();
+	report_.dividedByZero = host_divide::byZero();
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop(); // no combo after this
 	}
@@ -422,7 +449,7 @@ Report const& Instance::stop() {
 
 std::string Report::text() const {
 	std::string text;
-	if (!songLoaded) {
+	if (!songLoaded && !stoppedBeforePlaying) {
 		return "the card's song didn't load: nothing played\n";
 	}
 	if (stoppedBeforePlaying) {
@@ -508,6 +535,10 @@ std::string Report::text() const {
 	else {
 		add(text, "firmware thread: ordinary, NOT real-time\n");
 	}
+	if (dividedByZero.count > 0) {
+		add(text, "%u integer divisions by zero, the first at 0x%x\n", (unsigned)dividedByZero.count,
+		    (unsigned)dividedByZero.firstAt);
+	}
 	if (stopSignal != 0) {
 		if (std::isfinite(config.seconds)) {
 			add(text, "stopped early after %.1f s of %.0f (%s)\n", ran, config.seconds, host_stop::signalName());
@@ -520,7 +551,7 @@ std::string Report::text() const {
 }
 
 int Report::exitStatus() const {
-	if (!songLoaded) {
+	if (!songLoaded && !stoppedBeforePlaying) {
 		return 1;
 	}
 	if (!config.waitForSoundCard && !soundCardStarted && !stoppedBeforePlaying) {
@@ -552,7 +583,12 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)(late.culls.underMin - before.culls.underMin),
 	              (unsigned long long)late.culls.voices(), figures.longestGapSeconds * 1e6,
 	              figures.longestGapCpuSeconds * 1e6);
-	return text;
+	std::string line = text;
+	if (figures.dividedByZero.count > 0) {
+		add(line, "; %u integer divisions by zero, the first at 0x%x", (unsigned)figures.dividedByZero.count,
+		    (unsigned)figures.dividedByZero.firstAt);
+	}
+	return line;
 }
 
 } // namespace deluq

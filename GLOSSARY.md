@@ -56,6 +56,12 @@ kept over a restart in the **settings file** (`DELUQ_SETTINGS`, on the board `~/
 thread of its own writes. With no file open it is blank at every start.
 _Avoid_: config file, EEPROM, flash card (the card is the SD card's image).
 
+**Card settings**
+The settings the Deluge keeps on its card, not in its flash: the `SETTINGS` folder (community features, MIDI devices,
+MIDI Follow, mic velocity, the performance view's defaults, favorites). A deploy carries them from the old card image to
+the new one (`scripts/card-settings.py`).
+_Avoid_: settings file (that is the settings' flash's), config.
+
 **Host clock**
 The one clock every counter the firmware can see comes from on the host: the MTU2 timers' registers, the OS timer and
 the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program

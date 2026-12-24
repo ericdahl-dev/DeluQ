@@ -22,8 +22,10 @@
 #   deluge/tests/unit/firmware/host_flash*       the Deluge's saved settings: their file, and what a damaged one does
 #   hdmi-kiosk.sh, hdmi-kiosk-board.sh  the board's boot, the kiosk session and deluq-engine.service (its unit file is
 #                                       written by hdmi-kiosk-board.sh: there is no separate service file)
+#   scripts/card-settings.py            what a deploy keeps of the settings on the card
 #   board-tuning.sh                     the board's tuning (deluq-tuning.service): the cores' clock, which the engine's
 #                                       load and lateness on its status line follow
+#   board-setup.sh                      the board set up only for DeluQ: its Wi-Fi, its timers, how it is updated
 #   deluge/patches/                     the engine patch series, which changes the firmware's own behavior (a change
 #                                       to deluge/src always comes with one; docs/patches/ is parked, not applied)
 #   deluge/tests/unit/headless/card/    the card image: the song the engine plays
@@ -51,7 +53,7 @@ user_facing() {
 	deluge/tests/unit/firmware/master_record*) return 0 ;;
 	deluge/tests/unit/firmware/host_flash*) return 0 ;;
 	deluge/tests/unit/firmware/host_usb_midi* | deluge/tests/unit/headless/usb_midi_link*) return 0 ;;
-	hdmi-kiosk.sh | hdmi-kiosk-board.sh | board-tuning.sh) return 0 ;;
+	hdmi-kiosk.sh | hdmi-kiosk-board.sh | board-tuning.sh | board-setup.sh | scripts/card-settings.py) return 0 ;;
 	deluge/patches/*) return 0 ;;
 	deluge/tests/unit/headless/card/*) return 0 ;;
 	share-board.sh | deluge/tests/unit/share_sync/* | deluge/tests/unit/firmware/share_sync*) return 0 ;;
