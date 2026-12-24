@@ -1063,6 +1063,8 @@ endorsed by Roland or M-VAVE.
   the track or loading another song cuts it at once.
 - A song or preset saved with it keeps the sound (`hostedRecord`, with `hostedSoundRevision` and `hostedVoices`) and
   loads back with the same sound, to the bit. A file whose record is damaged or missing loads as SOUNDTRACK.
+- A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
+  synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
