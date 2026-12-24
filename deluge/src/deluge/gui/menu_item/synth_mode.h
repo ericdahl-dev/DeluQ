@@ -86,7 +86,9 @@ public:
 			char modelStackMemory[MODEL_STACK_MAX_SIZE];
 			error = soundEditor.currentSound->changeSynthMode(current_value, currentSong,
 			                                                  soundEditor.getCurrentModelStack(modelStackMemory));
-			soundEditor.currentSound->hosted_.set(engine); // DeluQ patch 0019
+			// DeluQ patch 0019: the option's engine, then the option the sound really has: FM, had the engine not been made
+			soundEditor.currentSound->hosted_.set(engine);
+			readCurrentValue();
 		}
 		cables_refused_ = error != Error::NONE;
 		if (cables_refused_) {

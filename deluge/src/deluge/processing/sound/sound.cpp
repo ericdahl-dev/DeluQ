@@ -492,10 +492,14 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 
 	// DeluQ patch 0019: every "hosted..." tag is the hosted engine's (which engine, its sound, tags to come): the Slot
 	// reads it. A hosted sound is in the FM mode, whatever the file says
+	// (the name is copied first: tagName points into the reader's buffer, which reading a long value loads over)
 	else if (!strncmp(tagName, "hosted", 6)) {
+		char hostedName[hosted::Slot::kMaxTagName];
+		strncpy(hostedName, tagName, sizeof hostedName - 1);
+		hostedName[sizeof hostedName - 1] = 0;
 		String hostedText;
 		reader.readTagOrAttributeValueString(&hostedText);
-		if (hosted_.readTag(tagName, hostedText.get())) {
+		if (hosted_.readTag(hostedName, hostedText.get())) {
 			writeSynthMode(SynthMode::FM);
 		}
 		reader.exitTag();
@@ -4972,13 +4976,19 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
-	if (hosted_) { // DeluQ patch 0019: which hosted engine, its sound, the code's sound revision and the voice count
-		char hostedRecord[hosted::Slot::kMaxRecordText];
+	// DeluQ patch 0019: which hosted engine, its sound, the code's sound revision and the voice count; also for an
+	// engine this build doesn't have, as the file it came from said them
+	if (hosted_.saved()) {
+		char hostedScratch[hosted::Slot::kMaxRecordText];
 		writer.writeAttribute("hostedEngine", hosted_.savedName());
-		if (hosted_.recordText(hostedRecord) != 0) {
+		if (char const* hostedRecord = hosted_.savedRecord(hostedScratch)) {
 			writer.writeAttribute("hostedRecord", hostedRecord);
-			writer.writeAttribute("hostedSoundRevision", hosted_->soundRevision());
-			writer.writeAttribute("hostedVoices", hosted_->voiceLimit());
+		}
+		if (hosted_.savedSoundRevision() >= 0) {
+			writer.writeAttribute("hostedSoundRevision", hosted_.savedSoundRevision());
+		}
+		if (hosted_.savedVoices() >= 0) {
+			writer.writeAttribute("hostedVoices", hosted_.savedVoices());
 		}
 	}
 
