@@ -370,6 +370,37 @@ void SampleRecorder::abort() {
 	status = RecorderStatus::ABORTED; // Note: it may already equal this!
 }
 
+// DeluQ patch 0027: a file still being written is closed first, and opened again where it is then. Its directory entry
+// has its size and first cluster only once it is closed: moved before, the entry was empty, and what was written, and all
+// that followed, went to the old one, by then deleted or another file's.
+// Not from inside the card routine.
+FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char const* to) {
+	SampleRecorder* recorder = AudioEngine::firstRecorder;
+	while (recorder != nullptr && recorder->sample != &sample) {
+		recorder = recorder->next;
+	}
+	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
+	    || recorder->status >= RecorderStatus::COMPLETE) {
+		return f_rename(from, to);
+	}
+	FSIZE_t const written = f_tell(&recorder->file->inner());
+	if (!recorder->file->close()) {
+		recorder->hadCardError = true;
+		return FR_DISK_ERR;
+	}
+	FRESULT const result = f_rename(from, to);
+	if (result == FR_OK) {
+		recorder->filePathCreated.set(to);
+	}
+	auto opened = FatFS::File::open(recorder->filePathCreated.get(), FA_WRITE);
+	if (!opened || !opened->lseek(written)) {
+		recorder->hadCardError = true;
+		return FR_DISK_ERR;
+	}
+	recorder->file = opened.value();
+	return result;
+}
+
 // Returns error if one occurred just now - not if one was already noted before
 Error SampleRecorder::cardRoutine() {
 
@@ -408,6 +439,7 @@ aborted:
 		// Delete the file if one was created
 		if (!filePathCreated.isEmpty()) {
 
+			file.reset(); // DeluQ patch 0027: closed first, or its directory entry has no clusters yet to free
 			FRESULT result = f_unlink(filePathCreated.get());
 
 			// If this was the most recent recording in this category, tick the counter backwards - so long as
