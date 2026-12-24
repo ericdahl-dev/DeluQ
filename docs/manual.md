@@ -891,7 +891,7 @@ Both have fixed settings: they are only on or off. To switch one, open
 turn to MASTER GLUE or MASTER LIMITER and press the Master button. Press Undo until you are out.
 
 **They belong to the instrument, not the song:** every song you play goes through them until you switch them off. They
-are kept on the card, so a restart keeps them and **a deploy switches them off**. A WAV you record has them in it, as has
+are kept on the card, so a restart keeps them, and so does a deploy. A WAV you record has them in it, as has
 a bounce made from that card.
 
 ## The physical synth's exciters
