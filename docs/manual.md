@@ -665,10 +665,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
-  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade** works only on a loop at
-  least twice as long as the crossfade you set. On a shorter loop it does nothing, so you may hear a click each time
-  round: set a shorter crossfade. A sound you saved with a longer one played with a shortened crossfade before, and now
-  plays with none.
+  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade**
+  can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
+  44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
+  its crossfade has none at all, so it can click where it repeats.
 - **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
   the clip's pitch and fits its length (tested from half to twice the tempo, and with the tempo changed while it

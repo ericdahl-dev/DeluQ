@@ -88,6 +88,45 @@ TEST(SampledSynth, ALoopedSampleSoundsAsLongAsItsNote) {
 	IS_SILENT(song.heard, 1.55, 1.9);
 }
 
+// A loop of this many samples of a sine it doesn't hold a whole number of cycles of, so its seam needs the crossfade,
+// under a note of 1.5 s.
+static std::vector<double> loopOf(int samples, int crossfadeMs, int pitch = 60) {
+	auto const path = putWav("SINE217", 1, sine(217.3));
+	std::string const how = kLoop + ("loopCrossfadeMs=\"" + std::to_string(crossfadeMs) + "\" ");
+	std::string const loop = "startLoopPos=\"5304\" endLoopPos=\"" + std::to_string(5304 + samples) + "\" ";
+	loadSong(synthSong(how.c_str(), path, zone(0, 44100, loop), note(pitch, 288)));
+	Playing song;
+	song.render(1.4);
+	return song.heard.left;
+}
+
+// A crossfade longer than half its loop is as one of half the loop: 100 ms on a loop of 40 or 80 ms, 20 or 40 ms.
+// (Upstream has none there since d064a9f: DeluQ patch 0016.)
+TEST(SampledSynth, ALoopTooShortForItsCrossfadeGetsAShorterOne) {
+	if (noRealCard()) {
+		return;
+	}
+	for (int const pitch : {55, 60, 72}) {
+		for (int const ms : {20, 40}) {
+			int const samples = 2 * ms * 441 / 10;
+			CHECK(loopOf(samples, 100, pitch) == loopOf(samples, ms, pitch));
+			CHECK(loopOf(samples, 100, pitch) != loopOf(samples, 0, pitch));
+		}
+	}
+}
+
+// Under 256 samples half the loop is less than the 128 the engine renders at once, and it would step over some passes'
+// crossfades and not others': a screech. Such a loop has none at all.
+TEST(SampledSynth, ATinyLoopHasNoCrossfadeAtAll) {
+	if (noRealCard()) {
+		return;
+	}
+	for (int const samples : {15, 100, 255}) {
+		CHECK(loopOf(samples, 100) == loopOf(samples, 0));
+	}
+	CHECK(loopOf(256, 100) != loopOf(256, 0));
+}
+
 // Up from 300 to 900 Hz, the pitch at t is 300 + 600 t: reversed, it comes down.
 TEST(SampledSynth, AReversedSamplePlaysFromItsEndToItsStart) {
 	if (noRealCard()) {
