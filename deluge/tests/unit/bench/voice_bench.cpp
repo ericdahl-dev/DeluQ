@@ -645,7 +645,7 @@ Bench::NoteOnCost Bench::noteOnCost(Scenario scenario, int voices, size_t block,
 		cost.note = "couldn't set up the scenario";
 		return cost;
 	}
-	host_audio_null::setBypassCullingOnEveryRender(true);
+	cullingLifted = true;
 	allOff(setup, setup.capacity);
 	host_main::run(kSlice);
 	bool const was = std::exchange(Voice::soundsAtOnce, soundsAtOnce);
@@ -697,7 +697,7 @@ Bench::NoteOnCost Bench::noteOnCost(Scenario scenario, int voices, size_t block,
 	Voice::soundsAtOnce = was;
 	stemExport.processStarted = exporting;
 	stemExport.renderOffline = offline;
-	host_audio_null::setBypassCullingOnEveryRender(false);
+	cullingLifted = false;
 	for (size_t k = 0; k < NoteOnCost::kRenders; k++) {
 		cost.medianUs[k] = percentile(took[k], 0.5);
 		cost.p99Us[k] = percentile(took[k], 0.99);
