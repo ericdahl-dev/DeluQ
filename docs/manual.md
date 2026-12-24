@@ -132,6 +132,9 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
+- **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
+  in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
+  finding the slip in the code; you needn't do anything.
 
 engine late, late periods and culls have the 300 s period's new ones in brackets (the culls' new ones by how); fewest
 queued, near misses and voices culled run from the engine's start. All of them should stay at 0 (fewest queued well
@@ -636,7 +639,7 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
-  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 48 kHz,
+  or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
   16 and 24 bit, mono and stereo are tested. Not yet tried on the board.
 - **Audio clips** play in time with the song, in the song view and in the arranger, and loop; reversed, transposed,
   muted and launched again; saved with the song. When the song isn't at the sample's own tempo, **time-stretch** keeps
@@ -741,6 +744,15 @@ the engine before it never copied them into the folder: the deploy names the fil
 is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a voice. A file that is no DX7 bank, or a
 damaged one, is refused with a popup ("error: invalid length", say). A bank with a wrong checksum still opens, as on a
 Deluge.
+
+Voices from a bank sound closer to a DX7 here than on a Deluge with the same firmware, which misreads two parts of
+them: vibrato (the LFO's wave and pitch sensitivity) and how the high notes fade (the right scaling depth). A song or
+preset saved from a bank before this was mended, here or on a Deluge, keeps the wrong values: load the voice from the
+bank again and save. Not yet tried on the board.
+
+**DX7 sounds with a deep vibrato change with this version:** songs and presets you already have, too. Above an LFO pitch
+depth of 50 the vibrato used to get weaker, down to none at 99; now it gets deeper all the way. Not yet tried on the
+board.
 
 **Connecting:**
 

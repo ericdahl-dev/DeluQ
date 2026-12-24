@@ -1,6 +1,7 @@
 // Audio clips (audio tracks) in a song (sampled_song.h): in time with it, at the clip's pitch, whatever the tempo, in
 // the session and in the arrangement.
 #include "sampled_song.h"
+#include "host_divide.h"
 #include "model/clip/audio_clip.h"
 #include "playback/mode/session.h"
 
@@ -33,7 +34,7 @@ void isTheBar(Heard const& heard, double from, double beat, double times, char c
 TEST_GROUP(AudioClip){};
 
 TEST(AudioClip, AtItsOwnTempoItPlaysAndLoopsInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
@@ -49,7 +50,7 @@ TEST(AudioClip, AtItsOwnTempoItPlaysAndLoopsInTime) {
 
 // Time-stretch: at slower and faster tempos the bar takes its new time, at the same pitch, with no gap.
 TEST(AudioClip, AtOtherTemposItKeepsItsPitchAndTheSongsTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -62,9 +63,27 @@ TEST(AudioClip, AtOtherTemposItKeepsItsPitchAndTheSongsTime) {
 	}
 }
 
+// Digital silence in a time-stretched clip: finding its transients divides by how much the signal moves, which is
+// nothing. That is harmless on a Deluge, and must be here (../firmware/host_divide.h).
+TEST(AudioClip, SilenceInAStretchedClipIsSilent) {
+	if (noRealCard()) {
+		return;
+	}
+	auto const path = putWav("PAUSE", 2, [](double t, int) { return t < 1 ? 0.5 * std::sin(2 * M_PI * 300 * t) : 0.0; });
+	loadSong(SongFile(100).audioClip(path, 0, kTwoSeconds, kBar, kSpeedIndependent));
+	uint32_t const before = host_divide::byZero().count;
+	Playing song;
+	song.render(4.8);
+	for (double const bar : {0.0, 2.4}) {
+		SOUNDS_AS(300, song.heard, bar + 0.1, bar + 1.1);
+		IS_SILENT(song.heard, bar + 1.4, bar + 2.3);
+	}
+	CHECK(host_divide::byZero().count > before); // It did divide: else this tests nothing
+}
+
 // Speed linked to pitch, as tape: in time too, its pitch following the tempo.
 TEST(AudioClip, LinkedItsPitchFollowsTheTempo) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -78,7 +97,7 @@ TEST(AudioClip, LinkedItsPitchFollowsTheTempo) {
 }
 
 TEST(AudioClip, ATempoChangeWhileItPlaysKeepsItInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
@@ -93,7 +112,7 @@ TEST(AudioClip, ATempoChangeWhileItPlaysKeepsItInTime) {
 }
 
 TEST(AudioClip, ReversedItPlaysFromItsEnd) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -109,7 +128,7 @@ TEST(AudioClip, ReversedItPlaysFromItsEnd) {
 }
 
 TEST(AudioClip, TransposedAnOctaveItStaysInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(120).audioClip(steps(), 0, kTwoSeconds, kBar, std::string(kSpeedIndependent) + " transpose=\"12\""));
@@ -120,7 +139,7 @@ TEST(AudioClip, TransposedAnOctaveItStaysInTime) {
 
 // Its pad in the song view mutes it at the end of its loop, and starts it again at the next.
 TEST(AudioClip, MutedItIsSilentAndLaunchedAgainItIsInTime) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = steps();
@@ -148,7 +167,7 @@ TEST(AudioClip, MutedItIsSilentAndLaunchedAgainItIsInTime) {
 
 // clipInstances: 8 hex digits each of position, length and clip: here the clip from the second bar, a bar long.
 TEST(AudioClip, InTheArrangementItPlaysWhereItIsPutAndASavedSongKeepsIt) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(100).audioClip(steps(), 0, kTwoSeconds, kBar, std::string(kSpeedIndependent) + " transpose=\"-12\"",
@@ -162,7 +181,7 @@ TEST(AudioClip, InTheArrangementItPlaysWhereItIsPutAndASavedSongKeepsIt) {
 }
 
 TEST(AudioClip, WithNoMemoryLeftTheEnginePlaysOnAndTheClipComesBack) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(SongFile(100).audioClip(steps(), 0, kTwoSeconds, kBar, kSpeedIndependent));
