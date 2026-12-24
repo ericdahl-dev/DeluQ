@@ -36,7 +36,7 @@ what the HDMI screen shows.
   and nothing else (ADR 0006).
 - `deluge/patches/`: the engine patch series: `series` lists the patches in the order they apply (quilt's format), and
   each `NNNN-short-name.patch` is a header (Subject, Purpose, Why not host-side, Upstream, Files, Ticket, Test) and a
-  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 13 patches long:
+  diff, every hunk marked `// DeluQ patch NNNN` in the code it adds. The series today is 14 patches long:
   `0001-deluq-patch-level` (defines `DELUQ_PATCH_LEVEL`, proving the mechanism), `0002-param-edit-seam`
   (`View::modEncoderActionForParam()`: the host turns any parameter as a gold knob turns its own),
   `0003-more-sections` (64 sections, what is past 23 saved as `deluqSection`), `0004-next-section-in-bounds` (an
@@ -50,8 +50,9 @@ what the HDMI screen shows.
   marks its own track edited), `0011-scheduler-clock-in-ticks` (the scheduler's clock adds the OS timer's ticks as
   they are, not through seconds and back, which on the 32-bit host were software conversions),
   `0012-scheduler-poll-floor` (a floor the host sets on how often the scheduler polls any task below the audio
-  routine's priority; the host's is 0.5 ms) and `0013-dx7-bank-bounds` (a DX7 bank file is never read past its buffer,
-  and a damaged one is refused or brought into range; to send upstream). Each patch is paid for on every sync, so keep this count in view.
+  routine's priority; the host's is 0.5 ms), `0013-dx7-bank-bounds` (a DX7 bank file is never read past its buffer,
+  and a damaged one is refused or brought into range; to send upstream) and `0014-dx7-bank-fields` (a bank's voices keep
+  their right scaling depth, LFO wave and pitch mod sensitivity; to send upstream). Each patch is paid for on every sync, so keep this count in view.
 - `deluge/tests`: upstream's `tests/` plus the port's own code: the host layer (`unit/firmware`), the instrument,
   parameter, render spike, headless and surface suites, and edits to some upstream files.
 - `UPSTREAM`: the upstream DelugeFirmware commit the snapshot is at (full SHA).

@@ -734,6 +734,11 @@ is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a vo
 damaged one, is refused with a popup ("error: invalid length", say). A bank with a wrong checksum still opens, as on a
 Deluge.
 
+Voices from a bank sound closer to a DX7 here than on a Deluge with the same firmware, which misreads two parts of
+them: vibrato (the LFO's wave and pitch sensitivity) and how the high notes fade (the right scaling depth). A song or
+preset saved from a bank before this was mended, here or on a Deluge, keeps the wrong values: load the voice from the
+bank again and save. Not yet tried on the board.
+
 **Connecting:**
 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and

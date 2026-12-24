@@ -18,6 +18,7 @@
 #include "storage/DX7Cartridge.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <string>
@@ -75,6 +76,86 @@ uint8_t mostOf(size_t byte) {
 	return byte < 126 ? kOperator[byte % 21] : byte < 145 ? kRest[byte - 126] : 127;
 }
 
+/// Where a bank keeps each part of a voice: the DX7's packed format, as the DX7 writes it, not as the firmware reads it.
+/// From contrib/dx7/sysex-format.txt in upstream DelugeFirmware (its part F), but for byte 116. That file draws it with
+/// four bits for the LFO's wave and two for the pitch mod sensitivity, which can't hold the 0 to 7 it gives for that:
+/// it is three and three, as in Google's msfa (patch.cc, which the Deluge's DX7 engine comes from) and in dx7dump
+/// (which its author checked against a DX7).
+struct Field {
+	size_t param; ///< In the voice as it is unpacked: 155 bytes
+	size_t byte;  ///< In the bank's 128 bytes for it
+	int shift;    ///< Its lowest bit there
+	uint8_t most;
+};
+std::vector<Field> const& fields() {
+	static std::vector<Field> const all = [] {
+		std::vector<Field> out;
+		for (size_t op = 0; op < 6; op++) {
+			size_t const p = op * 21;
+			size_t const b = op * 17;
+			for (size_t i = 0; i <= 10; i++) { // rates, levels, the break point, the left and right depths
+				out.push_back({p + i, b + i, 0, 99});
+			}
+			out.push_back({p + 11, b + 11, 0, 3});  // left curve
+			out.push_back({p + 12, b + 11, 2, 3});  // right curve
+			out.push_back({p + 13, b + 12, 0, 7});  // rate scaling
+			out.push_back({p + 20, b + 12, 3, 14}); // detune
+			out.push_back({p + 14, b + 13, 0, 3});  // amp mod sensitivity
+			out.push_back({p + 15, b + 13, 2, 7});  // key velocity sensitivity
+			out.push_back({p + 16, b + 14, 0, 99}); // output level
+			out.push_back({p + 17, b + 15, 0, 1});  // mode
+			out.push_back({p + 18, b + 15, 1, 31}); // coarse
+			out.push_back({p + 19, b + 16, 0, 99}); // fine
+		}
+		for (size_t i = 0; i < 8; i++) { // the pitch envelope
+			out.push_back({126 + i, 102 + i, 0, 99});
+		}
+		out.push_back({134, 110, 0, 31}); // algorithm
+		out.push_back({135, 111, 0, 7});  // feedback
+		out.push_back({136, 111, 3, 1});  // oscillator sync
+		for (size_t i = 0; i < 4; i++) {  // the LFO's speed, delay, pitch and amp mod depths
+			out.push_back({137 + i, 112 + i, 0, 99});
+		}
+		out.push_back({141, 116, 0, 1});  // LFO sync
+		out.push_back({142, 116, 1, 5});  // LFO wave
+		out.push_back({143, 116, 4, 7});  // pitch mod sensitivity
+		out.push_back({144, 117, 0, 48}); // transpose
+		for (size_t i = 0; i < 10; i++) { // the name
+			out.push_back({145 + i, 118 + i, 0, 126});
+		}
+		return out;
+	}();
+	return all;
+}
+using DxParams = std::array<uint8_t, 155>;
+/// The bank a DX7 with these voices sends; short of 32, the last one is repeated.
+Bytes bankOf(std::vector<DxParams> const& voices) {
+	Bytes data(4096);
+	for (size_t v = 0; v < 32; v++) {
+		DxParams const& voice = voices[std::min(v, voices.size() - 1)];
+		for (Field const& field : fields()) {
+			data[v * 128 + field.byte] |= voice[field.param] << field.shift;
+		}
+	}
+	return message(9, data);
+}
+/// One steady sine at the note's pitch, from the last operator in the voice (operator 1).
+DxParams sineVoice() {
+	DxParams voice{};
+	std::fill_n(&voice[105], 7, 99); // its rates, and levels 1-3
+	voice[121] = 99;                 // its output level
+	for (size_t op = 0; op < 6; op++) {
+		voice[op * 21 + 18] = 1; // coarse: the note's pitch
+		voice[op * 21 + 20] = 7; // detune: none
+	}
+	std::fill_n(&voice[126], 4, 99); // the pitch envelope: no bend
+	std::fill_n(&voice[130], 4, 50);
+	voice[136] = 1;  // the operators' phases start together
+	voice[144] = 24; // no transpose
+	std::fill_n(&voice[145], 10, 'A');
+	return voice;
+}
+
 /// A DX7 synth being edited, with the DX7 browser open on a folder that holds one file.
 class Browsing {
 public:
@@ -117,6 +198,12 @@ public:
 			dxCartridge.selectEncoderAction(1);
 		}
 		return voices;
+	}
+	/// The voices' menu turned to this voice, a step at a time, as the select knob does.
+	void choose(int voice) {
+		while (dxCartridge.currentValue != voice) {
+			dxCartridge.selectEncoderAction(dxCartridge.currentValue < voice ? 1 : -1);
+		}
 	}
 	void checkRanges() {
 		for (size_t i = 0; i < 155; i++) {
@@ -278,4 +365,117 @@ TEST(Dx7Bank, RandomBytesNeverEndTheEngine) {
 		}
 	}
 	CHECK(opened >= 40); // a wrong checksum alone doesn't stop one: many old banks have one
+}
+
+// Every part of a voice comes out of a bank as the DX7 put it in: each at its most with everything else at 0, so that a
+// bit read into the wrong part shows, and one after another, so that what one voice leaves behind does too.
+TEST(Dx7Bank, EveryPartOfABanksVoicesIsReadFromItsOwnBits) {
+	if (noCard()) {
+		return;
+	}
+	std::vector<DxParams> voices;
+	size_t covered = 0;
+	for (Field const& field : fields()) {
+		voices.push_back({});
+		voices.back()[field.param] = field.most;
+		covered++;
+	}
+	CHECK_EQUAL(155, covered);
+	// The LFO's wave and pitch mod sensitivity share a byte with its sync: every wave with every sensitivity.
+	for (uint8_t wave = 0; wave <= 5; wave++) {
+		for (uint8_t sensitivity = 0; sensitivity <= 7; sensitivity++) {
+			voices.push_back({});
+			voices.back()[141] = (wave + sensitivity) % 2;
+			voices.back()[142] = wave;
+			voices.back()[143] = sensitivity;
+		}
+	}
+	// And voices with something everywhere.
+	std::minstd_rand random(1983);
+	for (int i = 0; i < 64; i++) {
+		voices.push_back({});
+		for (Field const& field : fields()) {
+			voices.back()[field.param] = (random() >> 8) % (field.most + 1);
+		}
+	}
+	std::string wrong;
+	for (size_t from = 0; from < voices.size(); from += 32) {
+		std::vector<DxParams> const some(voices.begin() + from, voices.begin() + std::min(from + 32, voices.size()));
+		Browsing browsing(bankOf(some));
+		CHECK(browsing.open());
+		dxCartridge.loadPatch();
+		for (size_t v = 0; v < some.size(); v++) {
+			browsing.choose(v);
+			for (size_t i = 0; i < 155; i++) {
+				if (browsing.params()[i] != some[v][i] && wrong.size() < 400) {
+					wrong += "voice " + std::to_string(from + v) + " byte " + std::to_string(i) + ": "
+					         + std::to_string(browsing.params()[i]) + ", not " + std::to_string(some[v][i]) + "\n";
+				}
+			}
+		}
+	}
+	STRCMP_EQUAL("", wrong.c_str());
+}
+
+// Heard: a voice whose LFO bends its pitch, at sensitivity 3, has its vibrato.
+TEST(Dx7Bank, AVoicesVibratoIsHeard) {
+	if (noCard()) {
+		return;
+	}
+	DxParams voice = sineVoice();
+	voice[137] = 35; // LFO speed: some 6 Hz
+	voice[139] = 99; // pitch mod depth
+	voice[142] = 4;  // sine
+	voice[143] = 3;  // pitch mod sensitivity
+	Browsing browsing(bankOf({voice}));
+	CHECK(browsing.open());
+	dxCartridge.loadPatch();
+	std::vector<double> const heard = browsing.preset().play(81, 44100);
+	// The pitch of each 1/40 s, by its rising zero crossings.
+	double lowest = 1e9;
+	double highest = 0;
+	for (size_t from = 0; from + 1102 <= heard.size(); from += 1102) {
+		double first = -1;
+		double last = -1;
+		int periods = -1;
+		for (size_t i = from + 1; i < from + 1102; i++) {
+			if (heard[i - 1] < 0 && heard[i] >= 0) {
+				last = i - heard[i] / (heard[i] - heard[i - 1]);
+				first = first < 0 ? last : first;
+				periods++;
+			}
+		}
+		double const hz = 44100 * periods / (last - first);
+		lowest = std::min(lowest, hz);
+		highest = std::max(highest, hz);
+	}
+	double const cents = 1200 * std::log2(highest / lowest);
+	printf("\nvibrato: %.0f to %.0f Hz, %.0f cents\n", lowest, highest, cents);
+	CHECK(cents > 50);
+}
+
+// Heard: a voice whose level falls to the right of its break point is quieter up there, and the voice after it, which
+// has no such scaling, isn't.
+TEST(Dx7Bank, AVoicesRightScalingDepthIsHeard) {
+	if (noCard()) {
+		return;
+	}
+	DxParams scaled = sineVoice();
+	scaled[105 + 8] = 39;  // break point C3
+	scaled[105 + 10] = 99; // right depth
+	DxParams plain = scaled;
+	plain[105 + 10] = 0;
+	Browsing browsing(bankOf({plain, scaled, plain}));
+	CHECK(browsing.open());
+	dxCartridge.loadPatch();
+	auto const loudness = [&browsing](int voice) {
+		browsing.choose(voice);
+		return Spectrum(browsing.preset().play(93)).peak();
+	};
+	double const before = loudness(0);
+	double const with = loudness(1);
+	double const after = loudness(2);
+	printf("\npeak with no scaling %.0f, with it %.0f, then without %.0f\n", before, with, after);
+	CHECK(with < before / 4);
+	DOUBLES_EQUAL(1, after / before, 0.05);
 }
