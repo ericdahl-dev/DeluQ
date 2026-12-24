@@ -1,0 +1,30 @@
+Subject: A DX7 voice's vibrato follows its depth above 50
+Purpose: DxVoice::compute() multiplies the LFO's pitch mod depth (0 to 255 by then) by its fade-in (up to 1 << 24) into
+  a uint32_t, but as two ints. From a depth of 50 (of 99) up, fully faded in, the product passes 2^31: signed overflow,
+  undefined behavior. GCC 14 with the board's options (-O3 -mtune=cortex-a53) sign-extends the result, so the vibrato
+  shrinks again above 50: a third of what it should be at 75, none at 99, and a fade-in that turns back halfway. The
+  same with upstream's own optimization flags on that compiler; x86 happened to be right. Not known for a real Deluge,
+  whose firmware is built with another compiler and link-time optimization. The product is now unsigned. Every DX7
+  synth has this, from a bank, a preset or a song.
+Why not host-side: the sum is inside the engine's voice.
+Upstream: proposed (a generic bug fix in upstream's code; not opened yet; still there in d064a9f)
+Files: none
+Ticket: fj76rba1
+Test: HeadlessTests, Dx7Vibrato (deluge/tests/unit/headless/dx7_bank_tests.cpp): the swing in cents at depths 10, 49, 50,
+  51, 75 and 99 from presets, 49, 50 and 99 from a bank, and through a fade-in, against the engine's own scale. All
+  three fail without the patch in the armhf build (CI's armhf-cross job); on x86 they pass either way
+
+diff --git a/deluge/src/deluge/dsp/dx/dx7note.cpp b/deluge/src/deluge/dsp/dx/dx7note.cpp
+index c7a3816410078a2b70a964264523d0711a75ddbe..0c59636738c12c55f58fedc29d038b7cca9e52f5 100644
+--- a/deluge/src/deluge/dsp/dx/dx7note.cpp
++++ b/deluge/src/deluge/dsp/dx/dx7note.cpp
+@@ -314,7 +314,8 @@ bool DxVoice::compute(int32_t* buf, int n, int base_pitch, const DxPatch* ctrls,
+ 	// ==== PITCH ====
+ 	int pitchmoddepth = (patch[139] * 165) >> 6;
+ 	int pitchmodsens = pitchmodsenstab[patch[143] & 7];
+-	uint32_t pmd = pitchmoddepth * lfo_delay; // Q32
++	// Unsigned: as ints this overflows from a depth of 50 up (DeluQ patch 0015)
++	uint32_t pmd = (uint32_t)pitchmoddepth * lfo_delay; // Q32
+ 	int32_t senslfo = pitchmodsens * (lfo_val - (1 << 23));
+ 	int32_t pmod_1 = (((int64_t)pmd) * (int64_t)senslfo) >> 39;
+ 	pmod_1 = abs(pmod_1);
