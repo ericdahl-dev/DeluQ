@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <chrono>
 #include <utility>
+#ifdef __linux__
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 namespace surface {
 namespace {
@@ -75,6 +79,9 @@ PushScreen::Counts PushScreen::stop() {
 }
 
 void PushScreen::run() {
+#ifdef __linux__
+	setpriority(PRIO_PROCESS, static_cast<id_t>(gettid()), 10); // this thread's alone, on Linux
+#endif
 	std::array<uint8_t, 768> image;
 	std::vector<uint16_t> picture(waitingPicture_.size());
 	std::unique_lock lock(mutex_);

@@ -30,8 +30,12 @@ uint64_t look() {
 	return now;
 }
 
-void pass(double seconds) {
-	now += uint64_t(seconds * double(kTicksPerSecond));
+std::function<double()> otherThread; // alongside()'s
+uint64_t otherThreadAt = 0;
+
+/// Time to this tick, and the card's periods up to it.
+void passTo(uint64_t tick) {
+	now = std::max(now, tick);
 	while ((periods + 1) * kPeriodFrames * kTicksPerSecond / kSampleRate <= now) {
 		periods++;
 		takeOne();
@@ -43,6 +47,15 @@ void pass(double seconds) {
 			nanosleep(&moment, nullptr);
 		}
 	}
+}
+
+void pass(double seconds) {
+	uint64_t const end = now + uint64_t(seconds * double(kTicksPerSecond));
+	while (otherThread && otherThreadAt <= end) {
+		passTo(otherThreadAt);
+		otherThreadAt = now + std::max<uint64_t>(uint64_t(otherThread() * double(kTicksPerSecond)), 1);
+	}
+	passTo(end);
 }
 
 void idle(double secondsUntilDue) {
@@ -65,6 +78,16 @@ SimulatedTime::~SimulatedTime() {
 	host_os_timers::setClock(nullptr);
 	host_audio::setClock(nullptr);
 	takeOne = nullptr;
+	otherThread = nullptr;
+}
+
+void SimulatedTime::alongside(std::function<double()> step) {
+	otherThread = std::move(step);
+	otherThreadAt = now;
+}
+
+int64_t SimulatedTime::nanoseconds() {
+	return int64_t(double(look()) * 1e9 / double(kTicksPerSecond));
 }
 
 int64_t SimulatedTime::nanoseconds() {

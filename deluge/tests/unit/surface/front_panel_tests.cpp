@@ -144,6 +144,29 @@ TEST(FrontPanelPresses, NothingIsSentBeforeThePump) {
 // A scroll keeps its place among the presses, so the firmware knows of a Shift pressed before it: SHIFT is {8, 0}
 // (shiftButtonCoord), byte 9 * 16 + 8 = 152, its release 252 then 152. With no room for the press, the scroll waits
 // behind it.
+// Between two pumps: what waits goes, in the same order and held back by the same things, and what the firmware has sent
+// stays for the pump.
+TEST(FrontPanelPresses, SendSendsWhatWaitsInOrderAndReadsNothing) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.fromFirmware = twoColumnColors(0, {{0, 0, 1, 2, 3}});
+	port.takesAtOnce = false;
+	panel.press(Pad{3, 2});
+	panel.turn(Encoder::TEMPO, 1);
+	panel.press(Pad{2, 0});
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.press(Pad{0, 0});
+	panel.send();
+	CHECK((port.sent == std::vector<Sent>{uint8_t(91), Turned{Encoder::TEMPO, 1}, uint8_t(1),
+	                                       Scrolled{front_panel::Scroll::bar, 1}}));
+	CHECK_EQUAL(49u, port.fromFirmware.size());
+	CHECK((panel.mirror().pads[0][0] == Rgb{0, 0, 0}));
+	port.scrollWaits = false; // taken
+	panel.send();
+	CHECK((port.sent.back() == Sent{uint8_t(0)}));
+	CHECK_EQUAL(16u, panel.pump().pads.size()); // the firmware's colors, both columns
+}
+
 TEST(FrontPanelPresses, AScrollWaitsItsTurnBehindThePressesBeforeIt) {
 	FakePort port;
 	PicFrontPanel panel(port);
