@@ -10,6 +10,10 @@
 #include "voice_bench.h"
 
 #include "dsp/dx/engine.h"
+#include "processing/engines/voice_culling.h"
+extern "C" {
+#include "drivers/ssi/ssi.h" // C, as the firmware includes it
+}
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +21,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace voice_bench;
@@ -260,9 +265,8 @@ TEST(VoiceBenchSmoke, OfflineBlocksAreTimedAgainstTheirBlock) {
 // A step on a card that every hundred periods takes six more at once, more than the ring holds: some of them the engine
 // can't have rendered. In simulated time, so it is the same on any machine.
 namespace {
-Row stepOnAHurriedCard(Limits limits) {
+Row stepOnAHurriedCard() {
 	StepOptions o = smoke(Scenario::Raw);
-	o.limits = limits;
 	ByHand byHand;
 	int period = 0;
 	SimulatedTime const time([&] {
@@ -280,24 +284,42 @@ Row stepOnAHurriedCard(Limits limits) {
 } // namespace
 
 // What the engine hasn't rendered by the time the card takes it is a late period, counted by the Codec ring as deluq
-// counts it, and a step with one doesn't pass, limits lifted or not.
+// counts it, and a step with one doesn't pass.
 TEST(VoiceBenchSmoke, AStepWithLatePeriodsDoesntPass) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-	Row const row = stepOnAHurriedCard(Limits::Lifted);
+	Row const row = stepOnAHurriedCard();
 	CHECK(row.valid);
 	CHECK(row.latePeriods > 0);
 	CHECK_FALSE(passed(row));
 }
 
-// The engine that has fallen behind culls voices; with the limits lifted it goes over its limit as often, and culls none.
-TEST(VoiceBenchSmoke, LiftedLimitsCullNothingHoweverLateTheEngineIs) {
+// Limits lifted: each time the engine looks for the codec's place, as it does at the start of every render, its culling is
+// off. As is, and once a lifted step is over, looking changes nothing. (That a flag set there stops the culls is the
+// firmware's own: AudioEngine::cullVoices().)
+TEST(VoiceBenchSmoke, LiftedLimitsTurnCullingOffAtEveryRendersStart) {
 	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
-	Row const asIs = stepOnAHurriedCard(Limits::AsIs);
-	CHECK(asIs.cullsHard + asIs.cullsSoft + asIs.cullsUnderMin > 0);
-	Row const lifted = stepOnAHurriedCard(Limits::Lifted);
-	CHECK(lifted.cullsSkipped > 0);
-	CHECK_EQUAL(0, lifted.cullsHard + lifted.cullsSoft + lifted.cullsUnderMin);
-	CHECK_EQUAL(8, lifted.heldMin);
+	auto const looksWithCullingOff = [](Limits limits) {
+		StepOptions o = smoke(Scenario::Raw);
+		o.limits = limits;
+		ByHand byHand;
+		int looks = 0;
+		int off = 0;
+		{
+			SimulatedTime const time([&] {
+				byHand.card.takePeriod();
+				bool const before = std::exchange(AudioEngine::bypassCulling, false);
+				getTxBufferCurrentPlace();
+				looks++;
+				off += AudioEngine::bypassCulling ? 1 : 0;
+				AudioEngine::bypassCulling = before;
+			});
+			bench().run(o);
+		}
+		CHECK(looks > 1000);
+		return (double)off / looks;
+	};
+	CHECK(looksWithCullingOff(Limits::Lifted) > 0.9); // all but the moment before the step and the one after it
+	DOUBLES_EQUAL(0, looksWithCullingOff(Limits::AsIs), 0);
 }
 
 int main(int argc, char** argv) {

@@ -20,7 +20,7 @@ the headless profile, its Codec ring played to the null card, `null_card.h`, in 
 - `VoiceBenchTests`: the seams, a suite in `scripts/pc-suites.sh`: the ramp's plan (coarse, halving, confirm runs,
   2 of 3), the cost fit, the pass rule, the time estimate, a step of each scenario (limits lifted, and as is with the
   warm-up's culls counted apart), the offline block budget, a step whose card gets ahead of the engine (late periods
-  counted, and nothing culled with the limits lifted), and the null card's pace.
+  counted, and the step failed), the culling off at every render with the limits lifted, and the null card's pace.
 
 One **step**: N voices of one scenario, every voice of the step before gone. The note-ons go in 4 at a time, a render
 apart (a render starts at most 4, `kMaxVoiceStartsPerRender`), then a **warm-up** to 2.5 s from the first note-on; then
