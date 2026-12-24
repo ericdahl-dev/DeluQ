@@ -59,7 +59,11 @@ add_executable(ThreadTests
   # The master recorder: the player's ring and the writer thread (master_record.h).
   ${unit}/firmware/master_record.cpp master_record_threads_tests.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
-  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp engine_late_threads_tests.cpp)
+  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp engine_late_threads_tests.cpp
+  # The Codec ring and its cards: the player's thread, the counts read by others, and the EVO 4's card on a stand-in for
+  # ALSA (the ring's own tests shared with HeadlessTests).
+  ${unit}/firmware/host_audio_alsa.cpp ${unit}/firmware/codec_ring_tests.cpp monotonic_host_clock.cpp
+  fake_alsa.cpp alsa_card_tests.cpp codec_ring_threads_tests.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)

@@ -291,7 +291,7 @@ TEST(RenderSpike, LiveEngine) {
 	}
 	host_audio::stop();
 	const double elapsed = nowSeconds() - t0;
-	auto const& stats = host_audio::getStats();
+	auto const stats = host_audio::getStats();
 	printf("real-time: engine %s, player %s\n", engineRealtime ? "yes" : "no", stats.realtime ? "yes" : "no");
 	printf("engine played %.1f s: %zu routines, engine %.1f%% of real time, worst routine %.3f ms, %zu periods, "
 	       "%zu underruns\n",

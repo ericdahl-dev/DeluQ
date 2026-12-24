@@ -48,6 +48,8 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_sources(HeadlessTests PRIVATE ../firmware/simulated_time.cpp)
   # The card reader's tests (../firmware/card_reader.h; ThreadTests runs them too).
   target_sources(HeadlessTests PRIVATE ../firmware/card_reader_tests.cpp)
+  # The Codec ring's tests, on cards that follow a script (ThreadTests runs them too).
+  target_sources(HeadlessTests PRIVATE ../firmware/codec_ring_tests.cpp)
   # The settings' flash and its file (../firmware/host_flash.h; ThreadTests runs them too).
   target_sources(HeadlessTests PRIVATE ../firmware/host_flash_tests.cpp)
   # sample_streaming_tests.cpp: a long sample played to its end, its clusters streamed from the card.

@@ -49,7 +49,8 @@ void silence(bool silent);
 void setClock(uint64_t (*ticks)());
 // Stops playing and closes the device.
 void stop();
-Stats const& getStats();
+/// From any thread, while it plays too: the figures since the last start, as they are now.
+Stats getStats();
 // From any thread while playing: the underruns so far and the loudest sample since the last call (host_audio_levels.h).
 Levels takeLevels();
 // From any thread: the underruns since the card was last opened, taking nothing (takeLevels() has one reader).

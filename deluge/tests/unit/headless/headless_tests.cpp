@@ -565,7 +565,7 @@ TEST(HeadlessScheduler, RunsTheAudioRoutineWithNoUnderruns) {
 	const double ran = host_main::run(seconds); // less than asked for if a stop was (host_stop.h)
 	const uint32_t rendered = AudioEngine::audioSampleTimer - samplesBefore;
 	host_audio::stop();
-	auto const& stats = host_audio::getStats();
+	auto const stats = host_audio::getStats();
 	printf("\nscheduler ran %.1f s: engine rendered %u samples (%.1f s), card played %zu periods, %zu underruns\n",
 	            ran, rendered, rendered / 44100.0, stats.periods, stats.underruns);
 	CHECK(rendered >= (uint32_t)(0.95 * ran * 44100));

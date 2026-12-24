@@ -73,7 +73,39 @@ std::atomic<bool> running{false};
 std::atomic<bool> cardLost{false}; // the card went away while playing (host_audio::lost())
 std::thread player;
 snd_pcm_t* pcm = nullptr;
-host_audio::Stats stats;
+/// host_audio::Stats as the player adds to them, once a period, while any thread reads them. Only the player writes, so
+/// each step is a relaxed load and store, never a wait.
+class Counts {
+public:
+	void reset() {
+		periods_.store(0, std::memory_order_relaxed);
+		underruns_.store(0, std::memory_order_relaxed);
+		realtime_.store(false, std::memory_order_relaxed);
+		peak_.store(0, std::memory_order_relaxed);
+	}
+	void realtime(bool is) { realtime_.store(is, std::memory_order_relaxed); }
+	void period() { periods_.store(periods_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); }
+	void underran() { underruns_.store(underruns_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); }
+	void peak(int32_t of) {
+		if (of > peak_.load(std::memory_order_relaxed)) {
+			peak_.store(of, std::memory_order_relaxed);
+		}
+	}
+	[[nodiscard]] host_audio::Stats read() const {
+		return {.periods = periods_.load(std::memory_order_relaxed),
+		        .underruns = underruns_.load(std::memory_order_relaxed),
+		        .realtime = realtime_.load(std::memory_order_relaxed),
+		        .peak = peak_.load(std::memory_order_relaxed)};
+	}
+
+private:
+	std::atomic<size_t> periods_{0};
+	std::atomic<size_t> underruns_{0};
+	std::atomic<bool> realtime_{false};
+	std::atomic<int32_t> peak_{0};
+	static_assert(std::atomic<size_t>::is_always_lock_free);
+};
+Counts counts;
 host_audio::LevelMeter meter; // what another thread may read while playing (takeLevels())
 
 host_audio::Output* output = nullptr; // in place of pcm: a test's card, or the null card
@@ -137,7 +169,7 @@ long writePeriod(int32_t const* frames) {
 
 void play() {
 	// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
-	stats.realtime = host_audio::makeRealtime(host_realtime::kAudioPriority);
+	counts.realtime(host_audio::makeRealtime(host_realtime::kAudioPriority));
 	int32_t out[kPeriod * kCardChannels] = {};
 	bool copied = false; // out holds the period at txPosition: a write that didn't take it is tried again with the same
 	int32_t periodPeak = 0;
@@ -180,11 +212,11 @@ void play() {
 			}
 			copied = true;
 		}
-		stats.peak = std::max(stats.peak, periodPeak);
+		counts.peak(periodPeak);
 		meter.period(periodPeak);
 		long const n = writePeriod(out);
 		if (n == -EPIPE) {
-			stats.underruns++;
+			counts.underran();
 			meter.underran();
 			if (pcm != nullptr) {
 				snd_pcm_prepare(pcm);
@@ -218,7 +250,7 @@ void play() {
 		txPosition.moved((at + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), ticksNow());
 		rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 		              std::memory_order_release);
-		stats.periods++;
+		counts.period();
 	}
 	if (copied) {
 		// A period copied and not played: its marks taken out again, so a player started again later doesn't count it
@@ -262,7 +294,7 @@ bool startPlayer() {
 		}
 		tapping = tap->start(tapPath);
 	}
-	stats = {};
+	counts.reset();
 	meter.reset();
 	cardLost = false;
 	running = true;
@@ -382,8 +414,8 @@ bool lost() {
 	return cardLost.load(std::memory_order_relaxed);
 }
 
-Stats const& getStats() {
-	return stats;
+Stats getStats() {
+	return counts.read();
 }
 
 Levels takeLevels() {
