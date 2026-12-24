@@ -35,7 +35,7 @@ std::string aSecondOf441() {
 TEST_GROUP(SampledSynth){};
 
 TEST(SampledSynth, ASamplePlaysAtItsOwnPitchUntilItsNoteEnds) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(synthSong(kCut, aSecondOf441(), zone(0, 44100), note(60, 96)));
@@ -46,7 +46,7 @@ TEST(SampledSynth, ASamplePlaysAtItsOwnPitchUntilItsNoteEnds) {
 }
 
 TEST(SampledSynth, AnOctaveUpItPlaysTwiceAsFastAndAnOctaveDownHalf) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = aSecondOf441();
@@ -64,7 +64,7 @@ TEST(SampledSynth, AnOctaveUpItPlaysTwiceAsFastAndAnOctaveDownHalf) {
 }
 
 TEST(SampledSynth, AOneShotPlaysToItsEndHoweverShortItsNote) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	loadSong(synthSong(kOnce, aSecondOf441(), zone(0, 44100), note(60, 12)));
@@ -77,7 +77,7 @@ TEST(SampledSynth, AOneShotPlaysToItsEndHoweverShortItsNote) {
 // The loop's 0.2 s (4410 to 13230) hold a whole number of the sine's cycles (88.2 is not one: the seam is crossfaded),
 // and the note lasts 1.5 s, longer than the sample.
 TEST(SampledSynth, ALoopedSampleSoundsAsLongAsItsNote) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = putWav("SINE500", 1, sine(500));
@@ -90,7 +90,7 @@ TEST(SampledSynth, ALoopedSampleSoundsAsLongAsItsNote) {
 
 // Up from 300 to 900 Hz, the pitch at t is 300 + 600 t: reversed, it comes down.
 TEST(SampledSynth, AReversedSamplePlaysFromItsEndToItsStart) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path =
@@ -106,7 +106,7 @@ TEST(SampledSynth, AReversedSamplePlaysFromItsEndToItsStart) {
 
 // Two samples over the keyboard: 220 Hz (its own pitch at note 57) up to note 60, 880 Hz (at 81) above.
 TEST(SampledSynth, EachNotePlaysTheSampleOfItsRangeInTune) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const range = [](std::string const& path, std::string const& top, int transpose) {
@@ -125,13 +125,12 @@ TEST(SampledSynth, EachNotePlaysTheSampleOfItsRangeInTune) {
 	SOUNDS_AS(440, song.heard, 1.02, 1.48);
 }
 
-// Files at other sample rates, of 24 bits, and in stereo (each side its own pitch), few enough bytes a second for a
-// card of any cluster size (sample_streaming_tests.cpp plays bigger ones).
+// Files at other sample rates, of 24 bits, and in stereo (each side its own pitch), up to 96 kHz.
 TEST(SampledSynth, FilesOfOtherRatesAndFormatsPlayAtTheirPitchForTheirLength) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
-	for (SampleFormat const format : {SampleFormat{8000, 16, 2}, {22050, 24, 2}, {48000, 24, 1}}) {
+	for (SampleFormat const format : {SampleFormat{8000, 16, 2}, {22050, 24, 2}, {48000, 16, 2}, {96000, 24, 2}}) {
 		auto const path = putWav("R" + std::to_string(format.rate) + "B" + std::to_string(format.bits), 0.5,
 		                         [](double t, int channel) { return 0.5 * std::sin(2 * M_PI * (channel ? 660 : 441) * t); }, format);
 		loadSong(synthSong(kCut, path, zone(0, format.rate / 2), note(60, 288)));
@@ -146,7 +145,7 @@ TEST(SampledSynth, FilesOfOtherRatesAndFormatsPlayAtTheirPitchForTheirLength) {
 
 // Pitch and speed independent (time-stretch): an octave up or down, the sample still lasts its own second.
 TEST(SampledSynth, WithSpeedIndependentOfPitchEveryNoteLastsAsLong) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = aSecondOf441();
@@ -161,7 +160,7 @@ TEST(SampledSynth, WithSpeedIndependentOfPitchEveryNoteLastsAsLong) {
 
 // STRETCH fits the sample's second to its note's 1.5 s: by its speed alone with speed independent, else with its pitch.
 TEST(SampledSynth, AStretchedSampleLastsAsLongAsItsNote) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = aSecondOf441();
@@ -177,7 +176,7 @@ TEST(SampledSynth, AStretchedSampleLastsAsLongAsItsNote) {
 // With every byte the allocator has taken, a note's sample can't be read past what is held of it: the engine plays on,
 // and once memory is free again so does the sample.
 TEST(SampledSynth, WithNoMemoryLeftTheEnginePlaysOnAndTheSampleComesBack) {
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	auto const path = putWav("PRESSED", 1, sine(441));
@@ -198,7 +197,7 @@ TEST(SampledSynth, WithNoMemoryLeftTheEnginePlaysOnAndTheSampleComesBack) {
 // input's ring holds a sine of 20 cycles, about 431 Hz.
 TEST(SampledSynth, TheInputPlaysPitchedByItsNote) {
 #if defined(__arm__)
-	if (noCard()) {
+	if (noRealCard()) {
 		return;
 	}
 	mountTheCard();
