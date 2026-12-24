@@ -80,18 +80,33 @@ void saveSongTo(char const* path) {
 	      == Error::NONE);
 }
 
-/// The engine's ticks between slices of the main loop, as the instance's housekeeping makes them, until done says so
-/// or a few seconds pass.
-template <typename Done>
-bool ticksUntil(Done done) {
-	for (int i = 0; i < 400; i++) {
-		share_sync_engine::tick();
+/// Runs step() again and again until done() says so, or a minute passes. A copy into the share waits for the share's disk
+/// to flush, which on a busy machine takes as long as it takes: what a test waits for is the sync's end, not a time.
+template <typename Step, typename Done>
+bool stepsUntil(Step step, Done done) {
+	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	while (std::chrono::steady_clock::now() < giveUp) {
+		step();
 		if (done()) {
 			return true;
 		}
-		host_main::run(0.01);
 	}
 	return false;
+}
+
+/// The engine's ticks between slices of the main loop, as the instance's housekeeping makes them, until done says so.
+template <typename Done>
+bool ticksUntil(Done done) {
+	bool first = true;
+	return stepsUntil(
+	    [&first] {
+		    if (!first) {
+			    host_main::run(0.01);
+		    }
+		    first = false;
+		    share_sync_engine::tick();
+	    },
+	    done);
 }
 
 std::string popupShown() {
@@ -206,10 +221,10 @@ TEST(ShareSyncEngine, TheSharesStartSongIsOnTheCardBeforeTheInstanceLoadsIt) {
 	CHECK_EQUAL(7, currentSong->swingAmount);
 	CHECK(readCard("SONGS/HEADLESS.XML") == changed);
 	// The card's other files go into the share after the load, while it plays; then one popup says what happened.
-	instance.run(0.5);
+	// One slice of the main loop at a time, so the popup is looked for as soon as it is up, before it can time out.
+	CHECK(stepsUntil([&] { instance.run(0.001); }, [] { return popupShown().starts_with("Share: "); }));
 	CHECK(instance.stop().songLoaded);
 	CHECK(fs::exists(share / "SYNC-LOG.TXT"));
-	CHECK(popupShown().starts_with("Share: "));
 }
 
 // A sync asked for while the song plays copies nothing, and says why.
