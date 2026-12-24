@@ -25,6 +25,7 @@
 #include "sound_card_keeper.h"
 #include "surface_runner.h"
 #include "usb_midi_out.h"
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -178,6 +179,7 @@ private:
 	engine_late::Counts lateAtPeriodStart_{}; ///< The engine-late counters when the status line's period started
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;
+	std::array<uint32_t, 9> rendersAtPeriodStart_{}; ///< AudioEngine::renderLengths when the status line's period started
 };
 
 /// The figures of one status line.
@@ -194,6 +196,8 @@ struct Figures {
 	double longestGapCpuSeconds; ///< The firmware thread's CPU time in that gap
 	engine_late::Counts late{};       ///< The engine-late counters now (engine_late.h)
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
+	/// The period's renders by length: under 16 frames, under 32 and so on, 128 (AudioEngine::renderLengths)
+	std::array<uint32_t, 9> renders{};
 	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
 /// The status line: "engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %;
@@ -201,7 +205,8 @@ struct Figures {
 /// hard, 0 soft, 0 under min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)"; with no sound
 /// card, "no sound card" after the song's state. The direness max is the period's (late.direnessMaxSinceMark), the
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
-/// gap is the period's (host_main.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
+/// gap is the period's (host_main.h). Then the period's renders by length, if there were any: "; renders of 0-15 frames
+/// 20655, 48-63 20655". Then, only if there were any, "; 12 integer divisions by zero, the first at
 /// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).
 std::string statusLine(Figures const& figures);
 
