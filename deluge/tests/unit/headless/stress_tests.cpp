@@ -243,20 +243,20 @@ private:
 	std::thread thread_; // last: it uses the others
 };
 
-/// A keyboard on the engine's USB port, by MIDI Follow: random notes, bends, pressure and knobs, up to 16 messages a
+/// A keyboard on the engine's USB port, by MIDI Follow (its channel A): random notes, bends, pressure and knobs, up to 16 messages a
 /// read, about 400 a second. On the firmware's thread, which asks for them.
 class Keyboard {
 public:
-	explicit Keyboard(unsigned seed) : random_(seed), followWas_(midiEngine.midiFollowChannelType[kFollowA]) {
-		midiEngine.midiFollowChannelType[kFollowA].channelOrZone = 0;
-		midiEngine.midiFollowChannelType[kFollowA].cable = nullptr;
+	explicit Keyboard(unsigned seed) : random_(seed), followWas_(midiEngine.midiFollowChannelType[0]) {
+		midiEngine.midiFollowChannelType[0].channelOrZone = 0;
+		midiEngine.midiFollowChannelType[0].cable = nullptr;
 		host_usb_midi::attach(0, "Stress keyboard", 0x1234, 0x5678);
 		host_usb_midi::setSource(&more, this);
 	}
 	~Keyboard() {
 		host_usb_midi::setSource(nullptr, nullptr);
 		host_usb_midi::detach(0);
-		midiEngine.midiFollowChannelType[kFollowA] = followWas_;
+		midiEngine.midiFollowChannelType[0] = followWas_;
 	}
 	Keyboard(Keyboard const&) = delete;
 	Keyboard& operator=(Keyboard const&) = delete;
