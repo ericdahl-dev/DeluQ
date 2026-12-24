@@ -28,9 +28,9 @@
 #   FetchContent sources, <name>-src, used where present: e.g. the main checkout's deluge/build-cross/_deps mounted in;
 #   anything missing is fetched), JOBS (default: every CPU), CCACHE_DIR (if set, compiles go through ccache with its cache
 #   there, and the summary gets the hit rate, if anything compiled; CI keeps that folder between runs).
-#   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, at -O2 as
-#   suites-run.sh builds it for the board; BUILD defaults to deluge/build-armhf; RenderSpike runs too, being ARM: under
-#   qemu-user on a PC), RUN (0: build only, run nothing).
+#   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
+#   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
+#   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
@@ -66,8 +66,8 @@ fi
 # The target: this PC as CI builds it, or the toolchain file's (armhf).
 target=""
 if [ -n "${TOOLCHAIN:-}" ]; then
-	target="-DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN -DDELUGE_HOST_OPT=-O2"
-	say "**armhf suites** (cross-built with $(basename "$TOOLCHAIN"), -O2, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
+	target="-C cross/board-build.cmake -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN"
+	say "**armhf suites** (cross-built with $(basename "$TOOLCHAIN"), $(sed -n 's/^set(DELUGE_HOST_OPT "\([^"]*\)".*/\1/p' cross/board-build.cmake), upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"
 else say "**PC suites** (x86-64 Linux, -m32, upstream $(cat UPSTREAM 2>/dev/null | cut -c1-12))"; fi
 say ""
 start=$(date +%s)

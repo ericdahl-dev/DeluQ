@@ -1,5 +1,5 @@
 #!/bin/sh
-# The voice benchmark on the UNO Q (Dex hfb41yd4, docs/benchmarks/voices.md): cross-builds VoiceBench (-O2, the bench
+# The voice benchmark on the UNO Q (Dex hfb41yd4, docs/benchmarks/voices.md): cross-builds VoiceBench (cross/board-build.cmake, the bench
 # profile: the paced null codec, no sound card, no card) on the devvm, strips it, copies it with
 # scripts/bench-board.sh and scripts/bench-protocol.sh to the board's ~/deluge-run/bench/, and runs bench-board.sh
 # there under the board's lock and BOARD_RUN_GUARD. The results come back to docs/benchmarks/data/uno-q-<date>-<mode>/
@@ -49,7 +49,7 @@ if [ "${BENCH_PAUSE_ENGINE:-0}" != 1 ]; then
 	esac
 fi
 
-ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_OPT=-O2 -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-bench.log 2>&1 && ninja -C $B -j12 VoiceBench >> /src/build-bench.log 2>&1 && mkdir -p $B/stripped && arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/VoiceBench $B/unit/bench/VoiceBench' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-bench.log | cut -c1-260 | head -24; exit 1; }"
+ssh devvm-deluge-port-spike "cd $PWD && docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src/deluge deluge-cross sh -c 'cmake -C /src/cross/board-build.cmake -S tests -B $B -G Ninja -DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake -DDELUGE_HOST_AUDIO_ENGINE=ON -DDELUGE_HOST_MAIN_LOOP=ON > /src/build-bench.log 2>&1 && ninja -C $B -j12 VoiceBench >> /src/build-bench.log 2>&1 && mkdir -p $B/stripped && arm-linux-gnueabihf-strip --strip-debug -o $B/stripped/VoiceBench $B/unit/bench/VoiceBench' || { grep -E 'error:|undefined reference|multiple definition|FAILED:' build-bench.log | cut -c1-260 | head -24; exit 1; }"
 
 free=$(ssh -n $BOARD "mkdir -p ~/deluge-run/bench && df -Pm ~/deluge-run/bench | awk 'NR == 2 { print \$4 }'") ||
 	{ echo "Couldn't read the free space in ~/deluge-run on the board: nothing copied."; exit 1; }

@@ -1,4 +1,4 @@
-# The five suites cross-built for armhf (the UNO Q's build: cross/Dockerfile's deluge-cross, cross/armhf.cmake, -O2),
+# The five suites cross-built for armhf (the UNO Q's build: cross/Dockerfile's deluge-cross, cross/armhf.cmake, cross/board-build.cmake),
 # on a GitHub-hosted runner, then run under qemu-user. A break that only shows in the cross build stops here, not on
 # the board. README.md, "CI".
 name: armhf-cross

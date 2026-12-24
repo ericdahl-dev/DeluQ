@@ -4,8 +4,8 @@
 # - the compiler cache: with CCACHE_DIR set, CMake gets ccache as its C and C++ compiler launcher, the counters are
 #   zeroed first, and the summary gets a hit-rate line; with it unset, none of that. A run that compiled nothing (the
 #   qemu step, say, where everything is already built) gets no hit-rate line, not "0 of 0".
-# - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file and -O2 (as suites-run.sh builds for
-#   the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
+# - the armhf cross build: with TOOLCHAIN set, CMake gets it as its toolchain file, and the board's
+#   optimization (cross/board-build.cmake, as suites-run.sh builds for the board), the build folder defaults to deluge/build-armhf, RenderSpike runs (one voice, into a WAV), and with
 #   RUN=0 nothing runs.
 # - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
 #   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
@@ -62,6 +62,7 @@ check() {
 
 unset CCACHE_DIR
 pc plain
+check pc-not-the-board-build '! grep -q board-build "$T/cmake.args"'
 check no-cache-no-launcher '! grep -q LAUNCHER "$T/cmake.args"'
 check no-cache-no-ccache-calls '[ ! -e "$T/ccache.args" ]'
 check no-cache-no-summary-line '! grep -q ccache "$T/plain/summary.md"'
@@ -103,7 +104,7 @@ rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
-check armhf-o2 'grep -q -- "-DDELUGE_HOST_OPT=-O2" "$T/cmake.args"'
+check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'

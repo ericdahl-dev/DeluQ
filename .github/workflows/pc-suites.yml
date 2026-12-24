@@ -38,7 +38,9 @@ jobs:
 
       # docs/benchmarks/voices.md's tables are generated from the saved results (Dex hfb41yd4): they must match.
       - name: Benchmark tables match their results
-        run: python3 -I scripts/bench-summary.py --check
+        run: |
+          python3 -I scripts/bench-summary.py --check
+          python3 -I docs/benchmarks/build-flags/summary.py --check
 
       # deluge/src and deluge/lib are upstream at UPSTREAM plus deluge/patches/series, every patch marked and described
       # (docs/adr/0006-engine-patch-layer.md). Upstream fetched blobless at depth 1: only patched files' blobs are read.
