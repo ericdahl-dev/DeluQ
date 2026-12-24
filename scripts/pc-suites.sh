@@ -162,20 +162,19 @@ show() {
 }
 
 # HeadlessTests' parts, each a process of its own at the same time as the others. Most of its time is spent waiting (for
-# the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these three, which
-# take about as long as each other, and a last part with every group not named here, so a new group runs without being
-# added. all_ran checks that no test was lost between them.
+# the main loop, a sound card's pace, another thread), so they share a runner's CPUs. By test group: these two, and a last
+# part with every group not named here, so a new group runs without being added. all_ran checks that no test was lost
+# between them. (Four parts, with the others in three rows, were faster under qemu, but 2 of 16 runs failed: #124.)
 HEADLESS_1="ScrollCommand"
-HEADLESS_2="SettingsRestart ShareSyncEngine HeadlessTime HeadlessCleanStop SurfaceRunnerDisplay FirmwareFreeze TouchStripInTheFirmware"
-HEADLESS_3="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
+HEADLESS_2="SampleStreaming NoteRepeatInTheFirmware PopupDisplay HeadlessRealtime DeluqInstance"
 HEADLESS_LEFT_OUT=OnThePublishersCoreAfterAHoldOff
-HEADLESS_PARTS="1 2 3 4"
+HEADLESS_PARTS="1 2 3"
 # headless_groups <part>: its groups, one a line.
 headless_groups() {
 	case $1 in
-	1) printf '%s\n' $HEADLESS_1 ;; 2) printf '%s\n' $HEADLESS_2 ;; 3) printf '%s\n' $HEADLESS_3 ;;
+	1) printf '%s\n' $HEADLESS_1 ;; 2) printf '%s\n' $HEADLESS_2 ;;
 	*) "$(exe HeadlessTests)" -lg 2> /dev/null | tr ' ' '\n' | grep -E '^[A-Za-z0-9_]+$' | sort -u |
-		grep -vxF "$(printf '%s\n' $HEADLESS_1 $HEADLESS_2 $HEADLESS_3)" ;;
+		grep -vxF "$(printf '%s\n' $HEADLESS_1 $HEADLESS_2)" ;;
 	esac
 }
 # headless <part>: runs it, with a card image of its own (the tests write to it).
@@ -225,11 +224,10 @@ card() {
 card "$BUILD/card.img" 65536 -F 32 && has_card=1 || has_card=0
 card "$BUILD/card32k.img" 196608 -F 16 -s 64 && has_card32k=1 || has_card32k=0
 
-# Everything at once: HeadlessTests' parts, and the others in three rows, one after another in each. Under qemu
-# InstrumentTests takes as long as the longest part, so it has a row of its own.
+# Everything at once: HeadlessTests' parts, and the others in two rows, one after another in each.
 if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
-run InstrumentTests InstrumentTests "" -- -- &
 {
+	run InstrumentTests InstrumentTests "" -- --
 	run SurfaceTests SurfaceTests "" -- --
 	run ParameterTests ParameterTests "" -- --
 	# ARM: its synth's Supersaw::render is built. As suites-board.sh runs it: one voice, offline, into a WAV.

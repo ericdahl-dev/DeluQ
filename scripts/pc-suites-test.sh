@@ -152,16 +152,16 @@ unset CCACHE_DIR
 pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
-# (They run at once, so in any order; HeadlessTests is its four parts and Streaming32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests ParameterTests ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 HeadlessTests-4 Streaming32K BounceTests ShareSyncTests VoiceBenchTests SectionReorder " ]'
+# (They run at once, so in any order; HeadlessTests is its three parts and Streaming32K.)
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests ParameterTests ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test but the one left out runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
 check parts-run-each-test-once '[ "$(grep -v "^SampleStreaming" "$T/headless-ran" | sort)" = "$(grep -v "^SampleStreaming\|AfterAHoldOff" "$T/tests" | sort)" ]'
 check parts-and-32k-run-streaming '[ "$(grep -c "^SampleStreaming" "$T/headless-ran")" = 2 ]'
-check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 4 parts" "$T/pc/summary.md"'
-check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 5 ]'
+check parts-say-all-ran 'grep -q "^- HeadlessTests: PASS, all 8 tests ran, in 3 parts" "$T/pc/summary.md"'
+check parts-own-cards '[ "$(grep -o "card=[^ ]*" "$T/runs" | sort -u | wc -l)" = 4 ]'
 echo PopupDisplay > "$T/lose"
 check a-lost-test-fails '! BUILD="$T/lost" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 check a-lost-test-in-summary 'grep -q "^- HeadlessTests: FAIL: its parts ran 7 tests, and it has 8 to run" "$T/lost/summary.md"'
