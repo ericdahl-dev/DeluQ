@@ -1,11 +1,17 @@
 #include "popup_display.h"
 #include "definitions_cxx.hpp"
+#include "freeze_wait.h"
 #include "hid/display/oled.h"
 #include "host_failure.h"
 #include "popup_text.h"
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <string_view>
+
+extern "C" {
+#include "drivers/oled/oled.h"
+}
 
 namespace popup_display {
 namespace {
@@ -59,7 +65,7 @@ State now() {
 	}
 	if (told.kind != kind || told.type != type) {
 		// Another popup took its place, past the display: no text is better than the wrong one. One of the same type
-		// isn't noticed here: only freezeWithError() shows one so (below).
+		// isn't noticed here.
 		told = {};
 	}
 	State state = told.state;
@@ -71,6 +77,53 @@ State now() {
 
 void publish() {
 	popup_text::slot().put(now());
+}
+
+// The main image as OLED::freezeWithError() draws it, the same lines in the same places, sent as a frame at once: past
+// any popup and the screensaver, as the Deluge sends it.
+void showFreeze(char const* error) {
+	OLED::clearMainImage();
+	int32_t y = OLED_MAIN_TOPMOST_PIXEL;
+	auto const draw = [&y](char const* text, int32_t x = 0) {
+		OLED::main.drawString(text, x, y, kTextSpacingX, kTextSizeYUpdated, 0, OLED_MAIN_WIDTH_PIXELS);
+	};
+	draw("Error:");
+	draw(error, kTextSpacingX * 7);
+	for (char const* line : {"Press select knob to", "attempt resume. Then", "save to new file."}) {
+		y += kTextSpacingY;
+		draw(line);
+	}
+	enqueueOLEDFrame(OLED::main.hackGetImageStore()[0]);
+}
+
+// The firmware froze (FREEZE_WITH_ERROR). As on the Deluge: the error shows, a press of the select encoder (the Push 2's
+// Master button) resumes, and a popup says to save to a new file. The slot has the same in the Push 2's words, short
+// enough for the HDMI screen's banner (38 characters with a code of 4). Where nobody can press it (freeze_wait.h), the
+// program ends through the host's failure path: a test fails there.
+void freeze(char const* error) {
+	State frozen{.kind = Kind::freeze, .persistent = true};
+	frozen.append(error);
+	if (!freeze_wait::enabled()) {
+		popup_text::slot().put(frozen);
+		std::string const message = std::string("firmware froze with error ") + error;
+		firmware_host::fail(message.c_str());
+	}
+	std::fprintf(stderr, "firmware froze with error %s: waiting for the select encoder (the Push 2's Master button)\n",
+	             error);
+	frozen.append(": press Master, save to new file");
+	showFreeze(error);
+	popup_text::slot().put(frozen);
+	bool const pressed = freeze_wait::untilSelectPress();
+	std::fprintf(stderr, "firmware freeze %s: %s\n", error, pressed ? "resumed" : "ended by a stop");
+	OLED::clearMainImage();
+	if (display->haveOLED()) {
+		OLED::popupText("Operation resumed. Save to new file then reboot.", false, PopupType::GENERAL);
+		tell(Kind::popup, PopupType::GENERAL, false, "Resumed. Save to new file, then reboot");
+	}
+	else {
+		display->displayPopup("OK"); // the seven-segment emulation's, as SevenSegment::freezeWithError()'s
+	}
+	publish();
 }
 
 class PopupDisplay final : public OLED {
@@ -117,19 +170,9 @@ public:
 		OLED::timerRoutine();
 		publish();
 	}
-	// The Deluge shows the code and waits for the select knob, writing the OLED's SPI and DMA registers meanwhile
-	// (oled.cpp) and reading the knob from the PIC (display.cpp). The host has neither, so it puts the code in the
-	// snapshot as a freeze, says it on stderr (the engine service's journal), and stops through the host's failure path
-	// at once (ticket 1xh6b3ca): a test fails there, deluq ends and the service starts it again. The Push and HDMI
-	// readers poll the snapshot, so they show the freeze only if one happens to read it before the process ends: in
-	// practice the screens go blank, and the journal has the code.
-	void freezeWithError(char const* text) override {
-		State frozen{.kind = Kind::freeze, .persistent = true};
-		frozen.append(text);
-		popup_text::slot().put(frozen);
-		std::string const message = std::string("firmware froze with error ") + text;
-		firmware_host::fail(message.c_str());
-	}
+	// The firmware's own (oled.cpp) waits for the OLED's DMA, which the host hasn't got. Reached past the wrapped C entry
+	// (below) only where the firmware calls the display itself (browser.cpp, B001).
+	void freezeWithError(char const* text) override { freeze(text); }
 };
 
 } // namespace
@@ -150,3 +193,10 @@ void update() {
 }
 
 } // namespace popup_display
+
+// The firmware's C entry (display.cpp), which FREEZE_WITH_ERROR calls, wrapped at link time (CMakeLists.txt): the
+// seven-segment emulation's own freeze spins, and shows its code on a display the host hasn't got.
+extern "C" void __wrap_freezeWithError(char const* error); // NOLINT(bugprone-reserved-identifier)
+extern "C" void __wrap_freezeWithError(char const* error) { // NOLINT(bugprone-reserved-identifier)
+	popup_display::freeze(error);
+}
