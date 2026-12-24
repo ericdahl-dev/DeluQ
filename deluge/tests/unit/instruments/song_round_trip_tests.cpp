@@ -554,10 +554,14 @@ TEST(SongRoundTripTests, ASynthClipWithoutParametersGetsItsSynthsEarlierClips) {
 	delugeDealloc(loaded);
 }
 
-TEST(SongRoundTripTests, AKitClipWithoutParametersGetsPlainOnes) {
+// Only its parameters say in the file that a clip is a kit's: without them it is read as a synth's, and goes to the synth
+// of its name if there is one (here neither has a name), or else the load is refused. It doesn't freeze.
+TEST(SongRoundTripTests, AKitClipWithoutParametersGoesToTheSynthOfItsName) {
 	Instruments world;
 	loadedWithout(*world.song, "kitParams", nullptr, [](Song& song) {
-		CHECK(clipFor(song, OutputType::KIT)->paramManager.containsAnyMainParamCollections());
+		Clip* clip = song.sessionClips.getClipAtIndex(1);
+		CHECK(clip->output == clipFor(song, OutputType::SYNTH)->output);
+		CHECK(clip->paramManager.containsAnyMainParamCollections());
 	});
 }
 

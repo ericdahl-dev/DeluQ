@@ -1,7 +1,7 @@
 Subject: A clip the song file has no parameters for gets a set as it loads
 Purpose: A clip's parameters are in the song file with it, and nothing checked that they were there: only a file from
-  before V2.0 had them filled in. A song without them for one synth or kit clip, as an old file or one another program
-  made can be, froze the firmware as it loaded (E412), and an audio clip was left with none. Now, as a clip is matched
+  before V2.0 had them filled in. A song without them for one synth clip, as an old file or one another program made
+  can be, froze the firmware as it loaded (E412), and an audio clip was left with none. Now, as a clip is matched
   up with its track, one without parameters copies the track's own, or those of another clip already matched up with the
   track, or else starts with the ones a new track has. A song with every clip's parameters loads as before.
 Why not host-side: the song is read inside the firmware.
@@ -10,7 +10,7 @@ Files: none
 Ticket: none (found while trying presets in a song made by hand, 2026-12-24)
 Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_round_trip_tests.cpp):
   ASynthClipWithoutParametersGetsPlainOnes, ASynthClipWithoutParametersGetsItsSynthsEarlierClips,
-  AKitClipWithoutParametersGetsPlainOnes and AnAudioClipWithoutParametersGetsPlainOnes. BounceTests, Bounce
+  AKitClipWithoutParametersGoesToTheSynthOfItsName and AnAudioClipWithoutParametersGetsPlainOnes. BounceTests, Bounce
   (deluge/tests/unit/bounce/bounce_tests.cpp): AClipWithoutParamsLoadsAndPlaysAPlainSynth and
   AClipWithoutParamsTakesItsSynthsOwn. Each fails without the patch
 
@@ -87,20 +87,20 @@ index b0c423536a2651aa745ed06d7287e0be672b4f83..555fe5f0053eb83a821a4e0e026b8321
                   bool clearSequenceAndMPE) {
  	// the following code iterates through all param collections and clears automation and MPE separately
 diff --git a/deluge/src/deluge/model/clip/clip.h b/deluge/src/deluge/model/clip/clip.h
-index d47daa5e0c80a4e2470a630d074b3a0a4723884a..8c799cb91b9f77eb315df0ed03ca6e169075f099 100644
+index d47daa5e0c80a4e2470a630d074b3a0a4723884a..a5d11219d1dcbff30539dd372fb9cde67b5a4c5e 100644
 --- a/deluge/src/deluge/model/clip/clip.h
 +++ b/deluge/src/deluge/model/clip/clip.h
 @@ -108,6 +108,8 @@ public:
  
  	// To be called after Song loaded, to link to the relevant Output object
  	virtual Error claimOutput(ModelStackWithTimelineCounter* modelStack) = 0;
-+	// DeluQ patch 0024: for claimOutput(), once the Output is known. Not for MIDI or CV Clips
++	// DeluQ patch 0024: for claimOutput(), once the Output is known: a synth's or an AudioOutput
 +	Error ensureParamManagerAfterLoading(Song* song);
  	virtual void finishLinearRecording(ModelStackWithTimelineCounter* modelStack, Clip* nextPendingLoop = nullptr,
  	                                   int32_t buttonLatencyForTempolessRecord = 0) = 0;
  	virtual Error beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int32_t buttonPressLatency) = 0;
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index c3402c9ddcca316e385c2ffde8209f5026afc4d5..496adaca6fdd6a901f04bc57fe470e215754530a 100644
+index c3402c9ddcca316e385c2ffde8209f5026afc4d5..7856ad1a9b840d2025d884a43b8d4a7ee80a074d 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
 @@ -3953,6 +3953,15 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
@@ -108,7 +108,7 @@ index c3402c9ddcca316e385c2ffde8209f5026afc4d5..496adaca6fdd6a901f04bc57fe470e21
  	}
  
 +	// DeluQ patch 0024 begin
-+	if (output->type == OutputType::SYNTH || output->type == OutputType::KIT) {
++	if (output->type == OutputType::SYNTH) { // a kit's params are what tell its Clip from a synth's, so it has them
 +		Error error = ensureParamManagerAfterLoading(modelStack->song);
 +		if (error != Error::NONE) {
 +			return error;

@@ -108,7 +108,7 @@ public:
 
 	// To be called after Song loaded, to link to the relevant Output object
 	virtual Error claimOutput(ModelStackWithTimelineCounter* modelStack) = 0;
-	// DeluQ patch 0024: for claimOutput(), once the Output is known. Not for MIDI or CV Clips
+	// DeluQ patch 0024: for claimOutput(), once the Output is known: a synth's or an AudioOutput
 	Error ensureParamManagerAfterLoading(Song* song);
 	virtual void finishLinearRecording(ModelStackWithTimelineCounter* modelStack, Clip* nextPendingLoop = nullptr,
 	                                   int32_t buttonLatencyForTempolessRecord = 0) = 0;

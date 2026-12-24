@@ -3954,7 +3954,7 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 	}
 
 	// DeluQ patch 0024 begin
-	if (output->type == OutputType::SYNTH || output->type == OutputType::KIT) {
+	if (output->type == OutputType::SYNTH) { // a kit's params are what tell its Clip from a synth's, so it has them
 		Error error = ensureParamManagerAfterLoading(modelStack->song);
 		if (error != Error::NONE) {
 			return error;
