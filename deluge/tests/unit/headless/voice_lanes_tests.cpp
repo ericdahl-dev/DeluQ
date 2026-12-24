@@ -165,6 +165,13 @@ TEST(VoiceLanes, AChordIsTheSameToTheBitWhateverTheLanes) {
 		return;
 	}
 	for (Patch const& patch : patches()) {
+		if (!patch.shared) { // each of its voices starts its own random numbers from a count that goes on: never the same twice
+			voice_lanes::solo();
+			voice_lanes::resetStats();
+			CHECK_TEXT(!silent(played(patch)), patch.name);
+			CHECK_EQUAL_TEXT(0, voice_lanes::stats().voices, patch.name);
+			continue;
+		}
 		voice_lanes::set(1);
 		auto const upstream = played(patch);
 		CHECK_TEXT(same(upstream, played(patch)), (std::string(patch.name) + " doesn't play the same twice").c_str());
@@ -172,7 +179,7 @@ TEST(VoiceLanes, AChordIsTheSameToTheBitWhateverTheLanes) {
 		voice_lanes::solo();
 		voice_lanes::resetStats();
 		auto const one = played(patch);
-		CHECK_EQUAL_TEXT(patch.shared, voice_lanes::stats().voices != 0, patch.name);
+		CHECK_TEXT(voice_lanes::stats().voices != 0, patch.name);
 		CHECK_TEXT(!silent(one), patch.name);
 		voice_lanes::helpAlways(true);
 		for (int const lanes : {2, 3}) {
