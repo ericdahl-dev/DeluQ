@@ -18,7 +18,7 @@ velocity, the performance view's defaults, favorites) are still there afterwards
 - It never stops a deploy: whatever is wrong, it says so and exits 0. Nothing is written to the new card before all of
   the old one's settings have been read, and the folder is linked in last, so a failure leaves the new card as built.
 
-FAT32 images only, which is what scripts/card-image.sh makes. Python's standard library only, so nothing needs
+FAT16 and FAT32 images, either way round: scripts/card-image.sh makes FAT16 ones, and made FAT32 ones before. Python's standard library only, so nothing needs
 installing on the board. Tests: scripts/card-settings-test.sh.
 """
 import argparse
@@ -35,6 +35,7 @@ MOST_DEPTH = 4  # folders in folders: SETTINGS has one level, the favorites
 TRIES = 3
 RETRY_SECONDS = 0.5
 FREE, END = 0, 0x0FFFFFFF
+ROOT = -1  # in place of a cluster: FAT16's root folder, which has a place of its own and a fixed size
 MOST_NAMED = 40  # files named as dropped; how many more is said
 DIRECTORY, VOLUME, LONG_NAME = 0x10, 0x08, 0x0F
 
@@ -48,6 +49,7 @@ class Entry:
 
     def __init__(self, name, raw, long_name, holds=None):
         self.name = name
+        self.high = 0x0FFF  # the bits of the first cluster's upper half that count: none on FAT16
         self.raw = raw  # the 8.3 entry: attributes, times, first cluster, size
         self.long_name = long_name  # the long name's entries, as they are on the card
         self.holds = holds
@@ -58,7 +60,8 @@ class Entry:
 
     @property
     def cluster(self):
-        return (struct.unpack_from("<H", self.raw, 20)[0] << 16 | struct.unpack_from("<H", self.raw, 26)[0]) & 0x0FFFFFFF
+        high, low = struct.unpack_from("<H", self.raw, 20)[0], struct.unpack_from("<H", self.raw, 26)[0]
+        return (high & self.high) << 16 | low
 
     @property
     def size(self):
@@ -66,26 +69,37 @@ class Entry:
 
 
 class Card:
-    """A FAT32 image: its files read, clusters taken and freed."""
+    """A FAT16 or FAT32 image: its files read, clusters taken and freed."""
 
     def __init__(self, path, mode):
         self.file = open(path, mode, buffering=0)
         boot = self.read(0, 512)
-        sector, per_cluster, reserved, fats = struct.unpack_from("<HBHB", boot, 11)
-        sectors, fat_sectors = struct.unpack_from("<I", boot, 32)[0], struct.unpack_from("<I", boot, 36)[0]
-        self.root = struct.unpack_from("<I", boot, 44)[0]
+        sector, per_cluster, reserved, fats, root_entries = struct.unpack_from("<HBHBH", boot, 11)
+        sectors = struct.unpack_from("<H", boot, 19)[0] or struct.unpack_from("<I", boot, 32)[0]
+        fat_sectors = struct.unpack_from("<H", boot, 22)[0]
+        self.fat16 = fat_sectors != 0
+        fat_sectors = fat_sectors or struct.unpack_from("<I", boot, 36)[0]
         if (boot[510:512] != b"\x55\xaa" or sector not in (512, 1024, 2048, 4096) or not per_cluster or not reserved
-                or not 1 <= fats <= 2 or not fat_sectors or struct.unpack_from("<H", boot, 22)[0]):
-            raise Damaged("not a FAT32 card image")
+                or not 1 <= fats <= 2 or not fat_sectors or self.fat16 != bool(root_entries)):
+            raise Damaged("not a FAT16 or FAT32 card image")
         self.cluster_bytes = sector * per_cluster
         self.fat_at = [(reserved + i * fat_sectors) * sector for i in range(fats)]
-        self.data_at = (reserved + fats * fat_sectors) * sector
-        self.info_at = struct.unpack_from("<H", boot, 48)[0] * sector
-        count = min((sectors * sector - self.data_at) // self.cluster_bytes + 2, fat_sectors * sector // 4)
-        if count <= 2:
-            raise Damaged("not a FAT32 card image")
-        self.fat = array.array("I", self.read(self.fat_at[0], count * 4))
+        self.root_at, self.root_bytes = (reserved + fats * fat_sectors) * sector, root_entries * 32
+        self.data_at = self.root_at + -(-self.root_bytes // sector) * sector
+        self.root = ROOT if self.fat16 else struct.unpack_from("<I", boot, 44)[0]
+        self.info_at = 0 if self.fat16 else struct.unpack_from("<H", boot, 48)[0] * sector
+        clusters = (sectors * sector - self.data_at) // self.cluster_bytes
+        count = min(clusters + 2, fat_sectors * sector // (2 if self.fat16 else 4))
+        # The number of clusters is what makes a card FAT16, to the engine too (FatFs); fewer is FAT12.
+        if count <= 2 or self.fat16 and not 4085 <= clusters <= 65524:
+            raise Damaged("not a FAT16 or FAT32 card image")
+        if self.fat16:  # its end of a chain, 0xFFF8 up, as FAT32's
+            values = struct.unpack("<%dH" % count, self.read(self.fat_at[0], count * 2))
+            self.fat = array.array("I", (v | 0x0FFF0000 if v >= 0xFFF8 else v for v in values))
+        else:
+            self.fat = array.array("I", self.read(self.fat_at[0], count * 4))
         self.next_free = 2
+        self.taken = []  # the clusters store() has used
 
     def read(self, at, size):
         self.file.seek(at)
@@ -117,11 +131,18 @@ class Card:
             cluster = self.fat[cluster] & 0x0FFFFFFF
         return found
 
-    def entries(self, cluster):
+    def blocks(self, folder):
+        """The folder's entries as they are on the card: each piece's place, and what it holds."""
+        if folder == ROOT:
+            yield self.root_at, self.read(self.root_at, self.root_bytes)
+            return
+        for cluster in self.chain(folder):
+            yield self.at(cluster), self.read(self.at(cluster), self.cluster_bytes)
+
+    def entries(self, folder):
         """A folder's files and folders, without . and .. and the volume's label."""
         found, long_name = [], []
-        for each in self.chain(cluster):
-            block = self.read(self.at(each), self.cluster_bytes)
+        for _, block in self.blocks(folder):
             for i in range(0, len(block), 32):
                 raw = block[i:i + 32]
                 if raw[0] == 0:
@@ -133,6 +154,8 @@ class Card:
                 else:
                     if not raw[11] & VOLUME and raw[0] != ord("."):
                         found.append(entry_named(raw, long_name))
+                        if self.fat16:
+                            found[-1].high = 0
                     long_name = []
         return found
 
@@ -147,7 +170,10 @@ class Card:
     def link(self, cluster, value):
         self.fat[cluster] = self.fat[cluster] & 0xF0000000 | value
         for start in self.fat_at:
-            self.write(start + cluster * 4, struct.pack("<I", self.fat[cluster]))
+            if self.fat16:
+                self.write(start + cluster * 2, struct.pack("<H", value & 0xFFFF))
+            else:
+                self.write(start + cluster * 4, struct.pack("<I", self.fat[cluster]))
 
     def store(self, data):
         """Writes data to free clusters, chained; the first one's number (0 for no data)."""
@@ -162,6 +188,7 @@ class Card:
             self.write(self.at(taken[-1]), data[i:i + self.cluster_bytes].ljust(self.cluster_bytes, b"\0"))
         for here, following in zip(taken, taken[1:] + [END]):
             self.link(here, following)
+        self.taken += taken
         return taken[0] if taken else 0
 
     def count_free(self):
@@ -328,25 +355,26 @@ def clusters_of(card, folder):
 
 
 def root_slot(card):
-    """Where the root folder has room for one more entry; a cluster more if it is full."""
-    clusters = card.chain(card.root)
-    for cluster in clusters:
-        block = card.read(card.at(cluster), card.cluster_bytes)
+    """Where the root folder has room for one more entry; a cluster more if it is full, which FAT16's can't have."""
+    for place, block in card.blocks(card.root):
         for i in range(0, len(block), 32):
             if block[i] in (0, 0xE5):
-                return card.at(cluster) + i
+                return place + i
+    if card.root == ROOT:
+        raise Damaged("the new card's root folder is full (%d entries)" % (card.root_bytes // 32))
+    last = card.chain(card.root)[-1]
     more = card.store(bytes(card.cluster_bytes))
-    card.link(clusters[-1], more)
+    card.taken.clear()  # the root folder's own now, whatever comes after
+    card.link(last, more)
     return card.at(more)
 
 
 def entry_place(card, wanted):
     """Where in the root folder this 8.3 entry is."""
-    for cluster in card.chain(card.root):
-        block = card.read(card.at(cluster), card.cluster_bytes)
+    for place, block in card.blocks(card.root):
         for i in range(0, len(block), 32):
             if block[i:i + 32] == wanted.raw:
-                return card.at(cluster) + i
+                return place + i
     raise Damaged("the new card's root folder changed")
 
 
@@ -412,20 +440,28 @@ def carry(old_path, new_path):
         return
     card = Card(new_path, "r+b")
     there = folder_of(card, FOLDER)
+    # Its place in the root folder first: with none, nothing is written.
+    place = entry_place(card, there) if there else root_slot(card)
+    try:
+        if there:
+            replaced = clusters_of(card, there)
+            found = merged(tree(card, there, FOLDER, [MOST_BYTES], None), found)
+        first = store_folder(card, found, 0)
+    except Exception:
+        for cluster in card.taken:  # what was written is let go: no lost clusters
+            card.link(cluster, FREE)
+        card.count_free()
+        raise
     if there:
-        replaced = clusters_of(card, there)
-        found = merged(tree(card, there, FOLDER, [MOST_BYTES], None), found)
-        place = entry_place(card, there)
-        card.write(place, pointing_to(there.raw, store_folder(card, found, 0), 0))
+        card.write(place, pointing_to(there.raw, first, 0))
         for cluster in replaced:
             card.link(cluster, FREE)
     else:
-        first = store_folder(card, found, 0)
         now = time.localtime()
         stamp = struct.pack("<HH", now.tm_hour << 11 | now.tm_min << 5 | now.tm_sec // 2,
                             max(now.tm_year - 1980, 0) << 9 | now.tm_mon << 5 | now.tm_mday)
         raw = FOLDER.encode().ljust(11) + bytes([DIRECTORY]) + bytes(10) + stamp + bytes(6)
-        card.write(root_slot(card), pointing_to(raw, first, 0))
+        card.write(place, pointing_to(raw, first, 0))
     card.count_free()
     print("card settings: kept " + ", ".join(names))
 
