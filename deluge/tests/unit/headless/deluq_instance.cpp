@@ -12,6 +12,7 @@
 #include "usb_midi_link.h"
 #include "io/midi/midi_engine.h"
 #include "model/song/song.h"
+#include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
@@ -186,6 +187,7 @@ Config Config::fromEnvironment() {
 	if (char const* palette = std::getenv("DELUQ_PUSH_PALETTE"); palette != nullptr) {
 		config.pushPaletteFile = palette;
 	}
+	config.notesSoundAtOnce = envFlag("DELUQ_NOTES_AT_ONCE");
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
@@ -200,6 +202,10 @@ Instance::Instance(Config config)
 		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
 	}
 	bootOnce();
+	Voice::soundsAtOnce = config_.notesSoundAtOnce;
+	if (config_.notesSoundAtOnce) {
+		log("notes sound at once (DELUQ_NOTES_AT_ONCE)");
+	}
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
 	// (hdmi_shm.h). With the Push 2 as the surface it talks MIDI too (its User Port: pads, buttons and encoders in, pad

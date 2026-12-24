@@ -86,12 +86,16 @@ struct Config {
 	/// For a developer, to try the freeze: the firmware freezes once, with error TEST, this long after the engine is
 	/// up. 0: never.
 	double freezeAfterSeconds = 0;
+	/// A voice sounds from the render its note starts in, not from the next one (engine patch 0018): up to 2.9 ms
+	/// sooner, for more work in that render. To be tried on the board; off, as upstream.
+	bool notesSoundAtOnce = false;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
-	/// (pushPaletteFile; unset: not kept) and HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never) and
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };

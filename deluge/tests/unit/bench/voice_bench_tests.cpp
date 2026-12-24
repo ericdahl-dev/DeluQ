@@ -69,6 +69,22 @@ Row smokeRow(Scenario scenario) {
 
 TEST_GROUP(VoiceBenchSmoke){};
 
+// Six notes at once: the engine starts four in the first render and the other two in the next, whichever render they
+// sound from.
+TEST(VoiceBenchSmoke, AChordsStartIsTimedRenderByRender) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	for (bool const atOnce : {false, true}) {
+		auto const cost = bench().noteOnCost(Scenario::Raw, 6, 32, atOnce, 3);
+		CHECK_TEXT(cost.note.empty(), cost.note.c_str());
+		CHECK_EQUAL(6, cost.held);
+		CHECK_EQUAL(4, cost.started[0]);
+		CHECK_EQUAL(6, cost.started[1]);
+		CHECK(cost.medianUs[0] > 0);
+		CHECK(cost.steadyUs > 0);
+		DOUBLES_EQUAL(1e6 * 32 / 44100, cost.budgetUs, 0.01);
+	}
+}
+
 TEST(VoiceBenchSmoke, RawSynthVoicesSoundWithBothFiltersOff) {
 	Row const row = smokeRow(Scenario::Raw);
 	CHECK_EQUAL(0, row.lpfOn);

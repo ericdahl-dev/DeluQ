@@ -725,6 +725,18 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
 
+### Compared with a real Deluge
+
+42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
+differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
+design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+
+This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
+playing live, and nobody has listened to the clips side by side. The recordings are from
+[webluge](https://github.com/tamlyn/webluge) by tamlyn. All the figures:
+[docs/benchmarks/hardware-compare.md](https://github.com/ericdahl-dev/DeluQ/blob/master/docs/benchmarks/hardware-compare.md).
+
 ### Factory sounds and your own song on the card
 
 Tried on the board: a deploy with the factory content and `SONGS/DEMO.XML` as the start song ran, and the board boots
