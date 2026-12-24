@@ -11,7 +11,8 @@ check as-the-script-makes-them 'python3 scripts/fm18p-presets.py --check > /dev/
 folder="deluge/tests/unit/headless/card/SYNTHS/FM1-8P"
 check thirty-two '[ "$(ls "$folder" | wc -l)" = 32 ]'
 check soundtrack-is-tone-17 '[ -f "$folder/T17 SOUNDTRACK.XML" ]'
-check each-is-in-the-mode '[ "$(grep -l "mode=\"fm18p\"" "$folder"/*.XML | wc -l)" = 32 ]'
+check each-names-the-engine '[ "$(grep -l "hostedEngine=\"fm1-8p\"" "$folder"/*.XML | wc -l)" = 32 ]'
+check each-is-in-the-fm-mode '[ "$(grep -l "mode=\"fm\"" "$folder"/*.XML | wc -l)" = 32 ]'
 check each-has-a-record '[ "$(grep -lE "hostedRecord=\"([0-9a-f]{2})+\"" "$folder"/*.XML | wc -l)" = 32 ]'
 check each-says-six-voices '[ "$(grep -l "hostedVoices=\"6\"" "$folder"/*.XML | wc -l)" = 32 ]'
 check names-are-safe '! ls "$folder" | grep -qvE "^T[0-9][0-9] [A-Za-z0-9 _-]+\.XML$"'

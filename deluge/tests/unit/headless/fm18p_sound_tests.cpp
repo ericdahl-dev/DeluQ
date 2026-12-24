@@ -1,4 +1,4 @@
-// A Sound in the hosted mode FM1-8P (engine patch 0019), loaded from the card's Soundtrack preset and rendered by
+// A Sound played by the hosted engine FM1-8P (engine patch 0019), loaded from the card's Soundtrack preset and rendered by
 // the song as the audio routine renders it: its notes go to the hosted engine, and wherever the firmware ends a
 // Sound's voices the engine falls silent too. The firmware's paths, by the Sound function they come through:
 //   note-off, clip stopped, track muted, clip deleted while it plays  -> the notes' note-offs: release, the tail rings
@@ -138,7 +138,7 @@ TEST(Fm18pSound, WontBeRenderedForAWhileCutsTheEngineWhilePlayingAndWhileRinging
 	}
 }
 
-// Leaving the mode with notes on frees the engine; the Sound going away with a note on (the test's end) does too
+// Leaving the FM mode with notes on frees the engine; the Sound going away with a note on (the test's end) does too
 TEST(Fm18pSound, LeavingTheModeWithNotesOnFreesTheEngine) {
 	if (noCard()) {
 		return;
@@ -150,7 +150,8 @@ TEST(Fm18pSound, LeavingTheModeWithNotesOnFreesTheEngine) {
 	AudioEngine::audioRoutineLocked = false;
 	track.sound().setSynthMode(SynthMode::SUBTRACTIVE, currentSong);
 	CHECK_FALSE(track.sound().hosted_);
-	track.sound().setSynthMode(SynthMode::FM1_8P, currentSong);
+	track.sound().setSynthMode(SynthMode::FM, currentSong);
+	track.sound().hosted_.set(hosted::Kind::FM1_8P);
 	AudioEngine::audioRoutineLocked = true;
 	CHECK_TRUE(track.sound().hosted_);
 	track.preset.note(true, 60);

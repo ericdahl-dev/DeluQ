@@ -1,4 +1,4 @@
-# Hosted engines: whole synths that are not the Deluge's own, which a Sound in a hosted synth mode plays through
+# Hosted engines: whole synths that are not the Deluge's own, which a Sound plays through in place of its Voices
 # (README.md). Each is vendored unchanged in a folder of its own, with a PIN.md.
 #
 # Fm18pEngine: fm1-8p (fm1-8p/PIN.md), plain C99 in fixed point, built as its own Makefile builds it but for the

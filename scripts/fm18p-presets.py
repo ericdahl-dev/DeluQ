@@ -7,8 +7,10 @@
 
 The source is deluge/hosted/fm1-8p/tests/vectors/records.txt (factory-01 to factory-32: the JX-8P's factory tones as
 fm1-8p converted them), so moving the pin (deluge/hosted/fm1-8p/PIN.md) and running this remakes them. Each preset is
-a synth in the mode FM1-8P (mode="fm18p", engine patch 0019) with the tone's record as hex, the engine's sound revision
-and the voice count. The Deluge's own filters are off in that mode; its volume and effects are a new synth's.
+a synth played by the hosted engine (hostedEngine="fm1-8p", engine patch 0019) with the tone's record as hex, the
+engine's sound revision and the voice count. Its mode is the Deluge's FM mode, as for every hosted sound; the FM part
+is one sine carrier with both modulators and the feedback at nothing, which is what a real Deluge plays for the file.
+The volume and effects are a new synth's.
 Checked by scripts/fm18p-presets-test.sh and by HeadlessTests (Fm18pPresets), which loads and plays every one.
 fm1-8p is not affiliated with or endorsed by Roland or M-VAVE.
 """
@@ -28,7 +30,8 @@ PRESET = """<?xml version="1.0" encoding="UTF-8"?>
 	earliestCompatibleFirmware="4.1.0-alpha"
 	polyphonic="poly"
 	voicePriority="1"
-	mode="fm18p"
+	mode="fm"
+	hostedEngine="fm1-8p"
 	hostedRecord="{record}"
 	hostedSoundRevision="{revision}"
 	hostedVoices="{voices}"
@@ -42,6 +45,10 @@ PRESET = """<?xml version="1.0" encoding="UTF-8"?>
 		oscAVolume="0x7FFFFFFF"
 		oscBVolume="0x80000000"
 		noiseVolume="0x80000000"
+		modulator1Amount="0x80000000"
+		modulator2Amount="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
 		volume="0x4CCCCCA8"
 		pan="0x00000000"
 		lpfFrequency="0x7FFFFFFF"

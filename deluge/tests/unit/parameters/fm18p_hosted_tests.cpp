@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <new>
 #include <cstring>
 #include <vector>
@@ -247,17 +248,66 @@ TEST(Fm18pHosted, insideTheAudioRoutineNoEngineIsMadeOrFreed) {
 	CHECK_FALSE(slot);
 }
 
-// Engine patch 0019: the mode has a name in files, and a real Deluge, which doesn't know it, reads it as subtractive
-// (stringToSynthMode's answer for any name it doesn't know), so the song opens there with its notes.
-TEST(Fm18pHosted, theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode) {
-	STRCMP_EQUAL("fm18p", synthModeToString(SynthMode::FM1_8P));
-	CHECK(stringToSynthMode("fm18p") == SynthMode::FM1_8P);
-	CHECK(synth_mode::isHosted(SynthMode::FM1_8P));
-	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG,
-	                       SynthMode::PHYSICAL}) {
-		CHECK_FALSE(synth_mode::isHosted(mode));
+// There is no synth mode for a hosted engine: the engines are a table on this side, named in files and in the synth
+// mode menu, and a hosted sound is in the Deluge's FM mode. What hosting relies on the FM mode for is pinned here, so
+// an upstream change to what FM means fails this test: no noise, osc types or samples on such a sound. (The Deluge's
+// filters are per Voice, and a hosted sound has none.)
+TEST(Fm18pHosted, theEnginesAreATableAndAHostedSoundIsInTheFmMode) {
+	LONGS_EQUAL(1, hosted::kNumEngines);
+	CHECK(hosted::kindOfSavedName("fm1-8p") == hosted::Kind::FM1_8P);
+	for (const char* unknown : {"", "fm18p", "FM1-8P", "open303", "fm1-8p "}) {
+		CHECK(hosted::kindOfSavedName(unknown) == hosted::Kind::NONE);
 	}
-	LONGS_EQUAL(6, kNumSynthModes);
-	CHECK(SynthMode::PHYSICAL == static_cast<SynthMode>(kNumSynthModes - 1)); // the synth mode menu needs it last
-	CHECK(hosted::kindOfSynthMode(util::to_underlying(SynthMode::FM1_8P)) == hosted::Kind::FM1_8P);
+	CHECK(hosted::kindOfSavedName(nullptr) == hosted::Kind::NONE);
+	STRCMP_EQUAL("FM1-8P", hosted::infoOf(hosted::Kind::FM1_8P)->menuName);
+	POINTERS_EQUAL(nullptr, hosted::infoOf(hosted::Kind::NONE));
+
+	LONGS_EQUAL(5, kNumSynthModes); // no mode was added
+	CHECK_FALSE(synth_mode::hasNoise(SynthMode::FM));
+	CHECK_FALSE(synth_mode::oscTypeApplies(SynthMode::FM));
+	CHECK_FALSE(synth_mode::allowsSampleOscillators(SynthMode::FM));
+}
+
+// The synth mode menu's options: the Deluge's modes at their own numbers up to `at`, then one option an engine, then
+// the Deluge's later modes; and back
+TEST(Fm18pHosted, theMenuMapsItsOptionsToAModeAndAnEngine) {
+	const int32_t at = util::to_underlying(SynthMode::PHYSICAL);
+	const int32_t fm = util::to_underlying(SynthMode::FM);
+	const int32_t n = hosted::kNumEngines;
+	for (int32_t mode = 0; mode < kNumSynthModes; mode++) {
+		const int32_t option = hosted::menu::optionOf(mode, hosted::Kind::NONE, at);
+		LONGS_EQUAL(mode < at ? mode : mode + n, option);
+		LONGS_EQUAL(mode, hosted::menu::modeOf(option, at, fm));
+		CHECK(hosted::menu::kindOf(option, at) == hosted::Kind::NONE);
+	}
+	const int32_t option = hosted::menu::optionOf(fm, hosted::Kind::FM1_8P, at);
+	LONGS_EQUAL(at, option);
+	LONGS_EQUAL(fm, hosted::menu::modeOf(option, at, fm));
+	CHECK(hosted::menu::kindOf(option, at) == hosted::Kind::FM1_8P);
+
+	std::vector<std::string_view> options{"SUB", "FM", "RING", "VA", "PHYS"};
+	hosted::menu::addNames(options, at);
+	LONGS_EQUAL(5 + n, options.size());
+	CHECK(options[at] == "FM1-8P");
+	CHECK(options.back() == "PHYS");
+}
+
+// A "hosted..." tag of a file: the engine by name, its record, and anything else skipped
+TEST(Fm18pHosted, theSlotReadsAFilesHostedTags) {
+	hosted::Slot slot;
+	CHECK_FALSE(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(0))); // no engine yet: nothing to load
+	CHECK_FALSE(slot.readTag("hostedEngine", "a later engine"));
+	CHECK(slot.kind() == hosted::Kind::NONE);
+	STRCMP_EQUAL("", slot.savedName());
+	CHECK(slot.readTag("hostedEngine", "fm1-8p"));
+	STRCMP_EQUAL("fm1-8p", slot.savedName());
+	STRCMP_EQUAL("SOUNDTRACK", slot->name());
+	CHECK(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(0)));
+	STRCMP_EQUAL("PIANO 1", slot->name());
+	CHECK(slot.readTag("hostedRecord", "not a record"));
+	CHECK(slot.readTag("hostedVoices", "99"));
+	CHECK(slot.readTag("hostedControl3", "0x12345678"));
+	STRCMP_EQUAL("PIANO 1", slot->name());
+	LONGS_EQUAL(6, slot->voiceLimit());
+	CHECK_FALSE(slot.readTag("hostedEngine", "something else")); // a named engine this build lacks: none
 }

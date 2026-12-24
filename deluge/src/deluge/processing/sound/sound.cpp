@@ -490,13 +490,15 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
 		reader.exitTag("osc2", true);
 	}
 
-	// DeluQ patch 0019: a hosted engine's sound, its own record as hex. Written after "mode", which makes the engine;
-	// a record that isn't one leaves the engine's first sound
-	else if (!strcmp(tagName, "hostedRecord")) {
-		String hostedRecord;
-		reader.readTagOrAttributeValueString(&hostedRecord);
-		hosted_.loadRecordText(hostedRecord.get());
-		reader.exitTag("hostedRecord");
+	// DeluQ patch 0019: every "hosted..." tag is the hosted engine's (which engine, its sound, tags to come): the Slot
+	// reads it. A hosted sound is in the FM mode, whatever the file says
+	else if (!strncmp(tagName, "hosted", 6)) {
+		String hostedText;
+		reader.readTagOrAttributeValueString(&hostedText);
+		if (hosted_.readTag(tagName, hostedText.get())) {
+			writeSynthMode(SynthMode::FM);
+		}
+		reader.exitTag();
 	}
 
 	else if (!strcmp(tagName, "mode")) {
@@ -3569,7 +3571,6 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 		// Change mod knob functions over. Switching *from* FM...
 		switch (oldSynthMode) {
 		case SynthMode::FM:
-		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
 			for (int32_t f = 0; f < kNumModButtons; f++) {
 				if (modKnobs[f][0].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_1_VOLUME)
 				    && modKnobs[f][1].paramDescriptor.isSetToParamWithNoSource(params::LOCAL_MODULATOR_0_VOLUME)) {
@@ -3595,7 +3596,6 @@ void Sound::setSynthMode(SynthMode value, Song* song) {
 		// ... and switching *to* FM
 		switch (synthMode) {
 		case SynthMode::FM:
-		case SynthMode::FM1_8P: // DeluQ patch 0019: as FM, the Deluge's filters are off in a hosted mode
 			for (int32_t f = 0; f < kNumModButtons; f++) {
 				if (modKnobs[f][0].paramDescriptor.isJustAParam() && modKnobs[f][1].paramDescriptor.isJustAParam()) {
 					int32_t p0 = modKnobs[f][0].paramDescriptor.getJustTheParam();
@@ -3655,8 +3655,9 @@ void Sound::writeSynthMode(SynthMode value) {
 	numPhysical_ +=
 	    static_cast<int32_t>(value == SynthMode::PHYSICAL) - static_cast<int32_t>(synthMode == SynthMode::PHYSICAL);
 	synthMode = value;
-	// DeluQ patch 0019: a hosted mode's engine comes and goes with the mode
-	hosted_.set(hosted::kindOfSynthMode(util::to_underlying(value)));
+	if (value != SynthMode::FM) { // DeluQ patch 0019: a hosted engine plays in the FM mode only; elsewhere it goes
+		hosted_.set(hosted::Kind::NONE);
+	}
 }
 
 void Sound::setModulatorTranspose(int32_t m, int32_t value, ModelStackWithSoundFlags* modelStack) {
@@ -4971,8 +4972,9 @@ void Sound::writeToFile(Serializer& writer, bool savingSong, ParamManager* param
 	}
 
 	writer.writeAttribute("mode", (char*)synthModeToString(synthMode));
-	if (hosted_) { // DeluQ patch 0019: the hosted engine's sound, the code's sound revision and the voice count
+	if (hosted_) { // DeluQ patch 0019: which hosted engine, its sound, the code's sound revision and the voice count
 		char hostedRecord[hosted::Slot::kMaxRecordText];
+		writer.writeAttribute("hostedEngine", hosted_.savedName());
 		if (hosted_.recordText(hostedRecord) != 0) {
 			writer.writeAttribute("hostedRecord", hostedRecord);
 			writer.writeAttribute("hostedSoundRevision", hosted_->soundRevision());

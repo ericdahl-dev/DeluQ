@@ -1,5 +1,5 @@
 // The card's FM1-8P presets (SYNTHS/FM1-8P, made by scripts/fm18p-presets.py from the vendored engine's records):
-// each of the 32 loads from the card as the preset browser loads it, is in the hosted mode with its own tone, and
+// each of the 32 loads from the card as the preset browser loads it, is played by the hosted engine with its own tone, and
 // plays through the Sound. Needs the card image (HEADLESS_CARD).
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h" // before the firmware's headers, whose printf.h it can't come after
@@ -64,7 +64,8 @@ TEST(Fm18pPresets, TheThirtyTwoFactoryTonesAreOnTheCardAndEachLoadsAsItsToneAndP
 		snprintf(number, sizeof number, "T%02d", tone + 1);
 		STRCMP_EQUAL_TEXT(number, file.substr(0, 3).c_str(), file.c_str());
 		PresetFromTheCard preset("FM8P" + file.substr(1, 2), readFromCard(std::string(kPresets) + "/" + file));
-		CHECK_TEXT(preset.synth->synthMode == SynthMode::FM1_8P, file.c_str());
+		CHECK_TEXT(preset.synth->synthMode == SynthMode::FM, file.c_str());
+		CHECK_TEXT(preset.synth->hosted_.kind() == hosted::Kind::FM1_8P, file.c_str());
 		CHECK_TEXT(static_cast<bool>(preset.synth->hosted_), file.c_str());
 		LONGS_EQUAL(0, preset.synth->numActiveVoices());
 

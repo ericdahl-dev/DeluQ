@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-// A hosted engine: a whole synth that is not the Deluge's own, played by one Sound in a hosted synth mode
+// A hosted engine: a whole synth that is not the Deluge's own, played by one Sound in place of its Voices
 // (README.md). The Sound gives it notes, bends and params; it picks its own voices and adds its block to the Sound's
 // buffer, before the Sound's effects. fm1-8p is the first (fm18p_hosted.h); the 303 and the Minimoog are meant to
 // follow, so nothing here names a particular synth.
@@ -7,9 +7,9 @@
 // What a caller must know:
 // - One context at a time. An engine takes no locks: every call, render included, comes from the audio routine (or
 //   from wherever nothing else is calling it). With Sounds rendered on several cores, one engine is one unit of work.
-// - No call allocates or blocks. Fixed point is preferred; single-precision float is allowed if the engine is
-//   deterministic for a given build: the same calls give the same samples, whatever the block sizes and from run to
-//   run (no denormal, rounding-mode or fast-math surprises).
+// - No call allocates or blocks. Integer maths, or single-precision float that is deterministic: no double, built
+//   without fused multiply-add (-ffp-contract=off), nothing left to denormals. An engine that uses float says so in
+//   its header.
 // - An engine shares no state with another engine or with the rest of the program (no statics that change), so a
 //   whole engine can be one job on another core.
 // - There is no Deluge Voice behind a note. The engine has voiceLimit() voices of its own and steals among them; the
