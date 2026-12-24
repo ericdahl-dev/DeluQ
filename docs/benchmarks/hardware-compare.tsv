@@ -1,0 +1,46 @@
+# What DeluQ's exports of webluge's songs (tamlyn/webluge, reference/1.2.1) differ from a real Deluge's by, at most, and why.
+# scripts/hardware-compare.sh and hardware-compare.py read it; docs/benchmarks/hardware-compare.md explains it.
+# The figures are of 2026-12-24, upstream d064a9f, engine patches 0001 to 0018, plus a few dB of room.
+# Song	clip	with the song's effects	difference in dB, at most (-: says nothing)	level in dB, at most either way	why
+Reference Synth Engines	SYNTH_CLIP_Engine DX7 Modern_000	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference Synth Engines	SYNTH_CLIP_Engine DX7 MkI_001	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference Synth Engines	SYNTH_CLIP_Engine FM_002	no	-66	0.05	Newer firmware works out envelopes in floating point, and one sweeps a modulator here
+Reference Synth Engines	SYNTH_CLIP_Engine Wavetable_003	no	-19	0.4	The song's cable is stronger than a Deluge's menu goes; newer firmware holds it to the highest
+Reference Synth Engines	SYNTH_CLIP_Engine Ringmod_004	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Delay Digital_000	no	-98	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Delay Analog_001	no	-98	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Chorus_002	no	-	4	Random by design: its LFO runs on from whenever the song was loaded
+Reference FX	SYNTH_CLIP_FX Stereo Chorus_003	no	-	3	Random by design: its LFO runs on from whenever the song was loaded
+Reference FX	SYNTH_CLIP_FX Phaser_004	no	-	5	Random by design: its LFO runs on from whenever the song was loaded
+Reference FX	SYNTH_CLIP_FX Compressor_005	no	-20	0.2	Newer firmware stops working on a silent synth sooner, so the compressor starts each later note from another state
+Reference FX	SYNTH_CLIP_FX Bitcrush_006	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Decimation_007	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Wavefold_008	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference FX	SYNTH_CLIP_FX Ladder 24dB_009	no	-18	0.2	Random by design: the 24 dB low-pass ladder puts noise on its cutoff, swept here with resonance
+Reference FX	SYNTH_CLIP_FX SVF Band_010	no	-44	0.05	The first note's first 16 ms, as the high-pass clip's; after that, envelopes in floating point
+Reference FX	SYNTH_CLIP_FX HPF_011	no	-15	0.2	The first note's first 20 ms: newer firmware starts a voice's filters from a set state
+Reference FX	SYNTH_CLIP_FX Dry_012	no	-100	0.05	Newer firmware works out envelopes in floating point
+Reference Synth Sub	SYNTH_CLIP_SYNT1_000	no	-45	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_001	no	-43	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_002	no	-49	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_003	no	-34	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_004	no	-45	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_005	no	-	0.3	Random by design: noise
+Reference Synth Sub	SYNTH_CLIP_SYNT1_006	no	-28	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Sub	SYNTH_CLIP_SYNT1_007	no	-44	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Rsb	SYNTH_CLIP_Rich Saw Bass_000	no	-40	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Rsb	SYNTH_CLIP_Rich Saw Bass_001	no	-43	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Synth Rsb	SYNTH_CLIP_Rich Saw Bass_002	no	-	0.2	Random by design: the 24 dB low-pass ladder puts noise on its cutoff, automated here with resonance
+Reference Synth Rsb	SYNTH_CLIP_Rich Saw Bass_003	no	-53	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Kit 808	KIT_CLIP_000 TR-808_000	no	-39	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Kit 808	KIT_CLIP_000 TR-808_001	no	-34	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Kit 808	KIT_CLIP_000 TR-808_002	no	-34	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Kit 808	KIT_CLIP_000 TR-808_003	no	-44	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Kit 808	KIT_CLIP_000 TR-808_004	no	-70	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
+Reference Samples	KIT_CLIP_Reference Kit_000	no	-130	0.01	Nothing but the last bit of a few samples
+Reference Samples	KIT_CLIP_Reference Kit_001	no	-	0.5	Random by design: where time-stretch cuts
+Reference Samples	KIT_CLIP_Reference Kit_002	no	-	0.5	Random by design: where time-stretch cuts
+Reference Samples	KIT_CLIP_Reference Kit_003	no	-14	0.6	1.2.1's export never let the sidechain hit end, so the pad stays ducked on the recording
+Reference Samples	AUDIO_CLIP_LOOP_004	no	-	0.5	Random by design: where time-stretch cuts
+Reference Reverb Mutable	SYNTH_CLIP_Reverb Mutable_000	yes	-8	1.2	Newer firmware's Mutable reverb has its wobble at the right speed, another damping curve and a low-pass filter
+Reference Reverb Freeverb	SYNTH_CLIP_Reverb Freeverb_000	yes	-80	0.05	Newer firmware works out envelopes in floating point; the reverb is in floating point too

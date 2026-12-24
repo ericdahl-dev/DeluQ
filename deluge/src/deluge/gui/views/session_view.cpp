@@ -1495,6 +1495,16 @@ ActionResult SessionView::verticalEncoderAction(int32_t offset, bool inCardRouti
 }
 
 ActionResult SessionView::verticalScrollOneSquare(int32_t direction) {
+	// DeluQ patch 0017: a fast turn hands over several detents at once: a square for each, so what is dragged along moves
+	// with the scroll, and stops at the ends
+	if (direction > 1 || direction < -1) {
+		int32_t const step = direction > 0 ? 1 : -1;
+		ActionResult result = ActionResult::DEALT_WITH;
+		for (int32_t i = 0; i != direction && result == ActionResult::DEALT_WITH; i += step) {
+			result = verticalScrollOneSquare(step);
+		}
+		return result;
+	}
 
 	if (direction == 1) {
 		if (currentSong->songViewYScroll >= currentSong->sessionClips.getNumElements() - 1) {

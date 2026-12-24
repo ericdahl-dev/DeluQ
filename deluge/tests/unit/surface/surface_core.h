@@ -5,6 +5,7 @@
 #pragma once
 
 #include "front_panel.h"
+#include "push_palette.h"
 #include "scroll_command.h"
 #include "surface_mapping.h"
 #include "touch_strip.h"
@@ -58,33 +59,25 @@ struct Output {
 class Core {
 public:
 	/// repeater: what plays the pads of note repeat (note_repeat_page.h); none, and there is no note repeat.
-	explicit Core(note_repeat::Repeater* repeater = nullptr);
+	/// factoryColors: the Push 2's own palette, if it is known (push_palette.h).
+	explicit Core(note_repeat::Repeater* repeater = nullptr,
+	              std::optional<PushPalette::Colors> factoryColors = std::nullopt);
 	~Core();
 
 	/// When the Push 2 is (re)initialized (opened at boot or after being plugged back in): sends every pad and button
 	/// LED black, so nothing an earlier run or Ableton lit stays lit, then shows what the mirror holds (the window's
-	/// pads, the sidebar's colors, the lit LEDs, the window arrows), and starts setting its palette to the Deluge's
-	/// colors.
+	/// pads, the sidebar's colors, the lit LEDs, the window arrows), and starts reading its palette, to set it to the
+	/// Deluge's colors.
 	Output start(front_panel::Mirror const& shown);
 
-	/// At a clean exit: puts back the palette entries start() changed (unless they were already the Deluge's when
-	/// read), then sends every pad and button LED black.
+	/// At a clean exit: puts the Push 2's own palette back (PushPalette::stop()), then sends every pad and button LED
+	/// black.
 	Output stop();
 
-	/// Whether the palette read at start already held the Deluge colors in every entry it changes: an earlier run
-	/// didn't stop cleanly and left them, so there is nothing of the Push 2's own to put back.
-	bool paletteAlreadyDelugeColors() const { return paletteAlreadyDeluge_; }
-	/// How many of the entries read (1-63) already held their Deluge colors in r, g and b.
-	int paletteEntriesAlreadyDeluge() const { return entriesAlreadyDeluge_; }
-
-	/// When the awaited palette reply hasn't come for a while: asks for that entry again, at most kPaletteRetries times
-	/// an entry, then gives the read up (the palette is left as it is).
+	/// When the awaited palette reply hasn't come for a while: as PushPalette::retry().
 	Output retryPaletteRead();
-	/// The palette entry whose reply is awaited, or 0 for none.
-	uint8_t paletteEntryAwaited() const { return expectedEntry_; }
-	/// Whether the palette read was given up.
-	bool paletteReadGaveUp() const { return paletteReadGaveUp_; }
-	static constexpr int kPaletteRetries = 3;
+	/// The Push 2's LED palette: how far its read is, and its factory colors.
+	PushPalette const& palette() const { return palette_; }
 
 	/// Where the firmware says the view is among its rows (touch_strip_command.h), as often as it likes: the touch strip
 	/// takes it for its LEDs and to keep a swipe within the rows, during a swipe only when it changes.
@@ -151,8 +144,6 @@ private:
 	/// Whether a clip view is up: the firmware says where the view is among its rows (place_). Its black audition
 	/// squares show dim (mapping::sceneValue()).
 	bool clipView() const { return place_.has_value(); }
-	/// Sets entries 1-63 to the Deluge colors, keeping the white values read, then reapplies the palette.
-	void setDelugePalette(Output& out);
 	/// Every pad and every button with an LED black.
 	static void blank(Output& out);
 	/// The value a button LED the core owns shows now (docs/ux/push-button-leds.md): bright where on, held or active,
@@ -205,15 +196,8 @@ private:
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released
-	uint8_t savedEntry_[64][8]{};  ///< Each palette entry as read before it was changed: r g b w, LSB and high bit each
 	int encoderSteps_[front_panel::kEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
-	uint8_t expectedEntry_ = 0;    ///< The palette entry whose reply is awaited, or 0 for none
-	bool paletteRead_ = false;     ///< Whether every entry has been read, so savedEntry_ is complete
-	bool paletteSet_ = false;      ///< Whether start() has changed the palette, so stop() has entries to put back
-	bool paletteAlreadyDeluge_ = false; ///< Whether every entry read was already its Deluge color: none to put back
-	int entriesAlreadyDeluge_ = 0;      ///< Entries read that already held their Deluge colors
-	int retries_ = 0;                   ///< Times the awaited entry has been asked for again
-	bool paletteReadGaveUp_ = false;    ///< Whether the read was given up after kPaletteRetries for one entry
+	PushPalette palette_;
 };
 
 } // namespace surface

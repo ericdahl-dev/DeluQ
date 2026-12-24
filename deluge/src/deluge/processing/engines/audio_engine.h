@@ -263,6 +263,14 @@ struct CullCounts {
 };
 extern CullCounts cullCounts;
 // DeluQ patch 0009 end
+// DeluQ patch 0025 begin: renders that end where the codec's do
+/// How many samples the codec takes at a time. 0, the default: one, as the Deluge's DMA does, and getRenderSize() is
+/// upstream's. Set by a host whose sound card takes a period at a time.
+extern uint32_t codecPeriod;
+/// The real-time renders since the engine started, by length: [0] under 16 samples, [1] under 32 and so on, [8] 128. Written
+/// only by the audio routine; the host reads them on the same thread.
+extern std::array<uint32_t, SSI_TX_BUFFER_NUM_SAMPLES / 16 + 1> renderLengths;
+// DeluQ patch 0025 end
 extern deluge::fast_vector<Sound*> sounds;
 extern deluge::dsp::Reverb reverb;
 extern uint32_t nextVoiceState;

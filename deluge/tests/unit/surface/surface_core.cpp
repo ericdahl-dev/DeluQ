@@ -1,5 +1,6 @@
 #include "surface_core.h"
 #include "note_repeat_page.h"
+#include "push2_sysex.h"
 #include "share_sync_request.h"
 #include "surface_mapping.h"
 #include <algorithm>
@@ -19,23 +20,10 @@ constexpr uint8_t kPitchBend = 0xE0;
 constexpr int kDelugeRows = 8;
 constexpr Pad kNotPressed{-1, -1};
 constexpr int kMainGridColumns = 16;
-/// Push 2 sysex (Push 2 doc, General Sysex Format): F0, Ableton's ID 00 21 1D, device 01, model 01, then command ID
-constexpr uint8_t kSysexHeader[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01};
-constexpr uint8_t kEndOfSysex = 0xF7;
-constexpr uint8_t kSetPaletteEntry = 0x03; ///< + index, r g b w as the low 7 bits and the high bit each
-constexpr uint8_t kGetPaletteEntry = 0x04; ///< + index; the reply is 0x04, index, r g b w as in Set
-constexpr uint8_t kReapplyPalette = 0x05;
-
-std::vector<uint8_t> sysex(std::initializer_list<uint8_t> idAndArguments) {
-	std::vector<uint8_t> bytes(std::begin(kSysexHeader), std::end(kSysexHeader));
-	bytes.insert(bytes.end(), idAndArguments);
-	bytes.push_back(kEndOfSysex);
-	return bytes;
-}
-
 } // namespace
 
-Core::Core(note_repeat::Repeater* repeater) : noteRepeat_(std::make_unique<NoteRepeatPage>(repeater)) {
+Core::Core(note_repeat::Repeater* repeater, std::optional<PushPalette::Colors> factoryColors)
+    : noteRepeat_(std::make_unique<NoteRepeatPage>(repeater)), palette_(factoryColors) {
 	std::fill(std::begin(pressedPad_), std::end(pressedPad_), kNotPressed);
 	Output unsent;
 	showLeds(unsent); // ledSent_ as start() would leave it, with nothing shown yet
@@ -70,17 +58,9 @@ Output Core::start(front_panel::Mirror const& shown) {
 	}
 	noteRepeat_->show(out);
 	apply(strip_.start(inNoteView()), out, nullptr);
-	if (paletteRead_) {
-		setDelugePalette(out); // Read once: the Push 2 may still hold the Deluge colors
-	}
-	else {
-		expectedEntry_ = mapping::kFirstDelugeEntry;
-		retries_ = 0; // a read afresh (the Push 2 plugged back in): its own retries, whatever the last one did
-		paletteReadGaveUp_ = false;
-		out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
-	}
-	// The button LEDs last, once the palette is known to be set or not: Play's and Record's dims depend on it. blank()
-	// put every one out, so each that shows something is sent.
+	palette_.start(out.sysexToPush);
+	// The button LEDs last: Play's and Record's dims depend on whether the palette is set, which it isn't until it has
+	// been read. blank() put every one out, so each that shows something is sent.
 	std::fill(std::begin(ledSent_), std::end(ledSent_), mapping::kLedOff);
 	showLeds(out);
 	return out;
@@ -96,7 +76,7 @@ void Core::blank(Output& out) {
 }
 
 uint8_t Core::ledValue(uint8_t cc) const {
-	auto const lit = [this, cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, paletteSet_); };
+	auto const lit = [this, cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, palette_.set()); };
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
 	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
@@ -155,16 +135,8 @@ Output Core::stop() {
 	Output out;
 	heldArrow_ = 0;
 	noteRepeat_->stop();
-	expectedEntry_ = 0; // A reply after this asks for nothing more
 	stripHeld_.clear(); // The strip's default mode goes back below
-	if (paletteSet_ && !paletteAlreadyDeluge_) {
-		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
-			auto const& e = savedEntry_[i];
-			out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]}));
-		}
-		out.sysexToPush.push_back(sysex({kReapplyPalette}));
-	}
-	paletteSet_ = false;
+	palette_.stop(out.sysexToPush);
 	apply(strip_.stop(), out, nullptr);
 	blank(out);
 	std::fill(std::begin(ledSent_), std::end(ledSent_), mapping::kLedOff);
@@ -205,7 +177,7 @@ void Core::apply(TouchStrip::Effect const& effect, Output& out, front_panel::Fro
 		out.bend = effect.bend;
 	}
 	for (auto const& message : effect.sysex) {
-		if (expectedEntry_ == 0) {
+		if (palette_.awaited() == 0) {
 			out.sysexToPush.push_back(message);
 			continue;
 		}
@@ -245,62 +217,19 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 
 Output Core::retryPaletteRead() {
 	Output out;
-	if (expectedEntry_ == 0) {
-		return out;
-	}
-	if (retries_ >= kPaletteRetries) {
-		expectedEntry_ = 0; // a reply after this asks for nothing more, and nothing was changed to put back
-		paletteReadGaveUp_ = true;
+	if (palette_.retry(out.sysexToPush)) {
 		sendStripHeld(out);
-		return out;
 	}
-	retries_++;
-	out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
 	return out;
 }
 
 Output Core::fromPushSysex(std::span<const uint8_t> message) {
 	Output out;
-	size_t const id = std::size(kSysexHeader);
-	if (message.size() == id + 11 && std::equal(std::begin(kSysexHeader), std::end(kSysexHeader), message.begin())
-	    && message.back() == kEndOfSysex && message[id] == kGetPaletteEntry && message[id + 1] >= mapping::kFirstDelugeEntry
-	    && message[id + 1] <= mapping::kLastDelugeEntry && message[id + 1] == expectedEntry_) {
-		uint8_t const entry = message[id + 1];
-		std::copy_n(&message[id + 2], 8, savedEntry_[entry]);
-		retries_ = 0;
-		if (entry < mapping::kLastDelugeEntry) {
-			expectedEntry_ = entry + 1;
-			out.sysexToPush.push_back(sysex({kGetPaletteEntry, expectedEntry_}));
-			return out;
-		}
-		expectedEntry_ = 0;
-		paletteRead_ = true;
-		// White is not compared: the Deluge colors keep the white values read (setDelugePalette()).
-		entriesAlreadyDeluge_ = 0;
-		for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
-			auto const c = mapping::delugeEntryColor(i);
-			auto const& e = savedEntry_[i];
-			if (e[0] + (e[1] << 7) == c.r && e[2] + (e[3] << 7) == c.g && e[4] + (e[5] << 7) == c.b) {
-				entriesAlreadyDeluge_++;
-			}
-		}
-		paletteAlreadyDeluge_ = entriesAlreadyDeluge_ == mapping::kLastDelugeEntry - mapping::kFirstDelugeEntry + 1;
-		setDelugePalette(out);
+	if (palette_.fromPush(message, out.sysexToPush)) {
 		sendStripHeld(out);
 		showLeds(out); // Play and Record, if dim: their own hue now
 	}
 	return out;
-}
-
-void Core::setDelugePalette(Output& out) {
-	for (uint8_t i = mapping::kFirstDelugeEntry; i <= mapping::kLastDelugeEntry; i++) {
-		auto const c = mapping::delugeEntryColor(i);
-		out.sysexToPush.push_back(sysex({kSetPaletteEntry, i, uint8_t(c.r & 0x7F), uint8_t(c.r >> 7),
-		                                 uint8_t(c.g & 0x7F), uint8_t(c.g >> 7), uint8_t(c.b & 0x7F), uint8_t(c.b >> 7),
-		                                 savedEntry_[i][6], savedEntry_[i][7]}));
-	}
-	out.sysexToPush.push_back(sysex({kReapplyPalette}));
-	paletteSet_ = true;
 }
 
 void Core::showMix(bool shown) {
