@@ -96,8 +96,8 @@ struct Config {
 /// What an instance did, when it stopped.
 struct Report {
 	Config config;                     ///< What it was made with
-	bool songLoaded = false;           ///< Whether the card's song loaded; if not, nothing below happened
-	bool stoppedBeforePlaying = false; ///< A stop was asked for while the song loaded
+	bool songLoaded = false;           ///< Whether the card's song loaded; if not, nothing below but maybe the next
+	bool stoppedBeforePlaying = false; ///< A stop was asked for before the song loaded, or while it did
 	bool soundCardStarted = false;     ///< Whether the sound card ever played
 	bool playing = false;              ///< Whether the song was playing when the main loop ended
 	double ran = 0;                    ///< How long the main loop ran, in seconds

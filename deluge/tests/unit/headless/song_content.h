@@ -1,5 +1,6 @@
 // Songs with samples in them for the tests, everything in them made here: WAV files, song files, and what is heard of
-// them. Of the firmware only its file system (writeCardFile()); sampled_song.h loads and plays them.
+// them. Of the firmware only its file system (writeCardFile()); sampled_song.h loads and plays
+// them, and ../bounce/bounce_tests.cpp bounces them.
 #pragma once
 #include "CppUTest/TestHarness.h"
 #include <algorithm>

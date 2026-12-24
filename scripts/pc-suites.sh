@@ -215,7 +215,8 @@ fi
 rm -f "$BUILD"/result-*.md "$BUILD"/result-*.failed "$BUILD"/suite-*.txt
 # The card image, as headless-run.sh makes it. And one with a real card's 32 KiB clusters (FAT16, as the Deluge formats one
 # this size), where few clusters are loaded up front and each read is 64 sectors: the sample streaming tests run again on
-# it, and the sampled synths' and audio clips' tests run there alone (sampled_song.h). The first has 512-byte clusters.
+# it, and the sampled synths' and audio clips' tests (sampled_song.h) and the bounce's run there alone. The first has
+# 512-byte clusters.
 # card <image> <KiB> <mkfs.fat options>
 card() {
 	i=$1; k=$2; shift 2; rm -f "$i"
@@ -238,7 +239,7 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
 		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg AudioClipRecording
 	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
-	[ $has_card = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card.img" --
+	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
 	run VoiceBenchTests VoiceBenchTests "" -- --
 } &
@@ -258,7 +259,7 @@ if [ $has_card = 1 ]; then
 	for p in $HEADLESS_PARTS; do show HeadlessTests-$p; done
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
 if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
-if [ $has_card = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
+if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests
 show SectionReorder
