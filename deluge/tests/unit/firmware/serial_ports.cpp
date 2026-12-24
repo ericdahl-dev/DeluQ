@@ -335,6 +335,8 @@ constinit std::array<Port, NUM_UART_ITEMS> ports{Port{UART_ITEM_PIC}, Port{UART_
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+std::atomic<void (*)(uint8_t)> picByteHook{nullptr}; // setPicByteHook()'s
+
 Port& port(Item item) {
 	return ports[item == Item::pic ? UART_ITEM_PIC : UART_ITEM_MIDI];
 }
@@ -376,6 +378,10 @@ size_t picBytesWaiting() {
 	return ports[UART_ITEM_PIC].waiting();
 }
 
+void setPicByteHook(void (*hook)(uint8_t byte)) {
+	picByteHook.store(hook, std::memory_order_relaxed);
+}
+
 void startPositionsAt(Item item, uint32_t bytesSent) {
 	if (port(item).plugged()) {
 		std::fputs("startPositionsAt() needs the serial port item unplugged\n", stderr);
@@ -390,7 +396,14 @@ void startPositionsAt(Item item, uint32_t bytesSent) {
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
 uint8_t uartGetChar(int32_t item, char* readData) {
-	return serial_ports::ports[item].getChar(readData) ? 1 : 0;
+	if (!serial_ports::ports[item].getChar(readData)) {
+		return 0;
+	}
+	if (auto* const hook = serial_ports::picByteHook.load(std::memory_order_relaxed);
+	    hook != nullptr && item == UART_ITEM_PIC) {
+		hook(static_cast<uint8_t>(*readData));
+	}
+	return 1;
 }
 // The MIDI port's only timing capture item (cpu_specific.h). The host captures no arrival time yet: each byte reads 0.
 // For pv7czb8k (host time): the arrival time is the host clock's count when the far end queued the byte, so it belongs

@@ -26,6 +26,9 @@ public:
 	SimulatedTime(SimulatedTime const&) = delete;
 	SimulatedTime& operator=(SimulatedTime const&) = delete;
 
+	/// The time now, in nanoseconds, from any thread that runs while time stands still (the card's player's, say).
+	static int64_t nanoseconds();
+
 	/// Runs the firmware's main loop for this long, in simulated time.
 	void run(double seconds);
 	/// From a task, or between slices of the main loop: the firmware's thread busy for this long. The card plays on.

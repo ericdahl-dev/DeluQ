@@ -67,6 +67,10 @@ SimulatedTime::~SimulatedTime() {
 	takeOne = nullptr;
 }
 
+int64_t SimulatedTime::nanoseconds() {
+	return int64_t(double(look()) * 1e9 / double(kTicksPerSecond));
+}
+
 void SimulatedTime::run(double seconds) {
 	taskManager.start(Time(seconds));
 }

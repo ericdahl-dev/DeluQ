@@ -22,9 +22,13 @@
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
+#include "push2_rawmidi.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "storage/storage_manager.h"
+extern "C" {
+#include "ff.h"
+}
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -125,11 +129,9 @@ void bootOnce() {
 	}
 }
 
-bool loadCardSong() {
-	if (StorageManager::initSD() != Error::NONE) {
-		return false;
-	}
-	currentSong->setSongFullPath("SONGS/HEADLESS.XML");
+namespace {
+bool loadMounted(char const* path) {
+	currentSong->setSongFullPath(path);
 	if (!openUI(&loadSongUI)) {
 		return false;
 	}
@@ -137,8 +139,15 @@ bool loadCardSong() {
 	return true;
 }
 
-namespace {
 std::optional<bool> startSongLoaded; ///< loadStartSong()'s, once its task has run
+} // namespace
+
+bool loadCardSong() {
+	return StorageManager::initSD() == Error::NONE && loadMounted("SONGS/HEADLESS.XML");
+}
+
+bool loadCardSong(char const* path) {
+	return StorageManager::initSD() == Error::NONE && f_stat(path, nullptr) == FR_OK && loadMounted(path);
 }
 
 /// The song at start, loaded in a task of the firmware's scheduler, as the firmware loads its own (deluge.cpp's
@@ -146,11 +155,14 @@ std::optional<bool> startSongLoaded; ///< loadStartSong()'s, once its task has r
 /// scheduler's tasks does: loaded before there are any tasks, it waited in vain, for all the 5 s it gives them. In a
 /// task of its own, its time isn't counted as another task's. Whether it loaded; false too if a stop is asked for
 /// before it could begin.
-static bool loadStartSong() {
+static bool loadStartSong(bool padLatency) {
+	static bool measuring = false;
+	measuring = padLatency;
 	host_main::run(0); // The scheduler's tasks, if they aren't there yet
 	startSongLoaded.reset();
-	TaskID const task = addOnceTask([] { startSongLoaded = loadCardSong(); }, 100, 0, "load start song",
-	                                RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	TaskID const task = addOnceTask(
+	    [] { startSongLoaded = measuring ? loadCardSong(pad_latency::kSong) : loadCardSong(); }, 100, 0, "load start song",
+	    RESOURCE_SD | RESOURCE_SD_ROUTINE);
 	while (!startSongLoaded && !host_stop::requested()) {
 		host_main::run(0.01);
 	}
@@ -188,12 +200,28 @@ Config Config::fromEnvironment() {
 		config.pushPaletteFile = palette;
 	}
 	config.notesSoundAtOnce = envFlag("DELUQ_NOTES_AT_ONCE");
+	config.padLatencyHits = unsigned(std::max(envSeconds("DELUQ_PAD_LATENCY", 0), 0.0));
+	if (char const* csv = std::getenv("DELUQ_PAD_LATENCY_CSV"); csv != nullptr) {
+		config.padLatencyCsv = csv;
+	}
 	config.recordingsFolder = master_record::Recorder::folderFromEnvironment();
 	return config;
 }
 
+/// The config as an instance runs it. A pad latency measurement has the Push 2's MIDI, whether or not the Push 2 is there,
+/// and nothing of the user's: no share, no settings file and no recordings.
+static Config prepared(Config config) {
+	if (config.padLatencyHits > 0) {
+		config.push2Midi = true;
+		config.share.clear();
+		config.settingsFile.clear();
+		config.recordingsFolder.clear();
+	}
+	return config;
+}
+
 Instance::Instance(Config config)
-    : report_{.config = std::move(config)},
+    : report_{.config = prepared(std::move(config))},
       card_(report_.config.soundCard.open ? report_.config.soundCard : hostCard(report_.config.audioDevice)),
       keeper_(report_.config.audioDevice, card_, report_.config.soundCardRetrySeconds,
               [this](std::string const& line) { log(line); }) {
@@ -221,8 +249,14 @@ Instance::Instance(Config config)
 		wavControl_ = std::make_unique<RecorderControl>(*recorder_);
 		host_audio::setSink(recorder_.get());
 	}
-	if (config_.push2Display || config_.hdmiMirror) {
+	if (config_.padLatencyHits > 0) {
+		padLatency_ = std::make_unique<pad_latency::Run>(config_.padLatencyHits, config_.padLatencyCsv);
+	}
+	if (config_.push2Display || config_.hdmiMirror || padLatency_) {
 		surface::Runner::Options options = runnerOptions(config_);
+		if (padLatency_) {
+			options.openPush2Midi = [this] { return padLatency_->port(surface::openPush2UserPort(true)); };
+		}
 		options.wav = wavControl_.get();
 		surfaceRunner_.start(std::move(options));
 		runnerStarted_ = true;
@@ -236,9 +270,11 @@ Instance::Instance(Config config)
 	if (share_sync_engine::configured() && StorageManager::initSD() == Error::NONE) {
 		share_sync_engine::atStart();
 	}
-	report_.songLoaded = loadStartSong();
+	report_.songLoaded = loadStartSong(config_.padLatencyHits > 0);
 	if (!report_.songLoaded && !host_stop::requested()) {
-		log("the card's song SONGS/HEADLESS.XML didn't load (HEADLESS_CARD names the card image)");
+		log(padLatency_ ? "pad latency: the card has no SONGS/PADTEST.XML, the measurement's own song: it needs a card of its own "
+		                  "(docs/benchmarks/pad-latency.md)"
+		                : "the card's song SONGS/HEADLESS.XML didn't load (HEADLESS_CARD names the card image)");
 		return;
 	}
 	if (host_stop::requested()) { // asked to stop while the song loaded: nothing to play
@@ -353,7 +389,14 @@ void Instance::housekeeping() {
 		lastSample_ = AudioEngine::audioSampleTimer;
 		host_main::resetAudioRoutineTiming();
 		playStarted_ = true;
+		playStartedAt_ = now;
 		report_.soundCardStarted = true;
+	}
+	if (padLatency_ && playStarted_ && now - playStartedAt_ >= 1) { // the song's start is over
+		padLatency_->probe().begin();
+		if (padLatency_->probe().done()) {
+			host_stop::request();
+		}
 	}
 	if (config_.freezeAfterSeconds > 0 && !testFroze_ && now - startedAt_ >= config_.freezeAfterSeconds) {
 		testFroze_ = true;
@@ -464,6 +507,10 @@ Report const& Instance::stop() {
 	if (runnerStarted_) {
 		report_.shown = surfaceRunner_.stop(); // no combo after this
 	}
+	if (padLatency_) {
+		report_.padLatency = padLatency_->report();
+		padLatency_.reset();
+	}
 	freeze_wait::disable(); // nobody to press the select encoder any more
 	if (recorder_) {
 		// The card and the surface have stopped: a take running is saved whole (its line logged), and none starts.
@@ -570,6 +617,7 @@ std::string Report::text() const {
 		add(text, "%u integer divisions by zero, the first at 0x%x\n", (unsigned)dividedByZero.count,
 		    (unsigned)dividedByZero.firstAt);
 	}
+	text += padLatency;
 	if (stopSignal != 0) {
 		if (std::isfinite(config.seconds)) {
 			add(text, "stopped early after %.1f s of %.0f (%s)\n", ran, config.seconds, host_stop::signalName());
