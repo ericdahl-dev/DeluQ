@@ -148,7 +148,7 @@ TEST(Fm18pHosted, namesAreMadeSafeForXmlAndTheScreens) {
 	hosted::sanitizeName("T O M S", name, "FM1-8P");
 	STRCMP_EQUAL("T O M S", name);
 	hosted::sanitizeName("A NAME THAT IS FAR TOO LONG", name, "FM1-8P");
-	LONGS_EQUAL(12, std::strlen(name));
+	STRCMP_EQUAL("A NAME THAT", name); // cut at 12, and the space left at the end goes
 	hosted::sanitizeName("caf\xC3\xA9\x01", name, "FM1-8P");
 	STRCMP_EQUAL("caf___", name);
 }
