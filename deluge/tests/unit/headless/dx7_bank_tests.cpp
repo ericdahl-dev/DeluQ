@@ -248,6 +248,61 @@ private:
 	Blocks freed_;
 };
 
+/// The sine with an LFO that bends its pitch, 5.8 times a second.
+DxParams vibratoVoice(uint8_t depth, uint8_t delay = 0) {
+	DxParams voice = sineVoice();
+	voice[137] = 35; // LFO speed
+	voice[138] = delay;
+	voice[139] = depth;
+	voice[142] = 4; // LFO wave: sine
+	voice[143] = 3; // pitch mod sensitivity
+	return voice;
+}
+/// The preset the firmware saves of a synth with this voice.
+std::string dx7Preset(DxParams const& voice) {
+	std::string hex;
+	auto const put = [&hex](uint8_t byte) {
+		hex += "0123456789ABCDEF"[byte >> 4];
+		hex += "0123456789ABCDEF"[byte & 15];
+	};
+	std::for_each(voice.begin(), voice.end(), put);
+	put(0x3F); // every operator switched on
+	return presetXml("type=\"dx7\" transpose=\"0\" cents=\"0\" retrigPhase=\"0\" dx7patch=\"" + hex + "\"", "0x00000000");
+}
+/// How far the pitch of what's heard swings, lowest to highest, in cents. The pitch of each fortieth of a second by its
+/// rising zero crossings.
+double swing(std::vector<double> const& heard, size_t start, size_t frames) {
+	constexpr size_t kWindow = 1102;
+	double lowest = 1e9;
+	double highest = 0;
+	for (size_t from = start; from + kWindow <= start + frames; from += kWindow / 2) {
+		double first = -1;
+		double last = -1;
+		int periods = -1;
+		for (size_t i = from + 1; i < from + kWindow; i++) {
+			if (heard[i - 1] < 0 && heard[i] >= 0) {
+				last = i - heard[i] / (heard[i] - heard[i - 1]);
+				first = first < 0 ? last : first;
+				periods++;
+			}
+		}
+		double const hz = 44100 * periods / (last - first);
+		lowest = std::min(lowest, hz);
+		highest = std::max(highest, hz);
+	}
+	return 1200 * std::log2(highest / lowest);
+}
+double vibratoOf(PresetFromTheCard& preset) {
+	return swing(preset.play(81, 44100), 0, 44100);
+}
+/// The swing at a depth, sensitivity 3. The engine takes the depth as depth * 165 / 64 of 256 and sensitivity 3 as 33 of
+/// 256, an octave at the full of both each way; a window of a fortieth of a second evens out 4 % of it.
+void checkSwing(int depth, double cents) {
+	double const expected = 2 * 1200 * (depth * 165 / 64) / 256.0 * 33 / 256.0 * 0.96;
+	printf("\ndepth %d: %.0f cents, %.0f expected\n", depth, cents, expected);
+	DOUBLES_EQUAL(expected, cents, expected * 0.05);
+}
+
 std::string popupShown() {
 	return popup_text::slot().read().text.data();
 }
@@ -417,41 +472,16 @@ TEST(Dx7Bank, EveryPartOfABanksVoicesIsReadFromItsOwnBits) {
 	STRCMP_EQUAL("", wrong.c_str());
 }
 
-// Heard: a voice whose LFO bends its pitch, at sensitivity 3, has its vibrato.
+// Heard: a voice whose LFO bends its pitch, at sensitivity 3, has its vibrato. (At a depth that engine patch 0015 isn't
+// needed for.)
 TEST(Dx7Bank, AVoicesVibratoIsHeard) {
 	if (noCard()) {
 		return;
 	}
-	DxParams voice = sineVoice();
-	voice[137] = 35; // LFO speed: some 6 Hz
-	voice[139] = 99; // pitch mod depth
-	voice[142] = 4;  // sine
-	voice[143] = 3;  // pitch mod sensitivity
-	Browsing browsing(bankOf({voice}));
+	Browsing browsing(bankOf({vibratoVoice(49)}));
 	CHECK(browsing.open());
 	dxCartridge.loadPatch();
-	std::vector<double> const heard = browsing.preset().play(81, 44100);
-	// The pitch of each 1/40 s, by its rising zero crossings.
-	double lowest = 1e9;
-	double highest = 0;
-	for (size_t from = 0; from + 1102 <= heard.size(); from += 1102) {
-		double first = -1;
-		double last = -1;
-		int periods = -1;
-		for (size_t i = from + 1; i < from + 1102; i++) {
-			if (heard[i - 1] < 0 && heard[i] >= 0) {
-				last = i - heard[i] / (heard[i] - heard[i - 1]);
-				first = first < 0 ? last : first;
-				periods++;
-			}
-		}
-		double const hz = 44100 * periods / (last - first);
-		lowest = std::min(lowest, hz);
-		highest = std::max(highest, hz);
-	}
-	double const cents = 1200 * std::log2(highest / lowest);
-	printf("\nvibrato: %.0f to %.0f Hz, %.0f cents\n", lowest, highest, cents);
-	CHECK(cents > 50);
+	checkSwing(49, vibratoOf(browsing.preset()));
 }
 
 // Heard: a voice whose level falls to the right of its break point is quieter up there, and the voice after it, which
@@ -478,4 +508,59 @@ TEST(Dx7Bank, AVoicesRightScalingDepthIsHeard) {
 	printf("\npeak with no scaling %.0f, with it %.0f, then without %.0f\n", before, with, after);
 	CHECK(with < before / 4);
 	DOUBLES_EQUAL(1, after / before, 0.05);
+}
+
+// A DX7's vibrato at every depth, from a preset or a bank: the engine's product of depth and fade-in passes 2^31 from
+// depth 50 up. The board's build took it for a negative number, so that above 50 the vibrato shrank again, a third of it
+// at 75 and none at 99 (engine patch 0015).
+TEST_GROUP(Dx7Vibrato){};
+
+TEST(Dx7Vibrato, APresetsVibratoFollowsItsDepth) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	for (int const depth : {10, 49, 50, 51, 75, 99}) {
+		PresetFromTheCard preset("DXVIB" + std::to_string(depth), dx7Preset(vibratoVoice(depth)));
+		checkSwing(depth, vibratoOf(preset));
+	}
+}
+
+TEST(Dx7Vibrato, ABanksVibratoFollowsItsDepth) {
+	if (noCard()) {
+		return;
+	}
+	Browsing browsing(bankOf({vibratoVoice(49), vibratoVoice(50), vibratoVoice(99)}));
+	CHECK(browsing.open());
+	dxCartridge.loadPatch();
+	int voice = 0;
+	for (int const depth : {49, 50, 99}) {
+		browsing.choose(voice++);
+		checkSwing(depth, vibratoOf(browsing.preset()));
+	}
+}
+
+// With an LFO delay the vibrato fades in: about half a second of none, then two thirds of a second of more and more. At
+// depth 99 the product passes 2^31 halfway up the fade: the swing goes on growing there.
+TEST(Dx7Vibrato, AVibratoFadesInAllTheWay) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	PresetFromTheCard preset("DXFADE", dx7Preset(vibratoVoice(99, 60)));
+	constexpr size_t kLfoPeriod = 44100 * 10 / 58;
+	std::vector<double> const heard = preset.play(81, 9 * kLfoPeriod);
+	double last = 0;
+	printf("\nfading in:");
+	for (size_t period = 0; period < 8; period++) {
+		double const cents = swing(heard, period * kLfoPeriod, kLfoPeriod);
+		printf(" %.0f", cents);
+		CHECK(cents > last * 0.95);
+		last = std::max(last, cents);
+		if (period == 0) {
+			CHECK(cents < 3);
+		}
+	}
+	printf(" cents\n");
+	checkSwing(99, last);
 }

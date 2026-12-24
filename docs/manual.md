@@ -739,6 +739,10 @@ them: vibrato (the LFO's wave and pitch sensitivity) and how the high notes fade
 preset saved from a bank before this was mended, here or on a Deluge, keeps the wrong values: load the voice from the
 bank again and save. Not yet tried on the board.
 
+**DX7 sounds with a deep vibrato change with this version:** songs and presets you already have, too. Above an LFO pitch
+depth of 50 the vibrato used to get weaker, down to none at 99; now it gets deeper all the way. Not yet tried on the
+board.
+
 **Connecting:**
 
 - **Mac:** DELUQ shows in the Finder's sidebar under Network. Or Finder, Go, Connect to Server, and
