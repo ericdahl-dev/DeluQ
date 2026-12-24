@@ -1,22 +1,30 @@
-// The firmware's own reads of the card, a song's or a preset's, beside what plays (../firmware/host_card.cpp): as on the
-// Deluge (RZA1/diskio.c), they let the sample clusters asked for be read first and the audio routine run while they
-// wait, and give up on a card that doesn't answer.
+// The firmware's own reads and writes of the card, a song's or a preset's, beside what plays (../firmware/host_card.cpp):
+// as on the Deluge (RZA1/diskio.c), they let the sample clusters asked for be read first and the audio routine run while
+// they wait. Unlike there, nothing else runs meanwhile, and they wait for as long as the card takes.
 #include "sampled_song.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "host_card.h"
+#include "hid/matrix/matrix_driver.h"
 #include "host_main.h"
+#include "host_time.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_cluster.h"
+#include "scheduler_api.h"
+#include "serial_test_peer.h"
+#include "simulated_time.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/cluster/cluster.h"
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <string>
 #include <thread>
 #include <vector>
 
 namespace {
 std::atomic<uint32_t> audioRoutineCalls{0};
-std::atomic<bool> answer{true};
 bool noCard() {
 	return std::getenv("HEADLESS_CARD") == nullptr;
 }
@@ -49,6 +57,32 @@ struct OpenFile {
 		return f_read(&file, into.data(), into.size(), &got);
 	}
 };
+/// The scheduler's clock, the host's plus jumps, while it lives.
+class JumpingClock {
+public:
+	JumpingClock() {
+		ahead = 0;
+		host_os_timers::setClock([]() -> uint64_t { return host_time::now() + ahead; });
+	}
+	~JumpingClock() { host_os_timers::setClock(nullptr); }
+	static void jump(double seconds) { ahead += uint64_t(seconds * DELUGE_CLOCKS_PER); }
+
+private:
+	static inline std::atomic<uint64_t> ahead{0};
+};
+/// The song now loaded saved under this name, over one of the same name, as the save-song screen does.
+bool save(char const* name) {
+	currentUIMode = UI_MODE_NONE;
+	if (!openUI(&saveSongUI)) {
+		return false;
+	}
+	saveSongUI.enteredText.set(name);
+	bool const saved = saveSongUI.performSave(true);
+	if (!saved) {
+		saveSongUI.close();
+	}
+	return saved;
+}
 } // namespace
 
 TEST_GROUP(OwnCardReads) {
@@ -58,7 +92,6 @@ TEST_GROUP(OwnCardReads) {
 		}
 	}
 	void teardown() override {
-		answer = true;
 		host_card::setBeforeOwnTransfer(nullptr);
 	}
 };
@@ -88,7 +121,7 @@ TEST(OwnCardReads, TheAudioRoutineRunsWhileAReadWaitsForTheCard) {
 	CountingAudio counting;
 	host_card::setBeforeOwnTransfer([] {
 		uint32_t const from = audioRoutineCalls;
-		while (audioRoutineCalls < from + 20 && answer) {
+		while (audioRoutineCalls < from + 20) {
 			std::this_thread::yield();
 		}
 	});
@@ -98,28 +131,95 @@ TEST(OwnCardReads, TheAudioRoutineRunsWhileAReadWaitsForTheCard) {
 	CHECK(audioRoutineCalls >= 20);
 }
 
-// A card that never answers: the read fails after 2 s, as on the Deluge. What it was to fill is left alone when the card
-// answers after all, and the next read is fine.
-TEST(OwnCardReads, ACardThatDoesNotAnswerIsAnError) {
+// However long the card takes, a read or a write waits for it: the Deluge gives up after 2 s, which here failed saves that
+// the disk then finished.
+TEST(OwnCardReads, ACardSlowerThanTheDelugesLimitIsWaitedFor) {
 	if (noCard()) {
 		return;
 	}
 	OpenFile file("STUCK.BIN", 512);
-	answer = false;
+	host_card::setBeforeOwnTransfer([] { std::this_thread::sleep_for(std::chrono::milliseconds(2300)); });
+	std::vector<uint8_t> sector(512);
+	CHECK_EQUAL(FR_OK, file.read(sector));
+	CHECK_EQUAL(1, sector[1]);
+}
+
+// Every access of a save, in turn, takes 10 s by the firmware's clock (which jumps; the test doesn't wait): the save, over a
+// song of the same name, is fine each time, and the song is there, whole.
+TEST(OwnCardReads, ASaveOutlastsAStallOfAnyOfItsAccesses) {
+	if (noCard()) {
+		return;
+	}
+	sampled_song::loadSong(sampled_song::SongFile().audioClip(sampled_song::putWav("STALL", 1, sampled_song::sine(300)), 0, 44100, 192));
+	CHECK(save("STALL"));
+	CHECK(save("STALL"));
+	std::string const whole = sampled_song::readCardFile("SONGS/STALL.XML");
+	CHECK(whole.ends_with("</song>\n"));
+	static std::atomic<int> accesses;
+	static std::atomic<int> stalled;
+	accesses = 0;
+	stalled = -1;
+	CountingAudio counting;
+	JumpingClock clock;
 	host_card::setBeforeOwnTransfer([] {
-		while (!answer) {
-			std::this_thread::yield();
+		if (accesses++ == stalled) {
+			JumpingClock::jump(10);
+			// So that whoever waits looks at the clock again
+			uint32_t const from = audioRoutineCalls;
+			for (int i = 0; i < 2000 && audioRoutineCalls < from + 3; i++) {
+				std::this_thread::sleep_for(std::chrono::microseconds(100));
+			}
 		}
 	});
-	std::vector<uint8_t> sector(512, 0xEE);
-	CHECK_EQUAL(FR_DISK_ERR, file.read(sector));
+	CHECK(save("STALL"));
+	int const inASave = accesses;
+	CHECK(inASave > 20);
+	for (int i = 0; i < inASave; i++) {
+		accesses = 0;
+		stalled = i;
+		bool const saved = save("STALL");
+		stalled = -1;
+		std::string const what = "the save's access " + std::to_string(i);
+		CHECK_TRUE_TEXT(saved, what.c_str());
+		CHECK_TRUE_TEXT(sampled_song::readCardFile("SONGS/STALL.XML") == whole, what.c_str());
+	}
+}
+
+// Only the audio routine runs while the card is waited for, not the scheduler's other tasks: a pad pressed as the save
+// screen opens, here the backspace of its keyboard, which looks a name up on the card, waits until the screen is open.
+// In the middle of the access it read the card inside it, and the firmware froze (E259).
+TEST(OwnCardReads, APadPressedDuringAnAccessWaitsForItsEnd) {
+	if (noCard()) {
+		return;
+	}
+	host_main::run(0.05);
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	serial_test_peer::drainAll(pic, UART_ITEM_PIC);
+	static std::atomic<int> tasksInside;
+	static std::atomic<bool> inside;
+	tasksInside = 0;
+	inside = false;
+	TaskID const task = addRepeatingTask([] { tasksInside += inside ? 1 : 0; }, 5, 0.0001, 0.0005, 0.001, "test", RESOURCE_NONE);
+	uint8_t const backspace = Pad(14, kQwertyHomeRow + 2).toChar();
+	CountingAudio counting;
+	host_card::setBeforeOwnTransfer([] {
+		inside = true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		inside = false;
+	});
+	CHECK_EQUAL(1, serial_test_peer::press(pic, backspace));
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveSongUI));
 	host_card::setBeforeOwnTransfer(nullptr);
-	answer = true;
-	OpenFile next("AFTER.BIN", 512);
-	std::vector<uint8_t> after(512);
-	CHECK_EQUAL(FR_OK, next.read(after));
-	CHECK_EQUAL(1, after[1]);
-	CHECK_EQUAL(0xEE, sector[1]);
+	CHECK_EQUAL(0, tasksInside);
+	CHECK(audioRoutineCalls > 10);
+	CHECK_EQUAL(0, matrixDriver.isPadPressed(14, kQwertyHomeRow + 2));
+	host_main::run(0.05);
+	CHECK(matrixDriver.isPadPressed(14, kQwertyHomeRow + 2));
+	serial_test_peer::release(pic, backspace);
+	host_main::run(0.05);
+	saveSongUI.close();
+	removeTask(task);
 }
 
 // Sample clusters asked for go first: when the firmware's own read is done so are they, but for the finishing off, which

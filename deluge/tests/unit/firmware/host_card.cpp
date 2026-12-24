@@ -6,18 +6,18 @@
 #include "card_reader.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "definitions.h"
+#include "extern.h"
 #include "host_realtime.h"
+#include "processing/engines/audio_engine.h"
 #include "unbuilt.h"
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
-#include <cstring>
 #include <ctime>
-#include <memory>
 #include <mutex>
 #include <string_view>
 #include <utility>
-#include <vector>
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
@@ -38,12 +38,9 @@ extern "C" {
 // Declared by the firmware where it calls it (audio_file_manager.cpp).
 DRESULT disk_read_without_streaming_first(BYTE pdrv, BYTE* buff, DWORD sector, UINT count);
 // The firmware's own, for its card code (deluge.cpp, playback_handler.cpp, ff.c).
-void routineForSD(void);
-bool yieldingRoutineWithTimeoutForSD(RunCondition until, double timeoutSeconds);
 void loadAnyEnqueuedClustersRoutine(void);
 extern int pendingGlobalMIDICommandNumClustersWritten;
 extern int currentlySearchingForCluster;
-extern uint8_t currentlyAccessingCard;
 
 namespace {
 constexpr UINT kSectorSize = 512;
@@ -79,35 +76,49 @@ host_card::CardReader& cardReader() {
 	return *reader;
 }
 
-/// One read or write of the firmware's own. Its bytes are its own too: one the firmware gave up on can still end, later,
-/// and fills nothing that is anyone else's by then.
+/// One read or write of the firmware's own, in its own buffer: the firmware's thread waits until it is done.
 struct Transfer {
 	bool write;
 	off_t at;
-	std::vector<BYTE> bytes;
-	std::atomic<bool> done{false};
-	bool ok = false;
+	BYTE* bytes;
+	size_t size;
 
-	void run() {
-		auto const size = static_cast<ssize_t>(bytes.size());
-		ok = (write ? pwrite(image, bytes.data(), bytes.size(), at) : pread(image, bytes.data(), bytes.size(), at)) == size;
-		done.store(true, std::memory_order_release);
+	/// Whether all of it was read or written.
+	[[nodiscard]] bool run() const {
+		return (write ? pwrite(image, bytes, size, at) : pread(image, bytes, size, at)) == static_cast<ssize_t>(size);
 	}
 };
 
+/// How long the firmware's thread sleeps at most between two calls of the audio routine while it waits for the card: as
+/// long as when it idles (host_main.cpp), so the codec's ring stays full.
+constexpr std::chrono::microseconds kBetweenAudio{180};
+
 /// The thread that does the firmware's own reads and writes when they would wait for the disk, so that the firmware's
-/// thread needn't: as the SDHI's DMA does on the Deluge. Real-time as the card reader's, and never destroyed either.
+/// thread can run the audio routine meanwhile: as the SDHI's DMA does on the Deluge. Real-time as the card reader's,
+/// and never destroyed either. One transfer at a time.
 class OwnTransfers {
 public:
-	void start(std::shared_ptr<Transfer> transfer) {
+	void start(Transfer const& transfer) {
 		{
 			std::lock_guard const lock(mutex_);
-			next_ = std::move(transfer);
+			transfer_ = transfer;
+			state_ = State::asked;
 			if (!thread_.joinable()) {
 				thread_ = std::thread([this] { run(); });
 			}
 		}
-		wake_.notify_one();
+		changed_.notify_all();
+	}
+	/// Waits for the transfer to end, for kBetweenAudio at most. Whether it has.
+	bool ended() {
+		host_realtime::aboutToSleep();
+		std::unique_lock lock(mutex_);
+		return changed_.wait_for(lock, kBetweenAudio, [this] { return state_ == State::ended; });
+	}
+	/// Once it has ended: whether it was fine.
+	bool ok() {
+		std::lock_guard const lock(mutex_);
+		return ok_;
 	}
 	void setBefore(std::function<void()> before) {
 		std::lock_guard const lock(mutex_);
@@ -117,26 +128,31 @@ public:
 	std::atomic<bool> watched{false}; ///< A test's setBeforeOwnTransfer() is there
 
 private:
+	enum class State { idle, asked, ended };
 	void run() {
 		becomeRealtime();
+		std::unique_lock lock(mutex_);
 		while (true) {
-			std::shared_ptr<Transfer> transfer;
-			std::function<void()> before;
-			{
-				std::unique_lock lock(mutex_);
-				wake_.wait(lock, [this] { return next_ != nullptr; });
-				transfer = std::exchange(next_, nullptr);
-				before = before_;
-			}
+			changed_.wait(lock, [this] { return state_ == State::asked; });
+			state_ = State::idle;
+			Transfer const transfer = transfer_;
+			std::function<void()> const before = before_;
+			lock.unlock();
 			if (before) {
 				before();
 			}
-			transfer->run();
+			bool const ok = transfer.run();
+			lock.lock();
+			ok_ = ok;
+			state_ = State::ended;
+			changed_.notify_all();
 		}
 	}
 	std::mutex mutex_;
-	std::condition_variable wake_;
-	std::shared_ptr<Transfer> next_;
+	std::condition_variable changed_;
+	State state_ = State::idle;
+	Transfer transfer_{};
+	bool ok_ = false;
 	std::function<void()> before_;
 	std::thread thread_;
 };
@@ -145,26 +161,29 @@ OwnTransfers& ownTransfers() {
 	return *transfers;
 }
 
-/// Waits until this is so, the audio routine and the rest of what the Deluge runs meanwhile running (deluge.cpp); at most
-/// this long. False if it isn't so by then.
-bool waitServingAudio(RunCondition until, double seconds) {
-	if (yieldingRoutineWithTimeoutForSD(until, seconds)) {
-		return true;
+/// The audio routine once, as routineForSD() runs it (deluge.cpp), and nothing else of what that runs: no pads, buttons,
+/// encoders, MIDI in or screen, nor the scheduler's other tasks, which the Deluge runs while it waits for the card. With
+/// those let in, a press could read the card in the middle of a read (E259), and an encoder's turns, held back and then
+/// handed over as one, took a held clip past the end of the song's clips (PR 149). They wait for the access to end, as
+/// they always have here. Nothing at all from inside the audio routine or routineForSD(), or before the scheduler has
+/// its tasks: nothing plays yet.
+void serveAudio() {
+	if (sdRoutineLock || AudioEngine::audioRoutineLocked || AudioEngine::routine_task_id < 0) {
+		return;
 	}
-	return until(); // from inside an interrupt handler it doesn't wait at all
-}
-bool asyncReadsIdle() {
-	return !cardReader().busy();
-}
-std::shared_ptr<Transfer> own; ///< The one the firmware waits for
-bool ownDone() {
-	return own->done.load(std::memory_order_acquire);
+	sdRoutineLock = true; // as in routineForSD(): what the audio routine asks of the card is queued, not read in there
+	AudioEngine::runRoutine();
+	sdRoutineLock = false;
 }
 
 // As diskio.c's readSectors() and disk_write(): the card taken from the sample clusters' reads (first letting those
-// queued be read, or only the one that is under way), the transfer, and the card given back. As sd_read_sect() and its
-// wait for the DMA: routineForSD() once, so that a file read a sector at a time keeps the audio routine served, then
-// the same while the transfer takes, for 2 s at most.
+// queued be read, or only the one that is under way), the transfer, and the card given back. The audio routine runs once
+// for each access, as in sd_read_sect(), so that a file read a sector at a time keeps it served, and all the while the
+// card is waited for.
+//
+// No time limit, unlike the Deluge's 2 s: a card may never answer, but the host's disk only ever answers
+// late, and its read or write can't be taken back. Given up on, a write would fail a save that the disk then completes;
+// in the middle of an overwriting save, that left the song without a file of its name.
 DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClustersLoadFirst) {
 	if (image < 0) {
 		return RES_NOTRDY;
@@ -177,36 +196,28 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	if (!letClustersLoadFirst) {
 		cardReader().pause();
 	}
-	while (cardReader().busy() && !waitServingAudio(&asyncReadsIdle, 3.0)) {
+	serveAudio();
+	while (cardReader().busy()) {
+		host_realtime::aboutToSleep();
+		std::this_thread::sleep_for(kBetweenAudio / 2);
+		serveAudio();
 	}
 	if (letClustersLoadFirst) {
 		cardReader().pause();
 	}
 	cardReader().recover();
-	routineForSD();
 
 	size_t const bytes = (size_t)count * kSectorSize;
 	off_t const at = (off_t)sector * kSectorSize;
-	bool ok = false;
 	// What the host has in memory is read at once, on this thread: nothing to wait for, and nothing handed over.
 	iovec const into{.iov_base = buff, .iov_len = bytes};
-	if (!write && !ownTransfers().watched && preadv2(image, &into, 1, at, RWF_NOWAIT) == (ssize_t)bytes) {
-		ok = true;
-	}
-	else {
-		own = std::make_shared<Transfer>();
-		own->write = write;
-		own->at = at;
-		own->bytes.resize(bytes);
-		if (write) {
-			std::memcpy(own->bytes.data(), buff, bytes);
+	bool ok = !write && !ownTransfers().watched && preadv2(image, &into, 1, at, RWF_NOWAIT) == (ssize_t)bytes;
+	if (!ok) {
+		ownTransfers().start({.write = write, .at = at, .bytes = buff, .size = bytes});
+		while (!ownTransfers().ended()) {
+			serveAudio();
 		}
-		ownTransfers().start(own);
-		ok = waitServingAudio(&ownDone, 2.0) && own->ok;
-		if (ok && !write) {
-			std::memcpy(buff, own->bytes.data(), bytes);
-		}
-		own = nullptr;
+		ok = ownTransfers().ok();
 	}
 	cardReader().resume();
 	currentlyAccessingCard = 0;
