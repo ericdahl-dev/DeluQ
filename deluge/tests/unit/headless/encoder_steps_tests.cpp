@@ -1,6 +1,6 @@
 // The vertical encoder turned fast: the firmware hands a view all the detents since it last looked as one offset, so more
 // than 1 at once (engine patch 0017). What is dragged with it moves a place for each. And the save and load screens'
-// backspace while the card is being read (engine patch 0018).
+// backspace while the card is being read (engine patch 0021).
 #include "sampled_song.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/views/arranger_view.h"

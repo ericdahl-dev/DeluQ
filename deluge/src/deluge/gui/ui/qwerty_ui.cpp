@@ -269,7 +269,7 @@ ActionResult QwertyUI::padAction(int32_t x, int32_t y, int32_t on) {
 			}
 
 			else if (!currentUIMode) {
-				// DeluQ patch 0018: as Enter and the letters below: it may read the card to find the name
+				// DeluQ patch 0021: as Enter and the letters below: it may read the card to find the name
 				if (sdRoutineLock) {
 					return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 				}
@@ -513,7 +513,7 @@ doDisplayText:
 
 ActionResult QwertyUI::timerCallback() {
 	if (currentUIMode == UI_MODE_HOLDING_BACKSPACE) {
-		// DeluQ patch 0018: the held key's repeats too
+		// DeluQ patch 0021: the held key's repeats too
 		if (sdRoutineLock) {
 			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 		}
