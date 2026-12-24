@@ -82,6 +82,7 @@ configure_file(${firmware}/version/version.cpp.in ${firmware_version}/version.cp
 
 set(firmware_INCLUDES
   ${firmware_version}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../hosted
   ${CMAKE_CURRENT_SOURCE_DIR}/host
   ${CMAKE_CURRENT_SOURCE_DIR}/../parameters
   ${CMAKE_CURRENT_SOURCE_DIR}/../../32bit_unit_tests/mocks

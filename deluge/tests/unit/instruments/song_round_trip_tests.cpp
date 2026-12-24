@@ -2,6 +2,9 @@
 // Song::readFromFile()), with every parameter of every kind set: each clip's and the song's values, a synth's and a
 // drum's routes, a MIDI clip's CCs, and automation. Everything loads back as it was saved.
 #include "CppUTest/TestHarness.h"
+#include "fm18p_hosted.h"
+#include "gui/menu_item/synth_mode.h"
+#include "gui/ui/sound_editor.h"
 #include "instruments.h"
 #include "model/clip/clip.h"
 #include "modulation/automation/auto_param.h"
@@ -476,4 +479,147 @@ TEST(SongRoundTripTests, TheStereoWidthsLoadBackAsSaved) {
 		CHECK_EQUAL(width, song);
 		CHECK_EQUAL(-width, synth);
 	}
+}
+
+// FM1-8P (engine patch 0019): a synth in the hosted mode, saved in a song and loaded back.
+namespace {
+
+// What an FM1-8P engine plays for a fixed handful of notes: the sound, to the bit
+std::vector<int32_t> played(hosted::Engine& engine) {
+	std::vector<int32_t> out(2 * 22050, 0);
+	engine.allSoundOff();
+	for (int note : {48, 60, 67}) {
+		engine.noteOn(note, 100);
+	}
+	for (size_t at = 0; at < 22050; at += 126) {
+		engine.renderAdd(&out[2 * at], 126);
+	}
+	return out;
+}
+
+std::string recordOf(Sound& sound) {
+	char text[hosted::Slot::kMaxRecordText];
+	CHECK_TRUE(sound.hosted_.recordText(text) != 0);
+	return text;
+}
+
+struct LoadedSynth {
+	Song* song;
+	SoundInstrument* synth;
+	~LoadedSynth() {
+		song->~Song();
+		delugeDealloc(song);
+	}
+};
+
+// The synth of @p world's song after a save and a load, with @p edit applied to the saved text between them
+template <class Edit>
+LoadedSynth fm18pAfterLoad(Instruments& world, Edit edit) {
+	std::string text = save(*world.song);
+	edit(text);
+	Song* loaded = load(text);
+	return {loaded, static_cast<SoundInstrument*>(clipFor(*loaded, OutputType::SYNTH)->output)};
+}
+
+// The saved text with its hostedRecord's value replaced
+void replaceRecord(std::string& text, std::string const& value) {
+	const size_t at = text.find("hostedRecord=\"");
+	CHECK_TRUE(at != std::string::npos);
+	const size_t from = at + 14;
+	text.replace(from, text.find('"', from) - from, value);
+}
+
+} // namespace
+
+TEST(SongRoundTripTests, AnFm18pSynthLoadsBackWithTheSameRecordAndTheSameSoundToTheBit) {
+	for (int tone : {0, 9, 31}) {
+		Instruments world;
+		world.synth->setSynthMode(SynthMode::FM1_8P, world.song);
+		CHECK_TRUE(world.synth->hosted_);
+		CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(tone));
+		const std::string record = recordOf(*world.synth);
+		const std::string text = save(*world.song);
+		CHECK_TRUE(text.find("mode=\"fm18p\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedRecord=\"" + record + "\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedSoundRevision=\"1\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedVoices=\"6\"") != std::string::npos);
+
+		LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM1_8P);
+		CHECK_TRUE(loaded.synth->hosted_);
+		STRCMP_EQUAL(record.c_str(), recordOf(*loaded.synth).c_str());
+		CHECK_TRUE(played(*world.synth->hosted_.get()) == played(*loaded.synth->hosted_.get()));
+	}
+}
+
+// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: plain SOUNDTRACK, never a crash
+TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
+	Instruments fresh;
+	fresh.synth->setSynthMode(SynthMode::FM1_8P, fresh.song);
+	STRCMP_EQUAL("SOUNDTRACK", fresh.synth->hosted_->name());
+	const std::string soundtrack = recordOf(*fresh.synth);
+
+	for (char const* damage : {"", "zz", "c0", "c001", "ffffffffffffffff", "c0015049414e4f2031000000", "0"}) {
+		Instruments world;
+		world.synth->setSynthMode(SynthMode::FM1_8P, world.song);
+		CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(9));
+		LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, damage); });
+		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM1_8P);
+		CHECK_TRUE(loaded.synth->hosted_);
+		STRCMP_EQUAL_TEXT(soundtrack.c_str(), recordOf(*loaded.synth).c_str(), damage);
+	}
+	// far longer than any record
+	Instruments world;
+	world.synth->setSynthMode(SynthMode::FM1_8P, world.song);
+	LoadedSynth loaded =
+	    fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, std::string(4000, 'a')); });
+	STRCMP_EQUAL(soundtrack.c_str(), recordOf(*loaded.synth).c_str());
+}
+
+// Songs always play with the newest sound: a record saved by a later sound revision, or with another voice count, or
+// beside an attribute this firmware doesn't know, still loads, and the rest of the song with it
+TEST(SongRoundTripTests, AnFm18pSynthFromALaterRevisionStillLoadsItsRecord) {
+	Instruments world;
+	world.synth->setSynthMode(SynthMode::FM1_8P, world.song);
+	CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(9));
+	const std::string record = recordOf(*world.synth);
+	LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) {
+		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"99\"\n\t\t\thostedFuture=\"1\"");
+		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"8\"");
+	});
+	STRCMP_EQUAL(record.c_str(), recordOf(*loaded.synth).c_str());
+	LONGS_EQUAL(6, loaded.synth->hosted_->voiceLimit());
+}
+
+// The engine comes and goes with the mode, and a sound in any other mode saves nothing of it
+TEST(SongRoundTripTests, TheHostedEngineComesAndGoesWithTheMode) {
+	Instruments world;
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
+	world.synth->setSynthMode(SynthMode::FM1_8P, world.song);
+	CHECK_TRUE(world.synth->hosted_);
+	world.synth->setSynthMode(SynthMode::SUBTRACTIVE, world.song);
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_FALSE(world.synth->hasActiveVoices());
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
+}
+
+extern deluge::gui::menu_item::SynthModeSelection synthModeMenu; // gui/ui/menus.cpp
+
+// The synth mode menu on an FM1-8P sound: its value is one of its options, the last, named FM1-8P
+TEST(SongRoundTripTests, TheSynthModeMenuHasFm18pAsItsLastOption) {
+	Instruments world;
+	soundEditor.currentSound = world.synth;
+	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG,
+	                       SynthMode::FM1_8P}) {
+		world.synth->setSynthMode(mode, world.song);
+		deluge::gui::menu_item::Selection& menu = synthModeMenu;
+		menu.readCurrentValue();
+		auto options = menu.getOptions();
+		const size_t value = static_cast<size_t>(menu.getValue());
+		CHECK_TRUE(value < options.size());
+		CHECK_TRUE(options.back() == "FM1-8P");
+		CHECK_EQUAL(mode == SynthMode::FM1_8P, value == options.size() - 1);
+	}
+	soundEditor.currentSound = nullptr;
 }
