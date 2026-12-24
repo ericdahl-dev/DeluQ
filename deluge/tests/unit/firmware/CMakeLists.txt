@@ -205,8 +205,8 @@ endfunction()
 # regions, at fixed addresses. They are absolute, so the executable is linked at a fixed address too (-no-pie): a
 # position-independent one would move them with itself.
 set(host_memory_LINK_OPTIONS -no-pie)
-foreach (symbol IN ITEMS __sdram_bss_start=0x0C200000 __sdram_bss_end=0x0C200000 __frunk_bss_end=0x10008000
-                         __frunk_slack_end=0x10020000 __heap_start=0x10130000 __heap_end=0x10130000
+foreach (symbol IN ITEMS __sdram_bss_start=0x0C11AF80 __sdram_bss_end=0x0C145AE4 __frunk_bss_end=0x10005250
+                         __frunk_slack_end=0x10020000 __heap_start=0x1016CAF4 __heap_end=0x1016CAF4
                          program_stack_start=0x102F8000 program_stack_end=0x10300000)
   list(APPEND host_memory_LINK_OPTIONS -Wl,--defsym=${symbol})
 endforeach ()
