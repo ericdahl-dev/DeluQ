@@ -1,5 +1,5 @@
 // A song loaded while another plays (load_song_ui.cpp): before it is read, what of the playing song won't sound again is
-// deleted, to make room (Song::deleteSoundsWhichWontSound(), engine patch 0019).
+// deleted, to make room (Song::deleteSoundsWhichWontSound(), engine patch 0022).
 #include "sampled_song.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/views/instrument_clip_view.h"
@@ -72,7 +72,7 @@ TEST(SongSwap, ATrackIsKeptWhileAClipOfItIs) {
 
 // While the song loaded waits for the playing one's loop to end, no view is open, but the buttons still go to the one
 // that was: Shift and Scale, which open the scale menu from the clip view, opened it with no view under it, and the
-// firmware's drawing then called itself without end.
+// firmware's drawing then called itself without end (engine patch 0023).
 TEST(SongSwap, AMenuIsNotOpenedWhileTheLoadedSongWaitsToStart) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;

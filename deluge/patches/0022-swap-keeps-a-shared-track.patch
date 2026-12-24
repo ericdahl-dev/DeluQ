@@ -21,7 +21,7 @@ index 408a31b50eefd3d41fc732da06e9c89b7abca7db..116e48b30a85dedb4f4ca810189926f4
  
  		AudioEngine::routineWithClusterLoading();
 -		if (clip->deleteSoundsWhichWontSound(this)) {
-+		// DeluQ patch 0019: not while another Clip of its Output is kept (the view's, above), which would be left with a
++		// DeluQ patch 0022: not while another Clip of its Output is kept (the view's, above), which would be left with a
 +		// deleted Output
 +		if (clip->deleteSoundsWhichWontSound(this) && getClipWithOutput(clip->output, false, clip) == nullptr) {
  			clip->output->deleteAnyInstancesOfClip(clip);

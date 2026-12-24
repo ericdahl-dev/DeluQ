@@ -31,6 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
+#include <thread>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -269,7 +270,7 @@ Instance::Instance(Config config)
 	startedAt_ = periodStartedAt_ = nowSeconds();
 	engine_late::read(lateAtPeriodStart_);
 	engine_late::mark(); // the status line's direness max is its period's
-	housekeeping(); // a card that is there plays from the main loop's first slice
+	host_main::hurry(true); // the sound card is looked for after the main loop's first slice, a short one
 }
 
 Instance::~Instance() {
@@ -320,6 +321,19 @@ void Instance::count() {
 void Instance::housekeeping() {
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	cardFilled_ = cardFilled_ && cardPlaying; // a card plugged in again starts empty too
+	if (cardPlaying && !cardFilled_) {
+		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
+		// the ring again before anything else is done, or the song would start with its first periods late (Dex
+		// ea1nswib). It sees the room a period at a time (ring_position.h), so it takes a few goes. The song starts after
+		// the next slice.
+		for (int i = 0; i < 15; i++) {
+			host_main::audioRoutineNow();
+			std::this_thread::sleep_for(std::chrono::microseconds(100));
+		}
+		cardFilled_ = true;
+		return;
+	}
 	if (cardPlaying && !playStarted_) {
 		// The card's song plays by itself, from the firmware's own play button's code, as at every boot; unless Play was
 		// pressed while the card was looked for: the song then plays on as it was started, not again from the top.

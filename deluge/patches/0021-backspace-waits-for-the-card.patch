@@ -12,14 +12,14 @@ Test: HeadlessTests, FastVerticalEncoder (deluge/tests/unit/headless/encoder_ste
   ABackspaceWaitsForTheCard. Fails without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/qwerty_ui.cpp b/deluge/src/deluge/gui/ui/qwerty_ui.cpp
-index aa8c6f8f7ecb5ad193b8fc2bbc190fe285f76931..2430b63eef63a631bfab7944172860272345471f 100644
+index aa8c6f8f7ecb5ad193b8fc2bbc190fe285f76931..c37a71735cd7877dc8d4bcbde5eef4cab7717ba1 100644
 --- a/deluge/src/deluge/gui/ui/qwerty_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/qwerty_ui.cpp
 @@ -269,6 +269,10 @@ ActionResult QwertyUI::padAction(int32_t x, int32_t y, int32_t on) {
  			}
  
  			else if (!currentUIMode) {
-+				// DeluQ patch 0018: as Enter and the letters below: it may read the card to find the name
++				// DeluQ patch 0021: as Enter and the letters below: it may read the card to find the name
 +				if (sdRoutineLock) {
 +					return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 +				}
@@ -30,7 +30,7 @@ index aa8c6f8f7ecb5ad193b8fc2bbc190fe285f76931..2430b63eef63a631bfab794417286027
  
  ActionResult QwertyUI::timerCallback() {
  	if (currentUIMode == UI_MODE_HOLDING_BACKSPACE) {
-+		// DeluQ patch 0018: the held key's repeats too
++		// DeluQ patch 0021: the held key's repeats too
 +		if (sdRoutineLock) {
 +			return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE;
 +		}

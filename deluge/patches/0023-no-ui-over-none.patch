@@ -18,7 +18,7 @@ index e1ec1496a44cbb1db93b1dd2da1befc0587f5aa6..6a6fdf30a54d3ad2b9358d8033489985
  }
  
  bool openUI(UI* newUI) {
-+	// DeluQ patch 0020: none is open while a loaded song waits to start (nullifyUIs()), though presses still go to the one
++	// DeluQ patch 0023: none is open while a loaded song waits to start (nullifyUIs()), though presses still go to the one
 +	// that was. Opened then, a menu would be taken for the view under all others
 +	if (numUIsOpen == 0) {
 +		return false;
