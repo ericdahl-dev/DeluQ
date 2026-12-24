@@ -1,0 +1,28 @@
+Subject: No screen opens while a loaded song waits to start
+Purpose: Between a song's load and its start no view is open (nullifyUIs()), but presses still go to the one that was. In
+  the clip view, with the next song asked for by MIDI, Shift and Scale opened the scale menu then. It became the bottom of
+  the screens open, where the firmware expects a view, and its drawing called itself until the stack ran out: a crash.
+  openUI() now does nothing while no screen is open. Views are put there by other calls (changeRootUI() and the like).
+Why not host-side: the screens' stack is inside the firmware's UI.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: jnykcv1j
+Test: HeadlessTests, SongSwap (deluge/tests/unit/headless/song_swap_tests.cpp):
+  AMenuIsNotOpenedWhileTheLoadedSongWaitsToStart. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/ui.cpp b/deluge/src/deluge/gui/ui/ui.cpp
+index e1ec1496a44cbb1db93b1dd2da1befc0587f5aa6..8e78bb0e7074aecfeaac4075adc8d92c0db2ad4c 100644
+--- a/deluge/src/deluge/gui/ui/ui.cpp
++++ b/deluge/src/deluge/gui/ui/ui.cpp
+@@ -234,6 +234,11 @@ void closeUI(UI* uiToClose) {
+ }
+ 
+ bool openUI(UI* newUI) {
++	// DeluQ patch 0023: none is open while a loaded song waits to start (nullifyUIs()), though presses still go to the one
++	// that was. Opened then, a menu would be taken for the view under all others
++	if (numUIsOpen == 0) {
++		return false;
++	}
+ 	newUI = newUI->getUI();
+ 	UI* oldUI = getCurrentUI();
+ 	uiNavigationHierarchy[numUIsOpen] = newUI;

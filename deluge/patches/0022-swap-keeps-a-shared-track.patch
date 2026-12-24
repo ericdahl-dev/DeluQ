@@ -1,0 +1,29 @@
+Subject: A song swap keeps a track while a clip of it is kept
+Purpose: When a song is loaded while another plays, what of the playing one won't sound again is deleted first
+  (Song::deleteSoundsWhichWontSound()): the inactive clips, then each stopped clip with its track. The clip the knobs
+  control is kept, though. If that is a second clip of a track whose active clip is stopped, the track was deleted with
+  the active clip, under the clip that was kept: its parameters still pointed to the track's, which the firmware's own
+  check caught as E470, a freeze; without the check the deleted track is used. Now the active clip and the track stay
+  until the whole song goes, a moment later.
+Why not host-side: the clips are deleted inside the firmware's song load.
+Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
+Files: none
+Ticket: jnykcv1j
+Test: HeadlessTests, SongSwap (deluge/tests/unit/headless/song_swap_tests.cpp): ATrackIsKeptWhileAClipOfItIs. Freezes
+  with E470 without the patch
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 408a31b50eefd3d41fc732da06e9c89b7abca7db..5861b1452e0fd8323a1f54925c04f179daccf8dc 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -2685,7 +2685,9 @@ void Song::deleteSoundsWhichWontSound() {
+ 		Clip* clip = *it;
+ 
+ 		AudioEngine::routineWithClusterLoading();
+-		if (clip->deleteSoundsWhichWontSound(this)) {
++		// DeluQ patch 0022: not while another Clip of its Output is kept (the view's, above), which would be left with a
++		// deleted Output
++		if (clip->deleteSoundsWhichWontSound(this) && getClipWithOutput(clip->output, false, clip) == nullptr) {
+ 			clip->output->deleteAnyInstancesOfClip(clip);
+ 			it.deleteClip(InstrumentRemoval::DELETE);
+ 		}

@@ -2685,7 +2685,9 @@ void Song::deleteSoundsWhichWontSound() {
 		Clip* clip = *it;
 
 		AudioEngine::routineWithClusterLoading();
-		if (clip->deleteSoundsWhichWontSound(this)) {
+		// DeluQ patch 0022: not while another Clip of its Output is kept (the view's, above), which would be left with a
+		// deleted Output
+		if (clip->deleteSoundsWhichWontSound(this) && getClipWithOutput(clip->output, false, clip) == nullptr) {
 			clip->output->deleteAnyInstancesOfClip(clip);
 			it.deleteClip(InstrumentRemoval::DELETE);
 		}

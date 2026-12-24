@@ -15,6 +15,8 @@
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
 PC=$PWD/pc-suites.sh
+# The suites' executables the stand-in ninja writes, under the build folder: suites.txt's, but SectionReorder's, which isn't CppUTest.
+EXES=$(echo $(awk '$1 !~ /^#/ && NF && $5 == "run" && $1 != "SectionReorder" { print $3 }' "$PWD/../suites.txt"))
 failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -35,8 +37,7 @@ EOF
 cat > "$T/bin/ninja" << EOF
 #!/bin/sh
 echo "\$*" >> "$T/ninja.args"
-for e in unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instruments/InstrumentTests \\
-	unit/render_spike/RenderSpike unit/headless/HeadlessTests unit/share_sync/ShareSyncTests unit/bounce/BounceTests unit/bench/VoiceBenchTests; do
+for e in $EXES; do
 	mkdir -p "\$2/\${e%/*}"
 	printf '#!/bin/sh\\necho "%s voices=\$RENDER_VOICES \$*" >> "%s/runs"\\necho "OK (1 tests, 1 ran)"\\n' "\${e##*/}" "$T" \\
 		> "\$2/\$e"
