@@ -30,9 +30,7 @@ uint64_t look() {
 	return now;
 }
 
-void idle(double secondsUntilDue) {
-	// 0: a task is due but held off (TaskManager::idleHook). Something must pass, or nothing ever would.
-	double const seconds = std::max(secondsUntilDue, 1e-6);
+void pass(double seconds) {
 	now += uint64_t(seconds * double(kTicksPerSecond));
 	while ((periods + 1) * kPeriodFrames * kTicksPerSecond / kSampleRate <= now) {
 		periods++;
@@ -45,6 +43,11 @@ void idle(double secondsUntilDue) {
 			nanosleep(&moment, nullptr);
 		}
 	}
+}
+
+void idle(double secondsUntilDue) {
+	// 0: a task is due but held off (TaskManager::idleHook). Something must pass, or nothing ever would.
+	pass(std::max(secondsUntilDue, 1e-6));
 }
 } // namespace
 
@@ -66,4 +69,8 @@ SimulatedTime::~SimulatedTime() {
 
 void SimulatedTime::run(double seconds) {
 	taskManager.start(Time(seconds));
+}
+
+void SimulatedTime::spend(double seconds) {
+	pass(seconds);
 }
