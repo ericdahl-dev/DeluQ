@@ -52,6 +52,9 @@ if (DELUGE_HOST_MAIN_LOOP)
   target_sources(HeadlessTests PRIVATE ../firmware/host_flash_tests.cpp)
   # sample_streaming_tests.cpp: a long sample played to its end, its clusters streamed from the card.
   target_sources(HeadlessTests PRIVATE sample_streaming_tests.cpp)
+  # sampled_synth_tests.cpp, audio_clip_tests.cpp: songs whose synths play samples from the card, and songs of audio
+  # clips, rendered offline (sampled_song.h).
+  target_sources(HeadlessTests PRIVATE sampled_synth_tests.cpp audio_clip_tests.cpp)
   # song_render_tests.cpp: the card's song rendered offline, the same to the bit every time (HEADLESS_RENDER_WAV), for
   # scripts/song-render-check.sh.
   target_sources(HeadlessTests PRIVATE song_render_tests.cpp)
