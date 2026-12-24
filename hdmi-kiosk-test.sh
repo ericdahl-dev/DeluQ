@@ -4,7 +4,7 @@
 # image's command there, and the board's free space checked before the copy. A copy of the script runs in a scratch
 # repo with stand-ins for ssh and rsync on PATH; the devvm's build "succeeds" and the board says how much is free.
 # The last deploys put real card images in place, in a scratch home, to check what a deploy keeps. Needs sh, tar, python3,
-# mtools and dosfstools (mkfs.fat): run it in deluge-host, as CI does.
+# rsync, mtools and dosfstools (mkfs.fat): run it in deluge-host, as CI does.
 # Usage: sh hdmi-kiosk-test.sh
 cd "$(dirname "$0")" || exit 1
 failed=0
@@ -12,7 +12,7 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/repo/deluge/build-cross-main" "$T/repo/scripts" "$T/extra/SONGS"
 cp hdmi-kiosk.sh hdmi-kiosk-board.sh board-tuning.sh "$T/repo/"
-cp scripts/card-settings.py "$T/repo/scripts/"
+cp scripts/card-settings.py scripts/card-pace.py "$T/repo/scripts/"
 for f in HdmiKiosk.stripped deluq.stripped; do echo bin > "$T/repo/deluge/build-cross-main/$f"; done
 # The card image the "build" leaves: 2 MiB.
 head -c 2097152 /dev/zero > "$T/repo/deluge/build-cross-main/card.img"
@@ -29,9 +29,21 @@ arduino@*) cat > /dev/null ;;
 esac
 exit 0
 EOF
+# rsync: to the devvm, logged only. To the board, the real one, both ends of it, as if the board had none while
+# $T/norsync is there; while $T/moving is there it ends as when the card changed under it twice (23), unless it is to
+# send the whole file.
+RSYNC=$(command -v rsync) || { echo "FAIL: this test needs rsync"; exit 1; }
 cat > "$T/bin/rsync" <<EOF
 #!/bin/sh
-echo "\$*" >> "$T/rsync.log"
+case "\$*" in
+--version*) [ ! -f "$T/norsync" ] || exit 127 ;;
+--server*) ;;
+*arduino@*)
+	echo "\$*" >> "$T/board-rsync.log"
+	case "\$*" in *--whole-file*) ;; *) [ ! -f "$T/moving" ] || exit 23 ;; esac ;;
+*) echo "\$*" >> "$T/rsync.log"; exit ;;
+esac
+exec "$RSYNC" "\$@"
 EOF
 chmod +x "$T/bin/ssh" "$T/bin/rsync"
 
@@ -39,9 +51,9 @@ ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; failed=1; }
 # run [VAR=value...]: hdmi-kiosk.sh kiosk-only with those set, its output in $T/said; fresh logs.
 run() {
-	rm -f "$T/ssh.log" "$T/rsync.log"
+	rm -f "$T/ssh.log" "$T/rsync.log" "$T/board-rsync.log"
 	touch "$T/ssh.log" "$T/rsync.log"
-	env PATH="$T/bin:$PATH" "$@" sh "$T/repo/hdmi-kiosk.sh" kiosk-only > "$T/said" 2>&1
+	env PATH="$T/bin:$PATH" DELUQ_COPY_SPEED=0 "$@" sh "$T/repo/hdmi-kiosk.sh" kiosk-only > "$T/said" 2>&1
 }
 # refused <name> [VAR=value...]: fails, says so, and nothing is built, copied or sent.
 refused() {
@@ -97,7 +109,11 @@ cat > "$T/bin/ssh" <<EOF
 echo "\$*" >> "$T/ssh.log"
 case "\$*" in
 *df\ *) cat "$T/free" ;;
-arduino@*) shift; HOME="$T/home" sh -c "\$*" ;;
+arduino@*) shift; cd "$T/home" && HOME="$T/home" sh -c "\$*" ;;
+"-l arduino "*) # rsync's own connection: the card's cut off after 75 reads (300 kB at most) with $T/cut there; no file over 1 MiB with $T/full there
+	shift 3; cd "$T/home" || exit 1
+	[ ! -f "$T/full" ] || ulimit -f 2048
+	if [ -f "$T/cut" ] && [ "\${*%card.img}" != "\$*" ]; then dd bs=4096 count=75 2> /dev/null | HOME="$T/home" sh -c "\$*"; else HOME="$T/home" sh -c "\$*"; fi ;;
 esac
 EOF
 chmod +x "$T/bin/ssh"
@@ -107,6 +123,114 @@ if run; then ok "a deploy onto a scratch home succeeds"; else bad "scratch home:
 [ "$(cat "$T/home/deluq-kiosk/settings.flash")" = "saved settings" ] && ok "it keeps the saved settings" ||
 	bad "the saved settings changed or gone"
 [ -z "$(ls -A "$T/home/deluq-kiosk/.new" 2> /dev/null)" ] && ok "nothing half-copied is left" || bad "left: $(ls -A "$T/home/deluq-kiosk/.new")"
+
+# The quiet copy (om6114nb): the card and the programs go by rsync, only what changed, into new files beside the old
+# ones, at a limited rate. The cards here are 8 MiB of noise: what is on them doesn't matter to the copy.
+K=$T/home/deluq-kiosk
+IMAGE=$T/repo/deluge/build-cross-main/card.img
+sent() { sed -n 's/^sent \([0-9,.]*\) bytes.*/\1/p' "$T/said" | tr -d ,. | sort -n | tail -1; }
+# untouched <name>: the old card, the old engine and the card before it are as they were, nothing half-copied is left,
+# and the board's own script (the restart) never ran.
+untouched() {
+	cmp -s "$K/card.img" "$T/old.img" && cmp -s "$K/card.img.prev" "$T/older.img" && [ "$(cat "$K/deluq")" = "old engine" ] &&
+		ok "$1: the old card, its .prev and the engine are as they were" || bad "$1: the old files changed: $(cat "$T/said")"
+	[ ! -e "$K/.new" ] && ok "$1: nothing half-copied is left" || bad "$1: left $(ls -A "$K/.new")"
+	[ ! -f "$T/restarted" ] && ok "$1: the engine isn't restarted" || bad "$1: restarted"
+}
+old_board() {
+	rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${T:?}/restarted"
+	cp "$T/old.img" "$K/card.img"
+	cp "$T/older.img" "$K/card.img.prev"
+	echo "old engine" > "$K/deluq"
+}
+echo "echo x > '$T/restarted'" > "$T/repo/hdmi-kiosk-board.sh"
+head -c 8388608 /dev/urandom > "$T/old.img"
+head -c 100000 /dev/urandom > "$T/older.img"
+cp "$T/old.img" "$IMAGE"
+head -c 65536 /dev/urandom | dd of="$IMAGE" bs=65536 seek=50 conv=notrunc 2> /dev/null
+chmod +x "$T/repo/deluge/build-cross-main/deluq.stripped"
+old_board
+if run; then ok "a quiet deploy succeeds"; else bad "quiet deploy: $(cat "$T/said")"; fi
+cmp -s "$K/card.img" "$IMAGE" && ok "the new card is as built" || bad "the new card differs: $(cat "$T/said")"
+cmp -s "$K/card.img.prev" "$T/old.img" && ok "the old card is whole as card.img.prev" || bad "card.img.prev differs"
+[ "$(cat "$K/deluq")" = bin ] && [ -x "$K/deluq" ] && ok "the new engine is in place, executable" || bad "deluq: $(ls -l "$K/deluq")"
+[ -f "$T/restarted" ] && ok "the board's script runs after it" || bad "the board's script didn't run"
+[ "$(sent)" -lt 200000 ] 2> /dev/null && ok "64 KiB changed of 8 MiB: $(sent) bytes sent" || bad "sent '$(sent)' bytes: $(cat "$T/said")"
+[ ! -e "$K/.new" ] && [ ! -e "$K/card-pace.py" ] && ok "it leaves nothing of its own" || bad "left: $(ls -A "$K")"
+
+# The engine saves to its card all the while: what arrives is still the card as built, whole.
+old_board
+(
+	n=0
+	while [ ! -f "$T/restarted" ] && [ $n -lt 3000 ]; do
+		n=$((n + 1))
+		[ ! "$K/card.img" -ef "$K/card.img.prev" ] || break # the copy is over: this card is the old one now
+		head -c 4096 /dev/urandom | dd of="$K/card.img" bs=4096 seek=$((n * 37 % 2048)) conv=notrunc 2> /dev/null
+	done
+	echo $n > "$T/writes"
+) &
+writer=$!
+run DELUQ_COPY_SPEED=1 || bad "with the card written to: $(cat "$T/said")"
+touch "$T/restarted"
+wait $writer
+[ "$(cat "$T/writes")" -gt 5 ] || bad "the card was hardly written to during the copy"
+cmp -s "$K/card.img" "$IMAGE" && ok "a card written to during the copy ($(cat "$T/writes") writes): the new one is as built" ||
+	bad "the new card isn't as built: $(cat "$T/said")"
+old_board
+touch "$T/moving"
+run && cmp -s "$K/card.img" "$IMAGE" && grep -q -- --whole-file "$T/board-rsync.log" &&
+	ok "a card that changed too much to build on: sent whole" || bad "sent whole: $(cat "$T/said")"
+rm "${T:?}/moving"
+
+# Cut off, and a full disk: the deploy fails, and the board is as it was.
+head -c 8388608 /dev/urandom > "$IMAGE"
+for why in cut full; do
+	old_board
+	touch "$T/$why"
+	if run; then bad "$why: exits 0"; else ok "$why: the deploy fails ($(tail -1 "$T/said"))"; fi
+	rm "${T:?}/${why:?}"
+	untouched "$why"
+done
+# What a deploy that was itself killed left behind goes at the next one.
+old_board
+mkdir "$K/.new"
+echo half > "$K/.new/.card.img.AbCdEf"
+run && [ ! -e "$K/.new" ] && cmp -s "$K/card.img" "$IMAGE" && ok "an earlier deploy's leftovers don't get in the way" ||
+	bad "leftovers: $(cat "$T/said")"
+
+# A board without rsync: today's way, and it says so.
+old_board
+touch "$T/norsync"
+run && cmp -s "$K/card.img" "$IMAGE" && cmp -s "$K/card.img.prev" "$T/old.img" && [ ! -s "$T/board-rsync.log" ] &&
+	ok "no rsync on the board: copied whole" || bad "no rsync: $(cat "$T/said")"
+grep -q "no rsync" "$T/said" && ok "and it says so" || bad "doesn't say so: $(cat "$T/said")"
+rm "${T:?}/norsync"
+
+# DELUQ_COPY_SPEED: the limits on the Wi-Fi and the disk, times it; 0 is no limit; anything else stops at once.
+old_board
+run DELUQ_COPY_SPEED=2 && grep -q -- '--bwlimit=4096 .*card-pace.py 32 ' "$T/board-rsync.log" &&
+	ok "DELUQ_COPY_SPEED=2: twice the usual limits" || bad "speed 2: $(cat "$T/board-rsync.log" "$T/said")"
+refused "a DELUQ_COPY_SPEED that isn't a number" DELUQ_COPY_SPEED=fast
+# card-pace.py: 8 MiB read and written at 16 MiB/s take about a second (a tenth without it); its command's exit code is
+# its own. A MiB at a time with a pause, as a copy that is over within the 5 ms between two looks is never slowed.
+mkdir "$T/paced"
+cat > "$T/copy.py" <<EOF
+import sys, time
+with open("$T/old.img", "rb") as card, open("$T/paced/out", "wb") as out:
+    while piece := card.read(1 << 20):
+        out.write(piece)
+        time.sleep(0.01)
+sys.exit(7)
+EOF
+started=$(date +%s%N)
+python3 -I scripts/card-pace.py 16 "$T/paced" python3 -I "$T/copy.py"
+code=$?
+ms=$((($(date +%s%N) - started) / 1000000))
+[ $code = 7 ] && ok "card-pace.py passes the exit code on" || bad "card-pace.py exits $code, not 7"
+[ $ms -ge 500 ] && ok "and holds the rate ($ms ms)" || bad "card-pace.py took $ms ms"
+cmp -s "$T/old.img" "$T/paced/out" && ok "and the file is whole" || bad "card-pace.py's file differs"
+rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${K:?}/deluq" "${T:?}/restarted"
+echo ':' > "$T/repo/hdmi-kiosk-board.sh"
 
 # The settings on the card (its SETTINGS folder, pbcoalp8) outlive deploys too: real card images from here on.
 BUILT=$T/repo/deluge/build-cross-main/card.img

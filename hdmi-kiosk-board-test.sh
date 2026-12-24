@@ -125,6 +125,8 @@ grep -qx 'daemon-reload' "$T/systemctl.log" 2>/dev/null || bad="$bad; no systemc
 grep -qx 'enable deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not enabled"
 grep -qx 'restart deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not restarted (a redeploy keeps the old deluq)"
 grep -q 'restart lightdm' "$T/systemctl.log" 2>/dev/null && bad="$bad; restarted lightdm without being asked"
+# om6114nb: flock can't make the folder its lock is in, so on a fresh board the engine would never start.
+[ -d "$T/home/deluge-run" ] || bad="$bad; no ~/deluge-run for the board's lock"
 check kiosk-only "$bad"
 
 # The board's tuning (1bh1qsw7): a oneshot unit that runs board-tuning.sh apply as root before the engine starts, and
