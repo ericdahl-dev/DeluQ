@@ -259,7 +259,7 @@ if [ $has_card = 1 ]; then
 	for p in $HEADLESS_PARTS; do show HeadlessTests-$p; done
 else say "- HeadlessTests: FAIL (couldn't make the card image)"; failed=1; fi
 if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL (couldn't make the card image)"; failed=1; fi
-if [ $has_card = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
+if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests
 show SectionReorder
