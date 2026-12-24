@@ -199,6 +199,20 @@ size_t Probe::read(std::span<uint8_t> into) {
 	return 3;
 }
 
+Nanos Probe::untilBytes() const {
+	if (!begun_.load(std::memory_order_acquire) || (done() && !down_)) {
+		return 1'000'000'000;
+	}
+	Nanos at = 0; // not set yet: the next read() sets it
+	if (down_) {
+		at = pressAt_ + (stage_.load(std::memory_order_acquire) == Stage::heard ? kHeldFor : kGiveUp);
+	}
+	else if (waiting_) {
+		at = pressAt_;
+	}
+	return std::max<Nanos>(at - now_(), 0);
+}
+
 void Probe::picByte(uint8_t byte) {
 	bool const release = nextIsRelease_;
 	nextIsRelease_ = byte == pic_protocol::kNextPadOff;

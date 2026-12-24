@@ -550,9 +550,12 @@ std::string Report::text() const {
 		    (unsigned long long)shown.midiInDropped, (unsigned long long)shown.midiOut,
 		    (unsigned long long)shown.sysexOut, (unsigned long long)shown.midiOutDropped,
 		    (unsigned long long)shown.midiOutUnsent);
-		add(text, "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
+		add(text,
+		    "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms; woken by the Push between them %llu "
+		    "times (%.1f per s)\n",
 		    (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
-		    shown.worstPumpGapSeconds * 1e3);
+		    shown.worstPumpGapSeconds * 1e3, (unsigned long long)shown.readsBetweenPumps,
+		    shown.seconds > 0 ? shown.readsBetweenPumps / shown.seconds : 0.0);
 	}
 	if (config.usbMidi) {
 		add(text,

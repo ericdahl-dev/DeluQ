@@ -143,6 +143,9 @@ public:
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
 	Changes pump();
 
+	/// Only the first half of pump(): sends what waits, in order, and reads nothing.
+	void send() { exchange({}); }
+
 	/// Whether a scroll waits: in the queue, or asked for and not yet taken by the firmware.
 	bool scrollWaiting() const;
 
@@ -162,6 +165,8 @@ private:
 		command_path::Command command;
 		uint32_t song; ///< The one it was asked for on, which may be gone when there is room to send it
 	};
+	/// pump()'s, and send()'s, whose room for what the firmware sent is none. What was read goes to changes.
+	Changes exchange(std::span<uint8_t> fromFirmware);
 	void read(uint8_t byte, Changes& changes);
 
 	PicPort& port_;

@@ -83,6 +83,8 @@ public:
 
 	/// The surface runner's thread, reading its MIDI port: the bytes that have arrived, 3 or 0.
 	size_t read(std::span<uint8_t> into);
+	/// The same thread: how long until the next bytes arrive, 0 if they are there; a second if it can't be said yet.
+	[[nodiscard]] Nanos untilBytes() const;
 	/// The firmware's thread: it took this byte from the PIC link.
 	void picByte(uint8_t byte);
 	/// The firmware's thread: it is about to play a pad's press. Again if it couldn't take it then.

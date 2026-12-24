@@ -112,8 +112,8 @@ void install() {
 	forgetSong();
 	touch_strip_command::reset();
 	if (task < 0) {
-		// Often enough for a turn to feel immediate, and for a command to run between a pad's press and its release, whose
-		// two PIC bytes the firmware reads one every 5 ms. Not while the card is busy.
+		// Often enough for a turn to feel immediate, and for a command to run between a pad's press and its release, which
+		// the firmware reads 5 ms after it at the earliest. Not while the card is busy.
 		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "command path", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 	}
 	queue().open();
