@@ -102,7 +102,10 @@ struct BootedSongAside {
 };
 
 /// The instrument tests' kit (instruments.h), its sound drum playing a sample from the card, rendered a block at a
-/// time with the firmware's cluster loading between blocks, for as long as a block lasts, as in real time.
+/// time with the firmware's cluster loading between blocks. On the board (a sound card named, HEADLESS_AUDIO) for as long
+/// as a block lasts, as in real time: whether the card keeps up is the board's to say. Elsewhere until what the firmware
+/// has asked of the card is read, however long a busy machine holds off the thread that reads it: what is tested there is
+/// that the firmware asks for each cluster before it needs it, and plays what it gets.
 struct KitPlayingFromTheCard {
 	BootedSongAside aside;
 	Instruments world;
@@ -114,6 +117,8 @@ struct KitPlayingFromTheCard {
 	bool sounding = false;
 	int32_t last = 0;      ///< The left channel's last sample rendered
 	int signChanges = 0;   ///< Times the left channel has crossed zero, counted by renders
+	bool const realTime = std::getenv("HEADLESS_AUDIO") != nullptr;
+	bool readsStuck = false; ///< Reads asked of the card were still not done after 10 s
 
 	explicit KitPlayingFromTheCard(char const* path) {
 		AudioEngine::audioRoutineLocked = false;
@@ -153,10 +158,15 @@ struct KitPlayingFromTheCard {
 		AudioEngine::voices_started_this_render = 0;
 		AudioEngine::voiceStartTimeThisRender = 0;
 		currentSong->renderAudio(mix, reverb.data(), 0);
-		auto const until = std::chrono::steady_clock::now() + std::chrono::microseconds(1'000'000 * kBlock / kRate);
+		auto const start = std::chrono::steady_clock::now();
+		auto const passed = [start] { return std::chrono::steady_clock::now() - start; };
 		do {
 			audioFileManager.loadAnyEnqueuedClusters();
-		} while (std::chrono::steady_clock::now() < until);
+			if (!realTime && passed() > std::chrono::seconds(10)) {
+				readsStuck = true; // never going to end: play on without them, and fail
+			}
+		} while (realTime ? passed() < std::chrono::microseconds(1'000'000 * kBlock / kRate)
+		                  : !readsStuck && audioFileManager.hasClusterLoadsPending());
 		int32_t peak = 0;
 		for (auto const& frame : mix) {
 			peak = std::max({peak, std::abs(frame.l), std::abs(frame.r)});
@@ -192,6 +202,9 @@ void playsTheSineToItsEnd(KitPlayingFromTheCard& kit, uint32_t frames, Between b
 		}
 		int const crossings = kit.signChanges - changesBefore;
 		std::string const at = " at " + std::to_string(window / 10.0) + " s";
+		if (kit.readsStuck) {
+			FAIL(("the card's reads never ended," + at).c_str());
+		}
 		if (peak <= 1 << 20) {
 			FAIL(("silent" + at).c_str());
 		}
