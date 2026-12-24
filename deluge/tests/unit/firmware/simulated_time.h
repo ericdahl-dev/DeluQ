@@ -1,6 +1,6 @@
 // Simulated time, for tests of what the engine does by the clock (SimulatedTime, below): the task scheduler's clock moves
 // only as the scheduler idles, by just as long as it asked to, and the test's sound card takes each period as that time
-// comes. The firmware's code takes no time at all. So a test sees the engine's own timing, the same on any machine:
+// comes. The firmware's code takes no time at all, but what a test says it does (spend()). So a test sees the engine's own timing, the same on any machine:
 // however long the machine holds the thread off, or a render takes there, no period is played meanwhile. What it can't
 // see is real time: whether a render is fast enough, or the thread wakes when it asked to. Those are for the board.
 //
@@ -28,4 +28,6 @@ public:
 
 	/// Runs the firmware's main loop for this long, in simulated time.
 	void run(double seconds);
+	/// From a task, or between slices of the main loop: the firmware's thread busy for this long. The card plays on.
+	void spend(double seconds);
 };
