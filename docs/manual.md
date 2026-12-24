@@ -805,9 +805,9 @@ If the menu can't be used, delete the file and restart the engine, from the deve
   seven-segment display, which the Push and HDMI screens can't draw: they stop changing. A restart of the engine brings
   the screen back, whatever was saved.
 - **MIDI thru:** leave it off if your MIDI setup sends anything back; see [Echoes and sysex](#echoes-and-sysex).
-- **Fill and once colors** (PADS, COLOURS) don't come back as you set them: once settings have been saved, a restart gives
-  fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's own
-  firmware.
+- **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
+  gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
+  own firmware.
 
 ## Recording what you hear to a WAV file
 
