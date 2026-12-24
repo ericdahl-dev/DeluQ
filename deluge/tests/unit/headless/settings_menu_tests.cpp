@@ -3,6 +3,10 @@
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "gui/menu_item/flash/status.h"
+#include "gui/menu_item/horizontal_menu.h"
+#include "gui/menu_item/runtime_feature/setting.h"
+#include "gui/menu_item/runtime_feature/settings.h"
+#include "gui/menu_item/stereo_width.h"
 #include "gui/ui/menus.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/sound_editor.h"
@@ -38,8 +42,17 @@ extern Song* currentSong;
 namespace deluge::gui {
 extern menu_item::flash::Status flashStatusMenu;
 extern menu_item::Submenu resetSettingsSubmenu;
+extern menu_item::runtime_feature::Settings runtimeFeatureSettingsMenu;
+extern menu_item::HorizontalMenu songMasterMenu;
+extern menu_item::StereoWidth stereoWidthMenu;
 } // namespace deluge::gui
 using deluge::gui::flashStatusMenu;
+
+// runtime_feature/settings.cpp's.
+namespace deluge::gui::menu_item::runtime_feature {
+extern SettingToggle menuMasterGlue;
+extern SettingToggle menuMasterLimiter;
+} // namespace deluge::gui::menu_item::runtime_feature
 
 namespace {
 /// The front panel, as a hand uses it, with the firmware's main loop running meanwhile. In simulated time, with no sound
@@ -58,6 +71,13 @@ public:
 	void tap(uint8_t button) {
 		press(button);
 		release(button);
+	}
+	/// Lets the screen catch up: it is drawn only while the PIC takes the pads' colors, which nothing else here does.
+	void waitForTheScreen() {
+		for (int i = 0; i < 5; i++) {
+			serial_test_peer::drainAll(pic_, UART_ITEM_PIC_PADS);
+			time_.run(0.05);
+		}
 	}
 	void turnSelect(int detents) {
 		for (int i = 0; i < std::abs(detents); i++) {
@@ -99,6 +119,15 @@ struct Selected : deluge::gui::menu_item::Submenu {
 		return current == (menu.*(&Selected::items)).end() ? nullptr : *current;
 	}
 };
+
+/// Turns the select knob to an item of the open menu.
+void turnTo(Hand& hand, MenuItem* item) {
+	auto* const menu = static_cast<deluge::gui::menu_item::Submenu*>(soundEditor.getCurrentMenuItem());
+	for (int i = 0; i < 60 && Selected::in(*menu) != item; i++) {
+		hand.turnSelect(1);
+	}
+	POINTERS_EQUAL(item, Selected::in(*menu));
+}
 
 /// Goes through the open menu and every menu in it, and turns each setting this many detents. Not into RESET SETTINGS.
 /// Returns how many items it opened or toggled.
@@ -260,6 +289,23 @@ TEST(SettingsRestart, ResetInTheMenuIsKept) {
 	CHECK(start("FindsTheDefaults"));
 }
 
+// The community features, which are on the card.
+TEST(SettingsRestart, TheMasterGlueAndLimiterSwitchedOnInTheMenuAreKept) {
+	if (noCard()) {
+		return;
+	}
+	CHECK(start("SwitchesTheMasterGlueAndLimiterOn")); // from off
+	CHECK(start("FindsTheMasterGlueAndLimiterOn"));
+}
+
+// The song's stereo width, from song view, on the Deluge's OLED, which only the instance has.
+TEST(SettingsRestart, TheSongsWidthIsInItsMasterMenu) {
+	if (noCard()) {
+		return;
+	}
+	CHECK(start("TurnsTheSongsWidthInItsMasterMenu"));
+}
+
 // A Deluge loads the song the STARTUP SONG setting says. DeluQ starts with the card's SONGS/HEADLESS.XML whatever it
 // says, so no saved setting puts another song (or an empty one) in its place.
 TEST(SettingsRestart, TheStartupSongSettingLeavesTheCardsSong) {
@@ -357,6 +403,56 @@ TEST(SettingsRestartChild, ResetsTheSettingsInTheMenu) {
 		hand.tap(deluge::hid::button::SELECT_ENC);
 	}
 	CHECK_EQUAL(FLASH_CURSOR_SLOW, PadLEDs::flashCursor);
+}
+
+TEST(SettingsRestartChild, SwitchesTheMasterGlueAndLimiterOn) {
+	if (!startedByAParent()) {
+		return;
+	}
+	CHECK_FALSE(runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::MasterGlue));
+	CHECK_FALSE(runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::MasterLimiter));
+	toSongView();
+	Hand hand;
+	hand.openSettings();
+	turnTo(hand, &deluge::gui::runtimeFeatureSettingsMenu);
+	hand.tap(deluge::hid::button::SELECT_ENC);
+	for (auto* const item : {&deluge::gui::menu_item::runtime_feature::menuMasterGlue,
+	                         &deluge::gui::menu_item::runtime_feature::menuMasterLimiter}) {
+		turnTo(hand, item);
+		hand.tap(deluge::hid::button::SELECT_ENC);
+	}
+	hand.tap(deluge::hid::button::BACK);
+	hand.tap(deluge::hid::button::BACK);
+	CHECK(getCurrentUI() == &sessionView);
+}
+
+TEST(SettingsRestartChild, FindsTheMasterGlueAndLimiterOn) {
+	if (!startedByAParent()) {
+		return;
+	}
+	CHECK(runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::MasterGlue));
+	CHECK(runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::MasterLimiter));
+}
+
+// The select knob's push opens the song's menu, and MASTER in it holds LEVEL, PAN and WIDTH side by side, which SYNTH,
+// KIT and MIDI pick.
+TEST(SettingsRestartChild, TurnsTheSongsWidthInItsMasterMenu) {
+	if (!startedByAParent()) {
+		return;
+	}
+	toSongView();
+	Hand hand;
+	hand.tap(deluge::hid::button::SELECT_ENC);
+	POINTERS_EQUAL(&soundEditorRootMenuSongView, soundEditor.getCurrentMenuItem());
+	turnTo(hand, &deluge::gui::songMasterMenu);
+	hand.tap(deluge::hid::button::SELECT_ENC);
+	POINTERS_EQUAL(&deluge::gui::songMasterMenu, soundEditor.getCurrentMenuItem());
+	hand.waitForTheScreen(); // these buttons pick from what it shows
+	hand.tap(deluge::hid::button::MIDI);
+	POINTERS_EQUAL(&deluge::gui::stereoWidthMenu, Selected::in(deluge::gui::songMasterMenu));
+	CHECK_EQUAL(0, currentSong->globalEffectable.stereoWidth);
+	hand.turnSelect(-2);
+	CHECK(currentSong->globalEffectable.stereoWidth < 0);
 }
 
 TEST(SettingsRestartChild, SavesTemplateAsTheStartupSong) {

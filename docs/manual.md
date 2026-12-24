@@ -30,14 +30,16 @@ something you did wrong.
 4. [The HDMI screen](#the-hdmi-screen)
 5. [Songs and the card](#songs-and-the-card)
 6. [The Deluge's settings](#the-deluges-settings)
-7. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-8. [MIDI out](#midi-out)
-9. [MIDI in](#midi-in)
-10. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-11. [Known limits and quirks](#known-limits-and-quirks)
-12. [Troubleshooting](#troubleshooting)
-13. [Coming](#coming)
-14. [Keeping this manual current](#keeping-this-manual-current)
+7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
+8. [The physical synth's exciters](#the-physical-synths-exciters)
+9. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+10. [MIDI out](#midi-out)
+11. [MIDI in](#midi-in)
+12. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+13. [Known limits and quirks](#known-limits-and-quirks)
+14. [Troubleshooting](#troubleshooting)
+15. [Coming](#coming)
+16. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -835,6 +837,60 @@ If the menu can't be used, delete the file and restart the engine, from the deve
 - **Fill and once colors** (in the PADS menu) don't come back as you set them: once settings have been saved, a restart
   gives fill the color once had (magenta, if you never set either), and once is magenta. That is a fault in the Deluge's
   own firmware.
+
+## Stereo width, master glue and limiter
+
+Three ways to finish a mix, from the Deluge's own firmware. All are off (or at 0) until you use them, and a song that
+doesn't use them sounds as it did. (Tested on a PC; **not yet tried on the Push or the board.**)
+
+### Stereo width
+
+WIDTH narrows or widens the stereo image of a synth, a kit row, a kit, an audio clip or the whole song. At 0 it
+changes nothing; at -25 both channels are the same (mono); at +25 the sides are twice as loud. What you hear in mono
+stays the same at any width.
+
+1. **For the song:** in song view press the **Master button**, turn the Master encoder to MASTER and press again.
+   LEVEL, PAN and WIDTH are side by side: press **lower-row button 5** (the Deluge's MIDI), under WIDTH.
+   **For a synth or a kit row:** press the Master button in its clip, open MASTER, press **Layout** for the second
+   page, where WIDTH is the first item. For a whole kit, turn Affect entire on (**Device**) first; WIDTH is then
+   the third item of its MASTER menu, as in the song's.
+2. Turn the Master encoder.
+
+It is saved in the song, and in a synth or kit you save. A Deluge with older firmware ignores it. Widening a sound that
+is panned to one side puts some of it, inverted, in the other channel.
+
+### Master glue and master limiter
+
+- **Master glue** is a gentle compressor on the whole song, after the song's own. It turns the mix down by 1 dB for each
+  2 dB over -10 dBFS, and everything up by 2 dB, so quiet passages get a little louder.
+- **Master limiter** keeps the mix under -0.5 dBFS, so it can't clip, with no delay. The red over boxes on the HDMI screen
+  still show, since each is about one track before the limiter.
+
+Both have fixed settings: they are only on or off. To switch one, open
+[the settings menu](#the-deluges-settings) (Shift + Master button), then COMMUNITY FEATURES, near the end of the list:
+turn to MASTER GLUE or MASTER LIMITER and press the Master button. Press Undo until you are out.
+
+**They belong to the instrument, not the song:** every song you play goes through them until you switch them off. They
+are kept on the card, so a restart keeps them and **a deploy switches them off**. A WAV you record has them in it, as has
+a bounce made from that card.
+
+## The physical synth's exciters
+
+The Deluge's PHYSICAL synth mode (a preview, as on a Deluge) makes a sound by setting a string, bar, bell or drum
+ringing with an exciter. Switch on PHYSICAL ENGINE in COMMUNITY FEATURES first; then PHYSICAL is one of the modes in a
+synth's MASTER menu. (Tested on a PC; **not yet tried on the Push or the board.**)
+
+The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are now two that follow the note's pitch:
+
+| Exciter | What it is | TIMBRE, from -25 to +25 |
+|---|---|---|
+| NOISE | A steady breath or bow of noise | Below 0 sparser, down to scattered ticks; at 0 a smooth hiss; above 0 coarser and darker, with a trace of the note's pitch at the top |
+| PITCHED | Noise that repeats at the note's pitch: a tone, a little different each time you play it | From a simple buzz to a rich, noisy tone |
+| PULSED | A buzzing pulse at the note's pitch, as from a bow or a reed | From a clean buzz to a crackle with no pitch |
+
+**Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only with TIMBRE at 0, and one
+whose oscillator was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED
+or PULSED. No other synth mode changes.
 
 ## Recording what you hear to a WAV file
 
