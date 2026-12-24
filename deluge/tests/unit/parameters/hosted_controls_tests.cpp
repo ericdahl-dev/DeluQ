@@ -1,6 +1,7 @@
 // The live controls of a hosted engine (deluge/hosted/hosted_engine.h): the curves between a position and a value,
 // FM1-8P's eight behind the seam, and the Slot's rule that an unset control plays the record.
 #include "CppUTest/TestHarness.h"
+#include "bass303/open303_hosted.h"
 #include "control_curves.h"
 #include "fm18p_hosted.h"
 #include "fm18p_vector_records.h"
@@ -477,4 +478,85 @@ TEST(HostedControls, theControlsFileNamesAndTheUnsetRule) {
 	STRCMP_EQUAL("CUTOFF", slot.controlName(0));
 	STRCMP_EQUAL("CHORUS", slot.controlName(7));
 	CHECK(slot.controlName(8) == nullptr);
+}
+
+// The 303's eight (Open303::kLiveControls): the same seam, its own pots. For each preset, every control at the
+// record's position plays the record; moved, the sound is another and save() still gives the record
+TEST(HostedControls, the303sEightControlsLieOnTopOfItsRecord) {
+	using hosted::Open303;
+	const char* names[] = {"CUTOFF", "RES", "ENV MOD", "DECAY", "ACCENT", "DRIVE", "SLIDE", "WAVE"};
+	for (int32_t preset = 0; preset < Open303::kPresets; preset++) {
+		Open303 engine;
+		CHECK(engine.loadPreset(preset));
+		uint8_t before[Open303::kRecordBytes];
+		LONGS_EQUAL(Open303::kRecordBytes, engine.save(before));
+		for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+			STRCMP_EQUAL(names[control], engine.controlInfo(control).name);
+			const int32_t position = engine.patchPosition(control);
+			CHECK(position != hosted::Slot::kUnset);
+			engine.setControl(control, position);
+		}
+		for (int32_t id = 0; id < Open303::kParamCount; id++) {
+			LONGS_EQUAL(Open303::kPreset[preset].pots[id], engine.playing(id));
+			LONGS_EQUAL(Open303::kPreset[preset].pots[id], engine.param(id));
+		}
+		for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+			const int32_t id = Open303::kLiveControls[control];
+			engine.setControl(control, INT32_MIN);
+			LONGS_EQUAL(0, engine.playing(id));
+			engine.setControl(control, INT32_MAX);
+			LONGS_EQUAL(Open303::paramMax(id), engine.playing(id));
+			LONGS_EQUAL(Open303::kPreset[preset].pots[id], engine.param(id));
+		}
+		uint8_t after[Open303::kRecordBytes];
+		LONGS_EQUAL(Open303::kRecordBytes, engine.save(after));
+		MEMCMP_EQUAL(before, after, sizeof before);
+		// a pot of the record changed under a live control: the control goes on playing its position
+		engine.setParam(Open303::kCutoff, 10);
+		LONGS_EQUAL(10, engine.param(Open303::kCutoff));
+		LONGS_EQUAL(127, engine.playing(Open303::kCutoff));
+		// loaded again, it is bare
+		CHECK(engine.load(std::span<const uint8_t>(before, sizeof before)));
+		for (int32_t id = 0; id < Open303::kParamCount; id++) {
+			LONGS_EQUAL(engine.param(id), engine.playing(id));
+		}
+	}
+	LONGS_EQUAL(2, Open303().controlInfo(7).choices);
+	STRCMP_EQUAL("", Open303().controlInfo(8).name);
+}
+
+TEST(HostedControls, the303sControlTexts) {
+	hosted::Open303 engine;
+	STRCMP_EQUAL("314 Hz", text(engine, 0, INT32_MIN).c_str());
+	STRCMP_EQUAL("2.39 kHz", text(engine, 0, INT32_MAX).c_str());
+	STRCMP_EQUAL("0 %", text(engine, 1, INT32_MIN).c_str());
+	STRCMP_EQUAL("100 %", text(engine, 2, INT32_MAX).c_str());
+	STRCMP_EQUAL("200 ms", text(engine, 3, INT32_MIN).c_str());
+	STRCMP_EQUAL("2.00 s", text(engine, 3, INT32_MAX).c_str());
+	STRCMP_EQUAL("100 %", text(engine, 4, INT32_MAX).c_str());
+	STRCMP_EQUAL("OFF", text(engine, 5, INT32_MIN).c_str());
+	STRCMP_EQUAL("100 %", text(engine, 5, INT32_MAX).c_str());
+	STRCMP_EQUAL("2 ms", text(engine, 6, INT32_MIN).c_str());
+	STRCMP_EQUAL("360 ms", text(engine, 6, INT32_MAX).c_str());
+	STRCMP_EQUAL("SAW", text(engine, 7, INT32_MIN).c_str());
+	STRCMP_EQUAL("SQUARE", text(engine, 7, INT32_MAX).c_str());
+	STRCMP_EQUAL("", text(engine, 8, 0).c_str());
+}
+
+// Through the Slot, as a Sound plays it: unset plays the record, a set control its position
+TEST(HostedControls, theSlotAppliesThe303sControls) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::BASS_303);
+	auto& engine = *static_cast<hosted::Open303*>(slot.get());
+	std::array<int32_t, 8> positions;
+	positions.fill(hosted::Slot::kUnset);
+	slot.applyControls(positions);
+	LONGS_EQUAL(engine.param(hosted::Open303::kResonance), engine.playing(hosted::Open303::kResonance));
+	positions[1] = INT32_MAX;
+	slot.applyControls(positions);
+	LONGS_EQUAL(127, engine.playing(hosted::Open303::kResonance));
+	STRCMP_EQUAL("RES", slot.controlName(1));
+	positions[1] = hosted::Slot::kUnset;
+	slot.applyControls(positions);
+	LONGS_EQUAL(engine.param(hosted::Open303::kResonance), engine.playing(hosted::Open303::kResonance));
 }

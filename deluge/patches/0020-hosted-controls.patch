@@ -174,8 +174,33 @@ index 59b379815fa3c7d3b9f287e74821e6df190609f3..f5ac7da139eb69c931b7fb1aab982d59
  	UNPATCHED_SOUND_MAX_NUM,
  };
  
+diff --git a/deluge/src/deluge/modulation/params/param_manager.cpp b/deluge/src/deluge/modulation/params/param_manager.cpp
+index 468b75afe2ff1f85bfb7b5114a46af717171e75b..c484b81913da4049f8ba15e25d9cb5e6003f1ef1 100644
+--- a/deluge/src/deluge/modulation/params/param_manager.cpp
++++ b/deluge/src/deluge/modulation/params/param_manager.cpp
+@@ -17,6 +17,7 @@
+ 
+ #include "modulation/params/param_manager.h"
+ #include "definitions_cxx.hpp"
++#include "hosted_slot.h" // DeluQ patch 0020: deluge/hosted
+ #include "gui/views/view.h"
+ #include "memory/general_memory_allocator.h"
+ #include "model/action/action.h"
+@@ -130,6 +131,12 @@ Error ParamManager::setupWithPatching() {
+ 	// ParamManager owns these placement-constructed collections and destroys them before deallocation.
+ 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+ 	summaries[0].paramCollection = new (memory_unpatched) UnpatchedParamSet(&summaries[0], nullptr);
++	// DeluQ patch 0020: these are a Sound's params, however it then sets them up (a blank synth, a kit row, a file):
++	// its hosted controls start unset, where each plays its engine's record
++	for (int32_t p = deluge::modulation::params::UNPATCHED_HOSTED_1;
++	     p <= deluge::modulation::params::UNPATCHED_HOSTED_8; p++) {
++		getUnpatchedParamSet()->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
++	}
+ 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+ 	summaries[1].paramCollection = new (memory_patched) PatchedParamSet(&summaries[1]);
+ 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4a99b0cff 100644
+index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..81ddcf6cda14948defa03826483b0870867f0dd5 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -79,6 +79,15 @@ extern "C" {
@@ -194,18 +219,7 @@ index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4
  struct ParamValue {
  	int32_t param;
  	int32_t value;
-@@ -199,6 +208,10 @@ PLACE_SDRAM_TEXT void Sound::initParams(ParamManager* paramManager) {
- 	unpatchedParams->kind = params::Kind::UNPATCHED_SOUND;
- 
- 	unpatchedParams->params[params::UNPATCHED_PORTAMENTO].setCurrentValueBasicForSetup(-2147483648);
-+	// DeluQ patch 0020: the hosted controls start unset, where each plays its engine's record
-+	for (int32_t p = params::UNPATCHED_HOSTED_1; p <= params::UNPATCHED_HOSTED_8; p++) {
-+		unpatchedParams->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
-+	}
- 
- 	PatchedParamSet* patchedParams = paramManager->getPatchedParamSet();
- 	patchedParams->params[params::LOCAL_VOLUME].setCurrentValueBasicForSetup(0);
-@@ -1745,6 +1758,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+@@ -1745,6 +1754,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
                                    int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                    bool noteMightBeConstant) {
  	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
@@ -214,7 +228,7 @@ index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4
  		hosted_->noteOn(noteCodePostArp, velocity);
  		reassessRenderSkippingStatus(modelStack);
  		return;
-@@ -2714,6 +2729,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
+@@ -2714,6 +2725,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
  	}
  
  	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
@@ -222,7 +236,7 @@ index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4
  		hosted_.renderAdd(sound_memory, output.size());
  	}
  
-@@ -4559,6 +4575,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
+@@ -4559,6 +4571,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
  		reader.exitTag("portamento");
  	}
@@ -236,7 +250,7 @@ index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..e9cfb574ad33dc064968de4a10d152a4
  	else if (!strcmp(tagName, "compressorShape")) {
  		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
  		                           readAutomationUpToPos);
-@@ -4858,6 +4881,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
+@@ -4858,6 +4877,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
  	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
  
  	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);

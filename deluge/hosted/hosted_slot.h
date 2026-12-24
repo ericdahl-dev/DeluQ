@@ -3,6 +3,7 @@
 // engine patch adds to a Sound, so that making, freeing and choosing the engine stay on this side.
 #pragma once
 
+#include "control_curves.h"
 #include "hosted_engine.h"
 
 namespace hosted {
@@ -122,7 +123,7 @@ public:
 	/// A hosted control's param value that means "nobody has set it": the control plays the record's own value, so a
 	/// preset or song from before the controls, and a new sound, play as their records. A knob's steps are 2^25
 	/// apart, so a knob never stands on it, and no engine's patchPosition() gives it.
-	static constexpr int32_t kUnset = 1;
+	static constexpr int32_t kUnset = curve::kUnsetMarker;
 	/// Whether a control's param is unset: the marker, on a param with no automation. Such a param is not saved, so
 	/// a song or preset of plain sounds is the file it was before the controls.
 	[[nodiscard]] static constexpr bool isUnset(int32_t value, bool automated) { return !automated && value == kUnset; }

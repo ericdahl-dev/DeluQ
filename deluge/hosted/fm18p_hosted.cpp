@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "fm18p_hosted.h"
 #include "control_curves.h"
+#include "control_text.h"
 #include "fm18p_factory_tones.h" // generated (CMakeLists.txt)
 #include <algorithm>
 #include <cstdio>
@@ -122,26 +123,8 @@ Range rangeOf(uint16_t id) {
 	const fm_param_info* info = fm_param_info_get(id);
 	return info != nullptr ? Range{info->min, info->max} : Range{0, 0};
 }
-// A position is never Slot's "unset" marker (hosted_slot.h): the next one plays the same value
-int32_t notTheMarker(int32_t position) {
-	return position == 1 ? 2 : position;
-}
-void print(std::span<char> text, const char* format, long a = 0, long b = 0) {
-	if (!text.empty()) {
-		std::snprintf(text.data(), text.size(), format, a, b);
-	}
-}
-void printMs(std::span<char> text, int32_t ms) {
-	if (ms < 1000) {
-		print(text, "%ld ms", ms);
-	}
-	else if (ms < 10000) {
-		print(text, "%ld.%02ld s", ms / 1000, (ms % 1000) / 10);
-	}
-	else {
-		print(text, "%ld.%ld s", ms / 1000, (ms % 1000) / 100);
-	}
-}
+using curve::notTheMarker;
+using text::print;
 } // namespace
 
 ControlInfo Fm18p::controlInfo(int32_t control) const {
@@ -247,14 +230,8 @@ void Fm18p::controlText(int32_t control, int32_t position, std::span<char> text)
 		if (cents >= rangeOf(FM_PARAM_FILTER_CUTOFF_CENTS).max) {
 			print(text, "OPEN");
 		}
-		else if (hz < 1000) {
-			print(text, "%ld Hz", hz);
-		}
-		else if (hz < 10000) {
-			print(text, "%ld.%02ld kHz", hz / 1000, (hz % 1000) / 10);
-		}
 		else {
-			print(text, "%ld.%ld kHz", hz / 1000, (hz % 1000) / 100);
+			text::hz(text, hz);
 		}
 		break;
 	}
@@ -269,11 +246,11 @@ void Fm18p::controlText(int32_t control, int32_t position, std::span<char> text)
 		break;
 	}
 	case kAttack:
-		gate ? print(text, "GATE") : printMs(text, curve::table(position, curve::kAttackMs));
+		gate ? print(text, "GATE") : text::ms(text, curve::table(position, curve::kAttackMs));
 		break;
 	case kDecay:
 	case kRelease:
-		gate ? print(text, "GATE") : printMs(text, curve::table(position, curve::kDecayMs));
+		gate ? print(text, "GATE") : text::ms(text, curve::table(position, curve::kDecayMs));
 		break;
 	case kOscMix: {
 		const int32_t loud = std::max(record_[FM_PARAM_OSC1_LEVEL], record_[FM_PARAM_OSC2_LEVEL]);

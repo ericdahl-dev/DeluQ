@@ -129,6 +129,13 @@ constexpr int32_t balancePosition(Pair levels) {
 	return down(0x100000000u - (static_cast<uint64_t>(levels.first) * half + static_cast<uint32_t>(loud) / 2) / static_cast<uint32_t>(loud));
 }
 
+/// An engine's patchPosition() never gives the value a Slot keeps for "unset" (hosted_slot.h, Slot::kUnset): the next
+/// position plays the same value.
+inline constexpr int32_t kUnsetMarker = 1;
+constexpr int32_t notTheMarker(int32_t position) {
+	return position == kUnsetMarker ? kUnsetMarker + 1 : position;
+}
+
 /// Cents above MIDI note 0 (8.176 Hz) as thousandths of a Hz, to within 0.02 %.
 constexpr uint64_t milliHzOfCents(int32_t cents) {
 	constexpr int32_t kSemitone[13] = {8176, 8662, 9177, 9723, 10301, 10913, 11562, 12250, 12978, 13750, 14568, 15434, 16352};
