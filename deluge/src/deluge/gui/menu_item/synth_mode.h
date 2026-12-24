@@ -33,11 +33,10 @@ namespace deluge::gui::menu_item {
 class SynthModeSelection final : public Selection {
 public:
 	using Selection::Selection;
-	// DeluQ patch 0019: through optionOfMode(), as FM1-8P's option isn't always at its enum value
-	void readCurrentValue() override { this->setValue(optionOfMode(soundEditor.currentSound->synthMode)); }
+	void readCurrentValue() override { this->setValue(soundEditor.currentSound->synthMode); }
 	bool usesAffectEntire() override { return true; }
 	void writeCurrentValue() override {
-		auto current_value = modeOfOption(this->getValue<::SynthMode>()); // DeluQ patch 0019
+		auto current_value = this->getValue<::SynthMode>();
 		// Sound::changeSynthMode() switches each sound. A sound switched into the physical mode gets the cables and
 		// params it wants there: in this clip, its params and cables being the clip's own, and, with Track Link, in
 		// every clip sharing the sound. Each drum of a kit gets its cables all or none, by itself. The mode switches
@@ -94,10 +93,10 @@ public:
 	    l10n::String::STRING_FOR_VIRTUAL_ANALOG, // SynthMode::VIRTUAL_ANALOG
 	    l10n::String::STRING_FOR_PHYSICAL,       // SynthMode::PHYSICAL
 	};
-	// DeluQ patch 0019: FM1-8P's option has no l10n string: getOptions() adds it after these, by its own name
+	// DeluQ patch 0019: FM1-8P's option has no l10n string: getOptions() puts it in at its enum value, by its own name
 	static_assert(kOptionNames.size() == kNumSynthModes - 1);
 	// The physical mode's option is last, so leaving it out leaves the others' indices as they are
-	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 2); // DeluQ patch 0019
+	static_assert(util::to_underlying(::SynthMode::PHYSICAL) == kNumSynthModes - 1);
 
 	deluge::vector<std::string_view> getOptions(OptType optType) override {
 		(void)optType;
@@ -105,10 +104,11 @@ public:
 		for (l10n::String name : kOptionNames) {
 			options.push_back(l10n::getView(name));
 		}
+		// DeluQ patch 0019: FM1-8P, at its enum value as every option is
+		options.insert(options.begin() + util::to_underlying(::SynthMode::FM1_8P), std::string_view{"FM1-8P"});
 		if (!physicalSelectable()) {
 			options.pop_back();
 		}
-		options.push_back("FM1-8P"); // DeluQ patch 0019: always the last option
 		return options;
 	}
 
@@ -121,15 +121,6 @@ public:
 private:
 	/// The physical mode can be chosen once it's turned on in the community features. A sound already in it (loaded
 	/// from a file) shows it either way, and can be switched out of it
-	/// DeluQ patch 0019: FM1-8P is the last option. With the physical mode's option left out it sits at that mode's
-	/// index, so the option index is the enum value for every mode but these two
-	[[nodiscard]] static ::SynthMode modeOfOption(::SynthMode option) {
-		return (option == ::SynthMode::PHYSICAL && !physicalSelectable()) ? ::SynthMode::FM1_8P : option;
-	}
-	[[nodiscard]] static ::SynthMode optionOfMode(::SynthMode mode) {
-		return (mode == ::SynthMode::FM1_8P && !physicalSelectable()) ? ::SynthMode::PHYSICAL : mode;
-	}
-
 	[[nodiscard]] static bool physicalSelectable() {
 		return runtimeFeatureSettings.isOn(RuntimeFeatureSettingType::EnablePhysicalEngine)
 		       || (soundEditor.currentSound != nullptr && soundEditor.currentSound->synthMode == ::SynthMode::PHYSICAL);

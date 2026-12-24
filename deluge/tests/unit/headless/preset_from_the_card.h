@@ -150,6 +150,22 @@ public:
 	/// From here on what's played is the whole master's: the song's effects and what follows them, as the codec gets it
 	/// before the master volume.
 	void throughTheMaster() { master_ = true; }
+	/// A note on or off now, for a test that ends the sound itself.
+	void note(bool on, int code) {
+		synth->sendNote(stack_, on, code, mpe_.data(), 0, on ? 100 : 64, 0, 0, 0);
+		AudioEngine::voices_started_this_render = 0;
+	}
+	/// Renders this many blocks (128 frames each) and gives the loudest sample of them.
+	double loudestOf(int blocks) {
+		double peak = 0;
+		for (int block = 0; block < blocks; block++) {
+			render();
+			for (auto const& frame : mix_) {
+				peak = std::max({peak, std::abs(static_cast<double>(frame.l)), std::abs(static_cast<double>(frame.r))});
+			}
+		}
+		return peak;
+	}
 	/// The loudest sample a while after the note's release.
 	double tail() {
 		CHECK(released_);

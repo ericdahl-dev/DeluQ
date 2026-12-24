@@ -13,7 +13,7 @@ enum class Kind : uint8_t { NONE, FM1_8P };
 /// types): NONE for the Deluge's own modes. A new hosted mode is a new SynthMode and a line here; Sound and
 /// synth_mode::isHosted() ask this, so the engine patch's hunks in Sound stay as they are.
 constexpr Kind kindOfSynthMode(int32_t synthMode) {
-	return synthMode == 5 ? Kind::FM1_8P : Kind::NONE; // SynthMode::FM1_8P (checked in fm18p_hosted_tests.cpp)
+	return synthMode == 4 ? Kind::FM1_8P : Kind::NONE; // SynthMode::FM1_8P (checked in fm18p_hosted_tests.cpp)
 }
 
 /// Alive while the audio routine runs: AudioEngine::routine() holds one (engine patch 0019). The trap that keeps

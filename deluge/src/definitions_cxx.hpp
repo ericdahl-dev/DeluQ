@@ -427,10 +427,12 @@ enum class SynthMode : uint8_t {
 	FM,
 	RINGMOD,
 	VIRTUAL_ANALOG, ///< Two oscillators, each with a warper (src/dsp/fixed/osc/analog)
+	/// DeluQ patch 0019: a hosted engine (deluge/hosted), which plays the notes itself: no Voice. Before PHYSICAL, which
+	/// the synth mode menu needs last (it leaves that option out); files save a mode by name, so the numbers are free
+	FM1_8P,
 	PHYSICAL,       ///< Two exciters, each driving a resonator (src/dsp/fixed/osc/physical)
-	FM1_8P, ///< DeluQ patch 0019: a hosted engine (deluge/hosted), which plays the notes itself: no Voice
 };
-constexpr int kNumSynthModes = util::to_underlying(::SynthMode::FM1_8P) + 1; // DeluQ patch 0019
+constexpr int kNumSynthModes = util::to_underlying(::SynthMode::PHYSICAL) + 1;
 
 constexpr int32_t SAMPLE_MAX_TRANSPOSE = 24;
 constexpr int32_t SAMPLE_MIN_TRANSPOSE = (-96);

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sound
+	firmwareVersion="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	polyphonic="poly"
+	voicePriority="1"
+	mode="fm18p"
+	hostedRecord="c00153594e5448204241535300003b00010001070002f80103040004020005000006140007020008320009ffff0a00000b00000c32000d00000e05000fe80310010011000012ca0113000014000015000016000017000018000019fb0f1a84011bb8021c01001d9a021e00001f2103201e1521040022000023e8032400002500002600002700002800002900002a02002be8032c00002d01002e14012f250230000031000032e8033301003400003532003600003700003800003900003a0000"
+	hostedSoundRevision="1"
+	hostedVoices="6"
+	lpfMode="24dB"
+	modFXType="none">
+	<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+	<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+	<unison num="1" detune="8" />
+	<defaultParams
+		portamento="0x80000000"
+		oscAVolume="0x7FFFFFFF"
+		oscBVolume="0x80000000"
+		noiseVolume="0x80000000"
+		volume="0x4CCCCCA8"
+		pan="0x00000000"
+		lpfFrequency="0x7FFFFFFF"
+		lpfResonance="0x80000000"
+		hpfFrequency="0x80000000"
+		hpfResonance="0x80000000"
+		modFXDepth="0x80000000"
+		delayFeedback="0x80000000"
+		reverbAmount="0x80000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		waveFold="0x80000000">
+		<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+	</defaultParams>
+</sound>

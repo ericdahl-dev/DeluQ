@@ -604,7 +604,7 @@ TEST(SongRoundTripTests, TheHostedEngineComesAndGoesWithTheMode) {
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
 }
 
-// The synth mode menu on an FM1-8P sound: its value is one of its options, the last, named FM1-8P
+// The synth mode menu: FM1-8P is one of its options, at the mode's own number, whatever mode the sound is in
 TEST(SongRoundTripTests, TheSynthModeMenuHasFm18pAsItsLastOption) {
 	Instruments world;
 	soundEditor.currentSound = world.synth;
@@ -617,8 +617,8 @@ TEST(SongRoundTripTests, TheSynthModeMenuHasFm18pAsItsLastOption) {
 		auto options = menu.getOptions();
 		const size_t value = static_cast<size_t>(menu.getValue());
 		CHECK_TRUE(value < options.size());
-		CHECK_TRUE(options.back() == "FM1-8P");
-		CHECK_EQUAL(mode == SynthMode::FM1_8P, value == options.size() - 1);
+		CHECK_TRUE(options[util::to_underlying(SynthMode::FM1_8P)] == "FM1-8P");
+		CHECK_EQUAL(static_cast<size_t>(util::to_underlying(mode)), value);
 	}
 	soundEditor.currentSound = nullptr;
 }

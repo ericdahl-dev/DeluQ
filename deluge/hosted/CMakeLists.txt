@@ -40,6 +40,30 @@ static const struct {
 } fm18p_vector_records[] = {
 ${fm18p_rows}};
 " @ONLY)
+# And what each record loads as, there too: its name and every param by the engine's own name
+# ({record id, param or null for the name, value, name}), for the value-by-value check.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/tests/vectors/records.txt fm18p_all REGEX "^(record |name|[a-z0-9_]+ -?[0-9]+$)")
+set(fm18p_expected "")
+foreach (line IN LISTS fm18p_all)
+  if (line MATCHES "^record (.*)$")
+    set(fm18p_at "${CMAKE_MATCH_1}")
+  elseif (line MATCHES "^name ?(.*)$")
+    string(APPEND fm18p_expected "\t{\"${fm18p_at}\", nullptr, 0, \"${CMAKE_MATCH_1}\"},\n")
+  elseif (line MATCHES "^([a-z0-9_]+) (-?[0-9]+)$")
+    string(APPEND fm18p_expected "\t{\"${fm18p_at}\", \"${CMAKE_MATCH_1}\", ${CMAKE_MATCH_2}, nullptr},\n")
+  endif ()
+endforeach ()
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/fm18p_vector_expected.h CONTENT
+"/* Generated from fm1-8p/tests/vectors/records.txt (deluge/hosted/CMakeLists.txt). */
+static const struct {
+	const char* id;
+	const char* param;
+	int value;
+	const char* name;
+} fm18p_vector_expected[] = {
+${fm18p_expected}};
+" @ONLY)
+
 # The 32 factory tones (factory-01 to factory-32 there), as hex records, in the JX-8P's order.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/fm18p_factory_tones.h CONTENT
 "/* Generated from fm1-8p/tests/vectors/records.txt (deluge/hosted/CMakeLists.txt). */

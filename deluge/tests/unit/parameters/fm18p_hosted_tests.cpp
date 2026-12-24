@@ -1,6 +1,8 @@
 // FM1-8P as a hosted engine, through the seam a Sound will play it through (deluge/hosted/hosted_engine.h).
 #include "CppUTest/TestHarness.h"
 #include "fm18p_hosted.h"
+#include "hosted_slot.h"
+#include "fm18p_vector_expected.h"
 #include "fm18p_vector_records.h"
 #include "processing/sound/synth_mode_traits.h"
 #include "util/functions.h"
@@ -8,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <new>
 #include <cstring>
 #include <vector>
@@ -158,24 +161,47 @@ TEST(Fm18pHosted, namesAreMadeSafeForXmlAndTheScreens) {
 	STRCMP_EQUAL("caf___", name);
 }
 
-// fm1-8p's frozen records (tests/vectors/records.txt): every one that is a record loads, and its name comes out safe.
-TEST(Fm18pHosted, everyVectorRecordLoadsOrIsRefusedAsFm18pItselfDecides) {
-	int loaded = 0;
+// fm1-8p's frozen records (tests/vectors/records.txt), value by value: each of the 40 loads, every param the file
+// lists for it has that value by the engine's own param name, and its name is the file's, made safe. The expected
+// values are fm1-8p's own text, not their decoder's answer.
+TEST(Fm18pHosted, everyVectorRecordLoadsWithTheValuesFm18pWroteDown) {
+	int records = 0;
+	int values = 0;
 	for (const auto& vector : fm18p_vector_records) {
 		uint8_t record[PATCH_REC_BYTES];
 		size_t n = hosted::hexToRecord(vector.hex, record);
-		store_patch expected;
-		bool theirs = n != 0 && store_decode(record, n, &expected) == 0;
+		CHECK_TEXT(n != 0, vector.id);
 		hosted::Fm18p& engine = *fresh();
-		LONGS_EQUAL_TEXT(theirs, engine.load(std::span<const uint8_t>(record, n)), vector.id);
-		if (theirs) {
-			loaded++;
-			for (const char* c = engine.name(); *c; c++) {
-				CHECK_TEXT(std::isalnum(static_cast<unsigned char>(*c)) || *c == ' ' || *c == '-' || *c == '_', vector.id);
+		CHECK_TEXT(engine.load(std::span<const uint8_t>(record, n)), vector.id);
+		records++;
+		int listed = 0;
+		for (const auto& expected : fm18p_vector_expected) {
+			if (std::strcmp(expected.id, vector.id) != 0) {
+				continue;
 			}
+			if (expected.param == nullptr) {
+				char name[STORE_NAME_LEN + 1];
+				hosted::sanitizeName(expected.name, name, "FM1-8P");
+				STRCMP_EQUAL_TEXT(name, engine.name(), vector.id);
+				continue;
+			}
+			int32_t id = -1;
+			for (int32_t candidate = 0; candidate < engine.paramCount(); candidate++) {
+				const fm_param_info* info = fm_param_info_get(static_cast<uint16_t>(candidate));
+				if (info != nullptr && std::strcmp(info->name, expected.param) == 0) {
+					id = candidate;
+				}
+			}
+			std::string where = std::string(vector.id) + " " + expected.param;
+			CHECK_TEXT(id >= 0, where.c_str());
+			LONGS_EQUAL_TEXT(expected.value, engine.param(id), where.c_str());
+			listed++;
+			values++;
 		}
+		CHECK_TEXT(listed > 0, vector.id);
 	}
-	CHECK(loaded >= 32);
+	LONGS_EQUAL(40, records);
+	CHECK(values >= 40 * 50);
 }
 
 // Eric chose the cleaner output over the FM-1's soft clip (2026-12-24). Until fm1-8p has a render before its soft clip
@@ -198,6 +224,29 @@ TEST(Fm18pHosted, sixVoicesOfSoundtrackBarelyReachTheSoftClipsKnee) {
 	}
 }
 
+// The trap: inside the audio routine (hosted::InAudioRoutine, held by AudioEngine::routine) no engine is made or
+// freed; the call is refused and counted
+TEST(Fm18pHosted, insideTheAudioRoutineNoEngineIsMadeOrFreed) {
+	hosted::Slot slot;
+	const uint32_t before = hosted::Slot::refusedSets();
+	{
+		hosted::InAudioRoutine inRoutine;
+		slot.set(hosted::Kind::FM1_8P);
+		CHECK_FALSE(slot);
+		LONGS_EQUAL(before + 1, hosted::Slot::refusedSets());
+	}
+	slot.set(hosted::Kind::FM1_8P);
+	CHECK(static_cast<bool>(slot));
+	{
+		hosted::InAudioRoutine inRoutine;
+		slot.set(hosted::Kind::NONE);
+		CHECK(static_cast<bool>(slot)); // still there
+		LONGS_EQUAL(before + 2, hosted::Slot::refusedSets());
+	}
+	slot.set(hosted::Kind::NONE);
+	CHECK_FALSE(slot);
+}
+
 // Engine patch 0019: the mode has a name in files, and a real Deluge, which doesn't know it, reads it as subtractive
 // (stringToSynthMode's answer for any name it doesn't know), so the song opens there with its notes.
 TEST(Fm18pHosted, theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode) {
@@ -209,5 +258,6 @@ TEST(Fm18pHosted, theSynthModeIsSavedAsFm18pAndIsTheOnlyHostedMode) {
 		CHECK_FALSE(synth_mode::isHosted(mode));
 	}
 	LONGS_EQUAL(6, kNumSynthModes);
+	CHECK(SynthMode::PHYSICAL == static_cast<SynthMode>(kNumSynthModes - 1)); // the synth mode menu needs it last
 	CHECK(hosted::kindOfSynthMode(util::to_underlying(SynthMode::FM1_8P)) == hosted::Kind::FM1_8P);
 }
