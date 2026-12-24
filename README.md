@@ -80,6 +80,7 @@ at the same path), in Docker: deluge-host or deluge-cross. Build folders are `de
 your board's address or hostname (the scripts have it set already).
 
 - All five suites on the board: `./suites-run.sh` (cross-builds, copies, runs, one summary line per suite).
+- The test executables are listed once, in `suites.txt`, which `suites-run.sh`, `suites-board.sh` and `scripts/pc-suites.sh` read. A new suite is one line there; `scripts/suites-manifest-test.sh` fails when CMake builds an executable that is neither listed nor deliberately left out.
 - The PC suites on the devvm (as CI runs them; `docker build -t deluge-host -f cross/Dockerfile.host cross` first):
 
       ssh devvm-deluge-port-spike "cd $PWD && docker run --rm --cap-add SYS_NICE --ulimit rtprio=95 \

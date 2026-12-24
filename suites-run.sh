@@ -10,16 +10,16 @@
 # board (its armhf libraries, and real-time rights from /etc/security/limits.d); DELUGE_DOCKER=1 runs them in the
 # deluge-armhf container instead.
 # The devvm needs dosfstools and mtools (mkfs.fat, mcopy), as headless-run.sh does.
+# The suites are listed in suites.txt, which is copied to the board with suites-board.sh.
 # Usage: ./suites-run.sh   Env: HEADLESS_SECONDS, HEADLESS_PLAY_SECONDS, HEADLESS_TIMEOUT (as headless-run.sh),
 #   BOARD_MIN_FREE_MB (default 150), DELUGE_DOCKER (1: run the suites in deluge-armhf)
 set -e
 cd "$(dirname "$0")"
 . ./board-pause.sh
 B=build-cross-all
-TARGETS="SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests"
-# Where each executable builds, under $B.
-EXECUTABLES="unit/surface/SurfaceTests unit/parameters/ParameterTests unit/instruments/InstrumentTests \
-unit/render_spike/RenderSpike unit/headless/HeadlessTests"
+# The board's suites are the lines of suites.txt (its column 4 isn't -): their ninja targets, and where each builds under $B.
+TARGETS=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $2 }' suites.txt))
+EXECUTABLES=$(echo $(awk '$1 !~ /^#/ && NF && $4 != "-" { print $3 }' suites.txt))
 BOARD_MIN_FREE_MB=${BOARD_MIN_FREE_MB:-150}
 BOARD=arduino@192.168.3.74
 # Where InstrumentTests looks for its recorded values, compiled in: the board's copy (DELUGE_DOCKER=1 mounts it there).
@@ -44,7 +44,7 @@ fi
 # this ends (board-pause.sh).
 board_pause
 tar -czf - -C "$PWD/deluge/$B/stripped" $TARGETS -C "$PWD/deluge/$B" card.img -C "$PWD/deluge/tests/unit/instruments" \
-	recorded -C "$PWD" suites-board.sh |
+	recorded -C "$PWD" suites-board.sh suites.txt |
 	ssh $BOARD "flock -n ~/deluge-run/.board.lock true || echo \"waiting for the board's lock (~/deluge-run/.board.lock)\" >&2; ${BOARD_RUN_GUARD}board_run_guard flock ~/deluge-run/.board.lock sh -c 'cd ~/deluge-run/suites && tar -xzmf - && RECORDED=$RECORDED DELUGE_DOCKER=${DELUGE_DOCKER:-0} \
 		HEADLESS_SECONDS=${HEADLESS_SECONDS:-10} HEADLESS_PLAY_SECONDS=${HEADLESS_PLAY_SECONDS:-60} \
 		HEADLESS_TIMEOUT=${HEADLESS_TIMEOUT:-150} sh ./suites-board.sh'"

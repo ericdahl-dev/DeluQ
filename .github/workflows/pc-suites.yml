@@ -33,6 +33,7 @@ jobs:
           sh scripts/ccache-trim-test.sh
           sh scripts/ci-scope-test.sh
           sh suites-board-test.sh
+          sh scripts/suites-manifest-test.sh
           sh scripts/hdmi-shot-test.sh
           sh share-board-test.sh
           sh board-setup-test.sh
