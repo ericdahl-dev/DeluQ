@@ -16,10 +16,10 @@ Test: HeadlessTests, CullCounts (deluge/tests/unit/headless/cull_counts_tests.cp
   skipped cull and no voices (fails without the patch: AudioEngine::cullCounts doesn't exist).
 
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
-index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba400e03b4 100644
+index d4968702b181bd95a4ac4adefff282f56b86f9ae..1a08f7829a410d9aab8b22e3a6cf486296e2eced 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
 +++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
-@@ -405,6 +405,8 @@ void songSwapAboutToHappen() {
+@@ -408,6 +408,8 @@ void songSwapAboutToHappen() {
  
  enum CullType { HARD, FORCE, SOFT_ALWAYS, SOFT };
  
@@ -28,7 +28,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  #define AUDIO_LOG_SIZE 64
  bool definitelyLog = false;
  #if DO_AUDIO_LOG
-@@ -432,6 +434,7 @@ void killOneVoice(size_t num_samples) {
+@@ -435,6 +437,7 @@ void killOneVoice(size_t num_samples) {
  		// no active voices found, try to cull an audio clip instead
  		if (currentSong) {
  			currentSong->cullAudioClipVoice();
@@ -36,7 +36,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  		}
  		// return early since there are no active voices to kill
  		return;
-@@ -443,6 +446,7 @@ void killOneVoice(size_t num_samples) {
+@@ -446,6 +449,7 @@ void killOneVoice(size_t num_samples) {
  	if (!still_rendering) {
  		voice->sound.freeActiveVoice(voice);
  	}
@@ -44,7 +44,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  
  	D_PRINTLN("killed 1 voice.  numSamples:  %d. Voices left: %d. Audio clips left: %d", num_samples, getNumVoices(),
  	          getNumAudio());
-@@ -479,6 +483,7 @@ void terminateOneVoice(size_t numSamples) {
+@@ -482,6 +486,7 @@ void terminateOneVoice(size_t numSamples) {
  	if (!still_rendering) {
  		voice->sound.freeActiveVoice(voice);
  	}
@@ -52,7 +52,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  
  	D_PRINTLN("terminated 1 voice.  numSamples:  %d. Voices left: %d. Audio clips left: %d", numSamples, getNumVoices(),
  	          getNumAudio());
-@@ -525,6 +530,7 @@ void forceReleaseOneVoice(size_t num_samples) {
+@@ -528,6 +533,7 @@ void forceReleaseOneVoice(size_t num_samples) {
  	if (!still_rendering) {
  		voice->sound.freeActiveVoice(voice);
  	}
@@ -60,7 +60,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  }
  
  int32_t getNumAudio() {
-@@ -612,6 +618,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
+@@ -615,6 +621,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
  			}
  			// soft cull
  			forceReleaseOneVoice(numSamples);
@@ -68,7 +68,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  
  #if ALPHA_OR_BETA_VERSION
  			logAction("hard cull");
-@@ -627,6 +634,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
+@@ -630,6 +637,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
  			bool afterTick = rendersSinceSongTick <= kTickRecoveryRenders;
  			if (!afterTick || (last_num_samples_over > 0 && num_samples_over_limit >= last_num_samples_over)) {
  				forceReleaseOneVoice(numSamples);
@@ -76,7 +76,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  				if (numRoutines > 0) {
  					culled = true;
  					D_PRINTLN("culling in second routine");
-@@ -639,6 +647,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
+@@ -642,6 +650,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
  		if (num_samples_over_limit >= 40) {
  			D_PRINTLN("under min voices but culling anyway");
  			forceReleaseOneVoice(numSamples);
@@ -84,7 +84,7 @@ index ec6c830b2bfbef93a9a4614e4fb3668d5ec4357e..a765598835e40a681713d329176dc8ba
  			culled = true;
  		}
  	}
-@@ -753,6 +762,7 @@ inline void setDireness(size_t numSamples, int32_t timeTilNextTick) {
+@@ -756,6 +765,7 @@ inline void setDireness(size_t numSamples, int32_t timeTilNextTick) {
  			if (num_samples_over_limit >= 0) {
  				D_PRINTLN("numSamples %d, numVoice %d, numAudio %d", numSamples, numVoice, numAudio);
  				logAction("skipped cull");
