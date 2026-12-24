@@ -18,6 +18,7 @@
 #include "song_files.h"
 #include <format>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -565,7 +566,8 @@ TEST(SongRoundTripTests, AnFm18pSynthLoadsBackWithTheSameRecordAndTheSameSoundTo
 	}
 }
 
-// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: plain SOUNDTRACK, never a crash
+// A new FM1-8P sound, and one whose record is missing, damaged, cut short or not hex: it plays SOUNDTRACK, never a
+// crash, and the text it could not read is saved again as it was, not SOUNDTRACK's in its place
 TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
 	Instruments fresh;
 	makeFm18p(fresh);
@@ -580,14 +582,17 @@ TEST(SongRoundTripTests, AnFm18pSynthWithoutAReadableRecordLoadsAsSoundtrack) {
 		CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
 		CHECK_TRUE(loaded.synth->hosted_.kind() == hosted::Kind::FM1_8P);
 		CHECK_TRUE(loaded.synth->hosted_);
-		STRCMP_EQUAL_TEXT(soundtrack.c_str(), recordOf(*loaded.synth).c_str(), damage);
+		STRCMP_EQUAL_TEXT("SOUNDTRACK", loaded.synth->hosted_->name(), damage);
+		CHECK_TRUE_TEXT(save(*loaded.song).find(std::string("hostedRecord=\"") + damage + "\"") != std::string::npos,
+		                damage);
 	}
 	// far longer than any record
 	Instruments world;
 	makeFm18p(world);
 	LoadedSynth loaded =
 	    fm18pAfterLoad(world, [&](std::string& text) { replaceRecord(text, std::string(4000, 'a')); });
-	STRCMP_EQUAL(soundtrack.c_str(), recordOf(*loaded.synth).c_str());
+	STRCMP_EQUAL("SOUNDTRACK", loaded.synth->hosted_->name());
+	CHECK_TRUE(save(*loaded.song).find(std::string(4000, 'a')) != std::string::npos);
 }
 
 // Songs always play with the newest sound: a record saved by a later sound revision, or with another voice count, or
@@ -635,16 +640,36 @@ TEST(SongRoundTripTests, APlainFmSynthIsUntouched) {
 	CHECK_FALSE(loaded.synth->hosted_);
 }
 
-// A file that names an engine this build doesn't have (a later DeluQ's), or names FM1-8P in another mode: the first
-// is a plain FM synth, the second is hosted and in the FM mode
-TEST(SongRoundTripTests, AnUnknownHostedEngineLoadsAsAPlainFmSynthAndAKnownOneIsAlwaysInTheFmMode) {
+// A file that names an engine this build doesn't have (a later DeluQ's): a plain FM synth here, which makes Voices,
+// and the engine's name, record, revision and voice count are saved again as they were, so nothing of the sound is
+// lost by opening and saving the song on this build. Choosing a mode here drops them.
+TEST(SongRoundTripTests, AnUnknownHostedEngineLoadsAsAPlainFmSynthAndIsSavedAgainAsItWas) {
 	Instruments world;
 	makeFm18p(world);
-	LoadedSynth unknown = fm18pAfterLoad(
-	    world, [](std::string& text) { replaceOnce(text, "hostedEngine=\"fm1-8p\"", "hostedEngine=\"later\""); });
-	CHECK_FALSE(unknown.synth->hosted_);
-	CHECK_TRUE(unknown.synth->synthMode == SynthMode::FM);
+	const std::string record(2600, 'd');
+	const auto later = [&](std::string& text) {
+		replaceOnce(text, "hostedEngine=\"fm1-8p\"", "hostedEngine=\"later\"");
+		replaceRecord(text, record);
+		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"12\"");
+		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"1\"");
+	};
+	LoadedSynth loaded = fm18pAfterLoad(world, later);
+	CHECK_FALSE(loaded.synth->hosted_);
+	CHECK_TRUE(loaded.synth->synthMode == SynthMode::FM);
+	const std::string again = save(*loaded.song);
+	CHECK_TRUE(again.find("hostedEngine=\"later\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedRecord=\"" + record + "\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedSoundRevision=\"12\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedVoices=\"1\"") != std::string::npos);
 
+	loaded.synth->setSynthMode(SynthMode::SUBTRACTIVE, loaded.song);
+	CHECK_EQUAL(std::string::npos, save(*loaded.song).find("hosted"));
+}
+
+// A file that names FM1-8P beside another mode: hosted, and in the FM mode
+TEST(SongRoundTripTests, AHostedSoundIsAlwaysInTheFmMode) {
+	Instruments world;
+	makeFm18p(world);
 	LoadedSynth wrongMode = fm18pAfterLoad(world, [](std::string& text) {
 		const size_t at = text.find("hostedEngine=");
 		const size_t mode = text.rfind("mode=\"fm\"", at);
@@ -652,6 +677,40 @@ TEST(SongRoundTripTests, AnUnknownHostedEngineLoadsAsAPlainFmSynthAndAKnownOneIs
 	});
 	CHECK_TRUE(wrongMode.synth->hosted_);
 	CHECK_TRUE(wrongMode.synth->synthMode == SynthMode::FM);
+}
+
+// No Sound is ever copied: a clone would share the engine, and free it twice. (The firmware makes a Sound new or
+// reads it from a file; hosted::Slot has no copy, so a copy written one day does not compile.)
+static_assert(!std::is_copy_constructible_v<SoundInstrument> && !std::is_copy_assignable_v<SoundInstrument>);
+static_assert(!std::is_move_constructible_v<SoundInstrument> && !std::is_move_assignable_v<SoundInstrument>);
+static_assert(!std::is_copy_constructible_v<SoundDrum> && !std::is_copy_assignable_v<SoundDrum>);
+static_assert(!std::is_move_constructible_v<SoundDrum> && !std::is_move_assignable_v<SoundDrum>);
+
+// Had the engine not been made (no memory, or the trap: a mode chosen inside the audio routine, which nothing does),
+// the sound is a plain FM synth and the menu says FM, not FM1-8P
+TEST(SongRoundTripTests, AnEngineThatCouldNotBeMadeLeavesAPlainFmSynthAndTheMenuSaysSo) {
+	Instruments world;
+	deluge::gui::setRootUILowLevel(&instrumentClipView);
+	world.song->setCurrentClip(world.synth_clip);
+	soundEditor.currentSound = world.synth;
+	soundEditor.currentModControllable = world.synth;
+	soundEditor.currentParamManager = &world.synth_clip->paramManager;
+	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
+	const uint32_t before = hosted::Slot::refusedSets();
+	{
+		hosted::InAudioRoutine inRoutine;
+		menu.setValue(util::to_underlying(SynthMode::PHYSICAL)); // FM1-8P's option
+		menu.writeCurrentValue();
+	}
+	LONGS_EQUAL(before + 1, hosted::Slot::refusedSets());
+	CHECK_TRUE(world.synth->synthMode == SynthMode::FM);
+	CHECK_FALSE(world.synth->hosted_);
+	CHECK_EQUAL(util::to_underlying(SynthMode::FM), static_cast<int32_t>(menu.getValue()));
+
+	soundEditor.currentSound = nullptr;
+	soundEditor.currentModControllable = nullptr;
+	soundEditor.currentParamManager = nullptr;
+	firmware_host::showNoUI();
 }
 
 // The synth mode menu: each hosted engine is an option by its own name, before the physical mode's. Choosing it puts
@@ -700,4 +759,98 @@ TEST(SongRoundTripTests, TheSynthModeMenuOffersFm18pAsIfItWereAMode) {
 	soundEditor.currentModControllable = nullptr;
 	soundEditor.currentParamManager = nullptr;
 	firmware_host::showNoUI();
+}
+
+namespace {
+// A song file's text without the first of a tag, after the first `after`: its attributes and all inside it.
+void removeFirst(std::string& text, std::string const& tag, std::string const& after = "") {
+	size_t const from = text.find("<" + tag, text.find(after) + 1);
+	size_t const end = text.find("</" + tag + ">", from);
+	CHECK(from != std::string::npos && end != std::string::npos);
+	text.erase(from, end + tag.size() + 3 - from);
+}
+
+void setVersion(std::string& text, std::string const& version) {
+	for (std::string const attribute : {"firmwareVersion=\"", "earliestCompatibleFirmware=\""}) {
+		size_t const from = text.find(attribute) + attribute.size();
+		text.replace(from, text.find('"', from) - from, version);
+	}
+}
+
+// The song loaded back from its file without the tag, as an old or a hand-made file can be, for `check` to look at.
+template <typename Check>
+void loadedWithout(Song& song, std::string const& tag, char const* version, Check const& check) {
+	std::string text = save(song);
+	removeFirst(text, tag);
+	if (version != nullptr) {
+		setVersion(text, version);
+	}
+	Song* loaded = load(text);
+	check(*loaded);
+	loaded->~Song();
+	delugeDealloc(loaded);
+}
+
+int32_t volumeOf(Clip* synth_clip) {
+	return synth_clip->paramManager.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].getCurrentValue();
+}
+} // namespace
+
+// A clip whose file has no parameters for it still has a set of its own once loaded: without one, the engine froze (E412
+// as the song loaded, for a synth's).
+TEST(SongRoundTripTests, ASynthClipWithoutParametersGetsPlainOnes) {
+	Instruments world;
+	ParamManagerForTimeline plain;
+	CHECK(plain.setupWithPatching() == Error::NONE);
+	Sound::initParams(&plain);
+	int32_t const volume = plain.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].getCurrentValue();
+	// before 4.0, a load adds the default expression routes to each synth clip's
+	for (char const* version : {static_cast<char const*>(nullptr), "3.1.5"}) {
+		loadedWithout(*world.song, "soundParams", version, [&](Song& song) {
+			CHECK(clipFor(song, OutputType::SYNTH)->paramManager.containsAnyMainParamCollections());
+			LONGS_EQUAL(volume, volumeOf(clipFor(song, OutputType::SYNTH)));
+		});
+	}
+}
+
+// An earlier clip of the same synth has some: a copy of those.
+TEST(SongRoundTripTests, ASynthClipWithoutParametersGetsItsSynthsEarlierClips) {
+	Instruments world;
+	auto* second = create<InstrumentClip>(world.song);
+	second->loopLength = 96;
+	CHECK(world.song->sessionClips.insertClipAtIndex(second, 0) == Error::NONE);
+	CHECK(second->setAudioInstrument(world.synth, world.song, false, nullptr, world.synth_clip) == Error::NONE);
+	constexpr int32_t kVolume = 0x12345678;
+	for (Clip* clip : {static_cast<Clip*>(world.synth_clip), static_cast<Clip*>(second)}) {
+		clip->paramManager.getPatchedParamSet()->params[params::GLOBAL_VOLUME_POST_FX].setCurrentValueBasicForSetup(
+		    kVolume);
+	}
+	std::string text = save(*world.song);
+	removeFirst(text, "soundParams", "</soundParams>"); // the second clip's
+	Song* loaded = load(text);
+	for (int32_t c = 0; c < 2; c++) {
+		Clip* clip = loaded->sessionClips.getClipAtIndex(c);
+		CHECK(clip->output->type == OutputType::SYNTH && clip->paramManager.containsAnyMainParamCollections());
+		LONGS_EQUAL(kVolume, volumeOf(clip));
+	}
+	loaded->~Song();
+	delugeDealloc(loaded);
+}
+
+// Only its parameters say in the file that a clip is a kit's: without them it is read as a synth's, and goes to the synth
+// of its name if there is one (here neither has a name), or else the load is refused. It doesn't freeze.
+TEST(SongRoundTripTests, AKitClipWithoutParametersGoesToTheSynthOfItsName) {
+	Instruments world;
+	loadedWithout(*world.song, "kitParams", nullptr, [](Song& song) {
+		Clip* clip = song.sessionClips.getClipAtIndex(1);
+		CHECK(clip->output == clipFor(song, OutputType::SYNTH)->output);
+		CHECK(clip->paramManager.containsAnyMainParamCollections());
+	});
+}
+
+TEST(SongRoundTripTests, AnAudioClipWithoutParametersGetsPlainOnes) {
+	Instruments world;
+	loadedWithout(*world.song, "params", nullptr, [](Song& song) {
+		CHECK(clipFor(song, OutputType::AUDIO)->paramManager.containsAnyMainParamCollections());
+	});
 }

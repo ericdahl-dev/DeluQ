@@ -129,8 +129,9 @@ filled "$T/p.img" && ok "FAT16 to FAT16, over the deploy's own" || bad "FAT16 to
 # A root folder with no room for one more entry. FAT32's grows (512-byte clusters: 16 entries a cluster).
 rm -f "${T:?}/n.img"; mkfs.fat -C -F 32 -s 1 -n DELUGE "$T/n.img" 65536 > /dev/null
 mcopy -s -i "$T/n.img" ../deluge/tests/unit/headless/card/* ::
-# The label, HEADLESS.TXT, SAVED and SONGS are four of them.
-i=0; while [ $i -lt 12 ]; do put "$T/n.img" "$T/a.xml" "F$i.TXT"; i=$((i + 1)); done
+# The label and the repo's card's own root entries (each an 8.3 name, so one entry) are there already: counted.
+used=$(($(ls ../deluge/tests/unit/headless/card | wc -l) + 1))
+i=0; while [ $i -lt $((16 - used)) ]; do put "$T/n.img" "$T/a.xml" "F$i.TXT"; i=$((i + 1)); done
 listing "$T/n.img" > "$T/before"
 carry "$T/old.img" "$T/n.img"
 holds "$T/n.img" SETTINGS/CommunityFeatures.XML "$T/on.xml" && ok "a full FAT32 root folder grows" || bad "full root: $(cat "$T/said")"
@@ -139,7 +140,7 @@ listing "$T/n.img" | grep -v '^SETTINGS' | cmp -s - "$T/before" && ok "its other
 # short of full, there is room.
 card "$T/n.img"
 most=$(od -An -j 17 -N 2 -t u2 "$T/n.img" | tr -d ' ')
-mkdir "$T/root"; i=0; while [ $i -lt $((most - 5)) ]; do echo x > "$T/root/F$i.TXT"; i=$((i + 1)); done
+mkdir "$T/root"; i=0; while [ $i -lt $((most - used - 1)) ]; do echo x > "$T/root/F$i.TXT"; i=$((i + 1)); done
 mcopy -i "$T/n.img" "$T"/root/* :: || bad "filling the root folder"
 cp "$T/n.img" "$T/p.img"
 carry "$T/old.img" "$T/p.img"

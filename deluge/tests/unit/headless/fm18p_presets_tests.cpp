@@ -7,6 +7,7 @@
 #include "preset_from_the_card.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <string>
 #include <vector>
@@ -82,4 +83,43 @@ TEST(Fm18pPresets, TheThirtyTwoFactoryTonesAreOnTheCardAndEachLoadsAsItsToneAndP
 	}
 	LONGS_EQUAL(32, records.size()); // 32 different tones
 	STRCMP_EQUAL("T17 SOUNDTRACK.XML", files[16].c_str());
+}
+
+// A preset's hosted tags wherever they fall in the file: the reader loads the file a card cluster at a time, and a
+// tag's name or value can lie across a cluster's edge (the name is in the reader's buffer, which the next cluster is
+// loaded over). With the tags moved a character at a time from before an edge to past it, the engine and its sound
+// always load: never the default in place of the file's sound.
+TEST(Fm18pPresets, TheHostedTagsLoadWhereverACardClustersEdgeFallsInThem) {
+	if (noCard()) {
+		return;
+	}
+	mountTheCard();
+	FATFS* fs = nullptr;
+	DWORD freeClusters = 0;
+	CHECK_EQUAL(FR_OK, f_getfree("", &freeClusters, &fs));
+	const size_t cluster = static_cast<size_t>(fs->csize) * 512;
+
+	const std::string preset = readFromCard(std::string(kPresets) + "/T01 PIANO 1.XML"); // not the engine's first sound
+	const size_t tags = preset.find("hostedEngine=");
+	const size_t tagsEnd = preset.find("hostedVoices=") + 20;
+	CHECK(tags != std::string::npos && tagsEnd > tags);
+	const size_t span = tagsEnd - tags; // the four tags, names and values
+	const size_t edge = cluster * ((tags + span + 8 + cluster - 1) / cluster);
+	const uint32_t unread = hosted::Slot::unreadRecords();
+	int positions = 0;
+	// from the edge just after the last tag, to the edge just before the first
+	for (size_t tagsAt = edge - span - 8; tagsAt <= edge + 8; tagsAt++) {
+		std::string moved = preset;
+		moved.insert(tags, std::string(tagsAt - tags, ' '));
+		PresetFromTheCard loaded("FM8PEDGE", moved);
+		const std::string where = "tags at " + std::to_string(tagsAt) + ", cluster " + std::to_string(cluster);
+		CHECK_TEXT(loaded.synth->hosted_.kind() == hosted::Kind::FM1_8P, where.c_str());
+		STRCMP_EQUAL_TEXT("PIANO 1", loaded.synth->hosted_->name(), where.c_str());
+		char record[hosted::Slot::kMaxRecordText];
+		STRCMP_EQUAL_TEXT(hosted::Fm18p::factoryToneHex(0), loaded.synth->hosted_.savedRecord(record), where.c_str());
+		positions++;
+	}
+	LONGS_EQUAL(unread, hosted::Slot::unreadRecords());
+	LONGS_EQUAL(span + 17, positions); // every place from the edge after the last tag to the edge before the first
+	CHECK(span > std::strlen(hosted::Fm18p::factoryToneHex(0)));
 }

@@ -73,16 +73,20 @@ private:
 class Slot {
 public:
 	Slot() = default;
-	~Slot() { set(Kind::NONE); }
+	~Slot();
 	Slot(const Slot&) = delete;
 	Slot& operator=(const Slot&) = delete;
 
 	/// Makes the engine of `kind`, or frees the one there for NONE; the same kind again keeps the engine and its
 	/// sound. It allocates: never from the audio routine, and not while the audio routine may be rendering this
 	/// Sound (a mode change or a file load, as for the Sound's other state). Without memory the slot stays empty and
-	/// the Sound is silent. Trapped: a call inside the audio routine (InAudioRoutine), or while this slot renders, does
+	/// the Sound is a plain FM synth. Trapped: a call inside the audio routine (InAudioRoutine), or while this slot renders, does
 	/// nothing but count itself (refusedSets()), so a wrong caller costs a mode change and never the audio.
 	void set(Kind kind);
+	/// How many hostedRecord texts an engine has refused since start-up (each kept, see savedRecord()).
+	[[nodiscard]] static uint32_t unreadRecords() { return unread_; }
+	/// Room for a "hosted..." tag's name with its closing 0; a longer one is no tag of ours.
+	static constexpr size_t kMaxTagName = 32;
 	/// How many set() calls the trap has refused since start-up: 0 unless something is wrong.
 	[[nodiscard]] static uint32_t refusedSets() { return refused_; }
 
@@ -95,12 +99,25 @@ public:
 		}
 	}
 	[[nodiscard]] Kind kind() const { return kind_; }
-	/// The engine's name in a file; "" for an empty slot.
+	/// What a file says of this slot. There is something to save with an engine, and also with none when the file this
+	/// sound came from named an engine this build doesn't have (a later DeluQ's): its name, record, sound revision and
+	/// voice count are kept as read and written back, so that build still finds its sound. Such a sound plays here as
+	/// the plain FM synth the rest of its file describes. The kept text goes at the next set() (a mode chosen here).
+	[[nodiscard]] bool saved() const { return engine_ != nullptr || keptName_ != nullptr; }
+	/// The engine's name in a file; "" when there is nothing to save.
 	[[nodiscard]] const char* savedName() const;
-	/// A "hosted..." tag or attribute of a sound's file: hostedEngine makes that engine (an unknown name makes none,
-	/// so the sound is a plain FM synth), hostedRecord loads its sound (text that isn't a record leaves the engine's
-	/// first sound). Any other is skipped: hostedSoundRevision and hostedVoices are for readers of the file, and a
-	/// later DeluQ's tags are not this build's. True when the slot holds an engine afterwards.
+	/// The record as text: the engine's, written into `scratch` (kMaxRecordText always fits), or the kept one;
+	/// nullptr for none. A record the engine could not read is a kept one too: the engine plays its first sound, and
+	/// the text is written back as it was, so a save never puts the default in place of a sound that didn't load.
+	[[nodiscard]] const char* savedRecord(std::span<char> scratch) const;
+	/// The engine's sound revision and voice count, or the kept ones; -1 for none.
+	[[nodiscard]] int32_t savedSoundRevision() const;
+	[[nodiscard]] int32_t savedVoices() const;
+	/// A "hosted..." tag or attribute of a sound's file: hostedEngine makes that engine, hostedRecord loads its sound
+	/// (text that isn't a record leaves the engine's first sound), in either order. With an engine, any other tag is
+	/// skipped: hostedSoundRevision and hostedVoices are for readers of the file, and a later DeluQ's tags are not this
+	/// build's. An unknown engine's name makes none, and the four tags are kept (saved()). True when the slot holds an
+	/// engine afterwards. It allocates, as set() does.
 	bool readTag(const char* name, const char* value);
 
 	[[nodiscard]] Engine* get() const { return engine_; }
@@ -117,10 +134,20 @@ public:
 	bool loadRecordText(const char* text);
 
 private:
+	void dropKept();
+
 	Engine* engine_ = nullptr;
 	Kind kind_ = Kind::NONE;
+	char* keptName_ = nullptr;   ///< an engine this build doesn't have, as its file named it
+	char* keptRecord_ = nullptr; ///< a record read with no engine to take it
+	int32_t keptSoundRevision_ = -1;
+	int32_t keptVoices_ = -1;
 	volatile bool rendering_ = false;
 	static inline uint32_t refused_ = 0;
+	static inline uint32_t unread_ = 0;
+
+	/// Loads the record into the engine, or keeps the text if the engine refuses it. Takes over `owned` if given.
+	void loadOrKeep(const char* text, char* owned);
 };
 
 } // namespace hosted

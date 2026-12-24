@@ -3953,6 +3953,15 @@ Error InstrumentClip::claimOutput(ModelStackWithTimelineCounter* modelStack) {
 		}
 	}
 
+	// DeluQ patch 0024 begin
+	if (output->type == OutputType::SYNTH) { // a kit's params are what tell its Clip from a synth's, so it has them
+		Error error = ensureParamManagerAfterLoading(modelStack->song);
+		if (error != Error::NONE) {
+			return error;
+		}
+	}
+	// DeluQ patch 0024 end
+
 	// If Instrument is a Kit, match each NoteRow to its Drum
 	if (output->type == OutputType::KIT) {
 		Kit* kit = (Kit*)output;

@@ -723,6 +723,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   goes on while a song, kit or synth is read or saved, as on a Deluge. Pads, buttons and encoders wait for each read or
   write of the card to end, so on a slow card they can feel late for a moment. A save waits for the card however long it
   takes. Not yet tried on the board.
+- **A song file that lacks a clip's parameters,** as an old one or one another program made can, loads: the clip takes its
+  track's parameters, or a new track's. A Deluge would likely freeze on it with E412. Not yet tried on the board.
 - **Memory runs out as on a Deluge:** when the memory for samples is full, the engine frees pieces of samples that
   aren't playing, and reads them from the card again when they're next needed. The engine has more memory in effect
   than a Deluge (see [Known limits](#known-limits-and-quirks)), so a song that runs out on a Deluge may not here.
@@ -1063,7 +1065,10 @@ endorsed by Roland or M-VAVE.
 - A note you let go rings out with the tone's own release; so does stopping the song. Changing the preset, removing
   the track or loading another song cuts it at once.
 - A song or preset saved with it keeps the sound (`hostedRecord`, with `hostedSoundRevision` and `hostedVoices`) and
-  loads back with the same sound, to the bit. A file whose record is damaged or missing loads as SOUNDTRACK.
+  loads back with the same sound, to the bit. A file whose record can't be read plays SOUNDTRACK, and keeps the
+  record as it was when saved, so the sound is not lost to the default.
+- A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
+  synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 

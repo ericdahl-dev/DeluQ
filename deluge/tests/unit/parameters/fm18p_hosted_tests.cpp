@@ -296,9 +296,8 @@ TEST(Fm18pHosted, theMenuMapsItsOptionsToAModeAndAnEngine) {
 
 // A "hosted..." tag of a file: the engine by name, its record, and anything else skipped
 TEST(Fm18pHosted, theSlotReadsAFilesHostedTags) {
+	char scratch[hosted::Slot::kMaxRecordText];
 	hosted::Slot slot;
-	CHECK_FALSE(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(0))); // no engine yet: nothing to load
-	CHECK_FALSE(slot.readTag("hostedEngine", "a later engine"));
 	CHECK(slot.kind() == hosted::Kind::NONE);
 	STRCMP_EQUAL("", slot.savedName());
 	CHECK(slot.readTag("hostedEngine", "fm1-8p"));
@@ -306,10 +305,100 @@ TEST(Fm18pHosted, theSlotReadsAFilesHostedTags) {
 	STRCMP_EQUAL("SOUNDTRACK", slot->name());
 	CHECK(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(0)));
 	STRCMP_EQUAL("PIANO 1", slot->name());
-	CHECK(slot.readTag("hostedRecord", "not a record"));
 	CHECK(slot.readTag("hostedVoices", "99"));
 	CHECK(slot.readTag("hostedControl3", "0x12345678"));
+	CHECK(slot.readTag("hostedSoundRevision", "42"));
 	STRCMP_EQUAL("PIANO 1", slot->name());
-	LONGS_EQUAL(6, slot->voiceLimit());
+	LONGS_EQUAL(6, slot.savedVoices());
+	LONGS_EQUAL(1, slot.savedSoundRevision());
+	STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(0), slot.savedRecord(scratch));
 	CHECK_FALSE(slot.readTag("hostedEngine", "something else")); // a named engine this build lacks: none
+	CHECK_FALSE(slot.readTag(nullptr, "x"));
+	CHECK_FALSE(slot.readTag("hostedRecord", nullptr));
+}
+
+// A record the engine can't read never turns into the default silently: the engine plays its first sound, the text
+// is kept and saved again as it was, and it is counted
+TEST(Fm18pHosted, aRecordTheEngineCantReadIsKeptAndSavedAgain) {
+	char scratch[hosted::Slot::kMaxRecordText];
+	for (const char* damaged : {"", "zz", "c001", "c0015049414e4f2031000000", "not a record at all"}) {
+		for (bool recordFirst : {false, true}) {
+			hosted::Slot slot;
+			const uint32_t before = hosted::Slot::unreadRecords();
+			if (recordFirst) {
+				slot.readTag("hostedRecord", damaged);
+			}
+			CHECK(slot.readTag("hostedEngine", "fm1-8p"));
+			if (!recordFirst) {
+				slot.readTag("hostedRecord", damaged);
+			}
+			LONGS_EQUAL_TEXT(before + 1, hosted::Slot::unreadRecords(), damaged);
+			STRCMP_EQUAL("SOUNDTRACK", slot->name());
+			STRCMP_EQUAL_TEXT(damaged, slot.savedRecord(scratch), damaged);
+			STRCMP_EQUAL("fm1-8p", slot.savedName());
+
+			// a good record after it, or the engine chosen anew, and the kept text is gone
+			if (recordFirst) {
+				CHECK(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(3)));
+				STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(3), slot.savedRecord(scratch));
+			}
+			else {
+				slot.set(hosted::Kind::FM1_8P);
+				STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(16), slot.savedRecord(scratch));
+			}
+		}
+	}
+}
+
+// An engine this build doesn't have (a later DeluQ's): no engine, and its name, record, revision and voice count
+// are kept as the file said them, to be written back. A sound chosen here drops them.
+TEST(Fm18pHosted, anUnknownEnginesTagsAreKeptForTheNextSave) {
+	char scratch[hosted::Slot::kMaxRecordText];
+	hosted::Slot slot;
+	CHECK_FALSE(slot.saved());
+	POINTERS_EQUAL(nullptr, slot.savedRecord(scratch));
+	LONGS_EQUAL(-1, slot.savedSoundRevision());
+	const std::string longRecord(3000, 'e'); // longer than any record of ours
+	CHECK_FALSE(slot.readTag("hostedEngine", "open303"));
+	CHECK_FALSE(slot.readTag("hostedRecord", longRecord.c_str()));
+	CHECK_FALSE(slot.readTag("hostedSoundRevision", "7"));
+	CHECK_FALSE(slot.readTag("hostedVoices", "1"));
+	CHECK_FALSE(slot);
+	CHECK(slot.kind() == hosted::Kind::NONE);
+	CHECK(slot.saved());
+	STRCMP_EQUAL("open303", slot.savedName());
+	STRCMP_EQUAL(longRecord.c_str(), slot.savedRecord(scratch));
+	LONGS_EQUAL(7, slot.savedSoundRevision());
+	LONGS_EQUAL(1, slot.savedVoices());
+
+	// inside the audio routine nothing of it is read or dropped
+	const uint32_t before = hosted::Slot::refusedSets();
+	{
+		hosted::InAudioRoutine inRoutine;
+		slot.readTag("hostedRecord", "ff");
+		slot.set(hosted::Kind::NONE);
+		LONGS_EQUAL(before + 2, hosted::Slot::refusedSets());
+	}
+	STRCMP_EQUAL(longRecord.c_str(), slot.savedRecord(scratch));
+
+	slot.set(hosted::Kind::NONE); // the sound left the FM mode, or a mode was chosen in the menu
+	CHECK_FALSE(slot.saved());
+	STRCMP_EQUAL("", slot.savedName());
+
+	// with an engine, the saved form is the engine's own
+	slot.readTag("hostedEngine", "open303");
+	slot.set(hosted::Kind::FM1_8P);
+	STRCMP_EQUAL("fm1-8p", slot.savedName());
+	LONGS_EQUAL(1, slot.savedSoundRevision());
+	LONGS_EQUAL(6, slot.savedVoices());
+	STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(16), slot.savedRecord(scratch));
+}
+
+// A record written before its engine's name still loads
+TEST(Fm18pHosted, aRecordBeforeItsEnginesNameStillLoads) {
+	hosted::Slot slot;
+	CHECK_FALSE(slot.readTag("hostedRecord", hosted::Fm18p::factoryToneHex(0)));
+	CHECK(slot.readTag("hostedEngine", "fm1-8p"));
+	STRCMP_EQUAL("PIANO 1", slot->name());
+	CHECK(slot.saved());
 }
