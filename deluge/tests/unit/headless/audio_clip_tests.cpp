@@ -1,6 +1,7 @@
 // Audio clips (audio tracks) in a song (sampled_song.h): in time with it, at the clip's pitch, whatever the tempo, in
 // the session and in the arrangement.
 #include "sampled_song.h"
+#include "host_divide.h"
 #include "model/clip/audio_clip.h"
 #include "playback/mode/session.h"
 
@@ -60,6 +61,24 @@ TEST(AudioClip, AtOtherTemposItKeepsItsPitchAndTheSongsTime) {
 		IS_THE_BAR(song.heard, 0, 60 / bpm, 1);
 		IS_THE_BAR(song.heard, 4 * 60 / bpm, 60 / bpm, 1);
 	}
+}
+
+// Digital silence in a time-stretched clip: finding its transients divides by how much the signal moves, which is
+// nothing. That is harmless on a Deluge, and must be here (../firmware/host_divide.h).
+TEST(AudioClip, SilenceInAStretchedClipIsSilent) {
+	if (noRealCard()) {
+		return;
+	}
+	auto const path = putWav("PAUSE", 2, [](double t, int) { return t < 1 ? 0.5 * std::sin(2 * M_PI * 300 * t) : 0.0; });
+	loadSong(SongFile(100).audioClip(path, 0, kTwoSeconds, kBar, kSpeedIndependent));
+	uint32_t const before = host_divide::byZero().count;
+	Playing song;
+	song.render(4.8);
+	for (double const bar : {0.0, 2.4}) {
+		SOUNDS_AS(300, song.heard, bar + 0.1, bar + 1.1);
+		IS_SILENT(song.heard, bar + 1.4, bar + 2.3);
+	}
+	CHECK(host_divide::byZero().count > before); // It did divide: else this tests nothing
 }
 
 // Speed linked to pitch, as tape: in time too, its pitch following the tempo.
