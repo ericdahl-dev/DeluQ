@@ -36,6 +36,11 @@ bool startOn(Output& output);
 /// it, on the player's thread. From any thread; it returns once the player is out of the sink it replaced, so that one
 /// may then be destroyed. HOST_AUDIO_TAP's raw copy is a sink of the same kind, kept by host_audio itself.
 void setSink(master_record::PeriodSink* sink);
+/// From any thread: the card is played silence (true) until told otherwise (false), at its own pace, faded out and in
+/// over a period. For while the engine stands still (a firmware freeze): the ring it no longer renders into would
+/// otherwise play again and again, a loud buzz, as it does on a frozen Deluge. What the ring held is dropped, and no
+/// period is counted late meanwhile.
+void silence(bool silent);
 // Stops playing and closes the device.
 void stop();
 Stats const& getStats();

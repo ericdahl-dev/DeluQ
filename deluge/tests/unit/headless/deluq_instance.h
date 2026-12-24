@@ -76,11 +76,18 @@ struct Config {
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.
 	std::string recordingsFolder;
+	/// A firmware freeze waits for the Push 2's Master button and resumes, silent meanwhile (freeze_wait.h); it needs the
+	/// Push 2's MIDI. Else it ends the program. deluq_main.cpp turns it on; a test's freeze it doesn't expect fails it.
+	bool resumeFreezes = false;
+	/// For a developer, to try the freeze: the firmware freezes once, with error TEST, this long after the engine is
+	/// up. 0: never.
+	double freezeAfterSeconds = 0;
 
 	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
-	/// unset: no share sync) and DELUQ_SETTINGS (the settings' file; unset: not kept). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept) and HEADLESS_FREEZE_AFTER
+	/// (freezeAfterSeconds; unset: never). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -156,6 +163,7 @@ private:
 	std::unique_ptr<master_record::Recorder> recorder_;
 	std::unique_ptr<surface::take::Control> wavControl_;
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
+	bool testFroze_ = false;     ///< freezeAfterSeconds' freeze has been
 	bool playStarted_ = false;
 	uint32_t lastSample_ = 0;
 	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again
