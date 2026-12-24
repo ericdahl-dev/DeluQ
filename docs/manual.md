@@ -699,10 +699,10 @@ What to know:
   on a machine that has it (the devvm does: `mcopy -i card.img ::SONGS/MYSONG.XML .`).
 - **The settings on the card stay** (its `SETTINGS` folder): the deploy carries them over to the new card. See
   [Where they are kept](#where-they-are-kept).
-- **What a deploy still takes off the card,** as neither the shared folder nor the deploy keeps it: note patterns
-  (`PATTERNS`), MIDI track presets (`MIDI`), MIDI device definitions (`MIDI_DEVICES`), DX7 banks (`DX7`), and any
-  other folder you added to the card yourself. They are still on `card.img.prev`, for one deploy. What you put in your
-  own folder (`DELUQ_CARD_EXTRA`) is on every new card.
+- **What a deploy takes off the card for good** is what is only there: any other folder you added to the card yourself,
+  or a file whose copy into the shared folder failed. The deploy names each one before it replaces the card, under
+  `card: only on the old card`, and goes on. They are still on `card.img.prev`, until the next deploy. What you put in
+  your own folder (`DELUQ_CARD_EXTRA`) is on every new card. (Not yet tried on the board.)
 - Names that differ only in upper and lower case (`Songs` and `SONGS`) are the same folder on the card.
 
 ### The shared folder on your network
@@ -713,8 +713,26 @@ tested on a PC only, and waits for the next `kiosk-only` deploy. The Setup + Bro
 Not yet tried from a Windows PC.
 
 The board shares a folder, `deluq-share`, on your home network (SMB, as a NAS does). It has the card's folders,
-`SONGS`, `SAMPLES`, `KITS` and `SYNTHS`, and `RECORDINGS`. Drop songs, sounds and samples there from your computer,
-and the engine copies them onto its card. What you save on the board comes back into the folder.
+and `RECORDINGS`. Drop songs, sounds and samples there from your computer, and the engine copies them onto its card.
+What you save on the board comes back into the folder.
+
+| Folder | What goes in it |
+|---|---|
+| `SONGS`, `SAMPLES`, `KITS`, `SYNTHS` | As on a Deluge's card. |
+| `PATTERNS` | Note patterns, saved from a clip. |
+| `MIDI` | MIDI track presets. |
+| `MIDI_DEVICES` | MIDI device definitions (in `DEFINITION`). |
+| `DX7` | DX7 banks: `.syx` files of 32 voices, or of one. Folders in it are fine. |
+| `RECORDINGS` | WAV takes and bounces. These stay in the folder. |
+
+The engine makes the ones that are missing when it starts. `PATTERNS`, `MIDI`, `MIDI_DEVICES` and `DX7` are new here,
+and not yet tried on the board. **The first deploy with them** takes what was already in those four off the card, since
+the engine before it never copied them into the folder: the deploy names the files, and `card.img.prev` has them.
+
+**A DX7 bank:** put it in `DX7`, and sync (below) or restart the engine. Then, in the menu of a synth whose oscillator
+is a DX7, open DX7 SOURCE, then LOAD DX7 .SYX FILE, and choose the file and a voice. A file that is no DX7 bank, or a
+damaged one, is refused with a popup ("error: invalid length", say). A bank with a wrong checksum still opens, as on a
+Deluge.
 
 **Connecting:**
 
@@ -722,7 +740,8 @@ and the engine copies them onto its card. What you save on the board comes back 
   `smb://Q.local/deluq-share` (`Q` is the board's name; `smb://<board>/deluq-share`, with the board's address, works
   too).
 - **iPhone or iPad:** Files, the three dots, Connect to Server, and `smb://<board>/deluq-share` (the board's name or
-  address). Connect as Guest. Tried: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`, `RECORDINGS` and `SYNC-LOG.TXT`.
+  address). Connect as Guest. Tried, with the folders it had then: it shows `SONGS`, `SAMPLES`, `KITS`, `SYNTHS`,
+  `RECORDINGS` and `SYNC-LOG.TXT`.
 - **Windows:** `\\<board>\deluq-share`, with the board's address, in File Explorer's address bar. DELUQ under Network, or
   `\\DELUQ\deluq-share`, should work too (not yet tried).
 - **No password:** the share is open to guests, because it is meant for a trusted home network. Connect as Guest, or
@@ -734,13 +753,14 @@ and the engine copies them onto its card. What you save on the board comes back 
 
 **What is copied, and when:**
 
-- **Onto the card, when the engine starts:** new and changed files in the folder's `SONGS`, `SAMPLES`, `KITS` and
-  `SYNTHS` are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
+- **Onto the card, when the engine starts:** new and changed files in the folder (but for `RECORDINGS`)
+  are copied onto the card before the start song loads. A big new folder holds the start-up while it copies;
   the log says how far it is once a second.
 - **Onto the card, when you ask:** stop the song, hold **Setup** and press **Browse**. The popup says "Syncing", then
   what happened. While the song plays (or records, or a browser is open) it says "Stop to sync share" and copies
   nothing.
-- **Into the folder, right away:** a song, synth, kit or recording you save on the board is copied into the folder a
+- **Into the folder, right away:** a song, synth, kit, note pattern, MIDI preset, device definition or
+  recording you save on the board is copied into the folder a
   moment after it is saved. Saves waiting when the engine stops are copied first.
 - `RECORDINGS` stays in the folder: big recordings never go onto the card. Live WAV takes (hold **Setup**, press
   **Record**; see [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)) and bounces land
@@ -1180,7 +1200,7 @@ song not on the card, the disk full, longer than the WAV format's 4 GB), it says
 | The first run after power-up can have a few underruns while the board finishes booting. | 56ex2n4t |
 | Many notes at once: the engine should cut notes and make voices cheaper only when it is really short of time, as a Deluge does, not at 8 held notes with the board nearly idle. Tested on a PC (8 held notes, none cut); not yet tried on the board. | 469ya8a6 |
 | A developer's test run on the board stops the engine: the song starts afresh afterwards. | |
-| A deploy replaces the card, and with it the note patterns, MIDI track presets, MIDI device definitions and DX7 banks you put there; [what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card) says more. Songs, synths, kits and samples come back from the shared folder, and the [settings](#the-deluges-settings) stay. | pbcoalp8 |
+| A deploy replaces the card, and with it any file that is only there; the deploy names each one ([what a deploy keeps](#factory-sounds-and-your-own-song-on-the-card)). Songs, sounds, samples, note patterns, MIDI presets, device definitions and DX7 banks come back from the shared folder, and the [settings](#the-deluges-settings) stay. | zrpaae49 |
 | A MIDI track plays out of every USB MIDI port at once: there is no choosing a port per track, only a channel (as on a Deluge). | exz8vwb8 |
 | MIDI clock in is timed when the engine's MIDI task reads it (every half millisecond to 2 ms), not when it reached the board; clocks piled up after a stall come out stamped "now", which wobbles the tempo. Not measured. | v6gzc943 |
 | Only USB MIDI ports with both an in and an out are read: an input-only device isn't MIDI in yet. | v6gzc943 |

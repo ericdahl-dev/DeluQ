@@ -154,5 +154,52 @@ cp "$T/zero.img" "$T/n.img"
 carry "$T/old.img" "$T/n.img" unchecked
 cmp -s "$T/zero.img" "$T/n.img" && grep -q "NOT kept" "$T/said" && ok "a new image that isn't a card is left alone" || bad "zero image: $(cat "$T/said")"
 
+# What a deploy takes off the card that is nowhere else is named before it goes: not in the share, not on the new card.
+# dropped <old> <new> [<option>...]: what the tool lists, one path a line.
+dropped() {
+	python3 -I "$TOOL" "$@" > "$T/said" 2>&1 || bad "exits $? ($(cat "$T/said"))"
+	sed -n 's/^card:   //p' "$T/said"
+}
+S=$T/share
+mkdir -p "$S/Songs" "$S/DX7"
+card "$T/o.img"; card "$T/n.img"
+for f in SONGS/MINE.XML SONGS/LOST.XML DX7/ROM1A.SYX PATTERNS/MELODIC/RIFF.XML "Odd stuff/notes.txt" SETTINGS/MIDIDevices.XML \
+	SAMPLES/CLIPS/TEMP/REC1.WAV SONGS/.deluq-sync.tmp; do
+	put "$T/o.img" "$T/midi.xml" "$f"
+done
+cp "$T/midi.xml" "$S/Songs/mine.xml" # the share's, in another case
+cp "$T/midi.xml" "$S/DX7/ROM1A.SYX"
+printf 'Odd stuff/notes.txt\nPATTERNS/MELODIC/RIFF.XML\nSONGS/LOST.XML\n' > "$T/want"
+dropped "$T/o.img" "$T/n.img" --share "$S" > "$T/got"
+cmp -s "$T/want" "$T/got" && ok "names the files that are nowhere else, and only those" || bad "dropped: $(cat "$T/said")"
+grep -q "card.img.prev" "$T/said" && ok "says where they still are" || bad "message: $(cat "$T/said")"
+listing "$T/n.img" | grep -q MIDIDevices.XML && ok "the settings are carried all the same" || bad "settings: $(cat "$T/said")"
+# A file in the share or on the new card, but not the same one: the old card's is the only copy of it.
+echo "changed since" >> "$S/DX7/ROM1A.SYX"
+put "$T/n.img" "$T/on.xml" SONGS/LOST.XML
+dropped "$T/o.img" "$T/n.img" --share "$S" > "$T/got"
+grep -qx DX7/ROM1A.SYX "$T/got" && grep -qx SONGS/LOST.XML "$T/got" && ok "a different file of the same name is no copy" || bad "changed: $(cat "$T/said")"
+# No share folder: all that the new card lacks.
+dropped "$T/o.img" "$T/n.img" --share "$T/nowhere" > "$T/got"
+grep -qx SONGS/MINE.XML "$T/got" && ok "with no share, everything not on the new card" || bad "no share: $(cat "$T/said")"
+# Nothing lost: nothing said of it.
+card "$T/o.img"
+[ -z "$(dropped "$T/o.img" "$T/n.img" --share "$S")" ] && ! grep -q '^card: ' "$T/said" && ok "nothing to lose, nothing listed" || bad "none: $(cat "$T/said")"
+# Many: the first 40, and how many more.
+i=0; rm -rf "$T/many"; mkdir "$T/many"; while [ $i -lt 60 ]; do echo x > "$T/many/M$i.XML"; i=$((i + 1)); done
+mcopy -s -i "$T/o.img" "$T/many" ::PATTERNS
+dropped "$T/o.img" "$T/n.img" --share "$S" > "$T/got"
+[ "$(grep -c '^PATTERNS/M' "$T/got")" = 40 ] && grep -q "20 more" "$T/said" && ok "a long list is cut short" || bad "many: $(cat "$T/said")"
+# The settings left behind on purpose: the list all the same, the settings not carried and not in it.
+put "$T/o.img" "$T/midi.xml" SETTINGS/MIDIDevices.XML
+card "$T/n.img"
+dropped "$T/o.img" "$T/n.img" --share "$S" --no-settings > "$T/got"
+grep -q '^PATTERNS/M0.XML$' "$T/got" && ! grep -q SETTINGS "$T/got" && ! listing "$T/n.img" | grep -q SETTINGS &&
+	ok "--no-settings: the list only" || bad "--no-settings: $(cat "$T/said")"
+# A damaged old card: said, exit 0 (dropped() checks), the new card as built.
+head -c 600000 "$T/old.img" > "$T/o.img"
+dropped "$T/o.img" "$T/n.img" --share "$S" > /dev/null
+grep -q "^card: can't list" "$T/said" && ok "a damaged old card: says it can't list" || bad "damaged: $(cat "$T/said")"
+
 [ $failed = 0 ] && echo "all passed"
 exit $failed

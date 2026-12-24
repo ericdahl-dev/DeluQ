@@ -60,8 +60,9 @@ build() {
 # kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back). A failed
 # unpack or move (a full disk) takes the half-unpacked ~/deluq-kiosk/.new away again.
 # The card's settings go from the old image into the new one before it is put in place, so no deploy, not even one cut
-# off here, ever leaves a card without them; and while the old engine plays on, so the sound is off no longer for it. It
-# reads two small tables and a few small files. Whatever goes wrong with it, the deploy goes on.
+# off here, ever leaves a card without them. Files that are only on the old card (not on the new one, not in the share)
+# are named before they go. All of it while the old engine plays on, so the sound is off no longer for it: it reads both
+# cards' tables and folders and a few small files. Whatever goes wrong with it, the deploy goes on.
 copy() {
 	cmd=$1; shift
 	prev=
@@ -69,10 +70,10 @@ copy() {
 	case " $* " in *" card.img "*)
 		# shellcheck disable=SC2088
 		prev='{ [ ! -f ~/deluq-kiosk/card.img ] || ln -f ~/deluq-kiosk/card.img ~/deluq-kiosk/card.img.prev; } &&'
-		# shellcheck disable=SC2088
-		[ "${DELUQ_KEEP_SETTINGS:-1}" = 0 ] ||
-			settings='{ timeout 60 python3 -I ~/deluq-kiosk/.new/card-settings.py ~/deluq-kiosk/card.img ~/deluq-kiosk/.new/card.img < /dev/null ||
-				echo "card settings: NOT kept (card-settings.py failed: $?); the old card is ~/deluq-kiosk/card.img.prev"; } &&' ;;
+		settings='{ timeout 60 python3 -I ~/deluq-kiosk/.new/card-settings.py ~/deluq-kiosk/card.img ~/deluq-kiosk/.new/card.img --share ~/deluq-share'
+		[ "${DELUQ_KEEP_SETTINGS:-1}" != 0 ] || settings="$settings --no-settings"
+		settings="$settings"' < /dev/null ||
+			echo "card settings: NOT kept (card-settings.py failed: $?); the old card is ~/deluq-kiosk/card.img.prev"; } &&' ;;
 	esac
 	# The ~ in the paths is the board's home: the board's shell expands it.
 	# shellcheck disable=SC2088
