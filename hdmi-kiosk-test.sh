@@ -137,8 +137,13 @@ deploy
 kept "$T/on.xml" && ok "changed community features survive a deploy" || bad "first deploy: $(cat "$T/said")"
 mtype -i "$CARD" "::SONGS/MY SONG.XML" 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the deploy's songs are on it" || bad "the deploy's song"
 mtype -i "$CARD.prev" ::SONGS/MINE.XML 2> /dev/null | cmp -s - "$T/extra/SONGS/MY SONG.XML" && ok "the card before it is kept, songs and all" || bad "card.img.prev"
+grep -q "^card:   SONGS/MINE.XML" "$T/said" && ok "a song that is only on the old card is named" || bad "not named: $(cat "$T/said")"
+mkdir -p "$T/home/deluq-share/SONGS"
+mcopy -i "$CARD" "$T/extra/SONGS/MY SONG.XML" ::SONGS/MINE.XML
+cp "$T/extra/SONGS/MY SONG.XML" "$T/home/deluq-share/SONGS/MINE.XML"
 deploy
 kept "$T/on.xml" && ok "and a second one" || bad "second deploy: $(cat "$T/said")"
+grep -q "MINE.XML" "$T/said" && bad "names a song that is in the share" || ok "one in the share isn't"
 
 # A deploy with SETTINGS of its own: the board's stay, unless the deploy is told not to keep them.
 mkdir "$T/extra/SETTINGS"
@@ -147,6 +152,7 @@ built "$T/extra"
 deploy
 kept "$T/on.xml" && ok "the board's settings beat the extra folder's" || bad "own SETTINGS: $(cat "$T/said")"
 deploy DELUQ_KEEP_SETTINGS=0
+grep -q "^card settings: kept" "$T/said" && bad "says it kept them"
 kept "$T/off.xml" && ok "DELUQ_KEEP_SETTINGS=0: the extra folder's replace them" || bad "DELUQ_KEEP_SETTINGS=0: $(cat "$T/said")"
 rm -r "$T/extra/SETTINGS"
 built
