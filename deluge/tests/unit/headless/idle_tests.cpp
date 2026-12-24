@@ -1,7 +1,7 @@
 // The firmware's main loop idles between tasks (Dex 80wkw1k7, engine patch 0006): with nothing due, the scheduler's
 // idle hook (TaskManager::idleHook) sleeps the firmware's thread until the next task is due, so on the UNO Q the
 // thread no longer spins one core at 100% running the audio routine again and again. The audio itself is played by
-// the ALSA player's thread (host_audio_alsa.cpp), which this frees the CPU for.
+// the codec's player's thread (codec_ring.cpp), which this frees the CPU for.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "host_main.h"
@@ -148,7 +148,7 @@ namespace {
 /// A sound card for simulated time: the codec's player hands it a period, and it takes that only when takePeriod() says
 /// so. takePeriod() returns once the player has the next period ready, so the engine finds the ring as the period left
 /// it, however late the machine runs the player.
-class CardByHand : public host_audio::Output {
+class CardByHand : public host_audio::Card {
 public:
 	CardByHand() { CHECK(host_audio::startOn(*this)); }
 	~CardByHand() override {
@@ -159,7 +159,8 @@ public:
 		changed_.notify_all();
 		host_audio::stop();
 	}
-	long write(int32_t const* /*frames*/, unsigned long count) override {
+	long take(host_audio::Period& period) override {
+		period.frames(); // copied as it is offered, not as it is taken: takePeriod() returns with the next one ready
 		std::unique_lock lock(mutex_);
 		offered_ = true;
 		changed_.notify_all();
@@ -169,7 +170,7 @@ public:
 		}
 		wanted_ = false;
 		offered_ = false;
-		return (long)count;
+		return host_audio::Period::kFrames;
 	}
 	void takePeriod() {
 		std::unique_lock lock(mutex_);

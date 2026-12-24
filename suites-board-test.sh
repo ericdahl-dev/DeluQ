@@ -56,7 +56,7 @@ grep -q "no rtprio: limits.d not applied" "$T/out.txt" || fail "doesn't say limi
 [ $failed_before = 0 ] || failed=1
 rm -rf "$T"
 
-# Natively with an rtprio limit below the audio thread's SCHED_FIFO 80 (host_audio_alsa.cpp): it would drop to
+# Natively with an rtprio limit below the audio thread's SCHED_FIFO 80 (codec_ring.cpp): it would drop to
 # SCHED_OTHER all the same, so nothing runs.
 case=low-rtprio; failed_before=$failed; failed=0; setup; run 50 env
 [ -e "$T/ran.log" ] && fail "ran with rtprio 50: $(head -1 "$T/ran.log" | cut -c1-80)"

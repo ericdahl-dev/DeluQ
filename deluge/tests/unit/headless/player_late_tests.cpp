@@ -1,6 +1,6 @@
-// The codec's player counting the periods it plays before the engine has rendered them (host_audio_alsa.cpp, the
+// The codec's player counting the periods it plays before the engine has rendered them (codec_ring.cpp, the
 // engine-late counters' host count, engine_late.h). No sound card and no engine: a card of the test's own
-// (host_audio::Output), which plays the part of the engine too, or doesn't. A period is late when any of its frames
+// (host_audio::Card), which plays the part of the engine too, or doesn't. A period is late when any of its frames
 // wasn't written since the player last took it; then the player plays what it played from that slot a lap before, as
 // it always has, and counts the period. No song renders: this runs on a PC (-m32) as on the board.
 #include "CppUTest/TestHarness.h"
@@ -36,7 +36,7 @@ enum class Engine { frames, none, leftOnly, justInTime };
 
 /// A card that takes each period at once and keeps what it was sent, for a set number of periods. Its engine writes the
 /// next numbered frames into the slots just played, as the engine renders behind the DMA, or none, or half of each.
-class Card : public host_audio::Output {
+class Card : public host_audio::Card {
 public:
 	Card(unsigned periods, Engine engine) : periods_(periods), engine_(engine) {
 		// The ring numbered from where the player is now, frames 1 to kRingFrames: none is 0.
@@ -46,14 +46,10 @@ public:
 			setSlot((slot_ + n) % kRingFrames, ++next_);
 		}
 	}
-	void waitForRoom() override {
-		if (engine_ == Engine::justInTime && taken_.load(std::memory_order_relaxed) < periods_) {
-			for (unsigned i = 0; i < kPeriodFrames; i++) {
-				setSlot((slot_ + i) % kRingFrames, ++next_);
-			}
-		}
-	}
-	long write(int32_t const* frames, unsigned long count) override {
+	long take(host_audio::Period& period) override {
+		renderJustInTime();
+		int32_t const* const frames = period.frames();
+		constexpr unsigned long count = host_audio::Period::kFrames;
 		if (taken_.load(std::memory_order_relaxed) < periods_) {
 			for (unsigned long i = 0; i < count; i++) {
 				left_.push_back(frames[i * kChannels]);
@@ -90,6 +86,13 @@ public:
 	uint64_t lateAtEnd() const { return lateAtEnd_; }
 
 private:
+	void renderJustInTime() {
+		if (engine_ == Engine::justInTime && taken_.load(std::memory_order_relaxed) < periods_) {
+			for (unsigned i = 0; i < kPeriodFrames; i++) {
+				setSlot((slot_ + i) % kRingFrames, ++next_);
+			}
+		}
+	}
 	static void setSlot(uint32_t slot, uint32_t n) {
 		int32_t* const frame = getTxBufferStart() + slot * 2;
 		frame[0] = (int32_t)n;
@@ -181,10 +184,11 @@ TEST(PlayerLatePeriods, AFrameRenderedOnOneChannelOnlyNeverPlaysTheMark) {
 namespace {
 /// A card that takes three periods at once, then none for 3 ms, as the UNO Q's now and then does. Notes how far the
 /// place the engine sees was behind the player's own as it was handed the third.
-class BunchingCard : public host_audio::Output {
+class BunchingCard : public host_audio::Card {
 public:
 	BunchingCard() : place_(place()) {}
-	long write(int32_t const* /*frames*/, unsigned long count) override {
+	long take(host_audio::Period& period) override {
+		period.frames();
 		uint32_t const n = periods_.load(std::memory_order_relaxed);
 		if (n % 3 == 2) {
 			uint32_t const behind = (place_ + n * kPeriodFrames - place()) % kRingFrames;
@@ -192,7 +196,7 @@ public:
 			usleep(3000);
 		}
 		periods_.store(n + 1, std::memory_order_release);
-		return (long)count;
+		return kPeriodFrames;
 	}
 	/// Plays until the place seen was behind (true), or 200 bunches have gone by (false); then stops the player.
 	bool seenBehind() {

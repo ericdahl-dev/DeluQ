@@ -1,4 +1,4 @@
-// The sound card's levels as another thread reads them while the codec's player thread (host_audio_alsa.cpp) plays: the
+// The sound card's levels as another thread reads them while the codec's player thread (codec_ring.cpp) plays: the
 // underruns so far and the loudest sample since the last read. The player only adds to them, once a period, with
 // relaxed atomics that never wait; a reader (the HDMI mirror's publisher, on the surface runner's thread) takes them.
 #pragma once

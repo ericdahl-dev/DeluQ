@@ -8,7 +8,7 @@
 //   culls, when what's queued won't cover the next render. The highest reached, and how many times it rose from 0.
 // - Its culls (engine patch 0009, AudioEngine::cullCounts): cullVoices()'s, by path (hard, soft, with the fewest voices
 //   playing), the times it was over its limit with culling bypassed, and the voices each way of culling went after.
-// - The host's own count, from the codec's player (host_audio_alsa.cpp): periods it played before the engine had
+// - The host's own count, from the codec's player (codec_ring.cpp): periods it played before the engine had
 //   rendered all of them, so played frames one ring (128 frames, 2.9 ms) old. The ground truth the engine's own
 //   count, which reads the ring's position, can miss.
 //

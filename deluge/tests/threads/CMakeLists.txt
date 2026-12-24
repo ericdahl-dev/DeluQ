@@ -2,7 +2,7 @@
 # its own, not part of deluge/tests: TSan needs 64-bit pointers on x86, and the firmware doesn't build 64-bit yet, so
 # this builds only the code that runs on more than one thread without it: the serial ports module (the PIC link, both
 # sides), the snapshot's popup text, the surface adapter's runner (its thread, talking MIDI with the Push 2) and the
-# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), the master recorder's ring and writer, and the engine-late counters' store. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
+# Push screen (its own thread), USB MIDI out and in (the engine's side and the MIDI writer), the master recorder's ring and writer, the engine-late counters' store, and the Codec ring with its cards. Run it with scripts/thread-tests.sh, which gives TSan the suppressions in tsan.supp.
 cmake_minimum_required(VERSION 3.24)
 project(ThreadTests C CXX)
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -54,7 +54,11 @@ add_executable(ThreadTests
   # The master recorder: the player's ring and the writer thread (master_record.h).
   ${unit}/firmware/master_record.cpp
   # The engine-late counters' store: the firmware's thread publishing, the player counting, a reader (engine_late.h).
-  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp)
+  ${unit}/firmware/engine_late.cpp ${unit}/firmware/engine_late_tests.cpp
+  # The Codec ring and its cards: the player's thread, the counts read by others, and the EVO 4's card on a stand-in for
+  # ALSA (the ring's own tests shared with HeadlessTests).
+  ${unit}/firmware/codec_ring.cpp ${unit}/firmware/host_audio_alsa.cpp ${unit}/firmware/codec_ring_tests.cpp
+  monotonic_host_clock.cpp fake_alsa.cpp)
 target_include_directories(ThreadTests PRIVATE
   ${unit}/firmware ${unit}/firmware/host ${unit}/surface ${unit}/headless
   ${src} ${src}/deluge ${src}/OSLikeStuff ${src}/lib)
