@@ -1,0 +1,47 @@
+# Hosted engines: whole synths that are not the Deluge's own, which a Sound in a hosted synth mode plays through
+# (README.md). Each is vendored unchanged in a folder of its own, with a PIN.md.
+#
+# Fm18pEngine: fm1-8p (fm1-8p/PIN.md), plain C99 in fixed point, built as its own Makefile builds it but for the
+# optimization level, which is the hosted build's.
+file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine/*.c)
+add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp)
+target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
+set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+# The audio routine calls it: no exceptions or run-time type information to pay for, as in the firmware.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp PROPERTIES COMPILE_OPTIONS "-fno-exceptions")
+target_compile_options(Fm18pEngine PRIVATE -ffunction-sections -fdata-sections)
+
+# fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
+# {id, hex} for each, in the file's order.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/tests/vectors/records.txt fm18p_lines REGEX "^(record|hex) ")
+set(fm18p_rows "")
+set(fm18p_factory "")
+foreach (line IN LISTS fm18p_lines)
+  if (line MATCHES "^record (.*)$")
+    set(fm18p_id "${CMAKE_MATCH_1}")
+  elseif (line MATCHES "^hex ([0-9a-f]*)$")
+    set(fm18p_hex "${CMAKE_MATCH_1}")
+    string(APPEND fm18p_rows "\t{\"${fm18p_id}\", \"${fm18p_hex}\"},\n")
+    if (fm18p_id MATCHES "^factory-[0-9][0-9]$")
+      string(APPEND fm18p_factory "\t\"${fm18p_hex}\",\n")
+    endif ()
+  endif ()
+endforeach ()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/tests/vectors/records.txt)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/fm18p_vector_records.h CONTENT
+"/* Generated from fm1-8p/tests/vectors/records.txt (deluge/hosted/CMakeLists.txt). */
+static const struct {
+	const char* id;
+	const char* hex;
+} fm18p_vector_records[] = {
+${fm18p_rows}};
+" @ONLY)
+# The 32 factory tones (factory-01 to factory-32 there), as hex records, in the JX-8P's order.
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/fm18p_factory_tones.h CONTENT
+"/* Generated from fm1-8p/tests/vectors/records.txt (deluge/hosted/CMakeLists.txt). */
+static const char* const fm18p_factory_tones[] = {
+${fm18p_factory}};
+" @ONLY)
+target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/generated)
