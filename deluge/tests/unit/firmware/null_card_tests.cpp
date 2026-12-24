@@ -30,21 +30,23 @@ void playPeriods(size_t count, Each each) {
 	}
 	CHECK(periods() >= count);
 }
+/// The null card, which stops the player before it goes.
+struct Card : host_audio::NullCard {
+	using NullCard::NullCard;
+	~Card() override { host_audio::stop(); }
+};
 void aMoment() {
 	std::this_thread::sleep_for(std::chrono::milliseconds(1));
 }
 } // namespace
 
 TEST_GROUP(NullCard) {
-	void teardown() override {
-		host_audio::stop();
-		host_audio::setSink(nullptr);
-	}
+	void teardown() override { host_audio::setSink(nullptr); }
 };
 
 // Never early, on a second start too, which owes nothing for the time between.
 TEST(NullCard, TakesPeriodsAtTheCardsPace) {
-	host_audio::NullCard card;
+	Card card;
 	for (int start = 0; start < 2; start++) {
 		auto const started = Clock::now();
 		CHECK(host_audio::startOn(card));
@@ -70,7 +72,7 @@ TEST(NullCard, LeavesAPeriodInTheRingUntilItsTimeComes) {
 		}
 		int32_t youngest = INT32_MAX;
 	} ages;
-	host_audio::NullCard card;
+	Card card;
 	host_audio::setSink(&ages);
 	CHECK(host_audio::startOn(card));
 	playPeriods(200, [&] {
@@ -95,7 +97,7 @@ TEST(NullCard, CountsItsLateWakeUpsAndCatchesUp) {
 		}
 		bool held = false;
 	} hold;
-	host_audio::NullCard card;
+	Card card;
 	host_audio::setSink(&hold);
 	CHECK(host_audio::startOn(card));
 	playPeriods(40, aMoment);
@@ -104,12 +106,12 @@ TEST(NullCard, CountsItsLateWakeUpsAndCatchesUp) {
 }
 
 TEST(NullCard, PinsThePlayersThreadWhenAsked) {
-	host_audio::NullCard pinned(0);
+	Card pinned(0);
 	CHECK(host_audio::startOn(pinned));
 	playPeriods(1, aMoment);
 	host_audio::stop();
 	CHECK(pinned.pinned());
-	host_audio::NullCard free;
+	Card free;
 	CHECK(host_audio::startOn(free));
 	playPeriods(1, aMoment);
 	CHECK_FALSE(free.pinned());
