@@ -9,7 +9,7 @@ namespace hosted {
 
 /// The hosted engines. A new one is a value here, a row in kEngines and a case in Slot::set(): no engine patch
 /// line. The values are not saved; a file names its engine by savedName.
-enum class Kind : uint8_t { NONE, FM1_8P };
+enum class Kind : uint8_t { NONE, FM1_8P, BASS_303 };
 
 struct EngineInfo {
 	Kind kind;
@@ -18,6 +18,7 @@ struct EngineInfo {
 };
 inline constexpr EngineInfo kEngines[] = {
     {Kind::FM1_8P, "fm1-8p", "FM1-8P"},
+    {Kind::BASS_303, "303", "303"}, // Open303 (bass303/open303_hosted.h)
 };
 inline constexpr int32_t kNumEngines = sizeof kEngines / sizeof kEngines[0];
 
