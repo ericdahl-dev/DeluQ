@@ -29,7 +29,8 @@ import jx8p  # noqa: E402
 import params  # noqa: E402
 import patchfile  # noqa: E402
 
-MODE = "fm18p"
+ENGINE = "fm1-8p"  # hostedEngine: hosted::Slot's saved name for it (deluge/hosted/hosted_slot.h)
+MODE = "fm"  # beside it: what a real Deluge, which skips the hosted tags, plays the preset as
 VOICES = 6  # hosted::Fm18p::kVoices (deluge/hosted/fm18p_hosted.h): the FM-1 has 4
 SYSEX, SYSEX_END = 0xF0, 0xF7
 TONE_BYTES = 59
@@ -149,37 +150,35 @@ def file_name(number, count, record):
     return "%0*d %s.XML" % (max(2, len(str(count))), number, safe_name(record))
 
 
-# A plain synth around the engine: the volume a new Deluge synth has (40 of 50), centered, every effect off. A param that
-# isn't here loads at the Deluge's default. "mode" makes the engine, so "hostedRecord" has to come after it. The
-# oscillator, the envelope and the velocity cable do nothing in this mode: they are what a real Deluge plays instead.
+# The same text as the factory presets' (scripts/fm18p-presets.py). The volume a new Deluge synth has (40 of 50), centered,
+# every effect off; a param that isn't here loads at the Deluge's default. "mode" comes first, then "hostedEngine", which
+# makes the engine that "hostedRecord" is for. The oscillators, the envelope and the FM amounts do nothing in the hosted
+# engine: they are what a real Deluge plays instead, one plain sine.
 PRESET = """<?xml version="1.0" encoding="UTF-8"?>
 <sound
 	firmwareVersion="c1.4.0"
-	earliestCompatibleFirmware="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
 	polyphonic="poly"
 	voicePriority="1"
-	mode="{mode}"
+	mode="fm"
+	hostedEngine="{engine}"
 	hostedRecord="{record}"
 	hostedSoundRevision="{revision}"
 	hostedVoices="{voices}"
-	modFXType="none"
-	lpfMode="24dB">
-	<osc1
-		type="saw"
-		transpose="0"
-		cents="0"
-		retrigPhase="-1" />
-	<osc2
-		type="square"
-		transpose="0"
-		cents="0"
-		retrigPhase="-1" />
+	lpfMode="24dB"
+	modFXType="none">
+	<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+	<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
 	<unison num="1" detune="8" />
 	<defaultParams
 		portamento="0x80000000"
 		oscAVolume="0x7FFFFFFF"
 		oscBVolume="0x80000000"
 		noiseVolume="0x80000000"
+		modulator1Amount="0x80000000"
+		modulator2Amount="0x80000000"
+		carrier1Feedback="0x80000000"
+		carrier2Feedback="0x80000000"
 		volume="0x4CCCCCA8"
 		pan="0x00000000"
 		lpfFrequency="0x7FFFFFFF"
@@ -190,23 +189,9 @@ PRESET = """<?xml version="1.0" encoding="UTF-8"?>
 		delayFeedback="0x80000000"
 		reverbAmount="0x80000000"
 		sampleRateReduction="0x80000000"
-		bitCrush="0x80000000">
-		<envelope1
-			attack="0x80000000"
-			decay="0xE6666654"
-			sustain="0x7FFFFFFF"
-			release="0x851EB851" />
-		<patchCables>
-			<patchCable
-				source="velocity"
-				destination="volume"
-				amount="0x3FFFFFE8" />
-		</patchCables>
-		<equalizer
-			bass="0x00000000"
-			treble="0x00000000"
-			bassFrequency="0x00000000"
-			trebleFrequency="0x00000000" />
+		bitCrush="0x80000000"
+		waveFold="0x80000000">
+		<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
 	</defaultParams>
 </sound>
 """
@@ -214,14 +199,14 @@ PRESET = """<?xml version="1.0" encoding="UTF-8"?>
 
 def preset_xml(record, revision, voices=VOICES):
     """A Deluge synth preset that plays this record, as text."""
-    return PRESET.format(mode=MODE, record=patchfile.record_hex(record), revision=revision, voices=voices)
+    return PRESET.format(engine=ENGINE, record=patchfile.record_hex(record), revision=revision, voices=voices)
 
 
 def read_preset(path):
     """The record of a preset this tool wrote; Refused says what is wrong with it."""
     try:
         sound = ET.parse(path).getroot()
-        if sound.tag != "sound" or sound.get("mode") != MODE:
+        if sound.tag != "sound" or (sound.get("mode"), sound.get("hostedEngine")) != (MODE, ENGINE):
             raise Refused("not an FM1-8P preset")
         record = bytes.fromhex(sound.get("hostedRecord", ""))
         int(sound.get("hostedSoundRevision", ""))

@@ -72,14 +72,30 @@ class Presets(unittest.TestCase):
 
     # The preset around the record
 
-    def test_the_mode_comes_before_the_record_and_the_voices_and_revision_are_there(self):
+    def test_the_engine_is_named_before_its_record_and_the_voices_and_revision_are_there(self):
         self.run_tool(FACTORY_SYX, self.out)
         for sound in self.sounds():
             self.assertEqual(sound.tag, "sound")
             keys = list(sound.keys())
-            self.assertLess(keys.index("mode"), keys.index("hostedRecord"))  # the engine is made by "mode"
-            self.assertEqual((sound.get("mode"), sound.get("hostedSoundRevision"), sound.get("hostedVoices")),
-                             ("fm18p", "1", "6"))
+            self.assertEqual(sorted(("mode", "hostedEngine", "hostedRecord"), key=keys.index),
+                             ["mode", "hostedEngine", "hostedRecord"])  # the engine is made by "hostedEngine"
+            self.assertEqual([sound.get(k) for k in ("mode", "hostedEngine", "hostedSoundRevision", "hostedVoices")],
+                             ["fm", "fm1-8p", "1", "6"])
+
+    def test_a_real_deluge_plays_one_plain_sine(self):
+        self.run_tool(self.bank(tone("ONE")), self.out)
+        sound, = self.sounds()
+        p = sound.find("defaultParams")
+        self.assertEqual((sound.find("osc1").get("type"), p.get("oscAVolume")), ("sine", "0x7FFFFFFF"))
+        for off in ("oscBVolume", "noiseVolume", "modulator1Amount", "modulator2Amount", "carrier1Feedback"):
+            self.assertEqual(p.get(off), "0x80000000", off)
+
+    def test_a_preset_for_another_engine_is_not_whole(self):
+        self.run_tool(self.bank(tone("ONE")), self.out)
+        path, = self.out.iterdir()
+        path.write_text(path.read_text().replace('hostedEngine="fm1-8p"', 'hostedEngine="303"'))
+        r = self.run_tool("--check", self.out)
+        self.assertEqual((r.returncode, "0 of 1" in r.stdout), (1, True))
 
     def test_the_effects_are_off_and_the_volume_is_a_new_synths(self):
         self.run_tool(self.bank(tone("ONE")), self.out)
