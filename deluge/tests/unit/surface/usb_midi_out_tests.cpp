@@ -567,6 +567,7 @@ struct Passes {
 	std::vector<std::chrono::steady_clock::time_point> at;
 	int slowPass = -1;         ///< This pass (counted from 0) takes slowSeconds
 	double slowSeconds = 0;
+	double seconds = 0; ///< How long the writer ran: as long as asked, or longer on a busy machine
 };
 class TimingPort : public surface::MidiPort {
 public:
@@ -603,19 +604,21 @@ std::shared_ptr<Passes> runPasses(double every, double seconds, int slowPass, do
 	         .log = [](std::string const&) {},
 	         .lookEverySeconds = 10.0,
 	         .pumpEverySeconds = every});
+	auto const started = std::chrono::steady_clock::now();
 	out.start();
 	std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 	out.stop();
+	passes->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 	return passes;
 }
 } // namespace
 
-// The writer passes on deadlines a period apart: never more passes than periods (a sleep never ends early), and not
-// far fewer (loose: the tests also run under qemu).
+// The writer passes on deadlines a period apart: never more passes than periods in the time it really ran (a sleep never
+// ends early, but the test's own can end late), and not far fewer (loose: the tests also run under qemu).
 TEST(UsbMidiOut, TheWriterPassesOncePerPeriod) {
 	auto const passes = runPasses(0.02, 0.4, -1, 0);
 	size_t const count = passes->at.size();
-	CHECK(count <= 21);
+	CHECK(count <= size_t(passes->seconds / 0.02) + 1);
 	CHECK(count >= 5);
 }
 

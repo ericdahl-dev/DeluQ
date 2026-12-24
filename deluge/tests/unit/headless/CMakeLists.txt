@@ -61,6 +61,10 @@ if (DELUGE_HOST_MAIN_LOOP)
   # dsp_known_answers_tests.cpp: the FFTs and the FM kernel they run on, against known answers.
   # usb_input_tests.cpp: an audio track set to a USB input, with no computer connected.
   target_sources(HeadlessTests PRIVATE wavetable_dx7_tests.cpp dsp_known_answers_tests.cpp usb_input_tests.cpp)
+  # master_bus_tests.cpp: the master's glue compressor and limiter, and the stereo width; physical_exciter_tests.cpp: the
+  # physical synth mode's noise, pitched and pulsed exciters. Both play presets loaded from the card
+  # (preset_from_the_card.h), as wavetable_dx7_tests.cpp does.
+  target_sources(HeadlessTests PRIVATE master_bus_tests.cpp physical_exciter_tests.cpp)
   # output_meters_song_tests.cpp: the instrument tests' synth, kit and audio output (instruments.h).
   target_include_directories(HeadlessTests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../instruments)
   target_link_options(HeadlessTests PRIVATE -Wl,--gc-sections)

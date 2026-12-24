@@ -6,64 +6,23 @@
 //
 // The wavetable, the samples and the DX7 patches are made here: nothing of the Deluge's factory card is used.
 #include "CppUTest/TestHarness.h"
-#include "boot_once.h"
-#include "instruments.h"
 #include "model/sample/sample.h"
-#include "processing/engines/audio_engine.h"
+#include "preset_from_the_card.h"
 #include "spectrum.h"
 #include "storage/audio/audio_file_manager.h"
 #include "storage/multi_range/multisample_range.h"
-#include "storage/storage_manager.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <functional>
-#include <memory>
 #include <string>
 #include <vector>
 
-extern "C" {
-#include "ff.h"
-}
-
-namespace AudioEngine {
-extern StereoSample* renderingBufferOutputPos;
-extern StereoSample* renderingBufferOutputEnd;
-// audio_engine.cpp's own, which its header doesn't declare: the voices started this render, which routine_() resets.
-extern volatile int voices_started_this_render;
-extern float voiceStartTimeThisRender;
-} // namespace AudioEngine
-
 namespace {
 constexpr double kRate = 44100;
-constexpr char const* kFolder = "SAMPLES/DELUQTST";
-
-double frequencyOf(int note) {
-	return 440 * std::pow(2.0, (note - 69) / 12.0);
-}
-
-void writeToCard(std::string const& path, void const* bytes, size_t size) {
-	FIL file;
-	CHECK_EQUAL(FR_OK, f_open(&file, path.c_str(), FA_WRITE | FA_CREATE_ALWAYS));
-	UINT written = 0;
-	CHECK_EQUAL(FR_OK, f_write(&file, bytes, size, &written));
-	CHECK_EQUAL(size, written);
-	CHECK_EQUAL(FR_OK, f_close(&file));
-}
-void makeFolder(char const* path) {
-	FRESULT const made = f_mkdir(path);
-	CHECK(made == FR_OK || made == FR_EXIST);
-}
-void mountTheCard() {
-	bootOnce();
-	CHECK(StorageManager::initSD() == Error::NONE);
-	makeFolder("SAMPLES");
-	makeFolder(kFolder);
-}
 
 /// A 16-bit mono WAV at 44.1 kHz of `frames` samples, each -1 to 1. A path is given one content only: the firmware
 /// keeps the files it has read.
@@ -82,131 +41,6 @@ void writeWav(std::string const& path, uint32_t frames, std::function<double(uin
 		put(static_cast<uint16_t>(static_cast<int16_t>(std::lround(32767 * at(i)))), 2);
 	}
 	writeToCard(path, wav.data(), wav.size());
-}
-
-/// A synth preset, as the firmware writes one (Sound::writeToFile()), with the given osc1, and nothing else heard: osc2
-/// down, filters open, a full sustain.
-std::string presetXml(std::string const& osc1Attributes, char const* wavePosition) {
-	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
-	       "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
-	       "lpfMode=\"24dB\" modFXType=\"none\" maxVoices=\"8\">\n<osc1 "
-	       + osc1Attributes
-	       + " />\n<osc2 type=\"sine\" transpose=\"0\" cents=\"0\" retrigPhase=\"-1\" />\n"
-	         "<unison num=\"1\" detune=\"8\" />\n"
-	         "<defaultParams portamento=\"0x80000000\" oscAVolume=\"0x7FFFFFFF\" oscAPulseWidth=\"0x00000000\" "
-	         "oscAWavetablePosition=\""
-	       + wavePosition
-	       + "\" oscBVolume=\"0x80000000\" noiseVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" pan=\"0x00000000\" "
-	         "lpfFrequency=\"0x7FFFFFFF\" lpfResonance=\"0x80000000\" hpfFrequency=\"0x80000000\" "
-	         "hpfResonance=\"0x80000000\" modFXDepth=\"0x80000000\" delayFeedback=\"0x80000000\" "
-	         "reverbAmount=\"0x80000000\" sampleRateReduction=\"0x80000000\" bitCrush=\"0x80000000\" "
-	         "waveFold=\"0x80000000\">\n"
-	         "<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n"
-	         "</defaultParams>\n</sound>\n";
-}
-
-/// The booted song set aside while a test's own song plays a preset loaded from the card, and put back after.
-class PresetFromTheCard {
-public:
-	/// Writes the preset to the card and loads it, as the preset browser does, into a new track. Not to SYNTHS: a
-	/// later start-up on this card would load it from there into its first track.
-	explicit PresetFromTheCard(std::string const& name, std::string const& xml)
-	    : booted_((bootOnce(), currentSong)), world_(std::make_unique<Instruments>()) {
-		AudioEngine::audioRoutineLocked = false;
-		std::string const path = std::string(kFolder) + "/" + name + ".XML";
-		writeToCard(path, xml.data(), xml.size());
-		FilePointer pointer{};
-		CHECK(StorageManager::fileExists(path.c_str(), &pointer));
-		String presetName;
-		String folder;
-		CHECK(presetName.set(name.c_str()) == Error::NONE);
-		CHECK(folder.set(kFolder) == Error::NONE);
-		Instrument* loaded = nullptr;
-		CHECK(StorageManager::loadInstrumentFromFile(currentSong, nullptr, OutputType::SYNTH, false, &loaded, &pointer,
-		                                             &presetName, &folder)
-		      == Error::NONE);
-		loaded->loadAllAudioFiles(true);
-		synth = static_cast<SoundInstrument*>(loaded);
-		clip_ = create<InstrumentClip>(currentSong);
-		clip_->loopLength = 96;
-		CHECK(currentSong->sessionClips.insertClipAtIndex(clip_, 0) == Error::NONE);
-		CHECK(clip_->setAudioInstrument(synth, currentSong, true, nullptr) == Error::NONE);
-		currentSong->addOutput(synth);
-		synth->setActiveClip(setupModelStackWithSong(memory_.data(), currentSong)->addTimelineCounter(clip_),
-		                     PgmChangeSend::NEVER);
-		stack_ = setupModelStackWithSong(memory_.data(), currentSong)
-		             ->addTimelineCounter(clip_)
-		             ->addOtherTwoThingsButNoNoteRow(synth, &clip_->paramManager);
-		AudioEngine::audioRoutineLocked = true;
-	}
-	~PresetFromTheCard() {
-		synth->killAllVoices();
-		world_.reset();
-		currentSong = booted_;
-		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
-		AudioEngine::audioRoutineLocked = false;
-	}
-	PresetFromTheCard(PresetFromTheCard const&) = delete;
-	PresetFromTheCard& operator=(PresetFromTheCard const&) = delete;
-
-	/// A note held for a moment, then this many frames of it, from the mix's left channel.
-	std::vector<double> play(int note, size_t frames = 16384) {
-		synth->sendNote(stack_, true, note, mpe_.data(), 0, 100, 0, 0, 0);
-		std::vector<double> heard;
-		for (size_t skip = 0; skip < 4096; skip += mix_.size()) {
-			render();
-		}
-		while (heard.size() < frames) {
-			render();
-			for (auto const& frame : mix_) {
-				heard.push_back(frame.l);
-			}
-		}
-		synth->sendNote(stack_, false, note, mpe_.data(), 0, 64, 0, 0, 0);
-		released_ = true;
-		return heard;
-	}
-	/// The loudest sample a while after the note's release.
-	double tail() {
-		CHECK(released_);
-		for (int block = 0; block < 700; block++) { // 2 s
-			render();
-		}
-		double peak = 0;
-		for (int block = 0; block < 20; block++) {
-			render();
-			for (auto const& frame : mix_) {
-				peak = std::max(peak, std::abs(static_cast<double>(frame.l)));
-			}
-		}
-		return peak;
-	}
-
-	SoundInstrument* synth = nullptr;
-
-private:
-	void render() {
-		mix_.fill({});
-		reverb_.fill(0);
-		// As the audio routine does before each render, or no voice starts past the firmware's limit.
-		AudioEngine::voices_started_this_render = 0;
-		AudioEngine::voiceStartTimeThisRender = 0;
-		currentSong->renderAudio(mix_, reverb_.data(), 0);
-	}
-
-	Song* booted_;
-	std::unique_ptr<Instruments> world_;
-	InstrumentClip* clip_ = nullptr;
-	ModelStackWithThreeMainThings* stack_ = nullptr;
-	bool released_ = false;
-	std::array<int16_t, kNumExpressionDimensions> mpe_{};
-	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory_{};
-	alignas(CACHE_LINE_SIZE) std::array<StereoSample, 128> mix_{};
-	alignas(CACHE_LINE_SIZE) std::array<int32_t, 256> reverb_{};
-};
-
-bool noCard() {
-	return std::getenv("HEADLESS_CARD") == nullptr;
 }
 
 /// A 2-cycle table, 2048 samples a cycle (the size a Serum table has): the first a sine, the second a sum of its

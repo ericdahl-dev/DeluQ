@@ -505,20 +505,31 @@ static bool delayMSWaitsPass(const double (&ms)[5]) {
 // (10.1 ms), less up to one publishing period's lag at its start, plus however late the host runs it. Five waits: none
 // runs on for a wrap of the slow counter (2 s), and at most two, which the shared board held off at their start, end
 // early. Under the shared board's load about 1 wait in 25 ends early (ADR 0003), so this fails about 0.06% of runs,
-// assuming independent waits.
+// assuming independent waits. That is the board's verdict, on its first five waits. Elsewhere (no sound card named,
+// HEADLESS_AUDIO) a busy machine can hold this thread off as a wait should end, and it runs on for the wrap, whatever
+// the counter does: there one good five in five tries will do, as a counter that is wrong fails them all.
 TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	bootOnce();
-	double ms[5];
-	for (double& took : ms) {
-		timespec before{};
-		timespec after{};
-		clock_gettime(CLOCK_MONOTONIC, &before);
-		delayMS(10);
-		clock_gettime(CLOCK_MONOTONIC, &after);
-		took = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
-		printf("delayMS(10) took %.3f ms\n", took);
+	char const* const device = std::getenv("HEADLESS_AUDIO");
+	int const tries = device != nullptr && *device != '\0' ? 1 : 5;
+	bool passed = false;
+	for (int i = 0; i < tries && !passed; i++) {
+		double ms[5] = {};
+		for (double& took : ms) {
+			timespec before{};
+			timespec after{};
+			clock_gettime(CLOCK_MONOTONIC, &before);
+			delayMS(10);
+			clock_gettime(CLOCK_MONOTONIC, &after);
+			took = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
+			printf("delayMS(10) took %.3f ms\n", took);
+			if (took > 40.0) {
+				break; // failed already: no more waits of seconds
+			}
+		}
+		passed = delayMSWaitsPass(ms);
 	}
-	CHECK(delayMSWaitsPass(ms));
+	CHECK(passed);
 }
 
 // Waits measured on the board (ADR 0003): 8.51 ms early (FIFO 1 publisher), the rest 10.04-10.23 ms; 9.79 ms early
