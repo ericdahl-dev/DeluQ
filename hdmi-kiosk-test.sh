@@ -211,15 +211,24 @@ old_board
 run DELUQ_COPY_SPEED=2 && grep -q -- '--bwlimit=4096 .*card-pace.py 32 ' "$T/board-rsync.log" &&
 	ok "DELUQ_COPY_SPEED=2: twice the usual limits" || bad "speed 2: $(cat "$T/board-rsync.log" "$T/said")"
 refused "a DELUQ_COPY_SPEED that isn't a number" DELUQ_COPY_SPEED=fast
-# card-pace.py: 4 MiB read and written at 8 MiB/s take about a second; its command's exit code is its own.
+# card-pace.py: 8 MiB read and written at 16 MiB/s take about a second (a tenth without it); its command's exit code is
+# its own. A MiB at a time with a pause, as a copy that is over within the 5 ms between two looks is never slowed.
 mkdir "$T/paced"
+cat > "$T/copy.py" <<EOF
+import sys, time
+with open("$T/old.img", "rb") as card, open("$T/paced/out", "wb") as out:
+    while piece := card.read(1 << 20):
+        out.write(piece)
+        time.sleep(0.01)
+sys.exit(7)
+EOF
 started=$(date +%s%N)
-python3 -I scripts/card-pace.py 8 "$T/paced" sh -c 'head -c 4194304 "$1" > "$2"; exit 7' x "$T/old.img" "$T/paced/out"
+python3 -I scripts/card-pace.py 16 "$T/paced" python3 -I "$T/copy.py"
 code=$?
 ms=$((($(date +%s%N) - started) / 1000000))
 [ $code = 7 ] && ok "card-pace.py passes the exit code on" || bad "card-pace.py exits $code, not 7"
 [ $ms -ge 500 ] && ok "and holds the rate ($ms ms)" || bad "card-pace.py took $ms ms"
-cmp -s -n 4194304 "$T/old.img" "$T/paced/out" && ok "and the file is whole" || bad "card-pace.py's file differs"
+cmp -s "$T/old.img" "$T/paced/out" && ok "and the file is whole" || bad "card-pace.py's file differs"
 rm -f "${K:?}/card.img" "${K:?}/card.img.prev" "${K:?}/deluq" "${T:?}/restarted"
 echo ':' > "$T/repo/hdmi-kiosk-board.sh"
 
