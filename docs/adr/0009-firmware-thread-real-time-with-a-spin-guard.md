@@ -20,7 +20,7 @@ a pad held) still polls without the idle hook, `delayMS()` spins, and the engine
 
   | Thread | Policy |
   | --- | --- |
-  | the sound card's (`host_audio_alsa.cpp`), which stands for the DMA | FIFO 80 |
+  | the sound card's (`codec_ring.cpp`), which stands for the DMA | FIFO 80 |
   | the kernel's threaded interrupts (the card reader's, the USB PHY's) | FIFO 50 |
   | the firmware's | FIFO 40 |
   | PipeWire's | RR 20 |

@@ -208,7 +208,7 @@ void stop() {
 void setClock(uint64_t (* /*ticks*/)()) {
 	// This codec shows the engine its place as it is, by no clock.
 }
-Stats const& getStats() {
+Stats getStats() {
 	return stats;
 }
 Levels takeLevels() {

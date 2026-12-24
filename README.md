@@ -86,7 +86,7 @@ your board's address or hostname (the scripts have it set already).
         -u \$(id -u):\$(id -g) -e HOME=/tmp -v \$PWD:/src -w /src deluge-host sh scripts/pc-suites.sh"
 
 - ThreadTests on the devvm, after a change to the host layer's threads: the serial ports module, the snapshot's popup
-  text, the surface runner and the Push screen (the Push 2's display), built 64-bit with ThreadSanitizer
+  text, the surface runner, the Push screen (the Push 2's display) and the Codec ring with its cards, built 64-bit with ThreadSanitizer
   (`deluge/tests/threads`). Fails on any data race but the known one on the firmware's serial TX rings
   (`deluge/tests/threads/tsan.supp`). Under a minute:
 
@@ -124,7 +124,8 @@ has no input. A monitor of any other size shows the Push 2's display, scaled up,
   under the board's lock, until the service is stopped (below, "The engine's program"). sshd is untouched.
   The card image is `scripts/card-image.sh`'s: the repo's card folder, then, with `DELUQ_CARD_EXTRA=<folder>`, that
   folder's contents (rsynced to the devvm's `~/deluq-card-extra` first; never into the repo), then, with
-  `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 64 MiB.
+  `DELUQ_START_SONG=<path in it>`, that song as `SONGS/HEADLESS.XML`. Sized to fit plus 64 MiB free, never under 192 MiB,
+  in 32 KiB clusters (FAT16).
   Tests: `scripts/card-image-test.sh` and `hdmi-kiosk-test.sh` (the deploy's own checks, the rsync, the board's free
   space and what a deploy keeps, with stand-ins for ssh and rsync). Both need mtools; CI runs them in deluge-host.
   The Deluge's settings (its flash memory; `host_flash.h`) are in `~/deluq-kiosk/settings.flash`, which the service names

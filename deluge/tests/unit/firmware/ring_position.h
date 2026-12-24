@@ -1,4 +1,4 @@
-// The codec's place in the TX ring, as the player moves it and as the engine sees it (host_audio_alsa.cpp).
+// The codec's place in the TX ring, as the player moves it and as the engine sees it (codec_ring.cpp).
 //
 // On the Deluge the DMA takes the ring a sample at a time, so the room the engine finds grows smoothly. Here the player
 // takes 32 frames as the sound card asks for them. On the UNO Q the card's periods now and then stop for 2.1 to 2.8 ms

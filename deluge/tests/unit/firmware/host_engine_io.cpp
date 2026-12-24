@@ -1,6 +1,6 @@
 // What the audio engine asks of the hardware it plays through, for the profiles that run it (engine, headless),
 // answered as the hardware answers with nothing connected: no computer is connected over USB, so each USB input is
-// silence. The codec's DMA buffers are host_audio_alsa.cpp's; how full a serial port's TX buffer is, the serial ports
+// silence. The codec's DMA buffers are codec_ring.cpp's; how full a serial port's TX buffer is, the serial ports
 // module's (serial_ports.cpp).
 #include "drivers/usb/usb_audio.h"
 #include "definitions.h"
