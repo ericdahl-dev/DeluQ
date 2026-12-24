@@ -1,0 +1,41 @@
+Subject: A DX7 bank's voices load with their right scaling depth, LFO wave and pitch mod sensitivity
+Purpose: DX7Cartridge::unpackProgram() misread two parts of every voice in a bank of 32. Each operator starts with 11
+  bytes copied as they are (rates, levels, break point, left and right depth); it copied 10, so the right depth was
+  never written and stayed as the last voice, or the synth, had it. And byte 116 holds the LFO's sync, wave and pitch
+  mod sensitivity in 1, 3 and 3 bits; it was split 1, 4 and 2, so with an odd sensitivity the wave came out as 8 to 13,
+  which is no wave and stops the LFO, and the sensitivity itself was halved. packProgram(), in the same file, writes 11
+  bytes and 3 and 3 bits. A single voice's file (163 bytes) isn't packed and was right.
+Why not host-side: the unpacking is inside the firmware's function, straight into the synth's patch.
+Upstream: proposed (a generic bug fix in upstream's code; not opened yet; still there in d064a9f)
+Files: none
+Ticket: fj76rba1
+Test: HeadlessTests, Dx7Bank (deluge/tests/unit/headless/dx7_bank_tests.cpp): EveryPartOfABanksVoicesIsReadFromItsOwnBits
+  (a bank made from the DX7's documented packed format, each of the 155 parts at its most alone, every LFO wave with
+  every pitch mod sensitivity, and random voices, all compared), AVoicesVibratoIsHeard (none without the patch) and
+  AVoicesRightScalingDepthIsHeard (no effect without the patch)
+
+diff --git a/deluge/src/deluge/storage/DX7Cartridge.cpp b/deluge/src/deluge/storage/DX7Cartridge.cpp
+index 8f3fb2d9e71fcd6a80c48001d4c44fe1f6152dfa..e05ec81a17de668c27ae237616ce73065e854900 100644
+--- a/deluge/src/deluge/storage/DX7Cartridge.cpp
++++ b/deluge/src/deluge/storage/DX7Cartridge.cpp
+@@ -175,8 +175,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
+ 		std::uint8_t* bulk_op = &bulk[op * 17];
+ 		std::uint8_t* unpack_op = &unpackPgm[op * 21];
+ 
+-		// eg rate and level, brk pt, depth, scaling
+-		for (size_t i = 0; i < 10; ++i) {
++		// eg rate and level, brk pt, left and right depth: 11 bytes (DeluQ patch 0014)
++		for (size_t i = 0; i < 11; ++i) {
+ 			unpack_op[i] = normparm(clearTopBit(bulk_op[i]), 99, i); // mask BIT7 (don't care per sysex spec)
+ 		}
+ 
+@@ -214,7 +214,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx)
+ 	unpackPgm[139] = clearTopBit(bulk[114]); // lpmd
+ 	unpackPgm[140] = clearTopBit(bulk[115]); // lamd
+ 
+-	auto [lks, lfw, lpms] = unpackBits<1, 4, 2>(clearTopBit(bulk[116]));
++	// 3 bits each for the wave (0-5) and the pitch mod sensitivity (0-7), as in packProgram() (DeluQ patch 0014)
++	auto [lks, lfw, lpms] = unpackBits<1, 3, 3>(clearTopBit(bulk[116]));
+ 	unpackPgm[141] = lks;
+ 	unpackPgm[142] = lfw;
+ 	unpackPgm[143] = lpms;

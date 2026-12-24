@@ -175,8 +175,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) 
 		std::uint8_t* bulk_op = &bulk[op * 17];
 		std::uint8_t* unpack_op = &unpackPgm[op * 21];
 
-		// eg rate and level, brk pt, depth, scaling
-		for (size_t i = 0; i < 10; ++i) {
+		// eg rate and level, brk pt, left and right depth: 11 bytes (DeluQ patch 0014)
+		for (size_t i = 0; i < 11; ++i) {
 			unpack_op[i] = normparm(clearTopBit(bulk_op[i]), 99, i); // mask BIT7 (don't care per sysex spec)
 		}
 
@@ -214,7 +214,8 @@ void DX7Cartridge::unpackProgram(std::span<std::uint8_t> unpackPgm, size_t idx) 
 	unpackPgm[139] = clearTopBit(bulk[114]); // lpmd
 	unpackPgm[140] = clearTopBit(bulk[115]); // lamd
 
-	auto [lks, lfw, lpms] = unpackBits<1, 4, 2>(clearTopBit(bulk[116]));
+	// 3 bits each for the wave (0-5) and the pitch mod sensitivity (0-7), as in packProgram() (DeluQ patch 0014)
+	auto [lks, lfw, lpms] = unpackBits<1, 3, 3>(clearTopBit(bulk[116]));
 	unpackPgm[141] = lks;
 	unpackPgm[142] = lfw;
 	unpackPgm[143] = lpms;
