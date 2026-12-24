@@ -731,12 +731,20 @@ What to know:
   content (about 420 MB, 819 files) it is about 516 MB, with about 78 MB free: room for some 2,300 more songs (each
   small file takes 32 KB). The card is laid out in 32 KB pieces, as a Deluge's own is, so several long samples can
   stream from it at once without cutting out. Not yet tried on the board.
-- **Deploy time:** every `kiosk-only` deploy copies the whole card image to the board over ssh, about 516 MB with the
-  factory content. Not yet timed; expect it to take minutes, not seconds.
+- **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
+  and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
+  board, and slowly, so that the music doesn't stutter. Expect about 2 minutes for a 516 MB card with small changes, and
+  up to about 5 more when most of it is new, as on the first deploy that changes the card's format. It prints how long
+  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
+  music stutter.
+  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
+    full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
   folder needs the new image's size free plus 100 MB (about 620 MB with the factory content; the board has about
   15 GB). The deploy checks first and stops, copying nothing, if there isn't room. A copy that fails partway is
-  cleaned up.
+  cleaned up, and the old card and engine play on.
 - **Each `kiosk-only` deploy replaces `~/deluq-kiosk/card.img`.** With [the shared folder](#the-shared-folder-on-your-network)
   installed, what you save on the board is already in the share, and the next start puts it back on the new card.
   The card the deploy replaced is also kept, one deploy back, as `~/deluq-kiosk/card.img.prev`. Without the shared

@@ -203,6 +203,7 @@ desktop)
 	restart_if_now "$2"
 	;;
 kiosk-only)
+	mkdir -p "$(dirname "$LOCK")" # flock makes the lock, not its folder: on a fresh board nothing else does
 	desktop_files
 	stale_mirror
 	lightdm "autologin-session=deluq-kiosk"

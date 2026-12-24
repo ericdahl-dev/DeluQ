@@ -22,6 +22,8 @@
 #                            Follow...) are carried over to the new card (scripts/card-settings.py, pbcoalp8), over any
 #                            the extra folder has. DELUQ_KEEP_SETTINGS=0 leaves them behind: the extra folder's SETTINGS,
 #                            or with none there the Deluge's defaults.
+#                            The engine plays on while the card is copied (om6114nb): only what changed is sent, slowly.
+#                            DELUQ_COPY_SPEED=<n> copies n times as fast, 0 as fast as it goes: see quiet below.
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
@@ -79,14 +81,70 @@ copy() {
 		settings="$settings"' < /dev/null ||
 			echo "card settings: NOT kept (card-settings.py failed: $?); the old card is ~/deluq-kiosk/card.img.prev"; } &&' ;;
 	esac
-	# The ~ in the paths is the board's home: the board's shell expands it.
+	if [ -n "$quiet" ]; then
+		quiet_copy "$@"
+	else
+		# The ~ in the paths is the board's home: the board's shell expands it.
+		# shellcheck disable=SC2088
+		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
+			-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py |
+			ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new || { rm -rf ~/deluq-kiosk/.new; exit 1; }; }"
+	fi
 	# shellcheck disable=SC2088
-	tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
-		-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py |
-		ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new && $prev $settings
-			mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh ~/deluq-kiosk/.new/card-settings.py $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
+	ssh $BOARD "{ rm -f ~/deluq-kiosk/.new/card-pace.py && $prev $settings
+		mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh ~/deluq-kiosk/.new/card-settings.py $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
 			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
-			rmdir ~/deluq-kiosk/.new && $cmd"
+		rmdir ~/deluq-kiosk/.new && $cmd" < /dev/null
+}
+
+# quiet_copy <files beside HdmiKiosk...>: the same files into ~/deluq-kiosk/.new, without the engine that is playing
+# hearing it (om6114nb; copying all of a 516 MB card at full speed cost 126 cut voices and 90 late periods in 87 s).
+# - Only what changed: rsync, with the file of that name in ~/deluq-kiosk to build on (--compare-dest). It never writes
+#   to that one, only to a new file. The engine may write to its card meanwhile: rsync checks the whole new file's
+#   checksum, tries again if it is wrong, and ends with 23 if it is wrong again; then the file is sent whole.
+#   --ignore-times: a card of the same size is never taken as unchanged.
+# - Gently: over the Wi-Fi at most 2 MiB/s, and on the board (card-pace.py) at the lowest priority, at most 16 MiB/s read
+#   and written, flushed every 4 MiB. A 516 MB card is read twice and written once: about 100 s. Both limits are chosen,
+#   not measured: the old copy did about 6 MB/s of both at once, in bursts. Not yet tried on the board.
+# DELUQ_COPY_SPEED (1) times both limits; 0: none.
+# Cut off or out of room, it takes .new away again and the deploy ends there: the old card and engine play on.
+quiet_copy() {
+	started=$(date +%s)
+	tar -czf - hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py card-pace.py |
+		ssh $BOARD 'mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new' || copy_failed
+	for f in HdmiKiosk.stripped "$@"; do
+		echo "copying ${f%.stripped} to the board: what changed"
+		code=0
+		quiet_rsync "$f" || code=$?
+		if [ $code = 23 ]; then
+			echo "${f%.stripped} on the board changed during the copy: sending it whole"
+			code=0
+			quiet_rsync "$f" --whole-file || code=$?
+		fi
+		[ $code = 0 ] || copy_failed
+	done
+	echo "copied in $(($(date +%s) - started)) s; the engine played on"
+}
+
+# quiet_rsync <file beside HdmiKiosk> [<rsync option>]. --timeout: longer than the board takes to put a card together
+# after the last byte is sent, during which nothing crosses the network.
+quiet_rsync() {
+	rsync -z --perms --ignore-times --compare-dest=.. --timeout=600 --info=stats1 --bwlimit=$((2048 * speed)) ${2:+"$2"} \
+		--rsync-path="python3 -I ~/deluq-kiosk/.new/card-pace.py $((16 * speed)) ~/deluq-kiosk/.new rsync" \
+		"deluge/build-cross-main/$1" "$BOARD:deluq-kiosk/.new/${1%.stripped}"
+}
+
+copy_failed() {
+	ssh $BOARD 'rm -rf ~/deluq-kiosk/.new' < /dev/null || echo "~/deluq-kiosk/.new is left on the board: the next deploy removes it" >&2
+	echo "The copy to the board failed. Its card and engine are as they were." >&2
+	exit 1
+}
+
+# board_tools: takes away what a deploy that was cut off left, and sets quiet if the board has what quiet_copy needs.
+board_tools() {
+	quiet=$(ssh $BOARD 'rm -rf ~/deluq-kiosk/.new
+		rsync --version > /dev/null 2>&1 && python3 -I -c "" > /dev/null 2>&1 && echo yes || true' < /dev/null)
+	[ -n "$quiet" ] || echo "The board has no rsync (sudo apt install rsync) or no python3: the whole card is copied, at full speed. The music may stutter."
 }
 
 # extra_card: with DELUQ_CARD_EXTRA=<folder>, its contents go on the card image after the repo's card folder (a file in
@@ -134,6 +192,10 @@ board_room() {
 	}
 }
 
+quiet=
+speed=${DELUQ_COPY_SPEED:-1}
+case $speed in *[!0-9]* | 0[0-9]* | ?????*) echo "DELUQ_COPY_SPEED: a whole number, 0 for no limit: $speed" >&2; exit 1 ;; esac
+
 case "$1" in
 install)
 	build HdmiKiosk
@@ -142,6 +204,7 @@ install)
 kiosk-only)
 	extra_card
 	build HdmiKiosk deluq
+	board_tools
 	board_room
 	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
 	;;
