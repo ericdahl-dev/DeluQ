@@ -412,8 +412,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	{
 		Someone someone(hands, seed + 1);
 		auto const keyboard = (hands & kMidi) != 0 ? std::make_unique<Keyboard>(seed + 2) : nullptr;
-		for (int round = 0; round < rounds; round++) {
-			// As at a Deluge, a load or a save begins from a view, with nothing held; then the hands go on.
+		// As at a Deluge, a load or a save begins from a view, with nothing held; then the hands go on (goOn()).
+		auto const rest = [&someone] {
 			someone.pause();
 			host_main::run(0.03);
 			for (int i = 0; i < 100 && currentUIMode != UI_MODE_NONE; i++) {
@@ -423,6 +423,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			while (getCurrentUI() != getRootUI()) {
 				getCurrentUI()->close();
 			}
+		};
+		for (int round = 0; round < rounds; round++) {
+			rest();
 			checkTracks();
 			someone.goOn();
 
@@ -470,7 +473,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				break;
 			}
 			case 5: { // a recording of the mix into an audio clip, and a save and a file written meanwhile
-				someone.pause(); // until it records: the clip that does could be moved or gone by then
+				rest(); // until it records: the clip that does could be moved or gone by then
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
 				inATask([] { loadSong("SONGS/ST3.XML"); });
