@@ -359,6 +359,7 @@ struct Transfer {
 	FIL card{};                 ///< The card's side, the same way
 	bool cardOpen = false;
 	uint64_t writesAtStart = 0; ///< Options::cardWrites of the card source, when the copy began
+	uint64_t writesAtListing = 0; ///< Options::cardWrites of the card's file (source or target), when it was listed
 	std::future<bool> flushed;  ///< Into the share: the copy on the share's disk before it goes into place
 	// In place: both sides as they then are, for the manifest.
 	uint64_t shareSize = 0;
@@ -397,6 +398,7 @@ struct Sync::State {
 	int64_t listedAt = 0;
 	std::vector<ShareFile> share;
 	std::vector<CardFile> card;
+	std::vector<uint64_t> cardWritesListed; ///< Options::cardWrites of each of card, as it was listed
 	std::set<std::string> inUse;
 	/// The share's own names for the synced folders, by the card's ("SONGS": "Songs").
 	std::map<std::string, std::string> shareTop;
@@ -455,7 +457,10 @@ struct Sync::State {
 		share.push_back(std::move(file));
 		groupFor(key(share.back().path)).share.push_back(share.size() - 1);
 	}
+	/// In the piece that read the file's folder entry: the engine writes the card on this thread, between pieces, so its
+	/// count is the one the entry goes with.
 	void addCard(CardFile file) {
+		cardWritesListed.push_back(writesTo(file.path));
 		card.push_back(std::move(file));
 		groupFor(key(card.back().path)).card = card.size() - 1;
 	}
@@ -508,6 +513,7 @@ struct Sync::State {
 	Outcome startToShare(Transfer& t, std::string const& folder, std::string const& temp);
 	Outcome pieceToShare(Transfer& t, std::string const& temp);
 	void abandon(Transfer& t);
+	void forgetIfSaved(Transfer const& t);
 	void endAction(Action const& action, Transfer const* done);
 	void writePiece();
 	void finish();
@@ -891,6 +897,7 @@ bool Sync::State::beginAction(Action const& action) {
 	ShareFile* s = shareOf(k);
 	CardFile* c = cardOf(k);
 	transfers.clear();
+	uint64_t const writesAtListing = c != nullptr ? cardWritesListed[*groups[groupAt.at(k)].card] : 0;
 	if (action.op == Op::toCard) {
 		// Loaded since the listing (a song or kit opened while the sync waited): not copied over.
 		if (options.inUse && options.inUse().contains(k)) {
@@ -901,17 +908,18 @@ bool Sync::State::beginAction(Action const& action) {
 		if (action.keepBak) { // the card's file, changed too, kept in the share first
 			if (auto bak = bakName(s->path, c->size, c->hash)) {
 				transfers.push_back({.toCard = false, .bak = true, .from = c->path, .to = *bak, .size = c->size,
-				                     .fromFatTime = c->fatTime});
+				                     .fromFatTime = c->fatTime, .writesAtListing = writesAtListing});
 			}
 		}
 		transfers.push_back({.toCard = true, .from = s->path, .to = c != nullptr ? c->path : cardPathOf(s->path),
 		                     .size = s->size, .fromMtimeNs = s->mtimeNs, .targetThere = c != nullptr,
-		                     .targetSize = c != nullptr ? c->size : 0, .targetFatTime = c != nullptr ? c->fatTime : 0});
+		                     .targetSize = c != nullptr ? c->size : 0, .targetFatTime = c != nullptr ? c->fatTime : 0,
+		                     .writesAtListing = writesAtListing});
 		return true;
 	}
 	Transfer t{.toCard = false, .from = c->path, .to = s != nullptr ? s->path : sharePathOf(c->path), .size = c->size,
 	           .fromFatTime = c->fatTime, .targetThere = s != nullptr, .targetSize = s != nullptr ? s->size : 0,
-	           .targetMtimeNs = s != nullptr ? s->mtimeNs : 0};
+	           .targetMtimeNs = s != nullptr ? s->mtimeNs : 0, .writesAtListing = writesAtListing};
 	if (action.keepBak && s != nullptr) { // the share's file, changed too, kept as .bak first
 		std::optional<uint64_t> hash = s->hash;
 		if (!hash && s->size <= kDedupeBytes) {
@@ -969,7 +977,9 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	if (t.stage == Stage::closed) {
 		// The file it replaces still the one listed: a save since then is never copied over. Then out of the way.
 		FRESULT const there = f_stat(t.to.c_str(), &info);
+		// (The engine's count of its writes too: a save the same size in FAT's same two seconds looks the same.)
 		bool const asListed = t.targetThere ? there == FR_OK && sameCard(info, t.targetSize, t.targetFatTime)
+		                                          && writesTo(t.to) == t.writesAtListing
 		                                    : there == FR_NO_FILE;
 		if (!asListed) {
 			return Outcome::changed;
@@ -1123,6 +1133,15 @@ void Sync::State::abandon(Transfer& t) {
 	}
 }
 
+/// A card file the engine has written since it was listed may have the size and time the manifest knows it by, and its
+/// content not: the manifest's time for it is cleared (FAT has no such time), so the next sync looks at the content.
+void Sync::State::forgetIfSaved(Transfer const& t) {
+	std::string const& path = t.toCard ? t.to : t.from;
+	if (Known* const known = manifest.find(path); known != nullptr && writesTo(path) != t.writesAtListing) {
+		known->cardFatTime = 0;
+	}
+}
+
 void Sync::State::endAction(Action const& action, Transfer const* done) {
 	actionBegun = false;
 	acting++;
@@ -1183,6 +1202,7 @@ void Sync::State::actPiece() {
 		}
 		else if (outcome == Outcome::changed) {
 			result.skippedChanged++;
+			forgetIfSaved(t);
 			log("skipped " + action.path + ": changed while syncing (the next sync takes it)");
 		}
 		else {

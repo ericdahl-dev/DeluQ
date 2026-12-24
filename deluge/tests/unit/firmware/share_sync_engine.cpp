@@ -46,7 +46,7 @@ bool syncWriting = false;
 /// of the FIL, which the firmware's FatFS::File moves around), and the path each was opened by.
 std::map<std::pair<LBA_t, BYTE const*>, std::string> openForWriting;
 /// How many times the engine has opened each synced card path (its key) for writing, closed it or renamed onto it: a
-/// copy of it into the share that sees the count change stops (Options::cardWrites).
+/// copy of it into the share, or over it, that sees the count change stops (Options::cardWrites).
 std::map<std::string, uint64_t> writes;
 
 double nowSeconds() {
