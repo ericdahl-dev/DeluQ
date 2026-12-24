@@ -85,7 +85,7 @@ TEST(Fm18pSound, AllNotesOffReleasesEveryNoteAndTheTailRings) {
 		track.preset.note(true, code);
 	}
 	track.preset.loudestOf(kSecond / 2);
-	track.preset.note(false, ALL_NOTES_OFF);
+	track.preset.allNotesOff();
 	CHECK_TRUE(track.sound().hasActiveVoices());
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 10) > 0); // rings
 	for (int second = 0; second < 40 && track.sound().hasActiveVoices(); second++) {

@@ -665,7 +665,8 @@ TEST(SongRoundTripTests, TheSynthModeMenuOffersFm18pAsIfItWereAMode) {
 	soundEditor.currentParamManager = &world.synth_clip->paramManager;
 	deluge::gui::menu_item::SynthModeSelection menu{l10n::String::STRING_FOR_SYNTH_MODE};
 	const int32_t fm18p = util::to_underlying(SynthMode::PHYSICAL);
-	CHECK_TRUE(menu.getOptions()[fm18p] == "FM1-8P");
+	deluge::gui::menu_item::Selection& selection = menu;
+	CHECK_TRUE(selection.getOptions()[fm18p] == "FM1-8P");
 
 	for (SynthMode mode : {SynthMode::SUBTRACTIVE, SynthMode::FM, SynthMode::RINGMOD, SynthMode::VIRTUAL_ANALOG}) {
 		world.synth->setSynthMode(mode, world.song);
@@ -679,7 +680,7 @@ TEST(SongRoundTripTests, TheSynthModeMenuOffersFm18pAsIfItWereAMode) {
 	STRCMP_EQUAL("SOUNDTRACK", world.synth->hosted_->name());
 	menu.readCurrentValue();
 	CHECK_EQUAL(fm18p, static_cast<int32_t>(menu.getValue()));
-	CHECK_TRUE(static_cast<size_t>(menu.getValue()) < menu.getOptions().size());
+	CHECK_TRUE(static_cast<size_t>(menu.getValue()) < selection.getOptions().size());
 
 	menu.setValue(util::to_underlying(SynthMode::FM)); // from FM1-8P to the Deluge's FM: the mode stays, the engine goes
 	menu.writeCurrentValue();

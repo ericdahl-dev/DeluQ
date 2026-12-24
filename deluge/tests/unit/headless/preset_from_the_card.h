@@ -155,6 +155,8 @@ public:
 		synth->sendNote(stack_, on, code, mpe_.data(), 0, on ? 100 : 64, 0, 0, 0);
 		AudioEngine::voices_started_this_render = 0;
 	}
+	/// As stopping the song does for each sound.
+	void allNotesOff() { synth->allNotesOff(stack_, synth->getArp()); }
 	/// Renders this many blocks (128 frames each) and gives the loudest sample of them.
 	double loudestOf(int blocks) {
 		double peak = 0;
