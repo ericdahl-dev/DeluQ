@@ -3,10 +3,10 @@
 one file a patch, "NN NAME.XML" (Dex d28dpwb5). For the card's SYNTHS folder, or a folder in it.
 
 usage:
-  scripts/fm18p-presets.py BANK FOLDER [--force]
+  scripts/fm18p-bank-presets.py BANK FOLDER [--force]
       writes BANK's patches as presets into FOLDER, which is made if it isn't there. NN is a patch's place in the bank.
       If one of the presets exists already, nothing is written; --force replaces those.
-  scripts/fm18p-presets.py --check FOLDER
+  scripts/fm18p-bank-presets.py --check FOLDER
       reads every preset in FOLDER back, and says how many are whole.
 
 A damaged .syx: what is wrong is said, and the tones that are whole are written. A damaged .fm18p is refused whole, as
@@ -290,7 +290,7 @@ def main(argv):
     try:
         return check(a.folder) if a.check else convert(a.bank, a.folder, a.force)
     except (Refused, OSError) as e:
-        print("fm18p-presets: %s: %s" % (a.folder if a.check else a.bank, e), file=sys.stderr)
+        print("fm18p-bank-presets: %s: %s" % (a.folder if a.check else a.bank, e), file=sys.stderr)
         return 1
 
 

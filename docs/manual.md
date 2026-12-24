@@ -1011,12 +1011,12 @@ tracks is a first guess.
 
 ### Your own patch banks as FM1-8P presets
 
-`scripts/fm18p-presets.py` turns a bank of JX-8P patches (a SysEx dump, `.syx`) or an fm1-8p patch file (`.fm18p`) into
+`scripts/fm18p-bank-presets.py` turns a bank of JX-8P patches (a SysEx dump, `.syx`) or an fm1-8p patch file (`.fm18p`) into
 ordinary synth presets. **Not yet tried on the board.** It runs on a computer with this repository and Python 3, and
 needs nothing else:
 
 ```sh
-scripts/fm18p-presets.py my-bank.syx "SYNTHS/MY BANK"
+scripts/fm18p-bank-presets.py my-bank.syx "SYNTHS/MY BANK"
 ```
 
 - Each patch becomes one file, such as `01 WARM PAD.XML`: its place in the bank, then its name. Characters that aren't
@@ -1025,7 +1025,7 @@ scripts/fm18p-presets.py my-bank.syx "SYNTHS/MY BANK"
 - A preset that exists already is never replaced: nothing is written, and the tool says so. `--force` replaces them.
 - If a `.syx` file is damaged, the tool says what is wrong and writes the patches that are whole. A damaged `.fm18p`
   file is refused.
-- `scripts/fm18p-presets.py --check "SYNTHS/MY BANK"` reads the presets back and counts those that are whole.
+- `scripts/fm18p-bank-presets.py --check "SYNTHS/MY BANK"` reads the presets back and counts those that are whole.
 - The presets have a new synth's volume and no Deluge effects; the chorus is the patch's own.
 
 ## Recording what you hear to a WAV file

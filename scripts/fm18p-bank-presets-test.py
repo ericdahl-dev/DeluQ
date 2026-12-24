@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of scripts/fm18p-presets.py (Dex d28dpwb5): JX-8P banks and fm1-8p patch files into Deluge synth presets.
+"""Tests of scripts/fm18p-bank-presets.py (Dex d28dpwb5): JX-8P banks and fm1-8p patch files into Deluge synth presets.
 The expected records are fm1-8p's own frozen test vectors (deluge/hosted/fm1-8p/tests/vectors), made by its encoder in C,
-not by this tool. Run: python3 -I scripts/fm18p-presets-test.py. Exit 0 if all pass."""
+not by this tool. Run: python3 -I scripts/fm18p-bank-presets-test.py. Exit 0 if all pass."""
 import pathlib
 import subprocess
 import sys
@@ -10,7 +10,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
-TOOL = HERE / "fm18p-presets.py"
+TOOL = HERE / "fm18p-bank-presets.py"
 FM18P = HERE.parent / "deluge" / "hosted" / "fm1-8p"
 VECTORS = FM18P / "tests" / "vectors"
 FACTORY_SYX = FM18P / "data" / "jx8p-factory-1-32.syx"
