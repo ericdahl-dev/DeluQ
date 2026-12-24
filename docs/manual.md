@@ -888,9 +888,10 @@ The exciter is the oscillator's TYPE. Besides PLUCK, STRIKE and NOISE there are 
 | PITCHED | Noise that repeats at the note's pitch: a tone, a little different each time you play it | From a simple buzz to a rich, noisy tone |
 | PULSED | A buzzing pulse at the note's pitch, as from a bow or a reed | From a clean buzz to a crackle with no pitch |
 
-**Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only with TIMBRE at 0, and one
-whose oscillator was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED
-or PULSED. No other synth mode changes.
+**Sounds you saved before this can change:** a physical sound with NOISE sounds as it did only where its TIMBRE is 0 and
+nothing moves it (switching a synth into the mode patches velocity to TIMBRE, so most do change). One whose oscillator
+was a triangle or analog saw, carried over from another mode, played as a pluck and is now PITCHED or PULSED. PLUCK,
+STRIKE and every other synth mode sound as before.
 
 ## Recording what you hear to a WAV file
 
