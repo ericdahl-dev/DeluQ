@@ -7,6 +7,7 @@
 #include "preset_from_the_card.h"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <set>
 #include <string>
 #include <vector>
@@ -119,5 +120,6 @@ TEST(Fm18pPresets, TheHostedTagsLoadWhereverACardClustersEdgeFallsInThem) {
 		positions++;
 	}
 	LONGS_EQUAL(unread, hosted::Slot::unreadRecords());
-	CHECK(positions > 500);
+	LONGS_EQUAL(span + 17, positions); // every place from the edge after the last tag to the edge before the first
+	CHECK(span > std::strlen(hosted::Fm18p::factoryToneHex(0)));
 }
