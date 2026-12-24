@@ -129,6 +129,8 @@ uint32_t nextVoiceState = 1;
 bool renderInStereo = true;
 bool audioRoutineLocked = false;
 uint32_t audioSampleTimer = 0;
+// Nothing records.
+SampleRecorder* firstRecorder = nullptr;
 bool inputMonitoringWarmedUp = false;
 uint8_t usbInputsMonitoredByTrack = 0;
 uint32_t i2sRXBufferPos;

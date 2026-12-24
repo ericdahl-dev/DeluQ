@@ -76,39 +76,6 @@ TEST_GROUP(AudioClipRecording) {
 	void teardown() override { playbackHandler.recording = RecordingMode::OFF; }
 };
 
-TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {
-	if (noRealCard()) {
-		return;
-	}
-	for (char const* const input : {"specificTrack", "mix"}) {
-		mountTheCard();
-		MainLoop loop;
-		AudioClip& clip = recordABarFrom(input, loop);
-		CHECK_FALSE(clip.isEmpty());
-		CHECK_EQUAL(2 * 44100, static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples); // a bar at 120 BPM
-		// Within each bar: a recorded bar starts with a millisecond or so of silence, the song's first note sounding that
-		// much after the bar begins, as the engine plays it.
-		Heard const heard = playedAlone(loop);
-		SOUNDS_AS(441, heard, 0.1, 1.9);
-		SOUNDS_AS(441, heard, 2.1, 2.4);
-	}
-}
-
-// DeluQ has no audio input yet: a clip that records one records silence, and the engine plays on.
-TEST(AudioClipRecording, AnInputRecordsSilence) {
-	if (noRealCard()) {
-		return;
-	}
-	for (char const* const input : {"left", "right", "stereo", "balanced", "usb"}) {
-		mountTheCard();
-		MainLoop loop;
-		AudioClip& clip = recordABarFrom(input, loop);
-		CHECK_FALSE(clip.isEmpty());
-		Heard const heard = playedAlone(loop);
-		IS_SILENT(heard, 0.1, 2.4);
-	}
-}
-
 // A recording given up, here by loading another song in the middle of it, leaves nothing on the card: its file is deleted
 // with its clusters. They stayed taken, by no file, until the card was full (engine patch 0027).
 TEST(AudioClipRecording, OneGivenUpLeavesTheCardAsItWas) {
@@ -179,4 +146,37 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 	CHECK(wav.size() > 2 * 44100 * 3 * 2); // a bar of 2 s, 24 bits, stereo
 	CHECK(wav.starts_with("RIFF"));
 	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
+
+TEST(AudioClipRecording, AnotherTrackOrTheMixIsRecordedInTimeAndPlaysBack) {
+	if (noRealCard()) {
+		return;
+	}
+	for (char const* const input : {"specificTrack", "mix"}) {
+		mountTheCard();
+		MainLoop loop;
+		AudioClip& clip = recordABarFrom(input, loop);
+		CHECK_FALSE(clip.isEmpty());
+		CHECK_EQUAL(2 * 44100, static_cast<Sample*>(clip.sampleHolder.audioFile)->lengthInSamples); // a bar at 120 BPM
+		// Within each bar: a recorded bar starts with a millisecond or so of silence, the song's first note sounding that
+		// much after the bar begins, as the engine plays it.
+		Heard const heard = playedAlone(loop);
+		SOUNDS_AS(441, heard, 0.1, 1.9);
+		SOUNDS_AS(441, heard, 2.1, 2.4);
+	}
+}
+
+// DeluQ has no audio input yet: a clip that records one records silence, and the engine plays on.
+TEST(AudioClipRecording, AnInputRecordsSilence) {
+	if (noRealCard()) {
+		return;
+	}
+	for (char const* const input : {"left", "right", "stereo", "balanced", "usb"}) {
+		mountTheCard();
+		MainLoop loop;
+		AudioClip& clip = recordABarFrom(input, loop);
+		CHECK_FALSE(clip.isEmpty());
+		Heard const heard = playedAlone(loop);
+		IS_SILENT(heard, 0.1, 2.4);
+	}
 }
