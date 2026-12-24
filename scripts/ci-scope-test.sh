@@ -81,7 +81,7 @@ for w in pc-suites armhf-cross; do
 		function done() { if (asked && step != "" && !gated) print step }
 		/^      - / { done(); if (scope) asked = 1; scope = 0; step = $0; gated = 0 }
 		/^        id: scope$/ { scope = 1 }
-		/^        if: .*(steps\.scope\.outputs\.suites != .skip.|\.outcome != .skipped.)/ || /GITHUB_STEP_SUMMARY.*\|\| true/ { gated = 1 }
+		/^        if: .*(steps\.scope\.outputs\.suites != .skip.|\.outcome != .skipped.|steps\.trim\.outputs\.save == .true.)/ || /GITHUB_STEP_SUMMARY.*\|\| true/ { gated = 1 }
 		END { done() }' $f)
 	if [ -z "$open" ]; then echo "PASS $w-skips-every-step"; else echo "FAIL $w-skips-every-step: $open"; failed=1; fi
 done
