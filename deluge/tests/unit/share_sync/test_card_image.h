@@ -12,4 +12,7 @@ void unmount();
 unsigned writes();
 /// The sectors read and written since the image was mounted: the card work done, the same on any machine.
 unsigned long sectors();
+/// The time FatFs stamps files with, in seconds since the epoch, held there until 0: files saved in FAT's same two
+/// seconds, whatever the test machine is doing.
+void holdTime(long long seconds);
 } // namespace test_card

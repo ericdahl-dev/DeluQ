@@ -39,8 +39,9 @@ struct Options {
 	std::function<int64_t()> nowNs;
 	/// Upper-case card paths of the files the engine has loaded (share_sync_plan.h, Input::inUse). None: nothing.
 	std::function<std::set<std::string>()> inUse;
-	/// How many times the engine has written this card path (its key()) since it started: a copy of it into the share
-	/// that sees the count change stops (a save the same size in FAT's same two seconds). None: by time and size only.
+	/// How many times the engine has written this card path (its key()) since it started: a copy of it into the share,
+	/// or over it onto the card, that sees the count change stops (a save the same size in FAT's same two seconds). None:
+	/// by time and size only.
 	std::function<uint64_t(std::string const&)> cardWrites;
 	/// The bytes read or written a piece of work.
 	size_t chunkBytes = 32 * 1024;
