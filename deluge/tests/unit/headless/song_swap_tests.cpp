@@ -66,6 +66,7 @@ TEST(SongSwap, ATrackIsKeptWhileAClipOfItIs) {
 		trackThere |= output == track;
 	}
 	CHECK(trackThere);
+	playbackHandler.endPlayback();
 	loadSong("SONGS/SWAP.XML");
 }
 
