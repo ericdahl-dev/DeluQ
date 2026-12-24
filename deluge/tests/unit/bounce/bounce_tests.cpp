@@ -193,7 +193,7 @@ TEST(Bounce, AnArrangementIsBouncedToItsEnd) {
 // A song of samples, bounced: a synth looping a 1.2 kHz sine on the right of a stereo file, and a 3 s audio clip of
 // 441 Hz on the left, stretched to a bar of 4 s. The render is far faster than real time, and waits for every read:
 // each is there from the first beat to the last, with no gap. The files go into the snapshot, once a first bounce has
-// made it: on a card of small clusters (this one's are 512 bytes) every few milliseconds of them is a read.
+// made it.
 TEST(Bounce, ASongsSamplesPlayWithoutAGap) {
 	auto options = sawSong("samples.wav");
 	options.bars = 0.25;
