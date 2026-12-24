@@ -354,6 +354,7 @@ void Instance::housekeeping() {
 		host_main::resetAudioRoutineTiming();
 		playStarted_ = true;
 		report_.soundCardStarted = true;
+		return; // the song's first notes before the share sync's first step: that is for the next slice
 	}
 	if (config_.freezeAfterSeconds > 0 && !testFroze_ && now - startedAt_ >= config_.freezeAfterSeconds) {
 		testFroze_ = true;

@@ -2,6 +2,7 @@
 #include "extern.h"
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
+#include "host_main.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
@@ -125,11 +126,15 @@ void popup(char const* text) {
 	}
 }
 
-/// Runs the sync's next step, its own card writes not taken for saves.
+/// Runs the sync's next step, its own card writes not taken for saves, and the audio routine between its pieces: none of
+/// them is in the middle of using the card or the share, so it is as between two steps.
 bool stepRunning() {
 	double const until = nowSeconds() + settings.stepSeconds;
 	syncWriting = true;
-	bool const done = running->step([until] { return nowSeconds() >= until; });
+	bool const done = running->step([until] {
+		host_main::audioRoutineIfDue();
+		return nowSeconds() >= until;
+	});
 	syncWriting = false;
 	return done;
 }

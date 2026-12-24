@@ -100,7 +100,7 @@ private:
 };
 
 /// The manifest's lines read, or written, a piece of work.
-constexpr size_t kManifestLinesAPiece = 128;
+constexpr size_t kManifestLinesAPiece = 16;
 
 /// FNV-1a, 64 bits: the content hash the manifest keeps.
 constexpr uint64_t kHashStart = 0xCBF29CE484222325ull;
