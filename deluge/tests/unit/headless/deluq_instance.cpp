@@ -366,6 +366,11 @@ void Instance::housekeeping() {
 		auto const timing = addTiming();
 		engine_late::Counts late = lateAtPeriodStart_;
 		engine_late::read(late);
+		static_assert(std::is_same_v<decltype(AudioEngine::renderLengths), decltype(rendersAtPeriodStart_)>);
+		auto renders = AudioEngine::renderLengths;
+		for (size_t i = 0; i < renders.size(); i++) {
+			renders[i] -= rendersAtPeriodStart_[i];
+		}
 		log(statusLine({.upSeconds = now - startedAt_,
 		                .periodSeconds = now - periodStartedAt_,
 		                .songPlaying = playbackHandler.isEitherClockActive(),
@@ -378,9 +383,11 @@ void Instance::housekeeping() {
 		                .longestGapCpuSeconds = timing.longestGapCpuSeconds,
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
+		                .renders = renders,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
+		rendersAtPeriodStart_ = AudioEngine::renderLengths;
 		periodUnderruns_ = 0;
 		lateAtPeriodStart_ = late;
 		engine_late::mark();
@@ -608,6 +615,15 @@ std::string statusLine(Figures const& figures) {
 	              (unsigned long long)late.culls.voices(), figures.longestGapSeconds * 1e6,
 	              figures.longestGapCpuSeconds * 1e6);
 	std::string line = text;
+	char const* separator = "; renders of";
+	for (size_t i = 0; i < figures.renders.size(); i++) {
+		if (figures.renders[i] != 0) {
+			bool const last = i + 1 == figures.renders.size(); // 128, the most there are
+			add(line, "%s %u-%u%s %u", separator, (unsigned)(i * 16), (unsigned)(i * 16 + (last ? 0 : 15)),
+			    *separator == ';' ? " frames" : "", (unsigned)figures.renders[i]);
+			separator = ",";
+		}
+	}
 	if (figures.dividedByZero.count > 0) {
 		add(line, "; %u integer divisions by zero, the first at 0x%x", (unsigned)figures.dividedByZero.count,
 		    (unsigned)figures.dividedByZero.firstAt);

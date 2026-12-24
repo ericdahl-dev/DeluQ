@@ -1,0 +1,94 @@
+Subject: Renders that end where the codec's periods do (off by default)
+Purpose: getRenderSize() renders about twice the room it finds in the codec's ring, rounded to 4 samples. On the Deluge the
+  room grows a sample at a time. Here the sound card takes 32 at a time: with room for 32 the engine renders 60, puts out
+  32 and then 28, finds room for 4, renders those 4, and so on in turns (measured: VoiceBench, 5171 renders of 60 and 5171
+  of 4 in 7.5 s). About 40 % of a 32-sample render's instructions don't depend on its length (docs/studies/multicore.md), so
+  the ones of 4 are nearly all waste. With AudioEngine::codecPeriod set, what is rendered past the room there is comes in
+  whole periods, the number nearest to upstream's doubling and no more than there is time for: 64 each, with as much queued
+  as upstream has when it renders its 60. 0, the default, is upstream's rule. The host sets it from DELUQ_WHOLE_PERIODS.
+  AudioEngine::renderLengths counts the renders by length, for the engine's status line.
+Why not host-side: the length is worked out inside the audio engine. The host could hide the 4 samples of room left over,
+  but the next render would then start with fewer queued, which the engine's direness and culling take for overload, and
+  after a song tick has cut a render the ones left over are of 8, 12 or more.
+Upstream: local-only (a Deluge's codec has no periods)
+Files: none
+Ticket: none (found by the study in docs/studies/multicore.md, 2026-12-24)
+Test: VoiceBenchTests, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver
+  (deluge/tests/unit/bench/voice_bench_tests.cpp): the lengths with and without it, on simulated time. HeadlessTests,
+  EngineStatusLine SaysHowLongTheRendersWere
+
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
+index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..e16816b822a8443769913b42883e1eacb824d20d 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.cpp
++++ b/deluge/src/deluge/processing/engines/audio_engine.cpp
+@@ -664,6 +664,11 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice) {
+ 	}
+ }
+ 
++// DeluQ patch 0025 begin: renders that end where the codec's do
++uint32_t codecPeriod = 0;
++std::array<uint32_t, SSI_TX_BUFFER_NUM_SAMPLES / 16 + 1> renderLengths{};
++// DeluQ patch 0025 end
++
+ // not in header (private to audio engine)
+ /// How many samples to render, given how many there's space for in the output buffer. Can be up to 128
+ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
+@@ -680,6 +685,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
+ 		}
+ 	}
+ 	numSamples = std::min(numSamples, maxAdjustedNumSamples);
++	// DeluQ patch 0025 begin: renders that end where the codec's do
++	// With room that comes a period at a time, doubling 32 gives 60: the ring then has 4 samples of room left over, and the
++	// next render is of those 4, at nearly half the cost of a whole one. So past the room there is, whole periods, the
++	// number nearest to the doubling
++	if (codecPeriod != 0) {
++		size_t const past = (numSamples - spaceInBuffer + codecPeriod / 2) / codecPeriod * codecPeriod;
++		numSamples = std::min(spaceInBuffer + past, maxAdjustedNumSamples);
++	}
++	// DeluQ patch 0025 end
+ 
+ 	// But not so many that the render (and a song tick before it) would use up what's still queued for the codec -
+ 	// when the CPU's busy, doubling can make a render take longer than the backlog it's catching up on. Never fewer
+@@ -693,6 +707,15 @@ size_t getRenderSize(size_t numSamples, int32_t timeTilNextTick) {
+ 		}
+ 	}
+ 
++	// DeluQ patch 0025 begin: renders that end where the codec's do
++	// Fewer whole periods, if there's no time for them all. Up to a multiple of 4: what is over fits the next period, where a
++	// sample short would be a render of its own
++	if (codecPeriod != 0) {
++		numSamples = spaceInBuffer + (numSamples - spaceInBuffer) / codecPeriod * codecPeriod;
++		return std::min<size_t>((numSamples + 3) & ~3, maxAdjustedNumSamples);
++	}
++	// DeluQ patch 0025 end
++
+ 	// Want to round to be doing a multiple of 4 samples so the NEON functions can be utilized most efficiently.
+ 	// Note - this can take numSamples up as high as SSI_TX_BUFFER_NUM_SAMPLES (currently 128).
+ 	if (numSamples >= 3) {
+@@ -1108,6 +1131,7 @@ bool calledFromScheduler = false;
+ 	DeferredNoteOns::sendWhatCanStart();
+ 
+ 	numSamplesLastTime = numSamples;
++	renderLengths[std::min<size_t>(numSamples / 16, renderLengths.size() - 1)]++; // DeluQ patch 0025
+ 
+ 	// Bring the USB input up to where this render will read it, just like the codec's DMA has for the SSI RX buffer
+ 	usb_audio::fillInputRing(i2sRXBufferPos, numSamples, txQueued);
+diff --git a/deluge/src/deluge/processing/engines/audio_engine.h b/deluge/src/deluge/processing/engines/audio_engine.h
+index 3d95c623aa8d9362e0cf0ea820d715ea77f582c9..944a013973fadf44060eaf2096acfb6b353f1473 100644
+--- a/deluge/src/deluge/processing/engines/audio_engine.h
++++ b/deluge/src/deluge/processing/engines/audio_engine.h
+@@ -263,6 +263,14 @@ struct CullCounts {
+ };
+ extern CullCounts cullCounts;
+ // DeluQ patch 0009 end
++// DeluQ patch 0025 begin: renders that end where the codec's do
++/// How many samples the codec takes at a time. 0, the default: one, as the Deluge's DMA does, and getRenderSize() is
++/// upstream's. Set by a host whose sound card takes a period at a time.
++extern uint32_t codecPeriod;
++/// The real-time renders since the engine started, by length: [0] under 16 samples, [1] under 32 and so on, [8] 128. Written
++/// only by the audio routine; the host reads them on the same thread.
++extern std::array<uint32_t, SSI_TX_BUFFER_NUM_SAMPLES / 16 + 1> renderLengths;
++// DeluQ patch 0025 end
+ extern deluge::fast_vector<Sound*> sounds;
+ extern deluge::dsp::Reverb reverb;
+ extern uint32_t nextVoiceState;
