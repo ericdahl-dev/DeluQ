@@ -1,7 +1,7 @@
 // The firmware's main loop idles between tasks (Dex 80wkw1k7, engine patch 0006): with nothing due, the scheduler's
 // idle hook (TaskManager::idleHook) sleeps the firmware's thread until the next task is due, so on the UNO Q the
 // thread no longer spins one core at 100% running the audio routine again and again. The audio itself is played by
-// the ALSA player's thread (host_audio_alsa.cpp), which this frees the CPU for.
+// the codec's player's thread (codec_ring.cpp), which this frees the CPU for.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "card_by_hand.h"

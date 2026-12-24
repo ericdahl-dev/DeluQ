@@ -100,7 +100,9 @@ void VoiceSample::considerStartingLoopCrossfade(SamplePlaybackGuide* guide, Samp
 	int32_t loopLength = (loopEndByte - loopStartByte) * guide->playDirection / bytesPerSample;
 	int32_t length = std::min(wantedLength, loopLength >> 1);
 	int32_t samplesLeft = bytesLeft / bytesPerSample;
-	if (length <= 0 || samplesLeft <= 0 || samplesLeft > length) {
+	// DeluQ patch 0016: a shortened crossfade is left out only where a render window could step over it
+	bool const tooShort = length < wantedLength && length < SSI_TX_BUFFER_NUM_SAMPLES;
+	if (length <= 0 || samplesLeft <= 0 || samplesLeft > length || tooShort) {
 		return;
 	}
 

@@ -1,5 +1,5 @@
 // The master recorder (Dex liw2iywv): what the sound card is sent, written to a WAV file while the engine plays. The
-// codec's player (host_audio_alsa.cpp, SCHED_FIFO 80) hands each period it has played to a period sink; the sinks
+// codec's player (codec_ring.cpp, SCHED_FIFO 80) hands each period it has played to a period sink; the sinks
 // here copy it into a ring that was allocated before the player saw it and never block (a full ring drops the period
 // and counts it); a writer thread of their own (SCHED_OTHER) empties the ring to a file. No firmware headers and no
 // ALSA: SurfaceTests and ThreadTests build it as it is.

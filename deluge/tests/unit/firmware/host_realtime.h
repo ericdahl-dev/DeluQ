@@ -2,7 +2,7 @@
 // (ADR 0009). Since the main loop sleeps between tasks (engine patch 0006), an ordinary firmware thread is one the
 // kernel preempts halfway through the audio routine, for milliseconds on a busy board.
 //
-// The real-time threads, highest first: the sound card's (80, host_audio_alsa.cpp), the kernel's threaded interrupts
+// The real-time threads, highest first: the sound card's (80, codec_ring.cpp), the kernel's threaded interrupts
 // (50), the card reader's (45, host_card.cpp), the firmware's (40), USB MIDI out's writer (30, becomeMidiWriter()), PipeWire's (20), the counter publisher's
 // (1, ADR 0003). Everything else is ordinary (the surface runner's, the Push's).
 //
@@ -17,7 +17,7 @@
 namespace host_realtime {
 /// The firmware's thread's SCHED_FIFO priority.
 constexpr int kFirmwarePriority = 40;
-/// The sound card's thread's (host_audio_alsa.cpp).
+/// The sound card's thread's (codec_ring.cpp).
 constexpr int kAudioPriority = 80;
 /// The card reader's (card_reader.h, host_card.cpp): above the firmware's thread, which may wait on a sample cluster's
 /// read without sleeping, so the reader gets the core it waits on; it blocks on the card nearly all the time.

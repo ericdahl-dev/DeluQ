@@ -13,7 +13,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # don't (Dex ivchytsu: a preset loaded with a clip view open, whose song the test took away, and more). And
   # engine_status_tests.cpp is to run before freeze_tests.cpp, since once the main loop has run a while, a song loaded
   # outside a task is billed to the task in the scheduler's first slot, there the status task, which is then held off past
-  # what ASongLoadsWithTheTaskInstalled waits. So the order is fixed until they stand on their own. The two in ../firmware are the host layer's own (ThreadTests runs them too).
+  # what ASongLoadsWithTheTaskInstalled waits. So the order is fixed until they stand on their own. The three in ../firmware are the host layer's own (ThreadTests runs them too).
   set(ordered_TESTS
     deluq_instance_tests.cpp
     share_sync_engine_tests.cpp
@@ -52,6 +52,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     build_flags_tests.cpp
     settings_menu_tests.cpp
     ../firmware/card_reader_tests.cpp
+    ../firmware/codec_ring_tests.cpp
     ../firmware/host_flash_tests.cpp
     sample_streaming_tests.cpp
     song_render_tests.cpp

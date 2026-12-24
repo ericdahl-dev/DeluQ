@@ -213,8 +213,8 @@ endforeach ()
 
 # The profiles' own stand-ins and adapters. What two profiles share is one list; a profile that differs is that list with
 # its own files in place of the ones it leaves out.
-# The codec's ring played through a sound card (ALSA), and the master recorder on its player.
-set(sound_card_SOURCES host_audio_alsa.cpp master_record.cpp)
+# The Codec ring, the sound card that takes periods from it (ALSA), and the master recorder on its player.
+set(sound_card_SOURCES codec_ring.cpp host_audio_alsa.cpp master_record.cpp)
 # With no start-up and no scheduler: each a stand-in, no card, no USB, and the display the tests' own.
 set(no_start_up_SOURCES
   host_system_clock.cpp
@@ -256,7 +256,7 @@ set(headless_host_SOURCES
 deluge_host_profile(HostInstrumentProfile
   unbuilt_memory.cpp ../parameters/mocks/memory.cpp host_clock_stepped.cpp unbuilt_audio.cpp unbuilt_engine_io.cpp
   ${no_start_up_SOURCES})
-# engine: the firmware's audio engine, playing the codec's ring through ALSA, on the host's clock, with the firmware's
+# engine: the firmware's audio engine, playing the Codec ring through ALSA, on the host's clock, with the firmware's
 # own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
   host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp host_clock_real.cpp ${no_start_up_SOURCES}
