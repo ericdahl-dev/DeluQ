@@ -184,6 +184,11 @@ run saves what it used; the nightly sync only restores master's), and the summar
 
 This is a build check. The board suites are the test of the port.
 
+A pull request that changes only `site/`, `docs/` or Markdown skips the image, the board scripts' tests in it and the
+suites, here and in armhf-cross: `scripts/ci-scope.sh` decides, inside the job, since both are required checks and must
+report. The scripts' tests, the benchmark tables' checks and the engine patch check always run. Anything it can't tell
+(a push to master, a failed diff) runs everything.
+
 ### CI: armhf-cross
 
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
