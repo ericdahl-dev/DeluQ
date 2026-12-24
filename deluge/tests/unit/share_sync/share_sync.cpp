@@ -266,6 +266,7 @@ void removeCardLeftovers() {
 namespace {
 constexpr size_t kEntriesAPiece = 64; ///< Folder entries listed a piece
 constexpr size_t kGroupsAPiece = 64;  ///< Paths planned a piece
+constexpr size_t kReleasedAPiece = 32; ///< Entries of each list given back a piece
 
 enum class Outcome : uint8_t {
 	more,    ///< Not finished: another piece
@@ -384,6 +385,7 @@ struct Sync::State {
 		acting,   ///< A chunk a piece
 		writing,  ///< The manifest written, some lines a piece, then put in place
 		finishing,
+		releasing, ///< What it worked with given back, some files a piece: result is complete
 		done
 	} phase = Phase::start;
 	Manifest manifest;
@@ -517,6 +519,7 @@ struct Sync::State {
 	void endAction(Action const& action, Transfer const* done);
 	void writePiece();
 	void finish();
+	void releasePiece();
 	std::optional<std::string> bakName(std::string const& path, uint64_t size, std::optional<uint64_t> hash);
 };
 
@@ -596,6 +599,9 @@ bool Sync::step(std::function<bool()> const& timeUp) {
 			break;
 		case Phase::finishing:
 			s.finish();
+			break;
+		case Phase::releasing:
+			s.releasePiece();
 			break;
 		case Phase::done:
 			break;
@@ -1303,7 +1309,28 @@ void Sync::State::finish() {
 		writeWhole(root(kLogName), log);
 	}
 	result.done = true;
-	phase = Phase::done;
+	phase = Phase::releasing;
+}
+
+// Some of each list's entries a piece. Left to ~Sync(), a card of a thousand files took one long piece, on the engine's
+// thread as the song played (Dex ea1nswib).
+void Sync::State::releasePiece() {
+	auto const some = [](auto& list) {
+		for (size_t n = 0; n < kReleasedAPiece && !list.empty(); n++) {
+			if constexpr (requires { list.pop_back(); }) {
+				list.pop_back();
+			}
+			else {
+				list.erase(list.begin());
+			}
+		}
+		return list.empty();
+	};
+	// All of them, each time: & and not &&.
+	if (some(groupAt) & some(groups) & some(share) & some(card) & some(manifest.byKey) & some(manifest.files)
+	    & some(toHash) & some(actions) & some(inUse)) {
+		phase = Phase::done;
+	}
 }
 
 } // namespace share_sync
