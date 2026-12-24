@@ -6,6 +6,8 @@
 // names the WAV to write (16-bit stereo, 44.1 kHz) and HEADLESS_CARD the card; HEADLESS_RENDER_SECONDS is how long
 // (default 30), HEADLESS_RENDER_WINDOW the most frames a window has (default 128; 32 is the sound card's period, which the
 // engine mostly renders at a time in real time). It prints what the renders took.
+// HEADLESS_RENDER_PACED=1 starts each window when the sound card would want it, so the threads sleep in between as they do
+// live: for timing.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
 #include "headless_env.h"
@@ -26,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <span>
+#include <thread>
 #include <vector>
 
 // The firmware's random numbers' state (jcong), which a song seeds from a running timer (seedRandom()).
@@ -67,10 +70,15 @@ TEST(SongRender, TheCardsSongRendersOfflineToAWav) {
 	frames.reserve(total * 2);
 	auto const most = static_cast<size_t>(std::clamp(envSeconds("HEADLESS_RENDER_WINDOW", 128), 4., 128.));
 	std::chrono::nanoseconds spent{0};
+	bool const paced = std::getenv("HEADLESS_RENDER_PACED") != nullptr;
+	auto const began = std::chrono::steady_clock::now();
 	while (frames.size() < total * 2) {
 		// As the firmware's offline stem export does (audio_engine.cpp, routine()): every cluster asked for read before the
 		// next window renders.
 		CHECK(offline_render::readWhatWasAskedFor());
+		if (paced) {
+			std::this_thread::sleep_until(began + std::chrono::nanoseconds(static_cast<int64_t>(frames.size() / 2) * 1'000'000'000 / 44100));
+		}
 		auto const start = std::chrono::steady_clock::now();
 		std::span<StereoSample const> const window = offline_render::window(most);
 		std::chrono::nanoseconds const took = std::chrono::steady_clock::now() - start;
