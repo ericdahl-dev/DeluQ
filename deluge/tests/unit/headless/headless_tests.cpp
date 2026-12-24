@@ -514,7 +514,7 @@ TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 	int const tries = device != nullptr && *device != '\0' ? 1 : 5;
 	bool passed = false;
 	for (int i = 0; i < tries && !passed; i++) {
-		double ms[5];
+		double ms[5] = {};
 		for (double& took : ms) {
 			timespec before{};
 			timespec after{};
@@ -523,6 +523,9 @@ TEST(HeadlessTime, DelayMSWaitsAboutItsTime) {
 			clock_gettime(CLOCK_MONOTONIC, &after);
 			took = (after.tv_sec - before.tv_sec) * 1e3 + (after.tv_nsec - before.tv_nsec) / 1e6;
 			printf("delayMS(10) took %.3f ms\n", took);
+			if (took > 40.0) {
+				break; // failed already: no more waits of seconds
+			}
 		}
 		passed = delayMSWaitsPass(ms);
 	}
