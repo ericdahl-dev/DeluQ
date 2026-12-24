@@ -10,6 +10,7 @@
 # - SectionReorder (deluge/tests/section_reorder, a plain executable, not CppUTest): built and run on the PC and under
 #   qemu; its "Passed N ..." line is its count line, and a run that fails, or passes without that line, is a FAIL.
 # - HeadlessTests in parts: together they run each test once, and a test lost between them fails the run.
+# - A run that hangs is stopped at its time limit, and the summary names the test it was in.
 # Needs only sh.
 # Usage: scripts/pc-suites-test.sh
 cd "$(dirname "$0")" || exit 1
@@ -65,6 +66,8 @@ while IFS=. read -r g t; do
 	[ -z "\$xn" ] || case "\$t" in *"\$xn"*) continue ;; esac
 	[ "\$g" != "\$(cat "$T/lose" 2> /dev/null)" ] || continue
 	echo "\$g.\$t" >> "$T/headless-ran"; n=\$((n + 1))
+	echo "TEST(\$g, \$t)"
+	[ "\$t" != Hangs ] || exec sleep 30
 	[ "\$t" != Fails ] || { bad=1; echo "x.cpp:1: error: Failure in TEST(\$g, \$t)"; }
 done < "$T/tests"
 all=\$(grep -c . "$T/tests")
@@ -168,6 +171,9 @@ check a-failing-part-fails '! BUILD="$T/part-fails" PATH="$T/bin:$PATH" sh "$PC"
 check a-failing-part-in-summary 'grep -q "^- HeadlessTests-1: FAIL (exit 1)" "$T/part-fails/summary.md" &&
 	grep -q "Failure in TEST(ScrollCommand, Fails)" "$T/part-fails/summary.md" &&
 	grep -q "^- HeadlessTests-2: PASS" "$T/part-fails/summary.md"'
+cp "$T/tests.good" "$T/tests"; echo ScrollCommand.Hangs >> "$T/tests"
+check a-hang-fails '! LIMIT=1 BUILD="$T/hangs" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
+check a-hang-names-its-test 'grep -q "Stopped at its limit of 1 s, in TEST(ScrollCommand, Hangs)" "$T/hangs/summary.md"'
 : > "$T/tests"
 check no-list-fails '! BUILD="$T/no-list" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 mv "$T/tests.good" "$T/tests"

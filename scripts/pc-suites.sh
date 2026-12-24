@@ -32,6 +32,7 @@
 #   TOOLCHAIN (a CMake toolchain file: the armhf cross build, /src/cross/armhf.cmake in deluge-cross, with
 #   the board's optimization, cross/board-build.cmake, as suites-run.sh builds it; BUILD defaults to
 #   deluge/build-armhf; RenderSpike runs too, being ARM: under qemu-user on a PC), RUN (0: build only, run nothing).
+#   LIMIT (the longest one run may take, in seconds, before it is stopped as hung: default 240).
 #   DEBUG_INFO (default -g1, file and line only: with -ggdb3 most of the compiler cache is debug info; -ggdb3 to use gdb).
 # Exit status: 0 if everything built and every suite run passed.
 cd "$(dirname "$0")/.." || exit 2
@@ -127,6 +128,8 @@ exe() {
 
 # The suites run several at once (HeadlessTests in parts), each writing its lines of the summary to a file of its own;
 # show then puts them in the summary, in the same order every time.
+# The longest a run may take, in seconds: three times the longest one under qemu, so a test that hangs costs minutes.
+LIMIT=${LIMIT:-240}
 # report <name> <line>: a line for the summary, kept for show.
 report() { printf '%s\n' "$2" >> "$BUILD/result-$1.md"; }
 # run <name> <suite> [note] -- [VAR=value...] -- [args]: runs the suite; PASS/FAIL, its count line (CppUTest's, or
@@ -137,13 +140,16 @@ run() {
 	out="$BUILD/suite-$name.txt"
 	if [ ! -x "$(exe $t)" ]; then report $name "- $name: FAIL (not built)"; : > "$BUILD/result-$name.failed"; return; fi
 	s=$(date +%s)
-	env HOME=/tmp $v timeout -s KILL 600 "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
+	# -v: CppUTest names each test as it starts it, so a run stopped at its time limit says which one it was in.
+	[ $t = SectionReorder ] || set -- -v "$@"
+	env HOME=/tmp $v timeout -s KILL $LIMIT "$(exe $t)" "$@" > "$out" 2>&1 && rc=0 || rc=$?
 	counts=$(grep -E '^(OK|Errors) \(|^Passed [0-9]+ ' "$out" | tail -1)
 	# A run of no tests (all filtered out, say) is no pass.
 	if [ $rc = 0 ] && [ -n "$counts" ] && ! echo "$counts" | grep -qE '^OK \((0 tests|[0-9]+ tests, 0 ran)'; then verdict=PASS
 	else verdict="FAIL (exit $rc)"; : > "$BUILD/result-$name.failed"; fi
 	report $name "- $name: $verdict \`${counts:-no CppUTest summary}\` ($(( $(date +%s) - s )) s)${note:+. $note}"
 	[ "$verdict" = PASS ] || {
+		[ $rc != 137 ] || echo "    Stopped at its limit of $LIMIT s, in $(grep -aoE '^TEST\([A-Za-z0-9_]+, [A-Za-z0-9_]+\)' "$out" | tail -1)"
 		grep -A3 'Failure in TEST' "$out" | head -40 | sed 's/^/    /'
 		echo '```'; grep -vE '^$' "$out" | tail -15 | cut -c1-200; echo '```'
 	} >> "$BUILD/result-$name.md"
