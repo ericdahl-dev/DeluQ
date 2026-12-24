@@ -85,7 +85,6 @@ struct alignas(64) Lane {
 	alignas(64) std::array<int32_t, kMostFrames * 2> sum; ///< Its voices, added up
 	uint32_t batch = 0;                                   ///< The batch `sum` is of
 	std::atomic<uint32_t> voices{0};
-	float workedUs = 0; ///< In this batch: the lane's own, then read by the firmware's thread once the batch is done
 };
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
@@ -208,9 +207,7 @@ void renderPiece(void* /*context*/, int laneNumber, int index) {
 		}
 	}
 	check::segment(check::Kind::Voice, index, sum, batch.arguments.frames * (batch.arguments.stereo ? 8 : 4));
-	uint64_t const start = nanoseconds();
 	renderJob(batch.jobs[index], sum);
-	lane.workedUs += static_cast<float>(static_cast<uint32_t>(nanoseconds() - start)) * 1e-3F;
 	check::segment(check::Kind::None, 0, nullptr, 0);
 	lane.voices.fetch_add(1, std::memory_order_relaxed);
 }
@@ -299,7 +296,7 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 	batch.handedBack = 0;
 	batch.floatSettings = floatSettings();
 	uint32_t const draw = CONG;
-	uint32_t const mine = jcong;
+	uint32_t const random = jcong;
 	for (int i = 0; i < batch.count; i++) {
 		Job& job = batch.jobs[i];
 		job.voice = sound.voices()[i].get();
@@ -318,6 +315,8 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 	check::beginBatch();
 	decide(arguments.frames);
 	double waited = 0;
+	uint32_t const mineBefore = lanes[0].voices.load(std::memory_order_relaxed);
+	uint64_t const start = nanoseconds();
 	if (crew.lanes() > 1 && (load.helping || always)) {
 		waited = static_cast<double>(crew.run(batch.count, &renderPiece, nullptr)) * 1e-3;
 	}
@@ -326,14 +325,16 @@ void shareOut(Sound& sound, Arguments const& arguments) {
 			renderPiece(nullptr, 0, i);
 		}
 	}
-	for (Lane& lane : lanes) {
-		load.workedUs += lane.workedUs;
-		workedUs += lane.workedUs;
-		lane.workedUs = 0;
-	}
+	// All lanes' work, from this thread's: a sound's voices cost about the same. Two clock reads a batch, not two a voice: on
+	// the board each is a system call (docs/benchmarks/board-tuning.md), and they cost the first version up to 15 %.
+	double const took = static_cast<double>(static_cast<uint32_t>(nanoseconds() - start)) * 1e-3 - waited;
+	uint32_t const mine = lanes[0].voices.load(std::memory_order_relaxed) - mineBefore;
+	double const work = took * batch.count / std::max<uint32_t>(mine, 1);
+	load.workedUs += static_cast<float>(work);
+	workedUs += work;
 	counts.worstWaitUs = std::max(counts.worstWaitUs, waited);
 	counts.longWaits += waited > kLongWaitUs ? 1 : 0;
-	jcong = mine;
+	jcong = random;
 	uint32_t nextState = batch.firstState;
 	for (int i = 0; i < batch.count; i++) {
 		Job const& job = batch.jobs[i];

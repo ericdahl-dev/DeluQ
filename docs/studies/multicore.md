@@ -1,11 +1,39 @@
 # Rendering on several cores: a study
 
-**Where this is (2026-12-24, evening): ready to be measured on the board; never to be merged from here.** So far it says go
-on, with 2 lanes. The worst renders are mostly voices, which the lanes share out, and the board hands work over in 6 us (41
-at worst). The prototype renders DEMO and a dense song the same to the bit on 1, 2 and 3 lanes, on x86 and as the ARM build
-under qemu, and 18 kinds of voice on a PC (19 on ARM); a check of every load and store finds nothing they share. With the
-lanes off, DEMO has master's golden hash on both. What it gains on the board is a model until `multicore/board-run.sh` has
-run there: 1.5 times, mean and worst, for the dense song.
+**Verdict (2026-12-24): not worth its cores as it stands. Park it; don't merge.** On the board two lanes render DEMO 1.18 times
+and a dense song 1.22 times as fast as upstream's code, not the 1.5 times modeled here before, and the helper is awake for
+nothing 15 % of the time. The prototype's own bookkeeping is part of that: the lanes' way on one thread is 15 % slower than
+upstream's. Most of it is probably two clock reads a voice, each a system call on the board (*guessed*; taken out since, not
+measured again). Without them two lanes should come to about 1.3 times (*modeled*). That is still a second core for a gain that
+work on one core may match, and one core's savings help everything else too.
+
+Whether it helps the slow renders isn't known. The board run's 99 % and 99.9 % figures can't say, by a fault in how this
+study reported them ("What the board run can't say"). Look at this again if a real song overruns one core. Eric's answer for
+that day: a setting, off by default.
+
+The prototype, its checks and its tools are on the branch `multicore-study`, in the files named here; only this page is on
+master.
+
+## The board run (measured, 2026-12-24)
+
+`multicore/board-run.sh`: 30 s of each song at the sound card's pace with the engine stopped, 32 frames at a time, three
+rounds; the means agree within 3 % from round to round. The render's time, % of real time:
+
+| Song | Upstream's code | Lanes' way, 1 thread | 2 lanes | 3 lanes | Gain, 2 / 3 lanes |
+| --- | --- | --- | --- | --- | --- |
+| DEMO | 15.8 | 18.1 | 13.4 | 12.0 | 1.18x / 1.31x |
+| dense | 44.2 | 51.2 | 36.3 | 31.3 | 1.22x / 1.41x |
+
+- The sound was the same to the bit with the lanes' way on 1, 2 and 3 lanes.
+- Waits for a helper: 194 us at worst, none over 300.
+- One helper was awake with nothing to do for 4.6 s of dense's 30 s (2.3 s with DEMO), and rendered about 5 s of voices.
+
+### What the board run can't say
+
+It gives each window's time as a share of the window's own length. A song tick cuts the window before it short, usually to 4 or
+5 frames, and such a window costs a good part of a whole one: so its share is huge and its time is not. On the PC's trace of the
+same songs the top 0.1 % by share were all such windows (28 of 28, both songs), and 9 in 10 of the top 1 %. So dense's "99.9 %:
+212 %" is most likely about 190 us for a 4-frame window, not 1.5 ms. The means aren't affected.
 
 Marks: *measured*, *read* (from the source), *modeled*, *guessed*.
 
@@ -31,21 +59,9 @@ A sound's voices are rendered at the same time; everything else stays on the fir
   for 2 s. The work is counted over all lanes, so helping doesn't switch itself off. At most 3 lanes of 4 cores; 2 is the plan.
 - `DELUQ_LANES` in the environment: 1 (off, the default), 2, 3, or `solo` (the lanes' way on one thread).
 
-## Results so far (measured, x86, 32-frame windows, 20 s, one run each)
+## The bits (measured)
 
-| Song | Lanes | Render, % of real time | Gain | 99.9 % window | Worst window | Longest wait for a helper | Same as solo |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| DEMO | off | 7.99 | | 21.9 % | 49.9 % | | differs, as expected |
-| DEMO | solo | 8.07 | 1 | 24.0 % | 39.6 % | | |
-| DEMO | 2 | 5.18 | 1.56x | 18.6 % | 28.0 % | 22 us | to the bit |
-| DEMO | 3 | 4.46 | 1.81x | 18.1 % | 31.3 % | 22 us | to the bit |
-| DEMO | 4 | 4.67 | 1.73x | 19.1 % | 31.2 % | 41 us | to the bit |
-| dense | solo | 24.82 | 1 | 59.3 % | 88.7 % | | |
-| dense | 2 | 17.26 | 1.44x | 49.6 % | 88.0 % | 26 us | to the bit |
-| dense | 3 | 15.09 | 1.64x | 47.2 % | 83.8 % | 38 us | to the bit |
-
-The gains above are from before helpers slept when a song is light. The worst and 99.9 % windows are the busy PC's noise, not the songs': see the next section. A window is its render
-over its own length.
+DEMO and dense, 1, 2 and 3 lanes: the same to the bit, on x86, as the ARM build under qemu (dense on 2) and on the board.
 
 - Off is upstream: 40 s of DEMO in 128-frame windows has the golden hash (`scripts/song-render.sha256`, demo-40s-x86).
 - Lanes against off, DEMO: signal -16.4 dBFS, difference -63.2 dBFS, largest 279 of 32768. Expected from the random
@@ -73,7 +89,44 @@ ARM build under qemu, one thread, 20 s in 32-frame windows, the song tick and th
 - What this can't show is cache misses. A tick runs code and data that are cold, so on the board it costs more than its
   instructions say: there, two-render calls, a quarter of them with a tick, took 8.6 us a sample against 5.1.
 
-## With the board's hand-over (modeled, `tools/model2.py`)
+## Slow windows: what is known, and how to find the rest
+
+By instructions the slowest windows are 1.25 (dense) to 1.4 times (DEMO) the median. What they take on the board, in
+microseconds, hasn't been measured. `multicore/slow-windows.sh` does it, with the core's own counters read around each
+window's song tick and render: cycles, instructions, misses in the first-level caches, the second and the address
+translation, and mispredicted branches. It runs asleep between windows (as live), awake between them, and with no pause, 3
+rounds each: about 10 minutes, no settings changed. `slow-windows.py` then compares the slowest 0.1 % of whole windows with
+the middle tenth. What each outcome would mean:
+
+| Outcome | Meaning | Then |
+| --- | --- | --- |
+| asleep is slower than awake, same instructions, more second-level misses | the core loses its caches when it idles | propose a run with the deepest idle state off (a system change: ask) |
+| awake is slower than no pause | the pause itself, not idling: other work in the shared cache | look at what else runs on the four cores |
+| slow windows have a tick, and more instructions explain most extra cycles | it is work | the list below |
+| slow windows have a tick, same instructions but far more instruction and second-level misses | the tick's code and data are cold | spread or warm the tick's path; more cores won't help |
+| the slowest are the preempted ones | the kernel, not the engine | placement and priorities |
+
+Also worth knowing: a 32-frame window spends 42 % (DEMO) and 38 % (dense) of its instructions on what doesn't depend on its length
+(*measured*, from 32 against 128 frames). So the window a tick cuts to 4 frames costs nearly half a whole one, right
+before the tick and a whole one.
+
+## One core first
+
+ARM instructions; share of the 20 dearest windows (DEMO / dense). The gains are guesses, of a whole window, until tried.
+
+| | Where | Share | Idea | Gain, guessed |
+| --- | --- | --- | --- | --- |
+| 1 | `Oscillator::renderOsc()` and `Voice::renderBasicSource()`: set-up for each unison part, nearly all of it whatever the length | 11 % / 13 % | work out once per oscillator what its parts share | 4 %, and about 10 % of a cut window |
+| 2 | `Voice::render()` | 15 % / 16 % | in DEMO 58 % of it is one preset's old clipping, 67 instructions a sample: take the per-sample choices out of the loop | 3 to 4 % with such a preset, else little |
+| 3 | `LpLadderFilter`, about 60 instructions a sample | 15 % / 18 % | two voices at a time; upstream's own note calls it a big change | 5 %, and dear to keep |
+| 4 | a new voice's first patching, only in windows with a tick | 5 % / 2.5 % | work out only what the preset uses | 1 to 2 % of those windows |
+| 5 | `renderWave()` | 12 % / 14 % | NEON already | small |
+
+Hardware division (Dex 6nwhrroe): 32-bit software division is 0.3 % of the dearest windows' instructions, so it can't give a
+render more than that. An earlier build with it (`v7ve`, `docs/benchmarks/build-flags.md`) was 2 % faster on DEMO and 2 % slower
+on voices alone. Not worth it for rendering; the scheduler's own divisions weren't looked at.
+
+## The model that was wrong (`handoff.c` on the board, modeled, `tools/model2.py`)
 
 `handoff.c` on the board, the main thread on CPU 2 and one helper on CPU 3, 13,774 periods a mode (10 s: short; rare events
 would be missed). Microseconds, median / 99 % / 99.9 % / worst:
@@ -93,8 +146,8 @@ and was worse.) The model with the "engine stopped" figures, microseconds of a 7
 | 2 | 78 / 92 / 103 | 220 / 250 / 269 |
 | 3 | 67 / 75 / 91 | 181 / 198 / 212 |
 
-Two lanes: 1.5 times the mean and the worst render of the dense song. A third takes a further fifth off, for a core that has
-other uses. Not in the model: song ticks, cache misses, and the two cores' share of one L2 cache and memory.
+The board gave 1.18 and 1.22 on two lanes. Not in the model: the prototype's own bookkeeping, song ticks, cache misses, and the two
+cores' share of one second-level cache and memory.
 
 **The wait's bound.** Choice: no copy of a voice, and no promise the design can't keep. The firmware's thread waits for at
 most one voice per helper, already begun: its render (5 to 10 us, *modeled*) plus however long the kernel holds that helper up.
@@ -205,16 +258,7 @@ with what can't be shared (effects, kits, the song's own effects, about 50 us of
 By hand, for the dense song with 4 such tracks: 453 us on one lane, about 280 with both kinds shared out. That needs a crew
 that can hold two offers at a time; today's holds one.
 
-## Left to do
+## Left, if it is taken up again
 
-1. On the board, engine stopped: `multicore/board-run.sh`, DEMO and dense. The build is any board build with
-   `-DDELUQ_LANES=ON`, target HeadlessTests. Then live: `deluq` from that build with `DELUQ_LANES=2` and
-   `DELUQ_LANES_CPUS=2,3`; each status line is followed by the lanes' own, with the longest wait for a helper and how long
-   helpers waited awake.
-2. Peak voices by lanes (DX7 Modern, MkI, filtered, wavetable), on the board: `VoiceBench` obeys `DELUQ_LANES` too. On the PC
-   the figures were too noisy to use.
-3. How much CPU waiting awake costs live. On the PC at the sound card's pace, dense song, one helper: 2.4 s in 20 (12 % of a
-   core), next to about 2 s of voices rendered by it. That is a lot; a shorter spin than 50 us is the first thing to try.
-4. The list and the overlap check as CI jobs, and the patch as a numbered one, if Eric wants to go on.
-5. The replay with builds. The full map with file and line. The five hot functions on one core, with what each could give:
-   they come first in any comparison, since they free CPU for everything.
+Measure without the clock reads; a shorter spin; peak voices by lanes; the list and the overlap check as CI jobs; a numbered
+patch; the replay with builds.
