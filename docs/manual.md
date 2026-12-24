@@ -32,14 +32,15 @@ something you did wrong.
 6. [The Deluge's settings](#the-deluges-settings)
 7. [Stereo width, master glue and limiter](#stereo-width-master-glue-and-limiter)
 8. [The physical synth's exciters](#the-physical-synths-exciters)
-9. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-10. [MIDI out](#midi-out)
-11. [MIDI in](#midi-in)
-12. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-13. [Known limits and quirks](#known-limits-and-quirks)
-14. [Troubleshooting](#troubleshooting)
-15. [Coming](#coming)
-16. [Keeping this manual current](#keeping-this-manual-current)
+9. [The FM1-8P synth](#the-fm1-8p-synth)
+10. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+11. [MIDI out](#midi-out)
+12. [MIDI in](#midi-in)
+13. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+14. [Known limits and quirks](#known-limits-and-quirks)
+15. [Troubleshooting](#troubleshooting)
+16. [Coming](#coming)
+17. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -984,6 +985,30 @@ was a triangle or analog saw, carried over from another mode, played as a pluck 
 and STRIKE sound as before, except into a STRING, where the ring differs a little at the same loudness. Every other
 synth mode sounds as before.
 
+## The FM1-8P synth
+
+FM1-8P is a synth mode of its own: Eric's [fm1-8p](https://github.com/ericdahl-dev/fm1-8p), a polyphonic synth inspired
+by mid-80s two-oscillator polysynths with a chorus, running whole inside the engine. fm1-8p is not affiliated with or
+endorsed by Roland or M-VAVE.
+
+**Not yet tried on the board or from the Push.** What works today, in the tests and the bounce on a PC:
+
+- A synth whose file says `mode="fm18p"` plays in this mode. It has **6 voices** a track; with more notes than that,
+  the synth itself takes a voice from an older note. The Deluge's own voices are not used, so its voice culling
+  never cuts an FM1-8P track.
+- A new FM1-8P sound starts with the tone **SOUNDTRACK**.
+- It has its own filter, envelopes and chorus. The Deluge's filters are off in this mode; its effects (delay, reverb,
+  EQ, sidechain, mod FX) come after, as for any synth. The arpeggiator works as for any synth.
+- A song or preset saved with it is written with the sound (`hostedRecord`, with `hostedSoundRevision` and
+  `hostedVoices`) and reads it back. This is built but no test saves and loads a song with it yet, so check a
+  saved song before relying on it.
+- On a real Deluge such a song opens with its notes; the track plays a plain sound.
+
+Not there yet: FM1-8P is **not in the synth mode menu** (don't open that menu on an FM1-8P sound: it has no entry for
+it), the 32 factory tones are in the engine but not yet presets on the card, no knobs or automation of the synth's own
+parameters, pan, and the Deluge's mono, legato and unison settings do nothing in this mode. The level against other
+tracks is a first guess.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1315,6 +1340,14 @@ What to look for:
 
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
+
+### FM1-8P
+
+- **The 32 factory tones as presets** in a folder of their own on the card, and FM1-8P in the synth mode menu.
+- **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
+  chorus on the Push encoders.
+- **Bank import:** `.syx` and `.fm18p` files dropped on the share become presets.
+- **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
 
 ### Push 2
 

@@ -18,9 +18,14 @@ public:
 	static constexpr int32_t kFactoryTones = 32;
 	/// The tone a new FM1-8P sound starts with.
 	static constexpr const char* kFirstTone = "SOUNDTRACK";
-	/// int16 from the engine to the Sound's Q31. PROVISIONAL: set against a plain Deluge synth track and against
-	/// Eric's FM-1 when the mode plays through a Sound. At 6 voices a note is 3.5 dB quieter than at the FM-1's 4.
-	static constexpr int32_t kOutputShift = 14;
+	/// int16 from the engine to the Sound's Q31: the one place where the engine's block becomes the Sound's block
+	/// (renderAdd), so the int32 render before the soft clip (fm1-8p #500; Eric chose the cleaner output) changes
+	/// only that function and this number. The engine plays at its own level (output shift 0), where six loud voices
+	/// of SOUNDTRACK stay under its soft clip's knee (fm18p_hosted_tests.cpp), and the level is made up here. At 14
+	/// the slow-chords song bounced at 0 dBFS peak, -3.7 dBFS RMS: clipped. 10 is 24 dB under that, which leaves
+	/// room for unison (15.6 dB over one poly note at 6 voices, fm1-8p/docs/voices.md). To be matched by ear against
+	/// a plain Deluge synth track and Eric's FM-1.
+	static constexpr int32_t kOutputShift = 10;
 
 	/// Starts with kFirstTone.
 	Fm18p();
