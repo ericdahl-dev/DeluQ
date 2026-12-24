@@ -9,3 +9,9 @@ and renders a block. A Sound in a hosted synth mode plays through one, then thro
   as armhf.
 
 Nothing here is upstream Deluge code, so none of it is part of the engine patch series (docs/adr/0006).
+
+## The 303 voice
+
+`bass303/` holds a TB-303-style bass voice behind the same seam, standalone for now: it is not in the firmware
+build, the slot or any menu. `bass303/run.sh` builds and runs its tests with plain g++; `bass303/PIN.md` says where
+the voice comes from and what stands between it and a synth mode.

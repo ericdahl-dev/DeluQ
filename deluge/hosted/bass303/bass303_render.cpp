@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 using hosted::Bass303;
@@ -16,12 +17,12 @@ struct Step {
 	bool accent; // velocity 127 against 80
 	bool slide;  // held into the next step
 };
-// A minor, the root on A1.
+// A minor, the root on A2 (110 Hz): low enough for a bass line, high enough for a phone's speaker.
 constexpr Step kLine[16] = {
-    {33, true, false},  {33, false, false}, {45, false, true},  {33, false, false},
-    {0, false, false},  {36, true, false},  {33, false, true},  {40, false, false},
-    {33, true, false},  {45, false, false}, {33, false, false}, {43, true, true},
-    {45, false, false}, {33, false, false}, {31, true, true},   {33, false, false},
+    {45, true, false},  {45, false, false}, {57, false, true},  {45, false, false},
+    {0, false, false},  {48, true, false},  {45, false, true},  {52, false, false},
+    {45, true, false},  {57, false, false}, {45, false, false}, {55, true, true},
+    {57, false, false}, {45, false, false}, {43, true, true},   {45, false, false},
 };
 constexpr int kRate = 44100;
 constexpr int kBars = 8;
@@ -35,6 +36,23 @@ void put(std::FILE* f, uint32_t v, int bytes) {
 } // namespace
 
 int main(int argc, char** argv) {
+	if (argc == 2 && std::string_view(argv[1]) == "--bench") {
+		// The worst case: one note held, so nothing is skipped as silence. 20 s, in the Deluge's 128-frame blocks.
+		Bass303 b;
+		b.setParam(Bass303::kResonance, 127);
+		b.setParam(Bass303::kDecay, 127);
+		std::vector<int32_t> block(256);
+		b.noteOn(33, 127);
+		const int blocks = 20 * kRate / 128;
+		const auto t0 = std::chrono::steady_clock::now();
+		for (int i = 0; i < blocks; i++) {
+			b.renderAdd(block.data(), 128);
+		}
+		const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+		std::printf("held note: %.1f ns a frame, %.3f%% of one core at 44100 Hz (sounding: %d)\n",
+		            1e9 * s / (blocks * 128), 100.0 * s / 20.0, b.sounding() ? 1 : 0);
+		return 0;
+	}
 	if (argc < 2) {
 		std::fprintf(stderr, "usage: %s out.wav\n", argv[0]);
 		return 2;
@@ -63,7 +81,7 @@ int main(int argc, char** argv) {
 		const int start = static_cast<int>(s * kStepFrames);
 		renderTo(start);
 		const double along = static_cast<double>(s) / (steps - 1);
-		e.setParam(Bass303::kCutoff, 20 + static_cast<int>(70 * along));
+		e.setParam(Bass303::kCutoff, 36 + static_cast<int>(60 * along));
 		e.setParam(Bass303::kResonance, 50 + static_cast<int>(70 * along));
 		const Step& step = kLine[s % 16];
 		const int before = held;
@@ -105,9 +123,9 @@ int main(int argc, char** argv) {
 	put(f, 16, 2);
 	std::fputs("data", f);
 	put(f, bytes, 4);
-	// Q31 at the Sound's level (peaks near 2^27) to 16 bits: 14 dB of gain, as a mix would give one bass track.
+	// Q31 at the Sound's level to 16 bits, with 22 dB of gain so the clip peaks a few dB under full scale.
 	for (int32_t v : mix) {
-		int32_t s16 = v / 6554;
+		int32_t s16 = v / 2600;
 		s16 = s16 > 32767 ? 32767 : (s16 < -32768 ? -32768 : s16);
 		put(f, static_cast<uint32_t>(s16) & 0xFFFF, 2);
 	}
