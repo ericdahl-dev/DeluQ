@@ -1241,6 +1241,9 @@ TEST(SurfacePalette, AReadGivenUpLeavesPlayAndRecordGray) {
 	CHECK((core.fromPanel(led(mirror, {8, 3}, false), mirror).toPush == std::vector<MidiMessage>{{0xB0, 85, 123}}));
 }
 
+using command_path::Param;
+using command_path::TurnParam;
+
 TEST_GROUP(SurfaceMix){};
 
 // push2-ux-spec section 3: Mix (CC 112) is latched, tap in, tap out, and lit while the Mix page shows; the Deluge has
@@ -1290,18 +1293,29 @@ TEST(SurfaceMix, StartRelightsMixAndTheWindowIsKnown) {
 }
 
 // docs/ux/push-mix-page.md section 12: on the Mix page, track encoder n (CC 71 + n - 1) sets the volume of the track in
-// strip n. Its steps go to the firmware's mix command as they are (mix_command.h scales them), with the window the
-// strips stood for; nothing goes to the front panel. 3 steps right on encoder 1, 2 left (value 126) on encoder 8.
+// strip n. Its steps go to the firmware as they are (mix_command.h scales them), with the window the strips stood for, as a
+// command in turn with the front panel's presses; nothing else is played on it. 3 steps right on encoder 1, 2 left (value 126) on encoder 8.
 TEST(SurfaceMix, OnTheMixPageTheTrackEncodersTurnTheStripsVolumes) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 112, 127}, panel);
-	auto const first = core.fromPush({0xB0, 71, 3}, panel);
-	auto const last = core.fromPush({0xB0, 78, 126}, panel);
-	CHECK(panel.verbs.empty());
-	CHECK(first.mixTurn.has_value() && last.mixTurn.has_value());
-	CHECK((*first.mixTurn == surface::MixTurn{.window = 0, .strip = 0, .steps = 3}));
-	CHECK((*last.mixTurn == surface::MixTurn{.window = 0, .strip = 7, .steps = -2}));
+	core.fromPush({0xB0, 71, 3}, panel);
+	core.fromPush({0xB0, 78, 126}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(TurnParam{.window = 0, .strip = 0, .param = Param::volume, .steps = 3}),
+	                Verb::command(TurnParam{.window = 0, .strip = 7, .param = Param::volume, .steps = -2})}));
+}
+
+// A pad pressed, then a track encoder: the command is played on the front panel after the press, which keeps them in turn.
+TEST(SurfaceMix, ATurnComesAfterAPadPressedBeforeIt) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0xB0, 71, 3}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::press(Pad{0, 0}),
+	                Verb::command(TurnParam{.window = 0, .strip = 0, .param = Param::volume, .steps = 3})}));
 }
 
 // With the Push's window on the grid's second half (Right, CC 45), the turn says so: the strips stood for columns 8-15.
@@ -1311,9 +1325,8 @@ TEST(SurfaceMix, AMixTurnSaysTheWindowItsStripsStoodFor) {
 	core.fromPush({0xB0, 45, 127}, panel);
 	core.fromPush({0xB0, 45, 0}, panel);
 	core.fromPush({0xB0, 112, 127}, panel);
-	auto const out = core.fromPush({0xB0, 73, 5}, panel);
-	CHECK(out.mixTurn.has_value());
-	CHECK((*out.mixTurn == surface::MixTurn{.window = 8, .strip = 2, .steps = 5}));
+	core.fromPush({0xB0, 73, 5}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(TurnParam{.window = 8, .strip = 2, .param = Param::volume, .steps = 5})}));
 }
 
 // Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the master,
@@ -1322,14 +1335,14 @@ TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 112, 127}, panel);
-	CHECK_FALSE(core.fromPush({0xB0, 71, 0}, panel).mixTurn.has_value());
+	core.fromPush({0xB0, 71, 0}, panel);
+	CHECK(panel.verbs.empty());
 	core.fromPush({0xB0, 79, 8}, panel); // master: select
 	core.fromPush({0xB0, 14, 1}, panel); // tempo
 	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SELECT, 1), Verb::turn(DelugeEncoder::TEMPO, 1)}));
 	core.fromPush({0xB0, 112, 127}, panel);
 	panel.verbs.clear();
-	auto const out = core.fromPush({0xB0, 71, 8}, panel);
-	CHECK_FALSE(out.mixTurn.has_value());
+	core.fromPush({0xB0, 71, 8}, panel);
 	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::MOD_1, 1)}));
 }
 

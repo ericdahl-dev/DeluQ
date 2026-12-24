@@ -372,7 +372,10 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		// The Mix page's: the volume of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
 		if (steps != 0) {
-			out.mixTurn = MixTurn{windowLeft_, message.data1 - mapping::kFirstTrackEncoderCC, steps};
+			panel.command(command_path::TurnParam{.window = windowLeft_,
+			                                      .strip = message.data1 - mapping::kFirstTrackEncoderCC,
+			                                      .param = command_path::Param::volume,
+			                                      .steps = steps});
 		}
 	}
 	else if (auto encoder = type == kControlChange ? mapping::delugeEncoderFor(message.data1) : std::nullopt) {

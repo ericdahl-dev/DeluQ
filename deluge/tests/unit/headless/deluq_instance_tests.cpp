@@ -223,6 +223,18 @@ TEST(EngineStatusLine, SaysHowLongTheRendersWere) {
 	STRCMP_EQUAL(" on CPU)", endOf({}).c_str());
 }
 
+// How long the Push 2's commands held the engine's thread since the start (command_times.h), those kinds there were: the
+// longest, how many and their mean. Worked by hand: 3 volumes in 0.000150 s are 50 us each.
+TEST(EngineStatusLine, SaysHowLongTheCommandsHeldTheThread) {
+	command_times::Times times{};
+	times[size_t(command_times::What::volume)] = {.count = 3, .seconds = 0.00015, .longest = 0.00009};
+	times[size_t(command_times::What::run)] = {.count = 2, .seconds = 0.0002, .longest = 0.00013};
+	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012, .commands = times});
+	STRCMP_EQUAL(" on CPU); the longest a command held the engine's thread: volume 90 us (3, mean 50 us), a run 130 us (2, "
+	             "mean 100 us)",
+	             line.substr(line.find(" on CPU)")).c_str());
+}
+
 // Divisions by zero (host_divide.h) are said once there are any, with where the first was.
 TEST(EngineStatusLine, SaysHowManyDivisionsByZeroThereWere) {
 	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,

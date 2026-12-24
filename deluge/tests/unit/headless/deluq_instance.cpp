@@ -18,7 +18,7 @@
 #include "scroll_command_engine.h"
 #include "share_sync_engine.h"
 #include "touch_strip_engine.h"
-#include "mix_command_engine.h"
+#include "command_path_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -297,7 +297,7 @@ Instance::Instance(Config config)
 		note_repeat::install(); // The Push 2's note repeat
 		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		touch_strip_command::install(); // The touch strip's bend and its LEDs' row place (touch_strip_command.h)
-		mix_command::install(); // The Mix page's encoders on the tracks' volumes (mix_command.h)
+		command_path::install(); // What the Push 2 asks of the engine: the Mix page's volumes (command_path.h)
 		noteRepeat_ = true;
 	}
 	if (config_.usbMidi) {
@@ -427,6 +427,7 @@ void Instance::housekeeping() {
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
 		                .renders = renders,
+		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
@@ -466,7 +467,7 @@ Report const& Instance::stop() {
 		note_repeat::uninstall(); // Every pad it holds released
 		scroll_command::uninstall();
 		touch_strip_command::uninstall();
-		mix_command::uninstall();
+		command_path::uninstall();
 	}
 	if (report_.playing) {
 		playbackHandler.endPlayback();
@@ -672,6 +673,15 @@ std::string statusLine(Figures const& figures) {
 			bool const last = i + 1 == figures.renders.size(); // 128, the most there are
 			add(line, "%s %u-%u%s %u", separator, (unsigned)(i * 16), (unsigned)(i * 16 + (last ? 0 : 15)),
 			    *separator == ';' ? " frames" : "", (unsigned)figures.renders[i]);
+			separator = ",";
+		}
+	}
+	separator = "; the longest a command held the engine's thread:";
+	for (size_t i = 0; i < figures.commands.size(); i++) {
+		command_times::Time const& time = figures.commands[i];
+		if (time.count != 0) {
+			add(line, "%s %s %.0f us (%u, mean %.0f us)", separator, command_times::nameOf(command_times::What(i)),
+			    time.longest * 1e6, (unsigned)time.count, time.seconds / time.count * 1e6);
 			separator = ",";
 		}
 	}

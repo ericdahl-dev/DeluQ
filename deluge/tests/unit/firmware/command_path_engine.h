@@ -1,0 +1,34 @@
+// The Command path (command_path.h) in the running firmware (headless profile): one task of the firmware's own scheduler
+// takes the commands the surface asked for and does them, on the firmware's thread. Everything the commands have in common
+// is here: when they may run, how long they may hold the thread, and a new song.
+#pragma once
+#include "command.h"
+
+class Song;
+
+namespace command_path {
+
+/// Starts the task, dropping any command asked for before. On the firmware's thread, after start-up.
+void install();
+/// What the task runs: the commands whose turn it is, for at most about kLongestRun.
+void poll();
+/// A song is being deleted (the wrapped call in command_path_engine.cpp).
+void songDestroyed(Song const* song);
+/// Stops the task; commands still waiting are dropped.
+void uninstall();
+
+/// A run of the task starts no further command once this long has passed, in seconds: the rest are for the next run, a
+/// few milliseconds on. One command is always done, whatever it takes. The audio routine is due every 1.45 ms at most and
+/// has the Codec ring's 2.9 ms in hand (docs/benchmarks/board-tuning.md).
+inline constexpr double kLongestRun = 0.0002;
+
+/// What the commands changed is published at once, for the Mix page to redraw at its next frame
+/// (docs/ux/push-mix-page.md section 8), not at the status task's next run, up to a second on. But no sooner than this
+/// after the last time, in seconds: the page has ten frames a second, and each publishing holds the thread too.
+inline constexpr double kPublishEvery = 0.01;
+
+// What each command does. One a command, each in its own feature's file, called with a song there and the card free. True if
+// it changed what the engine's status says (engine_status.h), which is then published.
+bool act(TurnParam const& command); // mix_command_engine.cpp
+
+} // namespace command_path

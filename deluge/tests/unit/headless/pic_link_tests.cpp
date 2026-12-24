@@ -130,6 +130,34 @@ TEST(PicLinkPeer, ABytePutBackIsReadAgainBeforeTheNext) {
 	CHECK_EQUAL(0, uartGetChar(UART_ITEM_PIC, &byte));
 }
 
+// Where the firmware is in what the plugs have queued for it (Plug::queuedBytes(), picBytesRead()), which the Command path
+// goes by: a byte put back isn't read yet, and those of a plug that has gone count as read, since they never will be.
+TEST(PicLinkPeer, HowFarTheFirmwareHasReadIsAPlaceInWhatWasQueued) {
+	auto const read = [] {
+		char byte = 0;
+		return uartGetChar(UART_ITEM_PIC, &byte) != 0;
+	};
+	uint32_t start = 0;
+	{
+		serial_ports::Plug pic(serial_ports::Item::pic);
+		start = pic.queuedBytes();
+		CHECK_EQUAL(start, serial_ports::picBytesRead());
+		serial_test_peer::press(pic, 1);
+		serial_test_peer::release(pic, 1);
+		CHECK_EQUAL(start + 3, pic.queuedBytes());
+		CHECK_EQUAL(start, serial_ports::picBytesRead());
+		CHECK(read());
+		CHECK_EQUAL(start + 1, serial_ports::picBytesRead());
+		uartPutCharBack(UART_ITEM_PIC);
+		CHECK_EQUAL(start, serial_ports::picBytesRead());
+		CHECK(read());
+		CHECK_EQUAL(start + 1, serial_ports::picBytesRead());
+	}
+	CHECK_EQUAL(start + 3, serial_ports::picBytesRead());
+	serial_ports::Plug next(serial_ports::Item::pic);
+	CHECK_EQUAL(start + 3, next.queuedBytes());
+}
+
 // The MIDI port is a serial port item too: what the firmware buffers for it (bufferMIDIUart(), as
 // MidiEngine::sendSerialMidi() does) comes out of its TX tap once flushed, and what arrives is read with its timing
 // (MidiEngine::checkIncomingSerialMidi()).

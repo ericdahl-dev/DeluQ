@@ -1,7 +1,7 @@
 // The Push 2 surface adapter's core: the Push 2 played as the Deluge's front panel. Pure, no I/O: Push 2 MIDI in
-// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's
-// mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
-// messages to and from the Push 2 is not here.
+// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll, command); what the front
+// panel's mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O
+// that moves messages to and from the Push 2 is not here.
 #pragma once
 
 #include "front_panel.h"
@@ -34,15 +34,6 @@ struct MidiMessage {
 /// The Deluge's encoders, as the surface names them.
 using DelugeEncoder = front_panel::Encoder;
 
-/// A track encoder turned on the Mix page (docs/ux/push-mix-page.md section 12): the volume of the track in its strip,
-/// for the firmware's mix command (mix_command.h), which scales the steps.
-struct MixTurn {
-	int window; ///< The Push's window the strips stood for: Core::windowLeft() when it was turned, 0 or 8
-	int strip;  ///< 0 to 7: track encoder 1 to 8
-	int steps;  ///< Push 2 steps, + clockwise
-	bool operator==(MixTurn const&) const = default;
-};
-
 /// What the core asks to be sent to the Push 2.
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
@@ -52,8 +43,6 @@ struct Output {
 	std::optional<int> bend;
 	/// Setup held and Record pressed: start or stop a WAV take (docs/ux/master-record.md). The Deluge saw nothing.
 	bool wavCombo = false;
-	/// On the Mix page, a track encoder's turn: the volume of the track in its strip. The Deluge saw nothing.
-	std::optional<MixTurn> mixTurn;
 };
 
 class Core {
