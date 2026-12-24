@@ -49,6 +49,13 @@ thread, e.g. a Push 2 encoder's from the front panel) walks the pins round the q
 time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
 _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).
 
+**Settings' flash**
+The sector of the Deluge's flash memory its settings are in, on the host (`host_flash.h`, headless profiles): in memory
+behind the flash driver's functions, so the firmware's own `readSettings()` and `writeSettings()` run unchanged, and
+kept over a restart in the **settings file** (`DELUQ_SETTINGS`, on the board `~/deluq-kiosk/settings.flash`), which a
+thread of its own writes. With no file open it is blank at every start.
+_Avoid_: config file, EEPROM, flash card (the card is the SD card's image).
+
 **Host clock**
 The one clock every counter the firmware can see comes from on the host: the MTU2 timers' registers, the OS timer and
 the scheduler's clock (`host_time::now()`, in ticks of the Deluge's 33.33 MHz peripheral clock since the program

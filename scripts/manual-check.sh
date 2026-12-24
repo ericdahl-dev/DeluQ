@@ -19,6 +19,7 @@
 #   deluge/tests/unit/firmware/engine_status*    the song, tempo and position the HDMI dashboard shows
 #   deluge/tests/unit/firmware/output_meters*    the HDMI dashboard's track meters
 #   deluge/tests/unit/firmware/master_record*    the WAV take: what is recorded, the file's format, name and folder
+#   deluge/tests/unit/firmware/host_flash*       the Deluge's saved settings: their file, and what a damaged one does
 #   hdmi-kiosk.sh, hdmi-kiosk-board.sh  the board's boot, the kiosk session and deluq-engine.service (its unit file is
 #                                       written by hdmi-kiosk-board.sh: there is no separate service file)
 #   board-tuning.sh                     the board's tuning (deluq-tuning.service): the cores' clock, which the engine's
@@ -48,6 +49,7 @@ user_facing() {
 	deluge/tests/unit/firmware/popup_* | deluge/tests/unit/firmware/engine_status*) return 0 ;;
 	deluge/tests/unit/firmware/output_meters*) return 0 ;;
 	deluge/tests/unit/firmware/master_record*) return 0 ;;
+	deluge/tests/unit/firmware/host_flash*) return 0 ;;
 	deluge/tests/unit/firmware/host_usb_midi* | deluge/tests/unit/headless/usb_midi_link*) return 0 ;;
 	hdmi-kiosk.sh | hdmi-kiosk-board.sh | board-tuning.sh) return 0 ;;
 	deluge/patches/*) return 0 ;;

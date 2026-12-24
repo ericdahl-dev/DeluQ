@@ -84,6 +84,10 @@ and headless profiles add or answer otherwise.
   (`firmware_host::startAsTheFirmwareDoes()`): each parameter's range and neutral value, which the patcher renders
   from (`functionsInit()`), a device's settings as blank flash leaves them (`FlashStorage::resetSettings()`), and the
   community features' defaults.
+  The headless profiles read the settings as start-up does (`FlashStorage::readSettings()`), from the settings' flash
+  (`host_flash.h`): a sector in memory behind the flash driver's functions (`host_hardware.cpp`), blank unless a file
+  keeps it. `deluq` opens one, `DELUQ_SETTINGS`; a thread of its own saves to it, so no disk holds the firmware's
+  thread up. The other profiles save no settings, and the driver's functions are stand-ins there.
 - **The display.** `test_display.cpp` (instrument and engine profiles) points the firmware's `display` at the tests'
   own, as start-up points it at the OLED or seven-segment display: it keeps an error, or a popup and its text, for
   the test to read and fails on anything else shown. Like the OLED, it chooses English, so the firmware's strings can
