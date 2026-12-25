@@ -588,7 +588,9 @@ Push or the board; the pictures are checked pixel for pixel against the design's
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
 - **A setting is turned like a control**, about 0.9 of a turn from end to end, WAVE and CLAP one position every 12
   steps, FLT TYPE and FINE resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
-  touching another encoder starts a new undo step.
+  touching another encoder starts a new undo step. The exception: **while you record into the arranger** the Deluge
+  keeps no undo steps, so a setting turned then stays as you turned it, and Delete and a touch then can't be undone
+  either.
 - **A setting belongs to the sound, not to the clip.** A control on MAIN is this clip's own, so two clips of a track
   can have two values; a setting is the same in every clip of the track. When the track has more than one clip, the
   top line says which for a second and a half, when you choose a page and at your first turn on it: `THIS CLIP` on
@@ -663,7 +665,7 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Control | Deluge pad | What it does |
 |---|---|---|
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. In song view with **grid** layout they pick the grid's mode instead: the top one launch, the one below it edit. Press one to stay in its mode, or hold it and use a pad to have it only that long. The sections are on the upper row there. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)). |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)), and on the Device page the first three are a DRUM sound's pages ([The Device page](#the-device-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -1602,7 +1604,7 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | FLT TYPE | the noise filter: low, band or high, or a mix of two neighbors (`BAND 39` over `HIGH 61`) | LOW through BAND to HIGH |
 | SHAPE | FLT RES | the noise filter's resonance | 0.5 to 11.3 Q |
 | SHAPE | N ATTACK | the noise's attack | off, 0.5 ms to 128 ms |
-| SHAPE | CLAP | the noise as a clap | off, 1 burst, 4 bursts |
+| SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
 

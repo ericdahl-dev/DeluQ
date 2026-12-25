@@ -4,7 +4,7 @@ Eric, 2026-12-25: "I want to be able to edit drum synth sounds on the knobs." [T
 everything else of its sound: the DRUM synth's other ten params, how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
 any other by hand. It is written for DRUM, and the page takes what it shows from the engine, so FM1-8P, the 303 and MINI can use it later.
 
-**Nothing here is built or tried on a real Push 2.** The DRUM engine is pull request 260.
+**The first build is built; nothing here has been tried on a real Push 2.** What the first build settled is at the end of section 8.
 
 ![All cases at 2x](push-device-page-2/contact-sheet-2x.png)
 
@@ -225,9 +225,9 @@ What this page wants is the same from the drum's own key, in the middle of a bea
 Also missing in the snapshot: the pages' slots (first), the kit's drums in order with their names and which is selected (second). Missing commands: turn a setting and reset it (first), select a drum with or without sound and reset it whole (second), save a drum (third).
 
 Tests to add, first build: a struck pad and a pressed scene button change the page's drum, and the page chosen survives it; a held step or an idle setting writes nothing; Delete and undo of a setting; a setting turned in one clip is heard in another, a live control isn't.
-**The first build is built.** Its seven cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
-
 Second: Shift, Mute and Solo held and let go with drums on the keys, and a key pressed under one and let go under the other; a drum key's sound is not in the clip after recording; the whole reset, undone and redone while playing.
+
+**The first build is built.** Its seven cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
 
 ## 9. Cases
 
