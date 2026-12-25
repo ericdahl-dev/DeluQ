@@ -132,6 +132,28 @@ void checkClips() {
 		}
 	}
 }
+/// Every row of the arranger is empty or one of the song's tracks, while it is up: a pad there uses it. But in a load.
+bool loading = false;
+void checkRows() {
+	if (loading || currentSong == nullptr
+	    || !(getRootUI() == &arrangerView || (getRootUI() == &automationView && automationView.onArrangerView))) {
+		return;
+	}
+	for (int row = 0; row < kDisplayHeight; row++) {
+		Output* const track = arrangerView.outputsOnScreen[row];
+		Output* one = currentSong->firstOutput;
+		while (one != nullptr && one != track) {
+			one = one->next;
+		}
+		if (track != nullptr && one == nullptr) {
+			bad("the arranger's row", row, track);
+		}
+	}
+}
+void checkSong() {
+	checkClips();
+	checkRows();
+}
 /// And every clip's track is one of the song's. Only between two steps: a load takes them apart.
 void checkTracks() {
 	checkClips();
@@ -509,7 +531,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	}
 	loadSong("SONGS/ST0.XML");
 	cullOneIn = fromEnvironment("STRESS_CULL", 0);
-	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
+	host_main::setAudioRoutineHooks(&checkSong, &cullNowAndThen);
 	SampleRecorder::millisecondsBetweenSaves = fromEnvironment("STRESS_SAVES", 300);
 	bool const soundedAtOnce = std::exchange(Voice::soundsAtOnce, true); // as deluq has it by default
 	engine_status::install(); // as deluq has them: note repeat's task reads pads too (pic_pads.h)
@@ -651,7 +673,11 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				if (files.contains(saved) && random() % 2 != 0) {
 					path = saved;
 				}
-				loads += fromAView([path] { loadSong(path); }) ? 1 : 0;
+				loads += fromAView([path] {
+					loading = true;
+					loadSong(path);
+					loading = false;
+				}) ? 1 : 0;
 				break;
 			}
 			case 2:
@@ -686,7 +712,11 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				rest(); // until it records: the clip that does could be moved or gone by then
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
-				if (!fromAView([] { loadSong("SONGS/ST3.XML"); })) {
+				if (!fromAView([] {
+					    loading = true;
+					    loadSong("SONGS/ST3.XML");
+					    loading = false;
+				    })) {
 					break;
 				}
 				rest();
