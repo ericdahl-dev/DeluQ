@@ -1976,6 +1976,10 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
 	else if (Buttons::isShiftButtonPressed() || Buttons::isButtonPressed(deluge::hid::button::X_ENC)) {
 		return ActionResult::DEALT_WITH;
 	}
+	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
+	if (getRootUI() == nullptr) {
+		return ActionResult::DEALT_WITH;
+	}
 	return getRootUI()->verticalEncoderAction(offset, inCardRoutine);
 }
 
