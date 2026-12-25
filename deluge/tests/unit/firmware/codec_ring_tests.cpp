@@ -191,18 +191,26 @@ TEST(CodecRing, TheCardClockSaysWhenAFrameIsPlayed) {
 	ScriptedCard card(script);
 	card.inCard = 64;
 	uint32_t const from = place();
-	std::vector<bool> known;
-	card.atOffer = [&](size_t step) {
+	std::vector<bool> known;      // the player's thread writes these, and they are looked at once it has ended
+	std::vector<double> off;      // nanoseconds
+	std::vector<uint64_t> taken;
+	card.atOffer = [&](size_t /*step*/) {
 		host_audio::CardLine line;
 		known.push_back(host_audio::cardLine(line));
 		if (known.back()) {
 			// Offered now: the frames before it were given a period's time ago (726 us, 0.04 % more than 32 frames last).
 			int64_t const given = host_audio::clockNow() - 726'000;
-			DOUBLES_EQUAL((double)given, (double)line.heardAt(host_audio::framesTaken() - 64), 100'000);
+			off.push_back((double)(line.heardAt(host_audio::framesTaken() - 64) - given));
 		}
-		CHECK_EQUAL(from + (step - (step > 200 ? 1 : 0)) * kPeriodFrames, host_audio::framesTaken());
+		taken.push_back(host_audio::framesTaken());
 	};
 	card.play();
+	for (double const ns : off) {
+		DOUBLES_EQUAL(0, ns, 100'000);
+	}
+	for (size_t step = 0; step < taken.size(); step++) {
+		CHECK_EQUAL(from + (step - (step > 200 ? 1 : 0)) * kPeriodFrames, taken[step]);
+	}
 	CHECK_FALSE(known[50]);
 	CHECK(known[190]);
 	CHECK_FALSE(known[202]);

@@ -21,6 +21,9 @@ TEST_GROUP(SongClock) {
 TEST(SongClock, ANoteIsHeardWhenItSays) {
 	mountTheCard();
 	loadSong(SongFile(120).synth("type=\"saw\" transpose=\"0\" cents=\"0\" retrigPhase=\"0\"", "", SongFile::row(60, {{0, 24}})));
+	// In simulated time the card's periods come as the engine idles, up to its longest sleep late (host_main.cpp): so may
+	// every reading be.
+	constexpr double kLate = 0.00018;
 	std::vector<int32_t> heard;
 	std::vector<int64_t> takenAt; // each period's
 	{
@@ -36,7 +39,7 @@ TEST(SongClock, ANoteIsHeardWhenItSays) {
 		CHECK(latency.has_value());
 		// From a render to the output: a ring, less what the card has taken since. No card has any more in it here.
 		CHECK(*latency > 32 / kRate);
-		CHECK(*latency < 129 / kRate);
+		CHECK(*latency < 128 / kRate + kLate);
 
 		currentSong->lastClipInstanceEnteredStartPos = -1;
 		playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
@@ -52,13 +55,13 @@ TEST(SongClock, ANoteIsHeardWhenItSays) {
 		}
 		CHECK(loud < heard.size() / 2);
 		int const late = (int)(loud - (size_t)(frame - first)); // the saw takes some samples to be that loud
-		printf("the note is %d samples after its tick; the period it is in %.3f ms after the time said\n", late,
+		printf("latency %.3f ms; the note is %d samples after its tick; the period it is in %.3f ms after the time said\n", *latency * 1e3, late,
 		       (double)(takenAt[loud / 32] - *at) * 1e-6);
 		CHECK(late >= 0);
 		CHECK(late <= 40);
 		// The period is taken once all of it is played: up to its length after the frame.
-		CHECK(takenAt[(size_t)(frame - first) / 32] >= *at - 50'000);
-		CHECK(takenAt[(size_t)(frame - first) / 32] <= *at + 780'000);
+		CHECK(takenAt[(size_t)(frame - first) / 32] >= *at - (int64_t)(kLate * 1e9));
+		CHECK(takenAt[(size_t)(frame - first) / 32] <= *at + (int64_t)((32 / kRate + kLate) * 1e9));
 		playbackHandler.endPlayback();
 	}
 	CHECK_FALSE(song_clock::latency().has_value()); // the card is gone
