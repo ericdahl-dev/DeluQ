@@ -15,6 +15,7 @@
 #include "serial_ports.h"
 #include "timers_interrupts/clock_type.h"
 #include "touch_strip_engine.h"
+#include "track_outputs.h"
 #include "turns_in_order.h"
 
 namespace command_path {
@@ -212,6 +213,7 @@ void __real__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard
 void __wrap__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard, Song const* song);
 void __wrap__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(void* clipboard, Song const* song) {
 	command_path::songDestroyed(song);
+	track_outputs::songGone();
 	__real__ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song(clipboard, song);
 }
 }

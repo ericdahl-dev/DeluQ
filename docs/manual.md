@@ -254,8 +254,9 @@ DeluQ plays through any class-compliant USB audio interface that can do 44.1 kHz
 pretend cards in the tests, with no real interface but the EVO 4 yet.** It finds the interface by itself, by what it can
 do.
 
-- **The mix comes out of outputs 1 and 2.** Any others are silent. On a mixer such as the Behringer XR18 that is
-  USB channels 1 and 2.
+- **The mix comes out of outputs 1 and 2.** On a mixer such as the Behringer XR18 that is USB channels 1 and 2. An
+  interface with more than four outputs also plays each track on a pair of its own: see
+  [Tracks on outputs of their own](#tracks-on-outputs-of-their-own).
 - **Two interfaces plugged in:** the one with the most outputs plays. The one that plays is never left for another: it
   changes when you unplug it, or when the engine restarts.
 - **Set the interface to 44.1 kHz.** DeluQ doesn't convert to another rate. An XR18 comes set to 48 kHz; change it in
@@ -271,6 +272,28 @@ do.
 
 A board gets this with `./hdmi-kiosk.sh kiosk-only`, which writes `auto` into the engine service. Until then it plays only
 through the EVO 4.
+
+### Tracks on outputs of their own
+
+With an interface of more than four outputs, each track also plays on its own stereo pair, by itself and with nothing to
+set. **Tried only in the tests, with no real interface yet.** With the EVO 4, or any interface of two or four outputs,
+nothing is different.
+
+- **Which track is where:** outputs 1 and 2 are the whole song, as always. Then come the synths, kits and audio tracks in
+  the order of the Session grid, left to right: the first on 3 and 4, the second on 5 and 6, and so on. MIDI and CV tracks
+  make no sound of their own and take no pair. A track that is only in the arrangement, and not in the grid, takes one
+  too. The Push and the HDMI screen don't show the pairs yet.
+- **A track keeps its outputs** until you load another song. A new track takes the first free pair and moves none of the
+  others, and neither does moving a track in the grid. Deleting a track leaves its pair free for the next new one.
+- **There are eight pairs at most:** the XR18 has room for the mix and eight tracks. Later tracks are in the mix only.
+- **The tracks stay in the mix.** If you use the channels on the mixer, mute 1 and 2 there.
+- **A pair has the track with its own effects, its volume, pan, mute and solo.** It is dry of what the song adds:
+  reverb, the song's effects and volume, the compressor, the glue and the limiter. The metronome and sample previews are
+  in the mix only.
+- **A kit is one track.** To have a kick on a channel of its own, put it in a kit by itself.
+- A track's pair is in step with the mix (to within half a sample) and about 1.4 dB quieter than the track is in the mix (with
+  the song's volume where a new song has it), so a track that doesn't clip in the mix doesn't clip on its pair.
+- If the engine is late, the pairs are silent for that moment (0.7 ms at a time).
 
 ### No sound card
 

@@ -237,6 +237,7 @@ set(no_start_up_SOURCES
 set(headless_host_SOURCES
   host_memory.cpp
   host_engine_io.cpp
+  track_outputs.cpp
   host_main.cpp
   host_realtime.cpp
   engine_status.cpp
@@ -272,7 +273,7 @@ deluge_host_profile(HostInstrumentProfile
 # engine: the firmware's audio engine, playing the Codec ring through ALSA, on the host's clock, with the firmware's
 # own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp host_clock_real.cpp ${no_start_up_SOURCES}
+  host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp track_outputs.cpp host_clock_real.cpp ${no_start_up_SOURCES}
   FIRMWARE FirmwareAudioEngine FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
 target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # deluge_headless_profile(<name> <host sources>... [LIBS <libraries>...]): a host profile on the firmware's start-up,
