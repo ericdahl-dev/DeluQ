@@ -207,6 +207,8 @@ public:
 	void finishAuditioningRow(int32_t yDisplay, ModelStackWithNoteRow* modelStack, NoteRow* noteRowOnActiveClip,
 	                          bool changeRowSelection = true);
 	void finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack); // DeluQ patch 0064
+	int32_t rowOfAuditionPad(int32_t yDisplay, bool on);                                      // DeluQ patch 0064
+	void forgetAuditionPads();                                                                // DeluQ patch 0064
 	void enterScaleMode(uint8_t yDisplay = 255);
 	void exitScaleMode();
 	void drawMuteSquare(NoteRow* thisNoteRow, RGB thisImage[], uint8_t thisOccupancyMask[]);
@@ -408,6 +410,10 @@ private:
 
 	Drum* drumForNewNoteRow{};
 	uint8_t yDisplayOfNewNoteRow{};
+	// DeluQ patch 0064: the pad pressed for a new row, which may be made further down; and while it is held, the pad and row
+	int8_t padForNewNoteRow{};
+	int8_t padOfRowHeld = -1;
+	int8_t rowHeldByPad = -1;
 
 	int32_t quantizeAmount{};
 	uint32_t timeSongButtonPressed{};

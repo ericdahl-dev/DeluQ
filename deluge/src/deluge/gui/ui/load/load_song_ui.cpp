@@ -23,6 +23,7 @@
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/ui.h"
 #include "gui/ui_timer_manager.h"
+#include "gui/views/instrument_clip_view.h" // DeluQ patch 0064
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "hid/buttons.h"
@@ -431,6 +432,9 @@ fail:
 		// it was in: what wouldn't sound any more has been deleted, the clip of that view perhaps
 		else {
 			currentUIMode = UI_MODE_NONE;
+			// DeluQ patch 0064: a pad held there is let go now, as the song view wouldn't know it
+			instrumentClipView.forgetAuditionPads();
+			currentSong->stopAllAuditioning();
 			changeRootUI(&sessionView);
 		}
 

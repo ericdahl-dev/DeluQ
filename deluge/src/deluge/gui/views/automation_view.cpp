@@ -2288,6 +2288,7 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
 	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
 		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
 	}
+	yDisplay = instrumentClipView.rowOfAuditionPad(yDisplay, velocity != 0); // DeluQ patch 0064
 
 	if (instrumentClipView.editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
 		// in case we were editing quantize/humanize
