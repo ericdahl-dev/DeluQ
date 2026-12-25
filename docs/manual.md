@@ -1253,8 +1253,9 @@ full emphasis. It is DeluQ's own small model, written from what is published abo
 calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
 with or endorsed by Moog Music.
 
-**Not yet tried on the board or from the Push, and nobody has listened to it inside the engine.** What works today,
-in the tests on a PC:
+**Not yet tried on the board or from the Push.** It has been heard only in clips bounced through the engine, beside
+the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`). What works today, in the tests on a
+PC:
 
 - **Choosing it:** MINI is an option of the synth mode menu, after the 303. In a file it is an FM synth with
   `hostedEngine="mini"`.
