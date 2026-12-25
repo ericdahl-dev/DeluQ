@@ -34,17 +34,17 @@ Core::~Core() = default;
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
+	mixKeysHeld_.clear();
 	blank(out);
 	for (int y = 0; y < kDelugeRows; y++) {
 		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
 			out.toPush.push_back(padColorMessage(shown, x, y));
 		}
 	}
-	for (int x = mapping::kMuteColumn; x <= mapping::kAuditionColumn; x++) {
-		for (int y = 0; y < kDelugeRows; y++) {
-			out.toPush.push_back(sidebarColorMessage(shown, x, y));
-		}
+	for (int y = 0; y < kDelugeRows; y++) {
+		out.toPush.push_back(sidebarColorMessage(shown, mapping::kAuditionColumn, y));
 	}
+	showUpperKeys(out, shown);
 	for (int y = 0; y < kDelugeRows; y++) {
 		auto const c = shown.pad({mapping::kAuditionColumn, y});
 		sceneColor_[y] = mapping::paletteIndex(c.r, c.g, c.b);
@@ -80,6 +80,9 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
 	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
+	if (mixShown_ && mapping::isLowerKey(cc)) {
+		return mixKeyValue(cc);
+	}
 	switch (cc) {
 	case mapping::kMixCC:
 		return lit(mixShown_);
@@ -122,6 +125,66 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
 	}
+}
+
+uint8_t Core::mixKeyValue(uint8_t cc) const {
+	if (mapping::isUpperKey(cc)) {
+		bool const pan = cc == mapping::kMixPanCC;
+		if (!pan && cc != mapping::kMixVolumeCC) {
+			return mapping::kLedOff;
+		}
+		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
+	}
+	TrackKey const& track = tracks_[size_t(windowLeft_ + cc - mapping::kFirstLowerRowCC)];
+	if (!track.there || !selectable_) {
+		return mapping::kLedOff;
+	}
+	// A third of the color is dim, and never none: paletteIndex()'s lowest level is from 20 on
+	auto const level = [&track](uint8_t c) { return uint8_t(track.selected ? c : c / 3); };
+	return mapping::paletteIndex(level(track.color.r), level(track.color.g), level(track.color.b));
+}
+
+void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
+	for (int y = 0; y < kDelugeRows; y++) {
+		uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
+		out.toPush.push_back(mixShown_ ? MidiMessage{kControlChange, cc, mixKeyValue(cc)}
+		                               : sidebarColorMessage(shown, mapping::kMuteColumn, y));
+	}
+}
+
+bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
+	if (!on) {
+		return std::erase(mixKeysHeld_, cc) != 0; // Else pressed before the page came: the Deluge's
+	}
+	if (!mixShown_ || (!mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
+		return false;
+	}
+	mixKeysHeld_.push_back(cc);
+	if (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC) {
+		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
+	}
+	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
+		panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = cc - mapping::kFirstLowerRowCC});
+	}
+	return true;
+}
+
+Output Core::tracks(TrackKeys const& tracks) {
+	Output out;
+	if (tracks != tracks_) {
+		tracks_ = tracks;
+		showLeds(out);
+	}
+	return out;
+}
+
+Output Core::selectable(bool can) {
+	Output out;
+	if (can != selectable_) {
+		selectable_ = can;
+		showLeds(out);
+	}
+	return out;
 }
 
 Output Core::scrollable(scroll_command::Possible possible) {
@@ -219,6 +282,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(pad);
 	}
 	heldSidebar_.clear();
+	mixKeysHeld_.clear();
 	heldArrow_ = 0;
 	showLeds(out); // a button lit while held, dim again
 	return out;
@@ -248,12 +312,18 @@ void Core::showMix(bool shown) {
 				encoderSteps_[int(*encoder)] = 0;
 			}
 		}
+		mixParam_ = command_path::Param::volume;
 	}
 	mixShown_ = shown;
 }
 
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
+	bool const mixWas = mixShown_;
+	command_path::Param const paramWas = mixParam_;
 	Output out = played(message, panel);
+	if (mixShown_ != mixWas || mixParam_ != paramWas) {
+		showUpperKeys(out, panel.mirror());
+	}
 	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
 	// so their streams cost no LED walk.
 	if ((message.status & 0xF0) == kControlChange) {
@@ -282,6 +352,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
+		return out;
+	}
+	if (type == kControlChange && mixKey(message.data1, message.data2 != 0, panel)) {
 		return out;
 	}
 	// Browse's press and release are the host's while Setup is held (a share sync asked for), and a LOAD otherwise.
@@ -379,12 +452,12 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	}
 	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
 	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
-		// The Mix page's: the volume of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
+		// The Mix page's: the volume or pan of the track in the encoder's strip (docs/ux/push-mix-page.md section 12)
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
 		if (steps != 0) {
 			panel.command(command_path::TurnParam{.window = windowLeft_,
 			                                      .strip = message.data1 - mapping::kFirstTrackEncoderCC,
-			                                      .param = command_path::Param::volume,
+			                                      .param = mixParam_,
 			                                      .steps = steps});
 		}
 	}
@@ -511,7 +584,7 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 				auto const c = shown.pad(pad);
 				sceneColor_[pad.y] = mapping::paletteIndex(c.r, c.g, c.b);
 			}
-			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y}))) {
+			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y})) || (mixShown_ && pad.x == mapping::kMuteColumn)) {
 				continue;
 			}
 			out.toPush.push_back(sidebarColorMessage(shown, pad.x, pad.y));

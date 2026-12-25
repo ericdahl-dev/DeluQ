@@ -119,11 +119,14 @@ public:
 	virtual uint32_t song() const = 0;
 	/// Queues a command asked for on that song, behind the bytes queued so far. False if there is no room for it now.
 	virtual bool command(command_path::Command const& command, uint32_t song) = 0;
+	/// Whether a command queued holds back what follows it still (command_path::Queue::holding()): nothing after it is
+	/// sent meanwhile.
+	virtual bool commandHolds() = 0;
 };
 
 /// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
 /// one queue, in order, until pump(): a turn, a scroll or a command never overtakes a press asked for before it, and waits
-/// while the firmware's PIC buffer is full. What follows a scroll waits until the firmware has taken it, so the firmware
+/// while the firmware's PIC buffer is full. What follows a scroll, or a command that holds, waits until the firmware has taken it, so the firmware
 /// reads nothing asked for after a scroll before it. Used from one thread.
 class PicFrontPanel : public FrontPanel {
 public:

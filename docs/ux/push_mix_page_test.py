@@ -120,5 +120,18 @@ class MixPage(unittest.TestCase):
                 self.assertIn(i % mix.W, range(360, 480))
 
 
+class Pans(unittest.TestCase):
+    def test_the_number_is_the_deluges(self):
+        for position, text in ((0, "L25"), (32, "L13"), (62, "L1"), (63, "C"), (64, "C"), (65, "C"), (96, "R13"), (128, "R25")):
+            self.assertEqual(mix.pan_text(position), text, position)
+
+    def test_the_bar_goes_from_the_center(self):
+        for position, first, last in ((0, 80, 96), (32, 88, 96), (64, 96, 96), (128, 96, 112)):
+            s = mix.Screen()
+            mix.pan_bar(s, 0, position, mix.WHITE)
+            lit = [x for x in range(120) if s.px[29 * mix.W + x] == mix.WHITE]
+            self.assertEqual((lit[0], lit[-1]), (first, last), position)
+
+
 if __name__ == "__main__":
     unittest.main()

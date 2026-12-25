@@ -219,6 +219,17 @@ int main(int argc, char** argv) {
 		     }
 		     c[6].muted = true;
 	     }));
+	shot("pans", withTracks(8, 1, [](Page& p) {
+		     p.pans = true;
+		     constexpr int kPans[] = {64, 64, 0, 30, 100, 0, 128, 0};
+		     for (int i = 0; i < 8; i++) {
+			     if (p.columns[i].volume) {
+				     p.columns[i].pan = kPans[i];
+			     }
+		     }
+		     silence(p.columns[3]);
+		     p.columns[3].dimmed = true;
+	     }));
 	shot("popup", withTracks(8, 2, [](Page& p) { p.popup = "FILTER FREQ: 32"; }));
 	shot("oled-dock", withTracks(8, 2, [](Page& p) { p.dock = true; }));
 	{

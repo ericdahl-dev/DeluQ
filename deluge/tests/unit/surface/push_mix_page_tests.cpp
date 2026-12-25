@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace surface::mix;
@@ -733,4 +734,116 @@ TEST(MixPageModel, NoSongAtStartOnlyAfterHalfASecond) {
 	STRCMP_EQUAL("STARTING", model.update(none, 0).message.c_str());
 	STRCMP_EQUAL("STARTING", model.update(none, 0.4).message.c_str());
 	STRCMP_EQUAL("NO SONG", model.update(none, 0.65).message.c_str());
+}
+
+TEST_GROUP(MixPagePans){};
+
+// Design, section 14: the keys over the first two encoders, 116 wide and 20 high, the one chosen filled white and the other
+// a frame.
+TEST(MixPagePans, TheKeySaysWhatTheEncodersTurn) {
+	Page page;
+	Picture const volumes(page);
+	CHECK_EQUAL(color::white, volumes.at(3, 1));
+	CHECK_EQUAL(color::dim, volumes.at(122, 0));
+	CHECK_EQUAL(color::black, volumes.at(123, 1));
+	page.pans = true;
+	Picture const pans(page);
+	CHECK_EQUAL(color::black, pans.at(3, 1));
+	CHECK_EQUAL(color::dim, pans.at(2, 0));
+	CHECK_EQUAL(color::white, pans.at(123, 1));
+}
+
+// The song's name has the room between the keys and the audio load, 8 characters from x 244; cut, it stays off the load's
+// box (x 346).
+TEST(MixPagePans, TheSongsNameIsCutBesideTheKeys) {
+	Page page;
+	page.song = "WWWWWWWWWWWWWWWWWWWWWWWWWWWW";
+	Picture const p(page);
+	auto const lit = [&p](int from, int to) {
+		for (int y = 0; y < 20; y++) {
+			for (int x = from; x < to; x++) {
+				if (p.at(x, y) == color::white) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	CHECK_TRUE(lit(244, 256));
+	CHECK_TRUE(lit(328, 338));
+	CHECK_FALSE(lit(338, 346));
+}
+
+// The pan takes the volume's place under its encoder, with a bar from the center (X+96) over a line from X+80 to X+112: 16
+// px left at the far left, one at the center. The fader mark stays: it is the volume's.
+TEST(MixPagePans, APanIsABarFromTheCenter) {
+	Page page;
+	page.pans = true;
+	page.columns[1] = metered();
+	page.columns[1].volume = 102;
+	page.columns[1].pan = 64;
+	auto const barAt = [&page](int pan) {
+		page.columns[1].pan = pan;
+		Picture const p(page);
+		int from = -1, to = -1;
+		for (int x = 200; x < 240; x++) {
+			if (p.at(x, 29) == color::white) {
+				from = from < 0 ? x : from;
+				to = x;
+			}
+		}
+		return std::pair(from - 120, to - 120);
+	};
+	CHECK((barAt(64) == std::pair(96, 96)));
+	CHECK((barAt(0) == std::pair(80, 96)));
+	CHECK((barAt(128) == std::pair(96, 112)));
+	CHECK((barAt(96) == std::pair(96, 104)));
+	Picture const p(page);
+	CHECK_EQUAL(color::dim, p.at(120 + 80, 31));
+	CHECK_EQUAL(color::white, p.at(120 + 109, 63)); // the mark's tip, 102 at the 0 dB tick
+}
+
+// The pans come from the engine only while the encoders turn them; a track without a volume has none.
+TEST(MixPagePans, TheModelShowsThePansWhileTheEncodersTurnThem) {
+	Model model;
+	Input in = song(2);
+	trackAt(in, 0).hasVolume = true;
+	trackAt(in, 0).volume = 102;
+	trackAt(in, 0).pan = 32;
+	CHECK_FALSE(model.update(in, 0).pans);
+	CHECK_FALSE(model.page().columns[0].pan.has_value());
+	in.pans = true;
+	CHECK_TRUE(model.update(in, 0.1).pans);
+	CHECK(model.page().columns[0].pan == 32);
+	CHECK(model.page().columns[0].volume == 102);
+	CHECK_FALSE(model.page().columns[1].pan.has_value());
+}
+
+// The number is the Deluge's own for a pan, -25 to 25 (View::calculateKnobPosForDisplay()).
+TEST(MixPagePans, ThePansNumberIsTheDeluges) {
+	CHECK_EQUAL(-25, es::panForDisplay(0));
+	CHECK_EQUAL(-13, es::panForDisplay(32)); // -12.5, away from zero
+	CHECK_EQUAL(0, es::panForDisplay(64));
+	CHECK_EQUAL(0, es::panForDisplay(65));
+	CHECK_EQUAL(25, es::panForDisplay(128));
+}
+
+// The keys under the display: the grid's tracks from the Deluge's left edge on, in their colors, the current clip's marked.
+TEST(MixPagePans, TheTracksKeysAreTheGridsColumns) {
+	Input in = song(12);
+	in.status.currentTrack = in.status.grid[3];
+	trackAt(in, 1).hue = 0;
+	auto keys = trackKeys(in.status);
+	CHECK((keys[0].color == front_panel::Rgb{0, 255, 0}));
+	CHECK_EQUAL(255, keys[1].color.r);
+	CHECK_TRUE(keys[3].selected);
+	CHECK_FALSE(keys[2].selected);
+	CHECK_TRUE(keys[11].there);
+	CHECK_FALSE(keys[12].there);
+	in.status.gridScroll = 2;
+	keys = trackKeys(in.status);
+	CHECK_TRUE(keys[1].selected);
+	CHECK_FALSE(keys[10].there);
+	in.status.song = false;
+	CHECK_FALSE(trackKeys(in.status)[0].there);
 }

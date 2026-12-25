@@ -13,6 +13,7 @@
 #include "popup_text.h"
 #include "push2_frame.h"
 #include "readout.h"
+#include "surface_core.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -90,12 +91,16 @@ struct Column {
 	/// Its volume as its knob position, 0 to 128 (engine_status::Track::volume): a number under its encoder (design,
 	/// section 12) and a fader mark beside its meter (section 13). None for MIDI and CV
 	std::optional<int> volume;
+	/// Its pan, 0 (left) to 128 (right), 64 the center, when the encoders turn the pans (Page::pans): in the volume's
+	/// place under its encoder, with a bar from the center. None with no volume
+	std::optional<int> pan;
 	bool operator==(Column const&) const = default;
 };
 
 /// The page as shown: everything render() draws.
 struct Page {
-	std::string song;   ///< At most 28 characters
+	bool pans = false;  ///< The encoders turn the pans: the PAN key is the one filled, not VOLUME
+	std::string song;   ///< At most 28 characters; the page shows the first 8, right of its keys
 	Readout load;       ///< The audio routine's share of real time
 	Readout underruns;
 	Readout output;     ///< The output's peak in dBFS, or CLIP
@@ -131,8 +136,13 @@ struct Input {
 	double audioSeconds = 0;   ///< Time spent in the audio routine since the last input
 	double seconds = 0;        ///< The time since the last input: the audio load is audioSeconds over it
 	popup_text::State popup{}; ///< The firmware's popup now
+	bool pans = false;         ///< The encoders turn the pans, not the volumes (Core::mixParam())
 	int window = 0;            ///< The Push's window: grid columns between the Deluge's left edge and the Push's (0 or 8)
 };
+
+/// The tracks under the page's keys, for their lights (Core::tracks()), by the grid's column from the Deluge's left edge.
+/// A track with no color yet is white.
+TrackKeys trackKeys(engine_status::Status const& status);
 
 /// The page over time: the meters fall and hold, warnings come and go (design, sections 5 and 6; the rules are
 /// readout.h's).

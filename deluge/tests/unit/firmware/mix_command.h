@@ -58,4 +58,55 @@ struct Carry {
 	}
 };
 
+/// A knob whose parameter has a center, a pan: turned onto the center it rests there for kSteps of the Push 2's steps
+/// before it goes on, so it can be found without looking (Eric, 2026-12-24). Turned back it leaves at once. However the
+/// steps are taken, one by one or a whole turn at once, the knob ends in the same place.
+struct CenterStop {
+	/// About 20 degrees of the encoder's turn (210 steps).
+	static constexpr int32_t kSteps = 12;
+
+	/// Knob positions to turn: up to the center, then on past it. Two turns, as the parameter-edit seam stops one that
+	/// would cross the center.
+	struct Turn {
+		int32_t first = 0;
+		int32_t then = 0;
+		bool operator==(Turn const&) const = default;
+	};
+
+	/// The knob turned by these steps, its parameter at this position now: -64 to 64, 0 the center.
+	Turn turn(int32_t steps, int32_t at) {
+		int32_t const way = steps < 0 ? -1 : 1;
+		if (at != 0 || way != way_) {
+			left_ = 0; // Turned back, or moved by something else
+		}
+		way_ = way;
+		Turn out;
+		int32_t* part = &out.first;
+		constexpr int32_t kMost = kMaxPositions * kUnitsPerKnobPosition / kUnitsPerStep + kSteps; // From end to end
+		for (int32_t left = std::min(steps < 0 ? -std::max(steps, -kMost) : steps, kMost); left > 0; left--) {
+			if (left_ > 0) {
+				left_--;
+				continue;
+			}
+			int32_t const moved = carry_.positions(way);
+			if (moved == 0 || at + moved > 64 || at + moved < -64) {
+				continue;
+			}
+			at += moved;
+			*part += moved;
+			if (at == 0) {
+				left_ = kSteps;
+				carry_ = {};
+				part = &out.then;
+			}
+		}
+		return out;
+	}
+
+private:
+	Carry carry_;
+	int32_t left_ = 0; ///< Steps the center still takes
+	int32_t way_ = 0;  ///< The last turn's: 1 or -1
+};
+
 } // namespace mix_command
