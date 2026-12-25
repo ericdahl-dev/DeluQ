@@ -756,6 +756,9 @@ two clips.
 You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
+What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
+as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
+
 ### Samples, kits and delay
 
 Tested on a PC and on the board's processor emulated (armhf under qemu). Kits and delay are also tried on the board

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -183,6 +184,7 @@ public:
 
 	/// The firmware's read: a byte it put back first, then the PIC chip's own answers, then what the far end queued.
 	bool getChar(char* readData) {
+		skipForgotten();
 		uint8_t byte = 0;
 		if (putBack_) {
 			putBack_ = false;
@@ -197,7 +199,8 @@ public:
 		return true;
 	}
 	/// Whether the next byte begins what setPicGate()'s gate is asked about.
-	bool gated() const {
+	bool gated() {
+		skipForgotten();
 		if (putBack_ || nextIsRelease_ || replies_.size() > 0) {
 			return false;
 		}
@@ -205,7 +208,8 @@ public:
 		return next == pic_protocol::kNextPadOff || (next >= pic_protocol::kPadsEnd && next < pic_protocol::kButtonsEnd);
 	}
 	/// picNext()'s and picTaken()'s.
-	PicEvent next() const {
+	PicEvent next() {
+		skipForgotten();
 		if (putBack_) {
 			return eventOf(lastRead_, nextIsRelease_);
 		}
@@ -223,6 +227,14 @@ public:
 		return second < 0 ? PicEvent::none : eventOf(uint8_t(second), true);
 	}
 	PicTaken taken() const { return taken_; }
+	/// forgetPresses()'s. A press it put back is dropped too; its release is not, as the firmware may have it down already.
+	void forgetPresses() {
+		forgetUntil_ = rx_.queued();
+		forgetting_ = true;
+		if (putBack_ && !nextIsRelease_ && lastRead_ < pic_protocol::kButtonsEnd) {
+			putBack_ = false;
+		}
+	}
 	/// How many of the PIC chip's own answers wait to be read.
 	size_t repliesWaiting() const { return replies_.size(); }
 
@@ -321,6 +333,30 @@ private:
 		return published + ((writePos - published) & mask) - mask;
 	}
 
+	/// Takes what forgetPresses() dropped from the front of what the far end queued.
+	void skipForgotten() {
+		while (!putBack_ && !nextIsRelease_ && rx_.size() > 0) {
+			int const first = rx_.peek(0);
+			bool const release = first == pic_protocol::kNextPadOff;
+			int const what = release ? rx_.peek(1) : first;
+			if (what < 0 || what >= pic_protocol::kButtonsEnd) {
+				return;
+			}
+			bool const old = forgetting_ && ahead(forgetUntil_, rx_.taken());
+			forgetting_ = old;
+			if (release ? !forgotten_[size_t(what)] : !old) {
+				forgotten_[size_t(what)] = false; // Pressed afresh, or let go
+				return;
+			}
+			forgotten_[size_t(what)] = !release;
+			uint8_t byte = 0;
+			rx_.pop(byte);
+			if (release) {
+				rx_.pop(byte);
+			}
+		}
+	}
+
 	static PicEvent eventOf(uint8_t byte, bool release) {
 		if (byte >= pic_protocol::kPadsEnd) {
 			return PicEvent::other;
@@ -357,6 +393,9 @@ private:
 	PicTaken taken_;
 	bool wasRelease_ = false; ///< Both as they were before the last byte read, for one put back
 	PicTaken takenBefore_;
+	bool forgetting_ = false;  ///< Whether presses before forgetUntil_ may still wait
+	uint32_t forgetUntil_ = 0; ///< As RxQueue::queued() counts
+	std::bitset<pic_protocol::kButtonsEnd> forgotten_; ///< Pads and buttons whose press was dropped, not yet let go
 	// Shared
 	RxQueue rx_; ///< What the far end queued for the firmware to read
 	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
@@ -455,6 +494,10 @@ uint32_t picBytesRead() {
 
 void setPicByteHook(void (*hook)(uint8_t byte)) {
 	picByteHook.store(hook, std::memory_order_relaxed);
+}
+
+void forgetPresses() {
+	ports[UART_ITEM_PIC].forgetPresses();
 }
 
 void setPicGate(bool (*gate)()) {
