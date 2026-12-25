@@ -2330,6 +2330,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
 
 		// If NoteRow doesn't exist here, don't try to create one
 		else {
+			// DeluQ patch 0064: but let go what was held
+			if (velocity == 0) {
+				instrumentClipView.finishAuditioningRowWithNoDrum(yDisplay, modelStackWithNoteRowOnCurrentClip);
+			}
 			return ActionResult::DEALT_WITH;
 		}
 	}

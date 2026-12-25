@@ -1,0 +1,113 @@
+Subject: A pad held while its row is given a sound, or goes away, is let go
+Purpose: Three ways a kit's audition pad stayed held with no finger on it, the panel in audition mode and the drum, by
+  reading, sounding on:
+  - An empty row's pad held, SYNTH pressed to give it a sound, and the pad let go while the browser opened, which reads the
+    card: the row was marked as held again after that. It is marked before now, and only sounded if still held after.
+  - The same with a preset that can't be loaded: the browser kept every pad let go from the view. Only presses now.
+  - The row under a held pad gone, or another by then (scrolled, undone, another clip chosen): letting go of a pad of a
+    kit's row without a drum did nothing. It ends that pad's hold now, and with no other held, every drum's.
+Why not host-side: which pads are held, and the browser, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, scripts/stress.sh, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp): APadLetGoAsThePresetsOpenIsLetGo,
+  APadLetGoAfterAPresetFailedToLoadIsLetGo and APadLetGoAfterItsRowIsGoneIsLetGo. All fail without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index e1250d660c47186cdbeac4883b3bebccb7c182cd..bc15d30f4b7e312780b3aa12c90dcd712f84a7a6 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -1179,10 +1179,9 @@ ActionResult LoadInstrumentPresetUI::padAction(int32_t x, int32_t y, int32_t on)
+ 		if (!showingAuditionPads()) {
+ 			goto potentiallyExit;
+ 		}
+-		if (currentInstrumentLoadError != Error::NONE) {
+-			if (on) {
+-				display->displayError(currentInstrumentLoadError);
+-			}
++		// DeluQ patch 0064: a press only: a pad held as the browser opened is still let go
++		if (currentInstrumentLoadError != Error::NONE && on) {
++			display->displayError(currentInstrumentLoadError);
+ 		}
+ 		else {
+ 			return instrumentClipView.padAction(x, y, on);
+diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
+index 5614f295808ee066587edebfcb198bf606a1bffa..b8a491c7e077a6e06f9e5177d09d54c23628d32b 100644
+--- a/deluge/src/deluge/gui/views/automation_view.cpp
++++ b/deluge/src/deluge/gui/views/automation_view.cpp
+@@ -2330,6 +2330,10 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
+ 
+ 		// If NoteRow doesn't exist here, don't try to create one
+ 		else {
++			// DeluQ patch 0064: but let go what was held
++			if (velocity == 0) {
++				instrumentClipView.finishAuditioningRowWithNoDrum(yDisplay, modelStackWithNoteRowOnCurrentClip);
++			}
+ 			return ActionResult::DEALT_WITH;
+ 		}
+ 	}
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index d16607e84c11ed0515a3cd50fbb44b5faadb8a1c..78d774a7bb0cf60db346217a2da7eb71c9cf6a2f 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -1077,7 +1077,15 @@ ramError:
+ 		}
+ 
+ 		loadInstrumentPresetUI.setupLoadSynthToKit(kit, getCurrentInstrumentClip(), drum, noteRow, noteRowIndex);
++		// DeluQ patch 0064: the pad may be let go while the browser opens, as that reads the card: held until then, and
++		// not pressed again after
++		int32_t const yDisplayHeld = lastAuditionedYDisplay;
++		auditionPadIsPressed[yDisplayHeld] = true;
+ 		openUI(&loadInstrumentPresetUI);
++		if (auditionPadIsPressed[yDisplayHeld]) {
++			reassessAuditionStatus(yDisplayHeld);
++		}
++		return;
+ 	}
+ 
+ 	else {
+@@ -5609,6 +5617,10 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
+ 		drum = getAuditionedDrum(velocity, yDisplay, shiftButtonDown, instrument, modelStackWithTimelineCounter,
+ 		                         modelStackWithNoteRowOnCurrentClip);
+ 		if (drum == nullptr) {
++			// DeluQ patch 0064: but the pad let go of a row that has gone since, or has no drum any more, is let go
++			if (velocity == 0) {
++				finishAuditioningRowWithNoDrum(yDisplay, modelStackWithNoteRowOnCurrentClip);
++			}
+ 			return ActionResult::DEALT_WITH;
+ 			; // don't continue auditioning if drum is null
+ 		}
+@@ -5884,6 +5896,21 @@ void InstrumentClipView::stopNoteOnActiveClip(NoteRow* noteRow) {
+ 	}
+ }
+ 
++// DeluQ patch 0064: a kit's pad let go when the row on the screen there is another by now, without a drum, or none: scrolled,
++// undone, or another clip chosen, while it was held. The drum that sounds isn't known here any more: none held, all are
++// let go
++void InstrumentClipView::finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack) {
++	// Held in another mode too: as a browser loads a sound for the row
++	if (!auditionPadIsPressed[yDisplay] && !isUIModeActive(UI_MODE_AUDITIONING)) {
++		return;
++	}
++	finishAuditioningRow(yDisplay, modelStack, nullptr);
++	if (!isUIModeActive(UI_MODE_AUDITIONING)) {
++		getCurrentInstrument()->stopAnyAuditioning(modelStack->toWithTimelineCounter()->toWithSong());
++	}
++	renderingNeededRegardlessOfUI(0, 1 << yDisplay);
++}
++
+ // sub-function of AuditionPadAction
+ // audition pad is pressed, we'll either do a silent audition or non-silent audition
+ bool InstrumentClipView::startAuditioningRow(int32_t velocity, int32_t yDisplay, bool shiftButtonDown, bool isKit,
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.h b/deluge/src/deluge/gui/views/instrument_clip_view.h
+index fc4a4e8cdde4cc3f924b0ef8efa6f8d93ff3b164..eded467be75e0a2830b4cc81a0a67456ab7d809a 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.h
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.h
+@@ -206,6 +206,7 @@ public:
+ 	                         NoteRow* noteRowOnActiveClip, Drum* drum, bool displayNoteCode = true);
+ 	void finishAuditioningRow(int32_t yDisplay, ModelStackWithNoteRow* modelStack, NoteRow* noteRowOnActiveClip,
+ 	                          bool changeRowSelection = true);
++	void finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack); // DeluQ patch 0064
+ 	void enterScaleMode(uint8_t yDisplay = 255);
+ 	void exitScaleMode();
+ 	void drawMuteSquare(NoteRow* thisNoteRow, RGB thisImage[], uint8_t thisOccupancyMask[]);

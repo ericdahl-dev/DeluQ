@@ -1179,10 +1179,9 @@ ActionResult LoadInstrumentPresetUI::padAction(int32_t x, int32_t y, int32_t on)
 		if (!showingAuditionPads()) {
 			goto potentiallyExit;
 		}
-		if (currentInstrumentLoadError != Error::NONE) {
-			if (on) {
-				display->displayError(currentInstrumentLoadError);
-			}
+		// DeluQ patch 0064: a press only: a pad held as the browser opened is still let go
+		if (currentInstrumentLoadError != Error::NONE && on) {
+			display->displayError(currentInstrumentLoadError);
 		}
 		else {
 			return instrumentClipView.padAction(x, y, on);

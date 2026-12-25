@@ -206,6 +206,7 @@ public:
 	                         NoteRow* noteRowOnActiveClip, Drum* drum, bool displayNoteCode = true);
 	void finishAuditioningRow(int32_t yDisplay, ModelStackWithNoteRow* modelStack, NoteRow* noteRowOnActiveClip,
 	                          bool changeRowSelection = true);
+	void finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack); // DeluQ patch 0064
 	void enterScaleMode(uint8_t yDisplay = 255);
 	void exitScaleMode();
 	void drawMuteSquare(NoteRow* thisNoteRow, RGB thisImage[], uint8_t thisOccupancyMask[]);
