@@ -24,6 +24,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <utility>
 #undef printf
 
 namespace {
@@ -109,8 +110,8 @@ enum class Way { noteView, picLink };
 /// The measurement in simulated time.
 pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, bool wholePeriods = false) {
 	sampled_song::loadSong(pad_latency::kSong);
-	Voice::soundsAtOnce = notesAtOnce;
-	AudioEngine::codecPeriod = wholePeriods ? 32 : 0;
+	bool const soundedAtOnce = std::exchange(Voice::soundsAtOnce, notesAtOnce);
+	uint32_t const codecPeriod = std::exchange(AudioEngine::codecPeriod, wholePeriods ? 32 : 0);
 	pad_latency::Result result;
 	{
 		std::optional<pad_latency::Run> run;
@@ -147,8 +148,8 @@ pad_latency::Result simulated(unsigned hits, Way way, bool notesAtOnce = false, 
 		time.run(0.1);
 		result = run->probe().result();
 	}
-	Voice::soundsAtOnce = false;
-	AudioEngine::codecPeriod = 0;
+	Voice::soundsAtOnce = soundedAtOnce;
+	AudioEngine::codecPeriod = codecPeriod;
 	printf("\n%s, notes at once %d, whole periods %d, in simulated time:\n%s",
 	       way == Way::noteView ? "Note view" : "the PIC link", notesAtOnce, wholePeriods, result.text().c_str());
 	return result;

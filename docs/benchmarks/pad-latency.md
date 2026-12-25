@@ -13,7 +13,7 @@ which only the waits count and code takes no time at all: the board can only be 
 | 3a | In Note view the press goes through note repeat's ring of commands, as the PIC link can't carry its velocity (`note_repeat.h`) | firmware: SCHED_FIFO 40 | the "note repeat" task, every 1 ms (2 at most). All that waits is taken in one go. A press after a button also waits for the PIC link's bytes | 0 to 1 ms | hardly worth it |
 | 3b | In any other view, and for the scene buttons (audition, mute): a byte on the PIC link, into a queue of 256 | firmware | note repeat's task too, every 1 ms: up to 4 of the pads that wait (`pic_pads.h`). Buttons are left to upstream's "buttons and pads" task, a byte every 5 ms, and a pad after a button waits 5 ms as it did | 0 to 1 ms (before: 0 to 5 ms, and 5 more for each byte ahead) | done |
 | 4 | The note starts: its voice is made in the same call | firmware | nothing; but the fifth note and later since the last render wait for the next one | 0 | |
-| 5 | Its first render. Upstream leaves the voice out of the render it starts in (engine patch 0018 can change that) | firmware | the audio routine, which renders when the card has taken 32 frames | 0.7 to 1.5 ms; at once: 0 to 0.7 | **yes**: `DELUQ_NOTES_AT_ONCE` |
+| 5 | Its first render. Upstream leaves the voice out of the render it starts in (engine patch 0018 changes that) | firmware | the audio routine, which renders when the card has taken 32 frames | 0.7 to 1.5 ms as upstream; at once, the default: 0 to 1.5 with whole periods | done |
 | 6 | The Codec ring, 128 frames | the player: SCHED_FIFO 80 | the periods queued ahead | 2.9 ms, and up to 0.6 within the period | only with less room for a late render |
 | 7 | The sound card's own buffer, 4 periods of 32 frames | the kernel, the EVO 4 | the 96 frames before it | 2.2 ms (worked out) | only with less room for a card that stalls: the EVO's periods stop for up to 2.8 ms about every 306 s |
 | 8 | The EVO 4's converter | the EVO 4 | unknown | not seen by the measurement | no |
@@ -43,11 +43,11 @@ link, with the runner's pump every 5.1 ms. Milliseconds. The sound card's buffer
 
 | Way | Settings | Mean | Least | 50 % | 95 % | 99 % | 99.9 % | Worst |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Note view | as it is | 4.75 | 3.50 | 4.73 | 5.43 | 5.64 | 5.76 | 5.80 |
+| Note view | both off (`=0`) | 4.75 | 3.50 | 4.73 | 5.43 | 5.64 | 5.76 | 5.80 |
 | Note view | `DELUQ_NOTES_AT_ONCE` | 4.02 | 2.87 | 4.01 | 4.69 | 4.90 | 5.16 | 5.16 |
 | Note view | `DELUQ_WHOLE_PERIODS` | 5.52 | 3.40 | 5.49 | 6.43 | 6.65 | 6.73 | 6.77 |
-| Note view | both | 4.12 | 2.92 | 4.08 | 4.99 | 5.22 | 5.37 | 5.38 |
-| the PIC link | as it is | 4.70 | 3.51 | 4.67 | 5.41 | 5.66 | 5.83 | 5.86 |
+| Note view | both (the default since) | 4.12 | 2.92 | 4.08 | 4.99 | 5.22 | 5.37 | 5.38 |
+| the PIC link | both off (`=0`) | 4.70 | 3.51 | 4.67 | 5.41 | 5.66 | 5.83 | 5.86 |
 | the PIC link | the runner woken, but a byte every 5 ms | 6.79 | 3.74 | 6.86 | 8.99 | 9.46 | 9.69 | 9.87 |
 
 Before both, when the runner read the Push once a pump:
@@ -60,7 +60,7 @@ Before both, when the runner read the Push once a pump:
 | Note view | both | 6.72 | 3.13 | 6.71 | 9.13 | 9.72 | 10.06 | 10.12 |
 | the PIC link | as it was | 9.40 | 4.35 | 9.47 | 12.84 | 13.55 | 14.22 | 14.33 |
 
-By step, Note view as it is: the runner 0 (a wake-up takes no time here), the firmware's task 0.51, the first render 1.07,
+By step, Note view with both off: the runner 0 (a wake-up takes no time here), the firmware's task 0.51, the first render 1.07,
 the ring 2.86 and the place in the period 0.30 on average. The last three and the card's 2.2 ms agree with what [render lengths](render-lengths.md)
 worked out for the engine's share.
 
@@ -109,9 +109,9 @@ the search: the report's first line says whether it was found.
 
 The gains are from the simulated figures; what they do on the board is for the measurement to say.
 
-1. **`DELUQ_NOTES_AT_ONCE=1`**, on master already. 0.7 ms less on average and 0.6 at the worst. Cost: the render a chord
-   starts in takes about twice as long ([note starts](note-starts.md)). `DELUQ_WHOLE_PERIODS` with it costs 0.1 ms and
-   saves renders; without it, it makes pads 0.8 ms later.
+1. **Notes at once: done.** On by default since, together with whole periods: 0.6 ms less on average than with both off, and
+   0.4 at the worst. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` turn them off ([note starts](note-starts.md),
+   [render lengths](render-lengths.md)).
 2. **A real-time priority for reading the pads.** The runner is an ordinary thread, so another ordinary one can hold it off
    for a few milliseconds when all four cores are busy. Its thread also draws the Mix page and looks for USB devices, which
    no real-time thread should do. So: a small thread of its own for the port, between the firmware's (40) and PipeWire's

@@ -92,8 +92,8 @@ struct Config {
 	/// up. 0: never.
 	double freezeAfterSeconds = 0;
 	/// A voice sounds from the render its note starts in, not from the next one (engine patch 0018): up to 2.9 ms
-	/// sooner, for more work in that render. To be tried on the board; off, as upstream.
-	bool notesSoundAtOnce = false;
+	/// sooner, for more work in that render. Off is upstream's way. The engine is put back as it was when the instance ends.
+	bool notesSoundAtOnce = true;
 
 	/// For a developer: how many pretend pad hits to time from the Push 2's MIDI port to the sound card (pad_latency_run.h,
 	/// docs/benchmarks/pad-latency.md), and the instance then stops. It plays the measurement's own song, from a card that has
@@ -107,7 +107,7 @@ struct Config {
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
 	/// (pushPaletteFile; unset: not kept), HEADLESS_FREEZE_AFTER (freezeAfterSeconds; unset: never),
-	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
+	/// DELUQ_NOTES_AT_ONCE (notesSoundAtOnce; on unless 0), and DELUQ_PAD_LATENCY and DELUQ_PAD_LATENCY_CSV (padLatencyHits, padLatencyCsv). HEADLESS_CARD (the card image) and HEADLESS_REALTIME are the host layer's own
 	/// (host_card.cpp, host_realtime.cpp).
 	static Config fromEnvironment();
 };
@@ -194,6 +194,7 @@ private:
 	unsigned lastOpens_ = 0;     ///< The keeper's opens when last counted: a new one starts host_audio's count again
 	uint64_t lastUnderruns_ = 0; ///< host_audio's count when last read: it starts again each time the card is opened
 	uint64_t periodUnderruns_ = 0;
+	bool soundedAtOnce_ = false; ///< Voice::soundsAtOnce before this instance
 	engine_late::Counts lateAtPeriodStart_{}; ///< The engine-late counters when the status line's period started
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;

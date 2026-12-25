@@ -36,6 +36,7 @@ extern "C" {
 #include <cstdlib>
 #include <optional>
 #include <thread>
+#include <utility>
 
 // The firmware's headers rename these to its own (lib/printf.h); the report and the log want the host's.
 #undef printf
@@ -198,7 +199,7 @@ Config Config::fromEnvironment() {
 	if (char const* palette = std::getenv("DELUQ_PUSH_PALETTE"); palette != nullptr) {
 		config.pushPaletteFile = palette;
 	}
-	config.notesSoundAtOnce = envFlag("DELUQ_NOTES_AT_ONCE");
+	config.notesSoundAtOnce = envFlagOr("DELUQ_NOTES_AT_ONCE", config.notesSoundAtOnce);
 	config.padLatencyHits = unsigned(std::max(envSeconds("DELUQ_PAD_LATENCY", 0), 0.0));
 	if (char const* csv = std::getenv("DELUQ_PAD_LATENCY_CSV"); csv != nullptr) {
 		config.padLatencyCsv = csv;
@@ -229,9 +230,9 @@ Instance::Instance(Config config)
 		    {.file = config_.settingsFile, .log = [this](std::string const& line) { log(line); }});
 	}
 	bootOnce();
-	Voice::soundsAtOnce = config_.notesSoundAtOnce;
-	if (config_.notesSoundAtOnce) {
-		log("notes sound at once (DELUQ_NOTES_AT_ONCE)");
+	soundedAtOnce_ = std::exchange(Voice::soundsAtOnce, config_.notesSoundAtOnce);
+	if (!config_.notesSoundAtOnce) {
+		log("notes sound a render after they start, as upstream (DELUQ_NOTES_AT_ONCE=0)");
 	}
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
@@ -319,6 +320,7 @@ Instance::Instance(Config config)
 
 Instance::~Instance() {
 	stop();
+	Voice::soundsAtOnce = soundedAtOnce_;
 }
 
 void Instance::log(std::string const& line) const {

@@ -277,12 +277,12 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 		                 popup_display::kUpdateEvery * 2, "popup text", RESOURCE_NONE);
 		taskManager.idleHook = &idleUntilNextTaskIsDue;
 		taskManager.pollFloor = Time(kPollFloor);
-		// DELUQ_WHOLE_PERIODS=1: renders end where the Codec ring's periods do (engine patch 0025, ring_position.h), 64 frames
-		// each. Otherwise they are upstream's: with room that comes 32 frames at a time, 60 and 4 in turns.
+		// Renders end where the Codec ring's periods do (engine patch 0025, ring_position.h), 64 frames each: 23 % less audio
+		// load on the board (docs/benchmarks/render-lengths.md). DELUQ_WHOLE_PERIODS=0: upstream's lengths, which with room
+		// that comes 32 frames at a time are 60 and 4 in turns.
 		char const* const wholePeriods = std::getenv("DELUQ_WHOLE_PERIODS");
-		if (wholePeriods != nullptr && std::string_view(wholePeriods) == "1") {
-			AudioEngine::codecPeriod = host_audio::RingPosition::kPeriod;
-		}
+		bool const upstreams = wholePeriods != nullptr && std::string_view(wholePeriods) == "0";
+		AudioEngine::codecPeriod = upstreams ? 0 : host_audio::RingPosition::kPeriod;
 		registered = true;
 	}
 	// In short slices, so a stop asked for (host_stop.h) ends the run within one: the scheduler's own end time is its

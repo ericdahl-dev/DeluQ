@@ -10,6 +10,7 @@
 #include "model/clip/clip_instance.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "model/voice/voice.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/audio/audio_file_manager.h"
@@ -144,6 +145,9 @@ void waitForTheCard() {
 // The firmware started on the snapshot, once in the process; the snapshot's file is unlinked once the engine has it
 // open, so nothing is left behind however the process ends.
 bool startOn(std::string const& card, std::string const& tempDir, std::string& why) {
+	// As the engine plays them live (deluq_instance.h, notesSoundAtOnce), and with the same setting to have them upstream's way.
+	char const* const atOnce = std::getenv("DELUQ_NOTES_AT_ONCE");
+	Voice::soundsAtOnce = atOnce == nullptr || std::strcmp(atOnce, "0") != 0;
 	if (!snapshotOf.empty()) {
 		if (card != snapshotOf) {
 			why = "one card per process: this one bounces from " + snapshotOf;

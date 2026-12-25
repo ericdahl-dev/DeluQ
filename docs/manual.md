@@ -191,6 +191,21 @@ count, played 1 late period and culled 5 times; without it, in 20 minutes, it wa
 and culled 8 times. Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms. Not
 yet 0 of each, which is the aim: what is left is in the engine itself.
 
+### How the engine renders
+
+Two things differ from the newest Deluge firmware, both on by themselves:
+
+- **A note sounds as soon as it starts.** The newest firmware lets each note wait for the next stretch of sound, up to 3 ms.
+- **The engine works in stretches that fit the sound card,** 64 samples each, instead of long and very short ones in turns.
+  That takes less of the processor for the same sound.
+
+On the board, with the start-up song for 25 minutes each way (2026-12-24): the audio load went from 18.9 % to 14.5 %, with no
+late sound either way. Together they should bring a note you play on the pads 0.6 ms sooner on average (from the engine's own
+tests in simulated time; not measured on the board, and nobody has compared the two by ear).
+
+For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
+
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
 
@@ -745,7 +760,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
 differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
 design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
-you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1. DeluQ doesn't: it starts them
+as 1.2.1 did ([How the engine renders](#how-the-engine-renders)).
 
 This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
 playing live, and nobody has listened to the clips side by side. The recordings are from
