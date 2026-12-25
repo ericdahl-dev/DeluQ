@@ -16,7 +16,7 @@
 #include "playback/mode/playback_mode.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
-#include <algorithm>
+#include <cstdint>
 
 namespace command_path {
 namespace {
@@ -50,6 +50,15 @@ bool inArranger(Clip const* clip) {
 		}
 	}
 	return false;
+}
+
+/// Every clip's address of Session's, one over the other (exclusive or): with one more clip, the two differ by its address.
+uintptr_t everyClip() {
+	uintptr_t all = 0;
+	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		all ^= reinterpret_cast<uintptr_t>(currentSong->sessionClips.getClipAtIndex(i));
+	}
+	return all;
 }
 
 /// Whether SessionView::removeClip() would refuse it, or it isn't a plain clip: that function then says why, or does it.
@@ -111,14 +120,16 @@ bool act(DuplicateClip const& command) {
 		return false;
 	}
 	int32_t const before = currentSong->sessionClips.getNumElements();
+	uintptr_t const all = everyClip();
 	sessionView.cloneClip(uint8_t(command.from), uint8_t(command.to));
 	if (currentSong->sessionClips.getNumElements() != before + 1) {
 		return false; // It has said why
 	}
-	// Where cloneClip() put it: over the row asked for, or in its place from below
-	int32_t const index = std::clamp<int32_t>(command.to + currentSong->songViewYScroll, 0, before);
-	Clip* const copy = currentSong->sessionClips.getClipAtIndex(index);
-	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	// The clip that wasn't there before, wherever cloneClip() put it: undo deletes the one recorded, which must never be the
+	// player's own
+	auto* const copy = reinterpret_cast<Clip*>(all ^ everyClip());
+	bool const found = currentSong->sessionClips.getIndexForClip(copy) != -1;
+	Action* const action = found ? actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED) : nullptr;
 	if (action == nullptr
 	    || !action->recordClipExistenceChange(currentSong, &currentSong->sessionClips, copy, ExistenceChangeType::CREATE)) {
 		actionLogger.deleteAllLogs();

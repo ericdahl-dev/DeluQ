@@ -20,6 +20,7 @@
 #include "processing/engines/audio_engine.h"
 #include "push_on_link.h"
 #include "simulated_time.h"
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -206,5 +207,41 @@ TEST(ClipCommands, DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway) {
 		runFirmware();
 		CHECK((clips() == before));
 		currentSong->songViewYScroll = 0;
+	}
+}
+
+// Wherever the copy goes, the view scrolled or not: undo takes away the copy, never one of the player's own clips. Twelve
+// clips, more than the eight rows show.
+TEST(ClipCommands, UndoOfACopyNeverTakesTheWrongClip) {
+	if (!ready) {
+		return;
+	}
+	while (clips().size() < 12) {
+		sessionView.cloneClip(0, 1);
+		currentSong->songViewYScroll = 0;
+	}
+	actionLogger.deleteAllLogs();
+	auto const before = clips();
+	for (int const scroll : {0, 2, 4, -3, 7}) { // 4: the last clip in the top row; -3 and 7: empty rows below and above
+		for (int const from : {0, 3, 4, 7}) {
+			for (int const to : {0, 1, 4, 6, 7}) {
+				currentSong->songViewYScroll = scroll;
+				int const index = from + scroll;
+				if (from == to || index < 0 || index >= int(before.size())) {
+					continue;
+				}
+				press(kDuplicate, true);
+				tapRow(from);
+				tapRow(to);
+				press(kDuplicate, false);
+				auto after = clips();
+				CHECK_EQUAL(13, after.size());
+				std::erase_if(after, [&before](Clip* clip) { return std::ranges::find(before, clip) == before.end(); });
+				CHECK((after == before)); // the player's own, in their order, and one more
+				CHECK_TRUE(actionLogger.undo());
+				runFirmware();
+				CHECK((clips() == before));
+			}
+		}
 	}
 }
