@@ -1,0 +1,26 @@
+Subject: Deleting a track in the arranger wipes the undo history
+Purpose: A track held in the arranger and SAVE pressed deletes the track, if no clip of it is left. But an undo step may hold
+  one: a clip that was only in the arrangement, deleted there with its instance. The track was freed (or put aside, a
+  synth edited since it was loaded), and undo then brought the clip back on it. Now what was done before can't be undone
+  any more, as with the firmware's other ways to delete or replace a track.
+Why not host-side: the arranger deletes the track, and the undo history is the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by reading, for pull request 240, 2026-12-25)
+Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held_track_tests.cpp):
+  NothingIsUndoneOnceItsTrackIsDeleted. Fails without the patch
+
+diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
+index aca6c9469e1df9374cdb6f53224c97f3b07d45ce..d4cc11ae5356be8fdced59a52b7ec670fcd8f3e7 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.cpp
++++ b/deluge/src/deluge/gui/views/arranger_view.cpp
+@@ -470,6 +470,9 @@ void ArrangerView::deleteOutput() {
+ 		return;
+ 	}
+ 
++	// DeluQ patch 0049: can't undo past this: a step may hold a clip or an instance of this track, deleted before
++	actionLogger.deleteAllLogs();
++
+ 	output->clipInstances.empty(); // Because none of these have Clips, this is ok
+ 	output->cutAllSound();
+ 	currentSong->deleteOrHibernateOutput(output);
