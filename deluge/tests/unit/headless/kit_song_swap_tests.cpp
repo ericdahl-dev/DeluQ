@@ -1,12 +1,15 @@
 // Drums of a kit that are let go, or deleted, while they are still in use: as a song is loaded while another plays (engine
-// patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060 and 0061).
+// patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060, 0061
+// and 0064), and the knobs as a kit's rows are deleted (0065).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "gui/ui/sound_editor.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "hid/button.h"
 #include "hid/matrix/pad.h"
 #include "host_audio.h"
@@ -23,12 +26,12 @@
 using namespace sampled_song;
 
 namespace {
-/// A synth that plays, and a kit of two drums without notes, its clip off: short ones, or as long as they are held.
-std::string withAKit(bool lasting) {
+/// A synth that plays, and a kit of drums without notes, its clip off: short ones, or as long as they are held.
+std::string withAKit(bool lasting, int howMany) {
 	std::string text = SongFile(200).synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}, {96, 90}})).text();
 	std::string drums;
 	std::string rows;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < howMany; i++) {
 		std::string const n = std::to_string(i);
 		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
 		         "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
@@ -51,9 +54,9 @@ std::string withAKit(bool lasting) {
 /// That song, playing, with the kit's clip up.
 class KitUp {
 public:
-	explicit KitUp(bool lasting) {
+	explicit KitUp(bool lasting, int howMany = 2) {
 		mountTheCard();
-		std::string const text = withAKit(lasting);
+		std::string const text = withAKit(lasting, howMany);
 		writeCardFile("SONGS/KITSWAP.XML", text.data(), text.size());
 		loadSong("SONGS/KITSWAP.XML");
 		clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(1));
@@ -319,5 +322,38 @@ TEST(KitSongSwap, APadLetGoAfterAPresetFailedToLoadIsLetGo) {
 	up.run(5);
 	LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
 	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	changeRootUI(&sessionView);
+}
+
+// As another song loads, the rows that won't sound are deleted, but for the one the gold knobs turn, which moves in memory
+// as those above it go. The knobs, and the menus, turned what was left where it had been (engine patch 0065).
+TEST(KitSongSwap, TheGoldKnobsKeepTheirRowAsTheOthersGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false, 6);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 127); // the second one's audition pad selects its drum
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 0);
+	up.run(2);
+	Drum* const drum = up.kit->firstDrum->next;
+	POINTERS_EQUAL(drum, up.kit->selectedDrum);
+	auto& knobs = view.activeModControllableModelStack;
+	POINTERS_EQUAL(static_cast<SoundDrum*>(drum), knobs.modControllable);
+	LONGS_EQUAL(6, up.clip->noteRows.getNumElements());
+	CHECK(soundEditor.setup(up.clip)); // and the menus are open on it, as a load begun by MIDI doesn't mind
+	CHECK(openUI(&soundEditor));
+	POINTERS_EQUAL(&up.clip->noteRows.getElement(1)->paramManager, soundEditor.currentParamManager);
+	NoteRow const* const before = up.clip->noteRows.getElement(1);
+	currentSong->deleteSoundsWhichWontSound(); // what a load begins with, while a song plays
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	NoteRow* const row = up.clip->noteRows.getElement(0);
+	POINTERS_EQUAL(drum, row->drum);
+	CHECK(row != before); // it did move
+	view.modEncoderAction(1, 1);
+	POINTERS_EQUAL(row, knobs.getNoteRowAllowNull());
+	POINTERS_EQUAL(&row->paramManager, knobs.paramManager);
+	LONGS_EQUAL(0, knobs.noteRowId);
+	POINTERS_EQUAL(&row->paramManager, soundEditor.currentParamManager);
 	changeRootUI(&sessionView);
 }

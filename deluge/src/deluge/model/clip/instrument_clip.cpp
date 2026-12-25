@@ -20,6 +20,7 @@
 #include "gui/l10n/l10n.h"
 #include "gui/ui/browser/browser.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/ui/sound_editor.h" // DeluQ patch 0065
 #include "gui/views/arranger_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/session_view.h"
@@ -3298,6 +3299,22 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
 				}
 
 				noteRows.deleteNoteRowAtIndex(i);
+
+				// DeluQ patch 0065: the row kept for the gold knobs may have moved in memory, and they go on being turned; the
+				// menus too, open under a load begun by MIDI
+				ModelStackWithThreeMainThings& knobs = view.activeModControllableModelStack;
+				if (knobs.getTimelineCounterAllowNull() == this && knobs.getNoteRowAllowNull() != nullptr) {
+					int32_t keptIndex = 0;
+					NoteRow* kept = getNoteRowForDrum(static_cast<SoundDrum*>(knobs.modControllable), &keptIndex);
+					if (kept != nullptr) {
+						if (soundEditor.currentParamManager == knobs.paramManager) {
+							soundEditor.currentParamManager = &kept->paramManager;
+							view.setSoundEditorParamManager(&kept->paramManager);
+						}
+						knobs.setNoteRow(kept, keptIndex);
+						knobs.paramManager = &kept->paramManager;
+					}
+				}
 
 				AudioEngine::routineWithClusterLoading();
 			}
