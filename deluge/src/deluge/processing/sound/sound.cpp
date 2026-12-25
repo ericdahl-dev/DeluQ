@@ -1757,6 +1757,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t 
 		// DeluQ patch 0020: with the controls as they stand now: a silent Sound isn't rendered, so render hasn't
 		applyHostedControls(hosted_, modelStack->paramManager);
 		hosted_->noteOn(noteCodePostArp, velocity);
+		if (sideChainSendLevel != 0) { // DeluQ patch 0067: and it is a hit for the sidechain, as another sound's is
+			AudioEngine::registerSideChainHit(sideChainSendLevel);
+		}
 		reassessRenderSkippingStatus(modelStack);
 		return;
 	}

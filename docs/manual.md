@@ -1651,6 +1651,15 @@ song below load and play in the tests on a PC. What works today, in those tests:
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
+**To make a kick duck a pad** (tested on a PC; not tried on the Push or the board):
+
+1. In the kit, hold the kick's scene button to select it, press the **Master button**, open SIDECHAIN, then SEND TO SIDECHAIN, and
+   turn it up. Only a kit's rows have this item, so the kick has to be in a kit.
+2. In the pad's clip, press the **Master button**, open SIDECHAIN, then VOLUME DUCKING, and turn it up: the pad drops at each
+   kick and comes back. SHAPE and RELEASE there set how.
+
+A DRUM's hit did nothing there before; now it works as a sampled kick's does, and so do the other hosted sounds.
+
 **Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
