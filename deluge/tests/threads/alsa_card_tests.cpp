@@ -3,6 +3,7 @@
 #include "CppUTest/TestHarness.h"
 #include "fake_alsa.h"
 #include "host_audio.h"
+#include "master_record.h"
 #include <cerrno>
 #include <cstdio>
 #include <string>
@@ -70,6 +71,26 @@ TEST(AlsaCard, ItOpensTheCardInTheRingsPeriodsAndSaysSo) {
 	std::string const calls = joined(fake_alsa::calls());
 	STRCMP_CONTAINS("open hw:TEST playback 0; interleaved; S32_LE; channels 4; rate 44100; period 32; buffer 128; params; ",
 	                calls.c_str());
+}
+
+// What the pad latency measurement asks from the player's sink: the frames queued, as ALSA says, or -1.
+TEST(AlsaCard, ItSaysHowManyFramesAreQueuedOnThePlayersThread) {
+	struct Asks : master_record::PeriodSink {
+		void period(int32_t const* /*frames*/, size_t /*count*/) noexcept override { said = host_audio::framesInCard(); }
+		long said = 0;
+	} asks;
+	auto const said = [&asks](fake_alsa::Script const& script) {
+		fake_alsa::start(script);
+		host_audio::setSink(&asks);
+		CHECK(host_audio::start("hw:TEST"));
+		untilLost();
+		host_audio::setSink(nullptr);
+		host_audio::stop();
+		return asks.said;
+	};
+	CHECK_EQUAL(128, said({.delay = 128, .writes = {32}}));
+	CHECK_EQUAL(-1, said({.delayResult = -EPIPE, .delay = 128, .writes = {32}}));
+	CHECK_EQUAL(-1, host_audio::framesInCard()); // no device open
 }
 
 // Each period: a wait for room, then the write. Dry, the card is prepared and written the same period with no wait. An

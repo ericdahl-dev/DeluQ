@@ -1,0 +1,29 @@
+Subject: Letting go of a pad that made a clip doesn't crash the engine when the clip is gone
+Purpose: A press on an empty row of the song view makes a clip, and letting the pad go remembers the clip's type for the
+  next one. It looked the clip up by its row and read its track without checking that there was one. The clip may have
+  gone while the pad was held, or its row been scrolled off the screen, and the engine crashed on a null clip (found by
+  the stress test, scripts/stress.sh). Now the type is remembered only if the clip is there.
+Why not host-side: the pad's handler and the clip it made are the song view's own.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_tests.cpp):
+  TheClipAPadMadeIsGoneWhenThePadIsLetGo. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index f75852ae9c767d91418495ef7d0f393222160546..95c2fa7ac4d86bda5d157d9641d2e99bd731903e 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -997,9 +997,9 @@ justEndClipPress:
+ 						// check if we just created a clip and whether we changed the clip type before releasing the
+ 						// press
+ 						if (createClip) {
+-							OutputType thisType = getClipForLayout()->output->type;
+-							if (thisType != lastTypeCreated) {
+-								lastTypeCreated = thisType;
++							// DeluQ patch 0033: the clip made may have gone since, or its row been scrolled away
++							if (Clip* made = getClipForLayout(); made != nullptr) {
++								lastTypeCreated = made->output->type;
+ 							}
+ 							createClip = false;
+ 						}

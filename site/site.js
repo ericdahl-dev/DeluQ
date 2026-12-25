@@ -54,6 +54,20 @@
   });
 })();
 
+// The sounds: each waveform fills as its player goes, and starting one stops the others. The players work without this.
+(function () {
+  var players = Array.prototype.slice.call(document.querySelectorAll('.clip audio'));
+  players.forEach(function (player) {
+    var wave = player.parentNode.querySelector('.clip__wave');
+    player.addEventListener('timeupdate', function () {
+      if (wave && player.duration) wave.style.setProperty('--at', player.currentTime / player.duration);
+    });
+    player.addEventListener('play', function () {
+      players.forEach(function (other) { if (other !== player) other.pause(); });
+    });
+  });
+})();
+
 // For whoever opens the console: the engine's own log, and where it is.
 if (window.console) console.log('DeluQ: the source is at https://github.com/ericdahl-dev/DeluQ\n' +
   'On a board, the engine\'s log: ssh arduino@<board> journalctl -u deluq-engine -n 60');
