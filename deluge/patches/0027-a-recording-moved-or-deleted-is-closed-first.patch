@@ -5,13 +5,15 @@ Purpose: While an audio clip records, its file is open, and its directory entry 
   or another file's. The recording was lost: an empty WAV in the song. And a recording given up, by loading a song or
   stopping before it is done, has its file deleted: the empty entry went, and the clusters stayed taken by no file. Both
   left the card fuller for good, with nothing on it to delete (found by the stress test, scripts/stress.sh, with
-  fsck.fat). Now the file is closed first, and one still recording is opened again where it is then and goes on.
+  fsck.fat). Now the file is closed first, and one still recording is opened again where it is then and goes on. So is
+  one given up that its recorder has not deleted yet, for the recorder to delete it where it is then.
 Why not host-side: the recorder and the save are inside the firmware.
 Upstream: not proposed (for Eric to raise): a real Deluge has it too, by reading
 Files: none
 Ticket: none (found by the stress test, 2026-12-24)
 Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
-  OneGoesOnWhenItsSongIsSaved and OneGivenUpLeavesTheCardAsItWas. Both fail without the patch
+  OneGoesOnWhenItsSongIsSaved, OneGivenUpLeavesTheCardAsItWas and OneGivenUpAsItsSongIsSavedLeavesNothing. All fail
+  without the patch
 
 diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
 index 84913cd30adb0aa19d239b6007967b990b417deb..2b9b3d54a3530dd7f87455c719664a0e66849a06 100644
@@ -37,10 +39,10 @@ index 84913cd30adb0aa19d239b6007967b990b417deb..2b9b3d54a3530dd7f87455c719664a0e
  						sample.tempFilePathForRecording.clear();
  					}
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
-index 2634132dc085285adf6ce75e44e78ee2239e2c9a..a0d3483091f9bfdd30e588743bb66c952fdcbb52 100644
+index 2634132dc085285adf6ce75e44e78ee2239e2c9a..3916ed18e4bf260a09e88897230a7b9f9f1cafa5 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
 +++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
-@@ -370,6 +370,37 @@ void SampleRecorder::abort() {
+@@ -370,6 +370,38 @@ void SampleRecorder::abort() {
  	status = RecorderStatus::ABORTED; // Note: it may already equal this!
  }
  
@@ -53,8 +55,9 @@ index 2634132dc085285adf6ce75e44e78ee2239e2c9a..a0d3483091f9bfdd30e588743bb66c95
 +	while (recorder != nullptr && recorder->sample != &sample) {
 +		recorder = recorder->next;
 +	}
++	// One given up is still open too, until its recorder deletes it: by the name it has then
 +	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
-+	    || recorder->status >= RecorderStatus::COMPLETE) {
++	    || recorder->file->inner().obj.fs == nullptr) {
 +		return f_rename(from, to);
 +	}
 +	FSIZE_t const written = f_tell(&recorder->file->inner());
@@ -78,7 +81,7 @@ index 2634132dc085285adf6ce75e44e78ee2239e2c9a..a0d3483091f9bfdd30e588743bb66c95
  // Returns error if one occurred just now - not if one was already noted before
  Error SampleRecorder::cardRoutine() {
  
-@@ -408,6 +439,7 @@ aborted:
+@@ -408,6 +440,7 @@ aborted:
  		// Delete the file if one was created
  		if (!filePathCreated.isEmpty()) {
  

@@ -1,0 +1,53 @@
+Subject: An undo while a track's audition pad is held in the arranger doesn't crash the engine or leave the pad held
+Purpose: Undo is allowed while an audition pad is held in the arranger (reversionUIModes), and puts the arranger's scroll
+  back as it was before what is undone. The track held was then on another row, or on none, but the arranger went on
+  with the row pressed. With that row empty, the next MIDI note taken to the track held (MIDI Follow) read a null track
+  and crashed the engine (found by the stress test, scripts/stress.sh), and letting the pad go did nothing: the arranger
+  stayed in that mode. With another track on the row, letting go ended that one's audition, not the held one's.
+  ArrangerView::repopulateOutputsOnScreen() is where the arranger learns which track is on which row. It now follows the
+  track held to its new row, or, if it is on none, lets it go.
+Why not host-side: which row is held, and which track is on it, are the arranger view's own.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held_track_tests.cpp): the track moved
+  (crashes without the patch) and taken off the screen (the mode stays without the patch)
+
+diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
+index d2c02fd75a7c0c136516d3b232f1b2d1a81e5e79..aca6c9469e1df9374cdb6f53224c97f3b07d45ce 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.cpp
++++ b/deluge/src/deluge/gui/views/arranger_view.cpp
+@@ -570,6 +570,10 @@ void ArrangerView::focusRegained() {
+ }
+ 
+ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
++	// DeluQ patch 0036: the track whose audition pad is held. Only its address: it may be gone
++	Output const* const held =
++	    isUIModeActive(UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION) ? outputsOnScreen[yPressedEffective] : nullptr;
++
+ 	// First, clear out the Outputs onscreen
+ 	memset(outputsOnScreen, 0, sizeof(outputsOnScreen));
+ 
+@@ -586,6 +590,22 @@ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
+ 		output = output->next;
+ 	}
+ 
++	// DeluQ patch 0036: an undo while it is held puts the scroll back as it was: the track is on another row now, or on
++	// none, and then it is let go
++	if (held != nullptr && outputsOnScreen[yPressedEffective] != held) {
++		auto const* const now = std::find(std::begin(outputsOnScreen), std::end(outputsOnScreen), held);
++		if (now != std::end(outputsOnScreen)) {
++			yPressedEffective = static_cast<int32_t>(now - std::begin(outputsOnScreen));
++		}
++		else {
++			for (output = currentSong->firstOutput; output != nullptr && output != held; output = output->next) {}
++			if (output != nullptr) {
++				endAudition(output);
++			}
++			auditionEnded();
++		}
++	}
++
+ 	mustRedrawTickSquares = true;
+ 
+ 	if (doRender) {

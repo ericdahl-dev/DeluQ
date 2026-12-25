@@ -1,0 +1,41 @@
+Subject: An audio clip's view doesn't draw its clip while it closes
+Purpose: While a view closes with an animation, the animation draws the pads, and the view must not. AudioClipView left
+  its pads and sidebar alone during an instrument clip's closing animation, but not during its own
+  (UI_MODE_AUDIO_CLIP_COLLAPSING). An undo of something done in the song view starts that animation and then makes the
+  clip that was current then the current one again: the next drawing took it for an audio clip, and the engine crashed on
+  a null clip (found by the stress test, scripts/stress.sh). Now its own animation counts too.
+Why not host-side: what a view draws, and when, is the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, AudioClipViewByHand (deluge/tests/unit/headless/audio_clip_view_tests.cpp):
+  AnUndoThatLeavesItDrawsNoClipThatIsNotThere. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/views/audio_clip_view.cpp b/deluge/src/deluge/gui/views/audio_clip_view.cpp
+index 1fa0be0acaaf572ce3643afd3db7094741e357d4..707fa1a4a1af5af9d758b2ed2723c8b2222b601e 100644
+--- a/deluge/src/deluge/gui/views/audio_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/audio_clip_view.cpp
+@@ -104,7 +104,10 @@ bool AudioClipView::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWidth
+ 		return true;
+ 	}
+ 
+-	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
++	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
++	// view has changed the current clip by then
++	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
++	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+ 		return true;
+ 	}
+ 	if (maybeRenderShortcutsOverview(whichRows, image, occupancyMask, drawUndefinedArea)) {
+@@ -243,7 +246,10 @@ bool AudioClipView::renderSidebar(uint32_t whichRows, RGB image[][kDisplayWidth
+ 		return true;
+ 	}
+ 
+-	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
++	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
++	// view has changed the current clip by then
++	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
++	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+ 		return true;
+ 	}
+ 
