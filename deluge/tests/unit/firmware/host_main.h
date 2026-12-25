@@ -17,6 +17,9 @@ double run(double seconds, std::function<void()> const& betweenSlices = nullptr)
 // The firmware's thread, while no task runs: the audio routine now, not when the scheduler gets to it. run() calls it
 // before and after betweenSlices.
 void audioRoutineNow();
+// The same, if it hasn't run for 0.2 ms. For work between slices that takes longer than that: called between its pieces,
+// the ring stays full. With 2 of its 4 periods gone, the engine takes itself for overloaded and culls a voice.
+void audioRoutineIfDue();
 // The firmware's thread: whether the host has work between slices that wants them often (the share sync's steps,
 // share_sync_engine.h): then a slice is 5 ms, not a tenth of a second, until it is set back.
 void hurry(bool often);

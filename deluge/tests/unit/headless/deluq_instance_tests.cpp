@@ -8,6 +8,7 @@
 #include "host_stop.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
+#include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "sound_card_keeper.h"
 #include "storage/flash_storage.h"
@@ -439,6 +440,23 @@ TEST(DeluqInstance, ASongThatIsStoppedIsNoFailure) {
 	CHECK_FALSE(result.playing);
 	CHECK(result.ran >= 0.5); // it ran on after the song stopped
 	CHECK_EQUAL(0, result.exitStatus());
+}
+
+// The engine's first renders, as the card opens, find it overloaded, having no others to go by. The song doesn't start so,
+// with cheaper oscillators and filters for its first 2 s. (The card here plays nothing, so nothing renders, and no direness
+// falls by itself.)
+TEST(DeluqInstance, TheSongStartsWithNoDireness) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	deluq::Instance instance(o);
+	AudioEngine::cpuDireness = 14;
+	instance.run(0.1);
+	CHECK(playbackHandler.isEitherClockActive());
+	int const direness = AudioEngine::cpuDireness;
+	AudioEngine::cpuDireness = 0;
+	CHECK_EQUAL(0, direness);
 }
 
 // No EVO 4 at the start: the instance doesn't end (the service used to start again every 5 s). The firmware runs, the

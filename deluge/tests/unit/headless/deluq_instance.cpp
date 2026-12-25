@@ -378,6 +378,12 @@ void Instance::housekeeping() {
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 		}
 		cardFilled_ = true;
+		if (!playStarted_) {
+			// The engine's first renders are now: with none to go by, it took this one for as long as it lasts, and itself for
+			// overloaded (direness 14, which takes 1.75 s to fall). Nothing has played yet, so the song starts without it.
+			AudioEngine::cpuDireness = 0;
+			engine_late::mark(); // the first status line's highest is the song's
+		}
 		return;
 	}
 	if (cardPlaying && !playStarted_) {
@@ -391,6 +397,7 @@ void Instance::housekeeping() {
 		playStarted_ = true;
 		playStartedAt_ = now;
 		report_.soundCardStarted = true;
+		return; // the song's first notes before the share sync's first step: that is for the next slice
 	}
 	if (padLatency_ && playStarted_ && now - playStartedAt_ >= 1) { // the song's start is over
 		padLatency_->probe().begin();
