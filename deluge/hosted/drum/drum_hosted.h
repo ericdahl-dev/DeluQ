@@ -85,7 +85,7 @@ public:
 		const char* name;
 		uint8_t pots[kParamCount];
 	};
-	static constexpr int32_t kPresets = 17;
+	static constexpr int32_t kPresets = 18;
 	static constexpr int32_t kKitPresets = 16; ///< The first ones, a row each of the card's DRUM KIT
 	static const Preset kPreset[kPresets];
 	/// Sets preset 0..kPresets-1; false for any other index.

@@ -1652,7 +1652,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
   ([The FM1-8P synth](#the-fm1-8p-synth)). A control changes the next hit, not the one that sounds. A control with
   nothing to do is marked idle: the tone's four with MIX at all noise, the noise's two with MIX at all tone, DROPTIME
   with DROP at 0.
-- **Seventeen presets** on the card, in `SYNTHS/DRUM`:
+- **Eighteen presets** on the card, in `SYNTHS/DRUM`:
 
   | | | | |
   |---|---|---|---|
@@ -1660,9 +1660,15 @@ song below load and play in the tests on a PC. What works today, in those tests:
   | `D05 CLAP` | `D06 TOM` | `D07 ZAP` | `D08 METAL` |
   | `D09 DEEP KICK` | `D10 HARD KICK` | `D11 TIGHT SNARE` | `D12 RIM` |
   | `D13 LOW TOM` | `D14 SHAKER` | `D15 COWBELL` | `D16 BLIP` |
-  | `D17 CLICK KICK` | | | |
+  | `D17 CLICK KICK` | `D18 SNAP SNARE` | | |
 
-  A new DRUM sound is `D01 KICK`. `D17 CLICK KICK` is `D10 HARD KICK` with CLICK at 79 %, the one preset that has it.
+  A new DRUM sound is `D01 KICK`. `D17 CLICK KICK` is `D10 HARD KICK` with CLICK at 79 %.
+  `D18 SNAP SNARE` is a short, bright snare: a driven tone that drops onto its pitch within a few milliseconds, then
+  high noise, with a little CLICK. Eric picked it by ear, in a song bounced on a PC.
+- **Tuning a drum to a song:** PITCH goes by semitones and shows the frequency the tone lands on, so a drum with a tone
+  in it can be put on a note of the song's key. `D18 SNAP SNARE` and `D11 TIGHT SNARE` land on A (220 Hz), `D17 CLICK KICK`
+  on a low A (55 Hz): for a song in C, turn PITCH up three semitones, or down nine. A drum that is all noise (MIX at
+  NOISE), as the hats and the clap, has no pitch to tune.
 - **A kit of the first sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
   has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
   either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:

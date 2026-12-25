@@ -66,25 +66,31 @@ TEST(DrumHosted, aNewSoundIsTheFirstPresetAndEveryPresetIsADifferentSound) {
 	CHECK_FALSE(engine->loadPreset(-1));
 }
 
-// The sound, pinned: a loud and a soft hit of each of the first sixteen presets through the slot, hashed (none has CLICK:
-// the number is the one from before there was one). The voice is single-precision
-// float built without fused multiply-add and with no libm, so x86 and armhf must both give this number; CI runs this
-// test on both. A change here is a change of the sound: say so in the pull request and raise kSoundRevision.
+// The sound, pinned: a loud and a soft hit of each preset through the slot, hashed: the first sixteen (none has CLICK, and
+// the number is the one from before there was one), and those added later. The voice is single-precision float built
+// without fused multiply-add and with no libm, so x86 and armhf must both give these numbers; CI runs this test on both.
+// A change here is a change of the sound: say so in the pull request and raise kSoundRevision.
 TEST(DrumHosted, everyBuildMakesTheSameSamples) {
-	uint64_t hash = 1469598103934665603ULL;
-	for (int32_t preset = 0; preset < hosted::Drum::kKitPresets; preset++) {
-		hosted::Slot slot;
-		slot.set(hosted::Kind::DRUM);
-		static_cast<hosted::Drum*>(slot.get())->loadPreset(preset);
-		for (int32_t velocity : {127, 70}) {
-			for (int32_t sample : play(slot, velocity == 127 ? 60 : 53, velocity)) {
-				hash = (hash ^ static_cast<uint32_t>(sample)) * 1099511628211ULL;
+	const auto hits = [](int32_t first, int32_t end) {
+		uint64_t hash = 1469598103934665603ULL;
+		for (int32_t preset = first; preset < end; preset++) {
+			hosted::Slot slot;
+			slot.set(hosted::Kind::DRUM);
+			static_cast<hosted::Drum*>(slot.get())->loadPreset(preset);
+			for (int32_t velocity : {127, 70}) {
+				for (int32_t sample : play(slot, velocity == 127 ? 60 : 53, velocity)) {
+					hash = (hash ^ static_cast<uint32_t>(sample)) * 1099511628211ULL;
+				}
 			}
 		}
-	}
-	if (hash != 0xab970e0e765f36bbULL) {
-		char text[64];
-		snprintf(text, sizeof text, "the presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
+		return hash;
+	};
+	const uint64_t kit = hits(0, hosted::Drum::kKitPresets);
+	const uint64_t later = hits(hosted::Drum::kKitPresets, hosted::Drum::kPresets);
+	if (kit != 0xab970e0e765f36bbULL || later != 0xdc9f17e397d187d3ULL) {
+		char text[112];
+		snprintf(text, sizeof text, "the kit's presets hash to 0x%016llxULL, the later ones to 0x%016llxULL",
+		         static_cast<unsigned long long>(kit), static_cast<unsigned long long>(later));
 		FAIL(text);
 	}
 }
