@@ -146,7 +146,7 @@ TEST(ArrangerHeldTrack, NothingIsUndoneOnceItsTrackIsDeleted) {
 }
 
 // A song saved in a clip's automation view, loaded from the arranger's automation view: the view went on as the
-// arranger's, with the tracks of the song before, freed (engine patch 0047).
+// arranger's, with the tracks of the song before, freed (engine patch 0051).
 TEST(ArrangerHeldTrack, ASongLoadedIntoAClipsAutomationViewShowsNoTrackOfTheOneBefore) {
 	if (noRealCard()) {
 		return;
