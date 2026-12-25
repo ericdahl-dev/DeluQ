@@ -153,6 +153,18 @@ bool silenced(engine_status::Track const& track, engine_status::Status const& st
 	return !track.soloed && (track.muted || track.off || status.anySolo);
 }
 
+namespace {
+TrackKey keyOf(engine_status::Status const& status, int index) {
+	engine_status::Track const& track = status.tracks[index];
+	push_page::Rgb const c = push_page::rgbOf(trackColor(track.hue));
+	return {.there = true,
+	        .selected = status.currentTrack == index,
+	        .muted = track.muted || track.off,
+	        .soloed = track.soloed,
+	        .color = {uint8_t(c.r), uint8_t(c.g), uint8_t(c.b)}};
+}
+} // namespace
+
 TrackKeys trackKeys(engine_status::Status const& status) {
 	TrackKeys keys{};
 	for (size_t i = 0; status.song && i < keys.size(); i++) {
@@ -160,15 +172,17 @@ TrackKeys trackKeys(engine_status::Status const& status) {
 		if (g >= std::min(status.gridCount, engine_status::kMaxTracks) || status.grid[g] == engine_status::kNotListed) {
 			continue;
 		}
-		engine_status::Track const& track = status.tracks[status.grid[g]];
-		push_page::Rgb const c = push_page::rgbOf(trackColor(track.hue));
-		keys[i] = {.there = true,
-		           .selected = status.currentTrack == status.grid[g],
-		           .muted = track.muted || track.off,
-		           .soloed = track.soloed,
-		           .color = {uint8_t(c.r), uint8_t(c.g), uint8_t(c.b)}};
+		keys[i] = keyOf(status, status.grid[g]);
 	}
 	return keys;
+}
+
+TrackKey selectedKey(engine_status::Status const& status) {
+	if (!status.song || status.currentTrack < 0
+	    || status.currentTrack >= std::min(status.trackCount, engine_status::kMaxTracks)) {
+		return {};
+	}
+	return keyOf(status, status.currentTrack);
 }
 
 std::string popupText(popup_text::State const& popup, size_t characters) {

@@ -4,7 +4,7 @@ The build design for four things the walk through an evening on the Push found (
 unexpected, Mute and Solo work on two pages only, the eight keys under the display have no names, and loading a song
 throws the last one away without a word. It is a sister of [the Mix page](push-mix-page.md) and [the Device
 page](push-device-page.md): same grid, font, colors and name keys. **Built so far: the frame round the OLED
-(section 1), with Master's panel saying what it does today. Nothing here is tried on a real Push 2.**
+(section 1), with Master's panel saying what it does today, and Mute and Solo (section 3). Nothing here is tried on a real Push 2.**
 
 ![All cases at 2x](push-everyday/contact-sheet-2x.png)
 

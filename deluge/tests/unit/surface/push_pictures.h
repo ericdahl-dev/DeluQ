@@ -39,6 +39,7 @@ public:
 		/// whether there is a song)
 		std::array<bool, push_page::kColumns> keys{};
 		MasterPanel master;
+		SwitchHold hold; ///< Mute or Solo held, on any page
 	};
 	/// What is round the OLED changes at most this often, in seconds; its picture as often as it comes.
 	static constexpr double kViewSeconds = 0.1;
@@ -52,6 +53,7 @@ private:
 	oled_view::View seen_;  ///< What is round the OLED, but its keys and Master, from what the engine last said
 	oled_view::View view_;  ///< As last drawn
 	double viewAt_ = 0;     ///< When it last changed
+	SwitchHold hold_;       ///< At the last step
 	bool mix_ = false;  ///< What the last step showed
 	bool device_ = false;
 	device::Hand hand_;
