@@ -66,12 +66,13 @@ TEST(DrumHosted, aNewSoundIsTheFirstPresetAndEveryPresetIsADifferentSound) {
 	CHECK_FALSE(engine->loadPreset(-1));
 }
 
-// The sound, pinned: a loud and a soft hit of every preset through the slot, hashed. The voice is single-precision
+// The sound, pinned: a loud and a soft hit of each of the first sixteen presets through the slot, hashed (none has CLICK:
+// the number is the one from before there was one). The voice is single-precision
 // float built without fused multiply-add and with no libm, so x86 and armhf must both give this number; CI runs this
 // test on both. A change here is a change of the sound: say so in the pull request and raise kSoundRevision.
 TEST(DrumHosted, everyBuildMakesTheSameSamples) {
 	uint64_t hash = 1469598103934665603ULL;
-	for (int32_t preset = 0; preset < hosted::Drum::kPresets; preset++) {
+	for (int32_t preset = 0; preset < hosted::Drum::kKitPresets; preset++) {
 		hosted::Slot slot;
 		slot.set(hosted::Kind::DRUM);
 		static_cast<hosted::Drum*>(slot.get())->loadPreset(preset);
@@ -95,7 +96,7 @@ TEST(DrumHosted, theRecordGoesToAFilesTextAndBack) {
 	static_cast<hosted::Drum*>(slot.get())->loadPreset(6);
 	char text[hosted::Slot::kMaxRecordText];
 	const size_t length = slot.recordText(text);
-	LONGS_EQUAL(2 * hosted::Drum::kRecordBytes, length);
+	LONGS_EQUAL(2 * (hosted::Drum::kRecordBytes - 1), length); // without CLICK, as before there was one
 	STRNCMP_EQUAL("4452554d01", text, 10);
 
 	hosted::Slot other;
@@ -115,6 +116,31 @@ TEST(DrumHosted, theRecordGoesToAFilesTextAndBack) {
 	CHECK_FALSE(other.loadRecordText(over.c_str()));
 	CHECK_FALSE(other.loadRecordText(std::string(text, length - 2).c_str()));
 	LONGS_EQUAL(hosted::Drum::kPreset[6].pots[hosted::Drum::kPitch], other->param(hosted::Drum::kPitch));
+}
+
+// CLICK through a file's text: kept, and a file from before there was one has none.
+TEST(DrumHosted, clickIsSavedAndAnOlderFileHasNone) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	char old[hosted::Slot::kMaxRecordText];
+	CHECK(slot.recordText(old) != 0);
+	STRCMP_EQUAL("4452554d011f3c40475813" "2b14004000660e000000" "0060", old); // a KICK as #260 saves it
+	const auto plain = play(slot, 60, 127);
+	CHECK(slot.setSetting(1, 1, 90));
+	char text[hosted::Slot::kMaxRecordText];
+	LONGS_EQUAL(2 * hosted::Drum::kRecordBytes, slot.recordText(text));
+	STRNCMP_EQUAL("4452554d02", text, 10);
+	hosted::Slot other;
+	other.set(hosted::Kind::DRUM);
+	CHECK(other.loadRecordText(text));
+	LONGS_EQUAL(90, other.setting(1, 1));
+	CHECK(play(other, 60, 127) != plain);
+	CHECK(other.loadRecordText(old));
+	LONGS_EQUAL(0, other.setting(1, 1));
+	hosted::Slot fresh;
+	fresh.set(hosted::Kind::DRUM);
+	CHECK(fresh.loadRecordText(old));
+	CHECK(play(fresh, 60, 127) == plain);
 }
 
 // The eight live controls through the slot, as a Sound applies them each render: unset plays the record
@@ -174,7 +200,7 @@ TEST(DrumHosted, theSettingsAreTwoPagesShapeAndTrim) {
 	STRCMP_EQUAL("TRIM", slot.settingPageName(1));
 	STRCMP_EQUAL("", slot.settingPageName(2));
 	const char* names[2][8] = {{"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-	                           {"FINE", "", "", "", "", "", "", "LEVEL"}};
+	                           {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
 	for (int32_t page = 0; page < 2; page++) {
 		for (int32_t place = 0; place < 8; place++) {
 			const hosted::SettingInfo about = slot.settingInfo(page, place);
@@ -196,7 +222,7 @@ TEST(DrumHosted, theSettingsAreTwoPagesShapeAndTrim) {
 	CHECK_FALSE(slot.setSetting(2, 0, 1));
 }
 
-// Any of the sixteen sounds can be made from any other by hand: every param of the record is one of the eight live
+// Any of the presets can be made from any other by hand: every param of the record is one of the eight live
 // controls or one setting, and none is both
 TEST(DrumHosted, everyParamIsALiveControlOrASetting) {
 	for (int32_t param = 0; param < hosted::Drum::kParamCount; param++) {
@@ -206,7 +232,7 @@ TEST(DrumHosted, everyParamIsALiveControlOrASetting) {
 		}
 		LONGS_EQUAL(1, live + (placeOf(param).page >= 0));
 	}
-	// and by the settings' own road: a KICK's ten set to a COWBELL's are a COWBELL's in the record
+	// and by the settings' own road: a KICK's settings set to a COWBELL's are a COWBELL's in the record
 	hosted::Slot slot;
 	slot.set(hosted::Kind::DRUM);
 	const auto& cowbell = hosted::Drum::kPreset[14];
@@ -302,6 +328,10 @@ TEST(DrumHosted, theSettingsTexts) {
 	STRCMP_EQUAL("+49 ct", settingText(slot, 1, 0, 127).c_str());
 	STRCMP_EQUAL("0", settingText(slot, 1, 7, 0).c_str());
 	STRCMP_EQUAL("127", settingText(slot, 1, 7, 127).c_str());
+	STRCMP_EQUAL("OFF", settingText(slot, 1, 1, 0).c_str());
+	STRCMP_EQUAL("1 %", settingText(slot, 1, 1, 1).c_str());
+	STRCMP_EQUAL("63 %", settingText(slot, 1, 1, 80).c_str());
+	STRCMP_EQUAL("100 %", settingText(slot, 1, 1, 127).c_str());
 	STRCMP_EQUAL("", settingText(slot, 1, 3, 5).c_str());
 }
 

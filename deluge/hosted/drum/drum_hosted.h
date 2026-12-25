@@ -7,7 +7,9 @@
 //   a vibrato fast enough to make it clang
 //   a noise part: white noise through a filter that goes from lowpass through bandpass to highpass, with an
 //   attack-decay envelope of its own, or a clap's: some quick bursts 11 ms apart and then the tail
-//   -> MIX between the two -> DRIVE into a soft limit, the level made up.
+//   -> MIX between the two -> DRIVE into a soft limit, the level made up
+//   a click, if wanted: a sine that falls to 1.2 kHz within 5 ms, added after the drive, so that it is the same in a
+//   clean kick and a driven one.
 //
 // Notes: a note-on is a hit, and its key moves the tone's pitch (60 plays PITCH as set, each key a semitone).
 // Velocity sets the level and, a little, the drop and the drive. A hit while the last still sounds starts over:
@@ -47,10 +49,13 @@ public:
 		kVibratoRate,  // 0..127: 1 Hz to 2 kHz
 		kVibratoDepth, // 0..127: none to 12.7 semitones each way
 		kVolume,       // 0..127, 96 plain
+		kClick,        // 0 none, 1..127: a short burst at the hit, louder and brighter with it
 		kParamCount
 	};
 	static constexpr int32_t kSoundRevision = 1;
-	static constexpr size_t kRecordBytes = 5 + kParamCount; // "DRUM", a version, the params
+	/// "DRUM", a version, the params. A sound without CLICK is saved as version 1, one byte shorter, as before there was
+	/// one: builds from before it read that still.
+	static constexpr size_t kRecordBytes = 5 + kParamCount;
 	static constexpr int32_t kChunk = 8;
 	static int32_t paramMax(int32_t id);
 	/// The eight live controls, in the order of the Push's encoders: the tone's four, the noise's two, then what
@@ -80,7 +85,8 @@ public:
 		const char* name;
 		uint8_t pots[kParamCount];
 	};
-	static constexpr int32_t kPresets = 16;
+	static constexpr int32_t kPresets = 17;
+	static constexpr int32_t kKitPresets = 16; ///< The first ones, a row each of the card's DRUM KIT
 	static const Preset kPreset[kPresets];
 	/// Sets preset 0..kPresets-1; false for any other index.
 	bool loadPreset(int32_t index);
@@ -129,13 +135,18 @@ private:
 	float low_ = 0.0f, band_ = 1.0f, high_ = 0.0f;
 	float noiseEnv_ = 0.0f, noiseUp_ = 0.0f, noiseDown_ = 0.0f, burstDown_ = 0.0f, noiseLevel_ = 0.0f;
 	int32_t bursts_ = 0, untilBurst_ = 0;
+	// the click
+	int32_t clickLeft_ = 0; // frames of it still to come
+	float clickPhase_ = 0.0f, clickHigh_ = 0.0f, clickLevel_ = 0.0f;
 	// both
 	float driveIn_ = 1.0f, gain_ = 0.0f;
 
 	void setRecord(int32_t id, int32_t value);
 	[[nodiscard]] const char* idleWhy(int32_t id) const;
-	template <bool Tone, bool Noise, bool Vibrato>
+	template <bool Tone, bool Noise, bool Vibrato, bool Click>
 	size_t run(int32_t* stereo, size_t frames);
+	template <bool Click>
+	size_t runParts(int32_t* stereo, size_t frames);
 	void chunk();
 };
 

@@ -5,12 +5,12 @@ import unittest
 import push_device_page_2 as two
 import push_mix_page as mix
 
-SETTINGS = [i for i in range(18) if i not in two.PAGES["MAIN"]]
+SETTINGS = [i for i in range(19) if i not in two.PAGES["MAIN"]]
 
 
 class Pages(unittest.TestCase):
     def test_every_param_is_on_one_page_once(self):
-        self.assertEqual(sorted(i for ids in two.PAGES.values() for i in ids if i is not None), list(range(18)))
+        self.assertEqual(sorted(i for ids in two.PAGES.values() for i in ids if i is not None), list(range(19)))
 
     def test_the_tone_is_left_and_the_noise_right(self):
         shape = two.PAGES["SHAPE"]
@@ -46,7 +46,7 @@ class Pages(unittest.TestCase):
             self.assertLessEqual(mix.width(why, 2), 108)
 
     def test_every_character_has_a_glyph(self):
-        for id_ in range(18):
+        for id_ in range(19):
             for pot in range(two.CHOICES.get(id_, 128)):
                 for char in two.text_of(id_, pot).upper().replace(" ", ""):
                     self.assertIn(char, mix.FONT, two.text_of(id_, pot))

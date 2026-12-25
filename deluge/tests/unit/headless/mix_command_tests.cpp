@@ -1407,7 +1407,7 @@ TEST(HostedSettings, TheEnginesPagesOfSettingsAreTold) {
 		CHECK_EQUAL(1, int(device.clips));
 		char const* const names[2][8] = {
 		    {"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-		    {"FINE", "", "", "", "", "", "", "LEVEL"}};
+		    {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
 		for (int page = 0; page < 2; page++) {
 			for (int place = 0; place < 8; place++) {
 				engine_status::DeviceControl const& setting = device.settings[page][place];
