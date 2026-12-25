@@ -13,7 +13,7 @@ Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_r
   ItsLengthIsTheBarsWhateverTheLastRenderLeft, of a track, the mix and the output. Fails without the patch, for the track
 
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
-index a0d3483091f9bfdd30e588743bb66c952fdcbb52..d6bac57989fffec69efd9f3dbcffcf8ce533abf8 100644
+index 3916ed18e4bf260a09e88897230a7b9f9f1cafa5..be66bda38e979ce3144b2415e4249d97caf69229 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
 +++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
 @@ -173,7 +173,8 @@ gotError:
