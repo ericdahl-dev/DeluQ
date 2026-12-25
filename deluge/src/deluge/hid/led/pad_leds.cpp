@@ -1468,6 +1468,12 @@ void horizontal::renderScroll() {
 
 	if (squaresScrolled >= areaToScroll) {
 		getCurrentUI()->scrollFinished();
+		// DeluQ patch 0042: a menu opened meanwhile knows nothing of the scroll of the view under it, which stayed in this
+		// mode. Not if a new scroll has begun
+		if (isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) && squaresScrolled >= areaToScroll) {
+			exitUIMode(UI_MODE_HORIZONTAL_SCROLL);
+			uiNeedsRendering(getRootUI(), 0xFFFFFFFF, 0);
+		}
 	}
 	else {
 		uiTimerManager.setTimer(TimerName::MATRIX_DRIVER, UI_MS_PER_REFRESH_SCROLLING);
