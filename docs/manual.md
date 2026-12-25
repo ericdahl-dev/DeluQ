@@ -1653,8 +1653,8 @@ song below load and play in the tests on a PC. What works today, in those tests:
 
 **To make a kick duck a pad** (tested on a PC; not tried on the Push or the board):
 
-1. In the kit, hold the kick's scene button to select it, press the **Master button**, open SIDECHAIN, then SEND TO SIDECHAIN, and
-   turn it up. Only a kit's rows have this item, so the kick has to be in a kit.
+1. In the kit's clip, with Affect Entire off (Shift + Device), press the kick's scene button to select it. Press the
+   **Master button**, open SIDECHAIN, then SEND TO SIDECHAIN, and turn it up. Only a kit's rows have this item, so the kick has to be in a kit.
 2. In the pad's clip, press the **Master button**, open SIDECHAIN, then VOLUME DUCKING, and turn it up: the pad drops at each
    kick and comes back. SHAPE and RELEASE there set how.
 
