@@ -165,7 +165,11 @@ share_sync::Result both(share_sync::Result first, share_sync::Result const& seco
 void finishRunning() {
 	last = running->result();
 	running.reset();
-	logResult(last);
+	// A line a file: with many of them, the audio routine between, as between a step's pieces.
+	for (auto const& line : last.log) {
+		host_main::audioRoutineIfDue();
+		log(line);
+	}
 	switch (runningKind) {
 	case Kind::asked:
 		recountRecordings(last);

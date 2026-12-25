@@ -997,9 +997,9 @@ justEndClipPress:
 						// check if we just created a clip and whether we changed the clip type before releasing the
 						// press
 						if (createClip) {
-							OutputType thisType = getClipForLayout()->output->type;
-							if (thisType != lastTypeCreated) {
-								lastTypeCreated = thisType;
+							// DeluQ patch 0033: the clip made may have gone since, or its row been scrolled away
+							if (Clip* made = getClipForLayout(); made != nullptr) {
+								lastTypeCreated = made->output->type;
 							}
 							createClip = false;
 						}

@@ -1,0 +1,37 @@
+Subject: A MIDI note doesn't crash the engine when the song has no current clip
+Purpose: getCurrentInstrumentClip() and getCurrentAudioClip() read the current clip's type without checking that the song
+  has a current clip. It may have none after a load, until a clip is opened. With incoming notes highlighted, each note
+  played on a synth, MIDI or CV track asks for the current clip (MelodicInstrument::receivedNote()), so a keyboard played
+  then crashed the engine (found by the stress test, scripts/stress.sh). Now both give null, as they already do for a
+  clip of the other type; receivedNote() only compares what it gets.
+Why not host-side: the firmware's own code calls them, from its MIDI input.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_tests.cpp):
+  ANoteIsPlayedOnTheTracksOfASongWithNone. Crashes without the patch
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 5861b1452e0fd8323a1f54925c04f179daccf8dc..1940f6a75680b833362898927396bcfcaa37182c 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -90,7 +90,8 @@ Clip* getCurrentClip() {
+ /// Do not call in static/global constructors, song won't exist yet
+ InstrumentClip* getCurrentInstrumentClip() {
+ 	Clip* currentClip = currentSong->getCurrentClip();
+-	if (currentClip->type == ClipType::INSTRUMENT) {
++	// DeluQ patch 0034: a song may have no current clip
++	if (currentClip != nullptr && currentClip->type == ClipType::INSTRUMENT) {
+ 		return (InstrumentClip*)currentClip;
+ 	}
+ 	return nullptr;
+@@ -99,7 +100,8 @@ InstrumentClip* getCurrentInstrumentClip() {
+ /// Do not call in static/global constructors, song won't exist yet
+ AudioClip* getCurrentAudioClip() {
+ 	Clip* currentClip = currentSong->getCurrentClip();
+-	if (currentClip->type == ClipType::AUDIO) {
++	// DeluQ patch 0034: a song may have no current clip
++	if (currentClip != nullptr && currentClip->type == ClipType::AUDIO) {
+ 		return (AudioClip*)currentClip;
+ 	}
+ 	return nullptr;
