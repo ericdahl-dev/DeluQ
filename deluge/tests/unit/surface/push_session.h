@@ -154,6 +154,10 @@ private:
 	PushPictures pictures_;
 	engine_status::Master master_{}; ///< As the engine last said
 	uint32_t masterMoves_ = 0;       ///< As the core had them at the last step
+	uint32_t deviceSaid_ = 0;        ///< Likewise (Core::deviceSaid())
+	double deviceSaidAt_ = -1;       ///< When that last changed; -1: never
+	/// How long the Device page says whose a turn is (docs/ux/push-device-page-2.md section 1).
+	static constexpr double kWhoseSeconds = 1.5;
 	double masterMovedAt_ = -kMasterStays;
 	unsigned display_ = 0; ///< The display's number at the last step
 	Counts counts_;

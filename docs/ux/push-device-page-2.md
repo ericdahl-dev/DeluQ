@@ -113,13 +113,13 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | T ATTACK, N ATTACK | `OFF`, `0.5 MS` to `128 MS` | From the left |
 | VIB RATE | `1.0 HZ` to `2.02 KHZ` | From the left |
 | VIB DPTH | `OFF`, `0.1 ST` to `12.7 ST` | From the left |
-| FLT TYPE | `LOW`, `BAND`, `HIGH` alone at 3x. Between them two lines at 2x, as OSC MIX has: `LOW 60` over `BAND 40`, `BAND 40` over `HIGH 60` | **From the center**, which is BAND: left is lower, right is higher |
+| FLT TYPE | `LOW`, `BAND`, `HIGH` alone at 3x. Between them two lines at 2x, as OSC MIX has: `LOW 60` over `BAND 40`, `BAND 39` over `HIGH 61` | **From the center**, which is BAND: left is lower, right is higher |
 | FLT RES | `0.5 Q` to its most | From the left |
 | CLAP | `OFF`, `1 BURST` to `4 BURSTS` | 5 positions, cells 16 wide |
 | FINE | `-50 CT` to `+49 CT` | From the center |
 | LEVEL | `0` to `127` | From the left |
 
-- The two lines are drawn from the engine's text `BAND:40 HIGH:60`, by the rule OSC MIX's `1:86 2:86` has. A label of more than one character loses its colon: the word DIM, the numbers WHITE under each other, one empty cell after the longer word. Together they are always 100.
+- The two lines are drawn from the engine's text `BAND:39 HIGH:61`, by the rule OSC MIX's `1:86 2:86` has. A label of more than one character loses its colon: the word DIM, the numbers WHITE under each other, one empty cell after the longer word. Together they are always 100.
 - **Steps beside knobs that glide:** cells against one long bar, as CHORUS has them today. A setting with positions moves one every 12 steps, about 20 degrees, and stops at its ends.
 - FLT TYPE and FINE rest at their center for 12 steps, as a pan does: pure BAND and no detuning are found without looking.
 - The other settings turn at the page's speed, end to end in 0.9 of a turn.
@@ -225,6 +225,8 @@ What this page wants is the same from the drum's own key, in the middle of a bea
 Also missing in the snapshot: the pages' slots (first), the kit's drums in order with their names and which is selected (second). Missing commands: turn a setting and reset it (first), select a drum with or without sound and reset it whole (second), save a drum (third).
 
 Tests to add, first build: a struck pad and a pressed scene button change the page's drum, and the page chosen survives it; a held step or an idle setting writes nothing; Delete and undo of a setting; a setting turned in one clip is heard in another, a live control isn't.
+**The first build is built.** Its seven cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
+
 Second: Shift, Mute and Solo held and let go with drums on the keys, and a key pressed under one and let go under the other; a drum key's sound is not in the clip after recording; the whole reset, undone and redone while playing.
 
 ## 9. Cases

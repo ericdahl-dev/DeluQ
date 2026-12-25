@@ -24,17 +24,7 @@ std::string format(char const* pattern, auto... values) {
 	return text;
 }
 
-/// What the encoders turn, over the first two encoders, as the buttons above them choose it: the one chosen filled.
-void drawKey(Canvas const& s, int i, std::string_view name, bool chosen) {
-	int const x = i * kColumnWidth + 2;
-	if (chosen) {
-		s.fill(x, 0, kColumnWidth - 4, 20, color::white);
-	}
-	else {
-		s.frame(x, 0, kColumnWidth - 4, 20, color::dim);
-	}
-	s.center(x, 3, kColumnWidth - 4, name, 2, chosen ? color::black : color::white);
-}
+using push_page::drawKey;
 
 /// What there is room for of a song's name, cut after a whole word if one ends in it: half a word beside the filled key
 /// reads as a third key's label.

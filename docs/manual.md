@@ -530,7 +530,7 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P, 303 or MINI track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303, MINI or DRUM track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
 | Encoder | FM1-8P | 303 | MINI |
@@ -543,6 +543,8 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 | 6 | RELEASE | DRIVE | SUSTAIN |
 | 7 | OSC MIX | SLIDE | GLIDE |
 | 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
+
+DRUM's eight are in [The DRUM synth](#the-drum-synth).
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -573,11 +575,44 @@ CCs, or the song's in song view and the arranger (there the gold knobs turn the 
 In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
 to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
 
-**A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303, MINI or DRUM sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
+**A DRUM sound has more than eight: three pages**, on the first three buttons above the display. Not tried on the
+Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
+
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** two: see
+  [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
+  the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
+  page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
+- **A setting is turned like a control**, about 0.9 of a turn from end to end, WAVE and CLAP one position every 12
+  steps, FLT TYPE and FINE resting at their center for a moment. **Undo** takes a turn back, and redo puts it back;
+  touching another encoder starts a new undo step.
+- **A setting belongs to the sound, not to the clip.** A control on MAIN is this clip's own, so two clips of a track
+  can have two values; a setting is the same in every clip of the track. When the track has more than one clip, the
+  top line says which for a second and a half, when you choose a page and at your first turn on it: `THIS CLIP` on
+  MAIN, `ALL CLIPS` on SHAPE and TRIM.
+- **A setting can't be automated.** With Record on, SHAPE and TRIM say `NO AUTO` beside the drum's name: a turn is
+  heard and kept, and nothing is recorded. With a step held they are all dim and say `NOT PER STEP`: nothing turns.
+- **A setting you have changed** has a solid bar and a small mark where the sound had it when it was loaded, and
+  the page's button has a small square after its word, on the pages you aren't looking at too, so MAIN shows that
+  something on SHAPE was changed.
+- **Hold Delete and touch an encoder** to put a setting back to what the sound had when it was loaded; one undo
+  step. Delete is lit for what the page you see has to put back, and the top line says `TOUCH: RESET` while you
+  hold it. The loaded sound is only remembered while the engine runs: **after the engine restarts, or the song is
+  loaded again, every setting counts as the sound's own**: no marks, Delete dark, and undo is gone as always. The
+  values themselves are kept in the song.
+- **A setting that does nothing right now** is dim and says why in its bar's place: `MIX NOISE` (the tone's
+  settings with MIX at all noise), `MIX TONE` (the noise's with MIX at all tone), `NO DEPTH` (VIB RATE with VIB DPTH
+  off). The controls on MAIN say it the same way (`NO DROP` for DROPTIME with DROP at 0).
+- **The top line** has the pages, then `DRUM` and the drum's name, where the other synths have the track's number
+  and the three health readouts. A readout shows only when it isn't quiet (an underrun, the output clipping, or the
+  load), at the right of the name. With Shift held on a kit's drum it says `DEVICE: KIT`: Shift + Device gives the
+  page to the whole kit.
+
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
-the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here.
+the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except a
+DRUM sound's three pages.
 
 **Session, Clip and Note keep the page open** and do their own job, so you can change what the pads show and keep
 the sound in front of you. Mix goes to the Mix page. Automate, Browse and Setup leave the page. After **Browse** the
@@ -710,7 +745,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303, MINI or DRUM track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -857,7 +892,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303 or MINI track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI or DRUM track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
@@ -1553,9 +1588,24 @@ song below load and play in the tests on a PC. What works today, in those tests:
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
-Not there yet: the rest of a sound (the wave, fine tuning, the tone's attack, the filter's type and resonance, the
-noise's attack, the clap, the vibrato's rate and depth, the volume) can only be set by a preset: there is no editor.
-There is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
+**Ten settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
+every clip of the track, and can't be automated. Not tried on the Push or the board.
+
+| Page | Setting | What it does | Range |
+|---|---|---|---|
+| SHAPE | WAVE | the tone's wave | SINE, TRI, SAW, SQUARE |
+| SHAPE | T ATTACK | the tone's attack | off, 0.5 ms to 128 ms |
+| SHAPE | VIB RATE | how fast the tone's pitch wobbles | 1 Hz to 2 kHz |
+| SHAPE | VIB DPTH | how far it wobbles | off, 0.1 to 12.7 semitones |
+| SHAPE | FLT TYPE | the noise filter: low, band or high, or a mix of two neighbors (`BAND 39` over `HIGH 61`) | LOW through BAND to HIGH |
+| SHAPE | FLT RES | the noise filter's resonance | 0.5 to 11.3 Q |
+| SHAPE | N ATTACK | the noise's attack | off, 0.5 ms to 128 ms |
+| SHAPE | CLAP | the noise as a clap | off, 1 burst, 4 bursts |
+| TRIM | FINE | fine tuning | -50 to +49 cents |
+| TRIM | LEVEL | the sound's volume | 0 to 127 |
+
+Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
 guess, by arithmetic.
 
 ## Recording what you hear to a WAV file
@@ -1901,8 +1951,11 @@ here works today. The features for later have no plan or date yet.
 
 ### DRUM
 
-- **The rest of a sound:** a way to set the wave, the filter's type, the clap and the vibrato without a preset file.
-- **Heard on the board:** the kit and the song played there, and the eight controls turned on the Push.
+- **The kit's drums on the eight buttons below the display**, on the Device page: choose a drum without leaving it
+  (the second build of the design, docs/ux/push-device-page-2.md).
+- **Saving a drum or a kit from the Device page** (the third build).
+- **A click for kicks:** a short burst at the hit, as a setting on TRIM.
+- **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
 
 ### MINI
 
@@ -1919,7 +1972,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P, 303 or MINI sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303, MINI or DRUM sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).

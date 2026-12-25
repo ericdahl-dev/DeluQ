@@ -3,7 +3,8 @@
 //
 //     DevicePageShot <folder>
 //
-// The same cases as the pixel test's (push_device_page_tests.cpp).
+// The same cases as the pixel test's (push_device_page_tests.cpp), those of a synth with settings among them
+// (docs/ux/push-device-page-2.md).
 #include "page_shot.h"
 #include "push_device_page_cases.h"
 #include <cstdio>
@@ -24,6 +25,14 @@ int main(int argc, char** argv) {
 		device::render(device::cases::caseOf(reference).page(), oled,
 		               device::Pixels(pixels.data(), surface::push_page::kPixels));
 		if (!page_shot::writePpm(std::string(argv[1]) + "/" + reference.name + ".ppm", pixels)) {
+			return 1;
+		}
+	}
+	// and a synth with settings (docs/ux/push-device-page-2/*.png)
+	for (device::cases::PagedReference const& reference : device::cases::pagedReferences()) {
+		device::render(device::cases::pagedPageOf(reference), oled,
+		               device::Pixels(pixels.data(), surface::push_page::kPixels));
+		if (!page_shot::writePpm(std::string(argv[1]) + "/settings-" + reference.name + ".ppm", pixels)) {
 			return 1;
 		}
 	}

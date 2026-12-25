@@ -57,9 +57,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	std::string overlay = overlayOf(in.take, now);
 	bool const page = in.mix || in.device;
 	bool const oledSeen = !page || model_.page().dock;
-	auto const sameHand = [](device::Hand const& a, device::Hand const& b) {
-		return a.touched == b.touched && a.mute == b.mute && a.solo == b.solo && a.remove == b.remove;
-	};
+	auto const sameHand = [](device::Hand const& a, device::Hand const& b) { return a == b; };
 	MasterBox const box = page ? masterBox(in.master) : MasterBox{};
 	oled_view::View view;
 	bool viewDue = false;
