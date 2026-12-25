@@ -695,7 +695,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Session | SONG | Song view (Session; press again in song view for the arranger, as on the Deluge). |
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
-| Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
+| Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. An undo in a clip of something you did in song view takes you back there at once; on a Deluge the clip closes with a short animation first. |
 | Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). A reverb sidechain sync you set by hand stays as it is over saves and loads; before, each one made it a step longer (not yet tried on the board). |
 | Scale | SCALE | Scale mode. |

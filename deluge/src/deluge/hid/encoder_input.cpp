@@ -172,13 +172,6 @@ checkResult:
 			if (offset != 0) {
 				anything = true;
 
-				// DeluQ patch 0053: not while a clip's view closes: an undo that goes back to the song view has made another
-				// clip the current one by then, and the knobs still go to the closing view
-				if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING)
-				    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
-					continue;
-				}
-
 				getCurrentUI()->modEncoderAction(e, encoder.scaledOffset(offset));
 			}
 		}
