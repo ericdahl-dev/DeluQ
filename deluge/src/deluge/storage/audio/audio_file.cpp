@@ -163,6 +163,16 @@ doSetupWaveTable:
 
 				// Format
 				uint16_t format = header[0];
+				// DeluQ patch 0039: an extensible header says what is really in the file 24 bytes in, in the first two bytes
+				// of its subformat, after its own size, the bits in use and which speakers its channels are for
+				if (format == 0xFFFE && bytesCurrentChunkNotRoundedUp >= 26) {
+					uint16_t extension[5];
+					error = reader->readBytes((char*)&extension, sizeof(extension));
+					if (error != Error::NONE) {
+						return error;
+					}
+					format = extension[4];
+				}
 				if (format == WAV_FORMAT_PCM) {}
 				else if (format == WAV_FORMAT_FLOAT && byteDepth == 4) {
 					rawDataFormat = RawDataFormat::FLOAT;
