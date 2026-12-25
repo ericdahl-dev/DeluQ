@@ -194,6 +194,10 @@ ActionResult buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) {
 
 		// Press off
 		else {
+			// DeluQ patch 0040: arming tracks lasts while this button is held, in whatever view: only the song and arranger
+			// views end it by themselves
+			sessionView.endRecordArming();
+
 			if (display->hasPopupOfType(PopupType::THRESHOLD_RECORDING_MODE)) {
 				display->cancelPopup();
 			}
