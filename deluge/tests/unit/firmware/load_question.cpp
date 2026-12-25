@@ -96,6 +96,15 @@ bool asks() {
 	return true;
 }
 
+/// The song browser with no question over it: its NOT SAVED line stays.
+State browserOnly(State const& state) {
+	State back;
+	back.mutes = state.mutes;
+	back.volume = state.volume;
+	back.tempo = state.tempo;
+	return back;
+}
+
 /// The chosen song, loaded as LoadSongUI::enterKeyPress() goes on for a file. With LOAD not held, a song that plays is
 /// armed for the swap at once; and the browser's scrolling in, after a save, is no reason to wait (as
 /// deluq::loadMounted()).
@@ -105,6 +114,11 @@ void loadNow() {
 		return;
 	}
 	loadSongUI.performLoad();
+	if (getCurrentUI() == &loadSongUI) {
+		// It failed, with a song playing on: the firmware has said why, and the display is the browser's again
+		show(browserOnly(question));
+		return;
+	}
 	if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {
 		runtimeFeatureSettings.writeSettingsToFile();
 	}
@@ -232,14 +246,9 @@ bool answer(Choice choice) {
 		return true;
 	};
 	switch (choice) {
-	case Choice::cancel: {
-		State back; // the browser, with its line
-		back.mutes = asked.mutes;
-		back.volume = asked.volume;
-		back.tempo = asked.tempo;
-		show(back);
+	case Choice::cancel:
+		show(browserOnly(asked));
 		return true;
-	}
 	case Choice::loadAnyway:
 		load();
 		return true;

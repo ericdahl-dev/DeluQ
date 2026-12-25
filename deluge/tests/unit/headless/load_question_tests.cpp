@@ -6,6 +6,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
+#include "gui/views/session_view.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "hid/button.h"
 #include "host_audio.h"
@@ -284,6 +285,29 @@ TEST(LoadQuestion, AnAnswerDoesNotWaitForThePlayingSongsLoopToEnd) {
 	host_main::run(0.1);
 	CHECK_EQUAL(1, tracks());
 	CHECK(load_question::said().phase == load_question::Phase::none);
+}
+
+// The chosen song can't be loaded, with one playing: that plays on, and the display doesn't go on saying LOADING.
+TEST(LoadQuestion, ALoadThatFailsGivesTheDisplayBack) {
+	if (!card) {
+		return;
+	}
+	std::string broken = SongFile().audioClip("", 0, 0, 384).text(); // a clip on a track there isn't
+	std::string const track = "trackName=\"AUDIO1\"";
+	CHECK(broken.find(track) != std::string::npos);
+	broken.replace(broken.find(track), track.size(), "trackName=\"NOBODY\"");
+	editANote();
+	writeCardFile(kOther, broken.data(), broken.size());
+	chooseTheOther();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	CHECK(load_question::answer(Choice::loadAnyway));
+	host_main::run(0.5);
+	CHECK_EQUAL(2, tracks());
+	bool const back = load_question::said().phase == load_question::Phase::none;
+	// The firmware leaves no UI open after it (performLoad()'s nullifyUIs()), and Back would crash: one for the teardown
+	changeRootUI(&sessionView);
+	CHECK(back);
 }
 
 // SAVE, THEN LOAD: one new file, the old one as it was, the other song loaded; and the new file holds the edit.
