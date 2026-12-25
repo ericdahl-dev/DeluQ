@@ -8,11 +8,30 @@
 #include "host_stop.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <cerrno>
+#include <sys/mman.h>
 #include <utility>
+
+namespace {
+/// DELUQ_LOCK_MEMORY=1: every page the engine has touched, its program's too, stays in memory, however short the board runs
+/// of it (Dex szx0v0u7). A page the kernel dropped is read from the disk again by whoever needs it next, which would be the
+/// firmware's thread, waiting. As it is touched, not at once: the Deluge's 67 MB (host_memory.cpp) and each thread's stack
+/// are mostly never used. Off by default: whether it helps is being measured (scripts/beside-engine.py, Dex do48d05c).
+void lockMemoryIfAsked() {
+	char const* const asked = std::getenv("DELUQ_LOCK_MEMORY");
+	if (asked == nullptr || std::strcmp(asked, "1") != 0) {
+		return;
+	}
+	bool const locked = mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT) == 0;
+	std::printf("memory: %s%s\n", locked ? "locked as it is touched" : "NOT locked: ", locked ? "" : std::strerror(errno));
+}
+} // namespace
 
 int main() {
 	host_stop::install(); // first, before any thread starts: SIGTERM, SIGINT and SIGHUP ask for a clean stop
 	std::setvbuf(stdout, nullptr, _IOLBF, 0); // a line at a time, so the journal has each as it is said
+	lockMemoryIfAsked();
 	int status = 0;
 	{
 		auto config = deluq::Config::fromEnvironment();
