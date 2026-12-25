@@ -154,6 +154,8 @@ void describe(engine_status::Device& device) {
 		}
 		snprintf(control.name, sizeof control.name, "%s", about.name);
 		slot.controlText(i, positions[i], control.text);
+		control.value = positions[i];
+		control.presetValue = slot.controlPosition(i, hosted::Slot::kUnset);
 		control.position = static_cast<uint8_t>(knobOf(positions[i]) + 64);
 		control.preset = static_cast<uint8_t>(knobOf(slot.controlPosition(i, hosted::Slot::kUnset)) + 64);
 		control.idle = slot.controlIdle(i);

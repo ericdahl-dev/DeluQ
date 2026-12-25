@@ -63,6 +63,8 @@ struct DeviceControl {
 		set,
 		automated, ///< It has automation in the track's clip: position and text are where it is now
 	};
+	int32_t value;       ///< Where it is, as a param value over the whole 32-bit range: what a bar is drawn from
+	int32_t presetValue; ///< Where the sound itself has it, likewise
 	char name[9];  ///< The engine's, at most 8 characters; empty for a control the engine doesn't use
 	char text[16]; ///< Its value with the unit ("1.20 kHz"), cut to fit; what the engine says of an idle one ("GATE")
 	uint8_t position; ///< 0 (the bottom) to 128 (the top), as Track::volume
@@ -75,6 +77,7 @@ struct DeviceControl {
 	uint8_t choices;  ///< 0: continuous; else how many settings it has
 	State state;
 };
+static_assert(sizeof(DeviceControl) == 40, "no padding");
 /// The hosted engine of the current clip's track, if that is a synth with one: all zero otherwise (a kit's drum with a
 /// hosted engine is not told). What the Device page shows, and what its encoders' commands name
 /// (command_path::TurnHosted).

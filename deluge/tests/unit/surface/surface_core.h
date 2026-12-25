@@ -112,6 +112,10 @@ public:
 	Output device(int track, uint8_t engine, bool resettable);
 	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
 	uint8_t touched() const { return touched_; }
+	/// Whether Delete is held on the Device page, and what the lower keys do (as the Mix page's): for the page's notice.
+	bool deleteHeld() const { return deleteHeld_; }
+	bool muting() const { return muteHeld_ || muteLatched_; }
+	bool soloing() const { return soloHeld_; }
 
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.

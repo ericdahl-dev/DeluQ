@@ -9,6 +9,7 @@
 // - Deluge: the firmware's own encoding, cited by file.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "push_device_from_status.h"
 #include "midi_in.h"
 #include "panel_peer.h"
 #include "push2_frame.h"
@@ -1990,4 +1991,62 @@ TEST(SurfaceDevice, AFingerRestingThroughATrackChangeResetsNothing) {
 	core.fromPush({0xB0, 118, 0}, panel);
 	core.fromPush({0xB0, 75, 5}, panel);
 	CHECK(panel.verbs.empty());
+}
+
+// The page's input from the engine's status: a hosted synth's controls with their positions from the param values (a
+// bipolar one from its center), and an automated control that is overridden told as that.
+TEST(SurfaceDevice, ThePagesInputIsMadeFromTheEnginesStatus) {
+	engine_status::Status status{};
+	status.song = true;
+	status.currentTrack = 3;
+	status.device.engine = 1;
+	snprintf(status.device.engineName, sizeof status.device.engineName, "FM1-8P");
+	snprintf(status.device.soundName, sizeof status.device.soundName, "SOUNDTRACK");
+	status.device.heldStep = true;
+	engine_status::DeviceControl& cutoff = status.device.controls[0];
+	snprintf(cutoff.name, sizeof cutoff.name, "CUTOFF");
+	snprintf(cutoff.text, sizeof cutoff.text, "442 Hz");
+	cutoff.value = 0;
+	cutoff.presetValue = INT32_MIN;
+	cutoff.state = engine_status::DeviceControl::State::automated;
+	cutoff.overridden = true;
+	engine_status::DeviceControl& amount = status.device.controls[2];
+	snprintf(amount.name, sizeof amount.name, "ENV AMT");
+	amount.bipolar = true;
+	amount.value = -1073741824;
+	amount.idle = true;
+	surface::device::Input const input = surface::device::inputOf(status);
+	CHECK_EQUAL(3, input.track);
+	CHECK(input.shows == surface::device::Shows::controls);
+	CHECK(input.step);
+	STRCMP_EQUAL("FM1-8P", input.engine);
+	STRCMP_EQUAL("SOUNDTRACK", input.preset);
+	STRCMP_EQUAL("CUTOFF", input.controls[0].name);
+	STRCMP_EQUAL("442 Hz", input.controls[0].text);
+	DOUBLES_EQUAL(0.5, input.controls[0].position, 1e-6);
+	DOUBLES_EQUAL(0.0, input.controls[0].preset, 1e-6);
+	CHECK(input.controls[0].state == surface::device::State::overridden);
+	DOUBLES_EQUAL(-0.5, input.controls[2].position, 1e-6);
+	CHECK(input.controls[2].idle);
+	CHECK_EQUAL(0, int(input.controls[1].name[0]));
+	// a kit, Affect Entire off: the gold knobs are the drum's
+	status.device = {};
+	status.device.kit = true;
+	surface::device::Input const kit = surface::device::inputOf(status);
+	CHECK(kit.shows == surface::device::Shows::goldKnobs);
+	CHECK(kit.whose == surface::device::Whose::drum);
+}
+
+// The page's Hand from the core: the encoder touched and Delete held.
+TEST(SurfaceDevice, ThePagesHandIsMadeFromTheCore) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK_FALSE(surface::device::handOf(core).touched.has_value());
+	core.fromPush({0x90, 5, 127}, panel);
+	core.fromPush({0xB0, 118, 127}, panel);
+	surface::device::Hand const hand = surface::device::handOf(core);
+	CHECK_EQUAL(5, hand.touched.value_or(-1));
+	CHECK(hand.remove);
+	CHECK_FALSE(hand.mute);
 }

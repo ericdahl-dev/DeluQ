@@ -107,6 +107,7 @@ public:
 	/// As Core's: the Device page shown, and the track encoders touched.
 	bool deviceShown() const { return core_.deviceShown(); }
 	uint8_t touched() const { return core_.touched(); }
+	Core const& core() const { return core_; }
 	command_path::Param mixParam() const { return core_.mixParam(); }
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }
