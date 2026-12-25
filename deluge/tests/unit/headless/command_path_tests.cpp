@@ -429,6 +429,35 @@ TEST(CommandPath, ALateMuteComesAsSoonAsItCanAndNotOnANewSong) {
 	CHECK_TRUE(clipOf(0)->activeIfNoSolo);
 }
 
+// The selected track, for a tap of Mute or Solo: the current clip's, whatever strip it is in, by the same code. With no
+// clip worked on it is nobody's.
+TEST(CommandPath, TheSelectedTrackIsSwitchedWhereverItIs) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Clip* const before = currentSong->getCurrentClip();
+	bool switched[2]{}, others = true;
+	for (int const column : {0, 1}) {
+		Clip* const clip = clipOf(column);
+		Clip* const other = clipOf(1 - column);
+		currentSong->setCurrentClip(clip);
+		switchNow(command_path::SwitchTrack::kSelected, What::mute);
+		switched[column] = !clip->activeIfNoSolo;
+		others = others && other->activeIfNoSolo;
+		switchNow(command_path::SwitchTrack::kSelected, What::mute);
+		switched[column] = switched[column] && clip->activeIfNoSolo;
+		switchNow(command_path::SwitchTrack::kSelected, What::solo);
+		switched[column] = switched[column] && clip->soloingInSessionMode;
+		switchNow(command_path::SwitchTrack::kSelected, What::solo);
+		switched[column] = switched[column] && !clip->soloingInSessionMode;
+	}
+	currentSong->setCurrentClip(before);
+	CHECK_TRUE(switched[0]);
+	CHECK_TRUE(switched[1]);
+	CHECK_TRUE(others);
+}
+
 // In the Arranger the track itself is muted or soloed, as its status pad there does it, playing or not, whatever view is
 // up; the view's own state is as it was. Soloed, a mute ends the solo first.
 TEST(CommandPath, InTheArrangerMuteAndSoloAreTheTracks) {

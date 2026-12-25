@@ -225,6 +225,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			engine_status::Status const& status = in.engine->dashboard.status;
 			emit(core_.tracks(mix::trackKeys(status)));
 			master_ = status.master;
+			emit(core_.selected(mix::selectedKey(status)));
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
 			bool resettable = false;
 			for (engine_status::DeviceControl const& control : status.device.controls) {
@@ -243,7 +244,8 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .newOled = in.firmware.changes.oled,
 	                               .take = in.take,
 	                               .keys = core_.lowerKeysLit(),
-	                               .master = masterPanel(now)},
+	                               .master = masterPanel(now),
+	                               .hold = core_.switchHold()},
 	                              panel_.mirror().oled, now);
 	return out_;
 }

@@ -569,3 +569,48 @@ TEST(PushSession, TheFrameChangesTenTimesASecondAndTheOledAtOnce) {
 	CHECK(run.pictures.size() > settled);
 	CHECK(has(run.pictures.back(), 288, 3 + 36 * 3, 0xFFFF));
 }
+
+// Mute held: the display says at once what the keys below and letting go do, and after 0.4 s that letting go does nothing
+// any more. On the Mix page the tap's target is its key, white for as long.
+TEST(PushSession, MuteHeldShowsWhatLettingGoDoes) {
+	for (bool const mix : {false, true}) {
+		Push push;
+		Run run(push);
+		surface::hdmi::EngineReadings readings{};
+		readings.hasDashboard = readings.dashboard.statusRead = true;
+		readings.dashboard.status = surface::device::cases::song().status;
+		readings.dashboard.status.currentTrack = 2;
+		run.engine = &readings;
+		run.panel.shown.oled.fill(0);
+		run.newOled = true;
+		run.steps(0.5);
+		if (mix) {
+			run.press(0xB0, kMix, 127);
+			run.press(0xB0, kMix, 0);
+			run.steps(0.5);
+		}
+		std::vector<uint16_t> const before = run.pictures.back();
+		run.press(0xB0, 60, 127);
+		run.step();
+		std::vector<uint16_t> const held = run.pictures.back();
+		CHECK(held != before);
+		if (mix) {
+			CHECK(has(held, 2 * 120 + 4, 142, 0xFFFF));
+		}
+		else {
+			CHECK(has(held, 7, 57, surface::push_page::color::amber));
+		}
+		run.steps(0.3);
+		CHECK(run.pictures.back() == held);
+		run.steps(0.2);
+		CHECK(run.pictures.back() != held);
+		CHECK_EQUAL(mix, run.pictures.back() == before);
+		run.press(0xB0, 60, 0);
+		run.steps(0.2);
+		CHECK(run.pictures.back() == before);
+		CHECK_EQUAL(0, run.played(Verb::command(command_path::SwitchTrack{
+		                   .window = 0,
+		                   .strip = command_path::SwitchTrack::kSelected,
+		                   .what = command_path::SwitchTrack::What::mute})));
+	}
+}

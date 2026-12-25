@@ -178,7 +178,11 @@ void drawStrip(Canvas const& s, Strip const& p) {
 
 void drawNameKey(Canvas const& s, int i, NameKey const& c) {
 	int const x = i * kColumnWidth;
-	if (c.selected) {
+	if (c.tapped) {
+		s.fill(x + 2, 140, 116, 20, color::white);
+		s.center(x + 2, 143, 116, c.name, 2, color::black);
+	}
+	else if (c.selected) {
 		s.fill(x + 2, 140, 116, 20, c.color);
 		if (c.dimmed) {
 			s.fill(x + 4, 142, 112, 16, color::black);

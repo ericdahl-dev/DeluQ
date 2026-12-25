@@ -18,6 +18,14 @@ constexpr int kOledRowsHidden = 4; ///< Rows 0 to 3, and as many pixels of the p
 constexpr std::string_view kKeys[push_page::kColumns] = {"KNOB 1", "KNOB 2", "SYNTH",  "KIT",
                                                          "MIDI",   "CV",     "KNOB X", "KNOB Y"};
 
+/// The track worked on, or null.
+engine_status::Track const* selectedTrack(engine_status::Status const& status) {
+	return status.song && status.currentTrack >= 0
+	               && status.currentTrack < std::min(status.trackCount, engine_status::kMaxTracks)
+	           ? &status.tracks[status.currentTrack]
+	           : nullptr;
+}
+
 void drawPicture(Canvas const& s, OledImage oled, bool whole) {
 	constexpr int kScale = mapping::kOledScale, kX = (kDisplayWidth - 128 * kScale) / 2;
 	int const first = whole ? 0 : kOledRowsHidden, top = whole ? 0 : 3;
@@ -38,6 +46,9 @@ void drawTrack(Canvas const& s, View const& v) {
 	}
 	s.text(x, 26, readout::fitName(push_page::upper(v.name), size_t((kLeft + kPanelWidth - x + 2) / 12)), 2, color::text);
 	s.fill(kLeft, 44, kPanelWidth, 4, v.silent != Silent::no ? push_page::dimmed(v.color) : v.color);
+	if (v.held) {
+		return;
+	}
 	switch (v.silent) {
 	case Silent::no: break;
 	case Silent::muted: s.text(kLeft, 59, "MUTED", 2, color::amber); break;
@@ -47,6 +58,19 @@ void drawTrack(Canvas const& s, View const& v) {
 	if (!v.unsaved.empty()) {
 		s.text(kLeft, 84, "NOT SAVED:", 2, color::text);
 		s.text(kLeft, 104, v.unsaved, 2, color::text);
+	}
+}
+
+void drawHeld(Canvas const& s, Held const& held) {
+	std::string_view const words = held.solo ? "SOLO" : "MUTE";
+	s.fill(kLeft - 4, 56, font::width(words.size(), 2) + 8, 20, held.solo ? color::blue : color::amber);
+	s.text(kLeft, 59, words, 2, color::black);
+	s.text(kLeft, 84, "PRESS A TRACK BELOW", 2, color::white);
+	s.text(kLeft, 104, held.letGo, 2, color::dim);
+	for (int i = 0; i < push_page::kColumns; i++) {
+		if (push_page::NameKey const& key = held.tracks[size_t(i)]; key.shown) {
+			push_page::drawNameKey(s, i, key);
+		}
 	}
 }
 
@@ -103,14 +127,28 @@ void drawKeys(Canvas const& s, View const& v) {
 }
 } // namespace
 
+bool startsNow(engine_status::Status const& status) {
+	engine_status::Track const* const track = selectedTrack(status);
+	return track != nullptr && track->off && !track->soloed;
+}
+
+std::string letGoLine(engine_status::Status const& status, bool solo, bool tap) {
+	engine_status::Track const* const track = selectedTrack(status);
+	if (!tap || track == nullptr) {
+		return "LET GO: NOTHING";
+	}
+	return "TAP: "
+	       + (!solo && startsNow(status) ? "START NOW" : readout::fitName(push_page::upper(track->name), 16));
+}
+
 View viewOf(engine_status::Status const& status) {
 	View v;
 	v.master.shown = status.song;
-	if (!status.song || status.currentTrack < 0
-	    || status.currentTrack >= std::min(status.trackCount, engine_status::kMaxTracks)) {
+	engine_status::Track const* const selected = selectedTrack(status);
+	if (selected == nullptr) {
 		return v;
 	}
-	engine_status::Track const& track = status.tracks[status.currentTrack];
+	engine_status::Track const& track = *selected;
 	v.track = true;
 	int const columns = std::min(status.gridCount, engine_status::kMaxTracks);
 	auto const* const place = std::find(status.grid, status.grid + columns, uint8_t(status.currentTrack));
@@ -140,7 +178,10 @@ void render(View const& view, OledImage oled, push_page::Pixels pixels) {
 	if (view.master.shown) {
 		drawMaster(s, view.master);
 	}
-	if (!whole) {
+	if (view.held) {
+		drawHeld(s, *view.held); // Over the last rows of a whole picture: the keys are what the hand is for
+	}
+	else if (!whole) {
 		drawKeys(s, view);
 	}
 }

@@ -47,6 +47,14 @@ struct TrackKey {
 /// The grid's columns the Push's two windows show, from the Deluge's left edge.
 using TrackKeys = std::array<TrackKey, 16>;
 
+/// What Mute and Solo do now, for the display.
+struct SwitchHold {
+	std::optional<command_path::SwitchTrack::What> what; ///< What a key below the display does to its track; none: not held
+	bool latched = false; ///< Mute latched, with Shift: nothing is let go
+	bool tap = false;     ///< Letting go now switches the selected track
+	bool operator==(SwitchHold const&) const = default;
+};
+
 /// What the core asks to be sent to the Push 2.
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
@@ -95,6 +103,9 @@ public:
 
 	/// The tracks under the Mix page's keys, as the engine last said, as often as it likes: their colors on the keys.
 	Output tracks(TrackKeys const& tracks);
+	/// The selected track, as the engine last said, wherever it is in the grid: what a tap of Mute or Solo is for, and what
+	/// their lights show. Not there: none.
+	Output selected(TrackKey const& track);
 	/// Whether the firmware says a track can be selected now (command_path::Says): while it can't, the keys are dark, and
 	/// do nothing.
 	Output selectable(bool can);
@@ -121,6 +132,12 @@ public:
 	bool deleteHeld() const { return deleteHeld_; }
 	bool muting() const { return muteHeld_ || muteLatched_; }
 	bool soloing() const { return soloHeld_; }
+	/// Mute or Solo held (or Mute latched), on any page or view: the keys below the display are the tracks' then
+	/// (docs/ux/push-everyday.md section 3).
+	SwitchHold switchHold() const;
+	/// Mute or Solo let go this soon, with no key below the display pressed meanwhile, is a tap: it switches the selected
+	/// track.
+	static constexpr double kTapSeconds = 0.4;
 
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
@@ -201,6 +218,10 @@ private:
 	/// What the lower keys do to their tracks: mute or solo them while that button is held (or Mute latched), else, with
 	/// none, select them.
 	std::optional<command_path::SwitchTrack::What> switching() const;
+	/// Mute or Solo pressed or let go.
+	void switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& panel);
+	/// Whether the keys below the display are the tracks': on a page, and wherever Mute or Solo is held.
+	bool lowerKeysTracks() const { return keysShown() || switching(); }
 	/// What a key of the Mix page shows: on, can be pressed, or dark.
 	uint8_t mixKeyValue(uint8_t cc) const;
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
@@ -251,8 +272,12 @@ private:
 	TrackKeys tracks_{};
 	bool selectable_ = false;
 	bool muteHeld_ = false;
-	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page left
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes
 	bool soloHeld_ = false;
+	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
+	std::optional<command_path::SwitchTrack::What> tap_;
+	double tapSince_ = -1; ///< When tick() first saw it held; -1: not yet
+	TrackKey selected_{};
 	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone
 	// Setup's combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup held; Setup used (in a combo, or
 	// with Record held), so its release does nothing; Record pressed in the WAV take's combo, so its release is

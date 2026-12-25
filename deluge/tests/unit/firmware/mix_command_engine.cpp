@@ -99,6 +99,14 @@ void switchInArranger(Output* output, bool solo) {
 	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF); // Its own row, wherever that is
 }
 
+/// The current clip's track, as engine_status::Status::currentTrack has it; null with none, or with no clip of its own
+/// that plays or would.
+Output* selectedTrack() {
+	Clip const* const clip = currentSong->getCurrentClip();
+	return clip != nullptr && clip->output != nullptr && clip->output->getActiveClip() != nullptr ? clip->output
+	                                                                                                : nullptr;
+}
+
 /// The view for a clip that is shown in place of another: the same view, if the clip has it, else the one it had last.
 RootUI* viewFor(Clip* clip) {
 	if (getRootUI() == &automationView) {
@@ -234,8 +242,10 @@ bool act(SelectTrack const& command) {
 
 bool act(SwitchTrack const& command) {
 	using namespace mix_command;
-	Output* const output =
-	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
+	Output* const output = command.strip == SwitchTrack::kSelected ? selectedTrack()
+	                       : slot(command.window, command.strip) < 0
+	                           ? nullptr
+	                           : trackInStrip(command.window, command.strip);
 	if (output == nullptr || getRootUI() == nullptr) { // None is up while songs are swapped
 		return false;
 	}
