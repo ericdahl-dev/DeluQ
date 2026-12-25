@@ -1,8 +1,26 @@
 # From a pad to its sound
 
 How long it takes from a pad hit on the Push 2 until the note leaves the sound card's buffer, how much that varies, and
-where the time goes (Dex 3a32d282). **Not measured on the board yet.** The figures below are from simulated time, in
-which only the waits count and code takes no time at all: the board can only be slower.
+where the time goes (Dex 3a32d282). **On the board: 9.1 ms on average, 10.3 at 99 % and 10.6 at the worst** of 3000 hits.
+
+## Measured on the board
+
+Note view, 3000 hits each way, 2026-12-24, build 0199634, the measurement's own song (below) through the EVO 4. Milliseconds from
+the pad's bytes reaching the Push 2's port to the sound leaving the card's buffer.
+
+| Settings | Mean | Least | 50 % | 95 % | 99 % | 99.9 % | Worst | Audio load |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [Notes at once](note-starts.md) and [whole periods](render-lengths.md), the default | 9.13 | 7.33 | 9.12 | 10.02 | 10.26 | 10.46 | 10.55 | 8.2 % |
+| both off, as it was | 9.74 | 8.17 | 9.74 | 10.44 | 10.69 | 10.91 | 13.13 | 11.0 % |
+
+By step, with the default, on average: the surface runner 0.08, the firmware's task 0.54, into the ring 0.79, the sound card
+taking it 2.67, and its buffer 5.05. With both off the first render took 0.3 longer. No hit was lost either way.
+
+No late period was played either way. The engine's own count of late renders was 18 with the default and 12 with both off; what
+those are isn't explained yet (DEMO has 0 either way).
+
+The card's buffer holds a hit 5 ms, where 2.2 were worked out below. The rest of the figures here are from simulated time, in
+which only the waits count and code takes no time at all.
 
 ## The way, step by step
 
@@ -96,7 +114,7 @@ Nobody has to be there. The card image is made once, on a PC, and copied to the 
     scripts/card-image.sh pad-latency.img deluge/tests/unit/headless/pad_latency
     sh pad-latency-board.sh ~/deluq-kiosk/deluq pad-latency.img ~/pad-latency-results    # on the board
 
-`scripts/pad-latency-board.sh` stops the engine's service, runs three arms (today, notes at once, and both settings) of
+`scripts/pad-latency-board.sh` stops the engine's service, runs three arms (`today`: both settings off; `once`: notes at once; `both`) of
 3000 hits each, and starts the service again however it ends. About 6 minutes an arm, 18 in all; `ARMS=today` runs one. It
 makes sound through the EVO 4, quietly: the song peaks at about -49 dBFS. With `HEADLESS_AUDIO=null` it makes none, and the
 card's part isn't measured.
@@ -107,17 +125,17 @@ the search: the report's first line says whether it was found.
 
 ## What would shorten it further
 
-The gains are from the simulated figures; what they do on the board is for the measurement to say.
+The gains are from the simulated figures, unless they say otherwise.
 
-1. **Notes at once: done.** On by default since, together with whole periods: 0.6 ms less on average than with both off, and
-   0.4 at the worst. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` turn them off ([note starts](note-starts.md),
+1. **Notes at once: done.** On by default since, together with whole periods: 0.6 ms less on average than with both off, on the
+   board too. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` turn them off ([note starts](note-starts.md),
    [render lengths](render-lengths.md)).
 2. **A real-time priority for reading the pads.** The runner is an ordinary thread, so another ordinary one can hold it off
    for a few milliseconds when all four cores are busy. Its thread also draws the Mix page and looks for USB devices, which
    no real-time thread should do. So: a small thread of its own for the port, between the firmware's (40) and PipeWire's
    (20), handing presses to note repeat's ring; that ring has one writer today, so the runner's own commands must go
-   through it too. The gain is only in the worst cases. If "read by the surface runner" stays under 1 ms at 99.9 %, skip
-   this.
+   through it too. The gain is only in the worst cases. It stayed under 1 ms at 99.9 % on the board
+   (0.90, and 1.00 at the worst), so there is no need for it now.
 
 Not advised: a shorter card buffer or ring. Each period less saves 0.7 ms and takes away the room that covers the EVO's
 stalls and the engine's late renders.

@@ -1,10 +1,10 @@
-Subject: A voice can sound from the render its note starts in (off by default)
+Subject: A voice can sound from the render its note starts in (the host turns it on)
 Purpose: Upstream leaves out the first render of every voice (#3229, dde5623, January 2025: "separate voice creation from
   first render"), since starting a voice costs a Deluge more than rendering it, and doing both at once is a spike. So a
   note sounds from the render after the one it starts in: up to 128 samples, 2.9 ms, late. It still ends on time, so it
   is that much shorter too. Firmware 1.2.1 has no such delay. Voice::soundsAtOnce, false by default (upstream's
-  behavior), has a voice render from its own first render on. The host sets it from DELUQ_NOTES_AT_ONCE. Eric wants it
-  tried on the board before he decides (2026-12-24); docs/benchmarks/note-starts.md has what it costs.
+  behavior), has a voice render from its own first render on. The host sets it, unless
+  DELUQ_NOTES_AT_ONCE=0; docs/benchmarks/note-starts.md has what it costs.
 Why not host-side: the choice is inside the engine's voice render.
 Upstream: local-only (a host's choice; upstream chose the delay on purpose)
 Files: none

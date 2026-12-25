@@ -209,8 +209,8 @@ Two things differ from the newest Deluge firmware, both on by themselves:
   That takes less of the processor for the same sound.
 
 On the board, with the start-up song for 25 minutes each way (2026-12-24): the audio load went from 18.9 % to 14.5 %, with no
-late sound either way. Together they should bring a note you play on the pads 0.6 ms sooner on average (from the engine's own
-tests in simulated time; not measured on the board, and nobody has compared the two by ear).
+late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
+of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
 
 For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
@@ -439,8 +439,8 @@ at a time:** an 8-column window onto it.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
 - **How soon a pad sounds:** the engine now takes a pad's press as it arrives, where it looked for one every 5 ms. That is
-  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push, nor measured
-  on the board: `docs/benchmarks/pad-latency.md`.)
+  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push.) On the board a pad
+  in Note view is heard 9.1 ms after the Push 2 sends it on average, and 10.6 at the latest: `docs/benchmarks/pad-latency.md`.
 - **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
   and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
   the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the

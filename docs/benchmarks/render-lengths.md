@@ -17,7 +17,8 @@ DEMO, 25 minutes each way, 2026-12-24, engine d8a486f. Both settings are now on 
 | Engine late, late periods, underruns | 0 | 0 | 0 |
 
 One run each, so a cull or two either way says nothing. The load is 23 % less, steady over every 5 minutes. In it, 96 % of
-the renders are of 64 to 79 frames; the rest are where a song tick cuts one short.
+the renders are of 64 to 79 frames; the rest are where a song tick cuts one short. A pad's sound came 0.6 ms sooner with both
+on than with neither ([pad latency](pad-latency.md)).
 
 ## Why
 The engine renders about twice the room it finds in the ring. On a Deluge that room grows a sample at a time; here the sound
@@ -30,8 +31,8 @@ each render is of 64 frames, so there are half as many: 19 to 21 % fewer instruc
 
 Milliseconds, worked out from the engine's own rules (`render-lengths/notes.py`), not measured. `DELUQ_NOTES_AT_ONCE` is engine
 patch 0018. "Song": how late after its place a note in the song is heard. "Live": from the engine getting a played note to
-the ring giving it out; the sound card's buffer and the Push's own time come on top. With the scheduler in it and measured in
-simulated time: [pad latency](pad-latency.md).
+the ring giving it out; the sound card's buffer and the Push's own time come on top. Measured on the
+board, all of it: [pad latency](pad-latency.md).
 
 | Whole periods | Notes at once | Song: mean / worst | Live: mean / 99 % / worst |
 | --- | --- | --- | --- |

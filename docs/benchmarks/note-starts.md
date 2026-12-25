@@ -38,4 +38,5 @@ nothing. Percent of the render's own time, medians. All rows are in [the raw tab
 - In 128-sample renders the voice starts weigh a quarter as much: 4 saws took 3.8 % at once, 2.9 % held.
 
 **On the board**, with DEMO playing for 25 minutes and [whole periods](render-lengths.md) on both times, it cost nothing that
-shows: audio load 14.5 % both ways, no late periods, 0 culls against 1. The table there has the rest.
+shows: audio load 14.5 % both ways, no late periods, 0 culls against 1. The table there has the rest. What it wins at the
+pads, with whole periods: 0.6 ms ([pad latency](pad-latency.md)).
