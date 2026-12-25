@@ -8,7 +8,7 @@ class Song;
 
 namespace command_path {
 
-/// Starts the task, dropping any command asked for before. On the firmware's thread, after start-up.
+/// Starts the task, dropping any command asked for before, and puts the encoders' turns in order (turns_in_order.h). On the firmware's thread, after start-up.
 void install();
 /// What the task runs: the commands whose turn it is, for at most about kLongestRun; then it says what the surface shows
 /// (command_path::says()).

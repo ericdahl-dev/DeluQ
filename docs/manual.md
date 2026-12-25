@@ -527,6 +527,9 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
+What you hold while you turn counts for the whole turn, however fast you turn and let go: Shift, a button, or a step.
+(Passes the engine's tests; not yet tried on the Push.)
+
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip

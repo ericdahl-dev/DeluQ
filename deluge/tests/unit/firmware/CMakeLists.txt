@@ -253,6 +253,7 @@ set(headless_host_SOURCES
   touch_strip_engine.cpp
   mix_command_engine.cpp
   command_path_engine.cpp
+  turns_in_order.cpp
   popup_display.cpp
   freeze_wait.cpp
   host_usb_midi.cpp

@@ -53,6 +53,37 @@ TEST(PicLinkThreads, BytesQueuedFromAnotherThreadAreReadInOrder) {
 	CHECK_EQUAL(0, more);
 }
 
+// What the firmware's thread is told comes next is what it then reads, while another thread queues more.
+TEST(PicLinkThreads, WhatComesNextIsWhatIsRead) {
+	constexpr int kPairs = 50'000;
+	serial_ports::Plug pic(serial_ports::Item::pic);
+	std::thread farEnd([&pic] {
+		for (int i = 0; i < kPairs; i++) {
+			uint8_t const pad = uint8_t(i % 144);
+			std::array<uint8_t, 3> const pressAndRelease{pad, 252, pad};
+			for (size_t sent = 0; sent < pressAndRelease.size();) {
+				sent += pic.exchange(std::span(pressAndRelease).subspan(sent), {}).queued;
+			}
+		}
+	});
+	int wrong = 0;
+	for (int events = 0; events < 2 * kPairs;) {
+		auto const next = serial_ports::picNext();
+		if (next == serial_ports::PicEvent::none) {
+			continue;
+		}
+		uint32_t const before = serial_ports::picTaken().count;
+		char byte = 0;
+		while (serial_ports::picTaken().count == before) {
+			uartGetChar(UART_ITEM_PIC, &byte);
+		}
+		wrong += serial_ports::picTaken().last != next ? 1 : 0;
+		events++;
+	}
+	farEnd.join();
+	CHECK_EQUAL(0, wrong);
+}
+
 // The firmware writes and flushes, asking for space first as it does for pad colors, while a plug drains on its own
 // thread: every byte is drained once, in order, and none is lost.
 TEST(PicLinkThreads, BytesDrainedOnAnotherThreadAreWholeAndInOrder) {
