@@ -35,14 +35,15 @@ something you did wrong.
 9. [The FM1-8P synth](#the-fm1-8p-synth)
 10. [The 303 synth](#the-303-synth)
 11. [The MINI synth](#the-mini-synth)
-12. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-13. [MIDI out](#midi-out)
-14. [MIDI in](#midi-in)
-15. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-16. [Known limits and quirks](#known-limits-and-quirks)
-17. [Troubleshooting](#troubleshooting)
-18. [Coming](#coming)
-19. [Keeping this manual current](#keeping-this-manual-current)
+12. [The DRUM synth](#the-drum-synth)
+13. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+14. [MIDI out](#midi-out)
+15. [MIDI in](#midi-in)
+16. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+17. [Known limits and quirks](#known-limits-and-quirks)
+18. [Troubleshooting](#troubleshooting)
+19. [Coming](#coming)
+20. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1318,6 +1319,66 @@ tuning and levels, noise, the loudness contour, key tracking, the decay switch) 
 no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
 nothing. The level against other tracks is a first guess.
 
+## The DRUM synth
+
+DRUM is a drum synth: one drum sound made from a tone and a noise, with no sample in it. It is an option of the synth
+mode menu after MINI, and it is DeluQ's own code. In a kit each row can be a DRUM of its own, so a whole kit can be
+synthesized.
+
+**Not yet played on the board or from the Push.** Its sounds have been heard in a listening clip made by the same
+voice on a PC (the eight drums of the first row of the table below, which the presets match), and the kit and the
+song below load and play in the tests on a PC. What works today, in those tests:
+
+- **The sound:** a tone (sine, triangle, saw or square) that starts above its pitch and drops onto it, and white
+  noise through a filter (low, band or high, or between), each with its own decay; the two are mixed and driven into
+  a soft limit, with the level made up. The noise can come as a clap: three or four quick bursts 11 ms apart, then
+  the tail.
+- **A hit is a note-on.** A drum rings out: letting the pad go does nothing. A new hit starts the sound over. The key
+  moves the tone's pitch, a semitone a key, with C3 (note 60) the pitch as set; in a kit a row plays that note.
+- **Velocity** sets the level, and a little of the drop and the drive: a soft hit is quieter, falls less far and is
+  cleaner.
+- **Eight controls can be automated**, the first eight of the sound, named as the sound's page shows them:
+
+  | Control | What it does | Range |
+  |---|---|---|
+  | PITCH | where the tone lands | by semitones, 8 Hz to 12.5 kHz |
+  | DROP | how far above that the hit starts | 0 to 63.5 semitones |
+  | DROPTIME | how fast it falls | 1 ms to 1 s |
+  | T DECAY | the tone's decay | 2 ms to 2.9 s |
+  | N FILTER | the noise filter's frequency | 41 Hz to 16.7 kHz |
+  | N DECAY | the noise's decay | 2 ms to 2.9 s |
+  | MIX | tone against noise | all tone to all noise |
+  | DRIVE | how hard the mix hits the limit | none to 27 dB |
+
+  One never set plays the preset's own value, as with the FM1-8P's eight
+  ([The FM1-8P synth](#the-fm1-8p-synth)). A control changes the next hit, not the one that sounds. A control with
+  nothing to do is marked idle: the tone's four with MIX at all noise, the noise's two with MIX at all tone, DROPTIME
+  with DROP at 0.
+- **Sixteen presets** on the card, in `SYNTHS/DRUM`:
+
+  | | | | |
+  |---|---|---|---|
+  | `D01 KICK` | `D02 SNARE` | `D03 CLOSED HAT` | `D04 OPEN HAT` |
+  | `D05 CLAP` | `D06 TOM` | `D07 ZAP` | `D08 METAL` |
+  | `D09 DEEP KICK` | `D10 HARD KICK` | `D11 TIGHT SNARE` | `D12 RIM` |
+  | `D13 LOW TOM` | `D14 SHAKER` | `D15 COWBELL` | `D16 BLIP` |
+
+  A new DRUM sound is `D01 KICK`.
+- **A kit of all sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
+  has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
+  either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:
+  before, a choke did not reach one.)
+- **A song with that kit:** `SONGS/DRUMBEAT`, the listening clip's beat at 124 BPM: one 16-bar clip in Session, the
+  drums coming in one after another, with two knob moves as automation: the snare's N DECAY opens over bars 2 and 3,
+  the zap's DROP over bars 8 and 9. It is an extra: the start-up song is as it was.
+- A song, kit or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
+- The Deluge's effects come after it, as for any synth or drum.
+
+Not there yet: the rest of a sound (the wave, fine tuning, the tone's attack, the filter's type and resonance, the
+noise's attack, the clap, the vibrato's rate and depth, the volume) can only be set by a preset: there is no editor.
+There is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
+guess, by arithmetic.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1663,6 +1724,11 @@ here works today. The features for later have no plan or date yet.
 
 - **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
   encoders.
+
+### DRUM
+
+- **The rest of a sound:** a way to set the wave, the filter's type, the clap and the vibrato without a preset file.
+- **Heard on the board:** the kit and the song played there, and the eight controls turned on the Push.
 
 ### MINI
 

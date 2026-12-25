@@ -1,0 +1,2961 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<song
+	firmwareVersion="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	previewNumPads="144"
+	arrangementAutoScrollOn="0"
+	xScroll="0"
+	xZoom="24"
+	yScrollSongView="-7"
+	yScrollArrangementView="-7"
+	xScrollArrangementView="0"
+	xZoomArrangementView="192"
+	timePerTimerTick="222"
+	timerTickFraction="1194970740"
+	rootNote="0"
+	inputTickMagnitude="2"
+	swingAmount="0"
+	swingInterval="7"
+	affectEntire="0"
+	activeModFunction="1"
+	modFXCurrentParam="feedback"
+	currentFilterType="lpf"
+	modFXType="none"
+	lpfMode="24dB"
+	hpfMode="HPLadder"
+	filterRoute="H2L"
+	distortionMode="smooth"
+	songGridScrollX="0"
+	songGridScrollY="0"
+	sessionLayout="0">
+	<modeNotes>
+		<modeNote>0</modeNote>
+		<modeNote>2</modeNote>
+		<modeNote>4</modeNote>
+		<modeNote>5</modeNote>
+		<modeNote>7</modeNote>
+		<modeNote>9</modeNote>
+		<modeNote>11</modeNote>
+	</modeNotes>
+	<reverb
+		roomSize="1288490240"
+		dampening="1546188288"
+		width="2147483647"
+		hpf="0"
+		lpf="2147483647"
+		pan="0"
+		model="1">
+		<compressor
+			attack="0"
+			release="0"
+			volume="-21474836"
+			shape="-601295438"
+			syncLevel="4" />
+	</reverb>
+	<delay
+		pingPong="1"
+		analog="0"
+		syncLevel="7"
+		syncType="0" />
+	<sidechain
+		attack="327244"
+		release="936"
+		syncLevel="6"
+		syncType="0" />
+	<audioCompressor
+		attack="83886080"
+		release="83886080"
+		thresh="0"
+		ratio="1073741824"
+		compHPF="0"
+		compBlend="2147483647" />
+	<stutter
+		quantized="1"
+		reverse="0"
+		pingPong="0" />
+	<songParams
+		reverbAmount="0x80000000"
+		volume="0x00000000"
+		pan="0x00000000"
+		sidechainCompressorShape="0xDC28F5B2"
+		modFXDepth="0x00000000"
+		modFXRate="0xE0000000"
+		stutterRate="0x00000000"
+		sampleRateReduction="0x80000000"
+		bitCrush="0x80000000"
+		modFXOffset="0x00000000"
+		modFXFeedback="0x80000000"
+		compressorThreshold="0x00000000"
+		saturation="0x80000000"
+		arpeggiatorGate="0x7FFFFFFF"
+		noteProbability="0x7FFFFFFF"
+		bassProbability="0x80000000"
+		swapProbability="0x80000000"
+		glideProbability="0x80000000"
+		reverseProbability="0x80000000"
+		chordProbability="0x80000000"
+		ratchetProbability="0x80000000"
+		ratchetAmount="0x80000000"
+		sequenceLength="0x80000000"
+		chordPolyphony="0x80000000"
+		rhythm="0x80000000"
+		spreadVelocity="0x80000000"
+		spreadGate="0x80000000"
+		spreadOctave="0x80000000"
+		lpfMorph="0x80000000"
+		hpfMorph="0x80000000"
+		tempo="0x00002EE0"
+		arpeggiatorRate="0x00000000">
+		<delay
+			rate="0x00000000"
+			feedback="0x80000000" />
+		<lpf
+			frequency="0x7FFFFFFF"
+			resonance="0x80000000" />
+		<hpf
+			frequency="0x80000000"
+			resonance="0x80000000" />
+		<equalizer
+			bass="0x00000000"
+			treble="0x00000000"
+			bassFrequency="0x00000000"
+			trebleFrequency="0x00000000" />
+	</songParams>
+	<instruments>
+		<kit
+			presetName="DRUM KIT"
+			presetFolder="KITS"
+			defaultVelocity="64"
+			isArmedForRecording="0"
+			activeModFunction="1"
+			colour="0"
+			modFXType="none"
+			lpfMode="24dB">
+			<soundSources>
+				<sound
+					name="KICK"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d011f3c404758132b14004000660e0000000060"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="SNARE"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0136122e3e60414c260140005c0e0000000045"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="CLOSED HAT"
+					polyphonic="choke"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0172003e1c702a7f0d035e007f200000000023"
+					hostedSoundRevision="1"
+					hostedVoices="1"
+					chokeGroup="2">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="OPEN HAT"
+					polyphonic="choke"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0172003e1c6e497f0d035e007f272000000021"
+					hostedSoundRevision="1"
+					hostedVoices="1"
+					chokeGroup="2">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="CLAP"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0137303e1c48467f2c006d00402f0003000030"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="TOM"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d012b124844411f1c1900400026180000000043"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="ZAP"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d012d684142651c08330240007f130000000028"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="METAL"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d014a003e466b381c19033f0040550000705f21"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="DEEP KICK"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d011c3046564c0c0f0d003500200e0000000060"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="HARD KICK"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d01215030425e18264000400072130000000056"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="TIGHT SNARE"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d01390e263465364f2c0140006c130000000043"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="RIM"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0150003e1f5b182c2603240040380000000030"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="LOW TOM"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0126104b4a3c1f191900330026180000000048"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="SHAKER"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0137303e1c6b327f06006d007218490000001d"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="COWBELL"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d0149003e4257280d20030600404900005d3223"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+				<sound
+					name="BLIP"
+					polyphonic="poly"
+					voicePriority="1"
+					mode="fm"
+					hostedEngine="drum"
+					hostedRecord="4452554d015118192f5244000d00400040130000000026"
+					hostedSoundRevision="1"
+					hostedVoices="1">
+					<osc1
+						type="saw"
+						transpose="0"
+						cents="0"
+						retrigPhase="-1" />
+					<osc2
+						type="square"
+						transpose="-12"
+						cents="0"
+						retrigPhase="-1" />
+					<lfo1 type="triangle" syncLevel="0" syncType="0" />
+					<lfo2 type="triangle" syncLevel="0" syncType="0" />
+					<lfo3 type="triangle" syncLevel="0" syncType="0" />
+					<lfo4 type="triangle" syncLevel="0" syncType="0" />
+					<unison num="1" detune="8" spread="0" />
+					<modKnobs>
+						<modKnob controlsParam="pan" />
+						<modKnob controlsParam="volumePostFX" />
+						<modKnob controlsParam="lpfResonance" />
+						<modKnob controlsParam="lpfFrequency" />
+						<modKnob controlsParam="env1Release" />
+						<modKnob controlsParam="env1Attack" />
+						<modKnob controlsParam="delayFeedback" />
+						<modKnob controlsParam="delayRate" />
+						<modKnob controlsParam="reverbAmount" />
+						<modKnob controlsParam="volumePostReverbSend" patchAmountFromSource="compressor" />
+						<modKnob controlsParam="pitch" patchAmountFromSource="lfo1" />
+						<modKnob controlsParam="lfo1Rate" />
+						<modKnob controlsParam="portamento" />
+						<modKnob controlsParam="stutterRate" />
+						<modKnob controlsParam="bitcrushAmount" />
+						<modKnob controlsParam="sampleRateReduction" />
+					</modKnobs>
+					<midiOutput
+						channel="255"
+						noteForDrum="255" />
+					<delay
+						pingPong="1"
+						analog="0"
+						syncLevel="7"
+						syncType="0" />
+					<sidechain
+						attack="327244"
+						release="936"
+						syncLevel="6"
+						syncType="0" />
+					<audioCompressor
+						attack="83886080"
+						release="83886080"
+						thresh="0"
+						ratio="1073741824"
+						compHPF="0"
+						compBlend="2147483647" />
+					<stutter
+						quantized="1"
+						reverse="0"
+						pingPong="0" />
+				</sound>
+			</soundSources>
+			<selectedDrumIndex>0</selectedDrumIndex>
+		</kit>
+	</instruments>
+	<sections>
+		<section id="0" numRepeats="0" colour="0" />
+		<section id="1" numRepeats="0" colour="1" />
+		<section id="2" numRepeats="0" colour="2" />
+		<section id="3" numRepeats="0" colour="3" />
+		<section id="4" numRepeats="0" colour="4" />
+		<section id="5" numRepeats="0" colour="5" />
+		<section id="6" numRepeats="0" colour="6" />
+		<section id="7" numRepeats="0" colour="7" />
+		<section id="8" numRepeats="0" colour="8" />
+		<section id="9" numRepeats="0" colour="9" />
+		<section id="10" numRepeats="0" colour="10" />
+		<section id="11" numRepeats="0" colour="11" />
+		<section id="12" numRepeats="0" colour="12" />
+		<section id="13" numRepeats="0" colour="13" />
+		<section id="14" numRepeats="0" colour="14" />
+		<section id="15" numRepeats="0" colour="15" />
+		<section id="16" numRepeats="0" colour="16" />
+		<section id="17" numRepeats="0" colour="17" />
+		<section id="18" numRepeats="0" colour="18" />
+		<section id="19" numRepeats="0" colour="19" />
+		<section id="20" numRepeats="0" colour="20" />
+		<section id="21" numRepeats="0" colour="21" />
+		<section id="22" numRepeats="0" colour="22" />
+		<section id="23" numRepeats="0" colour="23" />
+	</sections>
+	<sessionClips>
+		<instrumentClip
+			clipName=""
+			inKeyMode="1"
+			yScroll="0"
+			yScrollKeyboard="50"
+			instrumentPresetName="DRUM KIT"
+			instrumentPresetFolder="KITS"
+			isPlaying="1"
+			isSoloing="0"
+			isArmedForRecording="1"
+			length="6144"
+			colourOffset="-60"
+			section="0"
+			beingEdited="1"
+			keyboardLayout="0"
+			keyboardRowInterval="5"
+			drumsScrollOffset="0"
+			drumsZoomLevel="8"
+			inKeyScrollOffset="21"
+			inKeyRowInterval="3">
+			<arpeggiator
+				mode="off"
+				syncLevel="6"
+				numOctaves="2"
+				syncType="0"
+				arpMode="off"
+				chordType="0"
+				noteMode="up"
+				octaveMode="up"
+				mpeVelocity="off"
+				stepRepeat="1"
+				randomizerLock="0"
+				kitArp="1"
+				lastLockedNoteProb="0"
+				lockedNoteProbArray="00000000000000000000000000000000"
+				lastLockedBassProb="0"
+				lockedBassProbArray="00000000000000000000000000000000"
+				lastLockedSwapProb="0"
+				lockedSwapProbArray="00000000000000000000000000000000"
+				lastLockedGlideProb="0"
+				lockedGlideProbArray="00000000000000000000000000000000"
+				lastLockedReverseProb="0"
+				lockedReverseProbArray="00000000000000000000000000000000"
+				lastLockedChordProb="0"
+				lockedChordProbArray="00000000000000000000000000000000"
+				lastLockedRatchetProb="0"
+				lockedRatchetProbArray="00000000000000000000000000000000"
+				lastLockedVelocitySpread="0"
+				lockedVelocitySpreadArray="00000000000000000000000000000000"
+				lastLockedGateSpread="0"
+				lockedGateSpreadArray="00000000000000000000000000000000"
+				lastLockedOctaveSpread="0"
+				lockedOctaveSpreadArray="00000000000000000000000000000000"
+				notePattern="000002010102060601010A05050A0303" />
+			<kitParams volume="0x00000000" pan="0x00000000" />
+			<noteRows>
+				<noteRow
+					drumIndex="0"
+					noteData="0x00000000000000187F1400000090000000186314000000F0000000187F140000013800000018631400000180000000187F140000021000000018631400000270000000187F14000002B800000018631400000300000000187F1400000390000000186314000003F0000000187F140000043800000018631400000480000000187F140000051000000018631400000570000000187F14000005B800000018631400000600000000187F1400000690000000186314000006F0000000187F140000073800000018631400000780000000187F140000081000000018631400000870000000187F14000008B800000018631400000900000000187F1400000990000000186314000009F0000000187F1400000A3800000018631400000A80000000187F1400000B1000000018631400000B70000000187F1400000BB800000018631400000C00000000187F1400000C9000000018631400000CF0000000187F1400000D3800000018631400000D80000000187F1400000E1000000018631400000E70000000187F1400000EB800000018631400000F00000000187F1400000F9000000018631400000FF0000000187F140000103800000018631400001080000000187F140000111000000018631400001170000000187F14000011B800000018631400001200000000187F1400001290000000186314000012F0000000187F140000133800000018631400001380000000187F140000141000000018631400001470000000187F14000014B800000018631400001500000000187F1400001590000000186314000015F0000000187F140000163800000018631400001680000000187F140000171000000018631400001770000000187F14000017B8000000186314">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="1"
+					noteData="0x00000180000000187F14000001C80000001863140000021000000018631400000240000000187F1400000288000000186314000002D000000018631400000300000000187F140000034800000018631400000390000000186314000003C0000000187F140000040800000018631400000450000000186314000004E0000000187F14000005A0000000187F14000005E800000018401400000660000000187F1400000720000000187F1400000768000000184014000007E0000000187F14000008A0000000187F14000008E800000018401400000960000000187F1400000A20000000187F1400000A6800000018401400000AE0000000187F1400000BA0000000187F1400000BE800000018401400000C60000000187F1400000D20000000187F1400000D6800000018401400000DE0000000187F1400000EA0000000187F1400000EE800000018401400000F60000000187F1400001020000000187F1400001068000000184014000010E0000000187F14000011A0000000187F14000011E800000018401400001260000000187F1400001320000000187F1400001368000000184014000013E0000000187F14000014A0000000187F14000014E800000018401400001560000000187F1400001620000000187F1400001668000000184014000016E0000000187F14000017A0000000187F14000017E8000000184014">
+					<soundParams
+						hostedControl6="0x03060C1803060C1800000000D0A1428500000180D2A54A9500000198D6AD5AB5000001B0D8B162C5000001C8DCB972E5000001E0DEBD7AF6000001F8E2C58B1600000210E4C9932600000228E8D1A34600000240EAD5AB5600000258EEDDBB7600000270F0E1C38700000288F2E5CB97000002A0F6EDDBB7000002B8F8F1E3C7000002D0FCF9F3E7000002E8FEFDFBF70000030003060C1800000318050A14280000033009122448000003480B162C58000003600D1A346800000378112244890000039013264C99000003A8172E5CB9000003C0193264C9000003D81D3A74E9000003F01F3E7CF90000040823468D1A00000420254A952A000004382952A54A000004502B56AD5A0000046803060C1800000480"
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="2"
+					noteData="0x00000480000000186314000004B0000000186314000004E0000000186314000005100000001863140000054000000018631400000570000000186314000005A0000000186314000005D000000018631400000600000000186314000006300000001863140000066000000018631400000690000000186314000006C0000000186314000006F0000000186314000007200000001863140000075000000018631400000780000000186314000007B0000000186314000007E0000000186314000008100000001863140000084000000018631400000870000000186314000008A0000000186314000008D000000018631400000900000000186314000009300000001863140000096000000018631400000990000000186314000009C0000000186314000009F000000018631400000A2000000018631400000A5000000018631400000A8000000018631400000AB000000018631400000AE000000018631400000B1000000018631400000B4000000018631400000B7000000018631400000BA000000018631400000BD000000018631400000C0000000018631400000C3000000018631400000C6000000018631400000C9000000018631400000CC000000018631400000CF000000018631400000D2000000018631400000D5000000018631400000D8000000018631400000DB000000018631400000DE000000018631400000E1000000018631400000E4000000018631400000E7000000018631400000EA000000018631400000ED000000018631400000F0000000018631400000F3000000018631400000F6000000018631400000F9000000018631400000FC000000018631400000FF0000000186314000010200000001863140000105000000018631400001080000000186314000010B0000000186314000010E0000000186314000011100000001863140000114000000018631400001170000000186314000011A0000000186314000011D000000018631400001200000000186314000012300000001863140000126000000018631400001290000000186314000012C0000000186314000012F0000000186314000013200000001863140000135000000018631400001380000000186314000013B0000000186314000013E0000000186314000014100000001863140000144000000018631400001470000000186314000014A0000000186314000014D000000018631400001500000000186314000015300000001863140000156000000018631400001590000000186314000015C0000000186314000015F0000000186314000016200000001863140000165000000018631400001680000000186314000016B0000000186314000016E0000000186314000017100000001863140000174000000018631400001770000000186314000017A0000000186314000017D0000000186314">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="3"
+					noteData="0x00000750000000187F14000008D0000000187F1400000A50000000187F1400000BD0000000187F1400000D50000000187F1400000ED0000000187F1400001050000000187F14000011D0000000187F1400001350000000187F14000014D0000000187F1400001650000000187F14000017D0000000187F14">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="4"
+					noteData="0x000007E0000000187F14000008A0000000187F1400000960000000187F1400000A20000000187F1400000AE0000000187F1400000BA0000000187F1400000C60000000187F1400000D20000000187F1400000DE0000000187F1400000EA0000000187F1400000F60000000187F1400001020000000187F14000010E0000000187F14000011A0000000187F1400001260000000187F1400001320000000187F14000013E0000000187F14000014A0000000187F1400001560000000187F1400001620000000187F14000016E0000000187F14000017A0000000187F14">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="5"
+					noteData="0x000009F000000018631400000A3800000018631400000A68000000187F1400000B7000000018631400000BB800000018631400000BE8000000187F1400000CF000000018631400000D3800000018631400000D68000000187F1400000E7000000018631400000EB800000018631400000EE8000000187F1400000FF00000001863140000103800000018631400001068000000187F1400001170000000186314000011B8000000186314000011E8000000187F14000012F00000001863140000133800000018631400001368000000187F1400001470000000186314000014B8000000186314000014E8000000187F14000015F00000001863140000163800000018631400001668000000187F1400001770000000186314000017B8000000186314000017E8000000187F14">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="6"
+					noteData="0x00000A8000000018631400000AC800000018631400000B1000000018631400000B5800000018631400000BA000000018631400000BD000000018631400000C0000000018631400000C4800000018631400000C9000000018631400000CD800000018631400000D2000000018631400000D5000000018631400000DC800000018631400000E7000000018631400000F4800000018631400000FF0000000186314000010C80000001863140000117000000018631400001248000000186314000012F0000000186314000013C80000001863140000147000000018631400001548000000186314000015F0000000186314000016C800000018631400001770000000186314">
+					<soundParams
+						hostedControl2="0x51A3468C51A3468C00000000B060C18300000A80B66CD9B300000A98BE7CF9F400000AB0C489122400000AC8CA952A5400000AE0D2A54A9500000AF8D8B162C500000B10DEBD7AF600000B28E6CD9B3600000B40ECD9B36600000B58F2E5CB9700000B70FAF5EBD700000B880102040800000BA0070E1C3800000BB80F1E3C7800000BD0152A54A900000BE81B366CD900000C002142850900000C182952A54A00000C302F5EBD7A00000C48356AD5AB00000C603D7AF5EB00000C7843870E1B00000C904993264C00000CA851A3468C00000CC057AF5EBD00000CD85DBB76ED00000CF065CB972D00000D086BD7AF5E00000D2071E3C78E00000D3879F3E7CF00000D507FFFFFFF00000D6851A3468C00000D80"
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="7"
+					noteData="0x00000D9800000018631400000E1000000018631400000E5800000018631400000ED000000018631400000F1800000018631400000F9000000018631400000FD800000018631400001050000000186314000010980000001863140000111000000018631400001158000000186314000011D00000001863140000121800000018631400001290000000186314000012D800000018631400001350000000186314000013980000001863140000141000000018631400001458000000186314000014D00000001863140000151800000018631400001590000000186314000015D800000018631400001650000000186314000016980000001863140000171000000018631400001758000000186314000017D0000000186314">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="8">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="9">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="10">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="11">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="12">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="13">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="14">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+				<noteRow
+					drumIndex="15">
+					<soundParams
+						portamento="0x80000000"
+						compressorShape="0xDC28F5B2"
+						oscAVolume="0x7FFFFFFF"
+						oscAPulseWidth="0x00000000"
+						oscAWavetablePosition="0x00000000"
+						oscBVolume="0x47AE1457"
+						oscBPulseWidth="0x00000000"
+						oscBWavetablePosition="0x00000000"
+						noiseVolume="0x80000000"
+						volume="0x4CCCCCA8"
+						pan="0x00000000"
+						lpfFrequency="0x4CCCCCA8"
+						lpfResonance="0x00000000"
+						hpfFrequency="0x80000000"
+						hpfResonance="0x80000000"
+						lfo1Rate="0x1999997E"
+						lfo2Rate="0x00000000"
+						lfo3Rate="0x1999997E"
+						lfo4Rate="0x00000000"
+						modulator1Amount="0x80000000"
+						modulator1Feedback="0x80000000"
+						modulator2Amount="0x80000000"
+						modulator2Feedback="0x80000000"
+						carrier1Feedback="0x80000000"
+						carrier2Feedback="0x80000000"
+						modFXRate="0x00000000"
+						modFXDepth="0x00000000"
+						delayRate="0x00000000"
+						delayFeedback="0x80000000"
+						reverbAmount="0x80000000"
+						arpeggiatorRate="0x00000000"
+						stutterRate="0x00000000"
+						sampleRateReduction="0x80000000"
+						bitCrush="0x80000000"
+						modFXOffset="0x00000000"
+						modFXFeedback="0x00000000"
+						compressorThreshold="0x00000000"
+						saturation="0x80000000"
+						arpeggiatorGate="0x00000000"
+						noteProbability="0x7FFFFFFF"
+						bassProbability="0x80000000"
+						swapProbability="0x80000000"
+						glideProbability="0x80000000"
+						reverseProbability="0x80000000"
+						chordProbability="0x80000000"
+						ratchetProbability="0x80000000"
+						ratchetAmount="0x80000000"
+						sequenceLength="0x80000000"
+						chordPolyphony="0x80000000"
+						rhythm="0x80000000"
+						spreadVelocity="0x80000000"
+						spreadGate="0x80000000"
+						spreadOctave="0x80000000"
+						lpfMorph="0x80000000"
+						hpfMorph="0x80000000"
+						waveFold="0x80000000">
+						<envelope1
+							attack="0x80000000"
+							decay="0xE6666654"
+							sustain="0x7FFFFFFF"
+							release="0x851EB851" />
+						<envelope2
+							attack="0xA3D70A37"
+							decay="0xA3D70A37"
+							sustain="0xFFFFFFE9"
+							release="0xE6666654" />
+						<envelope3
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<envelope4
+							attack="0x00000000"
+							decay="0x00000000"
+							sustain="0x00000000"
+							release="0x00000000" />
+						<patchCables>
+							<patchCable
+								source="velocity"
+								destination="volume"
+								polarity="bipolar"
+								amount="0x3FFFFFE8" />
+							<patchCable
+								source="aftertouch"
+								destination="volume"
+								polarity="unipolar"
+								amount="0x2A3D7094" />
+							<patchCable
+								source="y"
+								destination="lpfFrequency"
+								polarity="bipolar"
+								amount="0x19999990" />
+						</patchCables>
+						<equalizer
+							bass="0x00000000"
+							treble="0x00000000"
+							bassFrequency="0x00000000"
+							trebleFrequency="0x00000000" />
+					</soundParams>
+				</noteRow>
+			</noteRows>
+		</instrumentClip>
+	</sessionClips>
+	<scales>
+		<userScale>0</userScale>
+		<disabledPresetScales>0</disabledPresetScales>
+	</scales>
+</song>

@@ -5650,6 +5650,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
 			it++;
 		}
 	}
+	if (hosted_) { // DeluQ patch 0056: and the hosted engine's sound, which a kit's choke must end too
+		hosted_->choke();
+	}
 }
 
 void Sound::prepareForHibernation() {
