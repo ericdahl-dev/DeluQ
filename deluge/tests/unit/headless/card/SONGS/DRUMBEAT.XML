@@ -134,6 +134,7 @@
 			<soundSources>
 				<sound
 					name="KICK"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -201,6 +202,7 @@
 				</sound>
 				<sound
 					name="SNARE"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -268,6 +270,7 @@
 				</sound>
 				<sound
 					name="CLOSED HAT"
+					path="SYNTHS/DRUM"
 					polyphonic="choke"
 					voicePriority="1"
 					mode="fm"
@@ -336,6 +339,7 @@
 				</sound>
 				<sound
 					name="OPEN HAT"
+					path="SYNTHS/DRUM"
 					polyphonic="choke"
 					voicePriority="1"
 					mode="fm"
@@ -404,6 +408,7 @@
 				</sound>
 				<sound
 					name="CLAP"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -471,6 +476,7 @@
 				</sound>
 				<sound
 					name="TOM"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -538,6 +544,7 @@
 				</sound>
 				<sound
 					name="ZAP"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -605,6 +612,7 @@
 				</sound>
 				<sound
 					name="METAL"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -672,6 +680,7 @@
 				</sound>
 				<sound
 					name="DEEP KICK"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -739,6 +748,7 @@
 				</sound>
 				<sound
 					name="HARD KICK"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -806,6 +816,7 @@
 				</sound>
 				<sound
 					name="TIGHT SNARE"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -873,6 +884,7 @@
 				</sound>
 				<sound
 					name="RIM"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -940,6 +952,7 @@
 				</sound>
 				<sound
 					name="LOW TOM"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -1007,6 +1020,7 @@
 				</sound>
 				<sound
 					name="SHAKER"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -1074,6 +1088,7 @@
 				</sound>
 				<sound
 					name="COWBELL"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -1141,6 +1156,7 @@
 				</sound>
 				<sound
 					name="BLIP"
+					path="SYNTHS/DRUM"
 					polyphonic="poly"
 					voicePriority="1"
 					mode="fm"
@@ -1250,6 +1266,7 @@
 			length="6144"
 			colourOffset="-60"
 			section="0"
+			affectEntire="0"
 			beingEdited="1"
 			keyboardLayout="0"
 			keyboardRowInterval="5"

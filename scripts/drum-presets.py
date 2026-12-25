@@ -74,6 +74,7 @@ def synth_preset(pots):
 def drum_attributes(name, pots, indent):
     lines = [
         'name="%s"' % name,
+        'path="SYNTHS/DRUM"',  # where the Deluge's own save of this drum goes
         'polyphonic="%s"' % ("choke" if name in (CLOSED_HAT, OPEN_HAT) else "poly"),
         'voicePriority="1"',
         'mode="fm"',
@@ -174,6 +175,9 @@ def song_file(sounds):
     set_attribute(c, "instrumentPresetFolder", "KITS")
     set_attribute(c, "length", BARS * TICKS_A_BAR)
     set_attribute(c, "yScroll", 0)
+    # the gold knobs and the Device page on the selected drum, not on the whole kit (a kit clip's default)
+    section = next(i for i, l in enumerate(c) if re.match(r'\s*section="', l))
+    c.insert(section + 1, '\t\t\taffectEntire="0"')
     a = next(i for i, l in enumerate(c) if l == "\t\t\t<soundParams")
     b = next(i for i, l in enumerate(c) if l == "\t\t\t</soundParams>")
     params = c[a : b + 1]

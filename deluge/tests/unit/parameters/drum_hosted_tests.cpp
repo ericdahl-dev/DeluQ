@@ -80,7 +80,7 @@ TEST(DrumHosted, everyBuildMakesTheSameSamples) {
 			}
 		}
 	}
-	if (hash != 0x0ULL) {
+	if (hash != 0x280aba42652f11c7ULL) {
 		char text[64];
 		snprintf(text, sizeof text, "the presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
 		FAIL(text);

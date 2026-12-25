@@ -57,3 +57,14 @@ under the fundamental: triangle 63 dB at C6 and 50 dB at C7; saw 35 and 30 dB; s
 lies under 12 kHz: triangle 75 and 76 dB, saw 49 and 46 dB, square 49 and 51 dB. At the hit the soft limit adds its
 own (saw 44 and 40 dB under 12 kHz). MINI's oscillators are cleaner up there (four-point edges); a drum tone held at
 C7 with a saw would show the difference.
+
+## In a song the top is lower, as for every sound
+
+The card's DRUMBEAT song, bounced (deluq-bounce, a PC build, 2026-12-25), against the listening clip: a 16th step's
+level differs by 0.0 dB at the median and 90 % of steps are within 1.3 dB; the bands up to 6 kHz are within 0.5 dB,
+6 to 12 kHz is 2.0 dB down and above 12 kHz 8.0 dB down. That is not the voice. The song's compressor always runs,
+and its output saturation works on the mean of each sample and the one before
+(`deluge/src/deluge/dsp/compressor/rms_feedback.cpp`, `getTanHAntialiased()` from `util/functions.h`): a lowpass of
+cos(pi f / 44100), 3 dB down at 11 kHz. With the clip put through that same two-sample mean the two agree: every band
+within 0.3 dB, 90 % of steps within 0.4 dB. Every sound in a song has it, the Deluge's own included. The engine's
+presets were not pushed up to make up for it.

@@ -1429,8 +1429,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
   cleaner.
 - **Eight controls**, the first eight of the sound, can be automated, and are on the Push's encoders on the Device
   page: press **Device** on a DRUM track, or in a kit with a DRUM row selected ([The Device page](#the-device-page)).
-  The names fit its columns in a mockup; the longest values (a PITCH or N FILTER over 9999 Hz beside a full DROP or
-  decay) run close to the next column. Not tried on the Push.
+  The names and values fit its columns in a mockup. Not tried on the Push. They are:
 
   | Control | What it does | Range |
   |---|---|---|
@@ -1464,8 +1463,23 @@ song below load and play in the tests on a PC. What works today, in those tests:
 - **A song with that kit:** `SONGS/DRUMBEAT`, the listening clip's beat at 124 BPM: one 16-bar clip in Session, the
   drums coming in one after another, with two knob moves as automation: the snare's N DECAY opens over bars 2 and 3,
   the zap's DROP over bars 8 and 9. It is an extra: the start-up song is as it was.
-- A song, kit or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
-- The Deluge's effects come after it, as for any synth or drum.
+- A song, kit or preset saved with it keeps the sound (`hostedRecord`) and the eight controls as you turned them, and
+  loads back the same.
+- The Deluge's effects come after it, as for any synth or drum. In a song the hats are a little duller than the
+  listening clip (2 dB down from 6 to 12 kHz, 8 dB above 12 kHz): the song's compressor does that to every sound, the
+  Deluge's own too.
+
+**Working on the kit**, as the Deluge has it (read from the firmware; not tried on the Push or the board):
+
+1. Open `SONGS/DRUMBEAT`, or load `KITS/DRUM KIT` into a kit track. In the clip's view the scene buttons are the
+   drums' audition pads: press one to hear a drum and select it. (Note view shows four drums at a time.)
+2. Press **Device**: the page shows the selected drum's eight controls. The song's kit clip has Affect Entire off, so
+   the page is on the drum, not on the whole kit; a kit clip you make yourself starts with it on (Shift + Device).
+3. To save a drum as a preset of its own, hold its scene button and press **New** (the Deluge's SAVE): it is saved as
+   a synth preset, in `SYNTHS/DRUM`, with the eight controls as you left them.
+4. To put another sound on a row, with the Device page closed hold the row's scene button and press lower-row
+   button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
+   preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
 Not there yet: the rest of a sound (the wave, fine tuning, the tone's attack, the filter's type and resonance, the
 noise's attack, the clap, the vibrato's rate and depth, the volume) can only be set by a preset: there is no editor.
