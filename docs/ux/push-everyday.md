@@ -3,12 +3,13 @@
 The build design for four things the walk through an evening on the Push found (`docs/push-first-evening.md`): the Master knob does something
 unexpected, Mute and Solo work on two pages only, the eight keys under the display have no names, and loading a song
 throws the last one away without a word. It is a sister of [the Mix page](push-mix-page.md) and [the Device
-page](push-device-page.md): same grid, font, colors and name keys. **Nothing here is built or tried on a real Push 2.**
+page](push-device-page.md): same grid, font, colors and name keys. **Built so far: the frame round the OLED
+(section 1), with Master's panel saying what it does today. Nothing here is tried on a real Push 2.**
 
 ![All cases at 2x](push-everyday/contact-sheet-2x.png)
 
 The pictures are made by [push_everyday.py](push_everyday.py) (standard library only); `push_everyday_test.py` checks the
-rules. The Deluge's own OLED picture in them is a stand-in, but for three real frames of the firmware's (section 1). If this text and a picture disagree, this text is right.
+rules, and `push_everyday_reference.py` turns those of the frame into the numbers the C++ view is compared with (`push_oled_view_tests.cpp`). The Deluge's own OLED picture in them is a stand-in, but for three real frames of the firmware's (section 1). If this text and a picture disagree, this text is right.
 
 ## 1. The OLED view gets a frame
 

@@ -35,25 +35,13 @@ struct Picture {
 	bool operator==(Picture const&) const = default;
 };
 
-/// zlib's CRC-32, as the reference's checksums are made.
-uint32_t crc32(uint8_t const* data, size_t size) {
-	uint32_t crc = ~0u;
-	for (size_t i = 0; i < size; i++) {
-		crc ^= data[i];
-		for (int bit = 0; bit < 8; bit++) {
-			crc = crc & 1 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
-		}
-	}
-	return ~crc;
-}
-
 /// The rows where a picture isn't the reference's: " rows 88-95 104-111", or nothing.
 std::string differingRows(Picture const& picture, cases::Reference const& reference) {
 	std::vector<uint8_t> const rgb = surface::page_shot::rgbBytes(picture.pixels);
 	size_t const band = 8 * 960 * 3;
 	std::string out;
 	for (size_t b = 0; b < 160 / 8; b++) {
-		if (crc32(&rgb[b * band], band) != reference.bands.at(b)) {
+		if (surface::page_shot::crc32(&rgb[b * band], band) != reference.bands.at(b)) {
 			out += (out.empty() ? " rows " : " ") + std::to_string(b * 8) + "-" + std::to_string(b * 8 + 7);
 		}
 	}

@@ -197,6 +197,11 @@ PushSession::Out const& PushSession::fromPush(unsigned connection, std::span<uin
 	return out_;
 }
 
+MasterPanel PushSession::masterPanel() const {
+	// The Deluge's select knob, wherever the engine is
+	return {.shift = core_.shiftHeld(), .does = "SELECT", .under = core_.holdsForSelect() ? "FOR WHAT YOU HOLD" : ""};
+}
+
 PushSession::Out const& PushSession::step(In const& in, double now) {
 	clear();
 	look(in.connection, now);
@@ -233,7 +238,9 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .hand = device::handOf(core_),
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
-	                               .take = in.take},
+	                               .take = in.take,
+	                               .keys = core_.lowerKeysLit(),
+	                               .master = masterPanel()},
 	                              panel_.mirror().oled, now);
 	return out_;
 }

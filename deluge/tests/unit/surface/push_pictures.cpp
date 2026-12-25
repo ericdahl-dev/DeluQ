@@ -35,6 +35,8 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 	model_.update(input, now);
 	if (input.engine) {
 		deviceInput_ = device::inputOf(readings.dashboard.status);
+		engine_ = true;
+		seen_ = oled_view::viewOf(model_.status()); // the last with a song while one is loaded, as the pages
 	}
 	read_ = true;
 }
@@ -46,8 +48,17 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	auto const sameHand = [](device::Hand const& a, device::Hand const& b) {
 		return a.touched == b.touched && a.mute == b.mute && a.solo == b.solo && a.remove == b.remove;
 	};
-	bool const due = in.mix != mix_ || in.device != device_ || overlay != overlay_ || (in.newOled && oledSeen)
-	                 || (read_ && page) || (in.device && !sameHand(in.hand, hand_));
+	oled_view::View view;
+	bool viewDue = false;
+	if (!page && engine_) {
+		view = seen_;
+		view.keys = in.keys;
+		view.master = in.master;
+		view.master.shown = seen_.master.shown;
+		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
+	}
+	bool const due = in.mix != mix_ || in.device != device_ || viewDue || overlay != overlay_
+	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_));
 	read_ = false;
 	mix_ = in.mix;
 	device_ = in.device;
@@ -61,6 +72,13 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		else if (in.device) {
 			device::render(device::pageOf(model_.page(), model_.status(), deviceInput_, in.hand), oled, pixels);
+		}
+		else if (engine_) {
+			if (view != view_) {
+				view_ = std::move(view);
+				viewAt_ = now;
+			}
+			oled_view::render(view_, oled, pixels);
 		}
 		else {
 			drawOled(oled, pixels);
