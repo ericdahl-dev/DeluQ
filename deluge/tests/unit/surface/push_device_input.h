@@ -1,0 +1,84 @@
+// What the Push 2's Device page (push_device_page.h; the design: docs/ux/push-device-page.md) shows of the selected
+// track's synth, read from the engine by the firmware's thread: the eight live controls of a hosted synth, or what the
+// Deluge's two gold knobs turn on a track without one. Plain bytes with no padding and no pointers, as
+// engine_status::Status, so it can be published the same way. All zeros is "nothing": no track. No firmware headers.
+#pragma once
+#include <cstdint>
+#include <type_traits>
+
+namespace surface::device {
+
+/// Text that doesn't fill its array ends at the first 0; lower case is shown as capitals, the font's only letters.
+template <int kBytes>
+using Text = char[kBytes];
+
+/// How a control came by its value (design, section 3).
+enum class State : uint8_t {
+	unset,     ///< The preset's own: never set, no automation
+	set,       ///< Turned, or saved so
+	automated, ///< It has automation
+};
+
+/// One of a hosted synth's live controls (hosted::ControlInfo and what goes with it).
+struct Control {
+	/// Where it is: 0 (the bottom) to 1 (the top), or for a bipolar one -1 to 1; positionOf() makes it. What is out of
+	/// range is shown at the nearer end.
+	float position;
+	float preset;    ///< Where the preset has it, likewise
+	Text<12> name;   ///< ControlInfo::name, at most 8 characters; empty: a slot the synth doesn't use
+	Text<16> text;   ///< controlText() at the position: "442 Hz", "1:86 2:100", or why it does nothing: "GATE", "--"
+	uint8_t choices; ///< ControlInfo::choices: 0 continuous, else the number of positions
+	bool bipolar;    ///< ControlInfo::bipolar
+	bool idle;       ///< It does nothing in this sound: its name and text are dim, with no bar
+	State state;
+};
+
+/// A Deluge param value, the whole signed 32-bit range, as Control::position and preset have it.
+constexpr float positionOf(int32_t value, bool bipolar) {
+	double const fromCenter = double(value) / 2147483648.0;
+	return float(bipolar ? fromCenter : (fromCenter + 1) / 2);
+}
+
+/// What one of the Deluge's gold knobs turns, as the Deluge shows it (design, section 7).
+struct GoldKnob {
+	int16_t number;   ///< What its popup shows (View::calculateKnobPosForDisplay()): 0 to 50, or -25 to 25 for a pan
+	Text<27> name;    ///< getParamDisplayName(), "LPF frequency"; empty: it turns nothing
+	uint8_t position; ///< The knob's, 0 to 128
+	bool bipolar;     ///< Its bar starts at the center (isParamBipolar())
+	bool pan;         ///< Its number is shown with a side: L13, C, R25
+};
+
+/// Whose params the gold knobs turn: the page's second line says it.
+enum class GoldKnobs : uint8_t {
+	none,  ///< A CV track's: they turn nothing
+	track, ///< A synth's or audio track's
+	kit,   ///< A kit's, with Affect Entire on
+	drum,  ///< The selected drum's
+	midi,  ///< A MIDI track's CCs
+	song,  ///< The song's, in song view and the Arranger: not the selected track's
+};
+
+/// What the page has over its track's color bar.
+enum class Shows : uint8_t {
+	nothing,   ///< Not known yet
+	controls,  ///< A hosted synth's
+	goldKnobs, ///< No hosted synth
+};
+
+struct Input {
+	/// The selected track, as engine_status::Status::currentTrack: an index into its tracks, whose name, color and
+	/// place in the grid the page shows. Out of range: none, SELECT A TRACK BELOW.
+	int32_t track;
+	Shows shows;
+	GoldKnobs whose;
+	uint8_t spare[2];
+	Text<12> engine;     ///< The hosted synth's menuName, "FM1-8P"; empty: the track's kind, "SYNTH"
+	Text<32> preset;     ///< The drum's name, for a kit's drum with a hosted synth; empty: the track's name
+	Control controls[8]; ///< With Shows::controls: encoder i turns controls[i]
+	GoldKnob gold[2];    ///< With Shows::goldKnobs: the upper knob, encoder 1, and the lower, encoder 2
+};
+static_assert(std::is_trivially_copyable_v<Input>);
+static_assert(sizeof(Control) == 4 + 4 + 12 + 16 + 4 && sizeof(GoldKnob) == 2 + 27 + 3);
+static_assert(sizeof(Input) == 8 + 12 + 32 + 8 * sizeof(Control) + 2 * sizeof(GoldKnob), "no padding");
+
+} // namespace surface::device
