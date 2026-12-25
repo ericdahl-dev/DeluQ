@@ -232,6 +232,21 @@ TEST(HeadlessEnv, NotesSoundAtOnceUnlessTurnedOff) {
 	withEnv("DELUQ_NOTES_AT_ONCE", "0", [] { CHECK_FALSE(deluq::Config::fromEnvironment().notesSoundAtOnce); });
 }
 
+// The sound card's buffer (docs/benchmarks/card-buffer.md): 128 frames unless DELUQ_CARD_FRAMES names another it may be.
+TEST(HeadlessEnv, TheCardsBufferIsWhatTheEnvironmentAllows) {
+	auto const with = [](char const* setting, unsigned frames, bool refused) {
+		withEnv("DELUQ_CARD_FRAMES", setting, [&] {
+			deluq::Config const config = deluq::Config::fromEnvironment();
+			CHECK_EQUAL(frames, config.cardFrames);
+			CHECK_EQUAL(refused, !config.cardFramesRefused.empty());
+		});
+	};
+	with(nullptr, 128, false);
+	with("", 128, false);
+	with("96", 96, false);
+	with("256", 128, true);
+}
+
 // The Push 2 as the surface (HEADLESS_PUSH2_DISPLAY=1) talks MIDI too (quut810b), unless HEADLESS_PUSH2_MIDI=0.
 TEST(HeadlessEnv, ThePush2TalksMidiWhenItIsTheSurfaceUnlessTurnedOff) {
 	withEnv("HEADLESS_PUSH2_DISPLAY", "1", [] {

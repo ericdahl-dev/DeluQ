@@ -100,6 +100,7 @@ private:
 Counts counts;
 host_audio::CardClock cardClock; // the player's to write, or startOn()'s and stop()'s while there is none
 std::atomic<uint64_t> taken{0};  // host_audio::framesTaken()
+host_audio::CardWatch cardWatch;
 host_audio::LevelMeter meter; // what another thread may read while playing (takeLevels())
 
 // What each period played is handed to (host_audio::setSink()): the master recorder. sinkBusy, set by the player
@@ -180,6 +181,7 @@ public:
 		Period period; // the one at txPosition: one the card didn't take is offered again
 		constexpr int kClockReadEvery = 4; // periods: asking an ALSA card is a system call or two
 		int untilClockRead = kClockReadEvery;
+		uint64_t tookAt = 0; // ticksNow() when the card took the last period; 0: none yet
 		while (running.load(std::memory_order_relaxed)) {
 			long const n = card.take(period);
 			if (n == -EPIPE) {
@@ -208,17 +210,30 @@ public:
 			}
 			// The DMA has taken the period: the engine may now render over it.
 			period.copied_ = false;
-			txPosition.moved((txPosition.taken() + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), ticksNow());
+			uint64_t const tick = ticksNow();
+			txPosition.moved((txPosition.taken() + kPeriod) & (SSI_TX_BUFFER_NUM_SAMPLES - 1), tick);
 			rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 			              std::memory_order_release);
 			counts.period();
 			uint64_t const given = taken.load(std::memory_order_relaxed) + kPeriod;
 			taken.store(given, std::memory_order_release);
-			if (--untilClockRead == 0) {
+			auto const waitedUs = tookAt == 0 ? 0u : (uint32_t)((tick - tookAt) * 1'000'000 / DELUGE_CLOCKS_PER);
+			tookAt = tick;
+			cardWatch.waited(waitedUs);
+			bool const readClock = --untilClockRead == 0;
+			if (!readClock && waitedUs <= CardWatch::kPeriodUs * 3 / 2) {
+				continue;
+			}
+			long const queued = readClock ? card.queued() : -1;
+			int64_t const now = clockNow(); // after the card's answer (card_clock.h)
+			// What the card had before this period, by its own clock's pace, not by asking it: in a stall it says nothing new.
+			if (CardLine line; cardClock.line(line)) {
+				cardWatch.held((int32_t)((int64_t)(given - kPeriod) - line.playedBy(now)));
+			}
+			if (readClock) {
 				untilClockRead = kClockReadEvery;
-				long const queued = card.queued();
-				if (queued >= 0) { // the time after it: a reading may be late, never early (card_clock.h)
-					cardClock.read(given - (uint64_t)queued, clockNow());
+				if (queued >= 0) {
+					cardClock.read(given - (uint64_t)queued, now);
 				}
 			}
 		}
@@ -247,6 +262,7 @@ bool startOn(Card& to) {
 	counts.reset();
 	meter.reset();
 	cardClock.start();
+	cardWatch.take(); // from another card
 	taken = txPosition.taken();
 	cardLost = false;
 	running = true;
@@ -296,6 +312,10 @@ void silence(bool on) {
 
 bool cardLine(CardLine& line) {
 	return !lost() && cardClock.line(line);
+}
+
+CardWatch::Figures takeCardWatch() {
+	return cardWatch.take();
 }
 
 uint64_t framesTaken() {

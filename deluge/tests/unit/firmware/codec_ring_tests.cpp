@@ -219,6 +219,36 @@ TEST(CodecRing, TheCardClockSaysWhenAFrameIsPlayed) {
 	CHECK_FALSE(host_audio::cardLine(line));
 }
 
+// How near the card came to running dry (card_watch.h). It has 224 frames once it has taken a period, so 192 as the player
+// comes with the next. One wait of 3 ms, 2.274 longer than a period, costs it 100 of them; one of 1.6 ms, 39. Taken, the
+// figures start again.
+TEST(CodecRing, TheCardWatchSaysHowNearItCameToRunningDry) {
+	host_audio::takeCardWatch();
+	std::vector<Step> script(300);
+	script[150].afterMicroseconds = 3000;
+	script[250].afterMicroseconds = 1600;
+	ScriptedCard card(script);
+	card.inCard = 224;
+	std::vector<host_audio::CardWatch::Figures> seen; // the player's thread writes it, and it is looked at once it has ended
+	card.atOffer = [&](size_t step) {
+		if (step == 149 || step == 152 || step == 299) {
+			seen.push_back(host_audio::takeCardWatch());
+		}
+	};
+	card.play();
+	CHECK_EQUAL(3u, seen.size());
+	DOUBLES_EQUAL(726, seen[0].longestUs, 2);
+	CHECK_EQUAL(0u, seen[0].overTwo);
+	DOUBLES_EQUAL(192, seen[0].leastHeld, 3);
+	DOUBLES_EQUAL(3000, seen[1].longestUs, 2);
+	CHECK_EQUAL(1u, seen[1].overTwo);
+	CHECK_EQUAL(1u, seen[1].overThree);
+	DOUBLES_EQUAL(92, seen[1].leastHeld, 3);
+	DOUBLES_EQUAL(1600, seen[2].longestUs, 2);
+	CHECK_EQUAL(1u, seen[2].overTwo);
+	CHECK_EQUAL(0u, seen[2].overThree);
+}
+
 // The ring as the engine is given it: aligned to its own size (the engine finds its room from the addresses), its RX
 // side silent and moving with the TX side.
 TEST(CodecRing, TheRingIsAlignedToItsSizeAndTheInputIsSilent) {
