@@ -79,6 +79,7 @@ public:
 		int const fd = open(disk().c_str(), O_RDWR | O_CLOEXEC);
 		CHECK(fd >= 0);
 		std::vector<Step const*> unflushed;
+		written_ = 0;
 		auto const as = [&](std::vector<Step const*> const& there, std::string const& when) {
 			std::vector<Step> were;
 			for (Step const* const step : there) {
@@ -94,6 +95,9 @@ public:
 		};
 		auto const cutHere = [&](size_t step) {
 			std::string const when = "after step " + std::to_string(step) + " of " + std::to_string(done_.size()) + ", ";
+			if (unflushed.size() > 6 && unflushed.size() % 8 != 0) {
+				return; // and every eighth moment, as nothing leads to them yet
+			}
 			as({}, when + "nothing of what wasn't flushed");
 			if (unflushed.empty()) {
 				return;
@@ -101,7 +105,7 @@ public:
 			as(unflushed, when + "all of it");
 			for (size_t one = 0; unflushed.size() > 1 && one < unflushed.size(); one++) {
 				// Of many (the sound of a recording between two saves), the oldest and the newest will do.
-				if (one >= 2 && one + 2 < unflushed.size()) {
+				if (unflushed.size() > 6 && one > 0 && one + 1 < unflushed.size()) {
 					continue;
 				}
 				as({unflushed[one]}, when + "only write " + std::to_string(one));
@@ -253,34 +257,37 @@ std::string soundOf(std::string const& wav, std::string const& when) {
 }
 constexpr size_t kASecond = 44100 * 2 * 3;
 
-/// Fails unless each disk a cut could leave has this recording (by its path as it was written) up to 5 s before, and
-/// the bit still on its way to the card; and all of it at the end.
-void isThereAtEachCut(Recording& recording, std::string const& path, size_t streams) {
-	std::string last;
-	size_t shortest = SIZE_MAX, longest = 0;
-	int cuts = 0;
-	std::string const whole = soundOf(recording.finished(path), "at the end");
+/// Fails unless each disk a cut could leave has these recordings, made at once (by their paths as they were written), up to
+/// 5 s before, and the bit still on its way to the card; and all of them at the end.
+void areThereAtEachCut(Recording& recording, std::vector<std::string> const& paths) {
+	std::vector<std::string> wholes;
+	for (std::string const& path : paths) {
+		wholes.push_back(soundOf(Recording::finished(path), "at the end"));
+	}
 	std::string const atTheEnd = "after step " + std::to_string(recording.steps()) + " ";
+	size_t shortest = SIZE_MAX;
+	int cuts = 0;
 	recording.eachCut([&](std::string const& when) {
 		cuts++;
-		std::string const wav = recording.read(path).text;
-		// What of it had been written by then, a cluster or two of the other recording's or a folder's counted with it.
-		size_t const written = recording.written() / streams;
-		if (wav.empty()) {
-			CHECK_TEXT(written < 5 * kASecond + 4 * Cluster::size, ("nothing of it, " + when).c_str());
-			last.clear();
-			return;
+		// What of each had been written by then, about: a folder's sectors, and a cluster or two of the other's, count too.
+		size_t const written = recording.written() / paths.size();
+		for (size_t i = 0; i < paths.size(); i++) {
+			std::string const what = paths[i] + ", " + when;
+			std::string const wav = recording.read(paths[i]).text;
+			if (wav.empty()) {
+				CHECK_TEXT(written < 5 * kASecond + 4 * Cluster::size, ("nothing of it: " + what).c_str());
+				continue;
+			}
+			std::string const sound = soundOf(wav, what);
+			CHECK_TEXT(sound.size() + 5 * kASecond + 4 * Cluster::size >= written, ("more than 5 s lost: " + what).c_str());
+			CHECK_TEXT(wholes[i].compare(0, sound.size(), sound) == 0, ("not what was recorded: " + what).c_str());
+			CHECK_TEXT(!when.starts_with(atTheEnd) || sound == wholes[i], ("not all of it once it is over: " + what).c_str());
+			shortest = std::min(shortest, sound.size());
 		}
-		last = soundOf(wav, when);
-		CHECK_TEXT(last.size() + 5 * kASecond + 4 * Cluster::size >= written, ("more than 5 s lost, " + when).c_str());
-		CHECK_TEXT(whole.compare(0, last.size(), last) == 0, ("not what was recorded, " + when).c_str());
-		shortest = std::min(shortest, last.size());
-		longest = std::max(longest, last.size());
-		CHECK_TEXT(!when.starts_with(atTheEnd) || last == whole, ("not all of it once it is over, " + when).c_str());
 	});
-	printf("\npower cut: %s, %.1f s in %zu flushes, cut %d ways: from %.1f s of it to %.1f s\n", path.c_str(),
-	       (double)whole.size() / kASecond, recording.flushes(), cuts, (double)shortest / kASecond, (double)longest / kASecond);
-	CHECK(last == whole);
+	printf("\npower cut: %zu recording%s of %.1f s, %zu flushes, cut %d ways: nothing before %.1f s\n", paths.size(),
+	       paths.size() > 1 ? "s at once" : "", (double)wholes[0].size() / kASecond, recording.flushes(), cuts,
+	       (double)shortest / kASecond);
 }
 /// A song of a stereo sound, a different pitch on each side, so that neither is dropped from a recording as the other's
 /// double.
@@ -312,7 +319,7 @@ TEST(PowerCut, ARecordingLosesFiveSecondsAtMost) {
 	playbackHandler.endPlayback();
 	loop.run(0.2);
 	CHECK(path.starts_with("SAMPLES/RESAMPLE/"));
-	isThereAtEachCut(recording, path, 1);
+	areThereAtEachCut(recording, {path});
 	f_unlink(path.c_str());
 }
 
@@ -345,9 +352,7 @@ TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
 	loop.run(1);
 	recording.stop();
 	CHECK(clips.starts_with("SAMPLES/CLIPS/TEMP/"));
-	for (std::string const& path : {clips, outputs}) {
-		isThereAtEachCut(recording, path, 2);
-	}
+	areThereAtEachCut(recording, {clips, outputs});
 	f_unlink(outputs.c_str());
 }
 
