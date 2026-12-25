@@ -7,7 +7,8 @@
 // STRESS_ROUNDS: how many steps; without it, nothing runs. STRESS_SEED seeds what is done, 1 by default; when it lands is
 // the machine's, so a seed that fails may need a few tries to fail again. STRESS_SLOW: how long each of the firmware's
 // own card accesses takes at most, in microseconds (default 0: as fast as the disk). STRESS_HANDS: what goes on
-// meanwhile, a sum of kPads and the others below (default all).
+// meanwhile, a sum of kPads and the others below (default all). STRESS_CULL: the firmware ends voices as if a render
+// were far too late, after one audio routine in this many (default 0: only when one is).
 #include "sampled_song.h"
 #include "extern.h"
 #include "engine_late.h"
@@ -43,6 +44,10 @@
 
 using namespace sampled_song;
 
+namespace AudioEngine {
+void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice); // its own, which its header doesn't declare
+} // namespace AudioEngine
+
 namespace {
 enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kAll = 31 };
 
@@ -72,6 +77,16 @@ void sayCrashes() {
 	action.sa_sigaction = [](int signal, siginfo_t* what, void*) { bad("a crash at an address: signal", signal, what->si_addr); };
 	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
 		sigaction(signal, &action, nullptr);
+	}
+}
+
+int cullOneIn = 0; // STRESS_CULL
+
+/// After each audio routine.
+void cullNowAndThen(double /*tookSeconds*/) {
+	static std::mt19937 random(5);
+	if (cullOneIn > 0 && random() % cullOneIn == 0) {
+		AudioEngine::cullVoices(1000, 0, 8 + AudioEngine::getNumVoices()); // past its minimum, whatever plays
 	}
 }
 
@@ -127,7 +142,16 @@ void inATask(std::function<void()> what) {
 	}
 }
 
-/// Six streamed samples and a sampled synth in a loop of a bar; with recording, an empty audio clip too, armed to record
+/// The start of a preset of the card's, up to its sound: the hosted engine (engine patch 0019) and its record.
+std::string hostedEngineOf(std::string const& path) {
+	std::string const text = readCardFile(path);
+	size_t const from = text.find("hostedEngine=");
+	size_t const to = text.find("lpfMode=");
+	CHECK_TEXT(from != std::string::npos && to != std::string::npos && from < to, path.c_str());
+	return text.substr(from, to - from);
+}
+
+/// Six streamed samples, a sampled synth, an FM1-8P and a 303 in a loop of a bar; with recording, an empty audio clip too, armed to record
 /// the mix.
 std::string songText(int variant, bool recording = false) {
 	SongFile song(200);
@@ -139,6 +163,10 @@ std::string songText(int variant, bool recording = false) {
 	           "<zone startSamplePos=\"0\" endSamplePos=\"220000\" />\n",
 	           SongFile::row(60, {{0, 90}, {96, 90}, {192, 90}, {288, 90}})
 	               + SongFile::row(64 + variant, {{0, 180}, {192, 180}}));
+	static std::string const keys = hostedEngineOf("SYNTHS/FM1-8P/T17 SOUNDTRACK.XML");
+	static std::string const bass = hostedEngineOf("SYNTHS/303/A01 SAW LINE.XML");
+	song.hosted(keys, SongFile::row(55, {{0, 300}}) + SongFile::row(59 + variant, {{96, 200}}));
+	song.hosted(bass, SongFile::row(36, {{0, 40}, {96, 40}, {192, 90}}) + SongFile::row(39 + variant, {{48, 40}}));
 	if (recording) {
 		song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
 		               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
@@ -364,7 +392,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		writeCardFile("SONGS/ST" + std::to_string(v) + ".XML", text.data(), text.size());
 	}
 	loadSong("SONGS/ST0.XML");
-	host_main::setAudioRoutineHooks(&checkClips, nullptr);
+	cullOneIn = fromEnvironment("STRESS_CULL", 0);
+	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
+	auto const culledBefore = AudioEngine::cullCounts;
 	CHECK(host_audio::start("null"));
 	playbackHandler.setupPlaybackUsingInternalClock();
 	host_main::run(0.3);
@@ -547,10 +577,12 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	engine_late::read(late);
 	printf("%d rounds in %.1f s: %d songs loaded, %d saved (%d refused, an overdub pending), %d presets, %d recordings (%d "
 	       "files in SAMPLES/CLIPS), %llu presses and turns, %llu MIDI messages, %llu slow card accesses, %llu late "
-	       "periods\n",
+	       "periods, voices culled: %u killed, %u terminated, %u released\n",
 	       rounds, seconds(), loads, saves, refused, presets, recordings, filesIn("SAMPLES/CLIPS"),
 	       (unsigned long long)events, (unsigned long long)messages, (unsigned long long)accesses,
-	       (unsigned long long)late.latePeriods);
+	       (unsigned long long)late.latePeriods, AudioEngine::cullCounts.killed - culledBefore.killed,
+	       AudioEngine::cullCounts.terminated - culledBefore.terminated,
+	       AudioEngine::cullCounts.released - culledBefore.released);
 	host_main::setAudioRoutineHooks(nullptr, nullptr);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();

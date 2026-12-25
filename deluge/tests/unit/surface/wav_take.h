@@ -91,8 +91,6 @@ private:
 using Pixels = std::span<uint16_t>;
 /// The WAV tag (section 4.1), at x 0-151, y 0-19, over what is drawn.
 void drawTag(Pixels pixels, View const& view);
-/// The Mix page's song name moved right of the tag (x 160, cut to 15 characters), when a tag shows.
-void drawSongBesideTag(Pixels pixels, std::string_view song);
 /// The surface's message banner (y 44-71, full width, framed), text at 3x.
 void drawBanner(Pixels pixels, std::string_view text);
 /// The OLED image (128 x 48, 6 rows of 128 bytes, bit n the nth pixel down) white on black at 3x, centered: the Push

@@ -67,8 +67,12 @@ public:
 	/// The WAV take's combos pressed since the last call (Output::wavCombo; docs/ux/master-record.md).
 	int takeWavCombos() { return std::exchange(wavCombos_, 0); }
 
-	/// As Core::mixShown(), Core::setupHeld() and Core::windowLeft().
+	/// As Core::tracks(), its messages sent.
+	void tracks(TrackKeys const& tracks) { route(core_.tracks(tracks)); }
+
+	/// As Core::mixShown(), Core::mixParam(), Core::setupHeld() and Core::windowLeft().
 	bool mixShown() const { return core_.mixShown(); }
+	command_path::Param mixParam() const { return core_.mixParam(); }
 	bool setupHeld() const { return core_.setupHeld(); }
 	int windowLeft() const { return core_.windowLeft(); }
 

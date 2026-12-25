@@ -89,7 +89,7 @@ public:
 	/// A synth whose osc1 has these attributes (type, loopMode, reversed, ...) and tags inside it (zone, sampleRanges):
 	/// nothing else heard, filters open, a full sustain, a release of next to nothing.
 	SongFile& synth(std::string const& osc1Attributes, std::string const& osc1Tags, std::string const& notes,
-	                int clipTicks = 384) {
+	                int clipTicks = 384, std::string const& mode = "mode=\"subtractive\"") {
 		std::string const n = std::to_string(tracks_++);
 		std::string const params =
 		    "oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" noiseVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
@@ -98,8 +98,8 @@ public:
 		    "reverbAmount=\"0x80000000\" sampleRateReduction=\"0x80000000\" bitCrush=\"0x80000000\" "
 		    "waveFold=\"0x80000000\">\n<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" sustain=\"0x7FFFFFFF\" "
 		    "release=\"0x80000000\" />\n";
-		instruments_ += "<sound presetName=\"" + n
-		                + "\" presetFolder=\"SYNTHS\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+		instruments_ += "<sound presetName=\"" + n + "\" presetFolder=\"SYNTHS\" polyphonic=\"poly\" voicePriority=\"1\" "
+		                + mode + " "
 		                  "lpfMode=\"24dB\" modFXType=\"none\" maxVoices=\"8\">\n<osc1 "
 		                + osc1Attributes + ">\n" + osc1Tags
 		                + "</osc1>\n<osc2 type=\"sine\" transpose=\"0\" cents=\"0\" retrigPhase=\"-1\" />\n"
@@ -109,6 +109,10 @@ public:
 		          + std::to_string(clipTicks) + "\" section=\"0\">\n<soundParams " + params + "</soundParams>\n<noteRows>\n"
 		          + notes + "</noteRows>\n</instrumentClip>\n";
 		return *this;
+	}
+	/// A synth played by a hosted engine (engine patch 0019): its hostedEngine, hostedRecord... attributes.
+	SongFile& hosted(std::string const& engineAttributes, std::string const& notes, int clipTicks = 384) {
+		return synth("type=\"sine\"", "", notes, clipTicks, "mode=\"fm\" " + engineAttributes);
 	}
 	/// A row of notes at one pitch, each {start, length} in ticks, at velocity 100.
 	static std::string row(int note, std::vector<std::pair<int, int>> const& notes) {

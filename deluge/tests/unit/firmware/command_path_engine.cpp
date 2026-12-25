@@ -27,14 +27,17 @@ double seconds() {
 	return double(host_time::now()) / DELUGE_CLOCKS_PERf;
 }
 
-command_times::What whatIs(TurnParam const& /*command*/) {
-	return command_times::What::volume;
+command_times::What whatIs(TurnParam const& command) {
+	return command.param == Param::pan ? command_times::What::pan : command_times::What::volume;
+}
+command_times::What whatIs(SelectTrack const& /*command*/) {
+	return command_times::What::select;
 }
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }
 
-bool doIt(TurnParam const& command, bool /*songIsGone*/) {
+bool doIt(auto const& command, bool /*songIsGone*/) {
 	return act(command);
 }
 bool doIt(Bend const& command, bool songIsGone) {
@@ -50,6 +53,17 @@ void publishWhenDue() {
 		unpublished = false;
 		publishedAt = seconds();
 	}
+}
+
+/// Whether a track can be selected, for the buttons' lights: as mix_command::canSelect(), but a hold shorter than
+/// kBrieflyBusy isn't told, so the lights don't blink at every pad played.
+bool selects() {
+	static double couldAt = 0;
+	if (mix_command::canSelect()) {
+		couldAt = seconds();
+		return true;
+	}
+	return !mix_command::menuOpen() && seconds() - couldAt < kBrieflyBusy;
 }
 
 /// What the commands keep from one to the next is the last song's.
@@ -95,6 +109,7 @@ void poll() {
 	if (currentSong != nullptr) {
 		run();
 		said.rows = touch_strip_command::rowPlace();
+		said.selects = selects();
 	}
 	say(said);
 	polling = false;

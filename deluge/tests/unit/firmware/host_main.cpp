@@ -65,6 +65,7 @@ double threadCpuSeconds() {
 	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
 	return (double)now.tv_sec + (double)now.tv_nsec * 1e-9;
 }
+double audioRoutineEndedAt = 0; // its last call's end by the scheduler's clock, which a test may simulate
 bool hurried = false; // hurry()'s: slices of kHurriedSlice, not kSlice
 std::atomic<uint64_t> routineNanoseconds{0}; // audioRoutineSeconds()'s, written only by the scheduler's thread
 void (*hookBefore)() = nullptr;            // setAudioRoutineHooks()'s
@@ -130,6 +131,7 @@ void timedAudioRoutineTask() {
 	// when it is the period's longest so far.
 	lastCallEnd = end;
 	lastCallEndCpu = threadCpuSeconds();
+	audioRoutineEndedAt = getSystemTime();
 	depth--;
 	routineNanoseconds.fetch_add(uint64_t(took * 1e9), std::memory_order_relaxed);
 	// The engine-late counters: its headroom, direness and culls as this call left them (engine_late.h).
@@ -308,6 +310,13 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 
 void audioRoutineNow() {
 	runTask(AudioEngine::routine_task_id);
+}
+
+void audioRoutineIfDue() {
+	constexpr double kDueAfter = 0.0002;
+	if (getSystemTime() - audioRoutineEndedAt >= kDueAfter) {
+		audioRoutineNow();
+	}
 }
 
 void hurry(bool often) {

@@ -9,6 +9,7 @@ using command_path::Bend;
 using command_path::Command;
 using command_path::Param;
 using command_path::Queue;
+using command_path::SelectTrack;
 using command_path::TurnParam;
 
 namespace {
@@ -172,4 +173,51 @@ TEST(CommandQueue, WhatTheFirmwareSaysIsReadBack) {
 	CHECK((command_path::says() == Says{.rows = touch_strip_command::RowPlace{0, 0x7FFF}}));
 	command_path::say({});
 	CHECK((command_path::says() == Says{}));
+}
+
+// A track's volume and its pan are two knobs: their turns don't add up to one.
+TEST(CommandQueue, AVolumeAndAPanAreTwoKnobs) {
+	TurnParam const pan{.window = 0, .strip = 1, .param = Param::pan, .steps = 5};
+	post(turn(1, 3));
+	post(pan);
+	checkTaken(turn(1, 3));
+	checkTaken(pan);
+}
+
+// Selecting a track holds back what is played after it until it is taken; a knob's turn doesn't. Twice is two commands.
+TEST(CommandQueue, SelectingATrackHoldsWhatFollowsUntilItIsTaken) {
+	post(turn(1, 3));
+	CHECK_FALSE(queue.holding());
+	post(SelectTrack{.window = 0, .strip = 1});
+	CHECK(queue.holding());
+	post(SelectTrack{.window = 0, .strip = 1});
+	checkTaken(turn(1, 3));
+	checkTaken(SelectTrack{.window = 0, .strip = 1});
+	CHECK(queue.holding());
+	checkTaken(SelectTrack{.window = 0, .strip = 1});
+	CHECK_FALSE(queue.holding());
+}
+
+// One dropped, its song gone or nobody there to do it any more, holds nothing back either.
+TEST(CommandQueue, ADroppedSelectionHoldsNothing) {
+	post(SelectTrack{.window = 0, .strip = 1});
+	queue.newSong();
+	checkNothing();
+	CHECK_FALSE(queue.holding());
+	post(SelectTrack{.window = 0, .strip = 1});
+	queue.close();
+	CHECK_FALSE(queue.holding());
+	post(SelectTrack{.window = 0, .strip = 1});
+	CHECK_FALSE(queue.holding());
+}
+
+// Whether a track can be selected goes with the rows, and without any.
+TEST(CommandQueue, TheFirmwareSaysWhetherATrackCanBeSelected) {
+	using command_path::Says;
+	Says const both{.rows = touch_strip_command::RowPlace{3, 0x7FFF}, .selects = true};
+	command_path::say(both);
+	CHECK(command_path::says() == both);
+	command_path::say({.selects = true});
+	CHECK((command_path::says() == Says{.selects = true}));
+	command_path::say({});
 }

@@ -11,7 +11,10 @@
 #include "headless_song.h"
 #include "host_main.h"
 #include "gui/ui/ui.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "hid/led/pad_leds.h"
 #include "mix_command_engine.h"
 #include "model/clip/instrument_clip.h"
@@ -21,6 +24,7 @@
 #include "modulation/automation/auto_param.h"
 #include "processing/engines/audio_engine.h"
 #include "note_repeat_engine.h"
+#include "push_mix_page.h"
 #include "surface_link.h"
 #include "extern.h"
 #include <cstdlib>
@@ -103,10 +107,10 @@ TEST_GROUP(CommandPath) {
 	void turnVolume(int steps) {
 		link->fromPush({0xB0, uint8_t(kFirstTrackEncoder + strip()), uint8_t(steps < 0 ? 128 + steps : steps)});
 	}
-	static int volume() { return mix_command::volumeKnobPosition(getCurrentClip()->output).value(); }
+	static int volume() { return mix_command::knobPosition(command_path::Param::volume, getCurrentClip()->output).value(); }
 	static bool volumeAutomated() {
 		char memory[MODEL_STACK_MAX_SIZE];
-		return mix_command::volumeParam(memory, getCurrentClip()->output)->autoParam->isAutomated();
+		return mix_command::parameterOf(command_path::Param::volume, memory, getCurrentClip()->output)->autoParam->isAutomated();
 	}
 };
 
@@ -218,4 +222,100 @@ TEST(CommandPath, HowLongACommandHeldTheThreadIsCounted) {
 	CHECK_EQUAL(1u, since(command_times::What::run));
 	CHECK(command_times::times[size_t(command_times::What::run)].seconds
 	      > before[size_t(command_times::What::run)].seconds);
+}
+
+namespace {
+constexpr uint8_t kFirstLowerKey = 20;
+} // namespace
+
+// A key under the display on the Mix page selects the track over it: its clip becomes the song's current one, and the clip
+// view that is up shows it, scrolled within it. The card's song has two synth tracks with a clip each.
+TEST(CommandPath, ALowerKeySelectsItsTrackAndTheClipViewFollows) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Clip* const first = getCurrentClip();
+	int const firstStrip = strip();
+	engine_status::Status status{};
+	engine_status::collect(status);
+	CHECK(status.gridCount >= 2);
+	int const other = firstStrip == 0 ? 1 : 0;
+	link->tracks(surface::mix::trackKeys(status));
+	runFirmware(2); // the firmware says a track can be selected
+	currentSong->xScroll[NAVIGATION_CLIP] = 1 << 20; // far past any clip's end
+	link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 127});
+	link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 0});
+	runFirmware(3);
+	CHECK(getCurrentClip() != first);
+	CHECK_EQUAL(other, strip());
+	CHECK_EQUAL(0, currentSong->xScroll[NAVIGATION_CLIP]);
+	CHECK(getRootUI() == &instrumentClipView);
+	POINTERS_EQUAL(getCurrentClip(), view.activeModControllableModelStack.getTimelineCounterAllowNull());
+	// In Session only the song's current clip changes
+	changeRootUI(&sessionView);
+	runFirmware(3);
+	engine_status::collect(status);
+	link->tracks(surface::mix::trackKeys(status));
+	link->fromPush({0xB0, uint8_t(kFirstLowerKey + firstStrip), 127});
+	link->fromPush({0xB0, uint8_t(kFirstLowerKey + firstStrip), 0});
+	runFirmware(3);
+	POINTERS_EQUAL(first, getCurrentClip());
+	CHECK(getRootUI() == &sessionView);
+}
+
+// A step pressed right after a track's key is that track's, at every phase of the scheduler: the press waits until the
+// track is selected.
+TEST(CommandPath, APadRightAfterATracksKeyIsThatTracksAtEveryPhase) {
+	if (!ready) {
+		return;
+	}
+	int wrong = 0;
+	for (int i = 0; i < 20; i++) {
+		openClipView();
+		Clip* const first = getCurrentClip();
+		int const other = strip() == 0 ? 1 : 0;
+		engine_status::Status status{};
+		engine_status::collect(status);
+		link->tracks(surface::mix::trackKeys(status));
+		runFirmware(2);
+		host_main::run(0.0005 * (i + 1));
+		link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 127});
+		link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 0});
+		link->fromPush({0x90, kFirstStep, 100});
+		for (int pump = 0; pump < 20; pump++) {
+			link->pump();
+			host_main::run(0.005);
+		}
+		// The step held is the clip's that the gold knobs are on
+		wrong += getCurrentClip() == first || view.modLength == 0
+		         || view.activeModControllableModelStack.getTimelineCounterAllowNull() != getCurrentClip();
+		link->fromPush({0x80, kFirstStep, 0});
+		runFirmware(3);
+	}
+	CHECK_EQUAL(0, wrong);
+}
+
+// With a pad held no track can be selected, which the firmware says once the hold has lasted: the keys go dark then. Not at a
+// tap, or they would blink at every pad. With a menu open they are dark at once.
+TEST(CommandPath, TheFirmwareSaysWhenNoTrackCanBeSelected) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	runFirmware(2);
+	CHECK_TRUE(command_path::says().selects);
+	link->fromPush({0x90, kFirstStep, 100});
+	runFirmware(5);
+	CHECK_TRUE(command_path::says().selects);
+	runFirmware(40);
+	CHECK_FALSE(command_path::says().selects);
+	link->fromPush({0x80, kFirstStep, 0});
+	runFirmware(5);
+	CHECK_TRUE(command_path::says().selects);
+	CHECK(openUI(&loadSongUI));
+	runFirmware(2);
+	bool const inMenu = command_path::says().selects;
+	loadSongUI.close();
+	CHECK_FALSE(inMenu);
 }

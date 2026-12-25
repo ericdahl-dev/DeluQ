@@ -102,7 +102,7 @@ def setup_led(state, gap, ms):
 
 
 # --- The Push tag (section 4) ---
-TAG_W, SONG_X = 152, 160
+TAG_W = 152
 
 
 def push_tag(s, state, frames, gap, error=None):
@@ -137,8 +137,7 @@ def push_screen(view, state, frames, gap, error=None, banner=None, song="NIGHT B
     if view == "mix":
         s = push.case(song=song)
         if state != "idle":
-            s.fill(0, 0, 340, 20, BLACK)
-            s.text(SONG_X, 3, push.shortened(song.upper(), 15).rstrip(), 2, WHITE)
+            s.fill(0, 0, TAG_W, 20, BLACK)  # as drawTag() (wav_take.cpp) clears its box
     else:
         s = push.Screen()
         oled_stand_in(s)

@@ -45,10 +45,11 @@ TEST(Fm18pSound, ANoteGoesToTheEngineAndMakesNoVoice) {
 	}
 	mountTheCard();
 	Track track;
-	CHECK_FALSE(track.sound().hasActiveVoices());
+	CHECK_FALSE(track.sound().isSounding());
 	track.preset.note(true, 60);
-	CHECK_TRUE(track.sound().hasActiveVoices());
+	CHECK_TRUE(track.sound().isSounding());
 	LONGS_EQUAL(0, track.sound().numActiveVoices()); // no Deluge Voice
+	CHECK_FALSE(track.sound().hasActiveVoices());
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 2) > 0);
 	CHECK_FALSE(track.sound().skippingRendering);
 }
@@ -62,12 +63,12 @@ TEST(Fm18pSound, ANoteOffReleasesAndTheTailRingsOutToSilenceAndRenderingStops) {
 	track.preset.note(true, 60);
 	track.preset.loudestOf(kSecond / 2);
 	track.preset.note(false, 60);
-	CHECK_TRUE(track.sound().hasActiveVoices()); // the release
+	CHECK_TRUE(track.sound().isSounding()); // the release
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 10) > 0);
 	for (int second = 0; second < 40 && !track.sound().skippingRendering; second++) {
 		track.preset.loudestOf(kSecond);
 	}
-	CHECK_FALSE(track.sound().hasActiveVoices());
+	CHECK_FALSE(track.sound().isSounding());
 	CHECK_TRUE(track.sound().skippingRendering);
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 10) == 0);
 	// and a new note wakes it
@@ -86,12 +87,12 @@ TEST(Fm18pSound, AllNotesOffReleasesEveryNoteAndTheTailRings) {
 	}
 	track.preset.loudestOf(kSecond / 2);
 	track.preset.allNotesOff();
-	CHECK_TRUE(track.sound().hasActiveVoices());
+	CHECK_TRUE(track.sound().isSounding());
 	CHECK_TRUE(track.preset.loudestOf(kSecond / 10) > 0); // rings
-	for (int second = 0; second < 40 && track.sound().hasActiveVoices(); second++) {
+	for (int second = 0; second < 40 && track.sound().isSounding(); second++) {
 		track.preset.loudestOf(kSecond);
 	}
-	CHECK_FALSE(track.sound().hasActiveVoices());
+	CHECK_FALSE(track.sound().isSounding());
 }
 
 // A song swap, and the loads that kill a sound's voices: silent at once, while it plays and while it rings
@@ -108,9 +109,9 @@ TEST(Fm18pSound, KillAllVoicesCutsTheEngineWhilePlayingAndWhileRinging) {
 			track.preset.note(false, 60);
 			track.preset.loudestOf(kSecond / 20);
 		}
-		CHECK_TRUE(track.sound().hasActiveVoices());
+		CHECK_TRUE(track.sound().isSounding());
 		track.sound().killAllVoices();
-		CHECK_FALSE(track.sound().hasActiveVoices());
+		CHECK_FALSE(track.sound().isSounding());
 		CHECK_FALSE(track.sound().hosted_.sounding());
 	}
 }
@@ -133,7 +134,7 @@ TEST(Fm18pSound, WontBeRenderedForAWhileCutsTheEngineWhilePlayingAndWhileRinging
 			track.preset.loudestOf(kSecond / 20);
 		}
 		track.sound().wontBeRenderedForAWhile();
-		CHECK_FALSE(track.sound().hasActiveVoices());
+		CHECK_FALSE(track.sound().isSounding());
 		CHECK_TRUE(track.sound().skippingRendering);
 	}
 }

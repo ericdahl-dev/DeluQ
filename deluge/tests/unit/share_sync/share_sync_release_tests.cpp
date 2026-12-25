@@ -63,11 +63,13 @@ TEST(ShareSyncRelease, NoPieceNorTheSyncsEndGivesBackEverythingAtOnce) {
 	auto sync = std::make_unique<share_sync::Sync>(
 	    share_sync::Options{.shareRoot = (dir / "share").string(), .writeCard = false});
 	size_t most = 0;
+	size_t mostOfAny = 0; // a piece of any kind: the audio routine waits for it
 	bool finished = false; // its result complete: what is left is giving back
 	for (bool done = false; !done;) {
 		bool const releasing = sync->result().done;
 		size_t const before = givenBack;
 		done = sync->step([] { return true; });
+		mostOfAny = std::max(mostOfAny, givenBack - before);
 		if (releasing) {
 			most = std::max(most, givenBack - before);
 			finished = true;
@@ -76,8 +78,9 @@ TEST(ShareSyncRelease, NoPieceNorTheSyncsEndGivesBackEverythingAtOnce) {
 	size_t const before = givenBack;
 	sync.reset();
 	size_t const atEnd = givenBack - before;
-	printf("\nshare sync: %zu given back in its longest piece, %zu at its end\n", most, atEnd);
+	printf("\nshare sync: %zu given back in its longest piece, %zu in one of any kind, %zu at its end\n", most, mostOfAny, atEnd);
 	CHECK(finished);
 	CHECK(most < 400);
+	CHECK(mostOfAny < 400);
 	CHECK(atEnd < 100); // 1200 files: thousands, if it held them until then
 }
