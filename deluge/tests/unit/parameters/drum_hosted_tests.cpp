@@ -178,7 +178,7 @@ Place placeOf(int32_t param) {
 	constexpr int32_t kOn[2][8] = {
 	    {hosted::Drum::kWave, hosted::Drum::kToneAttack, hosted::Drum::kVibratoRate, hosted::Drum::kVibratoDepth,
 	     hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack, hosted::Drum::kClap},
-	    {hosted::Drum::kFine, -1, -1, -1, -1, -1, -1, hosted::Drum::kVolume}};
+	    {hosted::Drum::kFine, hosted::Drum::kClick, -1, -1, -1, -1, -1, hosted::Drum::kVolume}};
 	for (int32_t page = 0; page < 2; page++) {
 		for (int32_t place = 0; place < 8; place++) {
 			if (kOn[page][place] == param) {
