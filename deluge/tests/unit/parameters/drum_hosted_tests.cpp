@@ -235,7 +235,8 @@ TEST(DrumHosted, aSettingIsTheRecordsAndTheLoadedSoundIsKept) {
 		const int32_t values = slot.settingInfo(at.page, at.place).values;
 		LONGS_EQUAL(hosted::Drum::paramMax(param) + 1, values);
 		for (int32_t value = 0; value < values; value++) {
-			LONGS_EQUAL(value != slot.setting(at.page, at.place), slot.setSetting(at.page, at.place, value));
+			const bool changes = value != slot.setting(at.page, at.place); // asked before it is set
+			LONGS_EQUAL(changes, slot.setSetting(at.page, at.place, value));
 			LONGS_EQUAL(value, slot.setting(at.page, at.place));
 			CHECK(!settingText(slot, at.page, at.place, value).empty());
 			CHECK(settingText(slot, at.page, at.place, value).size() <= 15);
