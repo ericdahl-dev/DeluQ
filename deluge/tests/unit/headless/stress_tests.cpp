@@ -40,6 +40,7 @@
 #include <memory>
 #include <random>
 #include <thread>
+#include <ucontext.h>
 #include <unistd.h>
 
 using namespace sampled_song;
@@ -74,7 +75,18 @@ void sayCrashes() {
 	sigaltstack(&ours, nullptr);
 	struct sigaction action {};
 	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-	action.sa_sigaction = [](int signal, siginfo_t* what, void*) { bad("a crash at an address: signal", signal, what->si_addr); };
+	action.sa_sigaction = [](int signal, siginfo_t* what, void* context) {
+		// Where, first: a trace may not lead past the signal's own frame.
+#if defined(__arm__)
+		auto const& at = static_cast<ucontext_t*>(context)->uc_mcontext;
+		std::array<void*, 2> where{reinterpret_cast<void*>(at.arm_pc + 1), reinterpret_cast<void*>(at.arm_lr)};
+		std::fflush(stdout);
+		backtrace_symbols_fd(where.data(), where.size(), STDERR_FILENO);
+#else
+		(void)context;
+#endif
+		bad("a crash at an address: signal", signal, what->si_addr);
+	};
 	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
 		sigaction(signal, &action, nullptr);
 	}

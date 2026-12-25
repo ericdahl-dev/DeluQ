@@ -276,8 +276,18 @@ def parse_coming(manual_text):
     return groups
 
 
-DESC_LINE = 48  # about the characters a roadmap column's line holds at 1440
-ROADMAP_COLUMNS = 3
+# An aside in parentheses, one pair of parentheses inside it allowed (a link's), but not a link's own address.
+ASIDE = re.compile(r"\s*(?<!\])\((?:[^()]|\([^()]*\))*\)")
+
+
+def first_point(desc):
+    """A Coming item's description as the home page shows it: its first sentence, without asides.
+    The list grows with the manual and the page has two screens for it; the manual, linked above it, has the rest."""
+    return re.split(r"(?<=\.)\s+(?=[A-Z])", ASIDE.sub("", desc), maxsplit=1)[0].strip()
+
+
+DESC_LINE = 34  # about the characters a roadmap column's line holds at 1440
+ROADMAP_COLUMNS = 4
 
 
 def split_columns(groups, n=ROADMAP_COLUMNS):
@@ -301,8 +311,9 @@ def split_columns(groups, n=ROADMAP_COLUMNS):
 
 
 def roadmap_html(groups):
-    """The landing page's roadmap: its groups in three equal columns, each group's name and
+    """The landing page's roadmap: its groups in four equal columns, each group's name and
     count over its items. Links in an item that point into the manual go to the manual's page."""
+    groups = [(name, [(title, first_point(desc)) for title, desc in items]) for name, items in groups]
     md = MarkdownIt("commonmark", {"html": False})
 
     def inline(text):
@@ -319,18 +330,19 @@ def roadmap_html(groups):
         later = " roadmap__group--later" if "later" in name.lower() else ""
         out = [f'<div class="roadmap__group{later}">',
                f'<div class="roadmap__name"><h3>{html.escape(name)}</h3>'
-               f'<span class="roadmap__count" aria-label="{len(items)} items">{len(items)}</span></div>',
+               f'<span class="roadmap__count" aria-label="{len(items)} item{"s" * (len(items) != 1)}">{len(items)}</span></div>',
                '<ul class="roadmap__items">']
         for title, desc in items:
             body = f"<strong>{html.escape(title)}</strong>"
             if desc:
-                body += f"<span>{inline(desc[0].upper() + desc[1:])}</span>"
+                end = "" if desc.endswith((".", "!", "?")) else "."
+                body += f"<span>{inline(desc[0].upper() + desc[1:] + end)}</span>"
             out.append(f"<li>{body}</li>")
         out.append("</ul></div>")
         return "\n".join(out)
 
     edges = (0, *split_columns(groups), len(groups))
-    cols = [("span-4", groups[a:b]) for a, b in zip(edges, edges[1:])]
+    cols = [("span-3", groups[a:b]) for a, b in zip(edges, edges[1:])]
     out = ['<div class="grid grid--top roadmap">']
     for cls, part in cols:
         out.append(f'<div class="{cls} roadmap__col">')

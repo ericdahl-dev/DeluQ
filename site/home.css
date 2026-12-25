@@ -154,7 +154,7 @@
   .frame.roadmap__shot > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 }
 
-/* The roadmap: build.py writes it from the manual's Coming list, its groups in three equal columns,
+/* The roadmap: build.py writes it from the manual's Coming list, its groups in four equal columns,
    each group's name and count over its items */
 .roadmap__lead { display: flex; flex-direction: column; gap: var(--s-1); }
 .roadmap__lead p { margin: 0; }
@@ -179,7 +179,24 @@
    first columns across a black screen that runs to the section's foot */
 @media (max-width: 639px) {
   .roadmap__shot { --ratio: 100%; }
+  /* the list one after another, close enough that it keeps to its screen as it grows */
+  .roadmap { row-gap: var(--s-3); }
+  .roadmap__col { gap: var(--s-3); }
+  .roadmap__name { margin-bottom: var(--s-1); padding-bottom: var(--s-1); }
+  .roadmap__items { gap: 0; }
   .frame.roadmap__shot > img { object-fit: cover; object-position: 0 50%; }
   main > .section > .wrap .render.fill.coming__shot { flex: 1 1 auto; min-height: 260px; }
   .frame.coming__shot > img { position: absolute; inset: 50% auto auto 0; width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
+
+/* The sounds: each a panel with its waveform, drawn from the file's own peaks, over the browser's own player */
+.clips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-5); }
+.clip { display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-6); background: var(--surface); border-radius: var(--r-md); }
+.clip h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
+.clip p { margin: 0; }
+.clip audio { display: block; width: 100%; }
+.clip__wave { display: block; width: 100%; height: 360px; }
+.clip__wave path { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, var(--surface)); stroke-width: 4; }
+/* what has been played, as far as site.js says (--at, 0 to 1) */
+.clip__wave .clip__played { stroke: var(--accent); clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
+@media (max-width: 639px) { .clip { padding: var(--s-4); gap: var(--s-4); } .clip__wave { height: 220px; } }
