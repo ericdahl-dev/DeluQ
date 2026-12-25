@@ -474,6 +474,11 @@ bool SoundEditor::editingGateDrumRow() {
 }
 
 void SoundEditor::setCurrentSource(int32_t sourceIndex) {
+	// DeluQ patch 0037: an audio clip has no sound, and no sources. setup() has given it its sample controls
+	if (currentSound == nullptr) {
+		currentSourceIndex = sourceIndex;
+		return;
+	}
 	currentSource = &currentSound->sources[sourceIndex];
 	currentSourceIndex = sourceIndex;
 	currentSampleControls = &currentSource->sampleControls;

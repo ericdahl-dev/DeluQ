@@ -31,4 +31,7 @@
 0033-the-clip-a-pad-made-is-gone.patch
 0034-a-song-with-no-current-clip.patch
 0035-a-recording-ended-at-once.patch
+0036-a-held-track-moved-by-an-undo.patch
+0037-an-audio-clip-has-no-sound.patch
+0038-an-audio-clips-view-as-it-closes.patch
 0039-extensible-wav.patch
