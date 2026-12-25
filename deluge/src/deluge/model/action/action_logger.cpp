@@ -808,6 +808,10 @@ currentClipSwitchedOver:
 				if (!automationView.onArrangerView && getCurrentClip()->type == ClipType::INSTRUMENT) {
 					instrumentClipView.recalculateColours();
 				}
+				// DeluQ patch 0051: what was undone may have scrolled the arranger's rows, or taken or brought back a track
+				if (automationView.onArrangerView) {
+					arrangerView.repopulateOutputsOnScreen(false);
+				}
 				if (whichAnimation == Animation::NONE) {
 					uiNeedsRendering(currentUI);
 				}

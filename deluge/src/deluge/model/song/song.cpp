@@ -3713,6 +3713,10 @@ int32_t Song::removeOutputFromMainList(
 	}
 
 allDone:
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackRemoved();
+	}
 	return outputIndex;
 }
 
@@ -3853,6 +3857,11 @@ traverseClips:
 	oldOutput->trackLink = false;
 
 	retargetRecordingFromReferences(oldOutput, newOutput);
+
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackReplaced(oldOutput, newOutput);
+	}
 
 	// Properly do away with the oldInstrument
 	deleteOrAddToHibernationListOutput(oldOutput);
@@ -5741,6 +5750,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
 	newOutput->next = oldOutput->next;
 	*prevPointer = newOutput;
+	// DeluQ patch 0051: no row of the arranger keeps it
+	if (this == currentSong) {
+		arrangerView.trackReplaced(oldOutput, newOutput);
+	}
 
 	// Migrate all ClipInstances from oldInstrument to newInstrument
 	newOutput->clipInstances.swapStateWith(&oldOutput->clipInstances);
