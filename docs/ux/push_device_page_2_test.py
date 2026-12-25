@@ -65,7 +65,7 @@ class Strip(unittest.TestCase):
                          (dict(held="delete", params=unset, page="SHAPE"), None),
                          (dict(held="step", params=set_, page="MAIN"), "STEP"),
                          (dict(held="step", params=set_, page="SHAPE", state="recording"), "NOT PER STEP"),
-                         (dict(params=set_, page="SHAPE", state="recording", off=True), "NO AUTO HERE"),
+                         (dict(params=set_, page="SHAPE", state="recording", off=True), "NO AUTO"),
                          (dict(params=set_, page="MAIN", state="recording"), None),
                          (dict(params=set_, page="SHAPE", whose=True, state="recording"), "ALL CLIPS"),
                          (dict(params=set_, page="MAIN", whose=True, off=True), "THIS CLIP"),
@@ -78,11 +78,23 @@ class Strip(unittest.TestCase):
         track = dict(engine="FM1-8P", drum="A VERY LONG DRUM NAME 12", page="SHAPE", params=[dict(set=True)])
         for over, end in (({}, 600), (dict(alarm=True), 512), (dict(held="mute"), 512), (dict(held="solo"), 512),
                           (dict(held="shift"), 512), (dict(held="delete"), 512), (dict(held="step"), 512),
-                          (dict(state="recording"), 512), (dict(off=True), 512), (dict(whose=True), 512)):
+                          (dict(whose=True), 512), (dict(state="recording"), 600), (dict(off=True), 600),
+                          (dict(other_solo=True), 600), (dict(state="recording", alarm=True), 512),
+                          (dict(mute=True, alarm=True), 512), (dict(other_solo=True, alarm=True), 512)):
             s = mix.Screen()
             two.identity(s, {**track, **over})
             lit = [n % mix.W for n, color in enumerate(s.px) if color != mix.BLACK]
             self.assertTrue(360 <= min(lit) and max(lit) < end, (over, max(lit)))
+
+    def test_a_lasting_notice_keeps_the_drums_name(self):
+        for over, words in ((dict(state="recording"), "NO AUTO"), (dict(mute=True), "MUTED"), (dict(off=True), "CLIP OFF"),
+                            (dict(other_solo=True), "OTHER SOLO")):
+            s, plain = mix.Screen(), mix.Screen()
+            two.identity(s, dict(engine="DRUM", drum="KICK", page="SHAPE", params=[], **over))
+            plain.text(two.KEYS_END + mix.width(words, 2) + 14, 3, "KICK", 2, mix.TEXT)
+            for n, color in enumerate(plain.px):
+                if color != mix.BLACK:
+                    self.assertEqual(s.px[n], color, words)
 
     def test_after_a_save_nothing_is_set(self):
         self.assertFalse(any(c and c["set"] for c in two.params("TRIM", "KICK", {two.FINE: 80}, saved=True)))

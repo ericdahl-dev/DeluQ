@@ -149,23 +149,29 @@ def said_of(p):
     if p.get("whose"):  # for 1.5 s: whether a turn here is this clip's or every clip's
         return ("THIS CLIP" if main else "ALL CLIPS"), WHITE, False
     if p.get("state") == "recording" and not main:
-        return "NO AUTO HERE", AMBER, False
-    return ("CLIP OFF", AMBER, False) if p.get("off") else None
+        return "NO AUTO", AMBER, False
+    if p.get("mute") or p.get("off"):
+        return "MUTED" if p.get("mute") else "CLIP OFF", AMBER, False
+    return ("OTHER SOLO", BLUE, False) if p.get("other_solo") else None
+
+
+LASTING = ("NO AUTO", "MUTED", "CLIP OFF", "OTHER SOLO")
 
 
 def identity(s, p):
-    """The synth and the drum, or a notice in the place of both: at most 12 characters, ending before an alarm."""
-    said = said_of(p)
-    if said:
-        words, color, box = said
+    """The synth and the drum. A notice of the hand's, or whose a turn is, takes the place of both: at most 12 characters,
+    ending before an alarm. A lasting one takes only the synth's: which drum it is must stay."""
+    words, color, box = said_of(p) or (p["engine"], WHITE, False)
+    if words != p["engine"] and words not in LASTING:
         if box:
             s.fill(KEYS_END - 2, 0, width(words, 2) + 8, 20, color)
         s.text(KEYS_END + 2, 3, words, 2, BLACK if box else color)
         return
-    s.text(KEYS_END, 3, p["engine"], 2, WHITE)
-    x = KEYS_END + width(p["engine"], 2) + 14
-    end = 504 if p.get("alarm") else 594
-    s.text(x, 3, shortened(p.get("named", p["drum"]), (end - x + 2) // 12).rstrip(), 2, TEXT)
+    s.text(KEYS_END, 3, words, 2, color)
+    x = KEYS_END + width(words, 2) + 14
+    room = ((504 if p.get("alarm") else 594) - x + 2) // 12
+    if room > 0:
+        s.text(x, 3, shortened(p.get("named", p["drum"]), room).rstrip(), 2, TEXT)
 
 
 def transport(s, p):
@@ -269,6 +275,7 @@ def cases():
         "all-clips": case("SHAPE", "KICK", SHAPED, whose=True, build=1),
         "delete-held": case("SHAPE", "KICK", SHAPED, held="delete", build=1),
         "alarm-delete-held": case("SHAPE", "KICK", SHAPED, held="delete", alarm=ALARM, build=1),
+        "record-on": case("SHAPE", "SNARE", state="recording", build=1),
         # The second: the lower keys are the kit's drums. The pages themselves are the same in both
         "main": case("MAIN", "KICK"),
         "main-shape-changed": case("MAIN", "KICK", {**SHAPED, DROP: 90}),
@@ -277,8 +284,7 @@ def cases():
         "mix-noise": case("SHAPE", "CLAP"),
         "mix-tone": case("SHAPE", "BLIP"),
         "main-mix-noise": case("MAIN", "CLOSED HAT"),
-        "record-on": case("SHAPE", "SNARE", state="recording"),
-        "step-held": case("SHAPE", "SNARE", held="step"),
+                "step-held": case("SHAPE", "SNARE", held="step"),
         "mute-held": case("SHAPE", "KICK", held="mute"),
         "shift-held-tracks": case("SHAPE", "KICK", held="shift"),
         "delete-key": case("SHAPE", "KICK", SHAPED, held="delete"),

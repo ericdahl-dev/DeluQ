@@ -78,7 +78,8 @@ and the keys say that there is more.
 | A changed page's mark | X+104, 7, 6 x 6 in its key | TEXT, black in the filled key. A square, since the triangle points at a place on a bar |
 | Synth | 364, 3 | 2x, WHITE: `DRUM` |
 | Preset or drum | 14 px after it, y 3 | 2x, TEXT, to x 593 |
-| A notice | 366, 3; a box from 362, 4 px wider than the words on each side, y 0, h 20 | 2x, in place of synth and name. At most 12 characters, so it ends by x 512 and an alarm stays whole beside it |
+| A notice for a moment (1 to 5 below) | 366, 3; a box from 362, 4 px wider than the words on each side, y 0, h 20 | 2x, in place of synth and name. At most 12 characters, so it ends by x 512 and an alarm stays whole beside it |
+| A lasting notice (6 and 7) | 364, 3 | 2x, in place of the synth only. The name stays, 14 px after it, TEXT, cut by the usual rule: `NO AUTO KICK`, `MUTED KICK`, `CLIP OFF KICK`, `OTHER SOLO KICK` |
 | Play state, position, BPM | from x 606 | The Mix page's, in the same places |
 | Right end | 842, 0, 116, 20 | The bank of tracks, as now; from the second build which drums (section 6) |
 
@@ -94,10 +95,13 @@ most serious if there are several (an underrun, then CLIP, then load), and the n
 | 3 | Shift held on a kit's drum | `DEVICE: KIT` | WHITE box |
 | 4 | A step held | `STEP` on MAIN, `NOT PER STEP` on the others | WHITE box |
 | 5 | The page has just changed, or its first turn (section 1) | `THIS CLIP`, `ALL CLIPS` | WHITE, no box, for 1.5 s |
-| 6 | Record on, and not MAIN | `NO AUTO HERE` | AMBER, no box |
-| 7 | The track can't sound | `MUTED`, `CLIP OFF`, `OTHER SOLO` | as now |
+| 6 | Record on, and not MAIN | `NO AUTO`, then the name | AMBER, no box |
+| 7 | The track can't sound | `MUTED`, `CLIP OFF`, `OTHER SOLO`, then the name | as now |
 
 None of these: the synth and the name.
+
+**Why the name stays beside a lasting notice:** in the first build the lower keys are the tracks, so nothing else on the page says which drum is being turned, and a turn on SHAPE changes it in every clip. Beside an alarm the name is cut at x 503, and after `OTHER SOLO` there is no
+room left for it.
 
 ## 4. The settings' columns (first build)
 
@@ -137,7 +141,7 @@ The value stays, DIM, so one sees what will be there. The reason matters here mo
 
 ## 5. Recording, steps, Delete, undo (first build)
 
-- **With Record on**, playing or not, SHAPE and TRIM say `NO AUTO HERE` before anything is turned ([record-on](push-device-page-2/record-on.png)). A turn still works: it changes the sound, from the next hit, for good.
+- **With Record on**, playing or not, SHAPE and TRIM say `NO AUTO` before the drum's name, before anything is turned ([record-on](push-device-page-2/record-on.png)). A turn still works: it changes the sound, from the next hit, for good.
 - **With a step held** the settings are all dim, `NOT PER STEP`, and turn nothing ([step-held](push-device-page-2/step-held.png)). A turn then is meant for the step, and would change every hit instead.
 - **Hold Delete and touch**: the setting goes back to the sound as it was loaded, one undo step, as on MAIN ([delete-held](push-device-page-2/delete-held.png)). Only this page's: a finger can't reset what isn't shown.
 - **What was loaded is kept in memory only**, in the first build. **After the song is loaded again SHAPE and TRIM have no marks and no solid bars, and Delete is dark there**: the sound as saved is then what was loaded. MAIN's marks are still there, since the Deluge saves those apart.
@@ -233,7 +237,8 @@ Second: Shift, Mute and Solo held and let go with drums on the keys, and a key p
 | MAIN; with SHAPE changed too | First, with the second's keys | [main](push-device-page-2/main.png), [main-shape-changed](push-device-page-2/main-shape-changed.png) |
 | SHAPE of a kick, of a cowbell | the same | [shape](push-device-page-2/shape.png), [cowbell-shape](push-device-page-2/cowbell-shape.png) |
 | Idle: all noise, all tone, MAIN with all noise | the same | [mix-noise](push-device-page-2/mix-noise.png), [mix-tone](push-device-page-2/mix-tone.png), [main-mix-noise](push-device-page-2/main-mix-noise.png) |
-| Record on; a step held; an alarm | the same | [record-on](push-device-page-2/record-on.png), [step-held](push-device-page-2/step-held.png), [alarm](push-device-page-2/alarm.png) |
+| Record on | First | [record-on](push-device-page-2/record-on.png) |
+| A step held; an alarm | First, with the second's keys | [step-held](push-device-page-2/step-held.png), [alarm](push-device-page-2/alarm.png) |
 | Mute held, Shift held: the tracks | Second | [mute-held](push-device-page-2/mute-held.png), [shift-held-tracks](push-device-page-2/shift-held-tracks.png) |
 | Delete held: the drum's own key | Second | [delete-key](push-device-page-2/delete-key.png) |
 | The kit's other eight; a kit of eight; a drum of samples | Second | [other-eight](push-device-page-2/other-eight.png), [small-kit](push-device-page-2/small-kit.png), [sample-drum](push-device-page-2/sample-drum.png) |
