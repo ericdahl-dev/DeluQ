@@ -6,8 +6,13 @@
 #include "command_path_engine.h"
 #include "engine_status.h"
 #include "extern.h"
+#include "gui/menu_item/integer_range.h"
+#include "gui/menu_item/runtime_feature/settings.h"
 #include "gui/ui/browser/browser.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/load/load_song_ui.h"
+#include "gui/ui/menus.h"
+#include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
 #include "gui/views/automation_view.h"
@@ -39,6 +44,11 @@
 namespace AudioEngine {
 extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
 } // namespace AudioEngine
+
+namespace deluge::gui { // menus.cpp's own, which its header doesn't declare
+extern menu_item::runtime_feature::Settings runtimeFeatureSettingsMenu;
+extern menu_item::IntegerRange defaultTempoMenu;
+} // namespace deluge::gui
 
 using engine_status::Master;
 
@@ -174,6 +184,72 @@ TEST(MasterCommand, InAMenuItIsSelectAndDoesNotSpillIntoTheVolumeAsThatCloses) {
 	run();
 	CHECK_EQUAL(before - 20, volume());
 	touch(false);
+}
+
+// In a menu the panel says OPEN only where a press opens something: not on a toggle, which it switches, nor on a value, which
+// it leaves.
+TEST(MasterCommand, InAMenuAPressOpensOnlyWhatOpens) {
+	if (!ready) {
+		return;
+	}
+	auto const enter = [this](MenuItem const* menu) {
+		CHECK(soundEditor.setup(nullptr, menu));
+		CHECK(openUI(&soundEditor));
+		run(2);
+		CHECK(master().does == Master::Does::menu);
+	};
+	enter(&settingsRootMenu);
+	CHECK(master().press == Master::Press::open);
+	MenuItem* const settings = soundEditor.getCurrentMenuItem();
+	press(kMasterPush);
+	CHECK(getCurrentUI() == &soundEditor);
+	CHECK(soundEditor.getCurrentMenuItem() != settings); // it did
+	soundEditor.exitCompletely();
+
+	enter(&deluge::gui::runtimeFeatureSettingsMenu); // its first line is a toggle
+	CHECK(master().press == Master::Press::none);
+	MenuItem* const features = soundEditor.getCurrentMenuItem();
+	press(kMasterPush);
+	POINTERS_EQUAL(features, soundEditor.getCurrentMenuItem());
+	press(kMasterPush); // as it was
+	soundEditor.exitCompletely();
+
+	enter(&deluge::gui::defaultTempoMenu); // a value
+	CHECK(master().press == Master::Press::none);
+	soundEditor.exitCompletely();
+	run(35);
+}
+
+// In a browser: LOAD on a file and OPEN on a folder, whichever browser; where one saves SAVE, also for a name that is no
+// file yet.
+TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
+	if (!ready) {
+		return;
+	}
+	FRESULT const made = f_mkdir("SONGS/AFOLDER");
+	CHECK(made == FR_OK || made == FR_EXIST);
+	auto const seen = [this](Browser& browser, Master::Press onAFile) {
+		currentUIMode = UI_MODE_NONE;
+		CHECK(openUI(&browser));
+		run(2);
+		int files = 0;
+		int folders = 0;
+		for (int i = 0; i < 12; i++) {
+			FileItem const* const item = Browser::getCurrentFileItem();
+			bool const folder = item != nullptr && item->isFolder;
+			(folder ? folders : files)++;
+			CHECK(master().press == (folder ? Master::Press::open : onAFile));
+			browser.selectEncoderAction(i < 6 ? -1 : 1);
+			run(1);
+		}
+		CHECK(files > 0);
+		CHECK(folders > 0);
+	};
+	seen(loadSongUI, Master::Press::load);
+	loadSongUI.close();
+	seen(saveSongUI, Master::Press::save);
+	saveSongUI.close();
+	f_unlink("SONGS/AFOLDER");
 }
 
 // A step held: the turn is SELECT's, for that step, wherever the scheduler stands and even with the step let go at once:
