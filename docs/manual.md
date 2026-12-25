@@ -186,10 +186,15 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
-are in `docs/benchmarks/board-tuning.md`. In short: over 30 minutes with the tuning, the engine was never late by its own
-count, played 1 late period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods
-and culled 8 times. Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms. Not
-yet 0 of each, which is the aim: what is left is in the engine itself.
+are in `docs/benchmarks/board-tuning.md`. In short:
+
+- **What the tuning did (2026-12-22):** over 30 minutes with it, the engine was never late by its own count, played 1 late
+  period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods and culled 8 times.
+  Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms.
+- **The engine since (2026-12-24):** 35 minutes with nothing late, no underruns and nothing culled, which is the aim. Its
+  audio load was 19.0 %, its worst call 1.1 ms. That is one run of the start-up song.
+- **As the song starts,** two ordinary starts that day were as clean. A start whose [share sync](#the-shared-folder-on-your-network)
+  copies many files can still cull: one with 41 files culled 3 times, one with 98 never. That is being worked on.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
