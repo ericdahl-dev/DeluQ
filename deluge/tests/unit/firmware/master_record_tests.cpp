@@ -15,11 +15,14 @@ using namespace master_record;
 /// fails with ENOSPC, as a full disk does.
 class MemoryFiles : public Files {
 public:
+	enum class Failure { none, header, truncate, sync, rename };
 	std::map<std::string, std::vector<uint8_t>> files;
 	std::map<int, std::string> open;
 	std::vector<std::string> folders;
 	uint64_t capacity = UINT64_MAX;
 	int writes = 0;
+	Failure failure = Failure::none;
+	bool failed = false;
 	std::vector<std::string> ops; ///< sync, truncate, rename, syncFolder and remove, in order: "sync /r/.A.WAV.part"
 
 	uint64_t used() const {
@@ -37,6 +40,9 @@ public:
 	}
 	long write(int fd, void const* bytes, size_t count, uint64_t at) override {
 		writes++;
+		if (at == 0 && writes > 1 && fails(Failure::header)) {
+			count = 16; // a short rewrite changes the RIFF size but not the data size
+		}
 		auto& file = files[open.at(fd)];
 		uint64_t const end = at + count;
 		uint64_t const growth = end > file.size() ? end - file.size() : 0;
@@ -56,6 +62,9 @@ public:
 	}
 	void close(int fd) override { open.erase(fd); }
 	int rename(std::string const& from, std::string const& to) override {
+		if (fails(Failure::rename)) {
+			return -EIO;
+		}
 		auto node = files.extract(from);
 		if (node.empty()) {
 			return -ENOENT;
@@ -79,11 +88,14 @@ public:
 	}
 	int sync(int fd) override {
 		ops.push_back("sync " + open.at(fd));
-		return 0;
+		return fails(Failure::sync) ? -EIO : 0;
 	}
 	void syncFolder(std::string const& path) override { ops.push_back("syncFolder " + path); }
 	int truncate(int fd, uint64_t bytes) override {
 		ops.push_back("truncate " + open.at(fd) + " " + std::to_string(bytes));
+		if (fails(Failure::truncate)) {
+			return -EIO;
+		}
 		files[open.at(fd)].resize(bytes);
 		return 0;
 	}
@@ -103,6 +115,13 @@ public:
 	int64_t size(std::string const& path) override { return files.contains(path) ? (int64_t)files[path].size() : -1; }
 
 private:
+	bool fails(Failure op) {
+		if (failed || failure != op) {
+			return false;
+		}
+		failed = true;
+		return true;
+	}
 	int nextFd_ = 3;
 };
 
@@ -181,6 +200,22 @@ TEST(MasterRecordWav, RewritesItsSizesAsItGoes) {
 	LONGS_EQUAL(44 + 900, part.size());
 	// Each rewrite synced to the disk, so a power cut leaves a file that plays up to it.
 	LONGS_EQUAL(1, std::count(disk.ops.begin(), disk.ops.end(), "sync /rec/.A.WAV.part"));
+}
+
+TEST(MasterRecordWav, AFailedCheckpointStopsTakingFrames) {
+	using Failure = MemoryFiles::Failure;
+	for (auto const failure : {Failure::header, Failure::sync}) {
+		MemoryFiles disk;
+		disk.failure = failure;
+		WavFile wav(disk, {.headerEveryFrames = 2});
+		CHECK(wav.create("/rec", "A.WAV"));
+		CHECK_FALSE(wav.write(kTwoFrames, 2, kCardChannels));
+		CHECK(disk.failed);
+		CHECK(Stop::diskFull == wav.stopped());
+		CHECK_FALSE(wav.write(kTwoFrames, 1, kCardChannels));
+		STRCMP_EQUAL("/rec/A.WAV", wav.finish().c_str()); // the live take can still be finished
+		CHECK(bytesOf(kTwoFramesFile, sizeof(kTwoFramesFile)) == disk.files.at("/rec/A.WAV"));
+	}
 }
 
 // Finished: the data on the disk, then the rename, then the folder (so the name survives a power cut too).
@@ -355,6 +390,38 @@ TEST(MasterRecorder, DiskFullFinishesTheFileAndSaysSo) {
 	CHECK(Stop::cantCreate == recorder.status().stopped);
 }
 
+// A failure in any step of finishing: no WAV, but the .part plays and the surface gets the error.
+TEST(MasterRecorder, AFailedFinishKeepsThePartAndSaysSo) {
+	using Failure = MemoryFiles::Failure;
+	for (auto const failure : {Failure::header, Failure::truncate, Failure::sync, Failure::rename}) {
+		MemoryFiles disk;
+		disk.failure = failure;
+		if (failure == Failure::truncate) {
+			disk.capacity = sizeof(kTwoFramesFile) + 2; // room for part of one more frame
+		}
+		std::string name;
+		{
+			Recorder recorder({.folder = "/r", .files = &disk, .ringFrames = 64, .log = [](std::string const&) {},
+			                   .pollSeconds = 0.001});
+			CHECK(recorder.start());
+			name = recorder.name();
+			recorder.period(kTwoFrames, 2);
+			if (failure == Failure::truncate) {
+				recorder.period(kTwoFrames, 1);
+			}
+			Recorder::Result const result = recorder.stop();
+			CHECK(disk.failed);
+			CHECK(Stop::cantFinish == result.stopped);
+			CHECK_FALSE(recorder.status().recording);
+			CHECK(Stop::cantFinish == recorder.status().stopped);
+			STRCMP_EQUAL(("/r/." + name + ".part").c_str(), result.path.c_str());
+		}
+		CHECK_FALSE(disk.exists("/r/" + name));
+		CHECK(disk.open.empty());
+		CHECK(bytesOf(kTwoFramesFile, sizeof(kTwoFramesFile)) == disk.files.at("/r/." + name + ".part"));
+	}
+}
+
 TEST(MasterRecorder, TheFolderFromTheEnvironment) {
 	setenv("DELUQ_SHARE", "/srv/share", 1);
 	setenv("DELUQ_RECORDINGS", "/mnt/rec", 1);
@@ -446,6 +513,19 @@ TEST(MasterRecorder, APartFileLeftByACrashIsMadeAWavFile) {
 	STRCMP_EQUAL("master record: recovered /r/DELUQ-20261221-224801.WAV, 0:00.002 (100 frames), left unfinished by a "
 	             "crash or power cut",
 	             lines[0].c_str());
+}
+
+TEST(MasterRecorder, APartThatCantBeSyncedStaysForRecovery) {
+	MemoryFiles disk;
+	std::string const part = "/r/.DELUQ-20261221-224801.WAV.part";
+	disk.files[part] = bytesOf(kTwoFramesFile, sizeof(kTwoFramesFile));
+	disk.failure = MemoryFiles::Failure::sync;
+	auto const log = [](std::string const&) {};
+	CHECK(Recorder::recoverParts(disk, "/r", log).empty());
+	CHECK(disk.failed);
+	CHECK(disk.exists(part));
+	CHECK_FALSE(disk.exists("/r/DELUQ-20261221-224801.WAV"));
+	LONGS_EQUAL(1, Recorder::recoverParts(disk, "/r", log).size()); // the next try worked
 }
 
 // A stop asked for returns at once; the writer finishes the file, then status() says it's done.

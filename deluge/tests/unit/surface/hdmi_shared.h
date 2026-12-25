@@ -28,12 +28,12 @@ namespace surface::hdmi {
 struct WavTake {
 	uint8_t state; ///< take::State: 0 idle, 1 starting, 2 recording, 3 stopping, 4 error
 	uint8_t gap;   ///< Frames dropped in this take (the disk too slow; in the file as silence in their place)
-	uint8_t error; ///< take::Error: 0 none, 1 cantCreate, 2 diskFull, 3 sizeCap
+	uint8_t error; ///< take::Error: 0 none, 1 cantCreate, 2 diskFull, 3 sizeCap, 4 cantFinish
 	uint8_t spare;
 	uint32_t spare2;
 	uint64_t frames;  ///< In the file so far (the last take's, in error)
 	char name[32];    ///< The file's name without .WAV
-	char detail[24];  ///< The error's line 2: CAN'T MAKE THE FILE, or WAV SAVED <T>
+	char detail[24];  ///< The error's line 2
 };
 
 /// What the dashboard shows of the engine beyond EngineLevels: its state (engine_status.h) and each track's level.

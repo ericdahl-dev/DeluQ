@@ -50,7 +50,7 @@ std::string shortened(std::string_view name, size_t characters) {
 	return std::string(name.substr(0, characters - digits)) + std::string(name.substr(name.size() - digits));
 }
 
-constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT"};
+constexpr char const* kPushErrorTag[] = {"", "WAV FAILED", "WAV FULL", "WAV LIMIT", "WAV PART"};
 } // namespace
 
 std::string elapsed(uint64_t frames) {
@@ -122,16 +122,21 @@ void Take::combo(double now) {
 
 void Take::finished(uint64_t frames, Error error, double now) {
 	view_.frames = frames;
-	std::string const t = elapsed(frames);
 	if (error == Error::none) {
 		view_.state = State::idle;
-		show("WAV SAVED: " + view_.stem + ".WAV " + t, 3, now);
+		show("WAV SAVED: " + view_.stem + ".WAV " + elapsed(frames), 3, now);
 		return;
 	}
 	view_.state = State::error;
 	view_.error = error;
-	view_.detail = "WAV SAVED " + t;
 	errorAt_ = now;
+	if (error == Error::cantFinish) {
+		view_.detail = "NOT SAVED WHOLE";
+		show("WAV NOT SAVED WHOLE", 4, now);
+		return;
+	}
+	std::string const t = elapsed(frames);
+	view_.detail = "WAV SAVED " + t;
 	show(error == Error::sizeCap ? "4 GB WAV LIMIT: WAV SAVED " + t : "DISK FULL OR WRITE ERROR: WAV SAVED " + t, 4, now);
 }
 

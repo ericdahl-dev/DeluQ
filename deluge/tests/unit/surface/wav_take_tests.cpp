@@ -127,6 +127,20 @@ TEST(WavTake, TheSizeCapSavesTheTake) {
 	STRCMP_EQUAL("4 GB WAV LIMIT: WAV SAVED 4:30:31", take.banner(20.0).c_str());
 }
 
+TEST(WavTake, AFailedFinishSaysTheTakeWasNotSavedWhole) {
+	FakeRecorder recorder;
+	Take take(recorder);
+	take.combo(10.0);
+	take.combo(12.0);
+	CHECK(State::stopping == take.view().state);
+	recorder.now = {.recording = false, .stopped = Error::cantFinish, .frames = 2 * kSecond};
+	take.update(12.1);
+	CHECK(State::error == take.view().state);
+	CHECK(Error::cantFinish == take.view().error);
+	STRCMP_EQUAL("WAV NOT SAVED WHOLE", take.banner(12.1).c_str());
+	STRCMP_EQUAL("NOT SAVED WHOLE", take.view().detail.c_str());
+}
+
 // Frames dropped: the gap flag stays for the take, the banner at most every 10 s, a log line each time.
 TEST(WavTake, AGapShowsAndIsLogged) {
 	FakeRecorder recorder;

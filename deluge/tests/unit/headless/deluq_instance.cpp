@@ -123,6 +123,7 @@ private:
 	master_record::Recorder& recorder_;
 };
 static_assert(uint8_t(master_record::Stop::sizeCap) == uint8_t(surface::take::Error::sizeCap));
+static_assert(uint8_t(master_record::Stop::cantFinish) == uint8_t(surface::take::Error::cantFinish));
 
 /// printf onto the end of a string.
 void add(std::string& text, char const* format, ...) {

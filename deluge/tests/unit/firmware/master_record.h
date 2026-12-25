@@ -64,12 +64,13 @@ public:
 };
 Files& posixFiles();
 
-/// Why a recording stopped by itself, or none.
+/// Why a recording stopped by itself or couldn't be saved, or none.
 enum class Stop : uint8_t {
 	none,
 	cantCreate, ///< The folder or the file couldn't be made
 	diskFull,   ///< A write failed (ENOSPC, or any other error): what was written is kept
 	sizeCap,    ///< The WAV format's 4 GB limit (kMaxWavDataBytes, or Options::maxDataBytes)
+	cantFinish, ///< The file couldn't be finished or renamed: kept under its .part name
 };
 char const* stopText(Stop stop);
 
@@ -95,9 +96,11 @@ public:
 	/// has stopped taking frames (stopped()); frames that didn't fit are not written, and part of a frame a full disk
 	/// took is cut off at finish().
 	bool write(int32_t const* frames, size_t count, size_t stride);
-	/// The header's final sizes, then the file closed and renamed to its name. The path it has now ("" if there is no
-	/// file).
+	/// Finishes the file, then renames it only if that worked. The path it has now ("" if there is no file).
+	/// If it couldn't be finished or renamed, stopped() is cantFinish and the .part is left for recovery.
 	std::string finish();
+	/// Closes and removes only the .part, without publishing it.
+	void discard();
 
 	uint64_t frames() const { return frames_; }
 	Stop stopped() const { return stopped_; }
@@ -105,6 +108,7 @@ public:
 
 private:
 	bool writeHeader();
+	bool finalize();
 	Files& files_;
 	std::string folder_;
 	Options options_;
@@ -193,7 +197,7 @@ public:
 	};
 	struct Status {
 		bool recording;
-		Stop stopped;     ///< Why the last recording stopped by itself (the REC indicator's error), or none
+		Stop stopped;     ///< Why the last recording stopped or couldn't be saved (the REC indicator's error), or none
 		uint64_t frames;  ///< Written to the file so far, silence for dropped frames included (the last one's, when
 		                  ///< stopped)
 		uint32_t dropped; ///< Frames lost to a full ring (the disk too slow), in the file as silence

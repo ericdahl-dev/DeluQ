@@ -13,9 +13,11 @@
 #include "bounce.h"
 #include "host_failure.h"
 #include "host_stop.h"
+#include "master_record.h"
 #include "processing/engines/audio_engine.h"
 #include "../headless/song_content.h"
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -142,6 +144,60 @@ bounce::Options sawSong(char const* out) {
 	options.out = tempPath(out);
 	return options;
 }
+
+std::string partOf(std::string const& out) {
+	size_t const nameAt = out.find_last_of('/') + 1;
+	return out.substr(0, nameAt) + "." + out.substr(nameAt) + ".part";
+}
+
+std::vector<uint8_t> putOlderWav(std::string const& path) {
+	auto const bytes = sampled_song::wavFile(0.01, sampled_song::sine(440));
+	std::ofstream out(path, std::ios::binary);
+	out.write(reinterpret_cast<char const*>(bytes.data()), bytes.size());
+	out.close();
+	CHECK(out.good());
+	return bytes;
+}
+
+// Real output files, with an error on the file seam after the bounce has started writing samples.
+class FailingOutput : public master_record::Files {
+public:
+	enum class Failure { samples, sync, rename };
+	explicit FailingOutput(Failure failure) : failure_(failure) {}
+	bool failed = false;
+	int create(std::string const& path) override { return files_.create(path); }
+	long write(int fd, void const* bytes, size_t count, uint64_t at) override {
+		if (failure_ == Failure::samples && at > master_record::kWavHeaderBytes) {
+			failed = true;
+			return -ENOSPC;
+		}
+		return files_.write(fd, bytes, count, at);
+	}
+	void close(int fd) override { files_.close(fd); }
+	int rename(std::string const& from, std::string const& to) override {
+		if (failure_ == Failure::rename) {
+			failed = true;
+			return -EIO;
+		}
+		return files_.rename(from, to);
+	}
+	bool exists(std::string const& path) override { return files_.exists(path); }
+	bool makeFolder(std::string const& path) override { return files_.makeFolder(path); }
+	int sync(int fd) override {
+		if (failure_ == Failure::sync) {
+			failed = true;
+			return -EIO;
+		}
+		return files_.sync(fd);
+	}
+	void syncFolder(std::string const& path) override { files_.syncFolder(path); }
+	int truncate(int fd, uint64_t bytes) override { return files_.truncate(fd, bytes); }
+	void remove(std::string const& path) override { files_.remove(path); }
+
+private:
+	Failure failure_;
+	master_record::Files& files_ = master_record::posixFiles();
+};
 
 void checkIsTheFormat(Wav const& wav) {
 	CHECK(wav.riff);
@@ -565,16 +621,37 @@ TEST(Bounce, AbsurdBarsOrTailAreRefused) {
 	STRCMP_EQUAL("", bounce::badNumbers({.bars = 10000, .tailSeconds = 600}).c_str());
 }
 
-// The WAV is a hidden .part while it is written: none is left once it's done.
-TEST(Bounce, NoPartFileIsLeft) {
+// The WAV replaces the older one only when finished, with no hidden .part left.
+TEST(Bounce, AFinishedBounceReplacesTheOlderWav) {
 	auto const options = sawSong("part.wav");
+	putOlderWav(options.out);
 	auto const result = bounce::run(options);
 	CHECK_TEXT(result.ok, result.error.c_str());
-	std::string const out = options.out;
-	std::string const part = out.substr(0, out.find_last_of('/') + 1) + "." + out.substr(out.find_last_of('/') + 1) + ".part";
-	CHECK(access(part.c_str(), F_OK) != 0);
-	CHECK(access(out.c_str(), F_OK) == 0);
-	std::remove(out.c_str());
+	CHECK(access(partOf(options.out).c_str(), F_OK) != 0);
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(kOneBarFrames, wav.frames);
+	std::remove(options.out.c_str());
+}
+
+TEST(Bounce, AFailedBounceLeavesTheOlderWavAndNoPart) {
+	auto options = sawSong("failed.wav");
+	options.bars = 0.25; // shorter than a checkpoint, so sync fails when finishing
+	auto const older = putOlderWav(options.out);
+	using Failure = FailingOutput::Failure;
+	for (auto const failure : {Failure::samples, Failure::sync, Failure::rename}) {
+		FailingOutput disk(failure);
+		options.files = &disk;
+		auto const result = bounce::run(options);
+		CHECK(disk.failed);
+		CHECK_FALSE(result.ok);
+		CHECK(!result.error.empty());
+		CHECK(access(partOf(options.out).c_str(), F_OK) != 0);
+		std::ifstream in(options.out, std::ios::binary);
+		std::vector<uint8_t> const bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		CHECK(older == bytes);
+	}
+	std::remove(options.out.c_str());
 }
 
 TEST(Bounce, AMissingSongIsAnErrorAndWritesNothing) {

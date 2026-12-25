@@ -103,6 +103,8 @@ char const* stopText(Stop stop) {
 		return "disk full (or a write failed)";
 	case Stop::sizeCap:
 		return "reached the WAV format's 4 GB limit";
+	case Stop::cantFinish:
+		return "couldn't finish the WAV";
 	}
 	return "";
 }
@@ -135,7 +137,9 @@ std::string recordingName(std::time_t when, int counter) {
 }
 
 WavFile::~WavFile() {
-	finish();
+	if (fd_ >= 0) {
+		discard(); // only finish() publishes; a failed finish has already closed its .part
+	}
 }
 
 bool WavFile::create(std::string const& folder, std::string const& name) {
@@ -151,6 +155,8 @@ bool WavFile::create(std::string const& folder, std::string const& name) {
 			files_.remove(partPath_); // no file without its header
 		}
 		fd_ = -1;
+		partPath_.clear();
+		path_.clear();
 		stopped_ = Stop::cantCreate;
 		return false;
 	}
@@ -160,8 +166,11 @@ bool WavFile::create(std::string const& folder, std::string const& name) {
 bool WavFile::writeHeader() {
 	uint8_t header[kWavHeaderBytes];
 	wavHeader(header, (uint32_t)(frames_ * kWavBytesPerFrame));
+	if (files_.write(fd_, header, sizeof(header), 0) != (long)sizeof(header)) {
+		return false;
+	}
 	framesAtHeader_ = frames_;
-	return files_.write(fd_, header, sizeof(header), 0) == (long)sizeof(header);
+	return true;
 }
 
 bool WavFile::write(int32_t const* frames, size_t count, size_t stride) {
@@ -204,28 +213,54 @@ bool WavFile::write(int32_t const* frames, size_t count, size_t stride) {
 		return false;
 	}
 	if (frames_ - framesAtHeader_ >= options_.headerEveryFrames) {
-		// The sizes, then the file on the disk: a power cut leaves a file that plays up to here. A failure here shows
-		// at the next write, or at finish().
-		writeHeader();
-		files_.sync(fd_);
+		// The sizes, then the file on the disk: a power cut leaves a file that plays up to here.
+		if (!writeHeader() || files_.sync(fd_) != 0) {
+			stopped_ = Stop::diskFull;
+			return false;
+		}
 	}
 	return true;
 }
 
-std::string WavFile::finish() {
-	if (fd_ < 0) {
-		return stopped_ == Stop::cantCreate || path_.empty() ? std::string() : path_;
+bool WavFile::finalize() {
+	bool const headerOk = writeHeader();
+	if (!headerOk) {
+		writeHeader(); // try to leave a playable .part even if the first write was short
 	}
-	writeHeader();
-	files_.truncate(fd_, kWavHeaderBytes + frames_ * kWavBytesPerFrame); // part of a frame a full disk took: cut off
-	files_.sync(fd_); // the data on the disk before the name says it's finished
+	uint64_t const bytes = kWavHeaderBytes + frames_ * kWavBytesPerFrame;
+	bool const truncateOk = files_.truncate(fd_, bytes) == 0;
+	if (!truncateOk) {
+		files_.truncate(fd_, bytes); // part of a frame a full disk took: try again to cut it off
+	}
+	bool const syncOk = files_.sync(fd_) == 0; // the data on the disk before the name says it's finished
 	files_.close(fd_);
 	fd_ = -1;
-	if (files_.rename(partPath_, path_) != 0) {
-		return partPath_; // still a playable file, under its .part name
+	return headerOk && truncateOk && syncOk;
+}
+
+std::string WavFile::finish() {
+	if (fd_ >= 0) {
+		if (!finalize() || files_.rename(partPath_, path_) != 0) {
+			stopped_ = Stop::cantFinish;
+		}
+		else {
+			partPath_.clear();
+			files_.syncFolder(folder_);
+		}
 	}
-	files_.syncFolder(folder_);
-	return path_;
+	return partPath_.empty() ? path_ : partPath_;
+}
+
+void WavFile::discard() {
+	if (fd_ >= 0) {
+		files_.close(fd_);
+		fd_ = -1;
+	}
+	if (!partPath_.empty()) {
+		files_.remove(partPath_);
+		partPath_.clear();
+		path_.clear();
+	}
 }
 
 } // namespace master_record
@@ -388,9 +423,9 @@ std::vector<std::string> Recorder::recoverParts(Files& files, std::string const&
 		wavHeader(header, (uint32_t)data);
 		bool const ok = files.write(fd, header, sizeof(header), 0) == (long)sizeof(header)
 		                && files.truncate(fd, kWavHeaderBytes + data) == 0;
-		files.sync(fd);
+		bool const synced = files.sync(fd) == 0;
 		files.close(fd);
-		if (!ok || files.rename(part, folder + "/" + name) != 0) {
+		if (!ok || !synced || files.rename(part, folder + "/" + name) != 0) {
 			log("master record: can't recover " + part);
 			continue;
 		}
@@ -464,7 +499,6 @@ bool Recorder::start() {
 	}
 	name_ = name;
 	if (!wav_.create(options_.folder, name)) {
-		wav_.finish();
 		stopped_.store(Stop::cantCreate);
 		log("master record: can't create " + options_.folder + "/" + name);
 		return false;
@@ -531,6 +565,7 @@ void Recorder::finished() {
 	result_.frames = wav_.frames();
 	result_.stopped = wav_.stopped();
 	frames_.store(result_.frames);
+	stopped_.store(result_.stopped);
 	std::string line = "master record: " + result_.path + ", " + lengthText(result_.frames) + " ("
 	                   + std::to_string(result_.frames) + " frames), " + std::to_string(result_.dropped) + " dropped";
 	if (result_.dropped > 0) {

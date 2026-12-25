@@ -1808,7 +1808,7 @@ DeluQ can record exactly what it sends to the EVO 4, the master after the song's
   screen, `WAV` and the time replace the mode and SELECTED lines, with the file's name under them, and a red line runs
   under the header.
 - **Stop:** hold **Setup** and press **Record** again. The tag says `WAV SAVING` while the last of the audio goes to
-  the disk (usually too briefly to see; Setup is steady bright meanwhile), then the banner says
+  the disk (usually too briefly to see; Setup is steady bright meanwhile). If the file is finished, the banner says
   `WAV SAVED: <name>.WAV <time>`, and Setup goes back to dim. A press less
   than a second after the start is ignored (`WAV JUST STARTED: PRESS AGAIN TO STOP`), so a double hit can't start and
   stop at once.
@@ -1836,10 +1836,13 @@ board with `scp`. The board's storage had about
 
 - **No file:** if the folder or the file can't be made (a share that isn't there, no permission), nothing records; the
   Push shows a red `WAV FAILED` tag and `WAV FAILED: CAN'T MAKE THE FILE` for a few seconds. Try again once it's fixed.
-- **Disk full** (or any write error): the take is saved with what was written, and the Push shows a red `WAV FULL`
-  tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
+- **Disk full** (or any write error): if the file can still be finished, the take is saved with what was written, and
+  the Push shows a red `WAV FULL` tag and `DISK FULL OR WRITE ERROR: WAV SAVED <time>` (HDMI: `WAV DISK FULL`).
 - **4 GB:** the WAV format's limit, about 4 h 30 min. The take is saved there and stops (`WAV LIMIT`, HDMI
   `WAV 4 GB LIMIT`); it doesn't go on in a second file.
+- **Can't finish the file:** the Push shows a red `WAV PART` tag and `WAV NOT SAVED WHOLE` (HDMI: `WAV PART`,
+  `NOT SAVED WHOLE`). The hidden `.part` is kept, playable if its header could be written; the engine tries to
+  recover it the next time it starts.
 - **A disk too slow:** the audio never waits for the disk. If the disk falls more than 4 seconds behind, the audio it
   couldn't take is written as silence in its place, so the file keeps its length and stays in time. The tag turns
   amber (`GAP` and the time), the banner says `DISK TOO SLOW: WAV GAP AT <time>`, and the log counts the frames.
@@ -2021,7 +2024,8 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 - **The WAV:** 44.1 kHz, stereo, 24-bit PCM: exactly what the engine would send to the EVO 4 (its 24 bits), master
   volume included. A bare file name goes in `~/deluq-share/RECORDINGS` (`DELUQ_SHARE` sets another share folder);
   a path goes where it says; left out, the name is the song's and the time's, with `.WAV` as the live takes. The
-  folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed.
+  folder is made if needed. As a take, it is a hidden `.<name>.part` until it's finished, then renamed over any WAV
+  already at that path.
 - **How long:**
   1. `<bars>` given (any number above 0 up to 10000, e.g. `2.5`): that many bars of the song's time signature, from the top, as
      it plays when you press Play right after loading it (the arrangement, if the song was saved in the arranger,
@@ -2050,7 +2054,8 @@ What it leaves alone, meant to let the live engine play on (it isn't enough yet:
   from the bounce whenever they need it. A second engine needs little memory next to the board's 3 GB free.
 
 It prints one line when done, with the length, the peak level and how fast it rendered, and exits 0. If it fails (a
-song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, leaves no WAV, and exits 1.
+song not on the card, the disk full, longer than the WAV format's 4 GB), it says why, removes its `.part` without
+changing any older WAV at that path, and exits 1.
 
 ## Known limits and quirks
 

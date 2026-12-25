@@ -12,14 +12,14 @@
 namespace surface::take {
 
 enum class State : uint8_t { idle, starting, recording, stopping, error }; ///< SharedMirror::recState's numbers
-enum class Error : uint8_t { none, cantCreate, diskFull, sizeCap };         ///< SharedMirror::recError's numbers
+enum class Error : uint8_t { none, cantCreate, diskFull, sizeCap, cantFinish }; ///< hdmi::WavTake::error's numbers
 
 /// The master recorder, as the take drives it (master_record::Recorder in the engine).
 class Control {
 public:
 	struct Status {
 		bool recording;
-		Error stopped;      ///< Why the take stopped by itself, or none
+		Error stopped;      ///< Why the take stopped or couldn't be saved, or none
 		uint64_t frames;    ///< In the file so far
 		uint32_t dropped;   ///< Frames dropped (the disk too slow), in the file as silence
 		uint64_t lastGapAt; ///< Where the last gap begins, in frames
@@ -45,7 +45,7 @@ struct View {
 	Error error = Error::none;
 	uint64_t frames = 0;
 	std::string stem;   ///< The file's name without .WAV
-	std::string detail; ///< The HDMI block's line 2 in error: CAN'T MAKE THE FILE, or WAV SAVED <T>
+	std::string detail; ///< The HDMI block's line 2 in error
 };
 
 /// The Setup button's LED with no take under way, or none at all: dim 16, as it always does something, and 127 while
@@ -57,8 +57,8 @@ public:
 	explicit Take(Control& control, std::function<void(std::string const&)> log = {});
 	/// The combo pressed (Core's Output::wavCombo), at now (seconds, steady).
 	void combo(double now);
-	/// At the surface's model update (10 Hz): the recorder's status, so a gap, a full disk or the 4 GB limit shows, and
-	/// a stop asked for becomes WAV SAVED once the file is finished.
+	/// At the surface's model update (10 Hz): the recorder's status, so a gap or an error shows, and a stop asked for
+	/// becomes WAV SAVED only if the file was finished.
 	void update(double now);
 
 	View const& view() const { return view_; }

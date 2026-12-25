@@ -515,10 +515,10 @@ void drawTile(Canvas const& s, Rect r, int which, Tile const& t) {
 // The WAV take's block (docs/ux/master-record.md section 5): line 1 at scale 6, the file's name or the error's detail
 // at scale 4 under it.
 void drawWav(Canvas const& s, WavBlock const& wav) {
-	constexpr char const* kErrorLine[] = {"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT"};
+	constexpr std::array kErrorLine{"WAV FAILED", "WAV FAILED", "WAV DISK FULL", "WAV 4 GB LIMIT", "WAV PART"};
 	if (wav.state == 4) {
 		s.fill(16, 64, 588, 50, color::red);
-		s.text(24, 67, kErrorLine[std::min<int>(wav.error, 3)], 6, color::black, color::red);
+		s.text(24, 67, kErrorLine[wav.error < kErrorLine.size() ? wav.error : 0], 6, color::black, color::red);
 		s.text(24, 122, wav.detail, 4, color::text);
 		return;
 	}

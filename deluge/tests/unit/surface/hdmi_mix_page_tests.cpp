@@ -1160,6 +1160,16 @@ TEST(HdmiMixPageWav, AnErrorSaysWhy) {
 	CHECK(hasText(texts, {24, 122, "WAV SAVED 1:10", 4, mix::color::text, 0, false}));
 }
 
+TEST(HdmiMixPageWav, AFailedFinishShowsThePart) {
+	page::Model model;
+	hdmi::MirrorSnapshot s = song(8);
+	s.dashboard.wav = {.state = 4, .error = 4};
+	std::strcpy(s.dashboard.wav.detail, "NOT SAVED WHOLE");
+	auto const texts = drawnFor(model.update(s, true, 5, 0));
+	CHECK(hasText(texts, {24, 67, "WAV PART", 6, mix::color::black, 0, false}));
+	CHECK(hasText(texts, {24, 122, "NOT SAVED WHOLE", 4, mix::color::text, 0, false}));
+}
+
 TEST(HdmiMixPageWav, IdleShowsTheModeLines) {
 	page::Model model;
 	auto const texts = drawnFor(model.update(song(8), true, 5, 0));
