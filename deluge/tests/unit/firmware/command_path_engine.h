@@ -41,6 +41,9 @@ bool act(SelectTrack const& command);            // mix_command_engine.cpp
 bool act(SwitchTrack const& command);            // mix_command_engine.cpp
 bool act(ShiftUsed const& command);              // command_path_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
+bool act(TurnHosted const& command);             // hosted_command_engine.cpp
+bool act(ResetHosted const& command);            // hosted_command_engine.cpp
+bool act(NewEdit const& command);                // hosted_command_engine.cpp
 /// None if it can't be done just now (an animation under way): it is asked again at the next run.
 std::optional<bool> act(ScrollBy const& command, bool gone); // scroll_command_engine.cpp
 

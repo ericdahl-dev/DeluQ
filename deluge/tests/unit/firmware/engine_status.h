@@ -56,6 +56,45 @@ inline int32_t volumeForDisplay(int32_t volume) {
 	return static_cast<int32_t>(std::round(static_cast<float>(volume) / 128.0f * 50.0f));
 }
 
+/// A live control of a hosted engine (deluge/hosted/hosted_engine.h), as the Push's Device page shows it.
+struct DeviceControl {
+	enum class State : uint8_t {
+		unset,     ///< Nobody has set it: it plays the sound's own value, which position and text show
+		set,
+		automated, ///< It has automation in the track's clip: position and text are where it is now
+	};
+	int32_t value;       ///< Where it is, as a param value over the whole 32-bit range: what a bar is drawn from
+	int32_t presetValue; ///< Where the sound itself has it, likewise
+	char name[9];  ///< The engine's, at most 8 characters; empty for a control the engine doesn't use
+	char text[16]; ///< Its value with the unit ("1.20 kHz"), cut to fit; what the engine says of an idle one ("GATE")
+	uint8_t position; ///< 0 (the bottom) to 128 (the top), as Track::volume
+	uint8_t preset;   ///< Where the sound itself has it, likewise: the position of one that is unset
+	bool idle;        ///< It does nothing with the sound loaded: its encoder turns nothing
+	/// Automated, and turned by hand with Record off: it plays the hand's value until the automation takes it back
+	/// (AutoParam::getOverridingTime()). Always false for now: the firmware doesn't let that be read yet
+	bool overridden;
+	bool bipolar;     ///< It has a center, at 64
+	uint8_t choices;  ///< 0: continuous; else how many settings it has
+	State state;
+};
+static_assert(sizeof(DeviceControl) == 40, "no padding");
+/// The hosted engine of the current clip's track, if that is a synth with one: all zero otherwise (a kit's drum with a
+/// hosted engine is not told). What the Device page shows, and what its encoders' commands name
+/// (command_path::TurnHosted).
+struct Device {
+	static constexpr int kControls = 8;
+	uint8_t engine;      ///< 0: none. Else which (hosted::Kind), for TurnHosted
+	char engineName[11]; ///< "FM1-8P"
+	char soundName[20];  ///< The sound loaded, cut to fit
+	/// A step is held in the track's clip (the view's modLength): the controls' positions, texts and states are that
+	/// step's, which a turn then writes
+	bool heldStep;
+	bool kit;          ///< The current clip's track is a kit (which has no device here)
+	bool affectEntire; ///< That kit's clip has Affect Entire on: the gold knobs turn the kit, not the drum
+	uint8_t spare;
+	DeviceControl controls[kControls];
+};
+
 /// Plain bytes, all zero when there is no song.
 struct Status {
 	bool song;          ///< Whether there is a song (not while one is being replaced)
@@ -85,6 +124,7 @@ struct Status {
 	/// A UI is open over the view (the sound editor, a browser, a menu): the OLED shows it, not the view.
 	bool menu;
 	uint8_t spare;
+	Device device;
 };
 constexpr uint8_t kNotListed = 0xFF;
 

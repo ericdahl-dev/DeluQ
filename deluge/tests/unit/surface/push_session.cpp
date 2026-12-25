@@ -213,6 +213,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	setupLed(in.take, now);
 	if (in.tracks) {
 		emit(core_.tracks(*in.tracks));
+		emit(core_.device(in.device.track, in.device.engine, in.device.resettable));
 	}
 	return out_;
 }

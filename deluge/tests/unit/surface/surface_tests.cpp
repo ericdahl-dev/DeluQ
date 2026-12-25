@@ -9,6 +9,7 @@
 // - Deluge: the firmware's own encoding, cited by file.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "push_device_from_status.h"
 #include "midi_in.h"
 #include "panel_peer.h"
 #include "push2_frame.h"
@@ -1781,4 +1782,272 @@ TEST(SurfaceWavCombo, AReplugForgetsSetupHeld) {
 	core.start(kDark);
 	CHECK_FALSE(core.fromPush({0xB0, 86, 127}, panel).wavCombo);
 	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2})}));
+}
+
+// The Device page (docs/ux/push-device-page.md sections 5 and 6), which mapping::kDevicePage keeps off for now: these
+// turn it on.
+namespace {
+struct DeviceCore : Core {
+	DeviceCore() { enableDevicePage(true); }
+};
+constexpr Button kShift{8, 0};
+constexpr Button kAffectEntire{3, 0};
+} // namespace
+
+TEST_GROUP(SurfaceDevice){};
+
+// With the page off, Device is the Deluge's AFFECT ENTIRE, as ever, and opens nothing.
+TEST(SurfaceDevice, WithThePageOffDeviceIsAffectEntire) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+	CHECK((panel.verbs == Verbs{Verb::press(kAffectEntire), Verb::release(kAffectEntire)}));
+}
+
+// Device opens the page and pressed again closes it; the Deluge sees neither. Its light is 127 open and 16 closed.
+// Session, Clip and Note leave it open and go to the Deluge; Mix, Automate, Browse and Setup leave it.
+TEST(SurfaceDevice, DeviceTogglesThePageAndSessionClipAndNoteKeepIt) {
+	DeviceCore core;
+	PanelPeer panel;
+	Shown const on(core.fromPush({0xB0, 110, 127}, panel).toPush);
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK(core.deviceShown());
+	CHECK_EQUAL(127, on.ccs[110]);
+	CHECK(panel.verbs.empty());
+	for (uint8_t const stays : {51, 113, 50}) {
+		core.fromPush({0xB0, stays, 127}, panel);
+		core.fromPush({0xB0, stays, 0}, panel);
+		CHECK(core.deviceShown());
+	}
+	CHECK_EQUAL(6u, panel.verbs.size()); // to the Deluge, each
+	Shown const off(core.fromPush({0xB0, 110, 127}, panel).toPush);
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+	CHECK_EQUAL(16, off.ccs[110]);
+	for (uint8_t const leaves : {112, 89, 111}) {
+		core.fromPush({0xB0, 110, 127}, panel);
+		core.fromPush({0xB0, 110, 0}, panel);
+		CHECK(core.deviceShown());
+		core.fromPush({0xB0, leaves, 127}, panel);
+		core.fromPush({0xB0, leaves, 0}, panel);
+		CHECK_FALSE(core.deviceShown());
+		if (core.mixShown()) {
+			core.fromPush({0xB0, 112, 127}, panel);
+			core.fromPush({0xB0, 112, 0}, panel);
+		}
+	}
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.fromPush({0xB0, 30, 127}, panel); // Setup, tapped
+	core.fromPush({0xB0, 30, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+}
+
+// Mix and Device are never both shown.
+TEST(SurfaceDevice, DeviceLeavesTheMixPageAndMixTheDevicePage) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK(core.deviceShown());
+	CHECK_FALSE(core.mixShown());
+	core.fromPush({0xB0, 112, 127}, panel);
+	CHECK(core.mixShown());
+	CHECK_FALSE(core.deviceShown());
+}
+
+// Shift + Device is AFFECT ENTIRE and opens nothing. The Deluge doesn't see Shift with it: Shift is let go there first,
+// after the command that keeps it from latching; AFFECT ENTIRE's release follows Device's, and Shift, still held, is the
+// Deluge's again.
+TEST(SurfaceDevice, ShiftAndDeviceIsAffectEntireWithoutShift) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK_FALSE(core.deviceShown());
+	CHECK((panel.verbs
+	       == Verbs{Verb::press(kShift), Verb::command(command_path::ShiftUsed{}), Verb::release(kShift),
+	                Verb::press(kAffectEntire)}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::release(kAffectEntire), Verb::press(kShift), Verb::command(command_path::ShiftUsed{})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 49, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::release(kShift)}));
+}
+
+// Shift let go while Device is still held: AFFECT ENTIRE stays held until Device's release, and Shift isn't let go on the
+// Deluge a second time, nor pressed again.
+TEST(SurfaceDevice, DevicesReleaseAfterShiftWasLetGoStillLetsAffectEntireGo) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 49, 0}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::release(kAffectEntire)}));
+	CHECK_FALSE(core.deviceShown());
+}
+
+// On the page, on a track with a hosted engine, track encoder n turns control n, with the track and engine the engine
+// last told; without a hosted engine the encoders are the Deluge's.
+TEST(SurfaceDevice, TheEncodersTurnTheHostedEnginesControls) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.device(2, 1, false);
+	core.fromPush({0xB0, 71, 3}, panel);
+	core.fromPush({0xB0, 78, 126}, panel);
+	using command_path::TurnHosted;
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(TurnHosted{.track = 2, .engine = 1, .control = 0, .steps = 3}),
+	                Verb::command(TurnHosted{.track = 2, .engine = 1, .control = 7, .steps = -2})}));
+	panel.verbs.clear();
+	core.device(1, 0, false);
+	core.fromPush({0xB0, 71, 3}, panel);
+	for (Verb const& verb : panel.verbs) {
+		CHECK(verb.kind != Verb::Kind::command);
+	}
+}
+
+// The keys below the display select tracks as on the Mix page; the keys above do nothing and are dark.
+TEST(SurfaceDevice, TheLowerKeysSelectTracksAndTheUpperKeysDoNothing) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.selectable(true);
+	Shown const opened(core.fromPush({0xB0, 110, 127}, panel).toPush);
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(command_path::SelectTrack{.window = 0, .strip = 0})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 102, 127}, panel);
+	core.fromPush({0xB0, 102, 0}, panel);
+	CHECK(panel.verbs.empty());
+	for (int cc = 102; cc < 110; cc++) {
+		CHECK_EQUAL(0, opened.ccs[cc]);
+	}
+}
+
+// A touch of an encoder (notes 0 to 7) on the page is told, and starts an undo step of its own; on the Mix page too.
+TEST(SurfaceDevice, ATouchIsToldAndStartsANewEdit) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0x90, 3, 127}, panel);
+	CHECK(panel.verbs.empty()); // no page: nothing to turn
+	core.fromPush({0x90, 3, 0}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0x90, 3, 127}, panel);
+	CHECK_EQUAL(1 << 3, int(core.touched()));
+	CHECK((panel.verbs == Verbs{Verb::command(command_path::NewEdit{})}));
+	core.fromPush({0x80, 3, 0}, panel);
+	CHECK_EQUAL(0, int(core.touched()));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0x90, 0, 127}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(command_path::NewEdit{})}));
+}
+
+// Delete held and an encoder touched puts its control back, on the touch's press only; that encoder turns nothing until
+// the finger lifts, and no encoder turns while Delete is held. Delete is dark with nothing to put back, 16 with
+// something, 127 held.
+TEST(SurfaceDevice, DeleteAndATouchPutsTheControlBack) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK(core.device(2, 1, false).toPush.empty()); // dark, as it was
+	CHECK_EQUAL(16, Shown(core.device(2, 1, true).toPush).ccs[118]);
+	CHECK_EQUAL(127, Shown(core.fromPush({0xB0, 118, 127}, panel).toPush).ccs[118]);
+	core.fromPush({0xB0, 72, 5}, panel);
+	CHECK(panel.verbs.empty()); // Delete held: nothing turns
+	core.fromPush({0x90, 1, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(command_path::NewEdit{}),
+	                Verb::command(command_path::ResetHosted{.track = 2, .engine = 1, .control = 1})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 118, 0}, panel);
+	core.fromPush({0xB0, 72, 5}, panel);
+	CHECK(panel.verbs.empty()); // the finger still rests
+	core.fromPush({0x90, 1, 0}, panel);
+	core.fromPush({0xB0, 72, 5}, panel);
+	CHECK_EQUAL(1u, panel.verbs.size());
+}
+
+// A finger resting on an encoder through a track change puts nothing back there, with Delete pressed after, and its
+// turns do nothing until it lifts.
+TEST(SurfaceDevice, AFingerRestingThroughATrackChangeResetsNothing) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.device(2, 1, true);
+	core.fromPush({0x90, 4, 127}, panel);
+	panel.verbs.clear();
+	core.device(3, 1, true);
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0xB0, 118, 0}, panel);
+	core.fromPush({0xB0, 75, 5}, panel);
+	CHECK(panel.verbs.empty());
+}
+
+// The page's input from the engine's status: a hosted synth's controls with their positions from the param values (a
+// bipolar one from its center), and an automated control that is overridden told as that.
+TEST(SurfaceDevice, ThePagesInputIsMadeFromTheEnginesStatus) {
+	engine_status::Status status{};
+	status.song = true;
+	status.currentTrack = 3;
+	status.device.engine = 1;
+	snprintf(status.device.engineName, sizeof status.device.engineName, "FM1-8P");
+	snprintf(status.device.soundName, sizeof status.device.soundName, "SOUNDTRACK");
+	status.device.heldStep = true;
+	engine_status::DeviceControl& cutoff = status.device.controls[0];
+	snprintf(cutoff.name, sizeof cutoff.name, "CUTOFF");
+	snprintf(cutoff.text, sizeof cutoff.text, "442 Hz");
+	cutoff.value = 0;
+	cutoff.presetValue = INT32_MIN;
+	cutoff.state = engine_status::DeviceControl::State::automated;
+	cutoff.overridden = true;
+	engine_status::DeviceControl& amount = status.device.controls[2];
+	snprintf(amount.name, sizeof amount.name, "ENV AMT");
+	amount.bipolar = true;
+	amount.value = -1073741824;
+	amount.idle = true;
+	surface::device::Input const input = surface::device::inputOf(status);
+	CHECK_EQUAL(3, input.track);
+	CHECK(input.shows == surface::device::Shows::controls);
+	CHECK(input.step);
+	STRCMP_EQUAL("FM1-8P", input.engine);
+	STRCMP_EQUAL("SOUNDTRACK", input.preset);
+	STRCMP_EQUAL("CUTOFF", input.controls[0].name);
+	STRCMP_EQUAL("442 Hz", input.controls[0].text);
+	DOUBLES_EQUAL(0.5, input.controls[0].position, 1e-6);
+	DOUBLES_EQUAL(0.0, input.controls[0].preset, 1e-6);
+	CHECK(input.controls[0].state == surface::device::State::overridden);
+	DOUBLES_EQUAL(-0.5, input.controls[2].position, 1e-6);
+	CHECK(input.controls[2].idle);
+	CHECK_EQUAL(0, int(input.controls[1].name[0]));
+	// a kit, Affect Entire off: the gold knobs are the drum's
+	status.device = {};
+	status.device.kit = true;
+	surface::device::Input const kit = surface::device::inputOf(status);
+	CHECK(kit.shows == surface::device::Shows::goldKnobs);
+	CHECK(kit.whose == surface::device::Whose::drum);
+}
+
+// The page's Hand from the core: the encoder touched and Delete held.
+TEST(SurfaceDevice, ThePagesHandIsMadeFromTheCore) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK_FALSE(surface::device::handOf(core).touched.has_value());
+	core.fromPush({0x90, 5, 127}, panel);
+	core.fromPush({0xB0, 118, 127}, panel);
+	surface::device::Hand const hand = surface::device::handOf(core);
+	CHECK_EQUAL(5, hand.touched.value_or(-1));
+	CHECK(hand.remove);
+	CHECK_FALSE(hand.mute);
 }
