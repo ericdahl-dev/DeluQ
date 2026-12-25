@@ -84,7 +84,7 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
 	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
-	if (keysShown() && mapping::isLowerKey(cc)) {
+	if (lowerKeysTracks() && mapping::isLowerKey(cc)) {
 		return mixKeyValue(cc);
 	}
 	if (devicePage_ && cc == mapping::kDeviceCC) {
@@ -109,7 +109,7 @@ uint8_t Core::ledValue(uint8_t cc) const {
 		return lit(mixShown_);
 	case mapping::kMuteCC:
 	case mapping::kSoloCC:
-		return keysShown() ? mixKeyValue(cc) : mapping::kLedOff;
+		return mixKeyValue(cc);
 	case mapping::kWindowLeftCC:
 		return scroll(!atLeft || possible_.earlierScreen);
 	case mapping::kWindowRightCC:
@@ -130,6 +130,28 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	}
 	return lit(mapping::litWhileHeld(cc) ? std::ranges::find(heldButtons_, *button) != heldButtons_.end()
 	                                     : delugeLit_[cc]);
+}
+
+std::array<bool, 8> Core::lowerKeysLit() const {
+	std::array<bool, 8> lit{};
+	for (size_t i = 0; i < lit.size(); i++) {
+		uint8_t const cc = uint8_t(mapping::kFirstLowerRowCC + i);
+		lit[i] = !lowerKeysTracks() && ledValue(cc) == mapping::litValue(cc);
+	}
+	return lit;
+}
+
+bool Core::shiftHeld() const {
+	return delugeLit_[mapping::kShiftCC]
+	       || std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+}
+
+bool Core::holdsForSelect() const {
+	auto const shift = *mapping::delugeButtonFor(mapping::kShiftCC);
+	return affectHeld_ || !heldSidebar_.empty()
+	       || std::ranges::any_of(heldButtons_, [&](auto const& button) { return button != shift; })
+	       || (!inNoteView()
+	           && std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; }));
 }
 
 void Core::showLed(uint8_t cc, Output& out) {
@@ -162,10 +184,12 @@ std::optional<command_path::SwitchTrack::What> Core::switching() const {
 uint8_t Core::mixKeyValue(uint8_t cc) const {
 	if (cc == mapping::kMuteCC) {
 		uint8_t const on = palette_.set() ? mapping::kMuteOn : mapping::kKeyOn;
-		return muteHeld_ || muteLatched_ ? on : mapping::kKeyDim;
+		// Or a tap would take the selected track's mute back
+		bool const muted = selected_.there && selected_.muted && !selected_.soloed;
+		return muteHeld_ || muteLatched_ || muted ? on : mapping::kKeyDim;
 	}
 	if (cc == mapping::kSoloCC) {
-		return soloHeld_ ? mapping::kSoloOn : mapping::kKeyDim;
+		return soloHeld_ || (selected_.there && selected_.soloed) ? mapping::kSoloOn : mapping::kKeyDim;
 	}
 	if (mapping::isUpperKey(cc)) {
 		bool const pan = cc == mapping::kMixPanCC;
@@ -195,15 +219,57 @@ void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
 	}
 }
 
+void Core::switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& panel) {
+	using command_path::SwitchTrack;
+	bool const mute = cc == mapping::kMuteCC;
+	bool& held = mute ? muteHeld_ : soloHeld_;
+	auto const what = mute ? SwitchTrack::What::mute : SwitchTrack::What::solo;
+	if (!on) {
+		if (std::exchange(held, false) && tap_ == what) {
+			tap_.reset();
+			if (selected_.there) {
+				panel.command(SwitchTrack{.window = 0, .strip = SwitchTrack::kSelected, .what = what});
+			}
+		}
+		return;
+	}
+	bool const alone = !muteHeld_ && !soloHeld_; // Both at once is no tap of either
+	tap_.reset();
+	if (mute && (muteLatched_ || shift)) {
+		muteLatched_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
+		muteHeld_ = false;
+		return;
+	}
+	held = true;
+	if (alone) {
+		tap_ = what;
+		tapSince_ = -1; // The next tick() starts the clock
+	}
+}
+
+SwitchHold Core::switchHold() const {
+	return {.what = switching(), .latched = muteLatched_ && !soloHeld_, .tap = tap_.has_value() && selected_.there};
+}
+
+Output Core::selected(TrackKey const& track) {
+	Output out;
+	if (track != selected_) {
+		selected_ = track;
+		showLeds(out);
+	}
+	return out;
+}
+
 bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	bool const switches = cc == mapping::kMuteCC || cc == mapping::kSoloCC;
 	if (!on) {
 		if (switches) {
-			(cc == mapping::kMuteCC ? muteHeld_ : soloHeld_) = false;
+			switchKey(cc, false, false, panel);
 		}
-		return std::erase(mixKeysHeld_, cc) != 0; // Else pressed before the page came: the Deluge's
+		// Else pressed before the page came, or before Mute or Solo: the Deluge's
+		return std::erase(mixKeysHeld_, cc) != 0 || switches;
 	}
-	if (!keysShown() || (!switches && !mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
+	if (!switches && !(mapping::isUpperKey(cc) && keysShown()) && !(mapping::isLowerKey(cc) && lowerKeysTracks())) {
 		return false;
 	}
 	mixKeysHeld_.push_back(cc);
@@ -212,12 +278,11 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	if (shift) {
 		panel.command(command_path::ShiftUsed{});
 	}
-	if (cc == mapping::kSoloCC) {
-		soloHeld_ = true;
+	if (mapping::isLowerKey(cc)) {
+		tap_.reset(); // Even by one that is dark: the hand went for a key
 	}
-	else if (cc == mapping::kMuteCC) {
-		muteHeld_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
-		muteLatched_ = !muteLatched_ && shift;
+	if (switches) {
+		switchKey(cc, true, shift, panel);
 	}
 	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
@@ -364,6 +429,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	heldSidebar_.clear();
 	mixKeysHeld_.clear();
 	muteHeld_ = soloHeld_ = false;
+	tap_.reset();
 	heldArrow_ = 0;
 	showLeds(out); // a button lit while held, dim again
 	return out;
@@ -394,7 +460,8 @@ void Core::showMix(bool shown) {
 			}
 		}
 		mixParam_ = command_path::Param::volume;
-		muteHeld_ = muteLatched_ = soloHeld_ = false;
+		muteLatched_ = false; // What is held stays held, but is no tap any more
+		tap_.reset();
 	}
 	mixShown_ = shown;
 }
@@ -406,15 +473,37 @@ void Core::showDevice(bool shown) {
 				encoderSteps_[int(*encoder)] = 0;
 			}
 		}
-		muteHeld_ = muteLatched_ = soloHeld_ = false;
-		deleteHeld_ = false;
+		muteLatched_ = false; // What is held stays held, but is no tap any more
+		tap_.reset();
+		deleteHeld_ = false; // Held for a clip it isn't the page's, nor the other way round
+		clipButtonUsed_ = true;
 		resetByTouch_ = 0;
 	}
 	deviceShown_ = shown;
 }
 
-Output Core::device(int track, uint8_t engine, bool resettable) {
+Output Core::device(int track, uint8_t engine, bool resettable, bool menu) {
 	Output out;
+	if (deviceBack_ == Back::asked) {
+		if (menu) {
+			deviceBack_ = Back::open;
+		}
+		else if (--browserWait_ <= 0) {
+			deviceBack_ = Back::no; // Browse opened nothing
+		}
+	}
+	else if (deviceBack_ == Back::open && !menu) {
+		// The browser has closed: the page again, with its keys and lights
+		deviceBack_ = Back::no;
+		if (!keysShown()) {
+			showDevice(true);
+			for (int y = 0; y < kDelugeRows; y++) {
+				uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
+				out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});
+			}
+			showLeds(out);
+		}
+	}
 	if (track != deviceTrack_ || engine != deviceEngine_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
@@ -456,6 +545,7 @@ bool Core::deviceButton(bool on, front_panel::FrontPanel& panel) {
 		return true;
 	}
 	deviceHeld_ = true;
+	deviceBack_ = Back::no;
 	bool const show = !deviceShown_;
 	showMix(false);
 	showDevice(show);
@@ -572,6 +662,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showDevice(false);
 		}
 		if (tapped) {
+			deviceBack_ = Back::no;
+		}
+		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
 		return out;
@@ -652,6 +745,16 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showMix(mix && !mixShown_);
 		}
 		if (mix || std::ranges::find(mapping::kLeavesDevice, message.data1) != mapping::kLeavesDevice.end()) {
+			// Browse comes back to the page once its browser has closed; any other page asked for is the one wanted
+			if (message.data1 == mapping::kBrowseCC) {
+				if (deviceShown_) {
+					deviceBack_ = Back::asked;
+					browserWait_ = kBrowserWait;
+				}
+			}
+			else {
+				deviceBack_ = Back::no;
+			}
 			showDevice(false);
 		}
 		if (mix) {
@@ -831,6 +934,14 @@ bool Core::anythingHeld() const {
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
 	followView(out, panel);
+	if (tap_) {
+		if (tapSince_ < 0) {
+			tapSince_ = now;
+		}
+		else if (now - tapSince_ >= kTapSeconds) {
+			tap_.reset();
+		}
+	}
 	if (heldSinceTold_ && !anythingHeld()) {
 		if (nothingHeldSince_ < 0) {
 			nothingHeldSince_ = now;

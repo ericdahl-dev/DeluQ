@@ -332,7 +332,7 @@ return, and the XR18's inputs as sources.
   | --- | --- |
   | 16ths straight and swung, and an arpeggio | 0, every one |
   | A synced LFO | 4 at most, of a period of 44,100 |
-  | A synced delay's echoes | Always the same distance from their note, so no drift. That distance is 7 more than with the clock left alone when the ticks move later, 115 more (2.6 ms) when they move earlier: under one render (128). Why wasn't looked into |
+  | A synced delay's echoes | 1. The first echo of a delay just woken lacks up to a render (128) at its front, with or without steering: the engine changes the delay's buffers once a render |
   | One-bar audio loops, speed and pitch independent or tied | 29 to 35 at most (0.8 ms): what the ticks had moved since the loop's start. A loop starts again on the moved tick |
   | The same loop time-stretched | As with the clock left alone, to 20 samples |
   | The tempo 2 % up over a bar in 40 steps | 35 behind for good if nothing corrects it, since `setBPM()` rounds the ticks to whole samples each time; 8 at most and back to 1 with a steerer |

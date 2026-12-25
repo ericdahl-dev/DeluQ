@@ -1,6 +1,12 @@
 // FM1-8P as a hosted engine, through the seam a Sound will play it through (deluge/hosted/hosted_engine.h).
 #include "CppUTest/TestHarness.h"
+#include "hosted_engine.h"
+#include <span>
+#include <cstddef>
+#include <cstdint>
+#define private public // the tests below read Fm18p::engine_ to drive a twin engine through fm1-8p's own calls
 #include "fm18p_hosted.h"
+#undef private
 #include "hosted_slot.h"
 #include "fm18p_vector_expected.h"
 #include "fm18p_vector_records.h"
@@ -8,6 +14,7 @@
 #include "util/functions.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -47,6 +54,122 @@ TEST(Fm18pHosted, aNewOneStartsWithSoundtrackAndSixVoices) {
 	STRCMP_EQUAL("SOUNDTRACK", engine.name());
 	LONGS_EQUAL(6, engine.voiceLimit());
 	LONGS_EQUAL(1, engine.soundRevision());
+}
+
+
+// renderAdd is fm1-8p's own fm_engine_render_add (Q8.24, before the soft clip) at this seam's level: a twin engine
+// made and played the same way, its mix taken straight from fm_engine_render_add, shifted to the level of
+// kOutputShift (the header of fm1_8p.h: int16 full scale is 2^23 there, 2^(15 + kOutputShift) here), is the same to
+// the bit, whatever the blocks.
+TEST(Fm18pHosted, renderAddIsTheEnginesRenderAddAtTheSeamsLevel) {
+	static_assert(hosted::Fm18p::kOutputShift >= 8, "the engine's Q8.24 mix is shifted left by kOutputShift - 8");
+	constexpr int shift = hosted::Fm18p::kOutputShift - 8;
+	for (int32_t tone : {0, 16, 23, 30}) {
+		hosted::Fm18p* ours = new hosted::Fm18p();
+		hosted::Fm18p* twin = new hosted::Fm18p();
+		CHECK(ours->loadFactoryTone(tone));
+		CHECK(twin->loadFactoryTone(tone));
+		for (int32_t note : {40, 47, 52, 59, 64, 71}) {
+			ours->noteOn(note, 120);
+			fm_engine_note_on(&twin->engine_, static_cast<uint8_t>(note), 120);
+		}
+		std::vector<int32_t> got(2 * 9000, 0);
+		for (size_t at = 0; at < 9000; at += 100) { // blocks that are not the engine's own
+			ours->renderAdd(&got[2 * at], std::min<size_t>(100, 9000 - at));
+		}
+		std::vector<int32_t> want(2 * 9000, 0);
+		for (size_t at = 0; at < 9000; at += 64) {
+			size_t n = std::min<size_t>(64, 9000 - at);
+			fm_engine_render_add(&twin->engine_, &want[2 * at], static_cast<uint32_t>(n));
+		}
+		for (size_t i = 0; i < want.size(); i++) {
+			if (got[i] != want[i] * (1 << shift)) {
+				char text[64];
+				std::snprintf(text, sizeof text, "tone %d, first difference at sample %zu", static_cast<int>(tone), i);
+				FAIL(text);
+			}
+		}
+		delete ours;
+		delete twin;
+	}
+}
+
+// What changed for the ear against the int16 path before it (fm_engine_render, then times 2^kOutputShift): the same
+// samples, but not rounded to int16 steps, and not soft clipped. Under the soft clip's knee the two are within one
+// int16 step; above it only the old one is bent.
+TEST(Fm18pHosted, belowTheSoftClipsKneeTheLevelIsThatOfTheInt16PathToWithinOneStep) {
+	for (int32_t tone : {0, 16, 23, 30}) {
+		hosted::Fm18p* ours = new hosted::Fm18p();
+		hosted::Fm18p* old = new hosted::Fm18p();
+		CHECK(ours->loadFactoryTone(tone));
+		CHECK(old->loadFactoryTone(tone));
+		for (int32_t note : {48, 55, 60, 64}) {
+			ours->noteOn(note, 100);
+			fm_engine_note_on(&old->engine_, static_cast<uint8_t>(note), 100);
+		}
+		std::vector<int32_t> got(2 * 9000, 0);
+		ours->renderAdd(got.data(), 9000);
+		int32_t worst = 0;
+		for (size_t at = 0; at < 9000; at += 64) {
+			size_t n = std::min<size_t>(64, 9000 - at);
+			int16_t block[2 * 64];
+			fm_engine_render(&old->engine_, block, static_cast<uint32_t>(n));
+			for (size_t i = 0; i < 2 * n; i++) {
+				if (std::abs(block[i]) < 20000) { // well under the knee (-2.85 dBFS, about 23600)
+					worst = std::max(worst, std::abs(got[2 * at + i] - block[i] * (1 << hosted::Fm18p::kOutputShift)));
+				}
+			}
+		}
+		CHECK_TEXT(worst <= (1 << hosted::Fm18p::kOutputShift), "within one int16 step");
+		delete ours;
+		delete old;
+	}
+}
+
+// sounding() ends FM_RENDER_ADD_TAIL frames after the voices (fm1_8p.h: from then on every sample the engine adds is
+// exactly 0), at the first block edge, and what follows is exactly silence.
+TEST(Fm18pHosted, soundingEndsTheEnginesTailFramesAfterItsVoicesDo) {
+	for (int32_t tone : {0, 16, 23, 30}) {
+		hosted::Fm18p* ours = new hosted::Fm18p();
+		hosted::Fm18p* twin = new hosted::Fm18p();
+		CHECK(ours->loadFactoryTone(tone));
+		CHECK(twin->loadFactoryTone(tone));
+		ours->noteOn(60, 100);
+		fm_engine_note_on(&twin->engine_, 60, 100);
+		std::vector<int32_t> out(2 * 64);
+		auto step = [&] {
+			std::fill(out.begin(), out.end(), 0);
+			ours->renderAdd(out.data(), 64);
+			std::vector<int32_t> mix(2 * 64, 0);
+			fm_engine_render_add(&twin->engine_, mix.data(), 64);
+		};
+		for (int i = 0; i < 400; i++) {
+			step();
+		}
+		ours->noteOff(60);
+		fm_engine_note_off(&twin->engine_, 60);
+		size_t frames = 0, voicesEnd = 0, soundingEnd = 0;
+		for (; frames < 60 * 44100 && soundingEnd == 0; frames += 64) {
+			step();
+			if (voicesEnd == 0 && fm_engine_active_voices(&twin->engine_) == 0) {
+				voicesEnd = frames + 64;
+			}
+			if (!ours->sounding()) {
+				soundingEnd = frames + 64;
+			}
+		}
+		CHECK(voicesEnd != 0 && soundingEnd != 0);
+		CHECK_TEXT(soundingEnd >= voicesEnd + FM_RENDER_ADD_TAIL, "not before the tail has run");
+		CHECK_TEXT(soundingEnd <= voicesEnd + FM_RENDER_ADD_TAIL + 64, "and at the first block edge after it");
+		for (int i = 0; i < 700; i++) {
+			step();
+			for (int32_t v : out) {
+				LONGS_EQUAL(0, v);
+			}
+		}
+		delete ours;
+		delete twin;
+	}
 }
 
 TEST(Fm18pHosted, itIsSilentUntilANoteThenSoundsThenFallsSilentAfterTheRelease) {

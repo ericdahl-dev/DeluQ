@@ -91,8 +91,12 @@ struct NameKey {
 	uint16_t color = 0;    ///< trackColor(), full
 	bool selected = false; ///< The current clip's track
 	bool dimmed = false;   ///< The engine wouldn't play it: muted, off, or silenced by another's solo
+	/// Letting go of Mute or Solo now switches it: black on white (docs/ux/push-everyday.md section 3)
+	bool tapped = false;
 	bool operator==(NameKey const&) const = default;
 };
+/// What the key of a tap's target says when the tap switches its clip on, in place of its name.
+constexpr std::string_view kStartNow = "START NOW";
 /// Column i's. The caller checks shown.
 void drawNameKey(Canvas const& s, int i, NameKey const& key);
 

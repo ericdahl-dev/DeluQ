@@ -1,0 +1,138 @@
+Subject: The arranger's rows never keep a track that is gone, and a loaded song's clip opens its own automation view
+Purpose: The automation view shows a clip, or the arranger with the arranger's rows, and remembers which. A song loaded
+  from the arranger's automation view that opened in a clip's view left it at the arranger: Clip pressed then opened the
+  arranger's instead, with the tracks of the song before, freed, on its rows, and an audition or mute pad crashed the
+  engine (found by the stress test, scripts/stress.sh). Patch 0047 had cleared that only for a song that opens in the
+  automation view itself. Now every load clears it. And the rows follow the song's tracks whichever view is up: they are
+  read again when the automation view opens on the arranger, however it is opened, after an undo in it, and when a track
+  is taken off the song's list; one put in another's place takes its row.
+Why not host-side: the rows, the song's list of tracks and the views are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held_track_tests.cpp):
+  AClipsAutomationViewIsItsOwnAfterASongLoadedFromTheArrangers, AnUndoThatOpensTheArrangersAutomationShowsTheTracksThereAre
+  and ATrackThatGoesWhileTheArrangersAutomationIsUpIsOnNoRow. All fail without the patch
+
+diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
+index a132f968ecf9a16a05ca6551ed8932f7ae109ba7..ac0c428b2a66d5923404a8d01fa8ccb964cc71a2 100644
+--- a/deluge/src/deluge/deluge.cpp
++++ b/deluge/src/deluge/deluge.cpp
+@@ -540,6 +540,9 @@ void setUIForLoadedSong(Song* song) {
+ 
+ 	UI* newUI;
+ 	Clip* currentClip = song->getCurrentClip();
++	// DeluQ patch 0051: whichever view opens, the automation view shows a clip's when it is next opened from one, though it
++	// may have shown the arranger of the song before
++	automationView.onArrangerView = false;
+ 	// If in a Clip-minder view
+ 	if (currentClip && song->inClipMinderViewOnLoad) {
+ 		if (currentClip->onAutomationClipView) {
+diff --git a/deluge/src/deluge/gui/views/arranger_view.cpp b/deluge/src/deluge/gui/views/arranger_view.cpp
+index d4cc11ae5356be8fdced59a52b7ec670fcd8f3e7..b9847f5a89e8e46ac0febb708e2c8378e9be1685 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.cpp
++++ b/deluge/src/deluge/gui/views/arranger_view.cpp
+@@ -572,6 +572,20 @@ void ArrangerView::focusRegained() {
+ 	}
+ }
+ 
++// DeluQ patch 0051: the rows as the song's list is now, drawn again where they are shown
++void ArrangerView::trackRemoved() {
++	repopulateOutputsOnScreen(false);
++	if (getRootUI() == this || (getRootUI() == &automationView && automationView.onArrangerView)) {
++		uiNeedsRendering(getRootUI());
++	}
++}
++
++// DeluQ patch 0051: in its row, so a pad held there stays held
++void ArrangerView::trackReplaced(Output const* old, Output* by) {
++	std::replace_if(
++	    std::begin(outputsOnScreen), std::end(outputsOnScreen), [old](Output const* row) { return row == old; }, by);
++}
++
+ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
+ 	// DeluQ patch 0036: the track whose audition pad is held. Only its address: it may be gone
+ 	Output const* const held =
+diff --git a/deluge/src/deluge/gui/views/arranger_view.h b/deluge/src/deluge/gui/views/arranger_view.h
+index 1f28ecf979e5b340e38dac62c03396daa1698362..2fdd2ff9fbd4fca6468ceb871576f206d5640e32 100644
+--- a/deluge/src/deluge/gui/views/arranger_view.h
++++ b/deluge/src/deluge/gui/views/arranger_view.h
+@@ -54,6 +54,10 @@ public:
+ 	void modEncoderAction(int32_t whichModEncoder, int32_t offset) override;
+ 
+ 	void repopulateOutputsOnScreen(bool doRender = true);
++	// DeluQ patch 0051: the song's list of tracks has lost one, or has another in its place. outputsOnScreen, which the
++	// arranger's automation view uses too, never keeps one that is gone, whatever view is up
++	void trackRemoved();
++	void trackReplaced(Output const* old, Output* by);
+ 	bool renderSidebar(uint32_t whichRows, RGB image[][kDisplayWidth + kSideBarWidth],
+ 	                   uint8_t occupancyMask[][kDisplayWidth + kSideBarWidth]) override;
+ 	void drawMuteSquare(int32_t yDisplay, RGB thisImage[]);
+diff --git a/deluge/src/deluge/gui/views/automation_view.cpp b/deluge/src/deluge/gui/views/automation_view.cpp
+index d8c6555217e3c480b8c850f800bf761e0595a97b..5614f295808ee066587edebfcb198bf606a1bffa 100644
+--- a/deluge/src/deluge/gui/views/automation_view.cpp
++++ b/deluge/src/deluge/gui/views/automation_view.cpp
+@@ -584,6 +584,10 @@ void AutomationView::openedInBackground() {
+ 			instrumentClipView.recalculateColours();
+ 		}
+ 	}
++	// DeluQ patch 0051: its rows are the arranger's, which may not have been up since the song's tracks or its scroll changed
++	else {
++		arrangerView.repopulateOutputsOnScreen(false);
++	}
+ 
+ 	bool renderingToStore = (currentUIMode == UI_MODE_ANIMATION_FADE);
+ 
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 80ac11b9520a4f130cf8895b3cda7944e3a2e935..1177a1c9af7878dcc34c67f387742f53be6a1cc1 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -808,6 +808,10 @@ currentClipSwitchedOver:
+ 				if (!automationView.onArrangerView && getCurrentClip()->type == ClipType::INSTRUMENT) {
+ 					instrumentClipView.recalculateColours();
+ 				}
++				// DeluQ patch 0051: what was undone may have scrolled the arranger's rows, or taken or brought back a track
++				if (automationView.onArrangerView) {
++					arrangerView.repopulateOutputsOnScreen(false);
++				}
+ 				if (whichAnimation == Animation::NONE) {
+ 					uiNeedsRendering(currentUI);
+ 				}
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 1940f6a75680b833362898927396bcfcaa37182c..0c81e65435ae9ac7fe6353a33269e91ef64cb385 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -3712,6 +3712,10 @@ int32_t Song::removeOutputFromMainList(
+ 	}
+ 
+ allDone:
++	// DeluQ patch 0051: no row of the arranger keeps it
++	if (this == currentSong) {
++		arrangerView.trackRemoved();
++	}
+ 	return outputIndex;
+ }
+ 
+@@ -3853,6 +3857,11 @@ traverseClips:
+ 
+ 	retargetRecordingFromReferences(oldOutput, newOutput);
+ 
++	// DeluQ patch 0051: no row of the arranger keeps it
++	if (this == currentSong) {
++		arrangerView.trackReplaced(oldOutput, newOutput);
++	}
++
+ 	// Properly do away with the oldInstrument
+ 	deleteOrAddToHibernationListOutput(oldOutput);
+ 
+@@ -5740,6 +5749,10 @@ void Song::replaceOutputLowLevel(Output* newOutput, Output* oldOutput) {
+ 	for (prevPointer = &firstOutput; *prevPointer != oldOutput; prevPointer = &(*prevPointer)->next) {}
+ 	newOutput->next = oldOutput->next;
+ 	*prevPointer = newOutput;
++	// DeluQ patch 0051: no row of the arranger keeps it
++	if (this == currentSong) {
++		arrangerView.trackReplaced(oldOutput, newOutput);
++	}
+ 
+ 	// Migrate all ClipInstances from oldInstrument to newInstrument
+ 	newOutput->clipInstances.swapStateWith(&oldOutput->clipInstances);

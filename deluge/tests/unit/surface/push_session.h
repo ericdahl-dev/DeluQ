@@ -10,6 +10,7 @@
 #pragma once
 #include "command_path.h"
 #include "front_panel.h"
+#include "master_panel.h"
 #include "midi_in.h"
 #include "push_palette.h"
 #include "push_pictures.h"
@@ -135,6 +136,8 @@ private:
 	void leave();
 	void handshake(double now);
 	void retryPalette(double now);
+	/// What the Master knob does now, for the panel round the OLED.
+	MasterPanel masterPanel() const;
 	void setupLed(take::Take const* take, double now);
 	bool started() const { return port_.number != 0 && port_.start == Connection::Start::done; }
 	/// What the core says to the Push 2, once the start is done. Before that it is dropped, as the start shows it all.

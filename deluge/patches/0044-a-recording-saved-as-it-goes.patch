@@ -5,7 +5,7 @@ Purpose: FatFs writes a file's size into its folder entry only when it is synced
   last time, it now syncs the file, then writes the lengths in the file's header (RIFF, data, and the loop's end if it has
   one). In that order the header never says more than is there, so the file plays whenever the power goes. And at the end,
   what finalizeRecordedFile() writes past the file system (the header, or the altered sound) is synced too: it was
-  the last thing written, with nothing after it to make the card take it.
+  the last thing written, with nothing after it to make the card take it. A test may shorten the 5 seconds.
 Why not host-side: only the recorder knows its file, how much of it is written and where its header is.
 Upstream: not proposed (for Eric to raise): a real Deluge loses a recording under way in the same way, by reading
 Files: none
@@ -14,7 +14,7 @@ Test: HeadlessTests, PowerCut (deluge/tests/unit/headless/power_cut_tests.cpp): 
   TwoRecordingsAtOnceEachLoseFiveSecondsAtMost and OnAFullCardWhatWasSavedPlays
 
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
-index 451f18ba3244f471849e4bf950bdb3305b8a944d..dc22c7059974f34649ae89647e8c466b69295460 100644
+index 451f18ba3244f471849e4bf950bdb3305b8a944d..d6695ef83bbdaa40d4d5a75750fd908283296f41 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
 +++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
 @@ -566,6 +566,11 @@ aborted:
@@ -39,7 +39,7 @@ index 451f18ba3244f471849e4bf950bdb3305b8a944d..dc22c7059974f34649ae89647e8c466b
 +Error SampleRecorder::saveWhatIsWritten() {
 +	uint32_t const frameBytes = recordingNumChannels * sample->byteDepth;
 +	uint32_t const written = f_tell(&file->inner());
-+	if (written - bytesSaved < kSecondsBetweenSaves * sample->sampleRate * frameBytes) {
++	if (written - bytesSaved < uint64_t{millisecondsBetweenSaves} * sample->sampleRate * frameBytes / 1000) {
 +		return Error::NONE;
 +	}
 +	if (!file->sync()) {
@@ -79,15 +79,24 @@ index 451f18ba3244f471849e4bf950bdb3305b8a944d..dc22c7059974f34649ae89647e8c466b
  }
  
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.h b/deluge/src/deluge/model/sample/sample_recorder.h
-index da064974f20be7fc66efec6a2ed1b18c197fbc72..ab24dcc21fd664ce3a5fc55041f33df8e00bdc79 100644
+index da064974f20be7fc66efec6a2ed1b18c197fbc72..0667a2a42067d05106b24c2a58b030af5858c4ad 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.h
 +++ b/deluge/src/deluge/model/sample/sample_recorder.h
-@@ -172,6 +172,10 @@ private:
+@@ -157,6 +157,9 @@ public:
+ 
+ 	std::optional<FatFS::File> file;
+ 
++	// DeluQ patch 0044: a recording under way is saved each time this much of it is written; a test may shorten it
++	static inline uint32_t millisecondsBetweenSaves = 5000;
++
+ private:
+ 	void setExtraBytesOnPreviousCluster(Cluster* currentCluster, int32_t currentClusterIndex);
+ 	Error writeCluster(int32_t clusterIndex, size_t numBytes);
+@@ -172,6 +175,9 @@ private:
  	void detachSample();
  	Error truncateFileDownToSize(uint32_t newFileSize);
  	Error writeOneCompletedCluster();
-+	// DeluQ patch 0044: the file's size and its header's, on the card every kSecondsBetweenSaves of what is recorded
-+	static constexpr uint32_t kSecondsBetweenSaves = 5;
++	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded
 +	Error saveWhatIsWritten();
 +	uint32_t bytesSaved = 0; ///< The file's length when last saved
  	AbsValueFollower envelopeFollower{};

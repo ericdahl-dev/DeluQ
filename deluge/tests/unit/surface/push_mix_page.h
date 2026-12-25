@@ -82,6 +82,10 @@ struct Page : push_page::Strip {
 /// Draws the page on black into pixels: the status line, the columns, then the popup or the dock, which shows oled.
 void render(Page const& page, OledImage oled, Pixels pixels);
 
+/// The selected track, wherever it is in the grid, for Mute's and Solo's lights and taps (Core::selected()). Not there:
+/// none.
+TrackKey selectedKey(engine_status::Status const& status);
+
 /// A popup's text as both screens show it (design, section 9; the HDMI screen's section 8): capitals, each newline a
 /// space, cut to this many characters. Empty for no popup, and for one with no text (the OLED's picture shows it).
 std::string popupText(popup_text::State const& popup, size_t characters);

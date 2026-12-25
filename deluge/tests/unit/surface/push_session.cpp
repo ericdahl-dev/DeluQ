@@ -1,4 +1,5 @@
 #include "push_session.h"
+#include "push_device_from_status.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <cstdarg>
@@ -196,6 +197,11 @@ PushSession::Out const& PushSession::fromPush(unsigned connection, std::span<uin
 	return out_;
 }
 
+MasterPanel PushSession::masterPanel() const {
+	// The Deluge's select knob, wherever the engine is
+	return {.shift = core_.shiftHeld(), .does = "SELECT", .under = core_.holdsForSelect() ? "FOR WHAT YOU HOLD" : ""};
+}
+
 PushSession::Out const& PushSession::step(In const& in, double now) {
 	clear();
 	look(in.connection, now);
@@ -216,21 +222,27 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		if (in.engine->hasDashboard && in.engine->dashboard.statusRead) {
 			engine_status::Status const& status = in.engine->dashboard.status;
 			emit(core_.tracks(mix::trackKeys(status)));
+			emit(core_.selected(mix::selectedKey(status)));
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
 			bool resettable = false;
 			for (engine_status::DeviceControl const& control : status.device.controls) {
 				resettable = resettable
 				             || (control.name[0] != 0 && control.state != engine_status::DeviceControl::State::unset);
 			}
-			emit(core_.device(status.currentTrack, status.device.engine, resettable));
+			emit(core_.device(status.currentTrack, status.device.engine, resettable, status.menu));
 		}
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}
 	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
 	out_.picture = pictures_.step({.mix = core_.mixShown(),
+	                               .device = core_.deviceShown(),
+	                               .hand = device::handOf(core_),
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
-	                               .take = in.take},
+	                               .take = in.take,
+	                               .keys = core_.lowerKeysLit(),
+	                               .master = masterPanel(),
+	                               .hold = core_.switchHold()},
 	                              panel_.mirror().oled, now);
 	return out_;
 }
