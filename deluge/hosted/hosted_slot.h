@@ -132,6 +132,23 @@ public:
 		const char* name = engine_ != nullptr ? engine_->controlInfo(control).name : "";
 		return name[0] != 0 ? name : nullptr;
 	}
+	/// What a screen needs of a control: its name, whether it has a center, its choices. Nameless for an empty slot.
+	[[nodiscard]] ControlInfo controlInfo(int32_t control) const {
+		return engine_ != nullptr ? engine_->controlInfo(control) : ControlInfo{"", false, 0};
+	}
+	/// Whether a control does nothing with the sound loaded (Engine::controlIdle()).
+	[[nodiscard]] bool controlIdle(int32_t control) const { return engine_ != nullptr && engine_->controlIdle(control); }
+	/// A control's value at a position as a screen shows it ("1.20 kHz"), with a closing 0; "" for an empty slot.
+	void controlText(int32_t control, int32_t position, std::span<char> text) const {
+		if (engine_ != nullptr) {
+			engine_->controlText(control, position, text);
+		}
+		else if (!text.empty()) {
+			text[0] = 0;
+		}
+	}
+	/// The loaded sound's name, as the engine has it; "" for an empty slot.
+	[[nodiscard]] const char* soundName() const { return engine_ != nullptr ? engine_->name() : ""; }
 	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
 	/// hears only of a change. No allocation.
 	void applyControls(std::span<const int32_t, Engine::kControls> positions);

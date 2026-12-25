@@ -81,15 +81,26 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
 	auto const scroll = [](bool can) { return can ? mapping::kLedDim : mapping::kLedOff; };
-	if (mixShown_ && mapping::isLowerKey(cc)) {
+	if (keysShown() && mapping::isLowerKey(cc)) {
 		return mixKeyValue(cc);
+	}
+	if (devicePage_ && cc == mapping::kDeviceCC) {
+		// Its own state, but AFFECT ENTIRE's while Shift is held (docs/ux/push-device-page.md section 6)
+		bool const shift =
+		    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+		return lit(shift ? delugeLit_[cc] : deviceShown_);
+	}
+	if (devicePage_ && cc == mapping::kDeleteCC) {
+		return !deviceShown_ ? mapping::kLedOff
+		       : deleteHeld_ ? mapping::litValue(cc)
+		       : deviceResettable_ && deviceEngine_ != 0 ? mapping::kLedDim : mapping::kLedOff;
 	}
 	switch (cc) {
 	case mapping::kMixCC:
 		return lit(mixShown_);
 	case mapping::kMuteCC:
 	case mapping::kSoloCC:
-		return mixShown_ ? mixKeyValue(cc) : mapping::kLedOff;
+		return keysShown() ? mixKeyValue(cc) : mapping::kLedOff;
 	case mapping::kWindowLeftCC:
 		return scroll(!atLeft || possible_.earlierScreen);
 	case mapping::kWindowRightCC:
@@ -124,7 +135,7 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : mapping::delugeButtonCCs()) {
 		showLed(cc, out);
 	}
-	constexpr uint8_t kHostCCs[] = {mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
 	                                mapping::kPageLeftCC, mapping::kPageRightCC};
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
@@ -149,7 +160,7 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 	}
 	if (mapping::isUpperKey(cc)) {
 		bool const pan = cc == mapping::kMixPanCC;
-		if (!pan && cc != mapping::kMixVolumeCC) {
+		if (deviceShown_ || (!pan && cc != mapping::kMixVolumeCC)) { // The Device page's are all dark, and do nothing
 			return mapping::kLedOff;
 		}
 		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
@@ -170,7 +181,7 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
 	for (int y = 0; y < kDelugeRows; y++) {
 		uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
-		out.toPush.push_back(mixShown_ ? MidiMessage{kControlChange, cc, mixKeyValue(cc)}
+		out.toPush.push_back(keysShown() ? MidiMessage{kControlChange, cc, mixKeyValue(cc)}
 		                               : sidebarColorMessage(shown, mapping::kMuteColumn, y));
 	}
 }
@@ -183,7 +194,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		}
 		return std::erase(mixKeysHeld_, cc) != 0; // Else pressed before the page came: the Deluge's
 	}
-	if (!mixShown_ || (!switches && !mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
+	if (!keysShown() || (!switches && !mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
 		return false;
 	}
 	mixKeysHeld_.push_back(cc);
@@ -199,7 +210,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		muteHeld_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
 		muteLatched_ = !muteLatched_ && shift;
 	}
-	else if (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC) {
+	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
 	}
 	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
@@ -319,10 +330,20 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		}
 		pressed = kNotPressed;
 	}
+	if (affectHeld_) {
+		panel.release(*mapping::delugeButtonFor(mapping::kDeviceCC));
+		affectHeld_ = false;
+	}
+	if (shiftLifted_) { // The Deluge let it go already
+		std::erase(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC));
+		shiftLifted_ = false;
+	}
 	for (auto const& button : heldButtons_) {
 		panel.release(button);
 	}
 	heldButtons_.clear();
+	deviceHeld_ = deleteHeld_ = false;
+	touched_ = resetByTouch_ = 0;
 	for (auto const& pad : heldSidebar_) {
 		panel.release(pad);
 	}
@@ -364,8 +385,91 @@ void Core::showMix(bool shown) {
 	mixShown_ = shown;
 }
 
+void Core::showDevice(bool shown) {
+	if (shown != deviceShown_) {
+		for (int i = 0; i < mapping::kTrackEncoders; i++) {
+			if (auto encoder = mapping::delugeEncoderFor(uint8_t(mapping::kFirstTrackEncoderCC + i))) {
+				encoderSteps_[int(*encoder)] = 0;
+			}
+		}
+		muteHeld_ = muteLatched_ = soloHeld_ = false;
+		deleteHeld_ = false;
+		resetByTouch_ = 0;
+	}
+	deviceShown_ = shown;
+}
+
+Output Core::device(int track, uint8_t engine, bool resettable) {
+	Output out;
+	if (track != deviceTrack_ || engine != deviceEngine_) {
+		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
+		deviceTrack_ = track;
+		deviceEngine_ = engine;
+	}
+	if (resettable != deviceResettable_) {
+		deviceResettable_ = resettable;
+		showLeds(out);
+	}
+	return out;
+}
+
+bool Core::deviceButton(bool on, front_panel::FrontPanel& panel) {
+	auto const shiftButton = *mapping::delugeButtonFor(mapping::kShiftCC);
+	auto const affectEntire = *mapping::delugeButtonFor(mapping::kDeviceCC);
+	if (!on) {
+		if (affectHeld_) {
+			// To the function that took the press, whatever Shift has done meanwhile
+			affectHeld_ = false;
+			panel.release(affectEntire);
+			if (shiftLifted_) { // Still held on the Push: the Deluge's again, and still no tap
+				shiftLifted_ = false;
+				panel.press(shiftButton);
+				panel.command(command_path::ShiftUsed{});
+			}
+			return true;
+		}
+		bool const was = deviceHeld_;
+		deviceHeld_ = false;
+		return was; // Else pressed before the page was enabled: the Deluge's
+	}
+	if (std::ranges::find(heldButtons_, shiftButton) != heldButtons_.end() && !shiftLifted_) {
+		// AFFECT ENTIRE, on the page and off it. The Deluge must not see Shift with it, and Shift, used, must not latch
+		panel.command(command_path::ShiftUsed{});
+		panel.release(shiftButton);
+		shiftLifted_ = true;
+		affectHeld_ = true;
+		panel.press(affectEntire);
+		return true;
+	}
+	deviceHeld_ = true;
+	bool const show = !deviceShown_;
+	showMix(false);
+	showDevice(show);
+	return true;
+}
+
+void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
+	uint8_t const bit = uint8_t(1u << encoder);
+	if (!on) {
+		touched_ &= uint8_t(~bit);
+		resetByTouch_ &= uint8_t(~bit);
+		return;
+	}
+	touched_ |= bit;
+	if (!keysShown()) {
+		return;
+	}
+	// The turns that follow are an undo step of their own (command_path::NewEdit)
+	panel.command(command_path::NewEdit{});
+	if (deviceShown_ && deleteHeld_ && deviceEngine_ != 0) {
+		resetByTouch_ |= bit;
+		panel.command(
+		    command_path::ResetHosted{.track = deviceTrack_, .engine = deviceEngine_, .control = encoder});
+	}
+}
+
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
-	bool const mixWas = mixShown_;
+	bool const mixWas = keysShown();
 	command_path::Param const paramWas = mixParam_;
 	bool const heldWas = anythingHeld();
 	Output out = played(message, panel);
@@ -373,7 +477,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		heldSinceTold_ = true;
 		nothingHeldSince_ = -1;
 	}
-	if (mixShown_ != mixWas || mixParam_ != paramWas) {
+	if (keysShown() != mixWas || mixParam_ != paramWas) {
 		showUpperKeys(out, panel.mirror());
 	}
 	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
@@ -398,12 +502,33 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		}
 		bool const tapped = setupHeld_ && !setupUsed_;
 		setupHeld_ = setupUsed_ = false;
-		if (tapped && mixShown_) { // a view button: it leaves the Mix page
+		if (tapped && keysShown()) { // a view button: it leaves the Mix page, and the Device page
 			showMix(false);
+			showDevice(false);
 		}
 		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
+		return out;
+	}
+	if (devicePage_ && type == kControlChange && message.data1 == mapping::kDeviceCC
+	    && deviceButton(message.data2 != 0, panel)) {
+		return out;
+	}
+	if (devicePage_ && type == kControlChange && message.data1 == mapping::kDeleteCC) {
+		deleteHeld_ = deviceShown_ && message.data2 != 0; // The page's: the Deluge has no such button
+		return out;
+	}
+	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstTrackTouchNote
+	    && message.data1 < mapping::kFirstTrackTouchNote + mapping::kTrackEncoders) {
+		touch(message.data1 - mapping::kFirstTrackTouchNote, type == kNoteOn && message.data2 != 0, panel);
+		return out;
+	}
+	if (devicePage_ && shiftLifted_ && type == kControlChange && message.data1 == mapping::kShiftCC
+	    && message.data2 == 0) {
+		// Let go on the Push while AFFECT ENTIRE is held: the Deluge let it go already
+		shiftLifted_ = false;
+		std::erase(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC));
 		return out;
 	}
 	if (type == kControlChange && mixKey(message.data1, message.data2 != 0, panel)) {
@@ -442,6 +567,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		bool const view = std::ranges::find(mapping::kViewButtons, message.data1) != mapping::kViewButtons.end();
 		if (mix || (view && mixShown_)) {
 			showMix(mix && !mixShown_);
+		}
+		if (mix || std::ranges::find(mapping::kLeavesDevice, message.data1) != mapping::kLeavesDevice.end()) {
+			showDevice(false);
 		}
 		if (mix) {
 			return out; // the Deluge has no Mix
@@ -500,6 +628,19 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		else {
 			heldSidebar_.push_back(pad);
 			panel.press(pad);
+		}
+	}
+	else if (type == kControlChange && deviceShown_ && deviceEngine_ != 0
+	         && message.data1 >= mapping::kFirstTrackEncoderCC
+	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
+		// The Device page's, on a track with a hosted engine: its control (docs/ux/push-device-page.md section 5). Not while
+		// Delete is held, nor for an encoder whose touch has just put its control back. Without a hosted engine the
+		// encoders are the Deluge's, below.
+		int const control = message.data1 - mapping::kFirstTrackEncoderCC;
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		if (steps != 0 && !deleteHeld_ && (resetByTouch_ & (1u << control)) == 0) {
+			panel.command(command_path::TurnHosted{
+			    .track = deviceTrack_, .engine = deviceEngine_, .control = control, .steps = steps});
 		}
 	}
 	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
@@ -600,7 +741,7 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 }
 
 bool Core::anythingHeld() const {
-	return !heldButtons_.empty() || !heldSidebar_.empty()
+	return affectHeld_ || !heldButtons_.empty() || !heldSidebar_.empty()
 	       || std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; });
 }
 
@@ -651,7 +792,7 @@ Output Core::fromPanel(front_panel::Changes const& changes, front_panel::Mirror 
 				auto const c = shown.pad(pad);
 				sceneColor_[pad.y] = mapping::paletteIndex(c.r, c.g, c.b);
 			}
-			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y})) || (mixShown_ && pad.x == mapping::kMuteColumn)) {
+			if (noteRepeat_->shows(mapping::sidebarCC({pad.x, pad.y})) || (keysShown() && pad.x == mapping::kMuteColumn)) {
 				continue;
 			}
 			out.toPush.push_back(sidebarColorMessage(shown, pad.x, pad.y));
