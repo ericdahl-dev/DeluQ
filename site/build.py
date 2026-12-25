@@ -280,10 +280,19 @@ def parse_coming(manual_text):
 ASIDE = re.compile(r"\s*(?<!\])\((?:[^()]|\([^()]*\))*\)")
 
 
+POINT_LENGTH = 80  # characters: two or three lines of a roadmap column on a wide screen, so the list keeps to its screen as it grows
+
+
 def first_point(desc):
     """A Coming item's description as the home page shows it: its first sentence, without asides.
     The list grows with the manual and the page has two screens for it; the manual, linked above it, has the rest."""
-    return re.split(r"(?<=\.)\s+(?=[A-Z])", ASIDE.sub("", desc), maxsplit=1)[0].strip()
+    point = re.split(r"(?<=\.)\s+(?=[A-Z])", ASIDE.sub("", desc), maxsplit=1)[0].strip()
+    if len(point) <= POINT_LENGTH:
+        return point
+    # After a whole word, and never inside `code` or a [link](...)
+    kept = [space.start() for space in re.finditer(r"`[^`]*`|\[[^]]*\]\([^)]*\)|\s", point)
+            if space.group().isspace() and space.start() <= POINT_LENGTH]
+    return point[:kept[-1]].rstrip(",;:") + "…" if kept else point
 
 
 DESC_LINE = 34  # about the characters a roadmap column's line holds at 1440
@@ -335,7 +344,7 @@ def roadmap_html(groups):
         for title, desc in items:
             body = f"<strong>{html.escape(title)}</strong>"
             if desc:
-                end = "" if desc.endswith((".", "!", "?")) else "."
+                end = "" if desc.endswith((".", "!", "?", "…")) else "."
                 body += f"<span>{inline(desc[0].upper() + desc[1:] + end)}</span>"
             out.append(f"<li>{body}</li>")
         out.append("</ul></div>")
