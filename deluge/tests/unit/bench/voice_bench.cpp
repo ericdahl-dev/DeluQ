@@ -3,6 +3,7 @@
 #include "engine_late.h"
 #include "host_main.h"
 #include "host_realtime.h"
+#include "host_stop.h"
 #include "null_card.h"
 
 #include "definitions_cxx.hpp"
@@ -37,6 +38,8 @@
 #include <fstream>
 #include <map>
 #include <new>
+#include <optional>
+#include <sched.h>
 #include <sstream>
 #include <unistd.h>
 #include <utility>
@@ -481,6 +484,11 @@ Row Bench::run(StepOptions const& options) {
 	host_main::run(kSlice);
 	AudioEngine::cpuDireness = 0;
 	recording.timing = false;
+
+	// Real-time from here to the end of the measuring, as deluq's thread is for as long as it plays. host_main::run() alone
+	// makes it so for the length of a run only, and between two runs, ten times a second, it was an ordinary thread for a
+	// moment: any other on its CPU could then take it for a tick or so, with the ring draining (docs/benchmarks/voices.md).
+	std::optional<host_realtime::FirmwareThread> realtime(std::in_place);
 	uint32_t const guardBefore = host_realtime::stats().timesGivenUp;
 
 	// The warm-up: the note-ons a few at a time, then the engine runs to settleSeconds from the first. Whatever it
@@ -492,7 +500,7 @@ Row Bench::run(StepOptions const& options) {
 			host_main::run(kStaggerSeconds);
 		}
 	}
-	while (now() - warmUpStart < options.settleSeconds) {
+	while (now() - warmUpStart < options.settleSeconds && !host_stop::requested()) {
 		host_main::run(std::min(kSlice, std::max(0.001, options.settleSeconds - (now() - warmUpStart))));
 	}
 	row.started = heldVoices(setup);
@@ -517,8 +525,11 @@ Row Bench::run(StepOptions const& options) {
 
 	if (options.mode == Mode::Realtime) {
 		recording.timing = true;
-		while (now() - measureStart < options.measureSeconds) {
+		while (now() - measureStart < options.measureSeconds && !host_stop::requested()) {
 			host_main::run(kSlice);
+			if (host_realtime::stats().realtime && (sched_getscheduler(0) & ~SCHED_RESET_ON_FORK) != SCHED_FIFO) {
+				row.ordinarySlices++;
+			}
 			row.heldMin = std::min(row.heldMin, heldVoices(setup));
 		}
 		recording.timing = false;
@@ -543,7 +554,6 @@ Row Bench::run(StepOptions const& options) {
 	else {
 		// Offline: the engine's render alone, a fixed block at a time, paced to real time (as the voices' envelopes
 		// and LFOs would run); no direness (held at 0), no culling, no scheduler.
-		host_realtime::FirmwareThread const realtime;
 		AudioEngine::audioRoutineLocked = true;
 		AudioEngine::cpuDireness = 0;
 		size_t const block = std::clamp<size_t>(options.block, 4, SSI_TX_BUFFER_NUM_SAMPLES);
@@ -575,16 +585,22 @@ Row Bench::run(StepOptions const& options) {
 	}
 
 	// The figures.
+	row.guardGivenUp = host_realtime::stats().timesGivenUp - guardBefore;
+	realtime.reset(); // sorting half a million times would trip the spin guard
 	row.heldAtEnd = heldVoices(setup, &row.lpfOn, &row.hpfOn, &row.onEngine);
 	row.heldMin = std::min(row.heldMin, row.heldAtEnd);
 	row.culled = std::max(0, row.started - row.heldMin);
 	row.direnessMax = recording.direnessMax;
 	row.direnessFirst = recording.direnessFirst;
-	row.guardGivenUp = host_realtime::stats().timesGivenUp - guardBefore;
 	// Timing that can't be trusted: the firmware's thread lost its real-time priority, or the null card woke late.
 	if (row.guardGivenUp > 0) {
 		row.valid = false;
 		row.note += "invalid: the spin guard made the firmware thread ordinary; ";
+	}
+	if (row.ordinarySlices > 0) {
+		row.valid = false;
+		row.note += "invalid: the firmware thread was ordinary between " + std::to_string(row.ordinarySlices)
+		            + " slices; ";
 	}
 	if (row.onEngine < row.heldAtEnd) {
 		row.valid = false;
