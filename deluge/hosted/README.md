@@ -20,3 +20,10 @@ a build with it is GPL-3.0-only as a whole) behind the same seam: `Kind::BASS_30
 in menus 303. One voice; accent from velocity 100 up, slide from overlapping notes. `bass303/PIN.md` says where it
 comes from. `bass303/run.sh` builds and runs the voice's own tests with plain g++, without the firmware;
 `bass303_hosted.*`, DeluQ's own first voice, is only in those tests, as a second voice the same tests judge.
+
+## RXL
+
+`rxl/` is the second drum synth, beside DRUM, for metal, FM and click attacks: `Kind::RXL`, saved as
+`hostedEngine="rxl"`, in menus RXL. Its voices come from the LXR-02 firmware published by Erica Synths, modified;
+GPL-3.0-only, so a build with it is GPL-3.0-only as a whole. `rxl/PIN.md` says from what commit, what was changed and
+what was left out, and `rxl/run.sh` builds and runs the voice's own tests with plain g++.

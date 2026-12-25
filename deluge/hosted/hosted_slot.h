@@ -10,7 +10,7 @@ namespace hosted {
 
 /// The hosted engines. A new one is a value here, a row in kEngines and a case in Slot::set(): no engine patch
 /// line. The values are not saved; a file names its engine by savedName.
-enum class Kind : uint8_t { NONE, FM1_8P, BASS_303, MINI, DRUM };
+enum class Kind : uint8_t { NONE, FM1_8P, BASS_303, MINI, DRUM, RXL };
 
 struct EngineInfo {
 	Kind kind;
@@ -22,6 +22,7 @@ inline constexpr EngineInfo kEngines[] = {
     {Kind::BASS_303, "303", "303"}, // Open303 (bass303/open303_hosted.h)
     {Kind::MINI, "mini", "MINI"},   // DeluQ's own three-oscillator monosynth (mini/mini_hosted.h)
     {Kind::DRUM, "drum", "DRUM"},   // DeluQ's own drum synth voice (drum/drum_hosted.h)
+    {Kind::RXL, "rxl", "RXL"},      // the second drum synth: metal, FM and clicks (rxl/rxl_hosted.h)
 };
 inline constexpr int32_t kNumEngines = sizeof kEngines / sizeof kEngines[0];
 

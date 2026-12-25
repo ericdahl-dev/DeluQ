@@ -1,7 +1,9 @@
 // A pulled plug (../firmware/card_write_order.h): whatever moment it comes at, the card's songs are whole. The card's own
 // layer says what it wrote to the image and when that was flushed (host_card::setRecorder()). From that the disk is made as
 // a cut could leave it at each moment: everything flushed by then, and of what was written since, none, all, each write
-// alone, or all but one, since the kernel puts them on the disk in any order. mtools, not the engine, then reads the song.
+// alone, or all but one, since the kernel puts them on the disk in any order; but never a write without an earlier one to
+// the same page of its memory, which is on that page already (card_write_order.h, kTogether). mtools, not the engine, then
+// reads the song.
 // The C++ library first: the firmware's printf.h, which its screens bring, renames snprintf().
 #include <algorithm>
 #include <cstdio>
@@ -108,10 +110,19 @@ public:
 				if (unflushed.size() > 6 && one > 0 && one + 1 < unflushed.size()) {
 					continue;
 				}
-				as({unflushed[one]}, when + "only write " + std::to_string(one));
-				auto rest = unflushed;
-				rest.erase(rest.begin() + (ptrdiff_t)one);
-				as(rest, when + "all but write " + std::to_string(one));
+				auto const samePage = [&](Step const* const other) {
+					return !other->bytes.empty() && other->at / kPage <= lastOf(*unflushed[one]) / kPage
+					       && lastOf(*other) / kPage >= unflushed[one]->at / kPage;
+				};
+				auto const here = unflushed.begin() + (ptrdiff_t)one;
+				if (std::none_of(unflushed.begin(), here, samePage)) {
+					as({unflushed[one]}, when + "only write " + std::to_string(one));
+				}
+				if (std::none_of(here + 1, unflushed.end(), samePage)) {
+					auto rest = unflushed;
+					rest.erase(rest.begin() + (ptrdiff_t)one);
+					as(rest, when + "all but write " + std::to_string(one));
+				}
 			}
 		};
 		cutHere(0);
@@ -137,6 +148,9 @@ private:
 		off_t at;
 		std::vector<std::byte> bytes;
 	};
+	/// A page of the kernel's memory, which goes to the disk as it is at that moment.
+	static constexpr off_t kPage = 4096;
+	static off_t lastOf(Step const& step) { return step.at + (off_t)step.bytes.size() - 1; }
 	static void put(int fd, Step const& step) {
 		CHECK_EQUAL((ssize_t)step.bytes.size(), pwrite(fd, step.bytes.data(), step.bytes.size(), step.at));
 	}

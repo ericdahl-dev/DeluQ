@@ -1,0 +1,568 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kit
+	firmwareVersion="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	lpfMode="24dB"
+	modFXType="none">
+	<defaultParams volume="0x00000000" pan="0x00000000" />
+	<soundSources>
+		<sound
+			name="KICK"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c011e2e4f4c7a37007f26000000000000390a05002e022800253447"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="SNARE"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0135163543567f4f4026010100000000180c042635044000256b3c"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="CLOSED HAT"
+			path="SYNTHS/RXL"
+			polyphonic="choke"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0167566e2c6f46340f00030303030000190c012140025600253c2c"
+			hostedSoundRevision="1"
+			hostedVoices="1"
+			chokeGroup="2">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="OPEN HAT"
+			path="SYNTHS/RXL"
+			polyphonic="choke"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0167566e507046350f00030303030000230c012040025600253c20"
+			hostedSoundRevision="1"
+			hostedVoices="1"
+			chokeGroup="2">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="FM TOM"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c012a165d4c6a326c1913000000000000292400003303400025343c"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="COWBELL"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c01490035484c5040002c0003030001000d0c022c39004000254b30"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="WOOD"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0152082929655a463900000000000000120c060026034c00255245"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="RIM"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c015d00351f3146335f26000100000100190c010040044600250d3f"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="RIDE"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c01705062666240262600020003030000110c010d33045b00252d17"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="ZAP"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c012a725442663e200019000200000000330f004033004000257b23"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="SUB KICK"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c011c2054526e37001e160000000000004a0805002c014000254048"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="HARD SNARE"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c013922303e5a7f48504c0103000000001e0a04324600320025402a"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="BELL"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0154007a606e654a0a000000000000000e28060028045a00254028"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="ROLL"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c01695b7034703c3c1400030303030000180c011c3c0260033c402c"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="GROWL"
+			path="SYNTHS/RXL"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="rxl"
+			hostedRecord="52584c0128465a4a64397a2828000002000000321e00283c01400025402c"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+	</soundSources>
+	<selectedDrumIndex>0</selectedDrumIndex>
+</kit>
