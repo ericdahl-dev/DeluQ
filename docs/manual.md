@@ -74,7 +74,12 @@ itself. See [Plugging the Push 2 in late, or back](#plugging-the-push-2-in-late-
 Measured on the board (PR #20): the engine is running about 15 s after power-up, and the HDMI screen shows DeluQ about
 25 s after power-up.
 
-- **HDMI screen:** first ENGINE STARTING, then the song, the transport and the engine's health along the top, and a
+- **The start screen,** on the Push and the HDMI screen: DELUQ, the build (the commit it was made from), and that it is
+  the Deluge firmware, modified, with RXL's modified drum voices ([The RXL synth](#the-rxl-synth) says where they come
+  from). It stays at least 3 seconds, until the song is up, and is gone at any press on the Push, which does what it always does.
+  A monitor that isn't 1920 x 1080 shows what the Push shows, and at power-up may come too late for it. (Passes the
+  surface's tests; not yet seen on the Push or the board.)
+- **HDMI screen:** the start screen, with ENGINE STARTING while the engine does, then the song, the transport and the engine's health along the top, and a
   meter strip for each track under it. See [The HDMI screen](#the-hdmi-screen).
 - **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
   the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display,
@@ -1060,6 +1065,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
   `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does. The loading screen comes for every song chosen in the
   browser, asked about or not.
+- **If the new song can't be loaded** (its file is damaged) while another plays, that one plays on, and you are in song
+  view. A file cut off halfway may still load, as the part of the song that is there. Not tried on the Push yet.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.

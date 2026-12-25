@@ -441,6 +441,16 @@ def message(s, text, color, band=None):
         s.center(0, y, W, text, 12, color)
 
 
+def start_screen(s, build, starting):
+    """What this is, in the mix's place: until the engine's song is up, 3 s at least (section 10)."""
+    s.center(0, 260, W, "DELUQ", 24, WHITE)
+    s.center(0, 460, W, f"BUILD {build}", 6, DIM)
+    s.center(0, 580, W, "THE DELUGE FIRMWARE, MODIFIED", 10, WHITE)
+    s.center(0, 710, W, "RXL: MODIFIED DRUM VOICES, SEE THE MANUAL", 6, TEXT)
+    if starting:
+        s.center(0, 900, W, "ENGINE STARTING", 6, DIM)
+
+
 def popup(s, text):
     """The banner: over the tops of the strips, white frame, black inside, white text (section 8)."""
     y, h = MIX_Y, BANNER_H
@@ -471,7 +481,7 @@ def page(p):
     header(s, p)
     engine = p.get("engine", "running")
     if engine == "starting":
-        message(s, "ENGINE STARTING", DIM)
+        start_screen(s, BUILD, True)
         return s
     if engine == "off":
         message(s, "ENGINE NOT RUNNING", BLACK, band=RED)
@@ -479,6 +489,9 @@ def page(p):
     if p["state"] == "nosong":
         message(s, "NO SONG", TEXT)
         overlays(s, p)  # a menu with no song (the browser, loading one) still shows (section 8)
+        return s
+    if p.get("start"):
+        start_screen(s, BUILD, False)
         return s
     tracks = p["tracks"]
     places = min(len(tracks), 64)
@@ -535,6 +548,7 @@ def future(s):
 
 
 # --- The cases (section 10) ---
+BUILD = "1A2B3C4D"
 BASE = dict(song="NIGHT BUS", load="5%", load_state="quiet", underruns="0", under_state="quiet", out="-12",
             out_state="quiet", state="playing", position="12.3", bpm="100.0", cpu="19%", current="SYNTH 12")
 
@@ -605,6 +619,7 @@ def cases():
         "menu": case(8, menu=True),
         "no-song-menu": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [], "menu": True}),
         "engine-starting": page({**BASE, "engine": "starting", "tracks": []}),
+        "engine-started": case(8, start=True, select=2),
         "engine-not-running": page({**BASE, "engine": "off", "cpu": "4%", "tracks": []}),
         "needs-data": case(8, future=True, select=2),
     }

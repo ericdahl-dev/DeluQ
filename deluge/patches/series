@@ -53,6 +53,7 @@
 0060-back-out-of-the-presets.patch
 0061-no-new-sound-for-a-row-that-is-gone.patch
 0062-undo-goes-to-the-song-view-at-once.patch
+0063-a-failed-load-leaves-a-view.patch
 0064-a-pad-let-go-is-let-go.patch
 0065-the-knobs-follow-their-row.patch
 0067-a-hosted-hit-feeds-the-sidechain.patch

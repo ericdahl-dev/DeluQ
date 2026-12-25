@@ -1,5 +1,6 @@
 #include "push_pictures.h"
 #include "push_device_from_status.h"
+#include "start_screen.h"
 #include <algorithm>
 #include <utility>
 
@@ -76,13 +77,14 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
-	bool const due = in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
+	bool const due = in.start != start_ || in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
 	                 || box != box_;
 	read_ = false;
 	mix_ = in.mix;
 	hold_ = in.hold;
 	load_ = in.load;
+	start_ = in.start;
 	device_ = in.device;
 	hand_ = in.hand;
 	box_ = box;
@@ -90,7 +92,10 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	bool changed = false;
 	if (due) {
 		std::span<uint16_t, kPicturePixels> const pixels(drawing_.data(), kPicturePixels);
-		if (in.load) {
+		if (in.start) {
+			start_screen::render(*in.start, pixels);
+		}
+		else if (in.load) {
 			load_view::render(*in.load, pixels);
 		}
 		else if (in.mix) {

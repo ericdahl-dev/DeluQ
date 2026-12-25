@@ -263,6 +263,37 @@ TEST(HdmiMixPageModel, WithoutAnEngineStartingThenNotRunningAfterTwentySeconds) 
 	CHECK_FALSE(model.view().panel);
 }
 
+// Section 10, the start screen: while the engine starts, and as the kiosk starts, for 3 s at least, with the header live;
+// not over a menu, a banner or a WAV take, nor in place of ENGINE NOT RUNNING.
+TEST(HdmiMixPageModel, TheStartScreenShowsAsTheKioskOrTheEngineStarts) {
+	page::Model model(std::string("1a2b3c4d"));
+	hdmi::MirrorSnapshot s = song(8);
+	auto const starts = [&](bool running, double now) {
+		publish(s);
+		return model.update(s, running, 5, now).start.has_value();
+	};
+	CHECK_TRUE(starts(true, 100)); // the kiosk comes after the engine, as at boot
+	STRCMP_EQUAL("1a2b3c4d", model.view().start->c_str());
+	CHECK(page::Message::none == model.view().message);
+	CHECK_FALSE(model.view().song.empty());
+	CHECK_TRUE(starts(true, 102.9));
+	CHECK_FALSE(starts(true, 103));
+	CHECK_FALSE(starts(true, 200));
+	CHECK_TRUE(starts(false, 201)); // the engine starts again
+	CHECK_TRUE(starts(false, 208));
+	CHECK_FALSE(starts(true, 209)); // its song is up, and 3 s are over
+	CHECK_TRUE(starts(false, 300));
+	CHECK_FALSE(starts(false, 320));
+	CHECK(page::Message::notRunning == model.view().message);
+
+	page::Model covered(std::string("1a2b3c4d"));
+	s.dashboard.status.menu = true;
+	CHECK_FALSE(covered.update(s, true, 5, 0).start.has_value());
+	page::Model none;
+	s.dashboard.status.menu = false;
+	CHECK_FALSE(none.update(s, true, 5, 0).start.has_value());
+}
+
 // Section 10: an engine whose state hasn't been read yet (statusRead false, or no dashboard published) is starting, for
 // as long as that lasts.
 TEST(HdmiMixPageModel, AnEngineWhoseStateIsntReadYetIsStarting) {
@@ -688,7 +719,7 @@ TEST_GROUP(HdmiMixPagePixels){};
 // (docs/ux/hdmi-mix-page/*.png) pixel for pixel, compared as CRC-32s of every 8 rows (hdmi_mix_page_bands.inc, made by
 // hdmi_mix_page.py --bands). In the menu's panel, the rows of the OLED stand-in's SWING are excluded.
 TEST(HdmiMixPagePixels, EachStateIsTheReferencePicture) {
-	CHECK_EQUAL(21, cases::names().size());
+	CHECK_EQUAL(22, cases::names().size());
 	for (std::string const& name : cases::names()) {
 		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::straight(name)))).c_str());
 	}

@@ -4,6 +4,7 @@
 // Ctrl-C), then stops cleanly and prints its report. No test framework runs here. HEADLESS_PLAY_SECONDS, if set, ends
 // it after that long, as a stop does.
 // Exit status: 0 after a clean stop; 1 if the card's song couldn't be loaded (the service starts it again).
+#include "build_version.h"
 #include "deluq_instance.h"
 #include "host_stop.h"
 #include <cstdio>
@@ -17,6 +18,7 @@ int main() {
 	{
 		auto config = deluq::Config::fromEnvironment();
 		config.resumeFreezes = true;
+		config.startBuild = deluq::buildVersion();
 		deluq::Instance instance(std::move(config));
 		instance.run();
 		auto const& report = instance.stop();

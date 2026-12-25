@@ -39,7 +39,7 @@ unset(DELUGE_HAVE_XLIB CACHE) # checked afresh each configure: a build folder ma
 check_include_file_cxx(X11/Xlib.h DELUGE_HAVE_XLIB)
 if (DELUGE_HAVE_XLIB)
   add_executable(HdmiKiosk EXCLUDE_FROM_ALL hdmi_kiosk.cpp)
-  target_link_libraries(HdmiKiosk PRIVATE SurfaceRunner X11) # SurfaceRunner: the mirror's shared memory, hdmi_shm.cpp
+  target_link_libraries(HdmiKiosk PRIVATE SurfaceRunner DeluqVersion X11) # SurfaceRunner: the mirror's shared memory, hdmi_shm.cpp
   set_target_properties(HdmiKiosk PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 else ()
   message(STATUS "No X11/Xlib.h: HdmiKiosk not built (the cross image has it: libx11-dev:armhf)")

@@ -4,6 +4,7 @@
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/views/automation_view.h"
@@ -356,4 +357,44 @@ TEST(KitSongSwap, TheGoldKnobsKeepTheirRowAsTheOthersGo) {
 	LONGS_EQUAL(0, knobs.noteRowId);
 	POINTERS_EQUAL(&row->paramManager, soundEditor.currentParamManager);
 	changeRootUI(&sessionView);
+}
+
+// A song that can't be loaded while another plays, as one with a clip on a track it hasn't got: no UI was open any more, and
+// the next Back crashed (engine patch 0063). Files cut off are tried too: they load, as far as they go.
+TEST(KitSongSwap, ASongThatCannotBeLoadedLeavesTheOtherItsView) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false);
+	std::string const whole = SongFile(200).synth("type=\"sine\"", "", SongFile::row(62, {{0, 90}})).text();
+	std::string astray = SongFile().audioClip("", 0, 0, 384).text();
+	std::string const track = "trackName=\"AUDIO1\"";
+	astray.replace(astray.find(track), track.size(), "trackName=\"NOBODY\"");
+	int failed = 0;
+	for (std::string const& text : {astray, whole.substr(0, whole.size() / 2), whole.substr(0, 60)}) {
+		writeCardFile("SONGS/BROKEN.XML", text.data(), text.size());
+		Song const* const playing = currentSong;
+		loadSong("SONGS/BROKEN.XML");
+		up.run(5);
+		CHECK(getCurrentUI() != nullptr && getRootUI() != nullptr);
+		if (currentSong != playing) {
+			continue; // as much of it as there is was a song
+		}
+		failed++;
+		POINTERS_EQUAL(&sessionView, getCurrentUI());
+		CHECK(playbackHandler.isEitherClockActive());
+		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+		for (auto const button : {deluge::hid::button::BACK, deluge::hid::button::LOAD}) { // Load opens the songs again
+			getCurrentUI()->buttonAction(button, true, false);
+			up.run(1);
+			getCurrentUI()->buttonAction(button, false, false);
+			up.run(5);
+		}
+		POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+		getCurrentUI()->close();
+		up.run(5);
+		POINTERS_EQUAL(&sessionView, getCurrentUI());
+	}
+	printf("%d of the 3 couldn't be loaded\n", failed);
+	CHECK(failed > 0);
 }

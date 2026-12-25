@@ -68,6 +68,8 @@ std::vector<Track> tracks(int n) {
 	return out;
 }
 
+constexpr char const* kBuild = "1a2b3c4d"; // hdmi_mix_page.py's BUILD
+
 enum class State : uint8_t { playing, recording, stopped, noSong };
 enum class Engine : uint8_t { running, starting, off };
 
@@ -87,6 +89,7 @@ struct Numbers {
 	bool external = false, arranger = false, menu = false;
 	std::string popup;
 	Engine engine = Engine::running;
+	bool start = false; ///< The start screen, for the reference's build
 	int trackCount = -1; ///< -1: as many as the tracks
 	std::vector<Track> tracks;
 };
@@ -244,6 +247,11 @@ Numbers numbersOf(std::string_view name, int n, int select, int trackCount) {
 	}
 	else if (name == "engine-starting") {
 		c.engine = Engine::starting;
+		c.start = true;
+	}
+	else if (name == "engine-started") {
+		make(8, 2);
+		c.start = true;
 	}
 	else if (name == "engine-not-running") {
 		c.engine = Engine::off;
@@ -341,7 +349,7 @@ std::vector<std::string> names() {
 	return {"normal",        "few-tracks",           "one-track", "four-tracks", "two-tracks", "tracks-16", "tracks-32", "tracks-48",       "solo-mute-arranger",
 	        "clips-off-session", "clipping",         "overload",  "underrun-past", "recording-long-names", "stopped",
 	        "no-song",       "popup",                "menu",      "no-song-menu", "engine-starting",
-	        "engine-not-running"};
+	        "engine-started", "engine-not-running"};
 }
 
 Case straight(std::string_view name, int n, int select, int trackCount) {
@@ -349,6 +357,9 @@ Case straight(std::string_view name, int n, int select, int trackCount) {
 	Case out;
 	View& v = out.view;
 	v.cpu = {c.cpu, Alert::quiet};
+	if (c.start) {
+		v.start = kBuild;
+	}
 	if (c.engine != Engine::running) {
 		v.message = c.engine == Engine::starting ? Message::starting : Message::notRunning;
 		v.load = v.underruns = v.output = {"--", Alert::quiet};
@@ -427,7 +438,7 @@ Case straight(std::string_view name, int n, int select, int trackCount) {
 Case throughModel(std::string_view name) {
 	Numbers const c = numbersOf(name, -1, -1, -1);
 	Case out;
-	Model model;
+	Model model(c.start ? std::optional<std::string>(kBuild) : std::nullopt);
 	MirrorSnapshot snap;
 	if (c.menu) {
 		out.push = pushPicture();

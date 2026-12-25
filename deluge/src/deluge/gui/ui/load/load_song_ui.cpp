@@ -422,6 +422,12 @@ fail:
 			setupBlankSong();
 			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
 		}
+		// DeluQ patch 0063: or if the old song plays on, a view of it, as none has been open since nullifyUIs(). Not the one
+		// it was in: what wouldn't sound any more has been deleted, the clip of that view perhaps
+		else {
+			currentUIMode = UI_MODE_NONE;
+			changeRootUI(&sessionView);
+		}
 
 		display->removeWorkingAnimation();
 		currentUIMode = UI_MODE_NONE;

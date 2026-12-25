@@ -30,6 +30,10 @@ public:
 	/// pans.
 	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, bool pans, double now);
 
+	/// Whether the engine is still starting, as the pages have it: it has said nothing yet, or no song has come up and it
+	/// hasn't been without one for mix::Model::kNoSongSeconds. As the HDMI screen's (hdmi_mix_page.h).
+	bool starting() const { return !engine_ || model_.starting(); }
+
 	struct In {
 		bool mix = false;        ///< The Mix page, not the OLED
 		bool device = false;     ///< The Device page; never with the Mix page
@@ -44,6 +48,8 @@ public:
 		SwitchHold hold; ///< Mute or Solo held, on any page
 		/// The load question, or its saving or loading: the whole display is its, in place of the OLED and the pages
 		std::optional<load_view::Page> load;
+		/// The start screen (start_screen.h), over everything but the take's: the build it names, or none
+		std::optional<std::string> start;
 		std::string unsaved; ///< Round the OLED, the song browser's NOT SAVED line; empty for none
 	};
 	/// What is round the OLED changes at most this often, in seconds; its picture as often as it comes.
@@ -60,6 +66,7 @@ private:
 	double viewAt_ = 0;     ///< When it last changed
 	SwitchHold hold_;       ///< At the last step
 	std::optional<load_view::Page> load_; ///< At the last step
+	std::optional<std::string> start_;    ///< At the last step
 	bool mix_ = false;  ///< What the last step showed
 	bool device_ = false;
 	device::Hand hand_;
