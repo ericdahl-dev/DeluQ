@@ -2258,7 +2258,8 @@ here works today. The features for later have no plan or date yet.
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
   on tracks without an FM1-8P, 303, MINI, DRUM or RXL sound (the page is built: [The Device page](#the-device-page)).
-- **The song on the Device page, more:** its filters, delay and reverb, level and width as pages beside COMP.
+- **Song on the Device page:** its filters, delay, reverb, level and width, beside its compressor (built:
+  [The song on the Device page](#the-song-on-the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
