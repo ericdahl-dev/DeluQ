@@ -61,15 +61,33 @@ uintptr_t everyClip() {
 	return all;
 }
 
-/// Whether SessionView::removeClip() would refuse it, or it isn't a plain clip: that function then says why, or does it.
-bool plain(Clip* clip) {
-	int others = 0;
+/// Whether SessionView::removeClip() only says why it won't: for the last clip but pending overdubs, and the one the song's
+/// tempo is tied to (SYNC SCALING).
+bool refused(Clip* clip) {
+	auto& clips = currentSong->sessionClips;
+	bool another = false;
+	for (int32_t i = 0; i < clips.getNumElements(); i++) {
+		Clip* const other = clips.getClipAtIndex(i);
+		another |= other != clip && !other->isPendingOverdub;
+	}
+	return clips.getNumElements() == 1 || (!clip->isPendingOverdub && !another)
+	       || clip == currentSong->getSyncScalingClip();
+}
+
+/// Whether deleting it can be a step of the undo history: not a clip being recorded or about to be, nor one with a pending
+/// overdub on its track. When playback stops the firmware deletes that one, and with it the track if no clip is left on it,
+/// but leaves the history, which would still hold the deleted clip.
+bool undoable(Clip* clip) {
+	if (clip->isPendingOverdub || clip->getCurrentlyRecordingLinearly() || inArranger(clip)) {
+		return false;
+	}
 	for (int32_t i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		Clip* const other = currentSong->sessionClips.getClipAtIndex(i);
-		others += other != clip && !other->isPendingOverdub ? 1 : 0;
+		if (other->isPendingOverdub && other->output == clip->output) {
+			return false;
+		}
 	}
-	return others > 0 && !clip->isPendingOverdub && !clip->getCurrentlyRecordingLinearly()
-	       && clip != currentSong->getSyncScalingClip();
+	return true;
 }
 } // namespace
 
@@ -82,15 +100,15 @@ bool act(DeleteClip const& command) {
 	if (clip == nullptr) {
 		return false;
 	}
-	if (!plain(clip)) {
-		sessionView.removeClip(clip);
-		return true;
+	if (refused(clip)) {
+		sessionView.removeClip(clip); // The undo history stays: nothing is deleted
+		return false;
 	}
-	if (inArranger(clip)) {
-		// The arrangement keeps it, as a clip of its own: undo has no step for that
-		actionLogger.deleteAllLogs();
+	if (!undoable(clip)) {
+		bool const kept = inArranger(clip); // The arrangement keeps it, as a clip of its own
+		actionLogger.deleteAllLogs(); // As the Deluge does before each delete: steps in it may hold the clip or its track
 		sessionView.removeClip(clip);
-		display->displayPopup("Kept in arranger. No undo");
+		display->displayPopup(kept ? "Kept in arranger. No undo" : "Clip deleted. No undo");
 		return true;
 	}
 	Action* const action = actionLogger.getNewAction(ActionType::CLIP_DELETE, ActionAddition::NOT_ALLOWED);

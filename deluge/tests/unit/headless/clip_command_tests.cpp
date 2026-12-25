@@ -10,6 +10,7 @@
 #include "hid/led/pad_leds.h"
 #include "host_main.h"
 #include "hid/matrix/matrix_driver.h"
+#include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
@@ -244,4 +245,54 @@ TEST(ClipCommands, UndoOfACopyNeverTakesTheWrongClip) {
 			}
 		}
 	}
+}
+
+// A pending overdub on the clip's track: the firmware deletes it when playback stops, and the track with it if no clip is
+// left there, but not the undo history. So that delete is no step of it, and what was in it is gone, as on the Deluge.
+TEST(ClipCommands, AClipWithAPendingOverdubOnItsTrackIsDeletedForGood) {
+	if (!ready) {
+		return;
+	}
+	Clip* const clip = clips()[1];
+	Output* const track = clip->output;
+	sessionView.cloneClip(1, 2);
+	currentSong->songViewYScroll = 0;
+	for (Clip* const other : clips()) {
+		if (other != clip && other->output == track) {
+			other->isPendingOverdub = true;
+		}
+	}
+	actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	auto const all = clips();
+	deleteRow(int(std::ranges::find(all, clip) - all.begin()));
+	CHECK_EQUAL(2, clips().size());
+	STRCMP_EQUAL("Clip deleted. No undo", popup().c_str());
+	POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
+	currentSong->deletePendingOverdubs(); // as playback's stop does
+	runFirmware();
+	CHECK_FALSE(actionLogger.undo());
+	CHECK_EQUAL(1, clips().size());
+}
+
+// Where the firmware only says why it won't, the undo history is left alone: the last clip, and the one the tempo is tied to.
+TEST(ClipCommands, ARefusedDeleteKeepsTheUndoHistory) {
+	if (!ready) {
+		return;
+	}
+	auto const before = clips();
+	currentSong->setInputTickScaleClip(before[1]);
+	Action* const earlier = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	deleteRow(1);
+	CHECK((clips() == before));
+	POINTERS_EQUAL(earlier, actionLogger.firstAction[BEFORE]);
+	currentSong->setInputTickScaleClip(nullptr);
+	deleteRow(1);
+	Action* const deletion = actionLogger.firstAction[BEFORE];
+	CHECK(deletion != nullptr && deletion != earlier);
+	deleteRow(0);
+	CHECK_EQUAL(1, clips().size());
+	POINTERS_EQUAL(deletion, actionLogger.firstAction[BEFORE]);
+	CHECK_TRUE(actionLogger.undo());
+	runFirmware();
+	CHECK((clips() == before));
 }
