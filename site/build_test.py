@@ -111,6 +111,29 @@ class StripDex(unittest.TestCase):
                          "a setting (off by default)")
 
 
+class FirstPoint(unittest.TestCase):
+    """The home page has room for each item's first point; the manual, linked above the list, has all of it."""
+
+    def test_stops_after_the_first_sentence(self):
+        self.assertEqual("one is tried; another is not.", build.first_point("one is tried; another is not. More."))
+        self.assertEqual("One thing.", build.first_point("One thing. Until then, another."))
+        self.assertEqual("one thing.", build.first_point("one thing."))
+        self.assertEqual("", build.first_point(""))
+
+    def test_a_dot_in_a_name_ends_nothing(self):
+        self.assertEqual("`.syx` and `a.b` files, 1.5 ms.", build.first_point("`.syx` and `a.b` files, 1.5 ms. More."))
+
+    def test_drops_asides_but_keeps_links(self):
+        self.assertEqual("Pans on [the page](#p), as there.",
+                         build.first_point("Pans on [the page](#p), as there (the page is built: [The page](#the-page)). More."))
+        self.assertEqual("a value (as it is", build.first_point("a value (as it is"))
+
+    def test_the_page_shows_only_that(self):
+        out = build.roadmap_html([("Push", [("Knobs", "on the encoders. And more (see [here](#x)).")])])
+        self.assertIn("<strong>Knobs</strong><span>On the encoders.</span>", out)
+        self.assertIn('aria-label="1 item"', out)
+
+
 class RoadmapHtml(unittest.TestCase):
     def setUp(self):
         self.page = build.roadmap_html(build.parse_coming(FIXTURE))
@@ -120,7 +143,8 @@ class RoadmapHtml(unittest.TestCase):
             self.assertNotIn(dex, self.page)
 
     def test_manual_anchor_links_go_to_the_manual_page(self):
-        self.assertIn('href="manual/#the-mix-page"', self.page)
+        page = build.roadmap_html([("Push", [("Mix", "pans on [The Mix page](#the-mix-page).")])])
+        self.assertIn('href="manual/#the-mix-page"', page)
 
     def test_group_counts_and_later_marked(self):
         self.assertIn('<span class="roadmap__count" aria-label="3 items">3</span>', self.page)
@@ -129,7 +153,7 @@ class RoadmapHtml(unittest.TestCase):
     def test_description_starts_with_capital(self):
         self.assertIn("<span>On the Push display.</span>", self.page)
 
-    def test_groups_split_into_three_columns_in_order(self):
+    def test_groups_split_into_columns_in_order(self):
         cols = self.page.split('roadmap__col">')[1:]
         self.assertEqual(len(cols), 3)
         self.assertIn("Push 2", cols[0])
@@ -139,18 +163,18 @@ class RoadmapHtml(unittest.TestCase):
     def test_split_keeps_the_tallest_column_short(self):
         groups = lambda *n: [(str(i), [("t", "")] * c) for i, c in enumerate(n)]
         # weights 8 | 3 | 3 | 4: after the first and the third (8 | 6 | 4), more even than 8 | 3 | 7
-        self.assertEqual(build.split_columns(groups(7, 2, 2, 3)), [1, 3])
-        self.assertEqual(build.split_columns(groups(2, 2, 2, 2)), [1, 2])
-        self.assertEqual(build.split_columns(groups(1, 1, 9)), [1, 2])
-        self.assertEqual(build.split_columns(groups(4, 4)), [1])
-        self.assertEqual(build.split_columns(groups(4)), [])
+        self.assertEqual(build.split_columns(groups(7, 2, 2, 3), 3), [1, 3])
+        self.assertEqual(build.split_columns(groups(2, 2, 2, 2), 3), [1, 2])
+        self.assertEqual(build.split_columns(groups(1, 1, 9), 3), [1, 2])
+        self.assertEqual(build.split_columns(groups(4, 4), 3), [1])
+        self.assertEqual(build.split_columns(groups(4), 3), [])
 
     def test_split_weighs_long_descriptions(self):
         # By count (6 | 3 | 3 | 4 lines) the split would come after the first and third groups (6 | 6 | 4), but the
         # second group's items run seven lines each, so it takes a column of its own
         item = lambda n: ("t", "x" * n)
         groups = [("a", [item(120)] * 5), ("b", [item(300)] * 2), ("c", [item(60)] * 2), ("d", [item(60)] * 3)]
-        self.assertEqual(build.split_columns(groups), [1, 2])
+        self.assertEqual(build.split_columns(groups, 3), [1, 2])
 
     def test_text_escaped(self):
         page = build.roadmap_html([("A & B", [("<x>", "")])])
