@@ -213,11 +213,14 @@ Failed saveAsNew(State const& asked) {
 	bool ok = !QwertyUI::enteredText.isEmpty() && saveSongUI.getCurrentFilePath(&path) == Error::NONE
 	          && !StorageManager::fileExists(path.get());
 	savedNow = false;
-	ok = ok && saveSongUI.performSave(false) && savedNow;
+	bool const written = ok && saveSongUI.performSave(false);
+	ok = written && savedNow;
+	// Not called saved though its file is there: the firmware has said that a recording couldn't be moved (patch 0070)
+	bool const withoutRecording = written && !ok && StorageManager::fileExists(path.get());
 	if (getCurrentUI() == &saveSongUI) {
 		saveSongUI.close();
 	}
-	return ok ? Failed::no : Failed::card;
+	return ok ? Failed::no : withoutRecording ? Failed::recording : Failed::card;
 }
 
 } // namespace
@@ -314,6 +317,9 @@ bool answer(Choice choice) {
 	auto const fails = [&asked](Failed why) {
 		State failed = asked;
 		failed.failed = why;
+		if (why == Failed::recording) { // its file is written, and the next is another
+			State::put(failed.saveAs, nextFreeName().c_str());
+		}
 		failed.first = Choice::cancel;
 		show(failed);
 		return true;

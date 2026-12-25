@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string> // DeluQ patch 0068
 
 extern "C" {
 #include "fatfs/ff.h"
@@ -86,6 +87,7 @@ protected:
 class FileWriter {
 public:
 	FIL writeFIL;
+	std::string replaces; // DeluQ patch 0068: the file there is, whose place this one takes once it is whole
 	FileWriter();
 	FileWriter(bool inMem);
 

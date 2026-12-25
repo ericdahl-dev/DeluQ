@@ -40,6 +40,7 @@ std::optional<Page> pageOf(load_question::State const& state, int chosen) {
 		page.chosen = std::clamp(chosen, 0, 2);
 		page.title = state.failed == Failed::overdubsPending ? "NOT SAVED: OVERDUBS PENDING"
 		             : state.failed == Failed::card          ? "NOT SAVED: CHECK THE CARD"
+		             : state.failed == Failed::recording     ? "SAVED WITHOUT A RECORDING"
 		             : state.neverSaved                      ? "THIS SONG ISN'T SAVED"
 		                                                     : song + " ISN'T SAVED";
 		page.line = state.neverSaved ? "IT HAS NO FILE YET" : "IT HAS CHANGED SINCE IT WAS LOADED OR SAVED";

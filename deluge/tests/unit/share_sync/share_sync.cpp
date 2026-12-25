@@ -1,4 +1,5 @@
 #include "share_sync.h"
+#include "replace_file.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -465,7 +466,7 @@ struct Transfer {
 	uint64_t hash = kHashStart;
 	bool started = false;
 	/// Onto the card, after the last chunk, a directory lookup or so a piece (each reads the folder: long in a big one).
-	enum class Stage : uint8_t { copying, closed, cleared } stage = Stage::copying;
+	enum class Stage : uint8_t { copying, whole, placed } stage = Stage::copying;
 	bool checked = false;       ///< Into the share: flushed, and the card's file still the one listed
 	int shareFd = -1;           ///< The share's side, open across pieces: its source, or its temporary file
 	int shareFolder = -1;       ///< Into the share: the checked folder for all writes and renames
@@ -1148,8 +1149,8 @@ Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::st
 Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	using Stage = Transfer::Stage;
 	FILINFO info{};
-	if (t.stage == Stage::closed) {
-		// The file it replaces still the one listed: a save since then is never copied over. Then out of the way.
+	if (t.stage == Stage::whole) {
+		// The file it replaces still the one listed: a save since then is never copied over.
 		FRESULT const there = f_stat(t.to.c_str(), &info);
 		// (The engine's count of its writes too: a save the same size in FAT's same two seconds looks the same.)
 		bool const asListed = t.targetThere ? there == FR_OK && sameCard(info, t.targetSize, t.targetFatTime)
@@ -1158,15 +1159,24 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		if (!asListed) {
 			return Outcome::changed;
 		}
-		if (t.targetThere && f_unlink(t.to.c_str()) != FR_OK) {
-			return Outcome::failed;
+		// In its place in one step (replace_file.h): the file it replaces was there until now, and is the temporary one now.
+		FRESULT const placed = hosted::takePlace(t.card, t.to.c_str(), !t.targetThere);
+		if (placed != FR_OK) {
+			return placed == FR_EXIST ? Outcome::changed : Outcome::failed;
 		}
-		t.stage = Stage::cleared;
+		t.stage = Stage::placed;
 		return Outcome::more;
 	}
-	if (t.stage == Stage::cleared) { // into place (a file saved under the name since the last piece: left as it is)
-		FRESULT const r = f_rename(temp.c_str(), t.to.c_str());
-		return r == FR_OK ? Outcome::done : r == FR_EXIST ? Outcome::changed : Outcome::failed;
+	if (t.stage == Stage::placed) { // the old one deleted, and the new one with the time it was written
+		t.cardOpen = false;
+		f_close(&t.card);
+		f_unlink(temp.c_str());
+		if (writesTo(t.to) != t.writesAtListing) { // saved since: that time is the save's
+			return Outcome::changed;
+		}
+		info.fdate = WORD(t.cardFatTime >> 16);
+		info.ftime = WORD(t.cardFatTime);
+		return f_utime(t.to.c_str(), &info) == FR_OK ? Outcome::done : Outcome::failed;
 	}
 	struct stat st{};
 	if (fstat(t.shareFd, &st) != 0 || !sameShare(st, t.size, t.fromMtimeNs)) {
@@ -1194,22 +1204,21 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	}
 	close(t.shareFd);
 	t.shareFd = -1;
-	t.cardOpen = false;
 	{
 		CardFlushesHeld const held(options);
-		if (f_close(&t.card) != FR_OK || f_stat(temp.c_str(), &info) != FR_OK) {
+		if (f_sync(&t.card) != FR_OK || f_stat(temp.c_str(), &info) != FR_OK) {
 			return Outcome::failed;
 		}
 	}
 	if (options.flushCard && !options.flushCard()) { // whole on the disk before it takes the old one's place
 		return Outcome::failed;
 	}
-	// Both sides as they will be once in place (a rename keeps the time).
+	// Both sides as they will be once in place.
 	t.shareSize = t.size;
 	t.shareMtimeNs = t.fromMtimeNs;
 	t.cardSize = info.fsize;
 	t.cardFatTime = fatTimeOf(info);
-	t.stage = Stage::closed;
+	t.stage = Stage::whole;
 	return Outcome::more;
 }
 

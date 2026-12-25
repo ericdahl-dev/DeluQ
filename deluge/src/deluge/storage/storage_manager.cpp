@@ -32,6 +32,7 @@
 #include "model/instrument/kit.h"
 #include "model/instrument/midi_instrument.h"
 #include "model/song/song.h"
+#include "replace_file.h" // DeluQ patch 0068: deluge/hosted
 #include "modulation/midi/midi_param.h"
 #include "modulation/midi/midi_param_collection.h"
 #include "processing/engines/audio_engine.h"
@@ -46,6 +47,7 @@
 #include "util/try.h"
 #include "version.h"
 #include <string.h>
+#include <utility> // DeluQ patch 0068
 
 extern "C" {
 #include "RZA1/oled/oled_low_level.h"
@@ -178,9 +180,14 @@ cutFolderPathAndTryCreating:
 
 Error StorageManager::createXMLFile(char const* filePath, XMLSerializer& writer, bool mayOverwrite,
                                     bool displayErrors) {
-	auto created = createFile(filePath, mayOverwrite);
+	// DeluQ patch 0068: over a file there is, written beside it, and in its place only once it is whole
+	// (FileWriter::closeAfterWriting())
+	writer.replaces = mayOverwrite && fileExists(filePath) ? filePath : "";
+	std::string const saving = hosted::savingPath(filePath);
+	auto created = createFile(writer.replaces.empty() ? filePath : saving.c_str(), mayOverwrite);
 	writer.reset();
 	if (!created) {
+		writer.replaces.clear();
 		if (displayErrors) {
 			display->removeWorkingAnimation();
 			display->displayError(created.error());
@@ -1055,6 +1062,19 @@ Error FileWriter::writeBufferToFile() {
 // reported while serializing (reportError()), e.g. a value there wasn't memory to copy, or NONE. A reported error
 // leaves the file written and closed on disk, holding what could be written, so the caller decides what to do with it.
 Error FileWriter::closeAfterWriting(char const* path, char const* beginningString, char const* endString) {
+	// DeluQ patch 0068: a file written beside the one it replaces takes its place now, or if anything went wrong is gone,
+	// and the old one is as it was
+	if (!replaces.empty()) {
+		std::string const target = std::exchange(replaces, {});
+		std::string const saving = hosted::savingPath(target.c_str());
+		Error const error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
+		if (error == Error::NONE) {
+			return fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
+		}
+		f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
+		f_unlink(saving.c_str());
+		return error;
+	}
 
 	if (fileAccessFailedDuringWrite) {
 		return Error::WRITE_FAIL; // Calling f_close if this is false might be dangerous - if access has failed, we
