@@ -21,6 +21,7 @@
 #include "serial_ports.h"
 #include "push_on_link.h"
 #include "gui/ui_timer_manager.h"
+#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
@@ -39,6 +40,9 @@
 #include "processing/sound/sound_drum.h"
 #include "processing/engines/audio_engine.h"
 #include "extern.h"
+#include <array>
+#include <cstdlib>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <optional>
@@ -845,6 +849,203 @@ TEST(HostedCommand, AKitsSelectedDrumWithAHostedEngineIsTheDevice) {
 	world.kit_clip->affectEntire = false;
 	world.kit->selectedDrum = nullptr;
 	CHECK_EQUAL(0, int(collected().device.engine));
+}
+
+// A kit's row with DRUM (deluge/hosted/drum): the page is told its eight controls by name, each of the eight turns from
+// its encoder, the next hit sounds different for it, and the song and the kit preset the firmware saves hold the turns
+// and the sound, and load back with them.
+namespace {
+/// A row's eight hosted control params, as its Sound hands them to the engine.
+std::array<int32_t, hosted::Engine::kControls> controlsOf(NoteRow* row) {
+	std::array<int32_t, hosted::Engine::kControls> positions;
+	for (int i = 0; i < hosted::Engine::kControls; i++) {
+		positions[i] =
+		    row->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i].getCurrentValue();
+	}
+	return positions;
+}
+/// A hit of a row's DRUM as its Sound plays it: the row's eight control params applied, then the hit, 0.25 s.
+std::vector<int32_t> hitOf(SoundDrum* drum, NoteRow* row) {
+	drum->hosted_.applyControls(controlsOf(row));
+	std::vector<int32_t> out(2 * 11008, 0);
+	drum->hosted_->noteOn(60, 127);
+	for (size_t at = 0; at < out.size() / 2; at += 128) {
+		drum->hosted_.renderAdd(out.data() + 2 * at, 128);
+	}
+	drum->hosted_->allSoundOff();
+	return out;
+}
+} // namespace
+
+TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	char const* path = "SONGS/DRUMKNOB.XML";
+	char const* kitPath = "KITS/DRUMKNOB.XML";
+	char const* const names[8] = {"PITCH", "DROP", "DROPTIME", "T DECAY", "N FILTER", "N DECAY", "MIX", "DRIVE"};
+	std::array<int32_t, hosted::Engine::kControls> edited{};
+	char record[hosted::Slot::kMaxRecordText];
+	{
+		MixWorld mix;
+		Instruments& world = mix.world();
+		world.drum->hosted_.set(hosted::Kind::DRUM);
+		CHECK_TRUE(world.drum->hosted_);
+		CHECK(world.drum->hosted_.loadRecordText("4452554d0136122e3e60414c260140005c0e0000000045")); // SNARE
+		world.drum->drumName = "SNARE";
+		world.kit->selectedDrum = world.drum;
+		world.kit_clip->affectEntire = false;
+		currentSong->setCurrentClip(world.kit_clip);
+		actionLogger.deleteAllLogs();
+		engine_status::Status const status = collected();
+		CHECK(status.device.kit);
+		CHECK_EQUAL(int(hosted::Kind::DRUM), int(status.device.engine));
+		STRCMP_EQUAL("DRUM", status.device.engineName);
+		STRCMP_EQUAL("SNARE", status.device.soundName);
+		for (int control = 0; control < 8; control++) {
+			STRCMP_EQUAL(names[control], status.device.controls[control].name);
+			engine_status::DeviceControl const before = collected().device.controls[control];
+			CHECK(before.state == engine_status::DeviceControl::State::unset);
+			CHECK(before.text[0] != 0);
+			std::vector<int32_t> const heard = hitOf(world.drum, world.row);
+			ask(command_path::TurnHosted{.track = status.currentTrack,
+			                             .engine = status.device.engine,
+			                             .control = control,
+			                             .steps = before.position > 64 ? -24 : 24});
+			runTheTask();
+			engine_status::DeviceControl const after = collected().device.controls[control];
+			CHECK_TEXT(after.state == engine_status::DeviceControl::State::set, names[control]);
+			CHECK_TEXT(after.position != before.position, names[control]);
+			CHECK_TEXT(std::strcmp(after.text, before.text) != 0, names[control]);
+			CHECK_TEXT(hitOf(world.drum, world.row) != heard, names[control]); // the next hit is another sound
+		}
+		edited = controlsOf(world.row);
+		CHECK(world.drum->hosted_.recordText(record) != 0);
+
+		// the kit saved as a preset, as the Deluge's save of a kit writes it (SaveInstrumentPresetUI::performSave)
+		f_unlink(kitPath);
+		CHECK(StorageManager::createXMLFile(kitPath, smSerializer, true, false) == Error::NONE);
+		world.kit->writeToFile(world.kit_clip, currentSong);
+		CHECK(GetSerializer().closeFileAfterWriting(kitPath, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "\n</kit>\n")
+		      == Error::NONE);
+
+		f_unlink(path);
+		CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+		currentSong->writeToFile();
+		CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n",
+		                                            "\n</song>\n")
+		      == Error::NONE);
+	}
+	// the song, loaded as the song browser loads it: the row has DRUM, the sound and the eight turns
+	currentSong->setSongFullPath(path);
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
+	SoundDrum* loaded = nullptr;
+	NoteRow* loadedRow = nullptr;
+	for (int32_t c = 0; c < currentSong->sessionClips.getNumElements(); c++) {
+		Clip* clip = currentSong->sessionClips.getClipAtIndex(c);
+		if (clip->output->type != OutputType::KIT) {
+			continue;
+		}
+		auto* kitClip = static_cast<InstrumentClip*>(clip);
+		for (int32_t r = 0; r < kitClip->noteRows.getNumElements(); r++) {
+			NoteRow* row = kitClip->noteRows.getElement(r);
+			if (row->drum != nullptr && row->drum->type == DrumType::SOUND
+			    && static_cast<SoundDrum*>(row->drum)->hosted_.kind() == hosted::Kind::DRUM) {
+				loaded = static_cast<SoundDrum*>(row->drum);
+				loadedRow = row;
+			}
+		}
+	}
+	CHECK_TEXT(loaded != nullptr, "the loaded song has no kit row with DRUM");
+	if (loaded != nullptr) {
+		char loadedRecord[hosted::Slot::kMaxRecordText];
+		CHECK(loaded->hosted_.recordText(loadedRecord) != 0);
+		STRCMP_EQUAL(record, loadedRecord);
+		// the eight turns to the bit. (Not the samples: the noise goes on from hit to hit, and this engine is new.)
+		CHECK(controlsOf(loadedRow) == edited);
+		for (int32_t position : edited) {
+			CHECK(position != hosted::Slot::kUnset);
+		}
+		bool sounds = false;
+		for (int32_t sample : hitOf(loaded, loadedRow)) {
+			sounds = sounds || sample != 0;
+		}
+		CHECK(sounds);
+	}
+	f_unlink(path);
+
+	// and the kit preset, loaded as the kit browser loads it: the same sound and the same eight turns
+	FilePointer pointer{};
+	CHECK(StorageManager::fileExists(kitPath, &pointer));
+	String name;
+	String folder;
+	CHECK(name.set("DRUMKNOB") == Error::NONE);
+	CHECK(folder.set("KITS") == Error::NONE);
+	Instrument* kit = nullptr;
+	CHECK(StorageManager::loadInstrumentFromFile(currentSong, nullptr, OutputType::KIT, false, &kit, &pointer, &name,
+	                                             &folder)
+	      == Error::NONE);
+	SoundDrum* fromKit = nullptr;
+	for (Drum* drum = static_cast<Kit*>(kit)->firstDrum; drum != nullptr; drum = drum->next) {
+		if (drum->type == DrumType::SOUND && static_cast<SoundDrum*>(drum)->hosted_.kind() == hosted::Kind::DRUM) {
+			fromKit = static_cast<SoundDrum*>(drum);
+		}
+	}
+	CHECK_TEXT(fromKit != nullptr, "the loaded kit preset has no drum with DRUM");
+	if (fromKit != nullptr) {
+		char loadedRecord[hosted::Slot::kMaxRecordText];
+		CHECK(fromKit->hosted_.recordText(loadedRecord) != 0);
+		STRCMP_EQUAL(record, loadedRecord);
+		ParamManager* backedUp = currentSong->getBackedUpParamManagerPreferablyWithClip(fromKit, nullptr);
+		CHECK_TEXT(backedUp != nullptr, "the loaded kit's drum has no params");
+		if (backedUp != nullptr) {
+			for (int i = 0; i < hosted::Engine::kControls; i++) {
+				CHECK_EQUAL(edited[i],
+				            backedUp->getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i].getCurrentValue());
+			}
+		}
+	}
+	currentSong->deleteOutput(kit);
+	f_unlink(kitPath);
+}
+
+// The card's DRUMBEAT song (scripts/drum-presets.py) opens with the Device page on its first drum, not on the whole kit:
+// its kit clip has Affect Entire off, and the kit's selected drum is the KICK.
+TEST(HostedCommand, TheDrumBeatSongOpensWithTheDevicePageOnTheKick) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	bootOnce();
+	currentSong->setSongFullPath("SONGS/DRUMBEAT.XML");
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
+	command_path::install();
+	command_path::poll();
+	engine_status::Status const status = collected();
+	command_path::uninstall();
+	CHECK(status.device.kit);
+	CHECK_EQUAL(int(hosted::Kind::DRUM), int(status.device.engine));
+	STRCMP_EQUAL("DRUM", status.device.engineName);
+	STRCMP_EQUAL("KICK", status.device.soundName);
+	STRCMP_EQUAL("PITCH", status.device.controls[0].name);
+	STRCMP_EQUAL("DRIVE", status.device.controls[7].name);
+	int kits = 0;
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		if (output->type == OutputType::KIT) {
+			kits++;
+			int drums = 0;
+			for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
+				CHECK(drum->type == DrumType::SOUND);
+				auto* sound = static_cast<SoundDrum*>(drum);
+				CHECK(sound->hosted_.kind() == hosted::Kind::DRUM);
+				STRCMP_EQUAL("SYNTHS/DRUM", sound->path.get());
+				drums++;
+			}
+			CHECK_EQUAL(16, drums);
+		}
+	}
+	CHECK_EQUAL(1, kits);
 }
 
 // While a turn is being recorded the hand has the control, not the automation it writes: the page is told it is

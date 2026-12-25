@@ -258,7 +258,7 @@ Link's rule: add the output's latency to the time asked about
 > heard at = now + (frames waiting in the codec ring + frames waiting in the card) / 44100 + the interface's own delay
 
 The first two are known: the ring's place, and ALSA's `snd_pcm_delay()`, which `framesInCard()` already reads on the player's
-thread (*read*, `firmware/host_audio_alsa.cpp:61`). They come to 6 or 7 ms (`docs/audits/hardware-timing.md`). The third isn't
+thread (*read*, `firmware/host_audio_alsa.cpp:61`). They come to 8.3 ms on the EVO 4 (below; this study first said 6 or 7). The third isn't
 known to software. It needs one number for each interface, set once by ear or by a recording.
 
 The card's periods sometimes come in bunches, so a single reading can be 3 ms wrong. The **card clock** module fits a line
@@ -267,10 +267,21 @@ through the last seconds' readings and answers one question: *when will this sam
 read time once a period, on the player's thread, and leave out the ones that came late. Link's clock is
 `CLOCK_MONOTONIC_RAW` (*read*, `platforms/Config.hpp`), so read that one there.
 
-**Built** (L1, not yet run on the board): `firmware/card_clock.h` fits the line, `firmware/song_clock.h` puts the engine's samples on it, and the status line says the
+**Built** (L1): `firmware/card_clock.h` fits the line, `firmware/song_clock.h` puts the engine's samples on it, and the status line says the
 output latency and the card's drift. It reads every fourth period. Lateness only ever goes one way, so of each 0.4 s it keeps the least late
 reading, and fits the last 24 s of those. On a made-up card, 50 parts in a million off, asked up to 0.7 ms late and up to a millisecond behind in what it says: the
 drift to 1 part in a million after 30 s, a frame's time to 0.1 ms.
+
+**On the board** (*measured*, 2026-12-25, EVO 4, two status lines of 300 s): 8.4 and 8.3 ms on average, 9.3 at most; the card's crystal at +11.7, then
++5.8 parts in a million.
+
+- *Where 8.3 ms comes from.* The ring just filled, 128 frames; 255 more in the card, 128 in ALSA's buffer and about as much again in USB transfers under
+  way; less half a period, since the look comes at any moment: 367 frames. The 6 or 7 left out the USB part: Linux makes enough transfers to hold "an entire ALSA buffer" (*read*, Linux 7.0,
+  `sound/usb/endpoint.c`), and `snd_pcm_delay()` counts them. The 255 is from [the pad latency run](../benchmarks/pad-latency.md) of 2026-12-24.
+- *Why the drift moved by 6.* Most likely the reading, not the crystal. A reading *can* be early: the driver takes 44 frames off for each millisecond tick
+  of the bus since it last sent, even when the tick came a moment after (*read*, `snd_usb_pcm_delay()`, `sound/usb/pcm.c`). In the pad latency run 36 of 3000 readings are 44 frames short, 1.2 %. The card
+  clock keeps the earliest of each 0.4 s, so it keeps just those. Simulated with the driver's rule and 1 % of early readings, a steady 8 parts in a million is told as -9 to 19, and each
+  frame 0.6 ms too soon, so the real latency may be up to 0.8 ms more than the line says. With the middle reading of each 0.4 s in place of the earliest: 7.8 to 8.1, and 0.1 ms. That change isn't made yet.
 
 ### What the player sees
 
