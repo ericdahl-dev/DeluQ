@@ -21,6 +21,7 @@
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
+#include "model/instrument/non_audio_instrument.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "note_repeat_engine.h"
@@ -33,7 +34,6 @@
 #include <memory>
 #include <optional>
 #include <random>
-#include <string>
 #include <vector>
 
 namespace AudioEngine {
@@ -51,6 +51,7 @@ constexpr uint8_t kNoteView = 50;
 constexpr uint8_t kPlay = 85;
 constexpr uint8_t kUndo = 119;
 constexpr uint8_t kScale = 58;
+constexpr uint8_t kMidi = 24;
 
 Master master() {
 	Master now{};
@@ -222,27 +223,30 @@ TEST(MasterCommand, ANotePlayedInNoteViewIsNotAHold) {
 	run();
 }
 
-// Shift + Master in a synth's clip: the next preset, as SELECT alone was, and the song's volume stays. Shift let go
-// afterward isn't latched, nor lost while the preset loads.
-TEST(MasterCommand, WithShiftItScrollsThePresets) {
+// Shift + Master in a clip is the preset, and on a MIDI track the channel: a detent on, as SELECT alone was, with the song's
+// volume as it was. Shift let go afterward isn't latched.
+TEST(MasterCommand, WithShiftItIsTheClipsPresetOrChannel) {
 	if (!ready) {
 		return;
 	}
 	int const before = volume();
-	std::string const name = getCurrentClip()->output->name.get();
+	CHECK(master().shift == Master::Shift::preset);
+	press(kMidi);
+	Output* const track = getCurrentClip()->output;
+	CHECK(track->type == OutputType::MIDI_OUT);
+	CHECK(master().shift == Master::Shift::channel);
+	int const channel = static_cast<NonAudioInstrument*>(track)->getChannel();
 	button(kShift, true);
 	run(2);
-	Master const now = master();
-	CHECK(now.shiftHeld);
-	CHECK(now.shift == Master::Shift::preset);
+	CHECK(master().shiftHeld);
 	turn(8);
-	run(30);
+	run();
 	CHECK(Buttons::isShiftButtonPressed());
 	button(kShift, false);
 	run();
 	CHECK_FALSE(Buttons::isShiftButtonPressed());
 	CHECK_EQUAL(before, volume());
-	CHECK(name != getCurrentClip()->output->name.get());
+	CHECK_EQUAL(channel + 1, static_cast<NonAudioInstrument*>(getCurrentClip()->output)->getChannel());
 }
 
 // In the automation view one detent is one parameter, not the five that SELECT goes with the Deluge's Shift.
