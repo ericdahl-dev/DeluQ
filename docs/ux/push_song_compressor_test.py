@@ -63,8 +63,8 @@ class Meter(unittest.TestCase):
         row = 100 * mix.W + song.METER_X
         return s, sum(c == mix.AMBER for c in s.px[row:row + song.METER_W])
 
-    def test_eleven_pixels_a_decibel_to_twenty(self):
-        for db, pixels, cuts in ((0, 0, 0), (1, 11, 0), (4, 44, 0), (10, 110, 2), (20, 220, 4), (30, 220, 4)):
+    def test_twenty_pixels_a_decibel_to_eight_then_five_to_twenty(self):
+        for db, pixels, cuts in ((0, 0, 0), (1, 20, 0), (3, 60, 1), (8, 160, 3), (10, 170, 4), (20, 220, 6), (30, 220, 6)):
             self.assertEqual(self.lit(db)[1], pixels - cuts, db)
 
     def test_it_stays_in_columns_7_and_8(self):

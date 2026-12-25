@@ -18,7 +18,7 @@ right. What isn't said here is as on the sister pages.
 | Set by | Six knobs | Nothing: 2:1 over -10 dBFS, on or off |
 | Belongs to | The song | The instrument: every song goes through it |
 
-This page is the first one's. When Master glue is on as well the page says `+ GLUE`, since the meter doesn't show what that takes off ([glue-on](push-song-compressor/glue-on.png)). Its switch would come with the page MASTER (section 8). Which one Eric means is the question in section 10.
+**This page is the first one's, and that is the glue on Eric's songs**: FOUR ENGINES and FIVE ENGINES use it, and Master glue is off there. When Master glue is on as well the page says `+ MST GLUE`, since the meter doesn't show what that takes off ([glue-on](push-song-compressor/glue-on.png)). Its switch would come with the page MASTER (section 8).
 
 ## 2. When Device shows the song
 
@@ -64,13 +64,13 @@ This page is the first one's. When Master glue is on as well the page says `+ GL
 
 | Encoder | 1 | 2 | 3 | 4 | 5 | 6 | 7, 8 |
 |---|---|---|---|---|---|---|---|
-| Name | THRESH | RATIO | ATTACK | RELEASE | HPF | BLEND | |
+| Name | THRESH | RATIO | ATTACK | RELEASE | SC HPF | BLEND | |
 | Shown | `OFF`, `1` to `50` | `2.0:1` to `256:1` | `0.5 MS` to `64.4 MS` | `50 MS` to `369 MS` | `OFF`, `1 HZ` to `104 HZ` | `0 %` to `100 %` | The meter; they turn nothing |
 | A new song | `OFF` | `4.0:1` | `1.3 MS` | `54 MS` | `OFF` | `100 %` | |
 
 - **The units are the firmware's**, from the values it shows itself. **The threshold has none there**, only 0 to 50, and the page keeps that: the firmware counts it down from the song's volume, so the same knob is another number of dB at another volume. Right is lower: more is compressed.
 - `RATIO` from 9.95 on is whole, and has no space, so it is one word at 3x. **It stops one step short of its end**, as the Deluge's menu does: at the very end the firmware's formula divides by zero. The gold knob can get there.
-- `HPF` keeps the bass from pumping the rest: it filters what the compressor listens to, not what one hears.
+- `SC HPF` is the highpass filter of the sidechain: it filters what the compressor listens to, not what one hears, and so keeps the bass from pumping the rest. The firmware calls it HPF, which reads as if it took the song's bass away.
 - **There is no makeup knob.** The firmware makes the level up by itself, more as THRESH goes up, so turning it makes the song louder too.
 - The firmware has nothing else for this compressor. A track's sidechain is another thing.
 - Turning is the page's: end to end in 0.9 of a turn, no popup, a touch inverts the name.
@@ -81,7 +81,7 @@ This page is the first one's. When Master glue is on as well the page says `+ GL
 
 | What | When | What shows |
 |---|---|---|
-| **THRESH is 0**, as in a new song | Nothing in a normal mix gets over the threshold | THRESH says `OFF`. RATIO, ATTACK, RELEASE and HPF are DIM with `NO THRESH` in the bar's place, and turn nothing. The meter says `OFF` at 3x and `NO THRESH` under it |
+| **THRESH is 0**, as in a new song | Nothing in a normal mix gets over the threshold | THRESH says `OFF`. RATIO, ATTACK, RELEASE and SC HPF are DIM with `NO THRESH` in the bar's place, and turn nothing. The meter says `OFF` at 3x and `NO THRESH` under it |
 | **BLEND is 0** | None of the compressed signal is in the mix | The same with `NO BLEND`, and BLEND shows `0 %` ([blend-0](push-song-compressor/blend-0.png)). If both are 0, this one |
 | On, but nothing is over the threshold | A quiet passage, or stopped | The controls are lit and the meter says `0 DB` over its empty bar ([none-now](push-song-compressor/none-now.png)): on, and waiting |
 
@@ -97,14 +97,14 @@ This page is the first one's. When Master glue is on as well the page says `+ GL
 |---|---|---|
 | Title | 730, 25 | 2x: `GAIN REDUCTION`, WHITE; DIM when off |
 | Number | 730, 55; the unit at y 62 | 3x WHITE and 2x: `-3 DB`, the most in the last 1.5 s, in whole dB. `0 DB` below half a dB |
-| Master glue | right edge 949, y 62 | 2x, DIM: `+ GLUE`, only when that is on |
-| Bar | 730, 86, 220, 26 | TROUGH, and AMBER from the left, **11 px a dB, 0 to 20 dB**. More than 20 is full, and the number says how much |
-| Cuts and ticks | every 4 dB; ticks 1 x 4 at y 112 | Cut black through the bar; DIM under it |
+| Master glue | right edge 949, y 62 | 2x, DIM: `+ MST GLUE`, only when that is on |
+| Bar | 730, 86, 220, 26 | TROUGH, and AMBER from the left, in two straight parts: **0 to 8 dB at 20 px a dB** (x 730-889), **8 to 20 dB at 5 px a dB** (x 890-949). Rounded to a pixel, halves up. More than 20 is full, and the number says how much |
+| Cuts and ticks | at 2, 4, 6, 8, 12 and 16 dB: x 770, 810, 850, 890, 910, 930; ticks 1 x 4 at y 112 | Cut black through the bar; DIM under it |
 | Peak line | 3 px, at the held value | WHITE |
-| Scale | y 119 | 2x, DIM: `0`, `10`, `20` |
+| Scale | y 119 | 2x, DIM: `0` at x 730, `4` and `8` centered on their ticks, `20` with its right edge at 949 |
 
 - **It fills to the right as more is taken off**, as the needle of a bus compressor does. The Mix page's meters stand and are green, and this one lies and is amber, so it isn't taken for a level.
-- **26 px high, two columns wide, one number at 3x**: at arm's length one reads whether it moves and about how far. 1 to 4 dB, where glue is, is the first fifth of the bar.
+- **26 px high, two columns wide, one number at 3x**: at arm's length one reads whether it moves and about how far. 1 to 4 dB, where glue is, has the first 80 px, a third of the bar; the last 12 dB, which are too much for glue, only 60.
 - **The number holds**, or it couldn't be read. The bar moves.
 - **At most 10 times a second**, and only if a pixel changed, as all meters. The engine keeps the largest value between two readings, so a short dip isn't missed.
 - **The firmware's own number has to be converted.** `gainReduction` is nepers times 16, 0 to 127. Its comment takes a neper for 4 dB, but the gain is `exp()` of it, so it is 8.69 dB: **dB = value x 0.543**. Read as the comment says, the page would show less than half.
@@ -186,17 +186,7 @@ a song loaded while the page is up.
 
 **Manual**: this page, the BPM gone from the Device page, and a section on where the deeper things are, which the ticket asks for.
 
-## 10. Question for Eric
-
-**Which glue is it that you like on your songs?**
-
-- **The song's own compressor, the one with knobs (Recommended reading).** This page is for it.
-- Master glue, the switch in COMMUNITY FEATURES. It has no knobs to adjust; then its switch should come onto this page first, before the rest of MASTER.
-- Both.
-
-The page is right in any case. The answer decides only whether the switch comes with it.
-
-## 11. Cases
+## 10. Cases
 
 | Case | Picture |
 |---|---|
@@ -210,4 +200,4 @@ The page is right in any case. The answer decides only whether the switch comes 
 | The key on a sound's page and on a drum's | [sound-with-song-key](push-song-compressor/sound-with-song-key.png), [drum-with-song-key](push-song-compressor/drum-with-song-key.png) |
 | HDMI, 8 and 32 tracks | [hdmi](push-song-compressor/hdmi.png), [hdmi-32](push-song-compressor/hdmi-32.png) |
 
-The OLED dock covers columns 4 and 5, as on the Device page.
+The OLED dock covers columns 4 and 5, as on the Device page. No question is open.

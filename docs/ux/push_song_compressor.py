@@ -20,7 +20,7 @@ OUT = Path(__file__).resolve().parent / "push-song-compressor"
 
 # --- The compressor's six knobs, as rms_feedback.h maps them (a knob's position over 128) ---
 THRESH, RATIO, ATTACK, RELEASE, HPF, BLEND = range(6)
-NAMES = ("THRESH", "RATIO", "ATTACK", "RELEASE", "HPF", "BLEND")
+NAMES = ("THRESH", "RATIO", "ATTACK", "RELEASE", "SC HPF", "BLEND")
 MOST = (128, 127, 128, 128, 128, 128)  # RATIO stops one short: at 128 the firmware divides by zero
 FRESH = (0, 64, 5, 5, 0, 128)          # RMSFeedbackCompressor's own, a new song's
 
@@ -74,7 +74,12 @@ def columns(loaded=FRESH, turned=None):
 
 
 # --- The gain reduction, over columns 7 and 8 ---
-METER_X, METER_Y, METER_W, METER_H, DB = 730, 86, 220, 26, 11  # 11 px a dB, 0 to 20
+METER_X, METER_Y, METER_W, METER_H = 730, 86, 220, 26
+
+
+def along(db):
+    """How far a reduction reaches: 20 px a dB to 8 dB, where glue is, then 5 px a dB to 20."""
+    return min(math.floor((db * 20 if db <= 8 else 160 + (db - 8) * 5) + 0.5), METER_W)
 
 
 def decibels(firmware):
@@ -86,7 +91,7 @@ def reduction(s, db, hold, off=None, glue=False, banner=False):
     """db: how much is taken off now; hold: the most in the last 1.5 s, which the number says."""
     s.text(METER_X, 25, "GAIN REDUCTION", 2, DIM if off else WHITE)
     if glue and not banner:
-        s.right(METER_X + METER_W, 62, "+ GLUE", 2, DIM)
+        s.right(METER_X + METER_W, 62, "+ MST GLUE", 2, DIM)
     if off:
         if not banner:
             s.text(METER_X, 55, "OFF", 3, WHITE)
@@ -96,19 +101,18 @@ def reduction(s, db, hold, off=None, glue=False, banner=False):
     if not banner:
         device.value_text(s, METER_X, 55, f"-{number} DB" if number else "0 DB", WHITE)
     s.fill(METER_X, METER_Y, METER_W, METER_H, TROUGH)
-    lit = min(math.floor(db * DB + 0.5), METER_W)
+    lit = along(db)
     if lit:
         s.fill(METER_X, METER_Y, lit, METER_H, AMBER)
-    for tick in range(0, 21, 4):
-        x = min(METER_X + tick * DB, METER_X + METER_W - 1)
-        s.fill(x, METER_Y + METER_H, 1, 4, DIM)
-        if 0 < tick < 20:
-            s.fill(x, METER_Y, 1, METER_H, BLACK)
-    held = min(math.floor(hold * DB + 0.5), METER_W)
+    for tick in (2, 4, 6, 8, 12, 16):
+        s.fill(METER_X + along(tick), METER_Y, 1, METER_H, BLACK)
+        s.fill(METER_X + along(tick), METER_Y + METER_H, 1, 4, DIM)
+    held = along(hold)
     if held >= 3:
         s.fill(METER_X + held - 3, METER_Y, 3, METER_H, WHITE)
     s.text(METER_X, 119, "0", 2, DIM)
-    s.center(METER_X + 88, 119, 22, "10", 2, DIM)
+    for tick in (4, 8):
+        s.center(METER_X + along(tick) - 5, 119, 10, str(tick), 2, DIM)
     s.right(METER_X + METER_W, 119, "20", 2, DIM)
 
 
