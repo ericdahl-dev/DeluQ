@@ -14,12 +14,19 @@
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/clip/clip_instance.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_drum.h"
 #include "push_on_link.h"
+#include "sampled_song.h"
 #include "simulated_time.h"
 #include <algorithm>
 #include <cstdlib>
@@ -35,6 +42,35 @@ extern volatile int voices_started_this_render; // audio_engine.cpp's own, which
 namespace {
 constexpr uint8_t kDelete = 118;
 constexpr uint8_t kDuplicate = 88;
+
+/// A song of a kit with two drums, OWN and SHARED, and two clips: one with both in it, one with SHARED alone.
+std::string kitSong() {
+	std::string drums, both, shared;
+	for (int drum = 0; drum < 2; drum++) {
+		drums += std::string("<sound name=\"") + (drum == 0 ? "OWN" : "SHARED")
+		         + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
+		           "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+		std::string const row = "<noteRow drumIndex=\"" + std::to_string(drum)
+		                        + "\" noteData=\"0x000000000000006064140000006000000060"
+		                          "6414\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" "
+		                          "volume=\"0x4CCCCCA8\" lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" "
+		                          "decay=\"0xE6666654\" sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n</soundParams>\n"
+		                          "</noteRow>\n";
+		both += row;
+		shared += drum == 1 ? row : "";
+	}
+	auto const clip = [](std::string const& rows, bool on) {
+		return "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"TWO\" instrumentPresetFolder=\"KITS\" "
+		       "isPlaying=\"" + std::to_string(on)
+		       + "\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" "
+		         "pan=\"0x00000000\" />\n<noteRows>\n" + rows + "</noteRows>\n</instrumentClip>\n";
+	};
+	std::string text = SongFile().text();
+	text.insert(text.find("</instruments>"), "<kit presetName=\"TWO\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	                                             + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n");
+	text.insert(text.find("</sessionClips>"), clip(both, true) + clip(shared, false));
+	return text;
+}
 } // namespace
 
 TEST_GROUP(ClipCommands) {
@@ -295,4 +331,124 @@ TEST(ClipCommands, ARefusedDeleteKeepsTheUndoHistory) {
 	actionLogger.undo();
 	runFirmware();
 	CHECK((clips() == before));
+}
+
+// A save frees each drum of a kit that no clip of the song uses, as its place would shift the others' (Kit's
+// writeDataToFile()): one that only a deleted clip has, which the undo history still holds, among them. Then the clip can't
+// come back with a row for a drum that is gone. A plain drum and one with a hosted engine; stopped and playing; the
+// deleted clip the kit's active one or not.
+TEST(ClipCommands, AKitsClipDeletedThenTheSongSavedComesBackWithNoFreedDrum) {
+	if (!ready) {
+		return;
+	}
+	for (bool const hosted : {false, true}) {
+		for (bool const playing : {false, true}) {
+			for (bool const active : {true, false}) {
+				sampled_song::mountTheCard();
+				std::string const text = kitSong();
+				writeCardFile("SONGS/DELUQKIT.XML", text.data(), text.size());
+				sampled_song::loadSong("SONGS/DELUQKIT.XML");
+				PadLEDs::skipGreyoutFade();
+				currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+				currentSong->songViewYScroll = 0;
+				changeRootUI(&sessionView);
+				runFirmware();
+				auto const before = clips();
+				CHECK_EQUAL(2, before.size());
+				size_t const own = static_cast<InstrumentClip*>(before[0])->noteRows.getNumElements() == 2 ? 0 : 1;
+				auto* const kit = static_cast<Kit*>(before[own]->output);
+				CHECK(kit->type == OutputType::KIT);
+				Drum* const drum = kit->getDrumFromName("OWN");
+				CHECK(static_cast<InstrumentClip*>(before[own])->getNoteRowForDrum(drum) != nullptr);
+				CHECK(static_cast<InstrumentClip*>(before[1 - own])->getNoteRowForDrum(drum) == nullptr);
+				if (hosted) {
+					static_cast<SoundDrum*>(drum)->hosted_.set(hosted::Kind::FM1_8P);
+				}
+				if (!active) {
+					session.toggleClipStatus(before[1 - own], nullptr, true, 0);
+				}
+				if (playing) {
+					playbackHandler.playButtonPressed(0);
+				}
+				runFirmware(10);
+				actionLogger.deleteAllLogs();
+				deleteRow(int(own));
+				CHECK_EQUAL(1, clips().size());
+				CHECK(actionLogger.firstAction[BEFORE] != nullptr);
+				runFirmware(10);
+
+				char const* const path = "SONGS/DELUQKI2.XML";
+				f_unlink(path);
+				CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+				currentSong->writeToFile();
+				CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n",
+				                                            "\n</song>\n")
+				      == Error::NONE);
+				CHECK_EQUAL(-1, kit->getDrumIndex(drum)); // or this test shows nothing
+				actionLogger.undo();
+				runFirmware(10);
+				for (Clip* const clip : clips()) {
+					auto& rows = static_cast<InstrumentClip*>(clip)->noteRows;
+					for (int row = 0; row < rows.getNumElements(); row++) {
+						CHECK(kit->getDrumIndex(rows.getElement(row)->drum) != -1);
+					}
+				}
+				CHECK_EQUAL(1, clips().size()); // the step is dropped, and with it what the history held
+				POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
+				actionLogger.redo();
+				runFirmware(20);
+				CHECK_EQUAL(1, clips().size());
+				if (playbackHandler.isEitherClockActive()) {
+					playbackHandler.endPlayback();
+				}
+			}
+		}
+	}
+	f_unlink("SONGS/DELUQKIT.XML");
+	f_unlink("SONGS/DELUQKI2.XML");
+}
+
+// The kit's only clip deleted, the kit stays with no clip, and a save keeps its drums: undo still works after it.
+TEST(ClipCommands, AKitsOnlyClipComesBackAfterASaveToo) {
+	if (!ready) {
+		return;
+	}
+	sampled_song::mountTheCard();
+	SongFile song;
+	song.synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}));
+	std::string text = song.text();
+	std::string const kits = kitSong();
+	size_t const kitAt = kits.find("<kit ");
+	text.insert(text.find("</instruments>"), kits.substr(kitAt, kits.find("</instruments>") - kitAt));
+	size_t const clipAt = kits.find("<instrumentClip ");
+	size_t const clipEnd = kits.find("</instrumentClip>\n") + 18;
+	text.insert(text.find("</sessionClips>"), kits.substr(clipAt, clipEnd - clipAt));
+	writeCardFile("SONGS/DELUQKIT.XML", text.data(), text.size());
+	sampled_song::loadSong("SONGS/DELUQKIT.XML");
+	PadLEDs::skipGreyoutFade();
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	currentSong->songViewYScroll = 0;
+	changeRootUI(&sessionView);
+	runFirmware();
+	auto const before = clips();
+	CHECK_EQUAL(2, before.size());
+	size_t const kitsClip = before[0]->output->type == OutputType::KIT ? 0 : 1;
+	auto* const kit = static_cast<Kit*>(before[kitsClip]->output);
+	Drum* const drum = kit->getDrumFromName("OWN");
+	actionLogger.deleteAllLogs();
+	deleteRow(int(kitsClip));
+	CHECK_EQUAL(1, clips().size());
+	char const* const path = "SONGS/DELUQKI2.XML";
+	f_unlink(path);
+	CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+	currentSong->writeToFile();
+	CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n", "\n</song>\n")
+	      == Error::NONE);
+	CHECK(kit->getDrumIndex(drum) != -1);
+	actionLogger.undo();
+	runFirmware(10);
+	CHECK((clips() == before));
+	CHECK(static_cast<InstrumentClip*>(before[kitsClip])->getNoteRowForDrum(drum) != nullptr);
+	f_unlink("SONGS/DELUQKIT.XML");
+	f_unlink("SONGS/DELUQKI2.XML");
 }
