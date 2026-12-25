@@ -33,12 +33,12 @@ std::string_view textOf(char const (&text)[kBytes]) {
 }
 
 /// 0 at the bottom to 1 at the top, for any float.
-double alongBar(float position, bool bipolar) {
-	double const x = bipolar ? (double(position) + 1) / 2 : double(position);
+double alongBar(double position, bool bipolar) {
+	double const x = bipolar ? (position + 1) / 2 : position;
 	return x > 0 ? std::min(x, 1.0) : 0; // not a number: the bottom
 }
 /// Which of its positions a control is at.
-int choiceAt(float position, bool bipolar, int choices) {
+int choiceAt(double position, bool bipolar, int choices) {
 	return std::min(int(alongBar(position, bipolar) * choices), choices - 1);
 }
 
@@ -58,11 +58,11 @@ void drawPresetMark(Canvas const& s, int middle, int y) {
 }
 
 struct Bar {
-	float position;
+	double position;
 	bool bipolar;
 	int choices;
 	bool solid;                  ///< Set: filled, not an outline
-	std::optional<float> preset; ///< Marked, if there is one
+	std::optional<double> preset; ///< Marked, if there is one
 };
 
 /// A control with positions: a cell for each, the chosen one filled and underlined (design, section 2).
@@ -137,6 +137,17 @@ void drawValue(Canvas const& s, int x, std::string_view text, uint16_t ink) {
 	std::string_view const rest = space == std::string_view::npos ? std::string_view() : text.substr(space + 1);
 	int const unit = x + 10 + font::width(first.size(), 3) + 4;
 	int const end = rest.empty() ? unit - 4 : unit + font::width(rest.size(), 2);
+	size_t const firstLabel = first.find(':'), restLabel = rest.find(':');
+	if (firstLabel != std::string_view::npos && restLabel != std::string_view::npos && std::max(firstLabel, restLabel) > 1) {
+		// Two parts named by words ("LOW:37 BAND:63"): the words dim without their colons, the numbers under each
+		// other, one empty cell after the longer word
+		int const numbers = x + 10 + (int(std::max(firstLabel, restLabel)) + 1) * 2 * font::kCellWidth;
+		s.text(x + 10, kTop - 5, first.substr(0, firstLabel), 2, color::dim);
+		s.text(numbers, kTop - 5, first.substr(firstLabel + 1), 2, ink);
+		s.text(x + 10, kTop + 12, rest.substr(0, restLabel), 2, color::dim);
+		s.text(numbers, kTop + 12, rest.substr(restLabel + 1), 2, ink);
+		return;
+	}
 	if (rest.contains(':') || end > x + kColumnRight) {
 		drawValueLine(s, x + 10, kTop - 5, first, ink);
 		drawValueLine(s, x + 10, kTop + 12, rest, ink);
@@ -174,6 +185,8 @@ void drawControl(Canvas const& s, int i, Control const& c, uint16_t ink, bool to
 		drawValue(s, x, text, words);
 	}
 	if (c.idle) {
+		// Why, in the bar's place: the knob that wakes it may be on another page
+		s.text(x + 10, 93, push_page::upper(textOf(c.why)).substr(0, kColumnCharacters), 2, color::dim);
 		return;
 	}
 	bool const set = c.state != State::unset;
@@ -295,14 +308,100 @@ void drawIdentity(Canvas const& s, Page const& p) {
 	int const room = ((drum ? kDrumPresetRight : kPresetRight) - x + 2) / (2 * font::kCellWidth);
 	s.text(x, 3, readout::fitName(p.preset, size_t(std::max(0, room))), 2, color::text);
 }
+/// A synth with settings: the pages' keys, then what plays and which sound or a notice, a health readout only if one
+/// isn't quiet, and the transport (docs/ux/push-device-page-2.md section 3).
+void drawPagedStrip(Canvas const& s, Page const& p) {
+	for (size_t i = 0; i < p.pageKeys.size(); i++) {
+		bool const chosen = int(i) == p.pageShown;
+		push_page::drawKey(s, int(i), p.pageKeys[i].name, chosen);
+		if (p.pageKeys[i].changed) {
+			s.fill(int(i) * kColumnWidth + 104, 7, 6, 6, chosen ? color::black : color::text);
+		}
+	}
+	push_page::drawTransport(s, p);
+	// The most serious readout that isn't quiet: an underrun, then the output, then the load
+	bool alarm = true;
+	if (p.underruns.alert != push_page::Alert::quiet) {
+		push_page::drawReadout(s, 512, 81, "UNDER", "RUNS", p.underruns);
+	}
+	else if (p.output.alert != push_page::Alert::quiet) {
+		push_page::drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
+	}
+	else if (p.load.alert != push_page::Alert::quiet) {
+		push_page::drawReadout(s, 512, 81, "AUDIO", "LOAD", p.load);
+	}
+	else {
+		alarm = false;
+	}
+	int const left = int(p.pageKeys.size()) * kColumnWidth + 4;
+	if (p.notice && !p.notice->lasting) { // In the synth's and the name's place
+		drawNotice(s, left + 2, *p.notice);
+		return;
+	}
+	std::string_view const words = p.notice ? p.notice->words : std::string_view(p.engine);
+	s.text(left, 3, words, 2, p.notice ? p.notice->color : color::white);
+	int const x = left + font::width(words.size(), 2) + 14;
+	int const room = ((alarm ? 504 : 594) - x + 2) / (2 * font::kCellWidth);
+	if (room > 0) {
+		s.text(x, 3, readout::fitName(p.preset, size_t(room)), 2, color::text);
+	}
+}
 } // namespace
 
-int barPlace(float position, bool bipolar) {
+int barPlace(double position, bool bipolar) {
 	return int(alongBar(position, bipolar) * (kBarWidth - 1) + 0.5);
 }
 
+namespace {
+/// The columns a page of a synth with settings shows.
+Control const* columnsOf(Input const& input, int page) {
+	return page > 0 && page <= input.pages ? input.settings[page - 1] : input.controls;
+}
+
+/// For a synth with settings, by the order of docs/ux/push-device-page-2.md section 3.
+std::optional<Notice> pagedNoticeOf(Input const& input, engine_status::Track const& track,
+                                    engine_status::Status const& status, Hand const& hand) {
+	bool const main = hand.page == 0;
+	Control const* const columns = columnsOf(input, hand.page);
+	if (hand.remove && std::any_of(columns, columns + 8, [](Control const& c) {
+		    return c.name[0] != 0 && c.state != State::unset;
+	    })) {
+		return Notice{"TOUCH: RESET", color::white, true};
+	}
+	if (hand.mute) {
+		return Notice{"MUTE A TRACK", color::amber, true};
+	}
+	if (hand.solo) {
+		return Notice{"SOLO A TRACK", color::blue, true};
+	}
+	if (hand.shift && input.drum) {
+		return Notice{"DEVICE: KIT", color::white, true};
+	}
+	if (input.step) {
+		return Notice{main ? "STEP" : "NOT PER STEP", color::white, true};
+	}
+	if (hand.whose && input.clips > 1) {
+		return Notice{main ? "THIS CLIP" : "ALL CLIPS", color::white};
+	}
+	if (input.recordOn && !main) {
+		return Notice{.words = "NO AUTO", .color = color::amber, .lasting = true};
+	}
+	if (!mix::silenced(track, status)) {
+		return std::nullopt;
+	}
+	if (track.muted) {
+		return Notice{.words = "MUTED", .color = color::amber, .lasting = true};
+	}
+	return track.off ? Notice{.words = "CLIP OFF", .color = color::amber, .lasting = true}
+	                 : Notice{.words = "OTHER SOLO", .color = color::blue, .lasting = true};
+}
+} // namespace
+
 std::optional<Notice> noticeOf(Input const& input, engine_status::Track const& track,
                                engine_status::Status const& status, Hand const& hand) {
+	if (input.shows == Shows::controls && input.pages > 0) {
+		return pagedNoticeOf(input, track, status, hand);
+	}
 	bool const anySet = input.shows == Shows::controls && std::ranges::any_of(input.controls, [](Control const& c) {
 		                    return c.name[0] != 0 && c.state != State::unset;
 	                    });
@@ -360,18 +459,37 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 	page.cv = track.kind == engine_status::Kind::cv;
 	page.touched = hand.touched;
 	page.notice = noticeOf(input, track, status, hand);
+	if (input.shows == Shows::controls && input.pages > 0) {
+		page.pageShown = hand.page >= 0 && hand.page <= input.pages ? hand.page : 0;
+		for (int i = 0; i <= input.pages; i++) {
+			Control const* const columns = columnsOf(input, i);
+			page.pageKeys.push_back(
+			    {.name = i == 0 ? "MAIN" : push_page::upper(textOf(input.pageNames[i - 1])).substr(0, 9),
+			     .changed = std::any_of(columns, columns + 8, [](Control const& c) {
+				     return c.name[0] != 0 && c.state != State::unset;
+			     })});
+		}
+	}
 	return page;
 }
 
 void render(Page const& page, OledImage oled, Pixels pixels) {
 	std::fill(pixels.begin(), pixels.end(), color::black);
 	Canvas const s{pixels};
-	push_page::drawStrip(s, page);
+	bool const paged = page.shown && !page.pageKeys.empty();
+	if (!paged) {
+		push_page::drawStrip(s, page);
+	}
 	if (!page.message.empty()) {
 		push_page::drawMessage(s, page.message);
 	}
 	if (page.shown) {
-		drawIdentity(s, page);
+		if (paged) {
+			drawPagedStrip(s, page);
+		}
+		else {
+			drawIdentity(s, page);
+		}
 		Input const& input = page.input;
 		Over const over{.popup = !page.dock && !page.popup.empty(), .dock = page.dock};
 		// The song's params are in no track's color.
@@ -380,8 +498,16 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 		uint16_t const ink = song ? color::text : page.color;
 		s.fill(4, 44, 952, 4, page.dimmed && !song ? push_page::dimmed(ink) : ink);
 		if (input.shows == Shows::controls) {
+			Control const* const columns = columnsOf(input, paged ? page.pageShown : 0);
+			// A step held on a page of settings: a turn would be meant for the step, and a setting has none. All dim
+			bool const dark = paged && page.pageShown > 0 && input.step;
 			for (int i = 0; i < push_page::kColumns; i++) {
-				drawControl(s, i, input.controls[i], ink, page.touched == i, over);
+				Control column = columns[i];
+				if (dark) {
+					column.idle = true;
+					column.why[0] = 0;
+				}
+				drawControl(s, i, column, ink, page.touched == i && !dark, over);
 			}
 		}
 		else if (input.shows == Shows::goldKnobs) {

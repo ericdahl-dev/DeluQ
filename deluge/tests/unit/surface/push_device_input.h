@@ -22,25 +22,29 @@ enum class State : uint8_t {
 struct Control {
 	/// Where it is: 0 (the bottom) to 1 (the top), or for a bipolar one -1 to 1; positionOf() makes it. What is out of
 	/// range is shown at the nearer end.
-	float position;
-	float preset;    ///< Where the preset has it, likewise
+	/// A double: a float is a hair off some of the engine's values, and the hair is a pixel where the place on the bar
+	/// is a half (a setting 28 of 63 past its center)
+	double position;
+	double preset;   ///< Where the preset has it, likewise
 	char name[12];   ///< ControlInfo::name, at most 8 characters; empty: a slot the synth doesn't use
 	char text[16];   ///< controlText() at the position: "442 Hz", "1:86 2:100", or why it does nothing: "GATE", "--"
 	uint8_t choices; ///< ControlInfo::choices: 0 continuous, else the number of positions
 	bool bipolar;    ///< ControlInfo::bipolar
 	bool idle;       ///< It does nothing in this sound: its name and text are dim, with no bar
 	State state;
+	/// Idle: why, in the bar's place ("MIX NOISE", at most 9 characters); empty for a synth that says it in text
+	char why[16];
 };
 
 /// A Deluge param value, the whole signed 32-bit range, as Control::position and preset have it.
-constexpr float positionOf(int32_t value, bool bipolar) {
+constexpr double positionOf(int32_t value, bool bipolar) {
 	double const fromCenter = double(value) / 2147483648.0;
-	return float(bipolar ? fromCenter : (fromCenter + 1) / 2);
+	return bipolar ? fromCenter : (fromCenter + 1) / 2;
 }
 
 /// A knob's position, 0 to 128 (engine_status::Track::volume), likewise.
-constexpr float positionOfKnob(int position, bool bipolar) {
-	return float(bipolar ? position / 64.0 - 1 : position / 128.0);
+constexpr double positionOfKnob(int position, bool bipolar) {
+	return bipolar ? position / 64.0 - 1 : position / 128.0;
 }
 
 /// What one of the Deluge's gold knobs turns, as the Deluge shows it (design, section 7).
@@ -70,6 +74,8 @@ enum class Shows : uint8_t {
 	goldKnobs, ///< No hosted synth
 };
 
+inline constexpr int kSettingPages = 3;
+
 struct Input {
 	/// The selected track, as engine_status::Status::currentTrack: an index into its tracks, whose name, color and
 	/// place in the grid the page shows. Out of range: none, SELECT A TRACK BELOW.
@@ -80,11 +86,21 @@ struct Input {
 	bool drum; ///< The hosted synth is on a kit's drum: the page says how to get to the kit
 	char engine[12];     ///< The hosted synth's menuName, "FM1-8P"; empty: the track's kind, "SYNTH"
 	char preset[32];     ///< The drum's name, for a kit's drum with a hosted synth; empty: the track's name
+	/// How many pages of settings the synth has beside its controls (design: docs/ux/push-device-page-2.md): 0 for
+	/// most, and the page is then as it was, without keys
+	uint8_t pages;
+	uint8_t clips;   ///< How many clips the track has: with more than one the page says whose a turn is
+	bool recordOn;   ///< Record is on: a setting's page says that nothing of it is recorded
+	char pageNames[kSettingPages][7]; ///< The settings' pages, "SHAPE"; the controls' own is MAIN
+	uint8_t spare[4];    ///< The controls hold doubles: they start at a multiple of 8
 	Control controls[8]; ///< With Shows::controls: encoder i turns controls[i]
+	/// The settings, page by page: as controls, but never automated. set: not the sound's as it was loaded
+	Control settings[kSettingPages][8];
 	GoldKnob gold[2];    ///< With Shows::goldKnobs: the upper knob, encoder 1, and the lower, encoder 2
 };
 static_assert(std::is_trivially_copyable_v<Input>);
-static_assert(sizeof(Control) == 4 + 4 + 12 + 16 + 4 && sizeof(GoldKnob) == 2 + 27 + 3);
-static_assert(sizeof(Input) == 8 + 12 + 32 + 8 * sizeof(Control) + 2 * sizeof(GoldKnob), "no padding");
+static_assert(sizeof(Control) == 8 + 8 + 12 + 16 + 4 + 16 && sizeof(GoldKnob) == 2 + 27 + 3);
+static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob),
+              "no padding");
 
 } // namespace surface::device

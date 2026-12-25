@@ -48,6 +48,10 @@ std::string differingRows(Picture const& picture, cases::Reference const& refere
 	return out;
 }
 
+std::string differingRows(Picture const& picture, cases::PagedReference const& reference) {
+	return differingRows(picture, cases::Reference{reference.name, {}, reference.bands});
+}
+
 /// FM1-8P's track with every control unset, continuous and at the middle, named C1 to C8.
 cases::Case fm18p() {
 	cases::Case c{cases::song()};
@@ -64,6 +68,16 @@ cases::Case fm18p() {
 } // namespace
 
 TEST_GROUP(DevicePagePixels){};
+
+// A synth with settings (docs/ux/push-device-page-2.md section 9, the first build's cases): each is its picture
+// (docs/ux/push-device-page-2/*.png), compared the same way (push_device_page_2_reference.inc).
+TEST(DevicePagePixels, EachCaseOfASynthWithSettingsIsTheDesignsPicture) {
+	CHECK_EQUAL(7u, cases::pagedReferences().size());
+	for (cases::PagedReference const& reference : cases::pagedReferences()) {
+		Picture picture(cases::pagedPageOf(reference));
+		STRCMP_EQUAL(reference.name, (reference.name + differingRows(picture, reference)).c_str());
+	}
+}
 
 // Section 8: each case is its picture (docs/ux/push-device-page/*.png), compared as CRC-32s of every 8 rows
 // (push_device_page_reference.inc). The stand-in SWING in the dock is one pixel off an OLED's, so it isn't compared.
@@ -307,4 +321,162 @@ TEST(DevicePageTrack, AnUnusedSlotIsAnEmptyColumn) {
 	Picture const p(c.page());
 	CHECK_EQUAL(120 * 23, p.count(600, 20, 120, 23, color::black));
 	CHECK_EQUAL(120 * 91, p.count(600, 48, 120, 91, color::black));
+}
+
+// --- A synth with settings (docs/ux/push-device-page-2.md) ---
+namespace {
+/// DRUM's KICK on the kit's drum, SHAPE shown, as the design's first-build picture has it.
+cases::Case shapeOfAKick() {
+	return cases::pagedCaseOf(cases::pagedReferences().at(0));
+}
+std::string wordsOf(cases::Case const& c) {
+	Page const page = c.page();
+	return page.notice ? std::string(page.notice->words) : std::string();
+}
+} // namespace
+
+TEST_GROUP(DevicePageSettings){};
+
+// Section 3: what is said in the name's place, the first of these that is so. Every reason at once, then the first taken
+// away each time. A notice of the hand's is in a box and takes the synth's place too; a lasting one stays beside the
+// drum's name.
+TEST(DevicePageSettings, TheNoticeIsTheFirstReasonThatHolds) {
+	cases::Case c = shapeOfAKick();
+	c.hand = {.mute = true, .solo = true, .remove = true, .shift = true, .page = 1, .whose = true};
+	c.device.step = true;
+	c.device.clips = 2;
+	c.device.recordOn = true;
+	c.engine.status.tracks[0].muted = true;
+	STRCMP_EQUAL("TOUCH: RESET", wordsOf(c).c_str());
+	CHECK(c.page().notice->box);
+	c.hand.remove = false;
+	STRCMP_EQUAL("MUTE A TRACK", wordsOf(c).c_str());
+	c.hand.mute = false;
+	STRCMP_EQUAL("SOLO A TRACK", wordsOf(c).c_str());
+	c.hand.solo = false;
+	STRCMP_EQUAL("DEVICE: KIT", wordsOf(c).c_str());
+	c.hand.shift = false;
+	STRCMP_EQUAL("NOT PER STEP", wordsOf(c).c_str());
+	CHECK(c.page().notice->box);
+	c.device.step = false;
+	STRCMP_EQUAL("ALL CLIPS", wordsOf(c).c_str());
+	CHECK_FALSE(c.page().notice->box);
+	CHECK_FALSE(c.page().notice->lasting);
+	c.hand.whose = false;
+	STRCMP_EQUAL("NO AUTO", wordsOf(c).c_str());
+	CHECK(c.page().notice->lasting);
+	c.device.recordOn = false;
+	STRCMP_EQUAL("MUTED", wordsOf(c).c_str());
+	CHECK(c.page().notice->lasting);
+	c.engine.status.tracks[0].muted = false;
+	STRCMP_EQUAL("", wordsOf(c).c_str());
+
+	// MAIN: a step's turn is the step's, this clip's own, and Record records it
+	c.hand = {.page = 0, .whose = true};
+	c.device.step = true;
+	c.device.recordOn = true;
+	STRCMP_EQUAL("STEP", wordsOf(c).c_str());
+	c.device.step = false;
+	STRCMP_EQUAL("THIS CLIP", wordsOf(c).c_str());
+	c.device.clips = 1; // one clip: nothing to tell apart
+	STRCMP_EQUAL("", wordsOf(c).c_str());
+	// Delete with nothing changed on the page shown: nothing to reset, so nothing said
+	c.hand = {.remove = true, .page = 2};
+	c.device.recordOn = false;
+	STRCMP_EQUAL("", wordsOf(c).c_str());
+	// Shift on a synth's own track: Shift + Device is the kit's only for a drum
+	c.hand = {.shift = true, .page = 1};
+	c.device.drum = false;
+	STRCMP_EQUAL("", wordsOf(c).c_str());
+}
+
+// Section 2: the keys are MAIN and the synth's own pages, the one shown chosen; a square after a key's word says that
+// something on its page isn't the sound's own, on the pages not shown too. A synth with one page has two keys, and its
+// name begins after them.
+TEST(DevicePageSettings, TheKeysAreThePagesAndASquareMarksAChangedOne) {
+	cases::Case c = shapeOfAKick(); // SHAPE shown, and changed
+	Page page = c.page();
+	CHECK_EQUAL(3u, page.pageKeys.size());
+	STRCMP_EQUAL("MAIN", page.pageKeys[0].name.c_str());
+	STRCMP_EQUAL("SHAPE", page.pageKeys[1].name.c_str());
+	STRCMP_EQUAL("TRIM", page.pageKeys[2].name.c_str());
+	CHECK_EQUAL(1, page.pageShown);
+	CHECK_FALSE(page.pageKeys[0].changed);
+	CHECK(page.pageKeys[1].changed);
+	CHECK_FALSE(page.pageKeys[2].changed);
+	Picture const shape(page);
+	CHECK_EQUAL(36, shape.count(224, 7, 6, 6, color::black)); // in the filled key
+	CHECK_EQUAL(0, shape.count(104, 7, 6, 6, color::text));
+	// From MAIN one sees that SHAPE was changed; and a control set on MAIN marks MAIN
+	c.hand.page = 0;
+	cases::put(c.device.controls[1].name, "DROP");
+	cases::put(c.device.controls[1].text, "45.0 st");
+	c.device.controls[1].state = State::set;
+	Picture const main(c.page());
+	CHECK_EQUAL(0, c.page().pageShown);
+	CHECK_EQUAL(36, main.count(104, 7, 6, 6, color::black));
+	CHECK_EQUAL(36, main.count(224, 7, 6, 6, color::text));
+	CHECK_EQUAL(0, main.count(344, 7, 6, 6, color::text));
+	CHECK(main.count(120, 21, 120, 20, color::white) > 0); // MAIN's columns: DROP's name
+	// A page the synth doesn't have: MAIN
+	c.hand.page = 3;
+	CHECK_EQUAL(0, c.page().pageShown);
+	// One page of settings: two keys, and the synth's name from x 244
+	c.device.pages = 1;
+	c.hand.page = 1;
+	Page const one = c.page();
+	CHECK_EQUAL(2u, one.pageKeys.size());
+	Picture const two(one);
+	CHECK_EQUAL(0, two.count(240, 0, 4, 20, color::white));
+	CHECK(two.count(244, 0, 60, 20, color::white) > 0);
+	CHECK_EQUAL(0, two.count(242, 0, 118, 1, color::dim)); // no third key's frame
+}
+
+// Sections 4 and 5: an idle setting is dim, with why in its bar's place; with a step held every setting is dim, with no
+// bar and no reason, and a touched one isn't lit, since a turn then does nothing.
+TEST(DevicePageSettings, AnIdleSettingSaysWhyAndAHeldStepDimsThemAll) {
+	cases::Case c = shapeOfAKick();
+	Control& wave = c.device.settings[0][0];
+	uint16_t const ink = surface::push_page::trackColor(0);
+	Picture const live(c.page());
+	CHECK(live.count(0, 86, 120, 30, ink) > 0); // WAVE's cells
+	wave.idle = true;
+	cases::put(wave.why, "MIX NOISE");
+	Picture const idle(c.page());
+	CHECK_EQUAL(0, idle.count(0, 86, 120, 30, ink));
+	CHECK(idle.count(10, 93, 108, 14, color::dim) > 0);    // the reason
+	CHECK_EQUAL(0, idle.count(0, 21, 120, 20, color::white)); // its name is dim
+	CHECK(idle.count(0, 50, 120, 30, color::dim) > 0);      // and its value stays, dim
+	wave.idle = false;
+	c.device.step = true;
+	c.hand.touched = 4;
+	Picture const held(c.page());
+	CHECK_EQUAL(0, held.count(0, 86, 960, 30, ink));
+	CHECK_EQUAL(0, held.count(0, 21, 960, 20, color::white));
+	CHECK_EQUAL(0, held.count(0, 93, 960, 14, color::dim)); // nothing in the bars' place
+	// on MAIN a held step is the controls' own business: they stay lit
+	c.hand.page = 0;
+	cases::put(c.device.controls[0].name, "PITCH");
+	cases::put(c.device.controls[0].text, "49 Hz");
+	CHECK(Picture(c.page()).count(0, 21, 120, 20, color::white) > 0);
+}
+
+// Section 3: the health readouts give way while they are quiet; one that isn't shows at x 512, the most serious if there
+// are several (an underrun, then the output, then the load), and the drum's name is cut before it.
+TEST(DevicePageSettings, OnlyAReadoutThatIsntQuietShowsAndTheNameIsCutForIt) {
+	cases::Case c = shapeOfAKick();
+	c.hand = {.page = 1};
+	cases::put(c.device.preset, "THE LONGEST DRUM NAME 12");
+	Page page = c.page();
+	Picture const quiet(page);
+	CHECK(quiet.count(512, 0, 81, 20, color::text) > 0); // the name runs through
+	CHECK_EQUAL(0, quiet.count(594, 0, 10, 20, color::text));
+	page.load = {"93%", surface::push_page::Alert::alarm};
+	Picture const loud(page);
+	CHECK(loud.count(512, 0, 81, 20, color::red) > 0);
+	CHECK_EQUAL(0, loud.count(504, 0, 8, 20, color::text));
+	page.underruns = {"3", surface::push_page::Alert::warning};
+	Picture const under(page);
+	CHECK(under.count(512, 0, 81, 20, color::amber) > 0);
+	CHECK_EQUAL(0, under.count(512, 0, 81, 20, color::red));
 }

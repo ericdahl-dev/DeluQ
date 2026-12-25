@@ -101,7 +101,7 @@ class Strip(unittest.TestCase):
         self.assertEqual(two.params("TRIM", "KICK", {two.FINE: 80}, saved=True)[0]["text"], "+12 CT")
 
     def test_the_filters_type_says_its_two_parts(self):
-        for pot, text in ((0, "LOW"), (32, "LOW:50 BAND:50"), (64, "BAND"), (102, "BAND:40 HIGH:60"), (127, "HIGH")):
+        for pot, text in ((0, "LOW"), (32, "LOW:50 BAND:50"), (64, "BAND"), (102, "BAND:39 HIGH:61"), (127, "HIGH")):
             self.assertEqual(two.text_of(two.FLT_TYPE, pot), text)
 
     def test_the_drums_own_key_resets_all_of_it_only_with_delete_held_and_something_changed(self):

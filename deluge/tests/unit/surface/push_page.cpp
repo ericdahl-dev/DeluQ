@@ -63,25 +63,6 @@ std::array<uint16_t, 192> const& trackColors() {
 	return colors;
 }
 
-void drawReadout(Canvas const& s, int x, int w, std::string_view top, std::string_view bottom, Readout const& r) {
-	uint16_t color = color::dim;
-	switch (r.alert) {
-	case Alert::quiet: break;
-	case Alert::past: color = color::amber; break;
-	case Alert::warning:
-		s.fill(x, 0, w, 20, color::amber);
-		color = color::black;
-		break;
-	case Alert::alarm:
-		s.fill(x, 0, w, 20, color::red);
-		color = color::black;
-		break;
-	}
-	s.text(x + 3, 2, top, 1, color);
-	s.text(x + 3, 11, bottom, 1, color);
-	s.text(x + 7 + font::width(std::max(top.size(), bottom.size()), 1), 3, r.value, 2, color);
-}
-
 void drawDock(Canvas const& s, OledImage oled) {
 	constexpr int kLeft = 352, kTop = 44;
 	s.fill(351, kTop, 258, 96, color::black);
@@ -148,10 +129,44 @@ void Canvas::center(int x, int y, int w, std::string_view t, int scale, uint16_t
 	text(x + (w - font::width(t.size(), scale)) / 2, y, t, scale, c);
 }
 
+void drawReadout(Canvas const& s, int x, int w, std::string_view top, std::string_view bottom, Readout const& r) {
+	uint16_t color = color::dim;
+	switch (r.alert) {
+	case Alert::quiet: break;
+	case Alert::past: color = color::amber; break;
+	case Alert::warning:
+		s.fill(x, 0, w, 20, color::amber);
+		color = color::black;
+		break;
+	case Alert::alarm:
+		s.fill(x, 0, w, 20, color::red);
+		color = color::black;
+		break;
+	}
+	s.text(x + 3, 2, top, 1, color);
+	s.text(x + 3, 11, bottom, 1, color);
+	s.text(x + 7 + font::width(std::max(top.size(), bottom.size()), 1), 3, r.value, 2, color);
+}
+
 void drawStrip(Canvas const& s, Strip const& p) {
 	drawReadout(s, 346, 85, "AUDIO", "LOAD", p.load);
 	drawReadout(s, 434, 75, "UNDER", "RUNS", p.underruns);
 	drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
+	drawTransport(s, p);
+}
+
+void drawKey(Canvas const& s, int i, std::string_view name, bool chosen) {
+	int const x = i * kColumnWidth + 2;
+	if (chosen) {
+		s.fill(x, 0, kColumnWidth - 4, 20, color::white);
+	}
+	else {
+		s.frame(x, 0, kColumnWidth - 4, 20, color::dim);
+	}
+	s.center(x, 3, kColumnWidth - 4, name, 2, chosen ? color::black : color::white);
+}
+
+void drawTransport(Canvas const& s, Strip const& p) {
 	switch (p.play) {
 	case Play::none: break;
 	case Play::playing:

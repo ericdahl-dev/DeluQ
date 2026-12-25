@@ -1528,11 +1528,14 @@ TEST(HostedSettings, ASettingsTurnIsUndoneRedoneAndNeverRecorded) {
 	// Record on and playing: the turn changes the sound all the same, and writes no automation
 	kit.world().kit_clip->armedForRecording = true;
 	StepHeldIn const inItsClipView(kit.world().kit_clip, 0); // the gold knobs on this clip, no step held
+	CHECK_FALSE(kit.device().recordOn);
 	playbackHandler.recording = RecordingMode::NORMAL;
+	CHECK(kit.device().recordOn); // told, so that the page can say NO AUTO on a page of settings
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 	kit.turn(kTrim, kLevel, 9);
 	playbackHandler.endPlayback();
 	playbackHandler.recording = RecordingMode::OFF;
+	CHECK_FALSE(kit.device().recordOn);
 	CHECK_EQUAL(102, kit.setting(kTrim, kLevel));
 	for (int i = 0; i < hosted::Engine::kControls; i++) {
 		CHECK_FALSE(kit.world().row->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i]
