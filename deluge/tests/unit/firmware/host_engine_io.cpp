@@ -4,6 +4,7 @@
 // module's (serial_ports.cpp).
 #include "drivers/usb/usb_audio.h"
 #include "definitions.h"
+#include "track_outputs.h"
 
 extern "C" {
 #include "RZA1/uart/sio_char.h"
@@ -30,10 +31,16 @@ bool multitrackActive() {
 bool receivingFromHost() {
 	return false;
 }
+// The engine then says which frames have gone to the sound card, each time (sendToHost()): asked for while the card has
+// outputs for the tracks (track_outputs.h). No computer is sent anything.
 bool sendingToHost() {
-	return false;
+	return track_outputs::wanted();
 }
-void startRender(bool /*routeTracks*/) {
+void startRender(bool routeTracks) {
+	track_outputs::renderStarts(routeTracks);
+}
+void sendToHost(std::span<const StereoSample> frames, size_t renderOffset) {
+	track_outputs::sent(frames.size(), renderOffset);
 }
 void fillInputRing(uint32_t /*rxPosition*/, size_t /*numSamples*/, size_t /*txQueued*/) {
 }
