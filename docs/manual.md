@@ -75,7 +75,8 @@ Measured on the board (PR #20): the engine is running about 15 s after power-up,
 - **HDMI screen:** first ENGINE STARTING, then the song, the transport and the engine's health along the top, and a
   meter strip for each track under it. See [The HDMI screen](#the-hdmi-screen).
 - **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
-  the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display.
+  the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display,
+  with the selected track on its left and the names of the buttons under it.
 - **Sound:** the card's song starts playing by itself, through the EVO 4.
 
 The board boots straight into DeluQ: there is no desktop, no login and no keyboard needed.
@@ -382,6 +383,19 @@ Two things change with the view:
 ### The Push display
 
 The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
+Round it is what the Push's own controls do. (Checked by the surface's tests against the design's pictures; not yet
+tried on the Push.)
+
+- **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
+  OFF or OTHER SOLO, and the bar is dim.
+- **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
+  button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
+- **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
+  KNOB Y. A name is filled white while its button is bright.
+
+When the Deluge draws in the top four rows of its screen, as a popup of four lines does, the whole screen shows and the eight
+names give way to it for that long. Otherwise those rows, which are black, are left out.
+
 The HDMI screen on the board's 1920 x 1080 monitor shows this picture only while the Deluge has a menu open (see
 [The HDMI screen](#the-hdmi-screen)); a monitor of another size mirrors it all the time.
 Press **Mix** for the Mix page instead.
