@@ -4,9 +4,16 @@
 #include "gui/context_menu/clear_song.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "model/action/action.h"
+#include "model/action/action_logger.h"
+#include "model/clip/audio_clip.h"
+#include "model/clip/instrument_clip.h"
 #include "host_audio.h"
 #include "serial_test_peer.h"
+#include <array>
 
 using namespace sampled_song;
 
@@ -24,6 +31,12 @@ public:
 			serial_test_peer::drainAll(pic_, UART_ITEM_PIC_PADS);
 			host_main::run(0.01);
 		}
+	}
+	void tap(deluge::hid::Button button) {
+		serial_test_peer::press(pic_, static_cast<uint8_t>(button));
+		run(2);
+		serial_test_peer::release(pic_, static_cast<uint8_t>(button));
+		run(2);
 	}
 	/// Up to 15 s: in an emulator the sound is slower than the time that passes.
 	void runUntilStill() {
@@ -95,4 +108,79 @@ TEST(ViewAnimation, AScrollUnderAMenuOpenedMeanwhileEnds) {
 	POINTERS_EQUAL(&deluge::gui::context_menu::clearSong, getCurrentUI());
 	getCurrentUI()->close();
 	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+}
+
+namespace {
+/// A song of a synth's clip and an audio clip, in the song view.
+struct SynthAndAudio {
+	Clip* synth;
+	Clip* audio;
+	SynthAndAudio() {
+		mountTheCard();
+		loadSong(SongFile()
+		             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}))
+		             .audioClip(putWav("OTHER", 0.5, sine(300)), 0, 22050, 192));
+		synth = currentSong->sessionClips.getClipAtIndex(0);
+		audio = currentSong->sessionClips.getClipAtIndex(1);
+		changeRootUI(&sessionView);
+	}
+};
+} // namespace
+
+// A clip that begins to record becomes the current one, unless a clip's view is shown. While one was only opening, the
+// view opened with another clip than it was opened for (engine patch 0045).
+TEST(ViewAnimation, ARecordingThatBeginsAsAClipOpensLeavesItTheCurrentOne) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	Panel panel;
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	for (auto const layout : {SessionLayoutType::SessionLayoutTypeRows, SessionLayoutType::SessionLayoutTypeGrid}) {
+		currentSong->sessionLayout = layout;
+		changeRootUI(&sessionView);
+		panel.run(10);
+		sessionView.transitionToViewForClip(song.synth);
+		CHECK(currentUIMode != UI_MODE_NONE);
+		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(song.audio);
+		song.audio->Clip::beginLinearRecording(stack, 0); // what every clip's does last
+		panel.runUntilStill();
+		POINTERS_EQUAL(song.synth, getCurrentClip());
+		POINTERS_EQUAL(&instrumentClipView, getRootUI());
+	}
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	// In the song view, with nothing opening, it does.
+	changeRootUI(&sessionView);
+	panel.run(10);
+	auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(song.audio);
+	song.audio->Clip::beginLinearRecording(stack, 0);
+	POINTERS_EQUAL(song.audio, getCurrentClip());
+}
+
+// An undo of something done in the song view goes back there, and makes the clip that was current then the current one
+// again, while the clip's view still closes. The Scale button was still taken for that view's clip (engine patch 0046).
+TEST(ViewAnimation, ScalePressedAsAClipClosesDoesNothing) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	currentSong->setCurrentClip(song.audio);
+	Panel panel;
+	panel.run(10);
+	actionLogger.deleteAllLogs();
+	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	CHECK(action != nullptr);
+	action->recordClipLengthChange(song.synth, song.synth->loopLength);
+	actionLogger.closeAction(ActionType::MISC);
+	currentSong->setCurrentClip(song.synth);
+	changeRootUI(&instrumentClipView);
+	panel.run(10);
+	bool const inScaleMode = static_cast<InstrumentClip*>(song.synth)->inScaleMode;
+	actionLogger.undo();
+	LONGS_EQUAL(UI_MODE_INSTRUMENT_CLIP_COLLAPSING, currentUIMode);
+	POINTERS_EQUAL(song.audio, getCurrentClip());
+	panel.tap(deluge::hid::button::SCALE_MODE);
+	panel.runUntilStill();
+	POINTERS_EQUAL(&sessionView, getRootUI());
+	CHECK_EQUAL(inScaleMode, static_cast<InstrumentClip*>(song.synth)->inScaleMode);
 }

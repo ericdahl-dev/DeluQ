@@ -57,6 +57,33 @@ struct ShiftUsed {
 	bool operator==(ShiftUsed const&) const = default;
 };
 
+/// A live control of the current track's hosted engine turned (deluge/hosted/hosted_engine.h: FM1-8P's cutoff, the 303's
+/// resonance): an encoder of the Push's Device page. The surface says which track and engine it meant, as the engine's
+/// status told it (engine_status::Device); if another track is the current one by the time the command runs, or the
+/// track's engine is another or gone, nothing is turned.
+struct TurnHosted {
+	int track;      ///< In the song's outputs, as engine_status::Status::tracks lists them
+	uint8_t engine; ///< engine_status::Device::engine
+	int control;    ///< 0 to 7
+	int steps;      ///< Push 2 steps, + clockwise
+	bool operator==(TurnHosted const&) const = default;
+};
+
+/// A live control of the current track's hosted engine put back (Delete held and its encoder touched): unset, so it plays
+/// the sound's own value again, and its automation in the clip deleted. One undo step. Track and engine as TurnHosted's.
+struct ResetHosted {
+	int track;
+	uint8_t engine;
+	int control; ///< 0 to 7
+	bool operator==(ResetHosted const&) const = default;
+};
+
+/// An encoder of the Mix or Device page touched: the turns that follow are an undo step of their own, not one with the
+/// turns of the encoder touched before (the firmware joins unrecorded turns of any params into one step).
+struct NewEdit {
+	bool operator==(NewEdit const&) const = default;
+};
+
 /// How far a scroll moves the view that is up: a bar, at any zoom (Page Left and Right), or a screen, 16 columns (the arrows
 /// past the edge of the Push 2's window).
 enum class Scroll : uint8_t { bar, screen };
@@ -69,7 +96,8 @@ struct ScrollBy {
 	bool operator==(ScrollBy const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy>;
+using Command =
+    std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -105,6 +133,17 @@ constexpr Rule ruleOf(ScrollBy const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = true, .holdsWhatFollows = true};
 }
 
+constexpr Rule ruleOf(TurnHosted const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+
+constexpr Rule ruleOf(ResetHosted const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(NewEdit const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
 	return &command.steps;
@@ -122,6 +161,17 @@ constexpr int* amountOf(ShiftUsed& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(ScrollBy& /*command*/) {
+	return nullptr;
+}
+
+constexpr int* amountOf(TurnHosted& command) {
+	return &command.steps;
+}
+
+constexpr int* amountOf(ResetHosted& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(NewEdit& /*command*/) {
 	return nullptr;
 }
 

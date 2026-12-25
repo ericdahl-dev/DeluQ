@@ -10,7 +10,7 @@ namespace hosted {
 
 /// The hosted engines. A new one is a value here, a row in kEngines and a case in Slot::set(): no engine patch
 /// line. The values are not saved; a file names its engine by savedName.
-enum class Kind : uint8_t { NONE, FM1_8P, BASS_303 };
+enum class Kind : uint8_t { NONE, FM1_8P, BASS_303, MINI };
 
 struct EngineInfo {
 	Kind kind;
@@ -20,6 +20,7 @@ struct EngineInfo {
 inline constexpr EngineInfo kEngines[] = {
     {Kind::FM1_8P, "fm1-8p", "FM1-8P"},
     {Kind::BASS_303, "303", "303"}, // Open303 (bass303/open303_hosted.h)
+    {Kind::MINI, "mini", "MINI"},   // DeluQ's own three-oscillator monosynth (mini/mini_hosted.h)
 };
 inline constexpr int32_t kNumEngines = sizeof kEngines / sizeof kEngines[0];
 
@@ -132,6 +133,23 @@ public:
 		const char* name = engine_ != nullptr ? engine_->controlInfo(control).name : "";
 		return name[0] != 0 ? name : nullptr;
 	}
+	/// What a screen needs of a control: its name, whether it has a center, its choices. Nameless for an empty slot.
+	[[nodiscard]] ControlInfo controlInfo(int32_t control) const {
+		return engine_ != nullptr ? engine_->controlInfo(control) : ControlInfo{"", false, 0};
+	}
+	/// Whether a control does nothing with the sound loaded (Engine::controlIdle()).
+	[[nodiscard]] bool controlIdle(int32_t control) const { return engine_ != nullptr && engine_->controlIdle(control); }
+	/// A control's value at a position as a screen shows it ("1.20 kHz"), with a closing 0; "" for an empty slot.
+	void controlText(int32_t control, int32_t position, std::span<char> text) const {
+		if (engine_ != nullptr) {
+			engine_->controlText(control, position, text);
+		}
+		else if (!text.empty()) {
+			text[0] = 0;
+		}
+	}
+	/// The loaded sound's name, as the engine has it; "" for an empty slot.
+	[[nodiscard]] const char* soundName() const { return engine_ != nullptr ? engine_->name() : ""; }
 	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
 	/// hears only of a change. No allocation.
 	void applyControls(std::span<const int32_t, Engine::kControls> positions);

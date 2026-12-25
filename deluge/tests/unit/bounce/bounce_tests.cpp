@@ -252,6 +252,67 @@ TEST(Bounce, A303TrackSlidesOnOverlappingNotesAndAccentsOnVelocity) {
 	std::remove(options.out.c_str());
 }
 
+// BOUNCEMINI.XML (beside this file): BOUNCE303.XML with MINI as its engine (hostedEngine="mini") and a record that is
+// one saw at 8' through the open filter, the loudness contour an organ's (no decay, the release at once) and the
+// glide at 99 ms. Its clip, at 100 BPM:
+// - A2 from tick 0 for 480, and A3 from tick 384 for 288: the first is still held when the second starts, so the
+//   pitch glides up over the glide time;
+// - A2 at tick 768 for 200, then a rest: the note stops at once, since decay is the release and its switch is off;
+// - A3 at tick 1536, after the rest: it glides there too, from the A2 before, as the original's glide does.
+// This goes through the clip and Sound::noteOnPostArpeggiator, not through hosted::Engine.
+TEST(Bounce, AMiniTrackGlidesBetweenNotesAndStopsWhenReleased) {
+	bounce::Options options;
+	options.card = card;
+	options.songFile = sourceDir() + "/BOUNCEMINI.XML";
+	options.out = tempPath("mini.wav");
+	auto const result = bounce::run(options);
+	CHECK_TEXT(result.ok, result.error.c_str());
+	Wav const wav = readWav(options.out);
+	checkIsTheFormat(wav);
+	UNSIGNED_LONGLONGS_EQUAL(8 * kOneBarFrames, wav.frames);
+	CHECK_TEXT(wav.peak > kSilent, "the MINI track is silent");
+	auto const heard = samplesOf(options.out);
+	// The pitch over `length` frames from `from`: the first strong peak of the autocorrelation.
+	auto const pitch = [&](size_t from, size_t length) {
+		std::vector<double> r(601, 0.0);
+		double top = 0;
+		for (size_t lag = 100; lag <= 600; lag++) {
+			for (size_t i = from; i < from + length; i++) {
+				r[lag] += heard.left[i] * heard.left[i + lag];
+			}
+			top = std::max(top, r[lag]);
+		}
+		for (size_t lag = 101; lag < 600; lag++) {
+			if (r[lag] > 0.9 * top && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) {
+				return 44100.0 / lag;
+			}
+		}
+		return 0.0;
+	};
+	auto const level = [&](size_t from, size_t length) {
+		double sum = 0;
+		for (size_t i = from; i < from + length; i++) {
+			sum += heard.left[i] * heard.left[i];
+		}
+		return std::sqrt(sum / length);
+	};
+	auto const tick = [](double ticks) { return (size_t)(ticks * 275.625); };
+	// the glide: A2 before it, between the two 20 to 50 ms in, A3 a second on
+	DOUBLES_EQUAL(110.0, pitch(tick(384) - 4410, 1764), 1.5);
+	double const gliding = pitch(tick(384) + 882, 1323);
+	CHECK_TEXT(gliding > 125 && gliding < 210, ("the pitch did not glide: Hz " + std::to_string(gliding)).c_str());
+	DOUBLES_EQUAL(220.0, pitch(tick(384) + 44100, 1764), 3.0);
+	// released with the decay switch off: sounding while held, silent a quarter of a second after the key
+	double const held = level(tick(768) + 4410, 1764);
+	CHECK_TEXT(held > 0.0005, "the held note is silent");
+	CHECK_TEXT(level(tick(968) + 11025, 1764) < 0.001 * held, "the released note rings on");
+	// after the rest it glides again, from the A2 before, and arrives
+	double const again = pitch(tick(1536) + 882, 1323);
+	CHECK_TEXT(again > 125 && again < 210, ("no glide after a rest: Hz " + std::to_string(again)).c_str());
+	DOUBLES_EQUAL(220.0, pitch(tick(1536) + 22050, 1764), 3.0);
+	std::remove(options.out.c_str());
+}
+
 TEST(Bounce, ASessionSongIsItsLongestClipsLoopLong) {
 	auto const options = sawSong("loop.wav");
 	auto const result = bounce::run(options);

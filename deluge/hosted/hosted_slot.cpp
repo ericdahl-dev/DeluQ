@@ -2,6 +2,7 @@
 #include "hosted_slot.h"
 #include "bass303/open303_hosted.h"
 #include "fm18p_hosted.h"
+#include "mini/mini_hosted.h"
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -182,6 +183,9 @@ void Slot::set(Kind kind) {
 		break;
 	case Kind::BASS_303:
 		engine_ = new (std::nothrow) Open303();
+		break;
+	case Kind::MINI:
+		engine_ = new (std::nothrow) Mini();
 		break;
 	}
 	if (engine_ == nullptr) {
