@@ -4,6 +4,7 @@
 #include "definitions_cxx.hpp"
 #include "engine_status.h"
 #include "extern.h"
+#include "hid/buttons.h"
 #include "host_time.h"
 #include "mix_command_engine.h"
 #include "model/song/song.h"
@@ -36,6 +37,9 @@ command_times::What whatIs(SelectTrack const& /*command*/) {
 }
 command_times::What whatIs(SwitchTrack const& /*command*/) {
 	return command_times::What::mute;
+}
+command_times::What whatIs(ShiftUsed const& /*command*/) {
+	return command_times::What::shift;
 }
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
@@ -117,6 +121,11 @@ void poll() {
 	}
 	say(said);
 	polling = false;
+}
+
+bool act(ShiftUsed const& /*command*/) {
+	Buttons::ignoreCurrentShiftForSticky(); // As the firmware does for a pad pressed with it (sendPadOrButton(), deluge.cpp)
+	return false;
 }
 
 void songDestroyed(Song const* song) {

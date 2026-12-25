@@ -36,6 +36,7 @@ inline constexpr double kBrieflyBusy = 0.25;
 bool act(TurnParam const& command);              // mix_command_engine.cpp
 bool act(SelectTrack const& command);            // mix_command_engine.cpp
 bool act(SwitchTrack const& command);            // mix_command_engine.cpp
+bool act(ShiftUsed const& command);              // command_path_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 
 } // namespace command_path
