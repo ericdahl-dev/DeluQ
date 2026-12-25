@@ -71,7 +71,21 @@ in the pull request and raise `kSoundRevision`.
 
 ## What it costs
 
-Not counted yet.
+Instructions for a second of one sounding voice, armhf (`-O3 -mtune=cortex-a53`), counted under qemu-user one
+instruction at a time (`-one-insn-per-tb -d exec,nochain`), `rxl_count <preset> 1` less `rxl_count 0 0`, on 2026-12-25:
+
+| Sound | Million instructions a voice-second |
+|---|---|
+| WOOD | 4.6 |
+| SUB KICK, BELL, KICK | 5.5 to 5.7 |
+| COWBELL, HARD SNARE, SNARE, ZAP, GROWL | 6.3 to 6.9 |
+| RIM, FM TOM | 7.2 |
+| CRASH | 7.6 |
+| ROLL, OPEN HAT, CLOSED HAT, RIDE | 8.1 to 8.4 |
+
+DRUM is 3.6 to 10.4 million and MINI 11.5. The voice has two to four divisions a sample, which take a Cortex-A53 longer
+than other instructions, so its time is not measured by this; nothing was timed on the board. A drum that has rung out
+costs nothing. The first RXL made computes the wave tables, 4.6 million instructions once, outside the audio routine.
 
 ## What folds back
 
