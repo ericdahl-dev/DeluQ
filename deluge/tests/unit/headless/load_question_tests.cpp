@@ -3,6 +3,7 @@
 #include "sampled_song.h"
 #include "command_path.h"
 #include "command_path_engine.h"
+#include "gui/context_menu/clear_song.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
@@ -97,6 +98,18 @@ void pressSelect() {
 void chooseTheOther() {
 	browseToTheOther();
 	pressSelect();
+}
+
+/// Shift + Browse in song view: the Deluge's own question before a new song.
+void askForANewSong() {
+	changeRootUI(&sessionView);
+	for (int i = 0; i < 30 && currentUIMode != UI_MODE_NONE; i++) {
+		host_main::run(0.1);
+	}
+	CHECK_EQUAL(0, int(currentUIMode));
+	CHECK(deluge::gui::context_menu::clearSong.setupAndCheckAvailability());
+	CHECK(openUI(&deluge::gui::context_menu::clearSong));
+	host_main::run(0.05);
 }
 
 void editANote() {
@@ -573,4 +586,100 @@ TEST(LoadQuestion, TheSumsOfABigSongPlayingLeaveNoGapInTheAudio) {
 	       values, longest * 1000, static_cast<unsigned long long>(calls), worstGap * 1000, worstCpu * 1000);
 	CHECK(values > 1000);
 	CHECK(worstCpu < 0.001);
+}
+
+// Before a new song (Shift + Browse): with work changed the question, in the place of the Deluge's own Clear song?, and
+// CANCEL goes back to the view with nothing changed. With nothing to lose the Deluge's own stays.
+TEST(LoadQuestion, ANewSongOverChangedWorkIsAskedAboutToo) {
+	if (!card) {
+		return;
+	}
+	using load_question::Phase;
+	askForANewSong();
+	POINTERS_EQUAL(&deluge::gui::context_menu::clearSong, getCurrentUI());
+	CHECK(load_question::said().phase == Phase::none);
+	deluge::gui::context_menu::clearSong.close();
+	host_main::run(0.05);
+	editANote();
+	auto const files = songFiles();
+	askForANewSong();
+	auto const asked = load_question::said();
+	CHECK(asked.open());
+	CHECK(asked.newSong);
+	STRCMP_EQUAL("DELUQTST", asked.song.data());
+	STRCMP_EQUAL("DELUQTST 2", asked.saveAs.data());
+	CHECK(load_question::answer(Choice::cancel));
+	host_main::run(0.05);
+	CHECK(load_question::said().phase == Phase::none);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+	CHECK_EQUAL(2, tracks());
+	CHECK(load_question::changed().work);
+	CHECK(files == songFiles());
+}
+
+// NEW ANYWAY, stopped and playing: a new song, no file written, and it is as its own start.
+TEST(LoadQuestion, NewAnywayMakesANewSongAndWritesNothing) {
+	if (!card) {
+		return;
+	}
+	auto const files = songFiles();
+	for (bool const playing : {false, true}) {
+		if (playing) {
+			loadOursWithAnotherOnTheCard();
+			playbackHandler.setupPlaybackUsingInternalClock();
+		}
+		editANote();
+		askForANewSong();
+		CHECK(load_question::said().open());
+		CHECK(load_question::answer(Choice::loadAnyway));
+		host_main::run(0.3);
+		CHECK(load_question::said().phase == load_question::Phase::none);
+		CHECK_TRUE(currentSong->name.isEmpty());
+		CHECK_EQUAL(1, tracks());
+		CHECK_FALSE(load_question::changed().work);
+		CHECK(files == songFiles());
+	}
+}
+
+// SAVE, THEN NEW: one new file that holds the edit, the old one as it was, then the new song. A save that fails makes no
+// new song: the question stays, with CANCEL first.
+TEST(LoadQuestion, SaveThenNewSavesUnderANewNameFirst) {
+	if (!card) {
+		return;
+	}
+	editANote();
+	auto files = songFiles();
+	std::string const ours = readCardFile(kOurs);
+	askForANewSong();
+	CHECK(load_question::said().open());
+	CHECK(load_question::answer(Choice::saveThenLoad));
+	host_main::run(0.3);
+	files.insert("DELUQTST 2.XML");
+	CHECK(files == songFiles());
+	CHECK(ours == readCardFile(kOurs));
+	CHECK(readCardFile("SONGS/DELUQTST 2.XML") != ours);
+	CHECK_TRUE(currentSong->name.isEmpty());
+	CHECK(load_question::said().phase == load_question::Phase::none);
+}
+
+TEST(LoadQuestion, ASaveThatFailsMakesNoNewSong) {
+	if (!card) {
+		return;
+	}
+	editANote();
+	askForANewSong();
+	std::string const taken = "taken meanwhile";
+	writeCardFile("SONGS/DELUQTST 2.XML", taken.data(), taken.size());
+	CHECK(load_question::answer(Choice::saveThenLoad));
+	host_main::run(0.3);
+	auto const failed = load_question::said();
+	CHECK(failed.open());
+	CHECK(failed.newSong);
+	CHECK(failed.failed == load_question::Failed::card);
+	CHECK(failed.first == Choice::cancel);
+	CHECK_EQUAL(2, tracks());
+	CHECK(taken == readCardFile("SONGS/DELUQTST 2.XML"));
+	CHECK(load_question::answer(Choice::cancel));
+	host_main::run(0.1);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
 }

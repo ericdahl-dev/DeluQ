@@ -24,4 +24,4 @@ a board deployed with 4e4a1ed2 or later; Quantize, Browse, Delete and Duplicate 
 17. **Save under a new name:** tap New. A new name is already filled in: press Master. Wait for the saving to end.
 18. **Arrange:** stop, Session, hold Record and press Session, launch away, Play stops. It replaces the old arrangement.
 19. **Resample:** Shift + Record starts, Record ends. The file is in SAMPLES/RESAMPLE. Setup + Record makes a WAV take.
-20. **Next song, and off:** as line 2, but save first: it never asks. To switch off, save, press Play, pull the power.
+20. **Next song, and off:** as line 2. With work unsaved it asks first: press Master to save and go on. To switch off, save, press Play, pull the power.

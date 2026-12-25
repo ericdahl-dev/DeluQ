@@ -2,6 +2,7 @@
 #include "OSLikeStuff/scheduler_api.h"
 #include "command_path_engine.h"
 #include "definitions_cxx.hpp"
+#include "gui/context_menu/clear_song.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
@@ -23,16 +24,19 @@ extern ::Song* currentSong;
 namespace load_question {
 namespace {
 
+using deluge::gui::context_menu::clearSong;
+
 std::optional<song_changes::Song> asItsFile; ///< None before the first song is up: then nothing is asked
 State question;
 bool savedNow = false; ///< hosted::song_file::saved() came, during the save an answer asked for
 bool browsing = false; ///< The song browser was the UI on top at the last look
+bool clearSeen = false; ///< The Deluge's Clear song? is up, and has been looked at
 bool lineTold = false; ///< The browser's NOT SAVED line has been worked out since it opened
 /// A song has come up and its sums aren't taken yet: they are once the load has settled, at the next look with the
 /// song browser gone, or before anything is compared with them
 bool unsettled = false;
 
-/// An answer's load is asked of the scheduler and hasn't begun.
+/// An answer's load is asked of the scheduler and hasn't begun; or its new song, until that is up.
 bool loadAsked = false;
 
 void settle() {
@@ -87,6 +91,18 @@ State loadingNow() {
 	return now;
 }
 
+/// The question, over the state so far.
+void ask(State asked) {
+	asked.phase = Phase::asking;
+	asked.failed = Failed::no;
+	asked.first = Choice::saveThenLoad;
+	asked.neverSaved = currentSong->name.isEmpty();
+	asked.playing = playbackHandler.isEitherClockActive();
+	State::put(asked.song, currentSong->name.get());
+	State::put(asked.saveAs, nextFreeName().c_str());
+	show(asked);
+}
+
 /// A song was chosen in the browser. True: the question is open, and nothing is loaded now.
 bool asks() {
 	settle();
@@ -101,15 +117,8 @@ bool asks() {
 		return false;
 	}
 	State asked = question; // with the browser's NOT SAVED line as it is
-	asked.phase = Phase::asking;
-	asked.failed = Failed::no;
-	asked.first = Choice::saveThenLoad;
-	asked.neverSaved = currentSong->name.isEmpty();
-	asked.playing = playbackHandler.isEitherClockActive();
-	State::put(asked.song, currentSong->name.get());
 	State::put(asked.toLoad, QwertyUI::enteredText.get());
-	State::put(asked.saveAs, nextFreeName().c_str());
-	show(asked);
+	ask(asked);
 	return true;
 }
 
@@ -151,6 +160,24 @@ void load() {
 	show(loading);
 	loadAsked = true;
 	addOnceTask(&loadNow, 100, 0, "load asked", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+}
+
+/// The new song, as the Deluge's own question makes it once it is answered.
+void newNow() {
+	if (getCurrentUI() == &clearSong && question.newSong && question.phase == Phase::loading) {
+		clearSong.acceptCurrentOption();
+	}
+	loadAsked = false;
+	state();
+}
+
+/// The new song without the question, in a task of its own as load().
+void makeNew() {
+	State making = question;
+	making.phase = Phase::loading;
+	show(making);
+	loadAsked = true;
+	addOnceTask(&newNow, 100, 0, "new song asked", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 }
 
 /// The song's own name and folder, to put back: the browser opens on the song the current one is named as.
@@ -205,7 +232,7 @@ void uninstall() {
 	hosted::song_file::saved = nullptr;
 	asItsFile.reset();
 	unsettled = false;
-	browsing = lineTold = loadAsked = false;
+	browsing = lineTold = loadAsked = clearSeen = false;
 	show({});
 }
 
@@ -227,6 +254,21 @@ State state() {
 	// Sums only with nothing under way: while a song loads the firmware's loop goes on (LoadSongUI::performLoad() waits
 	// in it for the loop's end), with the old song half gone and the new one not yet up. Then the UI mode says so.
 	bool const quiet = currentUIMode == UI_MODE_NONE && currentSong != nullptr;
+	if (question.newSong && loadAsked) {
+		return question; // until the new song is up
+	}
+	if (getCurrentUI() == &clearSong) {
+		if (!clearSeen && quiet) {
+			clearSeen = true;
+			if (changed().work) {
+				State asked;
+				asked.newSong = true;
+				ask(asked);
+			}
+		}
+		return question; // Or the Deluge's own: there is nothing to lose
+	}
+	clearSeen = false;
 	if (!browser) {
 		if (quiet) {
 			settle();
@@ -276,6 +318,32 @@ bool answer(Choice choice) {
 		show(failed);
 		return true;
 	};
+	if (asked.newSong) {
+		switch (choice) {
+		case Choice::cancel:
+			clearSong.close(); // back in the view
+			show({});
+			return true;
+		case Choice::loadAnyway: // NEW ANYWAY
+			makeNew();
+			return true;
+		case Choice::saveThenLoad: break;
+		}
+		State saving = asked;
+		saving.phase = Phase::saving;
+		show(saving);
+		clearSong.close(); // The save UI opens over the view, and the Deluge's question again after
+		Failed const failed = saveAsNew(asked);
+		if (!clearSong.setupAndCheckAvailability() || !openUI(&clearSong)) {
+			show({});
+			return true;
+		}
+		if (failed != Failed::no) {
+			return fails(failed);
+		}
+		makeNew();
+		return true;
+	}
 	switch (choice) {
 	case Choice::cancel:
 		show(browserOnly(asked));
