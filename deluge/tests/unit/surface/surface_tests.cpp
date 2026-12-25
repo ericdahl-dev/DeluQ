@@ -1919,15 +1919,17 @@ TEST(SurfaceDevice, TheLowerKeysSelectTracksAndTheUpperKeysDoNothing) {
 	PanelPeer panel;
 	core.tracks(twoTracks());
 	core.selectable(true);
-	core.fromPush({0xB0, 110, 127}, panel);
+	Shown const opened(core.fromPush({0xB0, 110, 127}, panel).toPush);
 	core.fromPush({0xB0, 20, 127}, panel);
 	core.fromPush({0xB0, 20, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::command(command_path::SelectTrack{.window = 0, .strip = 0})}));
 	panel.verbs.clear();
-	Shown const upper(core.fromPush({0xB0, 102, 127}, panel).toPush);
+	core.fromPush({0xB0, 102, 127}, panel);
 	core.fromPush({0xB0, 102, 0}, panel);
 	CHECK(panel.verbs.empty());
-	CHECK_EQUAL(0, upper.ccs[102]);
+	for (int cc = 102; cc < 110; cc++) {
+		CHECK_EQUAL(0, opened.ccs[cc]);
+	}
 }
 
 // A touch of an encoder (notes 0 to 7) on the page is told, and starts an undo step of its own; on the Mix page too.
@@ -1956,7 +1958,7 @@ TEST(SurfaceDevice, DeleteAndATouchPutsTheControlBack) {
 	DeviceCore core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 110, 127}, panel);
-	CHECK_EQUAL(0, Shown(core.device(2, 1, false).toPush).ccs[118]);
+	CHECK(core.device(2, 1, false).toPush.empty()); // dark, as it was
 	CHECK_EQUAL(16, Shown(core.device(2, 1, true).toPush).ccs[118]);
 	CHECK_EQUAL(127, Shown(core.fromPush({0xB0, 118, 127}, panel).toPush).ccs[118]);
 	core.fromPush({0xB0, 72, 5}, panel);
