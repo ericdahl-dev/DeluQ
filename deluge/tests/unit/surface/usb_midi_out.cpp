@@ -538,8 +538,10 @@ void Out::drain(double boundSeconds) {
 			if (writer.port == nullptr || writer.port->gone()) {
 				continue;
 			}
+			// All notes off for the note offs that found the ring full: this thread is the engine's too, now the writer has stopped.
+			bool const paid = !engine_[slot].attached || sendOwed(slot);
 			writeOut(slot);
-			done = done && writer.pending.empty() && rings_[slot].size() == 0 && writer.port->outputEmpty();
+			done = done && paid && writer.pending.empty() && rings_[slot].size() == 0 && writer.port->outputEmpty();
 		}
 		if (done || std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() >= boundSeconds) {
 			return;
