@@ -1,0 +1,563 @@
+// The firmware under a random hand (scripts/stress.sh, which this is for): a song of streamed samples plays while songs,
+// synths and kits are loaded, songs and files saved and audio recorded, again and again; meanwhile pads, buttons,
+// encoders and a MIDI keyboard go on, and the card is as slow as asked. Between two such steps, and at every audio
+// routine, the song's clips are looked at; every file saved is read back, at once and at the end. The firmware's own
+// checks (its freezes) end the run too.
+//
+// STRESS_ROUNDS: how many steps; without it, nothing runs. STRESS_SEED seeds what is done, 1 by default; when it lands is
+// the machine's, so a seed that fails may need a few tries to fail again. STRESS_SLOW: how long each of the firmware's
+// own card accesses takes at most, in microseconds (default 0: as fast as the disk). STRESS_HANDS: what goes on
+// meanwhile, a sum of kPads and the others below (default all).
+#include "sampled_song.h"
+#include "extern.h"
+#include "engine_late.h"
+#include "gui/ui/save/save_song_ui.h"
+#include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "host_audio.h"
+#include "host_card.h"
+#include "host_encoder_pins.h"
+#include "host_usb_midi.h"
+#include "io/midi/midi_engine.h"
+#include "model/clip/audio_clip.h"
+#include "model/clip/clip.h"
+#include "model/clip/instrument_clip.h"
+#include "model/instrument/instrument.h"
+#include "model/output.h"
+#include "playback/mode/session.h"
+#include "scheduler_api.h"
+#include "serial_ports.h"
+#include "serial_test_peer.h"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <csignal>
+#include <cstddef>
+#include <execinfo.h>
+#include <map>
+#include <memory>
+#include <random>
+#include <thread>
+#include <unistd.h>
+
+using namespace sampled_song;
+
+namespace {
+enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kAll = 31 };
+
+int fromEnvironment(char const* name, int otherwise) {
+	char const* const value = std::getenv(name);
+	return value != nullptr && *value != '\0' ? std::atoi(value) : otherwise;
+}
+
+/// Ends the run here, with who was running.
+[[noreturn]] void bad(char const* what, int index, void const* pointer) {
+	std::array<void*, 64> frames{};
+	int const depth = backtrace(frames.data(), frames.size());
+	std::fflush(stdout);
+	std::fprintf(stderr, "STRESS: %s %d is %p (UI mode %u, in a card access %d)\n", what, index, pointer,
+	             (unsigned)currentUIMode, currentlyAccessingCard);
+	backtrace_symbols_fd(frames.data(), depth, STDERR_FILENO);
+	_exit(3);
+}
+
+/// A crash says who was running too. On a stack of its own: the crash may be the firmware's running out.
+void sayCrashes() {
+	static std::array<std::byte, 1 << 16> stack;
+	stack_t const ours{.ss_sp = stack.data(), .ss_flags = 0, .ss_size = stack.size()};
+	sigaltstack(&ours, nullptr);
+	struct sigaction action {};
+	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	action.sa_sigaction = [](int signal, siginfo_t* what, void*) { bad("a crash at an address: signal", signal, what->si_addr); };
+	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
+		sigaction(signal, &action, nullptr);
+	}
+}
+
+/// Every clip of the song's list is one. From inside anything the audio routine runs in.
+void checkClips() {
+	if (currentSong == nullptr) {
+		return;
+	}
+	auto& clips = currentSong->sessionClips;
+	for (int i = 0; i < clips.getNumElements(); i++) {
+		Clip* const clip = clips.getClipAtIndex(i);
+		auto const at = reinterpret_cast<uintptr_t>(clip);
+		if (at < 0x10000 || at % alignof(Clip) != 0
+		    || (clip->type != ClipType::INSTRUMENT && clip->type != ClipType::AUDIO)) {
+			bad("clip", i, clip);
+		}
+	}
+}
+/// And every clip's track is one of the song's. Only between two steps: a load takes them apart.
+void checkTracks() {
+	checkClips();
+	auto& clips = currentSong->sessionClips;
+	for (int i = 0; i < clips.getNumElements(); i++) {
+		Output* const track = clips.getClipAtIndex(i)->output;
+		Output* one = currentSong->firstOutput;
+		while (one != nullptr && one != track) {
+			one = one->next;
+		}
+		if (one == nullptr) {
+			bad("the track of clip", i, track);
+		}
+	}
+}
+
+/// Runs this in a task of the scheduler, as the firmware's own loads and saves run, the main loop going on.
+void inATask(std::function<void()> what) {
+	static std::function<void()> job;
+	static bool done;
+	job = std::move(what);
+	done = false;
+	addOnceTask(
+	    [] {
+		    job();
+		    done = true;
+	    },
+	    100, 0, "stress", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	auto const from = std::chrono::steady_clock::now();
+	while (!done) {
+		host_main::run(0.01);
+		if (std::chrono::steady_clock::now() - from > std::chrono::seconds(60)) {
+			bad("a step that never ended: UI", (int)currentUIMode, getCurrentUI());
+		}
+	}
+}
+
+/// Six streamed samples and a sampled synth in a loop of a bar; with recording, an empty audio clip too, armed to record
+/// the mix.
+std::string songText(int variant, bool recording = false) {
+	SongFile song(200);
+	auto const sample = [](int i) { return std::string(kSamples) + "/LONG" + std::to_string(i % 8) + ".WAV"; };
+	for (int i = 0; i < 6; i++) {
+		song.audioClip(sample(i + variant), 0, 44100 * 5, 384);
+	}
+	song.synth("type=\"sample\" loopMode=\"0\" fileName=\"" + sample(variant) + "\"",
+	           "<zone startSamplePos=\"0\" endSamplePos=\"220000\" />\n",
+	           SongFile::row(60, {{0, 90}, {96, 90}, {192, 90}, {288, 90}})
+	               + SongFile::row(64 + variant, {{0, 180}, {192, 180}}));
+	if (recording) {
+		song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+		               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
+	}
+	return song.text();
+}
+/// A synth's preset that plays a sample, and a kit's of two of them.
+std::string soundText() {
+	return "<sound name=\"A\" firmwareVersion=\"c1.4.0\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+	       "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sample\" loopMode=\"0\" fileName=\""
+	       + std::string(kSamples)
+	       + "/LONG3.WAV\">\n<zone startSamplePos=\"0\" endSamplePos=\"100000\" />\n</osc1>\n<osc2 type=\"sine\" />\n"
+	         "<defaultParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+	         "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" "
+	         "sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n</defaultParams>\n</sound>\n";
+}
+std::string kitText() {
+	return "<kit firmwareVersion=\"c1.4.0\" earliestCompatibleFirmware=\"4.1.0-alpha\">\n"
+	       "<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n</defaultParams>\n<soundSources>\n"
+	       + soundText() + soundText() + "</soundSources>\n</kit>\n";
+}
+
+/// Somebody at the Deluge, on a thread of their own: random pads, buttons and encoders.
+class Someone {
+public:
+	Someone(int does, unsigned seed) : does_(does), thread_([this, seed] { play(seed); }) {}
+	~Someone() {
+		stop_ = true;
+		thread_.join();
+	}
+	Someone(Someone const&) = delete;
+	Someone& operator=(Someone const&) = delete;
+	/// Lets everything go and stops, until goOn(). Returns once it has.
+	void pause() {
+		still_ = false;
+		paused_ = true;
+		while (!still_) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	}
+	void goOn() { paused_ = false; }
+	std::atomic<uint64_t> events{0};
+
+private:
+	void play(unsigned seed) {
+		using namespace deluge::hid::button;
+		// Not Play, the tempo or the select encoder, nor the encoders' buttons: they stop the song, or put off its end,
+		// which a load waits for, for as long as they like.
+		std::array const buttons{SCALE_MODE, CROSS_SCREEN_EDIT, AFFECT_ENTIRE, SHIFT, RECORD, CLIP_VIEW, SESSION_VIEW, BACK};
+		using front_panel::Encoder;
+		std::mt19937 random(seed);
+		serial_ports::Plug pic(serial_ports::Item::pic);
+		std::array<uint8_t, 4096> drained{};
+		auto const wait = [&random](int milliseconds) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(random() % milliseconds));
+		};
+		std::vector<uint8_t> held;
+		auto const press = [&](uint8_t what) {
+			if (std::ranges::find(held, what) != held.end()) {
+				return;
+			}
+			serial_test_peer::press(pic, what);
+			wait(8);
+			if (random() % 4 == 0 && held.size() < 3) {
+				held.push_back(what); // for a while, others meanwhile
+			}
+			else {
+				serial_test_peer::release(pic, what);
+			}
+		};
+		auto const letGo = [&] {
+			for (uint8_t const what : held) {
+				serial_test_peer::release(pic, what);
+			}
+			held.clear();
+		};
+		while (!stop_) {
+			pic.exchange({}, drained);
+			if (paused_) {
+				letGo();
+				still_ = true;
+				wait(3);
+				continue;
+			}
+			if (!held.empty() && random() % 6 == 0) {
+				serial_test_peer::release(pic, held.back());
+				held.pop_back();
+			}
+			int const kind = 1 << (random() % 4);
+			if ((does_ & kind) != 0) {
+				events++;
+				int const turned = int(random() % 7) - 3;
+				bool const one = random() % 2 != 0;
+				switch (kind) {
+				case kPads:
+					press(random() % 144);
+					break;
+				case kButtons:
+					press(static_cast<uint8_t>(buttons[random() % buttons.size()]));
+					break;
+				case kScroll:
+					host_encoder_pins::turn(one ? Encoder::SCROLL_X : Encoder::SCROLL_Y, turned);
+					break;
+				default:
+					host_encoder_pins::turn(one ? Encoder::MOD_0 : Encoder::MOD_1, turned);
+					break;
+				}
+			}
+			wait(6);
+		}
+		letGo();
+	}
+	int const does_;
+	std::atomic<bool> stop_{false};
+	std::atomic<bool> paused_{false};
+	std::atomic<bool> still_{false};
+	std::thread thread_; // last: it uses the others
+};
+
+/// A keyboard on the engine's USB port, by MIDI Follow (its channel A): random notes, bends, pressure and knobs, up to 16 messages a
+/// read, about 400 a second. On the firmware's thread, which asks for them.
+class Keyboard {
+public:
+	explicit Keyboard(unsigned seed) : random_(seed), followWas_(midiEngine.midiFollowChannelType[0]) {
+		midiEngine.midiFollowChannelType[0].channelOrZone = 0;
+		midiEngine.midiFollowChannelType[0].cable = nullptr;
+		host_usb_midi::attach(0, "Stress keyboard", 0x1234, 0x5678);
+		host_usb_midi::setSource(&more, this);
+	}
+	~Keyboard() {
+		host_usb_midi::setSource(nullptr, nullptr);
+		host_usb_midi::detach(0);
+		midiEngine.midiFollowChannelType[0] = followWas_;
+	}
+	Keyboard(Keyboard const&) = delete;
+	Keyboard& operator=(Keyboard const&) = delete;
+	uint64_t messages = 0;
+
+private:
+	static size_t more(void* context, int slot, uint8_t* packets, size_t max) {
+		auto& self = *static_cast<Keyboard*>(context);
+		auto const now = std::chrono::steady_clock::now();
+		if (slot != 0 || now < self.next_) {
+			return 0;
+		}
+		self.next_ = now + std::chrono::milliseconds(self.random_() % 40);
+		size_t const count = std::min<size_t>(1 + self.random_() % 16, max / 4);
+		for (size_t i = 0; i < count; i++) {
+			uint8_t const a = self.random_() % 128;
+			uint8_t const b = self.random_() % 128;
+			std::array<uint8_t, 4> packet{};
+			switch (self.random_() % 8) {
+			case 0:
+			case 1:
+			case 2:
+				packet = {0x09, 0x90, uint8_t(36 + a % 48), uint8_t(1 + b % 127)};
+				break;
+			case 3:
+			case 4:
+				packet = {0x08, 0x80, uint8_t(36 + a % 48), b};
+				break;
+			case 5:
+				packet = {0x0E, 0xE0, a, b};
+				break;
+			case 6:
+				packet = {0x0D, 0xD0, a, 0};
+				break;
+			default:
+				packet = {0x0B, 0xB0, uint8_t(a % 120), b}; // not the channel mode messages
+				break;
+			}
+			std::ranges::copy(packet, packets + 4 * i);
+		}
+		self.messages += count;
+		return 4 * count;
+	}
+	std::mt19937 random_;
+	std::chrono::steady_clock::time_point next_{};
+	LearnedMIDI const followWas_;
+};
+
+int freeClusters() {
+	DWORD clusters = 0;
+	FATFS* card = nullptr;
+	return f_getfree("", &clusters, &card) == FR_OK ? int(clusters) : -1;
+}
+int filesIn(char const* folder) {
+	DIR directory{};
+	FILINFO file{};
+	int count = 0;
+	if (f_opendir(&directory, folder) == FR_OK) {
+		while (f_readdir(&directory, &file) == FR_OK && file.fname[0] != '\0') {
+			count++;
+		}
+		f_closedir(&directory);
+	}
+	return count;
+}
+} // namespace
+
+TEST_GROUP(Stress) {
+	void teardown() override { host_card::setBeforeOwnTransfer(nullptr); }
+};
+
+TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
+	int const rounds = fromEnvironment("STRESS_ROUNDS", 0);
+	if (rounds == 0 || noRealCard()) {
+		return;
+	}
+	unsigned const seed = fromEnvironment("STRESS_SEED", 1);
+	int const slow = fromEnvironment("STRESS_SLOW", 0);
+	int const hands = fromEnvironment("STRESS_HANDS", kAll);
+	std::mt19937 random(seed);
+	sayCrashes();
+	for (char const* folder : {"SYNTHS", "KITS"}) {
+		f_mkdir(folder);
+	}
+	for (int i = 0; i < 8; i++) {
+		putWav("LONG" + std::to_string(i), 5, sine(200 + 40 * i), {.rate = 44100, .bits = 24, .channels = 2});
+	}
+	for (int v = 0; v < 4; v++) { // the last one records
+		std::string const text = songText(v, v == 3);
+		writeCardFile("SONGS/ST" + std::to_string(v) + ".XML", text.data(), text.size());
+	}
+	loadSong("SONGS/ST0.XML");
+	host_main::setAudioRoutineHooks(&checkClips, nullptr);
+	CHECK(host_audio::start("null"));
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.3);
+	static std::atomic<uint64_t> accesses;
+	accesses = 0;
+	if (slow > 0) {
+		host_card::setBeforeOwnTransfer([slow] {
+			static thread_local std::mt19937 mine(7);
+			accesses++;
+			std::this_thread::sleep_for(std::chrono::microseconds(mine() % slow));
+		});
+	}
+
+	std::map<std::string, std::string> files; // what each file held when it had just been saved
+	auto const readBack = [](std::string const& path) {
+		std::string text;
+		inATask([&] { text = readCardFile(path); });
+		return text;
+	};
+	auto const writeAFile = [&] {
+		std::string const path = "SAMPLES/PLAIN" + std::to_string(random() % 5) + ".BIN";
+		std::string bytes(1 + random() % 150000, '\0');
+		for (char& byte : bytes) {
+			byte = char(random());
+		}
+		inATask([&] { writeCardFile(path, bytes.data(), bytes.size()); });
+		CHECK_TEXT(readBack(path) == bytes, path.c_str());
+		files[path] = bytes;
+	};
+	int saves = 0;
+	int refused = 0;
+	auto const saveTheSong = [&] {
+		std::string const name = "SAVE" + std::to_string(random() % 4);
+		std::string const path = "SONGS/" + name + ".XML";
+		bool saved = false;
+		bool overdubs = false;
+		inATask([&] {
+			overdubs = currentSong->hasAnyPendingNextOverdubs(); // it won't save then, and says so
+			CHECK(openUI(&saveSongUI));
+			saveSongUI.enteredText.set(name.c_str());
+			saved = saveSongUI.performSave(true);
+			if (!saved) {
+				saveSongUI.close();
+			}
+		});
+		CHECK_TEXT(saved || overdubs, "a save failed");
+		if (!saved) {
+			refused++;
+			return;
+		}
+		std::string const text = readBack(path);
+		CHECK_TEXT(text.starts_with("<?xml") && text.ends_with("\n</song>\n"), path.c_str());
+		files[path] = text;
+		saves++;
+	};
+
+	int loads = 0;
+	int presets = 0;
+	int recordings = 0;
+	uint64_t events = 0;
+	uint64_t messages = 0;
+	auto const from = std::chrono::steady_clock::now();
+	auto const seconds = [from] {
+		return std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+	};
+	{
+		Someone someone(hands, seed + 1);
+		auto const keyboard = (hands & kMidi) != 0 ? std::make_unique<Keyboard>(seed + 2) : nullptr;
+		// As at a Deluge, a load or a save begins from a view, with nothing held; then the hands go on (goOn()).
+		auto const rest = [&someone] {
+			someone.pause();
+			host_main::run(0.03);
+			for (int i = 0; i < 100 && currentUIMode != UI_MODE_NONE; i++) {
+				host_main::run(0.01);
+			}
+			currentUIMode = UI_MODE_NONE;
+			while (getCurrentUI() != getRootUI()) {
+				getCurrentUI()->close();
+			}
+		};
+		for (int round = 0; round < rounds; round++) {
+			rest();
+			checkTracks();
+			someone.goOn();
+
+			int const step = random() % 8;
+			printf("round %d: %d at %.1f s, %d clusters of the card free\n", round, step, seconds(), freeClusters());
+			std::fflush(stdout);
+			switch (step) {
+			case 0:
+			case 1: { // a song loaded while this one plays: one of the first ones, or one saved
+				std::string path = "SONGS/ST" + std::to_string(random() % 3) + ".XML";
+				std::string const saved = "SONGS/SAVE" + std::to_string(random() % 4) + ".XML";
+				if (files.contains(saved) && random() % 2 != 0) {
+					path = saved;
+				}
+				inATask([path] { loadSong(path); });
+				loads++;
+				break;
+			}
+			case 2:
+			case 3:
+				saveTheSong();
+				break;
+			case 4: { // a synth or a kit read, as the preset browser does, then let go
+				bool const kit = random() % 2 != 0;
+				inATask([kit] {
+					std::string const folder = kit ? "KITS" : "SYNTHS";
+					std::string const text =
+					    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + (kit ? kitText() : soundText());
+					writeCardFile(folder + "/STRESS.XML", text.data(), text.size());
+					FilePointer pointer{};
+					CHECK(StorageManager::fileExists((folder + "/STRESS.XML").c_str(), &pointer));
+					String name;
+					String path;
+					name.set("STRESS");
+					path.set(folder.c_str());
+					Instrument* loaded = nullptr;
+					Error const error = StorageManager::loadInstrumentFromFile(
+					    currentSong, nullptr, kit ? OutputType::KIT : OutputType::SYNTH, false, &loaded, &pointer, &name,
+					    &path);
+					CHECK_EQUAL(0, (int)error);
+					loaded->loadAllAudioFiles(true);
+					currentSong->deleteOutput(loaded);
+				});
+				presets++;
+				break;
+			}
+			case 5: { // a recording of the mix into an audio clip, and a save and a file written meanwhile
+				rest(); // until it records: the clip that does could be moved or gone by then
+				playbackHandler.endPlayback();
+				playbackHandler.recording = RecordingMode::OFF;
+				inATask([] { loadSong("SONGS/ST3.XML"); });
+				STRCMP_EQUAL_TEXT("ST3", currentSong->name.get(), "another song was loaded than the one asked for");
+				Clip* clip = nullptr; // the empty audio clip
+				for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+					Clip* const one = currentSong->sessionClips.getClipAtIndex(i);
+					if (one->type == ClipType::AUDIO && static_cast<AudioClip*>(one)->isEmpty()) {
+						clip = one;
+					}
+				}
+				CHECK_TEXT(clip != nullptr, "the song loaded has no empty audio clip");
+				playbackHandler.recording = RecordingMode::NORMAL;
+				playbackHandler.playButtonPressed(0);
+				host_main::run(0.1);
+				bool const began = AudioEngine::firstRecorder != nullptr;
+				someone.goOn();
+				writeAFile();
+				saveTheSong();
+				host_main::run(0.5);
+				if (currentSong->sessionClips.getIndexForClip(clip) >= 0 && clip->getCurrentlyRecordingLinearly()) {
+					session.toggleClipStatus(clip, nullptr, false, 0); // its pad: the recording ends with the bar
+				}
+				host_main::run(1.5);
+				recordings += began ? 1 : 0;
+				break;
+			}
+			default:
+				writeAFile();
+				break;
+			}
+			host_main::run(0.02);
+			if (!playbackHandler.isEitherClockActive()) {
+				playbackHandler.setupPlaybackUsingInternalClock();
+			}
+		}
+		events = someone.events;
+		messages = keyboard != nullptr ? keyboard->messages : 0;
+	}
+	host_main::run(0.1);
+	int wrong = 0;
+	for (auto const& [path, text] : files) {
+		std::string const back = readBack(path);
+		if (back != text) {
+			wrong++;
+			printf("%s differs: %zu bytes, was %zu\n", path.c_str(), back.size(), text.size());
+		}
+	}
+	engine_late::Counts late{};
+	engine_late::read(late);
+	printf("%d rounds in %.1f s: %d songs loaded, %d saved (%d refused, an overdub pending), %d presets, %d recordings (%d "
+	       "files in SAMPLES/CLIPS), %llu presses and turns, %llu MIDI messages, %llu slow card accesses, %llu late "
+	       "periods\n",
+	       rounds, seconds(), loads, saves, refused, presets, recordings, filesIn("SAMPLES/CLIPS"),
+	       (unsigned long long)events, (unsigned long long)messages, (unsigned long long)accesses,
+	       (unsigned long long)late.latePeriods);
+	host_main::setAudioRoutineHooks(nullptr, nullptr);
+	if (playbackHandler.isEitherClockActive()) {
+		playbackHandler.endPlayback();
+	}
+	playbackHandler.recording = RecordingMode::OFF;
+	host_audio::stop();
+	CHECK_EQUAL(0, wrong);
+	CHECK_EQUAL(0, currentlyAccessingCard);
+	CHECK_FALSE(sdRoutineLock);
+}
