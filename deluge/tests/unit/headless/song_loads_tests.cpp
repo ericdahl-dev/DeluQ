@@ -17,8 +17,6 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "push_on_link.h"
-#include "scroll_command.h"
-#include "scroll_command_engine.h"
 #include "simulated_time.h"
 #include <cstdlib>
 #include <memory>
@@ -51,7 +49,6 @@ TEST_GROUP(SongLoads) {
 		time.emplace([] {});
 		link = std::make_unique<PushOnLink>();
 		note_repeat::install();
-		scroll_command::install();
 		command_path::install();
 		load();
 	}
@@ -60,7 +57,6 @@ TEST_GROUP(SongLoads) {
 			return;
 		}
 		command_path::uninstall();
-		scroll_command::uninstall();
 		note_repeat::uninstall();
 		link.reset();
 		time.reset();
@@ -173,16 +169,35 @@ TEST(SongLoads, AnEncoderTurnedMeanwhileIsForgotten) {
 	CHECK_EQUAL(1, std::abs(getCurrentInstrumentClip()->yScroll - saved));
 }
 
-TEST(SongLoads, APageScrolledMeanwhileIsForgotten) {
+// What follows a Page waits on the Push's side until the firmware has done the scroll, which it can't while it loads: it is
+// forgotten all the same, a turn too, and what was held before is let go.
+TEST(SongLoads, WhatFollowsAPageScrolledMeanwhileIsForgottenWithIt) {
 	if (!ready) {
 		return;
 	}
+	int const saved = notes();
+	int const row = getCurrentInstrumentClip()->yScroll;
+	button(kShift, true);
+	runFirmware(3);
 	button(kPageRight, true);
 	button(kPageRight, false);
+	button(kShift, false);
+	pad(true);
+	pad(false);
+	link->fromPush({0xB0, kVertical, 56});
+	button(kPlay, true);
 	link->pump();
-	CHECK_TRUE(scroll_command::pending());
-	loadHeadlessSong();
-	CHECK_FALSE(scroll_command::pending()); // though its task hasn't run
+	load();
+	CHECK_EQUAL(saved, notes());
+	CHECK_EQUAL(row, getCurrentInstrumentClip()->yScroll);
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	CHECK_FALSE(Buttons::isShiftButtonPressed());
+	button(kPlay, false); // of a press that never was
+	pad(true);
+	pad(false);
+	runFirmware();
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	CHECK_EQUAL(saved + 1, notes());
 }
 
 // Note view's pads take another way, note repeat's.

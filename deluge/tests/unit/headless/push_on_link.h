@@ -27,7 +27,7 @@ public:
 	}
 	/// Whether the firmware has shown a new OLED image since the last.
 	bool pump() {
-		auto const seen = link_.pump(now());
+		auto const seen = link_.pump();
 		said_ = seen.says;
 		carryOut(session_.step({.connection = 1, .firmware = seen}, now()));
 		return seen.changes.oled;

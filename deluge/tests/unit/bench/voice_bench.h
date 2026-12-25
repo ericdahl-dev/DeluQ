@@ -98,8 +98,11 @@ struct Row {
 	double loadPercent = 0;       ///< Time in calls (or renders) over the measured time
 	double peak = 0;              ///< The loudest sample played over the measuring, 0 to 1 (realtime)
 	uint32_t guardGivenUp = 0;    ///< Times the spin guard made the firmware's thread ordinary in the step (ADR 0009)
+	/// Slices of the measuring after which the firmware's thread was an ordinary one, though the main loop runs it
+	/// real-time (realtime): another thread could have held it up, which deluq's own, real-time all along, never sees.
+	uint32_t ordinarySlices = 0;
 	/// False when the step's timing can't be trusted: the spin guard gave up the firmware thread's real-time priority,
-	/// or the null card woke late (realtime). Such a step neither passes nor fails a ramp: it is run again.
+	/// it was ordinary between slices, or the null card woke late (realtime). Such a step neither passes nor fails a ramp: it is run again.
 	bool valid = true;
 	std::string note;             ///< Why the step stopped short, or isn't valid
 };
@@ -117,6 +120,7 @@ public:
 	~Bench();
 	std::string const& why() const { return why_; }
 
+	/// A stop asked for (host_stop.h) ends the step early: its row is of no use then.
 	Row run(StepOptions const& options);
 
 	/// What a chord's start costs: `voices` notes on at the start of one render of `block` frames, over silence, then

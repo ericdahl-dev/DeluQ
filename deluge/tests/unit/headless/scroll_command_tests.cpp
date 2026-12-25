@@ -1,11 +1,13 @@
 // The scroll command (scroll_command.h) in the running firmware: Page Left and Right on the Push 2 (CC 62 and 63,
-// Push 2 doc, MIDI Implementation Chart) go through the surface link, and the scroll command's task on the firmware's own
-// scheduler (scroll_command_engine.h) scrolls the view that is up: one bar a press at any zoom (docs/push2-ux-spec.md
+// Push 2 doc, MIDI Implementation Chart) go through the surface link, and the Command path's task on the firmware's own
+// scheduler (command_path_engine.h) scrolls the view that is up: one bar a press at any zoom (docs/push2-ux-spec.md
 // 7.1, Q3). Needs the card's song (HEADLESS_CARD), which opens in clip view on a synth clip at 96 ticks a quarter
 // note: a bar is 384 ticks. Nothing renders: with no sound card the audio routine has nothing to fill, so a voice that a pad
 // pressed here starts makes no sound.
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h"
+#include "command_path.h"
+#include "command_path_engine.h"
 #include "headless_song.h"
 #include "host_main.h"
 #include "gui/ui/ui.h"
@@ -31,9 +33,7 @@
 #include "model/settings/runtime_feature_settings.h"
 #include "processing/engines/audio_engine.h"
 #include "scroll_command.h"
-#include "scroll_command_engine.h"
 #include "push_on_link.h"
-#include "surface_link.h"
 #include <chrono>
 #include <cstdlib>
 #include <memory>
@@ -60,14 +60,14 @@ TEST_GROUP(ScrollCommand) {
 		}
 		bootOnce();
 		link = std::make_unique<PushOnLink>();
-		scroll_command::install();
+		command_path::install();
 		ready = true;
 	}
 	void teardown() override {
 		if (!ready) {
 			return;
 		}
-		scroll_command::uninstall();
+		command_path::uninstall();
 		link.reset();
 	}
 
@@ -555,7 +555,7 @@ TEST(ScrollCommand, InTheAutomationEditorAPageIsOneBar) {
 }
 
 // A scroll the firmware doesn't take (here its task doesn't run: a song loading would do the same) is given up after
-// Link::kScrollGiveUpAfter, so a pad pressed after it isn't held back for good: it reaches the firmware, the view
+// Queue::kLongestHold, so a pad pressed after it isn't held back for good: it reaches the firmware, the view
 // unscrolled.
 TEST(ScrollCommand, AScrollNotTakenIsGivenUpAndWhatFollowsGoesOn) {
 	if (!ready) {
@@ -567,10 +567,8 @@ TEST(ScrollCommand, AScrollNotTakenIsGivenUpAndWhatFollowsGoesOn) {
 	link->fromPush({0xB0, kPageRight, 0});
 	link->fromPush({0x90, 36, 100});
 	link->pump();
-	CHECK(scroll_command::pending());
-	std::this_thread::sleep_for(std::chrono::duration<double>(surface::Link::kScrollGiveUpAfter + 0.1));
+	std::this_thread::sleep_for(std::chrono::duration<double>(command_path::Queue::kLongestHold + 0.1));
 	link->pump();
-	CHECK_FALSE(scroll_command::pending());
 	runFirmware();
 	CHECK(isUIModeActive(UI_MODE_NOTES_PRESSED));
 	CHECK_EQUAL(0, clipScroll());
@@ -629,7 +627,7 @@ TEST(ScrollCommand, InSessionsRowsTheArrowsScrollAScreen) {
 }
 
 // Quick Page presses, each waiting for the last one's animation: each scroll is timed from its own ask, so none is
-// given up though all of them together take longer than Link::kScrollGiveUpAfter (wall-clock time, as on the Push).
+// given up though all of them together take longer than Queue::kLongestHold (wall-clock time, as on the Push).
 TEST(ScrollCommand, ChainedScrollsAreEachTimedFromTheirOwnAsk) {
 	if (!ready) {
 		return;
@@ -649,7 +647,7 @@ TEST(ScrollCommand, ChainedScrollsAreEachTimedFromTheirOwnAsk) {
 	}
 	runFirmware();
 	CHECK(std::chrono::steady_clock::now() - start
-	      > std::chrono::duration<double>(surface::Link::kScrollGiveUpAfter));
+	      > std::chrono::duration<double>(command_path::Queue::kLongestHold));
 	CHECK_EQUAL(4 * kBar, clipScroll());
 }
 
@@ -684,7 +682,7 @@ TEST(ScrollCommand, AScreenNothingTakesMovesTheWindowBack) {
 	runFirmware();
 	press(45);
 	CHECK_EQUAL(8, link->windowLeft());
-	scroll_command::uninstall();
+	command_path::uninstall();
 	link->fromPush({0xB0, 45, 127});
 	link->fromPush({0xB0, 45, 0});
 	link->pump();

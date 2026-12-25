@@ -19,6 +19,7 @@
 #include "definitions_cxx.hpp"
 #include "storage/audio/audio_file.h"
 #include "storage/audio/audio_file_manager.h"
+#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 
 AudioFileHolder::AudioFileHolder() {
 	audioFile = nullptr;
@@ -47,6 +48,23 @@ Error AudioFileHolder::loadFile(bool reversed, bool manuallySelected, bool mayAc
 	Error error;
 	AudioFile* maybeNewAudioFile = audioFileManager.getAudioFileFromFilename(
 	    filePath, mayActuallyReadFile, &error, filePointer, audioFileType, makeWaveTableWorkAtAllCosts);
+	// DeluQ patch 0050: a file the loader can't play is noted, to be told of once the song or preset has loaded. Not one
+	// the player chose by hand (it has its own error), and not a try that didn't read the card.
+	if (maybeNewAudioFile == nullptr && !manuallySelected && mayActuallyReadFile) {
+		switch (error) {
+		case Error::FILE_UNREADABLE:
+		case Error::FILE_NOT_FOUND:
+			hosted::unplayable::note(filePath.get(), hosted::unplayable::Why::MISSING);
+			break;
+		case Error::FILE_UNSUPPORTED:
+		case Error::FILE_CORRUPTED:
+		case Error::FILE_TOO_BIG:
+			hosted::unplayable::note(filePath.get(), hosted::unplayable::Why::REFUSED);
+			break;
+		default:
+			break;
+		}
+	}
 	// If we found it...
 	if (maybeNewAudioFile != nullptr) {
 

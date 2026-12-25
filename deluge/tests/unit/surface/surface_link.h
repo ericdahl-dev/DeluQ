@@ -19,8 +19,8 @@ public:
 	/// releases, encoder turns and commands, in the order they came.
 	front_panel::FrontPanel& panel() { return panel_; }
 
-	/// Sends the firmware what waits, and reads what it has shown since. now: seconds, on any steady clock.
-	FirmwareSeen pump(double now);
+	/// Sends the firmware what waits, and reads what it has shown since.
+	FirmwareSeen pump();
 
 	/// Between two pumps: what came from the Push 2 goes on to the firmware now, and nothing else is done. What the
 	/// firmware shows waits for the next pump().
@@ -32,19 +32,9 @@ public:
 	/// The front panel as the firmware last showed it.
 	front_panel::Mirror const& mirror() const { return panel_.mirror(); }
 
-	/// How long a scroll may wait for the firmware to take it before the link gives up on it (scroll_command::cancel()):
-	/// what waits behind it on the front panel then goes on. The firmware takes one within a poll, or after the last
-	/// scroll's animation; it takes none while a song loads.
-	static constexpr double kScrollGiveUpAfter = 0.5;
-
 private:
-	/// Gives up on a scroll waiting longer than kScrollGiveUpAfter, and reads which screens were refused.
-	void scrollsTaken(double now, FirmwareSeen& seen);
-
 	front_panel::PlugPort port_;
 	front_panel::PicFrontPanel panel_{port_};
-	double scrollAskedAt_ = -1; ///< When the scroll waiting was first seen waiting, or -1
-	uint32_t asksSeen_ = 0;      ///< scroll_command::asks when scrollAskedAt_ was set
 	/// scroll_command::screensRefused as last seen: earlier, later
 	uint32_t refusedSeen_[2]{scroll_command::screensRefused[0].load(), scroll_command::screensRefused[1].load()};
 };

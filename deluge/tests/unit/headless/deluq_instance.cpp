@@ -15,7 +15,6 @@
 #include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
-#include "scroll_command_engine.h"
 #include "share_sync_engine.h"
 #include "command_path_engine.h"
 #include "output_meters.h"
@@ -51,6 +50,15 @@ double nowSeconds() {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+/// The sound card for the log and the report.
+std::string soundCardName(std::string const& device) {
+	return device == host_audio::kAnyInterface ? "(any USB interface)" : device;
+}
+
+/// An interface at another rate, in words for the HDMI screen's banner: the firmware's thread puts, the runner's reads.
+/// A slot of its own: the firmware's popups go before it.
+popup_text::Slot wrongRateNotice;
+
 /// host_audio's sound card, for the keeper. A failed open's reason goes to the instance's log, not to stderr.
 SoundCardKeeper::Card hostCard(std::string const& device) {
 	return {.open = [device](std::string& whyNot) { return host_audio::start(device.c_str(), &whyNot); },
@@ -83,6 +91,9 @@ surface::Runner::Options runnerOptions(Config const& config) {
 			data.peaks[i] = output_meters::meters().take(i).peak;
 		}
 		data.popup = popup_text::slot().read(); // for the HDMI screen's banner (SharedMirror version 4)
+		if (data.popup.kind == popup_text::Kind::none) {
+			data.popup = wrongRateNotice.read();
+		}
 	};
 	options.popup = [] { return popup_text::slot().read(); };
 	return options;
@@ -223,7 +234,7 @@ static Config prepared(Config config) {
 Instance::Instance(Config config)
     : report_{.config = prepared(std::move(config))},
       card_(report_.config.soundCard.open ? report_.config.soundCard : hostCard(report_.config.audioDevice)),
-      keeper_(report_.config.audioDevice, card_, report_.config.soundCardRetrySeconds,
+      keeper_(soundCardName(report_.config.audioDevice), card_, report_.config.soundCardRetrySeconds,
               [this](std::string const& line) { log(line); }) {
 	if (!config_.settingsFile.empty()) { // before the boot, which reads them
 		host_flash::flash().open(
@@ -289,13 +300,12 @@ Instance::Instance(Config config)
 		std::string whyNot;
 		cardOpen_ = card_.open(whyNot);
 		if (!cardOpen_) {
-			log("sound card " + config_.audioDevice + " not there (" + whyNot + ")");
+			log("sound card " + soundCardName(config_.audioDevice) + " not there (" + whyNot + ")");
 			return;
 		}
 	}
 	if (config_.push2Midi) {
 		note_repeat::install(); // The Push 2's note repeat
-		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		command_path::install(); // What the Push 2 asks of the engine: the Mix page's volumes, the touch strip (command_path.h)
 		noteRepeat_ = true;
 	}
@@ -362,11 +372,33 @@ void Instance::count() {
 	periodUnderruns_ += more;
 }
 
+// An interface at another rate: on the HDMI screen for as long as it is, and in the log once (the keeper's line says it
+// when no card plays).
+void Instance::showWrongRate(bool cardPlaying) {
+	std::string const& words = host_audio::wrongRate();
+	if (words == wrongRate_) {
+		return;
+	}
+	wrongRate_ = words;
+	popup_text::State notice;
+	if (!words.empty()) {
+		notice.kind = popup_text::Kind::popup;
+		notice.persistent = true;
+		notice.append(words);
+	}
+	wrongRateNotice.put(notice);
+	if (cardPlaying) {
+		log(words.empty() ? "sound card: at the engine's rate again"
+		                  : "sound card: " + words + " (until then the song is too fast and too high)");
+	}
+}
+
 // Between two slices of the main loop, on the firmware's thread: the sound card looked for, the song started once it
 // is there, and the status line when its period is over.
 void Instance::housekeeping() {
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
+	showWrongRate(cardPlaying);
 	cardFilled_ = cardFilled_ && cardPlaying; // a card plugged in again starts empty too
 	if (cardPlaying && !cardFilled_) {
 		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
@@ -472,7 +504,6 @@ Report const& Instance::stop() {
 	}
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
-		scroll_command::uninstall();
 		command_path::uninstall();
 	}
 	if (report_.playing) {
@@ -581,7 +612,7 @@ std::string Report::text() const {
 		    shown.seconds, shown.seconds > 0 ? shown.kioskDraws / shown.seconds : 0.0);
 	}
 	if (!soundCardStarted) {
-		add(text, "sound card %s: never played\n", config.audioDevice.c_str());
+		add(text, "sound card %s: never played\n", soundCardName(config.audioDevice).c_str());
 	}
 	double const peakDB = 20 * std::log10(std::max(audio.peak, 1) / 2147483647.0);
 	add(text,

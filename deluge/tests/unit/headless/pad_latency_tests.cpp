@@ -62,7 +62,7 @@ private:
 		auto const [what, atMost] = pace_.next(now);
 		if (what == surface::PumpPace::Do::pump) {
 			read();
-			session_.step({.connection = 1, .firmware = link_.pump(0)}, 0);
+			session_.step({.connection = 1, .firmware = link_.pump()}, 0);
 			pace_.pumped(now + std::chrono::microseconds(100));
 			return 1e-4;
 		}

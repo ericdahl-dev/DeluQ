@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks suites.txt, the list of test executables that suites-run.sh, suites-board.sh and scripts/pc-suites.sh read:
-# - every line has five columns, with a board column of pure, special or - and a pc column of run, build or -;
+# - every line has five columns, with a board column of pure, special or - and a pc column of run, run32, build or -;
 # - every add_executable in deluge/tests's CMake files is in the manifest (as a ninja target) or listed below as
 #   deliberately left out, with the reason. A new test executable fails here until it is one line in suites.txt, or one
 #   line here that says why not;
@@ -14,9 +14,6 @@ fail() { echo "FAIL $*"; failed=1; }
 
 # The executables the scripts deliberately don't build as suites: name, then why.
 LEFT_OUT='
-MemoryManagerTests   its own CMake project (deluge/tests/32bit_unit_tests), built by upstream'"'"'s own test flow
-SmallPointerTests    its own CMake project (deluge/tests/32bit_unit_tests), built by upstream'"'"'s own test flow
-UnitTests            upstream'"'"'s firmware unit tests (tests/unit), which link the whole firmware library
 memmove_fuzz         a fuzzer, run by hand
 cv_gate_driver_tests upstream'"'"'s driver tests, for hardware targets
 oled_cv_driver_tests upstream'"'"'s driver tests, for hardware targets
@@ -27,13 +24,14 @@ RainfallPreview      a preview tool (tests/spec), not a test
 VaWaveformRender     a preview tool (tests/spec), not a test
 HdmiPageShot         EXCLUDE_FROM_ALL screenshot tool, built by scripts/hdmi-shot.sh
 MixPageShot          EXCLUDE_FROM_ALL screenshot tool, built by scripts/hdmi-shot.sh
+DevicePageShot       EXCLUDE_FROM_ALL screenshot tool, built by hand
 HdmiKiosk            EXCLUDE_FROM_ALL, built for the board by hdmi-kiosk.sh
 '
 left_out=$(printf '%s\n' "$LEFT_OUT" | awk 'NF { print $1 }')
 
 # Columns.
-bad=$(awk '$1 !~ /^#/ && NF && !(NF == 5 && $4 ~ /^(pure|special|-)$/ && $5 ~ /^(run|build|-)$/) { print NR ": " $0 }' suites.txt)
-[ -z "$bad" ] || fail "suites.txt lines that aren't five columns, with board pure|special|- and pc run|build|-: $bad"
+bad=$(awk '$1 !~ /^#/ && NF && !(NF == 5 && $4 ~ /^(pure|special|-)$/ && $5 ~ /^(run|run32|build|-)$/) { print NR ": " $0 }' suites.txt)
+[ -z "$bad" ] || fail "suites.txt lines that aren't five columns, with board pure|special|- and pc run|run32|build|-: $bad"
 dup=$(awk '$1 !~ /^#/ && NF { print $1 }' suites.txt | sort | uniq -d)
 [ -z "$dup" ] || fail "suites.txt names twice: $dup"
 targets=$(awk '$1 !~ /^#/ && NF { print $2 }' suites.txt)
