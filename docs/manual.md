@@ -190,16 +190,19 @@ in place of the board's own `schedutil`). With `schedutil` the clock changed hun
 installs it with the engine; `./hdmi-kiosk.sh desktop` and `remove` stop it, which puts `schedutil` back. The board
 runs a little warmer (about 50 °C at the CPU with the song playing, tried on the board).
 
-It also keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its Wi-Fi driver holds a processor core
-for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder while a song played made the sound
-late. The driver's work now stays on one core and the engine on the other three. Copies are as fast as before. (Tried on the
-board by hand; the installed version is not yet tried, nor a start of the board with it.)
+A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
+Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
+while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
+are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
+a start of the board with it.)
 
 - To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
   receive thread (994): on core 3`),
   or `./hdmi-kiosk.sh status`.
 - To undo it until the next boot, without stopping the sound: `ssh arduino@<board> sudo systemctl stop
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
+- What the Wi-Fi's service does: `ssh arduino@<board> journalctl -u deluq-wifi-core`. To stop it until the engine's next start:
+  `sudo systemctl stop deluq-wifi-core`.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
 are in `docs/benchmarks/board-tuning.md`. In short:

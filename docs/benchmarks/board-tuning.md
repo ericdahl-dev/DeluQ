@@ -55,19 +55,60 @@ firmware's thread woke on that core, it waited. `perf record -a --switch-events`
 over 0.6 ms in one copy, the longest 5.5 ms, nearly all behind that thread. No page fault was in it, and writing the same
 640 MB from memory to the eMMC does nothing to the engine.
 
-**Kept: that thread on core 3 (`board-tuning.sh`), and the engine on cores 0 to 2 (`CPUAffinity=` in its service).** The two go
-together: with the thread on core 3 and the engine still free to go there, it was much worse than before.
+**Kept: that thread on core 3, and the engine on cores 0 to 2.** The two go together. With the thread on core 3 and the
+engine still free to go there, it was far worse than with neither.
 
-@@TABLE@@
+Each row is one 300 s status line of the engine, playing, with one load in it; the board's normal layout otherwise, no
+profiler. The engine was limited by hand (`taskset`), as its service now does.
 
-Core 0 wouldn't do for the thread: every device's interrupts are there, the sound card's USB among them. Keeping only the
-engine's real-time threads off core 3 did as well as keeping all of it off; the service's one line is simpler. The kiosk,
-Samba and ssh may still use every core.
+| Load | Wi-Fi's thread | Engine | Engine late | Late periods | Culls | Longest gap (us) |
+|---|---|---|---|---|---|---|
+| 640 MB over Wi-Fi | any core | any core | 108 | 298 | 134 | 3775 |
+| 640 MB over Wi-Fi | any core | any core | 123 | 330 | 161 | 4188 |
+| 640 MB over Wi-Fi | core 3 | any core | 574 | 2798 | 175 | 4239 |
+| 640 MB over Wi-Fi | core 3 | cores 0-2 | 0 | 0 | 1 | 828 |
+| 640 MB over Wi-Fi | core 3 | cores 0-2 | 0 | 0 | 0 | 958 |
+| 640 MB over Wi-Fi | core 3 | real-time threads on 0-2 | 0 | 0 | 0 | 796 |
+| 640 MB over Wi-Fi | core 3 | real-time threads on 0-2 | 0 | 0 | 0 | 747 |
+| 640 MB from memory to the eMMC | any core | any core | 0 | 0 | 0 | 942 |
+| 640 MB from memory to the eMMC | any core | any core | 0 | 0 | 0 | 816 |
+| 640 MB from memory to the eMMC | core 3 | cores 0-2 | 0 | 0 | 0 | 617 |
+| 640 MB from memory to the eMMC | core 3 | cores 0-2 | 0 | 0 | 0 | 741 |
+| Three bounces, cold cache | any core | any core | 7 | 1 | 1 | 1063 |
+| Three bounces, cold cache | any core | any core | 1 | 0 | 0 | 849 |
+| Three bounces, cold cache | core 3 | cores 0-2 | 1 | 0 | 0 | 667 |
+| Three bounces, cold cache | core 3 | cores 0-2 | 1 | 1 | 1 | 823 |
+| Nothing | any core | any core | 0 | 0 | 0 | 863 |
+| Nothing | core 3 | cores 0-2 | 0 | 0 | 0 | 740 |
 
-@@SPEED@@
+The mean audio load with nothing going on was 16.3 % and 16.6 %: three cores are enough for an engine that renders on one.
 
-`scripts/beside-engine.py` measures the engine beside a load like these. Today's runs were made with a shell script of
-the same steps.
+**How it is kept together.** `CPUAffinity=0-2` in the engine's service limits all of the engine, before it starts. That is
+more than the measurements ask for, but every thread the engine makes later has it too, as when a sound card is plugged in,
+so there is no moment without it. The kiosk, Samba and ssh are other processes and keep all four cores.
+`deluq-wifi-core.service` (`board-tuning.sh wifi`) runs while the engine's service does. Every 10 s it looks whether any of
+the engine's threads may go on core 3, and moves the Wi-Fi's thread there only if none may; if that changes, or the engine
+stops, the thread goes back to every core. A thread that comes late, at boot, or anew is found at the next look. Tried on the
+board as a temporary unit: moved, back when one thread of the engine was let onto core 3, moved again, back at the stop.
+
+Core 0 wouldn't do for the Wi-Fi's thread: every device's interrupts are there, the sound card's USB among them.
+
+**Copies are as fast.** Each figure is a run of 200 MB, or 10 logins, the engine playing:
+
+| | Before | After |
+|---|---|---|
+| Onto the share (SMB), MB/s | 25.2, 23.2, 22.7, 24.2, 20.8, 21.1 | 25.3, 21.4, 18.0, 22.6, 22.2, 21.0 |
+| From the share, MB/s | 24.5, 24.3 | 24.7, 25.7 |
+| ssh to the board, s | 8.7, 8.6 | 8.7, 8.8 |
+| ssh from the board, s | 11.5, 11.1 | 11.2, 11.1 |
+| 10 ssh logins, s | 4.1, 4.0 | 3.9, 4.0 |
+| 640 MB over ssh, s | 30, 27 | 28, 28 |
+
+`scripts/beside-engine.py` measures the engine beside loads like these. The rows above were made with a shell script of the
+same steps.
+
+**The benchmarks of that day:** from 05:40 to about 12:35 UTC the board's services, the engine among them, were kept off core
+3 by a voice benchmark that was cut off.
 
 ## The table
 
