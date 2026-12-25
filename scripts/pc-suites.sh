@@ -232,7 +232,7 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 } &
 {
 	[ $has_card32k = 0 ] || run Streaming32K Streaming32K "HeadlessTests' sample tests on a card of 32 KiB clusters." \
-		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg AudioClipRecording -sg ClipExport -sg WavFiles
+		-- HEADLESS_CARD="$BUILD/card32k.img" -- -sg SampleStreaming -sg SampledSynth -sg AudioClip -sg AudioClipRecording -sg ClipExport -sg WavFiles -sg PowerCut
 	if [ -n "${TOOLCHAIN:-}" ]; then bnote=""; else bnote="The card's own song bounces on ARM only (Supersaw::render)."; fi
 	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
