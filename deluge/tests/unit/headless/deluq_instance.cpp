@@ -15,7 +15,6 @@
 #include "model/voice/voice.h"
 #include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
-#include "scroll_command_engine.h"
 #include "share_sync_engine.h"
 #include "command_path_engine.h"
 #include "output_meters.h"
@@ -295,7 +294,6 @@ Instance::Instance(Config config)
 	}
 	if (config_.push2Midi) {
 		note_repeat::install(); // The Push 2's note repeat
-		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
 		command_path::install(); // What the Push 2 asks of the engine: the Mix page's volumes, the touch strip (command_path.h)
 		noteRepeat_ = true;
 	}
@@ -472,7 +470,6 @@ Report const& Instance::stop() {
 	}
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
-		scroll_command::uninstall();
 		command_path::uninstall();
 	}
 	if (report_.playing) {

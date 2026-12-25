@@ -12,8 +12,6 @@ public:
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware) override;
 	bool takeFrame(OledFrame& frame) override;
 	void turn(Encoder encoder, int detents) override;
-	bool scroll(Scroll unit, int direction) override;
-	bool scrollPending() const override;
 	uint32_t song() const override;
 	bool command(command_path::Command const& command, uint32_t song) override;
 	bool commandHolds() override;
