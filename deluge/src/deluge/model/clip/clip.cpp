@@ -1137,7 +1137,11 @@ Error Clip::beginLinearRecording(ModelStackWithTimelineCounter* modelStack, int3
 
 	// if we're not in a clip level view, set to the clip that's starting linear recording
 	// todo: this should probably only happen if a single clip is recording linearly, but that's not tracked
-	if (!getRootUI() || !getRootUI()->toClipMinder()) {
+	// DeluQ patch 0045: nor while a clip's view opens: it is the current clip's, whichever that is by then
+	bool const clipViewOpens = isUIModeActive(UI_MODE_INSTRUMENT_CLIP_EXPANDING)
+	                           || isUIModeActive(UI_MODE_AUDIO_CLIP_EXPANDING)
+	                           || isUIModeActive(UI_MODE_EXPLODE_ANIMATION);
+	if (!clipViewOpens && (!getRootUI() || !getRootUI()->toClipMinder())) {
 		modelStack->song->setCurrentClip(this);
 	}
 	return Error::NONE;

@@ -27,6 +27,20 @@ constexpr std::array<uint8_t, 65> kButtonsWithLeds = {
 /// Mix (Dex hkilmnqg): shows the host's Mix page on the display in place of the OLED, and back (latched, push2-ux-spec
 /// section 3). Not the Deluge's: it presses nothing there.
 constexpr uint8_t kMixCC = 112;
+/// Device (docs/ux/push-device-page.md section 6): shows the host's Device page, the eight live controls of the current
+/// track's hosted engine, and back. With Shift it is the Deluge's AFFECT ENTIRE, as it was alone before the page.
+constexpr uint8_t kDeviceCC = 110;
+/// Whether Device opens that page. Off until the page's picture is in: Device alone is AFFECT ENTIRE, as ever, and nothing
+/// below changes what the Push does. surface::Core::enableDevicePage() turns it on for the tests.
+constexpr bool kDevicePage = false;
+/// The view buttons that leave the Device page: Automate, Browse, Setup (Device itself and Mix do too). Session, Clip and
+/// Note change what the pads show and leave it open.
+constexpr std::array<uint8_t, 3> kLeavesDevice = {89, 111, 30};
+/// Delete: held on the Device page, an encoder touched puts its control back (command_path::ResetHosted). 16 where
+/// something can be put back, 127 held.
+constexpr uint8_t kDeleteCC = 118;
+/// The track encoders' touch, 1 to 8: notes 0 to 7, on with velocity 127 and with 0 (Push 2 doc, Encoders).
+constexpr uint8_t kFirstTrackTouchNote = 0;
 /// The track encoders above the display, 1 to 8: CC 71 to 78 (Push 2 doc, MIDI Implementation Chart).
 constexpr uint8_t kFirstTrackEncoderCC = 71;
 constexpr int kTrackEncoders = 8;

@@ -48,6 +48,7 @@ public:
 	enum Control : int32_t { kCutoff, kResonance, kEnvAmount, kAttack, kDecay, kRelease, kOscMix, kChorus };
 	[[nodiscard]] ControlInfo controlInfo(int32_t control) const override;
 	[[nodiscard]] int32_t patchPosition(int32_t control) const override;
+	[[nodiscard]] bool controlIdle(int32_t control) const override;
 	void setControl(int32_t control, int32_t position) override;
 	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
 
