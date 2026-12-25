@@ -3,6 +3,7 @@
 // and 0064), what keeps a kit's rows as others are deleted (0065), and loads that fail (0063 and 0066).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
+#include "deluq_instance.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
@@ -429,6 +430,22 @@ TEST(KitSongSwap, AFileThatIsNoSongCostsNothingOfTheOneThatPlays) {
 	loadSongUI.close();
 	up.run(5);
 	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+}
+
+// DeluQ's own start with such a file: the blank song there was stays up, not under the file's name, nor in the browser.
+TEST(KitSongSwap, AStartSongThatIsNoSongLeavesTheBlankOne) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	changeRootUI(&sessionView);
+	Song const* const blank = currentSong;
+	std::string const none = "not a song";
+	writeCardFile("SONGS/BROKEN.XML", none.data(), none.size());
+	CHECK(deluq::loadCardSong("SONGS/BROKEN.XML")); // so that DeluQ starts
+	POINTERS_EQUAL(blank, currentSong);
+	CHECK(currentSong->name.isEmpty());
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
 }
 
 // A pad held as a song that can't be loaded takes the view from under it: the song view knew nothing of it (0063).
