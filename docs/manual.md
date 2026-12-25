@@ -1257,7 +1257,8 @@ FM1-8P is a synth mode of its own: Eric's [fm1-8p](https://github.com/ericdahl-d
 by mid-80s two-oscillator polysynths with a chorus, running whole inside the engine. fm1-8p is not affiliated with or
 endorsed by Roland or M-VAVE.
 
-**Not yet tried on the board or from the Push.** What works today, in the tests on a PC:
+**Not yet played live on the board or from the Push.** Songs with it have been [bounced](#bounce-a-song-to-a-wav-file) on the
+board and heard. What works today, in the tests on a PC:
 
 - **Choosing it:** FM1-8P is an option of the synth mode menu (sound menu, Synth mode), after Virtual analog, as if it
   were a synth mode. In a file it is an FM synth with `hostedEngine="fm1-8p"`.
@@ -1322,8 +1323,8 @@ track, a saw or a square through a resonant filter, with the two things that mak
 Schmidt) as the fm1-x0x firmware ported it. TB-303 is a trademark of Roland; DeluQ is not affiliated with or endorsed
 by Roland.
 
-**Not yet tried on the board or from the Push, and nobody has listened to it inside the engine.** What works today,
-in the tests on a PC:
+**Not yet played live on the board or from the Push.** A song with it has been [bounced](#bounce-a-song-to-a-wav-file) on the
+board and heard. What works today, in the tests on a PC:
 
 - **Choosing it:** 303 is an option of the synth mode menu, after FM1-8P. In a file it is an FM synth with
   `hostedEngine="303"`.
@@ -1357,8 +1358,9 @@ full emphasis. It is DeluQ's own small model, written from what is published abo
 calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
 with or endorsed by Moog Music.
 
-**Not yet tried on the board or from the Push.** It has been heard only in clips bounced through the engine, beside
-the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`). What works today, in the tests on a
+**Not yet played live on the board or from the Push.** It has been heard only in [bounces](#bounce-a-song-to-a-wav-file), one
+of them made on the board, others beside the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`).
+What works today, in the tests on a
 PC:
 
 - **Choosing it:** MINI is an option of the synth mode menu, after the 303. In a file it is an FM synth with
@@ -1588,12 +1590,14 @@ Deluge leaves such a note held.
 
 ## Bounce: a song to a WAV file
 
-Status: built and tested on a PC (and in CI's ARM build). **Not yet tried on the board:** nobody has run a bounce
-beside the live engine there yet, and nothing installs it on the board yet (see [Coming](#coming)).
+Status: works on the board (2026-12-25): a song of 110.7 s was written in 19.8 s. **But a song that plays meanwhile can
+suffer:** in ten minutes with six rounds of copying and bouncing, the live engine played 70 late periods. Which step does it
+isn't known yet, so for now don't bounce while you listen or record. Nothing installs it on the board yet (see
+[Coming](#coming)).
 
 A bounce renders a song to a WAV file without playing it: faster than real time, with an engine of its own
-(`deluq-bounce`), while the live engine keeps playing what it plays. On a PC, four bars took about a twentieth of their
-length; on the board it will be slower, and depends on the song.
+(`deluq-bounce`), beside the live engine. On a PC, four bars took about a twentieth of their length; on the board that one
+song took about a sixth of its own. It depends on the song.
 
 ```
 scripts/bounce.sh [--tail <seconds>] [--card <card.img>] <song> [<out.WAV>] [<bars>]
@@ -1625,7 +1629,7 @@ For example, `bounce.sh HEADLESS` bounces the card's `SONGS/HEADLESS.XML` (one b
 - **The length is exact:** the number of frames is the song's length to the sample, however busy the board is. A busy
   board only makes the bounce take longer.
 
-What it leaves alone, so the live engine plays on:
+What it leaves alone, meant to let the live engine play on (it isn't enough yet: see the status above):
 
 - **The card:** the engine writes to its card even when it only loads a song (its settings files, the song
   favorites), so the bounce never runs on the card itself: it copies the card image (192 MB, about 516 MB with the
@@ -1764,8 +1768,8 @@ here works today. The features for later have no plan or date yet.
 
 ### Sound and engine
 
-- **Bounce on the board:** `deluq-bounce` and `bounce.sh` installed in `~/deluq-kiosk` with the engine, and a bounce
-  tried there beside the live engine ([Bounce](#bounce-a-song-to-a-wav-file) is built; Dex liw2iywv).
+- **Bounce on the board:** a bounce that doesn't disturb the song that plays, and `deluq-bounce` and `bounce.sh` installed in
+  `~/deluq-kiosk` with the engine ([Bounce](#bounce-a-song-to-a-wav-file) itself works there; Dex do48d05c).
 - **Lifting the Deluge's voice and CPU limits,** as a setting, off by default (Dex jgxd6vmf, yl3gthpd).
 - **Samples, kits and delay, the rest:** kits and delay are tried on the board; sampled synths, audio clips and
   time-stretch are tested but not tried there yet (Dex 6es2yqh8).

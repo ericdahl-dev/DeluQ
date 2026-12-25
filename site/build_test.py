@@ -128,10 +128,24 @@ class FirstPoint(unittest.TestCase):
                          build.first_point("Pans on [the page](#p), as there (the page is built: [The page](#the-page)). More."))
         self.assertEqual("a value (as it is", build.first_point("a value (as it is"))
 
+    def test_a_shortened_one_gets_no_full_stop(self):
+        out = build.roadmap_html([("Push", [("Knobs", "cutoff " * 30)])])
+        self.assertIn("cutoff…</span>", out)
+
     def test_the_page_shows_only_that(self):
         out = build.roadmap_html([("Push", [("Knobs", "on the encoders. And more (see [here](#x)).")])])
         self.assertIn("<strong>Knobs</strong><span>On the encoders.</span>", out)
         self.assertIn('aria-label="1 item"', out)
+
+    def test_a_long_one_ends_after_a_whole_word(self):
+        got = build.first_point("cutoff, resonance, envelope amount, attack, decay, release, oscillator mix and chorus on the encoders.")
+        self.assertEqual("cutoff, resonance, envelope amount, attack, decay, release, oscillator mix and…", got)
+
+    def test_a_long_one_is_not_cut_inside_code_or_a_link(self):
+        got = build.first_point("a bounce that leaves the song that plays quite alone as it goes on, and `deluq-bounce with spaces` beside it.")
+        self.assertEqual("a bounce that leaves the song that plays quite alone as it goes on, and…", got)
+        got = build.first_point("a bounce that leaves the song that plays quite alone as it goes on, see [the long link text](#x) for it.")
+        self.assertEqual("a bounce that leaves the song that plays quite alone as it goes on, see…", got)
 
 
 class RoadmapHtml(unittest.TestCase):
