@@ -744,6 +744,9 @@ What the Deluge's select knob does outside menus is on **Shift + Master**:
   2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
 - **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
   1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **In a menu or a browser** the display says what a press of the knob does: PRESS: LOAD on a file, SAVE where you are
+  saving, OPEN on a folder or a menu's line that opens something, CHOOSE in a question. Nothing on a line that a press
+  switches on or off, or on a value.
 - **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
   held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
 - **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
