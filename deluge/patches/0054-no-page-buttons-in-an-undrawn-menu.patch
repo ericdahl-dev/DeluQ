@@ -1,0 +1,41 @@
+Subject: The page buttons do nothing in a menu of several that isn't drawn as pages
+Purpose: A menu made of several horizontal ones (the envelopes, the LFOs, the arpeggiator, voice, reverb) knows which of
+  them it shows only once it is drawn as pages. With horizontal menus switched off, or on a 7-segment display, it never is:
+  the buttons that turn pages and choose on them (Cross Screen, Scale, Synth, Kit, MIDI, CV) then crashed the engine on a
+  null one, and so they did in a menu only just opened (found by the stress test, scripts/stress.sh). Now they do nothing
+  there, as in any other horizontal menu that isn't drawn.
+Why not host-side: the menus are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, MenuGroup (deluge/tests/unit/headless/menu_group_tests.cpp):
+  ItsPageButtonsDoNothingInAVerticalMenu. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp b/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
+index 09862146a2cd4cbaaef98caa46880d91dc095e48..401d11a1f52df8763e20fca1eeb22406fc079bfb 100644
+--- a/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
++++ b/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
+@@ -94,6 +94,11 @@ void HorizontalMenuGroup::renderMenuItems(std::span<MenuItem*> items, const Menu
+ 
+ void HorizontalMenuGroup::handleInstrumentButtonPress(std::span<MenuItem*> visiblePageItems, const MenuItem* previous,
+                                                       int32_t pressedButtonPosition) {
++	// DeluQ patch 0054: none until it is drawn, which it never is as a vertical menu (preparePaging())
++	if (current_menu_ == nullptr) {
++		return;
++	}
++
+ 	// Redirect handling to the current menu
+ 	current_menu_->handleInstrumentButtonPress(visiblePageItems, previous, pressedButtonPosition);
+ 	current_item_ = current_menu_->current_item_;
+@@ -157,6 +162,11 @@ HorizontalMenu::Paging& HorizontalMenuGroup::preparePaging(std::span<MenuItem*>,
+ }
+ 
+ void HorizontalMenuGroup::switchVisiblePage(int32_t direction) {
++	// DeluQ patch 0054: no page is shown until it is drawn, which it never is as a vertical menu (preparePaging())
++	if (current_menu_ == nullptr) {
++		return;
++	}
++
+ 	// Try switching page within the current menu first
+ 	if (current_menu_->paging.totalPages > 1) {
+ 		// If we can stay within the current menu, do it

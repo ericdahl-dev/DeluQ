@@ -94,6 +94,11 @@ void HorizontalMenuGroup::renderMenuItems(std::span<MenuItem*> items, const Menu
 
 void HorizontalMenuGroup::handleInstrumentButtonPress(std::span<MenuItem*> visiblePageItems, const MenuItem* previous,
                                                       int32_t pressedButtonPosition) {
+	// DeluQ patch 0054: none until it is drawn, which it never is as a vertical menu (preparePaging())
+	if (current_menu_ == nullptr) {
+		return;
+	}
+
 	// Redirect handling to the current menu
 	current_menu_->handleInstrumentButtonPress(visiblePageItems, previous, pressedButtonPosition);
 	current_item_ = current_menu_->current_item_;
@@ -157,6 +162,11 @@ HorizontalMenu::Paging& HorizontalMenuGroup::preparePaging(std::span<MenuItem*>,
 }
 
 void HorizontalMenuGroup::switchVisiblePage(int32_t direction) {
+	// DeluQ patch 0054: no page is shown until it is drawn, which it never is as a vertical menu (preparePaging())
+	if (current_menu_ == nullptr) {
+		return;
+	}
+
 	// Try switching page within the current menu first
 	if (current_menu_->paging.totalPages > 1) {
 		// If we can stay within the current menu, do it
