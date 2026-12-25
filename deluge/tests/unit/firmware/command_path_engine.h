@@ -42,6 +42,7 @@ bool act(SwitchTrack const& command);            // mix_command_engine.cpp
 bool act(ShiftUsed const& command);              // command_path_engine.cpp
 bool act(Quantize const& command);               // quantize_command_engine.cpp
 bool act(BrowseTrack const& command);            // browse_command_engine.cpp
+bool act(AnswerLoad const& command);             // load_question.cpp
 bool act(DeleteClip const& command);             // clip_command_engine.cpp
 bool act(DuplicateClip const& command);          // clip_command_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp

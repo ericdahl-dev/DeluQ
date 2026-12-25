@@ -138,6 +138,18 @@ The engine is asked for these with a command (ADR 0011); the Deluge's own button
 | A track muted or soloed (Mix page) | Mute (CC 60) or Solo (61) held, and a lower-row button | `command.h` (`SwitchTrack`), `mix_command_engine.cpp`. |
 | Tracks' volumes and pans (Mix page; upper-row CC 102 and 103 choose) | Track encoders CC 71-78 | `command.h` (`TurnParam`), `mix_command.h`. |
 
+### The load question's keys
+
+While the engine asks before loading a song over work that isn't saved (`load_question.h`; docs/ux/push-everyday.md
+section 5), the Push is the question's, and nothing else is played on the Deluge.
+
+| Engine | Push 2 | Notes |
+|---|---|---|
+| SAVE, THEN LOAD | Lower-row CC 20 or 21 | `command.h` (`AnswerLoad`), `load_question.cpp`. |
+| LOAD ANYWAY | Lower-row CC 23 or 24 | |
+| CANCEL | Lower-row CC 26 or 27, or Undo (CC 119) | CC 22 and 25 are dark and do nothing. |
+| The choice Master is at | Master's button (CC 28), from 0.4 s after the question opens | Master's encoder (CC 79) moves it, once the finger has lifted (note 8) or rested for 0.3 s. |
+
 ### Touch strip (rows and pitch bend)
 
 | Deluge | Push 2 | Notes |

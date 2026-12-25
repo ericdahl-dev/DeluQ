@@ -80,6 +80,11 @@ void Core::blank(Output& out) {
 }
 
 uint8_t Core::ledValue(uint8_t cc) const {
+	if (loadAsks_ && mapping::isLowerKey(cc)) {
+		// The question's three choices, each over two keys: the one Master would press bright
+		int const column = cc - mapping::kFirstLowerRowCC;
+		return column % 3 == 2 ? mapping::kLedOff : column / 3 == loadChosen_ ? mapping::kKeyOn : mapping::kKeyDim;
+	}
 	auto const lit = [this, cc](bool on) { return on ? mapping::litValue(cc) : mapping::dimValue(cc, palette_.set()); };
 	bool const atLeft = windowLeft_ == 0;
 	// The arrows and Page never go bright: dim where they can move, off where they can't
@@ -432,6 +437,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	mixKeysHeld_.clear();
+	loadTook_.clear(); // no release will come for them
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
 	heldArrow_ = 0;
@@ -669,9 +675,109 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	return out;
 }
 
+Output Core::loadQuestion(bool asks, int first, bool failed) {
+	Output out;
+	if (asks == loadAsks_ && (!asks || (first == loadFirst_ && failed == loadFailed_))) {
+		return out;
+	}
+	// It opens, or a save has failed: the hand may still be moving, so it starts again
+	loadAsks_ = asks;
+	loadFirst_ = first;
+	loadFailed_ = failed;
+	loadChosen_ = std::clamp(first, 0, 2);
+	loadAskedAt_ = masterTurnedAt_ = now_;
+	masterFree_ = false;
+	masterSteps_ = 0;
+	loadAnsweredAt_ = -1;
+	if (asks) {
+		// What was under way in the hands: a tap of Mute, Solo, Delete or Duplicate, and a held arrow
+		tap_.reset();
+		clipButtonUsed_ = true;
+		heldArrow_ = 0;
+	}
+	showLeds(out);
+	return out;
+}
+
+bool Core::questionTook(MidiMessage message, front_panel::FrontPanel& panel) {
+	uint8_t const type = message.status & 0xF0;
+	bool const note = type == kNoteOn || type == kNoteOff;
+	if (!note && type != kControlChange) {
+		return false; // pressure and the touch strip: of nothing that is held, or the strip's own
+	}
+	bool const on = type == kNoteOn ? message.data2 != 0 : type == kControlChange && message.data2 != 0;
+	bool const encoder = type == kControlChange && (mapping::delugeEncoderFor(message.data1).has_value()
+	                                                || message.data1 == mapping::kMasterCC
+	                                                || (message.data1 >= mapping::kFirstTrackEncoderCC
+	                                                    && message.data1 < mapping::kFirstTrackEncoderCC
+	                                                                           + mapping::kTrackEncoders));
+	uint8_t const key = uint8_t(note ? message.data1 | 0x80 : message.data1);
+	if (!encoder && !on) {
+		// A release: the question's if it took the press, whether it still asks or not
+		if (note && message.data1 == mapping::kMasterTouchNote && loadAsks_) {
+			masterFree_ = true;
+		}
+		return std::erase(loadTook_, key) != 0;
+	}
+	if (!loadAsks_) {
+		if (!encoder) {
+			std::erase(loadTook_, key); // pressed again: the release of the question's press was lost on the way
+		}
+		return false;
+	}
+	bool const waits = loadAnsweredAt_ >= 0 && now_ - loadAnsweredAt_ < kAnswerWait;
+	auto const answer = [&](int choice) {
+		if (!waits) {
+			loadAnsweredAt_ = now_;
+			panel.command(command_path::AnswerLoad{.choice = uint8_t(choice)});
+		}
+	};
+	if (encoder) {
+		if (message.data1 != mapping::kMasterCC || waits) {
+			return true;
+		}
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		if (!masterFree_ && now_ - masterTurnedAt_ >= kMasterRest) {
+			masterFree_ = true;
+		}
+		if (!masterFree_) {
+			masterTurnedAt_ = now_;
+			return true;
+		}
+		if ((masterSteps_ > 0 && steps < 0) || (masterSteps_ < 0 && steps > 0)) {
+			masterSteps_ = 0;
+		}
+		masterSteps_ += steps;
+		int const detents = masterSteps_ / kMasterStepsAChoice;
+		masterSteps_ -= detents * kMasterStepsAChoice;
+		loadChosen_ = std::clamp(loadChosen_ + detents, 0, 2); // the ends don't wrap
+		return true;
+	}
+	loadTook_.push_back(key);
+	if (note) {
+		return true; // pads, and the encoders' touches
+	}
+	if (mapping::isLowerKey(message.data1)) {
+		int const column = message.data1 - mapping::kFirstLowerRowCC;
+		if (column % 3 != 2) { // each choice is over two keys, with a dark one between
+			answer(column / 3);
+		}
+	}
+	else if (message.data1 == mapping::kUndoCC) {
+		answer(2);
+	}
+	else if (message.data1 == mapping::kMasterButtonCC && now_ - loadAskedAt_ >= kMasterPressAfter) {
+		answer(loadChosen_);
+	}
+	return true;
+}
+
 Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	Output out;
 	uint8_t const type = message.status & 0xF0;
+	if ((loadAsks_ || !loadTook_.empty()) && questionTook(message, panel)) {
+		return out;
+	}
 	// Setup is the host's, a modifier for two combos, and acts on its release: Setup held + Record is the WAV take's
 	// (docs/ux/master-record.md section 2), Setup held + Browse the share sync's (share_sync_request.h). Tapped with
 	// neither, it leaves the Mix page (a view button) and asks for the hint naming both combos.
@@ -981,6 +1087,7 @@ bool Core::anythingHeld() const {
 
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
+	now_ = now;
 	followView(out, panel);
 	if (tap_) {
 		if (tapSince_ < 0) {

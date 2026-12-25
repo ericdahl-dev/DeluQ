@@ -1,4 +1,5 @@
 #include "song_loads.h"
+#include "load_question.h"
 #include "command_path_engine.h"
 #include "hid/encoders.h"
 #include "host_encoder_pins.h"
@@ -42,6 +43,7 @@ void __wrap__Z18setUIForLoadedSongP4Song(Song* song);
 void __wrap__Z18setUIForLoadedSongP4Song(Song* song) {
 	__real__Z18setUIForLoadedSongP4Song(song);
 	song_loads::forgetInput();
+	load_question::songIsUp(); // What is asked about before the next load is what changes from here
 }
 }
 // NOLINTEND(bugprone-reserved-identifier,readability-identifier-naming)

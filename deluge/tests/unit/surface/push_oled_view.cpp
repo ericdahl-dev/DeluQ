@@ -55,10 +55,6 @@ void drawTrack(Canvas const& s, View const& v) {
 	case Silent::clipOff: s.text(kLeft, 59, "CLIP OFF", 2, color::amber); break;
 	case Silent::otherSolo: s.text(kLeft, 59, "OTHER SOLO", 2, color::blue); break;
 	}
-	if (!v.unsaved.empty()) {
-		s.text(kLeft, 84, "NOT SAVED:", 2, color::text);
-		s.text(kLeft, 104, v.unsaved, 2, color::text);
-	}
 }
 
 void drawHeld(Canvas const& s, Held const& held) {
@@ -174,6 +170,10 @@ void render(View const& view, OledImage oled, push_page::Pixels pixels) {
 	drawPicture(s, oled, whole);
 	if (view.track) {
 		drawTrack(s, view);
+	}
+	if (!view.unsaved.empty() && !view.held) { // The song's, with no track selected too
+		s.text(kLeft, 84, "NOT SAVED:", 2, color::text);
+		s.text(kLeft, 104, view.unsaved, 2, color::text);
 	}
 	if (view.master.shown) {
 		drawMaster(s, view.master);

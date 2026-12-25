@@ -10,6 +10,7 @@
 #include "push2_frame.h"
 #include "push_device_input.h"
 #include "push_device_page.h"
+#include "push_load_question.h"
 #include "push_mix_page.h"
 #include "push_oled_view.h"
 #include "wav_take.h"
@@ -41,6 +42,9 @@ public:
 		std::array<bool, push_page::kColumns> keys{};
 		MasterPanel master;
 		SwitchHold hold; ///< Mute or Solo held, on any page
+		/// The load question, or its saving or loading: the whole display is its, in place of the OLED and the pages
+		std::optional<load_view::Page> load;
+		std::string unsaved; ///< Round the OLED, the song browser's NOT SAVED line; empty for none
 	};
 	/// What is round the OLED changes at most this often, in seconds; its picture as often as it comes.
 	static constexpr double kViewSeconds = 0.1;
@@ -55,6 +59,7 @@ private:
 	oled_view::View view_;  ///< As last drawn
 	double viewAt_ = 0;     ///< When it last changed
 	SwitchHold hold_;       ///< At the last step
+	std::optional<load_view::Page> load_; ///< At the last step
 	bool mix_ = false;  ///< What the last step showed
 	bool device_ = false;
 	device::Hand hand_;

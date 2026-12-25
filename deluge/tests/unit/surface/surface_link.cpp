@@ -19,6 +19,7 @@ FirmwareSeen Link::pump() {
 		seen.scrolls = scroll_command::possible();
 	}
 	seen.says = command_path::says();
+	seen.question = load_question::said();
 	return seen;
 }
 
