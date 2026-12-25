@@ -359,28 +359,23 @@ TEST(ShareSyncEngine, APresetSavedWhileTheSharesIsCopiedOverItStays) {
 	};
 	f_mkdir("SYNTHS");
 	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0, .stepSeconds = 0}); // a piece a tick
-	// Two seconds can pass on a busy machine between the two saves: then once more.
-	bool sameTime = false;
-	for (int tries = 0; tries < 20 && !sameTime; tries++) {
-		while (time(nullptr) % 2 != 0) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(5));
-		}
-		writeCard(kPreset, before);
-		writeFile(share / kPreset, theirs);
-		fs::last_write_time(share / kPreset, fs::file_time_type::clock::now() + std::chrono::hours(1)); // the newer
-		uint32_t const listed = stampOf(kPreset);
-		share_sync_request::ask();
-		CHECK(ticksUntil([] {
-			FILINFO info{};
-			return f_stat("SYNTHS/.deluq-sync.tmp", &info) == FR_OK && info.fsize > 0;
-		}));
-		writeCard(kPreset, saved);
-		sameTime = stampOf(kPreset) == listed;
-		CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
-		CHECK(readCard(kPreset) == saved);
-	}
+	writeCard(kPreset, before);
+	writeFile(share / kPreset, theirs);
+	fs::last_write_time(share / kPreset, fs::file_time_type::clock::now() + std::chrono::hours(1)); // the newer
+	uint32_t const listed = stampOf(kPreset);
+	share_sync_request::ask();
+	CHECK(ticksUntil([] {
+		FILINFO info{};
+		return f_stat("SYNTHS/.deluq-sync.tmp", &info) == FR_OK && info.fsize > 0;
+	}));
+	writeCard(kPreset, saved);
+	FILINFO same{}; // set, as two seconds can pass on a busy machine
+	same.fdate = WORD(listed >> 16);
+	same.ftime = WORD(listed);
+	CHECK_EQUAL(FR_OK, f_utime(kPreset, &same));
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	CHECK(readCard(kPreset) == saved);
 	f_unlink(kPreset);
-	CHECK(sameTime);
 }
 
 // Nothing in a share configured with no folder there: it says so.
