@@ -120,6 +120,9 @@ class FirstPoint(unittest.TestCase):
         self.assertEqual("one thing.", build.first_point("one thing."))
         self.assertEqual("", build.first_point(""))
 
+    def test_nothing_is_left_of_a_description_that_is_only_an_aside(self):
+        self.assertEqual("", build.first_point("(the third build)."))
+
     def test_a_dot_in_a_name_ends_nothing(self):
         self.assertEqual("`.syx` and `a.b` files, 1.5 ms.", build.first_point("`.syx` and `a.b` files, 1.5 ms. More."))
 

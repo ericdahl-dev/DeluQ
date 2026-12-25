@@ -1468,7 +1468,8 @@ FM1-8P is a synth mode of its own: Eric's [fm1-8p](https://github.com/ericdahl-d
 by mid-80s two-oscillator polysynths with a chorus, running whole inside the engine. fm1-8p is not affiliated with or
 endorsed by Roland or M-VAVE.
 
-**Not yet played live on the board or from the Push.** Songs with it have been [bounced](#bounce-a-song-to-a-wav-file) on the
+**Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
+synths (2026-12-25), with no dropouts. Songs with it have been [bounced](#bounce-a-song-to-a-wav-file) on the
 board and heard. What works today, in the tests on a PC:
 
 - **Choosing it:** FM1-8P is an option of the synth mode menu (sound menu, Synth mode), after Virtual analog, as if it
@@ -1534,7 +1535,8 @@ track, a saw or a square through a resonant filter, with the two things that mak
 Schmidt) as the fm1-x0x firmware ported it. TB-303 is a trademark of Roland; DeluQ is not affiliated with or endorsed
 by Roland.
 
-**Not yet played live on the board or from the Push.** A song with it has been [bounced](#bounce-a-song-to-a-wav-file) on the
+**Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
+synths (2026-12-25), with no dropouts. A song with it has been [bounced](#bounce-a-song-to-a-wav-file) on the
 board and heard. What works today, in the tests on a PC:
 
 - **Choosing it:** 303 is an option of the synth mode menu, after FM1-8P. In a file it is an FM synth with
@@ -1569,7 +1571,8 @@ full emphasis. It is DeluQ's own small model, written from what is published abo
 calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
 with or endorsed by Moog Music.
 
-**Not yet played live on the board or from the Push.** It has been heard only in [bounces](#bounce-a-song-to-a-wav-file), one
+**Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
+synths (2026-12-25), with no dropouts. It has been heard in [bounces](#bounce-a-song-to-a-wav-file), one
 of them made on the board, others beside the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`).
 What works today, in the tests on a
 PC:
@@ -1615,7 +1618,8 @@ DRUM is a drum synth: one drum sound made from a tone and a noise, with no sampl
 mode menu after MINI, and it is DeluQ's own code. In a kit each row can be a DRUM of its own, so a whole kit can be
 synthesized.
 
-**Not yet played on the board or from the Push.** Its sounds have been heard in a listening clip made by the same
+**Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
+synths (2026-12-25), with no dropouts. Its sounds have been heard in a listening clip made by the same
 voice on a PC (the eight drums of the first row of the table below, which the presets match), and the kit and the
 song below load and play in the tests on a PC. What works today, in those tests:
 
@@ -1718,8 +1722,9 @@ RXL is a second drum synth beside DRUM, for what DRUM doesn't have: metal hats a
 and clicks at the hit. It is an option of the synth mode menu after DRUM. In a kit any row can be a DRUM or an RXL, so
 the two mix freely.
 
-**Not yet played on the board or from the Push.** Eric has heard ten of its sounds in a listening clip made on a PC, and
-the first ten presets match it. He has heard the last five too ("fine for now"): they may still change. The kits and the song below load and play in the
+**Not yet played from the Push.** It has played live on the board once, in a song with all five of DeluQ's hosted
+synths (2026-12-25), with no dropouts. Eric has heard ten of its sounds in a listening clip made on a PC, and
+the first ten presets match it. Eric has heard the last five too ("fine for now"): they may still change. The kits and the song below load and play in the
 tests on a PC. What works today, in those tests:
 
 - **Four types of drum**, chosen with TYPE on the VOICE page:
