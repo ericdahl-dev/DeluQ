@@ -7,8 +7,8 @@
 // STRESS_ROUNDS: how many steps; without it, nothing runs. STRESS_SEED seeds what is done, 1 by default; when it lands is
 // the machine's, so a seed that fails may need a few tries to fail again. STRESS_SLOW: how long each of the firmware's
 // own card accesses takes at most, in microseconds (default 0: as fast as the disk). STRESS_HANDS: what goes on
-// meanwhile, a sum of kPads and the others below (default all). STRESS_BUSY: how long the audio routine takes more than its
-// renders do, at most, in microseconds (default 0): with too much, the firmware ends voices (its culler).
+// meanwhile, a sum of kPads and the others below (default all). STRESS_CULL: the firmware ends voices as if a render
+// were far too late, after one audio routine in this many (default 0: only when one is).
 #include "sampled_song.h"
 #include "extern.h"
 #include "engine_late.h"
@@ -44,6 +44,10 @@
 
 using namespace sampled_song;
 
+namespace AudioEngine {
+void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice); // its own, which its header doesn't declare
+} // namespace AudioEngine
+
 namespace {
 enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kAll = 31 };
 
@@ -76,15 +80,13 @@ void sayCrashes() {
 	}
 }
 
-int busy = 0; // STRESS_BUSY
+int cullOneIn = 0; // STRESS_CULL
 
-/// After each audio routine: some more time gone.
-void beBusy(double /*tookSeconds*/) {
+/// After each audio routine.
+void cullNowAndThen(double /*tookSeconds*/) {
 	static std::mt19937 random(5);
-	if (busy > 0) {
-		auto const until = std::chrono::steady_clock::now() + std::chrono::microseconds(random() % busy);
-		while (std::chrono::steady_clock::now() < until) {
-		}
+	if (cullOneIn > 0 && random() % cullOneIn == 0) {
+		AudioEngine::cullVoices(1000, 0, 8 + AudioEngine::getNumVoices()); // past its minimum, whatever plays
 	}
 }
 
@@ -390,8 +392,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		writeCardFile("SONGS/ST" + std::to_string(v) + ".XML", text.data(), text.size());
 	}
 	loadSong("SONGS/ST0.XML");
-	busy = fromEnvironment("STRESS_BUSY", 0);
-	host_main::setAudioRoutineHooks(&checkClips, &beBusy);
+	cullOneIn = fromEnvironment("STRESS_CULL", 0);
+	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
 	auto const culledBefore = AudioEngine::cullCounts;
 	CHECK(host_audio::start("null"));
 	playbackHandler.setupPlaybackUsingInternalClock();
