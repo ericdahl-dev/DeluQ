@@ -2,8 +2,8 @@ Subject: The arranger's rows never keep a track that is gone, and a loaded song'
 Purpose: The automation view shows a clip, or the arranger with the arranger's rows, and remembers which. A song loaded
   from the arranger's automation view that opened in a clip's view left it at the arranger: Clip pressed then opened the
   arranger's instead, with the tracks of the song before, freed, on its rows, and an audition or mute pad crashed the
-  engine (found by the stress test, scripts/stress.sh). Patch 0047 had cleared that only for a song that opens in the
-  automation view itself. Now every load clears it. And the rows follow the song's tracks whichever view is up: they are
+  engine (found by the stress test, scripts/stress.sh). So did a song that opened in the automation
+  view itself (this was patch 0047, folded in here). Now every load clears it. And the rows follow the song's tracks whichever view is up: they are
   read again when the automation view opens on the arranger, however it is opened, after an undo in it, and when a track
   is taken off the song's list; one put in another's place takes its row.
 Why not host-side: the rows, the song's list of tracks and the views are the firmware's.
@@ -11,11 +11,12 @@ Upstream: not proposed (for Eric to raise): a real Deluge does the same, by read
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held_track_tests.cpp):
+  ASongLoadedIntoAClipsAutomationViewShowsNoTrackOfTheOneBefore,
   AClipsAutomationViewIsItsOwnAfterASongLoadedFromTheArrangers, AnUndoThatOpensTheArrangersAutomationShowsTheTracksThereAre
   and ATrackThatGoesWhileTheArrangersAutomationIsUpIsOnNoRow. All fail without the patch
 
 diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
-index a132f968ecf9a16a05ca6551ed8932f7ae109ba7..ac0c428b2a66d5923404a8d01fa8ccb964cc71a2 100644
+index 0fd75999f791db3c7144f56bda00a95fa3b92753..d706ed7e17b83e19a79b15693bf913ffc1e5fc7d 100644
 --- a/deluge/src/deluge/deluge.cpp
 +++ b/deluge/src/deluge/deluge.cpp
 @@ -540,6 +540,9 @@ void setUIForLoadedSong(Song* song) {

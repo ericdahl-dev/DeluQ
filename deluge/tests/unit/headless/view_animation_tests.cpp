@@ -11,6 +11,7 @@
 #include "model/action/action_logger.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/instrument_clip.h"
+#include "model/sample/sample.h"
 #include "host_audio.h"
 #include "host_encoder_pins.h"
 #include "serial_test_peer.h"
@@ -209,6 +210,33 @@ TEST(ViewAnimation, AGoldKnobTurnedAsAClipClosesDoesNothing) {
 	host_encoder_pins::turn(front_panel::Encoder::MOD_0, 2);
 	host_encoder_pins::turn(front_panel::Encoder::MOD_1, -2);
 	panel.run(3);
+	panel.runUntilStill();
+	POINTERS_EQUAL(&sessionView, getRootUI());
+}
+
+// And the other way round, an audio clip's view that closes: a recording that ends meanwhile tells it that its sample has
+// changed, and it looked for that of the other clip (engine patch 0059).
+TEST(ViewAnimation, ARecordingThatEndsAsAnAudioClipCloses) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	currentSong->setCurrentClip(song.synth);
+	Panel panel;
+	panel.run(10);
+	actionLogger.deleteAllLogs();
+	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	CHECK(action != nullptr);
+	action->recordClipLengthChange(song.synth, song.synth->loopLength);
+	actionLogger.closeAction(ActionType::MISC);
+	currentSong->setCurrentClip(song.audio);
+	changeRootUI(&audioClipView);
+	panel.run(10);
+	actionLogger.undo();
+	LONGS_EQUAL(UI_MODE_AUDIO_CLIP_COLLAPSING, currentUIMode);
+	POINTERS_EQUAL(song.synth, getCurrentClip());
+	POINTERS_EQUAL(&audioClipView, getRootUI());
+	getRootUI()->sampleNeedsReRendering(static_cast<Sample*>(static_cast<AudioClip*>(song.audio)->sampleHolder.audioFile));
 	panel.runUntilStill();
 	POINTERS_EQUAL(&sessionView, getRootUI());
 }
