@@ -27,6 +27,7 @@ RainfallPreview      a preview tool (tests/spec), not a test
 VaWaveformRender     a preview tool (tests/spec), not a test
 HdmiPageShot         EXCLUDE_FROM_ALL screenshot tool, built by scripts/hdmi-shot.sh
 MixPageShot          EXCLUDE_FROM_ALL screenshot tool, built by scripts/hdmi-shot.sh
+DevicePageShot       EXCLUDE_FROM_ALL screenshot tool, built by hand
 HdmiKiosk            EXCLUDE_FROM_ALL, built for the board by hdmi-kiosk.sh
 '
 left_out=$(printf '%s\n' "$LEFT_OUT" | awk 'NF { print $1 }')
