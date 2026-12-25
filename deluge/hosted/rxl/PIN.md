@@ -17,6 +17,12 @@ What NOTICE.md asks of a modified version, and how it is met:
   made from. No screen, menu, preset, kit or song has them. The engine's own name is RXL.
 - *Modified versions must be marked as different from the original.* By the name, this file, the notices at the top of
   the code, and the manual.
+- *"At a minimum, the start-up screen of the device must show that the firmware is modified (for example a different
+  name or version text), and a modified version must not be presented as official Erica Synths firmware."* The start
+  screen (`deluge/tests/unit/surface/start_screen.h`), on the Push 2's display and the HDMI screen from the engine's
+  start until its song is up, at least 3 seconds, or until a press: DELUQ, the build, THE DELUGE FIRMWARE, MODIFIED, and
+  RXL: MODIFIED DRUM VOICES, SEE THE MANUAL. It names nobody else, and `start_screen_tests.cpp` checks that. A
+  monitor of another size than 1920 x 1080 shows the Push's picture, which at power-up may be past it by then.
 
 ## What was taken, and what was changed
 

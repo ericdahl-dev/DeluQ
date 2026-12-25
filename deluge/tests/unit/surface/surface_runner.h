@@ -36,6 +36,7 @@
 #include <future>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -80,6 +81,9 @@ public:
 		/// late, or unplugged (a display that fails two frames running, a port that says it is gone) and plugged back.
 		/// 0: never, it is looked for once, at the start, and never let go of.
 		double lookAgainSeconds = 0;
+		/// The build the start screen names on the Push 2's display (start_screen.h), empty if it isn't known; none: no
+		/// start screen.
+		std::optional<std::string> startBuild;
 		/// The master recorder, for the WAV take (docs/ux/master-record.md): Setup held + Record starts and stops it,
 		/// the Push shows its tag, banners and Setup LED, the HDMI screen its block. None: the combo does nothing.
 		take::Control* wav = nullptr;

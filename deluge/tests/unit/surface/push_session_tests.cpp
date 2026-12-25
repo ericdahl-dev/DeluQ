@@ -43,8 +43,9 @@ Bytes getEntry(uint8_t entry) {
 /// A run of DeluQ on a Push 2, over one port at a time: everything the session sends goes to it, and what it answers comes
 /// back, unless `loses` says that answer is lost.
 struct Run {
-	explicit Run(Push& push, std::optional<PushPalette::Colors> factory = std::nullopt)
-	    : push(push), session(panel, nullptr, factory, {.replyTimeoutSeconds = kTimeout}) {}
+	explicit Run(Push& push, std::optional<PushPalette::Colors> factory = std::nullopt,
+	             std::optional<std::string> startBuild = std::nullopt)
+	    : push(push), session(panel, nullptr, factory, {.replyTimeoutSeconds = kTimeout, .startBuild = startBuild}) {}
 
 	void give(PushSession::Out const& out) {
 		log.insert(log.end(), out.log.begin(), out.log.end());
@@ -66,7 +67,7 @@ struct Run {
 	}
 	void step() {
 		now += kStep;
-		PushSession::In in{.connection = connection, .displayConnection = display, .engine = engine, .take = wav};
+		PushSession::In in{.connection = connection, .displayConnection = display, .engine = engine, .popup = popup, .take = wav};
 		in.firmware.changes.oled = std::exchange(newOled, false);
 		in.firmware.question = question;
 		engine = nullptr;
@@ -110,6 +111,7 @@ struct Run {
 	unsigned display = 1;
 	bool newOled = false;
 	surface::hdmi::EngineReadings const* engine = nullptr; ///< For the next step alone
+	popup_text::State popup;
 	std::vector<std::vector<uint16_t>> pictures;           ///< Each given out
 	double now = 100;
 	take::Take const* wav = nullptr;
@@ -749,4 +751,103 @@ TEST(PushSession, TheSongBrowsersNotSavedLineComesFromTheEngine) {
 	};
 	CHECK_EQUAL(0, lit(run.pictures[before - 1]));
 	CHECK(lit(run.pictures.back()) > 200);
+}
+
+namespace {
+/// What the engine says, given at every step, so that its time goes on.
+struct Started {
+	Push push;
+	Run run{push, std::nullopt, "1a2b3c4d"};
+	surface::hdmi::EngineReadings readings{};
+	std::vector<uint16_t> start = std::vector<uint16_t>(surface::push_page::kPixels);
+	Started() {
+		surface::start_screen::render("1a2b3c4d",
+		                              surface::push_page::Pixels(start.data(), surface::push_page::kPixels));
+		readings.hasDashboard = true;
+	}
+	void steps(double seconds) {
+		for (double const end = run.now + seconds; run.now < end;) {
+			run.engine = &readings;
+			run.step();
+		}
+	}
+	bool shows() const { return !run.pictures.empty() && run.pictures.back() == start; }
+};
+} // namespace
+
+// The start screen: up at the first step, before the firmware has drawn anything, over what it draws; until the song is up,
+// and for 3 s at least.
+TEST(PushSession, TheStartScreenIsUpAtOnceUntilTheSongIs) {
+	for (double const loads : {0.5, 5.0}) {
+		Started started;
+		started.run.step();
+		CHECK(started.shows());
+		started.run.oled(0);
+		started.steps(loads);
+		CHECK(started.shows());
+		CHECK_EQUAL(1, started.run.pictures.size());
+		started.readings.dashboard.statusRead = true;
+		started.readings.dashboard.status = surface::device::cases::song().status;
+		started.steps(0.1);
+		CHECK_EQUAL(loads < 3, started.shows());
+		started.steps(3);
+		CHECK_FALSE(started.shows());
+		started.run.display = 2; // a display plugged back in doesn't start again
+		started.steps(0.1);
+		CHECK_FALSE(started.shows());
+	}
+}
+
+// An engine that comes up with no song, and none after it: as the HDMI screen goes on to NO SONG, the Push goes on too.
+TEST(PushSession, TheStartScreenEndsWithoutASongToo) {
+	Started started;
+	started.steps(5);
+	CHECK(started.shows());
+	started.readings.dashboard.statusRead = true;
+	started.steps(0.3);
+	CHECK(started.shows()); // a song may still be on its way
+	started.steps(0.4);
+	CHECK_FALSE(started.shows());
+}
+
+// It is never in the way: gone at any press, touch or turn, which does what it does; and at a popup or a freeze.
+TEST(PushSession, TheStartScreenIsGoneAtAnyPressAPopupOrAFreeze) {
+	uint8_t const presses[][3] = {{0x90, 36, 100}, {0xB0, 85, 127}, {0x90, 0, 127}, {0xB0, 79, 1}};
+	for (auto const& press : presses) {
+		Started started;
+		started.steps(0.5);
+		CHECK(started.shows());
+		started.run.press(press[0], press[1], press[2]);
+		started.run.step();
+		CHECK_FALSE(started.shows());
+		started.steps(1);
+		CHECK_FALSE(started.shows());
+	}
+	for (auto const kind : {popup_text::Kind::popup, popup_text::Kind::freeze}) {
+		Started started;
+		started.steps(0.5);
+		CHECK(started.shows());
+		started.run.popup.kind = kind;
+		started.steps(0.01);
+		CHECK_FALSE(started.shows());
+	}
+	Started loading; // the firmware's own loading animation is no reason
+	loading.run.popup.kind = popup_text::Kind::working;
+	loading.steps(1);
+	CHECK(loading.shows());
+}
+
+// With the Push plugged in later the screen comes with it, for 3 s; but not if somebody has played already.
+TEST(PushSession, TheStartScreenComesWithTheFirstDisplay) {
+	Started started;
+	started.run.display = 0;
+	started.readings.dashboard.statusRead = true;
+	started.readings.dashboard.status = surface::device::cases::song().status;
+	started.steps(10);
+	CHECK_FALSE(started.shows());
+	started.run.display = 1;
+	started.steps(0.1);
+	CHECK(started.shows());
+	started.steps(3);
+	CHECK_FALSE(started.shows());
 }
