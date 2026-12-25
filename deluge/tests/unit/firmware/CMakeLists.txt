@@ -252,6 +252,7 @@ set(headless_host_SOURCES
   scroll_command_engine.cpp
   quantize_command_engine.cpp
   browse_command_engine.cpp
+  clip_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
   hosted_command_engine.cpp

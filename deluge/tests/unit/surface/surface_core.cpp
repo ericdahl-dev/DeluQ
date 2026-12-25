@@ -34,7 +34,8 @@ Core::~Core() = default;
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
-	quantizeHeld_ = false;
+	quantizeHeld_ = deleteHeld_ = duplicateHeld_ = false;
+	padEaten_ = {};
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	mixKeysHeld_.clear();
 	muteHeld_ = soloHeld_ = false;
@@ -92,6 +93,10 @@ uint8_t Core::ledValue(uint8_t cc) const {
 		    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
 		return lit(shift ? delugeLit_[cc] : deviceShown_);
 	}
+	if ((cc == mapping::kDeleteCC && !deviceShown_) || cc == mapping::kDuplicateCC) { // For Session's clips
+		bool const held = cc == mapping::kDeleteCC ? deleteHeld_ : duplicateHeld_;
+		return held ? mapping::litValue(cc) : delugeLit_[mapping::kSessionCC] ? mapping::kLedDim : mapping::kLedOff;
+	}
 	if (devicePage_ && cc == mapping::kDeleteCC) {
 		return !deviceShown_ ? mapping::kLedOff
 		       : deleteHeld_ ? mapping::litValue(cc)
@@ -139,7 +144,7 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : mapping::delugeButtonCCs()) {
 		showLed(cc, out);
 	}
-	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kQuantizeCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kDuplicateCC, mapping::kQuantizeCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
 	                                mapping::kPageLeftCC, mapping::kPageRightCC};
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
@@ -347,7 +352,8 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(button);
 	}
 	heldButtons_.clear();
-	deviceHeld_ = deleteHeld_ = false;
+	deviceHeld_ = deleteHeld_ = duplicateHeld_ = false;
+	padEaten_ = {};
 	if (std::exchange(quantizeHeld_, false)) {
 		panel.command(command_path::Quantize{.what = command_path::Quantize::What::letGo});
 	}
@@ -476,6 +482,40 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	}
 }
 
+void Core::clipButton(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
+	bool const isDelete = cc == mapping::kDeleteCC;
+	(isDelete ? deleteHeld_ : duplicateHeld_) = on;
+	if (on) {
+		clipButtonUsed_ = isDelete && deviceShown_; // There it is the page's
+		copyFrom_ = command_path::kNoRow;
+	}
+	else if (!std::exchange(clipButtonUsed_, true)) {
+		panel.command(command_path::DeleteClip{command_path::kNoRow}); // Tapped: says what to do, the same for both
+	}
+}
+
+bool Core::clipPad(int pad, bool on, front_panel::FrontPanel& panel) {
+	if (!on) {
+		return std::exchange(padEaten_[size_t(pad)], false);
+	}
+	if (!duplicateHeld_ && (!deleteHeld_ || deviceShown_)) {
+		return false;
+	}
+	int const row = pad / mapping::kPadColumns;
+	padEaten_[size_t(pad)] = clipButtonUsed_ = true;
+	if (!duplicateHeld_) {
+		panel.command(command_path::DeleteClip{row});
+	}
+	else if (copyFrom_ == command_path::kNoRow) {
+		copyFrom_ = row;
+		panel.command(command_path::DuplicateClip{.from = row, .to = command_path::kNoRow});
+	}
+	else if (row != copyFrom_) {
+		panel.command(command_path::DuplicateClip{.from = std::exchange(copyFrom_, command_path::kNoRow), .to = row});
+	}
+	return true;
+}
+
 void Core::quantize(bool on, front_panel::FrontPanel& panel) {
 	using command_path::Quantize;
 	if (on) {
@@ -540,8 +580,13 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	    && deviceButton(message.data2 != 0, panel)) {
 		return out;
 	}
-	if (devicePage_ && type == kControlChange && message.data1 == mapping::kDeleteCC) {
-		deleteHeld_ = deviceShown_ && message.data2 != 0; // The page's: the Deluge has no such button
+	if (type == kControlChange && (message.data1 == mapping::kDeleteCC || message.data1 == mapping::kDuplicateCC)) {
+		clipButton(message.data1, message.data2 != 0, panel); // The Device page reads deleteHeld_ too. No Deluge buttons
+		return out;
+	}
+	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstPadNote
+	    && message.data1 < mapping::kFirstPadNote + kPushPads
+	    && clipPad(message.data1 - mapping::kFirstPadNote, type == kNoteOn && message.data2 != 0, panel)) {
 		return out;
 	}
 	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstTrackTouchNote

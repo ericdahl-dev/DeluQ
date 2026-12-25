@@ -211,6 +211,10 @@ private:
 	bool keysShown() const { return mixShown_ || deviceShown_; }
 	/// Device, with the page enabled. True if the press or release was the host's.
 	bool deviceButton(bool on, front_panel::FrontPanel& panel);
+	/// Delete or Duplicate pressed or let go.
+	void clipButton(uint8_t cc, bool on, front_panel::FrontPanel& panel);
+	/// A Push pad pressed or let go: true if Delete or Duplicate held took the press, for the clip in its row.
+	bool clipPad(int pad, bool on, front_panel::FrontPanel& panel);
 	/// Quantize pressed or let go.
 	void quantize(bool on, front_panel::FrontPanel& panel);
 	/// A track encoder touched or let go.
@@ -225,6 +229,10 @@ private:
 	uint8_t touched_ = 0;       ///< Track encoders touched, by bit
 	uint8_t resetByTouch_ = 0;  ///< Those whose touch put a control back: their turns do nothing until let go
 	bool deleteHeld_ = false;
+	bool duplicateHeld_ = false;
+	bool clipButtonUsed_ = true; ///< Whether a pad has been pressed since Delete or Duplicate was
+	int copyFrom_ = command_path::kNoRow; ///< The row Duplicate copies, once pressed
+	std::array<bool, kPushPads> padEaten_{}; ///< Pads whose press was Delete's or Duplicate's: their release is too
 	bool quantizeHeld_ = false;
 	bool quantizeUsed_ = false; ///< Whether Tempo has been turned, or Shift was on, since Quantize was pressed
 	bool deviceHeld_ = false;   ///< Device's press was the host's: its release is too

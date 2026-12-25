@@ -103,6 +103,21 @@ struct BrowseTrack {
 	bool operator==(BrowseTrack const&) const = default;
 };
 
+/// Delete held and a clip's pad pressed in Session (docs/push2-ux-spec.md section 8): the clip in that row deleted, or with
+/// none (kNoRow, Delete tapped) what to do said. One undo step, which on a Deluge it is not. The pad's press goes nowhere
+/// else: on an empty row it would make a track.
+struct DeleteClip {
+	int row; ///< 0 at the bottom to 7
+	bool operator==(DeleteClip const&) const = default;
+};
+/// Duplicate held, a clip's pad, then another row's: the clip copied there, as the Deluge does with the first held.
+struct DuplicateClip {
+	int from;
+	int to; ///< Or kNoRow: only the first is pressed yet
+	bool operator==(DuplicateClip const&) const = default;
+};
+inline constexpr int kNoRow = -1;
+
 /// How far a scroll moves the view that is up: a bar, at any zoom (Page Left and Right), or a screen, 16 columns (the arrows
 /// past the edge of the Push 2's window).
 enum class Scroll : uint8_t { bar, screen };
@@ -117,7 +132,7 @@ struct ScrollBy {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack>;
+                 Quantize, BrowseTrack, DeleteClip, DuplicateClip>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -169,6 +184,12 @@ constexpr Rule ruleOf(Quantize const& /*command*/) {
 constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+constexpr Rule ruleOf(DeleteClip const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+constexpr Rule ruleOf(DuplicateClip const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -204,6 +225,12 @@ constexpr int* amountOf(Quantize& command) {
 	return &command.steps;
 }
 constexpr int* amountOf(BrowseTrack& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(DeleteClip& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(DuplicateClip& /*command*/) {
 	return nullptr;
 }
 

@@ -60,6 +60,12 @@ command_times::What whatIs(Quantize const& /*command*/) {
 command_times::What whatIs(BrowseTrack const& /*command*/) {
 	return command_times::What::browse;
 }
+command_times::What whatIs(DeleteClip const& /*command*/) {
+	return command_times::What::clip;
+}
+command_times::What whatIs(DuplicateClip const& /*command*/) {
+	return command_times::What::clip;
+}
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
