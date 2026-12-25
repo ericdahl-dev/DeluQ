@@ -248,6 +248,21 @@ TEST(EngineStatusLine, SaysHowLongTheRendersWere) {
 	STRCMP_EQUAL(" on CPU)", endOf({}).c_str());
 }
 
+// The way from a render to the sound card's output and the card's clock against the host's (song_clock.h, card_clock.h), as
+// far as they are known: neither with no card, and the clock only after some seconds of one.
+TEST(EngineStatusLine, SaysTheOutputLatencyAndTheCardsClock) {
+	auto const endOf = [](std::optional<double> latency, std::optional<double> ppm) {
+		std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,
+		                                            .latencySeconds = latency,
+		                                            .longestLatencySeconds = 0.00704,
+		                                            .cardPpm = ppm});
+		return line.substr(line.find(" on CPU)"));
+	};
+	STRCMP_EQUAL(" on CPU)", endOf({}, {}).c_str());
+	STRCMP_EQUAL(" on CPU); output latency 6.1 ms (7.0 at most)", endOf(0.00612, {}).c_str());
+	STRCMP_EQUAL(" on CPU); output latency 6.1 ms (7.0 at most), sound card clock -12.3 ppm", endOf(0.00612, -12.34).c_str());
+}
+
 // How long the Push 2's commands held the engine's thread since the start (command_times.h), those kinds there were: the
 // longest, how many and their mean. Worked by hand: 3 volumes in 0.000150 s are 50 us each.
 TEST(EngineStatusLine, SaysHowLongTheCommandsHeldTheThread) {

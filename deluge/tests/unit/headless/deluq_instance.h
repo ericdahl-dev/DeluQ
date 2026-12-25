@@ -32,6 +32,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace deluq {
@@ -198,6 +199,11 @@ private:
 	uint64_t periodUnderruns_ = 0;
 	bool soundedAtOnce_ = false; ///< Voice::soundsAtOnce before this instance
 	engine_late::Counts lateAtPeriodStart_{}; ///< The engine-late counters when the status line's period started
+	/// song_clock::latency() over the status line's period, read between the main loop's slices.
+	struct {
+		double seconds = 0, most = 0;
+		unsigned count = 0;
+	} latency_;
 	double startedAt_ = 0;       ///< When run() first ran
 	double periodStartedAt_ = 0;
 	std::array<uint32_t, 9> rendersAtPeriodStart_{}; ///< AudioEngine::renderLengths when the status line's period started
@@ -219,6 +225,9 @@ struct Figures {
 	engine_late::Counts lateBefore{}; ///< And at the period's start: the period's new ones are the difference
 	/// The period's renders by length: under 16 frames, under 32 and so on, 128 (AudioEngine::renderLengths)
 	std::array<uint32_t, 9> renders{};
+	std::optional<double> latencySeconds{};     ///< From a render to the sound card's output, the period's mean (song_clock.h)
+	double longestLatencySeconds = 0;           ///< And the longest
+	std::optional<double> cardPpm{};            ///< The sound card's crystal against the host's clock (card_clock.h)
 	command_times::Times commands{};     ///< Since the program started (command_times.h)
 	host_divide::ByZero dividedByZero{}; ///< Since the program started (host_divide.h)
 };
@@ -228,7 +237,8 @@ struct Figures {
 /// card, "no sound card" after the song's state. The direness max is the period's (late.direnessMaxSinceMark), the
 /// culls by path the period's new ones; fewest queued, near misses and voices culled run from the start; the longest
 /// gap is the period's (host_main.h). Then the period's renders by length, if there were any: "; renders of 0-15 frames
-/// 20655, 48-63 20655". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
+/// 20655, 48-63 20655". Then the way
+/// to the sound card's output, once it is known: "; output latency 6.1 ms (7.0 at most), sound card clock +12.3 ppm". Then how long the Push 2's commands held the engine's thread since the start, if there were any:
 /// "; the longest a command held the engine's thread: volume 90 us (1234, mean 41 us), scroll 800 us (12, mean 500 us), a
 /// run 130 us (1200, mean 60 us)", a run being all those done in one go (command_path_engine.h). Then, only if there were any, "; 12 integer divisions by zero, the first at
 /// 0x1a2b3c": a slip in the firmware's code that a Deluge lives with (host_divide.h).

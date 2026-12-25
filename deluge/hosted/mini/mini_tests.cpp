@@ -374,6 +374,103 @@ static void stabilityTests() {
 	CHECK(top <= kBound);
 }
 
+// How far under the fundamental the strongest partial lies that is no harmonic of `f0`: what the oscillator's edges
+// folded back from above half the sample rate. One second, a Hann window, a plain transform of the bins asked for.
+static double strayDb(const std::vector<float>& x, int from, double f0) {
+	const int n = kRate;
+	const double pi = 3.14159265358979323846;
+	std::vector<double> w(n);
+	for (int i = 0; i < n; i++) {
+		w[i] = x[from + i] * (0.5 - 0.5 * std::cos(2 * pi * i / n));
+	}
+	auto power = [&](int bin) { // Goertzel
+		const double c = 2 * std::cos(2 * pi * bin / n);
+		double s1 = 0, s2 = 0;
+		for (int i = 0; i < n; i++) {
+			const double s0 = w[i] + c * s1 - s2;
+			s2 = s1;
+			s1 = s0;
+		}
+		return s1 * s1 + s2 * s2 - c * s1 * s2;
+	};
+	const double fundamental = power(static_cast<int>(f0 + 0.5));
+	double stray = 0;
+	for (int bin = 30; bin < n / 2; bin += 1) {
+		const double harmonic = std::floor(bin / f0 + 0.5) * f0;
+		if (std::fabs(bin - harmonic) < 6) {
+			continue;
+		}
+		stray = std::max(stray, power(bin));
+	}
+	return 10 * std::log10(fundamental / stray);
+}
+
+static void aliasTests() {
+	const auto hz = [](int note) { return 440.0 * std::pow(2.0, (note - 69) / 12.0); };
+	{ // a saw and a square at C7 (2093 Hz), filter open: what folds back stays 58 dB under the fundamental (60.5 and
+	  // 59.3 as measured here; two-point edges left 49.3 and 48.4), and 51 dB under at C8 (54.0 and 52.1, from 42.7
+	  // and 41.7)
+		for (int wave : {2, 3}) {
+			Mini e;
+			plain(e, wave);
+			e.setParam(Mini::kCutoff, 127);
+			e.noteOn(96, 100);
+			const double c7 = strayDb(render(e, 2 * kRate), kRate / 2, hz(96));
+			e.allSoundOff();
+			e.noteOn(108, 100);
+			const double c8 = strayDb(render(e, 2 * kRate), kRate / 2, hz(108));
+			std::printf("wave %d: stray partial %.1f dB under the fundamental at C7, %.1f dB at C8\n", wave, c7, c8);
+			CHECK(c7 > 58.0);
+			CHECK(c8 > 51.0);
+		}
+	}
+	{ // a triangle's corners are rounded up there too: 75.8 dB under at C7 (54.4 before)
+		Mini e;
+		plain(e, 0);
+		e.setParam(Mini::kCutoff, 127);
+		e.noteOn(96, 100);
+		const double c7 = strayDb(render(e, 2 * kRate), kRate / 2, hz(96));
+		std::printf("triangle: stray partial %.1f dB under the fundamental at C7\n", c7);
+		CHECK(c7 > 72.0);
+	}
+	{ // and low notes are the samples they were: A1, every wave, against a hash of the two-point engine's output
+		static const uint64_t kWas[6] = {0xffb15b4f37971cd7ULL, 0x7c294a23b042bef2ULL, 0x2c8ef228e7197ac7ULL,
+		                                 0x05a9622da8e5fc91ULL, 0xed2bcd4186d7aee5ULL, 0xde149e60369e754aULL};
+		for (int wave = 0; wave <= 5; wave++) {
+			Mini e;
+			plain(e, wave);
+			e.noteOn(33, 100);
+			const auto x = render(e, kRate);
+			uint64_t h = 1469598103934665603ULL;
+			for (float v : x) {
+				uint32_t bits;
+				std::memcpy(&bits, &v, 4);
+				h = (h ^ bits) * 1099511628211ULL;
+			}
+			if (kWas[wave] != h) {
+				std::printf("wave %d at A1: 0x%016llxULL\n", wave, static_cast<unsigned long long>(h));
+			}
+			CHECK(kWas[wave] == h);
+		}
+	}
+}
+
+static void idleTests() {
+	Mini e; // with CONTOUR at 0 the contour's ATTACK, DECAY and SUSTAIN (controls 3 to 5) do nothing, and say so
+	e.setParam(Mini::kContour, 0);
+	for (int control = 0; control < 8; control++) {
+		CHECK(e.controlIdle(control) == (control >= 3 && control <= 5));
+	}
+	e.setControl(2, 0x20000000); // CONTOUR turned up on the Push: they work again
+	for (int control = 0; control < 8; control++) {
+		CHECK(!e.controlIdle(control));
+	}
+	e.setParam(Mini::kContour, 64);
+	e.setControl(2, -0x7FFFFFFF - 1); // and turned to nothing by hand, over a record that has some
+	CHECK(e.controlIdle(3) && e.controlIdle(4) && e.controlIdle(5) && !e.controlIdle(2) && !e.controlIdle(6));
+	CHECK(!e.controlIdle(-1) && !e.controlIdle(8));
+}
+
 static void seamTests() {
 	{ // the samples do not depend on how the caller cuts time
 		std::vector<std::vector<float>> runs;
@@ -521,6 +618,8 @@ int main() {
 	filterTests();
 	stabilityTests();
 	seamTests();
+	aliasTests();
+	idleTests();
 	std::printf(failures == 0 ? "mini: all tests pass\n" : "mini: %d FAILED\n", failures);
 	return failures == 0 ? 0 : 1;
 }
