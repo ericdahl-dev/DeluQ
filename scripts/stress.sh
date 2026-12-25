@@ -16,6 +16,9 @@
 #   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as
 #   pc-suites.sh's: the board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or
 #   deluge/build-armhf with TOOLCHAIN), JOBS and PC_DEPS (as pc-suites.sh's).
+# Loads and saves begin as a player's do: from a view, with nothing held and nothing moving. A round where that never came
+# is put off, and counted. "STUCK in UI mode N" in a log (counted too): N was still on a second of audio after everything
+# was let go. No failure by itself: worth a look.
 # A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a file reads back
 # other than it was saved, or fsck.fat finds the card's file system broken after. Its log and card image are left in
 # $BUILD/stress, and what it was doing is printed: the last round, and where a check's or a crash's trace leads.
