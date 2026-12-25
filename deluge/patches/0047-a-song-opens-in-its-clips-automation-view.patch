@@ -1,0 +1,25 @@
+Subject: A song that opens in a clip's automation view shows that clip, not the arranger of the song before
+Purpose: The automation view shows a clip, or the arranger, and remembers which. A song saved in a clip's automation view
+  opens there, but if the view had last shown the arranger, of the song before, it went on as the arranger's: with that
+  song's tracks on its rows, which had been freed. An audition or mute pad then crashed the engine (found by the stress
+  test, scripts/stress.sh). Now it is told that it shows the clip.
+Why not host-side: the firmware opens the view as it loads the song.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, ArrangerHeldTrack (deluge/tests/unit/headless/arranger_held_track_tests.cpp):
+  ASongLoadedIntoAClipsAutomationViewShowsNoTrackOfTheOneBefore. Without the patch the view is still the arranger's
+
+diff --git a/deluge/src/deluge/deluge.cpp b/deluge/src/deluge/deluge.cpp
+index 0fd75999f791db3c7144f56bda00a95fa3b92753..a132f968ecf9a16a05ca6551ed8932f7ae109ba7 100644
+--- a/deluge/src/deluge/deluge.cpp
++++ b/deluge/src/deluge/deluge.cpp
+@@ -543,6 +543,8 @@ void setUIForLoadedSong(Song* song) {
+ 	// If in a Clip-minder view
+ 	if (currentClip && song->inClipMinderViewOnLoad) {
+ 		if (currentClip->onAutomationClipView) {
++			// DeluQ patch 0047: the clip's, though it may have shown the arranger of the song before
++			automationView.onArrangerView = false;
+ 			newUI = &automationView;
+ 		}
+ 		else if (currentClip->type == ClipType::INSTRUMENT) {
