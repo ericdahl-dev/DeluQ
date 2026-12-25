@@ -1,0 +1,30 @@
+Subject: A song that can't be loaded while another plays leaves a view open
+Purpose: Loading a song closes every view first. If the file couldn't be loaded, as a damaged one, and a song was playing,
+  that one played on with no view open: the next press of Back, or anything else that closes a view,
+  crashed in closeUI(). Now the song view is up. Not the view that was: the clips that wouldn't sound any more have been
+  deleted by then, that view's own perhaps. With no song playing nothing changes: a new blank song brings its own view.
+Why not host-side: the views, and what a load closes, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found in a test of the question before a load, 2026-12-25)
+Test: HeadlessTests, KitSongSwap.ASongThatCannotBeLoadedLeavesTheOtherItsView (deluge/tests/unit/headless/
+  kit_song_swap_tests.cpp) and LoadQuestion.ALoadThatFailsGivesTheDisplayBack (load_question_tests.cpp). Both fail without
+  the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 15bde57aca4eaad789245bddee4b532c8c0441cd..c17fd30aafb64e88c88e0e7658186fd05b4d0c08 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -422,6 +422,12 @@ fail:
+ 			setupBlankSong();
+ 			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
+ 		}
++		// DeluQ patch 0063: or if the old song plays on, a view of it, as none has been open since nullifyUIs(). Not the one
++		// it was in: what wouldn't sound any more has been deleted, the clip of that view perhaps
++		else {
++			currentUIMode = UI_MODE_NONE;
++			changeRootUI(&sessionView);
++		}
+ 
+ 		display->removeWorkingAnimation();
+ 		currentUIMode = UI_MODE_NONE;
