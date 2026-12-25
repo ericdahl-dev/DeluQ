@@ -75,6 +75,8 @@ public:
 	// From the firmware's thread.
 	/// Plays what is due. Polled about every millisecond.
 	void run(Port& port);
+	/// The presses that wait in the ring are dropped, and so are their releases: a song has just been loaded.
+	void forgetPresses() { forgetUntil_ = sent_.load(std::memory_order_acquire); }
 	/// When run() won't be called any more: releases every pad held here, whatever waits in the ring.
 	void stop(Port& port);
 
@@ -133,6 +135,7 @@ private:
 	std::atomic<bool> inNoteView_{false};
 
 	// The firmware's thread's
+	size_t forgetUntil_ = 0; ///< The presses among the commands before this one, as sent_ counts them, are forgotten
 	static constexpr size_t kMaxHeld = size_t(front_panel::kColumns) * front_panel::kRows; ///< Every pad
 	std::array<Held, kMaxHeld> held_{};                                                    ///< In the order pressed
 	size_t heldCount_ = 0;

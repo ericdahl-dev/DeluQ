@@ -163,9 +163,9 @@ _Avoid_: connection (one port's part of it), Push driver.
 The module that plays the Deluge's front panel in the Deluge's own terms (`front_panel::FrontPanel`,
 `unit/firmware/front_panel.h`): press and release a button or a pad, turn an encoder, and read the mirror. The seam
 between the surface core (Push 2 terms) and the firmware. Two adapters: `PicFrontPanel`, the one place the PIC's
-encoding lives, which queues presses, turns, scrolls (the scroll command) and the command path's commands in one
+encoding lives, which queues presses, turns and the command path's commands in one
 ordered queue and plays them through a `PicPort` (the real one, `PlugPort` in `front_panel_plug.h`, is the PIC's Plug,
-the encoders' pins, the scroll command and the command path's queue); and the panel peer
+the encoders' pins and the command path's queue); and the panel peer
 (`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
 _Avoid_: PIC emulator, front panel shim.
 
@@ -268,8 +268,8 @@ rings of its own.
 _Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
 
 **Card**
-What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 through
-ALSA (`unit/firmware/host_audio_alsa.cpp`), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
+What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 or
+another USB interface through ALSA (`unit/firmware/host_audio_alsa.cpp`, which asks it for its outputs and sample format), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
 voice benchmark's, and deluq's with no sound card), or a test's, which follows a script or takes a period when told to
 (`unit/firmware/card_by_hand.h`). "Sound card" where the SD card's image, "the card" of the firmware's files, could
 be meant.
@@ -429,17 +429,16 @@ volume by 3 steps" (`unit/firmware/command.h`), which the front panel module que
 turns, and which one task on the firmware's scheduler does (`command_path.h`, `command_path_engine.h`). A command never
 overtakes a press sent before it; a press may overtake a command. It waits while the card routine runs, and a knob's turns
 add up meanwhile; one asked for on a song that has gone since is dropped. The same task says what the surface shows of the
-engine (`command_path::says()`). So far the Mix page's volumes and the touch strip are on it; the scroll command, the
-share sync and note repeat have channels of their own still.
+engine (`command_path::says()`). The Mix page, the touch strip and the scroll are on it; the share sync and note repeat
+have channels of their own still.
 _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
 
 **Scroll command**
-The first of the surface's commands (Dex 00a6diln, `unit/firmware/scroll_command.h`), on a channel of its own until it
-moves to the command path: the view that is up scrolled a bar at any zoom (Page Left/Right) or a screen (Left/Right
-past the edge of the Push's window), which no Deluge control does. The surface asks for it through the front panel, in order with the presses before it, and sends nothing
-after it until it is taken (or given up, after 0.5 s); a task on the firmware's scheduler takes it
-(`scroll_command_engine.h`), and publishes which ways the view can scroll, for the buttons' LEDs, and the screens it
-didn't scroll, for the window to move back. The firmware's own Shift, held or sticky, drops it.
+The first of the surface's commands (Dex 00a6diln; `command_path::ScrollBy`, `unit/firmware/command.h`): the view that is up
+scrolled a bar at any zoom (Page Left/Right) or a screen (Left/Right past the edge of the Push's window), which no Deluge
+control does. What is played after it waits until it is done (0.5 s at most). The firmware says which ways the view can
+scroll, for the buttons' LEDs, and which screens it didn't scroll, for the window to move back (`scroll_command.h`). The
+firmware's own Shift, held or sticky, makes it nothing.
 _Avoid_: page turn, X turn (stage 1's way: an X encoder detent, a screen).
 
 **Mirror**

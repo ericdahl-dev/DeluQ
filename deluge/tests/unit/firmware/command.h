@@ -57,17 +57,30 @@ struct ShiftUsed {
 	bool operator==(ShiftUsed const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed>;
+/// How far a scroll moves the view that is up: a bar, at any zoom (Page Left and Right), or a screen, 16 columns (the arrows
+/// past the edge of the Push 2's window).
+enum class Scroll : uint8_t { bar, screen };
+
+/// The view that is up scrolled by one unit, later (direction 1) or earlier (-1) (docs/push2-ux-spec.md 7.1). With a pad or
+/// an encoder's push held it is an X encoder detent, so what is pressed after it waits for it.
+struct ScrollBy {
+	Scroll unit;
+	int direction;
+	bool operator==(ScrollBy const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
 	/// What becomes of it when one of the same kind, for the same target, still waits and nothing was pressed between: their
 	/// amounts add up in the one waiting, or the one waiting takes on the later amount, or it is one more.
 	enum class Merge : uint8_t { addUp, latest, never } merge;
-	/// Whether its act() is told of it even when the song it was asked for on has gone: for a command that is one moment of
-	/// a gesture, which goes on in the next song. Any other is dropped then.
+	/// Whether its act() is told of it even when the song it was asked for on has gone, or it was given up on
+	/// (Queue::holding()): for a command the surface or a gesture that goes on has to hear of. Any other is dropped then.
 	bool toldOnceSongIsGone;
-	/// Whether what is played after it waits until it is done: for a command that changes what a press means.
+	/// Whether what is played after it waits until it is done: for a command that changes what a press means. For at most
+	/// Queue::kLongestHold.
 	bool holdsWhatFollows;
 };
 
@@ -87,6 +100,10 @@ constexpr Rule ruleOf(SwitchTrack const& /*command*/) {
 constexpr Rule ruleOf(ShiftUsed const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+/// Told, as the surface moved its window for a screen and has to move it back.
+constexpr Rule ruleOf(ScrollBy const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = true, .holdsWhatFollows = true};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -102,6 +119,9 @@ constexpr int* amountOf(SwitchTrack& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(ShiftUsed& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ScrollBy& /*command*/) {
 	return nullptr;
 }
 

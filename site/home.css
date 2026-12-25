@@ -73,14 +73,14 @@
 
 /* The hardware rows, each with its interface glyph */
 .parts { list-style: none; margin: var(--s-4) 0 0; padding: 0; }
-.parts li { padding: var(--s-4) 0; border-top: 1px solid var(--line); }
+.parts li { padding: var(--s-3) 0; border-top: 1px solid var(--line); }
 .parts img { flex: none; width: 24px; height: 24px; }
 @media (prefers-color-scheme: dark) { .parts img { filter: invert(1); } }
 .parts h3 { display: flex; align-items: center; gap: var(--s-3); font-size: var(--t-body); font-weight: 500; margin: 0 0 var(--s-1); }
 .parts p { margin: 0; }
 .hardware__map { --p-h: 640px; min-height: 640px; display: flex; align-items: center; }
 .hardware__map .dg { width: 100%; }
-@media (max-width: 639px) { .hardware__map { --p-h: 600px; min-height: 600px; } }
+@media (max-width: 639px) { .hardware__map { --p-h: 600px; min-height: 600px; } .parts { margin-top: var(--s-2); } .parts li { padding: var(--s-2) 0; } }
 
 /* A tablet held upright stacks the splits: the status section takes two screens there, its photograph taller;
    the hardware map and the HDMI shot are sized to keep their sections at one */

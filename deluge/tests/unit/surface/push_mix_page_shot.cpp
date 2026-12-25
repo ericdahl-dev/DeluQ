@@ -5,7 +5,7 @@
 //
 // The pages are the ones docs/ux/push_mix_page.py draws, case for case. Its dock is a stand-in drawn on the page; here
 // it is an OLED image, the Deluge's picture, with the same words in it.
-#include "font5x7.h"
+#include "page_shot.h"
 #include "push_mix_page.h"
 #include <cmath>
 #include <cstdio>
@@ -93,34 +93,6 @@ void silence(Column& c) {
 	c.level = c.hold = 0;
 	c.peak.clear();
 }
-
-void write(std::string const& path, std::vector<uint16_t> const& pixels) {
-	std::FILE* f = std::fopen(path.c_str(), "wb");
-	if (f == nullptr) {
-		std::perror(path.c_str());
-		return;
-	}
-	std::fprintf(f, "P6\n960 160\n255\n");
-	for (uint16_t const c : pixels) {
-		int const r = c >> 11, g = c >> 5 & 63, b = c & 31;
-		uint8_t const rgb[3] = {uint8_t(r << 3 | r >> 2), uint8_t(g << 2 | g >> 4), uint8_t(b << 3 | b >> 2)};
-		std::fwrite(rgb, 1, 3, f);
-	}
-	std::fclose(f);
-}
-
-/// An OLED image with the design's stand-in words: SWING over 50.
-std::array<uint8_t, 768> swing() {
-	std::array<uint8_t, 768> oled{};
-	auto plot = [&](int x, int y) {
-		if (x >= 0 && x < 128 && y >= 0 && y < 48) {
-			oled[(y / 8) * 128 + x] |= uint8_t(1 << (y % 8));
-		}
-	};
-	surface::font::draw("SWING", 1, (128 - surface::font::width(5, 1)) / 2, 6, plot);
-	surface::font::draw("50", 2, (128 - surface::font::width(2, 2)) / 2, 20, plot);
-	return oled;
-}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -129,11 +101,11 @@ int main(int argc, char** argv) {
 		return 2;
 	}
 	std::string const folder = argv[1];
-	std::array<uint8_t, 768> const oled = swing();
+	std::array<uint8_t, 768> const oled = surface::page_shot::swing();
 	std::vector<uint16_t> pixels(kPixels);
 	auto shot = [&](char const* name, Page const& page) {
 		render(page, oled, Pixels(pixels.data(), kPixels));
-		write(folder + "/" + name + ".ppm", pixels);
+		surface::page_shot::writePpm(folder + "/" + name + ".ppm", pixels);
 	};
 
 	shot("normal", plain());

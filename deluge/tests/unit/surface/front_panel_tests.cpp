@@ -22,17 +22,11 @@ using front_panel::Rgb;
 namespace {
 using Bytes = std::vector<uint8_t>;
 
-/// What the panel sent the firmware, a PIC byte, an encoder turn or a scroll, in order.
+/// What the panel sent the firmware, a PIC byte, an encoder turn or a command, in order.
 struct Turned {
 	Encoder encoder;
 	int detents;
 	bool operator==(Turned const&) const = default;
-};
-/// A scroll command (front_panel::FrontPanel::scroll()).
-struct Scrolled {
-	front_panel::Scroll unit;
-	int direction;
-	bool operator==(Scrolled const&) const = default;
 };
 /// A command, with the song it was posted for.
 struct Commanded {
@@ -40,7 +34,7 @@ struct Commanded {
 	uint32_t song;
 	bool operator==(Commanded const&) const = default;
 };
-using Sent = std::variant<uint8_t, Turned, Scrolled, Commanded>;
+using Sent = std::variant<uint8_t, Turned, Commanded>;
 
 struct FakePort : PicPort {
 	std::vector<Sent> sent;          ///< What reached the firmware, in order
@@ -71,20 +65,14 @@ struct FakePort : PicPort {
 		return true;
 	}
 	void turn(Encoder encoder, int detents) override { sent.emplace_back(Turned{encoder, detents}); }
-	bool takesAtOnce = true;    ///< Whether the firmware takes a scroll as it is asked for
-	bool scrollWaits = false;   ///< Whether a scroll asked for waits for the firmware to take it
-	bool scroll(front_panel::Scroll unit, int direction) override {
-		sent.emplace_back(Scrolled{unit, direction});
-		scrollWaits = !takesAtOnce;
-		return scrollWaits;
-	}
-	bool scrollPending() const override { return scrollWaits; }
+	bool takesAtOnce = true;    ///< Whether the firmware does a command that holds as it is sent
 	uint32_t playing = 1;       ///< The song that plays
 	bool commandsFull = false;  ///< Whether there is no room for a command
 	uint32_t song() const override { return playing; }
 	bool command(command_path::Command const& command, uint32_t song) override {
 		if (!commandsFull) {
 			sent.emplace_back(Commanded{command, song});
+			holds = !takesAtOnce && command_path::ruleOf(command).holdsWhatFollows;
 		}
 		return !commandsFull;
 	}
@@ -175,10 +163,10 @@ TEST(FrontPanelPresses, SendSendsWhatWaitsInOrderAndReadsNothing) {
 	panel.press(Pad{0, 0});
 	panel.send();
 	CHECK((port.sent == std::vector<Sent>{uint8_t(91), Turned{Encoder::TEMPO, 1}, uint8_t(1),
-	                                       Scrolled{front_panel::Scroll::bar, 1}}));
+	                                       Commanded{command_path::ScrollBy{front_panel::Scroll::bar, 1}, 1}}));
 	CHECK_EQUAL(49u, port.fromFirmware.size());
 	CHECK((panel.mirror().pads[0][0] == Rgb{0, 0, 0}));
-	port.scrollWaits = false; // taken
+	port.holds = false; // taken
 	panel.send();
 	CHECK((port.sent.back() == Sent{uint8_t(0)}));
 	CHECK_EQUAL(16u, panel.pump().pads.size()); // the firmware's colors, both columns
@@ -196,7 +184,7 @@ TEST(FrontPanelPresses, AScrollWaitsItsTurnBehindThePressesBeforeIt) {
 	port.room = 10;
 	panel.pump();
 	CHECK((port.sent
-	       == std::vector<Sent>{uint8_t(152), Scrolled{front_panel::Scroll::bar, 1}, uint8_t(252), uint8_t(152)}));
+	       == std::vector<Sent>{uint8_t(152), Commanded{command_path::ScrollBy{front_panel::Scroll::bar, 1}, 1}, uint8_t(252), uint8_t(152)}));
 }
 
 // What follows a scroll waits until the firmware has taken it, so the firmware reads no press asked for after it
@@ -210,9 +198,9 @@ TEST(FrontPanelPresses, WhatFollowsAScrollWaitsUntilTheFirmwareTakesIt) {
 	panel.press(Pad{0, 0});
 	panel.turn(Encoder::SCROLL_X, 1);
 	panel.pump();
-	CHECK((port.sent == std::vector<Sent>{Scrolled{front_panel::Scroll::bar, 1}}));
+	CHECK((port.sent == std::vector<Sent>{Commanded{command_path::ScrollBy{front_panel::Scroll::bar, 1}, 1}}));
 	CHECK(panel.scrollWaiting());
-	port.scrollWaits = false; // Taken
+	port.holds = false; // Taken
 	panel.pump();
 	CHECK_EQUAL(3u, port.sent.size());
 	CHECK((port.sent[2] == Sent{Turned{Encoder::SCROLL_X, 1}}));
@@ -267,7 +255,7 @@ TEST(FrontPanelPresses, ACallInTurnWaitsBehindAFullBufferAndAScroll) {
 	port.room = 10;
 	panel.pump();
 	CHECK_EQUAL(0, calls); // The scroll is asked for, not taken
-	port.scrollWaits = false;
+	port.holds = false;
 	panel.pump();
 	CHECK_EQUAL(1, calls);
 	panel.pump();
@@ -496,12 +484,8 @@ TEST(FrontPanelCommands, ACommandIsForTheSongItWasAskedForOn) {
 
 // A command that holds what follows it, as selecting a track does: a press after it waits until the firmware has taken it.
 TEST(FrontPanelCommands, WhatFollowsACommandThatHoldsWaitsForIt) {
-	struct Holding : FakePort {
-		bool command(command_path::Command const& command, uint32_t song) override {
-			holds = true;
-			return FakePort::command(command, song);
-		}
-	} holding;
+	FakePort holding;
+	holding.takesAtOnce = false;
 	PicFrontPanel held(holding);
 	held.command(command_path::SelectTrack{.window = 0, .strip = 2});
 	held.press(Button{8, 3});
@@ -512,4 +496,53 @@ TEST(FrontPanelCommands, WhatFollowsACommandThatHoldsWaitsForIt) {
 	held.pump();
 	CHECK_EQUAL(2u, holding.sent.size());
 	CHECK((holding.sent[1] == Sent{uint8_t(179)}));
+}
+
+// Another song in the last one's place (PicPort::song()): the presses, turns and pads of note repeat's that still wait are
+// forgotten, each press with its release whenever that comes. What was held is let go, and the commands go, for the song
+// they were asked for on.
+TEST(FrontPanelCommands, ANewSongForgetsThePressesAndTurnsThatWait) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	int pressed = 0;
+	int let = 0;
+	panel.press(Button{8, 0}); // Shift, held from before
+	panel.pump();
+	port.takesAtOnce = false;
+	panel.scroll(front_panel::Scroll::bar, 1);
+	panel.press(Pad{0, 0});
+	panel.release(Pad{0, 0});
+	panel.press(Button{8, 3});
+	panel.turn(Encoder::TEMPO, 1);
+	panel.inTurn([&] { pressed++; }, true);
+	panel.inTurn([&] { let++; });
+	panel.release(Button{8, 0});
+	panel.pump();
+	CHECK_EQUAL(2u, port.sent.size());
+	port.playing = 2;
+	port.holds = false;
+	panel.release(Button{8, 3}); // whose press was forgotten
+	panel.press(Pad{0, 0});      // for the new song
+	panel.pump();
+	CHECK((port.sent
+	       == std::vector<Sent>{uint8_t(152), Commanded{command_path::ScrollBy{front_panel::Scroll::bar, 1}, 1}, uint8_t(252),
+	                            uint8_t(152), uint8_t(0)}));
+	CHECK_EQUAL(0, pressed);
+	CHECK_EQUAL(1, let);
+}
+
+// Half a release sent, no more room, and then a new song: the other half still goes.
+TEST(FrontPanelCommands, ANewSongLeavesAReleaseHalfSentWhole) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	port.room = 2;
+	panel.press(Button{8, 0});
+	panel.release(Button{8, 0});
+	panel.press(Pad{0, 0});
+	panel.pump();
+	CHECK((port.bytes() == Bytes{152, 252}));
+	port.playing = 2;
+	port.room = 10;
+	panel.pump();
+	CHECK((port.bytes() == Bytes{152, 252, 152}));
 }
