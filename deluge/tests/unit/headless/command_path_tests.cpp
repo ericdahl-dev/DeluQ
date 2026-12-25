@@ -367,7 +367,7 @@ TEST(CommandPath, MuteSwitchesATracksClipOffAndOnAtOnce) {
 	for (bool playing : {false, true}) {
 		if (playing) {
 			playbackHandler.setupPlaybackUsingInternalClock();
-			host_main::run(0.02);
+			time->run(0.02);
 			CHECK(currentPlaybackMode == &session);
 		}
 		CHECK_TRUE(clip->activeIfNoSolo);
@@ -395,7 +395,7 @@ TEST(CommandPath, SoloPlaysATrackAloneAndMuteOnItEndsThat) {
 	Clip* const clip = clipOf(0);
 	Clip* const other = clipOf(1);
 	playbackHandler.setupPlaybackUsingInternalClock();
-	host_main::run(0.02);
+	time->run(0.02);
 	switchNow(0, What::solo);
 	bool const alone = currentSong->isClipActive(clip) && !currentSong->isClipActive(other);
 	switchNow(0, What::solo);
@@ -454,7 +454,7 @@ TEST(CommandPath, InTheArrangerMuteAndSoloAreTheTracks) {
 		if (playing) {
 			changeRootUI(&deluge::gui::arrangerView);
 			playbackHandler.setupPlaybackUsingInternalClock();
-			host_main::run(0.02);
+			time->run(0.02);
 			CHECK_TRUE(arrangement.hasPlaybackActive());
 			CHECK_TRUE(track->getActiveClip()->activeIfNoSolo);
 		}
