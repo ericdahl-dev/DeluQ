@@ -43,6 +43,32 @@ itself lie between this and the table below.
 Fewest queued was 86 in the starts. Not all is clean: a start whose share sync culled 3 times (softly) while copying 41 files, and
 one that copied 98 never did. That is being worked on. It is one run of one song; the status lines aren't saved here.
 
+## A copy over the network made it late, 2026-12-25
+
+Copying 640 MB to the board over Wi-Fi at full speed, half a minute, cost the playing engine some 300 late periods and 130 to
+160 culls each time. The longest gap between two audio calls was about 4 ms, nearly all of it spent off the CPU: the
+firmware's thread was ready and didn't get its core.
+
+**Why.** The Wi-Fi driver (ath10k) takes received packets in a kernel thread, `napi/dummy#-0`. Its priority is ordinary, but
+it works in stretches of 3 to 5 ms in which the kernel lets no other thread onto that core, not even a real-time one. When the
+firmware's thread woke on that core, it waited. `perf record -a --switch-events` with kernel samples showed it: 199 waits
+over 0.6 ms in one copy, the longest 5.5 ms, nearly all behind that thread. No page fault was in it, and writing the same
+640 MB from memory to the eMMC does nothing to the engine.
+
+**Kept: that thread on core 3 (`board-tuning.sh`), and the engine on cores 0 to 2 (`CPUAffinity=` in its service).** The two go
+together: with the thread on core 3 and the engine still free to go there, it was much worse than before.
+
+@@TABLE@@
+
+Core 0 wouldn't do for the thread: every device's interrupts are there, the sound card's USB among them. Keeping only the
+engine's real-time threads off core 3 did as well as keeping all of it off; the service's one line is simpler. The kiosk,
+Samba and ssh may still use every core.
+
+@@SPEED@@
+
+`scripts/beside-engine.py` measures the engine beside a load like these. Today's runs were made with a shell script of
+the same steps.
+
 ## The table
 
 From here on, the page is of 2026-12-22.
