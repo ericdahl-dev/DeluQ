@@ -11,78 +11,95 @@ any other by hand. It is written for DRUM, and the page takes what it shows from
 The pictures are made by [push_device_page_2.py](push_device_page_2.py) with the Device page's own drawing code and presets of the engine; `push_device_page_2_test.py` checks the rules. If this text and a picture disagree,
 this text is right. What isn't said here is as on the Device page.
 
-## 1. Controls and settings
+**It is built in three steps**, and each part below says which it belongs to:
+
+| Build | What |
+|---|---|
+| **First** | The three pages (sections 1 to 5). The lower keys stay the tracks. Undo for settings from the first day |
+| **Second** | The kit's drums on the lower keys (section 6) |
+| **Third** | Saving and loading a drum from its key, marks that outlast the song's file, the drum's name and choke group (section 7) |
+
+## 1. Controls and settings (first build)
 
 | | Live controls | Settings |
 |---|---|---|
 | What | The eight on the first page | The rest of the sound: ten for DRUM |
 | Turned while recording | Recorded as automation | Changed, not recorded |
 | With a step held | Written over that step | Nothing |
+| Belongs to | The clip: another clip of the kit keeps its own value | The drum: every clip hears the change |
 | Saved | With the clip and the preset | With the sound |
 | Heard | From the next hit (DRUM) | From the next hit |
 
-## 2. Three pages
+**Whose value it is** is the difference one can't see, so the page says it: `THIS CLIP` on MAIN, `ALL CLIPS` on SHAPE and TRIM, in the name's place for 1.5 s. It comes when the page is changed and at the first turn after the
+page or the drum has changed, and only if the kit has more than one clip.
+
+![A turn on MAIN](push-device-page-2/this-clip.png)
+![A turn on SHAPE](push-device-page-2/all-clips.png)
+
+## 2. Three pages (first build)
 
 ![SHAPE](push-device-page-2/shape.png)
 
 | Encoder | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 |---|---|---|---|---|---|---|---|---|
-| **LIVE** | PITCH | DROP | DROPTIME | T DECAY | N FILTER | N DECAY | MIX | DRIVE |
+| **MAIN** | PITCH | DROP | DROPTIME | T DECAY | N FILTER | N DECAY | MIX | DRIVE |
 | **SHAPE** | WAVE | T ATTACK | VIB RATE | VIB DPTH | FLT TYPE | FLT RES | N ATTACK | CLAP |
 | **TRIM** | FINE | | | | | | | LEVEL |
 
-**The tone is on the left and the noise on the right**, on LIVE and on SHAPE. The filter's type and resonance are around the encoder that turns its frequency on LIVE.
+**The tone is on the left and the noise on the right**, on MAIN and on SHAPE. The filter's type and resonance are around the encoder that turns its frequency on MAIN.
 
 **Why a third page for two.** SHAPE's eight are what makes a kick into a cowbell, four of the tone and four of the noise, and they fill it exactly. FINE and LEVEL are left: they don't change what a drum is, only fit it to the song
 and to the other drums. On TRIM, FINE is under PITCH's encoder and LEVEL under DRIVE's, so the hand stays where it was. The other ways, weighed:
 
 - *Shift and turn for FINE and LEVEL*: hidden, and LEVEL is wanted for every drum of a kit. Five of the sixteen presets that have a tone are tuned with FINE.
 - *Drop one or join two*: with either gone some presets can't be made by hand. Two in one knob (CLAP on N ATTACK's end, say) would hide one of them.
-- *Fill TRIM's six empty columns*: with what? They stay dark, and the middle says how to save the drum (section 7).
+- *Fill TRIM's six empty columns*: they are dark at first ([first-build-trim](push-device-page-2/first-build-trim.png)). The third build has something for them (section 7).
 
 ### Getting there
 
-**The first three buttons above the display are the pages**, drawn as the Mix page's VOLUME and PAN: LIVE, SHAPE, TRIM. The one shown is filled. The same two fingers that choose what the encoders turn on Mix do it here,
+**The first three buttons above the display are the pages**, drawn as the Mix page's VOLUME and PAN: MAIN, SHAPE, TRIM. The one shown is filled. The same two fingers that choose what the encoders turn on Mix do it here,
 and the keys say that there is more.
 
 - Not Page Left and Right: they move the clip by a bar, and with this page open one still edits the clip.
-- Device opens the page on LIVE. The chosen page stays as one goes from drum to drum or track to track, which is how sixteen levels get set in a row. A synth without that page shows LIVE; the choice comes back with the next that has it.
+- Device opens the page on MAIN. The chosen page stays as one goes from drum to drum or track to track, which is how sixteen levels get set in a row. A synth without that page shows MAIN; the choice comes back with the next that has it.
 - **A synth with no settings keeps the page as it is today**, without keys. For now that is FM1-8P, the 303 and MINI.
-- **A key with the preset's mark** (the small triangle) has something on its page that isn't the preset's. From LIVE one sees that SHAPE was changed ([live-shape-changed](push-device-page-2/live-shape-changed.png)).
+- **A small square after a key's word** says that something on its page isn't the preset's. From MAIN one sees that SHAPE was changed ([main-shape-changed](push-device-page-2/main-shape-changed.png)).
 
 | Button | Light |
 |---|---|
 | Upper 1 to 3 (102 to 104) | The page shown 122 (white), the others 123 (light gray); 0 for a page the synth doesn't have |
-| Upper 8 (109) | 123 in a kit of more than eight drums (section 6), else 0 |
-| Upper 4 to 7 | 0 |
+| Upper 4 to 8 | 0. From the second build upper 8 (109) is 123 in a kit of more than eight drums (section 6) |
 
-## 3. The top strip
+## 3. The top strip (first build)
 
 | Element | x, y, w, h | Rule |
 |---|---|---|
 | Page keys | X+2, 0, 116, 20 in columns 1 to 3 | The Mix page's keys. Two for a synth with one page of settings; the names then begin at x 244 |
-| A changed page's mark | X+10, 8, 9 x 5 in its key | The preset's mark: TEXT, black in the filled key |
+| A changed page's mark | X+104, 7, 6 x 6 in its key | TEXT, black in the filled key. A square, since the triangle points at a place on a bar |
 | Synth | 364, 3 | 2x, WHITE: `DRUM` |
-| Preset or drum, or a notice | 14 px after it, y 3 | 2x, TEXT, to x 593 |
+| Preset or drum | 14 px after it, y 3 | 2x, TEXT, to x 593 |
+| A notice | 366, 3; a box from 362, 4 px wider than the words on each side, y 0, h 20 | 2x, in place of synth and name. At most 12 characters, so it ends by x 512 and an alarm stays whole beside it |
 | Play state, position, BPM | from x 606 | The Mix page's, in the same places |
-| Which drums | 842, 0, 116, 20 | Section 6. On a track: the bank of tracks, as now |
+| Right end | 842, 0, 116, 20 | The bank of tracks, as now; from the second build which drums (section 6) |
 
 **What gives way:** the track's number, since the filled key below names the track or drum, and the three health readouts while they are quiet. **One that isn't quiet shows** at x 512, w 81, the
-most serious if there are several (an underrun, then CLIP, then load), and the name is cut at x 503 for it ([alarm](push-device-page-2/alarm.png)).
+most serious if there are several (an underrun, then CLIP, then load), and the name is cut at x 503 for it ([alarm](push-device-page-2/alarm.png), [alarm-delete-held](push-device-page-2/alarm-delete-held.png)).
 
-**What stands in the name's place**, the first that is so. The Device page's order, with three more:
+**The notice** is the first of these that is so. The Device page's order, with more in it:
 
 | Order | When | Words | Look |
 |---|---|---|---|
-| 1 | Delete held, something on this page set | `TOUCH TO RESET` | WHITE box |
-| 2 | Mute or Solo held | `MUTE`, `SOLO` | AMBER, BLUE box |
-| 3 | Shift held on a kit's drum | `DEVICE: THE KIT` | WHITE box. In place of the small `SHIFT+DEVICE` hint, which has no room beside the keys |
-| 4 | A step held | `STEP` on LIVE, `NOT PER STEP` on the others | WHITE box |
-| 5 | Record on, and not LIVE | `NOT RECORDED` | AMBER, no box |
-| 6 | The track can't sound | `MUTED`, `CLIP OFF`, `OTHER SOLO` | as now |
-| 7 | Otherwise | The name | TEXT |
+| 1 | Delete held, something on this page set | `TOUCH: RESET` | WHITE box |
+| 2 | Mute or Solo held | `MUTE A TRACK`, `SOLO A TRACK` | AMBER, BLUE box. Not a drum: a tap of Mute mutes the whole kit |
+| 3 | Shift held on a kit's drum | `DEVICE: KIT` | WHITE box |
+| 4 | A step held | `STEP` on MAIN, `NOT PER STEP` on the others | WHITE box |
+| 5 | The page has just changed, or its first turn (section 1) | `THIS CLIP`, `ALL CLIPS` | WHITE, no box, for 1.5 s |
+| 6 | Record on, and not MAIN | `NO AUTO HERE` | AMBER, no box |
+| 7 | The track can't sound | `MUTED`, `CLIP OFF`, `OTHER SOLO` | as now |
 
-## 4. The settings' columns
+None of these: the synth and the name.
+
+## 4. The settings' columns (first build)
 
 They are drawn as the Device page's controls: name, value, bar, an outline for the preset's own, solid with the mark once changed. Never AUTO.
 
@@ -92,49 +109,57 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | T ATTACK, N ATTACK | `OFF`, `0.5 MS` to `128 MS` | From the left |
 | VIB RATE | `1.0 HZ` to `2.02 KHZ` | From the left |
 | VIB DPTH | `OFF`, `0.1 ST` to `12.7 ST` | From the left |
-| FLT TYPE | `LOW`, `L-B 40 %`, `BAND`, `B-H 60 %`, `HIGH` | **From the center**, which is BAND: left is lower, right is higher |
+| FLT TYPE | `LOW`, `BAND`, `HIGH` alone at 3x. Between them two lines at 2x, as OSC MIX has: `LOW 60` over `BAND 40`, `BAND 40` over `HIGH 60` | **From the center**, which is BAND: left is lower, right is higher |
 | FLT RES | `0.5 Q` to its most | From the left |
 | CLAP | `OFF`, `1 BURST` to `4 BURSTS` | 5 positions, cells 16 wide |
 | FINE | `-50 CT` to `+49 CT` | From the center |
 | LEVEL | `0` to `127` | From the left |
 
-- `L-B 40 %` is 40 % of the way from lowpass to bandpass. The font has no `>`.
+- The two lines are drawn from the engine's text `BAND:40 HIGH:60`, by the rule OSC MIX's `1:86 2:86` has. A label of more than one character loses its colon: the word DIM, the numbers WHITE under each other, one empty cell after the longer word. Together they are always 100.
 - **Steps beside knobs that glide:** cells against one long bar, as CHORUS has them today. A setting with positions moves one every 12 steps, about 20 degrees, and stops at its ends.
 - FLT TYPE and FINE rest at their center for 12 steps, as a pan does: pure BAND and no detuning are found without looking.
 - The other settings turn at the page's speed, end to end in 0.9 of a turn.
 
-![SHAPE, changed](push-device-page-2/shape-turned.png)
+![SHAPE, changed, in the first build](push-device-page-2/first-build.png)
 
 **A setting that changes nothing now is dim, says why, and its encoder does nothing**, as GATE does:
 
-![All noise](push-device-page-2/all-noise.png)
+![All noise](push-device-page-2/mix-noise.png)
 
 | Words, in the bar's place (X+10, 93, 2x, DIM) | When | On |
 |---|---|---|
-| `ALL NOISE` | MIX is all noise | WAVE, FINE, T ATTACK, both VIBs; on LIVE PITCH, DROP, DROPTIME, T DECAY |
-| `ALL TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP; on LIVE N FILTER, N DECAY |
+| `MIX NOISE` | MIX is all noise | WAVE, FINE, T ATTACK, both VIBs; on MAIN PITCH, DROP, DROPTIME, T DECAY |
+| `MIX TONE` | MIX is all tone | FLT TYPE, FLT RES, N ATTACK, CLAP; on MAIN N FILTER, N DECAY |
 | `NO DEPTH` | VIB DPTH is off | VIB RATE |
-| `NO DROP` | DROP is 0 | DROPTIME, on LIVE |
+| `NO DROP` | DROP is 0 | DROPTIME, on MAIN |
 
-The value stays, DIM, so one sees what will be there. The reason matters here more than on LIVE: the knob that wakes these up, MIX, is on another page. LIVE says it too from now on ([live-all-noise](push-device-page-2/live-all-noise.png)).
+The value stays, DIM, so one sees what will be there. The reason matters here more than on MAIN: the knob that wakes these up, MIX, is on another page, so the words name it. MAIN says it too from now on ([main-mix-noise](push-device-page-2/main-mix-noise.png)).
 
-## 5. Recording, steps, Delete, undo
+## 5. Recording, steps, Delete, undo (first build)
 
-- **With Record on**, playing or not, SHAPE and TRIM say `NOT RECORDED` before anything is turned ([record-on](push-device-page-2/record-on.png)). A turn still works: it changes the sound, from the next hit, for good.
+- **With Record on**, playing or not, SHAPE and TRIM say `NO AUTO HERE` before anything is turned ([record-on](push-device-page-2/record-on.png)). A turn still works: it changes the sound, from the next hit, for good.
 - **With a step held** the settings are all dim, `NOT PER STEP`, and turn nothing ([step-held](push-device-page-2/step-held.png)). A turn then is meant for the step, and would change every hit instead.
-- **Hold Delete and touch**: the setting goes back to the preset's value, one undo step, as on LIVE ([delete-held](push-device-page-2/delete-held.png)). Only this page's: a finger can't reset what isn't shown.
-- **Undo** takes back a turn. Touching an encoder starts a new step, as on LIVE.
-- **"The preset's value"** is what was loaded, from a preset or with the kit. See question 2 to the engine: it has to outlast saving the song.
+- **Hold Delete and touch**: the setting goes back to the sound as it was loaded, one undo step, as on MAIN ([delete-held](push-device-page-2/delete-held.png)). Only this page's: a finger can't reset what isn't shown.
+- **What was loaded is kept in memory only**, in the first build. **After the song is loaded again SHAPE and TRIM have no marks and no solid bars, and Delete is dark there**: the sound as saved is then what was loaded. MAIN's marks are still there, since the Deluge saves those apart.
+  The manual has to say it. The third build keeps them.
+- **Undo** takes back a turn, from the first day: a setting changes every clip, and without Undo a slip of the hand would be for good. Touching an encoder starts a new step, as on MAIN.
 - **Automation of the live eight goes on** while SHAPE or TRIM is shown.
 
 ## 6. From drum to drum
 
-**Striking a drum already shows it.** In Note view a kit's pads are its drums, and in a clip's view the scene buttons are: play one and it is the selected drum, and the page follows. Session, Clip and Note keep the page open. So the
-quickest way through sixteen drums is Note view with this page over it: hit, turn, hit, turn, next pad. Nothing new is needed for that but a test that it holds.
+### By playing it (works with the first build)
 
-What is missing is their names, and a way to choose one without sounding it in a playing song. So:
+**A drum that is struck is the selected one, and the page follows.** Session, Clip and Note keep the page open. Two ways, and until the second build they are the only ones:
 
-**While the page shows a drum of a kit, the eight keys below the display are the kit's drums, not the tracks.** For any drum, hosted or of samples ([sample-drum](push-device-page-2/sample-drum.png)).
+- **In the clip's view, the scene buttons** play and select the eight rows on the pads. The touch strip moves to the other rows. This is the way through a kit: hit, turn, hit, turn.
+- **In Note view** the kit's pads do it too, but as it opens each drum has 4 x 4 pads, so the Push's 8 x 8 show four drums at a time. For sixteen drums that is more scrolling than playing.
+
+It needs nothing new but a test that it holds.
+
+### By name: drums on the lower keys (second build)
+
+What is missing then are the names, more than eight at hand, and a way to choose one in a playing song without an extra hit. So **while the page shows a drum of a kit, the eight keys below the display are the kit's drums, not the tracks.**
+For any drum, hosted or of samples ([sample-drum](push-device-page-2/sample-drum.png)).
 
 ![The other eight drums](push-device-page-2/other-eight.png)
 
@@ -142,64 +167,78 @@ What is missing is their names, and a way to choose one without sounding it in a
 |---|---|
 | Order | The kit's rows from the bottom, as the pads have them; the first eight on the left |
 | Key | X+2, 140, 116, 20: the drum's name, 9 characters. All in the kit's track color, the selected one filled. Eight keys of one color are one kit; tracks are of many |
-| Press | Selects the drum. **Stopped, it also sounds** for as long as it is held; playing, it doesn't, since the drum is heard in the beat and an extra hit would be too |
-| Upper 8 | `1-8/16`, framed as a key: the other eight. After the last come the first. It is drawn only for more than eight drums |
+| Press | Selects the drum. **Stopped, it also sounds** for as long as it is held. **Playing, it doesn't**, since the drum is heard in the beat, **unless it can't be heard there**: it has no notes in this clip, or its row is muted. Then it sounds. **It is never recorded** |
+| Upper 8 | `DRUMS 1/2`, a key in a DIM frame: the next eight, and after the last the first. With eight drums or fewer the word `DRUMS`, DIM, no frame, and the button is dark ([small-kit](push-device-page-2/small-kit.png)) |
 | A drum struck outside these eight | The keys go to its eight |
 | The other eight shown, nothing pressed | The page stays on its drum, and no key is filled |
 | Lights | The track's color, a third of it for those not selected; dark without a drum, and all while a menu is open or a pad is held, as for tracks |
 
-**And the tracks?** The keys are always what lies beside the thing shown: beside a drum the other drums, beside a kit the other tracks. **Shift + Device** goes from the drum to its kit (Affect Entire, as today) and the keys are the tracks;
-again, and they are the drums. The Mix page has the tracks at any time. **Mute or Solo held brings the tracks back** for as long as it is held, with their names, on this page as on all others
-([mute-held](push-device-page-2/mute-held.png)): a tap or a key mutes a track, never a drum.
+**The tracks are under Shift.** Hold Shift and the lower keys are the tracks, with their names; press one and it is selected ([shift-held-tracks](push-device-page-2/shift-held-tracks.png)). Affect Entire isn't touched by that, and Shift, used, doesn't latch. Shift + Device stays what it
+is, the kit's own knobs, and there the keys are the tracks without Shift. The Mix page has them too. **Mute or Solo held also brings them** ([mute-held](push-device-page-2/mute-held.png)): a tap or a key mutes a track, never a drum.
 
-The cost is real: with a drum shown, another track is two presses away instead of one. It is worth it because making a kit is many drums and one track, and the pads can't show names.
+**Delete held and the lit drum key put the whole drum back**: every setting and every live control on all pages, the live ones' automation in this clip too. The key says so, `RESET ALL`, black on WHITE, while Delete is held and anything on any page is set. On the other keys
+Delete does nothing. It is **one undo step**, so Undo and Shift + Undo flip between the loaded sound and one's own while the beat plays: the quickest way to hear whether the change was for the better.
 
-## 7. Saving a drum
+![Delete held](push-device-page-2/delete-key.png)
 
-![TRIM](push-device-page-2/trim.png)
+## 7. Saving a drum, and what else belongs to it (third build)
 
-**It can be done from the Push today, by the code**, though the manual doesn't say so and nobody has tried it: in a kit's clip view, hold the drum's scene button and press New. The Deluge opens *Save synth preset* with
-the drum's name filled in (`SaveKitRowUI`). Under that name it asks to overwrite; for another one types it on the pads.
+**By the code it can be saved from the Push today**, though the manual doesn't say so and nobody has tried it: in a kit's clip view, hold the drum's scene button and press New. The Deluge opens *Save synth preset* with
+the drum's name filled in (`SaveKitRowUI`). Under that name it asks to overwrite; for another one types it on the pads. A preset is loaded into a row with the scene button held and SYNTH, lower button 3. With Browse in SYNTH's place it is the
+browser of samples.
 
-What this page wants is the same without typing, in the middle of a beat:
+What this page wants is the same from the drum's own key, in the middle of a beat:
 
-- **Hold the drum's key below and press New.** The drum is saved under the next free name beside its preset, `KICK 2` for `KICK`, and never over a file. A banner says where: `SAVED: SYNTHS/DRUM/KICK 2` ([saved](push-device-page-2/saved.png)), or why
-  not: `NOT SAVED: THE CARD IS FULL`. Nothing else opens and the beat goes on.
-- With no key held New is the Deluge's SAVE, as now. So is New with the scene button held, for a name of one's own.
-- TRIM says it in its empty middle, 2x, DIM, centered in x 120-839 at y 72 and 94: `TO SAVE THIS DRUM AS A PRESET:` and `HOLD ITS KEY BELOW AND PRESS NEW`. For a synth's own track, where the keys are tracks, nothing is written there.
-- After saving, the drum's preset is the new one: its bars are outlines again.
-- Getting one back into a drum: with the scene button held, the Deluge's LOAD opens its drum creator, for samples first. Whether the Push's Browse gets there, and from there to a synth preset, has to be tried; if not, it is the other half of this and needs a gesture of its own.
+| Hold the drum's key below and press | |
+|---|---|
+| **New** | Saves it under the next free name beside its preset, `KICK 2` for `KICK`, and never over a file. A banner says where, `SAVED: SYNTHS/DRUM/KICK 2`, or why not, `NOT SAVED: THE CARD IS FULL`. Nothing else opens and the beat goes on |
+| **Browse** | Opens the presets for this row, not the samples. The page comes back when the browser closes |
 
-## 8. Questions to the engine
+![Saved](push-device-page-2/saved.png)
 
-For the builder, not for Eric. Each with what this design wants.
+- After a save the drum is the preset just saved: it has its name, as the Deluge does it, its bars are outlines again and the squares in the page keys are gone.
+- With no key held New and Browse are the Deluge's, as now.
+- **TRIM says it** in its middle, 2x, DIM, centered in x 120-839, at y 72 and 94: `TO SAVE THIS DRUM AS A PRESET:` and `HOLD ITS KEY BELOW AND PRESS NEW` ([trim](push-device-page-2/trim.png)). For a synth's own track, where the keys are tracks, nothing is written there.
+- **Marks that outlast the file:** the sound as loaded is saved with the song while it differs from the edited one, so squares, outlines and Delete are there the next day.
+- **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus, and TRIM has the room: the name whole in column 2, where turning does nothing and Delete doesn't reach, and CHOKE in column 7, its groups as positions. The words about saving then stand in the
+  480 px between them. How a name is typed is that build's to design; the two columns need a picture of their own first.
 
-1. **The settings on the seam.** Pages by name, and for each slot its name, bipolar, positions, text, value and whether it is idle, as `controlInfo()` has them for the eight. An empty slot has no name. The page must hold no list of DRUM's.
-2. **What the preset had.** A setting is written into the engine's record, so after a turn nothing knows the old value: the mark, the outline and Delete need it. Wanted: the record as loaded, kept beside the edited one, and **saved with the song** while the two differ. If it
-   isn't, every changed drum looks like its preset after the next switch-on, while LIVE's marks are still there.
-3. **Undo.** A change of the record needs an undo step of its own kind; the Deluge's are for its params. And it is unsaved work, for the question before a song is loaded.
-4. **Why a control is idle**, as a word of at most 9 characters with the flag, instead of the flag alone.
-5. **A preset saved from a drum.** Does `SaveKitRowUI`'s path write the settings and the turned live controls? And should a turned control be written into the record, so that the saved drum opens with outlines? Wanted: yes, unless it is automated.
-6. **Save under a free name from a command**, with an answer that says whether it worked: the same need as the question before a load has (`push-everyday.md`, section 5).
-7. **Several clips.** The live eight belong to the clip, the settings to the drum, so a change here is heard in every clip of the kit. That is right for a sound, but it should be tested, and the manual must say it.
+## 8. What the engine has to give
 
-Missing in the snapshot: the kit's drums in order with their names, which is selected and whether each is there; the pages' slots. Missing commands: turn a setting, reset it, select a drum with or without sound, save a drum.
+| Build | What | State |
+|---|---|---|
+| First | **The settings on the seam:** pages by name, and for each slot its name, bipolar, positions, text, value and whether it is idle, as `controlInfo()` has them for the eight. An empty slot has no name. The page must hold no list of DRUM's | Missing |
+| First | **Why a control is idle**, a word of at most 9 characters with the flag | Only the flag |
+| First | **The sound as loaded**, a copy in memory beside the edited record | Missing: a turned setting is written into the record, and nothing knows the old value |
+| First | **An undo step** for a change of the record | Missing: the Deluge's are for its params. It is also unsaved work, for the question before a song is loaded |
+| First | How many clips the kit has | Not in the snapshot |
+| Second | A drum's reset as **one** undo step over params, automation and record | Missing |
+| Second | Whether a drum has notes in this clip and whether its row is muted | Not in the snapshot |
+| Third | A save under a free name from a command, with an answer that says whether it worked | Missing; the question before a load wants the same (`push-everyday.md`, section 5) |
+| Third | Whether `SaveKitRowUI`'s path writes the settings and the turned live controls | To be tried. Wanted: a turned control goes into the record, unless it is automated, so the saved drum opens with outlines |
+| Third | The sound as loaded, in the song's file | Missing |
 
-Tests to add: a struck pad and a pressed scene button change the page's drum; the page chosen survives it; a held step or an idle setting writes nothing; Delete and undo of a setting, also after saving and loading the song; Mute held and let go with drums on the keys.
+Also missing in the snapshot: the pages' slots (first), the kit's drums in order with their names and which is selected (second). Missing commands: turn a setting and reset it (first), select a drum with or without sound and reset it whole (second), save a drum (third).
+
+Tests to add, first build: a struck pad and a pressed scene button change the page's drum, and the page chosen survives it; a held step or an idle setting writes nothing; Delete and undo of a setting; a setting turned in one clip is heard in another, a live control isn't.
+Second: Shift, Mute and Solo held and let go with drums on the keys, and a key pressed under one and let go under the other; a drum key's sound is not in the clip after recording; the whole reset, undone and redone while playing.
 
 ## 9. Cases
 
-| Case | Picture |
-|---|---|
-| LIVE; with SHAPE changed too | [live](push-device-page-2/live.png), [live-shape-changed](push-device-page-2/live-shape-changed.png) |
-| SHAPE of a kick; changed, encoder 5 touched; of a cowbell | [shape](push-device-page-2/shape.png), [shape-turned](push-device-page-2/shape-turned.png), [cowbell-shape](push-device-page-2/cowbell-shape.png) |
-| TRIM | [trim](push-device-page-2/trim.png) |
-| Idle: all noise, all tone, LIVE with all noise | [all-noise](push-device-page-2/all-noise.png), [all-tone](push-device-page-2/all-tone.png), [live-all-noise](push-device-page-2/live-all-noise.png) |
-| Record on; a step, Delete, Shift, Mute held | [record-on](push-device-page-2/record-on.png), [step-held](push-device-page-2/step-held.png), [delete-held](push-device-page-2/delete-held.png), [shift-held](push-device-page-2/shift-held.png), [mute-held](push-device-page-2/mute-held.png) |
-| The kit's other eight; a drum of samples | [other-eight](push-device-page-2/other-eight.png), [sample-drum](push-device-page-2/sample-drum.png) |
-| A readout that isn't quiet | [alarm](push-device-page-2/alarm.png) |
-| Saved | [saved](push-device-page-2/saved.png) |
+| Case | Build | Picture |
+|---|---|---|
+| SHAPE changed, encoder 5 touched; TRIM; the lower keys are tracks | First | [first-build](push-device-page-2/first-build.png), [first-build-trim](push-device-page-2/first-build-trim.png) |
+| Whose value a turn changes | First | [this-clip](push-device-page-2/this-clip.png), [all-clips](push-device-page-2/all-clips.png) |
+| Delete held; with a readout that isn't quiet | First | [delete-held](push-device-page-2/delete-held.png), [alarm-delete-held](push-device-page-2/alarm-delete-held.png) |
+| MAIN; with SHAPE changed too | First, with the second's keys | [main](push-device-page-2/main.png), [main-shape-changed](push-device-page-2/main-shape-changed.png) |
+| SHAPE of a kick, of a cowbell | the same | [shape](push-device-page-2/shape.png), [cowbell-shape](push-device-page-2/cowbell-shape.png) |
+| Idle: all noise, all tone, MAIN with all noise | the same | [mix-noise](push-device-page-2/mix-noise.png), [mix-tone](push-device-page-2/mix-tone.png), [main-mix-noise](push-device-page-2/main-mix-noise.png) |
+| Record on; a step held; an alarm | the same | [record-on](push-device-page-2/record-on.png), [step-held](push-device-page-2/step-held.png), [alarm](push-device-page-2/alarm.png) |
+| Mute held, Shift held: the tracks | Second | [mute-held](push-device-page-2/mute-held.png), [shift-held-tracks](push-device-page-2/shift-held-tracks.png) |
+| Delete held: the drum's own key | Second | [delete-key](push-device-page-2/delete-key.png) |
+| The kit's other eight; a kit of eight; a drum of samples | Second | [other-eight](push-device-page-2/other-eight.png), [small-kit](push-device-page-2/small-kit.png), [sample-drum](push-device-page-2/sample-drum.png) |
+| TRIM with the way to save; saved | Third | [trim](push-device-page-2/trim.png), [saved](push-device-page-2/saved.png) |
 
 A popup hides the values, as on the Device page, and TRIM's words with them. The OLED dock over columns 4 and 5 is the Device page's too.
 
-No question is open for Eric. The one to try with his hands first is section 6: whether drums on the lower keys help him more than the tracks he gives up.
+No question is open for Eric.

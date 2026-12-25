@@ -32,7 +32,7 @@ KIT = ("KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "CLAP", "TOM", "ZAP", "METAL",
        "RIM", "LOW TOM", "SHAKER", "COWBELL", "BLIP")
 
 # --- The pages: each slot a param, or None. The tone's on the left, the noise's on the right ---
-PAGES = {"LIVE": (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE),
+PAGES = {"MAIN": (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE),
          "SHAPE": (WAVE, T_ATTACK, VIB_RATE, VIB_DPTH, FLT_TYPE, FLT_RES, N_ATTACK, CLAP),
          "TRIM": (FINE, None, None, None, None, None, None, LEVEL)}
 NAMES = {PITCH: "PITCH", DROP: "DROP", DROP_TIME: "DROPTIME", T_DECAY: "T DECAY", N_FILTER: "N FILTER", N_DECAY: "N DECAY",
@@ -70,7 +70,8 @@ def text_of(id_, pot):
     if id_ == FLT_TYPE:
         if pot in (0, 64, 127):
             return {0: "LOW", 64: "BAND", 127: "HIGH"}[pot]
-        return f"L-B {round(pot * 100 / 64)} %" if pot < 64 else f"B-H {round((pot - 64) * 100 / 63)} %"
+        up = min(max(round(pot * 100 / 64 if pot < 64 else (pot - 64) * 100 / 63), 1), 99)
+        return f"LOW:{100 - up} BAND:{up}" if pot < 64 else f"BAND:{100 - up} HIGH:{up}"
     if id_ == FLT_RES:
         return f"{0.5 * 2 ** (pot * 4.5 / 127):.1f} Q"
     if id_ == CLAP:
@@ -86,9 +87,9 @@ def text_of(id_, pot):
 def idle_of(id_, pots):
     """Why a param changes nothing now, or None: the first reason that holds."""
     if id_ in (PITCH, DROP, DROP_TIME, T_DECAY, WAVE, FINE, T_ATTACK, VIB_RATE, VIB_DPTH) and pots[MIX] == 127:
-        return "ALL NOISE"
+        return "MIX NOISE"
     if id_ in (N_FILTER, N_DECAY, FLT_TYPE, FLT_RES, N_ATTACK, CLAP) and pots[MIX] == 0:
-        return "ALL TONE"
+        return "MIX TONE"
     if id_ == DROP_TIME and pots[DROP] == 0:
         return "NO DROP"
     return "NO DEPTH" if id_ == VIB_RATE and pots[VIB_DPTH] == 0 else None
@@ -102,10 +103,12 @@ def position(id_, pot):
     return device.linear_position(pot, 0, 127)
 
 
-def params(page, preset, turned=None, automated=()):
+def params(page, preset, turned=None, automated=(), saved=False):
     """A page's eight columns as a preset has them, None for an empty one; turned: a param to its pot."""
     own = PRESETS[preset]
     pots = [(turned or {}).get(i, v) for i, v in enumerate(own)]
+    if saved:  # what was turned is the preset's now
+        own, turned = pots, None
     out = []
     for id_ in PAGES[page]:
         if id_ is None:
@@ -123,44 +126,46 @@ KEYS_END = 364  # where the names begin, after three keys
 
 
 def page_keys(s, chosen, changed=()):
-    """The keys, the page shown filled. The preset's mark in one says that something on its page isn't the preset's."""
+    """The keys, the page shown filled. A square after the word: something on its page isn't the preset's."""
     for i, name in enumerate(PAGES):
         mix.key(s, i, name, name == chosen)
-        for row in range(5 if name in changed else 0):
-            s.fill(i * COLUMN + 10 + row, 8 + row, 9 - 2 * row, 1, BLACK if name == chosen else TEXT)
+        if name in changed:
+            s.fill(i * COLUMN + 104, 7, 6, 6, BLACK if name == chosen else TEXT)
 
 
 def said_of(p):
     """What takes the name's place, first come first: (words, color, in a box). The Device page's order, and three more."""
-    held, live = p.get("held"), p["page"] == "LIVE"
+    held, main = p.get("held"), p["page"] == "MAIN"
     if held == "delete" and any(c and c["set"] for c in p["params"]):
-        return "TOUCH TO RESET", WHITE, True
+        return "TOUCH: RESET", WHITE, True
     if held == "mute":
-        return "MUTE", AMBER, True
+        return "MUTE A TRACK", AMBER, True
     if held == "solo":
-        return "SOLO", BLUE, True
+        return "SOLO A TRACK", BLUE, True
     if held == "shift":
-        return "DEVICE: THE KIT", WHITE, True
+        return "DEVICE: KIT", WHITE, True
     if held == "step":
-        return ("STEP" if live else "NOT PER STEP"), WHITE, True
-    if p.get("state") == "recording" and not live:
-        return "NOT RECORDED", AMBER, False
+        return ("STEP" if main else "NOT PER STEP"), WHITE, True
+    if p.get("whose"):  # for 1.5 s: whether a turn here is this clip's or every clip's
+        return ("THIS CLIP" if main else "ALL CLIPS"), WHITE, False
+    if p.get("state") == "recording" and not main:
+        return "NO AUTO HERE", AMBER, False
     return ("CLIP OFF", AMBER, False) if p.get("off") else None
 
 
 def identity(s, p):
-    x = KEYS_END
-    s.text(x, 3, p["engine"], 2, WHITE)
-    x += width(p["engine"], 2) + 14
+    """The synth and the drum, or a notice in the place of both: at most 12 characters, ending before an alarm."""
     said = said_of(p)
     if said:
         words, color, box = said
         if box:
-            s.fill(x - 4, 0, width(words, 2) + 8, 20, color)
-        s.text(x, 3, words, 2, BLACK if box else color)
+            s.fill(KEYS_END - 2, 0, width(words, 2) + 8, 20, color)
+        s.text(KEYS_END + 2, 3, words, 2, BLACK if box else color)
         return
+    s.text(KEYS_END, 3, p["engine"], 2, WHITE)
+    x = KEYS_END + width(p["engine"], 2) + 14
     end = 504 if p.get("alarm") else 594
-    s.text(x, 3, shortened(p["drum"], (end - x + 2) // 12).rstrip(), 2, TEXT)
+    s.text(x, 3, shortened(p.get("named", p["drum"]), (end - x + 2) // 12).rstrip(), 2, TEXT)
 
 
 def transport(s, p):
@@ -174,15 +179,18 @@ def transport(s, p):
 
 
 # --- The lower keys: the kit's drums while the page shows one ---
-def drum_keys(s, first, selected, hue, count=16):
+def drum_keys(s, first, selected, hue, count=16, named=None):
     color = track_color(hue)
     for i, name in enumerate(KIT[first:first + 8]):
+        name = named if named and first + i == selected else name
         x, word = i * COLUMN + 2, shortened(name, 9).rstrip()
         (s.fill if first + i == selected else s.frame)(x, 140, 116, 20, color)
         s.center(x, 143, 116, word, 2, BLACK if first + i == selected else WHITE)
-    if count > 8:  # the key over upper button 8: the other eight
+    if count > 8:  # the key over upper button 8: the next eight
         s.frame(842, 0, 116, 20, DIM)
-        s.center(842, 3, 116, f"{first + 1}-{min(first + 8, count)}/{count}", 2, WHITE)
+        s.center(842, 3, 116, f"DRUMS {first // 8 + 1}/{(count + 7) // 8}", 2, WHITE)
+    else:
+        s.center(842, 3, 116, "DRUMS", 2, DIM)
 
 
 def column(s, i, c, hue, touched=False, banner=False, dark=False):
@@ -205,23 +213,27 @@ def page(p):
     identity(s, p)
     s.fill(4, 44, 952, 4, mix.dimmed(track_color(hue)) if p.get("off") else track_color(hue))
     for i, c in enumerate(p["params"]):
-        column(s, i, c, hue, i == p.get("touched"), bool(p.get("popup")), p.get("held") == "step" and p["page"] != "LIVE")
-    if p["page"] == "TRIM" and not p.get("popup"):
+        column(s, i, c, hue, i == p.get("touched"), bool(p.get("popup")), p.get("held") == "step" and p["page"] != "MAIN")
+    if p["page"] == "TRIM" and not p.get("popup") and p.get("build") != 1:
         s.center(120, 72, 720, HINT[0], 2, DIM)
         s.center(120, 94, 720, HINT[1], 2, DIM)
-    if p.get("held") in ("mute", "solo"):
+    if p.get("build") == 1 or p.get("held") in ("mute", "solo", "shift"):
         for i, t in enumerate(device.tracks(0)):
             mix.name_key(s, i, t, False)
     else:
-        drum_keys(s, p.get("first", KIT.index(p["drum"]) // 8 * 8), KIT.index(p["drum"]), hue)
+        drum_keys(s, p.get("first", KIT.index(p["drum"]) // 8 * 8), KIT.index(p["drum"]), hue, named=p.get("named"))
+        if p.get("held") == "delete" and p.get("changed"):  # Delete and this key: every page of the drum
+            x = KIT.index(p["drum"]) % 8 * COLUMN + 2
+            s.fill(x, 140, 116, 20, WHITE)
+            s.center(x, 143, 116, "RESET ALL", 2, BLACK)
     if p.get("popup"):
         mix.popup(s, p["popup"])
     return s
 
 
-def case(page_, drum, turned=None, automated=(), **over):
-    changed = [name for name, ids in PAGES.items() if any(i in (turned or {}) for i in ids)]
-    return page({"engine": "DRUM", "changed": changed, "page": page_, "drum": drum, "params": params(page_, drum, turned, automated), **over})
+def case(page_, drum, turned=None, automated=(), saved=False, **over):
+    changed = [name for name, ids in PAGES.items() if not saved and any(i in (turned or {}) for i in ids)]
+    return page({"engine": "DRUM", "changed": changed, "page": page_, "drum": drum, "params": params(page_, drum, turned, automated, saved), **over})
 
 
 def sample_drum():
@@ -233,29 +245,50 @@ def sample_drum():
     return s
 
 
+def small_kit():
+    """A kit of eight drums or fewer: no other eight, so no key, only what the keys below are."""
+    s = case("MAIN", "KICK")
+    s.fill(840, 0, 120, 20, BLACK)
+    s.fill(0, 139, W, 21, BLACK)
+    drum_keys(s, 0, 0, 0, count=8)
+    return s
+
+
 SHAPED = {WAVE: 2, VIB_RATE: 60, VIB_DPTH: 24, FLT_TYPE: 40, N_ATTACK: 30, CLAP: 2}
+
+
+ALARM = (("AUDIO", "LOAD"), "93%", "alarm")
 
 
 def cases():
     return {
-        "live": case("LIVE", "KICK"),
-        "live-shape-changed": case("LIVE", "KICK", {**SHAPED, DROP: 90}),
+        # The first build: the lower keys are the tracks, as today
+        "first-build": case("SHAPE", "KICK", SHAPED, touched=4, build=1),
+        "first-build-trim": case("TRIM", "KICK", {FINE: 80}, build=1),
+        "this-clip": case("MAIN", "KICK", {DROP: 90}, whose=True, build=1),
+        "all-clips": case("SHAPE", "KICK", SHAPED, whose=True, build=1),
+        "delete-held": case("SHAPE", "KICK", SHAPED, held="delete", build=1),
+        "alarm-delete-held": case("SHAPE", "KICK", SHAPED, held="delete", alarm=ALARM, build=1),
+        # The second: the lower keys are the kit's drums. The pages themselves are the same in both
+        "main": case("MAIN", "KICK"),
+        "main-shape-changed": case("MAIN", "KICK", {**SHAPED, DROP: 90}),
         "shape": case("SHAPE", "KICK"),
-        "shape-turned": case("SHAPE", "KICK", SHAPED, touched=4),
-        "trim": case("TRIM", "KICK", {FINE: 80}),
         "cowbell-shape": case("SHAPE", "COWBELL"),
-        "all-noise": case("SHAPE", "CLAP"),
-        "all-tone": case("SHAPE", "BLIP"),
-        "live-all-noise": case("LIVE", "CLOSED HAT"),
+        "mix-noise": case("SHAPE", "CLAP"),
+        "mix-tone": case("SHAPE", "BLIP"),
+        "main-mix-noise": case("MAIN", "CLOSED HAT"),
         "record-on": case("SHAPE", "SNARE", state="recording"),
         "step-held": case("SHAPE", "SNARE", held="step"),
-        "delete-held": case("SHAPE", "KICK", SHAPED, held="delete"),
-        "shift-held": case("SHAPE", "KICK", held="shift"),
         "mute-held": case("SHAPE", "KICK", held="mute"),
+        "shift-held-tracks": case("SHAPE", "KICK", held="shift"),
+        "delete-key": case("SHAPE", "KICK", SHAPED, held="delete"),
         "other-eight": case("SHAPE", "KICK", first=8),
-        "alarm": case("SHAPE", "CLOSED HAT", alarm=(("AUDIO", "LOAD"), "93%", "alarm")),
+        "small-kit": small_kit(),
+        "alarm": case("SHAPE", "CLOSED HAT", alarm=ALARM),
         "sample-drum": sample_drum(),
-        "saved": case("TRIM", "KICK", {FINE: 80}, popup="SAVED: SYNTHS/DRUM/KICK 2"),
+        # The third: saving and loading a drum from its key
+        "trim": case("TRIM", "KICK", {FINE: 80}),
+        "saved": case("TRIM", "KICK", {FINE: 80}, saved=True, named="KICK 2", popup="SAVED: SYNTHS/DRUM/KICK 2"),
     }
 
 
