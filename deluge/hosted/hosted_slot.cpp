@@ -196,6 +196,36 @@ void Slot::set(Kind kind) {
 		kind_ = Kind::NONE; // no memory: an empty slot, a plain sound
 	}
 	forgetApplied();
+	settingsLoaded();
+}
+
+void Slot::adoptForTest(Engine* made) {
+	set(Kind::NONE);
+	delete engine_;
+	engine_ = made;
+	forgetApplied();
+	settingsLoaded();
+}
+
+void Slot::settingsLoaded() {
+	for (int32_t page = 0; page < Engine::kSettingPages; page++) {
+		for (int32_t slot = 0; slot < Engine::kSettingsAPage; slot++) {
+			loaded_[page][slot] = isSetting(page, slot) ? static_cast<int16_t>(engine_->setting(page, slot)) : 0;
+		}
+	}
+}
+
+bool Slot::setSetting(int32_t page, int32_t slot, int32_t value) {
+	if (!isSetting(page, slot) || engine_->settingInfo(page, slot).name[0] == 0) {
+		return false;
+	}
+	const int32_t before = engine_->setting(page, slot);
+	engine_->setSetting(page, slot, value);
+	if (engine_->setting(page, slot) == before) {
+		return false;
+	}
+	controlsEdited();
+	return true;
 }
 
 size_t Slot::recordText(std::span<char> text) const {
@@ -217,6 +247,7 @@ bool Slot::loadRecordText(const char* text) {
 		return false;
 	}
 	forgetApplied(); // a new record: the engine plays it bare until the controls are applied again
+	settingsLoaded();
 	return true;
 }
 

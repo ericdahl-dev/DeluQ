@@ -76,8 +76,11 @@ struct DeviceControl {
 	bool bipolar;     ///< It has a center, at 64
 	uint8_t choices;  ///< 0: continuous; else how many settings it has
 	State state;
+	/// Idle: why, as the engine says it in at most 9 characters ("MIX NOISE"); empty for an engine that says it in
+	/// text instead
+	char why[12];
 };
-static_assert(sizeof(DeviceControl) == 40, "no padding");
+static_assert(sizeof(DeviceControl) == 52, "no padding");
 /// What one of the Deluge's gold knobs turns, as the Deluge shows it: for a track with no hosted engine.
 struct GoldKnob {
 	int16_t number;   ///< What its popup shows (View::calculateKnobPosForDisplay()): 0 to 50, or -25 to 25
@@ -93,6 +96,7 @@ static_assert(sizeof(GoldKnob) == 32, "no padding");
 /// encoders' commands name (command_path::TurnHosted).
 struct Device {
 	static constexpr int kControls = 8;
+	static constexpr int kSettingPages = 3; ///< hosted::Engine::kSettingPages
 	/// Whose params the gold knobs turn.
 	enum class Whose : uint8_t {
 		none,  ///< Nobody's: a CV track, or nothing to turn
@@ -112,10 +116,22 @@ struct Device {
 	bool kit;          ///< The current clip's track is a kit: with an engine above, that is its selected drum's
 	bool affectEntire; ///< That kit's clip has Affect Entire on: the gold knobs turn the kit, not the drum
 	Whose whose;       ///< With no engine
+	/// How many pages of settings the engine has beside its controls (hosted::Engine::settingPages()): 0 for most
+	uint8_t settingPages;
+	/// How many clips the track has, the current one counted: with more than one, a control's turn is this clip's
+	/// alone and a setting's is every clip's
+	uint8_t clips;
+	char pageNames[kSettingPages][6]; ///< "SHAPE", "TRIM": at most 5 characters
 	DeviceControl controls[kControls];
+	/// The settings, page by page, as the controls are but for this: never automated, and never a held step's.
+	/// unset is the sound as it was loaded, whose value preset and presetValue are; set is one changed since. Empty
+	/// name: the page leaves that place empty
+	DeviceControl settings[kSettingPages][kControls];
 	GoldKnob gold[2]; ///< With no engine: the upper knob (the Deluge's mod encoder 1), then the lower
 };
-static_assert(sizeof(Device) == 36 + Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob), "no padding");
+static_assert(sizeof(Device)
+                  == 56 + (1 + Device::kSettingPages) * Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob),
+              "no padding");
 
 /// What the Push 2's Master knob does now (docs/ux/push-everyday.md section 2; master_command_engine.h), without Shift and
 /// with it.

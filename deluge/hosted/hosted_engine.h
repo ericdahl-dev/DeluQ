@@ -32,6 +32,14 @@ struct ControlInfo {
 	uint8_t choices;  ///< 0: continuous; otherwise the number of positions
 };
 
+/// One of an engine's settings, as a screen and a knob need it.
+struct SettingInfo {
+	const char* name; ///< at most 8 characters; "" for a slot the page leaves empty
+	int32_t values;   ///< how many it has: 0 to values - 1
+	int32_t center;   ///< the value a bar starts from and a knob rests on, or -1 for a bar from the left
+	bool stepped;     ///< a few named positions (a wave), not a range: drawn as cells, and a knob goes one at a time
+};
+
 class Engine {
 public:
 	virtual ~Engine() = default;
@@ -57,6 +65,38 @@ public:
 			text[0] = 0;
 		}
 	}
+
+	/// Why a control is idle, for a screen: a word or two of at most 9 characters ("NO DROP"), or "" for an engine
+	/// that says it in the control's text instead.
+	[[nodiscard]] virtual const char* controlIdleWhy(int32_t /*control*/) const { return ""; }
+
+	/// Settings: the rest of a sound, what the eight live controls leave out (a drum's wave, its filter's type). A
+	/// setting is a value of the record and nothing else: no Deluge param, so no automation and no value of a
+	/// clip's own; whoever sets one changes the sound for every clip, and save() writes it. They come in pages of
+	/// eight, as the encoders are, each page with a name for its key; a slot a page leaves empty has no name. A value
+	/// is the engine's own, 0 to values - 1; the engine says how it reads and whether it does anything now. An engine
+	/// without settings has no pages, which is the default.
+	/// The most pages a host shows: with the controls' own, four keys.
+	static constexpr int32_t kSettingPages = 3;
+	static constexpr int32_t kSettingsAPage = 8;
+	[[nodiscard]] virtual int32_t settingPages() const { return 0; }
+	/// At most 5 characters ("SHAPE"); "" past the last page.
+	[[nodiscard]] virtual const char* settingPageName(int32_t /*page*/) const { return ""; }
+	[[nodiscard]] virtual SettingInfo settingInfo(int32_t /*page*/, int32_t /*slot*/) const { return {"", 0, -1, false}; }
+	[[nodiscard]] virtual int32_t setting(int32_t /*page*/, int32_t /*slot*/) const { return 0; }
+	/// Heard from the next note at the latest. A value out of range is clamped; an empty slot takes nothing. No
+	/// allocation.
+	virtual void setSetting(int32_t /*page*/, int32_t /*slot*/, int32_t /*value*/) {}
+	/// A value as a screen shows it, unit included ("1.9 ms"), with a closing 0. Two parts that share a whole are
+	/// written "BAND:39 HIGH:61", as a control's are.
+	virtual void settingText(int32_t /*page*/, int32_t /*slot*/, int32_t /*value*/, std::span<char> text) const {
+		if (!text.empty()) {
+			text[0] = 0;
+		}
+	}
+	/// nullptr for a setting that does something with the sound as it is; else why it doesn't, in at most 9
+	/// characters ("MIX NOISE"), or "". A screen says so, and a host turns nothing.
+	[[nodiscard]] virtual const char* settingIdle(int32_t /*page*/, int32_t /*slot*/) const { return nullptr; }
 
 	/// MIDI note 0..127 and velocity 1..127; anything else is ignored.
 	virtual void noteOn(int32_t note, int32_t velocity) = 0;
