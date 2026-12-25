@@ -608,10 +608,10 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
 		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
 		if (clip->output->type == OutputType::KIT) {
-			auto const& rows = static_cast<InstrumentClip*>(clip)->noteRows;
+			auto& rows = static_cast<InstrumentClip*>(clip)->noteRows;
 			kitThere = rows.getNumElements() == 2;
 			for (int row = 0; row < rows.getNumElements(); row++) {
-				Drum* const drum = static_cast<InstrumentClip*>(clip)->noteRows.getElement(row)->drum;
+				Drum* const drum = rows.getElement(row)->drum;
 				CHECK(drum != nullptr && drum->type == DrumType::SOUND);
 				CHECK(static_cast<SoundDrum*>(drum)->hosted_.kind() != hosted::Kind::NONE);
 			}
