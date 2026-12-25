@@ -630,7 +630,26 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
 the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except a
-DRUM sound's three pages and an RXL sound's four.
+DRUM sound's three pages, an RXL sound's four and, in a kit, the last one.
+
+**In a kit the buttons below the display are its drums**, of any kind (DRUM, RXL, another synth, samples), while Affect
+entire is off. Not tried on the Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
+
+- **Eight drums at a time**, by name, in the order of the kit's rows from the bottom up, all in the kit's color; the
+  selected one is bright and its key filled. With more than eight, **the last button above the display** goes to the
+  next eight, and after the last to the first: it says `DRUMS 1/2`. The page stays on its drum meanwhile. Select a
+  drum in another way, by its scene button say, and the buttons go to its eight.
+- **Press one to select its drum**; the page, and the page of settings you chose, follow. **Stopped, it also sounds**, for as long as
+  you hold it. **While the song plays it doesn't**, as you hear the drum in the beat; but a drum with no notes in this
+  clip, or whose row is muted, sounds then too. It is never recorded.
+- **The tracks are under Shift:** hold Shift and the buttons are the tracks; press one to select it. Affect entire is
+  left alone, and Shift doesn't stay on. Mute or Solo held brings the tracks too: they mute and solo tracks, never a drum.
+- **Hold Delete and press the selected drum's button** to put the whole drum back: its settings on all pages as they
+  were when the sound was loaded, and its eight controls, with their automation in this clip. The button says
+  `RESET ALL` while there is anything to put back. It is one undo step, so Undo and redo flip between the
+  sound as loaded and your own while the beat plays. On the other drums' buttons Delete does nothing. Delete is lit when
+  anything on any page can be put back. A drum with no hosted synth has nothing to put back.
+- With **Affect entire** on (Shift + Device) the page is the whole kit's, and the buttons are the tracks.
 
 **Session, Clip and Note keep the page open** and do their own job, so you can change what the pads show and keep
 the sound in front of you. Mix goes to the Mix page. Automate, Browse and Setup leave the page. After **Browse** the
@@ -680,7 +699,7 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Control | Deluge pad | What it does |
 |---|---|---|
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. In song view with **grid** layout they pick the grid's mode instead: the top one launch, the one below it edit. Press one to stay in its mode, or hold it and use a pad to have it only that long. The sections are on the upper row there. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)), and on the Device page the first three are a DRUM sound's pages ([The Device page](#the-device-page)). |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)), and on the Device page the first three are a DRUM sound's pages, and the last goes to a kit's next eight drums ([The Device page](#the-device-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -2117,8 +2136,6 @@ here works today. The features for later have no plan or date yet.
 
 ### DRUM
 
-- **The kit's drums on the eight buttons below the display**, on the Device page: choose a drum without leaving it
-  (the second build of the design, docs/ux/push-device-page-2.md).
 - **Saving a drum or a kit from the Device page** (the third build).
 - **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
 

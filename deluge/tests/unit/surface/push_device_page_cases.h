@@ -207,7 +207,8 @@ inline Case caseOf(Reference const& reference) {
 	return c;
 }
 
-// --- A synth with settings: the first build's cases of docs/ux/push-device-page-2.md (section 9) ---
+// --- A synth with settings, and a kit's drums on the lower keys: the first two builds' cases of
+// docs/ux/push-device-page-2.md (section 9) ---
 
 struct PagedColumn {
 	char const* name;
@@ -220,6 +221,7 @@ struct PagedColumn {
 };
 struct PagedReference {
 	char const* name;
+	int build; ///< 1: the lower keys are the tracks. 2: they are the kit's drums
 	int page; ///< The one shown: 0 MAIN, 1 SHAPE, 2 TRIM
 	char const* drum;
 	std::vector<PagedColumn> columns; ///< The shown page's eight; no name: an empty place
@@ -233,10 +235,31 @@ inline std::vector<PagedReference> const& pagedReferences() {
 	return all;
 }
 
+inline constexpr char const* kKit[16] = {"KICK",      "SNARE",     "CLOSED HAT",  "OPEN HAT", "CLAP",    "TOM",    "ZAP",     "METAL",
+                                         "DEEP KICK", "HARD KICK", "TIGHT SNARE", "RIM",      "LOW TOM", "SHAKER", "COWBELL", "BLIP"};
+/// The design's kit under the page's keys: its first drums, one of them selected.
+inline void putKit(Case& c, int count, std::string_view selected) {
+	c.hand.drums = true;
+	c.device.drums.count = uint8_t(count);
+	c.device.drums.selected = -1;
+	for (int i = 0; i < count; i++) {
+		put(c.device.drums.names[i], kKit[i]);
+		if (selected == kKit[i]) {
+			c.device.drums.selected = int8_t(i);
+			c.hand.firstDrum = i / 8 * 8;
+		}
+	}
+}
+
 /// DRUM on the kit's selected drum (the design's first track), the page of the reference shown. The other pages are
 /// as the sound was loaded, with nothing on them: the pictures have no marks there.
 inline Case pagedCaseOf(PagedReference const& reference) {
 	std::string_view const name = reference.name;
+	if (name == "sample-drum") { // no hosted synth: the Deluge's gold knobs on that drum
+		Case c = caseOf(Reference{"kit", {}, {}});
+		putKit(c, 16, reference.drum);
+		return c;
+	}
 	Case c{song()};
 	c.engine.status.currentTrack = c.device.track = 0;
 	c.device.shows = Shows::controls;
@@ -255,6 +278,30 @@ inline Case pagedCaseOf(PagedReference const& reference) {
 		                from.state});
 		put(to.why, from.why);
 	}
+	// a page not shown whose key has the square: something on it is set
+	char const* const pages[3] = {"MAIN", "SHAPE", "TRIM"};
+	for (char const* changed : reference.changed) {
+		for (int page = 0; page < 3; page++) {
+			if (std::string_view(changed) == pages[page] && page != reference.page) {
+				Control& set = page == 0 ? c.device.controls[0] : c.device.settings[page - 1][0];
+				put(set.name, "CHANGED");
+				set.state = State::set;
+			}
+		}
+	}
+	if (reference.build == 2) {
+		putKit(c, name == "small-kit" ? 8 : 16, reference.drum);
+	}
+	if (name == "other-eight") {
+		c.hand.firstDrum = 8;
+	}
+	else if (name == "step-held") {
+		c.device.step = true;
+	}
+	else if (name == "mute-held" || name == "shift-held-tracks") {
+		(name == "mute-held" ? c.hand.mute : c.hand.shift) = true;
+		c.hand.drums = false; // the keys are the tracks
+	}
 	if (name == "first-build") {
 		c.hand.touched = 4;
 	}
@@ -265,7 +312,7 @@ inline Case pagedCaseOf(PagedReference const& reference) {
 		c.device.clips = 2;
 		c.hand.whose = true;
 	}
-	else if (name == "delete-held" || name == "alarm-delete-held") {
+	else if (name == "delete-held" || name == "alarm-delete-held" || name == "delete-key") {
 		c.hand.remove = true;
 	}
 	else if (name == "record-on") {
@@ -278,7 +325,7 @@ inline Case pagedCaseOf(PagedReference const& reference) {
 /// seconds of readings to say: put in as the model would have it.
 inline Page pagedPageOf(PagedReference const& reference) {
 	Page page = pagedCaseOf(reference).page();
-	if (std::string_view(reference.name) == "alarm-delete-held") {
+	if (std::string_view(reference.name).starts_with("alarm")) {
 		page.load = {"93%", push_page::Alert::alarm};
 	}
 	return page;

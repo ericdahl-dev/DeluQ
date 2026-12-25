@@ -33,6 +33,9 @@ struct Hand {
 	int page = 0;               ///< The page shown: 0 MAIN, the controls; 1 and up the synth's pages of settings
 	/// The page was just chosen, or first turned since it or the sound changed: for 1.5 s it says whose a turn is
 	bool whose = false;
+	/// The keys below are the kit's drums, this one the first (docs/ux/push-device-page-2.md section 6); else the tracks
+	bool drums = false;
+	int firstDrum = 0;
 	bool operator==(Hand const&) const = default;
 };
 
@@ -73,6 +76,10 @@ struct Page : push_page::Strip {
 	};
 	std::vector<PageKey> pageKeys;
 	int pageShown = 0; ///< Which of them: its columns are input.controls, or input.settings[pageShown - 1]
+	/// In the bank's place, while the keys are the kit's drums: "DRUMS 1/2" over the button that goes to the next eight, or
+	/// "DRUMS" when these are all, and the button does nothing
+	std::string drums;
+	bool moreDrums = false;
 	std::string popup; ///< The popup banner's text, or empty
 	bool dock = false; ///< The OLED's picture in the middle (and no banner)
 };

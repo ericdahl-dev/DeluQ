@@ -39,6 +39,7 @@
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "model/instrument/kit.h"
+#include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/engines/audio_engine.h"
@@ -49,6 +50,10 @@
 #include <cmath>
 #include <cstring>
 #include <optional>
+
+namespace AudioEngine {
+extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
+}
 
 namespace params = deluge::modulation::params;
 
@@ -1690,4 +1695,265 @@ TEST(HostedSettings, AnEngineOfThreePagesIsToldAndTurnedAsItSays) {
 	kit.reset(3, 7);
 	CHECK_EQUAL(96, kit.setting(3, 7));
 	CHECK_EQUAL(1, kit.setting(2, 0));
+}
+
+// --- The kit's drums on the keys below the Device page (docs/ux/push-device-page-2.md section 6) ---
+namespace {
+/// DrumWorld's kit with more drums over KICK, each a row of the clip with a DRUM sound, none with a note.
+/// Session's view is up, with nothing held: the tests run before the firmware has opened one.
+struct KitWorld : DrumWorld {
+	RootUI* const shown = getRootUI();
+	uint32_t const mode = currentUIMode;
+	KitWorld() {
+		deluge::gui::setRootUILowLevel(&sessionView);
+		currentUIMode = UI_MODE_NONE;
+		CHECK(mix_command::canSelect());
+		drum->setSynthMode(SynthMode::FM, currentSong); // as a Sound with a hosted engine is; else its note-ons are dropped
+	}
+	~KitWorld() {
+		// The notes started here count against what one render may start, and none is rendered: the next test's would wait
+		AudioEngine::voices_started_this_render = 0;
+		deluge::gui::setRootUILowLevel(shown);
+		currentUIMode = mode;
+	}
+	SoundDrum* add(char const* name) {
+		ParamManagerForTimeline params;
+		CHECK(params.setupWithPatching() == Error::NONE);
+		auto* const added = create<SoundDrum>();
+		Sound::initParams(&params);
+		world().kit->addDrum(added);
+		added->setupAsSample(&params);
+		added->hosted_.set(hosted::Kind::DRUM);
+		added->setSynthMode(SynthMode::FM, currentSong);
+		added->drumName = name;
+		int32_t const at = world().kit_clip->noteRows.getNumElements();
+		NoteRow* const row = world().kit_clip->noteRows.insertNoteRowAtIndex(at);
+		CHECK(row != nullptr);
+		char memory[MODEL_STACK_MAX_SIZE];
+		auto* const stack = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(world().kit_clip);
+		row->setDrum(added, world().kit, stack->addNoteRow(at, row), nullptr, &params);
+		return added;
+	}
+	void press(int drum, int key = 0) {
+		ask(command_path::SelectDrum{.track = collected().currentTrack, .drum = drum, .key = key});
+		runTheTask();
+	}
+	void letGo(int key = 0) {
+		ask(command_path::LetGoDrum{key});
+		runTheTask();
+	}
+	NoteRow* rowOf(Drum* its) { return world().kit_clip->getNoteRowForDrum(its); }
+	void note(Drum* its) {
+		char memory[MODEL_STACK_MAX_SIZE];
+		int32_t index = 0;
+		NoteRow* const row = world().kit_clip->getNoteRowForDrum(its, &index);
+		auto* const stack = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(world().kit_clip);
+		row->attemptNoteAdd(0, 6, 100, kNumProbabilityValues, Iterance{}, 0, stack->addNoteRow(index, row), nullptr);
+		CHECK_FALSE(row->hasNoNotes());
+	}
+};
+/// Whether a drum has a note that hasn't been let go: DRUM itself rings out by its own time.
+bool held(SoundDrum* drum) {
+	return drum->getArp()->hasAnyInputNotesActive();
+}
+} // namespace
+
+TEST_GROUP(DrumKeys){};
+
+// The keys are told the clip's rows from the bottom that have a drum, by name, and which is selected; none with Affect
+// Entire on, nor for a track that is no kit.
+TEST(DrumKeys, TheKitsDrumsAreToldInTheirRowsOrder) {
+	KitWorld kit;
+	kit.add("SNARE");
+	SoundDrum* const longest = kit.add("THE LONGEST NAME OF ALL 12");
+	engine_status::KitDrums const drums = collected().drums;
+	CHECK_EQUAL(3, int(drums.count));
+	CHECK_EQUAL(0, int(drums.selected));
+	STRCMP_EQUAL("KICK", drums.names[0]);
+	STRCMP_EQUAL("SNARE", drums.names[1]);
+	STRCMP_EQUAL("THE LONGEST 12", drums.names[2]);
+	kit.world().kit->selectedDrum = longest;
+	CHECK_EQUAL(2, int(collected().drums.selected));
+	kit.world().kit->selectedDrum = nullptr;
+	CHECK_EQUAL(-1, int(collected().drums.selected));
+	kit.world().kit_clip->affectEntire = true;
+	CHECK_EQUAL(0, int(collected().drums.count));
+	kit.world().kit_clip->affectEntire = false;
+	currentSong->setCurrentClip(kit.world().synth_clip);
+	CHECK_EQUAL(0, int(collected().drums.count));
+}
+
+// Stopped, a key selects its drum and sounds it for as long as it is held; two keys sound two drums. A drum that isn't
+// there, or another track's, is nobody's.
+TEST(DrumKeys, StoppedAKeySelectsAndSoundsItsDrumWhileHeld) {
+	KitWorld kit;
+	SoundDrum* const snare = kit.add("SNARE");
+	SoundDrum* const hat = kit.add("HAT");
+	kit.press(1);
+	CHECK(kit.world().kit->selectedDrum == snare);
+	STRCMP_EQUAL("SNARE", kit.device().soundName);
+	CHECK(held(snare));
+	CHECK_FALSE(held(kit.drum));
+	kit.press(2, 1);
+	CHECK(held(snare));
+	CHECK(held(hat));
+	kit.letGo(0);
+	CHECK_FALSE(held(snare));
+	CHECK(held(hat));
+	kit.letGo(1);
+	CHECK_FALSE(held(hat));
+	CHECK(kit.world().kit->selectedDrum == hat);
+	kit.press(3);
+	ask(command_path::SelectDrum{.track = collected().currentTrack + 1, .drum = 0, .key = 0});
+	runTheTask();
+	CHECK(kit.world().kit->selectedDrum == hat);
+	kit.letGo(5); // a key that sounds nothing
+}
+
+// Playing, a key only selects: the drum is heard in the beat. Unless it can't be: no notes in this clip, or its row muted.
+TEST(DrumKeys, PlayingAKeySoundsOnlyADrumTheBeatDoesnt) {
+	KitWorld kit;
+	SoundDrum* const snare = kit.add("SNARE");
+	SoundDrum* const hat = kit.add("HAT");
+	kit.note(snare);
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	CHECK(playbackHandler.playbackState != 0);
+	bool const before = held(snare);
+	kit.press(1);
+	CHECK(kit.world().kit->selectedDrum == snare);
+	CHECK(before == held(snare));
+	kit.letGo();
+	CHECK(before == held(snare)); // nor does its release end the beat's own note
+	kit.press(2);
+	CHECK(held(hat));
+	kit.letGo();
+	CHECK_FALSE(held(hat));
+	playbackHandler.endPlayback();
+	snare->killAllVoices();
+	kit.rowOf(snare)->muted = true;
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	CHECK_FALSE(held(snare));
+	kit.press(1);
+	CHECK(held(snare));
+	kit.letGo();
+	CHECK_FALSE(held(snare));
+	playbackHandler.endPlayback();
+}
+
+// With Record on, playing, a key's sound writes no note, no undo step, and leaves no mark that would lengthen a row's last note
+// when the recording ends.
+TEST(DrumKeys, AKeysSoundIsNeverRecorded) {
+	KitWorld kit;
+	SoundDrum* const hat = kit.add("HAT");
+	SoundDrum* const muted = kit.add("MUTED");
+	kit.note(muted);
+	kit.rowOf(muted)->muted = true;
+	kit.world().kit_clip->armedForRecording = true;
+	playbackHandler.recording = RecordingMode::NORMAL;
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	currentSong->setCurrentClip(kit.world().kit_clip); // the start of a recording goes to a clip that records
+	actionLogger.deleteAllLogs(); // the recording's own step
+	kit.press(1);
+	CHECK(held(hat));
+	CHECK_FALSE(hat->auditioned);
+	kit.press(2, 1);
+	CHECK(held(muted));
+	CHECK_FALSE(muted->auditioned);
+	kit.letGo(0);
+	kit.letGo(1);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	CHECK(kit.rowOf(hat)->hasNoNotes());
+	CHECK_EQUAL(1, kit.rowOf(muted)->notes.getNumElements());
+	CHECK_EQUAL(6, kit.rowOf(muted)->notes.getElement(0)->length);
+}
+
+// Delete and the drum's own key: every live control and every setting of the drum back, as one undo step, while playing
+// too; undone and redone it goes from the one sound to the other whole. The other drums stay as they are.
+TEST(DrumKeys, AWholeDrumIsPutBackInOneUndoStep) {
+	KitWorld kit;
+	SoundDrum* const snare = kit.add("SNARE");
+	snare->hosted_.setSetting(0, kWave, 2);
+	engine_status::Device const loaded = kit.device();
+	auto const reset = [&] {
+		engine_status::Status const status = collected();
+		ask(command_path::ResetDrum{.track = status.currentTrack, .engine = status.device.engine});
+		runTheTask();
+	};
+	reset(); // nothing to put back: no step
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	kit.turn(0, 0, 30);
+	{
+		StepHeldIn const held(kit.world().kit_clip);
+		kit.turn(0, 1, -30); // DROP automated
+	}
+	kit.turn(kShape, kWave, 24);
+	kit.turn(kTrim, kLevel, -30);
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	engine_status::Device const own = kit.device(); // playing: an automated control is where it is now
+	CHECK(own.controls[1].state == SettingState::automated);
+	reset();
+	CHECK(same(loaded, kit.device()));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL(2, kit.setting(kShape, kWave));
+	CHECK(kit.device().controls[1].state == SettingState::automated);
+	CHECK(kit.device().controls[0].state == SettingState::set);
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK(same(loaded, kit.device()));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(same(own, kit.device()));
+	playbackHandler.endPlayback();
+	CHECK_EQUAL(2, snare->hosted_.setting(0, kWave));
+}
+
+// The same for an engine with more pages than DRUM (RXL has three): something set on each of them, on the last alone too.
+TEST(DrumKeys, AWholeDrumOfAnEngineWithThreePagesIsPutBack) {
+	KitWorld kit;
+	kit.drum->hosted_.set(hosted::Kind::RXL);
+	CHECK_TRUE(kit.drum->hosted_);
+	engine_status::Device const loaded = kit.device();
+	CHECK_EQUAL(3, int(loaded.settingPages));
+	auto const reset = [&] {
+		engine_status::Status const status = collected();
+		ask(command_path::ResetDrum{.track = status.currentTrack, .engine = status.device.engine});
+		runTheTask();
+	};
+	/// Another value for the page's first setting, straight in the sound: which are idle is the preset's
+	auto const change = [&](int32_t page) {
+		int32_t place = 0;
+		while (kit.drum->hosted_.settingInfo(page, place).name[0] == 0) {
+			place++;
+		}
+		CHECK(kit.drum->hosted_.setSetting(page, place, kit.drum->hosted_.setting(page, place) == 0 ? 1 : 0));
+	};
+	for (int32_t page = 0; page < 3; page++) {
+		change(page);
+	}
+	kit.turn(0, 0, 30);
+	engine_status::Device const own = kit.device();
+	CHECK_FALSE(same(loaded, own));
+	reset();
+	CHECK(same(loaded, kit.device()));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(same(own, kit.device()));
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK(same(loaded, kit.device()));
+	change(2);
+	reset();
+	CHECK(same(loaded, kit.device()));
+}
+
+// An undo step of a sound that has gone does nothing to another that was given its memory: told apart by the slot's number.
+TEST(DrumKeys, EverySlotHasANumberOfItsOwn) {
+	uint32_t first = 0;
+	alignas(hosted::Slot) std::byte memory[sizeof(hosted::Slot)];
+	{
+		auto* const slot = new (memory) hosted::Slot;
+		first = slot->serial();
+		slot->~Slot();
+	}
+	auto* const again = new (memory) hosted::Slot;
+	CHECK(again->serial() != first);
+	again->~Slot();
 }

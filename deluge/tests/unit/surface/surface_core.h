@@ -127,6 +127,14 @@ public:
 	/// number that is another for another sound on the same track, a kit's other drum.
 	Output device(int track, uint8_t engine, uint8_t resettable, bool menu = false, uint8_t pages = 0,
 	              uint32_t sound = 0);
+	/// The drums of the current track's kit (engine_status::KitDrums): how many have a key, 0 for a track whose keys are the
+	/// tracks (no kit, or Affect Entire on), and which is selected, -1 for none. The keys go to the selected one's eight
+	/// when it, or the track, changes. After device().
+	Output drums(int count, int selected);
+	/// Whether the keys below the display are the kit's drums (docs/ux/push-device-page-2.md section 6): on the Device page,
+	/// but not while Shift, Mute or Solo is held, when they are the tracks. And the drum on the first of them.
+	bool drumKeys() const { return deviceShown_ && drumCount_ > 0 && !switching() && !shiftHeld(); }
+	int firstDrum() const { return firstDrum_; }
 	/// The page of the Device page that shows (docs/ux/push-device-page-2.md section 2): 0 MAIN, the live controls, or
 	/// one of the engine's pages of settings, 1 and up, as the first upper keys choose it. Device opens the page on
 	/// MAIN. The choice stays from sound to sound; a synth without that page shows MAIN meanwhile.
@@ -257,6 +265,12 @@ private:
 	bool lowerKeysTracks() const { return keysShown() || switching(); }
 	/// What a key of the Mix page shows: on, can be pressed, or dark.
 	uint8_t mixKeyValue(uint8_t cc) const;
+	/// The upper keys' values on a page; off it all dark, whatever the Deluge's mute column shows there.
+	std::array<uint8_t, 8> upperKeyValues() const;
+	/// A key below the display pressed while it is a drum's.
+	void drumKey(int key, front_panel::FrontPanel& panel);
+	/// The first of the eight drums the selected one is among.
+	int eightOfSelected() const { return drumSelected_ >= 0 && drumSelected_ < drumCount_ ? drumSelected_ / 8 * 8 : 0; }
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
 	void showUpperKeys(Output& out, front_panel::Mirror const& shown) const;
 	/// Whether a pad or a button pressed from the Push 2 is still held for the firmware, note repeat's pads and AFFECT
@@ -291,6 +305,11 @@ private:
 	uint8_t devicePages_ = 0;      ///< The engine's pages of settings
 	uint8_t devicePageWanted_ = 0; ///< The page chosen; devicePage() is the one shown
 	uint32_t deviceSound_ = 0;
+	int drumCount_ = 0;     ///< As drums() has it
+	int drumSelected_ = -1;
+	int drumTrack_ = -1;    ///< The track those are of
+	int firstDrum_ = 0;     ///< The drum on the first lower key
+	uint8_t drumKeysHeld_ = 0; ///< Lower keys, by bit, whose press was a drum's: their release is too, whatever they are by then
 	uint32_t deviceSaid_ = 0;
 	bool deviceSaysAtTurn_ = false; ///< The page or the sound has changed since the last turn
 	bool masterTouched_ = false;

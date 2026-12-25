@@ -54,6 +54,8 @@ constexpr int kTrackEncoders = 8;
 constexpr uint8_t kMixVolumeCC = 102;
 constexpr uint8_t kMixPanCC = 103;
 constexpr uint8_t kFirstLowerRowCC = 20;
+/// Upper key 8 on the Device page, while the lower keys are a kit's drums: the next eight of them.
+constexpr uint8_t kMoreDrumsCC = 109;
 /// Held, the keys below the display mute or solo their tracks; tapped, the selected one (docs/ux/push-everyday.md section 3). RGB buttons, as Ableton's
 /// Push2-map.json has them.
 constexpr uint8_t kMuteCC = 60;

@@ -264,6 +264,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 				sound = (sound ^ uint8_t(c)) * 16777619u;
 			}
 			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound));
+			emit(core_.drums(status.drums.count, status.drums.selected));
 		}
 		wantsScreen_ = in.popup.kind == popup_text::Kind::popup || in.popup.kind == popup_text::Kind::freeze;
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);

@@ -109,6 +109,8 @@ public:
 	~Slot();
 	Slot(const Slot&) = delete;
 	Slot& operator=(const Slot&) = delete;
+	/// Another number for every slot ever made: tells a sound from a later one that was given the same memory.
+	[[nodiscard]] uint32_t serial() const { return serial_; }
 
 	/// Makes the engine of `kind`, or frees the one there for NONE; the same kind again keeps the engine and its
 	/// sound. It allocates: never from the audio routine, and not while the audio routine may be rendering this
@@ -260,6 +262,8 @@ private:
 		return page >= 0 && page < settingPages() && slot >= 0 && slot < Engine::kSettingsAPage;
 	}
 
+	static inline uint32_t made_ = 0;
+	uint32_t serial_ = ++made_;
 	Engine* engine_ = nullptr;
 	Kind kind_ = Kind::NONE;
 	char* keptName_ = nullptr;   ///< an engine this build doesn't have, as its file named it

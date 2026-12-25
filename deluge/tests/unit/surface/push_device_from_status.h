@@ -19,6 +19,7 @@ inline Input inputOf(engine_status::Status const& status) {
 	if (!status.song || status.currentTrack < 0) {
 		return input;
 	}
+	input.drums = status.drums;
 	if (from.engine == 0) {
 		input.shows = Shows::goldKnobs;
 		using From = engine_status::Device::Whose;
@@ -88,6 +89,8 @@ inline Hand handOf(Core const& core) {
 	hand.remove = core.deleteHeld();
 	hand.shift = core.shiftHeld();
 	hand.page = core.devicePage();
+	hand.drums = core.drumKeys();
+	hand.firstDrum = core.firstDrum();
 	return hand;
 }
 
