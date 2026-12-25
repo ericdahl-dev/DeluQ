@@ -112,5 +112,5 @@ what it was so remove can put it back. Every file it writes carries a marker; re
 ## Amended 2026-12-24: one picture for both
 
 The Push session (`push_session.h`) draws one picture and the surface runner gives it to the Push screen and the mirror
-publisher, so the display seam (`DisplayOut`, `display_out.h`) and the frames it carried are gone. The shared memory is
-version 7 (`deluq-hdmi-mirror-7`): each track's pan in `engine_status::Track`.
+publisher, so the display seam (`DisplayOut`, `display_out.h`) and the frames it carried are gone. The shared memory was
+version 7 (`deluq-hdmi-mirror-7`) by then: each track's pan in `engine_status::Track`.

@@ -34,14 +34,15 @@ something you did wrong.
 8. [The physical synth's exciters](#the-physical-synths-exciters)
 9. [The FM1-8P synth](#the-fm1-8p-synth)
 10. [The 303 synth](#the-303-synth)
-11. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-12. [MIDI out](#midi-out)
-13. [MIDI in](#midi-in)
-14. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-15. [Known limits and quirks](#known-limits-and-quirks)
-16. [Troubleshooting](#troubleshooting)
-17. [Coming](#coming)
-18. [Keeping this manual current](#keeping-this-manual-current)
+11. [The MINI synth](#the-mini-synth)
+12. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+13. [MIDI out](#midi-out)
+14. [MIDI in](#midi-in)
+15. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+16. [Known limits and quirks](#known-limits-and-quirks)
+17. [Troubleshooting](#troubleshooting)
+18. [Coming](#coming)
+19. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -452,19 +453,19 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P or 303 track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303 or MINI track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
-| Encoder | FM1-8P | 303 |
-|---|---|---|
-| 1 | CUTOFF | CUTOFF |
-| 2 | RES | RES |
-| 3 | ENV AMT | ENV MOD |
-| 4 | ATTACK | DECAY |
-| 5 | DECAY | ACCENT |
-| 6 | RELEASE | DRIVE |
-| 7 | OSC MIX | SLIDE |
-| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) |
+| Encoder | FM1-8P | 303 | MINI |
+|---|---|---|---|
+| 1 | CUTOFF | CUTOFF | CUTOFF |
+| 2 | RES | RES | EMPHASIS |
+| 3 | ENV AMT | ENV MOD | CONTOUR |
+| 4 | ATTACK | DECAY | ATTACK |
+| 5 | DECAY | ACCENT | DECAY |
+| 6 | RELEASE | DRIVE | SUSTAIN |
+| 7 | OSC MIX | SLIDE | GLIDE |
+| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -493,7 +494,7 @@ Deluge shows them and a bar each, over encoders 1 and 2, which turn them as they
 stay the X and Y knobs. A line says whose parameters they are: this track's, the kit's, this drum's, a MIDI track's
 CCs, or the song's in song view and the arranger (there the gold knobs turn the song, whatever track is selected).
 
-**A kit's drum with an FM1-8P or 303 sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
@@ -621,7 +622,7 @@ What you hold while you turn counts for the whole turn, however fast you turn an
 (Passes the engine's tests; not yet tried on the Push.)
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P or 303 track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -739,7 +740,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P or 303 track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303 or MINI track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
@@ -1315,6 +1316,47 @@ Not there yet: the sustain pedal does nothing. With the
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
+## The MINI synth
+
+MINI is a bass and lead synth in the manner of the Minimoog, an option of the synth mode menu after the 303: one
+voice a track, three oscillators and noise through a mixer that overloads and a 24 dB ladder filter that sings at
+full emphasis. It is DeluQ's own small model, written from what is published about the circuit; it is not a
+calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
+with or endorsed by Moog Music.
+
+**Not yet tried on the board or from the Push.** It has been heard only in clips bounced through the engine, beside
+the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`). What works today, in the tests on a
+PC:
+
+- **Choosing it:** MINI is an option of the synth mode menu, after the 303. In a file it is an FM synth with
+  `hostedEngine="mini"`.
+- **One note at a time, the newest:** the last note you play sounds, and letting it go returns to a note still held.
+  (The original plays the lowest key; the newest suits clips and pads.)
+- **Legato:** a note that starts while another is held moves the pitch and leaves both contours going. Notes that do
+  not overlap start the contours anew. In a clip, make a note reach into the next one to tie them.
+- **Glide** slews every change of pitch, tied or not, when it is on.
+- **Decay is the release:** there is no release time. With the preset's decay switch on, a note you let go dies away
+  over the decay time; with it off, it stops at once.
+- **Eight presets** on the card, in `SYNTHS/MINI`: `A01 FAT BASS` (what a new MINI sound is), `A02 SUB BASS`,
+  `A03 PLUCK BASS`, `A04 DRIVEN BASS`, `A05 SAW LEAD`, `A06 SQUARE LEAD`, `A07 FIFTH LEAD` and `A08 WHISTLE` (the
+  filter singing by itself, in tune with the keys).
+- Velocity changes nothing, as on the original. Pitch bend moves it up to 2 semitones. The Deluge's effects come
+  after it, as for any synth.
+- A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
+- **Eight controls can be automated:** cutoff, emphasis (the filter's resonance), contour amount, the filter
+  contour's attack, decay and sustain, glide time, and drive (the mixer's level into its overload). In the automation
+  editor they come after the compressor threshold, as CUTOFF, EMPHASIS, CONTOUR, ATTACK, DECAY, SUSTAIN, GLIDE and
+  DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
+  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
+
+- **The eight are on the Push's encoders**, on the Device page: press **Device** on a MINI track
+  ([The Device page](#the-device-page)). Not tried on the Push.
+
+Not there yet: the rest of a sound (the oscillators' waves, ranges,
+tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
+no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
+nothing. The level against other tracks is a first guess.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1654,6 +1696,10 @@ What to look for:
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
 
+### MINI
+
+- **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
+
 ### FM1-8P
 
 - **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make
@@ -1665,7 +1711,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P or 303 sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303 or MINI sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).

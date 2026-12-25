@@ -197,7 +197,7 @@ _Avoid_: frame bus, display pipeline.
 **Mirror publisher**
 The HDMI mirror's engine side (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each of the Push
 pictures, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
-the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-7`: the layout's version is in the name) under a sequence
+the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-8`: the layout's version is in the name) under a sequence
 lock. It never waits for the kiosk (ADR 0007).
 _Avoid_: HDMI writer, HDMI driver.
 

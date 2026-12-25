@@ -79,7 +79,8 @@ public:
 		/// 0 with no display, else a number of its own for each one opened: a new one gets the picture as it is
 		unsigned displayConnection = 0;
 		FirmwareSeen firmware;
-		/// What came from the engine since the last readings, when there are any: the tracks' keys and the Mix page
+		/// What came from the engine since the last readings, when there are any: the tracks' keys, the Device
+		/// page's encoders (Core::device()) and the Mix page
 		hdmi::EngineReadings const* engine = nullptr;
 		popup_text::State popup;          ///< The firmware's popup, with them
 		take::Take const* take = nullptr; ///< The WAV take, for Setup's light and its tag and banner; or none
