@@ -54,12 +54,13 @@ struct GoldKnob {
 
 /// Whose params the gold knobs turn: the page's line says it.
 enum class Whose : uint8_t {
-	none,  ///< A CV track's: they turn nothing
+	none,  ///< Nobody's: on a CV track always, elsewhere when the Deluge has nothing under them
 	track, ///< A synth's or audio track's
 	kit,   ///< A kit's, in its clip view with Affect Entire on
 	drum,  ///< The selected drum's, there with Affect Entire off
 	midi,  ///< A MIDI track's CCs
 	song,  ///< The song's, in song view and the Arranger: not the selected track's
+	songOff, ///< Nobody's there, with the song's Affect Entire off: Shift + Device gives them the song
 };
 
 /// What the page has over its track's color bar.
