@@ -54,7 +54,8 @@ something you did wrong.
    rewrites the session and restarts it, so the song starts afresh), not `./hdmi-kiosk.sh install`. If it stays blank,
    see [A blank HDMI screen](#a-blank-hdmi-screen).
 2. **Audient EVO 4** into the board over USB. The engine plays through it. Without it the engine runs silent and
-   waits for it: see [No sound card](#no-sound-card).
+   waits for it: see [No sound card](#no-sound-card). Another interface can take its place: see
+   [Another audio interface](#another-audio-interface).
 3. **Push 2** into the board over USB, with the Push's own power supply connected.
 4. **Power** to the UNO Q.
 
@@ -243,16 +244,40 @@ board**: they pass their tests on a PC.
 
 Docker and Arduino's own services stay on. A new board from a fresh flash, step by step: `docs/board-setup.md`.
 
+### Another audio interface
+
+DeluQ plays through any class-compliant USB audio interface that can do 44.1 kHz, not only the EVO 4. **Tried only with
+pretend cards in the tests, with no real interface but the EVO 4 yet.** It finds the interface by itself, by what it can
+do.
+
+- **The mix comes out of outputs 1 and 2.** Any others are silent. On a mixer such as the Behringer XR18 that is
+  USB channels 1 and 2.
+- **Two interfaces plugged in:** the one with the most outputs plays. The one that plays is never left for another: it
+  changes when you unplug it, or when the engine restarts.
+- **Set the interface to 44.1 kHz.** DeluQ doesn't convert to another rate. An XR18 comes set to 48 kHz; change it in
+  X AIR Edit, under Setup, Audio/MIDI, Clock Rate. While it is at 48, the HDMI screen says
+  `XR18 IS AT 48 KHZ: SET IT TO 44.1` over the track strips, and the log says the same. Either there is no sound, or the
+  song plays too fast and too high: that depends on the interface.
+- **An interface that can't take sound in blocks of 32 samples isn't used.** The log says so, with the shortest block it
+  can take. Simple 16-bit USB sound dongles are often like that.
+- DeluQ never touches an interface's own volume or mixer settings. It never plays to the HDMI monitor or the board's own
+  sound chip.
+- To force one interface, set `HEADLESS_AUDIO=hw:EVO4` (or another card's name from `/proc/asound/cards`) in the engine
+  service, in place of `auto`.
+
+A board gets this with `./hdmi-kiosk.sh install`, which writes `auto` into the engine service. Until then it plays only
+through the EVO 4.
+
 ### No sound card
 
 With no EVO 4 plugged in, the engine runs on without sound (not yet tried on the board): the Push 2 and the HDMI
 screen work, the song is loaded but stopped, and the engine tries the sound card again every 5 s. Plug the EVO 4 in
 and the song starts playing by itself within 5 s. The same happens if the EVO 4 is unplugged while the song plays: the
-song stands still where it was, and goes on from there when the card is back. The log says `sound card hw:EVO4 not
-there` (or `gone`), and `found` when it is back.
+song stands still where it was, and goes on from there when the card is back. The log says `sound card (any USB
+interface) not there` (or `gone`), and `found` when it is back.
 
 Tried on the board: with the EVO 4's USB pulled mid-song, the Push and the HDMI screen stayed up, and when it was
-plugged back in the sound came back within a few seconds. The log read `sound card hw:EVO4 gone` and then `found after
+plugged back in the sound came back within a few seconds. The log then read `sound card hw:EVO4 gone` and `found after
 10 s`, with 2 underruns around the unplug, which is expected. Booting with no EVO 4 plugged in has not been tried.
 
 ### Plugging the Push 2 in late, or back
@@ -1496,7 +1521,9 @@ What to look for:
   longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
-- `sound card hw:EVO4 not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4.
+- `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,
+  or [another audio interface](#another-audio-interface). The reason is in brackets. `host_audio: hw:EVO4 at 44100 Hz ...`
+  names the one that plays, and `passed over: ...` one that couldn't.
 - `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
   [The Push's own colors](#the-pushs-own-colors).
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
@@ -1515,7 +1542,7 @@ What to look for:
 2. If the HDMI screen shows the song playing (BAR.BEAT moving) and OUT shows a level, the engine is playing: check
    the EVO 4's volume, its headphone or speaker output, and its cables.
 3. Check the EVO 4 is plugged into the board. Without it the engine runs silent and tries the card every 5 s: the
-   HDMI screen shows STOP, and the log says `sound card hw:EVO4 not there`. Plug it in; the song starts by itself.
+   HDMI screen shows STOP, and the log says `sound card (any USB interface) not there`. Plug it in; the song starts by itself.
 4. If BAR.BEAT says STOP, press Play.
 5. Still nothing: restart the service, `ssh arduino@<board> sudo systemctl restart deluq-engine`, or power-cycle
    the board.

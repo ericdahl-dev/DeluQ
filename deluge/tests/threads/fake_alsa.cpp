@@ -1,7 +1,10 @@
 #include "fake_alsa.h"
 #include <alsa/asoundlib.h>
 #include <cerrno>
+#include <algorithm>
 #include <cstring>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 // The player's calls come between its thread's start and its end, so no lock: ThreadSanitizer would say if it weren't so.
@@ -10,6 +13,33 @@ fake_alsa::Script script;
 std::vector<std::string> log;
 size_t written = 0;
 char thePcm; // what a snd_pcm_t* points to
+char theCtl; // and a snd_ctl_t*
+fake_alsa::Card theOpenCard;              // the card the PCM is of
+fake_alsa::Card theCtlCard;               // the card the controls are of
+snd_pcm_format_t theFormat = SND_PCM_FORMAT_UNKNOWN;
+unsigned theChannels = 0;
+std::vector<unsigned char> lastWritten;
+std::chrono::steady_clock::time_point paceStart;
+
+/// The card a device's name is of: "hw:XR18", "hw:XR18,0" or "hw:1".
+fake_alsa::Card const* cardOf(std::string device) {
+	device = device.substr(device.find(':') + 1);
+	device = device.substr(0, device.find(','));
+	for (size_t i = 0; i < script.cards.size(); i++) {
+		if (device == script.cards[i].id || device == std::to_string(i)) {
+			return &script.cards[i];
+		}
+	}
+	return nullptr;
+}
+fake_alsa::Shape const* shapeIn(snd_pcm_format_t format) {
+	for (auto const& shape : theOpenCard.shapes) {
+		if (shape.format == format) {
+			return &shape;
+		}
+	}
+	return nullptr;
+}
 void note(std::string call) {
 	log.push_back(std::move(call));
 }
@@ -21,6 +51,13 @@ void start(Script with) {
 	written = 0;
 	log.clear();
 	log.reserve(256);
+	lastWritten.clear();
+}
+void plug(std::vector<Card> cards) {
+	script.cards = std::move(cards);
+}
+std::vector<unsigned char> const& lastPeriod() {
+	return lastWritten;
 }
 std::vector<std::string> const& calls() {
 	return log;
@@ -34,6 +71,18 @@ int snd_pcm_open(snd_pcm_t** pcm, char const* name, snd_pcm_stream_t stream, int
 	if (script.openResult < 0) {
 		return script.openResult;
 	}
+	theOpenCard = {};
+	if (!script.cards.empty()) {
+		fake_alsa::Card const* const card = cardOf(name);
+		if (card == nullptr || !card->playback) {
+			return -ENOENT;
+		}
+		if (card->openResult < 0) {
+			return card->openResult;
+		}
+		theOpenCard = *card;
+	}
+	paceStart = std::chrono::steady_clock::now();
 	*pcm = reinterpret_cast<snd_pcm_t*>(&thePcm);
 	return 0;
 }
@@ -53,8 +102,13 @@ int snd_pcm_wait(snd_pcm_t*, int timeout) {
 	note("wait " + std::to_string(timeout));
 	return 1;
 }
-snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const*, snd_pcm_uframes_t frames) {
+snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const* data, snd_pcm_uframes_t frames) {
 	note("write " + std::to_string(frames));
+	auto const* const bytes = static_cast<unsigned char const*>(data);
+	lastWritten.assign(bytes, bytes + frames * theChannels * (size_t)snd_pcm_format_physical_width(theFormat) / 8);
+	if (script.pace > 0) {
+		std::this_thread::sleep_until(paceStart + std::chrono::duration<double>(double((written + 1) * frames) / script.pace));
+	}
 	return written < script.writes.size() ? script.writes[written++] : -ENODEV;
 }
 // Not written down: only the pad latency measurement asks, after each write.
@@ -77,10 +131,15 @@ int snd_pcm_hw_params_set_access(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_acces
 	return 0;
 }
 int snd_pcm_hw_params_set_format(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_format_t format) {
-	note(format == SND_PCM_FORMAT_S32_LE ? "S32_LE" : "another format");
+	theFormat = format;
+	note(format == SND_PCM_FORMAT_S32_LE     ? "S32_LE"
+	     : format == SND_PCM_FORMAT_S24_3LE  ? "S24_3LE"
+	     : format == SND_PCM_FORMAT_S16_LE   ? "S16_LE"
+	                                         : "another format");
 	return 0;
 }
 int snd_pcm_hw_params_set_channels(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned channels) {
+	theChannels = channels;
 	note("channels " + std::to_string(channels));
 	return 0;
 }
@@ -100,7 +159,105 @@ int snd_pcm_hw_params_set_buffer_size_near(snd_pcm_t*, snd_pcm_hw_params_t*, snd
 }
 int snd_pcm_hw_params(snd_pcm_t*, snd_pcm_hw_params_t*) {
 	note("params");
-	return script.paramsResult;
+	return script.paramsResult < 0 ? script.paramsResult : theOpenCard.paramsResult;
+}
+// What asks, and changes nothing: the shape the card plays in. As ALSA has it, an answer goes by what was narrowed down
+// before it: here only the format, which the channels depend on.
+int snd_pcm_hw_params_test_rate(snd_pcm_t*, snd_pcm_hw_params_t*, unsigned rate, int) {
+	return rate >= theOpenCard.lowestRate && rate <= theOpenCard.highestRate ? 0 : -EINVAL;
+}
+int snd_pcm_hw_params_get_rate_min(snd_pcm_hw_params_t const*, unsigned* rate, int*) {
+	*rate = theOpenCard.lowestRate;
+	return 0;
+}
+int snd_pcm_hw_params_get_rate_max(snd_pcm_hw_params_t const*, unsigned* rate, int*) {
+	*rate = theOpenCard.highestRate;
+	return 0;
+}
+int snd_pcm_hw_params_set_rate(snd_pcm_t* pcm, snd_pcm_hw_params_t* hw, unsigned rate, int dir) {
+	return snd_pcm_hw_params_test_rate(pcm, hw, rate, dir);
+}
+int snd_pcm_hw_params_test_format(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_format_t format) {
+	return shapeIn(format) != nullptr ? 0 : -EINVAL;
+}
+int snd_pcm_hw_params_set_format_mask(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_format_mask_t* mask) {
+	std::memcpy(&theFormat, mask, sizeof(theFormat));
+	return 0;
+}
+size_t snd_pcm_format_mask_sizeof() {
+	return 16;
+}
+void snd_pcm_format_mask_none(snd_pcm_format_mask_t*) {
+}
+void snd_pcm_format_mask_set(snd_pcm_format_mask_t* mask, snd_pcm_format_t format) {
+	std::memcpy(static_cast<void*>(mask), &format, sizeof(format));
+}
+int snd_pcm_hw_params_get_channels_max(snd_pcm_hw_params_t const*, unsigned* channels) {
+	fake_alsa::Shape const* const shape = shapeIn(theFormat);
+	*channels = shape != nullptr ? shape->channels : 0;
+	return shape != nullptr ? 0 : -EINVAL;
+}
+int snd_pcm_hw_params_test_period_size(snd_pcm_t*, snd_pcm_hw_params_t*, snd_pcm_uframes_t frames, int) {
+	return frames >= theOpenCard.shortestPeriod ? 0 : -EINVAL;
+}
+int snd_pcm_hw_params_get_period_size_min(snd_pcm_hw_params_t const*, snd_pcm_uframes_t* frames, int*) {
+	*frames = theOpenCard.shortestPeriod;
+	return 0;
+}
+int snd_pcm_format_physical_width(snd_pcm_format_t format) {
+	return format == SND_PCM_FORMAT_S32_LE ? 32 : format == SND_PCM_FORMAT_S24_3LE ? 24 : 16;
+}
+char const* snd_pcm_format_name(snd_pcm_format_t format) {
+	return format == SND_PCM_FORMAT_S32_LE ? "S32_LE" : format == SND_PCM_FORMAT_S24_3LE ? "S24_3LE" : "S16_LE";
+}
+// The cards plugged in, and what each says of itself.
+int snd_card_next(int* card) {
+	*card = *card + 1 < (int)script.cards.size() ? *card + 1 : -1;
+	return 0;
+}
+int snd_ctl_open(snd_ctl_t** ctl, char const* name, int mode) {
+	fake_alsa::Card const* const card = cardOf(name);
+	if (mode != SND_CTL_READONLY || card == nullptr) {
+		note("controls opened to be changed");
+		return -EACCES;
+	}
+	theCtlCard = *card;
+	*ctl = reinterpret_cast<snd_ctl_t*>(&theCtl);
+	return 0;
+}
+int snd_ctl_close(snd_ctl_t*) {
+	return 0;
+}
+size_t snd_ctl_card_info_sizeof() {
+	return 16;
+}
+int snd_ctl_card_info(snd_ctl_t*, snd_ctl_card_info_t*) {
+	return 0;
+}
+char const* snd_ctl_card_info_get_id(snd_ctl_card_info_t const*) {
+	return theCtlCard.id.c_str();
+}
+char const* snd_ctl_card_info_get_name(snd_ctl_card_info_t const*) {
+	return theCtlCard.name.c_str();
+}
+char const* snd_ctl_card_info_get_driver(snd_ctl_card_info_t const*) {
+	return theCtlCard.driver.c_str();
+}
+int snd_ctl_pcm_next_device(snd_ctl_t*, int* device) {
+	*device = *device < 0 && theCtlCard.playback ? 0 : -1;
+	return 0;
+}
+size_t snd_pcm_info_sizeof() {
+	return 16;
+}
+void snd_pcm_info_set_device(snd_pcm_info_t*, unsigned) {
+}
+void snd_pcm_info_set_subdevice(snd_pcm_info_t*, unsigned) {
+}
+void snd_pcm_info_set_stream(snd_pcm_info_t*, snd_pcm_stream_t) {
+}
+int snd_ctl_pcm_info(snd_ctl_t*, snd_pcm_info_t*) {
+	return 0;
 }
 char const* snd_strerror(int errnum) {
 	return std::strerror(-errnum);

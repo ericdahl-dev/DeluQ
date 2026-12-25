@@ -1,18 +1,23 @@
-// The sound card the Codec ring (codec_ring.h) plays to: the EVO 4 (or any ALSA device), or "null", no card at a card's
-// pace (null_card.h).
+// The sound card the Codec ring (codec_ring.h) plays to: an ALSA device of any shape, named or found among the USB
+// interfaces plugged in (host_audio::kAnyInterface), or "null", no card at a card's pace (null_card.h).
 #include "host_audio.h"
 #include "null_card.h"
 #include "definitions.h"
 #include "definitions_cxx.hpp"
 
 #include <alsa/asoundlib.h>
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace {
 constexpr snd_pcm_uframes_t kPeriod = host_audio::Period::kFrames;
-constexpr unsigned kCardChannels = host_audio::Period::kChannels;
+constexpr unsigned kRingChannels = host_audio::Period::kChannels;
 
 host_audio::NullCard nullCard; // "null"
 
@@ -21,11 +26,86 @@ host_audio::NullCard nullCard; // "null"
 void noAlsaLine(char const* /*file*/, int /*line*/, char const* /*function*/, int /*err*/, char const* /*format*/, ...) {
 }
 
-/// An ALSA device: the EVO 4.
+/// How a card takes its frames.
+struct Shape {
+	snd_pcm_format_t format = SND_PCM_FORMAT_S32_LE;
+	unsigned channels = kRingChannels;
+	/// As the ring's periods are (the EVO 4's shape): written as they come.
+	[[nodiscard]] bool isTheRings() const { return format == SND_PCM_FORMAT_S32_LE && channels == kRingChannels; }
+};
+
+std::string kiloHertz(unsigned rate) {
+	char text[32];
+	std::snprintf(text, sizeof(text), "%g", rate / 1000.0);
+	return text;
+}
+
+/// The name in words that have to fit the HDMI screen's banner (38 characters).
+std::string shortName(std::string name) {
+	constexpr size_t kLongest = 9;
+	name.resize(std::min(name.size(), kLongest));
+	name.resize(name.find_last_not_of(' ') + 1);
+	return name;
+}
+
+std::string atAnotherRate(std::string const& name, unsigned rate) {
+	return shortName(name) + " is at " + kiloHertz(rate) + " kHz: set it to " + kiloHertz(kSampleRate);
+}
+
+/// Asks an open device for its shape: at the engine's rate, the best sample format of those written here, with as many
+/// channels as it has in that. Nothing is set on the device. If the ring can't be played to it, false with the reason in
+/// whyNot, and whether it is the rate.
+bool askShape(snd_pcm_t* pcm, std::string const& name, Shape& shape, std::string& whyNot, bool& isRate) {
+	isRate = false;
+	snd_pcm_hw_params_t* hw;
+	snd_pcm_hw_params_alloca(&hw);
+	snd_pcm_hw_params_any(pcm, hw);
+	if (snd_pcm_hw_params_test_rate(pcm, hw, kSampleRate, 0) < 0) {
+		unsigned lowest = 0;
+		unsigned highest = 0;
+		snd_pcm_hw_params_get_rate_min(hw, &lowest, nullptr);
+		snd_pcm_hw_params_get_rate_max(hw, &highest, nullptr);
+		isRate = true;
+		whyNot = lowest == highest ? atAnotherRate(name, lowest)
+		                           : shortName(name) + " has no " + kiloHertz(kSampleRate) + " kHz";
+		return false;
+	}
+	// The most a card is asked for. A device that isn't a card's own ("plughw:", "default") says it takes thousands.
+	constexpr unsigned kMostChannels = 64;
+	snd_pcm_format_mask_t* only;
+	snd_pcm_format_mask_alloca(&only);
+	for (snd_pcm_format_t const format : {SND_PCM_FORMAT_S32_LE, SND_PCM_FORMAT_S24_3LE, SND_PCM_FORMAT_S16_LE}) {
+		snd_pcm_hw_params_any(pcm, hw);
+		snd_pcm_format_mask_none(only);
+		snd_pcm_format_mask_set(only, format);
+		unsigned channels = 0;
+		if (snd_pcm_hw_params_set_rate(pcm, hw, kSampleRate, 0) < 0
+		    || snd_pcm_hw_params_set_format_mask(pcm, hw, only) < 0
+		    || snd_pcm_hw_params_get_channels_max(hw, &channels) < 0 || channels < 2) {
+			continue;
+		}
+		shape = {.format = format, .channels = channels > kMostChannels ? kRingChannels : channels};
+		if (snd_pcm_hw_params_test_period_size(pcm, hw, kPeriod, 0) < 0) {
+			// Not played in longer periods instead: two of the ring's four periods taken at a time would leave the engine
+			// half the time to render in, on every period.
+			snd_pcm_uframes_t shortest = 0;
+			snd_pcm_hw_params_get_period_size_min(hw, &shortest, nullptr);
+			whyNot = name + " won't play in " + std::to_string(kPeriod) + "-frame periods (its shortest is "
+			         + std::to_string(shortest) + ")";
+			return false;
+		}
+		return true;
+	}
+	whyNot = name + " has no two outputs in a sample format DeluQ writes (S32_LE, S24_3LE, S16_LE)";
+	return false;
+}
+
+/// An ALSA device.
 class AlsaCard : public host_audio::Card {
 public:
 	/// False, with the reason in whyNot, or on stderr if that is null, if it can't be opened as the ring needs it.
-	bool open(char const* device, std::string* whyNot);
+	/// name: the card's, for people. isRate: whether the reason is its rate.
+	bool open(char const* device, std::string const& name, std::string* whyNot, bool& isRate);
 
 	long take(host_audio::Period& period) override {
 		// Waits until the card has room for a period, so that it is copied out of the ring only then. A write that waited
@@ -36,7 +116,8 @@ public:
 		if (!period.again()) {
 			snd_pcm_wait(pcm_, kLongestWaitMs);
 		}
-		long const n = snd_pcm_writei(pcm_, period.frames(), kPeriod);
+		void const* const frames = shape_.isTheRings() ? period.frames() : laidOut(period.frames());
+		long const n = snd_pcm_writei(pcm_, frames, kPeriod);
 		if (n == -EPIPE) {
 			snd_pcm_prepare(pcm_);
 			return -EPIPE;
@@ -64,13 +145,32 @@ public:
 	}
 
 private:
+	/// The period as the card takes it: left and right first, and the other channels as open() left them, silent.
+	void const* laidOut(int32_t const* frames) {
+		uint8_t* to = laidOut_.data();
+		for (size_t i = 0; i < kPeriod; i++, to += frameBytes_, frames += kRingChannels) {
+			for (size_t c = 0; c < 2; c++) {
+				// Little-endian, as this machine is: the sample's top bytes are its last. The rest are left out, as the master
+				// recorder does for its 24 bits.
+				std::memcpy(to + c * sampleBytes_, reinterpret_cast<uint8_t const*>(&frames[c]) + sizeof(int32_t) - sampleBytes_,
+				            sampleBytes_);
+			}
+		}
+		return laidOut_.data();
+	}
+
 	snd_pcm_t* pcm_ = nullptr;
+	Shape shape_{};
+	size_t sampleBytes_ = 0;
+	size_t frameBytes_ = 0;
+	std::vector<uint8_t> laidOut_; ///< A period in the card's shape, if that isn't the ring's
 	bool gone_ = false; ///< The player's, then close()'s once it has ended
 };
 AlsaCard alsaCard;
 
-bool AlsaCard::open(char const* device, std::string* whyNot) {
+bool AlsaCard::open(char const* device, std::string const& name, std::string* whyNot, bool& isRate) {
 	gone_ = false;
+	isRate = false;
 	if (whyNot != nullptr) {
 		snd_lib_error_set_handler(&noAlsaLine);
 	}
@@ -88,12 +188,26 @@ bool AlsaCard::open(char const* device, std::string* whyNot) {
 		pcm_ = nullptr;
 		return false;
 	}
+	if (std::string reason; !askShape(pcm_, name, shape_, reason, isRate)) {
+		if (whyNot != nullptr) {
+			*whyNot = reason;
+		}
+		else {
+			std::fprintf(stderr, "host_audio: %s: %s\n", device, reason.c_str());
+		}
+		snd_pcm_close(pcm_);
+		pcm_ = nullptr;
+		return false;
+	}
+	sampleBytes_ = (size_t)snd_pcm_format_physical_width(shape_.format) / 8;
+	frameBytes_ = sampleBytes_ * shape_.channels;
+	laidOut_.assign(shape_.isTheRings() ? 0 : frameBytes_ * kPeriod, 0);
 	snd_pcm_hw_params_t* hw;
 	snd_pcm_hw_params_alloca(&hw);
 	snd_pcm_hw_params_any(pcm_, hw);
 	snd_pcm_hw_params_set_access(pcm_, hw, SND_PCM_ACCESS_RW_INTERLEAVED);
-	snd_pcm_hw_params_set_format(pcm_, hw, SND_PCM_FORMAT_S32_LE);
-	snd_pcm_hw_params_set_channels(pcm_, hw, kCardChannels);
+	snd_pcm_hw_params_set_format(pcm_, hw, shape_.format);
+	snd_pcm_hw_params_set_channels(pcm_, hw, shape_.channels);
 	unsigned rate = kSampleRate;
 	snd_pcm_hw_params_set_rate_near(pcm_, hw, &rate, nullptr);
 	snd_pcm_uframes_t period = kPeriod;
@@ -115,10 +229,144 @@ bool AlsaCard::open(char const* device, std::string* whyNot) {
 		pcm_ = nullptr;
 		return false;
 	}
-	std::printf("host_audio: %s at %u Hz, DMA period %lu frames, card buffer %lu frames, TX ring %d frames\n", device,
-	            rate, (unsigned long)period, (unsigned long)buffer, SSI_TX_BUFFER_NUM_SAMPLES);
+	std::string const other =
+	    shape_.isTheRings() ? "" : ", " + std::to_string(shape_.channels) + " channels of " + snd_pcm_format_name(shape_.format);
+	std::printf("host_audio: %s at %u Hz, DMA period %lu frames, card buffer %lu frames, TX ring %d frames%s\n", device,
+	            rate, (unsigned long)period, (unsigned long)buffer, SSI_TX_BUFFER_NUM_SAMPLES, other.c_str());
 	return true;
 }
+
+/// A device that a USB interface plays through.
+struct Interface {
+	std::string device; ///< ALSA's name for it, "hw:XR18"
+	std::string name;   ///< The card's, for people
+	unsigned outputs = 0;
+};
+
+/// The USB interfaces plugged in that have a playback device. Each card's controls are opened to be read only, for its
+/// name and its devices: nothing is changed.
+std::vector<Interface> interfaces() {
+	std::vector<Interface> found;
+	for (int card = -1; snd_card_next(&card) == 0 && card >= 0;) {
+		snd_ctl_t* ctl = nullptr;
+		if (snd_ctl_open(&ctl, ("hw:" + std::to_string(card)).c_str(), SND_CTL_READONLY) < 0) {
+			continue;
+		}
+		snd_ctl_card_info_t* info;
+		snd_ctl_card_info_alloca(&info);
+		if (snd_ctl_card_info(ctl, info) == 0 && std::string(snd_ctl_card_info_get_driver(info)) == "USB-Audio") {
+			snd_pcm_info_t* pcm;
+			snd_pcm_info_alloca(&pcm);
+			for (int device = -1; snd_ctl_pcm_next_device(ctl, &device) == 0 && device >= 0;) {
+				snd_pcm_info_set_device(pcm, (unsigned)device);
+				snd_pcm_info_set_subdevice(pcm, 0);
+				snd_pcm_info_set_stream(pcm, SND_PCM_STREAM_PLAYBACK);
+				if (snd_ctl_pcm_info(ctl, pcm) == 0) {
+					std::string const id = snd_ctl_card_info_get_id(info);
+					found.push_back({.device = "hw:" + id + (device > 0 ? "," + std::to_string(device) : ""),
+					                 .name = snd_ctl_card_info_get_name(info)});
+				}
+			}
+		}
+		snd_ctl_close(ctl);
+	}
+	return found;
+}
+
+/// The outputs this interface would play with; 0 if it can't (opening it says why). It isn't waited for if it is in use.
+unsigned outputsOf(Interface const& interface) {
+	snd_pcm_t* pcm = nullptr;
+	snd_lib_error_set_handler(&noAlsaLine);
+	int const err = snd_pcm_open(&pcm, interface.device.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
+	snd_lib_error_set_handler(nullptr);
+	if (err < 0) {
+		return 0;
+	}
+	Shape shape;
+	std::string whyNot;
+	bool isRate = false;
+	bool const can = askShape(pcm, interface.name, shape, whyNot, isRate);
+	snd_pcm_close(pcm);
+	return can ? shape.channels : 0;
+}
+
+/// The interface at another rate that the last start met (host_audio::wrongRate()), or nothing.
+std::string refusedForRate;
+std::string playingName; ///< The card's that plays, for people
+
+/// Opens the interface with the most outputs, or the next if it won't open. One alone is opened at once, as a device
+/// that is named is.
+bool openAnyInterface(std::string& whyNot) {
+	std::vector<Interface> found = interfaces();
+	if (found.size() > 1) {
+		for (Interface& interface : found) {
+			interface.outputs = outputsOf(interface);
+		}
+		std::ranges::stable_sort(found, std::ranges::greater{}, &Interface::outputs);
+	}
+	whyNot = found.empty() ? "no USB sound card is plugged in" : "";
+	// The ones that can't play come last, tried only for the reason to give if none can.
+	std::string refused;
+	for (Interface const& interface : found) {
+		std::string reason;
+		bool isRate = false;
+		if (alsaCard.open(interface.device.c_str(), interface.name, &reason, isRate)) {
+			playingName = interface.name;
+			refusedForRate.clear();
+			if (!refused.empty()) {
+				std::printf("host_audio: passed over: %s\n", refused.c_str());
+			}
+			return true;
+		}
+		if (isRate) {
+			refusedForRate = reason;
+		}
+		refused += (refused.empty() ? "" : "; ") + (isRate ? reason : interface.name + ": " + reason);
+	}
+	if (!refused.empty()) {
+		whyNot = refused;
+	}
+	return false;
+}
+
+/// How fast the card that plays takes its frames, by the periods played in each second or so. On the thread that starts
+/// the card, which reads the player's counts: the player does nothing for it.
+class Pace {
+public:
+	void start() { *this = {}; }
+	/// The rate the card is found to run at, if it is one an interface has and not the engine's; else 0.
+	unsigned otherRate() {
+		using Clock = std::chrono::steady_clock;
+		auto const now = Clock::now();
+		if (counting_ && now - since_ < std::chrono::seconds(1)) {
+			return otherRate_;
+		}
+		host_audio::Stats const stats = host_audio::getStats();
+		if (counting_ && stats.underruns == underruns_) {
+			double const seconds = std::chrono::duration<double>(now - since_).count();
+			double const rate = double(stats.periods - periods_) * double(kPeriod) / seconds;
+			otherRate_ = 0;
+			for (unsigned const known : {48000u, 88200u, 96000u}) {
+				if (rate > known * 0.98 && rate < known * 1.02) {
+					otherRate_ = known;
+				}
+			}
+		}
+		counting_ = stats.periods > 0; // from when the card's buffer is full: its first periods are taken at once
+		since_ = now;
+		periods_ = stats.periods;
+		underruns_ = stats.underruns;
+		return otherRate_;
+	}
+
+private:
+	bool counting_ = false;
+	std::chrono::steady_clock::time_point since_{};
+	size_t periods_ = 0;
+	size_t underruns_ = 0;
+	unsigned otherRate_ = 0;
+};
+Pace pace;
 } // namespace
 
 namespace host_audio {
@@ -134,7 +382,42 @@ bool start(char const* device, std::string* whyNot) {
 		            (unsigned long)kPeriod);
 		return startOn(nullCard);
 	}
-	return alsaCard.open(device, whyNot) && startOn(alsaCard);
+	refusedForRate.clear();
+	if (std::string(device) == kAnyInterface) {
+		std::string reason;
+		if (!openAnyInterface(reason)) {
+			if (whyNot != nullptr) {
+				*whyNot = reason;
+			}
+			else {
+				std::fprintf(stderr, "host_audio: %s\n", reason.c_str());
+			}
+			return false;
+		}
+	}
+	else {
+		std::string const name = std::string(device).substr(std::string(device).find(':') + 1); // "hw:XR18"
+		bool isRate = false;
+		if (!alsaCard.open(device, name, whyNot, isRate)) {
+			if (isRate && whyNot != nullptr) {
+				refusedForRate = *whyNot;
+			}
+			return false;
+		}
+		playingName = name;
+	}
+	pace.start();
+	return startOn(alsaCard);
+}
+
+std::string const& wrongRate() {
+	static std::string words; // the last answer: this is asked between any two slices of the main loop
+	if (!playing()) {
+		return refusedForRate;
+	}
+	unsigned const rate = pace.otherRate();
+	words = rate == 0 ? "" : atAnotherRate(playingName, rate);
+	return words;
 }
 
 long framesInCard() {

@@ -152,6 +152,30 @@ TEST(SoundCardKeeper, ACardThatGoesAwayIsClosedAndWaitedFor) {
 	CHECK_EQUAL(2, (int)keeper.opens());
 }
 
+// The reason changes while it waits, such as an interface plugged in that can't play: said at the next try, once.
+TEST(SoundCardKeeper, AnotherReasonIsSaidAtOnce) {
+	Lines said;
+	std::string reason = "no USB sound card is plugged in";
+	SoundCardKeeper keeper("(any USB interface)",
+	                       {.open =
+	                            [&](std::string& whyNot) {
+		                            whyNot = reason;
+		                            return false;
+	                            },
+	                        .lost = [] { return false; },
+	                        .close = [] {}},
+	                       5, said.log());
+	keeper.tick(0);
+	keeper.tick(5);
+	CHECK_EQUAL(1, (int)said.lines.size());
+	reason = "XR18 is at 48 kHz: set it to 44.1";
+	keeper.tick(10);
+	keeper.tick(15);
+	CHECK_EQUAL(2, (int)said.lines.size());
+	STRCMP_EQUAL("sound card (any USB interface) still not there after 10 s (XR18 is at 48 kHz: set it to 44.1)",
+	             said.lines[1].c_str());
+}
+
 // The stop closes a card that is open, once, and none that isn't.
 TEST(SoundCardKeeper, TheStopClosesAnOpenCardOnly) {
 	FakeCard there;
