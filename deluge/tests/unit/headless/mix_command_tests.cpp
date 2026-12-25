@@ -51,6 +51,10 @@
 #include <cstring>
 #include <optional>
 
+namespace AudioEngine {
+extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
+}
+
 namespace params = deluge::modulation::params;
 
 namespace {
@@ -1707,6 +1711,8 @@ struct KitWorld : DrumWorld {
 		drum->setSynthMode(SynthMode::FM, currentSong); // as a Sound with a hosted engine is; else its note-ons are dropped
 	}
 	~KitWorld() {
+		// The notes started here count against what one render may start, and none is rendered: the next test's would wait
+		AudioEngine::voices_started_this_render = 0;
 		deluge::gui::setRootUILowLevel(shown);
 		currentUIMode = mode;
 	}
