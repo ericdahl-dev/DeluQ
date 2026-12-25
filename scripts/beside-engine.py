@@ -226,7 +226,8 @@ EVENT = re.compile(r"^\s*(.*?)\s+(\d+)/(\d+)\s+\[(\d+)\]\s+([\d.]+):\s+(.*)$")
 
 
 def waits(lines, tid, least_ms=0.5):
-    """The times this thread was off its core for least_ms or more, longest first, and what had the core it came back to."""
+    """The times this thread was off its core for least_ms or more, longest first, and what had the core it left,
+    where it is woken: it may come back on another, moved there because it waited."""
     tid = str(tid)
     left = None
     recent = {}  # by core: the last kernel samples there, (time, thread, its stack from the inside out)
@@ -248,11 +249,11 @@ def waits(lines, tid, least_ms=0.5):
             there.append((at, comm, stack))
             del there[:-100]
         elif thread == tid and " OUT" in rest:
-            left = at
+            left = (at, core)
         elif thread == tid and " IN" in rest and left is not None:
-            off = (at - left) * 1000
+            off = (at - left[0]) * 1000
             if off >= least_ms:
-                found.append((off, at, int(core), [sample for sample in recent.get(core, []) if sample[0] >= left]))
+                found.append((off, at, int(left[1]), [sample for sample in recent.get(left[1], []) if sample[0] >= left[0]]))
             left = None
     result = []
     for off, at, core, samples in sorted(found, key=lambda wait: -wait[0]):

@@ -23,7 +23,7 @@ def check(name, fine, got=""):
 
 
 # The thread, 40, is off core 2 for 0.2 ms, which it asked for; then for 3 ms, while the Wi-Fi's receive thread has the core;
-# then comes back on another core after 0.6 ms, with nothing sampled there.
+# then for 0.6 ms with nothing sampled, coming back on another core than the one it left.
 recorded = """
            deluq      40/40      [002] 10.000000000: PERF_RECORD_SWITCH_CPU_WIDE OUT          next pid/tid:     0/0
            deluq      40/40      [002] 10.000200000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:     0/0
@@ -45,7 +45,7 @@ recorded = """
            deluq      40/40      [000] 10.005600000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:     0/0
 """.splitlines()
 found = beside.waits(recorded, 40)
-check("two waits, longest first", [(w["ms"], w["core"]) for w in found] == [(3.0, 2), (0.6, 0)], found)
+check("two waits, longest first", [(w["ms"], w["core"]) for w in found] == [(3.0, 2), (0.6, 2)], found)
 check("what had its core", found and found[0]["core_had"] == {
     "napi/dummy#-0": {"samples": 2, "mostly": "ath10k_htt_rx_pop_paddr"}} and found[1]["core_had"] == {}, found)
 
