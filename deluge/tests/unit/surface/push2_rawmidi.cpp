@@ -45,10 +45,14 @@ public:
 		// The runner's stop waits, within its deadline, for outputEmpty(): the bytes have reached the driver, but its
 		// USB transfers may still be under way, and closing could cut the last of them (Live mode). So once the buffer
 		// was seen empty, one blocking drain, which then only waits for those transfers. Not if writing failed or the
-		// buffer never emptied: a port that is gone would hold the stop up for seconds.
+		// buffer never emptied: what waits is dropped then, or closing would drain it in the kernel, for up to 10 s if the
+		// Push 2 is gone or takes nothing any more (usb_midi_alsa.cpp drops it too).
 		if (emptySeen_ && !writeFailed_ && !readFailed_) {
 			snd_rawmidi_nonblock(out_, 0);
 			snd_rawmidi_drain(out_);
+		}
+		else {
+			snd_rawmidi_drop(out_);
 		}
 		snd_rawmidi_close(in_);
 		snd_rawmidi_close(out_);

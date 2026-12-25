@@ -505,6 +505,29 @@ TEST(UsbMidiOut, DrainWritesOutWhatWaitsWithinItsBound) {
 	CHECK(took < 0.5);
 }
 
+// The stop's note off found the ring full: all notes off goes out in its place as the drain makes room, before the port
+// closes, or the synth would sound on after the engine has gone.
+TEST(UsbMidiOut, DrainPaysTheNoteOffsThatFoundNoRoom) {
+	Plugs plugs;
+	plugs.there = {midihub('A')};
+	Out out(plugs.options());
+	out.pump(0.0);
+	events(out);
+	out.pump(0.001);
+	uint8_t const on[] = {0x93, 60, 100};
+	CHECK(out.send(0, on));
+	uint8_t const clock[] = {0xF8};
+	while (out.send(0, clock)) {
+	}
+	uint8_t const off[] = {0x83, 60, 0};
+	CHECK_FALSE(out.send(0, off));
+	Wire& wire = plugs.wire("Midihub MH-24V00BD A");
+	wire.takes = 100; // a pass doesn't empty it
+	out.drain(0.5);
+	CHECK(std::vector<uint8_t>({0xB3, 123, 0}) == std::vector<uint8_t>(wire.bytes.end() - 3, wire.bytes.end()));
+	CHECK_FALSE(out.held(0, 3, 60));
+}
+
 // The writer's thread asks to be real-time (Options::realtime) before its first pass, on itself; refused, it runs on
 // as an ordinary thread, and the log says so once, with why. Either way it finds the ports.
 namespace {

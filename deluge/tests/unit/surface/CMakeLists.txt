@@ -6,7 +6,8 @@ file(GLOB surface_TESTS CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/*_tests.cpp)
 # The master recorder's own tests too (../firmware/master_record.h): they need no firmware either. push_palette_file.cpp
 # is SurfaceRunner's, which SurfaceTests doesn't link.
 # The pad latency probe (../firmware/pad_latency.h) too: its tests are here, as it is the surface it times.
-add_executable(SurfaceTests ${surface_TESTS} push_palette_file.cpp ../firmware/master_record.cpp ../firmware/master_record_tests.cpp ../firmware/pad_latency.cpp)
+# push2_rawmidi.cpp too, on its tests' own stand-in for ALSA (push2_rawmidi_tests.cpp): only ALSA's headers are needed.
+add_executable(SurfaceTests ${surface_TESTS} push_palette_file.cpp push2_rawmidi.cpp ../firmware/master_record.cpp ../firmware/master_record_tests.cpp ../firmware/pad_latency.cpp)
 target_link_libraries(SurfaceTests PRIVATE Surface CppUTest)
 # As the other unit tests build CppUTest: without its leak-checking operator new.
 target_compile_definitions(SurfaceTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
