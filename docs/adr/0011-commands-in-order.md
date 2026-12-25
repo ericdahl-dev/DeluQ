@@ -35,12 +35,16 @@ happens, since the firmware takes no turns while the card is busy.
 
 **What was played while a song loads** (amended 2026-12-24) is forgotten too, not only the commands (`song_loads.h`): the
 presses of pads and buttons that the firmware hasn't read when the new song's view opens, each with its release whenever
-that comes, the encoders' turns, Note view's pads and a scroll. Before, they played into the new song. What was held
+that comes, the encoders' turns and Note view's pads. The front panel forgets those it hasn't sent yet. Before, they played into the new song. What was held
 before the load and let go during it is let go.
+
+**A command that holds what follows it** (amended 2026-12-25) does so for half a second at most, then it is given up on and
+never done. The firmware may take no commands for much longer: a song loaded while another plays waits for the player, who
+may be holding Browse and let it go to say when. Only the scroll had that limit.
 
 Not chosen: commands inside the PIC byte stream itself, which orders both ways but holds up the pads, and runs engine code
 inside a driver's read; and the surface saying what state it wants instead of what to do, which can't say "launch" or
 "undo".
 
-The Mix page's volumes went first, then the touch strip. The scroll, share sync and note repeat move over in later pull
-requests. Until then their own channels run beside this one, as before.
+The Mix page's volumes went first, then the touch strip, then the scroll. The share sync and note repeat have their own
+channels still.

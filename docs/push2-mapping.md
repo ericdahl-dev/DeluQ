@@ -105,7 +105,7 @@ as on a Deluge.
 | One bar earlier | Page Left, CC 62 | `kPageLeftCC` in `surface_mapping.h`. |
 | One bar later | Page Right, CC 63 | `kPageRightCC`. |
 
-A press is the scroll command's bar (`scroll_command.h`, `scroll_command_engine.cpp`, 00a6diln): one bar at any zoom,
+A press is the scroll command's bar (`command_path::ScrollBy`, `scroll_command_engine.cpp`, 00a6diln): one bar at any zoom,
 or one column where a column is longer than a bar, in the clip views, a clip's automation editor, Session's rows layout
 and the Arranger. A bar is the clip's time signature's (3/4: 288 ticks); where the grid lays a time signature out a bar
 a page (`BarPageLayout`), a press goes to the next bar's page, or the next page where a page holds several bars, as the
