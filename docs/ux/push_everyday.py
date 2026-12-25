@@ -254,7 +254,7 @@ def cases():
         "device-mute-clip-off": tap_key(device_page(change=dict(off=True), held="mute"), 2, device.tracks(2, off=True)[2],
                                         "MUTE"),
         "load-question": load_question("NIGHT BUS", "NIGHT BUS 2", "FOUR ENGINES"),
-        "load-save-failed": load_question("NIGHT BUS", "NIGHT BUS 2", "FOUR ENGINES", failed="NOT SAVED: THE CARD IS FULL"),
+        "load-save-failed": load_question("NIGHT BUS", "NIGHT BUS 2", "FOUR ENGINES", failed="NOT SAVED: CHECK THE CARD"),
         "load-saving": load_wait("SAVING NIGHT BUS 2", "THEN LOADING FOUR ENGINES"),
         "load-loading": load_wait("LOADING FOUR ENGINES", "NIGHT BUS PLAYS ON"),
         "load-armed": load_wait("FOUR ENGINES", "STARTS IN 2 LOOPS", "CHANGES FROM HERE ARE LOST",

@@ -16,6 +16,11 @@ namespace song_changes {
 struct Song {
 	uint64_t work = 0;
 	uint64_t performance = 0;
+	/// The performance in its parts, as the song browser names them: which clips play, mutes and solos; the song's volume;
+	/// the tempo.
+	uint64_t mutes = 0;
+	uint64_t volume = 0;
+	uint64_t tempo = 0;
 	bool operator==(Song const&) const = default;
 };
 

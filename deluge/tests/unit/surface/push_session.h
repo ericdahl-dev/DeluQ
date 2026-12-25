@@ -8,6 +8,7 @@
 // from the port, what the firmware and the engine show (surface_link.h) and the time, and sends what it gives back. What the controls
 // mean for the firmware is played on the front panel it is given. From one thread.
 #pragma once
+#include "load_question_state.h"
 #include "command_path.h"
 #include "front_panel.h"
 #include "master_words.h"
@@ -56,6 +57,7 @@ struct FirmwareSeen {
 	/// Screens asked for that it didn't scroll since the last look, earlier and later
 	uint32_t screensRefused[2]{};
 	command_path::Says says;
+	load_question::State question; ///< Whether it asks before a song is loaded, and the song browser's NOT SAVED line
 };
 
 class PushSession {

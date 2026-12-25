@@ -411,6 +411,8 @@ tried on the Push.)
 
 - **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
   OFF or OTHER SOLO, and the bar is dim.
+  In the song browser it also says what of the performance isn't saved (see
+  [Loading a song over work that isn't saved](#loading-a-song-over-work-that-isnt-saved)).
 - **Right, what the Master knob does now:** SONG VOLUME with the volume from 0 to 50, and what it would do with Shift;
   SELECT in a menu or a browser, or FOR WHAT YOU HOLD. See [The Master knob](#the-master-knob).
 - **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
@@ -590,7 +592,7 @@ off, with the drum's name. With Affect entire on (Shift + Device) the page is th
 Push or the board; the pictures are checked pixel for pixel against the design's on a PC. **An RXL sound has four
 pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is said here of SHAPE and TRIM holds for them.
 
-- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** two: see
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
   the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
@@ -1022,6 +1024,46 @@ the card holds only what the repo puts on it, and each time the engine starts it
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
+
+### Loading a song over work that isn't saved
+
+Choosing a song in the song browser replaces the one that is loaded, playing or not. When work in it isn't saved, the
+Push asks first, once, on its whole display. (Passes the engine's and the surface's tests, the display against the
+design's pictures; not yet tried on the Push or the board.)
+
+The title names the song: `NIGHT BUS ISN'T SAVED`, or `THIS SONG ISN'T SAVED` for one that has no file yet. Under it is
+the song you chose, `TO LOAD: FOUR ENGINES`. Three choices are over the buttons below the display, each over two of
+them; the buttons are lit, the pair Master would press brighter, and the third and sixth are dark.
+
+| Choice | How | What happens |
+|---|---|---|
+| **SAVE, THEN LOAD** | Lower button 1 or 2, or press Master | Saves the song under a new name, then loads the one you chose |
+| **LOAD ANYWAY** | Lower button 4 or 5, or turn Master to it and press | Loads. The changes are lost |
+| **CANCEL** | Lower button 7 or 8, or Undo, or turn Master to it and press | Back in the browser on the same song. Nothing has changed |
+
+- **Work** is what loading would lose: notes, automation, sounds and presets, the song's settings, a track's volume or
+  pan, clips and tracks made, deleted or recorded, the arrangement. It is told by what a save would write, so an edit
+  you undid is no change.
+- **Performance alone never asks:** which clips play, mutes and solos, the song's volume, the tempo. With some of that
+  different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
+  those of `MUTES`, `VOLUME` and `TEMPO` that differ.
+- **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  no file yet gets the name the Deluge fills in for a new song.
+- **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
+  `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
+  presses.
+- **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
+  rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
+  the first and last choice.
+- The pads, the other buttons and the other encoders do nothing while it asks. The song plays on.
+- While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
+  `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does, until the new song is up, which with a song playing is
+  at the end of the loop.
+- **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
+  starts with, loading a preset, kit or sample, and New song (Shift + Browse), which has the Deluge's own question.
+- The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
+  still shows the song browser.
 
 ### Samples, kits and delay
 
@@ -1573,7 +1615,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
   ([The FM1-8P synth](#the-fm1-8p-synth)). A control changes the next hit, not the one that sounds. A control with
   nothing to do is marked idle: the tone's four with MIX at all noise, the noise's two with MIX at all tone, DROPTIME
   with DROP at 0.
-- **Sixteen presets** on the card, in `SYNTHS/DRUM`:
+- **Seventeen presets** on the card, in `SYNTHS/DRUM`:
 
   | | | | |
   |---|---|---|---|
@@ -1581,9 +1623,10 @@ song below load and play in the tests on a PC. What works today, in those tests:
   | `D05 CLAP` | `D06 TOM` | `D07 ZAP` | `D08 METAL` |
   | `D09 DEEP KICK` | `D10 HARD KICK` | `D11 TIGHT SNARE` | `D12 RIM` |
   | `D13 LOW TOM` | `D14 SHAKER` | `D15 COWBELL` | `D16 BLIP` |
+  | `D17 CLICK KICK` | | | |
 
-  A new DRUM sound is `D01 KICK`.
-- **A kit of all sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
+  A new DRUM sound is `D01 KICK`. `D17 CLICK KICK` is `D10 HARD KICK` with CLICK at 79 %, the one preset that has it.
+- **A kit of the first sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
   has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
   either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:
   before, a choke did not reach one.)
@@ -1608,7 +1651,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
-**Ten settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+**Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
 
@@ -1623,6 +1666,7 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | N ATTACK | the noise's attack | off, 0.5 ms to 128 ms |
 | SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
+| TRIM | CLICK | a click in front of a kick: a burst of 5 ms at the hit, 1 to 6 kHz, louder and brighter as you turn it up. The same at any MIX and DRIVE | off, 1 to 100 % |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
@@ -2055,7 +2099,6 @@ here works today. The features for later have no plan or date yet.
 - **The kit's drums on the eight buttons below the display**, on the Device page: choose a drum without leaving it
   (the second build of the design, docs/ux/push-device-page-2.md).
 - **Saving a drum or a kit from the Device page** (the third build).
-- **A click for kicks:** a short burst at the hit, as a setting on TRIM.
 - **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
 
 ### RXL
@@ -2082,6 +2125,8 @@ here works today. The features for later have no plan or date yet.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
+- **Loading a song, more:** the screen that counts the loops until a loaded song starts (`STARTS IN 2 LOOPS`), the
+  saving and loading screens for loads that weren't asked about, and the same question before New song.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).

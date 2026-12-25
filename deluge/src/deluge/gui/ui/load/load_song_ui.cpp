@@ -50,6 +50,7 @@
 #include "util/try.h"
 #include <string.h>
 #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+#include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 
 namespace deluge::gui {
 
@@ -172,6 +173,9 @@ void LoadSongUI::enterKeyPress() {
 		}
 	}
 
+	else if (hosted::song_file::asksBeforeLoad != nullptr && hosted::song_file::asksBeforeLoad()) {
+		// DeluQ patch 0055: the host asks first, about work that isn't saved, and loads the song itself, or not
+	}
 	else {
 		performLoad(); // May fail
 		if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {

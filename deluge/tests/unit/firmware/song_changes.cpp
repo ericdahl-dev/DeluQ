@@ -151,6 +151,12 @@ private:
 			add(sum, name);
 			add(sum, text);
 		}
+		if (kind == Kind::performance) {
+			bool const tempo = name == "tempo" || name == "timePerTimerTick" || name == "timerTickFraction";
+			uint64_t& part = name == "volume" ? sums.volume : tempo ? sums.tempo : sums.mutes;
+			add(part, name);
+			add(part, text);
+		}
 		if (each) {
 			std::string where;
 			for (std::string const& tag : path_) {

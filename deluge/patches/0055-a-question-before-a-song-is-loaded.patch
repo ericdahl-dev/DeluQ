@@ -1,0 +1,64 @@
+Subject: The host is told when a song is chosen in the song browser, and when a save of the song has succeeded
+Purpose: A song chosen in the song browser replaces the one that is loaded at once, playing or not, and what was not
+  saved in it is gone. DeluQ asks first when the song's work has changed (docs/ux/push-everyday.md, section 5: SAVE,
+  THEN LOAD, LOAD ANYWAY or CANCEL). For that the host must hear of the choice before LoadSongUI::performLoad(), which
+  deletes the old song when stopped, and must know when the song is as its file again. Two calls through
+  deluge/hosted/song_file_hooks.h, both null unless a host sets them: LoadSongUI::enterKeyPress(), the one place a
+  player's choice of a song goes through (the select encoder and LOAD), asks the host and loads nothing if it says it
+  has a question; and SaveSongUI::performSave() tells the host at its end, when the file is written and in its place.
+  The MIDI command for the next song (doQueueLoadNextSongIfAvailable()) and the start song don't go through
+  enterKeyPress() and are never asked about.
+Why not host-side: enterKeyPress() is called from buttonAction() in the same file, so it can't be wrapped at link
+  time; and performSave() returns true also when it only opened its own question, so its result doesn't say that a
+  file was written.
+Upstream: not proposed (for Eric to raise): a question before loading over unsaved work would need the firmware to
+  know what is unsaved, which it doesn't
+Files: none
+Ticket: none yet (the load question, the PM's blitz of 2026-12-25)
+Test: HeadlessTests, LoadQuestion (deluge/tests/unit/headless/load_question_tests.cpp). Without the patch no question
+  opens and a saved song is still asked about
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 0ff8260337ab3ee7dcc2fe66e1988a343dcd2014..15bde57aca4eaad789245bddee4b532c8c0441cd 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -50,6 +50,7 @@
+ #include "util/try.h"
+ #include <string.h>
+ #include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
++#include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -172,6 +173,9 @@ void LoadSongUI::enterKeyPress() {
+ 		}
+ 	}
+ 
++	else if (hosted::song_file::asksBeforeLoad != nullptr && hosted::song_file::asksBeforeLoad()) {
++		// DeluQ patch 0055: the host asks first, about work that isn't saved, and loads the song itself, or not
++	}
+ 	else {
+ 		performLoad(); // May fail
+ 		if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index 2b9b3d54a3530dd7f87455c719664a0e66849a06..c706615c1b6b98fbe1a94bd43c8af7dddcd5e8a1 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -25,6 +25,7 @@
+ #include "io/debug/log.h"
+ #include "model/sample/sample.h"
+ #include "model/sample/sample_recorder.h" // DeluQ patch 0027
++#include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ #include "model/settings/runtime_feature_settings.h"
+ #include "model/song/song.h"
+ #include "storage/audio/audio_file_manager.h"
+@@ -534,6 +535,9 @@ cardError:
+ 	// While we're at it, save MIDI devices if there's anything new to save.
+ 	MIDIDeviceManager::writeDevicesToFile();
+ 
++	if (hosted::song_file::saved != nullptr) { // DeluQ patch 0055: the song is as its file now
++		hosted::song_file::saved();
++	}
+ 	close();
+ 	return true;
+ }

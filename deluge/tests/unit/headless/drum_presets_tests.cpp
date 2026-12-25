@@ -1,4 +1,4 @@
-// DRUM's card files (scripts/drum-presets.py): each of the sixteen sounds loads from SYNTHS/DRUM as the preset browser
+// DRUM's card files (scripts/drum-presets.py): each of the engine's sounds loads from SYNTHS/DRUM as the preset browser
 // loads it and is the engine's own under that name; KITS/DRUM KIT loads as a kit whose every row has a DRUM engine of
 // its own; and a kit's choke ends a hosted drum's sound (engine patch 0056), DRUM's and another engine's.
 // Needs the card image (HEADLESS_CARD).
@@ -46,9 +46,10 @@ std::string enginesRecord(int32_t index) {
 	hosted::Drum engine;
 	CHECK(engine.loadPreset(index));
 	uint8_t record[hosted::Drum::kRecordBytes];
-	CHECK_EQUAL(sizeof record, engine.save(record));
+	size_t const bytes = engine.save(record);
+	CHECK(bytes != 0);
 	char text[2 * sizeof record + 1];
-	CHECK(hosted::recordToHex(record, text) != 0);
+	CHECK(hosted::recordToHex(std::span<uint8_t const>(record, bytes), text) != 0);
 	return text;
 }
 
@@ -94,7 +95,7 @@ int32_t loudest(SoundDrum* drum, size_t frames) {
 
 TEST_GROUP(DrumPresets){};
 
-TEST(DrumPresets, TheSixteenSoundsAreOnTheCardAndEachLoadsAsTheEnginesOwnAndPlays) {
+TEST(DrumPresets, EverySoundIsOnTheCardAndEachLoadsAsTheEnginesOwnAndPlays) {
 	if (noCard()) {
 		return;
 	}
@@ -126,7 +127,7 @@ TEST(DrumPresets, TheSixteenSoundsAreOnTheCardAndEachLoadsAsTheEnginesOwnAndPlay
 		CHECK_TEXT(most > 0, file.c_str());
 		LONGS_EQUAL(0, preset.synth->numActiveVoices()); // played by the engine, not by a Deluge Voice
 	}
-	LONGS_EQUAL(hosted::Drum::kPresets, records.size()); // sixteen different sounds
+	LONGS_EQUAL(hosted::Drum::kPresets, records.size()); // all different
 }
 
 // Can a kit's row hold a hosted engine's sound? By loading: the kit file, read by the firmware as the kit browser does.
@@ -137,9 +138,9 @@ TEST(DrumPresets, TheKitLoadsWithAnEngineOfItsOwnOnEveryRow) {
 	mountTheCard();
 	KitFromTheCard card("KITS", "DRUM KIT");
 	std::vector<SoundDrum*> const drums = card.drums();
-	LONGS_EQUAL(hosted::Drum::kPresets, drums.size());
+	LONGS_EQUAL(hosted::Drum::kKitPresets, drums.size()); // the first sixteen: CLICK KICK is a preset alone
 	std::set<hosted::Engine*> engines;
-	for (int32_t index = 0; index < hosted::Drum::kPresets; index++) {
+	for (int32_t index = 0; index < hosted::Drum::kKitPresets; index++) {
 		SoundDrum* drum = drums[index];
 		char const* name = hosted::Drum::kPreset[index].name;
 		STRCMP_EQUAL(name, drum->getDrumName().c_str());
@@ -159,7 +160,7 @@ TEST(DrumPresets, TheKitLoadsWithAnEngineOfItsOwnOnEveryRow) {
 			LONGS_EQUAL(2, drum->chokeGroup);
 		}
 	}
-	LONGS_EQUAL(hosted::Drum::kPresets, engines.size()); // each row its own instance
+	LONGS_EQUAL(hosted::Drum::kKitPresets, engines.size()); // each row its own instance
 }
 
 // A hit of a drum in choke mode chokes its group (SoundDrum::noteOn -> Kit::choke). That must end a hosted drum's

@@ -25,6 +25,7 @@
 #include "io/debug/log.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h" // DeluQ patch 0027
+#include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
 #include "storage/audio/audio_file_manager.h"
@@ -534,6 +535,9 @@ cardError:
 	// While we're at it, save MIDI devices if there's anything new to save.
 	MIDIDeviceManager::writeDevicesToFile();
 
+	if (hosted::song_file::saved != nullptr) { // DeluQ patch 0055: the song is as its file now
+		hosted::song_file::saved();
+	}
 	close();
 	return true;
 }

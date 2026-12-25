@@ -156,6 +156,9 @@ TEST(PushOledView, WithNoTrackTheLeftIsBlackAndWithNoSongTheRightToo) {
 		CHECK_EQUAL(0, p.lit(0, 0, 288, 139));
 		CHECK(p.lit(690, 26, 260, 14) != 0);
 	}
+	View unsaved = oled_view::viewOf(status); // still no track: what a load would lose is the song's
+	unsaved.unsaved = "MUTES";
+	CHECK(Drawn(unsaved, {}).lit(10, 84, 260, 34) != 0);
 	Drawn const none(oled_view::viewOf(engine_status::Status{}), {});
 	CHECK_EQUAL(0, none.lit(0, 0, 960, 139));
 	CHECK(none.lit(0, 140, 960, 20) != 0); // the keys do what they say with no song too

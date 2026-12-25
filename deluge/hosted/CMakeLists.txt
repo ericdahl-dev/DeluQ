@@ -7,6 +7,7 @@ file(GLOB fm18p_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/eng
 add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/firmware/patch_codec.c
   ${CMAKE_CURRENT_SOURCE_DIR}/fm18p_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/hosted_slot.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp ${CMAKE_CURRENT_SOURCE_DIR}/unplayable_samples.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/song_file_hooks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c
   ${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/rxl/rxl_hosted.cpp)
