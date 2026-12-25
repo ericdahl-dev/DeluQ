@@ -7,6 +7,7 @@
 #include "hid/buttons.h"
 #include "host_time.h"
 #include "hosted_command_engine.h"
+#include "master_command_engine.h"
 #include "mix_command_engine.h"
 #include "model/song/song.h"
 #include "scheduler_api.h"
@@ -64,6 +65,9 @@ command_times::What whatIs(BrowseTrack const& /*command*/) {
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
+command_times::What whatIs(TurnMaster const& /*command*/) {
+	return command_times::What::master;
+}
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }
@@ -72,6 +76,9 @@ std::optional<bool> doIt(auto const& command, bool /*songIsGone*/) {
 	return act(command);
 }
 std::optional<bool> doIt(Bend const& command, bool songIsGone) {
+	return act(command, songIsGone);
+}
+std::optional<bool> doIt(TurnMaster const& command, bool songIsGone) {
 	return act(command, songIsGone);
 }
 std::optional<bool> doIt(ScrollBy const& command, bool songIsGone) {
@@ -103,6 +110,7 @@ bool selects() {
 /// What the commands keep from one to the next is the last song's.
 void forgetSong() {
 	mix_command::forgetSong();
+	master_command::forgetSong();
 	hosted_command::forgetSong();
 	touch_strip_command::forgetSong();
 }
@@ -152,6 +160,7 @@ void poll() {
 	}
 	Says said;
 	if (currentSong != nullptr) {
+		unpublished |= master_command::changed();
 		run();
 		said.rows = touch_strip_command::rowPlace();
 		said.selects = selects();

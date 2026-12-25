@@ -78,22 +78,76 @@ struct DeviceControl {
 	State state;
 };
 static_assert(sizeof(DeviceControl) == 40, "no padding");
-/// The hosted engine of the current clip's track, if that is a synth with one: all zero otherwise (a kit's drum with a
-/// hosted engine is not told). What the Device page shows, and what its encoders' commands name
-/// (command_path::TurnHosted).
+/// What one of the Deluge's gold knobs turns, as the Deluge shows it: for a track with no hosted engine.
+struct GoldKnob {
+	int16_t number;   ///< What its popup shows (View::calculateKnobPosForDisplay()): 0 to 50, or -25 to 25
+	char name[27];    ///< As its popup names it, "LPF frequency"; empty: it turns nothing
+	uint8_t position; ///< The knob's, 0 to 128
+	bool bipolar;     ///< isParamBipolar()
+	bool pan;         ///< isParamPan()
+};
+static_assert(sizeof(GoldKnob) == 32, "no padding");
+/// The hosted engine the Device page's encoders turn: the current clip's track's, if that is a synth with one, or that of
+/// a kit's selected drum with Affect Entire off. With none, what the Deluge's two gold knobs turn now, which follows the
+/// Deluge's view (view.activeModControllableModelStack), not the track. What the Device page shows, and what its
+/// encoders' commands name (command_path::TurnHosted).
 struct Device {
 	static constexpr int kControls = 8;
+	/// Whose params the gold knobs turn.
+	enum class Whose : uint8_t {
+		none,  ///< Nobody's: a CV track, or nothing to turn
+		track, ///< A synth's or audio track's
+		kit,   ///< A kit's
+		drum,  ///< A kit's selected drum's (none selected: no knob is named)
+		midi,  ///< A MIDI track's CCs
+		song,  ///< The song's, in song view and the Arranger
+		songOff, ///< Nobody's there: the song's Affect Entire is off
+	};
 	uint8_t engine;      ///< 0: none. Else which (hosted::Kind), for TurnHosted
 	char engineName[11]; ///< "FM1-8P"
-	char soundName[20];  ///< The sound loaded, cut to fit
+	char soundName[20];  ///< The sound loaded, cut to fit; for a kit's drum, the drum's name
 	/// A step is held in the track's clip (the view's modLength): the controls' positions, texts and states are that
 	/// step's, which a turn then writes
 	bool heldStep;
-	bool kit;          ///< The current clip's track is a kit (which has no device here)
+	bool kit;          ///< The current clip's track is a kit: with an engine above, that is its selected drum's
 	bool affectEntire; ///< That kit's clip has Affect Entire on: the gold knobs turn the kit, not the drum
-	uint8_t spare;
+	Whose whose;       ///< With no engine
 	DeviceControl controls[kControls];
+	GoldKnob gold[2]; ///< With no engine: the upper knob (the Deluge's mod encoder 1), then the lower
 };
+static_assert(sizeof(Device) == 36 + Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob), "no padding");
+
+/// What the Push 2's Master knob does now (docs/ux/push-everyday.md section 2; master_command_engine.h), without Shift and
+/// with it.
+struct Master {
+	enum class Does : uint8_t {
+		nothing, ///< Songs are being swapped
+		volume,  ///< The song's volume
+		menu,    ///< The Deluge's SELECT, in a menu, a browser or a question
+		held,    ///< The Deluge's SELECT, for the pad or button that is held
+	} does;
+	/// With Shift, where it is the volume without.
+	enum class Shift : uint8_t {
+		nothing, ///< Why: below
+		section, ///< Launches the next section once the loop ends: section
+		stop,    ///< Stops every clip once the loop ends, there being no section after this one: section
+		loops,   ///< How many loops until what is armed: loops, and section or thenStops
+		preset,
+		channel, ///< A MIDI or CV track's
+		mode,    ///< An audio track's
+		parameter, ///< The automation view's
+	} shift;
+	enum class Why : uint8_t { none, notPlaying, noOneSection, padsHeld } why;
+	uint8_t section; ///< From 1, as the Deluge orders them; 0 for none
+	uint16_t loops;
+	bool thenStops;
+	bool shiftHeld; ///< As the firmware has it: held, or latched by a tap where that is on
+	uint8_t volume; ///< The song's, as Track::volume
+	/// In a menu: what pressing the knob does.
+	enum class Press : uint8_t { none, load, open, choose } press;
+	uint8_t spare[2];
+};
+static_assert(sizeof(Master) == 12, "no padding");
 
 /// Plain bytes, all zero when there is no song.
 struct Status {
@@ -125,6 +179,7 @@ struct Status {
 	bool menu;
 	uint8_t spare;
 	Device device;
+	Master master;
 };
 constexpr uint8_t kNotListed = 0xFF;
 

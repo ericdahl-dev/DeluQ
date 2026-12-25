@@ -29,6 +29,8 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/readout.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_mix_page.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/master_words.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_oled_view.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_device_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/engine_feed.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel.cpp

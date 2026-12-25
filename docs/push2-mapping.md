@@ -189,7 +189,7 @@ and CCs from the *Push doc* figure and Appendix A. All 20 are in `kButtons` in `
 | SESSION_VIEW (song) | 3, 1 | Session | 51 | white | close |
 | CLIP_VIEW | 3, 2 | Clip | 113 | white | same |
 | KEYBOARD | 3, 3 | Note | 50 | white | close |
-| AFFECT_ENTIRE | 3, 0 | Device | 110 | white | differs |
+| AFFECT_ENTIRE | 3, 0 | Shift + Device (Device alone is the host's Device page, docs/ux/push-device-page.md) | 110 | white | differs |
 | SYNTH | 5, 0 | Lower-row button 3 | 22 | RGB, white (122) | differs; display can label it |
 | KIT | 5, 1 | Lower-row button 4 | 23 | RGB, white (122) | differs; display can label it |
 | MIDI | 5, 2 | Lower-row button 5 | 24 | RGB, white (122) | differs; display can label it |
@@ -317,7 +317,7 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
   lower (and upper) button rows act as soft keys whose labels change with the view and open options, menus and
   parameter pages; Q1's mod-pair select is one use of them.
 - **Push labels that mean something else in the current code:** New is SAVE, Undo is BACK, Repeat is TRIPLETS,
-  Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Automate is LEARN, lower-row
+  Shift + Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Automate is LEARN, lower-row
   buttons 3-6 are SYNTH, KIT, MIDI, CV, and Metronome is the tempo encoder's push.
 - **Deluge functions that match a Push label** (firmware, as upstream has them):
   - Undo/redo is BACK and Shift + BACK (`View::buttonAction()`, `deluge/gui/views/view.cpp`), so Undo is a match.

@@ -51,6 +51,8 @@ UNIT=deluq-engine.service
 SERVICE=$ROOT/etc/systemd/system/$UNIT
 TUNING_UNIT=deluq-tuning.service
 TUNING=$ROOT/etc/systemd/system/$TUNING_UNIT
+WIFI_UNIT=deluq-wifi-core.service
+WIFI=$ROOT/etc/systemd/system/$WIFI_UNIT
 TUNING_SH=$ROOT/usr/local/lib/deluq/board-tuning.sh # root's own copy of $DIR/board-tuning.sh, which the unit runs
 LOCK=$HOME/deluge-run/.board.lock # the board's lock, which every run script takes
 
@@ -98,6 +100,14 @@ drop_kiosk_only() {
 	elif [ -e "$SERVICE" ]; then
 		echo "left $SERVICE as it is: install didn't write it"
 	fi
+	if ours "$WIFI"; then
+		$SUDO systemctl disable --now $WIFI_UNIT
+		$SUDO rm -f "$WIFI"
+		$SUDO systemctl daemon-reload
+		echo "stopped and removed $WIFI"
+	elif [ -e "$WIFI" ]; then
+		echo "left $WIFI as it is: install didn't write it"
+	fi
 	# The board's tuning stopped after the engine: its stop runs board-tuning.sh revert (the governor back).
 	if ours "$TUNING"; then
 		$SUDO systemctl disable --now $TUNING_UNIT
@@ -116,6 +126,30 @@ drop_kiosk_only() {
 			echo "left $f as it is: install didn't write it"
 		fi
 	done
+}
+
+# The Wi-Fi driver's receive thread on core 3 while the engine runs off it (board-tuning.sh wifi, do48d05c): starts with the
+# engine's service and stops with it, a crash too, and then the thread is back on every core. Without it the engine runs as
+# well, but a big copy over the network makes it late.
+wifi_core() {
+	[ -f "$TUNING_SH" ] || return 0
+	put "$WIFI" "$SUDO" 644 <<-UNIT
+	$MARK
+	[Unit]
+	Description=DeluQ: the Wi-Fi driver's receive thread kept off the engine's cores
+	BindsTo=$UNIT
+	After=$UNIT
+	[Service]
+	Nice=19
+	CPUAffinity=3
+	ExecStart=/bin/sh $TUNING_SH wifi
+	ExecStopPost=/bin/sh $TUNING_SH wifi-off
+	[Install]
+	WantedBy=$UNIT
+	UNIT
+	$SUDO systemctl daemon-reload
+	$SUDO systemctl enable $WIFI_UNIT ||
+		echo "$WIFI_UNIT not enabled: a big copy over the network will make the engine late"
 }
 
 # The desktop's files: what install writes.
@@ -288,7 +322,7 @@ kiosk-only)
 	Exec=$ONLY
 	DESKTOP
 	# The board's tuning (1bh1qsw7, docs/benchmarks/board-tuning.md): board-tuning.sh apply as root before the engine
-	# starts (every core's cpufreq governor to performance), revert when the unit stops (desktop, remove). Root runs its
+	# starts (every core's cpufreq governor to performance, Wi-Fi's receive thread to core 3), revert when the unit stops (desktop, remove). Root runs its
 	# own copy, not the one in the user's folder. Restarted, so a redeploy applies the new script; if that fails, the
 	# deploy goes on and the engine runs untuned (a tuning problem mustn't take the sound away).
 	if [ -e "$TUNING" ] && ! ours "$TUNING"; then
@@ -350,6 +384,10 @@ kiosk-only)
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1
+		# Off core 3, so that $WIFI_UNIT can keep the Wi-Fi driver's receive thread there: it holds a core for up to 5 ms,
+		# and even a real-time thread waits (do48d05c). Here rather than for the real-time threads alone: systemd sets it
+		# before the engine starts, and each thread it makes later has it too.
+		CPUAffinity=0-2
 		LimitRTPRIO=95
 		LimitMEMLOCK=infinity
 		LimitCORE=0
@@ -360,6 +398,7 @@ kiosk-only)
 		WantedBy=multi-user.target
 		UNIT
 		$SUDO systemctl daemon-reload
+		wifi_core
 		# enable --now leaves a running service as it is: restarted, so a redeploy runs the new deluq.
 		$SUDO systemctl enable $UNIT && $SUDO systemctl restart $UNIT
 	fi
@@ -391,12 +430,13 @@ remove)
 	restart_if_now "$2"
 	;;
 status)
-	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION" "$XSESSION" "$ONLY" "$SERVICE" "$TUNING"; do
+	for f in "$LIGHTDM" "$KIOSK" "$LOCKER" "$APPLAB" "$SESSION" "$XSESSION" "$ONLY" "$SERVICE" "$TUNING" "$WIFI"; do
 		if ours "$f"; then echo "installed: $f"; elif [ -e "$f" ]; then echo "not ours:  $f"; else echo "absent:    $f"; fi
 	done
 	pgrep -a HdmiKiosk || echo "HdmiKiosk not running"
 	echo "$UNIT: $(systemctl is-enabled $UNIT 2>&1), $(systemctl is-active $UNIT 2>&1)"
 	echo "$TUNING_UNIT: $(systemctl is-enabled $TUNING_UNIT 2>&1), $(systemctl is-active $TUNING_UNIT 2>&1)"
+	echo "$WIFI_UNIT: $(systemctl is-enabled $WIFI_UNIT 2>&1), $(systemctl is-active $WIFI_UNIT 2>&1)"
 	[ ! -f "$TUNING_SH" ] || sh "$TUNING_SH" status
 	echo "xfwm4 compositing: $(DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=/run/user/$(id -u)/bus} \
 		xfconf-query -c xfwm4 -p /general/use_compositing 2>&1)"

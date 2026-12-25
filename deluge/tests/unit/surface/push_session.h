@@ -10,6 +10,7 @@
 #pragma once
 #include "command_path.h"
 #include "front_panel.h"
+#include "master_words.h"
 #include "midi_in.h"
 #include "push_palette.h"
 #include "push_pictures.h"
@@ -106,6 +107,9 @@ public:
 	/// Nothing with no port. What was held for the firmware (a bend) is let go on the front panel.
 	Out const& goodbye();
 
+	/// How long Master's value stays up after the last touch or turn, in seconds.
+	static constexpr double kMasterStays = 1.5;
+
 	bool mixShown() const { return core_.mixShown(); }
 	/// As Core's: the Device page shown, and the track encoders touched.
 	bool deviceShown() const { return core_.deviceShown(); }
@@ -136,6 +140,8 @@ private:
 	void handshake(double now);
 	void retryPalette(double now);
 	void setupLed(take::Take const* take, double now);
+	/// What Master does now: the panel beside the OLED's picture says it, and the box on the Mix and Device pages.
+	MasterPanel masterPanel(double now) const;
 	bool started() const { return port_.number != 0 && port_.start == Connection::Start::done; }
 	/// What the core says to the Push 2, once the start is done. Before that it is dropped, as the start shows it all.
 	void emit(Output const& out);
@@ -146,6 +152,9 @@ private:
 	Core core_;
 	Connection port_;
 	PushPictures pictures_;
+	engine_status::Master master_{}; ///< As the engine last said
+	uint32_t masterMoves_ = 0;       ///< As the core had them at the last step
+	double masterMovedAt_ = -kMasterStays;
 	unsigned display_ = 0; ///< The display's number at the last step
 	Counts counts_;
 	Out out_;

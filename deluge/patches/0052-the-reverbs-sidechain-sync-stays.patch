@@ -1,0 +1,27 @@
+Subject: The reverb's sidechain sync is the same after a song is saved and loaded
+Purpose: The song's file held the sync as the engine has it, but the loader takes it for converted, as every other sync
+  in the file is (by inputTickMagnitude, which follows the resolution and the tempo). So at the usual resolution an 8th
+  became a quarter with one save and load, then a half, then a whole note. It is heard when the reverb's ducking is set by
+  hand; on automatic the engine takes the sync from the track with the most reverb. Now it is converted as it is
+  written. A song saved before loads as it did, and stays so from then on: steps it has lost don't come back.
+Why not host-side: Song::writeToFile() writes it.
+Upstream: not proposed (for Eric to raise): the same code is there
+Files: song files: the reverb's compressor syncLevel is the converted value, as the loader has always read it
+Ticket: none (found by SongChanges, 2026-12-25)
+Test: HeadlessTests, ReverbSync (deluge/tests/unit/headless/reverb_sync_tests.cpp). Without the patch an 8th comes back as a
+  quarter
+
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 0c81e65435ae9ac7fe6353a33269e91ef64cb385..7ad7f6124552cbe3c87334fee3721e7be22825e3 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -1336,7 +1336,8 @@ weAreInArrangementEditorOrInClipInstance:
+ 	writer.writeAttribute("release", AudioEngine::reverbSidechain.release);
+ 	writer.writeAttribute("volume", AudioEngine::reverbSidechainVolume);
+ 	writer.writeAttribute("shape", AudioEngine::reverbSidechainShape);
+-	writer.writeAttribute("syncLevel", AudioEngine::reverbSidechain.syncLevel);
++	// DeluQ patch 0052: as readFromFile() reads it, and as every other sync is written
++	writer.writeAbsoluteSyncLevelToFile(this, "syncLevel", AudioEngine::reverbSidechain.syncLevel, true);
+ 	writer.closeTag();
+ 
+ 	writer.writeClosingTag("reverb");
