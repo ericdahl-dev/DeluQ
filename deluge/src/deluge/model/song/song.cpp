@@ -90,7 +90,8 @@ Clip* getCurrentClip() {
 /// Do not call in static/global constructors, song won't exist yet
 InstrumentClip* getCurrentInstrumentClip() {
 	Clip* currentClip = currentSong->getCurrentClip();
-	if (currentClip->type == ClipType::INSTRUMENT) {
+	// DeluQ patch 0034: a song may have no current clip
+	if (currentClip != nullptr && currentClip->type == ClipType::INSTRUMENT) {
 		return (InstrumentClip*)currentClip;
 	}
 	return nullptr;
@@ -99,7 +100,8 @@ InstrumentClip* getCurrentInstrumentClip() {
 /// Do not call in static/global constructors, song won't exist yet
 AudioClip* getCurrentAudioClip() {
 	Clip* currentClip = currentSong->getCurrentClip();
-	if (currentClip->type == ClipType::AUDIO) {
+	// DeluQ patch 0034: a song may have no current clip
+	if (currentClip != nullptr && currentClip->type == ClipType::AUDIO) {
 		return (AudioClip*)currentClip;
 	}
 	return nullptr;
