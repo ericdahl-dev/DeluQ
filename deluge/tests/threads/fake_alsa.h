@@ -37,12 +37,19 @@ struct Script {
 	unsigned long period = 32; ///< And the period
 	int delayResult = 0;      ///< snd_pcm_delay()'s
 	long delay = 0;           ///< And the frames it says are queued
-	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order; -ENODEV once they are used up
+	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order; `then` once they are used up
+	long then = -ENODEV;
+	int prepareResult = 0;    ///< snd_pcm_prepare()'s
+	/// Once the writes are used up the card says nothing more, and isn't gone: a wait runs out; a write or a drain waits
+	/// for it (as the kernel has it, for 10 s, then -EIO; here 2), or with snd_pcm_nonblock() is -EAGAIN at once.
+	bool fallsSilent = false;
 	double pace = 0;          ///< Frames a second the card really plays; 0: as fast as they are written
 };
 void start(Script script);
 /// The calls since start(), once the player has stopped.
 std::vector<std::string> const& calls();
+/// The bytes the card took, of every write, once the player has stopped.
+std::vector<unsigned char> const& taken();
 /// The bytes of the last period written, once the player has stopped.
 std::vector<unsigned char> const& lastPeriod();
 } // namespace fake_alsa

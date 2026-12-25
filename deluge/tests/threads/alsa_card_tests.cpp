@@ -6,8 +6,11 @@
 #include "master_record.h"
 #include "sound_card_keeper.h"
 #include "track_ring.h"
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
+#include <functional>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -130,6 +133,103 @@ TEST(AlsaCard, ItWaitsForRoomThenWritesAndRecoversWithoutWaitingAgain) {
 	                             + "write 32; " + interrupted + "write 32; wait 100; write 32; " + gone
 	                             + "close; "; // gone: closed, not drained
 	STRCMP_EQUAL(expected.c_str(), joined(playing()).c_str());
+}
+
+namespace {
+/// Waits until the card is lost, this long at most.
+bool lostWithin(double seconds) {
+	for (int i = 0; i < seconds * 1000 && !host_audio::lost(); i++) {
+		usleep(1000);
+	}
+	return host_audio::lost();
+}
+double secondsOf(std::function<void()> const& work) {
+	auto const start = std::chrono::steady_clock::now();
+	work();
+	return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+} // namespace
+
+// A card that is dry again each time it is started, though it isn't unplugged: given up after a few tries, not tried for ever
+// by a real-time thread. The keeper then closes it and looks for a card again.
+TEST(AlsaCard, ACardThatIsDryAgainAndAgainIsLost) {
+	fake_alsa::start({.writes = {32, 32}, .then = -EPIPE});
+	CHECK(host_audio::start("hw:TEST"));
+	bool const lost = lostWithin(1);
+	host_audio::stop();
+	CHECK(lost);
+	CHECK_EQUAL(2u, host_audio::getStats().periods);
+	CHECK(host_audio::getStats().underruns <= 10);
+	STRCMP_EQUAL("close", fake_alsa::calls().back().c_str());
+	CHECK(joined(fake_alsa::calls()).find("drain") == std::string::npos);
+}
+
+// Dry now and then, with periods played between, it is as it always was: an underrun each time.
+TEST(AlsaCard, ACardThatIsDryNowAndThenPlaysOn) {
+	std::vector<long> writes;
+	for (int i = 0; i < 40; i++) {
+		writes.insert(writes.end(), {-EPIPE, -EPIPE, 32});
+	}
+	fake_alsa::start({.writes = writes});
+	CHECK(host_audio::start("hw:TEST"));
+	untilLost();
+	CHECK_EQUAL(40u, host_audio::getStats().periods);
+	CHECK_EQUAL(80u, host_audio::getStats().underruns);
+}
+
+// A card that can't be made ready again is gone, whatever its write said.
+TEST(AlsaCard, ACardThatCantBePreparedIsLost) {
+	fake_alsa::start({.writes = {32}, .then = -EPIPE, .prepareResult = -EIO});
+	CHECK(host_audio::start("hw:TEST"));
+	bool const lost = lostWithin(1);
+	host_audio::stop();
+	CHECK(lost);
+	STRCMP_EQUAL("wait 100; write 32; wait 100; write 32; prepare; close; ", joined(playing()).c_str());
+}
+
+// A card that says nothing more, neither room nor an error: lost within a second. Asked to stop before that, the player and
+// the close don't wait for it either.
+TEST(AlsaCard, ACardThatFallsSilentIsLostAndHoldsNoStopUp) {
+	fake_alsa::start({.writes = {32, 32}, .fallsSilent = true});
+	CHECK(host_audio::start("hw:TEST"));
+	CHECK(lostWithin(1));
+	CHECK(secondsOf([] { host_audio::stop(); }) < 0.3);
+	fake_alsa::start({.writes = {32, 32}, .fallsSilent = true});
+	CHECK(host_audio::start("hw:TEST"));
+	while (host_audio::getStats().periods < 2) {
+		usleep(100);
+	}
+	CHECK(secondsOf([] { host_audio::stop(); }) < 0.3);
+	STRCMP_EQUAL("close", fake_alsa::calls().back().c_str());
+}
+
+// A write the card takes only part of: the rest goes next, and the card gets each frame of the ring once, in order. The
+// recorder gets whole periods.
+TEST(AlsaCard, APeriodTakenInPartsIsSentWhole) {
+	struct Counts : master_record::PeriodSink {
+		void period(int32_t const* /*frames*/, size_t count) noexcept override { frames += count; }
+		size_t frames = 0;
+	} recorder;
+	for (int32_t i = 0; i < 256; i++) {
+		getTxBufferStart()[i] = (i + 1) << 8;
+	}
+	int32_t const* const from = (int32_t const*)getTxBufferCurrentPlace();
+	fake_alsa::start({.writes = {32, 10, 22, 1, -EINTR, 31, 32}});
+	host_audio::setSink(&recorder);
+	CHECK(host_audio::start("hw:TEST"));
+	untilLost();
+	host_audio::setSink(nullptr);
+	CHECK_EQUAL(4u, host_audio::getStats().periods);
+	host_audio::stop();
+	CHECK_EQUAL(128u, recorder.frames);
+	auto const* const got = reinterpret_cast<int32_t const*>(fake_alsa::taken().data());
+	CHECK_EQUAL(128 * 4 * sizeof(int32_t), fake_alsa::taken().size());
+	size_t const first = size_t(from - getTxBufferStart());
+	for (size_t i = 0; i < 128; i++) {
+		CHECK_EQUAL(int32_t((first + 2 * i) % 256 + 1) << 8, got[i * 4]);
+		CHECK_EQUAL(int32_t((first + 2 * i + 1) % 256 + 1) << 8, got[i * 4 + 1]);
+	}
+	std::fill(getTxBufferStart(), getTxBufferEnd(), 0);
 }
 
 // stop() while it plays: what the card holds is played out (drained), then the card closed.
