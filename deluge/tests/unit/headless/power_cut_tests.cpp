@@ -62,6 +62,7 @@ public:
 		fs::remove_all(dir_);
 	}
 	void stop() { host_card::setRecorder(nullptr); }
+	size_t steps() const { return done_.size(); }
 	size_t writes() const { return done_.size() - flushes(); }
 	size_t flushes() const {
 		return (size_t)std::count_if(done_.begin(), done_.end(), [](Step const& s) { return s.flush; });
@@ -259,6 +260,7 @@ void isThereAtEachCut(Recording& recording, std::string const& path, size_t stre
 	size_t shortest = SIZE_MAX, longest = 0;
 	int cuts = 0;
 	std::string const whole = soundOf(recording.finished(path), "at the end");
+	std::string const atTheEnd = "after step " + std::to_string(recording.steps()) + " ";
 	recording.eachCut([&](std::string const& when) {
 		cuts++;
 		std::string const wav = recording.read(path).text;
@@ -274,6 +276,7 @@ void isThereAtEachCut(Recording& recording, std::string const& path, size_t stre
 		CHECK_TEXT(whole.compare(0, last.size(), last) == 0, ("not what was recorded, " + when).c_str());
 		shortest = std::min(shortest, last.size());
 		longest = std::max(longest, last.size());
+		CHECK_TEXT(!when.starts_with(atTheEnd) || last == whole, ("not all of it once it is over, " + when).c_str());
 	});
 	printf("\npower cut: %s, %.1f s in %zu flushes, cut %d ways: from %.1f s of it to %.1f s\n", path.c_str(),
 	       (double)whole.size() / kASecond, recording.flushes(), cuts, (double)shortest / kASecond, (double)longest / kASecond);
@@ -360,7 +363,7 @@ TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	DWORD free = 0;
 	FATFS* fs = nullptr;
 	CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
-	DWORD const left = 8 * kASecond / Cluster::size;
+	DWORD const left = 13 * kASecond / Cluster::size;
 	FIL filler{};
 	CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
 	CHECK_EQUAL(FR_OK, f_lseek(&filler, (FSIZE_t)(free - left) * Cluster::size)); // its clusters, whatever is in them
@@ -368,7 +371,7 @@ TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
 	loop.run(1);
 	std::string const path = audioRecorder.recorder->filePathCreated.get();
-	loop.run(11);
+	loop.run(16);
 	audioRecorder.endRecordingSoon();
 	loop.run(1);
 	playbackHandler.endPlayback();
@@ -380,6 +383,6 @@ TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	std::string const sound = soundOf(wav, "on a full card");
 	printf("\na full card: %.1f s in the file, %.1f s by its header\n", (double)wav.size() / kASecond,
 	       (double)sound.size() / kASecond);
-	CHECK(sound.size() >= 5 * kASecond - 200);
+	CHECK(sound.size() >= 10 * kASecond); // without the saves the header says 5 s, whatever is there
 }
 
