@@ -14,7 +14,6 @@ fail() { echo "FAIL $*"; failed=1; }
 
 # The executables the scripts deliberately don't build as suites: name, then why.
 LEFT_OUT='
-UnitTests            upstream'"'"'s firmware unit tests (tests/unit), which link the whole firmware library
 memmove_fuzz         a fuzzer, run by hand
 cv_gate_driver_tests upstream'"'"'s driver tests, for hardware targets
 oled_cv_driver_tests upstream'"'"'s driver tests, for hardware targets
