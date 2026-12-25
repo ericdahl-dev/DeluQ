@@ -68,6 +68,10 @@ struct TurnHosted {
 	uint8_t engine; ///< engine_status::Device::engine
 	int control;    ///< 0 to 7
 	int steps;      ///< Push 2 steps, + clockwise
+	/// 0: the live controls. 1 and up: that page of the engine's settings (engine_status::Device::settings[page - 1]),
+	/// control being the place on it. A setting is the sound's own, in every clip: not recorded, not a step's (with a
+	/// step held nothing is turned), and one undo step with the other unrecorded turns of a touch
+	int page = 0;
 	bool operator==(TurnHosted const&) const = default;
 };
 
@@ -77,6 +81,8 @@ struct ResetHosted {
 	int track;
 	uint8_t engine;
 	int control; ///< 0 to 7
+	/// As TurnHosted's. A setting goes back to the sound as it was loaded: one undo step
+	int page = 0;
 	bool operator==(ResetHosted const&) const = default;
 };
 

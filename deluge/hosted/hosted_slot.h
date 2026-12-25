@@ -149,6 +149,45 @@ public:
 			text[0] = 0;
 		}
 	}
+	/// Why a control is idle (Engine::controlIdleWhy()); "" for none.
+	[[nodiscard]] const char* controlIdleWhy(int32_t control) const {
+		return engine_ != nullptr ? engine_->controlIdleWhy(control) : "";
+	}
+
+	/// The engine's settings (Engine::settingPages() and on): none for an empty slot.
+	[[nodiscard]] int32_t settingPages() const {
+		return engine_ != nullptr ? std::min(engine_->settingPages(), Engine::kSettingPages) : 0;
+	}
+	[[nodiscard]] const char* settingPageName(int32_t page) const {
+		return page >= 0 && page < settingPages() ? engine_->settingPageName(page) : "";
+	}
+	/// Nameless for a slot the page leaves empty, and for a page there isn't.
+	[[nodiscard]] SettingInfo settingInfo(int32_t page, int32_t slot) const {
+		return isSetting(page, slot) ? engine_->settingInfo(page, slot) : SettingInfo{"", 0, -1, false};
+	}
+	[[nodiscard]] int32_t setting(int32_t page, int32_t slot) const {
+		return isSetting(page, slot) ? engine_->setting(page, slot) : 0;
+	}
+	/// The setting as the sound was loaded (a record read from a file, or the engine's first sound): what a reset
+	/// goes back to, and what a screen marks a change against. In memory only: a sound saved and loaded again is
+	/// then the loaded one.
+	[[nodiscard]] int32_t loadedSetting(int32_t page, int32_t slot) const {
+		return isSetting(page, slot) ? loaded_[page][slot] : 0;
+	}
+	/// Sets it; false if there is no such setting or it has that value already. A player's edit, as
+	/// controlsEdited(). No allocation.
+	bool setSetting(int32_t page, int32_t slot, int32_t value);
+	void settingText(int32_t page, int32_t slot, int32_t value, std::span<char> text) const {
+		if (isSetting(page, slot)) {
+			engine_->settingText(page, slot, value, text);
+		}
+		else if (!text.empty()) {
+			text[0] = 0;
+		}
+	}
+	[[nodiscard]] const char* settingIdle(int32_t page, int32_t slot) const {
+		return isSetting(page, slot) ? engine_->settingIdle(page, slot) : nullptr;
+	}
 	/// The loaded sound's name, as the engine has it; "" for an empty slot.
 	[[nodiscard]] const char* soundName() const { return engine_ != nullptr ? engine_->name() : ""; }
 	/// The eight controls' param values, as the Sound has them now: before each render and each note-on. The engine
@@ -193,6 +232,11 @@ public:
 	/// engine afterwards. It allocates, as set() does.
 	bool readTag(const char* name, const char* value);
 
+	/// For tests of what a host does with an engine no build has yet (more pages of settings than DRUM's): the slot
+	/// takes this engine as its own, in place of any it had, and frees it as its own. Its kind is NONE, so no file
+	/// names it. Never from the audio routine.
+	void adoptForTest(Engine* made);
+
 	[[nodiscard]] Engine* get() const { return engine_; }
 	Engine* operator->() const { return engine_; }
 	explicit operator bool() const { return engine_ != nullptr; }
@@ -209,6 +253,11 @@ public:
 private:
 	void dropKept();
 	void forgetApplied();
+	/// The settings as they are now are the loaded sound's.
+	void settingsLoaded();
+	[[nodiscard]] bool isSetting(int32_t page, int32_t slot) const {
+		return page >= 0 && page < settingPages() && slot >= 0 && slot < Engine::kSettingsAPage;
+	}
 
 	Engine* engine_ = nullptr;
 	Kind kind_ = Kind::NONE;
@@ -216,6 +265,7 @@ private:
 	char* keptRecord_ = nullptr; ///< a record read with no engine to take it
 	bool keptStale_ = false; ///< the kept record is no longer this sound: a control has been moved since
 	int32_t applied_[Engine::kControls] = {kUnset, kUnset, kUnset, kUnset, kUnset, kUnset, kUnset, kUnset};
+	int16_t loaded_[Engine::kSettingPages][Engine::kSettingsAPage] = {};
 	int32_t keptSoundRevision_ = -1;
 	int32_t keptVoices_ = -1;
 	volatile bool rendering_ = false;

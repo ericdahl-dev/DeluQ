@@ -533,6 +533,15 @@ has an instance of its own. Its eight live controls are PITCH, DROP, DROPTIME, T
 DRIVE.
 _Avoid_: drum machine (it is one voice; the kit is the Deluge's), sample drum.
 
+**Setting (of a hosted engine)**
+A value of a hosted engine's sound that is not one of its eight live controls: DRUM's wave, its filter's type, its
+level (`hosted::Engine::settingPages()` and on). It is the record's value and nothing else: no Deluge param, so no
+automation, no value of a clip's own and none of a held step; a turn changes the sound in every clip, and a save
+writes it with the record. The engine names its settings in pages of eight (DRUM's are SHAPE and TRIM). What a
+reset goes back to, and what a screen marks a change against, is the **loaded sound**: the settings as the record
+was read from a file, kept in memory only.
+_Avoid_: param (the Deluge's, which a live control is), option, the Deluge's settings (its menu, saved in flash).
+
 **Choke (of a hosted drum)**
 What a kit does to the drums of a choke group when one of them, in choke mode, is hit: the firmware fast-releases
 their voices and, since engine patch 0056, calls `hosted::Engine::choke()` on a hosted one, which ends its sound at

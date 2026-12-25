@@ -5,6 +5,7 @@
 #include "CppUTest/TestHarness.h"
 #include "drum/drum_hosted.h"
 #include "hosted_slot.h"
+#include "settings_test_engine.h"
 #include <cstring>
 #include <string>
 #include <vector>
@@ -135,4 +136,284 @@ TEST(DrumHosted, theSlotAppliesTheEightControlsOnTopOfTheRecord) {
 	for (int32_t control = 0; control < 8; control++) {
 		STRCMP_EQUAL(names[control], slot->controlInfo(control).name);
 	}
+}
+
+namespace {
+std::string settingText(const hosted::Slot& slot, int32_t page, int32_t place, int32_t value) {
+	char text[16];
+	slot.settingText(page, place, value, text);
+	return text;
+}
+struct Place {
+	int32_t page, place;
+};
+// Where a param is on the settings' pages
+Place placeOf(int32_t param) {
+	constexpr int32_t kOn[2][8] = {
+	    {hosted::Drum::kWave, hosted::Drum::kToneAttack, hosted::Drum::kVibratoRate, hosted::Drum::kVibratoDepth,
+	     hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack, hosted::Drum::kClap},
+	    {hosted::Drum::kFine, -1, -1, -1, -1, -1, -1, hosted::Drum::kVolume}};
+	for (int32_t page = 0; page < 2; page++) {
+		for (int32_t place = 0; place < 8; place++) {
+			if (kOn[page][place] == param) {
+				return {page, place};
+			}
+		}
+	}
+	return {-1, -1};
+}
+} // namespace
+
+// The settings' two pages as the design has them (docs/ux/push-device-page-2.md section 2): the tone on the left, the
+// noise on the right, and what trims a drum on a page of its own under PITCH's and DRIVE's encoders
+TEST(DrumHosted, theSettingsAreTwoPagesShapeAndTrim) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	LONGS_EQUAL(2, slot.settingPages());
+	STRCMP_EQUAL("SHAPE", slot.settingPageName(0));
+	STRCMP_EQUAL("TRIM", slot.settingPageName(1));
+	STRCMP_EQUAL("", slot.settingPageName(2));
+	const char* names[2][8] = {{"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
+	                           {"FINE", "", "", "", "", "", "", "LEVEL"}};
+	for (int32_t page = 0; page < 2; page++) {
+		for (int32_t place = 0; place < 8; place++) {
+			const hosted::SettingInfo about = slot.settingInfo(page, place);
+			STRCMP_EQUAL(names[page][place], about.name);
+			CHECK(std::strlen(about.name) <= 8);
+			LONGS_EQUAL(about.name[0] != 0 ? (about.stepped ? (place == 0 ? 4 : 5) : 128) : 0, about.values);
+		}
+	}
+	CHECK(slot.settingInfo(0, 0).stepped); // the wave
+	CHECK(slot.settingInfo(0, 7).stepped); // the clap
+	LONGS_EQUAL(64, slot.settingInfo(0, 4).center); // the filter's type: band
+	LONGS_EQUAL(64, slot.settingInfo(1, 0).center); // no detuning
+	LONGS_EQUAL(-1, slot.settingInfo(0, 1).center);
+	// past the pages and the places: nothing, and nothing set
+	STRCMP_EQUAL("", slot.settingInfo(2, 0).name);
+	STRCMP_EQUAL("", slot.settingInfo(0, 8).name);
+	STRCMP_EQUAL("", slot.settingInfo(-1, 0).name);
+	CHECK_FALSE(slot.setSetting(1, 3, 5));
+	CHECK_FALSE(slot.setSetting(2, 0, 1));
+}
+
+// Any of the sixteen sounds can be made from any other by hand: every param of the record is one of the eight live
+// controls or one setting, and none is both
+TEST(DrumHosted, everyParamIsALiveControlOrASetting) {
+	for (int32_t param = 0; param < hosted::Drum::kParamCount; param++) {
+		int32_t live = 0;
+		for (int32_t control : hosted::Drum::kLiveControls) {
+			live += control == param;
+		}
+		LONGS_EQUAL(1, live + (placeOf(param).page >= 0));
+	}
+	// and by the settings' own road: a KICK's ten set to a COWBELL's are a COWBELL's in the record
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	const auto& cowbell = hosted::Drum::kPreset[14];
+	STRCMP_EQUAL("COWBELL", cowbell.name);
+	for (int32_t param = hosted::Drum::kWave; param < hosted::Drum::kParamCount; param++) {
+		const Place at = placeOf(param);
+		slot.setSetting(at.page, at.place, cowbell.pots[param]);
+		LONGS_EQUAL(cowbell.pots[param], slot.setting(at.page, at.place));
+		LONGS_EQUAL(cowbell.pots[param], slot->param(param));
+	}
+	for (int32_t control = 0; control < 8; control++) { // the live eight are the KICK's still
+		LONGS_EQUAL(hosted::Drum::kPreset[0].pots[control], slot->param(control));
+	}
+}
+
+// A setting is the record's value: every value of each can be set and read, one out of range is clamped, the saved
+// text has it, and the sound as loaded is remembered beside it
+TEST(DrumHosted, aSettingIsTheRecordsAndTheLoadedSoundIsKept) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	for (int32_t param = hosted::Drum::kWave; param < hosted::Drum::kParamCount; param++) {
+		const Place at = placeOf(param);
+		const int32_t loaded = slot.setting(at.page, at.place);
+		LONGS_EQUAL(hosted::Drum::kPreset[0].pots[param], loaded);
+		LONGS_EQUAL(loaded, slot.loadedSetting(at.page, at.place));
+		const int32_t values = slot.settingInfo(at.page, at.place).values;
+		LONGS_EQUAL(hosted::Drum::paramMax(param) + 1, values);
+		for (int32_t value = 0; value < values; value++) {
+			LONGS_EQUAL(value != slot.setting(at.page, at.place), slot.setSetting(at.page, at.place, value));
+			LONGS_EQUAL(value, slot.setting(at.page, at.place));
+			CHECK(!settingText(slot, at.page, at.place, value).empty());
+			CHECK(settingText(slot, at.page, at.place, value).size() <= 15);
+		}
+		slot.setSetting(at.page, at.place, 1000);
+		LONGS_EQUAL(values - 1, slot.setting(at.page, at.place));
+		slot.setSetting(at.page, at.place, -3);
+		LONGS_EQUAL(0, slot.setting(at.page, at.place));
+		LONGS_EQUAL(loaded, slot.loadedSetting(at.page, at.place)); // what was loaded stays what was loaded
+	}
+	// saved and loaded into another slot: there the edited sound is the loaded one
+	slot.setSetting(0, 0, 2);
+	slot.setSetting(1, 7, 77);
+	char text[hosted::Slot::kMaxRecordText];
+	CHECK(slot.recordText(text) != 0);
+	hosted::Slot other;
+	other.set(hosted::Kind::DRUM);
+	CHECK(other.loadRecordText(text));
+	LONGS_EQUAL(2, other.setting(0, 0));
+	LONGS_EQUAL(2, other.loadedSetting(0, 0));
+	LONGS_EQUAL(77, other.loadedSetting(1, 7));
+	LONGS_EQUAL(96, slot.loadedSetting(1, 7));
+}
+
+// What each setting reads as (docs/ux/push-device-page-2.md section 4)
+TEST(DrumHosted, theSettingsTexts) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	STRCMP_EQUAL("SINE", settingText(slot, 0, 0, 0).c_str());
+	STRCMP_EQUAL("TRI", settingText(slot, 0, 0, 1).c_str());
+	STRCMP_EQUAL("SAW", settingText(slot, 0, 0, 2).c_str());
+	STRCMP_EQUAL("SQUARE", settingText(slot, 0, 0, 3).c_str());
+	for (int32_t place : {1, 6}) { // the attacks: 0.5 ms and eight octaves
+		STRCMP_EQUAL("OFF", settingText(slot, 0, place, 0).c_str());
+		STRCMP_EQUAL("0.5 ms", settingText(slot, 0, place, 1).c_str());
+		STRCMP_EQUAL("1.9 ms", settingText(slot, 0, place, 30).c_str());
+		STRCMP_EQUAL("128 ms", settingText(slot, 0, place, 127).c_str());
+	}
+	STRCMP_EQUAL("1.0 Hz", settingText(slot, 0, 2, 0).c_str());
+	STRCMP_EQUAL("36 Hz", settingText(slot, 0, 2, 60).c_str());
+	STRCMP_EQUAL("2.02 kHz", settingText(slot, 0, 2, 127).c_str());
+	STRCMP_EQUAL("OFF", settingText(slot, 0, 3, 0).c_str());
+	STRCMP_EQUAL("0.1 st", settingText(slot, 0, 3, 1).c_str());
+	STRCMP_EQUAL("12.7 st", settingText(slot, 0, 3, 127).c_str());
+	// the filter's type, as the hit mixes its three outputs: two parts that are 100 together
+	STRCMP_EQUAL("LOW", settingText(slot, 0, 4, 0).c_str());
+	STRCMP_EQUAL("BAND", settingText(slot, 0, 4, 64).c_str());
+	STRCMP_EQUAL("HIGH", settingText(slot, 0, 4, 127).c_str());
+	STRCMP_EQUAL("LOW:98 BAND:2", settingText(slot, 0, 4, 1).c_str());
+	STRCMP_EQUAL("LOW:37 BAND:63", settingText(slot, 0, 4, 40).c_str());
+	STRCMP_EQUAL("LOW:1 BAND:99", settingText(slot, 0, 4, 63).c_str());
+	STRCMP_EQUAL("BAND:98 HIGH:2", settingText(slot, 0, 4, 65).c_str());
+	STRCMP_EQUAL("BAND:39 HIGH:61", settingText(slot, 0, 4, 102).c_str());
+	STRCMP_EQUAL("BAND:2 HIGH:98", settingText(slot, 0, 4, 126).c_str());
+	STRCMP_EQUAL("0.5 Q", settingText(slot, 0, 5, 0).c_str());
+	STRCMP_EQUAL("11.3 Q", settingText(slot, 0, 5, 127).c_str());
+	STRCMP_EQUAL("OFF", settingText(slot, 0, 7, 0).c_str());
+	STRCMP_EQUAL("1 BURST", settingText(slot, 0, 7, 1).c_str());
+	STRCMP_EQUAL("4 BURSTS", settingText(slot, 0, 7, 4).c_str());
+	STRCMP_EQUAL("-50 ct", settingText(slot, 1, 0, 0).c_str());
+	STRCMP_EQUAL("0 ct", settingText(slot, 1, 0, 64).c_str());
+	STRCMP_EQUAL("+12 ct", settingText(slot, 1, 0, 80).c_str());
+	STRCMP_EQUAL("+49 ct", settingText(slot, 1, 0, 127).c_str());
+	STRCMP_EQUAL("0", settingText(slot, 1, 7, 0).c_str());
+	STRCMP_EQUAL("127", settingText(slot, 1, 7, 127).c_str());
+	STRCMP_EQUAL("", settingText(slot, 1, 3, 5).c_str());
+}
+
+// A setting, or a control, that changes nothing at the next hit says why: the first reason that holds
+TEST(DrumHosted, anIdleSettingOrControlSaysWhy) {
+	hosted::Slot slot;
+	slot.set(hosted::Kind::DRUM);
+	auto& engine = *static_cast<hosted::Drum*>(slot.get());
+	const auto idle = [&](int32_t param) -> std::string {
+		const Place at = placeOf(param);
+		const char* why = slot.settingIdle(at.page, at.place);
+		return why != nullptr ? why : "-";
+	};
+	// a KICK: tone and noise, no vibrato
+	for (int32_t param = hosted::Drum::kWave; param < hosted::Drum::kParamCount; param++) {
+		STRCMP_EQUAL(param == hosted::Drum::kVibratoRate ? "NO DEPTH" : "-", idle(param).c_str());
+	}
+	engine.setParam(hosted::Drum::kVibratoDepth, 1);
+	STRCMP_EQUAL("-", idle(hosted::Drum::kVibratoRate).c_str());
+	for (int32_t control = 0; control < 8; control++) {
+		STRCMP_EQUAL("", slot.controlIdleWhy(control));
+		CHECK_FALSE(slot.controlIdle(control));
+	}
+	engine.setParam(hosted::Drum::kDrop, 0);
+	STRCMP_EQUAL("NO DROP", slot.controlIdleWhy(2));
+	CHECK(slot.controlIdle(2));
+	engine.setParam(hosted::Drum::kMix, 127); // all noise: the tone's are idle, the noise's not
+	for (int32_t param : {hosted::Drum::kWave, hosted::Drum::kFine, hosted::Drum::kToneAttack, hosted::Drum::kVibratoRate,
+	                      hosted::Drum::kVibratoDepth}) {
+		STRCMP_EQUAL("MIX NOISE", idle(param).c_str());
+	}
+	for (int32_t param : {hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack,
+	                      hosted::Drum::kClap, hosted::Drum::kVolume}) {
+		STRCMP_EQUAL("-", idle(param).c_str());
+	}
+	for (int32_t control = 0; control < 4; control++) {
+		STRCMP_EQUAL("MIX NOISE", slot.controlIdleWhy(control));
+	}
+	STRCMP_EQUAL("", slot.controlIdleWhy(4));
+	engine.setParam(hosted::Drum::kMix, 0); // all tone
+	for (int32_t param : {hosted::Drum::kFilterType, hosted::Drum::kFilterQ, hosted::Drum::kNoiseAttack,
+	                      hosted::Drum::kClap}) {
+		STRCMP_EQUAL("MIX TONE", idle(param).c_str());
+	}
+	STRCMP_EQUAL("-", idle(hosted::Drum::kWave).c_str());
+	STRCMP_EQUAL("-", idle(hosted::Drum::kVolume).c_str());
+	STRCMP_EQUAL("MIX TONE", slot.controlIdleWhy(4));
+	STRCMP_EQUAL("MIX TONE", slot.controlIdleWhy(5));
+	// a live control on MIX counts, as it is what plays
+	int32_t positions[hosted::Engine::kControls];
+	for (int32_t& position : positions) {
+		position = hosted::Slot::kUnset;
+	}
+	positions[6] = 0x7FFFFFFF;
+	slot.applyControls(positions);
+	STRCMP_EQUAL("MIX NOISE", idle(hosted::Drum::kWave).c_str());
+}
+
+// An engine without settings has no pages: the Device page stays as it is for it
+TEST(DrumHosted, theOtherEnginesHaveNoSettings) {
+	for (hosted::Kind kind : {hosted::Kind::FM1_8P, hosted::Kind::BASS_303, hosted::Kind::MINI}) {
+		hosted::Slot slot;
+		slot.set(kind);
+		CHECK(slot);
+		LONGS_EQUAL(0, slot.settingPages());
+		STRCMP_EQUAL("", slot.settingPageName(0));
+		STRCMP_EQUAL("", slot.settingInfo(0, 0).name);
+		CHECK_FALSE(slot.setSetting(0, 0, 1));
+		CHECK(slot.settingIdle(0, 0) == nullptr);
+		for (int32_t control = 0; control < 8; control++) {
+			STRCMP_EQUAL("", slot.controlIdleWhy(control));
+		}
+	}
+	hosted::Slot empty;
+	LONGS_EQUAL(0, empty.settingPages());
+	CHECK_FALSE(empty.setSetting(0, 0, 1));
+}
+
+// The pages are the engine's to say: one with eighteen settings on three pages (settings_test_engine.h) is taken as
+// it says, each page by its name, and a host shows at most Engine::kSettingPages of them
+TEST(DrumHosted, anEngineOfEighteenSettingsHasThreePagesOfItsOwn) {
+	hosted::Slot slot;
+	auto* engine = new hosted::SettingsTestEngine();
+	slot.adoptForTest(engine);
+	CHECK(slot);
+	LONGS_EQUAL(3, slot.settingPages());
+	STRCMP_EQUAL("TONE", slot.settingPageName(0));
+	STRCMP_EQUAL("NOISE", slot.settingPageName(1));
+	STRCMP_EQUAL("TRIM", slot.settingPageName(2));
+	int32_t settings = 0;
+	for (int32_t page = 0; page < 3; page++) {
+		for (int32_t place = 0; place < 8; place++) {
+			const hosted::SettingInfo about = slot.settingInfo(page, place);
+			if (about.name[0] == 0) {
+				CHECK_FALSE(slot.setSetting(page, place, 1));
+				continue;
+			}
+			settings++;
+			const int32_t loaded = slot.setting(page, place);
+			LONGS_EQUAL(loaded, slot.loadedSetting(page, place));
+			const int32_t other = loaded == 0 ? 1 : loaded - 1;
+			CHECK(slot.setSetting(page, place, other));
+			LONGS_EQUAL(other, slot.setting(page, place));
+			LONGS_EQUAL(loaded, slot.loadedSetting(page, place));
+			char text[16];
+			slot.settingText(page, place, other, text);
+			STRCMP_EQUAL((std::to_string(page + 1) + "." + std::to_string(other)).c_str(), text);
+		}
+	}
+	LONGS_EQUAL(18, settings);
+	LONGS_EQUAL(64, slot.settingInfo(2, 0).center);
+	CHECK(slot.settingInfo(1, 0).stepped);
+	engine->says = 5; // more than a host has keys for: the first three
+	LONGS_EQUAL(hosted::Engine::kSettingPages, slot.settingPages());
+	STRCMP_EQUAL("", slot.settingInfo(3, 0).name);
 }
