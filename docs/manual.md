@@ -517,7 +517,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
-| Quantize | SYNC SCALING | Sync scaling. |
+| Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Device | AFFECT ENTIRE | Affect entire. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
@@ -558,6 +558,13 @@ starts the count again.
 
 What you hold while you turn counts for the whole turn, however fast you turn and let go: Shift, a button, or a step.
 (Passes the engine's tests; not yet tried on the Push.)
+
+**To quantize,** in a clip's view hold **Quantize** and turn the tempo encoder right, 10% a click: every note moves that
+much of the way to the grid you see, so the zoom sets how fine. Left humanizes. To do only some rows, hold their scene
+buttons as well. It is the Deluge's own quantize, with no row sounding, and one Undo takes the whole turn back. It needs
+the Deluge's Quantize setting (in COMMUNITY FEATURES, on unless you turn it off). (Passes the engine's tests; not yet
+tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no button for now, nor has the Fill it can be
+set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 

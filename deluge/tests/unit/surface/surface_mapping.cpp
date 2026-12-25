@@ -32,7 +32,6 @@ constexpr ButtonPair kButtons[] = {
     {31, {6, 2}},  // layout -> CROSS_SCREEN_EDIT
     {3, {7, 3}},   // tap tempo -> TAP_TEMPO
     {89, {7, 0}},  // automate -> LEARN
-    {116, {7, 2}}, // quantize -> SYNC_SCALING
     {56, {8, 1}},  // repeat -> TRIPLETS
     {110, {3, 0}}, // device -> AFFECT_ENTIRE
     {22, {5, 0}},  // track 3 below display -> SYNTH

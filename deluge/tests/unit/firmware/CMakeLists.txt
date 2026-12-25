@@ -250,6 +250,7 @@ set(headless_host_SOURCES
   note_repeat_engine.cpp
   pic_pads.cpp
   scroll_command_engine.cpp
+  quantize_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
   hosted_command_engine.cpp

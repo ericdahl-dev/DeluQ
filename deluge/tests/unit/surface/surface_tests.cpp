@@ -598,7 +598,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 // stands, dim where it does something but isn't on. Nothing lit, the palette not read: the white buttons standing for
 // the Deluge's dim 16; Play, Record, Automate and the lower row (RGB) stock 123, light gray; Mix dim 16 (the page not
 // shown); the right arrow dim 16 (the window at the left), the left arrow and Page off (nothing that way). Setup (CC
-// 30) is the runner's, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
+// 30) is the runner's, and Quantize dim only in a clip's view, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
 // the Deluge's pads black, stays off.
 TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
 	Core core;
@@ -611,7 +611,7 @@ TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
 	    {85, 123}, {86, 123}, {89, 123},                                                           // Play, Record, Automate
 	    {20, 123}, {21, 123}, {22, 123}, {23, 123}, {24, 123}, {25, 123}, {26, 123}, {27, 123},   // lower row
 	    {49, 16},  {51, 16},  {113, 16}, {50, 16}, {119, 16}, {111, 16}, {87, 16}, {58, 16},     // Shift ... Scale
-	    {31, 16},  {3, 16},   {116, 16}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
+	    {31, 16},  {3, 16},   {116, 0}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
 	    {112, 16}, {45, 16},  {44, 0},   {62, 0},  {63, 0},   {30, 0},                            // Mix, arrows, Page, Setup
 	};
 	for (auto const& w : kWant) {
@@ -2152,4 +2152,51 @@ TEST(SurfaceDevice, ThePagesHandIsMadeFromTheCore) {
 	CHECK_EQUAL(5, hand.touched.value_or(-1));
 	CHECK(hand.remove);
 	CHECK_FALSE(hand.mute);
+}
+
+// push2-ux-spec section 8: Quantize (CC 116) held, the tempo encoder (CC 14) quantizes; tapped, it says so. It is no
+// Deluge button any more (it was SYNC SCALING), and is dim where there is a clip to quantize.
+TEST_GROUP(SurfaceQuantize){};
+
+TEST(SurfaceQuantize, HeldTheTempoEncoderQuantizes) {
+	using command_path::Quantize;
+	using What = Quantize::What;
+	Core core;
+	PanelPeer panel;
+	Shown const inClip(core.rowPlace(touch_strip_command::RowPlace{0, 0}).toPush);
+	CHECK_EQUAL(16, inClip.ccs[116]);
+	Shown const held(core.fromPush({0xB0, 116, 127}, panel).toPush);
+	CHECK_EQUAL(127, held.ccs[116]);
+	core.fromPush({0xB0, 14, 1}, panel);
+	core.fromPush({0xB0, 14, 126}, panel);
+	Shown const let(core.fromPush({0xB0, 116, 0}, panel).toPush);
+	CHECK_EQUAL(16, let.ccs[116]);
+	CHECK((panel.verbs == Verbs{Verb::command(Quantize{What::turn, 1}), Verb::command(Quantize{What::turn, -2}),
+	                            Verb::command(Quantize{What::letGo})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 14, 1}, panel); // the song's tempo again
+	CHECK((panel.verbs == Verbs{Verb::turn(front_panel::Encoder::TEMPO, 1)}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 116, 127}, panel);
+	core.fromPush({0xB0, 116, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(Quantize{What::tapped})}));
+}
+
+// With Shift held a press is one of the Deluge's tempo encoder, which then clears the tempo's automation.
+TEST(SurfaceQuantize, WithShiftItPressesTheTempoEncoder) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 116, 127}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{4, 1}), Verb::release(Button{4, 1})}));
+}
+
+// The Push unplugged with it held: what was begun is over.
+TEST(SurfaceQuantize, UnpluggedWhileHeldItEnds) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 116, 127}, panel);
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::command(command_path::Quantize{command_path::Quantize::What::letGo})}));
 }
