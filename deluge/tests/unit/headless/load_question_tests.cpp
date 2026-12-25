@@ -24,6 +24,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace sampled_song;
 using load_question::Choice;
@@ -300,39 +301,49 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 		return;
 	}
 	using load_question::Phase;
-	playbackHandler.setupPlaybackUsingInternalClock();
-	host_main::run(0.1);
 	browseToTheOther();
-	static bool loading;
-	loading = false;
+	playbackHandler.setupPlaybackUsingInternalClock(); // the loop is 2 s: most of it is left once the song is read
+	host_main::run(0.02);
+	// The press's task goes on until the new song is up, and the test with it: a hand of its own looks, and turns Master
+	static struct {
+		bool loading = false;
+		load_question::State armed;
+		std::vector<int> loops; ///< As they change
+		int tracks = 0;         ///< The old song's, still, at the last
+	} seen;
+	seen = {};
 	addOnceTask(&pressSelect, 100, 0, "press", RESOURCE_SD | RESOURCE_SD_ROUTINE);
-	TaskID const watcher = addRepeatingTask([] { loading = loading || load_question::said().phase == Phase::loading; }, 50,
-	                                        0.0005, 0.0005, 0.01, "watch", RESOURCE_NONE);
-	for (int i = 0; i < 400 && load_question::said().phase != Phase::armed; i++) {
-		host_main::run(0.005);
-	}
-	removeTask(watcher);
-	auto const armed = load_question::said();
-	CHECK(loading);
-	CHECK(armed.phase == Phase::armed);
-	CHECK(armed.playing);
-	CHECK_EQUAL(1, armed.loops);
-	STRCMP_EQUAL("DELUQTST", armed.song.data());
-	STRCMP_EQUAL("DELUQLQB", armed.toLoad.data());
-	auto const turn = [](int steps) {
-		command_path::act(command_path::TurnMaster{.grip = 1, .steps = steps}, false);
-		host_main::run(0.03);
-		return int(load_question::said().loops);
-	};
-	int const more = turn(16);
-	int const fewer = turn(-16);
-	CHECK_EQUAL(3, more);
-	CHECK_EQUAL(1, fewer);
-	CHECK_EQUAL(2, tracks()); // the old one still
+	TaskID const hand = addRepeatingTask(
+	    [] {
+		    auto const said = load_question::said();
+		    seen.loading = seen.loading || said.phase == Phase::loading;
+		    if (said.phase != Phase::armed || (!seen.loops.empty() && seen.loops.back() == said.loops)) {
+			    return;
+		    }
+		    seen.loops.push_back(said.loops);
+		    if (seen.loops.size() == 1) {
+			    seen.armed = said;
+		    }
+		    if (seen.loops.size() < 3) {
+			    int const steps = seen.loops.size() == 1 ? 16 : -16;
+			    command_path::act(command_path::TurnMaster{.grip = 1, .steps = steps}, false);
+		    }
+		    else {
+			    seen.tracks = tracks();
+		    }
+	    },
+	    50, 0.0005, 0.0005, 0.01, "hand", RESOURCE_NONE);
 	for (int i = 0; i < 1000 && tracks() != 1; i++) {
 		host_main::run(0.01);
 	}
 	host_main::run(0.1);
+	removeTask(hand);
+	CHECK(seen.loading);
+	CHECK(seen.armed.playing);
+	STRCMP_EQUAL("DELUQTST", seen.armed.song.data());
+	STRCMP_EQUAL("DELUQLQB", seen.armed.toLoad.data());
+	CHECK((seen.loops == std::vector<int>{1, 3, 1}));
+	CHECK_EQUAL(2, seen.tracks);
 	CHECK_EQUAL(1, tracks());
 	CHECK(load_question::said().phase == Phase::none);
 }
