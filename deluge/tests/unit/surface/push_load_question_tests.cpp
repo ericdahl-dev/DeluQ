@@ -98,6 +98,11 @@ std::optional<load_view::Page> pageFor(std::string const& name) {
 		state.phase = load_question::Phase::loading;
 		return load_view::pageOf(state, 0);
 	}
+	if (name == "load-armed") {
+		state.phase = load_question::Phase::armed;
+		state.loops = 2;
+		return load_view::pageOf(state, 0);
+	}
 	return std::nullopt;
 }
 } // namespace
@@ -256,15 +261,12 @@ TEST(PushLoadQuestion, TheKeysAreLitInPairs) {
 	CHECK((panel.verbs == Verbs{Verb::press(kSelect)})); // the Deluge's again
 }
 
-// Each of the design's pictures, pixel for pixel. load-armed (waiting for the loop's end) isn't drawn yet.
+// Each of the design's pictures, pixel for pixel.
 TEST(PushLoadQuestion, TheDisplayIsTheDesignsPictures) {
 	int compared = 0;
 	for (Reference const& reference : kReferences) {
 		auto const page = pageFor(reference.name);
-		if (!page) {
-			STRCMP_EQUAL("load-armed", reference.name);
-			continue;
-		}
+		CHECK_TEXT(page.has_value(), reference.name);
 		std::vector<uint16_t> pixels(surface::push_page::kPixels, 0x1234);
 		load_view::render(*page, surface::push_page::Pixels(pixels.data(), surface::push_page::kPixels));
 		std::vector<uint8_t> const rgb = surface::page_shot::rgbBytes(pixels);
@@ -278,7 +280,7 @@ TEST(PushLoadQuestion, TheDisplayIsTheDesignsPictures) {
 		STRCMP_EQUAL(reference.name, differs.c_str());
 		compared++;
 	}
-	CHECK_EQUAL(4, compared);
+	CHECK_EQUAL(5, compared);
 }
 
 // What the design's pictures don't show: a song never saved, the other reason, a name too long, nothing playing.
@@ -302,6 +304,9 @@ TEST(PushLoadQuestion, TheWords) {
 	state.phase = load_question::Phase::loading;
 	state.playing = false;
 	STRCMP_EQUAL("", load_view::pageOf(state, 0)->line.c_str());
+	state.phase = load_question::Phase::armed;
+	state.loops = 1;
+	STRCMP_EQUAL("STARTS IN 1 LOOP", load_view::pageOf(state, 0)->line.c_str());
 	state.phase = load_question::Phase::none;
 	CHECK_FALSE(load_view::pageOf(state, 0).has_value());
 }

@@ -93,6 +93,9 @@ bool notesPlayed() {
 
 /// What the knob does without Shift.
 Master::Does does() {
+	if (currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED) {
+		return Master::Does::menu; // No view is up, and SELECT sets how many loops until the loaded song starts
+	}
 	if (currentSong == nullptr || getRootUI() == nullptr || stemExport.processStarted) {
 		return Master::Does::nothing; // Songs are being swapped, or stems exported: the firmware takes no turns then
 	}
