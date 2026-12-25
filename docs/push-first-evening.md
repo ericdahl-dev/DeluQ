@@ -19,7 +19,7 @@ a board deployed with that commit or later. The rest is in [the manual](manual.m
 12. **MINI bass:** tap Browse (Undo goes up a folder). Turn Master to MINI, press, to A01 FAT BASS, press.
 13. **Play it in:** Note, then Repeat; the scene buttons are the rates. Record, hold pads, Record. Note goes back.
 14. **Quantize:** in the clip hold Quantize, turn Tempo right to 100%. A scene button held too: only that row.
-15. **Copy a clip:** Session, hold the clip's pad, press a pad in another row. The copy is off, in the next section.
+15. **Copy a clip:** Session, hold Duplicate, press the clip, then another row. The copy is off, in the next section.
 16. **Launch:** upper 1 to 8 switch the rows' clips, top to bottom. A scene button launches its row's whole section.
 17. **Save under a new name:** tap New. A new name is already filled in: press Master. Wait for the saving to end.
 18. **Arrange:** stop, Session, hold Record and press Session, launch away, Play stops. It replaces the old arrangement.

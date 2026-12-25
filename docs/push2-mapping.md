@@ -247,7 +247,7 @@ Holding select (here, the master button) at boot is the Deluge's factory reset (
 | Swing encoder | CC 15 |
 | Encoder touches | Notes 0-10 |
 | Pedals | CC 64, 69 (*Push doc*, "2.11 Pedals") |
-| Mute, Solo, Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete | CC 60, 61, 29, 35, 117, 88, 90, 118 |
+| Stop Clip, Convert, Double Loop, Fixed Length | CC 29, 35, 117, 90 |
 | Select, Setup, User, Add Device, Add Track, Mix, Accent, Octave Up, Octave Down | CC 48, 30, 59, 52, 53, 112, 57, 55, 54 |
 
 ### Deluge limits
