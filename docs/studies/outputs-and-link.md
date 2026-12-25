@@ -123,8 +123,8 @@ The Push's Mix page and the HDMI strips show each track's pair, such as `3/4`. L
 - **44.1 kHz only.** The engine can't run at another rate, and resampling 18 channels isn't worth it. The XR18
   "operates at 48 kHz by default, but can be changed to 44.1 kHz", with the main outputs muted first (*documented*,
   [its manual](https://www.adorama.com/col/productManuals/BEXR16.pdf)); the setting is in X AIR Edit under Setup, Audio/MIDI,
-  Clock Rate ([a user's report](https://forum.audacityteam.org/t/asio-problems-on-xr18-solved/59033)). Left at 48, the open should fail with words a player can act on: "XR18 is at 48 kHz: set its clock rate
-  to 44.1".
+  Clock Rate ([a user's report](https://forum.audacityteam.org/t/asio-problems-on-xr18-solved/59033)). Left
+  at 48, the open should fail with words a player can act on: "XR18 is at 48 kHz: set its clock rate to 44.1".
 - **Its format is not known here.** The manual says an 18 by 18 USB interface. Whether ALSA shows S32_LE or packed 24-bit,
   and whether 32-frame periods hold, only the device can say. Linux's USB quirk tables list several Behringer interfaces and
   not the XR18 (*read*, [quirks.c](https://github.com/torvalds/linux/blob/master/sound/usb/quirks.c),
