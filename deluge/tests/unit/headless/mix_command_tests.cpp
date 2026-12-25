@@ -852,8 +852,8 @@ TEST(HostedCommand, AKitsSelectedDrumWithAHostedEngineIsTheDevice) {
 }
 
 // A kit's row with DRUM (deluge/hosted/drum): the page is told its eight controls by name, each of the eight turns from
-// its encoder, the next hit sounds different for it, and the song the firmware saves holds the turns and the sound and
-// loads back with them.
+// its encoder, the next hit sounds different for it, and the song and the kit preset the firmware saves hold the turns
+// and the sound, and load back with them.
 namespace {
 /// A row's eight hosted control params, as its Sound hands them to the engine.
 std::array<int32_t, hosted::Engine::kControls> controlsOf(NoteRow* row) {
@@ -882,6 +882,7 @@ TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt
 		return;
 	}
 	char const* path = "SONGS/DRUMKNOB.XML";
+	char const* kitPath = "KITS/DRUMKNOB.XML";
 	char const* const names[8] = {"PITCH", "DROP", "DROPTIME", "T DECAY", "N FILTER", "N DECAY", "MIX", "DRIVE"};
 	std::array<int32_t, hosted::Engine::kControls> edited{};
 	char record[hosted::Slot::kMaxRecordText];
@@ -920,6 +921,13 @@ TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt
 		}
 		edited = controlsOf(world.row);
 		CHECK(world.drum->hosted_.recordText(record) != 0);
+
+		// the kit saved as a preset, as the Deluge's save of a kit writes it (SaveInstrumentPresetUI::performSave)
+		f_unlink(kitPath);
+		CHECK(StorageManager::createXMLFile(kitPath, smSerializer, true, false) == Error::NONE);
+		world.kit->writeToFile(world.kit_clip, currentSong);
+		CHECK(GetSerializer().closeFileAfterWriting(kitPath, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "\n</kit>\n")
+		      == Error::NONE);
 
 		f_unlink(path);
 		CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
@@ -966,6 +974,40 @@ TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt
 		CHECK(sounds);
 	}
 	f_unlink(path);
+
+	// and the kit preset, loaded as the kit browser loads it: the same sound and the same eight turns
+	FilePointer pointer{};
+	CHECK(StorageManager::fileExists(kitPath, &pointer));
+	String name;
+	String folder;
+	CHECK(name.set("DRUMKNOB") == Error::NONE);
+	CHECK(folder.set("KITS") == Error::NONE);
+	Instrument* kit = nullptr;
+	CHECK(StorageManager::loadInstrumentFromFile(currentSong, nullptr, OutputType::KIT, false, &kit, &pointer, &name,
+	                                             &folder)
+	      == Error::NONE);
+	SoundDrum* fromKit = nullptr;
+	for (Drum* drum = static_cast<Kit*>(kit)->firstDrum; drum != nullptr; drum = drum->next) {
+		if (drum->type == DrumType::SOUND && static_cast<SoundDrum*>(drum)->hosted_.kind() == hosted::Kind::DRUM) {
+			fromKit = static_cast<SoundDrum*>(drum);
+		}
+	}
+	CHECK_TEXT(fromKit != nullptr, "the loaded kit preset has no drum with DRUM");
+	if (fromKit != nullptr) {
+		char loadedRecord[hosted::Slot::kMaxRecordText];
+		CHECK(fromKit->hosted_.recordText(loadedRecord) != 0);
+		STRCMP_EQUAL(record, loadedRecord);
+		ParamManager* backedUp = currentSong->getBackedUpParamManagerPreferablyWithClip(fromKit, nullptr);
+		CHECK_TEXT(backedUp != nullptr, "the loaded kit's drum has no params");
+		if (backedUp != nullptr) {
+			for (int i = 0; i < hosted::Engine::kControls; i++) {
+				CHECK_EQUAL(edited[i],
+				            backedUp->getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i].getCurrentValue());
+			}
+		}
+	}
+	currentSong->deleteOutput(kit);
+	f_unlink(kitPath);
 }
 
 // The card's DRUMBEAT song (scripts/drum-presets.py) opens with the Device page on its first drum, not on the whole kit:
