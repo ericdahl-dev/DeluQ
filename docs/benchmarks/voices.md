@@ -95,6 +95,9 @@ streams from a FAT image as it plays. The bench doesn't use them yet, because ad
 
 A follow-up ticket, after this one.
 
+Since 2026-12-25 VoiceBench renders in whole periods, as DeluQ does ([render lengths](render-lengths.md)). Runs before that
+rendered upstream's lengths, which `DELUQ_WHOLE_PERIODS=0` puts back. That is for the ramps; the offline curves' blocks are fixed.
+
 ## Definitions
 
 - **Sustained N** (limits as is, the engine's culling as it ships): the largest N whose steps pass with every voice

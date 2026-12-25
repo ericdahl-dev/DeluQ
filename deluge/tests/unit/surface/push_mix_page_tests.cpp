@@ -762,7 +762,7 @@ TEST(MixPagePans, TheSongsNameIsCutBesideTheKeys) {
 	auto const lit = [&p](int from, int to) {
 		for (int y = 0; y < 20; y++) {
 			for (int x = from; x < to; x++) {
-				if (p.at(x, y) == color::white) {
+				if (p.at(x, y) == color::dim) {
 					return true;
 				}
 			}
@@ -772,6 +772,46 @@ TEST(MixPagePans, TheSongsNameIsCutBesideTheKeys) {
 	CHECK_TRUE(lit(244, 256));
 	CHECK_TRUE(lit(328, 338));
 	CHECK_FALSE(lit(338, 346));
+}
+
+// Design, section 14: a name too long is cut after the last whole word there is room for, if there is one.
+TEST(MixPagePans, TheSongsNameIsCutAfterAWord) {
+	auto const same = [](char const* whole, char const* shown) {
+		Page page;
+		page.song = whole;
+		Page cut;
+		cut.song = shown;
+		return Picture(page).pixels == Picture(cut).pixels;
+	};
+	CHECK_TRUE(same("NIGHT BUS", "NIGHT"));
+	CHECK_TRUE(same("THE VERY LONG NAME", "THE VERY")); // 8 letters, the next a space
+	CHECK_TRUE(same("UNSAVED SONG", "UNSAVED"));
+	CHECK_TRUE(same("SOUNDTRACK", "SOUNDTRA"));
+	CHECK_FALSE(same("NIGHT CB", "NIGHT")); // it fits
+}
+
+// Tracks 100 and up: beside the widest pan the track's number is small, clear of the pan's letter.
+TEST(MixPagePans, AThreeDigitTrackNumberIsClearOfItsPan) {
+	Page page;
+	page.pans = true;
+	page.columns[1] = metered();
+	page.columns[1].heading = "108";
+	page.columns[1].volume = 102;
+	page.columns[1].pan = 0; // L25
+	Picture const p(page);
+	int numberEnds = 0, panStarts = 1000;
+	for (int y = 22; y < 42; y++) {
+		for (int x = 120 + 10; x < 120 + 78; x++) {
+			if (p.at(x, y) == color::dim) {
+				numberEnds = std::max(numberEnds, x);
+			}
+			else if (p.at(x, y) == color::white) {
+				panStarts = std::min(panStarts, x);
+			}
+		}
+	}
+	CHECK(numberEnds > 0);
+	CHECK(panStarts - numberEnds >= 9);
 }
 
 // The pan takes the volume's place under its encoder, with a bar from the center (X+96) over a line from X+80 to X+112: 16
@@ -798,6 +838,11 @@ TEST(MixPagePans, APanIsABarFromTheCenter) {
 	CHECK((barAt(0) == std::pair(80, 96)));
 	CHECK((barAt(128) == std::pair(96, 112)));
 	CHECK((barAt(96) == std::pair(96, 104)));
+	// Off the center by however little, it shows: 2 px at least
+	CHECK((barAt(65) == std::pair(96, 98)));
+	CHECK((barAt(63) == std::pair(94, 96)));
+	CHECK((barAt(69) == std::pair(96, 98)));
+	CHECK((barAt(76) == std::pair(96, 99)));
 	Picture const p(page);
 	CHECK_EQUAL(color::dim, p.at(120 + 80, 31));
 	CHECK_EQUAL(color::white, p.at(120 + 109, 63)); // the mark's tip, 102 at the 0 dB tick

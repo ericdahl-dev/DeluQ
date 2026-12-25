@@ -34,3 +34,8 @@
 0036-a-held-track-moved-by-an-undo.patch
 0037-an-audio-clip-has-no-sound.patch
 0038-an-audio-clips-view-as-it-closes.patch
+0039-extensible-wav.patch
+0040-record-let-go-ends-arming.patch
+0041-the-automation-view-zooms-itself.patch
+0042-a-scroll-under-a-menu-ends.patch
+0043-no-scale-menu-over-a-held-note.patch

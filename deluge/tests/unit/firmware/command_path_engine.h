@@ -8,7 +8,7 @@ class Song;
 
 namespace command_path {
 
-/// Starts the task, dropping any command asked for before. On the firmware's thread, after start-up.
+/// Starts the task, dropping any command asked for before, and puts the encoders' turns in order (turns_in_order.h). On the firmware's thread, after start-up.
 void install();
 /// What the task runs: the commands whose turn it is, for at most about kLongestRun; then it says what the surface shows
 /// (command_path::says()).
@@ -36,6 +36,7 @@ inline constexpr double kBrieflyBusy = 0.25;
 bool act(TurnParam const& command);              // mix_command_engine.cpp
 bool act(SelectTrack const& command);            // mix_command_engine.cpp
 bool act(SwitchTrack const& command);            // mix_command_engine.cpp
+bool act(ShiftUsed const& command);              // command_path_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 
 } // namespace command_path

@@ -132,6 +132,11 @@ struct HeldSynth {
 	}
 };
 HeldSynth heldSynth; // the ring tests' synth, taken out again whether or not the test passed
+/// How often the audio routine renders when it is called as each period is taken: 32 frames' worth a period on average with
+/// upstream's lengths, 64 every other period with whole periods (engine patch 0025, docs/benchmarks/render-lengths.md).
+double rendersDueASecond() {
+	return AudioEngine::codecPeriod == 0 ? kSampleRate / 32. : kSampleRate / 64.;
+}
 } // namespace
 
 // The tests below play to the null card; however they end, it is stopped and their synth taken out of the song after.
@@ -143,7 +148,7 @@ TEST_GROUP(HeadlessIdleRing) {
 };
 
 // Eight held voices, the main loop playing them to a card's pace (32-frame periods from the 128-frame ring): after the
-// note-ons' moment has passed, all 8 still sound, the direness is 0, the routine renders once a period, and every render
+// note-ons' moment has passed, all 8 still sound, the direness is 0, the routine renders as often as due, and every render
 // found at least half the ring still queued for the codec (upstream's routine, rerun whenever nothing else is due, keeps
 // it near full: 96 frames, the ring less the period just taken). Without the rerun there are half as many renders; in
 // real time that also culled a voice, with the direness at 14. In simulated time, which only the scheduler's idling
@@ -173,7 +178,7 @@ TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullWithNoDirenessOrCulls) {
 	       (unsigned)headroom.nearMisses, (unsigned)headroom.underruns);
 	CHECK_EQUAL(8, heldFewest);
 	CHECK_EQUAL(0, direnessMost);
-	CHECK(headroom.renders > 0.9 * kSampleRate / 32); // one render a period
+	CHECK(headroom.renders > 0.9 * rendersDueASecond());
 	CHECK(headroom.minQueued >= SSI_TX_BUFFER_NUM_SAMPLES / 2);
 }
 
@@ -286,11 +291,11 @@ TEST(HeadlessIdleRing, EightHeldVoicesKeepTheRingFullInRealTimeOnTheBoard) {
 		       attempt, heldFewest, direnessMost, callsPerSecond, rendersPerSecond, queuedFewest, headroom.nearMisses,
 		       headroom.underruns);
 		clean = heldFewest == 8 && direnessMost == 0 && queuedFewest >= SSI_TX_BUFFER_NUM_SAMPLES / 2
-		        && rendersPerSecond > 0.9 * kSampleRate / 32;
+		        && rendersPerSecond > 0.9 * rendersDueASecond();
 	}
 	host_audio::stop();
 	CHECK_EQUAL(8, heldFewest);
-	CHECK(rendersPerSecond > 0.9 * kSampleRate / 32); // one render a period
+	CHECK(rendersPerSecond > 0.9 * rendersDueASecond());
 	// The worst cases, which one late wake-up on a shared host (a CI runner) spoils: checked with DELUQ_STRICT_TIMING=1
 	if (std::getenv("DELUQ_STRICT_TIMING") != nullptr && std::string(std::getenv("DELUQ_STRICT_TIMING")) == "1") {
 		CHECK_EQUAL(0, direnessMost);

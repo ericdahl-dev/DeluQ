@@ -2,7 +2,7 @@
 
 Dex tttetvsh, 2026-12-24. A design on paper: nothing here was built. Marks: *measured*, *read* (from the source), *modeled*.
 
-**No.** What it was for, 64-frame renders, `DELUQ_WHOLE_PERIODS=1` already gives, with no new player. It would add 1.5 ms
+**No.** What it was for, 64-frame renders, whole periods already give, with no new player. It would add 1.5 ms
 or more to every note played, and it wouldn't give the engine more time.
 
 ## The idea
@@ -25,10 +25,9 @@ still has the ring's 128 frames, 2.9 ms, to come back in. The host buffer sits a
 
 ## What it would cost
 
-- **Latency:** the whole host buffer, on top of today's: 1.5 ms for 64 frames, 2.9 ms for 128, 5.8 ms for 256. The ticket's
-  0.7 ms is a buffer of 32 frames, too small to cover a stall. A played note now takes 3.6 ms on average to leave the ring, and
-  2.9 ms with whole periods and notes at once (*modeled*, `docs/benchmarks/render-lengths.md`): 64 frames would take back more than twice
-  what those two switches win.
+- **Latency:** the whole host buffer, on top of what there is: 1.5 ms for 64 frames, 2.9 ms for 128, 5.8 ms for 256. The ticket's
+  0.7 ms is a buffer of 32 frames, too small to cover a stall. Whole periods and notes at once, the default, brought a pad's
+  sound from 9.7 ms to 9.1 (*measured*, board, `docs/benchmarks/pad-latency.md`): 64 frames would take back more than twice that.
 - **A clock to steer:** the pace has to follow the card's clock for hours without running dry, filling up or being heard.
   This is the hard part, and a new way to fail.
 - **Timer wake-ups** on a real-time thread, more often than the card's 1,378 a second if the ring is to move more finely
@@ -40,8 +39,8 @@ What it could remove is small: `ring_position.h`, 55 lines and its tests.
 
 ## Instead
 
-1. Whole periods together with notes at once: 14.5 % load, no culls in 25 minutes, notes sooner than today (*measured*, but for the
-   notes, which are *modeled*). Whether they become the default is Eric's to decide.
+1. Whole periods together with notes at once, on by default: 14.5 % load, no culls in 25 minutes, pads 0.6 ms sooner
+   (*measured*, board).
 2. Close the ticket.
 
 ## What would reopen it

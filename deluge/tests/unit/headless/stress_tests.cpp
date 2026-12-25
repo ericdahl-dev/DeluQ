@@ -12,7 +12,13 @@
 #include "sampled_song.h"
 #include "extern.h"
 #include "engine_late.h"
+#include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/views/arranger_view.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "hid/button.h"
 #include "host_audio.h"
@@ -25,6 +31,7 @@
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/instrument.h"
 #include "model/output.h"
+#include "note_repeat_engine.h"
 #include "playback/mode/session.h"
 #include "scheduler_api.h"
 #include "serial_ports.h"
@@ -220,6 +227,8 @@ public:
 		}
 	}
 	void goOn() { paused_ = false; }
+	/// Whether the link has taken all that was pressed and let go.
+	[[nodiscard]] bool allSent() const { return allSent_; }
 	std::atomic<uint64_t> events{0};
 
 private:
@@ -235,28 +244,37 @@ private:
 		auto const wait = [&random](int milliseconds) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(random() % milliseconds));
 		};
+		// All of it goes, in order: what doesn't fit goes later, as the Push's own link does (front_panel.cpp). Half a
+		// release would make the next press one.
+		std::vector<uint8_t> unsent;
+		auto const send = [&](std::initializer_list<uint8_t> bytes = {}) {
+			unsent.insert(unsent.end(), bytes);
+			size_t const queued = pic.exchange(unsent, drained).queued;
+			unsent.erase(unsent.begin(), unsent.begin() + std::ptrdiff_t(queued));
+			allSent_ = unsent.empty();
+		};
 		std::vector<uint8_t> held;
 		auto const press = [&](uint8_t what) {
 			if (std::ranges::find(held, what) != held.end()) {
 				return;
 			}
-			serial_test_peer::press(pic, what);
+			send({what});
 			wait(8);
 			if (random() % 4 == 0 && held.size() < 3) {
 				held.push_back(what); // for a while, others meanwhile
 			}
 			else {
-				serial_test_peer::release(pic, what);
+				send({252, what});
 			}
 		};
 		auto const letGo = [&] {
 			for (uint8_t const what : held) {
-				serial_test_peer::release(pic, what);
+				send({252, what});
 			}
 			held.clear();
 		};
 		while (!stop_) {
-			pic.exchange({}, drained);
+			send();
 			if (paused_) {
 				letGo();
 				still_ = true;
@@ -264,8 +282,12 @@ private:
 				continue;
 			}
 			if (!held.empty() && random() % 6 == 0) {
-				serial_test_peer::release(pic, held.back());
+				send({252, held.back()});
 				held.pop_back();
+			}
+			if (!unsent.empty()) { // the firmware reads a byte every 5 ms, and none while it loads
+				wait(6);
+				continue;
 			}
 			int const kind = 1 << (random() % 4);
 			if ((does_ & kind) != 0) {
@@ -295,6 +317,7 @@ private:
 	std::atomic<bool> stop_{false};
 	std::atomic<bool> paused_{false};
 	std::atomic<bool> still_{false};
+	std::atomic<bool> allSent_{true};
 	std::thread thread_; // last: it uses the others
 };
 
@@ -360,6 +383,17 @@ private:
 	LearnedMIDI const followWas_;
 };
 
+char const* viewName() {
+	UI* const view = getRootUI();
+	return view == &sessionView             ? "song"
+	       : view == &arrangerView          ? "arranger"
+	       : view == &instrumentClipView    ? "clip"
+	       : view == &audioClipView         ? "audio clip"
+	       : view == &automationView        ? "automation"
+	       : view == &keyboardScreen        ? "keyboard"
+	       : view == nullptr                ? "none"
+	                                        : "another";
+}
 int freeClusters() {
 	DWORD clusters = 0;
 	FATFS* card = nullptr;
@@ -406,6 +440,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	loadSong("SONGS/ST0.XML");
 	cullOneIn = fromEnvironment("STRESS_CULL", 0);
 	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
+	note_repeat::install(); // as deluq has it: its task reads pads too (pic_pads.h)
 	auto const culledBefore = AudioEngine::cullCounts;
 	CHECK(host_audio::start("null"));
 	playbackHandler.setupPlaybackUsingInternalClock();
@@ -438,12 +473,12 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	};
 	int saves = 0;
 	int refused = 0;
-	auto const saveTheSong = [&] {
+	auto const saveTheSong = [&](auto const& fromAView) {
 		std::string const name = "SAVE" + std::to_string(random() % 4);
 		std::string const path = "SONGS/" + name + ".XML";
 		bool saved = false;
 		bool overdubs = false;
-		inATask([&] {
+		if (!fromAView([&] {
 			overdubs = currentSong->hasAnyPendingNextOverdubs(); // it won't save then, and says so
 			CHECK(openUI(&saveSongUI));
 			saveSongUI.enteredText.set(name.c_str());
@@ -451,7 +486,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			if (!saved) {
 				saveSongUI.close();
 			}
-		});
+		})) {
+			return;
+		}
 		CHECK_TEXT(saved || overdubs, "a save failed");
 		if (!saved) {
 			refused++;
@@ -466,6 +503,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int loads = 0;
 	int presets = 0;
 	int recordings = 0;
+	int putOff = 0;
+	int stuck = 0;
 	uint64_t events = 0;
 	uint64_t messages = 0;
 	auto const from = std::chrono::steady_clock::now();
@@ -475,17 +514,50 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	{
 		Someone someone(hands, seed + 1);
 		auto const keyboard = (hands & kMidi) != 0 ? std::make_unique<Keyboard>(seed + 2) : nullptr;
-		// As at a Deluge, a load or a save begins from a view, with nothing held; then the hands go on (goOn()).
-		auto const rest = [&someone] {
+		// Lets everything go and goes back to a view. What the firmware is in the middle of (an animation, a recording's
+		// count-in) ends by itself: it isn't cut short, which nobody at a Deluge could do either.
+		auto const rest = [&someone, &stuck] {
 			someone.pause();
-			host_main::run(0.03);
-			for (int i = 0; i < 100 && currentUIMode != UI_MODE_NONE; i++) {
+			do { // until the firmware has read all of it
+				host_main::run(0.03);
+			} while (!someone.allSent() || serial_ports::picBytesWaiting() > 0);
+			// A second of the audio's time, which the firmware's animations go by: in an emulator it is slower than ours.
+			uint32_t const since = AudioEngine::audioSampleTimer;
+			for (int i = 0; i < 1000 && currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since < kSampleRate; i++) {
 				host_main::run(0.01);
 			}
-			currentUIMode = UI_MODE_NONE;
+			if (currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since >= kSampleRate) {
+				stuck++; // with nothing held for a second: worth a look
+				printf("STUCK in UI mode %u, the view under all %s\n", (unsigned)currentUIMode, viewName());
+				std::fflush(stdout);
+			}
 			while (getCurrentUI() != getRootUI()) {
 				getCurrentUI()->close();
 			}
+		};
+		// As at a Deluge, a load or a save begins from a view with nothing held and nothing moving; the hands go on during
+		// it. False if they never leave it be.
+		auto const fromAView = [&](std::function<void()> const& what) {
+			for (int i = 0; i < 100; i++) {
+				if (i == 50) {
+					rest();
+				}
+				bool done = false;
+				inATask([&] {
+					if (currentUIMode == UI_MODE_NONE && getCurrentUI() == getRootUI()) {
+						someone.goOn();
+						what();
+						done = true;
+					}
+				});
+				if (done) {
+					return true;
+				}
+				host_main::run(0.01);
+			}
+			someone.goOn();
+			putOff++;
+			return false;
 		};
 		for (int round = 0; round < rounds; round++) {
 			rest();
@@ -503,13 +575,12 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				if (files.contains(saved) && random() % 2 != 0) {
 					path = saved;
 				}
-				inATask([path] { loadSong(path); });
-				loads++;
+				loads += fromAView([path] { loadSong(path); }) ? 1 : 0;
 				break;
 			}
 			case 2:
 			case 3:
-				saveTheSong();
+				saveTheSong(fromAView);
 				break;
 			case 4: { // a synth or a kit read, as the preset browser does, then let go
 				bool const kit = random() % 2 != 0;
@@ -539,7 +610,10 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				rest(); // until it records: the clip that does could be moved or gone by then
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
-				inATask([] { loadSong("SONGS/ST3.XML"); });
+				if (!fromAView([] { loadSong("SONGS/ST3.XML"); })) {
+					break;
+				}
+				rest();
 				STRCMP_EQUAL_TEXT("ST3", currentSong->name.get(), "another song was loaded than the one asked for");
 				Clip* clip = nullptr; // the empty audio clip
 				for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
@@ -555,7 +629,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				bool const began = AudioEngine::firstRecorder != nullptr;
 				someone.goOn();
 				writeAFile();
-				saveTheSong();
+				saveTheSong(fromAView);
 				host_main::run(0.5);
 				if (currentSong->sessionClips.getIndexForClip(clip) >= 0 && clip->getCurrentlyRecordingLinearly()) {
 					session.toggleClipStatus(clip, nullptr, false, 0); // its pad: the recording ends with the bar
@@ -588,18 +662,25 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	engine_late::Counts late{};
 	engine_late::read(late);
 	printf("%d rounds in %.1f s: %d songs loaded, %d saved (%d refused, an overdub pending), %d presets, %d recordings (%d "
-	       "files in SAMPLES/CLIPS), %llu presses and turns, %llu MIDI messages, %llu slow card accesses, %llu late "
+	       "files in SAMPLES/CLIPS), %d put off (never at rest), %d times stuck in a mode, %llu presses and turns, %llu MIDI messages, %llu slow card accesses, %llu late "
 	       "periods, voices culled: %u killed, %u terminated, %u released\n",
-	       rounds, seconds(), loads, saves, refused, presets, recordings, filesIn("SAMPLES/CLIPS"),
+	       rounds, seconds(), loads, saves, refused, presets, recordings, filesIn("SAMPLES/CLIPS"), putOff, stuck,
 	       (unsigned long long)events, (unsigned long long)messages, (unsigned long long)accesses,
 	       (unsigned long long)late.latePeriods, AudioEngine::cullCounts.killed - culledBefore.killed,
 	       AudioEngine::cullCounts.terminated - culledBefore.terminated,
 	       AudioEngine::cullCounts.released - culledBefore.released);
+	note_repeat::uninstall();
 	host_main::setAudioRoutineHooks(nullptr, nullptr);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
 	}
 	playbackHandler.recording = RecordingMode::OFF;
+	// A recording under way has no size on the card until it ends: ended here, so the card is checked with every file whole.
+	audioRecorder.endRecordingSoon();
+	for (int i = 0; i < 1000 && AudioEngine::firstRecorder != nullptr; i++) {
+		host_main::run(0.01);
+	}
+	CHECK_TEXT(AudioEngine::firstRecorder == nullptr, "a recording that never ends");
 	host_audio::stop();
 	CHECK_EQUAL(0, wrong);
 	CHECK_EQUAL(0, currentlyAccessingCard);

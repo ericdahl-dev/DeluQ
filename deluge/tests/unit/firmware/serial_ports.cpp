@@ -96,8 +96,8 @@ public:
 
 	/// The firmware's thread: the nth byte waiting to be read, or -1.
 	int peek(size_t n) const {
-		uint32_t const from = tail_.load(std::memory_order_acquire) - uint32_t(size());
-		return n < size() ? bytes_[(from + n) % bytes_.size()] : -1;
+		uint32_t const at = taken() + uint32_t(n);
+		return static_cast<int32_t>(tail_.load(std::memory_order_acquire) - at) > 0 ? bytes_[at % bytes_.size()] : -1;
 	}
 
 	/// The firmware's thread: how many wait to be read.
@@ -195,6 +195,14 @@ public:
 		*readData = static_cast<char>(byte);
 		follow(byte);
 		return true;
+	}
+	/// Whether the next byte begins what setPicGate()'s gate is asked about.
+	bool gated() const {
+		if (putBack_ || nextIsRelease_ || replies_.size() > 0) {
+			return false;
+		}
+		int const next = rx_.peek(0);
+		return next == pic_protocol::kNextPadOff || (next >= pic_protocol::kPadsEnd && next < pic_protocol::kButtonsEnd);
 	}
 	/// picNext()'s and picTaken()'s.
 	PicEvent next() const {
@@ -395,6 +403,7 @@ constinit std::array<Port, NUM_UART_ITEMS> ports{Port{UART_ITEM_PIC}, Port{UART_
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::atomic<void (*)(uint8_t)> picByteHook{nullptr}; // setPicByteHook()'s
+std::atomic<bool (*)()> picGate{nullptr};            // setPicGate()'s
 
 Port& port(Item item) {
 	return ports[item == Item::pic ? UART_ITEM_PIC : UART_ITEM_MIDI];
@@ -448,6 +457,10 @@ void setPicByteHook(void (*hook)(uint8_t byte)) {
 	picByteHook.store(hook, std::memory_order_relaxed);
 }
 
+void setPicGate(bool (*gate)()) {
+	picGate.store(gate, std::memory_order_relaxed);
+}
+
 PicEvent picNext() {
 	return ports[UART_ITEM_PIC].next();
 }
@@ -470,6 +483,10 @@ void startPositionsAt(Item item, uint32_t bytesSent) {
 // NOLINTBEGIN(readability-identifier-naming)
 extern "C" {
 uint8_t uartGetChar(int32_t item, char* readData) {
+	if (auto* const gate = serial_ports::picGate.load(std::memory_order_relaxed);
+	    gate != nullptr && item == UART_ITEM_PIC && serial_ports::ports[item].gated() && !gate()) {
+		return 0;
+	}
 	if (!serial_ports::ports[item].getChar(readData)) {
 		return 0;
 	}

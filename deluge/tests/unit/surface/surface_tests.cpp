@@ -1492,6 +1492,7 @@ TEST(SurfaceMix, ShiftAndMuteLatchesIt) {
 	core.fromPush({0xB0, 112, 127}, panel);
 	core.fromPush({0xB0, 49, 127}, panel);
 	core.fromPush({0xB0, 60, 127}, panel);
+	CHECK(panel.verbs.back() == Verb::command(command_path::ShiftUsed{})); // so that sticky Shift isn't latched
 	CHECK(core.fromPush({0xB0, 60, 0}, panel).toPush.empty()); // still lit
 	core.fromPush({0xB0, 49, 0}, panel);
 	panel.verbs.clear();

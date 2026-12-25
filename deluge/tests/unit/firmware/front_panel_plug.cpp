@@ -15,7 +15,7 @@ bool PlugPort::takeFrame(OledFrame& frame) {
 }
 
 void PlugPort::turn(Encoder encoder, int detents) {
-	host_encoder_pins::turn(encoder, detents);
+	host_encoder_pins::turnAfter(pic_.queuedBytes(), encoder, detents);
 }
 
 bool PlugPort::scroll(Scroll unit, int direction) {

@@ -225,6 +225,13 @@ TEST(HeadlessEnv, TheHeadlessSessionPublishesToTheHdmiKioskUnlessTurnedOff) {
 	withEnv("HEADLESS_HDMI_MIRROR", "0", [] { CHECK_FALSE(hdmiMirrorWanted()); });
 }
 
+// Notes sound from the render they start in, unless DELUQ_NOTES_AT_ONCE=0 (docs/benchmarks/note-starts.md).
+TEST(HeadlessEnv, NotesSoundAtOnceUnlessTurnedOff) {
+	withEnv("DELUQ_NOTES_AT_ONCE", nullptr, [] { CHECK(deluq::Config::fromEnvironment().notesSoundAtOnce); });
+	withEnv("DELUQ_NOTES_AT_ONCE", "1", [] { CHECK(deluq::Config::fromEnvironment().notesSoundAtOnce); });
+	withEnv("DELUQ_NOTES_AT_ONCE", "0", [] { CHECK_FALSE(deluq::Config::fromEnvironment().notesSoundAtOnce); });
+}
+
 // The Push 2 as the surface (HEADLESS_PUSH2_DISPLAY=1) talks MIDI too (quut810b), unless HEADLESS_PUSH2_MIDI=0.
 TEST(HeadlessEnv, ThePush2TalksMidiWhenItIsTheSurfaceUnlessTurnedOff) {
 	withEnv("HEADLESS_PUSH2_DISPLAY", "1", [] {
