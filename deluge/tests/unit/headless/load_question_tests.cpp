@@ -383,10 +383,8 @@ TEST(LoadQuestion, ALoadThatFailsGivesTheDisplayBack) {
 	CHECK(load_question::answer(Choice::loadAnyway));
 	host_main::run(0.5);
 	CHECK_EQUAL(2, tracks());
-	bool const back = load_question::said().phase == load_question::Phase::none;
-	// The firmware leaves no UI open after it (performLoad()'s nullifyUIs()), and Back would crash: one for the teardown
-	changeRootUI(&sessionView);
-	CHECK(back);
+	CHECK(load_question::said().phase == load_question::Phase::none);
+	POINTERS_EQUAL(&sessionView, getCurrentUI()); // no UI was open after it (engine patch 0063)
 }
 
 // SAVE, THEN LOAD: one new file, the old one as it was, the other song loaded; and the new file holds the edit.
