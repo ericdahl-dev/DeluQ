@@ -17,6 +17,7 @@
 #include "surface_core.h"
 #include <algorithm>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 using front_panel::Button;
@@ -2664,4 +2665,187 @@ TEST(SurfaceQuantize, DeleteHeldAcrossTheDevicePageDeletesNoClip) {
 	core.fromPush({0x80, 36, 0}, panel);
 	core.fromPush({0xB0, 118, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
+}
+
+namespace {
+/// The Device page over a kit of drums on track 0, red, a DRUM sound on the selected one.
+struct KitCore : DeviceCore {
+	PanelPeer panel;
+	explicit KitCore(int drums, int selected = 0) {
+		selectable(true);
+		surface::TrackKeys keys{};
+		keys[0] = {.there = true, .selected = true, .color = {255, 0, 0}};
+		keys[1] = {.there = true, .color = {0, 255, 0}};
+		tracks(keys);
+		this->selected(keys[0]);
+		device(0, 4, 0, false, 2, 7);
+		this->drums(drums, selected);
+		press(110);
+		letGo(110);
+	}
+	surface::Output press(int cc) { return fromPush({0xB0, uint8_t(cc), 127}, panel); }
+	surface::Output letGo(int cc) { return fromPush({0xB0, uint8_t(cc), 0}, panel); }
+	Verbs taken() { return std::exchange(panel.verbs, {}); }
+};
+Verb pressed(int drum, int key) {
+	return Verb::command(command_path::SelectDrum{.track = 0, .drum = drum, .key = key});
+}
+Verb letGo(int key) {
+	return Verb::command(command_path::LetGoDrum{key});
+}
+} // namespace
+
+TEST_GROUP(SurfaceDrumKeys){};
+
+// Section 6: on the Device page the lower keys are the kit's drums, in the kit's color, the selected one bright, the rest a
+// third of it and none where there is no drum. A key selects its drum, and its release ends its sound.
+TEST(SurfaceDrumKeys, TheLowerKeysAreTheKitsDrums) {
+	KitCore core(6, 1);
+	uint8_t const bright = surface::mapping::paletteIndex(255, 0, 0), dim = surface::mapping::paletteIndex(85, 0, 0);
+	core.taken();
+	CHECK(core.drumKeys());
+	Shown const all(core.start(core.panel.mirror()).toPush); // every light as it is now
+	CHECK_EQUAL(dim, all.ccs[20]);
+	CHECK_EQUAL(bright, all.ccs[21]);
+	CHECK_EQUAL(dim, all.ccs[25]);
+	CHECK_EQUAL(0, all.ccs[26]);
+	core.press(24);
+	core.letGo(24);
+	CHECK((core.taken() == Verbs{pressed(4, 4), letGo(4)}));
+	Shown const chosen(core.drums(6, 4).toPush);
+	CHECK_EQUAL(dim, chosen.ccs[21]);
+	CHECK_EQUAL(bright, chosen.ccs[24]);
+	core.press(27); // no drum there
+	core.letGo(27);
+	core.press(109); // nor any more of them
+	core.letGo(109);
+	CHECK(core.taken().empty());
+	CHECK_EQUAL(0, core.firstDrum());
+	// a menu open or a pad held: all dark, and they do nothing
+	Shown const cannot(core.selectable(false).toPush);
+	CHECK_EQUAL(0, cannot.ccs[24]);
+	core.press(20);
+	core.letGo(20);
+	CHECK(core.taken().empty());
+	core.selectable(true);
+	// Affect Entire on, or another track: the tracks again
+	core.drums(0, -1);
+	CHECK_FALSE(core.drumKeys());
+	core.press(21);
+	CHECK((core.taken() == Verbs{Verb::command(command_path::SelectTrack{.window = 0, .strip = 1})}));
+}
+
+// Upper key 8 goes to the next eight and after the last to the first; the drum stays, and a drum struck elsewhere takes the
+// keys to its eight.
+TEST(SurfaceDrumKeys, UpperEightGoesToTheNextEight) {
+	KitCore core(20);
+	core.press(110); // closed
+	core.letGo(110);
+	Shown const opened(core.press(110).toPush);
+	core.letGo(110);
+	CHECK_EQUAL(123, opened.ccs[109]);
+	core.taken();
+	Shown const second(core.press(109).toPush);
+	core.letGo(109);
+	CHECK_EQUAL(8, core.firstDrum());
+	CHECK_EQUAL(surface::mapping::paletteIndex(85, 0, 0), second.ccs[20]); // the selected one is on the other eight
+	core.press(22);
+	core.letGo(22);
+	CHECK((core.taken() == Verbs{pressed(10, 2), letGo(2)}));
+	core.drums(20, 10);
+	CHECK_EQUAL(8, core.firstDrum());
+	Shown const third(core.press(109).toPush);
+	CHECK_EQUAL(16, core.firstDrum());
+	CHECK_EQUAL(0, third.ccs[24]); // four in the last
+	core.press(109);
+	CHECK_EQUAL(0, core.firstDrum());
+	core.drums(20, 17);
+	CHECK_EQUAL(16, core.firstDrum());
+	CHECK_EQUAL(0, core.devicePage()); // no page of the sound's
+	Shown const fewer(core.drums(8, 0).toPush);
+	CHECK_EQUAL(0, core.firstDrum());
+	CHECK_EQUAL(0, fewer.ccs[109]);
+}
+
+// Shift, Mute and Solo held bring the tracks, and let go the drums. A key goes by what it was when pressed: a drum's release
+// is the drum's under any of them, and a track's is nobody's. Shift, used, doesn't latch.
+TEST(SurfaceDrumKeys, ShiftMuteAndSoloHeldBringTheTracks) {
+	KitCore core(16);
+	auto const shift = Verb::press(*surface::mapping::delugeButtonFor(49)), shiftUp = Verb::release(*surface::mapping::delugeButtonFor(49));
+	core.taken();
+	Shown const held(core.press(49).toPush);
+	CHECK_FALSE(core.drumKeys());
+	CHECK_EQUAL(surface::mapping::paletteIndex(0, 85, 0), held.ccs[21]);
+	CHECK_EQUAL(0, held.ccs[109]);
+	core.press(21);
+	Shown const back(core.letGo(49).toPush);
+	CHECK(core.drumKeys());
+	CHECK_EQUAL(surface::mapping::paletteIndex(85, 0, 0), back.ccs[21]);
+	CHECK_EQUAL(123, back.ccs[109]);
+	core.letGo(21); // pressed as a track: no drum is let go
+	CHECK((core.taken()
+	       == Verbs{shift, Verb::command(command_path::ShiftUsed{}),
+	                Verb::command(command_path::SelectTrack{.window = 0, .strip = 1}), shiftUp}));
+	core.press(22);
+	core.press(49);
+	core.letGo(22); // pressed as a drum
+	core.letGo(49);
+	CHECK((core.taken() == Verbs{pressed(2, 2), shift, letGo(2), shiftUp}));
+	for (int const cc : {60, 61}) {
+		core.press(cc);
+		CHECK_FALSE(core.drumKeys());
+		core.press(21);
+		core.letGo(cc);
+		CHECK(core.drumKeys());
+		core.letGo(21);
+		using What = command_path::SwitchTrack::What;
+		CHECK((core.taken()
+		       == Verbs{Verb::command(command_path::SwitchTrack{
+		           .window = 0, .strip = 1, .what = cc == 60 ? What::mute : What::solo})}));
+	}
+}
+
+// Delete and the lit key put the whole drum back, if anything on any page is set, whichever page shows, and Delete's light
+// says so; the other keys do nothing then.
+TEST(SurfaceDrumKeys, DeleteAndTheLitKeyPutTheWholeDrumBack) {
+	KitCore core(8, 3);
+	core.taken();
+	core.press(118);
+	core.press(23); // nothing is set
+	core.letGo(23);
+	core.letGo(118);
+	CHECK(core.taken().empty());
+	Shown const set(core.device(0, 4, 0b010, false, 2, 7).toPush); // on SHAPE, while MAIN shows
+	CHECK_EQUAL(16, set.ccs[118]);
+	core.press(118);
+	core.press(20);
+	core.letGo(20);
+	CHECK(core.taken().empty());
+	core.press(23);
+	core.letGo(23);
+	core.letGo(118);
+	CHECK((core.taken() == Verbs{Verb::command(command_path::ResetDrum{.track = 0, .engine = 4})}));
+}
+
+// The Push unplugged, or the page closed, with a drum's key held: the drum is let go.
+TEST(SurfaceDrumKeys, AHeldKeysDrumIsLetGoWhateverHappens) {
+	KitCore core(8);
+	core.taken();
+	core.press(20);
+	core.press(110);
+	CHECK_FALSE(core.drumKeys());
+	core.letGo(20);
+	Verbs const closed = core.taken();
+	CHECK(std::ranges::find(closed, letGo(0)) != closed.end());
+	core.letGo(110);
+	core.press(110);
+	core.letGo(110);
+	core.press(25);
+	core.taken();
+	core.releaseAll(core.panel);
+	Verbs const gone = core.taken();
+	CHECK(std::ranges::find(gone, letGo(5)) != gone.end());
+	core.letGo(25);
+	Verbs const after = core.taken();
+	CHECK(std::ranges::find(after, letGo(5)) == after.end()); // once
 }

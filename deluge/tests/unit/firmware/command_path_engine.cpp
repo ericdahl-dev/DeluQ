@@ -2,6 +2,7 @@
 #include "command_path.h"
 #include "command_times.h"
 #include "definitions_cxx.hpp"
+#include "drum_command_engine.h"
 #include "engine_status.h"
 #include "extern.h"
 #include "hid/buttons.h"
@@ -68,6 +69,15 @@ command_times::What whatIs(DeleteClip const& /*command*/) {
 command_times::What whatIs(DuplicateClip const& /*command*/) {
 	return command_times::What::clip;
 }
+command_times::What whatIs(ResetDrum const& /*command*/) {
+	return command_times::What::reset;
+}
+command_times::What whatIs(SelectDrum const& /*command*/) {
+	return command_times::What::drum;
+}
+command_times::What whatIs(LetGoDrum const& /*command*/) {
+	return command_times::What::drum;
+}
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
@@ -118,6 +128,7 @@ void forgetSong() {
 	mix_command::forgetSong();
 	master_command::forgetSong();
 	hosted_command::forgetSong();
+	drum_command::forgetSong();
 	touch_strip_command::forgetSong();
 }
 

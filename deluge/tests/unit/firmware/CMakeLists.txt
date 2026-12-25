@@ -255,6 +255,7 @@ set(headless_host_SOURCES
   quantize_command_engine.cpp
   browse_command_engine.cpp
   clip_command_engine.cpp
+  drum_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
   master_command_engine.cpp

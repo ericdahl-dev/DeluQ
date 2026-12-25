@@ -1,5 +1,6 @@
 #include "push_device_page.h"
 #include "font5x7.h"
+#include "readout.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -470,6 +471,35 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 			     })});
 		}
 	}
+	if (hand.drums) {
+		engine_status::KitDrums const& drums = input.drums;
+		int const count = std::min<int>(drums.count, engine_status::KitDrums::kMost);
+		bool const reset = hand.remove && std::ranges::any_of(page.pageKeys, &Page::PageKey::changed);
+		// A hosted synth with no settings has no page keys: its controls alone
+		bool const resetControls = hand.remove && input.shows == Shows::controls && input.pages == 0
+		                           && std::ranges::any_of(input.controls, [](Control const& c) {
+			                              return c.name[0] != 0 && c.state != State::unset;
+		                              });
+		for (int i = 0; i < push_page::kColumns; i++) {
+			int const drum = hand.firstDrum + i;
+			if (drum >= count) {
+				page.keys[size_t(i)] = {};
+				continue;
+			}
+			bool const selected = drum == drums.selected;
+			bool const whole = selected && (reset || resetControls); // Delete and this key: every page of the drum
+			page.keys[size_t(i)] = {
+			    .shown = true,
+			    .name = whole ? "RESET ALL" : readout::fitName(push_page::upper(textOf(drums.names[drum])), 9),
+			    .color = page.color,
+			    .selected = selected,
+			    .tapped = whole};
+		}
+		page.bank.clear();
+		page.moreDrums = count > push_page::kColumns;
+		page.drums = page.moreDrums ? "DRUMS " + std::to_string(hand.firstDrum / 8 + 1) + "/" + std::to_string((count + 7) / 8)
+		                            : "DRUMS";
+	}
 	return page;
 }
 
@@ -489,6 +519,12 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 		}
 		else {
 			drawIdentity(s, page);
+		}
+		if (page.moreDrums) {
+			push_page::drawKey(s, 7, page.drums, false);
+		}
+		else if (!page.drums.empty()) {
+			s.center(842, 3, 116, page.drums, 2, color::dim);
 		}
 		Input const& input = page.input;
 		Over const over{.popup = !page.dock && !page.popup.empty(), .dock = page.dock};

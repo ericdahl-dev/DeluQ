@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <utility>
 
 namespace params = deluge::modulation::params;
 
@@ -154,14 +155,14 @@ class ConsequenceHostedSetting final : public Consequence {
 public:
 	static constexpr uint8_t kType = 200; ///< None of Consequence's own
 	ConsequenceHostedSetting(Sound* sound, hosted::Kind kind, int32_t page, int32_t place, int32_t value)
-	    : sound_(sound), kind_(kind), page_(page), place_(place), value_(value) {
+	    : sound_(sound), serial_(sound->hosted_.serial()), kind_(kind), page_(page), place_(place), value_(value) {
 		type = kType;
 	}
 	[[nodiscard]] bool isFor(Sound const* sound, int32_t page, int32_t place) const {
 		return sound == sound_ && page == page_ && place == place_;
 	}
 	Error revert(TimeType /*time*/, ModelStack* /*modelStack*/) override {
-		if (!songHas(sound_) || sound_->hosted_.kind() != kind_) {
+		if (!songHas(sound_) || sound_->hosted_.serial() != serial_ || sound_->hosted_.kind() != kind_) {
 			return Error::NONE;
 		}
 		int32_t const now = sound_->hosted_.setting(page_, place_);
@@ -173,6 +174,7 @@ public:
 
 private:
 	Sound* sound_;
+	uint32_t serial_; ///< Its slot's: another sound may have been given its memory since
 	hosted::Kind kind_;
 	int32_t page_;
 	int32_t place_;
@@ -528,6 +530,24 @@ bool resetSetting(Target const& at, command_path::ResetHosted const& command) {
 	return true;
 }
 
+/// A live control's param, if it is set or automated; else null.
+ModelStackWithAutoParam* setControl(Target const& at, int control, char* memory) {
+	ModelStackWithAutoParam* const param =
+	    stackOf(at, memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + control);
+	return param == nullptr || param->autoParam == nullptr
+	               || hosted::Slot::isUnset(param->autoParam->getCurrentValue(), param->autoParam->isAutomated())
+	           ? nullptr
+	           : param;
+}
+
+/// It plays the sound's own value again, its automation deleted. As the Deluge deletes a gold knob's
+/// (View::modEncoderButtonAction()): the param as it was is kept for undo, whole, so the value set after it comes back with
+/// the automation in one step.
+void unset(ModelStackWithAutoParam* param, Action* action) {
+	param->autoParam->deleteAutomation(action, param);
+	param->autoParam->setCurrentValueWithNoReversionOrRecording(param, hosted::Slot::kUnset);
+}
+
 } // namespace
 } // namespace hosted_command
 
@@ -659,21 +679,56 @@ bool act(ResetHosted const& command) {
 		return resetSetting(at, command);
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* const param =
-	    stackOf(at, memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
-	if (param == nullptr || param->autoParam == nullptr
-	    || hosted::Slot::isUnset(param->autoParam->getCurrentValue(), param->autoParam->isAutomated())) {
+	ModelStackWithAutoParam* const param = setControl(at, command.control, memory);
+	if (param == nullptr) {
 		return false; // Nothing set, nothing automated: nothing to put back
 	}
-	// As the Deluge deletes a gold knob's automation (View::modEncoderButtonAction()): the param as it was is kept for
-	// undo, whole, so the value set after it comes back with the automation in one step
-	Action* const action = actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED);
-	param->autoParam->deleteAutomation(action, param);
-	param->autoParam->setCurrentValueWithNoReversionOrRecording(param, hosted::Slot::kUnset);
+	unset(param, actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED));
 	actionLogger.closeAction(ActionType::AUTOMATION_DELETE);
 	at.clip->instrumentBeenEdited();
 	forgetTurns();
 	at.sound->hosted_.controlsEdited();
+	return true;
+}
+
+bool act(ResetDrum const& command) {
+	using namespace hosted_command;
+	Target const at = target();
+	if (at.sound == nullptr || at.row == nullptr || command.track != at.track
+	    || command.engine != static_cast<uint8_t>(at.sound->hosted_.kind())) {
+		return false;
+	}
+	hosted::Slot& slot = at.sound->hosted_;
+	Action* action = nullptr;
+	bool any = false;
+	// One step for all of it, made only once there is something to put back
+	auto const step = [&] {
+		if (!std::exchange(any, true)) {
+			action = actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED);
+		}
+		return action;
+	};
+	for (int control = 0; control < kControls; control++) {
+		char memory[MODEL_STACK_MAX_SIZE];
+		if (ModelStackWithAutoParam* const param = setControl(at, control, memory); param != nullptr) {
+			unset(param, step());
+		}
+	}
+	for (int32_t page = 0; page < slot.settingPages(); page++) {
+		for (int32_t place = 0; place < kControls; place++) {
+			if (slot.settingInfo(page, place).name[0] != 0 && slot.setting(page, place) != slot.loadedSetting(page, place)) {
+				keepForUndo(step(), at.sound, page, place);
+				slot.setSetting(page, place, slot.loadedSetting(page, place));
+			}
+		}
+	}
+	if (!any) {
+		return false;
+	}
+	actionLogger.closeAction(ActionType::AUTOMATION_DELETE);
+	at.clip->instrumentBeenEdited();
+	forgetTurns();
+	slot.controlsEdited();
 	return true;
 }
 

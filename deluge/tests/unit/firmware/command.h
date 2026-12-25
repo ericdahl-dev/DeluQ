@@ -86,6 +86,28 @@ struct ResetHosted {
 	bool operator==(ResetHosted const&) const = default;
 };
 
+/// All of the selected drum put back at once (Delete held and its own key pressed): every live control unset, its automation
+/// in the clip deleted, and every setting as the sound was loaded. One undo step. Track and engine as TurnHosted's.
+struct ResetDrum {
+	int track;
+	uint8_t engine;
+	bool operator==(ResetDrum const&) const = default;
+};
+
+/// A drum's key pressed under the Device page (docs/ux/push-device-page-2.md section 6): the drum in that place of
+/// engine_status::KitDrums becomes the kit's selected one. It also sounds until its key is let go, when nothing plays, or
+/// when it can't be heard in what plays: it has no notes in this clip, or its row is muted. Never recorded.
+struct SelectDrum {
+	int track; ///< As TurnHosted's
+	int drum;
+	int key; ///< 0 to 7: which key LetGoDrum is to name
+	bool operator==(SelectDrum const&) const = default;
+};
+struct LetGoDrum {
+	int key;
+	bool operator==(LetGoDrum const&) const = default;
+};
+
 /// An encoder of the Mix or Device page touched: the turns that follow are an undo step of their own, not one with the
 /// turns of the encoder touched before (the firmware joins unrecorded turns of any params into one step).
 struct NewEdit {
@@ -148,7 +170,7 @@ struct TurnMaster {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip>;
+                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, ResetDrum, SelectDrum, LetGoDrum>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -206,6 +228,16 @@ constexpr Rule ruleOf(DeleteClip const& /*command*/) {
 constexpr Rule ruleOf(DuplicateClip const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+constexpr Rule ruleOf(ResetDrum const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(SelectDrum const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+/// Told, or a drum would sound on.
+constexpr Rule ruleOf(LetGoDrum const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = true, .holdsWhatFollows = false};
+}
 
 /// Told, as a turn that goes on through a song's loading isn't to turn the new song up.
 constexpr Rule ruleOf(TurnMaster const& /*command*/) {
@@ -252,6 +284,15 @@ constexpr int* amountOf(DeleteClip& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(DuplicateClip& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ResetDrum& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(SelectDrum& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(LetGoDrum& /*command*/) {
 	return nullptr;
 }
 

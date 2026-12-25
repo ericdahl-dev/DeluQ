@@ -5,6 +5,7 @@
 // and lower case is shown as capitals, the font's only letters. All zeros is a page with nothing on it but the first
 // track's name. No firmware headers.
 #pragma once
+#include "engine_status.h"
 #include <cstdint>
 #include <type_traits>
 
@@ -97,10 +98,13 @@ struct Input {
 	/// The settings, page by page: as controls, but never automated. set: not the sound's as it was loaded
 	Control settings[kSettingPages][8];
 	GoldKnob gold[2];    ///< With Shows::goldKnobs: the upper knob, encoder 1, and the lower, encoder 2
+	engine_status::KitDrums drums; ///< The kit's, for the keys below while they are the drums' (Hand::drums)
+	uint8_t spare2[6];
 };
 static_assert(std::is_trivially_copyable_v<Input>);
 static_assert(sizeof(Control) == 8 + 8 + 12 + 16 + 4 + 16 && sizeof(GoldKnob) == 2 + 27 + 3);
-static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob),
+static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob)
+                                    + sizeof(engine_status::KitDrums) + 6,
               "no padding");
 
 } // namespace surface::device

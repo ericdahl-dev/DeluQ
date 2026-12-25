@@ -44,6 +44,9 @@ bool act(Quantize const& command);               // quantize_command_engine.cpp
 bool act(BrowseTrack const& command);            // browse_command_engine.cpp
 bool act(DeleteClip const& command);             // clip_command_engine.cpp
 bool act(DuplicateClip const& command);          // clip_command_engine.cpp
+bool act(SelectDrum const& command);             // drum_command_engine.cpp
+bool act(LetGoDrum const& command);              // drum_command_engine.cpp
+bool act(ResetDrum const& command);              // hosted_command_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 bool act(TurnHosted const& command);             // hosted_command_engine.cpp
 bool act(ResetHosted const& command);            // hosted_command_engine.cpp

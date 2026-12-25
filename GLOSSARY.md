@@ -542,6 +542,12 @@ reset goes back to, and what a screen marks a change against, is the **loaded so
 was read from a file, kept in memory only.
 _Avoid_: param (the Deluge's, which a live control is), option, the Deluge's settings (its menu, saved in flash).
 
+**Drum key**
+A button below the display while the Device page is up over a kit with Affect Entire off: it selects one of the kit's
+drums (`command_path::SelectDrum`), in the order of the clip's rows from the bottom (`engine_status::KitDrums`), and
+sounds it where the song doesn't. With Shift, Mute or Solo held the same buttons are track keys.
+_Avoid_: drum pad (the pads are the Deluge's grid), audition key (what is auditioned from the Deluge's column can be recorded).
+
 **Choke (of a hosted drum)**
 What a kit does to the drums of a choke group when one of them, in choke mode, is hit: the firmware fast-releases
 their voices and, since engine patch 0056, calls `hosted::Engine::choke()` on a hosted one, which ends its sound at

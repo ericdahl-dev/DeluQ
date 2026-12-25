@@ -4,7 +4,7 @@ Eric, 2026-12-25: "I want to be able to edit drum synth sounds on the knobs." [T
 everything else of its sound: the DRUM synth's other ten params, how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
 any other by hand. It is written for DRUM, and the page takes what it shows from the engine, so FM1-8P, the 303 and MINI can use it later.
 
-**The first build is built; nothing here has been tried on a real Push 2.** What the first build settled is at the end of section 8.
+**The first two builds are built; nothing here has been tried on a real Push 2.** What they settled is at the end of section 8.
 
 ![All cases at 2x](push-device-page-2/contact-sheet-2x.png)
 
@@ -228,6 +228,14 @@ Tests to add, first build: a struck pad and a pressed scene button change the pa
 Second: Shift, Mute and Solo held and let go with drums on the keys, and a key pressed under one and let go under the other; a drum key's sound is not in the clip after recording; the whole reset, undone and redone while playing.
 
 **The first build is built.** Its seven cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
+
+**The second build is built**, with its cases compared the same way. What it settled:
+
+- The keys are the drums in every kit with Affect Entire off, whatever the page shows of it: in Session a drum of samples leaves the page on the song's knobs, and keys that turned into tracks there would lose the way back to the other drums. With no drum selected none is filled.
+- Delete is lit, while the drums are on the keys, for anything set on any page, since the drum's own key puts all of it back; `TOUCH: RESET` is still said only for the page shown.
+- A drum struck again while it is the selected one doesn't bring its eight back: the page hears of a selection that changes, not of a hit.
+- A key's sound uses the kit's default velocity. The first 64 rows with a drum have a key.
+- What an undo of a setting is for is told by a number each sound's slot has, not by its address alone, which a later sound can be given.
 
 ## 9. Cases
 

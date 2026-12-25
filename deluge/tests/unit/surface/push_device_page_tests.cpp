@@ -69,10 +69,10 @@ cases::Case fm18p() {
 
 TEST_GROUP(DevicePagePixels){};
 
-// A synth with settings (docs/ux/push-device-page-2.md section 9, the first build's cases): each is its picture
+// A synth with settings and a kit's drums on the keys (docs/ux/push-device-page-2.md section 9, the first two builds' cases): each is its picture
 // (docs/ux/push-device-page-2/*.png), compared the same way (push_device_page_2_reference.inc).
 TEST(DevicePagePixels, EachCaseOfASynthWithSettingsIsTheDesignsPicture) {
-	CHECK_EQUAL(7u, cases::pagedReferences().size());
+	CHECK_EQUAL(22u, cases::pagedReferences().size());
 	for (cases::PagedReference const& reference : cases::pagedReferences()) {
 		Picture picture(cases::pagedPageOf(reference));
 		STRCMP_EQUAL(reference.name, (reference.name + differingRows(picture, reference)).c_str());

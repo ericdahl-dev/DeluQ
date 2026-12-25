@@ -167,6 +167,17 @@ struct Master {
 };
 static_assert(sizeof(Master) == 12, "no padding");
 
+/// The drums of the current clip's kit, for the Device page's keys: its rows from the bottom up that have a drum, as the
+/// pads have them. None for a track that is no kit, or with Affect Entire on, when the page is the kit's own.
+struct KitDrums {
+	static constexpr int kMost = 64; ///< Listed; a row further up has no key
+	uint8_t count;
+	int8_t selected; ///< Which of them the kit's selected drum is, or -1: none, or not listed
+	/// Cut to fit, a number at the end kept: the keys cut it to 9 characters
+	char names[kMost][15];
+};
+static_assert(sizeof(KitDrums) == 962, "no padding");
+
 /// Plain bytes, all zero when there is no song.
 struct Status {
 	bool song;          ///< Whether there is a song (not while one is being replaced)
@@ -198,6 +209,8 @@ struct Status {
 	uint8_t spare;
 	Device device;
 	Master master;
+	KitDrums drums;
+	uint8_t spare2[2];
 };
 constexpr uint8_t kNotListed = 0xFF;
 

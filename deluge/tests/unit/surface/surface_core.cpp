@@ -35,6 +35,7 @@ Core::~Core() = default;
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
 	quantizeHeld_ = deleteHeld_ = duplicateHeld_ = false;
+	drumKeysHeld_ = 0;
 	padEaten_ = {};
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	mixKeysHeld_.clear();
@@ -100,7 +101,10 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	if (devicePage_ && cc == mapping::kDeleteCC) {
 		return !deviceShown_ ? mapping::kLedOff
 		       : deleteHeld_ ? mapping::litValue(cc)
-		       : (deviceResettable_ >> devicePage() & 1) != 0 && deviceEngine_ != 0 ? mapping::kLedDim : mapping::kLedOff;
+		       : deviceEngine_ == 0 ? mapping::kLedOff
+		       // With the drums on the keys, for anything on any page: the drum's own key puts all of it back
+		       : drumKeys() ? (deviceResettable_ != 0 ? mapping::kLedDim : mapping::kLedOff)
+		       : (deviceResettable_ >> devicePage() & 1) != 0 ? mapping::kLedDim : mapping::kLedOff;
 	}
 	switch (cc) {
 	case mapping::kQuantizeCC:
@@ -180,6 +184,9 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 	}
 	if (mapping::isUpperKey(cc)) {
 		bool const pan = cc == mapping::kMixPanCC;
+		if (cc == mapping::kMoreDrumsCC && drumKeys() && drumCount_ > 8) {
+			return mapping::kKeyDim;
+		}
 		if (deviceShown_) { // The pages of a synth that has settings: the one shown bright. The rest dark, and do nothing
 			int const page = cc - mapping::kFirstUpperRowCC;
 			return deviceEngine_ == 0 || devicePages_ == 0 || page > devicePages_ ? mapping::kLedOff
@@ -191,6 +198,15 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 		}
 		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
 	}
+	// A third of the color is dim, and never none: paletteIndex()'s lowest level is from 20 on
+	auto const colored = [](front_panel::Rgb const& color, bool bright) {
+		auto const level = [bright](uint8_t c) { return uint8_t(bright ? c : c / 3); };
+		return mapping::paletteIndex(level(color.r), level(color.g), level(color.b));
+	};
+	if (drumKeys()) {
+		int const drum = firstDrum_ + cc - mapping::kFirstLowerRowCC;
+		return drum >= drumCount_ || !selectable_ ? mapping::kLedOff : colored(selected_.color, drum == drumSelected_);
+	}
 	TrackKey const& track = tracks_[size_t(windowLeft_ + cc - mapping::kFirstLowerRowCC)];
 	auto const switches = switching();
 	if (!track.there || (!switches && !selectable_)) {
@@ -199,9 +215,50 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 	bool const bright = !switches                                             ? track.selected
 	                    : *switches == command_path::SwitchTrack::What::solo ? track.soloed
 	                                                                         : !track.muted;
-	// A third of the color is dim, and never none: paletteIndex()'s lowest level is from 20 on
-	auto const level = [bright](uint8_t c) { return uint8_t(bright ? c : c / 3); };
-	return mapping::paletteIndex(level(track.color.r), level(track.color.g), level(track.color.b));
+	return colored(track.color, bright);
+}
+
+std::array<uint8_t, 8> Core::upperKeyValues() const {
+	std::array<uint8_t, 8> values{};
+	for (size_t i = 0; i < values.size() && keysShown(); i++) {
+		values[i] = mixKeyValue(uint8_t(mapping::kFirstUpperRowCC + i));
+	}
+	return values;
+}
+
+void Core::drumKey(int key, front_panel::FrontPanel& panel) {
+	int const drum = firstDrum_ + key;
+	if (deleteHeld_) { // The drum's own key puts all of it back; the others do nothing
+		if (drum == drumSelected_ && deviceEngine_ != 0 && deviceResettable_ != 0) {
+			panel.command(command_path::ResetDrum{.track = deviceTrack_, .engine = deviceEngine_});
+		}
+		return;
+	}
+	drumKeysHeld_ |= uint8_t(1u << key);
+	panel.command(command_path::SelectDrum{.track = deviceTrack_, .drum = drum, .key = key});
+}
+
+Output Core::drums(int count, int selected) {
+	Output out;
+	if (count == drumCount_ && selected == drumSelected_ && drumTrack_ == deviceTrack_) {
+		return out;
+	}
+	auto const upper = upperKeyValues();
+	bool const follow = selected != drumSelected_ || drumTrack_ != deviceTrack_ || firstDrum_ >= count;
+	drumCount_ = count;
+	drumSelected_ = selected;
+	drumTrack_ = deviceTrack_;
+	if (follow) {
+		firstDrum_ = eightOfSelected();
+	}
+	auto const now = upperKeyValues();
+	for (size_t i = 0; i < now.size(); i++) {
+		if (now[i] != upper[i]) {
+			out.toPush.push_back({kControlChange, uint8_t(mapping::kFirstUpperRowCC + i), now[i]});
+		}
+	}
+	showLeds(out);
+	return out;
 }
 
 void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
@@ -259,6 +316,11 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		if (switches) {
 			switchKey(cc, false, false, panel);
 		}
+		if (uint8_t const bit = mapping::isLowerKey(cc) ? uint8_t(1u << (cc - mapping::kFirstLowerRowCC)) : 0;
+		    (drumKeysHeld_ & bit) != 0) {
+			drumKeysHeld_ &= uint8_t(~bit);
+			panel.command(command_path::LetGoDrum{cc - mapping::kFirstLowerRowCC});
+		}
 		// Else pressed before the page came, or before Mute or Solo: the Deluge's
 		return std::erase(mixKeysHeld_, cc) != 0 || switches;
 	}
@@ -280,6 +342,11 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
 	}
+	else if (cc == mapping::kMoreDrumsCC && deviceShown_) {
+		if (mixKeyValue(cc) != mapping::kLedOff) { // The next eight, and after the last the first
+			firstDrum_ = firstDrum_ + 8 < drumCount_ ? firstDrum_ + 8 : 0;
+		}
+	}
 	else if (deviceShown_ && mapping::isUpperKey(cc)) {
 		// A page of a synth with settings (docs/ux/push-device-page-2.md section 2). Pressed again, the page says once
 		// more whose its turns are
@@ -291,7 +358,10 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	}
 	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
 		int const strip = cc - mapping::kFirstLowerRowCC;
-		if (auto const what = switching()) {
+		if (drumKeys()) {
+			drumKey(strip, panel);
+		}
+		else if (auto const what = switching()) {
 			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what});
 		}
 		else {
@@ -431,6 +501,12 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.release(pad);
 	}
 	heldSidebar_.clear();
+	for (int key = 0; key < 8; key++) {
+		if ((drumKeysHeld_ >> key & 1) != 0) {
+			panel.command(command_path::LetGoDrum{key});
+		}
+	}
+	drumKeysHeld_ = 0;
 	mixKeysHeld_.clear();
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
@@ -483,6 +559,7 @@ void Core::showDevice(bool shown) {
 		clipButtonUsed_ = true;
 		resetByTouch_ = 0;
 		devicePageWanted_ = 0; // Device opens the page on MAIN
+		firstDrum_ = eightOfSelected();
 		deviceSaysAtTurn_ = true;
 	}
 	deviceShown_ = shown;
@@ -648,20 +725,20 @@ void Core::quantize(bool on, front_panel::FrontPanel& panel) {
 
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	bool const mixWas = keysShown();
-	int const pageWas = devicePage();
-	command_path::Param const paramWas = mixParam_;
+	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
+	// so their streams cost no LED walk.
+	bool const button = (message.status & 0xF0) == kControlChange;
+	auto const upperWas = button ? upperKeyValues() : std::array<uint8_t, 8>{};
 	bool const heldWas = anythingHeld();
 	Output out = played(message, panel);
 	if (heldWas || anythingHeld()) {
 		heldSinceTold_ = true;
 		nothingHeldSince_ = -1;
 	}
-	if (keysShown() != mixWas || mixParam_ != paramWas || devicePage() != pageWas) {
+	if (keysShown() != mixWas || (button && upperKeyValues() != upperWas)) {
 		showUpperKeys(out, panel.mirror());
 	}
-	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
-	// so their streams cost no LED walk.
-	if ((message.status & 0xF0) == kControlChange) {
+	if (button) {
 		showLeds(out);
 	}
 	return out;

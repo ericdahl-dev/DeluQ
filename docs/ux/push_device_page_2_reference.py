@@ -4,10 +4,10 @@
     python3 docs/ux/push_device_page_2_reference.py
                        writes deluge/tests/unit/surface/push_device_page_2_reference.inc
 
-For each first-build case of push_device_page_2.py (the lower keys are the tracks): the page shown, its eight columns
+For each case of the first two builds of push_device_page_2.py (the lower keys are the tracks, or the kit's drums): the page shown, its eight columns
 (what the engine would say, positions as Deluge param values; an empty place has no name) and a CRC-32 of every 8 rows
-of its picture, as RGB bytes. Run it again after changing the design's renderer. The cases of the later builds have
-the kit's drums on the lower keys, which the page doesn't draw yet.
+of its picture, as RGB bytes. Run it again after changing the design's renderer. The third build's cases (TRIM
+with the way to save a drum) aren't drawn yet.
 """
 import zlib
 from pathlib import Path
@@ -17,10 +17,11 @@ from push_mix_page import H, rows_of
 
 OUT = Path(__file__).resolve().parents[2] / "deluge/tests/unit/surface/push_device_page_2_reference.inc"
 BAND = 8
+THIRD = ("trim", "saved")
 
 
 def cases():
-    """Each first-build case's name, what it was drawn from, and its picture."""
+    """Each case's name, what it was drawn from, and its picture."""
     drawn = {}
     draw = two.page
 
@@ -30,8 +31,9 @@ def cases():
         return screen
     two.page = page
     try:
-        return [(name, drawn[id(screen)], screen) for name, screen in two.cases().items()
-                if id(screen) in drawn and drawn[id(screen)].get("build") == 1]
+        sample = {"page": "MAIN", "drum": "TOM", "params": [], "changed": []}  # no hosted synth: nothing of page()'s
+        return [(name, drawn.get(id(screen), sample), screen) for name, screen in two.cases().items()
+                if name not in THIRD]
     finally:
         two.page = draw
 
@@ -54,7 +56,7 @@ def main():
     out = ["// Made by docs/ux/push_device_page_2_reference.py: each reference picture's page and columns, and the CRC-32",
            "// of every 8 rows' RGB bytes. Don't edit: run it again after changing the design's renderer.", ""]
     for name, p, screen in cases():
-        out.append(f'{{"{name}", {list(two.PAGES).index(p["page"])}, "{p["drum"]}", {{')
+        out.append(f'{{"{name}", {p.get("build", 2)}, {list(two.PAGES).index(p["page"])}, "{p["drum"]}", {{')
         out += [f"    {column(c)}," for c in p["params"]]
         out.append("}, {")
         out += [f'    "{key}",' for key in p["changed"]]
