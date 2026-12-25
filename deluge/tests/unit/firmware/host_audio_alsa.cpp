@@ -147,8 +147,8 @@ public:
 		return shape_.channels <= 4 ? 0 : std::min((shape_.channels - 2) / 2, host_audio::TrackRing::kMaxPairs);
 	}
 
-	/// host_audio::framesInCard()'s, on the player's thread.
-	long queued() {
+	/// And host_audio::framesInCard()'s.
+	long queued() override {
 		snd_pcm_sframes_t frames = 0;
 		return pcm_ != nullptr && snd_pcm_delay(pcm_, &frames) == 0 ? long(frames) : -1;
 	}

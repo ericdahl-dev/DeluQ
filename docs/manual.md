@@ -115,7 +115,8 @@ service is restarted, or when the engine crashes; the service then starts it aga
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
-min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)`. See
+min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
+sound card clock +12.3 ppm`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -125,6 +126,11 @@ which you hear as a click or a gap all the same:
 - **engine late**: the engine's own count of renders that started after the sound card had played everything the
   render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
   last reset it; DeluQ's keeps counting from the engine's start.
+- **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
+  most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
+  card; not yet tried on the board.)
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -190,10 +196,19 @@ in place of the board's own `schedutil`). With `schedutil` the clock changed hun
 installs it with the engine; `./hdmi-kiosk.sh desktop` and `remove` stop it, which puts `schedutil` back. The board
 runs a little warmer (about 50 °C at the CPU with the song playing, tried on the board).
 
-- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`),
+A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
+Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
+while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
+are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
+a start of the board with it.)
+
+- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
+  receive thread (994): on core 3`),
   or `./hdmi-kiosk.sh status`.
 - To undo it until the next boot, without stopping the sound: `ssh arduino@<board> sudo systemctl stop
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
+- What the Wi-Fi's service does: `ssh arduino@<board> journalctl -u deluq-wifi-core`. To stop it until the engine's next start:
+  `sudo systemctl stop deluq-wifi-core`.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
 are in `docs/benchmarks/board-tuning.md`. In short:
@@ -703,7 +718,8 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 ### The Master knob
 
 (Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
-volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. It isn't the EVO 4's level.
+volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. With Record on while the
+arrangement plays, a turn is recorded as automation; in song view it is not, as on the Deluge. It isn't the EVO 4's level.
 One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
 
 What the Deluge's select knob does outside menus is on **Shift + Master**:
@@ -1743,7 +1759,7 @@ To read the engine's log, from the development machine:
 What to look for:
 
 - `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
-  longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
+  longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,
