@@ -1,4 +1,5 @@
 #include "turns_in_order.h"
+#include "command_path.h"
 #include "hid/encoders.h"
 #include "host_encoder_pins.h"
 #include "scheduler_api.h"
@@ -30,7 +31,8 @@ bool untaken() {
 
 /// The firmware's thread: whether it may read the button's byte, or the release, that is next.
 bool mayRead() {
-	if (!host_encoder_pins::turning() && !untaken()) {
+	if (!host_encoder_pins::turning() && !untaken()
+	    && !command_path::queue().masterWaits(serial_ports::picBytesRead())) {
 		waitingSince = -1;
 		gaveUp = false;
 		return true;

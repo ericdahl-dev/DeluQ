@@ -126,6 +126,10 @@ void PushSession::look(unsigned connection, double now) {
 	}
 }
 
+MasterPanel PushSession::masterPanel(double now) const {
+	return surface::masterPanel(master_, core_.masterTouched() || now - masterMovedAt_ < kMasterStays);
+}
+
 void PushSession::handshake(double now) {
 	using Start = Connection::Start;
 	bool const timedOut = now - port_.commandSentAt > options_.replyTimeoutSeconds;
@@ -212,10 +216,14 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		retryPalette(now);
 	}
 	setupLed(in.take, now);
+	if (std::exchange(masterMoves_, core_.masterMoves()) != core_.masterMoves()) {
+		masterMovedAt_ = now;
+	}
 	if (in.engine != nullptr) {
 		if (in.engine->hasDashboard && in.engine->dashboard.statusRead) {
 			engine_status::Status const& status = in.engine->dashboard.status;
 			emit(core_.tracks(mix::trackKeys(status)));
+			master_ = status.master;
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
 			bool resettable = false;
 			for (engine_status::DeviceControl const& control : status.device.controls) {
@@ -230,6 +238,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	out_.picture = pictures_.step({.mix = core_.mixShown(),
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
+	                               .master = masterBox(masterPanel(now)),
 	                               .take = in.take},
 	                              panel_.mirror().oled, now);
 	return out_;

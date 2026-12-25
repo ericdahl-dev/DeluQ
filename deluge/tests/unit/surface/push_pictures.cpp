@@ -38,15 +38,18 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double now) {
 	std::string overlay = overlayOf(in.take, now);
 	bool const oledSeen = !in.mix || model_.page().dock;
-	bool const due = in.mix != mix_ || overlay != overlay_ || (in.newOled && oledSeen) || (read_ && in.mix);
+	bool const due = in.mix != mix_ || overlay != overlay_ || (in.newOled && oledSeen) || (read_ && in.mix)
+	                 || (in.mix && in.master != master_);
 	read_ = false;
 	mix_ = in.mix;
+	master_ = in.master;
 	overlay_ = std::move(overlay);
 	bool changed = false;
 	if (due) {
 		std::span<uint16_t, kPicturePixels> const pixels(drawing_.data(), kPicturePixels);
 		if (in.mix) {
 			mix::render(model_.page(), oled, pixels);
+			drawMasterBox({pixels}, in.master);
 		}
 		else {
 			drawOled(oled, pixels);

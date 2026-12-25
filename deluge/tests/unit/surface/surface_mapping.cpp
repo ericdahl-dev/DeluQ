@@ -98,13 +98,13 @@ struct EncoderPair {
 constexpr int kSmoothStepsPerDetent = 8;
 
 /// Push 2 encoders for the Deluge's: the two gold knobs on track encoders 1 and 2, horizontal and vertical on 7 and
-/// 8, select on master, tempo on tempo. Swing and track encoders 3-6 turn nothing.
+/// 8, tempo on tempo. Swing and track encoders 3-6 turn nothing. Master is a command, not an encoder of the Deluge's
+/// (kMasterCC).
 constexpr EncoderPair kEncoders[] = {
     {71, DelugeEncoder::MOD_1, kSmoothStepsPerDetent},    // track 1 -> upper gold knob
     {72, DelugeEncoder::MOD_0, kSmoothStepsPerDetent},    // track 2 -> lower gold knob
     {77, DelugeEncoder::SCROLL_X, kSmoothStepsPerDetent}, // track 7 -> horizontal
     {78, DelugeEncoder::SCROLL_Y, kSmoothStepsPerDetent}, // track 8 -> vertical
-    {79, DelugeEncoder::SELECT, kSmoothStepsPerDetent},   // master -> select
     {14, DelugeEncoder::TEMPO, 1},                        // tempo -> tempo
 };
 } // namespace

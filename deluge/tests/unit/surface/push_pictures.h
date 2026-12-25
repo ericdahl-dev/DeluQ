@@ -4,6 +4,7 @@
 // I/O. Used from one thread: it draws into buffers of its own.
 #pragma once
 #include "hdmi_shared.h"
+#include "master_words.h"
 #include "popup_text.h"
 #include "push2_frame.h"
 #include "push_mix_page.h"
@@ -27,6 +28,7 @@ public:
 		bool mix = false;        ///< The Mix page, not the OLED
 		bool newDisplay = false; ///< A display that shows nothing yet: it gets the picture as it is
 		bool newOled = false;    ///< The firmware has shown a new OLED image since the last step
+		MasterBox master{};      ///< On the Mix page: what the Master knob says
 		take::Take const* take = nullptr;
 	};
 	/// The picture to show from now on, or none if the last one still stands. Good until the next step.
@@ -36,6 +38,7 @@ private:
 	mix::Model model_;
 	bool read_ = false; ///< read() since the last step
 	bool mix_ = false;  ///< What the last step showed
+	MasterBox master_;
 	std::string overlay_; ///< All that the take's tag and banner show, empty for neither
 	std::vector<uint16_t> drawing_;
 	std::vector<uint16_t> shown_; ///< The last picture given out

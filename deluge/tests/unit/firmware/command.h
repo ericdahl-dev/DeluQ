@@ -115,9 +115,17 @@ struct ScrollBy {
 	bool operator==(ScrollBy const&) const = default;
 };
 
+/// The Push's Master knob turned (docs/ux/push-everyday.md section 2). What it turns is for the engine to say as the turn is
+/// taken: the song's volume, with Shift the next section or a preset, or the Deluge's SELECT in a menu.
+struct TurnMaster {
+	uint32_t grip; ///< Counts the times a finger has touched it: another grip is another turn
+	int steps;     ///< Push 2 steps, + clockwise
+	bool operator==(TurnMaster const&) const = default;
+};
+
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack>;
+                 Quantize, BrowseTrack, TurnMaster>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -170,6 +178,11 @@ constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
 
+/// Told, as a turn that goes on through a song's loading isn't to turn the new song up.
+constexpr Rule ruleOf(TurnMaster const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = true, .holdsWhatFollows = false};
+}
+
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
 	return &command.steps;
@@ -205,6 +218,10 @@ constexpr int* amountOf(Quantize& command) {
 }
 constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
+}
+
+constexpr int* amountOf(TurnMaster& command) {
+	return &command.steps;
 }
 
 inline Rule ruleOf(Command const& command) {
