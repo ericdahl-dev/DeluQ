@@ -4,6 +4,7 @@
 #include "../control_curves.h"
 #include "../control_text.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace hosted {
@@ -47,19 +48,24 @@ inline float soft(float x) {
 	return x * (27.0f + xx) / (27.0f + 9.0f * xx);
 }
 
-// What a unit step up at an edge must be given so that it is band-limited (polyBLEP): the difference between the
-// step smoothed and the step itself. `t` is the phase past the edge, `dt` the phase a frame.
-// Two points, one frame each side of the edge: what low notes get, where nothing of the edge reaches the ear folded.
-inline float blep2(float t, float dt) {
+// What a step up at an edge must be given so that it is band-limited (polyBLEP): the difference between the step
+// smoothed and the step itself. `t` is the phase past the edge, `dt` the phase a frame.
+// Two points, one frame each side of the edge, for a step of two (a saw's fall, a pulse's edge): what low notes
+// get, where nothing of the edge reaches the ear folded.
+inline float edge2(float t, float dt) {
 	if (t < dt) {
 		t = t / dt;
-		return 0.5f * (t + t - t * t - 1.0f);
+		return t + t - t * t - 1.0f;
 	}
 	if (t > 1.0f - dt) {
 		t = (t - 1.0f) / dt;
-		return 0.5f * (t * t + t + t + 1.0f);
+		return t * t + t + t + 1.0f;
 	}
 	return 0.0f;
+}
+// The same for a unit step, to blend with the four-point one.
+inline float blep2(float t, float dt) {
+	return 0.5f * edge2(t, dt);
 }
 // Four points, two frames each side, the step smoothed by a cubic B-spline (Valimaki, Pekonen and Nam, 2012): what
 // high notes get. It folds 11 dB less back than two points do (a saw at C7: the strongest stray partial 61 dB under
@@ -131,6 +137,42 @@ inline float corners(float p, float dt, float four) {
 	float half = p + 0.5f;
 	half = half >= 1.0f ? half - 1.0f : half;
 	return four * 8.0f * dt * (blamp(p, dt) - blamp(half, dt));
+}
+
+// One frame of the three oscillators, mixed, for when one of them is at 459 Hz or over (chosen once a control
+// chunk, Mini::chunk()): each blends its edges by its own pitch.
+template <class Oscs>
+inline float oscillatorsHigh(Oscs& oscs) {
+	float mix = 1.0e-18f; // never exactly nothing, so the ladder's stages do not decay into denormals
+	for (auto& osc : oscs) {
+		const float p = osc.phase;
+		const float dt = osc.inc;
+		if (osc.level > 0.0f) {
+			const float four = osc.four;
+			float v;
+			if (osc.wave == 0) {
+				v = 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f) + corners(p, dt, four);
+			}
+			else if (osc.wave <= 2) {
+				v = 2.0f * p - 1.0f - 2.0f * blep(p, dt, four);
+				if (osc.wave == 1) {
+					v = 0.5f * (v + 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f)) + 0.5f * corners(p, dt, four);
+				}
+			}
+			else {
+				const float w = osc.width;
+				float past = p - w;
+				past = past < 0.0f ? past + 1.0f : past;
+				v = (p < w ? 1.0f : -1.0f) - (2.0f * w - 1.0f) + 2.0f * (blep(p, dt, four) - blep(past, dt, four));
+			}
+			mix += v * osc.level;
+		}
+		float next = p + dt;
+		next = next >= 1.0f ? next - 1.0f : next;
+		osc.phase = next;
+		osc.inc = dt + osc.incStep;
+	}
+	return mix;
 }
 
 constexpr float kRangeSemis[6] = {-48.0f, -24.0f, -12.0f, 0.0f, 12.0f, 24.0f};
@@ -332,6 +374,7 @@ void Mini::chunk() {
 	}
 	pitch_ += glide_ * (note_ - pitch_);
 	const float key = pitch_ + bend_;
+	bool high = false;
 	for (int32_t i = 0; i < 3; i++) {
 		float semis = key + kRangeSemis[play_[kRange1 + i]];
 		if (i > 0) {
@@ -347,7 +390,9 @@ void Mini::chunk() {
 		osc.incStep = (inc - osc.inc) * (1.0f / kChunk);
 		const float four = inc * 96.0f - 1.0f; // 0 at a 96th of the rate, 1 at a 48th
 		osc.four = four < 0.0f ? 0.0f : (four > 1.0f ? 1.0f : four);
+		high = high || osc.four > 0.0f;
 	}
+	high_ = high;
 	float cutoff = cutoffBase_ + contourRange_ * filter_.level + keyTrack_ * (key - 60.0f);
 	cutoff = cutoff < 0.0f ? 0.0f : (cutoff > 134.0f ? 134.0f : cutoff); // 8 Hz to 18.8 kHz
 	const float hz = kNote0Hz * pow2(cutoff * (1.0f / 12.0f));
@@ -433,22 +478,16 @@ void Mini::allSoundOff() {
 	untilChunk_ = 0;
 }
 
-void Mini::renderAdd(int32_t* stereo, size_t frames) {
+// Up to `frames` frames within one control chunk; returns how many it rendered, fewer when the voice came to rest.
+// `High` is whether an oscillator is at 459 Hz or over (Mini::chunk()). The two are separate loops so that the one
+// every lower sound runs, which is most of what a bass plays, is the code it was before the four-point edges: the
+// compiler specializes that loop by what does not change within it, and did not with both kinds in one.
+template <bool High>
+size_t Mini::run(int32_t* stereo, size_t frames) {
 	for (size_t i = 0; i < frames; i++) {
 		if (!sounding()) {
-			// at rest: the ladder is emptied, so nothing small is left to decay, and the oscillators stand still
-			for (float& stage : stage_) {
-				stage = 0.0f;
-			}
-			lastIn_ = 0.0f;
-			filter_.level = 0.0f;
-			untilChunk_ = 0;
-			return;
+			return i;
 		}
-		if (untilChunk_ == 0) {
-			chunk();
-		}
-		untilChunk_--;
 
 		// the contours
 		switch (filter_.stage) {
@@ -489,34 +528,37 @@ void Mini::renderAdd(int32_t* stereo, size_t frames) {
 
 		// the oscillators, which run on between notes as the original's do
 		float mix = 1.0e-18f; // never exactly nothing, so the ladder's stages do not decay into denormals
-		for (Osc& osc : osc_) {
-			const float p = osc.phase;
-			const float dt = osc.inc;
-			if (osc.level > 0.0f) {
-				float v;
-				if (osc.wave == 0) {
-					v = 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f) + corners(p, dt, osc.four);
-				}
-				else if (osc.wave <= 2) {
-					v = 2.0f * p - 1.0f - 2.0f * blep(p, dt, osc.four);
-					if (osc.wave == 1) {
-						v = 0.5f * (v + 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f))
-						    + 0.5f * corners(p, dt, osc.four);
+		if (High) {
+			mix = oscillatorsHigh(osc_);
+		}
+		else {
+			for (Osc& osc : osc_) { // every oscillator under 459 Hz: two-point edges, plain triangles
+				const float p = osc.phase;
+				const float dt = osc.inc;
+				if (osc.level > 0.0f) {
+					float v;
+					if (osc.wave == 0) {
+						v = 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f);
 					}
+					else if (osc.wave <= 2) {
+						v = 2.0f * p - 1.0f - edge2(p, dt);
+						if (osc.wave == 1) {
+							v = 0.5f * (v + 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f));
+						}
+					}
+					else {
+						const float w = osc.width;
+						float past = p - w;
+						past = past < 0.0f ? past + 1.0f : past;
+						v = (p < w ? 1.0f : -1.0f) - (2.0f * w - 1.0f) + edge2(p, dt) - edge2(past, dt);
+					}
+					mix += v * osc.level;
 				}
-				else {
-					const float w = osc.width;
-					float past = p - w;
-					past = past < 0.0f ? past + 1.0f : past;
-					v = (p < w ? 1.0f : -1.0f) - (2.0f * w - 1.0f)
-					    + 2.0f * (blep(p, dt, osc.four) - blep(past, dt, osc.four));
-				}
-				mix += v * osc.level;
+				float next = p + dt;
+				next = next >= 1.0f ? next - 1.0f : next;
+				osc.phase = next;
+				osc.inc = dt + osc.incStep;
 			}
-			float next = p + dt;
-			next = next >= 1.0f ? next - 1.0f : next;
-			osc.phase = next;
-			osc.inc = dt + osc.incStep;
 		}
 		if (noiseLevel_ > 0.0f) {
 			noiseState_ = noiseState_ * 1664525u + 1013904223u;
@@ -553,6 +595,30 @@ void Mini::renderAdd(int32_t* stereo, size_t frames) {
 		const auto sample = static_cast<int32_t>(0.5f * out * loud_ * gain_ * kOutputScale);
 		stereo[2 * i] += sample;
 		stereo[2 * i + 1] += sample;
+	}
+	return frames;
+}
+
+void Mini::renderAdd(int32_t* stereo, size_t frames) {
+	size_t at = 0;
+	while (at < frames) {
+		if (!sounding()) {
+			// at rest: the ladder is emptied, so nothing small is left to decay, and the oscillators stand still
+			for (float& stage : stage_) {
+				stage = 0.0f;
+			}
+			lastIn_ = 0.0f;
+			filter_.level = 0.0f;
+			untilChunk_ = 0;
+			return;
+		}
+		if (untilChunk_ == 0) {
+			chunk();
+		}
+		const size_t want = std::min(frames - at, static_cast<size_t>(untilChunk_));
+		const size_t done = high_ ? run<true>(stereo + 2 * at, want) : run<false>(stereo + 2 * at, want);
+		untilChunk_ -= static_cast<int32_t>(done);
+		at += done;
 	}
 }
 

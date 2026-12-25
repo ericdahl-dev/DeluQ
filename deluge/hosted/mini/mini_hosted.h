@@ -136,6 +136,7 @@ private:
 	int32_t untilChunk_ = 0;
 
 	Osc osc_[3];
+	bool high_ = false; // an oscillator is at 459 Hz or over: the frame loop with the four-point edges runs
 	uint32_t noiseState_ = 0x2545F491u;
 	float pink_[3] = {};
 	float noiseLevel_ = 0.0f;
@@ -158,6 +159,8 @@ private:
 	void setRecord(int32_t id, int32_t value);
 	void coefficients();
 	void chunk();
+	template <bool High>
+	size_t run(int32_t* stereo, size_t frames);
 	void trigger(int32_t note, bool legato);
 	void release();
 };
