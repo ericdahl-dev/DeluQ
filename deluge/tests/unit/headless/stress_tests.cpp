@@ -51,6 +51,7 @@
 #include <execinfo.h>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <thread>
 #include <ucontext.h>
@@ -382,6 +383,13 @@ private:
 		auto const engine = uint8_t(known ? status.device.engine : random() % 5);
 		int const which = int(random() % 10);
 		if (known && (which == 5 || which > 7)) {
+			// Each engine its share: with none on the current track, or one turned more than another, another synth track first
+			int const least = std::min({forEngine[1].load(), forEngine[2].load(), forEngine[3].load()});
+			if (engine == 0 || forEngine[std::min<size_t>(engine, 4)] > least + 10) {
+				if (auto const other = someSynthTrack(status, random)) {
+					return *other;
+				}
+			}
 			forEngine[std::min<size_t>(engine, forEngine.size() - 1)]++;
 		}
 		switch (which) {
@@ -404,6 +412,24 @@ private:
 		default:
 			return TurnHosted{.track = track, .engine = engine, .control = strip, .steps = steps};
 		}
+	}
+	/// Selects one of the synth tracks in the Push's reach, if there is any.
+	static std::optional<command_path::SelectTrack> someSynthTrack(engine_status::Status const& status,
+	                                                               std::mt19937& random) {
+		std::vector<int> places;
+		for (int column = 0; column < std::min<int>(status.gridCount, engine_status::kMaxTracks); column++) {
+			int const place = column - status.gridScroll;
+			uint8_t const track = status.grid[column];
+			if (place >= 0 && place < 16 && track != engine_status::kNotListed
+			    && status.tracks[track].kind == engine_status::Kind::synth) {
+				places.push_back(place);
+			}
+		}
+		if (places.empty()) {
+			return std::nullopt;
+		}
+		int const place = places[random() % places.size()];
+		return command_path::SelectTrack{place / 8 * 8, place % 8};
 	}
 	int const does_;
 	std::atomic<bool> stop_{false};
