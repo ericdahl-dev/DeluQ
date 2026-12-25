@@ -16,6 +16,7 @@
 #include "scroll_command.h"
 #include "scroll_command_engine.h"
 #include "serial_ports.h"
+#include "song_compressor_engine.h"
 #include "timers_interrupts/clock_type.h"
 #include "touch_strip_engine.h"
 #include "track_outputs.h"
@@ -82,6 +83,12 @@ command_times::What whatIs(SelectDrum const& /*command*/) {
 command_times::What whatIs(LetGoDrum const& /*command*/) {
 	return command_times::What::drum;
 }
+command_times::What whatIs(TurnSong const& /*command*/) {
+	return command_times::What::song;
+}
+command_times::What whatIs(ResetSong const& /*command*/) {
+	return command_times::What::song;
+}
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
@@ -133,6 +140,7 @@ void forgetSong() {
 	master_command::forgetSong();
 	hosted_command::forgetSong();
 	drum_command::forgetSong();
+	song_compressor::newSong();
 	touch_strip_command::forgetSong();
 }
 
@@ -171,6 +179,7 @@ void run() {
 } // namespace
 
 void poll() {
+	song_compressor::sample(); // Whatever else waits
 	static bool polling = false; // What a command does can reach the scheduler again, and so this
 	if (polling || sdRoutineLock) {
 		return;

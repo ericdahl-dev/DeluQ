@@ -80,7 +80,7 @@ and the keys say that there is more.
 | Preset or drum | 14 px after it, y 3 | 2x, TEXT, to x 593 |
 | A notice for a moment (1 to 5 below) | 366, 3; a box from 362, 4 px wider than the words on each side, y 0, h 20 | 2x, in place of synth and name. At most 12 characters, so it ends by x 512 and an alarm stays whole beside it |
 | A lasting notice (6 and 7) | 364, 3 | 2x, in place of the synth only. The name stays, 14 px after it, TEXT, cut by the usual rule: `NO AUTO KICK`, `MUTED KICK`, `CLIP OFF KICK`, `OTHER SOLO KICK` |
-| Play state, position, BPM | from x 606 | The Mix page's, in the same places |
+| Play state, position | from x 606 | The Mix page's, in the same places. The BPM's is the key `SONG`'s ([push-song-compressor.md](push-song-compressor.md)) |
 | Right end | 842, 0, 116, 20 | The bank of tracks, as now; from the second build which drums (section 6) |
 
 **What gives way:** the track's number, since the filled key below names the track or drum, and the three health readouts while they are quiet. **One that isn't quiet shows** at x 512, w 81, the

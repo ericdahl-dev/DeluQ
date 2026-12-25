@@ -133,8 +133,17 @@ public:
 	Output drums(int count, int selected);
 	/// Whether the keys below the display are the kit's drums (docs/ux/push-device-page-2.md section 6): on the Device page,
 	/// but not while Shift, Mute or Solo is held, when they are the tracks. And the drum on the first of them.
-	bool drumKeys() const { return deviceShown_ && drumCount_ > 0 && !switching() && !shiftHeld(); }
+	bool drumKeys() const { return deviceShown_ && !songShown() && drumCount_ > 0 && !switching() && !shiftHeld(); }
 	int firstDrum() const { return firstDrum_; }
+	/// The song, for the Device page (engine_status::SongPage): whether there is one, whether a clip's view is up, and whether
+	/// any of its compressor's knobs is another than the song was loaded with, for Delete's light. After device().
+	Output song(bool there, bool clipView, bool set);
+	/// Whether the Device page shows the song, not a sound (docs/ux/push-song-compressor.md section 2): asked for with its key,
+	/// or by itself in song view and the Arranger, where the selected track has no hosted engine.
+	bool songShown() const { return deviceShown_ && songThere_ && (songAsked_ || songByItself()); }
+	/// Its page: 0 COMP, 1 KNOBS, the Deluge's gold knobs on the song, which a clip's view has not.
+	int songPage() const { return songClipView_ ? 0 : songPage_; }
+	static constexpr int kSongControls = 6; ///< COMP's, on the first encoders (command_path::SongControl)
 	/// The page of the Device page that shows (docs/ux/push-device-page-2.md section 2): 0 MAIN, the live controls, or
 	/// one of the engine's pages of settings, 1 and up, as the first upper keys choose it. Device opens the page on
 	/// MAIN. The choice stays from sound to sound; a synth without that page shows MAIN meanwhile.
@@ -265,6 +274,9 @@ private:
 	bool lowerKeysTracks() const { return keysShown() || switching(); }
 	/// What a key of the Mix page shows: on, can be pressed, or dark.
 	uint8_t mixKeyValue(uint8_t cc) const;
+	bool songByItself() const { return !songClipView_ && deviceEngine_ == 0; }
+	/// All the upper keys, if a page is up and any has another value than before.
+	void showUpperKeysIfNew(std::array<uint8_t, 8> const& before, Output& out) const;
 	/// The upper keys' values on a page; off it all dark, whatever the Deluge's mute column shows there.
 	std::array<uint8_t, 8> upperKeyValues() const;
 	/// A key below the display pressed while it is a drum's.
@@ -305,6 +317,11 @@ private:
 	uint8_t devicePages_ = 0;      ///< The engine's pages of settings
 	uint8_t devicePageWanted_ = 0; ///< The page chosen; devicePage() is the one shown
 	uint32_t deviceSound_ = 0;
+	bool songThere_ = false; ///< As song() has it
+	bool songClipView_ = false;
+	bool songSet_ = false;
+	bool songAsked_ = false; ///< The song was asked for with its key: it stays until that, a track's key or Device
+	int songPage_ = 0;       ///< The page chosen; songPage() is the one shown
 	int drumCount_ = 0;     ///< As drums() has it
 	int drumSelected_ = -1;
 	int drumTrack_ = -1;    ///< The track those are of

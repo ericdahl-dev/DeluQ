@@ -3,7 +3,7 @@
 Eric, 2026-12-25, asked how the glue compressor is adjusted (Dex l27t8pcy). Today: in song view press Master, open MASTER, press Shift + Scale twice, and find it behind STUTTER, in no list. This is the design of a page for it: the
 [Device page](push-device-page.md), which shows a sound, can also show **the song**. It uses the page keys, the notices, Delete and undo of [the settings' pages](push-device-page-2.md).
 
-**Nothing here is built or tried on a real Push 2.**
+**It is built; nothing here has been tried on a real Push 2.** What the build settled is at the end of section 9.
 
 ![All cases at 2x](push-song-compressor/contact-sheet-2x.png)
 
@@ -185,6 +185,15 @@ Both make undo steps as a hosted synth's settings do (`TurnHosted` with a page, 
 a song loaded while the page is up.
 
 **Manual**: this page, the BPM gone from the Device page, and a section on where the deeper things are, which the ticket asks for.
+
+**What the build settled.** All cases are compared pixel for pixel with the pages' own drawing (`push_song_compressor_reference.py` writes the references).
+
+- **RATIO at its very end**, where only a gold knob of the Deluge gets it, says `INF:1`. Turned down here it comes to 127 and below; turned up it stays.
+- **SC HPF and BLEND say at least `1`** while they aren't at 0, as THRESH does, so `0 %` is only said when the compressor is off by it.
+- **A song may have values between two of the 128 positions.** Such a one stays to the bit until its knob is turned, and Delete, or a turn back to its position, brings exactly that value again.
+- **The reduction told is the most of the last tenth of a second and of the one before it**, not since the last publishing: a turn publishes the state at once, and whoever reads it ten times a second would miss what was told between.
+- **A key below that brings back the sound** does so where the song was asked for. Where it shows by itself, the track chosen decides, as section 2's table has it.
+- The Device page's own pictures of song view are gone: they are KNOBS now. All its other pictures have the key in the BPM's place.
 
 ## 10. Cases
 

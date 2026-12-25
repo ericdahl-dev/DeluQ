@@ -136,11 +136,6 @@ inline Case caseOf(Reference const& reference) {
 		c.device.gold[0] = goldKnob("LPF frequency", 80, 31);
 		c.device.gold[1] = goldKnob("LPF resonance", 32, 13);
 	}
-	else if (name == "song-view") {
-		gold(3, Whose::song);
-		c.device.gold[0] = goldKnob("Master level", 102, 40);
-		c.device.gold[1] = goldKnob("Pan", 64, 0, true);
-	}
 	else if (name == "kit") {
 		gold(0, Whose::drum);
 		c.device.gold[0] = goldKnob("LPF frequency", 90, 35);
@@ -153,9 +148,6 @@ inline Case caseOf(Reference const& reference) {
 	}
 	else if (name == "cv-track") {
 		gold(7, Whose::none);
-	}
-	else if (name == "song-view-off") {
-		gold(3, Whose::songOff);
 	}
 	else if (name == "nothing-to-turn") {
 		gold(6, Whose::none);
@@ -326,6 +318,80 @@ inline Case pagedCaseOf(PagedReference const& reference) {
 inline Page pagedPageOf(PagedReference const& reference) {
 	Page page = pagedCaseOf(reference).page();
 	if (std::string_view(reference.name).starts_with("alarm")) {
+		page.load = {"93%", push_page::Alert::alarm};
+	}
+	return page;
+}
+
+// --- The song (docs/ux/push-song-compressor.md section 10); the two cases that show a sound are the sister pages' ---
+
+struct SongReference {
+	char const* name;
+	int reduction, held; ///< Tenths of a dB: now, and the most lately
+	char const* off;
+	std::vector<PagedColumn> controls; ///< The compressor's six; none for KNOBS
+	std::vector<uint32_t> bands;
+};
+inline std::vector<SongReference> const& songReferences() {
+	static std::vector<SongReference> const all = {
+#include "push_song_compressor_reference.inc"
+	};
+	return all;
+}
+
+inline Case songCaseOf(SongReference const& reference) {
+	std::string_view const name = reference.name;
+	Case c{song()};
+	c.engine.status.currentTrack = c.device.track = 3;
+	c.hand.song = true;
+	Song& its = c.device.song;
+	its.whose = Whose::song;
+	its.gold[0] = goldKnob("Master level", 64, 25);
+	its.gold[1] = goldKnob("Pan", 64, 0, true);
+	its.reduction = int16_t(reference.reduction);
+	its.held = int16_t(reference.held);
+	put(its.off, reference.off);
+	for (size_t i = 0; i < reference.controls.size() && i < size_t(Song::kControls); i++) {
+		PagedColumn const& from = reference.controls[i];
+		its.controls[i] = controlOf({from.name, from.text, from.position, from.preset, from.choices, from.bipolar, from.idle,
+		                             from.state});
+		put(its.controls[i].why, from.why);
+	}
+	if (name == "turned") {
+		c.hand.touched = 0;
+	}
+	else if (name == "glue-on") {
+		its.masterGlue = true;
+	}
+	else if (name == "record-on") {
+		c.engine.status.recording = c.device.recordOn = true;
+	}
+	else if (name == "step-held") {
+		its.step = its.clipView = true;
+	}
+	else if (name == "delete-held") {
+		c.hand.remove = true;
+	}
+	else if (name == "mute-held") {
+		c.hand.mute = true;
+	}
+	else if (name == "clip-view") {
+		its.clipView = true;
+		c.engine.status.currentTrack = c.device.track = 2;
+	}
+	else if (name == "popup") {
+		c.engine.popup.kind = popup_text::Kind::popup;
+		std::strcpy(c.engine.popup.text.data(), "Song saved");
+	}
+	else if (name == "knobs") {
+		c.hand.songPage = 1;
+	}
+	return c;
+}
+/// The page of a case, the alarm's as pagedPageOf() has it.
+inline Page songPageOf(SongReference const& reference) {
+	Page page = songCaseOf(reference).page();
+	if (std::string_view(reference.name) == "alarm") {
 		page.load = {"93%", push_page::Alert::alarm};
 	}
 	return page;

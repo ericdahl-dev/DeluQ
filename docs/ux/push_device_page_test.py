@@ -164,7 +164,8 @@ class Page(unittest.TestCase):
         a = device.cases()["fm18p"]
         b = mix.case()
         for y in range(20):
-            self.assertEqual(a.px[y * mix.W + 346:y * mix.W + 960], b.px[y * mix.W + 346:y * mix.W + 960])
+            for left, right in ((346, 720), (840, 960)):  # but for the BPM, whose place is SONG's here
+                self.assertEqual(a.px[y * mix.W + left:y * mix.W + right], b.px[y * mix.W + left:y * mix.W + right])
 
     def test_who_gets_the_presets_place(self):
         set_, unset = dict(controls=[a_control(0, set_=True)]), dict(controls=[a_control(0)])

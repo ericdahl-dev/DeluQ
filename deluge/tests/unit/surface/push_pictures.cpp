@@ -48,6 +48,7 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 	model_.update(input, now);
 	if (input.engine) {
 		deviceInput_ = device::inputOf(readings.dashboard.status);
+		deviceInput_.song.held = int16_t(reduction_.update(deviceInput_.song.reduction, now));
 		engine_ = true;
 		seen_ = oled_view::viewOf(model_.status()); // the last with a song while one is loaded, as the pages
 	}

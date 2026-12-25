@@ -13,6 +13,7 @@
 #include "push_load_question.h"
 #include "push_mix_page.h"
 #include "push_oled_view.h"
+#include "reduction_hold.h"
 #include "wav_take.h"
 #include <array>
 #include <optional>
@@ -71,6 +72,7 @@ private:
 	bool device_ = false;
 	device::Hand hand_;
 	device::Input deviceInput_{}; ///< The Device page's, as the engine last said
+	ReductionHold reduction_;     ///< The song's compressor's, for that page
 	MasterBox box_; ///< What Master says on those pages
 	std::string overlay_; ///< All that the take's tag and banner show, empty for neither
 	std::vector<uint16_t> drawing_;

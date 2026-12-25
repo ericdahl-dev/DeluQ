@@ -225,35 +225,55 @@ ModelStackWithThreeMainThings* stackOf(Target const& at, char* memory) {
 	                         : withClip->addOtherTwoThingsButNoNoteRow(at.controllable, at.params);
 }
 
+/// The current clip is a kit's, with Affect Entire off: the gold knobs are for the selected drum.
+bool kitsDrum() {
+	Clip const* const clip = currentSong != nullptr ? currentSong->getCurrentClip() : nullptr;
+	return clip != nullptr && clip->output != nullptr && clip->output->type == OutputType::KIT
+	       && !static_cast<InstrumentClip const*>(clip)->affectEntire;
+}
+
 /// A param value as the knob position an unpatched param's knob shows, -64 to 64 (ParamSet::paramValueToKnobPos()).
 int32_t knobOf(int32_t value) {
 	return std::clamp<int32_t>(int32_t((int64_t(value) + (1 << 24)) >> 25), -64, 64);
 }
 
+
+// What describe() made last, and what it made it from.
+struct Seen {
+	Sound const* sound = nullptr;
+	uint8_t engine = 0;
+	int32_t positions[kControls]{};
+	int16_t settings[engine_status::Device::kSettingPages][kControls]{};
+	int16_t loaded[engine_status::Device::kSettingPages][kControls]{};
+	char const* idle[engine_status::Device::kSettingPages][kControls]{};
+	char const* why[kControls]{};
+	engine_status::Device device{};
+} seen;
+uint32_t made = 0;
+
+} // namespace
+
 /// What the Deluge's two gold knobs turn now, and whose it is: as View::modEncoderAction() finds the param, and as its
 /// popup names and numbers it (View::displayModEncoderValuePopup()).
-void describeGoldKnobs(engine_status::Device& device) {
+void describeGoldKnobs(engine_status::Device::Whose& whose, engine_status::GoldKnob (&golds)[2]) {
 	using Whose = engine_status::Device::Whose;
 	ModelStackWithThreeMainThings& active = view.activeModControllableModelStack;
 	if (active.modControllable == nullptr || active.song != currentSong) {
 		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. In song view or the
 		// Arranger, nobody's because the song's Affect Entire is off. Otherwise nobody's
-		device.whose = !rootUIIsClipMinderScreen()          ? Whose::songOff
-		               : device.kit && !device.affectEntire ? Whose::drum
-		                                                    : Whose::none;
+		whose = !rootUIIsClipMinderScreen() ? Whose::songOff : kitsDrum() ? Whose::drum : Whose::none;
 		return;
 	}
 	TimelineCounter* const counter = active.getTimelineCounterAllowNull();
 	Output* const output =
 	    counter != nullptr && counter != currentSong ? static_cast<Clip*>(counter)->output : nullptr;
-	device.whose = output == nullptr                        ? Whose::song
-	               : output->type == OutputType::KIT        ? (active.modControllable == output->toModControllable()
-	                                                               ? Whose::kit
-	                                                               : Whose::drum)
-	               : output->type == OutputType::MIDI_OUT   ? Whose::midi
-	               : output->type == OutputType::CV         ? Whose::none
-	                                                        : Whose::track;
-	if (device.whose == Whose::none) {
+	whose = output == nullptr                      ? Whose::song
+	        : output->type == OutputType::KIT      ? (active.modControllable == output->toModControllable() ? Whose::kit
+	                                                                                                        : Whose::drum)
+	        : output->type == OutputType::MIDI_OUT ? Whose::midi
+	        : output->type == OutputType::CV       ? Whose::none
+	                                               : Whose::track;
+	if (whose == Whose::none) {
 		return;
 	}
 	for (int knob = 0; knob < 2; knob++) {
@@ -264,7 +284,7 @@ void describeGoldKnobs(engine_status::Device& device) {
 		if (param == nullptr || param->autoParam == nullptr || param->paramCollection == nullptr) {
 			continue; // It turns nothing here
 		}
-		engine_status::GoldKnob& gold = device.gold[knob];
+		engine_status::GoldKnob& gold = golds[knob];
 		params::Kind const kind = param->paramCollection->getParamKind();
 		int32_t const id = param->paramId;
 		if (kind == params::Kind::PATCH_CABLE) {
@@ -305,21 +325,6 @@ void describeGoldKnobs(engine_status::Device& device) {
 	}
 }
 
-// What describe() made last, and what it made it from.
-struct Seen {
-	Sound const* sound = nullptr;
-	uint8_t engine = 0;
-	int32_t positions[kControls]{};
-	int16_t settings[engine_status::Device::kSettingPages][kControls]{};
-	int16_t loaded[engine_status::Device::kSettingPages][kControls]{};
-	char const* idle[engine_status::Device::kSettingPages][kControls]{};
-	char const* why[kControls]{};
-	engine_status::Device device{};
-} seen;
-uint32_t made = 0;
-
-} // namespace
-
 void forgetSong() {
 	forgetTurns();
 	carriedFor = nullptr;
@@ -341,7 +346,7 @@ void describe(engine_status::Device& device) {
 	Target const at = target();
 	if (at.sound == nullptr) {
 		if (currentSong != nullptr) {
-			describeGoldKnobs(device);
+			describeGoldKnobs(device.whose, device.gold);
 		}
 		if (seen.sound != nullptr || std::memcmp(&device, &seen.device, sizeof device) != 0) {
 			seen = {};

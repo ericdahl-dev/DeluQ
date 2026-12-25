@@ -106,6 +106,7 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	if (devicePage_ && cc == mapping::kDeleteCC) {
 		return !deviceShown_ ? mapping::kLedOff
 		       : deleteHeld_ ? mapping::litValue(cc)
+		       : songShown() ? (songPage() == 0 && songSet_ ? mapping::kLedDim : mapping::kLedOff)
 		       : deviceEngine_ == 0 ? mapping::kLedOff
 		       // With the drums on the keys, for anything on any page: the drum's own key puts all of it back
 		       : drumKeys() ? (deviceResettable_ != 0 ? mapping::kLedDim : mapping::kLedOff)
@@ -192,6 +193,15 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 		if (cc == mapping::kMoreDrumsCC && drumKeys() && drumCount_ > 8) {
 			return mapping::kKeyDim;
 		}
+		if (cc == mapping::kSongCC && deviceShown_) {
+			return !songThere_ ? mapping::kLedOff : songShown() ? mapping::kKeyOn : mapping::kKeyDim;
+		}
+		if (songShown()) { // COMP, and outside a clip's view KNOBS
+			int const page = cc - mapping::kFirstUpperRowCC;
+			return page > (songClipView_ ? 0 : 1) ? mapping::kLedOff
+			       : page == songPage()           ? mapping::kKeyOn
+			                                      : mapping::kKeyDim;
+		}
 		if (deviceShown_) { // The pages of a synth that has settings: the one shown bright. The rest dark, and do nothing
 			int const page = cc - mapping::kFirstUpperRowCC;
 			return deviceEngine_ == 0 || devicePages_ == 0 || page > devicePages_ ? mapping::kLedOff
@@ -256,12 +266,32 @@ Output Core::drums(int count, int selected) {
 	if (follow) {
 		firstDrum_ = eightOfSelected();
 	}
+	showUpperKeysIfNew(upper, out);
+	showLeds(out);
+	return out;
+}
+
+void Core::showUpperKeysIfNew(std::array<uint8_t, 8> const& before, Output& out) const {
 	auto const now = upperKeyValues();
-	for (size_t i = 0; i < now.size(); i++) {
-		if (now[i] != upper[i]) {
-			out.toPush.push_back({kControlChange, uint8_t(mapping::kFirstUpperRowCC + i), now[i]});
-		}
+	for (size_t i = 0; now != before && keysShown() && i < now.size(); i++) {
+		out.toPush.push_back({kControlChange, uint8_t(mapping::kFirstUpperRowCC + i), now[i]});
 	}
+}
+
+Output Core::song(bool there, bool clipView, bool set) {
+	Output out;
+	if (there == songThere_ && clipView == songClipView_ && set == songSet_) {
+		return out;
+	}
+	auto const upper = upperKeyValues();
+	bool const was = songShown();
+	songThere_ = there;
+	songClipView_ = clipView;
+	songSet_ = set;
+	if (songShown() != was) {
+		resetByTouch_ = touched_; // As when the track changes: a resting finger is on something else now
+	}
+	showUpperKeysIfNew(upper, out);
 	showLeds(out);
 	return out;
 }
@@ -347,6 +377,18 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
 	}
+	else if (cc == mapping::kSongCC && deviceShown_) {
+		// To the song, and back to the sound. Where the song shows by itself there is none to go to
+		if (songThere_ && !(songShown() && songByItself())) {
+			songAsked_ = !songAsked_;
+			resetByTouch_ = touched_;
+		}
+	}
+	else if (songShown() && mapping::isUpperKey(cc)) {
+		if (mixKeyValue(cc) != mapping::kLedOff) {
+			songPage_ = cc - mapping::kFirstUpperRowCC;
+		}
+	}
 	else if (cc == mapping::kMoreDrumsCC && deviceShown_) {
 		if (mixKeyValue(cc) != mapping::kLedOff) { // The next eight, and after the last the first
 			firstDrum_ = firstDrum_ + 8 < drumCount_ ? firstDrum_ + 8 : 0;
@@ -371,6 +413,9 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		}
 		else {
 			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
+			if (std::exchange(songAsked_, false)) { // The song was asked for: that track's sound now, the selected one's too
+				resetByTouch_ = touched_;
+			}
 		}
 	}
 	return true;
@@ -565,6 +610,8 @@ void Core::showDevice(bool shown) {
 		clipButtonUsed_ = true;
 		resetByTouch_ = 0;
 		devicePageWanted_ = 0; // Device opens the page on MAIN
+		songAsked_ = false;
+		songPage_ = 0;
 		firstDrum_ = eightOfSelected();
 		deviceSaysAtTurn_ = true;
 	}
@@ -598,7 +645,8 @@ Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, ui
 		}
 	}
 	int const pageWas = devicePage();
-	int const keysWere = deviceEngine_ != 0 ? devicePages_ : 0; // How many keys had pages
+	bool const songWas = songShown();
+	auto const upper = upperKeyValues();
 	if (track != deviceTrack_ || engine != deviceEngine_ || sound != deviceSound_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
@@ -609,13 +657,8 @@ Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, ui
 	bool leds = resettable != deviceResettable_ || pages != devicePages_;
 	deviceResettable_ = resettable;
 	devicePages_ = pages;
-	leds = leds || devicePage() != pageWas;
-	if (deviceShown_ && (devicePage() != pageWas || keysWere != (deviceEngine_ != 0 ? devicePages_ : 0))) {
-		for (int y = 0; y < kDelugeRows; y++) { // The pages' keys: another synth has other pages, or none
-			uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
-			out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});
-		}
-	}
+	leds = leds || devicePage() != pageWas || songShown() != songWas;
+	showUpperKeysIfNew(upper, out); // The pages' keys: another synth has other pages, or none
 	if (leds) {
 		showLeds(out);
 	}
@@ -671,6 +714,13 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	}
 	// The turns that follow are an undo step of their own (command_path::NewEdit)
 	panel.command(command_path::NewEdit{});
+	if (songShown()) {
+		if (deleteHeld_ && songPage() == 0 && encoder < kSongControls) {
+			resetByTouch_ |= bit;
+			panel.command(command_path::ResetSong{command_path::SongControl(encoder)});
+		}
+		return;
+	}
 	if (deviceShown_ && deleteHeld_ && deviceEngine_ != 0) {
 		resetByTouch_ |= bit;
 		panel.command(command_path::ResetHosted{
@@ -1044,7 +1094,18 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			panel.press(pad);
 		}
 	}
-	else if (type == kControlChange && deviceShown_ && deviceEngine_ != 0
+	else if (type == kControlChange && songShown() && songPage() == 0
+	         && message.data1 >= mapping::kFirstTrackEncoderCC
+	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
+		// The song's compressor (docs/ux/push-song-compressor.md section 3); the last two are over its meter and turn nothing.
+		// On the song's other page the encoders are the Deluge's, below
+		int const control = message.data1 - mapping::kFirstTrackEncoderCC;
+		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
+		if (steps != 0 && control < kSongControls && !deleteHeld_ && (resetByTouch_ & (1u << control)) == 0) {
+			panel.command(command_path::TurnSong{.control = command_path::SongControl(control), .steps = steps});
+		}
+	}
+	else if (type == kControlChange && deviceShown_ && !songShown() && deviceEngine_ != 0
 	         && message.data1 >= mapping::kFirstTrackEncoderCC
 	         && message.data1 < mapping::kFirstTrackEncoderCC + mapping::kTrackEncoders) {
 		// The Device page's, on a track with a hosted engine: its control (docs/ux/push-device-page.md section 5). Not while

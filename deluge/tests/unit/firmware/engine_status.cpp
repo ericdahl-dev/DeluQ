@@ -11,6 +11,7 @@
 #include "model/song/song.h"
 #include "playback/mode/arrangement.h"
 #include "playback/playback_handler.h"
+#include "song_compressor_engine.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -150,6 +151,7 @@ void collect(Status& status) {
 	}
 	hosted_command::describe(status.device);
 	drum_command::describe(status.drums);
+	song_compressor::describe(status.songPage, status.device);
 	master_command::collect(status.master);
 	// The grid's columns, as SessionView::gridTrackFromIndex() counts them: the song's last output with an active clip
 	// is column 0.

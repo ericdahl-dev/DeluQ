@@ -10,34 +10,82 @@
 
 namespace surface::device {
 
+/// One of the engine's controls, as the page has it.
+inline Control controlOf(engine_status::DeviceControl const& from) {
+	Control to{};
+	snprintf(to.why, sizeof to.why, "%s", from.why);
+	snprintf(to.name, sizeof to.name, "%s", from.name);
+	snprintf(to.text, sizeof to.text, "%s", from.text);
+	to.position = positionOf(from.value, from.bipolar);
+	to.preset = positionOf(from.presetValue, from.bipolar);
+	to.choices = from.choices;
+	to.bipolar = from.bipolar;
+	to.idle = from.idle;
+	using From = engine_status::DeviceControl::State;
+	to.state = from.state == From::unset ? State::unset
+	           : from.state == From::set ? State::set
+	           : from.overridden         ? State::overridden
+	                                     : State::automated;
+	return to;
+}
+inline GoldKnob knobOf(engine_status::GoldKnob const& from) {
+	GoldKnob to{};
+	snprintf(to.name, sizeof to.name, "%s", from.name);
+	to.number = from.number;
+	to.position = from.position;
+	to.bipolar = from.bipolar;
+	to.pan = from.pan;
+	return to;
+}
+inline Whose whoseOf(engine_status::Device::Whose from) {
+	using From = engine_status::Device::Whose;
+	return from == From::track     ? Whose::track
+	       : from == From::kit     ? Whose::kit
+	       : from == From::drum    ? Whose::drum
+	       : from == From::midi    ? Whose::midi
+	       : from == From::song    ? Whose::song
+	       : from == From::songOff ? Whose::songOff
+	                               : Whose::none;
+}
+/// The song's part, but for Song::held, which is the display's.
+inline Song songOf(engine_status::SongPage const& from) {
+	Song to{};
+	static_assert(Song::kControls == engine_status::SongPage::kControls);
+	for (int i = 0; i < Song::kControls; i++) {
+		to.controls[i] = controlOf(from.controls[i]);
+	}
+	for (int i = 0; i < 2; i++) {
+		to.gold[i] = knobOf(from.gold[i]);
+	}
+	to.whose = whoseOf(from.whose);
+	to.clipView = from.clipView;
+	to.step = from.stepHeld;
+	to.masterGlue = from.masterGlue;
+	to.reduction = from.reduction;
+	snprintf(to.off, sizeof to.off, "%s", from.off);
+	return to;
+}
+
 /// What the page shows of the engine's state: a hosted synth's controls (the track's, or its kit's selected drum's), or
 /// with none what the Deluge's two gold knobs turn.
 inline Input inputOf(engine_status::Status const& status) {
 	Input input{};
 	input.track = status.song ? status.currentTrack : -1;
 	engine_status::Device const& from = status.device;
-	if (!status.song || status.currentTrack < 0) {
+	if (!status.song) {
+		return input;
+	}
+	input.song = songOf(status.songPage);
+	input.recordOn = from.recordOn;
+	if (status.currentTrack < 0) {
 		return input;
 	}
 	input.drums = status.drums;
 	if (from.engine == 0) {
 		input.shows = Shows::goldKnobs;
-		using From = engine_status::Device::Whose;
-		input.whose = from.whose == From::track  ? Whose::track
-		              : from.whose == From::kit  ? Whose::kit
-		              : from.whose == From::drum ? Whose::drum
-		              : from.whose == From::midi ? Whose::midi
-		              : from.whose == From::song ? Whose::song
-		              : from.whose == From::songOff ? Whose::songOff
-		                                         : Whose::none;
+		input.whose = whoseOf(from.whose);
 		for (int i = 0; i < 2; i++) {
-			engine_status::GoldKnob const& knob = from.gold[i];
-			GoldKnob& to = input.gold[i];
-			snprintf(to.name, sizeof to.name, "%s", knob.name);
-			to.number = knob.number;
-			to.position = knob.position;
-			to.bipolar = knob.bipolar;
-			to.pan = knob.pan;
+			input.gold[i] = knobOf(from.gold[i]);
 		}
 		return input;
 	}
@@ -50,27 +98,13 @@ inline Input inputOf(engine_status::Status const& status) {
 	static_assert(kSettingPages == engine_status::Device::kSettingPages);
 	input.pages = std::min<uint8_t>(from.settingPages, kSettingPages);
 	input.clips = from.clips;
-	input.recordOn = from.recordOn;
 	for (int i = 0; i < (1 + input.pages) * engine_status::Device::kControls; i++) {
 		int const page = i / engine_status::Device::kControls, place = i % engine_status::Device::kControls;
 		if (page > 0 && place == 0) {
 			snprintf(input.pageNames[page - 1], sizeof input.pageNames[page - 1], "%s", from.pageNames[page - 1]);
 		}
-		engine_status::DeviceControl const& control = page == 0 ? from.controls[place] : from.settings[page - 1][place];
-		Control& to = page == 0 ? input.controls[place] : input.settings[page - 1][place];
-		snprintf(to.why, sizeof to.why, "%s", control.why);
-		snprintf(to.name, sizeof to.name, "%s", control.name);
-		snprintf(to.text, sizeof to.text, "%s", control.text);
-		to.position = positionOf(control.value, control.bipolar);
-		to.preset = positionOf(control.presetValue, control.bipolar);
-		to.choices = control.choices;
-		to.bipolar = control.bipolar;
-		to.idle = control.idle;
-		using From = engine_status::DeviceControl::State;
-		to.state = control.state == From::unset ? State::unset
-		           : control.state == From::set ? State::set
-		           : control.overridden         ? State::overridden
-		                                        : State::automated;
+		(page == 0 ? input.controls[place] : input.settings[page - 1][place]) =
+		    controlOf(page == 0 ? from.controls[place] : from.settings[page - 1][place]);
 	}
 	return input;
 }
@@ -91,6 +125,8 @@ inline Hand handOf(Core const& core) {
 	hand.page = core.devicePage();
 	hand.drums = core.drumKeys();
 	hand.firstDrum = core.firstDrum();
+	hand.song = core.songShown();
+	hand.songPage = core.songPage();
 	return hand;
 }
 

@@ -561,6 +561,9 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 DRUM's eight are in [The DRUM synth](#the-drum-synth). RXL's change their names with the kind of drum:
 [The RXL synth](#the-rxl-synth).
 
+**The page can show the song instead of a sound: SONG**, the seventh button above the display, goes to it and back
+([The song on the Device page](#the-song-on-the-device-page)). Its place on the display was the BPM's, which is on the Mix page and the HDMI screen.
+
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
   moment. No popup comes up: the value is over the bar.
@@ -586,9 +589,8 @@ DRUM's eight are in [The DRUM synth](#the-drum-synth). RXL's change their names 
 **Any other track** shows what the Deluge's two gold knobs turn: the two parameters' names, their numbers as the
 Deluge shows them and a bar each, over encoders 1 and 2, which turn them as they do off the page. Encoders 7 and 8
 stay the X and Y knobs. A line says whose parameters they are: this track's, the kit's, this drum's, a MIDI track's
-CCs, or the song's in song view and the arranger (there the gold knobs turn the song, whatever track is selected).
-In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
-to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
+CCs. A MIDI track's CC with no name of its own shows as `CC 74`. That is in a clip's view: in song view and the arranger
+the page of such a track is [the song's](#the-song-on-the-device-page).
 
 **A kit's drum with an FM1-8P, 303, MINI, DRUM or RXL sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
@@ -629,7 +631,7 @@ pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is sai
   page to the whole kit.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
-the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except a
+the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except SONG, a
 DRUM sound's three pages, an RXL sound's four and, in a kit, the last one.
 
 **In a kit the buttons below the display are its drums**, of any kind (DRUM, RXL, another synth, samples), while Affect
@@ -658,6 +660,72 @@ meanwhile.
 
 The board's 1920 x 1080 HDMI screen keeps its own page of the tracks; a monitor of another size shows the Device
 page, as it shows whatever the Push display shows.
+
+### The song on the Device page
+
+The Device page can show the song: its **compressor**, the one that glues a mix together, with a meter. Not tried on the
+Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
+
+**How to get there.** Press **Device**, then **SONG**, the seventh button above the display; in any view, with a clip open
+too. SONG again goes back to the sound. So does any button below the display: it selects its track, and the page shows that
+track's sound. In song view and the arranger the song comes up by itself when the selected track has no hosted synth (FM1-8P,
+303, MINI, DRUM, RXL), or none is selected. A song you asked for with SONG stays while you open clips and change views, until you
+go back or close the page.
+
+**COMP**, the first button above the display, is the compressor:
+
+| Encoder | Name | What it does | Range |
+|---|---|---|---|
+| 1 | THRESH | How much of the song is over the threshold: turned right, more is compressed | OFF, 1 to 50 |
+| 2 | RATIO | How hard what is over it is turned down | 2.0:1 to 256:1 |
+| 3 | ATTACK | How fast it turns down | 0.5 to 64.4 ms |
+| 4 | RELEASE | How fast it lets go | 50 to 369 ms |
+| 5 | SC HPF | Keeps the bass from setting it off: lows under this are not listened to. It takes no bass out of the song | OFF, 1 to 104 Hz |
+| 6 | BLEND | How much of the compressed song is in the mix, against the plain one | 0 to 100 % |
+
+- **THRESH makes the song louder too.** The Deluge makes up the level by itself, more as THRESH goes up, and there is no
+  separate knob for it. To compare fairly, turn the song down with Master. THRESH has no dB: the Deluge counts it from the
+  song's volume, so the same number is another level at another volume.
+- **A new song has it off:** THRESH says OFF, and the four knobs that then do nothing are dim and say `NO THRESH`. Turn THRESH up to
+  switch it on. With BLEND at 0 % it is off too, and they say `NO BLEND`. Off means that nothing is turned down; the Deluge still
+  rounds off a song's loudest peaks a little, as in every song.
+- **A start for glue:** RATIO 2.0:1, ATTACK about 9 ms, RELEASE about 77 ms, SC HPF about 60 Hz, then THRESH up until the
+  meter says 1 to 4 dB in the loud parts.
+- **GAIN REDUCTION**, over the last two encoders, which turn nothing here: an amber bar that grows to the right as more is taken
+  off, wide from 0 to 8 dB and narrow from there to 20. The number is the most of the last second and a half, and the white line stands
+  there. `0 DB` over an empty bar: it is on, and nothing is over the threshold now. With BLEND under 100 % it is what the compressed part
+  loses, not the whole mix. `+ MST GLUE` beside it: Master glue is on as well (below), and the meter doesn't count that.
+- **Turning, undo and Delete** are as for a sound's settings: a touch is an undo step; hold Delete and touch an encoder to
+  put it back as the song was loaded; a solid bar with a small mark is one you have changed. A turn is work that isn't saved,
+  so loading another song asks first.
+- **None of it can be automated.** With Record on the page says `NO AUTO`: a turn is heard and kept, not recorded. With a step held it says `NOT PER
+  STEP`, and nothing turns.
+
+**KNOBS**, the second button above the display, in song view and the arranger: what the Deluge's two gold knobs turn, on
+encoders 1 and 2, with their names, and X and Y on 7 and 8. With the song's Affect entire off they turn nothing, and the page
+says how to give them the song: Shift + Device.
+
+**The two compressors.** This one belongs to the song, has these six knobs and is saved with the song. **Master glue** is a second,
+gentle one after it, which belongs to the instrument: every song goes through it, and it is only on or off
+([Master glue and master limiter](#master-glue-and-master-limiter)). A track's and a sound's own compressor are again others, in their menus.
+
+### Where deeper things are
+
+What has no page on the Push yet is in the Deluge's own menus, on the display as the Deluge shows them. Turn the
+**Master** knob to a line and press it to open it; **Undo** goes back. By the code of the menus, not each tried on the Push.
+
+| You want | Go to |
+|---|---|
+| The song's level, pan and stereo width | Song view, press Master, MASTER ([Stereo width](#stereo-width)) |
+| The song's filters | Song view, press Master, FILTERS |
+| The song's EQ, delay, reverb, mod FX, distortion, stutter | Song view, press Master, FX |
+| The song's compressor | Here: Device, SONG. (In the menus it is in no list: open MASTER, then Shift + Scale twice.) |
+| Swing's interval, the song's time signature, the active scales, threshold recording, stem export | Song view, press Master: further down the list |
+| Everything of a synth or a kit's row: oscillators, envelopes, LFOs, filters, arpeggiator, unison, patch cables, its own compressor and sidechain | Its clip, press Master |
+| A whole kit's level, filters, FX, compressor, sidechain | The kit's clip with Affect entire on (Shift + Device), press Master |
+| An audio track's | Its clip, press Master |
+| Master glue and Master limiter, and the other community features | Shift + Master pressed, COMMUNITY FEATURES |
+| MIDI, defaults, recording, the settings to reset | Shift + Master pressed ([The Deluge's settings](#the-deluges-settings)) |
 
 ### The pads
 
@@ -699,7 +767,7 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Control | Deluge pad | What it does |
 |---|---|---|
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. In song view with **grid** layout they pick the grid's mode instead: the top one launch, the one below it edit. Press one to stay in its mode, or hold it and use a pad to have it only that long. The sections are on the upper row there. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)), and on the Device page the first three are a DRUM sound's pages, and the last goes to a kit's next eight drums ([The Device page](#the-device-page)). |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)), and on the Device page the first ones are a DRUM or RXL sound's pages or the song's, the seventh is SONG, and the last goes to a kit's next eight drums ([The Device page](#the-device-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -1002,6 +1070,10 @@ and 4 letters of the name under it. Up to 8 tracks the row is centered, so the b
   CLIP OFF instead. A track the engine wouldn't play (muted, clip off, or not soloed while another is) is dimmed.
 - **The name,** in a box in the track's color; the track you're on has its box filled, inside a white frame.
 - MIDI and CV tracks have no meter: they say NO METER (in the smallest strips, MIDI or CV).
+
+**COMP**, small, at the bottom of the left margin: how much the song's compressor takes off, in whole dB, the most of the last
+second and a half (`-3`). Only while it is on ([The song on the Device page](#the-song-on-the-device-page)). Not yet tried on the
+board.
 
 ### Popups and menus
 
@@ -1434,7 +1506,8 @@ is panned to one side puts some of it, inverted, in the other channel.
 
 ### Master glue and master limiter
 
-- **Master glue** is a gentle compressor on the whole song, after the song's own. It turns the mix down by 1 dB for each
+- **Master glue** is a gentle compressor on the whole song, after the song's own
+  ([The song on the Device page](#the-song-on-the-device-page)). It turns the mix down by 1 dB for each
   2 dB over -10 dBFS, and everything up by 2 dB, so quiet passages get a little louder.
 - **Master limiter** keeps the mix under -0.5 dBFS, so it can't clip, with no delay. The red over boxes on the HDMI screen
   still show, since each is about one track before the limiter.
@@ -2181,6 +2254,7 @@ here works today. The features for later have no plan or date yet.
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
   on tracks without an FM1-8P, 303, MINI, DRUM or RXL sound (the page is built: [The Device page](#the-device-page)).
+- **The song on the Device page, more:** its filters, delay and reverb, level and width as pages beside COMP.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).

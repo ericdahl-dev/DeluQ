@@ -2925,3 +2925,213 @@ TEST(SurfaceDrumKeys, AHeldKeysDrumIsLetGoWhateverHappens) {
 	Verbs const after = core.taken();
 	CHECK(std::ranges::find(after, letGo(5)) == after.end()); // once
 }
+
+// --- The song on the Device page (docs/ux/push-song-compressor.md section 2) ---
+namespace {
+/// Tracks 0 and 1 under the first keys, the first selected; the Device page open over what device() and song() say.
+struct SongCore : DeviceCore {
+	PanelPeer panel;
+	SongCore(uint8_t engine, bool clipView) {
+		selectable(true);
+		surface::TrackKeys keys{};
+		keys[0] = {.there = true, .selected = true, .color = {255, 0, 0}};
+		keys[1] = {.there = true, .color = {0, 255, 0}};
+		tracks(keys);
+		selected(keys[0]);
+		device(0, engine, 0, false, engine != 0 ? 2 : 0, 7);
+		song(true, clipView, false);
+		tap(110);
+		panel.verbs.clear();
+	}
+	surface::Output press(int cc) { return fromPush({0xB0, uint8_t(cc), 127}, panel); }
+	surface::Output letGo(int cc) { return fromPush({0xB0, uint8_t(cc), 0}, panel); }
+	/// Its lights as the press leaves them.
+	Shown tap(int cc) {
+		Shown const shown(press(cc).toPush);
+		letGo(cc);
+		return shown;
+	}
+	void turn(int encoder, int steps) { fromPush({0xB0, uint8_t(71 + encoder), uint8_t(steps & 0x7F)}, panel); }
+	void touch(int encoder) { fromPush({0x90, uint8_t(encoder), 127}, panel); }
+	void lift(int encoder) { fromPush({0x80, uint8_t(encoder), 0}, panel); }
+	Verbs taken() { return std::exchange(panel.verbs, {}); }
+};
+using command_path::SongControl;
+Verb turned(SongControl control, int steps) {
+	return Verb::command(command_path::TurnSong{.control = control, .steps = steps});
+}
+constexpr int kSongKey = 108;
+} // namespace
+
+TEST_GROUP(SurfaceSong){};
+
+// From a sound, SONG goes to the song and back, in a clip's view and in song view: its key bright and dim, its pages on the
+// first keys, and the page of the sound one came from again after it.
+TEST(SurfaceSong, TheKeyGoesToTheSongAndBack) {
+	for (bool const clipView : {false, true}) {
+		SongCore core(4, clipView);
+		CHECK_FALSE(core.songShown());
+		core.tap(103); // SHAPE
+		Shown const song = core.tap(kSongKey);
+		CHECK(core.songShown());
+		CHECK_EQUAL(122, song.ccs[kSongKey]);
+		CHECK_EQUAL(122, song.ccs[102]);
+		CHECK_EQUAL(clipView ? 0 : 123, song.ccs[103]); // KNOBS isn't there in a clip's view
+		CHECK_EQUAL(0, song.ccs[104]);
+		Shown const sound = core.tap(kSongKey);
+		CHECK_FALSE(core.songShown());
+		CHECK_EQUAL(1, core.devicePage());
+		CHECK_EQUAL(123, sound.ccs[kSongKey]);
+		CHECK_EQUAL(122, sound.ccs[103]);
+		CHECK_EQUAL(123, sound.ccs[104]);
+		CHECK(core.taken().empty()); // the keys are the host's
+	}
+}
+
+// In song view with no hosted engine on the selected track the song comes up by itself, and SONG does nothing there. A
+// clip opened shows its sound; a song that was asked for stays, whatever the view, the track or the drum.
+TEST(SurfaceSong, TheSongComesByItselfWhereThereIsNoSoundAndStaysWhereAskedFor) {
+	SongCore core(0, false);
+	CHECK(core.songShown());
+	core.tap(kSongKey);
+	CHECK(core.songShown());
+	Shown const clip(core.song(true, true, false).toPush);
+	CHECK_FALSE(core.songShown());
+	CHECK_EQUAL(123, clip.ccs[kSongKey]);
+	CHECK_EQUAL(0, clip.ccs[102]);
+	core.tap(kSongKey);
+	CHECK(core.songShown());
+	core.song(true, false, false); // out to song view
+	core.device(1, 4, 0, false, 2, 9);
+	core.song(true, true, false); // and into another clip
+	CHECK(core.songShown());
+	core.tap(110); // closed: opened again it is as at first
+	core.tap(110);
+	CHECK_FALSE(core.songShown());
+	// no song: the key is dark and does nothing
+	Shown const none(core.song(false, true, false).toPush);
+	CHECK_EQUAL(0, none.ccs[kSongKey]);
+	core.tap(kSongKey);
+	CHECK_FALSE(core.songShown());
+}
+
+// A key below the display selects its track and goes back to its sound, the selected one's too. In a kit the keys are the
+// tracks while the song shows, and its drums again after. With Mute held a key only mutes.
+TEST(SurfaceSong, ATracksKeyGoesBackToItsSound) {
+	SongCore core(4, true);
+	core.drums(16, 0);
+	CHECK(core.drumKeys());
+	core.tap(kSongKey);
+	CHECK_FALSE(core.drumKeys());
+	core.press(60);
+	core.tap(21);
+	core.letGo(60);
+	CHECK(core.songShown());
+	core.taken();
+	core.tap(20);
+	CHECK_FALSE(core.songShown());
+	CHECK(core.drumKeys());
+	CHECK((core.taken() == Verbs{Verb::command(command_path::SelectTrack{.window = 0, .strip = 0})}));
+	core.tap(20); // a drum's now
+	CHECK((core.taken()
+	       == Verbs{Verb::command(command_path::SelectDrum{.track = 0, .drum = 0, .key = 0}),
+	                Verb::command(command_path::LetGoDrum{0})}));
+}
+
+// On COMP the first six encoders turn the compressor and the last two nothing; on KNOBS they are the Deluge's gold knobs and
+// its X and Y, also over a hosted synth. The page chosen stays until Device closes it.
+TEST(SurfaceSong, TheEncodersTurnTheCompressorOrTheDelugesKnobs) {
+	SongCore core(4, false);
+	core.tap(kSongKey);
+	core.turn(0, 3);
+	core.turn(5, -2);
+	core.turn(6, 5);
+	core.turn(7, 5);
+	CHECK((core.taken() == Verbs{turned(SongControl::threshold, 3), turned(SongControl::blend, -2)}));
+	Shown const knobs = core.tap(103);
+	CHECK_EQUAL(1, core.songPage());
+	CHECK_EQUAL(123, knobs.ccs[102]);
+	CHECK_EQUAL(122, knobs.ccs[103]);
+	core.turn(0, 40);
+	Verbs const gold = core.taken();
+	CHECK_EQUAL(1u, gold.size());
+	CHECK(gold.at(0).kind == Verb::Kind::turn);
+	core.tap(kSongKey);
+	core.tap(kSongKey);
+	CHECK_EQUAL(1, core.songPage());
+	core.song(true, true, false); // a clip's view has no KNOBS
+	CHECK_EQUAL(0, core.songPage());
+	core.song(true, false, false);
+	core.tap(110);
+	core.tap(110);
+	core.tap(kSongKey);
+	CHECK_EQUAL(0, core.songPage());
+}
+
+// Delete held and a touch puts a knob of the song back, and its turns then do nothing until it is let go; Delete is lit for
+// the song only on COMP. A finger that rests as the page goes from the sound to the song turns nothing there either.
+TEST(SurfaceSong, DeleteAndATouchPutsAKnobBack) {
+	SongCore core(4, false);
+	core.touch(1);
+	core.tap(kSongKey);
+	core.taken();
+	core.turn(1, 5); // it was on the sound's control
+	CHECK(core.taken().empty());
+	core.lift(1);
+	Shown const lit(core.song(true, false, true).toPush);
+	CHECK_EQUAL(16, lit.ccs[118]);
+	core.press(118);
+	core.touch(3);
+	core.touch(7);
+	core.turn(3, 5);
+	core.letGo(118);
+	core.turn(3, 5);
+	CHECK((core.taken()
+	       == Verbs{Verb::command(command_path::NewEdit{}),
+	                Verb::command(command_path::ResetSong{SongControl::release}),
+	                Verb::command(command_path::NewEdit{})}));
+	core.lift(3);
+	Shown const knobs = core.tap(103);
+	CHECK_EQUAL(0, knobs.ccs[118]);
+	core.press(118);
+	core.touch(0);
+	CHECK((core.taken() == Verbs{Verb::command(command_path::NewEdit{})}));
+}
+
+// The page's input and hand from the engine's status and the core.
+TEST(SurfaceSong, ThePagesInputHasTheSong) {
+	engine_status::Status status{};
+	status.song = true;
+	status.currentTrack = -1; // no track selected
+	status.device.recordOn = true;
+	engine_status::SongPage& page = status.songPage;
+	snprintf(page.controls[1].name, sizeof page.controls[1].name, "RATIO");
+	snprintf(page.controls[1].text, sizeof page.controls[1].text, "4.0:1");
+	snprintf(page.controls[1].why, sizeof page.controls[1].why, "NO BLEND");
+	page.controls[1].idle = true;
+	page.controls[1].state = engine_status::DeviceControl::State::set;
+	page.whose = engine_status::Device::Whose::songOff;
+	page.clipView = page.stepHeld = page.masterGlue = true;
+	page.reduction = 34;
+	snprintf(page.off, sizeof page.off, "NO BLEND");
+	snprintf(page.gold[1].name, sizeof page.gold[1].name, "Pan");
+	surface::device::Input const input = surface::device::inputOf(status);
+	CHECK(input.recordOn);
+	STRCMP_EQUAL("RATIO", input.song.controls[1].name);
+	STRCMP_EQUAL("4.0:1", input.song.controls[1].text);
+	STRCMP_EQUAL("NO BLEND", input.song.controls[1].why);
+	CHECK(input.song.controls[1].idle);
+	CHECK(input.song.controls[1].state == surface::device::State::set);
+	DOUBLES_EQUAL(0.5, input.song.controls[1].position, 1e-9);
+	CHECK(input.song.whose == surface::device::Whose::songOff);
+	CHECK(input.song.clipView && input.song.step && input.song.masterGlue);
+	CHECK_EQUAL(34, input.song.reduction);
+	STRCMP_EQUAL("NO BLEND", input.song.off);
+	STRCMP_EQUAL("Pan", input.song.gold[1].name);
+	SongCore core(4, false);
+	CHECK_FALSE(surface::device::handOf(core).song);
+	core.tap(kSongKey);
+	core.tap(103);
+	CHECK(surface::device::handOf(core).song);
+	CHECK_EQUAL(1, surface::device::handOf(core).songPage);
+}

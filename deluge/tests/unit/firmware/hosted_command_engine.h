@@ -25,6 +25,9 @@ void forgetSong();
 /// engine has changed since the last call: otherwise this is eight values compared and one copy.
 void describe(engine_status::Device& device);
 
+/// What the Deluge's two gold knobs turn now, the upper first, and whose it is.
+void describeGoldKnobs(engine_status::Device::Whose& whose, engine_status::GoldKnob (&gold)[2]);
+
 /// How many times describe() has made the texts again, since the program started: for the tests.
 uint32_t described();
 

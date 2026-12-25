@@ -348,6 +348,15 @@ def identity(s, p, t, any_solo=False):
     s.text(x, 3, shortened((p.get("drum") or t["name"]).upper(), (end - x + 2) // 12).rstrip(), 2, TEXT)
 
 
+SONG_KEY = 6  # the button over column 7
+
+
+def song_key(s, chosen):
+    """To the song and back (push-song-compressor.md, section 2): in the BPM's place, on every state of the page."""
+    s.fill(SONG_KEY * COLUMN, 0, COLUMN, 20, BLACK)
+    mix.key(s, SONG_KEY, "SONG", chosen)
+
+
 def page(p):
     s = Screen()
     mix.health_and_transport(s, p)
@@ -358,16 +367,14 @@ def page(p):
     if chosen:
         identity(s, p, chosen, solo)
         color = track_color(chosen["hue"])
-        if p.get("song_knobs"):
-            color = TEXT
-        elif is_quiet(chosen, solo):
+        if is_quiet(chosen, solo):
             color = dimmed(color)
         s.fill(4, 44, 952, 4, color)
     for i, c in enumerate(p.get("controls", ())):
         control(s, i, c, chosen["hue"], i == p.get("touched"), bool(p.get("dock")) and i in (3, 4),
                 bool(p.get("popup")))
     for i, knob_ in enumerate(p.get("gold", ())):
-        gold_knob(s, i, *knob_[:2], TEXT if p.get("song_knobs") else track_color(chosen["hue"]), *knob_[2:],
+        gold_knob(s, i, *knob_[:2], track_color(chosen["hue"]), *knob_[2:],
                   banner=bool(p.get("popup")))
     if p.get("line"):
         s.center(240, 84, 480, p["line"], 2, WHITE)
@@ -376,6 +383,8 @@ def page(p):
         s.text(850, 25, "SCROLL Y", 2, WHITE)
     for i, t in enumerate(p["tracks"]):
         name_key(s, i, t, solo)
+    if p["state"] != "nosong":
+        song_key(s, False)
     if p.get("popup"):
         mix.popup(s, p["popup"])
     if p.get("dock"):
@@ -423,13 +432,10 @@ def cases():
         "yellow-track": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, TURNED, automated=(0,)), change=dict(hue=32)),
         "no-hosted-engine": case("SYNTH", 3, gold=(("LPF FREQUENCY", 80), ("LPF RESONANCE", 32)),
                                  line="ENCODERS 1 AND 2 TURN THIS TRACK"),
-        "song-view": case("SYNTH", 3, gold=(("MASTER LEVEL", 102), ("PAN", 64, True)),
-                          line="ENCODERS 1 AND 2 TURN THE SONG", song_knobs=True),
         "kit": case("KIT", 0, gold=(("LPF FREQUENCY", 90), ("LPF RESONANCE", 20)),
                     line="ENCODERS 1 AND 2 TURN THIS DRUM", hint="SHIFT + DEVICE: THE KIT"),
         "hosted-drum": case("FM1-8P", 0, controls=fm18p("FM1-8P/T21 T O M S.XML"), drum="T21 T O M S"),
         "cv-track": case("CV", 7, line="NOTHING TO TURN ON A CV TRACK"),
-        "song-view-off": case("SYNTH", 3, line=NOTHING_NOW, hint="SHIFT + DEVICE: THE SONG", song_knobs=True),
         "nothing-to-turn": case("AUDIO", 6, line=NOTHING_NOW),
         "midi-cc": case("MIDI", 5, gold=(("CC 74", 80), ("CC 71", 32)), line="ENCODERS 1 AND 2 SEND CCS"),
         "no-track": page({**mix.BASE, "tracks": [{**t, "selected": False} for t in tracks(0)],

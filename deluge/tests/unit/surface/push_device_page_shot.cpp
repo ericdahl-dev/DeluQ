@@ -36,5 +36,13 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 	}
+	// and the song (docs/ux/push-song-compressor/*.png)
+	for (device::cases::SongReference const& reference : device::cases::songReferences()) {
+		device::render(device::cases::songPageOf(reference), oled,
+		               device::Pixels(pixels.data(), surface::push_page::kPixels));
+		if (!page_shot::writePpm(std::string(argv[1]) + "/song-" + reference.name + ".ppm", pixels)) {
+			return 1;
+		}
+	}
 	return 0;
 }

@@ -51,8 +51,8 @@ def text_of(i, n):
     if i == RELEASE:
         return f"{release_ms(n):.0f} MS"
     if i == HPF:
-        return "OFF" if n == 0 else f"{hpf_hz(n):.0f} HZ"
-    return f"{100 * n // 128} %"
+        return "OFF" if n == 0 else f"{max(1, round(hpf_hz(n)))} HZ"
+    return f"{max(1, 100 * n // 128) if n else 0} %"
 
 
 def off_of(pots):
@@ -118,13 +118,6 @@ def reduction(s, db, hold, off=None, glue=False, banner=False):
 
 # --- The top strip ---
 KEYS_END = 244  # the names begin after two page keys
-SONG_KEY = 6    # the button over column 7
-
-
-def song_key(s, chosen):
-    """In the BPM's place, on every state of the Device page."""
-    s.fill(720, 0, 120, 20, BLACK)
-    mix.key(s, SONG_KEY, "SONG", chosen)
 
 
 def said_of(p):
@@ -171,7 +164,7 @@ def page(p):
         if name == "COMP" and p["changed"]:
             s.fill(i * COLUMN + 104, 7, 6, 6, BLACK if name == p["page"] else TEXT)
     two.transport(s, p)
-    song_key(s, True)
+    device.song_key(s, True)
     identity(s, p)
     s.fill(4, 44, 952, 4, TEXT)
     if p["page"] == "COMP":
@@ -220,11 +213,6 @@ def knobs(**over):
                  "line": "ENCODERS 1 AND 2 TURN THE SONG", **over})
 
 
-def with_song_key(s):
-    song_key(s, False)
-    return s
-
-
 # --- The HDMI screen's small cell, under the dB scale's labels ---
 CELL_X, CELL_Y = 8, 996
 
@@ -257,8 +245,8 @@ def cases():
         "clip-view": case(loaded=LOADED, db=2.6, hold=3.4, clip_view=True, selected=2),
         "popup": case(loaded=LOADED, db=2.6, hold=3.4, popup="SONG SAVED"),
         "knobs": knobs(),
-        "sound-with-song-key": with_song_key(device.case("FM1-8P", 2, controls=device.fm18p(device.SOUNDTRACK))),
-        "drum-with-song-key": with_song_key(two.case("SHAPE", "KICK")),
+        "sound-with-song-key": device.case("FM1-8P", 2, controls=device.fm18p(device.SOUNDTRACK)),
+        "drum-with-song-key": two.case("SHAPE", "KICK"),
     }
 
 

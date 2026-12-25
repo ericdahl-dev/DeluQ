@@ -100,6 +100,8 @@ struct NameKey {
 	bool dimmed = false;   ///< The engine wouldn't play it: muted, off, or silenced by another's solo
 	/// Letting go of Mute or Solo now switches it: black on white (docs/ux/push-everyday.md section 3)
 	bool tapped = false;
+	/// Selected, but it isn't what the page shows: the wide outline and white words, not filled
+	bool outlined = false;
 	bool operator==(NameKey const&) const = default;
 };
 /// What the key of a tap's target says when the tap switches its clip on, in place of its name.

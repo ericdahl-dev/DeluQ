@@ -633,6 +633,9 @@ struct Reference {
 Reference const kReferences[] = {
 #include "hdmi_mix_page_bands.inc"
 };
+Reference const kSongReferences[] = {
+#include "hdmi_song_compressor_reference.inc"
+};
 
 /// zlib's CRC-32, as the reference's checksums are made.
 uint32_t crc32(uint32_t crc, uint8_t const* data, size_t size) {
@@ -731,6 +734,53 @@ TEST(HdmiMixPagePixels, TheModelOverTimeDrawsTheReferencePictures) {
 	for (std::string const& name : cases::names()) {
 		STRCMP_EQUAL(("" + name).c_str(), (name + differingBands(name, Picture(cases::throughModel(name)))).c_str());
 	}
+}
+
+// The song's compressor in the left margin (docs/ux/push-song-compressor.md section 5, hdmi_song_compressor_reference.inc):
+// its two pictures, drawn whole, and drawn over the picture before it with nothing but its own place touched. Off, nothing.
+TEST(HdmiMixPagePixels, TheSongsCompressorHasASmallCellInTheMargin) {
+	for (Reference const& r : kSongReferences) {
+		cases::Case c = cases::straight(std::string_view(r.name) == "hdmi" ? "normal" : "tracks-32");
+		page::Painter painter;
+		Picture p;
+		painter.draw(c.view, c.push, p.px);
+		std::vector<uint32_t> const without = p.px;
+		c.view.reduction = "-3";
+		std::vector<hdmi::Rect> const changed = painter.draw(c.view, c.push, p.px);
+		CHECK_EQUAL(1u, changed.size());
+		CHECK((changed.at(0) == hdmi::Rect{8, 996, 92, 64}));
+		Picture const whole(c);
+		CHECK(whole.px == p.px);
+		for (int b = 0; b < 1080 / 8; b++) {
+			CHECK_EQUAL(r.bands[b], p.band(b));
+		}
+		c.view.reduction.clear();
+		painter.draw(c.view, c.push, p.px);
+		CHECK(p.px == without);
+	}
+}
+
+// Through the model: the most of the last 1.5 s in whole dB, only while the engine says the compressor is on.
+TEST(HdmiMixPagePixels, TheCellSaysTheMostOfLately) {
+	page::Model model;
+	hdmi::MirrorSnapshot snap;
+	snap.dashboard.statusRead = true;
+	es::Status& status = snap.dashboard.status;
+	status.song = true;
+	auto const at = [&](double now) {
+		snap.dashboards++;
+		return model.update(snap, true, 10, now).reduction;
+	};
+	STRCMP_EQUAL("", at(0).c_str()); // an engine that says nothing of it
+	std::snprintf(status.songPage.controls[0].name, sizeof status.songPage.controls[0].name, "THRESH");
+	STRCMP_EQUAL("0", at(0.1).c_str());
+	status.songPage.reduction = 34;
+	STRCMP_EQUAL("-3", at(0.2).c_str());
+	status.songPage.reduction = 0;
+	STRCMP_EQUAL("-3", at(1.6).c_str());
+	STRCMP_EQUAL("0", at(1.8).c_str());
+	std::snprintf(status.songPage.off, sizeof status.songPage.off, "NO THRESH");
+	STRCMP_EQUAL("", at(1.9).c_str());
 }
 
 TEST_GROUP(HdmiMixPageText){};

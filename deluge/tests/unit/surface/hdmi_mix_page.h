@@ -16,6 +16,7 @@
 #include "popup_text.h"
 #include "push_mix_page.h"
 #include "readout.h"
+#include "reduction_hold.h"
 #include "start_screen.h"
 #include <array>
 #include <cstdint>
@@ -128,6 +129,8 @@ struct View {
 	// The mix area
 	int places = 0; ///< Strips laid out: min(gridCount, 64)
 	std::array<Strip, engine_status::kMaxTracks> strips{};
+	/// What the song's compressor takes off, whole dB, the most of the last 1.5 s: "-3", "0"; empty while it is off
+	std::string reduction;
 	std::optional<Banner> banner;
 	bool panel = false;
 	uint64_t frames = 0; ///< The Push picture's: the panel is drawn again when it moves on
@@ -206,6 +209,8 @@ private:
 	std::optional<uint64_t> dashboards_; ///< The dashboard's last publish seen
 	std::array<readout::Ballistics, engine_status::kMaxTracks> meters_{};
 	std::array<LevelNumber, engine_status::kMaxTracks> levels_{};
+	ReductionHold reduction_;
+	int reductionHeld_ = 0;
 	readout::LoadAlert loadAlert_;
 	readout::Ballistics output_;
 	readout::ClipWatch clip_{kClipSeconds};

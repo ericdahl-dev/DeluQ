@@ -259,6 +259,7 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 			meters_[t].update(readout::decibels(snapshot.dashboard.peaks[t], readout::kMixFullScale), now, covered);
 			levels_[t].update(meters_[t].shown().level, now);
 		}
+		reductionHeld_ = reduction_.update(in.songPage.reduction, now);
 	}
 
 	// A song gone for less than kNoSongSeconds is still shown: a song loading doesn't flash NO SONG. Before the first
@@ -315,6 +316,10 @@ void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, 
 	v.external = status.externalClock;
 	for (int g = 0; g < v.places; g++) {
 		v.strips[size_t(g)] = strip(g, covered);
+	}
+	if (status.songPage.controls[0].name[0] != 0 && status.songPage.off[0] == 0) {
+		int const decibels = ReductionHold::decibels(reductionHeld_);
+		v.reduction = decibels != 0 ? format("-%d", decibels) : "0";
 	}
 	return;
 }
@@ -871,7 +876,8 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	// right-aligned 12 px left of the first strip's box
 	int const firstX = stripRect(0, plan).x;
 	Rect const labelsRect{0, kMixY, firstX, kMixHeight};
-	if (strips && due(format("labels %d %d %d", int(plan.kind), view.places > 0, firstX) + covering)) {
+	bool const labels = strips && due(format("labels %d %d %d", int(plan.kind), view.places > 0, firstX) + covering);
+	if (labels) {
 		clear(labelsRect);
 		Parts const& p = kParts[int(plan.kind)];
 		if ((plan.kind == Template::wide || plan.kind == Template::full) && view.places > 0) {
@@ -882,6 +888,17 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 			}
 		}
 		changed.push_back(labelsRect);
+	}
+	// The song's compressor, in the same margin under the labels, whatever the strips' layout (docs/ux/push-song-compressor.md
+	// section 5): the labels' clearing took it too
+	if (strips && (due("comp " + view.reduction) || labels)) {
+		constexpr Rect kReductionRect{8, 996, 92, 64};
+		clear(kReductionRect);
+		if (!view.reduction.empty()) {
+			s.text(kReductionRect.x, kReductionRect.y, "COMP", 4, color::dim);
+			s.right(kReductionRect.x + kReductionRect.width, kReductionRect.y + 36, view.reduction, 4, color::text);
+		}
+		changed.push_back(kReductionRect);
 	}
 
 	// The strips: each its rest, its meter, its peak and its level number

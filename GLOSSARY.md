@@ -549,6 +549,13 @@ reset goes back to, and what a screen marks a change against, is the **loaded so
 was read from a file, kept in memory only.
 _Avoid_: param (the Deluge's, which a live control is), option, the Deluge's settings (its menu, saved in flash).
 
+**The song's page, the song's compressor**
+What the Push's Device page shows in a sound's place with the key SONG, or by itself in song view with no hosted engine
+selected: COMP, the six knobs of `Song::globalEffectable.compressor` with a gain reduction meter, and KNOBS, the Deluge's
+gold knobs on the song. The six are values of the song (`command_path::SongControl`, `engine_status::SongPage`), not params,
+so none is automated.
+_Avoid_: glue alone (**Master glue** is another compressor after it, the instrument's, on or off), the sidechain (a track's).
+
 **Drum key**
 A button below the display while the Device page is up over a kit with Affect Entire off: it selects one of the kit's
 drums (`command_path::SelectDrum`), in the order of the clip's rows from the bottom (`engine_status::KitDrums`), and
