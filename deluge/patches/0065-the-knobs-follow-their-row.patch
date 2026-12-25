@@ -1,0 +1,47 @@
+Subject: The gold knobs and the menus follow their kit row as another song loads
+Purpose: As a song loads while another plays, the rows of a kit that won't sound any more are deleted, but for the one the
+  gold knobs work on. The rows lie one after the other in memory, so that one may move as others go, and the knobs and an open
+  sound menu (a load begun by MIDI doesn't close it) went on using its old address: whatever lay there was changed, or the
+  firmware froze (E411). They are given the new address after each row deleted.
+Why not host-side: the rows, the knobs and the menus are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, scripts/stress.sh, 2026-12-25)
+Test: HeadlessTests, KitSongSwap.TheGoldKnobsKeepTheirRowAsTheOthersGo (deluge/tests/unit/headless/
+  kit_song_swap_tests.cpp). Fails without the patch
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..d240f1bc3c85a1112cac3bc39b8715f12472b672 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -20,6 +20,7 @@
+ #include "gui/l10n/l10n.h"
+ #include "gui/ui/browser/browser.h"
+ #include "gui/ui/load/load_instrument_preset_ui.h"
++#include "gui/ui/sound_editor.h" // DeluQ patch 0065
+ #include "gui/views/arranger_view.h"
+ #include "gui/views/automation_view.h"
+ #include "gui/views/session_view.h"
+@@ -3299,6 +3300,22 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+ 
+ 				noteRows.deleteNoteRowAtIndex(i);
+ 
++				// DeluQ patch 0065: the row kept for the gold knobs may have moved in memory, and they go on being turned; the
++				// menus too, open under a load begun by MIDI
++				ModelStackWithThreeMainThings& knobs = view.activeModControllableModelStack;
++				if (knobs.getTimelineCounterAllowNull() == this && knobs.getNoteRowAllowNull() != nullptr) {
++					int32_t keptIndex = 0;
++					NoteRow* kept = getNoteRowForDrum(static_cast<SoundDrum*>(knobs.modControllable), &keptIndex);
++					if (kept != nullptr) {
++						if (soundEditor.currentParamManager == knobs.paramManager) {
++							soundEditor.currentParamManager = &kept->paramManager;
++							view.setSoundEditorParamManager(&kept->paramManager);
++						}
++						knobs.setNoteRow(kept, keptIndex);
++						knobs.paramManager = &kept->paramManager;
++					}
++				}
++
+ 				AudioEngine::routineWithClusterLoading();
+ 			}
+ 			else {

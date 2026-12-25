@@ -1077,7 +1077,15 @@ ramError:
 		}
 
 		loadInstrumentPresetUI.setupLoadSynthToKit(kit, getCurrentInstrumentClip(), drum, noteRow, noteRowIndex);
+		// DeluQ patch 0064: the pad may be let go while the browser opens, as that reads the card: held until then, and
+		// not pressed again after
+		int32_t const yDisplayHeld = lastAuditionedYDisplay;
+		auditionPadIsPressed[yDisplayHeld] = true;
 		openUI(&loadInstrumentPresetUI);
+		if (auditionPadIsPressed[yDisplayHeld]) {
+			reassessAuditionStatus(yDisplayHeld);
+		}
+		return;
 	}
 
 	else {
@@ -5609,6 +5617,10 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
 		drum = getAuditionedDrum(velocity, yDisplay, shiftButtonDown, instrument, modelStackWithTimelineCounter,
 		                         modelStackWithNoteRowOnCurrentClip);
 		if (drum == nullptr) {
+			// DeluQ patch 0064: but the pad let go of a row that has gone since, or has no drum any more, is let go
+			if (velocity == 0) {
+				finishAuditioningRowWithNoDrum(yDisplay, modelStackWithNoteRowOnCurrentClip);
+			}
 			return ActionResult::DEALT_WITH;
 			; // don't continue auditioning if drum is null
 		}
@@ -5882,6 +5894,21 @@ void InstrumentClipView::stopNoteOnActiveClip(NoteRow* noteRow) {
 			return;
 		}
 	}
+}
+
+// DeluQ patch 0064: a kit's pad let go when the row on the screen there is another by now, without a drum, or none: scrolled,
+// undone, or another clip chosen, while it was held. The drum that sounds isn't known here any more: none held, all are
+// let go
+void InstrumentClipView::finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack) {
+	// Held in another mode too: as a browser loads a sound for the row
+	if (!auditionPadIsPressed[yDisplay] && !isUIModeActive(UI_MODE_AUDITIONING)) {
+		return;
+	}
+	finishAuditioningRow(yDisplay, modelStack, nullptr);
+	if (!isUIModeActive(UI_MODE_AUDITIONING)) {
+		getCurrentInstrument()->stopAnyAuditioning(modelStack->toWithTimelineCounter()->toWithSong());
+	}
+	renderingNeededRegardlessOfUI(0, 1 << yDisplay);
 }
 
 // sub-function of AuditionPadAction

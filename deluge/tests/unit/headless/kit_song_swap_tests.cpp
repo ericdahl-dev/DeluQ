@@ -1,13 +1,18 @@
 // Drums of a kit that are let go, or deleted, while they are still in use: as a song is loaded while another plays (engine
-// patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060 and 0061).
+// patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060, 0061
+// and 0064), and the knobs as a kit's rows are deleted (0065).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "gui/ui/sound_editor.h"
+#include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
+#include "gui/views/view.h"
 #include "hid/button.h"
+#include "hid/matrix/pad.h"
 #include "host_audio.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
@@ -22,12 +27,12 @@
 using namespace sampled_song;
 
 namespace {
-/// A synth that plays, and a kit of two drums without notes, its clip off: short ones, or as long as they are held.
-std::string withAKit(bool lasting) {
+/// A synth that plays, and a kit of drums without notes, its clip off: short ones, or as long as they are held.
+std::string withAKit(bool lasting, int howMany) {
 	std::string text = SongFile(200).synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}, {96, 90}})).text();
 	std::string drums;
 	std::string rows;
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < howMany; i++) {
 		std::string const n = std::to_string(i);
 		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
 		         "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
@@ -50,9 +55,9 @@ std::string withAKit(bool lasting) {
 /// That song, playing, with the kit's clip up.
 class KitUp {
 public:
-	explicit KitUp(bool lasting) {
+	explicit KitUp(bool lasting, int howMany = 2) {
 		mountTheCard();
-		std::string const text = withAKit(lasting);
+		std::string const text = withAKit(lasting, howMany);
 		writeCardFile("SONGS/KITSWAP.XML", text.data(), text.size());
 		loadSong("SONGS/KITSWAP.XML");
 		clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(1));
@@ -70,6 +75,14 @@ public:
 			serial_test_peer::drainAll(pic_, UART_ITEM_PIC_PADS);
 			host_main::run(0.01);
 		}
+	}
+	/// The audition pad of a row on the screen, pressed or let go by hand: it waits in the port to be read
+	void auditionPad(int y, bool on) {
+		uint8_t const byte = Pad(kDisplayWidth + 1, y).toChar();
+		on ? serial_test_peer::press(pic_, byte) : serial_test_peer::release(pic_, byte);
+	}
+	void button(deluge::hid::Button which, bool on) {
+		on ? serial_test_peer::press(pic_, which) : serial_test_peer::release(pic_, which);
 	}
 	Kit* kit = nullptr;
 	InstrumentClip* clip = nullptr;
@@ -227,6 +240,122 @@ TEST(KitSongSwap, ADrumHeldWithNoRowLeftIsLetGo) {
 	CHECK(drum->skippingRendering);
 	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
 	up.run(5);
+	changeRootUI(&sessionView);
+}
+
+// A row's audition pad held, the row gone from under it, and the pad let go: the panel stayed in audition mode with
+// nothing held, and the drum sounded on (engine patch 0064).
+TEST(KitSongSwap, APadLetGoAfterItsRowIsGoneIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	Drum* const drum = up.kit->firstDrum;
+	for (RootUI* const view : {static_cast<RootUI*>(&instrumentClipView), static_cast<RootUI*>(&automationView)}) {
+		automationView.onArrangerView = false;
+		up.clip->yScroll = 0;
+		changeRootUI(view);
+		up.run(5);
+		getCurrentUI()->padAction(kDisplayWidth + 1, 0, 127);
+		up.run(5);
+		LONGS_EQUAL(UI_MODE_AUDITIONING, currentUIMode);
+		CHECK(drum->auditioned);
+		up.clip->yScroll = 5; // past both rows, as an undo or another clip would have it
+		getCurrentUI()->padAction(kDisplayWidth + 1, 0, 0);
+		up.run(5);
+		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+		LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
+		CHECK_FALSE(drum->auditioned);
+	}
+	up.clip->yScroll = 0;
+	changeRootUI(&sessionView);
+}
+
+// A pad held where there is no row yet, SYNTH pressed to give it one, and the pad let go while the browser of the presets
+// opens: it was pressed again after that, with nobody to let it go (engine patch 0064).
+TEST(KitSongSwap, APadLetGoAsThePresetsOpenIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	f_mkdir("SYNTHS");
+	std::string const preset =
+	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
+	    "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+	    "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+	writeCardFile("SYNTHS/HELD.XML", preset.data(), preset.size());
+	up.auditionPad(2, true);
+	up.run(5);
+	LONGS_EQUAL(UI_MODE_ADDING_DRUM_NOTEROW, currentUIMode);
+	up.button(deluge::hid::button::SYNTH, true);
+	up.auditionPad(2, false); // read after the button: while what it began goes on
+	up.button(deluge::hid::button::SYNTH, false);
+	up.run(50);
+	POINTERS_EQUAL(&loadInstrumentPresetUI, getCurrentUI());
+	LONGS_EQUAL(3, up.clip->noteRows.getNumElements());
+	LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	for (Drum* drum = up.kit->firstDrum; drum != nullptr; drum = drum->next) {
+		CHECK_FALSE(drum->auditioned);
+	}
+	changeRootUI(&sessionView);
+}
+
+// The same, with a preset that can't be loaded, and the pad let go after: the browser kept that from the view.
+TEST(KitSongSwap, APadLetGoAfterAPresetFailedToLoadIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	f_mkdir("SYNTHS");
+	std::string const broken = "not a preset";
+	writeCardFile("SYNTHS/000.XML", broken.data(), broken.size()); // the first in the folder, so tried as it opens
+	up.auditionPad(2, true);
+	up.run(5);
+	up.button(deluge::hid::button::SYNTH, true);
+	up.button(deluge::hid::button::SYNTH, false);
+	up.run(50);
+	f_unlink("SYNTHS/000.XML");
+	POINTERS_EQUAL(&loadInstrumentPresetUI, getCurrentUI());
+	POINTERS_EQUAL(nullptr, up.clip->noteRows.getElement(2)->drum); // it did fail
+	LONGS_EQUAL(1, instrumentClipView.getNumNoteRowsAuditioning());
+	up.auditionPad(2, false);
+	up.run(5);
+	LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	changeRootUI(&sessionView);
+}
+
+// As another song loads, the rows that won't sound are deleted, but for the one the gold knobs turn, which moves in memory
+// as those above it go. The knobs, and the menus, turned what was left where it had been (engine patch 0065).
+TEST(KitSongSwap, TheGoldKnobsKeepTheirRowAsTheOthersGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false, 6);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 127); // the second one's audition pad selects its drum
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 0);
+	up.run(2);
+	Drum* const drum = up.kit->firstDrum->next;
+	POINTERS_EQUAL(drum, up.kit->selectedDrum);
+	auto& knobs = view.activeModControllableModelStack;
+	POINTERS_EQUAL(static_cast<SoundDrum*>(drum), knobs.modControllable);
+	LONGS_EQUAL(6, up.clip->noteRows.getNumElements());
+	CHECK(soundEditor.setup(up.clip)); // and the menus are open on it, as a load begun by MIDI doesn't mind
+	CHECK(openUI(&soundEditor));
+	POINTERS_EQUAL(&up.clip->noteRows.getElement(1)->paramManager, soundEditor.currentParamManager);
+	NoteRow const* const before = up.clip->noteRows.getElement(1);
+	currentSong->deleteSoundsWhichWontSound(); // what a load begins with, while a song plays
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	NoteRow* const row = up.clip->noteRows.getElement(0);
+	POINTERS_EQUAL(drum, row->drum);
+	CHECK(row != before); // it did move
+	view.modEncoderAction(1, 1);
+	POINTERS_EQUAL(row, knobs.getNoteRowAllowNull());
+	POINTERS_EQUAL(&row->paramManager, knobs.paramManager);
+	LONGS_EQUAL(0, knobs.noteRowId);
+	POINTERS_EQUAL(&row->paramManager, soundEditor.currentParamManager);
 	changeRootUI(&sessionView);
 }
 
