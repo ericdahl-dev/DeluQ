@@ -103,8 +103,8 @@ def mixed_kit(rxl_kit):
 
 def files():
     sounds = presets()
-    if len(sounds) != 16:
-        raise SystemExit("expected the engine's 16 presets, found %d" % len(sounds))
+    if len(sounds) != 15:
+        raise SystemExit("expected the engine's 15 presets, found %d" % len(sounds))
     # drum-presets.py's layout, with this engine's rows and this beat
     drum.drum_attributes, drum.PATTERN, drum.MOVES = drum_attributes, PATTERN, MOVES
     kit = drum.kit_file(sounds)

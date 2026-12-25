@@ -1,4 +1,4 @@
-// RXL's card files (scripts/rxl-presets.py): each of the sixteen sounds loads from SYNTHS/RXL as the preset browser
+// RXL's card files (scripts/rxl-presets.py): each of the fifteen sounds loads from SYNTHS/RXL as the preset browser
 // loads it and is the engine's own under that name; KITS/RXL KIT has an RXL of its own on every row; KITS/DRUM RXL KIT
 // has both drum synths in one kit; in both the closed hat ends the open one and nothing else; and SONGS/RXLBEAT opens
 // with the Device page on its first drum.
@@ -132,7 +132,7 @@ void checkTheHatsChoke(KitFromTheCard const& card) {
 
 TEST_GROUP(RxlPresets){};
 
-TEST(RxlPresets, TheSixteenSoundsAreOnTheCardAndEachLoadsAsTheEnginesOwnAndPlays) {
+TEST(RxlPresets, TheFifteenSoundsAreOnTheCardAndEachLoadsAsTheEnginesOwnAndPlays) {
 	if (noCard()) {
 		return;
 	}

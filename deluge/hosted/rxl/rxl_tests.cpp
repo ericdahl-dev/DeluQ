@@ -667,7 +667,7 @@ static void seamTests() {
 			all = (all ^ hashOf(x)) * 1099511628211ULL;
 		}
 		std::printf("hash of every preset's hits: 0x%016llxULL\n", static_cast<unsigned long long>(all));
-		CHECK(all == 0xf520883b27656ab8ULL);
+		CHECK(all == 0xd775bb481a340b92ULL);
 	}
 }
 

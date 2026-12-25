@@ -190,12 +190,10 @@ const Rxl::Preset Rxl::kPreset[Rxl::kPresets] = {
     {"RIDE", {112, 80, 98, 102, 98, 64, 38, 38, 0, 2, 0, 3, 3, 0, 0, 17, 12, 1, 13, 51, 4, 91, 0, 37, 45, 23}},
     // a saw falling 57 semitones
     {"ZAP", {42, 114, 84, 66, 102, 62, 32, 0, 25, 0, 2, 0, 0, 0, 0, 51, 15, 0, 64, 51, 0, 64, 0, 37, 123, 35}},
-    // and six more: a low sine that holds, hardly a click
+    // and five more: a low sine that holds, hardly a click
     {"SUB KICK", {28, 32, 84, 82, 110, 55, 0, 30, 22, 0, 0, 0, 0, 0, 0, 74, 8, 5, 0, 44, 1, 64, 0, 37, 64, 72}},
     // driven, with the pitch's own snap
     {"HARD SNARE", {57, 34, 48, 62, 90, 127, 72, 80, 76, 1, 3, 0, 0, 0, 0, 30, 10, 4, 50, 70, 0, 50, 0, 37, 64, 42}},
-    // noise and a square bending a square, long
-    {"CRASH", {100, 118, 91, 108, 92, 80, 44, 60, 10, 2, 3, 4, 3, 0, 0, 20, 12, 1, 10, 56, 2, 60, 0, 37, 64, 26}},
     // two sines at a bell's ratio
     {"BELL", {84, 0, 122, 96, 110, 101, 74, 10, 0, 0, 0, 0, 0, 0, 0, 14, 40, 6, 0, 40, 4, 90, 0, 37, 64, 40}},
     // four quick hats and a tail

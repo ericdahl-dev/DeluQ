@@ -95,7 +95,7 @@ public:
 		const char* name;
 		uint8_t pots[kParamCount];
 	};
-	static constexpr int32_t kPresets = 16;
+	static constexpr int32_t kPresets = 15;
 	static const Preset kPreset[kPresets];
 	/// Sets preset 0..kPresets-1; false for any other index.
 	bool loadPreset(int32_t index);

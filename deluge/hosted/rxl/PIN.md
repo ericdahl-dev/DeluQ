@@ -63,7 +63,8 @@ length (to 1 % of the peak) within 6 %, and every band of eight (20, 60, 120, 40
 that holds more than -25 dB of the strongest within 1 dB.** Measured: peak within 0.22 dB (snare 1.15), the first 100 ms
 within 0.32 dB, length within 2.7 %, bands within 0.58 dB.
 
-Nobody has listened to the other six (SUB KICK, HARD SNARE, CRASH, BELL, ROLL, GROWL); they were made by their figures.
+Nobody has listened to the other five (SUB KICK, HARD SNARE, BELL, ROLL, GROWL); they were made by their figures. There is
+no crash: Eric heard one made with this voice in a song on 2026-12-25 and turned it down.
 
 Do not retune the ten. A change that moves the pinned hash (`rxl_tests.cpp`, and
 `deluge/tests/unit/parameters/rxl_hosted_tests.cpp`, which x86 and armhf CI both run) is a change of the sound: say so
@@ -80,7 +81,6 @@ instruction at a time (`-one-insn-per-tb -d exec,nochain`), `rxl_count <preset> 
 | SUB KICK, BELL, KICK | 5.5 to 5.7 |
 | COWBELL, HARD SNARE, SNARE, ZAP, GROWL | 6.3 to 6.9 |
 | RIM, FM TOM | 7.2 |
-| CRASH | 7.6 |
 | ROLL, OPEN HAT, CLOSED HAT, RIDE | 8.1 to 8.4 |
 
 DRUM is 3.6 to 10.4 million and MINI 11.5. The voice has two to four divisions a sample, which take a Cortex-A53 longer
@@ -96,7 +96,6 @@ rate (2026-12-25): how much of the whole differs, and what it does to the level 
 | Sound | Differs by | Level above 12 kHz |
 |---|---|---|
 | CLOSED HAT, OPEN HAT | -7 and -6 dB | +2.9 dB |
-| CRASH | -12 dB | +2.2 dB |
 | RIDE | -15 dB | +1.3 dB |
 | GROWL | -33 dB | +1.5 dB |
 | COWBELL (two squares, no FM) | -38 dB | +0.2 dB |

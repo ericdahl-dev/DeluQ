@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-// What a second of a preset's sound costs: rxl_count <preset 0..15> <seconds> hits it, and again each time it has
+// What a second of a preset's sound costs: rxl_count <preset 0..14> <seconds> hits it, and again each time it has
 // rung out, so the voice sounds all the time. Run under an instruction counter (PIN.md); 0 seconds is the program's
 // own cost, to take off.
 #include "rxl_hosted.h"

@@ -85,7 +85,7 @@ TEST(RxlHosted, everyBuildMakesTheSameSamples) {
 			}
 		}
 	}
-	if (hash != 0x2d827035c683a417ULL) {
+	if (hash != 0xfc8a6750e8d47157ULL) {
 		char text[64];
 		snprintf(text, sizeof text, "the presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
 		FAIL(text);

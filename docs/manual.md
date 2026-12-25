@@ -1682,7 +1682,7 @@ and clicks at the hit. It is an option of the synth mode menu after DRUM. In a k
 the two mix freely.
 
 **Not yet played on the board or from the Push.** Eric has heard ten of its sounds in a listening clip made on a PC, and
-the first ten presets match it. Nobody has listened to the last six. The kits and the song below load and play in the
+the first ten presets match it. Nobody has listened to the last five. The kits and the song below load and play in the
 tests on a PC. What works today, in those tests:
 
 - **Four types of drum**, chosen with TYPE on the VOICE page:
@@ -1731,17 +1731,17 @@ tests on a PC. What works today, in those tests:
 
   A control or setting that does nothing right now is dim and says why: `NO FM`, `MIX TONE`, `NO CLICK`, `FLT OFF`,
   `TONE ONLY` and the like.
-- **Sixteen presets** on the card, in `SYNTHS/RXL`:
+- **Fifteen presets** on the card, in `SYNTHS/RXL`:
 
   | | | | |
   |---|---|---|---|
   | `R01 KICK` | `R02 SNARE` | `R03 CLOSED HAT` | `R04 OPEN HAT` |
   | `R05 FM TOM` | `R06 COWBELL` | `R07 WOOD` | `R08 RIM` |
   | `R09 RIDE` | `R10 ZAP` | `R11 SUB KICK` | `R12 HARD SNARE` |
-  | `R13 CRASH` | `R14 BELL` | `R15 ROLL` | `R16 GROWL` |
+  | `R13 BELL` | `R14 ROLL` | `R15 GROWL` | |
 
   A new RXL sound is `R01 KICK`.
-- **Two kits:** `KITS/RXL KIT` has all sixteen, a row each, the kick on the lowest row. `KITS/DRUM RXL KIT` mixes the
+- **Two kits:** `KITS/RXL KIT` has all fifteen, a row each, the kick on the lowest row. `KITS/DRUM RXL KIT` mixes the
   two drum synths: kick, snare and clap from DRUM; closed hat, open hat, ride, cowbell and rim from RXL. In both, a hit
   of either hat fades the other out within 12 ms.
 - **A song:** `SONGS/RXLBEAT`, the listening clip's beat on `RXL KIT` at 124 BPM: one 16-bar clip in Session, the sounds
@@ -1754,7 +1754,7 @@ Working on a kit goes as in [The DRUM synth](#the-drum-synth); a drum saved from
 RXL's voices come from the LXR-02 firmware published by Erica Synths, modified for DeluQ in December 2026. RXL isn't made
 or approved by Erica Synths. It has none of that instrument's samples or sounds.
 
-Not there yet: pan in the voice (the row's pan does that), pitch bend, and an LFO.
+Not there yet: pan in the voice (the row's pan does that), pitch bend, and an LFO. There is no crash cymbal among the presets.
 
 ## Recording what you hear to a WAV file
 
@@ -2107,7 +2107,7 @@ here works today. The features for later have no plan or date yet.
 ### RXL
 
 - **Heard on the board:** the kits and the song played there, and its pages turned on the Push.
-- **An ear on the last six presets.**
+- **An ear on the last five presets.**
 
 ### MINI
 
