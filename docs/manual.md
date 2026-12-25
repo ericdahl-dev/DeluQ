@@ -388,8 +388,8 @@ tried on the Push.)
 
 - **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
   OFF or OTHER SOLO, and the bar is dim.
-- **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
-  button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
+- **Right, what the Master knob does now:** SONG VOLUME with the volume from 0 to 50, and what it would do with Shift;
+  SELECT in a menu or a browser, or FOR WHAT YOU HOLD. See [The Master knob](#the-master-knob).
 - **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
   KNOB Y. A name is filled white while its button is bright.
 
@@ -654,7 +654,8 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 | Track encoder 2 | Lower gold knob | Turns the lower gold knob. |
 | Track encoder 7 | Horizontal (X) encoder | Scrolls or zooms in time, edits a held step, as the Deluge's X knob does. |
 | Track encoder 8 | Vertical (Y) encoder | Scrolls rows up and down, transposes, as the Deluge's Y knob does. |
-| Master encoder | Select encoder | Menus and values. |
+| Master encoder | None, or the select encoder | The song's volume; in menus and browsers it scrolls and sets values. See [The Master knob](#the-master-knob). |
+| Shift + Master encoder | Select encoder | The next section, a preset and so on: [The Master knob](#the-master-knob). |
 | Tempo encoder | Tempo encoder | Tempo, one Deluge detent per Push click. Shift + turn sets swing. |
 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
@@ -676,6 +677,34 @@ On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
 (Master button in clip view), under Actions, then Track Link.
+
+### The Master knob
+
+(Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
+volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. It isn't the EVO 4's level.
+One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
+
+What the Deluge's select knob does outside menus is on **Shift + Master**:
+
+| Where | Shift + Master |
+|---|---|
+| Song view, Performance view | While playing, turned right: launches the next section when the loop ends, or stops everything if there is none. Once something is armed: how many loops until then |
+| Arranger | The loops until a launch into the arrangement, while one is armed |
+| A synth's or kit's clip, Note view | The next or previous preset (can't be undone) |
+| A MIDI or CV clip | The channel (can't be undone) |
+| An audio clip | The audio track's mode |
+| The automation view | Which parameter |
+
+- **It says what it will do before you turn it:** hold Shift, and the display has it beside the Deluge's screen: SECTION 3,
+  2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
+- **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
+  1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
+  held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
+- **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
+  Master does nothing until you lift your finger from it or let it rest for a third of a second.
+- **One gesture is gone:** in an audio clip, Shift + select moved the clip to another audio track. Shift + Master is
+  now the track's mode there.
 
 ### Page Left and Page Right
 
@@ -1492,7 +1521,7 @@ own channel.
 To make a MIDI track and set its channel (not yet tried on the Push):
 
 1. In clip view, press lower-row button 5 (the Deluge's MIDI button) to make the clip's track a MIDI track.
-2. Turn the Master encoder (the Deluge's select knob) to change the channel. The Deluge's screen shows it as MIDI 1 to
+2. Hold Shift and turn the Master encoder to change the channel. The Deluge's screen shows it as MIDI 1 to
    MIDI 16 (and the MPE zones past them).
 
 ### MIDI clock out
