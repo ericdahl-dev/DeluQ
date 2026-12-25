@@ -22,25 +22,32 @@ def check(name, fine, got=""):
         failed.append(name)
 
 
-# The thread, 40, sleeps, is woken, and gets its core 3 ms later, after network softirqs; then sleeps on the disk for 2 ms;
-# then sleeps 5 ms because it asked to, and runs at once when woken, which is no wait.
-trace = """
-           deluq-40      [000] d..2. 10.000000: sched_switch: prev_comm=deluq prev_pid=40 prev_prio=59 prev_state=S ==> next_comm=swapper/0 next_pid=0 next_prio=120
-          <idle>-0       [000] d.h2. 10.001000: sched_waking: comm=deluq pid=40 prio=59 target_cpu=000
-          <idle>-0       [000] ..s1. 10.001010: softirq_entry: vec=3 [action=NET_RX]
-          <idle>-0       [000] ..s1. 10.002500: softirq_exit: vec=3 [action=NET_RX]
-          <idle>-0       [000] ..s1. 10.002510: softirq_entry: vec=3 [action=NET_RX]
- my program (x)-77       [000] d..2. 10.004000: sched_switch: prev_comm=my program (x) prev_pid=77 prev_prio=120 prev_state=R ==> next_comm=deluq next_pid=40 next_prio=59
-           deluq-40      [000] d..2. 10.005000: sched_switch: prev_comm=deluq prev_pid=40 prev_prio=59 prev_state=D ==> next_comm=swapper/0 next_pid=0 next_prio=120
-          <idle>-0       [001] d.h2. 10.007000: sched_waking: comm=deluq pid=40 prio=59 target_cpu=000
-          <idle>-0       [000] d..2. 10.007010: sched_switch: prev_comm=swapper/0 prev_pid=0 prev_prio=120 prev_state=R ==> next_comm=deluq next_pid=40 next_prio=59
-           deluq-40      [000] d..2. 10.008000: sched_switch: prev_comm=deluq prev_pid=40 prev_prio=59 prev_state=S ==> next_comm=swapper/0 next_pid=0 next_prio=120
-          <idle>-0       [000] d.h2. 10.013000: sched_waking: comm=deluq pid=40 prio=59 target_cpu=000
-          <idle>-0       [000] d..2. 10.013010: sched_switch: prev_comm=swapper/0 prev_pid=0 prev_prio=120 prev_state=R ==> next_comm=deluq next_pid=40 next_prio=59
+# The thread, 40, is off core 2 for 0.2 ms, which it asked for; then for 3 ms, while the Wi-Fi's receive thread has the core;
+# then comes back on another core after 0.6 ms, with nothing sampled there.
+recorded = """
+           deluq      40/40      [002] 10.000000000: PERF_RECORD_SWITCH_CPU_WIDE OUT          next pid/tid:     0/0
+           deluq      40/40      [002] 10.000200000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:     0/0
+           deluq      40/40      [002] 10.001000000: PERF_RECORD_SWITCH_CPU_WIDE OUT          next pid/tid:   994/994
+   napi/dummy#-0     994/994    [002] 10.001010000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:    40/40
+   napi/dummy#-0     994/994    [002] 10.002000000:     500000 cycles:k:
+\tffff800080a0 ath10k_htt_rx_pop_paddr+0x10
+\tffff800080a1 ath10k_snoc_napi_poll+0x20
+
+   napi/dummy#-0     994/994    [002] 10.003000000:     500000 cycles:k:
+\tffff800080a2 [unknown]
+\tffff800080a0 ath10k_htt_rx_pop_paddr+0x14
+
+ my program (x)      77/78     [001] 10.003500000:     500000 cycles:k:
+\tffff800080b0 elsewhere
+
+           deluq      40/40      [002] 10.004000000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:   994/994
+           deluq      40/40      [002] 10.005000000: PERF_RECORD_SWITCH_CPU_WIDE OUT preempt  next pid/tid:    18/18
+           deluq      40/40      [000] 10.005600000: PERF_RECORD_SWITCH_CPU_WIDE IN           prev pid/tid:     0/0
 """.splitlines()
-found = beside.waits(trace, 40)
-check("two waits, longest first", [(w["ms"], w["kind"]) for w in found] == [(3.0, "late to run"), (2.0, "blocked")], found)
-check("what had its core", found and found[0]["after"] == "my program (x)" and found[0]["in_it"] == {"softirq NET_RX": 2}, found)
+found = beside.waits(recorded, 40)
+check("two waits, longest first", [(w["ms"], w["core"]) for w in found] == [(3.0, 2), (0.6, 0)], found)
+check("what had its core", found and found[0]["core_had"] == {
+    "napi/dummy#-0": {"samples": 2, "mostly": "ath10k_htt_rx_pop_paddr"}} and found[1]["core_had"] == {}, found)
 
 line = ("engine up 600 s: song playing, 0 underruns (0 new), worst audio call 2245 us, audio load 14.5 %; engine late 19 (19 new), "
         "late periods 70 (69 new), fewest queued 32, near misses 0, direness max 14, culls 3 (2 new: 0 hard, 2 soft, 0 under min), "

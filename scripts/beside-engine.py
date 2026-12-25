@@ -11,16 +11,18 @@ Arms:
   idle    nothing
   bounce  deluq-bounce again and again, from a copy of the card in memory: its CPU, memory and memory traffic, no disk
   copy    a 192 MB file written to the disk at full speed, every 20 s: the disk and the kernel's writing, no network
-  net     what comes in over the network, thrown away: start beforehand, on the PC,
-            ssh BOARD 'until [ -e /tmp/beside-engine.net ]; do sleep 1; done; exec cat > /dev/null' < A BIG FILE
+  net     a big file copied to the board over the network, at full speed. Start it beforehand, on the PC:
+            ssh BOARD 'until [ -e /tmp/beside-engine.net ]; do sleep 1; done; exec cat > ~/deluq-kiosk/beside-engine.net' \\
+              < A BIG FILE
+          (640 MB takes half a minute here; the file is removed after the arm)
   both    bounce and copy
 Options: --song SONGS/HEADLESS.XML  --bounce PATH  --card PATH  --bounce-cpus 0,1  --bounce-idle (SCHED_IDLE)
-  --copy-mib-a-second N (0: full speed)  --folder (for the copy; default ~/deluq-kiosk, on the card's disk)  --no-trace
+  --copy-mib-a-second N (0: full speed)  --folder (for the copies; default ~/deluq-kiosk, on the card's disk)  --no-trace
 
-In RESULTS, for each arm: <arm>.json, all that was counted, and <arm>.trace, 20 s of what the firmware's thread waited for
-(the kernel's own tracing, by sudo; left off as it was found). Printed: a table, and what the longest waits were made of:
-  late to run   it was ready, and its core was busy with something the kernel wouldn't leave for it, named
-  blocked       it waited for the disk or a lock (state D), or slept past its time
+In RESULTS, for each arm: <arm>.json, all that was counted. Printed: a table, and the longest times the firmware's thread
+was off its core in 20 s of the arm, with what its core did meanwhile. It sleeps a fifth of a millisecond at a time, so more
+than half a millisecond is a wait. By perf and sudo, which the board has; its kernel is built without tracing. perf's
+recording, some MB a second, is kept in memory and removed.
 """
 import argparse
 import json
@@ -32,8 +34,6 @@ import threading
 import time
 
 UNIT = "deluq-engine"
-TRACING = "/sys/kernel/tracing"
-INSTANCE = TRACING + "/instances/beside-engine"
 NET_FLAG = "/tmp/beside-engine.net"
 TICKS = os.sysconf("SC_CLK_TCK")
 
@@ -41,12 +41,6 @@ TICKS = os.sysconf("SC_CLK_TCK")
 def text(path):
     with open(path) as file:
         return file.read()
-
-
-def sudo(script):
-    """A shell script as root; its output, or None if it can't be."""
-    done = subprocess.run(["sudo", "-n", "sh", "-c", script], capture_output=True, text=True)
-    return done.stdout if done.returncode == 0 else None
 
 
 # ---- What is counted
@@ -184,80 +178,92 @@ def copy_load(given):
     return once
 
 
-def net_load():
+def net_load(given):
+    path = os.path.join(given.folder, "beside-engine.net")
+
     def once(load):
         open(NET_FLAG, "w").close()
         load.stopping.wait()
         os.unlink(NET_FLAG)
+        if not os.path.exists(path):
+            raise RuntimeError("nothing came over the network: was the copy waiting on the PC?")
+        os.unlink(path)
 
     return once
 
 
-# ---- The kernel's own word for what the firmware's thread waited for
+# ---- What the firmware's thread waited for: every switch on every core, and what the kernel was doing, by perf
 
-def trace_start(tid):
-    """Every time it sleeps, is woken and runs, and what else has the kernel's attention meanwhile."""
-    return sudo(f"""set -e; [ -d {TRACING}/instances ] || mount -t tracefs none {TRACING}; mkdir -p {INSTANCE}; cd {INSTANCE}
-echo 0 > tracing_on; echo 6000 > buffer_size_kb; echo mono > trace_clock
-echo 'pid == {tid}' > events/sched/sched_waking/filter
-echo 1 > events/sched/sched_waking/enable; echo 1 > events/sched/sched_switch/enable
-for e in irq/softirq_entry irq/softirq_exit irq/irq_handler_entry irq/irq_handler_exit; do echo 1 > events/$e/enable; done
-echo > trace; echo 1 > tracing_on; echo ok""") is not None
+def recording():
+    return f"/tmp/beside-engine-{os.getpid()}.perf"
 
 
-def trace_stop(path):
-    out = sudo(f"cd {INSTANCE} && echo 0 > tracing_on && cat trace; cd /; rmdir {INSTANCE}")
-    if out is None:
-        return False
-    with open(path, "w") as file:
-        file.write(out)
-    return True
+def record_start(seconds):
+    """perf for so many seconds, on the last core, away from most of the engine's work; None if it can't be."""
+    try:
+        return subprocess.Popen(
+            ["sudo", "-n", "taskset", "-c", str(os.cpu_count() - 1), "perf", "record", "-q", "-a", "--switch-events", "-k", "mono",
+             "-e", "cycles:k", "-F", "2000", "-g", "--kernel-callchains", "-m", "4M", "-o", recording(), "--", "sleep", str(seconds)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
 
 
-EVENT = re.compile(r"^\s*(.+)-(\d+)\s+\[(\d+)\]\s+\S+\s+([\d.]+):\s+(\w+):\s*(.*)$")
+def record_read(tid):
+    """The waits in the recording, which is then removed; None if there is none. After the arm: reading it takes a while."""
+    try:
+        if not os.path.exists(recording()):
+            return None
+        with subprocess.Popen(
+                ["sudo", "-n", "nice", "-n", "19", "perf", "script", "-i", recording(), "--show-switch-events", "--ns", "-F",
+                 "comm,pid,tid,cpu,time,event,ip,sym"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as script:
+            return waits(script.stdout, tid)
+    finally:
+        subprocess.run(["sudo", "-n", "rm", "-f", recording()], stderr=subprocess.DEVNULL, check=False)
+
+
+EVENT = re.compile(r"^\s*(.*?)\s+(\d+)/(\d+)\s+\[(\d+)\]\s+([\d.]+):\s+(.*)$")
 
 
 def waits(lines, tid, least_ms=0.5):
-    """The firmware's thread's waits over least_ms beyond what it asked for, longest first: from ready to running, with what
-    had its core; or in state D, blocked. A sleep it asked for is no wait."""
+    """The times this thread was off its core for least_ms or more, longest first, and what had the core it came back to."""
     tid = str(tid)
-    out_at = out_state = woken_at = None
-    recent = {}  # by CPU: what happened there, the last 400 events
+    left = None
+    recent = {}  # by core: the last kernel samples there, (time, thread, its stack from the inside out)
     found = []
+    stack = None
     for line in lines:
         match = EVENT.match(line)
         if match is None:
+            frame = line.split()
+            if stack is not None and len(frame) > 1:
+                stack.append(frame[1].split("+")[0])
             continue
-        _, _, cpu, at, event, rest = match.groups()
+        comm, _, thread, core, at, rest = match.groups()
         at = float(at)
-        there = recent.setdefault(cpu, [])
-        if event == "sched_waking":
-            woken_at = at
-            continue
-        if event == "sched_switch":
-            fields = dict(re.findall(r"(prev_comm|prev_pid|prev_state|next_comm|next_pid)=(.*?)(?= \w+=| ==>|$)", rest))
-            if fields.get("next_pid") == tid and out_at is not None:
-                ready = out_at if out_state.startswith("R") else woken_at if woken_at and woken_at >= out_at else None
-                if ready is not None and (at - ready) * 1000 >= least_ms:
-                    had = {}
-                    since, who = ready, fields["prev_comm"]
-                    for when, name, kind in there:
-                        if when >= ready and kind in ("softirq", "irq"):
-                            had[f"{kind} {name}"] = had.get(f"{kind} {name}", 0) + 1
-                    found.append({"at": at, "ms": round((at - ready) * 1000, 3), "kind": "late to run", "cpu": int(cpu),
-                                  "after": who, "in_it": dict(sorted(had.items(), key=lambda h: -h[1])[:4])})
-                if out_state.startswith("D") and woken_at and (woken_at - out_at) * 1000 >= least_ms:
-                    found.append({"at": at, "ms": round((woken_at - out_at) * 1000, 3), "kind": "blocked", "cpu": int(cpu)})
-                out_at = None
-            if fields.get("prev_pid") == tid:
-                out_at, out_state, woken_at = at, fields.get("prev_state", "?"), None
-            there.append((at, fields.get("next_comm", "?"), "run"))
-        elif event == "softirq_entry":
-            there.append((at, re.search(r"action=(\w+)", rest).group(1), "softirq"))
-        elif event == "irq_handler_entry":
-            there.append((at, re.search(r"name=(\S+)", rest).group(1), "irq"))
-        del there[:-400]
-    return sorted(found, key=lambda wait: -wait["ms"])
+        stack = None
+        if "PERF_RECORD_SWITCH" not in rest:
+            stack = []
+            there = recent.setdefault(core, [])
+            there.append((at, comm, stack))
+            del there[:-100]
+        elif thread == tid and " OUT" in rest:
+            left = at
+        elif thread == tid and " IN" in rest and left is not None:
+            off = (at - left) * 1000
+            if off >= least_ms:
+                found.append((off, at, int(core), [sample for sample in recent.get(core, []) if sample[0] >= left]))
+            left = None
+    result = []
+    for off, at, core, samples in sorted(found, key=lambda wait: -wait[0]):
+        had = {}
+        for _, comm, frames in samples:
+            named = next((frame for frame in frames if frame != "[unknown]"), "")
+            had.setdefault(comm, []).append(named)
+        result.append({"ms": round(off, 3), "at": at, "core": core, "core_had": {
+            comm: {"samples": len(names), "mostly": max(set(names), key=names.count)}
+            for comm, names in sorted(had.items(), key=lambda item: -len(item[1]))[:3]}})
+    return result
 
 
 # ---- The arms
@@ -316,10 +322,10 @@ def run_arm(arm, given, journal, card):
     machine = machine_counts()
     memory_before = memory()
     loads = {"bounce": [bounce_load], "copy": [copy_load], "net": [net_load], "both": [bounce_load, copy_load]}.get(arm, [])
-    running = [Load(bounce_load(given, card) if make is bounce_load else copy_load(given) if make is copy_load else net_load())
+    running = [Load(bounce_load(given, card) if make is bounce_load else copy_load(given) if make is copy_load else net_load(given))
                for make in loads]
     began = time.monotonic()
-    seconds, traced, traced_to = [], given.no_trace, None
+    seconds, record = [], None
     last = before[firmware]
     lowest = memory_before
     try:
@@ -330,18 +336,9 @@ def run_arm(arm, given, journal, card):
             last = now
             here = memory()
             lowest = here if here["MemAvailable"] < lowest["MemAvailable"] else lowest
-            if not traced and second >= min(60, given.seconds / 3):
-                traced = True
-                if trace_start(firmware):
-                    traced_to = second + min(20, given.seconds / 3)
-                else:
-                    print("no trace: sudo or the kernel's tracing isn't there")
-            if traced_to is not None and second >= traced_to:
-                traced_to = None
-                trace_stop(os.path.join(given.results, arm + ".trace"))
+            if second == 1 and not given.no_trace:
+                record = record_start(min(20, int(given.seconds) - 1))
     finally:
-        if traced_to is not None:
-            trace_stop(os.path.join(given.results, arm + ".trace"))
         for load in running:
             load.stop()
     after = {}
@@ -361,10 +358,13 @@ def run_arm(arm, given, journal, card):
     print(f"{arm}: load off; waiting for the line it counts in", flush=True)
     result["status"] = journal.next()
     result["figures"] = figures(result["status"])
-    trace = os.path.join(given.results, arm + ".trace")
-    if os.path.exists(trace):
-        with open(trace) as lines:
-            result["waits"] = waits(lines, firmware)[:40]
+    if record is not None:
+        record.wait()
+        found = record_read(firmware)
+        if found is None:
+            print("no recording: sudo or perf isn't there")
+        else:
+            result["waits"], result["waits_over_half_a_ms"] = found[:40], len(found)
     with open(os.path.join(given.results, arm + ".json"), "w") as file:
         json.dump(result, file, indent=1)
     return result
@@ -390,9 +390,11 @@ def report(results):
         for load in result["loads"]:
             if load["problem"]:
                 print(f"{result['arm']}: ITS LOAD FAILED: {load['problem']}")
+        if "waits" in result:
+            print(f"{result['arm']}: off its core for half a millisecond or more {result['waits_over_half_a_ms']} times in 20 s")
         for wait in result.get("waits", [])[:6]:
-            print(f"{result['arm']}: {wait['ms']:.2f} ms {wait['kind']} on CPU {wait['cpu']}"
-                  + (f", after {wait['after']}, with {wait['in_it']}" if wait["kind"] == "late to run" else ""))
+            had = ", ".join(f"{comm} ({what['mostly']})" for comm, what in wait["core_had"].items())
+            print(f"  {wait['ms']:.2f} ms on core {wait['core']}, which had {had or 'nothing that was sampled'}")
 
 
 def main():
