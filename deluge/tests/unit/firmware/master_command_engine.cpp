@@ -239,7 +239,11 @@ void withShift(Master& master) {
 		master.shift = Master::Shift::mode;
 	}
 	else if (root == &instrumentClipView || root == &deluge::gui::keyboardScreen) {
-		OutputType const type = getCurrentClip()->output->type;
+		Clip const* const clip = getCurrentClip();
+		if (clip == nullptr || clip->output == nullptr) {
+			return;
+		}
+		OutputType const type = clip->output->type;
 		master.shift = type == OutputType::MIDI_OUT || type == OutputType::CV ? Master::Shift::channel : Master::Shift::preset;
 	}
 }
