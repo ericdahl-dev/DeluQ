@@ -12,6 +12,7 @@
 #include "engine_status.h"
 #include "popup_text.h"
 #include "push2_frame.h"
+#include "push_page.h"
 #include "readout.h"
 #include "surface_core.h"
 #include <array>
@@ -24,31 +25,16 @@
 
 namespace surface::mix {
 
-constexpr int kColumns = 8;       ///< One under each encoder
-constexpr int kColumnWidth = 120; ///< Column i starts at x 120i
-constexpr size_t kPixels = size_t(kDisplayWidth) * kDisplayHeight;
-/// The page's picture: RGB565 (red in the top 5 bits), row by row, 960 a row.
-using Pixels = std::span<uint16_t, kPixels>;
-
-/// The page's colors, RGB565 (design, section 4).
-namespace color {
-constexpr uint16_t black = 0x0000;
-constexpr uint16_t white = 0xFFFF;  ///< Names, song, position, BPM, peak line, volume, fader mark
-constexpr uint16_t text = 0xCE59;   ///< Peak values, bank
-constexpr uint16_t dim = 0x8C71;    ///< Types, quiet readouts, labels, ticks, a dimmed track's volume and fader mark
-constexpr uint16_t green = 0x4E2D;  ///< Level to -6 dB, play
-constexpr uint16_t amber = 0xFD00;  ///< Level -6 to 0 dB, MUTE, warnings
-constexpr uint16_t red = 0xFACA;    ///< Level over 0 dB, alarms, record
-constexpr uint16_t blue = 0x5D7F;   ///< SOLO
-constexpr uint16_t trough = 0x2124; ///< An empty meter
-constexpr uint16_t line = 0x4208;   ///< Rules and quiet outlines: decoration only (the HDMI screen's)
-} // namespace color
-
-/// A track's color from its hue (engine_status::Track::hue, 0 to 191): the hue at full brightness, then mixed toward
-/// white an eighth at a time until it has 7:1 contrast on black, so it works as an outline and as a fill under black.
-uint16_t trackColor(int hue);
-/// A color dimmed: each channel times 3/5. For a track the engine wouldn't play.
-uint16_t dimmed(uint16_t rgb565);
+using push_page::kColumns;
+using push_page::kColumnWidth;
+using push_page::kPixels;
+using push_page::Pixels;
+namespace color = push_page::color;
+using push_page::Alert;
+using push_page::dimmed;
+using push_page::Play;
+using push_page::Readout;
+using push_page::trackColor;
 
 /// The meters' scale: even in dB, -48 to +6, 1.5 pixels a dB, 81 pixels in all; 0 dB is 72 pixels up.
 constexpr int kMeterPixels = 81;
@@ -62,25 +48,10 @@ int meterHeight(double db);
 /// own height for that dB. Position 0 (silence) is 0. From a table made once: no floating point per frame.
 int faderMarkHeight(int position);
 
-using readout::Alert;
-/// A health readout: quiet is DIM text, past AMBER text, a warning an AMBER box, an alarm a RED box.
-struct Readout {
-	std::string value;
-	Alert alert = Alert::quiet;
-	bool operator==(Readout const&) const = default;
-};
-
-enum class Play : uint8_t { none, playing, recording, stopped };
-
-/// A track's column, as shown.
-struct Column {
-	bool shown = false;    ///< A track: the column is black without one
+/// A track's column, as shown: its name key, and what is over it.
+struct Column : push_page::NameKey {
 	/// Its number in the Session grid, from 1: "2"; and its type when it has no volume: "6 MIDI"
 	std::string heading;
-	std::string name;      ///< At most 9 characters (readout::fitName())
-	uint16_t color = 0;    ///< trackColor(), full
-	bool selected = false; ///< The current clip's track
-	bool dimmed = false;   ///< The engine wouldn't play it: muted, off, or silenced by another's solo
 	bool metered = false;  ///< Its sound is in the mix: not MIDI or CV
 	bool muted = false;
 	bool soloed = false;
@@ -97,18 +68,10 @@ struct Column {
 	bool operator==(Column const&) const = default;
 };
 
-/// The page as shown: everything render() draws.
-struct Page {
+/// The page as shown: everything render() draws. The strip is the top's right.
+struct Page : push_page::Strip {
 	bool pans = false;  ///< The encoders turn the pans: the PAN key is the one filled, not VOLUME
 	std::string song;   ///< At most 28 characters; the page shows the first 8, right of its keys
-	Readout load;       ///< The audio routine's share of real time
-	Readout underruns;
-	Readout output;     ///< The output's peak in dBFS, or CLIP
-	Play play = Play::none;
-	std::string position; ///< "12.3", "COUNT", "STOP"
-	std::string bpm;
-	bool external = false; ///< Playing to a clock from outside: EXT, not BPM
-	std::string bank;      ///< "9-16/24", or empty when the window shows every track
 	std::string message;   ///< "NO SONG" or "STARTING" in the middle, or empty
 	std::array<Column, kColumns> columns{};
 	std::string popup;     ///< The popup banner's text, or empty
@@ -140,6 +103,9 @@ struct Input {
 	int window = 0;            ///< The Push's window: grid columns between the Deluge's left edge and the Push's (0 or 8)
 };
 
+/// Whether the engine wouldn't play the track: muted, off, or silenced by another's solo. Its color dims.
+bool silenced(engine_status::Track const& track, engine_status::Status const& status);
+
 /// The tracks under the page's keys, for their lights (Core::tracks()), by the grid's column from the Deluge's left edge.
 /// A track with no color yet is white.
 TrackKeys trackKeys(engine_status::Status const& status);
@@ -151,6 +117,8 @@ public:
 	/// The page for this input at now (seconds, on a clock that only goes forward). Before any input: STARTING.
 	Page const& update(Input const& input, double now);
 	Page const& page() const { return page_; }
+	/// The engine's state the page shows: the last with a song, for kNoSongSeconds after it goes.
+	engine_status::Status const& status() const { return shown_; }
 
 	static constexpr double kReadoutSeconds = 0.25; ///< Audio load and output change at most this often
 	static constexpr double kClipSeconds = 3;

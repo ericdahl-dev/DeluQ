@@ -6,7 +6,8 @@
 #   exe     where it builds, under the build folder
 #   board   suites-run.sh and suites-board.sh (the UNO Q): pure (run plainly, no sound card: suites-board.sh's loop),
 #           special (copied and run, with code of its own in suites-board.sh), - (not on the board)
-#   pc      scripts/pc-suites.sh: run (built, and run or reported in that script), build (built, not a suite), - (neither)
+#   pc      scripts/pc-suites.sh: run (built, and run or reported in that script), run32 (the same, but only in the PC's
+#           32-bit x86 build: CMake has no such target for ARM), build (built, not a suite), - (neither)
 # What is special stays in the scripts: the parts HeadlessTests runs in, Streaming32K (HeadlessTests again on another card
 # image), RenderSpike's WAV, each suite's environment and notes. Order matters: it is the order of the builds, the board's
 # runs and the summary, and the build-only lines come last.
@@ -19,6 +20,8 @@ HeadlessTests    HeadlessTests        unit/headless/HeadlessTests            spe
 ShareSyncTests   ShareSyncTests       unit/share_sync/ShareSyncTests         -        run
 BounceTests      BounceTests          unit/bounce/BounceTests                -        run
 VoiceBenchTests  VoiceBenchTests      unit/bench/VoiceBenchTests             -        run
+MemoryManagerTests MemoryManagerTests 32bit_unit_tests/MemoryManagerTests    -        run32
+SmallPointerTests SmallPointerTests  32bit_unit_tests/SmallPointerTests     -        run32
 SectionReorder   section_reorder_tests section_reorder/section_reorder_tests -        run
 deluq            deluq                unit/headless/deluq                    -        build
 deluq-bounce     deluq-bounce         unit/bounce/deluq-bounce               -        build

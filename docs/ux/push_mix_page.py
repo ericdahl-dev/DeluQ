@@ -187,6 +187,11 @@ def status_line(s, p):
     key(s, 0, "VOLUME", not p.get("pans"))
     key(s, 1, "PAN", p.get("pans"))
     s.text(244, 3, song_shown(p["song"]), 2, DIM)
+    health_and_transport(s, p)
+
+
+def health_and_transport(s, p):
+    """The strip from x 346 on, the same on the Device page (push_device_page.py)."""
     readout(s, 346, 85, ("AUDIO", "LOAD"), p["load"], p["load_state"])
     readout(s, 434, 75, ("UNDER", "RUNS"), p["underruns"], p["under_state"])
     readout(s, 512, 81, ("OUT", "DBFS"), p["out"], p["out_state"])
@@ -236,10 +241,15 @@ def song_shown(song, room=8):
     return song[:end] if end > 0 else song[:room]
 
 
+def is_quiet(t, any_solo):
+    """The engine wouldn't play it: dimmed (section "Colors")."""
+    return not t.get("solo") and bool(t.get("mute") or t.get("off") or any_solo)
+
+
 def column(s, i, t, any_solo, pans=False):
     x = i * COLUMN
     color = track_color(t["hue"])
-    quiet = not t.get("solo") and (t.get("mute") or t.get("off") or any_solo)
+    quiet = is_quiet(t, any_solo)
     shown = dimmed(color) if quiet else color
     volume = t.get("volume")
     heading = str(t["number"]) if volume is not None else f"{t['number']} {t['kind']}"
@@ -287,6 +297,14 @@ def column(s, i, t, any_solo, pans=False):
     if t.get("mute"):
         s.fill(x + 6, 117, 54, 20, AMBER)
         s.text(x + 10, 120, "MUTE", 2, BLACK)
+    name_key(s, i, t, any_solo)
+
+
+def name_key(s, i, t, any_solo):
+    """The track's name over its button below the display, the same on the Device page."""
+    x = i * COLUMN
+    color = track_color(t["hue"])
+    quiet = is_quiet(t, any_solo)
     name = shortened(t["name"].upper(), 9).rstrip()
     if t.get("selected") and quiet:
         s.fill(x + 2, 140, 116, 20, color)
@@ -296,7 +314,7 @@ def column(s, i, t, any_solo, pans=False):
         s.fill(x + 2, 140, 116, 20, color)
         s.center(x + 2, 143, 116, name, 2, BLACK)
     else:
-        s.frame(x + 2, 140, 116, 20, shown)
+        s.frame(x + 2, 140, 116, 20, dimmed(color) if quiet else color)
         s.center(x + 2, 143, 116, name, 2, DIM if quiet else WHITE)
 
 
@@ -412,7 +430,7 @@ def rows_of(s, scale=1):
             yield row
 
 
-def contact_sheet(screens):
+def contact_sheet(screens, out=OUT):
     margin, label, sheet_w = 24, 30, 2 * W + 48
     back = bytes(rgb(LINE))
     rows = []
@@ -424,7 +442,7 @@ def contact_sheet(screens):
             rows.append(back * margin + inner + back * (sheet_w - margin - W))
         rows += [back * margin + row + back * margin for row in rows_of(s, 2)]
         rows += [back * sheet_w] * margin
-    png(OUT / "contact-sheet-2x.png", sheet_w, len(rows), rows)
+    png(out / "contact-sheet-2x.png", sheet_w, len(rows), rows)
 
 
 def print_contrast():

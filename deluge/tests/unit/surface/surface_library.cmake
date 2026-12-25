@@ -27,7 +27,9 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_shared.cpp
   ${CMAKE_CURRENT_LIST_DIR}/font5x7.cpp
   ${CMAKE_CURRENT_LIST_DIR}/readout.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_mix_page.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_device_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/engine_feed.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel_plug.cpp

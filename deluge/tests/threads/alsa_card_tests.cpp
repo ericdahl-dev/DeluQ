@@ -1,14 +1,18 @@
-// The EVO 4's card (../unit/firmware/host_audio_alsa.cpp) against a stand-in for ALSA (fake_alsa.h): the calls it makes,
-// in order, from start() to stop(), and what it says when a card won't open. Under ThreadSanitizer, like every test here.
+// The sound card (../unit/firmware/host_audio_alsa.cpp) against a stand-in for ALSA (fake_alsa.h): the calls it makes,
+// in order, from start() to stop(), what it says when a card won't open, and which of several cards it plays to. Under ThreadSanitizer, like every test here.
 #include "CppUTest/TestHarness.h"
 #include "fake_alsa.h"
 #include "host_audio.h"
 #include "master_record.h"
+#include "sound_card_keeper.h"
 #include <cerrno>
 #include <cstdio>
 #include <string>
 #include <unistd.h>
 #include <vector>
+extern "C" {
+#include "drivers/ssi/ssi.h"
+}
 
 namespace {
 using Calls = std::vector<std::string>;
@@ -165,4 +169,230 @@ TEST(AlsaCard, TheNullCardPlaysAndAStartWhilePlayingIsRefused) {
 	host_audio::stop();
 	CHECK(host_audio::getStats().periods >= 100); // 138 due
 	CHECK(host_audio::getStats().periods <= 1000);
+}
+
+// Cards of other shapes, and which of several plays (host_audio::kAnyInterface).
+namespace {
+using fake_alsa::Shape;
+fake_alsa::Card const kEvo4{};
+fake_alsa::Card const kXr18{.id = "XR18", .name = "XR18", .shapes = {{SND_PCM_FORMAT_S32_LE, 18}}};
+fake_alsa::Card const kXr18Packed{.id = "XR18", .name = "XR18", .shapes = {{SND_PCM_FORMAT_S24_3LE, 18}}};
+fake_alsa::Card const kXr18At48{.id = "XR18", .name = "XR18", .shapes = {{SND_PCM_FORMAT_S32_LE, 18}}, .lowestRate = 48000, .highestRate = 48000};
+fake_alsa::Card const kPush2{.id = "Push", .name = "Ableton Push 2", .playback = false};
+fake_alsa::Card const kMidihub{.id = "MH24V00BD", .name = "Midihub MH-24V00BD", .playback = false};
+// More outputs than any interface here, so that only what they are keeps them from being picked.
+fake_alsa::Card const kHdmi{.id = "HDMI", .name = "HDMI", .driver = "HDA-Intel", .shapes = {{SND_PCM_FORMAT_S32_LE, 32}}};
+fake_alsa::Card const kBoardCodec{.id = "Imola", .name = "Arduino-Imola", .driver = "qcm2290", .shapes = {{SND_PCM_FORMAT_S32_LE, 32}}};
+
+constexpr int32_t kLeft = 0x12345678;
+constexpr int32_t kRight = -0x12345678; // 0xEDCBA988
+/// Every frame of the ring, so that whichever period is written last has them.
+void fillRing() {
+	int32_t* const ring = getTxBufferStart();
+	for (int32_t* at = ring; at < getTxBufferEnd(); at += 2) {
+		at[0] = kLeft;
+		at[1] = kRight;
+	}
+}
+/// The bytes of a period of 32 frames, each of these and then zeros up to frameBytes.
+std::vector<unsigned char> periodOf(std::vector<unsigned char> const& leftAndRight, size_t frameBytes) {
+	std::vector<unsigned char> bytes;
+	for (int i = 0; i < 32; i++) {
+		bytes.insert(bytes.end(), leftAndRight.begin(), leftAndRight.end());
+		bytes.resize(bytes.size() + frameBytes - leftAndRight.size(), 0);
+	}
+	return bytes;
+}
+/// Plays two periods to whichever card is picked, and gives the calls. What the engine's log said goes to said.
+std::string playedOn(std::vector<fake_alsa::Card> cards, std::string* said = nullptr) {
+	fake_alsa::start({.cards = std::move(cards), .writes = {32, 32}});
+	fillRing();
+	bool started = false;
+	std::string const lines = printed(stdout, [&] { started = host_audio::start("auto"); });
+	CHECK(started);
+	untilLost();
+	host_audio::stop();
+	if (said != nullptr) {
+		*said = lines;
+	}
+	return joined(fake_alsa::calls());
+}
+/// Why no card of these plays.
+std::string refusedOn(std::vector<fake_alsa::Card> cards) {
+	fake_alsa::start({.cards = std::move(cards)});
+	std::string why;
+	CHECK_FALSE(host_audio::start("auto", &why));
+	return why;
+}
+void check(std::vector<unsigned char> const& expected) {
+	CHECK_EQUAL(expected.size(), fake_alsa::lastPeriod().size());
+	MEMCMP_EQUAL(expected.data(), fake_alsa::lastPeriod().data(), expected.size());
+}
+std::string const kEvo4Calls = "own error lines; open hw:EVO4 playback 0; ALSA's error lines; interleaved; S32_LE; channels 4; "
+                               "rate 44100; period 32; buffer 128; params; wait 100; write 32; wait 100; write 32; ";
+} // namespace
+
+// The EVO 4 alone among what is always plugged in: found, and opened and written to as when it is named, call for call,
+// byte for byte, and with the line the log always had.
+TEST(AlsaCard, TheEvo4FoundIsPlayedAsTheEvo4Named) {
+	std::string said;
+	std::string const calls = playedOn({kBoardCodec, kHdmi, kPush2, kEvo4, kMidihub}, &said);
+	STRNCMP_EQUAL(kEvo4Calls.c_str(), calls.c_str(), kEvo4Calls.size());
+	STRCMP_EQUAL("host_audio: hw:EVO4 at 44100 Hz, DMA period 32 frames, card buffer 128 frames, TX ring 128 frames\n",
+	             said.c_str());
+	check(periodOf({0x78, 0x56, 0x34, 0x12, 0x88, 0xA9, 0xCB, 0xED}, 16));
+	std::string why;
+	fake_alsa::start({.cards = {kEvo4}, .writes = {32, 32}});
+	CHECK(host_audio::start("hw:EVO4", &why));
+	untilLost();
+	host_audio::stop();
+	STRCMP_EQUAL(calls.c_str(), joined(fake_alsa::calls()).c_str());
+}
+
+// 18 outputs: the mix on the first two, silence on the other 16.
+TEST(AlsaCard, AnInterfaceWith18OutputsPlaysTheMixOnTheFirstTwo) {
+	std::string said;
+	std::string const calls = playedOn({kXr18}, &said);
+	STRCMP_CONTAINS("interleaved; S32_LE; channels 18; rate 44100; period 32; buffer 128; params; ", calls.c_str());
+	STRCMP_CONTAINS("TX ring 128 frames, 18 channels of S32_LE\n", said.c_str());
+	check(periodOf({0x78, 0x56, 0x34, 0x12, 0x88, 0xA9, 0xCB, 0xED}, 18 * 4));
+}
+
+// Packed 24-bit: the top three bytes of each sample.
+TEST(AlsaCard, AnInterfaceWithPacked24BitSamplesGetsTheTop24Bits) {
+	STRCMP_CONTAINS("interleaved; S24_3LE; channels 18; ", playedOn({kXr18Packed}).c_str());
+	check(periodOf({0x56, 0x34, 0x12, 0xA9, 0xCB, 0xED}, 18 * 3));
+}
+
+TEST(AlsaCard, A16BitInterfaceGetsTheTop16Bits) {
+	STRCMP_CONTAINS("interleaved; S16_LE; channels 2; ",
+	                playedOn({{.id = "USB", .name = "USB", .shapes = {{SND_PCM_FORMAT_S16_LE, 2}}}}).c_str());
+	check(periodOf({0x34, 0x12, 0xCB, 0xED}, 4));
+}
+
+// The most bits first: an interface that has both plays 24.
+TEST(AlsaCard, TheBestSampleFormatIsUsed) {
+	STRCMP_CONTAINS("interleaved; S24_3LE; channels 2; ",
+	                playedOn({{.id = "USB", .name = "USB", .shapes = {{SND_PCM_FORMAT_S16_LE, 2}, {SND_PCM_FORMAT_S24_3LE, 2}}}})
+	                    .c_str());
+}
+
+// The recorder's frames are the ring's, whatever the card's shape: 4 channels of 32 bits, the mix whole.
+TEST(AlsaCard, TheRecorderGetsItsOwnShape) {
+	struct Keeps : master_record::PeriodSink {
+		void period(int32_t const* frames, size_t count) noexcept override {
+			got.assign(frames, frames + count * master_record::kCardChannels);
+		}
+		std::vector<int32_t> got;
+	} keeps;
+	host_audio::setSink(&keeps);
+	playedOn({kXr18Packed});
+	host_audio::setSink(nullptr);
+	CHECK_EQUAL(size_t(32 * 4), keeps.got.size());
+	for (size_t i = 0; i < keeps.got.size(); i += 4) {
+		CHECK_EQUAL(kLeft, keeps.got[i]);
+		CHECK_EQUAL(kRight, keeps.got[i + 1]);
+		CHECK_EQUAL(0, keeps.got[i + 2]);
+		CHECK_EQUAL(0, keeps.got[i + 3]);
+	}
+}
+
+// Two that can play: the one with more outputs, in whichever order they are plugged in. A named one is played all the same.
+TEST(AlsaCard, OfTwoInterfacesTheOneWithMostOutputsPlays) {
+	STRCMP_CONTAINS("open hw:XR18 playback 0; ", playedOn({kEvo4, kXr18}).c_str());
+	STRCMP_CONTAINS("open hw:XR18 playback 0; ", playedOn({kXr18, kEvo4}).c_str());
+	fake_alsa::start({.cards = {kEvo4, kXr18}, .writes = {32}});
+	CHECK(host_audio::start("hw:EVO4"));
+	untilLost();
+	host_audio::stop();
+	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", joined(fake_alsa::calls()).c_str());
+	CHECK(joined(fake_alsa::calls()).find("XR18") == std::string::npos);
+}
+
+// The better one takes its shape but won't start: the other plays, and the log says why.
+TEST(AlsaCard, IfTheBestInterfaceWontOpenTheNextPlays) {
+	auto broken = kXr18;
+	broken.paramsResult = -EINVAL;
+	std::string said;
+	STRCMP_CONTAINS("params; close; own error lines; open hw:EVO4 playback 0; ", playedOn({kEvo4, broken}, &said).c_str());
+	STRCMP_CONTAINS("passed over: XR18: won't take 44100 Hz in 32-frame periods: Invalid argument\n", said.c_str());
+}
+
+// What is always plugged in is never opened, even with nothing else there.
+TEST(AlsaCard, OnlyUsbSoundCardsAreEverOpened) {
+	STRCMP_EQUAL("no USB sound card is plugged in", refusedOn({kBoardCodec, kHdmi, kPush2, kMidihub}).c_str());
+	STRCMP_EQUAL("", joined(fake_alsa::calls()).c_str());
+	STRCMP_EQUAL("no USB sound card is plugged in", refusedOn({}).c_str());
+}
+
+// At 48 kHz and nothing else: words the player can act on, found and named alike, gone once a card plays.
+TEST(AlsaCard, AnInterfaceAt48KiloHertzIsRefusedInWordsToActOn) {
+	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", refusedOn({kXr18At48}).c_str());
+	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", host_audio::wrongRate().c_str());
+	std::string why;
+	CHECK_FALSE(host_audio::start("hw:XR18", &why));
+	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", why.c_str());
+	std::string said;
+	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", playedOn({kXr18At48, kEvo4}, &said).c_str());
+	STRCMP_CONTAINS("passed over: XR18 is at 48 kHz: set it to 44.1\n", said.c_str());
+	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
+	// Never cut on the HDMI screen (38 characters), however long the card's name.
+	refusedOn({{.id = "USB", .name = "Scarlett 18i20 USB", .lowestRate = 48000, .highestRate = 48000}});
+	STRCMP_EQUAL("Scarlett is at 48 kHz: set it to 44.1", host_audio::wrongRate().c_str());
+}
+
+// No 32-frame periods: refused, never played in longer ones, and it isn't the rate.
+TEST(AlsaCard, AnInterfaceWithNo32FramePeriodsIsRefused) {
+	STRCMP_EQUAL("Slow: won't play in 32-frame periods (its shortest is 64)",
+	             refusedOn({{.id = "Slow", .name = "Slow", .shortestPeriod = 64}}).c_str());
+	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
+}
+
+// An interface that says 44.1 and goes on at 48 (Linux plays on): told by its pace. One at its rate is left alone.
+TEST(AlsaCard, AnInterfaceThatRunsFasterThanAskedIsTold) {
+	auto const saidAt = [](double pace) {
+		fake_alsa::start({.cards = {kXr18}, .writes = std::vector<long>(1 << 16, 32), .pace = pace});
+		CHECK(host_audio::start("auto"));
+		std::string said;
+		for (int i = 0; i < 250 && said.empty(); i++) { // 2.5 s: two readings
+			usleep(10000);
+			said = host_audio::wrongRate();
+		}
+		host_audio::stop();
+		return said;
+	};
+	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", saidAt(48000).c_str());
+	STRCMP_EQUAL("", saidAt(44100).c_str());
+}
+
+// Unplugged while it plays, another plugged in, then the first again: the keeper plays whichever is there.
+TEST(AlsaCard, UnpluggedAndPluggedBackTheKeeperFindsWhatIsThere) {
+	std::vector<std::string> log;
+	SoundCardKeeper keeper("(any USB interface)",
+	                       {.open = [](std::string& whyNot) { return host_audio::start("auto", &whyNot); },
+	                        .lost = [] { return host_audio::lost(); },
+	                        .close = [] { host_audio::stop(); }},
+	                       5, [&log](std::string const& line) { log.push_back(line); });
+	auto const opened = [](char const* device) {
+		return joined(fake_alsa::calls()).find(std::string("open ") + device + " playback 0; ") != std::string::npos;
+	};
+	// The stand-in is asked and changed only while no player runs: from the tick that closes a lost card on.
+	fake_alsa::start({.cards = {kXr18}, .writes = {32}});
+	CHECK(keeper.tick(0));
+	untilLost(); // unplugged
+	CHECK_FALSE(keeper.tick(1));
+	CHECK(opened("hw:XR18"));
+	fake_alsa::start({});
+	CHECK_FALSE(keeper.tick(6));
+	fake_alsa::start({.cards = {kEvo4}, .writes = {32}});
+	CHECK(keeper.tick(11));
+	untilLost();
+	CHECK_FALSE(keeper.tick(12));
+	CHECK(opened("hw:EVO4"));
+	fake_alsa::start({.cards = {kEvo4, kXr18}, .writes = {32}});
+	CHECK(keeper.tick(17));
+	untilLost();
+	keeper.stop();
+	CHECK(opened("hw:XR18"));
+	STRCMP_EQUAL("sound card (any USB interface) found after 10 s", log[2].c_str());
 }

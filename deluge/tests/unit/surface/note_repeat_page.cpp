@@ -78,7 +78,7 @@ bool NoteRepeatPage::press(front_panel::Pad pad, uint8_t velocity, front_panel::
 	bool const taken = repeater_->inNoteView();
 	held_[pad.x][pad.y] = {taken ? By::repeater : By::panel, velocity};
 	if (taken) {
-		panel.inTurn([repeater = repeater_, pad, velocity] { repeater->press(pad, velocity); });
+		panel.inTurn([repeater = repeater_, pad, velocity] { repeater->press(pad, velocity); }, true);
 	}
 	return taken;
 }

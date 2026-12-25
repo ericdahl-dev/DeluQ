@@ -185,7 +185,6 @@ TEST(CommandPath, AVolumeTurnedWhileASongLoadsIsForgotten) {
 		link->pump();
 		CHECK_EQUAL(saved, volume()); // not yet: the task hasn't run
 		loadHeadlessSong();
-		turnVolume(-30); // before the task has seen the new song
 		runFirmware();
 		CHECK_EQUAL(saved, volume());
 	}

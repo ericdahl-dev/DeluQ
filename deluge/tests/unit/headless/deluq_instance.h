@@ -47,8 +47,8 @@ bool loadCardSong(char const* path);
 
 /// What an instance is made with. fromEnvironment() is the one place the HEADLESS_* variables it uses are read.
 struct Config {
-	/// The ALSA device the song plays through.
-	std::string audioDevice = "hw:EVO4";
+	/// The ALSA device the song plays through ("hw:EVO4"), or any USB interface that can.
+	std::string audioDevice = host_audio::kAnyInterface;
 	/// How long run() plays; infinity: until a stop is asked for.
 	double seconds = std::numeric_limits<double>::infinity();
 	/// Whether a sound card that isn't there is waited for. If not, the instance doesn't run without one.
@@ -102,7 +102,7 @@ struct Config {
 	/// The file each hit's times go to. Empty: only the report's table.
 	std::string padLatencyCsv;
 
-	/// HEADLESS_AUDIO (default hw:EVO4), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
+	/// HEADLESS_AUDIO (default auto, any USB interface; hw:EVO4 names one), HEADLESS_PLAY_SECONDS (default: until stopped), HEADLESS_LOG_SECONDS (default
 	/// 300), HEADLESS_PUSH2_DISPLAY, HEADLESS_PUSH2_MIDI, HEADLESS_PUSH2_LOG, HEADLESS_PUSH2_REFRESH_FPS,
 	/// HEADLESS_HDMI_MIRROR and HEADLESS_USB_MIDI (on unless 0) (headless_env.h), and DELUQ_SHARE (the share folder;
 	/// unset: no share sync), DELUQ_SETTINGS (the settings' file; unset: not kept), DELUQ_PUSH_PALETTE
@@ -167,6 +167,7 @@ public:
 
 private:
 	void housekeeping();
+	void showWrongRate(bool cardPlaying);
 	void count();
 	host_main::AudioRoutineTiming addTiming();
 	void log(std::string const& line) const;
@@ -188,6 +189,7 @@ private:
 	std::unique_ptr<pad_latency::Run> padLatency_; ///< The pad latency measurement, if this is one
 	bool noteRepeat_ = false;    ///< Note repeat's and the scroll command's tasks installed: the Push 2's MIDI is on
 	bool testFroze_ = false;     ///< freezeAfterSeconds' freeze has been
+	std::string wrongRate_;      ///< The words now shown about an interface at another rate (host_audio::wrongRate())
 	bool playStarted_ = false;
 	double playStartedAt_ = 0;
 	uint32_t lastSample_ = 0;
