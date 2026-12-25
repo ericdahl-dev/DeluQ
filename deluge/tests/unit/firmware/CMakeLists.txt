@@ -238,6 +238,7 @@ set(headless_host_SOURCES
   host_memory.cpp
   host_engine_io.cpp
   track_outputs.cpp
+  song_clock.cpp
   host_main.cpp
   host_realtime.cpp
   engine_status.cpp
@@ -308,5 +309,5 @@ endforeach ()
 # timer (host_clock.cpp): the engine renders as fast as it can, and the scheduler's clock follows the samples rendered
 # while a bounce takes them (../bounce, Dex liw2iywv). No sound card, and no share sync.
 set(bounce_host_SOURCES ${headless_host_SOURCES})
-list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp)
+list(REMOVE_ITEM bounce_host_SOURCES host_clock.cpp share_sync_engine.cpp song_clock.cpp) # the last: no sound card
 deluge_headless_profile(HostBounceProfile host_audio_offline.cpp ${bounce_host_SOURCES})

@@ -267,6 +267,11 @@ through the last seconds' readings and answers one question: *when will this sam
 read time once a period, on the player's thread, and leave out the ones that came late. Link's clock is
 `CLOCK_MONOTONIC_RAW` (*read*, `platforms/Config.hpp`), so read that one there.
 
+**Built** (L1, not yet run on the board): `firmware/card_clock.h` fits the line, `firmware/song_clock.h` puts the engine's samples on it, and the status line says the
+output latency and the card's drift. It reads every fourth period. Lateness only ever goes one way, so of each 0.4 s it keeps the least late
+reading, and fits the last 24 s of those. On a made-up card, 50 parts in a million off, asked up to 0.7 ms late and up to a millisecond behind in what it says: the
+drift to 1 part in a million after 30 s, a frame's time to 0.1 ms.
+
 ### What the player sees
 
 - A Link switch and a start/stop switch in the Push's Setup. Kept with the instrument, not in the song.
