@@ -224,6 +224,14 @@ void takeOne() {
 
 } // namespace
 
+void forget() {
+	uint8_t const what = waitingAsk();
+	if (what != 0 && claim(what)) {
+		publish({}); // The next poll says what the view can do
+		finish(false);
+	}
+}
+
 void poll() {
 	static bool polling = false; // Rendering the view can reach the scheduler again, and so this
 	if (polling || sdRoutineLock) {
@@ -231,11 +239,7 @@ void poll() {
 	}
 	if (currentSong == nullptr || getCurrentUI() == nullptr) {
 		// Nothing to scroll: what was asked is dropped, so what waits behind it on the front panel goes on
-		uint8_t const what = waitingAsk();
-		if (what != 0 && claim(what)) {
-			publish({});
-			finish(false);
-		}
+		forget();
 		return;
 	}
 	polling = true;
