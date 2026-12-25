@@ -5,6 +5,7 @@
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
 #include "card_by_hand.h"
+#include "host_realtime.h"
 #include "null_card.h"
 #include "simulated_time.h"
 #include "voice_bench.h"
@@ -22,6 +23,7 @@ extern "C" {
 #include <cstdlib>
 #include <memory>
 #include <numeric>
+#include <sched.h>
 #include <string>
 #include <utility>
 #include <vector>
@@ -364,6 +366,19 @@ TEST(VoiceBenchSmoke, AStepWithLatePeriodsDoesntPass) {
 	CHECK(row.valid);
 	CHECK(row.latePeriods > 0);
 	CHECK_FALSE(passed(row));
+}
+
+// The firmware's thread stays real-time through a step, between the main loop's slices too, as deluq's does while it plays.
+// (Where real-time isn't permitted it never is, and there is nothing to check.)
+TEST(VoiceBenchSmoke, TheFirmwaresThreadIsRealtimeBetweenTheSlicesToo) {
+	CHECK_TEXT(bench().why().empty(), bench().why().c_str());
+	Row const row = bench().run(smoke(Scenario::Raw));
+	if (!host_realtime::stats().realtime) {
+		std::printf("\nskipped: no real-time rights here\n");
+		return;
+	}
+	CHECK_EQUAL(0, row.ordinarySlices);
+	CHECK_EQUAL(SCHED_OTHER, sched_getscheduler(0) & ~SCHED_RESET_ON_FORK); // and ordinary again after it
 }
 
 // Limits lifted: each time the engine looks for the codec's place, as it does at the start of every render, its culling is

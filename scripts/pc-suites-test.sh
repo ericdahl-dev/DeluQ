@@ -16,7 +16,7 @@
 cd "$(dirname "$0")" || exit 1
 PC=$PWD/pc-suites.sh
 # The suites' executables the stand-in ninja writes, under the build folder: suites.txt's, but SectionReorder's, which isn't CppUTest.
-EXES=$(echo $(awk '$1 !~ /^#/ && NF && $5 == "run" && $1 != "SectionReorder" { print $3 }' "$PWD/../suites.txt"))
+EXES=$(echo $(awk '$1 !~ /^#/ && NF && $5 ~ /^(run|run32)$/ && $1 != "SectionReorder" { print $3 }' "$PWD/../suites.txt"))
 failed=0
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -153,8 +153,8 @@ pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
 # (They run at once, so in any order; HeadlessTests is its three parts and Streaming32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests ParameterTests ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests SectionReorder " ]'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
@@ -180,6 +180,7 @@ mv "$T/tests.good" "$T/tests"
 check pc-streaming-again-on-32k-clusters 'grep -q "^HeadlessTests .*-sg SampleStreaming" "$T/runs"'
 
 # SectionReorder: built, run, its own line as its count line.
+check run32-built-on-a-pc 'grep -q " MemoryManagerTests SmallPointerTests" "$T/ninja.args"'
 check reorder-built 'grep -q " section_reorder_tests" "$T/ninja.args"'
 # The engine service's program (drxaap06) is built with the suites, so a break in it stops CI; it is not run.
 check deluq-built 'grep -q " deluq" "$T/ninja.args"'
@@ -197,6 +198,8 @@ rm -f "$T/reorder.out" "$T/reorder.rc"
 
 TOOLCHAIN=/src/cross/armhf.cmake pc armhf
 check armhf-toolchain 'grep -q -- "-DCMAKE_TOOLCHAIN_FILE=/src/cross/armhf.cmake" "$T/cmake.args"'
+# The allocator's tests (run32) are 32-bit x86 only: ARM's CMake has no such targets.
+check armhf-leaves-out-run32 '! grep -qE "MemoryManagerTests|SmallPointerTests" "$T/ninja.args" "$T/runs" "$T/armhf/summary.md"'
 check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"'
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'

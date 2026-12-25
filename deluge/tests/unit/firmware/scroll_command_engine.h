@@ -1,17 +1,11 @@
-// The scroll command (scroll_command.h) in the running firmware (headless profile): a task of the firmware's own
-// scheduler takes the scrolls the surface asked for, on the firmware's thread, and publishes which ways the view that
-// is up can scroll.
+// The scroll in the running firmware (headless profile): the command's act() (command_path_engine.h) is in
+// scroll_command_engine.cpp, and what the view can do is said from the Command path's task.
 #pragma once
 
 namespace scroll_command {
 
-/// Starts the task. On the firmware's thread, after start-up.
-void install();
-/// What the task runs: takes one waiting scroll, if the firmware can take it now, and publishes what is possible.
-void poll();
-/// The firmware's thread: drops the scroll asked for, if one waits: what is behind it on the front panel goes on.
-void forget();
-/// Stops the task; scrolls still waiting are dropped, and nothing is possible.
-void uninstall();
+/// The firmware's thread, often: says which ways the view that is up can scroll (possible()), every kSayEvery seconds.
+void say();
+inline constexpr double kSayEvery = 0.005;
 
 } // namespace scroll_command
