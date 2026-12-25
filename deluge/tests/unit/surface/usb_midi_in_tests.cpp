@@ -8,9 +8,12 @@
 // 0x8-0xE the channel message of that high nibble, 0xF single byte (real time). Cable number 0 in the high nibble.
 #include "CppUTest/TestHarness.h"
 #include "usb_midi_in.h"
+#include <type_traits>
 #include <vector>
 
 using usb_midi::InStream;
+// A port plugged in is a stream made afresh, on the engine's thread as it plays: nothing in one is on the heap.
+static_assert(std::is_trivially_copyable_v<surface::MidiInParser>);
 
 namespace {
 using Bytes = std::vector<uint8_t>;

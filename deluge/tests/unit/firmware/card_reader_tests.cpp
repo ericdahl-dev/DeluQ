@@ -129,6 +129,18 @@ TEST_GROUP(CardReader) {
 	}
 };
 
+// Its thread is there from the firmware's start-up on, and not made at the first read, which may be asked for as a song plays.
+TEST(CardReader, ItsThreadStartsBeforeAnyRead) {
+	std::atomic<bool> started{false};
+	host_card::CardReader reader([](unsigned char*, unsigned long, long) { return 0; }, [&started] { started = true; });
+	reader.init([](SdAsyncRead*) { return false; }, [](void*, int) {});
+	auto const until = Clock::now() + std::chrono::seconds(2);
+	while (!started && Clock::now() < until) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	CHECK(started);
+}
+
 // A read the firmware hands over when it kicks the reader is read from the card into its buffer, and done with SD_OK.
 TEST(CardReader, AKickedReadLandsInItsBufferAndIsDone) {
 	here.wanted.push_back({5, 2});

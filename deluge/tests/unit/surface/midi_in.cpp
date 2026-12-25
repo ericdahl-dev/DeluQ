@@ -12,7 +12,8 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 			if (inSysex_) {
 				sysexDropped_++; // Cut off by the next one before its F7
 			}
-			sysex_.assign(1, byte);
+			sysex_[0] = byte;
+			sysexSize_ = 1;
 			inSysex_ = true;
 			sysexTooLong_ = false;
 			status_ = 0;
@@ -20,12 +21,12 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 		}
 		if (byte == 0xF7 && inSysex_) {
 			inSysex_ = false;
-			if (sysexTooLong_ || sysex_.size() == kMaxSysex) {
+			if (sysexTooLong_ || sysexSize_ == kMaxSysex) {
 				sysexDropped_++;
 				continue;
 			}
-			sysex_.push_back(byte);
-			sink.sysex(sysex_);
+			sysex_[sysexSize_++] = byte;
+			sink.sysex(std::span(sysex_).first(sysexSize_));
 			continue;
 		}
 		if (inSysex_ && (byte & 0x80)) {
@@ -33,8 +34,8 @@ void MidiInParser::feed(std::span<uint8_t const> bytes, MidiInSink& sink) {
 			sysexDropped_++;
 		}
 		if (inSysex_) {
-			if (sysex_.size() < kMaxSysex) {
-				sysex_.push_back(byte);
+			if (sysexSize_ < kMaxSysex) {
+				sysex_[sysexSize_++] = byte;
 			}
 			else {
 				sysexTooLong_ = true;

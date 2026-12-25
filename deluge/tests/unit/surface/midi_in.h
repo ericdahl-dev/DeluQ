@@ -3,9 +3,9 @@
 // no I/O. Used from one thread.
 #pragma once
 #include "surface_core.h"
+#include <array>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace surface {
 
@@ -27,8 +27,6 @@ public:
 
 class MidiInParser {
 public:
-	MidiInParser() { sysex_.reserve(kMaxSysex); }
-
 	/// The longest sysex message kept, F0 and F7 included; a longer one is dropped whole. The Push 2's longest reply
 	/// is the identity reply, 23 bytes (Push 2 doc, Device Inquiry).
 	static constexpr size_t kMaxSysex = 256;
@@ -40,7 +38,8 @@ public:
 	uint64_t sysexDropped() const { return sysexDropped_; }
 
 private:
-	std::vector<uint8_t> sysex_; ///< The sysex message being read, from its F0
+	std::array<uint8_t, kMaxSysex> sysex_{}; ///< The sysex message being read, from its F0
+	size_t sysexSize_ = 0;
 	bool inSysex_ = false;
 	bool sysexTooLong_ = false;  ///< Whether it has run past kMaxSysex
 	uint8_t status_ = 0;     ///< The channel or system common message being read

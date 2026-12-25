@@ -521,9 +521,12 @@ void Rxl::controlText(int32_t control, int32_t position, std::span<char> text) c
 	}
 }
 
+// Made before main(), and not with the first RXL, which may come with a preset loaded as a song plays: they take the PC
+// half a millisecond or more, and the codec's ring holds under three.
+const Rxl::Waves Rxl::kTables;
+
 Rxl::Rxl() {
-	static const Waves waves; // made with the first RXL, which is never in the audio routine (Slot::set)
-	waves_ = &waves;
+	waves_ = &kTables;
 	third_.seed = 0x7654321u;
 	second_.seed = 0x1234567u;
 	main_.seed = 0x2468ACEu;

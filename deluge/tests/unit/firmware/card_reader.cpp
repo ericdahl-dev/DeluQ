@@ -21,6 +21,9 @@ CardReader::~CardReader() {
 void CardReader::init(SdAsyncNextFn next, SdAsyncDoneFn done) {
 	next_ = next;
 	done_ = done;
+	if (!thread_.joinable()) {
+		thread_ = std::thread(&CardReader::run, this);
+	}
 }
 
 void CardReader::kick() {
@@ -80,9 +83,6 @@ void CardReader::startNext() {
 		std::lock_guard lock(mutex_);
 		request_ = current_;
 		requested_ = true;
-		if (!thread_.joinable()) {
-			thread_ = std::thread(&CardReader::run, this);
-		}
 	}
 	wake_.notify_one();
 }

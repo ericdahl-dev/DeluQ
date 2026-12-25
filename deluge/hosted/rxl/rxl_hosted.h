@@ -137,6 +137,7 @@ private:
 	};
 	enum class Stage : uint8_t { REPEAT, ATTACK, DECAY, OVER };
 
+	static const Waves kTables;
 	const Waves* waves_;
 	uint8_t record_[kParamCount]; // the sound as loaded or set: what save() writes
 	uint8_t play_[kParamCount];   // what the next hit plays: the record, or a live control on top
