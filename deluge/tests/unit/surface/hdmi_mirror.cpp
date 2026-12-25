@@ -1,32 +1,10 @@
 #include "hdmi_mirror.h"
 #include "font5x7.h"
-#include "push2_display.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 namespace surface::hdmi {
-namespace {
-constexpr size_t kLineBytes = 2048;
-constexpr uint8_t kMask[4] = {0xE7, 0xF3, 0xE7, 0xFF}; // displayFrame()'s, repeating from each line's start
-
-} // namespace
-
-std::vector<uint16_t> framePixels(std::span<uint8_t const> frame) {
-	if (frame.size() != kDisplayFrameBytes) {
-		return {};
-	}
-	std::vector<uint16_t> pixels(kFrameWidth * kFrameHeight);
-	for (int y = 0; y < kFrameHeight; y++) {
-		for (int x = 0; x < kFrameWidth; x++) {
-			size_t const i = y * kLineBytes + x * 2;
-			uint8_t const low = frame[i] ^ kMask[i % 4];
-			uint8_t const high = frame[i + 1] ^ kMask[(i + 1) % 4];
-			pixels[y * kFrameWidth + x] = uint16_t(low | high << 8);
-		}
-	}
-	return pixels;
-}
 
 Layout layoutFor(int screenWidth, int screenHeight) {
 	int const scale = std::max(1, screenWidth / kFrameWidth);

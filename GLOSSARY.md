@@ -151,8 +151,8 @@ _Avoid_: surface shim, bridge.
 
 **Push session**
 Everything true between plugging a Push 2 in and unplugging it (`surface::PushSession`, `unit/surface/push_session.h`):
-its start (User mode, the identity, every light, the palette), what its controls do (the surface core), Setup's light and
-the goodbye. Pure: bytes, what the firmware shows and the time in; messages out. Each port opened has a number of its own,
+its start (User mode, the identity, every light, the palette), what its controls do (the surface core), Setup's light, its
+pictures and the goodbye. Pure: bytes, what the firmware shows and the time in; messages out. Each port opened has a number of its own,
 and a new number means nothing is known of the Push 2: what the last one held is released, and it gets the whole start.
 _Avoid_: connection (one port's part of it), Push driver.
 
@@ -167,9 +167,9 @@ the encoders' pins, the scroll command and the command path's queue); and the pa
 _Avoid_: PIC emulator, front panel shim.
 
 **Push screen**
-What keeps the Push 2's display showing the OLED (`surface::PushScreen`, `unit/surface/push_screen.h`): an OLED image
-in, and on a thread of its own it draws the frame, sends it and sends it again when it's due, so the surface runner's
-pump never waits on USB. An image shown while the display is busy waits in a latest-image slot, replaced by a newer one
+What keeps the Push 2's display showing the latest picture (`surface::PushScreen`, `unit/surface/push_screen.h`): a
+picture in, and on a thread of its own it draws the frame, sends it and sends it again when it's due, so the surface runner's
+pump never waits on USB. A picture shown while the display is busy waits in one slot, replaced by a newer one
 (and counted). Its sink on the device is the display's bulk endpoint through libusb (`surface::DisplaySink`,
 `push2_usb.h`).
 _Avoid_: display thread, render thread, display driver.
@@ -183,18 +183,18 @@ _Avoid_: display driver, renderer.
 
 **Display frame**
 The Push 2 display's 327,680 bytes for one picture, mask applied (`surface::DisplayFrame`,
-`unit/surface/push2_frame.h`): the one place the format is written. The Push screen and the surface runner, for the HDMI
-mirror, each keep one and draw each OLED image on it.
+`unit/surface/push2_frame.h`): the one place the format is written. The Push screen keeps one and draws each picture on it.
 
-**Display seam**
-Where display frames go besides the Push 2 (`surface::DisplayOut`, `unit/surface/display_out.h`): each frame's bytes,
-and a tick every few milliseconds, from the surface runner's thread. One adapter: the mirror publisher (HDMI).
+**Push pictures**
+The part of the Push session that draws (`surface::PushPictures`, `unit/surface/push_pictures.h`): the OLED or the Mix
+page, and over either the WAV take's tag and banner, as one picture of 960x160 pixels. Drawn once for the Push screen and
+the mirror publisher, and given out only when it has changed or a display is new.
 _Avoid_: frame bus, display pipeline.
 
 **Mirror publisher**
-The display seam's HDMI adapter (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each frame's
-pixels, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
-the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-6`: the layout's version is in the name) under a sequence
+The HDMI mirror's engine side (`surface::hdmi::MirrorPublisher`, `unit/surface/hdmi_shared.h`): writes each of the Push
+pictures, four times a second the sound card's levels and a heartbeat, and ten times a second the dashboard's data, into
+the HDMI mirror's shared memory (`/dev/shm/deluq-hdmi-mirror-7`: the layout's version is in the name) under a sequence
 lock. It never waits for the kiosk (ADR 0007).
 _Avoid_: HDMI writer, HDMI driver.
 
@@ -324,7 +324,7 @@ _Avoid_: voice stealing (a new note taking an old voice, which isn't a cull).
 The surface link and the Push session on a thread of their own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
-handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, what the
+handing each of the Push session's pictures to the Push screen and the mirror publisher. With the MIDI port open, what the
 Push 2 sends wakes it between pumps too, and is played on the front panel at once (`pump_pace.h`). A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 

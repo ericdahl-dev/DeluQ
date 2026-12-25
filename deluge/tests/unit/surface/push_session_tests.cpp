@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace {
 using front_panel::Verb;
@@ -20,6 +21,8 @@ namespace take = surface::take;
 constexpr uint8_t kSetup = 30;
 constexpr uint8_t kRecord = 86;
 constexpr uint8_t kShift = 49;
+constexpr uint8_t kMix = 112;
+constexpr uint16_t kRed = 0xFACA; ///< The WAV tag's outline
 constexpr double kStep = 0.005; ///< The runner's pump
 constexpr double kTimeout = 0.3;
 
@@ -56,7 +59,20 @@ struct Run {
 	}
 	void step() {
 		now += kStep;
-		give(session.step({.connection = connection, .take = wav}, now));
+		PushSession::In in{.connection = connection, .displayConnection = display, .engine = engine, .take = wav};
+		in.firmware.changes.oled = std::exchange(newOled, false);
+		engine = nullptr;
+		auto const& out = session.step(in, now);
+		if (out.picture) {
+			pictures.emplace_back(out.picture->begin(), out.picture->end());
+		}
+		give(out);
+	}
+	/// The firmware shows an OLED image with this pixel of its top row lit.
+	void oled(int x) {
+		panel.shown.oled.fill(0);
+		panel.shown.oled[size_t(x)] = 1;
+		newOled = true;
 	}
 	void steps(double seconds) {
 		for (double const end = now + seconds; now < end;) {
@@ -82,6 +98,10 @@ struct Run {
 	front_panel::PanelPeer panel;
 	PushSession session;
 	unsigned connection = 1;
+	unsigned display = 1;
+	bool newOled = false;
+	surface::hdmi::EngineReadings const* engine = nullptr; ///< For the next step alone
+	std::vector<std::vector<uint16_t>> pictures;           ///< Each given out
 	double now = 100;
 	take::Take const* wav = nullptr;
 	std::function<bool(Bytes const&)> loses;
@@ -281,4 +301,88 @@ TEST(PushSession, AMessageCutOffByAnUnplugIsForgotten) {
 	uint8_t const rest[] = {100};
 	run.give(run.session.fromPush(2, rest, run.now));
 	CHECK_EQUAL(0, run.played(Verb::press(front_panel::Pad{0, 0})));
+}
+
+// The display (push_pictures.h). Each OLED image is a picture once, and one the same as the last is none.
+TEST(PushSession, EachOledImageIsOnePicture) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	CHECK_EQUAL(0, run.pictures.size()); // nothing until the firmware shows something
+	run.oled(0);
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	CHECK_EQUAL(0xFFFF, run.pictures[0][8 * 960 + 288]); // at 3x, centered
+	CHECK_EQUAL(0, run.pictures[0][8 * 960 + 291]);
+	run.oled(0);
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	run.oled(1);
+	run.steps(0.1);
+	CHECK_EQUAL(2, run.pictures.size());
+}
+
+TEST(PushSession, MixShowsItsPageAtOnceAndAgainTheOledAsItIsByThen) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	surface::hdmi::EngineReadings const readings{};
+	run.engine = &readings; // no state yet: the page says STARTING
+	run.steps(0.1);
+	run.press(0xB0, kMix, 127);
+	run.press(0xB0, kMix, 0);
+	run.step();
+	CHECK_EQUAL(2, run.pictures.size());
+	CHECK(run.pictures[1] != run.pictures[0]);
+	run.engine = &readings; // still
+	run.step();
+	run.oled(5); // nothing of it shows on the page
+	run.steps(0.1);
+	CHECK_EQUAL(2, run.pictures.size());
+	run.press(0xB0, kMix, 127);
+	run.press(0xB0, kMix, 0);
+	run.step();
+	CHECK_EQUAL(3, run.pictures.size());
+	CHECK_EQUAL(0xFFFF, run.pictures[2][8 * 960 + 288 + 15]);
+}
+
+// A display that comes back has the picture as it was, the take's tag on it, at once: with the OLED and with the Mix page.
+TEST(PushSession, ADisplayThatComesBackShowsThePictureWithTheTakesTagAtOnce) {
+	for (bool const mix : {false, true}) {
+		Push push;
+		Run run(push);
+		Recorder recorder;
+		take::Take take(recorder);
+		run.wav = &take;
+		run.oled(0);
+		run.steps(0.1);
+		if (mix) {
+			run.press(0xB0, kMix, 127);
+			run.press(0xB0, kMix, 0);
+		}
+		take.combo(run.now);
+		take.update(run.now);
+		run.steps(0.1);
+		auto const shown = run.pictures.back();
+		CHECK_EQUAL(kRed, shown[0]);
+		run.display = 0;
+		run.steps(0.1);
+		size_t const before = run.pictures.size();
+		run.display = 2;
+		run.step();
+		CHECK_EQUAL(before + 1, run.pictures.size());
+		CHECK(run.pictures.back() == shown);
+		run.step();
+		CHECK_EQUAL(before + 1, run.pictures.size());
+	}
+}
+
+TEST(PushSession, ADisplayPluggedInBeforeAnythingWasShownGetsNothing) {
+	Push push;
+	Run run(push);
+	run.display = 0;
+	run.steps(0.1);
+	run.display = 1;
+	run.steps(0.1);
+	CHECK_EQUAL(0, run.pictures.size());
 }

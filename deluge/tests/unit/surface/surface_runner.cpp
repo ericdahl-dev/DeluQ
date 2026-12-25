@@ -3,9 +3,7 @@
 #include "note_repeat.h"
 #include "hdmi_shm.h"
 #include "push2_rawmidi.h"
-#include "push2_frame.h"
 #include "push2_usb.h"
-#include "push_mix_page.h"
 #include "push_palette_file.h"
 #include "pump_pace.h"
 #include "push_screen.h"
@@ -130,44 +128,6 @@ void makeThisThreadOrdinary() {
 	sched_param const ordinary{.sched_priority = 0};
 	pthread_setschedparam(pthread_self(), SCHED_OTHER, &ordinary);
 }
-
-// The Mix page as the runner draws it (push_mix_page.h): its model follows the engine all the time, so the page is
-// right the moment it is shown; its picture is drawn only while it shows, and passed on only when it changed.
-class MixPage {
-public:
-	MixPage() : picture_(mix::kPixels), shown_(mix::kPixels) {}
-	/// What the feed read for the Push since the last time, at now.
-	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, PushSession const& push, double now) {
-		mix::Input input;
-		input.engine = readings.hasDashboard && readings.dashboard.statusRead;
-		input.status = readings.dashboard.status;
-		std::copy(std::begin(readings.dashboard.peaks), std::end(readings.dashboard.peaks), input.peaks.begin());
-		input.underruns = readings.underruns;
-		input.outputPeak = readings.outputPeak;
-		input.audioSeconds = readings.audioSeconds;
-		input.seconds = readings.seconds;
-		input.popup = popup;
-		input.window = push.windowLeft();
-		input.pans = push.mixParam() == command_path::Param::pan;
-		model_.update(input, now);
-	}
-	/// Whether the page shows the OLED in its dock.
-	bool docked() const { return model_.page().dock; }
-	/// The page drawn now, with the OLED for its dock, if it differs from the last one given out (or force).
-	std::optional<PushScreen::Picture> draw(OledImage oled, bool force) {
-		mix::render(model_.page(), oled, mix::Pixels(picture_.data(), mix::kPixels));
-		if (!force && picture_ == shown_) {
-			return std::nullopt;
-		}
-		shown_ = picture_;
-		return PushScreen::Picture(shown_.data(), shown_.size());
-	}
-
-private:
-	mix::Model model_;
-	std::vector<uint16_t> picture_; ///< Drawn into each time
-	std::vector<uint16_t> shown_;   ///< The last given out
-};
 
 // The Push 2's factory colors, over the run: the file they are kept in, and what the log says about them, each once.
 class FactoryColors {
@@ -304,7 +264,6 @@ void Runner::run(Options options) {
 				screen.reset();
 			}
 		};
-		DisplayFrame mirrorFrame; // what the HDMI mirror is given, drawn on again for each image
 		std::optional<hdmi::MirrorPublisher> publisher;
 		uint32_t kioskDrawsBefore = 0;
 		if (mirror) {
@@ -329,20 +288,6 @@ void Runner::run(Options options) {
 		}
 		EngineFeed feed(options.levels, dashboard); // the one reader of the engine's levels
 		double wavUpdatedAt = -1;  // the take's last look at the recorder
-		std::string wavShown;      // what the take's overlay showed last: tag and banner
-		std::vector<uint16_t> overlaid(mix::kPixels); // the Push's picture with the take's tag and banner on it
-		MixPage mixPage;
-		bool mixShown = false; // what the display shows: the Mix page, or the OLED
-		bool oledDue = false;  // the OLED to be shown again: the Mix page just left
-		auto showPicture = [&](PushScreen::Picture picture, double now) {
-			stats_.mixPictures++;
-			if (screen) {
-				screen->show(picture);
-			}
-			if (publisher) {
-				publisher->show(picture, now); // the HDMI mirror shows what the Push shows
-			}
-		};
 		Link link; // plugs into the PIC link, from this thread, which uses it from now on
 		PushSession session(link.panel(), &note_repeat::surfaceRepeater(), factoryColors.kept(),
 		                    {.replyTimeoutSeconds = options.replyTimeoutSeconds, .logInput = options.logPush2Midi});
@@ -395,12 +340,6 @@ void Runner::run(Options options) {
 						stats_.pushFound = true;
 						stats_.displayOpens++;
 						screen.emplace(*display, options.repeatSeconds);
-						if (mixShown) { // the Mix page it showed: drawn again, as it may not change for a while
-							screen->show(*mixPage.draw(link.mirror().oled, true));
-						}
-						else if (stats_.firmwareFrames > 0) {
-							screen->show(link.mirror().oled); // what the firmware last showed: it won't draw it again
-						}
 						std::printf("Push 2 display: found\n");
 					}
 					break;
@@ -441,15 +380,11 @@ void Runner::run(Options options) {
 			}
 			readAll();
 			PushSession::In in{.connection = connection, .firmware = link.pump(nowSeconds())};
-			bool const newOled = in.firmware.changes.oled;
-			if (newOled) {
+			if (in.firmware.changes.oled) {
 				stats_.firmwareFrames++;
 			}
-			auto const& oled = link.mirror().oled;
 			double const now = nowSeconds();
 			// The WAV take: the combo, and the recorder's status ten times a second.
-			bool wavOverlay = false;
-			bool wavChanged = false;
 			if (wavTake) {
 				for (; wavCombos > 0; wavCombos--) {
 					wavTake->combo(now);
@@ -458,79 +393,32 @@ void Runner::run(Options options) {
 					wavUpdatedAt = now;
 					wavTake->update(now);
 				}
-				take::View const& view = wavTake->view();
-				std::string const banner = wavTake->banner(now);
-				wavOverlay = view.state != take::State::idle || !banner.empty();
-				std::string const shown = wavOverlay ? std::to_string(int(view.state)) + "/" + std::to_string(view.gap)
-				                                           + "/" + std::to_string(int(view.error)) + "/"
-				                                           + take::elapsed(view.frames) + "/" + banner
-				                                     : std::string();
-				wavChanged = shown != wavShown;
-				wavShown = shown;
 			}
-			// The take's tag and banner over a picture of the Push's, given out in its place.
-			auto const overlay = [&](PushScreen::Picture picture) {
-				std::copy(picture.begin(), picture.end(), overlaid.begin());
-				take::Pixels pixels(overlaid.data(), overlaid.size());
-				take::drawTag(pixels, wavTake->view());
-				if (std::string const banner = wavTake->banner(now); !banner.empty()) {
-					take::drawBanner(pixels, banner);
-				}
-				return PushScreen::Picture(overlaid.data(), overlaid.size());
-			};
-			bool const read = feed.tick(now);
 			std::optional<hdmi::EngineReadings> forPush;
-			if (read) {
+			if (feed.tick(now)) {
 				if (auto const readings = feed.take(EngineFeed::Reader::hdmi); readings && publisher) {
 					publisher->readings(*readings);
 				}
 				forPush = feed.take(EngineFeed::Reader::push);
-				if (forPush && forPush->hasDashboard && forPush->dashboard.statusRead) {
-					in.tracks = mix::trackKeys(forPush->dashboard.status);
-				}
 			}
+			if (forPush) {
+				in.engine = &*forPush;
+				in.popup = options.popup ? options.popup() : popup_text::State{};
+			}
+			in.displayConnection = display ? stats_.displayOpens : 0;
 			in.take = wavTake ? &*wavTake : nullptr;
-			carryOut(session.step(in, now));
+			auto const& out = session.step(in, now);
+			carryOut(out);
 			if (midi) {
 				factoryColors.look(session.palette());
 			}
-			if (forPush) {
-				mixPage.read(*forPush, options.popup ? options.popup() : popup_text::State{}, session, now);
-			}
-			// Drawn with each reading, and with each new OLED while the page docks it (a menu's scrolling keeps up).
-			if (mixShown && session.mixShown() && (read || wavChanged || (newOled && mixPage.docked()))) {
-				if (auto const picture = mixPage.draw(oled, wavChanged)) {
-					showPicture(wavOverlay ? overlay(*picture) : *picture, now);
-				}
-			}
-			if (session.mixShown() != mixShown) { // Mix pressed: the page or the OLED at once
-				mixShown = session.mixShown();
-				if (mixShown) {
-					auto const picture = *mixPage.draw(oled, true);
-					showPicture(wavOverlay ? overlay(picture) : picture, now);
-				}
-				else {
-					oledDue = true;
-				}
-			}
-			if (!mixShown && wavTake && (wavOverlay || wavChanged)
-			    && (std::exchange(oledDue, false) || newOled || wavChanged)) {
-				if (wavOverlay) { // the OLED as a picture, the tag and banner over it
-					take::Pixels pixels(overlaid.data(), overlaid.size());
-					take::drawOled(pixels, oled);
-					showPicture(overlay(PushScreen::Picture(overlaid.data(), overlaid.size())), now);
-				}
-				else {
-					oledDue = true; // the overlay gone: the OLED itself, below
-				}
-			}
-			if (!mixShown && !wavOverlay && (std::exchange(oledDue, false) || newOled)) {
+			if (out.picture) {
+				stats_.pictures++;
 				if (screen) {
-					screen->show(oled);
+					screen->show(*out.picture);
 				}
 				if (publisher) {
-					mirrorFrame.draw(oled);
-					publisher->show(mirrorFrame.bytes(), now);
+					publisher->show(*out.picture); // the HDMI mirror shows what the Push shows
 				}
 			}
 			if (publisher) {

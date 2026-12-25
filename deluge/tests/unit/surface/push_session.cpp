@@ -96,6 +96,7 @@ void PushSession::clear() {
 	out_.toPush.clear();
 	out_.log.clear();
 	out_.wavCombos = 0;
+	out_.picture.reset();
 }
 
 /// The port as if it had never been: a new Connection.
@@ -211,9 +212,18 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		retryPalette(now);
 	}
 	setupLed(in.take, now);
-	if (in.tracks) {
-		emit(core_.tracks(*in.tracks));
+	if (in.engine != nullptr) {
+		if (in.engine->hasDashboard && in.engine->dashboard.statusRead) {
+			emit(core_.tracks(mix::trackKeys(in.engine->dashboard.status)));
+		}
+		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}
+	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
+	out_.picture = pictures_.step({.mix = core_.mixShown(),
+	                               .newDisplay = newDisplay,
+	                               .newOled = in.firmware.changes.oled,
+	                               .take = in.take},
+	                              panel_.mirror().oled, now);
 	return out_;
 }
 

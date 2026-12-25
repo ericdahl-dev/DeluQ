@@ -20,14 +20,8 @@ bool isDisplayTransfer(std::span<uint8_t const> transfer) {
 DisplayWriter::DisplayWriter(DisplaySink& sink, double repeatSeconds) : sink_(sink), repeatSeconds_(repeatSeconds) {
 }
 
-void DisplayWriter::show(OledImage oledImage, double now) {
-	frame_.draw(oledImage);
-	shown_ = true;
-	send(now);
-}
-
-void DisplayWriter::show(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565, double now) {
-	frame_.draw(rgb565);
+void DisplayWriter::show(Picture picture, double now) {
+	frame_.draw(picture);
 	shown_ = true;
 	send(now);
 }

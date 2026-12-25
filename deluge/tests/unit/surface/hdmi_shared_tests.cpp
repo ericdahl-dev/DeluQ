@@ -1,6 +1,7 @@
 // The HDMI mirror's shared memory (hdmi_shared.h): the display seam's HDMI adapter writes, the kiosk reads. Here the
 // memory is ordinary memory; on the board it is a mapped file both processes see.
 #include "CppUTest/TestHarness.h"
+#include "display_pin.h"
 #include "hdmi_shared.h"
 #include "surface_core.h"
 #include <array>
@@ -19,14 +20,14 @@ std::unique_ptr<hdmi::SharedMirror> zeroedMemory() {
 TEST_GROUP(HdmiSharedMirror){};
 
 // A frame the surface link makes from an OLED image with its top-left pixel lit reaches the kiosk as pixels: the 3x3
-// white block at (288, 8) (framePixels()), counted as the first frame.
+// white block at (288, 8) (the 128x48 OLED at 3x, centered), counted as the first frame.
 TEST(HdmiSharedMirror, AFrameShownReachesTheReaderAsPixels) {
 	auto memory = zeroedMemory();
 	hdmi::MirrorPublisher publisher(*memory);
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 
-	publisher.show(surface::displayFrame(image), 10.0);
+	publisher.show(display_pin::OledPicture(image));
 
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
@@ -123,7 +124,7 @@ TEST(HdmiSharedMirror, AReadWithoutPixelsTakesOnlyTheFigures) {
 	hdmi::MirrorPublisher publisher(*memory);
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
-	publisher.show(surface::displayFrame(image), 1.0);
+	publisher.show(display_pin::OledPicture(image));
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot, hdmi::Pixels::skip));
 	CHECK_EQUAL(1, snapshot.frames);
@@ -165,7 +166,7 @@ TEST(HdmiSharedMirror, APictureReachesTheReaderInThePushsOrder) {
 	hdmi::MirrorPublisher publisher(*memory);
 	std::vector<uint16_t> picture(960 * 160);
 	picture[5] = 0xF800;
-	publisher.show(std::span<uint16_t const, 960 * 160>(picture.data(), picture.size()), 1.0);
+	publisher.show(std::span<uint16_t const, 960 * 160>(picture.data(), picture.size()));
 	hdmi::MirrorSnapshot snapshot;
 	CHECK(hdmi::readMirror(*memory, snapshot));
 	CHECK_EQUAL(1, snapshot.frames);

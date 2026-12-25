@@ -36,6 +36,21 @@ inline Image noise() {
 	return image;
 }
 
+/// An OLED image as the picture the display shows for it.
+struct OledPicture {
+	explicit OledPicture(Image const& image) : pixels(surface::kPicturePixels) {
+		surface::drawOled(image, std::span<uint16_t, surface::kPicturePixels>(pixels.data(), pixels.size()));
+	}
+	operator surface::Picture() const { return surface::Picture(pixels.data(), pixels.size()); }
+	std::vector<uint16_t> pixels;
+};
+/// The bytes of the frame that shows a picture.
+inline std::vector<uint8_t> frameOf(surface::Picture picture) {
+	surface::DisplayFrame frame;
+	frame.draw(picture);
+	return {frame.bytes().begin(), frame.bytes().end()};
+}
+
 struct Pin {
 	char const* name;
 	Image image;

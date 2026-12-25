@@ -33,11 +33,14 @@ public:
 		return seen.changes.oled;
 	}
 	void sendToFirmware() { link_.sendToFirmware(); }
-	/// The engine's state read: the tracks, for the Mix page's keys.
-	void tracks(surface::TrackKeys const& tracks) {
+	/// The engine's state read, for the Mix page's keys.
+	void engine(engine_status::Status const& status) {
+		surface::hdmi::EngineReadings readings{.hasDashboard = true};
+		readings.dashboard.statusRead = true;
+		readings.dashboard.status = status;
 		surface::FirmwareSeen seen;
 		seen.says = said_;
-		carryOut(session_.step({.connection = 1, .firmware = seen, .tracks = tracks}, now()));
+		carryOut(session_.step({.connection = 1, .firmware = seen, .engine = &readings}, now()));
 	}
 	/// The clean stop.
 	void goodbye() {
