@@ -439,7 +439,7 @@ TEST(Fm18pHosted, theSlotReadsAFilesHostedTags) {
 	CHECK(slot.readTag("hostedSoundRevision", "42"));
 	STRCMP_EQUAL("PIANO 1", slot->name());
 	LONGS_EQUAL(6, slot.savedVoices());
-	LONGS_EQUAL(1, slot.savedSoundRevision());
+	LONGS_EQUAL(6, slot.savedSoundRevision());
 	STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(0), slot.savedRecord(scratch));
 	CHECK_FALSE(slot.readTag("hostedEngine", "something else")); // a named engine this build lacks: none
 	CHECK_FALSE(slot.readTag(nullptr, "x"));
@@ -518,7 +518,7 @@ TEST(Fm18pHosted, anUnknownEnginesTagsAreKeptForTheNextSave) {
 	slot.readTag("hostedEngine", "open303");
 	slot.set(hosted::Kind::FM1_8P);
 	STRCMP_EQUAL("fm1-8p", slot.savedName());
-	LONGS_EQUAL(1, slot.savedSoundRevision());
+	LONGS_EQUAL(6, slot.savedSoundRevision());
 	LONGS_EQUAL(6, slot.savedVoices());
 	STRCMP_EQUAL(hosted::Fm18p::factoryToneHex(16), slot.savedRecord(scratch));
 }
