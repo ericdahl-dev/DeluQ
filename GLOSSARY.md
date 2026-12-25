@@ -144,10 +144,17 @@ as the PIC sends them).
 _Avoid_: mock PIC, fake PIC.
 
 **Surface link**
-The surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 played as the Deluge's front panel.
-It holds a front panel over the PIC's Plug and the encoders' pins, and a surface core, and moves Push 2 MIDI and sysex
-to and from the firmware. It says when the firmware has shown a new OLED image; it doesn't draw it.
+The firmware's end of the surface adapter (`surface::Link`, `unit/surface/surface_link.h`): the Push 2 played as the
+Deluge's front panel. It holds a front panel over the PIC's Plug and the encoders' pins, on which the Push session plays,
+and says what the firmware has shown since the last look. It knows nothing of the Push 2's MIDI, and draws nothing.
 _Avoid_: surface shim, bridge.
+
+**Push session**
+Everything true between plugging a Push 2 in and unplugging it (`surface::PushSession`, `unit/surface/push_session.h`):
+its start (User mode, the identity, every light, the palette), what its controls do (the surface core), Setup's light and
+the goodbye. Pure: bytes, what the firmware shows and the time in; messages out. Each port opened has a number of its own,
+and a new number means nothing is known of the Push 2: what the last one held is released, and it gets the whole start.
+_Avoid_: connection (one port's part of it), Push driver.
 
 **Front panel**
 The module that plays the Deluge's front panel in the Deluge's own terms (`front_panel::FrontPanel`,
@@ -314,11 +321,11 @@ culled again; an audio clip can be culled).
 _Avoid_: voice stealing (a new note taking an old voice, which isn't a cull).
 
 **Surface runner**
-The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
+The surface link and the Push session on a thread of their own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
 an ordinary thread (SCHED_OTHER), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
 handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, what the
-Push 2 sends wakes it between pumps too, and is played on the link at once (`pump_pace.h`). A missing Push 2 is one log line.
+Push 2 sends wakes it between pumps too, and is played on the front panel at once (`pump_pace.h`). A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
 **Push MIDI port**
@@ -326,10 +333,11 @@ The Push 2's User Port, the rawmidi port the surface runner talks MIDI on (`surf
 real one opened by name, `openPush2UserPort()`, `push2_rawmidi.h`), non-blocking both ways. The runner first puts the
 Push 2 in User mode (Push 2 doc, Set MIDI Mode), so its pads, buttons and encoders come out on this port only, and at
 the stop hands it back to Live mode. Commands with a reply go one at a time, each after the last one's reply (or a
-timeout), as the Push 2 doc asks: User mode, then the identity request, then the link's palette reads. What
+timeout), as the Push 2 doc asks: User mode, then the identity request, then the palette reads. What
 arrives is parsed by the **MIDI in parser** (`surface::MidiInParser`, `midi_in.h`): raw bytes, split anywhere, into
 three-byte messages and whole sysex messages. Env: `HEADLESS_PUSH2_MIDI=0` turns it off, `HEADLESS_PUSH2_LOG=1` prints
-each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order.
+each message from the Push 2 but channel pressure. Messages for it wait in a bounded queue and go out whole, in order;
+if it was ever full and messages were dropped, the Push 2 is shown everything again once it has emptied.
 _Avoid_: MIDI thread (it has none: the runner's thread reads it), Live Port (the Push 2's other port, unused).
 
 **USB MIDI port**

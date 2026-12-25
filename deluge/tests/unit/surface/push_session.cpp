@@ -1,0 +1,239 @@
+#include "push_session.h"
+#include "surface_mapping.h"
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <utility>
+
+namespace surface {
+namespace {
+/// Push 2 doc, MIDI Mode: Set MIDI Mode (command 0A), mode 1 User, 0 Live. Its reply is the same message with the mode
+/// set, sent "even if Push 2 was already in the requested mode".
+constexpr uint8_t kUserMode[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+constexpr uint8_t kLiveMode[] = {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+/// Push 2 doc, Device Inquiry: the identity request; the reply is F0 7E, the device ID, 06 02, Ableton's 00 21 1D, ...
+/// (23 bytes).
+constexpr uint8_t kIdentityRequest[] = {0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+
+bool isModeReply(std::span<uint8_t const> m) {
+	return m.size() == 9 && std::equal(kUserMode, kUserMode + 7, m.begin()) && m[8] == 0xF7;
+}
+bool isIdentityReply(std::span<uint8_t const> m) {
+	return m.size() == 23 && m[1] == 0x7E && m[3] == 0x06 && m[4] == 0x02 && m[5] == 0x00 && m[6] == 0x21 && m[7] == 0x1D;
+}
+} // namespace
+
+/// What the Push 2 says, parsed: the start's replies kept, the rest played.
+struct PushSession::Input : MidiInSink {
+	explicit Input(PushSession& s) : session(s) {}
+	void message(MidiMessage message) override {
+		session.counts_.messages++;
+		// Not channel pressure nor the touch strip's position: a held pad and a moving finger send streams of them
+		if (session.options_.logInput && (message.status & 0xF0) != 0xD0 && (message.status & 0xF0) != 0xE0) {
+			session.say("push 2 in: %02X %02X %02X", message.status, message.data1, message.data2);
+		}
+		session.emit(session.core_.fromPush(message, session.panel_));
+	}
+	void sysex(std::span<uint8_t const> message) override {
+		session.counts_.sysexes++;
+		if (session.options_.logInput) {
+			std::string line = "push 2 in: sysex (" + std::to_string(message.size()) + " bytes)";
+			for (uint8_t const byte : message.first(std::min<size_t>(message.size(), 32))) {
+				char hex[4];
+				std::snprintf(hex, sizeof hex, " %02X", byte);
+				line += hex;
+			}
+			session.out_.log.push_back(line + (message.size() > 32 ? " ..." : ""));
+		}
+		if (isModeReply(message)) {
+			session.port_.modeReply = message[7];
+		}
+		else if (isIdentityReply(message)) {
+			session.port_.identityReply.assign(message.begin(), message.end());
+		}
+		else {
+			session.emit(session.core_.fromPushSysex(message));
+		}
+	}
+	PushSession& session;
+};
+
+PushSession::PushSession(front_panel::FrontPanel& panel, note_repeat::Repeater* repeater,
+                         std::optional<PushPalette::Colors> factoryColors, Options options)
+    : panel_(panel), options_(options), core_(repeater, factoryColors) {
+}
+
+void PushSession::say(char const* format, ...) {
+	char line[200];
+	va_list arguments;
+	va_start(arguments, format);
+	std::vsnprintf(line, sizeof line, format, arguments);
+	va_end(arguments);
+	out_.log.emplace_back(line);
+}
+
+void PushSession::emit(Output const& out) {
+	out_.wavCombos += out.wavCombo ? 1 : 0;
+	if (!started()) {
+		return;
+	}
+	for (auto const& message : out.toPush) {
+		uint8_t const bytes[] = {message.status, message.data1, message.data2};
+		out_.toPush.add(bytes);
+	}
+	for (auto const& message : out.sysexToPush) {
+		out_.toPush.add(message);
+	}
+}
+
+PushSession::Counts PushSession::counts() const {
+	Counts counts = counts_;
+	counts.sysexDropped += port_.parser.sysexDropped();
+	return counts;
+}
+
+void PushSession::clear() {
+	out_.toPush.clear();
+	out_.log.clear();
+	out_.wavCombos = 0;
+}
+
+/// The port as if it had never been: a new Connection.
+void PushSession::leave() {
+	counts_.sysexDropped += port_.parser.sysexDropped();
+	port_ = Connection{};
+}
+
+void PushSession::look(unsigned connection, double now) {
+	if (connection == port_.number) {
+		return;
+	}
+	if (port_.number != 0) {
+		// Every pad and button it held is released to the firmware, as none will come, and note repeat goes off. What the
+		// core says to a Push 2 that is gone reaches nobody.
+		core_.releaseAll(panel_);
+		core_.stop(panel_);
+		leave();
+	}
+	port_.number = connection;
+	if (connection != 0) {
+		// The start, one command at a time (Push 2 doc, General Command Format: "Before sending the next command the host
+		// should wait for the reply, if any is expected, of the previous command. Otherwise, pending replies might be
+		// dropped."): User mode, the identity, then the lights and the palette read, an entry at a time.
+		out_.toPush.add(kUserMode);
+		port_.commandSentAt = now;
+	}
+}
+
+void PushSession::handshake(double now) {
+	using Start = Connection::Start;
+	bool const timedOut = now - port_.commandSentAt > options_.replyTimeoutSeconds;
+	int const timeoutMs = int(options_.replyTimeoutSeconds * 1e3 + 0.5);
+	if (port_.start == Start::userMode && (port_.modeReply == 1 || timedOut)) {
+		if (port_.modeReply == 1) {
+			say("Push 2 MIDI: User mode set");
+		}
+		else {
+			say("Push 2 MIDI: no User mode reply in %d ms; going on", timeoutMs);
+		}
+		out_.toPush.add(kIdentityRequest);
+		port_.start = Start::identity;
+		port_.commandSentAt = now;
+	}
+	else if (port_.start == Start::identity && (!port_.identityReply.empty() || timedOut)) {
+		if (auto const& id = port_.identityReply; !id.empty()) {
+			// Push 2 doc, Device Inquiry Reply: bytes 12 and 13 the major and minor software revision, 14 and 15 the build,
+			// 7 bits each, LSB first.
+			say("Push 2 MIDI: identity: firmware %d.%d build %d", id[12], id[13], id[14] | id[15] << 7);
+		}
+		else {
+			say("Push 2 MIDI: no identity reply in %d ms; going on", timeoutMs);
+		}
+		port_.start = Start::done;
+		emit(core_.start(panel_.mirror())); // blanks Setup's light with the rest: a new Connection has it so
+		say("Push 2 MIDI: surface link started");
+	}
+}
+
+void PushSession::retryPalette(double now) {
+	// A reply lost: the same entry asked for again once none has come for the timeout, a few times (PushPalette::retry()),
+	// then the read is given up.
+	uint8_t const awaited = core_.palette().awaited();
+	if (awaited != port_.awaited) {
+		port_.awaited = awaited;
+		port_.awaitedSince = now;
+	}
+	else if (awaited != 0 && now - port_.awaitedSince > options_.replyTimeoutSeconds) {
+		emit(core_.retryPaletteRead());
+		port_.awaitedSince = now;
+		if (core_.palette().gaveUp()) {
+			say("Push 2 MIDI: no reply for palette entry %d after %d tries; the palette is left as it is", awaited,
+			    PushPalette::kRetries + 1);
+		}
+	}
+}
+
+void PushSession::setupLed(take::Take const* take, double now) {
+	// Its one writer (docs/ux/push-button-leds.md section 3.2), take or no take: dim, bright while held, the take's pattern
+	// while one is under way.
+	if (!started()) {
+		return;
+	}
+	bool const held = core_.setupHeld();
+	uint8_t const led = take != nullptr ? take->setupLed(now, held) : take::idleSetupLed(held);
+	if (std::exchange(port_.setupLed, led) != led) {
+		uint8_t const message[] = {0xB0, mapping::kSetupCC, led};
+		out_.toPush.add(message);
+	}
+}
+
+PushSession::Out const& PushSession::fromPush(unsigned connection, std::span<uint8_t const> bytes, double now) {
+	clear();
+	look(connection, now);
+	Input input(*this);
+	port_.parser.feed(bytes, input);
+	return out_;
+}
+
+PushSession::Out const& PushSession::step(In const& in, double now) {
+	clear();
+	look(in.connection, now);
+	emit(core_.fromPanel(in.firmware.changes, panel_.mirror()));
+	emit(core_.screensRefused(in.firmware.screensRefused[0], in.firmware.screensRefused[1], panel_));
+	if (in.firmware.scrolls) {
+		emit(core_.scrollable(*in.firmware.scrolls));
+	}
+	emit(core_.rowPlace(in.firmware.says.rows));
+	emit(core_.selectable(in.firmware.says.selects));
+	emit(core_.tick(now, panel_));
+	if (port_.number != 0) {
+		handshake(now); // after what changed, which the start's own picture of everything holds
+		retryPalette(now);
+	}
+	setupLed(in.take, now);
+	if (in.tracks) {
+		emit(core_.tracks(*in.tracks));
+	}
+	return out_;
+}
+
+PushSession::Out const& PushSession::goodbye() {
+	clear();
+	if (port_.number == 0) {
+		return out_;
+	}
+	// The palette (sysex) before the pads and buttons go dark, Live mode last. Even with the start cut short.
+	auto const out = core_.stop(panel_);
+	for (auto const& message : out.sysexToPush) {
+		out_.toPush.add(message);
+	}
+	for (auto const& message : out.toPush) {
+		uint8_t const bytes[] = {message.status, message.data1, message.data2};
+		out_.toPush.add(bytes);
+	}
+	out_.toPush.add(kLiveMode);
+	leave();
+	return out_;
+}
+
+} // namespace surface

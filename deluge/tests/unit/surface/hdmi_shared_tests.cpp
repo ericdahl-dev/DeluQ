@@ -214,16 +214,16 @@ TEST(HdmiSharedMirror, ThePopupReachesTheReaderWithTheDashboard) {
 	STRCMP_EQUAL("Filter freq: 32", snapshot.dashboard.popup.text.data());
 }
 
-// Version 5's memory (no track volumes) isn't read by a version 6 kiosk: its magic was "DQM5", and the file has
+// Version 6's memory (no track pans) isn't read by a version 7 kiosk: its magic was "DQM6", and the file has
 // another name.
-TEST(HdmiSharedMirror, VersionFivesMemoryIsntRead) {
+TEST(HdmiSharedMirror, VersionSixsMemoryIsntRead) {
 	auto memory = zeroedMemory();
 	hdmi::MirrorPublisher publisher(*memory);
 	CHECK(hdmi::readMirror(*memory, *std::make_unique<hdmi::MirrorSnapshot>()));
-	memory->magic = 0x44514D35;
+	memory->magic = 0x44514D36;
 	hdmi::MirrorSnapshot snapshot;
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
-	CHECK_EQUAL(0x44514D36u, hdmi::SharedMirror::kMagic);
+	CHECK_EQUAL(0x44514D37u, hdmi::SharedMirror::kMagic);
 }
 
 // Readings added up keep the later popup, as they keep the later state: the publisher shows what is up now.

@@ -32,7 +32,7 @@
 #include "serial_ports.h"
 #include "push_mix_page.h"
 #include "simulated_time.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include "extern.h"
 #include <cstdlib>
 #include <memory>
@@ -43,18 +43,13 @@ extern volatile int voices_started_this_render; // audio_engine.cpp's own, which
 } // namespace AudioEngine
 
 namespace {
-struct SilentPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
 constexpr uint8_t kFirstStep = 36; ///< The Push 2's note for the Deluge's pad (0, 0)
 constexpr uint8_t kMix = 112;
 constexpr uint8_t kFirstTrackEncoder = 71;
 } // namespace
 
 TEST_GROUP(CommandPath) {
-	SilentPush push;
-	std::unique_ptr<surface::Link> link;
+	std::unique_ptr<PushOnLink> link;
 	/// The scheduler's clock moves only as it idles, so the order of what its tasks do is the same on a slow machine. No card
 	/// takes periods: nothing plays aloud here.
 	std::optional<SimulatedTime> time;
@@ -67,7 +62,7 @@ TEST_GROUP(CommandPath) {
 		bootOnce();
 		host_main::run(0); // The scheduler's tasks, which simulated time needs there
 		time.emplace([] {});
-		link = std::make_unique<surface::Link>(push);
+		link = std::make_unique<PushOnLink>();
 		note_repeat::install(); // As deluq has it: its task reads pads too
 		command_path::install();
 		ready = true;

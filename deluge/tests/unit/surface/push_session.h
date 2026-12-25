@@ -1,0 +1,140 @@
+// The Push session (Dex 1ju3sf73): everything true between plugging a Push 2 in and unplugging it, in one place. The start
+// (User mode, the identity, then every light, then the palette read, set and, at the end, put back), what the controls do
+// (surface_core.h), which lights were sent, Setup's light, and the goodbye. A new port is a new number, and with it
+// everything known of the last one is gone: nothing has to be reset by hand.
+//
+// Pure: no thread, no clock, no device, no firmware. The surface runner (surface_runner.h) gives it the bytes that came
+// from the port, what the firmware shows (surface_link.h) and the time, and sends what it gives back. What the controls
+// mean for the firmware is played on the front panel it is given. From one thread.
+#pragma once
+#include "command_path.h"
+#include "front_panel.h"
+#include "midi_in.h"
+#include "push_palette.h"
+#include "scroll_command.h"
+#include "surface_core.h"
+#include "wav_take.h"
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace surface {
+
+/// Whole messages for the Push 2, in the order they are to go: three-byte ones and sysex. Its memory is kept for the next.
+class WireMessages {
+public:
+	void add(std::span<uint8_t const> message) {
+		bytes_.insert(bytes_.end(), message.begin(), message.end());
+		ends_.push_back(bytes_.size());
+	}
+	void clear() {
+		bytes_.clear();
+		ends_.clear();
+	}
+	size_t size() const { return ends_.size(); }
+	std::span<uint8_t const> operator[](size_t i) const {
+		size_t const from = i == 0 ? 0 : ends_[i - 1];
+		return std::span(bytes_).subspan(from, ends_[i] - from);
+	}
+
+private:
+	std::vector<uint8_t> bytes_;
+	std::vector<size_t> ends_; ///< Where each message ends in bytes_
+};
+
+/// What the firmware shows since the last look, besides the front panel's mirror (Link::pump()).
+struct FirmwareSeen {
+	front_panel::Changes changes;
+	/// Which ways its view scrolls; none while a scroll asked for waits, as what it said is from before it
+	std::optional<scroll_command::Possible> scrolls;
+	/// Screens asked for that it didn't scroll since the last look, earlier and later
+	uint32_t screensRefused[2]{};
+	command_path::Says says;
+};
+
+class PushSession {
+public:
+	struct Options {
+		/// How long a command with a reply waits for it before the next one goes anyway, in seconds (Push 2 doc, General
+		/// Command Format: one command at a time).
+		double replyTimeoutSeconds = 0.3;
+		/// Whether each message from the Push 2 is logged, but channel pressure and pitch bend, which stream.
+		bool logInput = false;
+	};
+	/// What a call gives back, good until the next one.
+	struct Out {
+		WireMessages toPush;
+		int wavCombos = 0;            ///< Setup held and Record pressed: a WAV take started or stopped (wav_take.h)
+		std::vector<std::string> log; ///< Lines for the log
+	};
+	struct In {
+		unsigned connection = 0; ///< As fromPush()'s
+		FirmwareSeen firmware;
+		std::optional<TrackKeys> tracks; ///< The tracks, when the engine's state was read since the last step
+		take::Take const* take = nullptr; ///< The WAV take, for Setup's light: none, and that shows only whether it is held
+	};
+	/// What came from the Push 2, over all ports.
+	struct Counts {
+		uint64_t messages = 0;
+		uint64_t sysexes = 0;
+		uint64_t sysexDropped = 0; ///< Too long, or cut off
+	};
+
+	/// repeater and factoryColors: as Core's.
+	PushSession(front_panel::FrontPanel& panel, note_repeat::Repeater* repeater,
+	            std::optional<PushPalette::Colors> factoryColors, Options options);
+
+	/// Bytes from the Push 2's port, as they arrive: played on the front panel. connection: 0 with no port, else a number
+	/// of its own for each port opened. A port not seen before gets the start; what the last one held is let go. A new
+	/// number for the same port shows it everything again: for a Push 2 that has missed some of what it was sent.
+	Out const& fromPush(unsigned connection, std::span<uint8_t const> bytes, double now);
+	/// What the firmware and the engine show now, often: the lights that differ, and what is due by the clock.
+	Out const& step(In const& in, double now);
+	/// At a clean stop: the Push 2's own palette back, everything dark, then Live mode, last, as Ableton expects it.
+	/// Nothing with no port. What was held for the firmware (a bend) is let go on the front panel.
+	Out const& goodbye();
+
+	bool mixShown() const { return core_.mixShown(); }
+	command_path::Param mixParam() const { return core_.mixParam(); }
+	int windowLeft() const { return core_.windowLeft(); }
+	PushPalette const& palette() const { return core_.palette(); }
+	Counts counts() const;
+
+private:
+	/// What is known of the Push 2 at one port, made anew for each.
+	struct Connection {
+		unsigned number = 0; ///< 0: none
+		enum class Start : uint8_t { userMode, identity, done } start = Start::userMode;
+		double commandSentAt = 0;
+		int modeReply = -1; ///< The mode the last Set MIDI Mode reply said, or -1 for none yet
+		std::vector<uint8_t> identityReply;
+		uint8_t awaited = 0; ///< The palette entry awaited at the last step, 0 for none
+		double awaitedSince = 0;
+		uint8_t setupLed = 0; ///< As last sent; the start blanks it
+		MidiInParser parser;
+	};
+	struct Input; ///< Where the parser's messages go
+
+	void clear();
+	void look(unsigned connection, double now);
+	void leave();
+	void handshake(double now);
+	void retryPalette(double now);
+	void setupLed(take::Take const* take, double now);
+	bool started() const { return port_.number != 0 && port_.start == Connection::Start::done; }
+	/// What the core says to the Push 2, once the start is done. Before that it is dropped, as the start shows it all.
+	void emit(Output const& out);
+	void say(char const* format, ...);
+
+	front_panel::FrontPanel& panel_;
+	Options const options_;
+	Core core_;
+	Connection port_;
+	Counts counts_;
+	Out out_;
+};
+
+} // namespace surface

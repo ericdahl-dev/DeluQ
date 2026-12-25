@@ -12,6 +12,7 @@ add_library(Surface STATIC EXCLUDE_FROM_ALL)
 target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/surface_link.cpp
   ${CMAKE_CURRENT_LIST_DIR}/surface_core.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_session.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_palette.cpp
   ${CMAKE_CURRENT_LIST_DIR}/note_repeat_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/touch_strip.cpp

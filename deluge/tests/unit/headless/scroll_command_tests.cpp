@@ -32,6 +32,7 @@
 #include "processing/engines/audio_engine.h"
 #include "scroll_command.h"
 #include "scroll_command_engine.h"
+#include "push_on_link.h"
 #include "surface_link.h"
 #include <chrono>
 #include <cstdlib>
@@ -47,15 +48,10 @@ constexpr uint8_t kPageLeft = 62;
 constexpr uint8_t kPageRight = 63;
 constexpr int32_t kBar = 384;
 
-struct SilentPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
 } // namespace
 
 TEST_GROUP(ScrollCommand) {
-	SilentPush push;
-	std::unique_ptr<surface::Link> link;
+	std::unique_ptr<PushOnLink> link;
 	bool ready = false;
 
 	void setup() override {
@@ -63,7 +59,7 @@ TEST_GROUP(ScrollCommand) {
 			return;
 		}
 		bootOnce();
-		link = std::make_unique<surface::Link>(push);
+		link = std::make_unique<PushOnLink>();
 		scroll_command::install();
 		ready = true;
 	}

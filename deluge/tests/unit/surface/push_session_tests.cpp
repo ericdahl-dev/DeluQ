@@ -1,0 +1,284 @@
+// The Push session (push_session.h) on a pretend Push 2 that outlives it (pretend_push.h), in made-up time: the start, a
+// replug, lost replies, Setup's light and the goodbye. No firmware, no device, no waiting.
+#include "CppUTest/TestHarness.h"
+#include "panel_peer.h"
+#include "pretend_push.h"
+#include "push_session.h"
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace {
+using front_panel::Verb;
+using pretend::Bytes;
+using pretend::Push;
+using surface::PushPalette;
+using surface::PushSession;
+namespace take = surface::take;
+
+constexpr uint8_t kSetup = 30;
+constexpr uint8_t kRecord = 86;
+constexpr uint8_t kShift = 49;
+constexpr double kStep = 0.005; ///< The runner's pump
+constexpr double kTimeout = 0.3;
+
+Bytes const kUserMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x01, 0xF7};
+Bytes const kLiveMode{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x0A, 0x00, 0xF7};
+Bytes const kIdentityRequest{0xF0, 0x7E, 0x01, 0x06, 0x01, 0xF7};
+Bytes getEntry(uint8_t entry) {
+	return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, entry, 0xF7};
+}
+
+/// A run of DeluQ on a Push 2, over one port at a time: everything the session sends goes to it, and what it answers comes
+/// back, unless `loses` says that answer is lost.
+struct Run {
+	explicit Run(Push& push, std::optional<PushPalette::Colors> factory = std::nullopt)
+	    : push(push), session(panel, nullptr, factory, {.replyTimeoutSeconds = kTimeout}) {}
+
+	void give(PushSession::Out const& out) {
+		log.insert(log.end(), out.log.begin(), out.log.end());
+		wavCombos += out.wavCombos;
+		std::vector<Bytes> messages;
+		for (size_t i = 0; i < out.toPush.size(); i++) {
+			messages.emplace_back(out.toPush[i].begin(), out.toPush[i].end());
+		}
+		for (auto const& message : messages) {
+			sent.push_back(message);
+			sentAt.push_back(now);
+			if (message[0] != 0xF0) {
+				push.message(message[0], message[1], message[2]);
+			}
+			else if (Bytes const answer = push.sysex(message); !answer.empty() && !(loses && loses(message))) {
+				give(session.fromPush(connection, answer, now));
+			}
+		}
+	}
+	void step() {
+		now += kStep;
+		give(session.step({.connection = connection, .take = wav}, now));
+	}
+	void steps(double seconds) {
+		for (double const end = now + seconds; now < end;) {
+			step();
+		}
+	}
+	void press(uint8_t status, uint8_t data1, uint8_t data2) {
+		uint8_t const bytes[] = {status, data1, data2};
+		give(session.fromPush(connection, bytes, now));
+	}
+	/// The run's last word: what the Push 2 answers to it is read by nobody.
+	void goodbye() {
+		loses = [](Bytes const&) { return true; };
+		give(session.goodbye());
+	}
+	int times(Bytes const& message) const { return int(std::ranges::count(sent, message)); }
+	double when(Bytes const& message) const {
+		return sentAt[size_t(std::ranges::find(sent, message) - sent.begin())];
+	}
+	int played(Verb const& verb) const { return int(std::ranges::count(panel.verbs, verb)); }
+
+	Push& push;
+	front_panel::PanelPeer panel;
+	PushSession session;
+	unsigned connection = 1;
+	double now = 100;
+	take::Take const* wav = nullptr;
+	std::function<bool(Bytes const&)> loses;
+	std::vector<Bytes> sent;
+	std::vector<double> sentAt;
+	std::vector<std::string> log;
+	int wavCombos = 0;
+};
+
+/// A recorder that does as it is told.
+struct Recorder : take::Control {
+	bool recording = false;
+	bool start() override { return recording = true; }
+	void stop() override { recording = false; }
+	Status status() override { return {.recording = recording, .stopped = {}, .frames = 0, .dropped = 0, .lastGapAt = 0}; }
+	std::string name() override { return "DELUQ-20261224-200000.WAV"; }
+};
+} // namespace
+
+TEST_GROUP(PushSession){};
+
+TEST(PushSession, ThePushIsStartedPlayedAndGivenBackAsItWas) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	CHECK(push.userMode);
+	CHECK_FALSE(push.factoryColors());
+	CHECK(run.sent[0] == kUserMode);
+	CHECK(run.sent[1] == kIdentityRequest);
+	CHECK(push.buttons[kSetup] == 16); // dim: it always does something
+	run.goodbye();
+	CHECK(push.factoryColors());
+	CHECK(push.dark());
+	CHECK_FALSE(push.userMode);
+	CHECK(run.sent.back() == kLiveMode);
+}
+
+TEST(PushSession, WithNoPortNothingIsSentAndThereIsNoGoodbye) {
+	Push push;
+	Run run(push);
+	run.connection = 0;
+	run.steps(1);
+	run.goodbye();
+	CHECK(run.sent.empty());
+}
+
+// Stopped at any moment of the start, the Push 2 has its own colors, is dark and is in Live mode.
+TEST(PushSession, AGoodbyeAnywhereInTheStartLeavesNothingHalfDone) {
+	for (int answers = 0; answers < 66; answers++) {
+		Push push;
+		Run run(push);
+		int left = answers;
+		run.loses = [&left](Bytes const&) { return left-- <= 0; };
+		run.steps(0.05);
+		run.goodbye();
+		CHECK_TEXT(push.factoryColors() && push.dark() && !push.userMode, std::to_string(answers).c_str());
+		CHECK(run.sent.back() == kLiveMode);
+	}
+}
+
+// Push 2 doc, General Command Format: one command at a time, each after the last one's reply; with none, after the timeout.
+TEST(PushSession, WithNoRepliesAtAllEachCommandGoesAfterTheTimeoutAndThePaletteIsLeftAlone) {
+	Push push;
+	Run run(push);
+	run.loses = [](Bytes const&) { return true; };
+	run.steps(3);
+	double const start = run.when(kUserMode);
+	DOUBLES_EQUAL(start + kTimeout, run.when(kIdentityRequest), 2 * kStep);
+	DOUBLES_EQUAL(start + 2 * kTimeout, run.when(getEntry(1)), 2 * kStep);
+	CHECK_EQUAL(1 + PushPalette::kRetries, run.times(getEntry(1)));
+	CHECK_EQUAL(0, push.setsTaken);
+	CHECK(push.factoryColors());
+	CHECK_EQUAL(1, std::ranges::count(run.log, "Push 2 MIDI: no reply for palette entry 1 after 4 tries; the palette is left as it is"));
+}
+
+TEST(PushSession, OnePaletteReplyLostIsAskedForAgainAndTheRestIsAsEver) {
+	Push push;
+	Run run(push);
+	int lost = 0;
+	run.loses = [&lost](Bytes const& message) { return message == getEntry(20) && lost++ == 0; };
+	run.steps(1);
+	CHECK_EQUAL(2, run.times(getEntry(20)));
+	CHECK_EQUAL(1, run.times(getEntry(21)));
+	CHECK_EQUAL(63, push.setsTaken);
+}
+
+// Unplugged and plugged back between two steps, so that nobody saw it gone: the number is new, so what the Push 2 held is
+// released, once, and it gets the whole start.
+TEST(PushSession, ANewPortWithNoGapReleasesWhatWasHeldAndStartsAfresh) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	run.press(0x90, 36, 100);
+	run.press(0xB0, kShift, 127);
+	run.press(0xB0, kSetup, 127);
+	run.step();
+	CHECK_EQUAL(127, push.buttons[kSetup]);
+	push.powerCycle();
+	run.connection = 2;
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.played(Verb::release(front_panel::Pad{0, 0})));
+	CHECK_EQUAL(1, run.played(Verb::release(front_panel::Button{8, 0})));
+	CHECK_EQUAL(2, run.times(kUserMode));
+	CHECK(push.userMode);
+	CHECK_FALSE(push.factoryColors());
+	CHECK_EQUAL(16, push.buttons[kSetup]); // held no more
+	run.goodbye();
+	CHECK(push.factoryColors());
+}
+
+// The port gone for a while: what was held is released as it goes, and nothing is sent until there is one again.
+TEST(PushSession, APortThatVanishesAndComesBack) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	run.press(0x90, 36, 100);
+	run.connection = 0;
+	run.step();
+	CHECK_EQUAL(1, run.played(Verb::release(front_panel::Pad{0, 0})));
+	size_t const sent = run.sent.size();
+	run.steps(2);
+	CHECK_EQUAL(sent, run.sent.size());
+	run.connection = 2; // it kept DeluQ's colors
+	run.steps(0.1);
+	CHECK(push.userMode);
+	CHECK_EQUAL(16, push.buttons[kSetup]);
+	CHECK_EQUAL(1, run.played(Verb::release(front_panel::Pad{0, 0})));
+	run.goodbye();
+	CHECK(push.factoryColors());
+}
+
+// The new port's replies are its own: one from before the unplug doesn't stand for it.
+TEST(PushSession, ANewPortsCommandsWaitForItsOwnReplies) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	run.connection = 2;
+	run.loses = [](Bytes const&) { return true; };
+	run.steps(kTimeout - 0.05);
+	CHECK_EQUAL(2, run.times(kUserMode));
+	CHECK_EQUAL(1, run.times(kIdentityRequest));
+}
+
+// The Push 2 missed messages (the runner's queue was full): a new number for the same port, and it shows everything.
+TEST(PushSession, ANewNumberForTheSamePushShowsItEverythingAgain) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	auto const pads = push.pads;
+	auto const buttons = push.buttons;
+	push.pads.fill(5);
+	push.buttons.fill(5);
+	run.connection = 2;
+	run.steps(0.1);
+	for (int pad = 36; pad < 100; pad++) {
+		CHECK_EQUAL(pads[size_t(pad)], push.pads[size_t(pad)]);
+	}
+	for (uint8_t const cc : {kSetup, kRecord, kShift}) {
+		CHECK_EQUAL(buttons[cc], push.buttons[cc]);
+	}
+}
+
+// Setup's light (docs/ux/push-button-leds.md section 3.2): with a take under way, the take's; after a replug, at once.
+TEST(PushSession, SetupShowsTheTakeAlsoAfterAReplug) {
+	Push push;
+	Run run(push);
+	Recorder recorder;
+	take::Take take(recorder);
+	run.wav = &take;
+	run.steps(0.1);
+	CHECK_EQUAL(16, push.buttons[kSetup]);
+	run.press(0xB0, kSetup, 127);
+	run.press(0xB0, kRecord, 127);
+	CHECK_EQUAL(1, run.wavCombos);
+	run.press(0xB0, kRecord, 0);
+	run.press(0xB0, kSetup, 0);
+	take.combo(run.now);
+	take.update(run.now);
+	run.step();
+	uint8_t const recording = push.buttons[kSetup];
+	CHECK_EQUAL(take.setupLed(run.now, false), recording);
+	CHECK(recording != 16);
+	push.powerCycle();
+	run.connection = 2;
+	run.steps(0.1);
+	CHECK_EQUAL(take.setupLed(run.now, false), push.buttons[kSetup]);
+}
+
+// Half a message from a Push 2 that went is not the beginning of the next one's.
+TEST(PushSession, AMessageCutOffByAnUnplugIsForgotten) {
+	Push push;
+	Run run(push);
+	run.steps(0.1);
+	uint8_t const half[] = {0x90, 36};
+	run.give(run.session.fromPush(1, half, run.now));
+	run.connection = 2;
+	uint8_t const rest[] = {100};
+	run.give(run.session.fromPush(2, rest, run.now));
+	CHECK_EQUAL(0, run.played(Verb::press(front_panel::Pad{0, 0})));
+}

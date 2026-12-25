@@ -14,7 +14,7 @@
 #include "mix_command_engine.h"
 #include "popup_text.h"
 #include "serial_ports.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include "gui/ui_timer_manager.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
@@ -556,20 +556,12 @@ TEST(MixCommand, ATurnRaisesNoPopupAndLeavesOneUpAsItIs) {
 	display->cancelPopup();
 }
 
-namespace {
-struct SilentPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
-} // namespace
-
 // The whole way from the Push 2: Mix (CC 112) shows the page, and 9 steps left (value 128 - 9) on the synth's strip's
 // track encoder (CC 71 + strip) are its volume six positions down, through the surface link and the firmware's task.
 TEST(MixCommand, FromThePushMixThenATrackEncoderTurnsThatStripsVolume) {
 	MixWorld mix;
 	Instruments& world = mix.world();
-	SilentPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	int32_t const start = goldKnobVolume(world.synth_clip);
 	link.fromPush({0xB0, 112, 127});
 	link.fromPush({0xB0, 112, 0});

@@ -2,14 +2,12 @@
 // OLED image the firmware queues goes to the Push screen (push_screen.h), which draws it on the Push 2's display and
 // sends the last one again before the display's 2-second blackout, and, as the same frame, to the HDMI mirror's shared
 // memory (hdmi_shared.h), for the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex
-// quut810b) the runner talks to the Push 2's User Port (midi_port.h; push2_rawmidi.h): it puts the Push 2 in User mode
-// and asks its identity, each command after the last one's reply (or Options::replyTimeoutSeconds), as the Push 2 doc
-// asks, then starts the link (every pad and button LED blanked, then what the firmware shows, and the palette read);
-// each pump reads every byte that has arrived (midi_in.h) and plays it on the link, and what the link sends goes to the
-// port through a bounded queue, whole messages in order, never waiting: what a full port won't take now goes at the
-// next pump. At the stop (Dex 59jyduv9) the link puts the palette back and blanks the Push 2, and the runner sends it
-// to Live mode, last, so Ableton finds it as it expects. With no port, what the link sends the Push 2 over MIDI or
-// sysex is dropped, and counted.
+// quut810b) the runner talks to the Push 2's User Port (midi_port.h; push2_rawmidi.h) and
+// gives what the port sends to the Push session (push_session.h), which knows the start, what the controls do and the
+// goodbye. What the session sends goes to the port through a bounded queue, whole messages in order, never waiting: what a
+// full port won't take now goes at the next pump. If the queue was ever full, so that the Push 2 missed messages, it is
+// shown everything again once the queue has emptied (Stats::shownAgain). At the stop (Dex 59jyduv9) the session's goodbye
+// goes out, however full the queue is.
 //
 // The thread is an ordinary one (SCHED_OTHER), below the audio thread, whatever the starting thread's policy.
 // The Push screen works on a thread of its own (push_screen.h, Dex l1efivvt, 3m7kc3yg), started from this one and so
@@ -25,11 +23,10 @@
 //
 // The Push 2 plugged in late, or unplugged and plugged back (Dex drxaap06, Options::lookAgainSeconds; replug.h): this
 // thread looks for the display and the MIDI port again every second while either isn't there, never the firmware's
-// thread or the audio thread. A display found gets the image the firmware last showed. A port found gets the start
-// again: User mode, the identity request, then the link's start (the pads blanked and shown what the firmware shows,
-// the palette read afresh, as the Push 2 may have been switched off and on, and set). When the port goes, every pad, button and sidebar button the Push 2 held is released to the
-// firmware (Link::portGone(), Core::releaseAll(); Dex cvkp2qx6), the link is stopped as far as the firmware goes (note
-// repeat off), and what it sends is dropped until the port is back.
+// thread or the audio thread. A display found gets the image the firmware last showed. A port found is a new number
+// for the Push session, which gives it the whole start again (the palette read afresh, as the Push 2 may have been
+// switched off and on). When the port goes, the session releases every pad and button the Push 2 held to the firmware (Dex
+// cvkp2qx6), and says nothing until there is one again.
 #pragma once
 #include "hdmi_shared.h"
 #include "midi_port.h"
@@ -105,12 +102,9 @@ public:
 		uint64_t midiOut = 0;        ///< Channel messages sent to the Push 2 whole
 		uint64_t sysexOut = 0;       ///< Sysex messages sent to the Push 2 whole
 		uint64_t midiOutDropped = 0; ///< Messages for the Push 2 dropped: its queue was full (a port full for long)
+		uint64_t shownAgain = 0;     ///< Times it was then shown everything again, once the queue had emptied
 		uint64_t midiOutUnsent = 0;  ///< Messages for the Push 2 still queued at the stop, after a second's wait
 		uint64_t midiInDropped = 0;  ///< Sysex messages from the Push 2 dropped: too long, or cut off
-		/// Messages for the Push 2 not sent because the start's commands weren't answered yet: the link's start shows
-		/// what they showed
-		uint64_t midiOutBeforeStart = 0;
-		uint64_t midiDropped = 0;    ///< MIDI and sysex messages for the Push 2 dropped: no MIDI port open
 		uint64_t picBytesLost = 0;   ///< PIC bytes the firmware sent that were written over before a pump drained them
 		uint64_t pumps = 0;          ///< Times the link was pumped
 		uint64_t readsBetweenPumps = 0; ///< Times bytes from the Push 2 woke the thread between two pumps
