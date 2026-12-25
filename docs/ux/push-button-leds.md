@@ -118,7 +118,7 @@ and bright while the Deluge's LED for it is lit. Columns:
 | Automate (89) | LEARN | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Quantize (116) | (host: quantize) | dim 16 in a clip's view, off elsewhere; bright 127 held | same | same | same | same | same |
 | Repeat (56) | TRIPLETS | dim 16 / bright 127 (LED) | **dim 16** (note repeat off; was off 0) | **bright 127** | as the view under it | as the view | as the view |
-| Device (110) | AFFECT ENTIRE | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Device (110) | The host's Device page; AFFECT ENTIRE with Shift (push-device-page.md, section 6) | bright 127 with the Device page open, else dim 16; while Shift is held, AFFECT ENTIRE's LED | same | same | same | same | same |
 | Lower 3 (22) | SYNTH | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Lower 4 (23) | KIT | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Lower 5 (24) | MIDI | dim 123 / bright 122 (LED) | same | same | same | same | same |

@@ -1834,8 +1834,7 @@ TEST(SurfaceWavCombo, AReplugForgetsSetupHeld) {
 	CHECK((panel.verbs == Verbs{Verb::press(Button{8, 2})}));
 }
 
-// The Device page (docs/ux/push-device-page.md sections 5 and 6), which mapping::kDevicePage keeps off for now: these
-// turn it on.
+// The Device page (docs/ux/push-device-page.md sections 5 and 6), which mapping::kDevicePage turns on.
 namespace {
 struct DeviceCore : Core {
 	DeviceCore() { enableDevicePage(true); }
@@ -1849,6 +1848,7 @@ TEST_GROUP(SurfaceDevice){};
 // With the page off, Device is the Deluge's AFFECT ENTIRE, as ever, and opens nothing.
 TEST(SurfaceDevice, WithThePageOffDeviceIsAffectEntire) {
 	Core core;
+	core.enableDevicePage(false);
 	PanelPeer panel;
 	core.fromPush({0xB0, 110, 127}, panel);
 	core.fromPush({0xB0, 110, 0}, panel);
@@ -1892,6 +1892,72 @@ TEST(SurfaceDevice, DeviceTogglesThePageAndSessionClipAndNoteKeepIt) {
 	core.fromPush({0xB0, 110, 0}, panel);
 	core.fromPush({0xB0, 30, 127}, panel); // Setup, tapped
 	core.fromPush({0xB0, 30, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+}
+
+// Browse leaves the page for the Deluge's browser, and the page is back when that has closed (the engine's state says
+// whether a UI is open over the view): with its light, and its keys round the display.
+TEST(SurfaceDevice, ThePageComesBackWhenTheBrowserBrowseOpenedCloses) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.fromPush({0xB0, 111, 127}, panel);
+	core.fromPush({0xB0, 111, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+	core.device(0, 1, false, false); // the browser isn't open yet
+	CHECK_FALSE(core.deviceShown());
+	core.device(0, 1, false, true);
+	core.device(0, 1, false, true);
+	CHECK_FALSE(core.deviceShown());
+	Shown const back(core.device(0, 1, false, false).toPush);
+	CHECK(core.deviceShown());
+	CHECK_EQUAL(127, back.ccs[110]);
+	CHECK(back.ccs[surface::mapping::sidebarCC({surface::mapping::kMuteColumn, 0})] >= 0); // the keys are the page's again
+	// and once only: a menu opened and closed later brings nothing back
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	CHECK_FALSE(core.deviceShown());
+	core.device(0, 1, false, true);
+	core.device(0, 1, false, false);
+	CHECK_FALSE(core.deviceShown());
+}
+
+// Not when another page was asked for while the browser was open, nor when Browse opened no browser: a menu closing
+// some time later must not put the page up.
+TEST(SurfaceDevice, ThePageStaysAwayAfterAnotherPageOrWithNoBrowser) {
+	for (uint8_t const other : {112, 110, 89}) {
+		DeviceCore core;
+		PanelPeer panel;
+		core.fromPush({0xB0, 110, 127}, panel);
+		core.fromPush({0xB0, 110, 0}, panel);
+		core.fromPush({0xB0, 111, 127}, panel);
+		core.fromPush({0xB0, 111, 0}, panel);
+		core.device(0, 1, false, true);
+		core.fromPush({0xB0, other, 127}, panel);
+		core.fromPush({0xB0, other, 0}, panel);
+		bool const shown = core.deviceShown(); // Device itself opens it, as ever
+		core.device(0, 1, false, false);
+		CHECK_EQUAL(shown, core.deviceShown());
+		CHECK_EQUAL(other == 110, core.deviceShown());
+	}
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.fromPush({0xB0, 111, 127}, panel);
+	core.fromPush({0xB0, 111, 0}, panel);
+	for (int i = 0; i < 20; i++) {
+		core.device(0, 1, false, false);
+	}
+	core.device(0, 1, false, true);
+	core.device(0, 1, false, false);
+	CHECK_FALSE(core.deviceShown());
+	// Browse pressed with the page closed brings nothing either
+	core.fromPush({0xB0, 111, 127}, panel);
+	core.fromPush({0xB0, 111, 0}, panel);
+	core.device(0, 1, false, true);
+	core.device(0, 1, false, false);
 	CHECK_FALSE(core.deviceShown());
 }
 
@@ -2134,12 +2200,36 @@ TEST(SurfaceDevice, ThePagesInputIsMadeFromTheEnginesStatus) {
 	DOUBLES_EQUAL(-0.5, input.controls[2].position, 1e-6);
 	CHECK(input.controls[2].idle);
 	CHECK_EQUAL(0, int(input.controls[1].name[0]));
-	// a kit, Affect Entire off: the gold knobs are the drum's
+	CHECK_FALSE(input.drum);
+	// the same engine on a kit's drum: the page says how to get to the kit
+	status.device.kit = true;
+	CHECK(surface::device::inputOf(status).drum);
+	CHECK(surface::device::inputOf(status).shows == surface::device::Shows::controls);
+	// no hosted engine: the gold knobs, as the engine names them, and whose they are
 	status.device = {};
 	status.device.kit = true;
+	status.device.whose = engine_status::Device::Whose::drum;
+	engine_status::GoldKnob& upper = status.device.gold[0];
+	snprintf(upper.name, sizeof upper.name, "LPF frequency");
+	upper.number = 50;
+	upper.position = 128;
+	engine_status::GoldKnob& lower = status.device.gold[1];
+	snprintf(lower.name, sizeof lower.name, "Pan");
+	lower.number = -13;
+	lower.position = 31;
+	lower.bipolar = lower.pan = true;
 	surface::device::Input const kit = surface::device::inputOf(status);
 	CHECK(kit.shows == surface::device::Shows::goldKnobs);
 	CHECK(kit.whose == surface::device::Whose::drum);
+	CHECK_FALSE(kit.drum);
+	STRCMP_EQUAL("LPF frequency", kit.gold[0].name);
+	CHECK_EQUAL(50, kit.gold[0].number);
+	CHECK_EQUAL(128, kit.gold[0].position);
+	STRCMP_EQUAL("Pan", kit.gold[1].name);
+	CHECK_EQUAL(-13, kit.gold[1].number);
+	CHECK(kit.gold[1].pan && kit.gold[1].bipolar);
+	status.device.whose = engine_status::Device::Whose::song;
+	CHECK(surface::device::inputOf(status).whose == surface::device::Whose::song);
 }
 
 // The page's Hand from the core: the encoder touched and Delete held.

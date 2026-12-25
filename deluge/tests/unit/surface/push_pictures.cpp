@@ -1,4 +1,5 @@
 #include "push_pictures.h"
+#include "push_device_from_status.h"
 #include <algorithm>
 #include <utility>
 
@@ -32,16 +33,26 @@ void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State 
 	input.window = window;
 	input.pans = pans;
 	model_.update(input, now);
+	if (input.engine) {
+		deviceInput_ = device::inputOf(readings.dashboard.status);
+	}
 	read_ = true;
 }
 
 std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double now) {
 	std::string overlay = overlayOf(in.take, now);
-	bool const oledSeen = !in.mix || model_.page().dock;
-	bool const due = in.mix != mix_ || overlay != overlay_ || (in.newOled && oledSeen) || (read_ && in.mix)
-	                 || (in.mix && in.master != master_);
+	bool const page = in.mix || in.device;
+	bool const oledSeen = !page || model_.page().dock;
+	auto const sameHand = [](device::Hand const& a, device::Hand const& b) {
+		return a.touched == b.touched && a.mute == b.mute && a.solo == b.solo && a.remove == b.remove;
+	};
+	bool const due = in.mix != mix_ || in.device != device_ || overlay != overlay_ || (in.newOled && oledSeen)
+	                 || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
+	                 || (page && in.master != master_);
 	read_ = false;
 	mix_ = in.mix;
+	device_ = in.device;
+	hand_ = in.hand;
 	master_ = in.master;
 	overlay_ = std::move(overlay);
 	bool changed = false;
@@ -49,10 +60,15 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		std::span<uint16_t, kPicturePixels> const pixels(drawing_.data(), kPicturePixels);
 		if (in.mix) {
 			mix::render(model_.page(), oled, pixels);
-			drawMasterBox({pixels}, in.master);
+		}
+		else if (in.device) {
+			device::render(device::pageOf(model_.page(), model_.status(), deviceInput_, in.hand), oled, pixels);
 		}
 		else {
 			drawOled(oled, pixels);
+		}
+		if (page) {
+			drawMasterBox({pixels}, in.master);
 		}
 		if (!overlay_.empty()) {
 			take::drawTag(pixels, in.take->view());
