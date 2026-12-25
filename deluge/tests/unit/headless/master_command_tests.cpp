@@ -254,7 +254,7 @@ TEST(MasterCommand, WithShiftInTheAutomationViewItIsOneParameterADetent) {
 	run(30);
 	CHECK(getRootUI() == &automationView);
 	auto const after = [this](int detents, bool shift) {
-		getCurrentClip()->lastSelectedParamID = kNoParamID;
+		getCurrentClip()->lastSelectedParamID = deluge::modulation::params::kNoParamID;
 		if (shift) {
 			button(kShift, true);
 			run(2);
@@ -270,7 +270,7 @@ TEST(MasterCommand, WithShiftInTheAutomationViewItIsOneParameterADetent) {
 	};
 	CHECK(master().shift == Master::Shift::parameter);
 	int const one = after(1, false);
-	CHECK(one != kNoParamID);
+	CHECK(one != deluge::modulation::params::kNoParamID);
 	CHECK_EQUAL(one, after(1, true));
 	CHECK(master().does == Master::Does::volume);
 }
