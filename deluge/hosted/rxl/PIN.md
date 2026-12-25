@@ -63,8 +63,8 @@ length (to 1 % of the peak) within 6 %, and every band of eight (20, 60, 120, 40
 that holds more than -25 dB of the strongest within 1 dB.** Measured: peak within 0.22 dB (snare 1.15), the first 100 ms
 within 0.32 dB, length within 2.7 %, bands within 0.58 dB.
 
-Nobody has listened to the other five (SUB KICK, HARD SNARE, BELL, ROLL, GROWL); they were made by their figures. There is
-no crash: Eric heard one made with this voice in a song on 2026-12-25 and turned it down.
+The other five (SUB KICK, HARD SNARE, BELL, ROLL, GROWL) were made by their figures; Eric heard them the same day ("They
+are fine for now"), so they may still change. There is no crash: Eric heard one made with this voice in a song on 2026-12-25 and turned it down.
 
 Do not retune the ten. A change that moves the pinned hash (`rxl_tests.cpp`, and
 `deluge/tests/unit/parameters/rxl_hosted_tests.cpp`, which x86 and armhf CI both run) is a change of the sound: say so

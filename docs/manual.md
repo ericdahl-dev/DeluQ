@@ -1682,7 +1682,7 @@ and clicks at the hit. It is an option of the synth mode menu after DRUM. In a k
 the two mix freely.
 
 **Not yet played on the board or from the Push.** Eric has heard ten of its sounds in a listening clip made on a PC, and
-the first ten presets match it. Nobody has listened to the last five. The kits and the song below load and play in the
+the first ten presets match it. He has heard the last five too ("fine for now"): they may still change. The kits and the song below load and play in the
 tests on a PC. What works today, in those tests:
 
 - **Four types of drum**, chosen with TYPE on the VOICE page:
@@ -2107,7 +2107,6 @@ here works today. The features for later have no plan or date yet.
 ### RXL
 
 - **Heard on the board:** the kits and the song played there, and its pages turned on the Push.
-- **An ear on the last five presets.**
 
 ### MINI
 
