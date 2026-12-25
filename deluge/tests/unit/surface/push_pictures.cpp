@@ -17,6 +17,18 @@ std::string overlayOf(take::Take const* take, double now) {
 	return std::to_string(int(view.state)) + "/" + std::to_string(view.gap) + "/" + std::to_string(int(view.error)) + "/"
 	       + take::elapsed(view.frames) + "/" + banner;
 }
+/// The page with the key of the track a tap would switch marked.
+mix::Page tapped(mix::Page page, engine_status::Status const& status, SwitchHold const& hold) {
+	for (mix::Column& column : page.columns) {
+		if (column.shown && column.selected) {
+			column.tapped = true;
+			if (hold.what == command_path::SwitchTrack::What::mute && oled_view::startsNow(status)) {
+				column.name = push_page::kStartNow;
+			}
+		}
+	}
+	return page;
+}
 } // namespace
 
 void PushPictures::read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, bool pans,
@@ -55,12 +67,20 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		view.keys = in.keys;
 		view.master = in.master;
 		view.master.shown = seen_.master.shown;
+		if (in.hold.what) {
+			bool const solo = in.hold.what == command_path::SwitchTrack::What::solo;
+			view.held.emplace();
+			view.held->solo = solo;
+			view.held->letGo = in.hold.latched ? "" : oled_view::letGoLine(model_.status(), solo, in.hold.tap);
+			std::ranges::copy(model_.page().columns, view.held->tracks.begin());
+		}
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
-	bool const due = in.mix != mix_ || in.device != device_ || viewDue || overlay != overlay_
+	bool const due = in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_));
 	read_ = false;
 	mix_ = in.mix;
+	hold_ = in.hold;
 	device_ = in.device;
 	hand_ = in.hand;
 	overlay_ = std::move(overlay);
@@ -68,10 +88,12 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	if (due) {
 		std::span<uint16_t, kPicturePixels> const pixels(drawing_.data(), kPicturePixels);
 		if (in.mix) {
-			mix::render(model_.page(), oled, pixels);
+			mix::render(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(), oled, pixels);
 		}
 		else if (in.device) {
-			device::render(device::pageOf(model_.page(), model_.status(), deviceInput_, in.hand), oled, pixels);
+			device::render(device::pageOf(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(),
+			                              model_.status(), deviceInput_, in.hand),
+			               oled, pixels);
 		}
 		else if (engine_) {
 			if (view != view_) {

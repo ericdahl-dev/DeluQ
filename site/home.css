@@ -136,6 +136,10 @@
 
 /* Coming */
 .render { background: #000; border-color: #000; padding: 0; }
+/* the Push's two pages, their words side by side; black round the renders, so the corners cut nothing */
+.pages p { margin: 0; }
+@media (max-width: 1023px) { .pages { row-gap: var(--s-4); } }
+@media (min-width: 640px) { .frame.coming__shot { padding: var(--s-2) var(--s-3); } }
 .render img { width: 100%; height: auto; image-rendering: pixelated; }
 /* a phone shows the first three columns of the page, at a size that can be read */
 @media (max-width: 639px) {
@@ -177,7 +181,7 @@
   .roadmap__items span { display: none; }
   .roadmap__items { gap: var(--s-2); }
 }
-/* a phone: the HDMI render cut to its first tracks at a size that can be read; the Mix page render as a strip of its
+/* a phone: the HDMI render cut to its first tracks at a size that can be read; the Push pages' renders as strips of their
    first columns across a black screen that runs to the section's foot */
 @media (max-width: 639px) {
   .roadmap__shot { --ratio: 90%; }
@@ -188,8 +192,8 @@
   .roadmap__name { margin-bottom: var(--s-1); padding-bottom: var(--s-1); }
   .roadmap__items { gap: 0; }
   .frame.roadmap__shot > img { object-fit: cover; object-position: 0 50%; }
-  main > .section > .wrap .render.fill.coming__shot { flex: 1 1 auto; min-height: 260px; }
-  .frame.coming__shot > img { position: absolute; inset: 50% auto auto 0; width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
+  .frame.coming__shot { --ratio: 46%; }
+  .frame.coming__shot > img { position: absolute; inset: 50% auto auto var(--s-2); width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
 
 /* The sounds, in two rows of three places, the whole song in two of them: each a panel with its waveform, drawn from the

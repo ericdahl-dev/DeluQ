@@ -1,5 +1,5 @@
 // What is round the OLED's picture on the Push 2's display (push_oled_view.h) against its design
-// (docs/ux/push-everyday.md, sections 1 and 2): each of its pictures, pixel for pixel, and what no picture shows.
+// (docs/ux/push-everyday.md, sections 1 to 3): each of its pictures, pixel for pixel, and what no picture shows.
 #include "CppUTest/TestHarness.h"
 #include "page_shot.h"
 #include "push_device_page_cases.h"
@@ -21,6 +21,8 @@ struct Reference {
 	bool muted, off;
 	char const* unsaved;
 	std::array<bool, 8> keys;
+	std::string held; ///< "MUTE", "SOLO" or empty
+	bool late;        ///< Held for longer than a tap
 	MasterPanel master;
 	std::array<uint32_t, 20> bands; ///< The CRC-32 of every 8 rows of the picture, as RGB bytes
 };
@@ -69,6 +71,15 @@ engine_status::Status song() {
 	status.currentTrack = 2;
 	return status;
 }
+/// The tracks' name keys, as the Mix page's model has them.
+std::array<push_page::NameKey, 8> keysOf(engine_status::Status const& status) {
+	mix::Input input = device::cases::song();
+	input.status = status;
+	mix::Model model;
+	std::array<push_page::NameKey, 8> keys;
+	std::ranges::copy(model.update(input, 0).columns, keys.begin());
+	return keys;
+}
 Oled pixelAt(int x, int y) {
 	Oled oled{};
 	oled[size_t(y / 8 * 128 + x)] = uint8_t(1 << (y % 8));
@@ -88,6 +99,12 @@ TEST(PushOledView, EachCaseIsTheDesignsPicture) {
 		view.unsaved = reference.unsaved;
 		view.keys = reference.keys;
 		view.master = reference.master;
+		if (!reference.held.empty()) {
+			bool const solo = reference.held == "SOLO";
+			view.held = oled_view::Held{.solo = solo,
+			                            .letGo = oled_view::letGoLine(status, solo, !reference.late),
+			                            .tracks = keysOf(status)};
+		}
 		std::vector<uint8_t> const rgb = page_shot::rgbBytes(Drawn(view, oledOf(reference.oled)).pixels);
 		constexpr size_t kBand = 8 * 960 * 3;
 		std::string differs = reference.name;
@@ -155,4 +172,19 @@ TEST(PushOledView, LongWordsStayOutOfTheOledsPlace) {
 	Drawn const p(view, {});
 	CHECK_EQUAL(0, p.lit(272, 0, 414, 139));
 	CHECK_EQUAL(0, p.lit(950, 0, 10, 139));
+}
+
+TEST(PushOledView, WhatLettingGoOfMuteOrSoloDoes) {
+	engine_status::Status status = song();
+	auto const line = [&status](bool solo, bool tap) { return oled_view::letGoLine(status, solo, tap); };
+	device::cases::put(status.tracks[2].name, "A long name of 303");
+	STRCMP_EQUAL("TAP: A LONG NAME O303", line(false, true).c_str()); // 16 characters
+	STRCMP_EQUAL("LET GO: NOTHING", line(false, false).c_str());
+	status.tracks[2].off = true;
+	STRCMP_EQUAL("TAP: START NOW", line(false, true).c_str());
+	STRCMP_EQUAL("TAP: A LONG NAME O303", line(true, true).c_str());
+	status.tracks[2].soloed = true; // it plays: a mute ends the solo
+	STRCMP_EQUAL("TAP: A LONG NAME O303", line(false, true).c_str());
+	status.currentTrack = -1;
+	STRCMP_EQUAL("LET GO: NOTHING", line(false, true).c_str());
 }

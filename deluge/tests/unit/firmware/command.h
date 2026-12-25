@@ -41,13 +41,15 @@ struct SelectTrack {
 	bool operator==(SelectTrack const&) const = default;
 };
 
-/// The track in a strip of the Mix page muted or soloed, or no more (docs/push2-ux-spec.md 5.2), at once, as the Deluge does
+/// The track in a strip of the Mix page, or the selected one, muted or soloed, or no more (docs/push2-ux-spec.md 5.2), at once, as the Deluge does
 /// it: in Session its clip is switched off or on (Shift and its status pad), playing or not; in the Arranger the track is.
 struct SwitchTrack {
 	enum class What : uint8_t { mute, solo };
 	int window; ///< As TurnParam's
-	int strip;  ///< 0 to 7: the button under the display
+	int strip;  ///< 0 to 7: the button under the display; or kSelected
 	What what;
+	/// The track worked on, the current clip's, wherever it is in the grid (window then says nothing)
+	static constexpr int kSelected = -1;
 	bool operator==(SwitchTrack const&) const = default;
 };
 
