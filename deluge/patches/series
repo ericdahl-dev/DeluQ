@@ -47,6 +47,9 @@
 0049-no-undo-past-a-deleted-track.patch
 0050-say-so-when-a-sample-cant-play.patch
 0051-no-row-of-a-track-that-is-gone.patch
+0052-the-reverbs-sidechain-sync-stays.patch
 0053-no-gold-knobs-as-a-view-closes.patch
 0054-no-page-buttons-in-an-undrawn-menu.patch
 0056-a-kit-choke-reaches-a-hosted-drum.patch
+0057-a-held-drum-goes-with-its-row.patch
+0058-a-deleted-drum-is-stopped-first.patch

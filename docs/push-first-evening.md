@@ -9,9 +9,9 @@ a board deployed with that commit or later. The rest is in [the manual](manual.m
 2. **Load:** press Session, tap Browse, turn Master to FOUR ENGINES, press Master. It starts when the playing loop ends, or at once if stopped.
 3. **See the clips:** it opens inside a clip. Press Session, then swipe the touch strip up once: one row a clip.
 4. **Careful there:** a clip's pad opens it, it doesn't launch. An empty pad makes a new track, and Undo won't undo that.
-5. **Careful, Master is not volume:** in Session, turned right while playing, it launches the next section or stops all.
+5. **Master is the song's volume.** In Session hold Shift: the display says which section a turn right then launches, or STOP ALL.
 6. **Tracks:** Mix shows them. Encoders are volumes; upper 2 makes them pans, upper 1 volumes again. Lower 1 to 8 select.
-7. **Mute, solo:** on the Mix page hold Mute or Solo and press a lower button. The same again takes it back.
+7. **Mute, solo:** tap Mute or Solo for the selected track, or hold it and press a lower button. The same again takes it back.
 8. **303 cutoff:** select its track with its lower button on the Mix page, then press Device: its eight controls.
 9. **Still 303:** turn encoder 1, CUTOFF. It starts from where the preset has it. Hold Delete and touch it to put it back.
 10. **Record a sweep:** on that page, while it plays press Record, turn encoder 1, press Record. Undo takes the pass back.

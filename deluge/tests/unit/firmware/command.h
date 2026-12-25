@@ -41,13 +41,15 @@ struct SelectTrack {
 	bool operator==(SelectTrack const&) const = default;
 };
 
-/// The track in a strip of the Mix page muted or soloed, or no more (docs/push2-ux-spec.md 5.2), at once, as the Deluge does
+/// The track in a strip of the Mix page, or the selected one, muted or soloed, or no more (docs/push2-ux-spec.md 5.2), at once, as the Deluge does
 /// it: in Session its clip is switched off or on (Shift and its status pad), playing or not; in the Arranger the track is.
 struct SwitchTrack {
 	enum class What : uint8_t { mute, solo };
 	int window; ///< As TurnParam's
-	int strip;  ///< 0 to 7: the button under the display
+	int strip;  ///< 0 to 7: the button under the display; or kSelected
 	What what;
+	/// The track worked on, the current clip's, wherever it is in the grid (window then says nothing)
+	static constexpr int kSelected = -1;
 	bool operator==(SwitchTrack const&) const = default;
 };
 
@@ -115,9 +117,17 @@ struct ScrollBy {
 	bool operator==(ScrollBy const&) const = default;
 };
 
+/// The Push's Master knob turned (docs/ux/push-everyday.md section 2). What it turns is for the engine to say as the turn is
+/// taken: the song's volume, with Shift the next section or a preset, or the Deluge's SELECT in a menu.
+struct TurnMaster {
+	uint32_t grip; ///< Counts the times a finger has touched it: another grip is another turn
+	int steps;     ///< Push 2 steps, + clockwise
+	bool operator==(TurnMaster const&) const = default;
+};
+
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack>;
+                 Quantize, BrowseTrack, TurnMaster>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -170,6 +180,11 @@ constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
 
+/// Told, as a turn that goes on through a song's loading isn't to turn the new song up.
+constexpr Rule ruleOf(TurnMaster const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = true, .holdsWhatFollows = false};
+}
+
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
 	return &command.steps;
@@ -205,6 +220,10 @@ constexpr int* amountOf(Quantize& command) {
 }
 constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
+}
+
+constexpr int* amountOf(TurnMaster& command) {
+	return &command.steps;
 }
 
 inline Rule ruleOf(Command const& command) {

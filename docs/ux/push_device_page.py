@@ -211,8 +211,9 @@ def value_text(s, x, y, text, ink):
     if ":" in rest:
         for line, part in ((y - 5, first), (y + 12, rest)):
             label, _, number = part.partition(":")
-            s.text(x, line, label + ":", 2, DIM)
-            s.text(x + 24, line, number, 2, ink)
+            words = max(len(first.partition(":")[0]), len(rest.partition(":")[0]))  # "LOW:60 BAND:40", or "1:86 2:86"
+            s.text(x, line, label if words > 1 else label + ":", 2, DIM)
+            s.text(x + (24 if words == 1 else 12 * words + 12), line, number, 2, ink)
         return
     s.text(x, y, first, 3, ink)
     s.text(x + width(first, 3) + 4, y + 7, rest, 2, ink)

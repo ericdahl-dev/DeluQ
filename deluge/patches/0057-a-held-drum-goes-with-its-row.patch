@@ -1,0 +1,32 @@
+Subject: A kit's drum still held is let go when its row is deleted to make room for another song
+Purpose: While a song loads and another plays, the firmware deletes what won't sound any more of the one that plays: of a
+  kit, the rows without notes, or all of them if its clip is off, but not every drum. A drum held just then, by a MIDI key
+  or a pad, and silent already, stayed marked as held without its row and its parameters. As the songs swap every drum
+  held is let go, and for that one the firmware froze (E312; found by the stress test, scripts/stress.sh). Now it is let
+  go with its row.
+Why not host-side: what of a song is deleted, and when, is the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  ADrumHeldThatHasDiedAwayIsLetGo. Freezes with E312 without the patch
+
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..74c33eaa6719440d6beb55439624dd9535b6baa5 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -3296,6 +3296,14 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+ 					drum->~Drum();
+ 					delugeDealloc(toDealloc);
+ 				}
++				// DeluQ patch 0057: the Drum stays, without this row's parameters. Still held (by a pad or a MIDI note), it is
++				// let go now: Kit::stopAnyAuditioning(), as the songs swap, would find none to do it with
++				else if (noteRow->drum && noteRow->drum->auditioned) {
++					char modelStackMemory[MODEL_STACK_MAX_SIZE];
++					ModelStackWithNoteRow* modelStack = setupModelStackWithTimelineCounter(modelStackMemory, song, this)
++					                                        ->addNoteRow(getNoteRowId(noteRow, i), noteRow);
++					kit->endAuditioningForDrum(modelStack, noteRow->drum);
++				}
+ 
+ 				noteRows.deleteNoteRowAtIndex(i);
+ 

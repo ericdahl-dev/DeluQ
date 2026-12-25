@@ -116,7 +116,8 @@ service is restarted, or when the engine crashes; the service then starts it aga
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
-min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)`. See
+min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
+sound card clock +12.3 ppm`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -126,6 +127,11 @@ which you hear as a click or a gap all the same:
 - **engine late**: the engine's own count of renders that started after the sound card had played everything the
   render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
   last reset it; DeluQ's keeps counting from the engine's start.
+- **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
+  most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
+  card; not yet tried on the board.)
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -191,10 +197,19 @@ in place of the board's own `schedutil`). With `schedutil` the clock changed hun
 installs it with the engine; `./hdmi-kiosk.sh desktop` and `remove` stop it, which puts `schedutil` back. The board
 runs a little warmer (about 50 °C at the CPU with the song playing, tried on the board).
 
-- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`),
+A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
+Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
+while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
+are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
+a start of the board with it.)
+
+- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
+  receive thread (994): on core 3`),
   or `./hdmi-kiosk.sh status`.
 - To undo it until the next boot, without stopping the sound: `ssh arduino@<board> sudo systemctl stop
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
+- What the Wi-Fi's service does: `ssh arduino@<board> journalctl -u deluq-wifi-core`. To stop it until the engine's next start:
+  `sudo systemctl stop deluq-wifi-core`.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
 are in `docs/benchmarks/board-tuning.md`. In short:
@@ -389,8 +404,8 @@ tried on the Push.)
 
 - **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
   OFF or OTHER SOLO, and the bar is dim.
-- **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
-  button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
+- **Right, what the Master knob does now:** SONG VOLUME with the volume from 0 to 50, and what it would do with Shift;
+  SELECT in a menu or a browser, or FOR WHAT YOU HOLD. See [The Master knob](#the-master-knob).
 - **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
   KNOB Y. A name is filled white while its button is bright.
 
@@ -400,6 +415,35 @@ names give way to it for that long. Otherwise those rows, which are black, are l
 The HDMI screen on the board's 1920 x 1080 monitor shows this picture only while the Deluge has a menu open (see
 [The HDMI screen](#the-hdmi-screen)); a monitor of another size mirrors it all the time.
 Press **Mix** for the Mix page instead, or **Device** for the Device page.
+
+### Mute and Solo
+
+They work the same on every page and in every view, with a menu open or a pad held too. (Checked by the engine's and the
+surface's tests; not yet tried on the Push.)
+
+- **Tap Mute or Solo** to mute or solo the selected track, or take it back. A tap is pressed and let go within 0.4 s; it
+  acts when you let go.
+- **Hold Mute or Solo and press a button below the display** to mute or solo that button's track. While you hold it, those
+  buttons are the tracks' in every view, the bright ones the tracks that sound, or with Solo the ones soloed.
+- **Changed your mind?** Hold it for longer than 0.4 s and let go: nothing happens. A button below the display pressed
+  meanwhile, a dark one too, also makes it no tap.
+- **Shift + Mute** keeps Mute on until you press Mute again, or go to another page.
+
+**The display says it.** With the OLED screen showing, the left says MUTE or SOLO, PRESS A TRACK BELOW, and what letting go
+does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are the tracks'. On the Mix and Device pages
+the selected track's name turns white for as long as letting go is a tap.
+
+**Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+
+**The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
+while it is soloed. Each is bright while held, too.
+
+A switch takes effect at once, not at the end of the loop:
+
+- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the
+  display says CLIP OFF, not MUTED, and the song saves it that way. On again, it plays from where the song is.
+- With the arrangement on, the track itself is muted, and the display says MUTED (MUTE on the Mix page).
+- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
 
 ### The Mix page
 
@@ -472,16 +516,8 @@ Note view, you see and play that track's clip at once; in song view and the arra
 has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
 browser is open, or you are holding a pad. Not yet tried on the Push.
 
-**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead. While you hold one, the bright
-buttons are the tracks that sound, or with Solo the ones soloed. Shift + Mute keeps it on until you press Mute again or
-leave the page. It takes effect at once, not at the end of the loop.
-
-- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the page
-  dims the track and doesn't say MUTE, and the song saves it that way. On again, it plays from where the song is.
-- With the arrangement on, the track itself is muted, and the page says MUTE.
-- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
-
-Off the Mix page Mute and Solo do nothing yet. Not yet tried on the Push.
+**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead: see
+[Mute and Solo](#mute-and-solo), which work the same everywhere.
 
 While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
 knob pushes below). Leave the page for those.
@@ -616,13 +652,14 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
 | Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
-| New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
+| New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). A reverb sidechain sync you set by hand stays as it is over saves and loads; before, each one made it a step longer (not yet tried on the board). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
+| Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
 | Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
 | Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
@@ -655,7 +692,8 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 | Track encoder 2 | Lower gold knob | Turns the lower gold knob. |
 | Track encoder 7 | Horizontal (X) encoder | Scrolls or zooms in time, edits a held step, as the Deluge's X knob does. |
 | Track encoder 8 | Vertical (Y) encoder | Scrolls rows up and down, transposes, as the Deluge's Y knob does. |
-| Master encoder | Select encoder | Menus and values. |
+| Master encoder | None, or the select encoder | The song's volume; in menus and browsers it scrolls and sets values. See [The Master knob](#the-master-knob). |
+| Shift + Master encoder | Select encoder | The next section, a preset and so on: [The Master knob](#the-master-knob). |
 | Tempo encoder | Tempo encoder | Tempo, one Deluge detent per Push click. Shift + turn sets swing. |
 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
@@ -677,6 +715,34 @@ On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
 (Master button in clip view), under Actions, then Track Link.
+
+### The Master knob
+
+(Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
+volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. It isn't the EVO 4's level.
+One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
+
+What the Deluge's select knob does outside menus is on **Shift + Master**:
+
+| Where | Shift + Master |
+|---|---|
+| Song view, Performance view | While playing, turned right: launches the next section when the loop ends, or stops everything if there is none. Once something is armed: how many loops until then |
+| Arranger | The loops until a launch into the arrangement, while one is armed |
+| A synth's or kit's clip, Note view | The next or previous preset (can't be undone) |
+| A MIDI or CV clip | The channel (can't be undone) |
+| An audio clip | The audio track's mode |
+| The automation view | Which parameter |
+
+- **It says what it will do before you turn it:** hold Shift, and the display has it beside the Deluge's screen: SECTION 3,
+  2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
+- **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
+  1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
+  held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
+- **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
+  Master does nothing until you lift your finger from it or let it rest for a third of a second.
+- **One gesture is gone:** in an audio clip, Shift + select moved the clip to another audio track. Shift + Master is
+  now the track's mode there.
 
 ### Page Left and Page Right
 
@@ -794,7 +860,6 @@ These Push controls do nothing today. Their buttons stay dark.
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
-| Mute, Solo | Do nothing yet, except on the Mix page ([The Mix page](#the-mix-page)). |
 | Stop Clip | Does nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
 | Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
@@ -1570,7 +1635,7 @@ own channel.
 To make a MIDI track and set its channel (not yet tried on the Push):
 
 1. In clip view, press lower-row button 5 (the Deluge's MIDI button) to make the clip's track a MIDI track.
-2. Turn the Master encoder (the Deluge's select knob) to change the channel. The Deluge's screen shows it as MIDI 1 to
+2. Hold Shift and turn the Master encoder to change the channel. The Deluge's screen shows it as MIDI 1 to
    MIDI 16 (and the MPE zones past them).
 
 ### MIDI clock out
@@ -1768,7 +1833,7 @@ To read the engine's log, from the development machine:
 What to look for:
 
 - `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
-  longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
+  longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,

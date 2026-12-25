@@ -598,7 +598,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 
 // docs/ux/push-button-leds.md sections 2, 3 and 5: after the blanking, start() shows every button the core maps as it
 // stands, dim where it does something but isn't on. Nothing lit, the palette not read: the white buttons standing for
-// the Deluge's dim 16; Play, Record, Automate and the lower row (RGB) stock 123, light gray; Mix dim 16 (the page not
+// the Deluge's dim 16; Play, Record, Automate, Mute, Solo and the lower row (RGB) stock 123, light gray; Mix dim 16 (the page not
 // shown); the right arrow dim 16 (the window at the left), the left arrow and Page off (nothing that way). Setup (CC
 // 30) is the runner's, and Quantize dim only in a clip's view, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
 // the Deluge's pads black, stays off.
@@ -615,6 +615,7 @@ TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
 	    {49, 16},  {51, 16},  {113, 16}, {50, 16}, {119, 16}, {111, 16}, {87, 16}, {58, 16},     // Shift ... Scale
 	    {31, 16},  {3, 16},   {116, 0}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
 	    {112, 16}, {45, 16},  {44, 0},   {62, 0},  {63, 0},   {30, 0},                            // Mix, arrows, Page, Setup
+	    {60, 123}, {61, 123},                                                                      // Mute, Solo
 	};
 	for (auto const& w : kWant) {
 		CHECK_EQUAL_TEXT(w.value, shown.ccs[w.cc], "button CC");
@@ -757,14 +758,14 @@ TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
 // for a named Deluge encoder, positive clockwise. Push 2 doc, Encoders, examples: CC 14 value 124 is "tempo encoder
-// turned left by 4 steps", CC 79 value 10 "master encoder turned right by 10 steps". The tempo encoder is detented, a
-// step a detent; the master encoder is smooth, 8 steps a detent (SurfaceEncoders below), so 10 steps are 1.
+// turned left by 4 steps". It is detented, a step a detent; the track encoders are smooth, 8 steps a detent (below), so 10
+// steps of track encoder 8 (CC 78) are 1. The master encoder is a command (master_words_tests.cpp).
 TEST(SurfaceEncoders, ATurnIsThatManyDetentsOfTheMappedEncoderInTheSameDirection) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 14, 124}, panel);
-	core.fromPush({0xB0, 79, 10}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, -4), Verb::turn(DelugeEncoder::SELECT, 1)}));
+	core.fromPush({0xB0, 78, 10}, panel);
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, -4), Verb::turn(DelugeEncoder::SCROLL_Y, 1)}));
 }
 
 // Push 2 doc, Encoders: "The total step count sent for a 360° turn is approx. 210, except for the detented tempo
@@ -1325,18 +1326,18 @@ TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
 }
 
 // docs/ux/push-button-leds.md section 5: showing and leaving the Mix page sends Mix's LED and those of the 16 keys round
-// the display, Mute and Solo, which are the page's meanwhile, and nothing else, whether by Mix or by a view button (Clip, CC 113, which
+// the display, which are the page's meanwhile, and nothing else, whether by Mix or by a view button (Clip, CC 113, which
 // goes on to the Deluge's CLIP and lights no LED of its own here).
 TEST(SurfaceMix, MixShownAndLeftSendsOnlyMixAndItsKeys) {
 	Core core;
 	PanelPeer panel;
 	auto const sent = [&](MidiMessage message, uint8_t mix) {
 		auto const out = core.fromPush(message, panel).toPush;
-		CHECK_EQUAL(19u, out.size());
+		CHECK_EQUAL(17u, out.size());
 		CHECK(std::ranges::all_of(out, [mix](MidiMessage const& m) {
 			return m.status == 0xB0
 			       && ((m.data1 == 112 && m.data2 == mix) || (m.data1 >= 20 && m.data1 < 28)
-			           || (m.data1 >= 102 && m.data1 < 110) || m.data1 == 60 || m.data1 == 61);
+			           || (m.data1 >= 102 && m.data1 < 110));
 		}));
 	};
 	sent({0xB0, 112, 127}, 127);
@@ -1489,7 +1490,7 @@ TEST(SurfaceMix, WhileNoTrackCanBeSelectedTheKeysAreDark) {
 
 // push2-ux-spec 5.2: while Mute (CC 60) is held the lower keys mute their tracks, whether or not one can be selected, and
 // show which sound: the red one does (cube entry 48), the green one in the second window is muted, so dim (8). Mute is gray
-// (123) while it can be held and white (122) held, until the palette is DeluQ's. Let go, the keys select again.
+// (123) wherever it can be held and white (122) held, until the palette is DeluQ's. Let go, the keys select again.
 TEST(SurfaceMix, WhileMuteIsHeldTheLowerKeysMuteTheirTracks) {
 	using What = command_path::SwitchTrack::What;
 	Core core;
@@ -1498,9 +1499,7 @@ TEST(SurfaceMix, WhileMuteIsHeldTheLowerKeysMuteTheirTracks) {
 	keys[0].selected = false;
 	keys[9].muted = true;
 	core.tracks(keys);
-	Shown const mix(core.fromPush({0xB0, 112, 127}, panel).toPush);
-	CHECK_EQUAL(123, mix.ccs[60]);
-	CHECK_EQUAL(123, mix.ccs[61]);
+	core.fromPush({0xB0, 112, 127}, panel);
 	Shown const held(core.fromPush({0xB0, 60, 127}, panel).toPush);
 	CHECK_EQUAL(122, held.ccs[60]);
 	CHECK_EQUAL(48, held.ccs[20]);
@@ -1553,23 +1552,156 @@ TEST(SurfaceMix, ShiftAndMuteLatchesIt) {
 	core.fromPush({0xB0, 60, 0}, panel);
 	core.fromPush({0xB0, 49, 127}, panel);
 	core.fromPush({0xB0, 60, 127}, panel);
-	core.fromPush({0xB0, 112, 127}, panel);
-	Shown const back(core.fromPush({0xB0, 112, 127}, panel).toPush);
-	CHECK_EQUAL(123, back.ccs[60]);
+	Shown const left(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	CHECK_EQUAL(123, left.ccs[60]);
+	CHECK_FALSE(core.switchHold().what.has_value());
 }
 
-// Off the page Mute and Solo do nothing yet, and are dark.
-TEST(SurfaceMix, OffThePageMuteAndSoloAreDark) {
+namespace {
+constexpr surface::TrackKey kSelectedTrack{.there = true, .selected = true, .color = {255, 0, 0}};
+Verb tapOf(command_path::SwitchTrack::What what) {
+	return Verb::command(SwitchTrack{.window = 0, .strip = SwitchTrack::kSelected, .what = what});
+}
+/// Mute (60) or Solo (61) held from now for this long, in ticks of 5 ms, then let go.
+void holdFor(Core& core, PanelPeer& panel, uint8_t cc, double seconds, double& now) {
+	core.fromPush({0xB0, cc, 127}, panel);
+	for (double const end = now + seconds; now < end; now += 0.005) {
+		core.tick(now, panel);
+	}
+	core.fromPush({0xB0, cc, 0}, panel);
+}
+} // namespace
+
+// docs/ux/push-everyday.md section 3: on every page and off them, Mute or Solo tapped is for the selected track, when it is
+// let go. Held for longer, it is nothing.
+TEST(SurfaceMix, ATapOfMuteOrSoloSwitchesTheSelectedTrackOnEveryPage) {
+	using What = command_path::SwitchTrack::What;
+	double now = 10;
+	for (uint8_t const page : {0, 112, 110}) { // the OLED, the Mix page, the Device page
+		Core core;
+		PanelPeer panel;
+		core.selected(kSelectedTrack);
+		if (page != 0) {
+			core.fromPush({0xB0, page, 127}, panel);
+			core.fromPush({0xB0, page, 0}, panel);
+		}
+		for (auto const& [cc, what] : {std::pair{uint8_t(60), What::mute}, std::pair{uint8_t(61), What::solo}}) {
+			panel.verbs.clear();
+			core.fromPush({0xB0, cc, 127}, panel);
+			core.tick(now, panel);
+			core.tick(now += 0.39, panel);
+			CHECK(core.switchHold().tap);
+			CHECK(panel.verbs.empty()); // only then is it known that it was a tap
+			core.fromPush({0xB0, cc, 0}, panel);
+			CHECK((panel.verbs == Verbs{tapOf(what)}));
+			CHECK_FALSE(core.switchHold().what.has_value());
+			panel.verbs.clear();
+			core.fromPush({0xB0, cc, 127}, panel);
+			core.tick(now, panel);
+			core.tick(now += 0.41, panel);
+			CHECK(core.switchHold().what == what);
+			CHECK_FALSE(core.switchHold().tap);
+			core.fromPush({0xB0, cc, 0}, panel);
+			CHECK(panel.verbs.empty());
+		}
+	}
+}
+
+TEST(SurfaceMix, NoTapWithAKeyBetweenNorBothHeldNorWithNoTrackNorAcrossPages) {
+	using What = command_path::SwitchTrack::What;
+	double now = 10;
 	Core core;
 	PanelPeer panel;
-	core.fromPush({0xB0, 112, 127}, panel);
-	core.fromPush({0xB0, 60, 127}, panel);
-	Shown const off(core.fromPush({0xB0, 112, 127}, panel).toPush);
-	CHECK_EQUAL(0, off.ccs[60]);
-	CHECK_EQUAL(0, off.ccs[61]);
-	CHECK(core.fromPush({0xB0, 60, 0}, panel).toPush.empty());
-	CHECK(core.fromPush({0xB0, 61, 127}, panel).toPush.empty());
+	core.tracks(twoTracks());
+	holdFor(core, panel, 60, 0.1, now); // no track selected
 	CHECK(panel.verbs.empty());
+	core.selected(kSelectedTrack);
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 25, 127}, panel); // a dark key: nothing is under it
+	core.fromPush({0xB0, 25, 0}, panel);
+	core.fromPush({0xB0, 60, 0}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 61, 127}, panel);
+	CHECK(core.switchHold().what == What::solo);
+	core.fromPush({0xB0, 61, 0}, panel);
+	core.fromPush({0xB0, 60, 0}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 112, 127}, panel); // still held on the page that comes, but no tap
+	CHECK(core.switchHold().what == What::mute);
+	core.fromPush({0xB0, 60, 0}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0xB0, 60, 127}, panel); // unplugged
+	core.releaseAll(panel);
+	core.fromPush({0xB0, 60, 0}, panel);
+	CHECK(panel.verbs.empty());
+}
+
+// Shift and Mute latches it on the OLED's view too. A tap while it is latched only ends that.
+TEST(SurfaceMix, ATapWhileMuteIsLatchedOnlyEndsTheLatch) {
+	Core core;
+	PanelPeer panel;
+	core.selected(kSelectedTrack);
+	core.tracks(twoTracks());
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 60, 0}, panel);
+	core.fromPush({0xB0, 49, 0}, panel);
+	CHECK(core.switchHold().latched);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(
+	           SwitchTrack{.window = 0, .strip = 0, .what = command_path::SwitchTrack::What::mute})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 60, 0}, panel);
+	CHECK(panel.verbs.empty());
+	CHECK_FALSE(core.switchHold().what.has_value());
+}
+
+// Off the pages the keys below the display are the tracks' while Mute is held, with the Mix page's lights, and don't reach
+// the Deluge; one pressed before is the Deluge's until it is let go. A pad held changes nothing.
+TEST(SurfaceMix, HeldOffThePagesTheLowerKeysAreTheTracks) {
+	using What = command_path::SwitchTrack::What;
+	Core core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0xB0, 22, 127}, panel); // SYNTH
+	panel.verbs.clear();
+	Shown const held(core.fromPush({0xB0, 60, 127}, panel).toPush);
+	CHECK_EQUAL(48, held.ccs[20]);
+	CHECK_EQUAL(0, held.ccs[25]);
+	CHECK_EQUAL(-1, held.ccs[102]); // the upper keys stay the Deluge's
+	core.fromPush({0xB0, 22, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::release(Button{5, 0})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	Shown const let(core.fromPush({0xB0, 60, 0}, panel).toPush);
+	CHECK_EQUAL(123, let.ccs[22]); // the Deluge's SYNTH again, dim
+	core.fromPush({0xB0, 20, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SwitchTrack{.window = 0, .strip = 0, .what = What::mute})}));
+}
+
+// On every page Mute's light is bright while a tap would take the selected track's mute back, Solo's while it is soloed.
+TEST(SurfaceMix, MuteAndSoloAreLitForTheSelectedTrack) {
+	Core core;
+	PanelPeer panel;
+	Shown const start(core.start(panel.shown).toPush);
+	CHECK_EQUAL(123, start.ccs[60]);
+	CHECK_EQUAL(123, start.ccs[61]);
+	surface::TrackKey track = kSelectedTrack;
+	track.muted = true;
+	CHECK_EQUAL(122, Shown(core.selected(track).toPush).ccs[60]); // white until the palette is DeluQ's, then amber
+	track.soloed = true; // it plays: a mute would end the solo
+	Shown const soloed(core.selected(track).toPush);
+	CHECK_EQUAL(123, soloed.ccs[60]);
+	CHECK_EQUAL(125, soloed.ccs[61]);
+	Shown const none(core.selected({}).toPush);
+	CHECK_EQUAL(123, none.ccs[61]);
 }
 
 // A key held as the page comes or goes ends as it began: SYNTH (CC 22), pressed on the Deluge, is let go there; a key of the
@@ -1590,7 +1722,7 @@ TEST(SurfaceMix, AKeyHeldAsThePageComesOrGoesEndsAsItBegan) {
 	CHECK(panel.verbs.empty());
 }
 
-// Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the master,
+// Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the
 // tempo and swing encoders are the same on the page. A value of 0 is no turn.
 TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
 	Core core;
@@ -1598,9 +1730,8 @@ TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
 	core.fromPush({0xB0, 112, 127}, panel);
 	core.fromPush({0xB0, 71, 0}, panel);
 	CHECK(panel.verbs.empty());
-	core.fromPush({0xB0, 79, 8}, panel); // master: select
 	core.fromPush({0xB0, 14, 1}, panel); // tempo
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SELECT, 1), Verb::turn(DelugeEncoder::TEMPO, 1)}));
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, 1)}));
 	core.fromPush({0xB0, 112, 127}, panel);
 	panel.verbs.clear();
 	core.fromPush({0xB0, 71, 8}, panel);

@@ -478,7 +478,9 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 	CHECK(has(plain, 2 + 116 / 2, 140, surface::push_page::color::dim));
 	CHECK(has(plain, 4, 142, 0)); // KNOB 1's key, not filled
 
-	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and the select knob acts on what is held
+	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and Master acts on what is held, the engine says
+	readings.dashboard.status.master.does = engine_status::Master::Does::held;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(2, run.pictures.size());
 	CHECK(has(run.pictures.back(), 4, 142, 0xFFFF));
@@ -488,16 +490,51 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 	}
 	CHECK(under);
 	run.press(0xB0, 20, 0);
+	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(3, run.pictures.size());
 	CHECK(run.pictures.back() == plain);
 
 	run.press(0xB0, kShift, 127); // the label, and nothing about what is held
+	readings.dashboard.status.master.shiftHeld = true;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(4, run.pictures.size());
 	run.press(0xB0, kShift, 0);
+	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK(run.pictures.back() == plain);
+}
+
+// On the Mix page Master's box is over the top strip while the knob is touched or turned and for 1.5 s after, and is gone
+// at rest.
+TEST(PushSession, MastersBoxIsOnTheMixPageUntilItHasRested) {
+	Push push;
+	Run run(push);
+	surface::hdmi::EngineReadings readings{};
+	readings.hasDashboard = readings.dashboard.statusRead = true;
+	readings.dashboard.status = surface::device::cases::song().status;
+	readings.dashboard.status.master.does = engine_status::Master::Does::volume;
+	readings.dashboard.status.master.volume = 80;
+	run.engine = &readings;
+	run.press(0xB0, 112, 127); // Mix
+	run.press(0xB0, 112, 0);
+	run.steps(0.5);
+	auto const boxed = [&run] { return has(run.pictures.back(), 842, 0, 0xFFFF) && has(run.pictures.back(), 957, 19, 0xFFFF); };
+	CHECK_FALSE(boxed());
+	run.press(0xB0, 79, 3);
+	run.steps(1.0);
+	CHECK(boxed());
+	run.steps(1.0);
+	CHECK_FALSE(boxed());
+	run.press(0x90, 8, 127);
+	run.steps(3.0);
+	CHECK(boxed());
+	run.press(0x90, 8, 0);
+	run.steps(2.0);
+	CHECK_FALSE(boxed());
 }
 
 // What is round the OLED changes at most ten times a second, and its last state always comes; the OLED's own picture
@@ -531,4 +568,49 @@ TEST(PushSession, TheFrameChangesTenTimesASecondAndTheOledAtOnce) {
 	run.step();
 	CHECK(run.pictures.size() > settled);
 	CHECK(has(run.pictures.back(), 288, 3 + 36 * 3, 0xFFFF));
+}
+
+// Mute held: the display says at once what the keys below and letting go do, and after 0.4 s that letting go does nothing
+// any more. On the Mix page the tap's target is its key, white for as long.
+TEST(PushSession, MuteHeldShowsWhatLettingGoDoes) {
+	for (bool const mix : {false, true}) {
+		Push push;
+		Run run(push);
+		surface::hdmi::EngineReadings readings{};
+		readings.hasDashboard = readings.dashboard.statusRead = true;
+		readings.dashboard.status = surface::device::cases::song().status;
+		readings.dashboard.status.currentTrack = 2;
+		run.engine = &readings;
+		run.panel.shown.oled.fill(0);
+		run.newOled = true;
+		run.steps(0.5);
+		if (mix) {
+			run.press(0xB0, kMix, 127);
+			run.press(0xB0, kMix, 0);
+			run.steps(0.5);
+		}
+		std::vector<uint16_t> const before = run.pictures.back();
+		run.press(0xB0, 60, 127);
+		run.step();
+		std::vector<uint16_t> const held = run.pictures.back();
+		CHECK(held != before);
+		if (mix) {
+			CHECK(has(held, 2 * 120 + 4, 142, 0xFFFF));
+		}
+		else {
+			CHECK(has(held, 7, 57, surface::push_page::color::amber));
+		}
+		run.steps(0.3);
+		CHECK(run.pictures.back() == held);
+		run.steps(0.2);
+		CHECK(run.pictures.back() != held);
+		CHECK_EQUAL(mix, run.pictures.back() == before);
+		run.press(0xB0, 60, 0);
+		run.steps(0.2);
+		CHECK(run.pictures.back() == before);
+		CHECK_EQUAL(0, run.played(Verb::command(command_path::SwitchTrack{
+		                   .window = 0,
+		                   .strip = command_path::SwitchTrack::kSelected,
+		                   .what = command_path::SwitchTrack::What::mute})));
+	}
 }
