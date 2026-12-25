@@ -380,8 +380,9 @@ FRESULT SampleRecorder::moveFileOf(Sample const& sample, char const* from, char 
 	while (recorder != nullptr && recorder->sample != &sample) {
 		recorder = recorder->next;
 	}
+	// One given up is still open too, until its recorder deletes it: by the name it has then
 	if (recorder == nullptr || !recorder->file.has_value() || recorder->hadCardError
-	    || recorder->status >= RecorderStatus::COMPLETE) {
+	    || recorder->file->inner().obj.fs == nullptr) {
 		return f_rename(from, to);
 	}
 	FSIZE_t const written = f_tell(&recorder->file->inner());
