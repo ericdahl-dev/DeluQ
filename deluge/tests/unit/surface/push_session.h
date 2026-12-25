@@ -74,6 +74,12 @@ public:
 		unsigned connection = 0; ///< As fromPush()'s
 		FirmwareSeen firmware;
 		std::optional<TrackKeys> tracks; ///< The tracks, when the engine's state was read since the last step
+		/// With them, the current track's hosted engine, for the Device page's encoders (surface::Core::device())
+		struct Device {
+			int track = -1;
+			uint8_t engine = 0;
+			bool resettable = false;
+		} device;
 		take::Take const* take = nullptr; ///< The WAV take, for Setup's light: none, and that shows only whether it is held
 	};
 	/// What came from the Push 2, over all ports.
@@ -98,6 +104,9 @@ public:
 	Out const& goodbye();
 
 	bool mixShown() const { return core_.mixShown(); }
+	/// As Core's: the Device page shown, and the track encoders touched.
+	bool deviceShown() const { return core_.deviceShown(); }
+	uint8_t touched() const { return core_.touched(); }
 	command_path::Param mixParam() const { return core_.mixParam(); }
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }

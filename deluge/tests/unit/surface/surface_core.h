@@ -101,6 +101,18 @@ public:
 	/// What the encoders turn on the Mix page: the volumes each time it is opened, the pans once chosen.
 	command_path::Param mixParam() const { return mixParam_; }
 
+	/// Whether Device opens the Device page (mapping::kDevicePage); for the tests, until it is on for good.
+	void enableDevicePage(bool on) { devicePage_ = on; }
+	/// Whether the display shows the Device page (mapping::kDeviceCC): Device turns it on and off; Mix, Automate, Browse
+	/// and Setup off. Never with the Mix page.
+	bool deviceShown() const { return deviceShown_; }
+	/// The hosted engine of the current track, as the engine last said (engine_status::Status::currentTrack and
+	/// Device::engine; engine 0 for none), and whether any of its controls is set or automated: what the page's encoders
+	/// turn, and whether Delete has anything to put back.
+	Output device(int track, uint8_t engine, bool resettable);
+	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
+	uint8_t touched() const { return touched_; }
+
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
@@ -183,7 +195,27 @@ private:
 	/// The pads in the window, as the mirror has them.
 	void paintWindow(Output& out, front_panel::FrontPanel& panel) const;
 
+	/// The Device page shown or not, as showMix().
+	void showDevice(bool shown);
+	/// Whether the keys round the display are a page's: the Mix page's or the Device page's.
+	bool keysShown() const { return mixShown_ || deviceShown_; }
+	/// Device, with the page enabled. True if the press or release was the host's.
+	bool deviceButton(bool on, front_panel::FrontPanel& panel);
+	/// A track encoder touched or let go.
+	void touch(int encoder, bool on, front_panel::FrontPanel& panel);
+
 	static constexpr int kPushPads = 64;
+	bool devicePage_ = mapping::kDevicePage;
+	bool deviceShown_ = false;
+	int deviceTrack_ = -1;      ///< The current track, as the engine last said
+	uint8_t deviceEngine_ = 0;  ///< Its hosted engine, or 0
+	bool deviceResettable_ = false;
+	uint8_t touched_ = 0;       ///< Track encoders touched, by bit
+	uint8_t resetByTouch_ = 0;  ///< Those whose touch put a control back: their turns do nothing until let go
+	bool deleteHeld_ = false;
+	bool deviceHeld_ = false;   ///< Device's press was the host's: its release is too
+	bool affectHeld_ = false;   ///< Shift + Device pressed the Deluge's AFFECT ENTIRE: Device's release lets it go
+	bool shiftLifted_ = false;  ///< Shift is held on the Push but let go on the Deluge, for AFFECT ENTIRE
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};

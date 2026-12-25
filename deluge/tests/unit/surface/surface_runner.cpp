@@ -487,6 +487,15 @@ void Runner::run(Options options) {
 				forPush = feed.take(EngineFeed::Reader::push);
 				if (forPush && forPush->hasDashboard && forPush->dashboard.statusRead) {
 					in.tracks = mix::trackKeys(forPush->dashboard.status);
+					{
+						engine_status::Status const& status = forPush->dashboard.status;
+						bool resettable = false;
+						for (engine_status::DeviceControl const& control : status.device.controls) {
+							resettable = resettable || (control.name[0] != 0
+							                            && control.state != engine_status::DeviceControl::State::unset);
+						}
+						in.device = {.track = status.currentTrack, .engine = status.device.engine, .resettable = resettable};
+					}
 				}
 			}
 			in.take = wavTake ? &*wavTake : nullptr;
