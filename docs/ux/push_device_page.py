@@ -288,9 +288,12 @@ def control(s, i, c, hue, touched=False, covered=False, banner=False):
 # --- The Deluge's gold knobs, where there is no hosted engine (section "A track without its own page") ---
 def gold_knob(s, i, name, step, color, bipolar=False, banner=False):
     """The name's last word in the header and what comes before it under the color bar, the Deluge's own number, and the
-    bar 6 px lower than a control's, solid: no preset's value."""
+    bar 6 px lower than a control's, solid: no preset's value. A MIDI CC with no name of its own ("CC 74") stays whole
+    in the header: its number alone, over the value, would read as a second value."""
     x = i * COLUMN
     before, _, telling = name.rpartition(" ")
+    if re.fullmatch(r"CC \d+", name):
+        before, telling = "", name
     s.text(x + 10, 25, telling[:9], 2, WHITE)
     if not banner:
         s.text(x + 10, 50, before[:9], 2, DIM)
@@ -396,6 +399,7 @@ def case(engine, select, **over):
     return page({**mix.BASE, "engine": engine, "tracks": ts, **over})
 
 
+NOTHING_NOW = "ENCODERS 1 AND 2 TURN NOTHING NOW"
 SOUNDTRACK, ORGAN = "FM1-8P/T17 SOUNDTRACK.XML", "FM1-8P/T10 ORGAN 2.XML"
 TURNED = {0: 92, 1: 58, 2: 40, 5: 96, 7: 112}
 
@@ -424,6 +428,9 @@ def cases():
                     line="ENCODERS 1 AND 2 TURN THIS DRUM", hint="SHIFT + DEVICE: THE KIT"),
         "hosted-drum": case("FM1-8P", 0, controls=fm18p("FM1-8P/T21 T O M S.XML"), drum="T21 T O M S"),
         "cv-track": case("CV", 7, line="NOTHING TO TURN ON A CV TRACK"),
+        "song-view-off": case("SYNTH", 3, line=NOTHING_NOW, hint="SHIFT + DEVICE: THE SONG", song_knobs=True),
+        "nothing-to-turn": case("AUDIO", 6, line=NOTHING_NOW),
+        "midi-cc": case("MIDI", 5, gold=(("CC 74", 80), ("CC 71", 32)), line="ENCODERS 1 AND 2 SEND CCS"),
         "no-track": page({**mix.BASE, "tracks": [{**t, "selected": False} for t in tracks(0)],
                           "message": "SELECT A TRACK BELOW"}),
         "no-song": page({**mix.BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],

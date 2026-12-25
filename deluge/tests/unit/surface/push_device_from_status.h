@@ -27,6 +27,7 @@ inline Input inputOf(engine_status::Status const& status) {
 		              : from.whose == From::drum ? Whose::drum
 		              : from.whose == From::midi ? Whose::midi
 		              : from.whose == From::song ? Whose::song
+		              : from.whose == From::songOff ? Whose::songOff
 		                                         : Whose::none;
 		for (int i = 0; i < 2; i++) {
 			engine_status::GoldKnob const& knob = from.gold[i];

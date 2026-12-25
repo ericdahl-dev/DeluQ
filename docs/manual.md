@@ -519,6 +519,8 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 Deluge shows them and a bar each, over encoders 1 and 2, which turn them as they do off the page. Encoders 7 and 8
 stay the X and Y knobs. A line says whose parameters they are: this track's, the kit's, this drum's, a MIDI track's
 CCs, or the song's in song view and the arranger (there the gold knobs turn the song, whatever track is selected).
+In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
+to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
 
 **A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.

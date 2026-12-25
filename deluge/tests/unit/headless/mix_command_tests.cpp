@@ -21,6 +21,9 @@
 #include "serial_ports.h"
 #include "push_on_link.h"
 #include "gui/ui_timer_manager.h"
+#include "gui/ui/root_ui.h"
+#include "gui/ui/ui.h"
+#include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
 #include "model/global_effectable/global_effectable_for_clip.h"
@@ -780,6 +783,23 @@ TEST(HostedCommand, WithoutAHostedEngineTheGoldKnobsAreTold) {
 		copyModelStack(&::view.activeModControllableModelStack, saved, sizeof(ModelStackWithThreeMainThings));
 		CHECK(device.whose == Whose::song);
 		CHECK(device.gold[0].name[0] != 0);
+	}
+	{
+		// song view itself, as the Deluge opens it: with the song's Affect Entire off the knobs are nobody's, and the
+		// page is told that it is for that, not for a CV track; with it on they are the song's
+		UI* const before = getRootUI();
+		currentSong->affectEntire = false;
+		changeRootUI(&sessionView);
+		::view.setActiveModControllableTimelineCounter(currentSong);
+		engine_status::Device const off = collected().device;
+		CHECK(off.whose == Whose::songOff);
+		CHECK_EQUAL(0, off.gold[0].name[0]);
+		currentSong->affectEntire = true;
+		::view.setActiveModControllableTimelineCounter(currentSong);
+		CHECK(collected().device.whose == Whose::song);
+		if (before != nullptr && before != &sessionView) {
+			changeRootUI(before);
+		}
 	}
 }
 

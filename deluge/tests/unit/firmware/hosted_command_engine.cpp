@@ -119,9 +119,11 @@ void describeGoldKnobs(engine_status::Device& device) {
 	using Whose = engine_status::Device::Whose;
 	ModelStackWithThreeMainThings& active = view.activeModControllableModelStack;
 	if (active.modControllable == nullptr || active.song != currentSong) {
-		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. Otherwise nobody's: song view
-		// with the song's Affect Entire off
-		device.whose = device.kit && !device.affectEntire && rootUIIsClipMinderScreen() ? Whose::drum : Whose::none;
+		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. In song view or the
+		// Arranger, nobody's because the song's Affect Entire is off. Otherwise nobody's
+		device.whose = !rootUIIsClipMinderScreen()          ? Whose::songOff
+		               : device.kit && !device.affectEntire ? Whose::drum
+		                                                    : Whose::none;
 		return;
 	}
 	TimelineCounter* const counter = active.getTimelineCounterAllowNull();

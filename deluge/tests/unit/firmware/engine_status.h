@@ -101,6 +101,7 @@ struct Device {
 		drum,  ///< A kit's selected drum's (none selected: no knob is named)
 		midi,  ///< A MIDI track's CCs
 		song,  ///< The song's, in song view and the Arranger
+		songOff, ///< Nobody's there: the song's Affect Entire is off
 	};
 	uint8_t engine;      ///< 0: none. Else which (hosted::Kind), for TurnHosted
 	char engineName[11]; ///< "FM1-8P"
