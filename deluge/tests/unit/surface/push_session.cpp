@@ -241,8 +241,9 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .hand = device::handOf(core_),
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
-	                               .master = masterBox(masterPanel(now)),
-	                               .take = in.take},
+	                               .take = in.take,
+	                               .keys = core_.lowerKeysLit(),
+	                               .master = masterPanel(now)},
 	                              panel_.mirror().oled, now);
 	return out_;
 }

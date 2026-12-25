@@ -127,6 +127,15 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	                                     : delugeLit_[cc]);
 }
 
+std::array<bool, 8> Core::lowerKeysLit() const {
+	std::array<bool, 8> lit{};
+	for (size_t i = 0; i < lit.size(); i++) {
+		uint8_t const cc = uint8_t(mapping::kFirstLowerRowCC + i);
+		lit[i] = !keysShown() && ledValue(cc) == mapping::litValue(cc);
+	}
+	return lit;
+}
+
 void Core::showLed(uint8_t cc, Output& out) {
 	uint8_t const value = ledValue(cc);
 	if (value != ledSent_[cc]) {

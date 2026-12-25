@@ -11,6 +11,8 @@
 #include <vector>
 
 using namespace surface;
+using front_panel::PanelPeer;
+using front_panel::Verb;
 using engine_status::Master;
 using Does = Master::Does;
 using Shift = Master::Shift;
@@ -141,7 +143,7 @@ TEST(MasterKnob, ATurnIsACommandWithItsStepsAndItsTouch) {
 	CHECK(core.masterMoves() != moves);
 	core.fromPush({0xB0, 79, 0}, panel); // no turn
 	CHECK((panel.verbs
-	       == Verbs{Verb::command(turned(0, 3)), Verb::command(command_path::NewEdit{}), Verb::command(turned(1, -4))}));
+	       == std::vector<Verb>{Verb::command(turned(0, 3)), Verb::command(command_path::NewEdit{}), Verb::command(turned(1, -4))}));
 }
 
 // Steps of one touch add up while they wait; another touch's are another turn.

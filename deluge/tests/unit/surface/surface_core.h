@@ -125,6 +125,9 @@ public:
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
+	/// Which keys below the display are bright, from the left, as their buttons are lit (ledValue()): for their names
+	/// round the OLED, where they are the Deluge's.
+	std::array<bool, 8> lowerKeysLit() const;
 	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
 	/// (take::Take::setupLed()), not the core.
 	bool setupHeld() const { return setupHeld_; }

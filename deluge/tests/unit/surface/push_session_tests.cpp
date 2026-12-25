@@ -2,6 +2,7 @@
 // replug, lost replies, Setup's light and the goodbye. No firmware, no device, no waiting.
 #include "CppUTest/TestHarness.h"
 #include "panel_peer.h"
+#include "push_device_page_cases.h"
 #include "pretend_push.h"
 #include "push_device_from_status.h"
 #include "push_device_page.h"
@@ -448,4 +449,119 @@ TEST(PushSession, ADisplayPluggedInBeforeAnythingWasShownGetsNothing) {
 	run.display = 1;
 	run.steps(0.1);
 	CHECK_EQUAL(0, run.pictures.size());
+}
+
+namespace {
+/// Whether a picture has the color at x, y.
+bool has(std::vector<uint16_t> const& picture, int x, int y, uint16_t color) {
+	return picture[size_t(y) * 960 + x] == color;
+}
+} // namespace
+
+// Once the engine has said something, the OLED's picture is in its frame (push_oled_view.h): the selected track left of
+// it, what Master does right of it, and the keys' names under it, each filled while its button is bright.
+TEST(PushSession, TheOledIsShownInItsFrame) {
+	Push push;
+	Run run(push);
+	run.panel.shown.oled.fill(0);
+	run.newOled = true;
+	surface::hdmi::EngineReadings readings{};
+	readings.hasDashboard = readings.dashboard.statusRead = true;
+	readings.dashboard.status = surface::device::cases::song().status;
+	readings.dashboard.status.currentTrack = 2;
+	run.engine = &readings;
+	run.steps(0.5);
+	CHECK_EQUAL(1, run.pictures.size());
+	std::vector<uint16_t> const plain = run.pictures.back();
+	CHECK(has(plain, 10, 44, surface::push_page::trackColor(128)));
+	CHECK(has(plain, 690, 49 + 3, 0xFFFF)); // SELECT
+	CHECK(has(plain, 2 + 116 / 2, 140, surface::push_page::color::dim));
+	CHECK(has(plain, 4, 142, 0)); // KNOB 1's key, not filled
+
+	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and Master acts on what is held, the engine says
+	readings.dashboard.status.master.does = engine_status::Master::Does::held;
+	run.steps(0.5);
+	CHECK_EQUAL(2, run.pictures.size());
+	CHECK(has(run.pictures.back(), 4, 142, 0xFFFF));
+	bool under = false;
+	for (int x = 690; x < 950; x++) {
+		under = under || !has(run.pictures.back(), x, 84, 0);
+	}
+	CHECK(under);
+	run.press(0xB0, 20, 0);
+	readings.dashboard.status.master = {};
+	run.steps(0.5);
+	CHECK_EQUAL(3, run.pictures.size());
+	CHECK(run.pictures.back() == plain);
+
+	run.press(0xB0, kShift, 127); // the label, and nothing about what is held
+	readings.dashboard.status.master.shiftHeld = true;
+	run.steps(0.5);
+	CHECK_EQUAL(4, run.pictures.size());
+	run.press(0xB0, kShift, 0);
+	readings.dashboard.status.master = {};
+	run.steps(0.5);
+	CHECK(run.pictures.back() == plain);
+}
+
+// On the Mix page Master's box is over the top strip while the knob is touched or turned and for 1.5 s after, and is gone
+// at rest.
+TEST(PushSession, MastersBoxIsOnTheMixPageUntilItHasRested) {
+	Push push;
+	Run run(push);
+	surface::hdmi::EngineReadings readings{};
+	readings.hasDashboard = readings.dashboard.statusRead = true;
+	readings.dashboard.status = surface::device::cases::song().status;
+	readings.dashboard.status.master.does = engine_status::Master::Does::volume;
+	readings.dashboard.status.master.volume = 80;
+	run.engine = &readings;
+	run.press(0xB0, 112, 127); // Mix
+	run.press(0xB0, 112, 0);
+	run.steps(0.5);
+	auto const boxed = [&run] { return has(run.pictures.back(), 842, 0, 0xFFFF) && has(run.pictures.back(), 957, 19, 0xFFFF); };
+	CHECK_FALSE(boxed());
+	run.press(0xB0, 79, 3);
+	run.steps(1.0);
+	CHECK(boxed());
+	run.steps(1.0);
+	CHECK_FALSE(boxed());
+	run.press(0x90, 8, 127);
+	run.steps(3.0);
+	CHECK(boxed());
+	run.press(0x90, 8, 0);
+	run.steps(2.0);
+	CHECK_FALSE(boxed());
+}
+
+// What is round the OLED changes at most ten times a second, and its last state always comes; the OLED's own picture
+// waits for nothing.
+TEST(PushSession, TheFrameChangesTenTimesASecondAndTheOledAtOnce) {
+	Push push;
+	Run run(push);
+	surface::hdmi::EngineReadings readings{};
+	readings.hasDashboard = readings.dashboard.statusRead = true;
+	readings.dashboard.status = surface::device::cases::song().status;
+	run.engine = &readings;
+	run.panel.shown.oled.fill(0);
+	run.newOled = true;
+	run.steps(0.5);
+	size_t const before = run.pictures.size();
+	for (int i = 0; i < 100; i++) { // half a second, a change every step
+		run.press(0xB0, 20, i % 2 == 0 ? 127 : 0);
+		run.step();
+	}
+	CHECK(run.pictures.size() - before <= 6);
+	run.press(0xB0, 20, 127);
+	run.steps(0.2);
+	CHECK(has(run.pictures.back(), 4, 142, 0xFFFF));
+	size_t const settled = run.pictures.size();
+	run.press(0xB0, 20, 0);
+	run.step();
+	run.press(0xB0, 20, 127);
+	run.step();
+	run.panel.shown.oled[128 * 5] = 1;
+	run.newOled = true;
+	run.step();
+	CHECK(run.pictures.size() > settled);
+	CHECK(has(run.pictures.back(), 288, 3 + 36 * 3, 0xFFFF));
 }
