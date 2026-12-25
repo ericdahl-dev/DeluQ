@@ -51,3 +51,4 @@
 0058-a-deleted-drum-is-stopped-first.patch
 0060-back-out-of-the-presets.patch
 0061-no-new-sound-for-a-row-that-is-gone.patch
+0062-undo-goes-to-the-song-view-at-once.patch
