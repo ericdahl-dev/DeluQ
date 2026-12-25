@@ -352,7 +352,12 @@ gotError:
 				}
 
 				// Create file to write
-				auto created = StorageManager::createFile(destFilePath, false);
+				// DeluQ patch 0069: written beside its place, and in it only once it is whole: a piece left there by a full
+				// card was taken for the sample at the next try
+				std::string const saving = hosted::savingPath(destFilePath);
+				auto created = StorageManager::fileExists(destFilePath)
+				                   ? std::expected<FatFS::File, Error>(std::unexpected(Error::FILE_ALREADY_EXISTS))
+				                   : StorageManager::createFile(saving.c_str(), true);
 				if (!created) {
 					if (created.error() == Error::FILE_ALREADY_EXISTS) {
 						// No problem - the audio file was already there from
@@ -377,6 +382,8 @@ gotError:
 						                Cluster::size, &bytesRead);
 						if (result) {
 							D_PRINTLN("read fail");
+							static_cast<void>(created.value().close()); // DeluQ patch 0069
+							f_unlink(saving.c_str());
 							error = Error::UNSPECIFIED;
 							activeDeserializer->closeWriter();
 							display->removeLoadingAnimation();
@@ -391,6 +398,8 @@ gotError:
 						    created.value().write({(std::byte*)activeDeserializer->fileClusterBuffer, bytesRead});
 						if (!written || written.value() != bytesRead) {
 							D_PRINTLN("write fail %d", result);
+							static_cast<void>(created.value().close()); // DeluQ patch 0069
+							f_unlink(saving.c_str());
 							error = Error::UNSPECIFIED;
 							activeDeserializer->closeWriter();
 							display->removeLoadingAnimation();
@@ -401,6 +410,14 @@ gotError:
 						if (bytesRead < Cluster::size) {
 							break; // Stop - file clearly ended part-way through cluster
 						}
+					}
+					// DeluQ patch 0069
+					if (!created.value().close() || hosted::replaceFile(saving.c_str(), destFilePath) != FR_OK) {
+						f_unlink(saving.c_str());
+						activeDeserializer->closeWriter();
+						display->removeLoadingAnimation();
+						display->displayError(Error::WRITE_FAIL);
+						return false;
 					}
 				}
 

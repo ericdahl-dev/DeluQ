@@ -1,0 +1,128 @@
+Subject: A file saved over an old one takes its place in one step, once it is whole
+Purpose: A kit, synth or kit row saved over an old preset emptied the old file first, and then wrote the new one: a cut, a
+  crash or a full card in between left neither. So did everything written with createXMLFile() over a file there is: patterns,
+  MIDI device definitions, the settings files. It is written beside the old one now, checked, and then takes its place; if
+  anything goes wrong it is gone and the old one is as it was. A song was written beside the old one already, but then the
+  old one was deleted and the new one renamed. Between the two there was no song of that name; and in f_rename() there is a
+  moment with two names for the same clusters, so that whoever deleted the temporary file freed the song's. Both now
+  take the place with hosted::replaceFile() (deluge/hosted/replace_file.h), one write of the folder's entry.
+Why not host-side: replaceFile() is. When a file is whole, and that it replaces one, only the firmware's writer knows.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading. There replaceFile() has no exFAT either
+Files: none
+Ticket: xntj4eqj
+Test: HeadlessTests, PowerCut (deluge/tests/unit/headless/power_cut_tests.cpp): ASongSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole,
+  ASongNeverSharesItsClustersWithItsTemporaryFile, APresetSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole,
+  AKitRowSavedOverAnOldPresetIsTheOldOneOrTheNewOneWhole and OnAFullCardAPresetSavedOverIsStillTheOldOne. All fail
+  without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index c706615c1b6b98fbe1a94bd43c8af7dddcd5e8a1..4cf1b62a4e0709af7649916e63dd0f883e60e02b 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -25,6 +25,7 @@
+ #include "io/debug/log.h"
+ #include "model/sample/sample.h"
+ #include "model/sample/sample_recorder.h" // DeluQ patch 0027
++#include "replace_file.h" // DeluQ patch 0068: deluge/hosted
+ #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
+ #include "model/settings/runtime_feature_settings.h"
+ #include "model/song/song.h"
+@@ -506,19 +507,11 @@ gotError:
+ 	// If "overwriting an existing file"...
+ 	if (fileAlreadyExisted) {
+ 
+-		// Delete the old file
+-		FRESULT result = f_unlink(filePath.get());
+-		if (result != FR_OK) {
+-cardError:
+-			error = fresultToDelugeErrorCode(result);
++		// DeluQ patch 0068: put in the old one's place in one step, not deleted and renamed: a cut leaves one of the two
++		error = fresultToDelugeErrorCode(hosted::replaceFile(filePathDuringWrite.get(), filePath.get()));
++		if (error != Error::NONE) {
+ 			goto gotError;
+ 		}
+-
+-		// Rename the new file
+-		result = f_rename(filePathDuringWrite.get(), filePath.get());
+-		if (result != FR_OK) {
+-			goto cardError;
+-		}
+ 	}
+ 
+ 	display->removeWorkingAnimation();
+diff --git a/deluge/src/deluge/storage/storage_manager.cpp b/deluge/src/deluge/storage/storage_manager.cpp
+index 0228b324a62309a7343997e09b34251093167818..48ac7ea41a863f24c61ce9b65eb65641725706ba 100644
+--- a/deluge/src/deluge/storage/storage_manager.cpp
++++ b/deluge/src/deluge/storage/storage_manager.cpp
+@@ -32,6 +32,7 @@
+ #include "model/instrument/kit.h"
+ #include "model/instrument/midi_instrument.h"
+ #include "model/song/song.h"
++#include "replace_file.h" // DeluQ patch 0068: deluge/hosted
+ #include "modulation/midi/midi_param.h"
+ #include "modulation/midi/midi_param_collection.h"
+ #include "processing/engines/audio_engine.h"
+@@ -46,6 +47,7 @@
+ #include "util/try.h"
+ #include "version.h"
+ #include <string.h>
++#include <utility> // DeluQ patch 0068
+ 
+ extern "C" {
+ #include "RZA1/oled/oled_low_level.h"
+@@ -178,9 +180,14 @@ cutFolderPathAndTryCreating:
+ 
+ Error StorageManager::createXMLFile(char const* filePath, XMLSerializer& writer, bool mayOverwrite,
+                                     bool displayErrors) {
+-	auto created = createFile(filePath, mayOverwrite);
++	// DeluQ patch 0068: over a file there is, written beside it, and in its place only once it is whole
++	// (FileWriter::closeAfterWriting())
++	writer.replaces = mayOverwrite && fileExists(filePath) ? filePath : "";
++	std::string const saving = hosted::savingPath(filePath);
++	auto created = createFile(writer.replaces.empty() ? filePath : saving.c_str(), mayOverwrite);
+ 	writer.reset();
+ 	if (!created) {
++		writer.replaces.clear();
+ 		if (displayErrors) {
+ 			display->removeWorkingAnimation();
+ 			display->displayError(created.error());
+@@ -1055,6 +1062,19 @@ Error FileWriter::writeBufferToFile() {
+ // reported while serializing (reportError()), e.g. a value there wasn't memory to copy, or NONE. A reported error
+ // leaves the file written and closed on disk, holding what could be written, so the caller decides what to do with it.
+ Error FileWriter::closeAfterWriting(char const* path, char const* beginningString, char const* endString) {
++	// DeluQ patch 0068: a file written beside the one it replaces takes its place now, or if anything went wrong is gone,
++	// and the old one is as it was
++	if (!replaces.empty()) {
++		std::string const target = std::exchange(replaces, {});
++		std::string const saving = hosted::savingPath(target.c_str());
++		Error const error = closeAfterWriting(path != nullptr ? saving.c_str() : nullptr, beginningString, endString);
++		if (error == Error::NONE) {
++			return fresultToDelugeErrorCode(hosted::replaceFile(saving.c_str(), target.c_str()));
++		}
++		f_close(&writeFIL); // it may still be open, and its clusters unknown to its entry
++		f_unlink(saving.c_str());
++		return error;
++	}
+ 
+ 	if (fileAccessFailedDuringWrite) {
+ 		return Error::WRITE_FAIL; // Calling f_close if this is false might be dangerous - if access has failed, we
+diff --git a/deluge/src/deluge/storage/storage_manager.h b/deluge/src/deluge/storage/storage_manager.h
+index b0df282d25ba646d6f15646da681d16573ef172c..ceb8394a39a8bf500c5f1e055038326323a107db 100644
+--- a/deluge/src/deluge/storage/storage_manager.h
++++ b/deluge/src/deluge/storage/storage_manager.h
+@@ -25,6 +25,7 @@
+ 
+ #include <cstdint>
+ #include <optional>
++#include <string> // DeluQ patch 0068
+ 
+ extern "C" {
+ #include "fatfs/ff.h"
+@@ -86,6 +87,7 @@ protected:
+ class FileWriter {
+ public:
+ 	FIL writeFIL;
++	std::string replaces; // DeluQ patch 0068: the file there is, whose place this one takes once it is whole
+ 	FileWriter();
+ 	FileWriter(bool inMem);
+ 
