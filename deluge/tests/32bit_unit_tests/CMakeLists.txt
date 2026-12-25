@@ -56,6 +56,7 @@ target_include_directories(MemoryManagerTests PRIVATE
         ../../src/NE10/inc
         ../../src/lib
         ../../src
+        ../../hosted # DeluQ: sound.h's hosted_slot.h (engine patch 0019)
 )
 
 set_target_properties(MemoryManagerTests
@@ -99,6 +100,7 @@ target_include_directories(SmallPointerTests PRIVATE
         ../../src/NE10/inc
         ../../src/lib
         ../../src
+        ../../hosted # DeluQ: sound.h's hosted_slot.h (engine patch 0019)
 )
 
 set_target_properties(SmallPointerTests
