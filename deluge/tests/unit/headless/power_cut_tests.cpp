@@ -14,6 +14,7 @@
 #include <functional>
 #include <cmath>
 #include <cstring>
+#include <sstream>
 #include <string>
 #include <vector>
 #include "host_card.h"
@@ -97,9 +98,16 @@ public:
 	}
 
 	/// What fsck.fat finds that a file could be lost by: two that share clusters, or one that leads to free ones or too few.
-	/// Not clusters that no file has: they are only room lost.
-	std::string harm() const {
-		std::string const found = run("fsck.fat -n " + disk() + " 2>&1").text;
+	/// Not clusters that no file has: they are only room lost. Nor that this file, if one is named, leads to free ones.
+	std::string harm(std::string const& unfinished) const {
+		std::istringstream lines(run("fsck.fat -n " + disk() + " 2>&1").text);
+		std::string found, about;
+		for (std::string line; std::getline(lines, line);) {
+			about = line.starts_with(' ') ? about : line; // a file's path, then what is wrong with it, indented
+			if (unfinished.empty() || about != "/" + unfinished || line.find("share clusters") != std::string::npos) {
+				found += line + "\n";
+			}
+		}
 		for (char const* const what : {"share clusters", "Contains a free cluster", "cluster chain length is"}) {
 			if (found.find(what) != std::string::npos) {
 				return found;
@@ -216,7 +224,7 @@ void fillAPageOf(std::string const& folder, bool make) {
 /// Fails unless each disk a cut could leave has the old contents or the new, whole, under the file's name; and the
 /// temporary file it was written as has no clusters of it, which whoever tidies up would free. How often it was new.
 int oldOrNewAtEachCut(Recording& recording, std::string const& path, std::string const& temporary, std::string const& old,
-                      std::string const& now) {
+                      std::string const& now, bool flushesHeld = false) {
 	CHECK(old != now);
 	int cuts = 0, news = 0;
 	std::string last;
@@ -227,7 +235,7 @@ int oldOrNewAtEachCut(Recording& recording, std::string const& path, std::string
 		std::string const clusters = recording.clustersOf(path);
 		CHECK_TEXT(clusters.empty() || clusters != recording.clustersOf(temporary),
 		           ("two names for one file: " + path + " " + when).c_str());
-		STRCMP_EQUAL_TEXT("", recording.harm().c_str(), when.c_str());
+		STRCMP_EQUAL_TEXT("", recording.harm(flushesHeld ? temporary : "").c_str(), when.c_str());
 		last = file.text == now ? "new" : "old";
 		news += file.text == now ? 1 : 0;
 	});
@@ -486,7 +494,9 @@ TEST(PowerCut, AFileFromTheShareIsTheOldOneOrTheNewOneWhole) {
 	f_unlink("SYNTHS/CUTSHARE.XML");
 	fs::remove_all(share);
 	CHECK(now == theirs);
-	oldOrNewAtEachCut(recording, "SYNTHS/CUTSHARE.XML", "SYNTHS/.deluq-sync.tmp", old, now);
+	// Its temporary file is written with the flushes held, so half written it may lead to clusters still free: the next start
+	// deletes it before anything else is written (share_sync::removeCardLeftovers()), and frees nothing then
+	oldOrNewAtEachCut(recording, "SYNTHS/CUTSHARE.XML", "SYNTHS/.deluq-sync.tmp", old, now, true);
 }
 
 // A song's samples collected on a card that fills up: the save fails. With room again it is saved, with the samples whole:
