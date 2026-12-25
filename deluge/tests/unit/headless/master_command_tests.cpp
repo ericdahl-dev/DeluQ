@@ -20,14 +20,21 @@
 #include "master_command_engine.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
+#include "model/clip/clip_instance.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/non_audio_instrument.h"
 #include "model/output.h"
 #include "model/song/song.h"
+#include "modulation/automation/auto_param.h"
+#include "modulation/params/param.h"
+#include "modulation/params/param_set.h"
 #include "note_repeat_engine.h"
+#include "offline_render.h"
+#include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "preset_from_the_card.h"
 #include "push_on_link.h"
 #include "simulated_time.h"
 #include <cstdlib>
@@ -61,6 +68,15 @@ Master master() {
 int volume() {
 	return master().volume;
 }
+/// The song's volume parameter as a render would take it now, whatever the knob shows.
+int32_t heardVolume() {
+	return currentSong->paramManager.getUnpatchedValueForRender(deluge::modulation::params::UNPATCHED_VOLUME);
+}
+bool volumeAutomated() {
+	return currentSong->paramManager.getUnpatchedParamSet()
+	    ->params[deluge::modulation::params::UNPATCHED_VOLUME]
+	    .isAutomated();
+}
 } // namespace
 
 TEST_GROUP(MasterCommand) {
@@ -88,7 +104,10 @@ TEST_GROUP(MasterCommand) {
 		if (!ready) {
 			return;
 		}
+		playbackHandler.recording = RecordingMode::OFF;
 		playbackHandler.endPlayback();
+		currentPlaybackMode = &session;
+		AudioEngine::audioRoutineLocked = false; // where a test rendered itself
 		command_path::uninstall();
 		note_repeat::uninstall();
 		link.reset();
@@ -247,6 +266,100 @@ TEST(MasterCommand, WithShiftItIsTheClipsPresetOrChannel) {
 	CHECK_FALSE(Buttons::isShiftButtonPressed());
 	CHECK_EQUAL(before, volume());
 	CHECK_EQUAL(channel + 1, static_cast<NonAudioInstrument*>(getCurrentClip()->output)->getChannel());
+}
+
+// The preset itself, read from the card: two of the card's own, straight in SYNTHS (it comes with none there), and a detent
+// goes to one, the next to the other.
+TEST(MasterCommand, WithShiftTheClipsPresetIsLoadedFromTheCard) {
+	if (!ready) {
+		return;
+	}
+	char const* const files[] = {"SYNTHS/MASTER ONE.XML", "SYNTHS/MASTER TWO.XML"};
+	std::string const text = presetXml("type=\"sine\"", "0x00000000");
+	for (char const* const file : files) {
+		writeToCard(file, text.data(), text.size());
+	}
+	int const before = volume();
+	std::string names[2];
+	button(kShift, true);
+	run(2);
+	CHECK(master().shift == Master::Shift::preset);
+	for (std::string& name : names) {
+		turn(8);
+		run(30);
+		name = getCurrentClip()->output->name.get();
+	}
+	button(kShift, false);
+	run();
+	for (char const* const file : files) {
+		f_unlink(file);
+	}
+	STRCMP_CONTAINS("MASTER", names[0].c_str());
+	STRCMP_CONTAINS("MASTER", names[1].c_str());
+	CHECK(names[0] != names[1]);
+	CHECK(getCurrentClip()->output->type == OutputType::SYNTH);
+	CHECK_EQUAL(before, volume());
+	CHECK_FALSE(Buttons::isShiftButtonPressed());
+}
+
+// With Record on while the arrangement plays, a turn is recorded: played again, the song is as loud as it was up to there, and
+// from there as it was turned. In song view a turn with Record on is no automation, as the song's knobs are on the Deluge:
+// its automation is the arrangement's. No track sounds, so this renders on a PC too.
+TEST(MasterCommand, WithRecordOnATurnIsRecordedInTheArrangementAndPlaysBack) {
+	if (!ready) {
+		return;
+	}
+	auto const turnNow = [this](int steps) {
+		turn(steps);
+		link->pump();
+		command_path::poll();
+	};
+	currentPlaybackMode = &session;
+	playbackHandler.playbackState = PLAYBACK_CLOCK_INTERNAL_ACTIVE;
+	playbackHandler.ticksLeftInCountIn = 0;
+	playbackHandler.recording = RecordingMode::NORMAL;
+	int const shown = volume();
+	turnNow(-3);
+	playbackHandler.recording = RecordingMode::OFF;
+	playbackHandler.playbackState = 0;
+	CHECK_EQUAL(shown - 2, volume());
+	CHECK_FALSE(volumeAutomated());
+
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		output->mutedInArrangementMode = true;
+	}
+	Clip* const clip = getCurrentClip();
+	auto& instances = clip->output->clipInstances;
+	ClipInstance* const instance = instances.getElement(instances.insertAtKey(0));
+	instance->clip = clip;
+	instance->length = 64 * clip->loopLength; // so the arrangement goes on
+	currentSong->lastClipInstanceEnteredStartPos = 0;
+	AudioEngine::audioRoutineLocked = true; // only this renders
+	auto const play = [](double seconds) {
+		for (size_t frames = 0; frames < size_t(seconds * kSampleRate);) {
+			frames += offline_render::window().size();
+		}
+	};
+
+	int32_t const loud = heardVolume();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	CHECK(arrangement.hasPlaybackActive());
+	play(0.5);
+	playbackHandler.recording = RecordingMode::NORMAL;
+	turnNow(-30);
+	int32_t const quiet = heardVolume();
+	CHECK(quiet < loud);
+	CHECK(volumeAutomated());
+	play(0.5);
+	playbackHandler.recording = RecordingMode::OFF;
+	playbackHandler.endPlayback();
+
+	playbackHandler.setupPlaybackUsingInternalClock();
+	CHECK(arrangement.hasPlaybackActive());
+	play(0.25);
+	CHECK_EQUAL(loud, heardVolume());
+	play(0.45);
+	CHECK_EQUAL(quiet, heardVolume());
 }
 
 // In the automation view one detent is one parameter, not the five that SELECT goes with the Deluge's Shift.
