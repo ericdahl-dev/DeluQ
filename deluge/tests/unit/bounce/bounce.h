@@ -14,6 +14,10 @@
 #include <cstdint>
 #include <string>
 
+namespace master_record {
+class Files;
+}
+
 namespace bounce {
 
 struct Options {
@@ -32,6 +36,8 @@ struct Options {
 	double tailSeconds = 0;
 	/// Where the snapshot of the card is made (removed again once the engine has it open).
 	std::string tempDir = "/tmp";
+	/// Where the WAV goes; null uses the file system.
+	master_record::Files* files = nullptr;
 };
 
 struct Result {

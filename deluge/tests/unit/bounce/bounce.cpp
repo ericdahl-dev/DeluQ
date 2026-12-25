@@ -330,7 +330,7 @@ Result run(Options const& options) {
 	size_t const slash = options.out.find_last_of('/');
 	std::string const folder = slash == std::string::npos ? "." : slash == 0 ? "" : options.out.substr(0, slash);
 	std::string const name = slash == std::string::npos ? options.out : options.out.substr(slash + 1);
-	master_record::WavFile wav(master_record::posixFiles(), {});
+	master_record::WavFile wav(options.files != nullptr ? *options.files : master_record::posixFiles(), {});
 	if (name.empty() || !wav.create(folder, name)) {
 		result.error = options.out + ": can't make the file";
 		return result;
@@ -367,13 +367,14 @@ Result run(Options const& options) {
 		ok = false;
 		result.error = options.out + ": a write failed (disk full?)";
 	}
-	std::string const written = wav.finish();
-	if (ok && written != folder + "/" + name) {
-		ok = false;
-		result.error = options.out + ": couldn't be renamed from " + written;
-	}
 	if (!ok) {
-		std::remove(written.c_str()); // the WAV, or its .part
+		wav.discard();
+		return result;
+	}
+	wav.finish();
+	if (wav.stopped() == master_record::Stop::cantFinish) {
+		wav.discard();
+		result.error = options.out + ": couldn't finish the WAV";
 		return result;
 	}
 	result.ok = true;
