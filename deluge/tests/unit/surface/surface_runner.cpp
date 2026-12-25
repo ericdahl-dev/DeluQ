@@ -440,7 +440,7 @@ void Runner::run(Options options) {
 				std::printf("Push 2 MIDI: messages for it were dropped while its port was full: shown everything again\n");
 			}
 			readAll();
-			PushSession::In in{.connection = connection, .firmware = link.pump(nowSeconds())};
+			PushSession::In in{.connection = connection, .firmware = link.pump()};
 			bool const newOled = in.firmware.changes.oled;
 			if (newOled) {
 				stats_.firmwareFrames++;

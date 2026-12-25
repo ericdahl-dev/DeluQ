@@ -203,15 +203,15 @@ TEST(CommandQueue, AHostedControlsTurnsAddUpForTheSameControlTrackAndEngine) {
 // Selecting a track holds back what is played after it until it is taken; a knob's turn doesn't. Twice is two commands.
 TEST(CommandQueue, SelectingATrackHoldsWhatFollowsUntilItIsTaken) {
 	post(turn(1, 3));
-	CHECK_FALSE(queue.holding());
+	CHECK_FALSE(queue.holding(0));
 	post(SelectTrack{.window = 0, .strip = 1});
-	CHECK(queue.holding());
+	CHECK(queue.holding(0));
 	post(SelectTrack{.window = 0, .strip = 1});
 	checkTaken(turn(1, 3));
 	checkTaken(SelectTrack{.window = 0, .strip = 1});
-	CHECK(queue.holding());
+	CHECK(queue.holding(0));
 	checkTaken(SelectTrack{.window = 0, .strip = 1});
-	CHECK_FALSE(queue.holding());
+	CHECK_FALSE(queue.holding(0));
 }
 
 // One dropped, its song gone or nobody there to do it any more, holds nothing back either.
@@ -219,12 +219,48 @@ TEST(CommandQueue, ADroppedSelectionHoldsNothing) {
 	post(SelectTrack{.window = 0, .strip = 1});
 	queue.newSong();
 	checkNothing();
-	CHECK_FALSE(queue.holding());
+	CHECK_FALSE(queue.holding(0));
 	post(SelectTrack{.window = 0, .strip = 1});
 	queue.close();
-	CHECK_FALSE(queue.holding());
+	CHECK_FALSE(queue.holding(0));
 	post(SelectTrack{.window = 0, .strip = 1});
-	CHECK_FALSE(queue.holding());
+	CHECK_FALSE(queue.holding(0));
+}
+
+// The firmware may take no commands for long: one that holds is given up on after half a second, and what follows goes on.
+// It is never done, but one that is to hear of it does; one the firmware has begun holds until it is done.
+TEST(CommandQueue, ACommandHoldsForHalfASecondAtMost) {
+	using command_path::ScrollBy;
+	using command_path::Scroll;
+	post(SelectTrack{.window = 0, .strip = 1});
+	CHECK(queue.holding(10));
+	CHECK(queue.holding(10.4));
+	CHECK_FALSE(queue.holding(10.6));
+	checkNothing();
+	post(ScrollBy{Scroll::screen, 1});
+	CHECK(queue.holding(20)); // timed from its own
+	CHECK_FALSE(queue.holding(20.6));
+	auto const given = queue.take(0);
+	CHECK(given.has_value());
+	CHECK_TRUE(given->songIsGone);
+	post(ScrollBy{Scroll::screen, 1});
+	CHECK(queue.holding(30));
+	CHECK_FALSE(queue.next(0)->songIsGone);
+	CHECK(queue.holding(31));
+	queue.done();
+	CHECK_FALSE(queue.holding(31));
+}
+
+// One that can't be done just now is the next again, and holds meanwhile.
+TEST(CommandQueue, ACommandNotDoneNowIsTheNextAgain) {
+	using command_path::ScrollBy;
+	using command_path::Scroll;
+	post(ScrollBy{Scroll::bar, 1});
+	CHECK(queue.next(0).has_value());
+	queue.notNow();
+	CHECK(queue.holding(1));
+	checkTaken(ScrollBy{Scroll::bar, 1});
+	CHECK_FALSE(queue.holding(1));
 }
 
 // Whether a track can be selected goes with the rows, and without any.

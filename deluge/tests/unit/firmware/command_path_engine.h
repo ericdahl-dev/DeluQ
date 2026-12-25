@@ -3,6 +3,7 @@
 // is here: when they may run, how long they may hold the thread, and a new song.
 #pragma once
 #include "command.h"
+#include <optional>
 
 class Song;
 
@@ -15,6 +16,8 @@ void install();
 void poll();
 /// A song is being deleted (the wrapped call in command_path_engine.cpp).
 void songDestroyed(Song const* song);
+/// The view of a song just loaded opens (song_loads.h): from now on, what is asked for is for that song.
+void songIsUp();
 /// Stops the task; commands still waiting are dropped, and nothing is said any more.
 void uninstall();
 
@@ -41,5 +44,7 @@ bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 bool act(TurnHosted const& command);             // hosted_command_engine.cpp
 bool act(ResetHosted const& command);            // hosted_command_engine.cpp
 bool act(NewEdit const& command);                // hosted_command_engine.cpp
+/// None if it can't be done just now (an animation under way): it is asked again at the next run.
+std::optional<bool> act(ScrollBy const& command, bool gone); // scroll_command_engine.cpp
 
 } // namespace command_path

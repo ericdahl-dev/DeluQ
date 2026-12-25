@@ -1,8 +1,7 @@
 #include "song_loads.h"
+#include "command_path_engine.h"
 #include "hid/encoders.h"
 #include "host_encoder_pins.h"
-#include "scroll_command.h"
-#include "scroll_command_engine.h"
 #include "serial_ports.h"
 
 class Song;
@@ -30,7 +29,7 @@ void forgetInput() {
 	if (forgetToo != nullptr) {
 		forgetToo();
 	}
-	scroll_command::forget();
+	command_path::songIsUp();
 }
 
 } // namespace song_loads
