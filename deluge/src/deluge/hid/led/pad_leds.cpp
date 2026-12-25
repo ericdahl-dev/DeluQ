@@ -951,7 +951,8 @@ void timerRoutine() {
 				if (explodeAnimationDirection == 1) {
 					if (clip->onAutomationClipView) {
 						changeRootUI(&automationView); // We want to fade the sidebar in
-						anyZoomingDone = instrumentClipView.zoomToMax(true);
+						// DeluQ patch 0041: its own zoom: the clip may be an audio clip, which instrumentClipView can't draw
+						anyZoomingDone = automationView.zoomToMax(true);
 						if (anyZoomingDone) {
 							uiNeedsRendering(&automationView, 0, 0xFFFFFFFF);
 						}
@@ -1171,7 +1172,8 @@ void renderClipExpandOrCollapse() {
 			if (clip->onAutomationClipView && !onKeyboardScreen) {
 				changeRootUI(&automationView);
 				// If we need to zoom in horizontally because the Clip's too short...
-				bool anyZoomingDone = instrumentClipView.zoomToMax(true);
+				// DeluQ patch 0041: its own zoom: the clip may be an audio clip, which instrumentClipView can't draw
+				bool anyZoomingDone = automationView.zoomToMax(true);
 				if (anyZoomingDone) {
 					uiNeedsRendering(&automationView, 0, 0xFFFFFFFF);
 				}
