@@ -83,6 +83,9 @@ void sendWhatCanStart();
 /// The NoteRow's sequenced note is being stopped, or the NoteRow is going away
 void forgetNoteRow(NoteRow const* noteRow);
 
+/// DeluQ patch 0065: rows of this kit's Clip were deleted, and others may have moved
+void rowsMoved(InstrumentClip* clip);
+
 /// The Clip is going away
 void forgetClip(InstrumentClip const* clip);
 
