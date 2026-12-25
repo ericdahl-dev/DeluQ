@@ -364,7 +364,7 @@ TEST(DrumHosted, theOtherEnginesHaveNoSettings) {
 	for (hosted::Kind kind : {hosted::Kind::FM1_8P, hosted::Kind::BASS_303, hosted::Kind::MINI}) {
 		hosted::Slot slot;
 		slot.set(kind);
-		CHECK(slot);
+		CHECK(bool(slot));
 		LONGS_EQUAL(0, slot.settingPages());
 		STRCMP_EQUAL("", slot.settingPageName(0));
 		STRCMP_EQUAL("", slot.settingInfo(0, 0).name);
@@ -385,7 +385,7 @@ TEST(DrumHosted, anEngineOfEighteenSettingsHasThreePagesOfItsOwn) {
 	hosted::Slot slot;
 	auto* engine = new hosted::SettingsTestEngine();
 	slot.adoptForTest(engine);
-	CHECK(slot);
+	CHECK(bool(slot));
 	LONGS_EQUAL(3, slot.settingPages());
 	STRCMP_EQUAL("TONE", slot.settingPageName(0));
 	STRCMP_EQUAL("NOISE", slot.settingPageName(1));

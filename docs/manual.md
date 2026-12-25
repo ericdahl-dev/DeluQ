@@ -200,8 +200,9 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
 A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
 Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
 while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
-are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
-a start of the board with it.)
+are as fast as before. It starts and stops with the engine. (Tried on the board as installed,
+2026-12-25: 640 MB copied in 27 s while the song played, with nothing late and nothing culled. Not yet tried: a start of the
+board with it, and a reload of the Wi-Fi driver.)
 
 - To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
   receive thread (994): on core 3`),
@@ -533,16 +534,16 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 **An FM1-8P, 303, MINI or DRUM track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
-| Encoder | FM1-8P | 303 | MINI |
-|---|---|---|---|
-| 1 | CUTOFF | CUTOFF | CUTOFF |
-| 2 | RES | RES | EMPHASIS |
-| 3 | ENV AMT | ENV MOD | CONTOUR |
-| 4 | ATTACK | DECAY | ATTACK |
-| 5 | DECAY | ACCENT | DECAY |
-| 6 | RELEASE | DRIVE | SUSTAIN |
-| 7 | OSC MIX | SLIDE | GLIDE |
-| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
+| Encoder | FM1-8P | 303 | MINI | DRUM |
+|---|---|---|---|---|
+| 1 | CUTOFF | CUTOFF | CUTOFF | PITCH |
+| 2 | RES | RES | EMPHASIS | DROP |
+| 3 | ENV AMT | ENV MOD | CONTOUR | DROPTIME |
+| 4 | ATTACK | DECAY | ATTACK | T DECAY |
+| 5 | DECAY | ACCENT | DECAY | N FILTER |
+| 6 | RELEASE | DRIVE | SUSTAIN | N DECAY |
+| 7 | OSC MIX | SLIDE | GLIDE | MIX |
+| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE | DRIVE |
 
 DRUM's eight are in [The DRUM synth](#the-drum-synth).
 
@@ -1106,12 +1107,12 @@ What to know:
   stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
   and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
-  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  board, and slowly. Expect about 3 minutes for a 516 MB card with small changes, and
   up to about 8 when most of it is new. It prints how long
-  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
-  music stutter.
-  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
-    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  the copy took. **Not yet tried on the board.** A big copy over the Wi-Fi no longer makes the sound late: 640 MB at full speed
+  while the song played, with nothing late ([The board's tuning](#the-boards-tuning)).
+  - In a hurry: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes.
   - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
     full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
@@ -2004,8 +2005,8 @@ here works today. The features for later have no plan or date yet.
 
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
-- **More FM-1 synth engines:** others from FM-1 custom firmwares, such as a Minimoog, as synth types inside the engine, the
-  way FM1-8P and the 303 already are (Dex sxaamdpx).
+- **More FM-1 synth engines:** others from FM-1 custom firmwares, as synth types inside the engine, the way FM1-8P,
+  the 303 and MINI already are (Dex sxaamdpx).
 
 ## Keeping this manual current
 

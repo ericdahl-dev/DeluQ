@@ -1587,6 +1587,7 @@ TEST(HostedSettings, AHeldStepOrAnIdleSettingTurnsNothing) {
 	CHECK_EQUAL(20, kit.setting(kShape, kVibRate));
 	// MIX turned to all noise on the first page: the tone's settings say so, and FINE on the other page too
 	kit.turn(0, 6, 200);
+	playsOf(kit.drum, kit.world().row); // the engine hears of a control at the next render or hit, as here
 	engine_status::Device const noise = kit.device();
 	STRCMP_EQUAL("NOISE", noise.controls[6].text);
 	STRCMP_EQUAL("MIX NOISE", noise.settings[0][kWave].why);

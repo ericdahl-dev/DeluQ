@@ -12,7 +12,7 @@ Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests
   ASaveDeletesADrumWhoseRowWentWhileItSounded. Freezes with E321 without the patch
 
 diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
-index 2ff9eeaa70f896a22c0764cd6b363963abc9f07d..b475c1bedf601260bbc077cb97b94aeb0176e7ee 100644
+index cdfe261895fffb627ea35d71b506a504877c2475..ac873f0b8d371050afc58cc2f48636c8b5029e6b 100644
 --- a/deluge/src/deluge/model/instrument/kit.cpp
 +++ b/deluge/src/deluge/model/instrument/kit.cpp
 @@ -462,6 +462,12 @@ void Kit::drumRemoved(Drum* drum) {
