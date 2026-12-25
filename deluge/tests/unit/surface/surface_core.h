@@ -101,15 +101,17 @@ public:
 	/// What the encoders turn on the Mix page: the volumes each time it is opened, the pans once chosen.
 	command_path::Param mixParam() const { return mixParam_; }
 
-	/// Whether Device opens the Device page (mapping::kDevicePage); for the tests, until it is on for good.
+	/// Whether Device opens the Device page (mapping::kDevicePage): off, Device alone is AFFECT ENTIRE.
 	void enableDevicePage(bool on) { devicePage_ = on; }
 	/// Whether the display shows the Device page (mapping::kDeviceCC): Device turns it on and off; Mix, Automate, Browse
-	/// and Setup off. Never with the Mix page.
+	/// and Setup off. Never with the Mix page. Left by Browse, it comes back when the browser closes (device()'s menu),
+	/// unless another page was asked for meanwhile.
 	bool deviceShown() const { return deviceShown_; }
 	/// The hosted engine of the current track, as the engine last said (engine_status::Status::currentTrack and
 	/// Device::engine; engine 0 for none), and whether any of its controls is set or automated: what the page's encoders
-	/// turn, and whether Delete has anything to put back.
-	Output device(int track, uint8_t engine, bool resettable);
+	/// turn, and whether Delete has anything to put back. menu: a UI is open over the Deluge's view
+	/// (engine_status::Status::menu), a browser among them.
+	Output device(int track, uint8_t engine, bool resettable, bool menu = false);
 	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
 	uint8_t touched() const { return touched_; }
 	/// Whether Delete is held on the Device page, and what the lower keys do (as the Mix page's): for the page's notice.
@@ -230,6 +232,11 @@ private:
 	bool deviceHeld_ = false;   ///< Device's press was the host's: its release is too
 	bool affectHeld_ = false;   ///< Shift + Device pressed the Deluge's AFFECT ENTIRE: Device's release lets it go
 	bool shiftLifted_ = false;  ///< Shift is held on the Push but let go on the Deluge, for AFFECT ENTIRE
+	/// Browse left the Device page: it waits for the browser to open (for kBrowserWait of the engine's states at most),
+	/// then for it to close, and comes back.
+	enum class Back : uint8_t { no, asked, open } deviceBack_ = Back::no;
+	int browserWait_ = 0;
+	static constexpr int kBrowserWait = 20; ///< About two seconds of the engine's states
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};

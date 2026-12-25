@@ -10,8 +10,8 @@
 
 namespace surface::device {
 
-/// What the page shows of the engine's state. A track with a hosted synth shows its controls. Any other shows the gold
-/// knobs' place with no knob named: the engine doesn't publish what they turn yet, nor a kit's drum with a hosted synth.
+/// What the page shows of the engine's state: a hosted synth's controls (the track's, or its kit's selected drum's), or
+/// with none what the Deluge's two gold knobs turn.
 inline Input inputOf(engine_status::Status const& status) {
 	Input input{};
 	input.track = status.song ? status.currentTrack : -1;
@@ -21,15 +21,29 @@ inline Input inputOf(engine_status::Status const& status) {
 	}
 	if (from.engine == 0) {
 		input.shows = Shows::goldKnobs;
-		input.whose = from.kit ? (from.affectEntire ? Whose::kit : Whose::drum)
-		              : status.current.kind == engine_status::Kind::midi ? Whose::midi
-		              : status.current.kind == engine_status::Kind::cv   ? Whose::none
-		                                                                 : Whose::track;
+		using From = engine_status::Device::Whose;
+		input.whose = from.whose == From::track  ? Whose::track
+		              : from.whose == From::kit  ? Whose::kit
+		              : from.whose == From::drum ? Whose::drum
+		              : from.whose == From::midi ? Whose::midi
+		              : from.whose == From::song ? Whose::song
+		              : from.whose == From::songOff ? Whose::songOff
+		                                         : Whose::none;
+		for (int i = 0; i < 2; i++) {
+			engine_status::GoldKnob const& knob = from.gold[i];
+			GoldKnob& to = input.gold[i];
+			snprintf(to.name, sizeof to.name, "%s", knob.name);
+			to.number = knob.number;
+			to.position = knob.position;
+			to.bipolar = knob.bipolar;
+			to.pan = knob.pan;
+		}
 		return input;
 	}
 	input.shows = Shows::controls;
-	input.whose = Whose::track;
+	input.whose = from.kit ? Whose::drum : Whose::track;
 	input.step = from.heldStep;
+	input.drum = from.kit;
 	snprintf(input.engine, sizeof input.engine, "%s", from.engineName);
 	snprintf(input.preset, sizeof input.preset, "%s", from.soundName);
 	for (int i = 0; i < engine_status::Device::kControls; i++) {
