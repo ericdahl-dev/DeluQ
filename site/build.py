@@ -287,6 +287,8 @@ def first_point(desc):
     """A Coming item's description as the home page shows it: its first sentence, without asides.
     The list grows with the manual and the page has two screens for it; the manual, linked above it, has the rest."""
     point = re.split(r"(?<=\.)\s+(?=[A-Z])", ASIDE.sub("", desc), maxsplit=1)[0].strip()
+    if point == ".":  # the full stop of a description that was only an aside
+        return ""
     if len(point) <= POINT_LENGTH:
         return point
     # After a whole word, and never inside `code` or a [link](...)
