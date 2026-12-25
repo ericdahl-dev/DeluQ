@@ -5,6 +5,8 @@
 #include "ff.h"
 #include "test_card_image.h"
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -16,9 +18,47 @@
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
+#include <utility>
 
 namespace fs = std::filesystem;
 using share_sync::Sync;
+
+namespace {
+std::atomic<ino_t> failDirectorySync{0};
+std::atomic<bool> directorySyncFailed{false};
+thread_local fs::path replaceAtRename;
+thread_local fs::path clientFile;
+thread_local bool clientRenamed = false;
+}
+
+extern "C" int __real_fsync(int fd);
+extern "C" int __wrap_fsync(int fd) {
+	struct stat st{};
+	ino_t const failInode = failDirectorySync.load();
+	if (failInode != 0 && fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_ino == failInode) {
+		directorySyncFailed = true;
+		errno = EIO;
+		return -1;
+	}
+	return __real_fsync(fd);
+}
+
+extern "C" int __real_rename(char const* from, char const* to);
+namespace share_sync_test {
+// After the sync has checked the destination, just before the kernel moves the files.
+void beforeRename(char const* name) {
+	if (!replaceAtRename.empty() && replaceAtRename.filename() == name) {
+		fs::path const to = std::exchange(replaceAtRename, fs::path{});
+		clientRenamed = __real_rename(clientFile.c_str(), to.c_str()) == 0;
+	}
+}
+} // namespace share_sync_test
+
+extern "C" int __real_renameat2(int fromFolder, char const* from, int toFolder, char const* to, unsigned flags);
+extern "C" int __wrap_renameat2(int fromFolder, char const* from, int toFolder, char const* to, unsigned flags) {
+	share_sync_test::beforeRename(to);
+	return __real_renameat2(fromFolder, from, toFolder, to, flags);
+}
 
 namespace {
 constexpr int64_t kSecond = 1'000'000'000;
@@ -688,6 +728,156 @@ TEST(ShareSync, AnExportCopiesASecondSaveTheSameSizeInTheSameTwoSeconds) {
 	engineWrites("SONGS/S.XML", "bbbb");
 	Sync(sides.options(), {"SONGS/S.XML"}).run();
 	STRCMP_EQUAL("bbbb", readFile(sides.share / "SONGS/S.XML").c_str());
+}
+
+TEST(ShareSync, AnOverwriteChecksTheOtherSidesContentEvenWhenItsStampMatches) {
+	Sides sides;
+	test_card::holdTime(time(nullptr));
+	char const* const path = "SONGS/A.XML";
+	fs::path const shared = sides.share / path;
+	engineWrites(path, "base");
+	sides.sync();
+	auto const stamp = fs::last_write_time(shared);
+	writeFile(shared, "edit");
+	fs::last_write_time(shared, stamp);
+	engineWrites(path, "save");
+	auto options = sides.options();
+	options.chunkBytes = 2;
+	Sync exported(options, {path});
+	exported.run();
+	CHECK_EQUAL(1, exported.result().baks);
+	STRCMP_EQUAL("save", readFile(shared).c_str());
+	STRCMP_EQUAL("edit", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+
+	engineWrites(path, "card"); // same size and same FAT time, with no write count since the last sync
+	writeFile(shared, "a new share edit", -60);
+	Sync imported(options);
+	imported.run();
+	CHECK_EQUAL(1, imported.result().baks);
+	STRCMP_EQUAL("a new share edit", sides.card(path).c_str());
+	STRCMP_EQUAL("card", readFile(sides.share / "SONGS/A.XML.1.bak").c_str());
+}
+
+TEST(ShareSync, ACardConflictWaitsForTheBackupFolderAndItsParentToBeSynced) {
+	Sides sides;
+	char const* const path = "SONGS/NESTED/A.XML";
+	writeFile(sides.share / path, "base");
+	sides.sync();
+	engineWrites(path, "the card's edit");
+	writeFile(sides.share / path, "the share's newer edit", -60);
+
+	for (char const* const folder : {"SONGS/NESTED", "SONGS"}) {
+		struct stat st{};
+		CHECK_EQUAL(0, stat((sides.share / folder).c_str(), &st));
+		directorySyncFailed = false;
+		failDirectorySync = st.st_ino;
+		auto const r = sides.sync();
+		failDirectorySync = 0;
+		CHECK(directorySyncFailed.load());
+		CHECK(r.failed);
+		CHECK_EQUAL(0, r.copied);
+		CHECK(logOf(r).find("couldn't sync SONGS/NESTED/A.XML.bak to disk") != std::string::npos);
+		STRCMP_EQUAL("the card's edit", sides.card(path).c_str());
+		STRCMP_EQUAL("the card's edit", readFile(sides.share / "SONGS/NESTED/A.XML.bak").c_str());
+	}
+	CHECK_EQUAL(1, sides.sync().copied); // the existing .bak is safe to reuse once its folder is synced
+	STRCMP_EQUAL("the share's newer edit", sides.card(path).c_str());
+}
+
+TEST(ShareSync, ExportStagesAndParentFoldersDoNotFollowLinks) {
+	Sides sides;
+	fs::path const outside = sides.dir / "outside";
+	fs::path const original = outside / "OLD.XML";
+	writeFile(original, "leave this alone");
+	fs::create_directories(sides.share / "SONGS");
+	fs::create_directories(sides.share / "KITS");
+	fs::path const stage = sides.share / "SONGS" / share_sync::kTempName;
+	fs::path const rootStage = sides.share / share_sync::kTempName;
+	fs::create_symlink(original, stage);
+	fs::create_symlink(original, rootStage);
+	fs::create_directory_symlink(outside, sides.share / "KITS/LINK");
+	CHECK_EQUAL(FR_OK, f_mkdir("KITS/LINK"));
+	engineWrites("SONGS/NEW.XML", "saved");
+	engineWrites("KITS/LINK/NEW.XML", "not outside");
+	Sync exported(sides.options(), {"SONGS/NEW.XML", "KITS/LINK/NEW.XML"});
+	exported.run();
+	CHECK_EQUAL(1, exported.result().copied);
+	CHECK(exported.result().failed);
+	STRCMP_EQUAL("leave this alone", readFile(original).c_str());
+	STRCMP_EQUAL("saved", readFile(sides.share / "SONGS/NEW.XML").c_str());
+	CHECK(fs::is_symlink(stage));
+	CHECK(fs::is_symlink(rootStage));
+	CHECK_FALSE(fs::exists(outside / "NEW.XML"));
+}
+
+TEST(ShareSync, BothSyncAndExportSkipCaseClashesAtEveryLevel) {
+	Sides sides;
+	writeFile(sides.share / "SONGS/A.XML", "first root");
+	writeFile(sides.share / "Songs/B.XML", "second root");
+	writeFile(sides.share / "SAMPLES/Drums/A.WAV", "first folder");
+	writeFile(sides.share / "SAMPLES/DRUMS/B.WAV", "second folder");
+	writeFile(sides.share / "KITS/K.XML", "uppercase");
+	writeFile(sides.share / "KITS/k.xml", "lowercase");
+	writeFile(sides.share / "SYNTHS/Folder/A.XML", "folder");
+	writeFile(sides.share / "SYNTHS/FOLDER", "plain file");
+	CHECK_EQUAL(FR_OK, f_mkdir("SAMPLES/DRUMS"));
+	CHECK_EQUAL(FR_OK, f_mkdir("SYNTHS/FOLDER"));
+	std::vector<std::string> const paths = {"SONGS/A.XML", "SAMPLES/DRUMS/NEW.WAV", "KITS/K.XML", "SYNTHS/FOLDER/A.XML"};
+	for (auto const& path : paths) {
+		engineWrites(path, "saved on the card");
+	}
+	auto const check = [](share_sync::Result const& r) {
+		CHECK_FALSE(r.failed);
+		CHECK_EQUAL(0, r.copied);
+		CHECK_EQUAL(4, r.skippedBadName);
+		for (char const* const name : {"Songs", "Drums", "k.xml", "Folder"}) {
+			CHECK(logOf(r).find(name) != std::string::npos);
+		}
+	};
+	check(sides.sync());
+	Sync exported(sides.options(), paths);
+	exported.run();
+	check(exported.result());
+	STRCMP_EQUAL("saved on the card", sides.card("KITS/K.XML").c_str());
+	STRCMP_EQUAL("uppercase", readFile(sides.share / "KITS/K.XML").c_str());
+	STRCMP_EQUAL("lowercase", readFile(sides.share / "KITS/k.xml").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "SAMPLES/DRUMS/NEW.WAV"));
+}
+
+TEST(ShareSync, AClientReplacementAtTheExportRenameIsNotLost) {
+	Sides sides;
+	char const* const path = "SONGS/A.XML";
+	fs::path const shared = sides.share / path;
+	engineWrites(path, "base");
+	sides.sync();
+	engineWrites(path, "a longer save");
+	clientFile = sides.dir / "client";
+	writeFile(clientFile, "late");
+	fs::last_write_time(clientFile, fs::last_write_time(shared));
+	clientRenamed = false;
+	replaceAtRename = shared;
+	Sync exported(sides.options(), {path});
+	exported.run();
+	replaceAtRename.clear();
+	CHECK(clientRenamed);
+	CHECK_EQUAL(1, exported.result().copied);
+	CHECK_EQUAL(1, exported.result().baks);
+	STRCMP_EQUAL("a longer save", readFile(shared).c_str());
+	STRCMP_EQUAL("late", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+	CHECK_FALSE(fs::exists(sides.share / "SONGS" / share_sync::kTempName));
+
+	// A client that takes a name listed as missing stays at that name, without the export replacing it.
+	engineWrites("SONGS/NEW.XML", "new save");
+	writeFile(clientFile, "first here");
+	clientRenamed = false;
+	replaceAtRename = sides.share / "SONGS/NEW.XML";
+	Sync newFile(sides.options(), {"SONGS/NEW.XML"});
+	newFile.run();
+	replaceAtRename.clear();
+	CHECK(clientRenamed);
+	CHECK_EQUAL(0, newFile.result().copied);
+	CHECK_EQUAL(1, newFile.result().skippedChanged);
+	STRCMP_EQUAL("first here", readFile(sides.share / "SONGS/NEW.XML").c_str());
 }
 
 // A share file dated in the future (a clock wrong at boot) is not "still being copied in" for ever (S11).

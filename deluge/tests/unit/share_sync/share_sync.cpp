@@ -1,14 +1,17 @@
 #include "share_sync.h"
 #include "replace_file.h"
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fcntl.h>
 #include <future>
+#include <iterator>
 #include <map>
 #include <sys/stat.h>
 #include <utility>
@@ -67,71 +70,47 @@ int64_t mtimeNs(struct stat const& st) {
 	return int64_t(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
 }
 
-/// The share's file for this path, case ignored (the share folder's own name for each part), if there is one. Links
-/// are not followed.
-std::optional<ShareFile> findShare(std::string const& root, std::string const& path) {
-	std::string folder;
-	std::string rest = path;
-	while (true) {
-		size_t const slash = rest.find('/');
-		std::string const part = slash == std::string::npos ? rest : rest.substr(0, slash);
-		std::string match;
-		std::error_code error;
-		for (auto const& entry : std::filesystem::directory_iterator(join(root, folder), error)) {
-			std::string const name = entry.path().filename().string();
-			std::error_code linkError;
-			if (key(name) == key(part) && !entry.is_symlink(linkError)) {
-				match = name;
-				break;
-			}
+/// Opens each folder from the one already checked. A link or a file in the way never serves as a folder.
+int openShareFolder(int root, std::string_view path, bool make = false) {
+	int fd = fcntl(root, F_DUPFD_CLOEXEC, 0);
+	while (fd >= 0 && !path.empty()) {
+		size_t const slash = path.find('/');
+		std::string const part(path.substr(0, slash));
+		int next = openat(fd, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (next < 0 && errno == ENOENT && make && (mkdirat(fd, part.c_str(), 0775) == 0 || errno == EEXIST)) {
+			next = openat(fd, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 		}
-		if (match.empty()) {
-			return std::nullopt;
-		}
-		folder = join(folder, match);
-		if (slash == std::string::npos) {
-			break;
-		}
-		rest = rest.substr(slash + 1);
+		close(fd);
+		fd = next;
+		path.remove_prefix(slash == std::string_view::npos ? path.size() : slash + 1);
 	}
-	struct stat st{};
-	if (lstat(join(root, folder).c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
-		return std::nullopt;
-	}
-	return ShareFile{.path = folder, .size = uint64_t(st.st_size), .mtimeNs = mtimeNs(st)};
+	return fd;
 }
 
-std::optional<uint64_t> hashShareFile(std::string const& file) {
-	int const fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+int openShareFile(int root, std::string const& path) {
+	int const folder = openShareFolder(root, parentOf(path));
+	if (folder < 0) {
+		return -1;
+	}
+	int const fd = openat(folder, nameOf(path).c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	close(folder);
+	return fd;
+}
+
+/// A stage of our own, even if a stopped sync left one or a client used the name.
+int openStage(int folder, std::string& name) {
+	constexpr int flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
+	name = kTempName;
+	int fd = openat(folder, name.c_str(), flags, 0664);
+	if (fd < 0 && errno == EEXIST) {
+		static std::atomic<unsigned> next{0};
+		name += "." + std::to_string(getpid()) + "." + std::to_string(next.fetch_add(1, std::memory_order_relaxed));
+		fd = openat(folder, name.c_str(), flags, 0664);
+	}
 	if (fd < 0) {
-		return std::nullopt;
+		name.clear();
 	}
-	uint64_t hash = kHashStart;
-	char buffer[32 * 1024];
-	ssize_t n = 0;
-	while ((n = read(fd, buffer, sizeof(buffer))) > 0) {
-		hash = hashMore(hash, buffer, size_t(n));
-	}
-	close(fd);
-	return n == 0 ? std::optional(hash) : std::nullopt;
-}
-
-/// Creates the share's folders down to this one.
-bool makeShareFolders(std::string const& root, std::string const& folder) {
-	std::string path = root;
-	size_t start = 0;
-	while (start < folder.size()) {
-		size_t end = folder.find('/', start);
-		if (end == std::string::npos) {
-			end = folder.size();
-		}
-		path += "/" + folder.substr(start, end - start);
-		if (mkdir(path.c_str(), 0775) != 0 && errno != EEXIST) {
-			return false;
-		}
-		start = end + 1;
-	}
-	return true;
+	return fd;
 }
 
 // ---- The card: FatFs.
@@ -193,10 +172,15 @@ std::string timestamp() {
 	return text;
 }
 
-std::string readWhole(std::string const& file) {
+std::string readWhole(int folder, char const* file) {
 	std::string out;
-	int const fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+	int const fd = openat(folder, file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0) {
+		return out;
+	}
+	struct stat st{};
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fd);
 		return out;
 	}
 	char buffer[8192];
@@ -208,15 +192,19 @@ std::string readWhole(std::string const& file) {
 }
 
 /// Writes a whole file in the share, under the temporary name, then into place.
-bool writeWhole(std::string const& file, std::string const& content) {
-	std::string const temp = join(parentOf(file), kTempName);
-	int const fd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+bool writeWhole(int folder, char const* file, std::string const& content) {
+	std::string temp;
+	int const fd = openStage(folder, temp);
 	if (fd < 0) {
 		return false;
 	}
 	bool ok = write(fd, content.data(), content.size()) == ssize_t(content.size());
 	ok = close(fd) == 0 && ok;
-	return ok && rename(temp.c_str(), file.c_str()) == 0;
+	if (ok && renameat(folder, temp.c_str(), folder, file) == 0) {
+		return true;
+	}
+	unlinkat(folder, temp.c_str(), 0);
+	return false;
 }
 } // namespace
 
@@ -282,6 +270,12 @@ enum class Outcome : uint8_t {
 bool sameShare(struct stat const& st, uint64_t size, int64_t mtime) {
 	return S_ISREG(st.st_mode) && uint64_t(st.st_size) == size && mtimeNs(st) == mtime;
 }
+bool sameShareInode(struct stat const& a, struct stat const& b) {
+	return a.st_dev == b.st_dev && a.st_ino == b.st_ino && sameShare(a, uint64_t(b.st_size), mtimeNs(b));
+}
+bool sameShareVersion(struct stat const& a, struct stat const& b) {
+	return sameShareInode(a, b) && a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+}
 bool sameCard(FILINFO const& info, uint64_t size, uint32_t fatTime) {
 	return (info.fattrib & AM_DIR) == 0 && info.fsize == size && fatTimeOf(info) == fatTime;
 }
@@ -338,30 +332,92 @@ std::future<bool> flushLater(int fd) {
 	return std::async(std::launch::async, [fd] { return fdatasync(fd) == 0; });
 }
 
-/// The manifest's temporary file flushed, closed and renamed over the old one, then the folder flushed: the renames on the
-/// share's disk too (its journal keeps them in order: the copies' before this). Whether it is in place; if not, the
-/// temporary file is gone. Off the firmware's thread, all of it: replacing the old file took longest, 1 ms on the UNO Q.
-std::future<bool> placeManifestLater(int fd, std::string temp, std::string shareRoot, std::function<bool()> flushCard) {
-	return std::async(std::launch::async, [fd, temp = std::move(temp), shareRoot = std::move(shareRoot),
-	                                       flushCard = std::move(flushCard)] {
-		// The card first: the manifest never says a copy is there that a power cut could take back.
-		bool const flushed = (!flushCard || flushCard()) && fdatasync(fd) == 0;
-		bool const closed = close(fd) == 0;
-		if (!flushed || !closed || rename(temp.c_str(), join(shareRoot, kManifestName).c_str()) != 0) {
-			unlink(temp.c_str());
+/// The backup's name and the chain of folders to it must be on disk before the card can lose its old file.
+std::future<bool> flushBakLater(int root, int folder, std::string path, int existing = -1) {
+	return std::async(std::launch::async, [root, folder, path = std::move(path), existing]() mutable {
+		if (existing >= 0) {
+			bool const flushed = fdatasync(existing) == 0;
+			close(existing);
+			if (!flushed) {
+				return false;
+			}
+		}
+		struct stat child{};
+		if (fstat(folder, &child) != 0 || fsync(folder) != 0) {
 			return false;
 		}
-		if (int const folder = open(shareRoot.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); folder >= 0) {
-			fsync(folder);
-			close(folder);
+		while (!path.empty()) {
+			std::string const name = nameOf(path);
+			path = parentOf(path);
+			int const parent = openShareFolder(root, path);
+			if (parent < 0) {
+				return false;
+			}
+			struct stat linked{};
+			bool const flushed = fstatat(parent, name.c_str(), &linked, AT_SYMLINK_NOFOLLOW) == 0
+			                     && linked.st_dev == child.st_dev && linked.st_ino == child.st_ino
+			                     && fstat(parent, &child) == 0 && fsync(parent) == 0;
+			close(parent);
+			if (!flushed) {
+				return false;
+			}
 		}
 		return true;
 	});
 }
 
+/// An existing small .bak may already hold this version. Return it open so a card backup can flush it too.
+int matchingBak(int folder, std::string const& name, uint64_t size, std::optional<uint64_t> hash) {
+	if (!hash || size > kDedupeBytes) {
+		return -1;
+	}
+	int const fd = openat(folder, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) {
+		return -1;
+	}
+	struct stat before{}, after{};
+	if (fstat(fd, &before) == 0 && S_ISREG(before.st_mode) && uint64_t(before.st_size) == size) {
+		uint64_t value = kHashStart;
+		char buffer[32 * 1024];
+		uint64_t left = size;
+		while (left > 0) {
+			ssize_t const got = read(fd, buffer, std::min(left, uint64_t(sizeof(buffer))));
+			if (got <= 0) {
+				break;
+			}
+			left -= uint64_t(got);
+			value = hashMore(value, buffer, size_t(got));
+		}
+		if (left == 0 && value == *hash && fstatat(folder, name.c_str(), &after, AT_SYMLINK_NOFOLLOW) == 0
+		    && sameShareVersion(after, before)) {
+			return fd;
+		}
+	}
+	close(fd);
+	return -1;
+}
+
+/// The manifest's temporary file flushed, closed and renamed over the old one, then the folder flushed: the renames on the
+/// share's disk too (its journal keeps them in order: the copies' before this). Whether it is in place; if not, the
+/// temporary file is gone. Off the firmware's thread, all of it: replacing the old file took longest, 1 ms on the UNO Q.
+std::future<bool> placeManifestLater(int fd, std::string temp, int folder, std::function<bool()> flushCard) {
+	return std::async(std::launch::async, [fd, temp = std::move(temp), folder,
+	                                       flushCard = std::move(flushCard)] {
+		// The card first: the manifest never says a copy is there that a power cut could take back.
+		bool const flushed = (!flushCard || flushCard()) && fdatasync(fd) == 0;
+		bool const closed = close(fd) == 0;
+		if (!flushed || !closed || renameat(folder, temp.c_str(), folder, kManifestName) != 0) {
+			unlinkat(folder, temp.c_str(), 0);
+			return false;
+		}
+		fsync(folder);
+		return true;
+	});
+}
+
 /// The lines at the end of the share's log, which keeps its newest half when it grows past its limit.
-void addToLog(std::string const& file, std::vector<std::string> const& lines) {
-	std::string log = readWhole(file);
+void addToLog(int folder, std::vector<std::string> const& lines) {
+	std::string log = readWhole(folder, kLogName);
 	for (auto const& line : lines) {
 		log += line + "\n";
 	}
@@ -371,7 +427,7 @@ void addToLog(std::string const& file, std::vector<std::string> const& lines) {
 		cut = line == std::string::npos ? log.size() : line + 1;
 		log = log.substr(cut);
 	}
-	writeWhole(file, log);
+	writeWhole(folder, kLogName, log);
 }
 } // namespace
 
@@ -403,9 +459,9 @@ struct Transfer {
 	uint32_t fromFatTime = 0;   ///<   (a card file)
 	bool targetThere = false;   ///< The file it replaces, as listed: whether there is one, its size and time
 	uint64_t targetSize = 0;
-	int64_t targetMtimeNs = 0;
 	uint32_t targetFatTime = 0;
-	std::string movedToBak;     ///< Into the share: the share's own file, moved to this .bak first (put back if stopped)
+	bool keepBak = false;       ///< Into the share: keep the file we replace
+	std::optional<uint64_t> bakHash; ///< The version to keep, to tell if there's already a .bak of it
 	uint64_t offset = 0;
 	uint64_t hash = kHashStart;
 	bool started = false;
@@ -413,18 +469,42 @@ struct Transfer {
 	enum class Stage : uint8_t { copying, closed } stage = Stage::copying;
 	bool checked = false;       ///< Into the share: flushed, and the card's file still the one listed
 	int shareFd = -1;           ///< The share's side, open across pieces: its source, or its temporary file
+	int shareFolder = -1;       ///< Into the share: the checked folder for all writes and renames
+	std::string temp;           ///< Our temporary file (if any) in that folder
+	bool displaced = false;     ///< The temporary name now holds the share's old file, never cleaned up on failure
+	unsigned bakNumber = 0;
+	std::string backupName;
+	bool deduped = false;
 	ino_t shareIno = 0;
 	FIL card{};                 ///< The card's side, the same way
 	bool cardOpen = false;
 	uint64_t writesAtStart = 0; ///< Options::cardWrites of the card source, when the copy began
 	uint64_t writesAtListing = 0; ///< Options::cardWrites of the card's file (source or target), when it was listed
 	std::future<bool> flushed;  ///< Into the share: the copy on the share's disk before it goes into place
+	std::future<bool> bakFlushed; ///< The card's .bak and its name on disk before the card's original goes
 	// In place: both sides as they then are, for the manifest.
 	uint64_t shareSize = 0;
 	int64_t shareMtimeNs = 0;
 	uint64_t cardSize = 0;
 	uint32_t cardFatTime = 0;
 };
+
+static void closeShare(Transfer& t) {
+	for (auto* const job : {&t.flushed, &t.bakFlushed}) {
+		if (job->valid()) {
+			job->wait();
+		}
+	}
+	if (t.shareFd >= 0) {
+		close(std::exchange(t.shareFd, -1));
+	}
+	if (t.shareFolder >= 0) {
+		if (!t.temp.empty() && !t.displaced) {
+			unlinkat(t.shareFolder, t.temp.c_str(), 0);
+		}
+		close(std::exchange(t.shareFolder, -1));
+	}
+}
 
 struct Sync::State {
 	Options options;
@@ -447,6 +527,8 @@ struct Sync::State {
 	} phase = Phase::start;
 	Manifest manifest;
 	std::string manifestText; ///< The manifest as read, or as it is being written
+	int shareRootFd = -1;
+	std::string manifestTemp;
 	size_t manifestAt = 0;    ///< Where in it (loading), or the files written (writing)
 	int manifestFd = -1;      ///< Its temporary file, while it is written
 	bool manifestOk = true;
@@ -456,16 +538,23 @@ struct Sync::State {
 	bool newCard = false;  ///< A card the last sync didn't see (share_sync_plan.h)
 	int64_t listedAt = 0;
 	std::vector<ShareFile> share;
+	std::deque<struct stat> shareListed;
 	std::vector<CardFile> card;
 	std::vector<uint64_t> cardWritesListed; ///< Options::cardWrites of each of card, as it was listed
 	std::set<std::string> inUse;
-	/// The share's own names for the synced folders, by the card's ("SONGS": "Songs").
-	std::map<std::string, std::string> shareTop;
+	/// The share's spelling of each component, including folders and entries we can't copy.
+	struct ShareName {
+		std::string name;
+		bool clash = false;
+	};
+	std::map<std::string, ShareName> shareNames;
+	std::set<std::string> exportFolders;
+	size_t exporting = 0;
 
 	/// Both sides' files by key: the planner's unit.
 	struct Group {
 		std::string key;
-		std::vector<size_t> share; ///< More than one: names that differ only in case
+		std::optional<size_t> share;
 		std::optional<size_t> card;
 	};
 	std::unordered_map<std::string, size_t> groupAt;
@@ -512,9 +601,10 @@ struct Sync::State {
 		}
 		return groups[at->second];
 	}
-	void addShare(ShareFile file) {
-		share.push_back(std::move(file));
-		groupFor(key(share.back().path)).share.push_back(share.size() - 1);
+	void addShare(std::string const& path, struct stat const& st) {
+		share.push_back({.path = path, .size = uint64_t(st.st_size), .mtimeNs = mtimeNs(st)});
+		shareListed.push_back(st);
+		groupFor(key(path)).share = share.size() - 1;
 	}
 	/// In the piece that read the file's folder entry: the engine writes the card on this thread, between pieces, so its
 	/// count is the one the entry goes with.
@@ -525,20 +615,34 @@ struct Sync::State {
 	}
 	ShareFile* shareOf(std::string const& k) {
 		auto const at = groupAt.find(k);
-		return at == groupAt.end() || groups[at->second].share.empty() ? nullptr : &share[groups[at->second].share[0]];
+		return at == groupAt.end() || !groups[at->second].share ? nullptr : &share[*groups[at->second].share];
+	}
+	struct stat const& shareStat(std::string const& k) const {
+		return shareListed[*groups[groupAt.at(k)].share];
 	}
 	CardFile* cardOf(std::string const& k) {
 		auto const at = groupAt.find(k);
 		return at == groupAt.end() || !groups[at->second].card ? nullptr : &card[*groups[at->second].card];
 	}
-	/// A card path's name in the share: its synced folder as the share names it.
-	std::string sharePathOf(std::string const& path) const {
-		size_t const slash = path.find('/');
-		auto const at = shareTop.find(key(path.substr(0, slash)));
-		if (at == shareTop.end()) {
-			return path;
+	bool shareClash(std::string k) const {
+		for (; !k.empty(); k = parentOf(k)) {
+			if (auto const at = shareNames.find(k); at != shareNames.end() && at->second.clash) {
+				return true;
+			}
 		}
-		return slash == std::string::npos ? at->second : at->second + path.substr(slash);
+		return false;
+	}
+	/// A card path's name in the share: every part already there as the share names it.
+	std::string sharePathOf(std::string const& path) const {
+		std::string out;
+		for (size_t start = 0; start < path.size();) {
+			size_t end = path.find('/', start);
+			end = end == std::string::npos ? path.size() : end;
+			auto const at = shareNames.find(key(std::string_view(path).substr(0, end)));
+			out = join(out, at == shareNames.end() ? path.substr(start, end - start) : at->second.name);
+			start = end + 1;
+		}
+		return out;
 	}
 	/// A share path's name on the card: its synced folder as the card names it.
 	static std::string cardPathOf(std::string const& path) {
@@ -548,8 +652,11 @@ struct Sync::State {
 	/// The groups [from, to) as the planner takes them.
 	void subset(size_t from, size_t to, std::vector<ShareFile>& s, std::vector<CardFile>& c) const {
 		for (size_t i = from; i < to; i++) {
-			for (size_t const at : groups[i].share) {
-				s.push_back(share[at]);
+			if (shareClash(groups[i].key)) {
+				continue;
+			}
+			if (groups[i].share) {
+				s.push_back(share[*groups[i].share]);
 			}
 			if (groups[i].card) {
 				c.push_back(card[*groups[i].card]);
@@ -563,6 +670,7 @@ struct Sync::State {
 	void listPiece();
 	void needPiece();
 	void hashPiece();
+	bool hashFilePiece(bool onCard, std::string const& path);
 	void planPiece();
 	void actPiece();
 	bool beginAction(Action const& action);
@@ -570,14 +678,16 @@ struct Sync::State {
 	Outcome startToCard(Transfer& t, std::string const& folder, std::string const& temp);
 	Outcome pieceToCard(Transfer& t, std::string const& temp);
 	Outcome startToShare(Transfer& t, std::string const& folder);
-	Outcome pieceToShare(Transfer& t, std::string const& temp);
+	Outcome pieceToShare(Transfer& t);
+	Outcome publishToShare(Transfer& t);
+	Outcome chooseBak(Transfer& t);
+	Outcome placeBak(Transfer& t);
 	void abandon(Transfer& t);
 	void forgetIfSaved(Transfer const& t);
 	void endAction(Action const& action, Transfer const* done);
 	void writePiece();
 	void finish();
 	void releasePiece();
-	std::optional<std::string> bakName(std::string const& path, uint64_t size, std::optional<uint64_t> hash);
 };
 
 Sync::Sync(Options options) : state_(std::make_unique<State>()) {
@@ -602,21 +712,16 @@ Sync::~Sync() {
 	}
 	if (s.manifestFd >= 0) {
 		close(s.manifestFd);
-		unlink(s.root(kTempName).c_str());
+		unlinkat(s.shareRootFd, s.manifestTemp.c_str(), 0);
 	}
 	if (s.hashFd >= 0) {
 		close(s.hashFd);
 	}
 	for (auto& t : s.transfers) {
-		if (t.flushed.valid()) {
-			t.flushed.wait();
-		}
-		if (!t.toCard && (t.shareFd >= 0 || t.checked)) { // its temporary file: open, or whole and not in place yet
-			unlink(s.root(join(parentOf(t.to), kTempName)).c_str());
-		}
-		if (t.shareFd >= 0) {
-			close(t.shareFd);
-		}
+		closeShare(t);
+	}
+	if (s.shareRootFd >= 0) {
+		close(s.shareRootFd);
 	}
 }
 
@@ -670,14 +775,17 @@ bool Sync::step(std::function<bool()> const& timeUp) {
 }
 
 void Sync::State::begin() {
-	struct stat st{};
-	if (stat(options.shareRoot.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
+	while (options.shareRoot.size() > 1 && options.shareRoot.back() == '/') {
+		options.shareRoot.pop_back();
+	}
+	shareRootFd = open(options.shareRoot.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (shareRootFd < 0) {
 		result.noShare = true;
 		result.done = true;
 		phase = Phase::done;
 		return;
 	}
-	manifestText = readWhole(root(kManifestName));
+	manifestText = readWhole(shareRootFd, kManifestName);
 	phase = Phase::loading;
 }
 
@@ -706,53 +814,37 @@ void Sync::State::listStart() {
 	serial = cardSerial().value_or(0);
 	newCard = manifest.cardSerial.has_value() && *manifest.cardSerial != serial;
 	listedAt = now();
-	// The share's own names for the synced folders: any case (Windows makes "Songs"), not a link.
-	std::error_code error;
-	for (auto const& entry : std::filesystem::directory_iterator(options.shareRoot, error)) {
-		std::error_code typeError;
-		if (entry.symlink_status(typeError).type() != std::filesystem::file_type::directory) {
-			continue;
-		}
-		std::string const name = entry.path().filename().string();
-		for (char const* folder : kFolders) {
-			if (key(name) == folder && !shareTop.contains(folder)) {
-				shareTop[folder] = name;
-			}
-		}
-	}
 	if (exportOnly) {
 		// Only these paths, and the manifest's card serial is kept: an export never decides the card is new.
 		serial = manifest.cardSerial.value_or(serial);
 		newCard = false;
-		for (auto const& path : exportPaths) {
-			FILINFO info{};
-			if (f_stat(path.c_str(), &info) == FR_OK && (info.fattrib & AM_DIR) == 0 && !cardOf(key(path))) {
-				addCard(cardFile(path, info));
-				if (auto found = findShare(options.shareRoot, path)) {
-					addShare(*found);
-				}
-			}
-		}
-		phase = Phase::needing;
-		return;
 	}
-	if (options.inUse) {
-		inUse = options.inUse();
-	}
-	for (char const* folder : kFolders) {
-		// One the share lacks is made: somewhere to drop files. (A file or a link of that name: left, and not listed.)
-		if (!shareTop.contains(folder) && mkdir(root(folder).c_str(), 0775) == 0) {
-			shareTop[folder] = folder;
+	else {
+		if (options.inUse) {
+			inUse = options.inUse();
 		}
-		toList.emplace_back(true, folder);
-		if (auto const at = shareTop.find(folder); at != shareTop.end()) {
-			toList.emplace_back(false, at->second);
+		for (char const* folder : kFolders) {
+			toList.emplace_back(true, folder);
 		}
 	}
+	toList.emplace_back(false, ""); // The share's root first, before either side's synced folders.
 	phase = Phase::listing;
 }
 
 void Sync::State::listPiece() {
+	if (exporting < exportPaths.size()) {
+		auto const& path = exportPaths[exporting++];
+		FILINFO info{};
+		if (f_stat(path.c_str(), &info) == FR_OK && (info.fattrib & AM_DIR) == 0 && !cardOf(key(path))) {
+			addCard(cardFile(path, info));
+			if (fatName(path)) {
+				for (std::string folder = parentOf(key(path)); !folder.empty(); folder = parentOf(folder)) {
+					exportFolders.insert(folder);
+				}
+			}
+		}
+		return;
+	}
 	if (!listOpen) {
 		if (toList.empty()) {
 			phase = Phase::needing;
@@ -766,10 +858,14 @@ void Sync::State::listPiece() {
 		if (onCard) {
 			listOpen = f_opendir(&cardDir, listPath.c_str()) == FR_OK;
 		}
-		else {
+		else if (!shareClash(key(listPath))) {
 			std::error_code error;
 			shareDir = std::filesystem::directory_iterator(root(listPath), error);
 			listOpen = !error;
+			if (error) {
+				fail("listing the share's " + listPath);
+				phase = Phase::finishing; // no plan from half a listing
+			}
 		}
 		return;
 	}
@@ -810,6 +906,13 @@ void Sync::State::listPiece() {
 		}
 		else {
 			if (shareDir == std::filesystem::directory_iterator()) {
+				if (listPath.empty() && !exportOnly) {
+					for (char const* folder : kFolders) {
+						if (!shareNames.contains(folder)) {
+							mkdirat(shareRootFd, folder, 0775); // somewhere to drop the first file
+						}
+					}
+				}
 				listOpen = false;
 				return;
 			}
@@ -826,14 +929,32 @@ void Sync::State::listPiece() {
 			}
 			std::string const path = join(listPath, name);
 			struct stat st{};
+			std::string const k = key(path);
+			if (listPath.empty() && std::find(std::begin(kFolders), std::end(kFolders), k) == std::end(kFolders)) {
+				continue;
+			}
+			if (exportOnly && !exportFolders.contains(k) && !cardOf(k)) {
+				continue;
+			}
+			auto const [at, added] = shareNames.try_emplace(k, ShareName{.name = name});
+			if (!added) {
+				if (name != at->second.name) {
+					if (!at->second.clash) {
+						result.skippedBadName++;
+					}
+					at->second.clash = true;
+					log("skipped " + join(listPath, at->second.name) + " and " + path + ": names differ only in case");
+				}
+				continue;
+			}
 			if (lstat(root(path).c_str(), &st) != 0) { // a link isn't followed: a folder, or a file, of its own only
 				continue;
 			}
-			if (S_ISDIR(st.st_mode)) {
+			if (S_ISDIR(st.st_mode) && (!exportOnly || exportFolders.contains(k))) {
 				toList.emplace_back(false, path);
 			}
-			else if (S_ISREG(st.st_mode)) {
-				addShare({.path = path, .size = uint64_t(st.st_size), .mtimeNs = mtimeNs(st)});
+			else if (!listPath.empty() && S_ISREG(st.st_mode)) {
+				addShare(path, st);
 			}
 		}
 	}
@@ -860,7 +981,7 @@ void Sync::State::needPiece() {
 	}
 	if (exportOnly) { // saved again in FAT's same two seconds, at the same size: only its content tells
 		for (size_t i = grouped; i < end; i++) {
-			if (groups[i].card && groups[i].share.size() == 1) {
+			if (groups[i].card && groups[i].share && !shareClash(groups[i].key)) {
 				std::string const& path = card[*groups[i].card].path;
 				if (std::find(needed.card.begin(), needed.card.end(), path) == needed.card.end()) {
 					toHash.emplace_back(true, path);
@@ -877,6 +998,14 @@ void Sync::State::hashPiece() {
 		return;
 	}
 	auto const& [onCard, path] = toHash[hashing];
+	if (hashFilePiece(onCard, path)) {
+		hashing++;
+	}
+}
+
+bool Sync::State::hashFilePiece(bool onCard, std::string const& path) {
+	std::string const k = key(path);
+	uint64_t const size = onCard ? cardOf(k)->size : shareOf(k)->size;
 	long got = -1;
 	if (onCard) {
 		UINT n = 0;
@@ -886,21 +1015,31 @@ void Sync::State::hashPiece() {
 	}
 	else {
 		if (hashFd < 0) {
-			hashFd = open(root(path).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+			hashFd = openShareFile(shareRootFd, path);
+			struct stat st{};
+			if (hashFd >= 0 && (fstat(hashFd, &st) != 0 || !sameShareVersion(st, shareStat(k)))) {
+				close(std::exchange(hashFd, -1));
+			}
 		}
 		got = hashFd < 0 ? -1 : long(pread(hashFd, buffer.data(), buffer.size(), off_t(hashOffset)));
+		if (got == 0) {
+			struct stat st{};
+			if (fstat(hashFd, &st) != 0 || !sameShareVersion(st, shareStat(k))) {
+				got = -1;
+			}
+		}
 	}
-	if (got > 0) {
+	if (got > 0 && uint64_t(got) <= size - hashOffset) {
 		hashValue = hashMore(hashValue, buffer.data(), size_t(got));
 		hashOffset += uint64_t(got);
-		return;
+		return false;
 	}
-	if (got == 0) { // the end: the hash is known
+	if (got == 0 && hashOffset == size) { // the end: the hash is known
 		if (onCard) {
-			cardOf(key(path))->hash = hashValue;
+			cardOf(k)->hash = hashValue;
 		}
 		else {
-			shareOf(key(path))->hash = hashValue;
+			shareOf(k)->hash = hashValue;
 		}
 	}
 	else {
@@ -914,9 +1053,9 @@ void Sync::State::hashPiece() {
 		f_close(&hashFile);
 		hashFileOpen = false;
 	}
-	hashing++;
 	hashOffset = 0;
 	hashValue = kHashStart;
+	return true;
 }
 
 void Sync::State::planPiece() {
@@ -946,21 +1085,6 @@ void Sync::State::planPiece() {
 	grouped = end;
 }
 
-std::optional<std::string> Sync::State::bakName(std::string const& path, uint64_t size, std::optional<uint64_t> hash) {
-	// The same content kept already: no second .bak.
-	bool const compare = hash.has_value() && size <= kDedupeBytes;
-	for (int n = 0;; n++) {
-		std::string const name = n == 0 ? path + ".bak" : path + "." + std::to_string(n) + ".bak";
-		struct stat st{};
-		if (lstat(root(name).c_str(), &st) != 0) {
-			return name;
-		}
-		if (compare && S_ISREG(st.st_mode) && uint64_t(st.st_size) == size && hashShareFile(root(name)) == hash) {
-			return std::nullopt;
-		}
-	}
-}
-
 bool Sync::State::beginAction(Action const& action) {
 	std::string const k = key(action.path);
 	ShareFile* s = shareOf(k);
@@ -975,10 +1099,8 @@ bool Sync::State::beginAction(Action const& action) {
 			return false;
 		}
 		if (action.keepBak) { // the card's file, changed too, kept in the share first
-			if (auto bak = bakName(s->path, c->size, c->hash)) {
-				transfers.push_back({.toCard = false, .bak = true, .from = c->path, .to = *bak, .size = c->size,
-				                     .fromFatTime = c->fatTime, .writesAtListing = writesAtListing});
-			}
+			transfers.push_back({.toCard = false, .bak = true, .from = c->path, .to = s->path, .size = c->size,
+			                     .fromFatTime = c->fatTime, .bakHash = c->hash, .writesAtListing = writesAtListing});
 		}
 		transfers.push_back({.toCard = true, .from = s->path, .to = c != nullptr ? c->path : cardPathOf(s->path),
 		                     .size = s->size, .fromMtimeNs = s->mtimeNs, .targetThere = c != nullptr,
@@ -986,37 +1108,20 @@ bool Sync::State::beginAction(Action const& action) {
 		                     .writesAtListing = writesAtListing});
 		return true;
 	}
-	Transfer t{.toCard = false, .from = c->path, .to = s != nullptr ? s->path : sharePathOf(c->path), .size = c->size,
-	           .fromFatTime = c->fatTime, .targetThere = s != nullptr, .targetSize = s != nullptr ? s->size : 0,
-	           .targetMtimeNs = s != nullptr ? s->mtimeNs : 0, .writesAtListing = writesAtListing};
-	if (action.keepBak && s != nullptr) { // the share's file, changed too, kept as .bak first
-		std::optional<uint64_t> hash = s->hash;
-		if (!hash && s->size <= kDedupeBytes) {
-			hash = hashShareFile(root(s->path));
-		}
-		if (auto bak = bakName(s->path, s->size, hash)) {
-			if (rename(root(s->path).c_str(), root(*bak).c_str()) != 0) {
-				fail("keeping " + s->path + " as " + *bak + ": " + std::strerror(errno));
-				return false;
-			}
-			result.baks++;
-			log("kept the share's old " + s->path + " as " + nameOf(*bak));
-			t.movedToBak = *bak;
-			t.targetThere = false;
-		}
-	}
-	transfers.push_back(std::move(t));
+	transfers.push_back({.from = c->path, .to = s != nullptr ? s->path : sharePathOf(c->path), .size = c->size,
+	                     .fromFatTime = c->fatTime, .targetThere = s != nullptr, .targetSize = s != nullptr ? s->size : 0,
+	                     .keepBak = action.keepBak, .bakHash = s != nullptr ? s->hash : std::nullopt,
+	                     .writesAtListing = writesAtListing});
 	return true;
 }
 
 Outcome Sync::State::transferPiece(Transfer& t) {
-	std::string const folder = parentOf(t.to);
-	std::string const temp = t.toCard ? join(folder, kTempName) : root(join(folder, kTempName));
 	if (!t.started) {
 		t.started = true;
-		return t.toCard ? startToCard(t, folder, temp) : startToShare(t, folder);
+		std::string const folder = parentOf(t.to);
+		return t.toCard ? startToCard(t, folder, join(folder, kTempName)) : startToShare(t, folder);
 	}
-	return t.toCard ? pieceToCard(t, temp) : pieceToShare(t, temp);
+	return t.toCard ? pieceToCard(t, join(parentOf(t.to), kTempName)) : pieceToShare(t);
 }
 
 Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::string const& temp) {
@@ -1024,7 +1129,7 @@ Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::st
 	if (free && *free < t.size + 64 * 1024) { // the copy, and room for its folder's entries
 		return Outcome::full;
 	}
-	t.shareFd = open(root(t.from).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	t.shareFd = openShareFile(shareRootFd, t.from);
 	struct stat st{};
 	if (t.shareFd < 0 || fstat(t.shareFd, &st) != 0) {
 		return Outcome::failed;
@@ -1106,18 +1211,127 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 }
 
 Outcome Sync::State::startToShare(Transfer& t, std::string const& folder) {
-	if (!makeShareFolders(options.shareRoot, folder)) {
+	t.shareFolder = openShareFolder(shareRootFd, folder, true);
+	if (t.shareFolder < 0) {
 		return Outcome::failed;
 	}
+	for (std::string path = folder; !path.empty(); path = parentOf(path)) {
+		shareNames.try_emplace(key(path), ShareName{.name = nameOf(path)});
+	}
 	FILINFO info{};
-	if (f_stat(t.from.c_str(), &info) != FR_OK || !sameCard(info, t.size, t.fromFatTime)) {
+	t.writesAtStart = writesTo(t.from);
+	if (t.writesAtStart != t.writesAtListing || f_stat(t.from.c_str(), &info) != FR_OK
+	    || !sameCard(info, t.size, t.fromFatTime)) {
 		return Outcome::changed;
 	}
-	t.writesAtStart = writesTo(t.from);
 	return Outcome::more; // the temporary file is the next piece's
 }
 
-Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
+Outcome Sync::State::chooseBak(Transfer& t) {
+	// One name a piece, including a small content comparison when the same version might be there already.
+	unsigned const n = t.bakNumber++;
+	std::string const name = nameOf(t.to) + (n == 0 ? "" : "." + std::to_string(n)) + ".bak";
+	struct stat st{};
+	if (fstatat(t.shareFolder, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+		if (errno != ENOENT) {
+			return Outcome::failed;
+		}
+		t.backupName = name;
+	}
+	else if (int const same = matchingBak(t.shareFolder, name, t.bak ? t.size : t.targetSize, t.bakHash); same >= 0) {
+		if (t.bak) {
+			t.backupName = name;
+			t.deduped = true;
+			t.bakFlushed = flushBakLater(shareRootFd, t.shareFolder, parentOf(t.to), same);
+		}
+		else {
+			close(same);
+			if (unlinkat(t.shareFolder, t.temp.c_str(), 0) != 0) {
+				return Outcome::failed;
+			}
+			t.temp.clear();
+			return Outcome::done;
+		}
+	}
+	return Outcome::more;
+}
+
+Outcome Sync::State::placeBak(Transfer& t) {
+	if (renameat2(t.shareFolder, t.temp.c_str(), t.shareFolder, t.backupName.c_str(), RENAME_NOREPLACE) != 0) {
+		if (errno != EEXIST) {
+			return Outcome::failed;
+		}
+		t.backupName.clear(); // a client took the name: look for the next one
+		return Outcome::more;
+	}
+	t.temp.clear();
+	if (t.bak) {
+		t.bakFlushed = flushBakLater(shareRootFd, t.shareFolder, parentOf(t.to));
+		return Outcome::more;
+	}
+	result.baks++;
+	log("kept the share's old " + t.to + " as " + t.backupName);
+	return Outcome::done;
+}
+
+Outcome Sync::State::publishToShare(Transfer& t) {
+	std::string const name = nameOf(t.to);
+	if (!t.targetThere) {
+		if (renameat2(t.shareFolder, t.temp.c_str(), t.shareFolder, name.c_str(), RENAME_NOREPLACE) != 0) {
+			return errno == EEXIST ? Outcome::changed : Outcome::failed;
+		}
+	}
+	else {
+		// Hold the checked inode across the swap so it can't be reused. If a client renamed another file over it,
+		// that file lands at our temporary name instead of being unlinked by the rename.
+		int const checked = openat(t.shareFolder, name.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC);
+		struct stat before{}, after{};
+		if (checked < 0) {
+			return errno == ENOENT ? Outcome::changed : Outcome::failed;
+		}
+		if (fstat(checked, &before) != 0 || !sameShareVersion(before, shareStat(key(t.to)))) {
+			close(checked);
+			return Outcome::changed;
+		}
+		int const swapped = renameat2(t.shareFolder, t.temp.c_str(), t.shareFolder, name.c_str(), RENAME_EXCHANGE);
+		int const error = errno;
+		if (swapped != 0) {
+			close(checked);
+			return error == ENOENT ? Outcome::changed : Outcome::failed;
+		}
+		t.displaced = true;
+		// The swap can change ctime. Compare the actual file moved, not the name we checked before the swap.
+		bool const asChecked = fstatat(t.shareFolder, t.temp.c_str(), &after, AT_SYMLINK_NOFOLLOW) == 0
+		                       && sameShareInode(after, before);
+		close(checked);
+		if (!asChecked) {
+			t.bakHash.reset(); // an unexpected version can't be deduplicated against the checked one
+		}
+		if (!asChecked || t.keepBak) {
+			return Outcome::more;
+		}
+		if (unlinkat(t.shareFolder, t.temp.c_str(), 0) != 0) {
+			return Outcome::failed;
+		}
+	}
+	t.temp.clear();
+	return Outcome::done;
+}
+
+Outcome Sync::State::pieceToShare(Transfer& t) {
+	if (t.bakFlushed.valid()) {
+		if (!ready(t.bakFlushed)) {
+			return Outcome::more;
+		}
+		if (!t.bakFlushed.get()) {
+			log("skipped " + t.from + ": couldn't sync " + join(parentOf(t.to), t.backupName) + " to disk");
+			return Outcome::failed;
+		}
+		return Outcome::done;
+	}
+	if (t.displaced) {
+		return t.backupName.empty() ? chooseBak(t) : placeBak(t);
+	}
 	// The card's file still the one listed: not saved since (by its time and size, and the engine's word for it).
 	auto const cardAsListed = [&] {
 		FILINFO info{};
@@ -1129,38 +1343,33 @@ Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
 	}
 	if (t.flushed.valid()) { // the copy on the share's disk
 		bool const flushed = t.flushed.get();
-		bool const closed = close(t.shareFd) == 0;
-		t.shareFd = -1;
-		if (!flushed || !closed) {
+		struct stat st{};
+		bool const stated = fstat(t.shareFd, &st) == 0;
+		bool const closed = close(std::exchange(t.shareFd, -1)) == 0;
+		if (!flushed || !stated || !closed) {
 			return Outcome::failed;
 		}
 		if (!cardAsListed()) {
 			return Outcome::changed;
 		}
+		t.shareSize = uint64_t(st.st_size);
+		t.shareMtimeNs = mtimeNs(st);
+		t.cardSize = t.size;
+		t.cardFatTime = t.fromFatTime;
 		t.checked = true;
 		return Outcome::more;
+	}
+	if (t.bak && t.backupName.empty()) {
+		return chooseBak(t);
 	}
 	if (t.checked) { // into place
 		if (writesTo(t.from) != t.writesAtStart) { // saved since the last piece
 			return Outcome::changed;
 		}
-		struct stat st{};
-		bool const there = lstat(root(t.to).c_str(), &st) == 0;
-		bool const asListed = t.targetThere ? there && sameShare(st, t.targetSize, t.targetMtimeNs) : !there;
-		if (!asListed) { // changed in the share since the listing: never copied over
-			return Outcome::changed;
-		}
-		if (rename(temp.c_str(), root(t.to).c_str()) != 0 || stat(root(t.to).c_str(), &st) != 0) {
-			return Outcome::failed;
-		}
-		t.shareSize = uint64_t(st.st_size);
-		t.shareMtimeNs = mtimeNs(st);
-		t.cardSize = t.size;
-		t.cardFatTime = t.fromFatTime;
-		return Outcome::done;
+		return t.bak ? placeBak(t) : publishToShare(t);
 	}
 	if (t.shareFd < 0) {
-		t.shareFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+		t.shareFd = openStage(t.shareFolder, t.temp);
 		return t.shareFd < 0 ? Outcome::failed : Outcome::more;
 	}
 	if (writesTo(t.from) != t.writesAtStart) { // the time and size are checked at the end: a folder lookup each
@@ -1188,31 +1397,16 @@ Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
 }
 
 void Sync::State::abandon(Transfer& t) {
-	if (t.flushed.valid()) {
-		t.flushed.wait();
+	if (t.displaced && !t.temp.empty()) {
+		log("left the share's old " + t.to + " at " + join(parentOf(t.to), t.temp));
 	}
-	if (t.shareFd >= 0) {
-		close(t.shareFd);
-		t.shareFd = -1;
-	}
+	closeShare(t);
 	if (t.cardOpen) {
 		f_close(&t.card);
 		t.cardOpen = false;
 	}
-	if (t.started) {
-		std::string const temp = join(parentOf(t.to), kTempName);
-		if (t.toCard) {
-			f_unlink(temp.c_str());
-		}
-		else {
-			unlink(root(temp).c_str());
-		}
-	}
-	struct stat st{};
-	if (!t.movedToBak.empty() && lstat(root(t.to).c_str(), &st) != 0
-	    && rename(root(t.movedToBak).c_str(), root(t.to).c_str()) == 0) {
-		result.baks--;
-		log("put the share's " + t.to + " back from " + nameOf(t.movedToBak));
+	if (t.started && t.toCard) {
+		f_unlink(join(parentOf(t.to), kTempName).c_str());
 	}
 }
 
@@ -1242,7 +1436,7 @@ void Sync::State::actPiece() {
 		phase = Phase::writing;
 		return;
 	}
-	Action const& action = actions[acting];
+	Action& action = actions[acting];
 	std::string const k = key(action.path);
 	if (action.op == Op::skip) {
 		static char const* const why[] = {"", "a name the card can't hold", "still being copied in",
@@ -1265,6 +1459,36 @@ void Sync::State::actPiece() {
 		return;
 	}
 	if (!actionBegun) {
+		// Size and time suffice to leave a file alone, not to overwrite it. Only check the side this copy would
+		// replace, keeping the planned winner. A deploy's ordinary card files are still rebuildable, not backed up.
+		if (Known const* const known = manifest.find(k); known != nullptr) {
+			bool const onCard = action.op == Op::toCard;
+			auto const verify = [&](auto* file) {
+				if (action.keepBak && file->size > kDedupeBytes) {
+					return true; // already keeping it, with no small .bak to compare
+				}
+				if (!file->hash && !hashFilePiece(onCard, file->path)) {
+					return false;
+				}
+				if (!file->hash) {
+					fail("checking the file to replace: " + file->path);
+					endAction(action, nullptr);
+					return false;
+				}
+				action.keepBak |= *file->hash != known->hash;
+				return true;
+			};
+			if (onCard && !newCard) {
+				if (auto* file = cardOf(k); file != nullptr && !verify(file)) {
+					return;
+				}
+			}
+			else if (!onCard) {
+				if (auto* file = shareOf(k); file != nullptr && !verify(file)) {
+					return;
+				}
+			}
+		}
 		actionBegun = true;
 		if (!beginAction(action)) {
 			endAction(action, nullptr);
@@ -1294,9 +1518,12 @@ void Sync::State::actPiece() {
 		endAction(action, nullptr);
 		return;
 	}
+	closeShare(t);
 	if (t.bak) { // the .bak is in place: on to the copy
-		result.baks++;
-		log("kept the card's old " + t.from + " as " + nameOf(t.to));
+		if (!t.deduped) {
+			result.baks++;
+			log("kept the card's old " + t.from + " as " + t.backupName);
+		}
 		transfers.erase(transfers.begin());
 		return;
 	}
@@ -1307,7 +1534,6 @@ void Sync::State::actPiece() {
 
 void Sync::State::writePiece() {
 	// Straight into a temporary file, some lines a piece, then flushed to the share's disk and put in place.
-	std::string const temp = root(kTempName);
 	if (manifestPlaced.valid()) {
 		if (!ready(manifestPlaced)) {
 			return;
@@ -1320,7 +1546,7 @@ void Sync::State::writePiece() {
 	}
 	if (manifestFd < 0) {
 		manifest.cardSerial = serial;
-		manifestFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+		manifestFd = openStage(shareRootFd, manifestTemp);
 		manifestOk = manifestFd >= 0;
 		manifestText = manifest.header();
 		if (manifestOk) {
@@ -1340,20 +1566,21 @@ void Sync::State::writePiece() {
 		if (manifestFd >= 0) {
 			close(manifestFd);
 			manifestFd = -1;
+			unlinkat(shareRootFd, manifestTemp.c_str(), 0);
 		}
-		unlink(temp.c_str());
 		fail(std::string("writing the manifest ") + kManifestName);
 		phase = Phase::finishing;
 		return;
 	}
-	manifestPlaced = placeManifestLater(std::exchange(manifestFd, -1), temp, options.shareRoot, options.flushCardHere);
+	manifestPlaced =
+	    placeManifestLater(std::exchange(manifestFd, -1), manifestTemp, shareRootFd, options.flushCardHere);
 }
 
 void Sync::State::finish() {
 	if (!result.log.empty()) {
 		if (!logWritten.valid()) { // The last of result.log: nothing adds to it from here on
 			logWritten = std::async(std::launch::async, [this] {
-				addToLog(root(kLogName), result.log);
+				addToLog(shareRootFd, result.log);
 				return true;
 			});
 			return;
@@ -1382,7 +1609,8 @@ void Sync::State::releasePiece() {
 	};
 	// All of them, each time: & and not &&.
 	if (some(groupAt) & some(groups) & some(share) & some(card) & some(manifest.byKey) & some(manifest.files)
-	    & some(toHash) & some(actions) & some(inUse)) {
+	    & some(toHash) & some(actions) & some(inUse) & some(shareListed) & some(shareNames) & some(exportFolders)
+	    & some(exportPaths) & some(toList)) {
 		phase = Phase::done;
 	}
 }

@@ -1301,10 +1301,13 @@ board.
 
 - **Nothing is ever deleted,** on either side. A file you delete in the folder comes back from the card at the next
   sync, and the other way round. To get rid of a file, delete it in both places.
-- **Changed on one side only:** that side's copy goes to the other.
+- **Changed on one side only:** that side's copy goes to the other. Before replacing a file, sync checks its contents,
+  not just its size and time. If the file it would replace also changed, sync keeps that version as a `.bak`.
 - **Changed on both sides:** the newer one wins, and the other is kept beside it in the folder as `NAME.XML.bak`
   (then `NAME.XML.1.bak`, ...). `.bak` files stay in the folder; they never go onto the card, and the Deluge's
-  browser doesn't list them. They aren't cleaned up for you.
+  browser doesn't list them. They aren't cleaned up for you. If sync can't secure the card's backup on disk, it leaves
+  the card file alone and says so in the log. If a client replaces the folder's file just as an export goes into place,
+  the client's version is kept as a `.bak`.
 - **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
   back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
   folder's old one is kept as `SONGS/HEADLESS.XML.bak`.
@@ -1312,7 +1315,7 @@ board.
   - a file still being copied in (changed in the last few seconds), or changed while it syncs: the next sync takes it;
   - a file the loaded song uses (a sample it plays): never replaced under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
-    differ from another only in upper and lower case;
+    differ from another only in upper and lower case, at any folder level, on both a full sync and an export after a save;
   - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.
 - **Card full:** the copying stops, and no half-copied file is left on the card. The card has 64 MB free beyond what
   the deploy put on it; more samples than that need a bigger card image (a deploy with them in the extra folder).
