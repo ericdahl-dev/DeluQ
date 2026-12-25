@@ -1,0 +1,507 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "drum_hosted.h"
+
+#include "../control_curves.h"
+#include "../control_text.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace hosted {
+namespace {
+constexpr float kRate = 44100.0f;
+// The voice's float to the Sound's Q31. The soft limit keeps the voice within the volume's top (1.32) times the
+// drive's make-up at no drive (1.29): 1.7, so with 2^25 here a full hit of the loudest preset peaks near 2^25,
+// 36 dB under the Q31's limit, about where one of the Deluge's own drums sits before the kit's volume. By
+// arithmetic, not by ear.
+constexpr float kOutputScale = 33554432.0f;
+constexpr uint8_t kMagic[4] = {'D', 'R', 'U', 'M'};
+constexpr uint8_t kRecordVersion = 1;
+constexpr float kNote0Hz = 8.1757989f;
+constexpr int32_t kBurstGap = 485;  // 11 ms between a clap's bursts
+constexpr float kBurstTime = 0.0035f; // and each one's time constant
+constexpr float kSilent = 1.0e-4f;  // an envelope 80 dB down is over
+constexpr const char* kControlNames[Engine::kControls] = {"PITCH",    "DROP",    "DROPTIME", "T DECAY",
+                                                          "N FILTER", "N DECAY", "MIX",      "DRIVE"};
+bool isControl(int32_t control) {
+	return control >= 0 && control < Engine::kControls;
+}
+
+constexpr uint8_t kMax[Drum::kParamCount] = {127, 127, 127, 127, 127, 127, 127, 127, 3,
+                                             127, 127, 127, 127, 127, 4,   127, 127, 127};
+
+// 2^x from multiplies and adds alone, so every build gives the same bits: the nearest whole power by its exponent,
+// the rest (within half an octave) by seven terms of the series, good to 1 part in 10^6.
+float pow2(float x) {
+	x = x < -100.0f ? -100.0f : (x > 100.0f ? 100.0f : x);
+	const auto n = static_cast<int32_t>(x + (x >= 0.0f ? 0.5f : -0.5f));
+	const float f = (x - static_cast<float>(n)) * 0.69314718f;
+	const float p =
+	    1.0f + f * (1.0f + f * (0.5f + f * (0.16666667f + f * (0.041666668f + f * (0.0083333338f + f * 0.0013888889f)))));
+	const uint32_t bits = static_cast<uint32_t>(n + 127) << 23;
+	float scale;
+	std::memcpy(&scale, &bits, sizeof scale);
+	return p * scale;
+}
+
+// The sine of a part of a turn, 0..1, by five terms of the series over a quarter turn: within 4 parts in a million.
+inline float sinTurn(float turn) {
+	float x = turn < 0.5f ? turn : turn - 1.0f;
+	x = x > 0.25f ? 0.5f - x : (x < -0.25f ? -0.5f - x : x);
+	const float t = 4.0f * x;
+	const float tt = t * t;
+	return t * (1.5707963f + tt * (-0.64596410f + tt * (0.079692626f + tt * (-0.0046817541f + tt * 0.00016044118f))));
+}
+
+// e^(-1 / (seconds * rate)): what an envelope is multiplied by a frame to fall by e in that time
+float decayOf(float seconds) {
+	return pow2(-1.442695f / (seconds * kRate));
+}
+
+// A soft limit to +-1 that never passes it
+inline float soft(float x) {
+	x = x < -3.0f ? -3.0f : (x > 3.0f ? 3.0f : x);
+	const float xx = x * x;
+	return x * (27.0f + xx) / (27.0f + 9.0f * xx);
+}
+
+// What a step of two at an edge must be given so that it is band-limited, over the frame each side of it (a
+// two-point polyBLEP). `t` is the phase past the edge, `dt` the phase a frame.
+inline float edge(float t, float dt) {
+	if (t < dt) {
+		t = t / dt;
+		return t + t - t * t - 1.0f;
+	}
+	if (t > 1.0f - dt) {
+		t = (t - 1.0f) / dt;
+		return t * t + t + t + 1.0f;
+	}
+	return 0.0f;
+}
+// And for a corner, where the slope changes by one a frame (a two-point polyBLAMP), in frames
+inline float corner(float t, float dt) {
+	float d;
+	if (t < dt) {
+		d = 1.0f - t / dt;
+	}
+	else if (t > 1.0f - dt) {
+		d = 1.0f - (1.0f - t) / dt;
+	}
+	else {
+		return 0.0f;
+	}
+	return d * d * d * 0.16666667f;
+}
+
+// One frame of the tone at phase `ph`, a frame being `dt` of a cycle. Every wave starts a hit at 0 going up, but
+// the square, which starts at its top.
+inline float toneOf(uint8_t wave, float ph, float dt) {
+	switch (wave) {
+	case 0:
+		return sinTurn(ph);
+	case 1: {
+		float q = ph + 0.25f;
+		q -= q >= 1.0f ? 1.0f : 0.0f;
+		float h = q + 0.5f;
+		h -= h >= 1.0f ? 1.0f : 0.0f;
+		return 4.0f * (q < 0.5f ? q : 1.0f - q) - 1.0f + 8.0f * dt * (corner(q, dt) - corner(h, dt));
+	}
+	case 2: {
+		float q = ph + 0.5f;
+		q -= q >= 1.0f ? 1.0f : 0.0f;
+		return 2.0f * q - 1.0f - edge(q, dt);
+	}
+	default: {
+		float h = ph + 0.5f;
+		h -= h >= 1.0f ? 1.0f : 0.0f;
+		return (ph < 0.5f ? 1.0f : -1.0f) + edge(ph, dt) - edge(h, dt);
+	}
+	}
+}
+
+// seconds of a time pot: `base` at 0, `octaves` doublings over the pot
+float timeOf(int32_t pot, float base, float octaves) {
+	return base * pow2(static_cast<float>(pot) * (octaves / 127.0f));
+}
+} // namespace
+
+int32_t Drum::paramMax(int32_t id) {
+	return (id >= 0 && id < kParamCount) ? kMax[id] : 0;
+}
+
+// pitch drop drop-time tone-decay noise-filter noise-decay mix drive | wave fine tone-attack filter-type Q
+// noise-attack clap vibrato-rate vibrato-depth volume
+const Drum::Preset Drum::kPreset[Drum::kPresets] = {
+    // the clip's eight: a sine falling 30 semitones onto 49 Hz, with a click of noise
+    {"KICK", {31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96}},
+    // a triangle at 185 Hz under band-to-high noise
+    {"SNARE", {54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69}},
+    // highpassed noise, short
+    {"CLOSED HAT", {114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35}},
+    // the same, longer, with a 2 ms attack
+    {"OPEN HAT", {114, 0, 62, 28, 110, 73, 127, 13, 3, 94, 0, 127, 39, 32, 0, 0, 0, 33}},
+    // bandpassed noise in four bursts and a tail
+    {"CLAP", {55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48}},
+    // a sine falling onto 98 Hz
+    {"TOM", {43, 18, 72, 68, 65, 31, 28, 25, 0, 64, 0, 38, 24, 0, 0, 0, 0, 67}},
+    // a saw falling 52 semitones
+    {"ZAP", {45, 104, 65, 66, 101, 28, 8, 51, 2, 64, 0, 127, 19, 0, 0, 0, 0, 40}},
+    // a square shaken at 823 Hz: partials no string has
+    {"METAL", {74, 0, 62, 70, 107, 56, 28, 25, 3, 63, 0, 64, 85, 0, 0, 112, 95, 33}},
+    // and eight of the same family: lower and longer, hardly a click
+    {"DEEP KICK", {28, 48, 70, 86, 76, 12, 15, 13, 0, 53, 0, 32, 14, 0, 0, 0, 0, 96}},
+    // a fast fall, noise and drive
+    {"HARD KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86}},
+    // higher and shorter
+    {"TIGHT SNARE", {57, 14, 38, 52, 101, 54, 79, 44, 1, 64, 0, 108, 19, 0, 0, 0, 0, 67}},
+    // a short square and a tick of noise
+    {"RIM", {80, 0, 62, 31, 91, 24, 44, 38, 3, 36, 0, 64, 56, 0, 0, 0, 0, 48}},
+    {"LOW TOM", {38, 16, 75, 74, 60, 31, 25, 25, 0, 51, 0, 38, 24, 0, 0, 0, 0, 72}},
+    // noise that swells for 12 ms
+    {"SHAKER", {55, 48, 62, 28, 107, 50, 127, 6, 0, 109, 0, 114, 24, 73, 0, 0, 0, 29}},
+    // a square at 540 Hz shaken at half that
+    {"COWBELL", {73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35}},
+    // a sine an octave down in 4 ms
+    {"BLIP", {81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38}},
+};
+
+bool Drum::loadPreset(int32_t index) {
+	if (index < 0 || index >= kPresets) {
+		return false;
+	}
+	for (int32_t id = 0; id < kParamCount; id++) {
+		setRecord(id, kPreset[index].pots[id]);
+	}
+	return true;
+}
+
+// A param of the record, played bare: any live control on it is gone
+void Drum::setRecord(int32_t id, int32_t value) {
+	const int32_t max = kMax[id];
+	record_[id] = static_cast<uint8_t>(value < 0 ? 0 : (value > max ? max : value));
+	play_[id] = record_[id];
+	for (int32_t control = 0; control < kControls; control++) {
+		if (kLiveControls[control] == id) {
+			controlSet_[control] = false;
+		}
+	}
+}
+
+void Drum::setParam(int32_t id, int32_t value) {
+	if (id < 0 || id >= kParamCount) {
+		return;
+	}
+	const int32_t max = kMax[id];
+	record_[id] = static_cast<uint8_t>(value < 0 ? 0 : (value > max ? max : value));
+	for (int32_t control = 0; control < kControls; control++) {
+		if (kLiveControls[control] == id && controlSet_[control]) {
+			return; // the live control goes on playing its own value
+		}
+	}
+	play_[id] = record_[id];
+}
+
+ControlInfo Drum::controlInfo(int32_t control) const {
+	return isControl(control) ? ControlInfo{kControlNames[control], false, 0} : ControlInfo{"", false, 0};
+}
+
+int32_t Drum::patchPosition(int32_t control) const {
+	return isControl(control) ? curve::notTheMarker(curve::linearPosition(record_[kLiveControls[control]], 0, 127)) : 0;
+}
+
+bool Drum::controlIdle(int32_t control) const {
+	if (!isControl(control)) {
+		return false;
+	}
+	switch (kLiveControls[control]) {
+	case kPitch:
+	case kDrop:
+	case kToneDecay:
+		return play_[kMix] == 127; // all noise: no tone to shape
+	case kDropTime:
+		return play_[kMix] == 127 || play_[kDrop] == 0;
+	case kNoiseFilter:
+	case kNoiseDecay:
+		return play_[kMix] == 0; // all tone
+	default:
+		return false;
+	}
+}
+
+void Drum::setControl(int32_t control, int32_t position) {
+	if (!isControl(control)) {
+		return;
+	}
+	controlSet_[control] = true;
+	play_[kLiveControls[control]] = static_cast<uint8_t>(curve::linear(position, 0, 127));
+}
+
+void Drum::controlText(int32_t control, int32_t position, std::span<char> text) const {
+	if (!text.empty()) {
+		text[0] = 0;
+	}
+	if (!isControl(control)) {
+		return;
+	}
+	const int32_t pot = curve::linear(position, 0, 127);
+	const auto timesTenth = [](int32_t tenthMs, int32_t cents) { // tenths of a ms times 2^(cents / 1200), in ms
+		return static_cast<int32_t>((tenthMs * curve::milliHzOfCents(cents) / curve::milliHzOfCents(0) + 5) / 10);
+	};
+	switch (kLiveControls[control]) {
+	case kPitch: // the pot is the note; the fine tuning is the record's
+		text::hz(text, static_cast<long>(
+		                   (curve::milliHzOfCents(pot * 100 + (play_[kFine] - 64) * 50 / 64) + 500) / 1000));
+		break;
+	case kDrop:
+		text::print(text, "%ld.%ld st", pot / 2, (pot % 2) * 5L);
+		break;
+	case kDropTime: // 1 ms to 1 s
+		text::ms(text, std::max(1, timesTenth(10, pot * 12000 / 127)));
+		break;
+	case kToneDecay:
+	case kNoiseDecay: // 2 ms to 2.9 s
+		text::ms(text, timesTenth(20, pot * 12600 / 127));
+		break;
+	case kNoiseFilter: // note 28 and 104 semitones over the pot
+		text::hz(text, static_cast<long>((curve::milliHzOfCents(2800 + pot * 10400 / 127) + 500) / 1000));
+		break;
+	case kMix:
+		if (pot == 0) {
+			text::print(text, "TONE");
+		}
+		else if (pot == 127) {
+			text::print(text, "NOISE");
+		}
+		else {
+			text::print(text, "%ld %% N", (pot * 100L + 63) / 127);
+		}
+		break;
+	default:
+		text::print(text, "%ld %%", (pot * 100L + 63) / 127);
+		break;
+	}
+}
+
+Drum::Drum() {
+	loadPreset(0);
+}
+
+// A hit: everything the params decide is worked out here, once, and the voice starts over.
+void Drum::noteOn(int32_t note, int32_t velocity) {
+	if (note < 0 || note > 127 || velocity < 1 || velocity > 127) {
+		return;
+	}
+	const uint8_t* p = play_;
+	const float v = static_cast<float>(velocity) * (1.0f / 127.0f);
+	const float little = 0.85f + 0.15f * v; // what velocity does to the drop and the drive
+	const float mix = static_cast<float>(p[kMix]) * (1.0f / 127.0f);
+
+	// the tone
+	wave_ = p[kWave];
+	const float semis = static_cast<float>(p[kPitch]) + (static_cast<float>(p[kFine]) - 64.0f) * (0.5f / 64.0f)
+	                    + static_cast<float>(note - 60);
+	float landing = kNote0Hz * pow2(semis * (1.0f / 12.0f)) * (1.0f / kRate);
+	landing_ = landing > 0.45f ? 0.45f : landing;
+	drop_ = static_cast<float>(p[kDrop]) * 0.5f * little * (1.0f / 12.0f);
+	const float dropTime = timeOf(p[kDropTime], 0.001f, 10.0f);
+	dropFrame_ = decayOf(dropTime);
+	dropChunk_ = pow2(-1.442695f * static_cast<float>(kChunk) / (dropTime * kRate));
+	phase_ = 0.0f;
+	inc_ = landing_ * pow2(drop_);
+	inc_ = inc_ > 0.45f ? 0.45f : inc_;
+	incStep_ = 0.0f;
+	untilChunk_ = 0;
+	toneRising_ = p[kToneAttack] != 0;
+	toneEnv_ = toneRising_ ? 0.0f : 1.0f;
+	toneUp_ = toneRising_ ? 1.0f / (timeOf(p[kToneAttack], 0.0005f, 8.0f) * kRate) : 1.0f;
+	toneDown_ = decayOf(timeOf(p[kToneDecay], 0.002f, 10.5f));
+	toneLevel_ = 1.0f - mix;
+	vibrato_ = p[kVibratoDepth] != 0;
+	vibPhase_ = 0.0f;
+	vibInc_ = 0.99085f * pow2(static_cast<float>(p[kVibratoRate]) * (11.0f / 127.0f)) * (1.0f / kRate);
+	vibDepth_ = static_cast<float>(p[kVibratoDepth]) * (0.1f / 12.0f);
+
+	// the noise
+	float hz = kNote0Hz * pow2((28.0f + static_cast<float>(p[kNoiseFilter]) * (104.0f / 127.0f)) * (1.0f / 12.0f));
+	hz = hz > 0.45f * kRate ? 0.45f * kRate : hz;
+	const float half = hz * (0.5f / kRate); // tan(pi f / rate) is the sine over the cosine of half that turn
+	const float g = sinTurn(half) / sinTurn(half + 0.25f);
+	k_ = 1.0f / (0.5f * pow2(static_cast<float>(p[kFilterQ]) * (4.5f / 127.0f)));
+	a1_ = 1.0f / (1.0f + g * (g + k_));
+	a2_ = g * a1_;
+	a3_ = g * a2_;
+	ic1_ = 0.0f;
+	ic2_ = 0.0f;
+	float morph = static_cast<float>(p[kFilterType]) * (1.0f / 63.5f);
+	morph = morph > 2.0f ? 2.0f : morph;
+	low_ = morph < 1.0f ? 1.0f - morph : 0.0f;
+	band_ = morph < 1.0f ? morph : 2.0f - morph;
+	high_ = morph > 1.0f ? morph - 1.0f : 0.0f;
+	noiseRising_ = p[kNoiseAttack] != 0;
+	noiseEnv_ = noiseRising_ ? 0.0f : 1.0f;
+	noiseUp_ = noiseRising_ ? 1.0f / (timeOf(p[kNoiseAttack], 0.0005f, 8.0f) * kRate) : 1.0f;
+	noiseDown_ = decayOf(timeOf(p[kNoiseDecay], 0.002f, 10.5f));
+	burstDown_ = decayOf(kBurstTime);
+	bursts_ = p[kClap];
+	untilBurst_ = kBurstGap;
+	noiseLevel_ = mix;
+
+	// both
+	driveIn_ = pow2(static_cast<float>(p[kDrive]) * (4.5f / 127.0f) * little);
+	gain_ = static_cast<float>(p[kVolume]) * (1.0f / 96.0f) * v * std::sqrt(v) / soft(driveIn_) * kOutputScale;
+	on_ = true;
+}
+
+// A choke: what sounds dies away within a few milliseconds, without a click
+void Drum::choke() {
+	if (on_) {
+		const float quick = decayOf(0.003f);
+		toneDown_ = std::min(toneDown_, quick);
+		noiseDown_ = std::min(noiseDown_, quick);
+		toneRising_ = false;
+		noiseRising_ = false;
+		bursts_ = 0;
+	}
+}
+
+void Drum::allSoundOff() {
+	on_ = false;
+}
+
+// The pitch for the next kChunk frames: where the fall is now, and a ramp to where it is by their end
+void Drum::chunk() {
+	untilChunk_ = kChunk;
+	drop_ *= dropChunk_;
+	float next = landing_ * pow2(drop_);
+	next = next > 0.45f ? 0.45f : next;
+	incStep_ = (next - inc_) * (1.0f / kChunk);
+}
+
+// Up to `frames` frames within one chunk; returns how many it rendered, fewer when the voice ended. A loop for each
+// kind of sound, so that a hat does no tone's work and a kick's loop has no noise filter in it.
+template <bool Tone, bool Noise, bool Vibrato>
+size_t Drum::run(int32_t* stereo, size_t frames) {
+	for (size_t i = 0; i < frames; i++) {
+		float x = 0.0f;
+		if (Tone) {
+			float dt = inc_;
+			if (Vibrato) { // every frame: the fall, and the shake on top of it, in octaves
+				dt = landing_ * pow2(drop_ + vibDepth_ * sinTurn(vibPhase_));
+				dt = dt > 0.45f ? 0.45f : dt;
+				drop_ *= dropFrame_;
+				vibPhase_ += vibInc_;
+				vibPhase_ -= vibPhase_ >= 1.0f ? 1.0f : 0.0f;
+			}
+			else {
+				inc_ = dt + incStep_;
+			}
+			const float tone = toneOf(wave_, phase_, dt);
+			phase_ += dt;
+			phase_ -= phase_ >= 1.0f ? 1.0f : 0.0f;
+			if (toneRising_) {
+				toneEnv_ += toneUp_;
+				if (toneEnv_ >= 1.0f) {
+					toneEnv_ = 1.0f;
+					toneRising_ = false;
+				}
+			}
+			else {
+				toneEnv_ *= toneDown_;
+			}
+			x = toneLevel_ * tone * toneEnv_;
+		}
+		if (Noise) {
+			seed_ = seed_ * 1664525u + 1013904223u;
+			const float white = static_cast<float>(static_cast<int32_t>(seed_)) * (1.0f / 2147483648.0f);
+			const float v3 = white - ic2_;
+			const float v1 = a1_ * ic1_ + a2_ * v3;
+			const float v2 = ic2_ + a2_ * ic1_ + a3_ * v3;
+			ic1_ = 2.0f * v1 - ic1_;
+			ic2_ = 2.0f * v2 - ic2_;
+			const float noise = low_ * v2 + band_ * v1 + high_ * (white - k_ * v1 - v2);
+			if (bursts_ > 0) { // a clap's quick bursts: each a short decay, then the next starts at the top
+				noiseEnv_ *= burstDown_;
+				if (--untilBurst_ <= 0) {
+					untilBurst_ = kBurstGap;
+					bursts_--;
+					noiseEnv_ = 1.0f;
+				}
+			}
+			else if (noiseRising_) {
+				noiseEnv_ += noiseUp_;
+				if (noiseEnv_ >= 1.0f) {
+					noiseEnv_ = 1.0f;
+					noiseRising_ = false;
+				}
+			}
+			else {
+				noiseEnv_ *= noiseDown_;
+			}
+			x += noiseLevel_ * noise * noiseEnv_;
+		}
+		const auto sample = static_cast<int32_t>(soft(x * driveIn_) * gain_);
+		stereo[2 * i] += sample;
+		stereo[2 * i + 1] += sample;
+		const bool toneOver = !Tone || (toneEnv_ < kSilent && !toneRising_);
+		const bool noiseOver = !Noise || (noiseEnv_ < kSilent && !noiseRising_ && bursts_ == 0);
+		if (toneOver && noiseOver) {
+			on_ = false;
+			return i + 1;
+		}
+	}
+	return frames;
+}
+
+void Drum::renderAdd(int32_t* stereo, size_t frames) {
+	const bool tone = toneLevel_ > 0.0f;
+	const bool noise = noiseLevel_ > 0.0f;
+	size_t at = 0;
+	while (on_ && at < frames) {
+		if (untilChunk_ == 0) {
+			chunk();
+		}
+		const size_t want = std::min(frames - at, static_cast<size_t>(untilChunk_));
+		int32_t* to = stereo + 2 * at;
+		size_t done;
+		if (tone && noise) {
+			done = vibrato_ ? run<true, true, true>(to, want) : run<true, true, false>(to, want);
+		}
+		else if (tone) {
+			done = vibrato_ ? run<true, false, true>(to, want) : run<true, false, false>(to, want);
+		}
+		else {
+			done = run<false, true, false>(to, want);
+		}
+		untilChunk_ -= static_cast<int32_t>(done);
+		at += done;
+	}
+}
+
+size_t Drum::save(std::span<uint8_t> record) const {
+	if (record.size() < kRecordBytes) {
+		return 0;
+	}
+	std::memcpy(record.data(), kMagic, 4);
+	record[4] = kRecordVersion;
+	std::memcpy(record.data() + 5, record_, kParamCount);
+	return kRecordBytes;
+}
+
+bool Drum::load(std::span<const uint8_t> record) {
+	if (record.size() != kRecordBytes || std::memcmp(record.data(), kMagic, 4) != 0 || record[4] != kRecordVersion) {
+		return false;
+	}
+	for (int32_t id = 0; id < kParamCount; id++) {
+		if (record[5 + static_cast<size_t>(id)] > kMax[id]) {
+			return false;
+		}
+	}
+	allSoundOff();
+	for (int32_t id = 0; id < kParamCount; id++) {
+		setRecord(id, record[5 + static_cast<size_t>(id)]);
+	}
+	return true;
+}
+
+} // namespace hosted

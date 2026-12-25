@@ -1,0 +1,26 @@
+Subject: A kit's choke ends a hosted drum's sound
+Purpose: A hit of a drum in choke mode chokes the drums of its choke group (SoundDrum::noteOn, Kit::choke,
+  SoundDrum::choke), which fast-releases their Deluge Voices. A drum played by a hosted engine has no Voice, so its
+  sound rang on: an open hat was not cut by the closed one. Now the fast release tells the hosted engine too
+  (hosted::Engine::choke(): cut, unless the engine has something gentler; DRUM damps within 3 ms).
+Why not host-side: when a kit chokes a drum is the firmware's; the host only has the engine.
+Upstream: not applicable (hosted engines are DeluQ's)
+Files: deluge/hosted/hosted_engine.h
+Ticket: 00z0uhu6
+Test: HeadlessTests, DrumPresets (deluge/tests/unit/headless/drum_presets_tests.cpp): AChokeEndsTheOpenHatAndNothingElse,
+  AChokeEndsAnotherHostedEnginesDrumToo. Both fail without the patch
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index 0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7..b4cf38b773c454ec241b2c324e0b9489f19ae4b7 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -5650,6 +5650,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
+ 			it++;
+ 		}
+ 	}
++	if (hosted_) { // DeluQ patch 0056: and the hosted engine's sound, which a kit's choke must end too
++		hosted_->choke();
++	}
+ }
+ 
+ void Sound::prepareForHibernation() {
