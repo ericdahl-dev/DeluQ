@@ -53,9 +53,6 @@ void start(Script with) {
 	log.reserve(256);
 	lastWritten.clear();
 }
-void plug(std::vector<Card> cards) {
-	script.cards = std::move(cards);
-}
 std::vector<unsigned char> const& lastPeriod() {
 	return lastWritten;
 }

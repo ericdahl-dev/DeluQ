@@ -45,6 +45,4 @@ void start(Script script);
 std::vector<std::string> const& calls();
 /// The bytes of the last period written, once the player has stopped.
 std::vector<unsigned char> const& lastPeriod();
-/// Plugs these cards in, in place of the ones there. While nothing plays.
-void plug(std::vector<Card> cards);
 } // namespace fake_alsa

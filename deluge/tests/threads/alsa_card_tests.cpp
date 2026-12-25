@@ -314,7 +314,7 @@ TEST(AlsaCard, IfTheBestInterfaceWontOpenTheNextPlays) {
 	auto broken = kXr18;
 	broken.paramsResult = -EINVAL;
 	std::string said;
-	STRCMP_CONTAINS("close; own error lines; open hw:EVO4 playback 0; ", playedOn({kXr18At48, kEvo4, broken}, &said).c_str());
+	STRCMP_CONTAINS("params; close; own error lines; open hw:EVO4 playback 0; ", playedOn({kEvo4, broken}, &said).c_str());
 	STRCMP_CONTAINS("passed over: XR18: won't take 44100 Hz in 32-frame periods: Invalid argument\n", said.c_str());
 }
 
@@ -332,8 +332,9 @@ TEST(AlsaCard, AnInterfaceAt48KiloHertzIsRefusedInWordsToActOn) {
 	std::string why;
 	CHECK_FALSE(host_audio::start("hw:XR18", &why));
 	STRCMP_EQUAL("XR18 is at 48 kHz: set it to 44.1", why.c_str());
-	std::string const calls = playedOn({kXr18At48, kEvo4});
-	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", calls.c_str());
+	std::string said;
+	STRCMP_CONTAINS("open hw:EVO4 playback 0; ", playedOn({kXr18At48, kEvo4}, &said).c_str());
+	STRCMP_CONTAINS("passed over: XR18 is at 48 kHz: set it to 44.1\n", said.c_str());
 	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
 	// Never cut on the HDMI screen (38 characters), however long the card's name.
 	refusedOn({{.id = "USB", .name = "Scarlett 18i20 USB", .lowestRate = 48000, .highestRate = 48000}});
@@ -342,7 +343,7 @@ TEST(AlsaCard, AnInterfaceAt48KiloHertzIsRefusedInWordsToActOn) {
 
 // No 32-frame periods: refused, never played in longer ones, and it isn't the rate.
 TEST(AlsaCard, AnInterfaceWithNo32FramePeriodsIsRefused) {
-	STRCMP_EQUAL("Slow: Slow won't play in 32-frame periods (its shortest is 64)",
+	STRCMP_EQUAL("Slow: won't play in 32-frame periods (its shortest is 64)",
 	             refusedOn({{.id = "Slow", .name = "Slow", .shortestPeriod = 64}}).c_str());
 	STRCMP_EQUAL("", host_audio::wrongRate().c_str());
 }
@@ -375,21 +376,23 @@ TEST(AlsaCard, UnpluggedAndPluggedBackTheKeeperFindsWhatIsThere) {
 	auto const opened = [](char const* device) {
 		return joined(fake_alsa::calls()).find(std::string("open ") + device + " playback 0; ") != std::string::npos;
 	};
+	// The stand-in is asked and changed only while no player runs: from the tick that closes a lost card on.
 	fake_alsa::start({.cards = {kXr18}, .writes = {32}});
 	CHECK(keeper.tick(0));
 	untilLost(); // unplugged
-	fake_alsa::plug({});
 	CHECK_FALSE(keeper.tick(1));
+	CHECK(opened("hw:XR18"));
+	fake_alsa::start({});
 	CHECK_FALSE(keeper.tick(6));
 	fake_alsa::start({.cards = {kEvo4}, .writes = {32}});
 	CHECK(keeper.tick(11));
-	CHECK(opened("hw:EVO4"));
 	untilLost();
 	CHECK_FALSE(keeper.tick(12));
+	CHECK(opened("hw:EVO4"));
 	fake_alsa::start({.cards = {kEvo4, kXr18}, .writes = {32}});
 	CHECK(keeper.tick(17));
-	CHECK(opened("hw:XR18"));
 	untilLost();
 	keeper.stop();
+	CHECK(opened("hw:XR18"));
 	STRCMP_EQUAL("sound card (any USB interface) found after 10 s", log[2].c_str());
 }

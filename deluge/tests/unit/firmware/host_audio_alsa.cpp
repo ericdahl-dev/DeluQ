@@ -90,13 +90,13 @@ bool askShape(snd_pcm_t* pcm, std::string const& name, Shape& shape, std::string
 			// half the time to render in, on every period.
 			snd_pcm_uframes_t shortest = 0;
 			snd_pcm_hw_params_get_period_size_min(hw, &shortest, nullptr);
-			whyNot = name + " won't play in " + std::to_string(kPeriod) + "-frame periods (its shortest is "
+			whyNot = "won't play in " + std::to_string(kPeriod) + "-frame periods (its shortest is "
 			         + std::to_string(shortest) + ")";
 			return false;
 		}
 		return true;
 	}
-	whyNot = name + " has no two outputs in a sample format DeluQ writes (S32_LE, S24_3LE, S16_LE)";
+	whyNot = "no two outputs in a sample format DeluQ writes (S32_LE, S24_3LE, S16_LE)";
 	return false;
 }
 
@@ -241,6 +241,8 @@ struct Interface {
 	std::string device; ///< ALSA's name for it, "hw:XR18"
 	std::string name;   ///< The card's, for people
 	unsigned outputs = 0;
+	std::string whyNot{}; ///< Why it can't play, once that is known
+	bool isRate = false;  ///< Whether that is its rate
 };
 
 /// The USB interfaces plugged in that have a playback device. Each card's controls are opened to be read only, for its
@@ -273,21 +275,21 @@ std::vector<Interface> interfaces() {
 	return found;
 }
 
-/// The outputs this interface would play with; 0 if it can't (opening it says why). It isn't waited for if it is in use.
-unsigned outputsOf(Interface const& interface) {
+/// Finds the outputs this interface would play with, or why it can't. It isn't waited for if it is in use.
+void measure(Interface& interface) {
 	snd_pcm_t* pcm = nullptr;
 	snd_lib_error_set_handler(&noAlsaLine);
 	int const err = snd_pcm_open(&pcm, interface.device.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
 	snd_lib_error_set_handler(nullptr);
 	if (err < 0) {
-		return 0;
+		interface.whyNot = snd_strerror(err);
+		return;
 	}
 	Shape shape;
-	std::string whyNot;
-	bool isRate = false;
-	bool const can = askShape(pcm, interface.name, shape, whyNot, isRate);
+	if (askShape(pcm, interface.name, shape, interface.whyNot, interface.isRate)) {
+		interface.outputs = shape.channels;
+	}
 	snd_pcm_close(pcm);
-	return can ? shape.channels : 0;
 }
 
 /// The interface at another rate that the last start met (host_audio::wrongRate()), or nothing.
@@ -299,34 +301,32 @@ std::string playingName; ///< The card's that plays, for people
 bool openAnyInterface(std::string& whyNot) {
 	std::vector<Interface> found = interfaces();
 	if (found.size() > 1) {
-		for (Interface& interface : found) {
-			interface.outputs = outputsOf(interface);
-		}
+		std::ranges::for_each(found, &measure);
 		std::ranges::stable_sort(found, std::ranges::greater{}, &Interface::outputs);
 	}
-	whyNot = found.empty() ? "no USB sound card is plugged in" : "";
-	// The ones that can't play come last, tried only for the reason to give if none can.
+	bool opened = false;
+	for (Interface& interface : found) {
+		if (interface.whyNot.empty()
+		    && alsaCard.open(interface.device.c_str(), interface.name, &interface.whyNot, interface.isRate)) {
+			playingName = interface.name;
+			opened = true;
+			break;
+		}
+	}
 	std::string refused;
 	for (Interface const& interface : found) {
-		std::string reason;
-		bool isRate = false;
-		if (alsaCard.open(interface.device.c_str(), interface.name, &reason, isRate)) {
-			playingName = interface.name;
-			refusedForRate.clear();
-			if (!refused.empty()) {
-				std::printf("host_audio: passed over: %s\n", refused.c_str());
+		if (!interface.whyNot.empty()) {
+			refused += (refused.empty() ? "" : "; ") + (interface.isRate ? "" : interface.name + ": ") + interface.whyNot;
+			if (!opened && interface.isRate && refusedForRate.empty()) {
+				refusedForRate = interface.whyNot;
 			}
-			return true;
 		}
-		if (isRate) {
-			refusedForRate = reason;
-		}
-		refused += (refused.empty() ? "" : "; ") + (isRate ? reason : interface.name + ": " + reason);
 	}
-	if (!refused.empty()) {
-		whyNot = refused;
+	if (opened && !refused.empty()) {
+		std::printf("host_audio: passed over: %s\n", refused.c_str());
 	}
-	return false;
+	whyNot = found.empty() ? "no USB sound card is plugged in" : refused;
+	return opened;
 }
 
 /// How fast the card that plays takes its frames, by the periods played in each second or so. On the thread that starts
