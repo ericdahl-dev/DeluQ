@@ -66,7 +66,7 @@ class Everyday(unittest.TestCase):
 
     def test_what_letting_go_does(self):
         on, off, soloed = dict(name="303 E"), dict(name="303 E", off=True), dict(name="303 E", off=True, solo=True)
-        for t, held, late, line in ((on, "MUTE", False, "TAP: 303 E"), (off, "MUTE", False, "TAP: STARTS NOW"),
+        for t, held, late, line in ((on, "MUTE", False, "TAP: 303 E"), (off, "MUTE", False, "TAP: START NOW"),
                                     (off, "SOLO", False, "TAP: 303 E"), (soloed, "MUTE", False, "TAP: 303 E"),
                                     (off, "MUTE", True, "LET GO: NOTHING")):
             self.assertEqual(day.tap_line(t, held, late), line)

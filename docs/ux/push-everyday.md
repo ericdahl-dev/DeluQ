@@ -87,7 +87,7 @@ Until now it was the Deluge's select knob everywhere, so in song view a turn to 
 
 The panel is always there, so the volume can be read without touching anything. In a menu or browser, or with a pad or button held, the
 panel says `SELECT` at 3x (690, 49), and under it (690, 84, DIM) `PRESS: LOAD` on a file, `PRESS: OPEN` on a
-folder or a menu's item, or `FOR WHAT YOU HOLD` ([browser](push-everyday/browser.png), [browser-folder](push-everyday/browser-folder.png), [pad-held](push-everyday/pad-held.png)).
+folder or an ordinary menu's item, `PRESS: CHOOSE` in a question or a list of choices (`ContextMenu`, such as CLEAR SONG?), or `FOR WHAT YOU HOLD` ([browser](push-everyday/browser.png), [browser-folder](push-everyday/browser-folder.png), [oled-context-menu](push-everyday/oled-context-menu.png), [pad-held](push-everyday/pad-held.png)).
 
 ### Shift + Master says what it will do, before it does
 
@@ -150,7 +150,7 @@ Today they work only held, and only on the Mix and Device pages.
 
 ![A tap of Mute in song view](push-everyday/mute-tapped.png)
 
-- **A tap of Mute on a track whose clip is off starts it at once**, in the middle of the loop, so the display says so before the finger lifts: `STARTS NOW`.
+- **A tap of Mute on a track whose clip is off starts it at once**, in the middle of the loop, so the display says so before the finger lifts: `START NOW`.
 - **With no track selected** a tap does nothing, and the two buttons still work held.
 
 **Held where the display is the OLED's picture**, the strip below turns into the Mix page's eight name keys, for the same window of tracks, and the panel on
@@ -162,7 +162,7 @@ the left says what a press does: `MUTE` in an AMBER box or `SOLO` in a BLUE one 
 | Letting go now | Line at y 104 |
 |---|---|
 | Is a tap | `TAP: T17 SOUNDTRACK`, its target, at most 16 characters |
-| Is a tap of Mute, and the track's clip is off | `TAP: STARTS NOW` ([mute-held-clip-off](push-everyday/mute-held-clip-off.png)) |
+| Is a tap of Mute, and the track's clip is off | `TAP: START NOW` ([mute-held-clip-off](push-everyday/mute-held-clip-off.png)) |
 | Is no tap any more: 0.4 s are over, or a lower key was pressed | `LET GO: NOTHING` ([mute-held-late](push-everyday/mute-held-late.png)) |
 
 **On the Mix and Device pages** the target is its name key: WHITE with black text for as long as letting go is a tap, then as before. It says `START NOW` where a tap would start the clip

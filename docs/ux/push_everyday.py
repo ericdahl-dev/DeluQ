@@ -71,7 +71,7 @@ def tap_line(t, held, late):
     """What letting go now does: a tap for 0.4 s, then nothing."""
     if late:
         return "LET GO: NOTHING"
-    return "TAP: STARTS NOW" if starts(t, held) else "TAP: " + mix.shortened(t["name"].upper(), 16).rstrip()
+    return "TAP: START NOW" if starts(t, held) else "TAP: " + mix.shortened(t["name"].upper(), 16).rstrip()
 
 
 def tap_key(s, i, t, held):
@@ -243,7 +243,7 @@ def cases():
         "solo-held": oled_view(SONG_VIEW, held="SOLO"),
         "mute-tapped": oled_view(SONG_VIEW, off=True),
         "oled-horizontal-menu": oled_view("horizontal-menu", master=dict(does="SELECT", how="PRESS: OPEN")),
-        "oled-context-menu": oled_view("context-menu", master=dict(does="SELECT", how="PRESS: OPEN")),
+        "oled-context-menu": oled_view("context-menu", master=dict(does="SELECT", how="PRESS: CHOOSE")),
         "oled-popup": oled_view("popup-4-lines"),
         "mix-volume": volume_box(mix.case(), 80),
         "mix-shift-section": shift_box(mix.case(), "SECTION 3"),
