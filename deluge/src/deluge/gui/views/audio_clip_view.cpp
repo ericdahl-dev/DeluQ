@@ -104,7 +104,10 @@ bool AudioClipView::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWidth
 		return true;
 	}
 
-	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
+	// view has changed the current clip by then
+	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
+	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
 		return true;
 	}
 	if (maybeRenderShortcutsOverview(whichRows, image, occupancyMask, drawUndefinedArea)) {
@@ -243,7 +246,10 @@ bool AudioClipView::renderSidebar(uint32_t whichRows, RGB image[][kDisplayWidth 
 		return true;
 	}
 
-	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
+	// view has changed the current clip by then
+	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
+	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
 		return true;
 	}
 
