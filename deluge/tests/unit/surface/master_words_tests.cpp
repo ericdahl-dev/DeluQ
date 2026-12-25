@@ -88,6 +88,10 @@ TEST(MasterWords, InAMenuOrWithSomethingHeldItIsSelect) {
 	says("SELECT", "PRESS: OPEN", menu);
 	menu.press = Master::Press::choose;
 	says("SELECT", "PRESS: CHOOSE", menu);
+	menu.press = Master::Press::save;
+	says("SELECT", "PRESS: SAVE", menu);
+	menu.press = Master::Press::none;
+	says("SELECT", "", menu);
 	menu.does = Does::held;
 	says("SELECT", "FOR WHAT YOU HOLD", menu);
 	menu.shiftHeld = true;

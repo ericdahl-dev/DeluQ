@@ -30,6 +30,7 @@ char const* underSelect(Master const& master) {
 	case Master::Press::load: return "PRESS: LOAD";
 	case Master::Press::open: return "PRESS: OPEN";
 	case Master::Press::choose: return "PRESS: CHOOSE";
+	case Master::Press::save: return "PRESS: SAVE";
 	default: return "";
 	}
 }

@@ -87,8 +87,8 @@ Until now it was the Deluge's select knob everywhere, so in song view a turn to 
 | What Shift would do | 690, 108 | 2x, DIM: `SHIFT: NEXT SECTION`, `SHIFT: PRESET`, `SHIFT: CHANNEL`, `SHIFT: MODE`, `SHIFT: PARAMETER`. Nothing where it does nothing, song view while stopped included |
 
 The panel is always there, so the volume can be read without touching anything. In a menu or browser, or with a pad or button held, the
-panel says `SELECT` at 3x (690, 49), and under it (690, 84, DIM) `PRESS: LOAD` on a file, `PRESS: OPEN` on a
-folder or an ordinary menu's item, `PRESS: CHOOSE` in a question or a list of choices (`ContextMenu`, such as CLEAR SONG?), or `FOR WHAT YOU HOLD` ([browser](push-everyday/browser.png), [browser-folder](push-everyday/browser-folder.png), [oled-context-menu](push-everyday/oled-context-menu.png), [pad-held](push-everyday/pad-held.png)).
+panel says `SELECT` at 3x (690, 49), and under it (690, 84, DIM) `PRESS: LOAD` on a file (`PRESS: SAVE` in a browser that saves, also for a new name), `PRESS: OPEN` on a
+folder or a menu's item that a press opens (nothing on a toggle or a value), `PRESS: CHOOSE` in a question or a list of choices (`ContextMenu`, such as CLEAR SONG?), or `FOR WHAT YOU HOLD` ([browser](push-everyday/browser.png), [browser-folder](push-everyday/browser-folder.png), [oled-context-menu](push-everyday/oled-context-menu.png), [pad-held](push-everyday/pad-held.png)).
 
 ### Shift + Master says what it will do, before it does
 
