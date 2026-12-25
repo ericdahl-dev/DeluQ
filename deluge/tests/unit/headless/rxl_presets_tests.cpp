@@ -5,7 +5,7 @@
 // Needs the card image (HEADLESS_CARD).
 #include "CppUTest/TestHarness.h"
 #include "boot_once.h" // before the firmware's headers, whose printf.h it can't come after
-#include "command_path.h"
+#include "command_path_engine.h"
 #include "engine_status.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "model/instrument/kit.h"
