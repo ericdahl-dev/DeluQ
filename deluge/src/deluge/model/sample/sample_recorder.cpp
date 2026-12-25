@@ -671,7 +671,7 @@ Error SampleRecorder::writeOneCompletedCluster() {
 Error SampleRecorder::saveWhatIsWritten() {
 	uint32_t const frameBytes = recordingNumChannels * sample->byteDepth;
 	uint32_t const written = f_tell(&file->inner());
-	if (written - bytesSaved < kSecondsBetweenSaves * sample->sampleRate * frameBytes) {
+	if (written - bytesSaved < uint64_t{millisecondsBetweenSaves} * sample->sampleRate * frameBytes / 1000) {
 		return Error::NONE;
 	}
 	if (!file->sync()) {
