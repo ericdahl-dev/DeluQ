@@ -49,6 +49,7 @@
 #include "storage/storage_manager.h"
 #include "util/try.h"
 #include <string.h>
+#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 
 namespace deluge::gui {
 
@@ -341,6 +342,7 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
 
 // Before calling this, you must set loadButtonReleased.
 void LoadSongUI::performLoad() {
+	hosted::unplayable::begin(); // DeluQ patch 0050
 	performingLoad = true;
 	FileItem* currentFileItem = getCurrentFileItem();
 
@@ -607,6 +609,15 @@ swapDone:
 					                                             &midiInstrument->deviceDefinitionFileName, false);
 				}
 			}
+		}
+	}
+
+	// DeluQ patch 0050: every sample the song uses has been tried by now. Say so, once, if some can't be played. Not
+	// after a failed load, which has shown its own error and returned above.
+	{
+		char unplayable[64];
+		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
+			display->displayPopup(unplayable);
 		}
 	}
 
