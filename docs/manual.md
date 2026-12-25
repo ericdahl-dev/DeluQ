@@ -265,7 +265,7 @@ do.
 - To force one interface, set `HEADLESS_AUDIO=hw:EVO4` (or another card's name from `/proc/asound/cards`) in the engine
   service, in place of `auto`.
 
-A board gets this with `./hdmi-kiosk.sh install`, which writes `auto` into the engine service. Until then it plays only
+A board gets this with `./hdmi-kiosk.sh kiosk-only`, which writes `auto` into the engine service. Until then it plays only
 through the EVO 4.
 
 ### No sound card
