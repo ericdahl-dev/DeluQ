@@ -1,7 +1,7 @@
 # The Device page's settings: a whole drum on the knobs
 
 Eric, 2026-12-25: "I want to be able to edit drum synth sounds on the knobs." [The Device page](push-device-page.md) has a hosted synth's eight live controls. This is the design for
-everything else of its sound: the DRUM synth's other ten params, how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
+everything else of its sound: the DRUM synth's other params (ten, and CLICK since), how to get to them, and how to go through a kit's sixteen drums without leaving the page. Any drum can then be made from
 any other by hand. It is written for DRUM, and the page takes what it shows from the engine, so FM1-8P, the 303 and MINI can use it later.
 
 **The first two builds are built; nothing here has been tried on a real Push 2.** What they settled is at the end of section 8.
@@ -23,7 +23,7 @@ this text is right. What isn't said here is as on the Device page.
 
 | | Live controls | Settings |
 |---|---|---|
-| What | The eight on the first page | The rest of the sound: ten for DRUM |
+| What | The eight on the first page | The rest of the sound: eleven for DRUM |
 | Turned while recording | Recorded as automation | Changed, not recorded |
 | With a step held | Written over that step | Nothing |
 | Belongs to | The clip: another clip of the kit keeps its own value | The drum: every clip hears the change |
@@ -44,7 +44,7 @@ page or the drum has changed, and only if the kit has more than one clip.
 |---|---|---|---|---|---|---|---|---|
 | **MAIN** | PITCH | DROP | DROPTIME | T DECAY | N FILTER | N DECAY | MIX | DRIVE |
 | **SHAPE** | WAVE | T ATTACK | VIB RATE | VIB DPTH | FLT TYPE | FLT RES | N ATTACK | CLAP |
-| **TRIM** | FINE | | | | | | | LEVEL |
+| **TRIM** | FINE | CLICK | | | | | | LEVEL |
 
 **The tone is on the left and the noise on the right**, on MAIN and on SHAPE. The filter's type and resonance are around the encoder that turns its frequency on MAIN.
 
@@ -53,7 +53,7 @@ and to the other drums. On TRIM, FINE is under PITCH's encoder and LEVEL under D
 
 - *Shift and turn for FINE and LEVEL*: hidden, and LEVEL is wanted for every drum of a kit. Five of the sixteen presets that have a tone are tuned with FINE.
 - *Drop one or join two*: with either gone some presets can't be made by hand. Two in one knob (CLAP on N ATTACK's end, say) would hide one of them.
-- *Fill TRIM's six empty columns*: they are dark at first ([first-build-trim](push-device-page-2/first-build-trim.png)). The third build has something for them (section 7).
+- *Fill TRIM's empty columns*: they are dark at first ([first-build-trim](push-device-page-2/first-build-trim.png)). The third build has something for them (section 7).
 
 ### Getting there
 
@@ -117,8 +117,10 @@ They are drawn as the Device page's controls: name, value, bar, an outline for t
 | FLT RES | `0.5 Q` to its most | From the left |
 | CLAP | `OFF`, `1 BURST` to `4 BURSTS` | 5 positions, cells 16 wide |
 | FINE | `-50 CT` to `+49 CT` | From the center |
+| CLICK | `OFF`, `1 %` to `100 %` | From the left |
 | LEVEL | `0` to `127` | From the left |
 
+- **CLICK**, added after the first build, is a short burst at the hit for kicks, `OFF` in every preset that was there before it. It is on TRIM, beside FINE, since SHAPE is full, and it is never idle: it is in neither the tone nor the noise ([trim-click](push-device-page-2/trim-click.png)).
 - The two lines are drawn from the engine's text `BAND:39 HIGH:61`, by the rule OSC MIX's `1:86 2:86` has. A label of more than one character loses its colon: the word DIM, the numbers WHITE under each other, one empty cell after the longer word. Together they are always 100.
 - **Steps beside knobs that glide:** cells against one long bar, as CHORUS has them today. A setting with positions moves one every 12 steps, about 20 degrees, and stops at its ends.
 - FLT TYPE and FINE rest at their center for 12 steps, as a pan does: pure BAND and no detuning are found without looking.
@@ -204,8 +206,8 @@ What this page wants is the same from the drum's own key, in the middle of a bea
 - With no key held New and Browse are the Deluge's, as now.
 - **TRIM says it** in its middle, 2x, DIM, centered in x 120-839, at y 72 and 94: `TO SAVE THIS DRUM AS A PRESET:` and `HOLD ITS KEY BELOW AND PRESS NEW` ([trim](push-device-page-2/trim.png)). For a synth's own track, where the keys are tracks, nothing is written there.
 - **Marks that outlast the file:** the sound as loaded is saved with the song while it differs from the edited one, so squares, outlines and Delete are there the next day.
-- **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus, and TRIM has the room: the name whole in column 2, where turning does nothing and Delete doesn't reach, and CHOKE in column 7, its groups as positions. The words about saving then stand in the
-  480 px between them. How a name is typed is that build's to design; the two columns need a picture of their own first.
+- **The drum's name and choke group** are the two things of a drum that are still only in the Deluge's menus, and TRIM has the room: the name whole in column 3 (CLICK has column 2), where turning does nothing and Delete doesn't reach, and CHOKE in column 7, its groups as positions. The words about saving then stand in the
+  360 px between them. How a name is typed is that build's to design; the two columns need a picture of their own first.
 
 ## 8. What the engine has to give
 
@@ -227,7 +229,7 @@ Also missing in the snapshot: the pages' slots (first), the kit's drums in order
 Tests to add, first build: a struck pad and a pressed scene button change the page's drum, and the page chosen survives it; a held step or an idle setting writes nothing; Delete and undo of a setting; a setting turned in one clip is heard in another, a live control isn't.
 Second: Shift, Mute and Solo held and let go with drums on the keys, and a key pressed under one and let go under the other; a drum key's sound is not in the clip after recording; the whole reset, undone and redone while playing.
 
-**The first build is built.** Its seven cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
+**The first build is built.** Its cases below are compared pixel for pixel with the page's own drawing (`push_device_page_tests.cpp`, references in `push_device_page_2_reference.inc`, written by `push_device_page_2_reference.py`). What the build settled: the engine's values of a setting are its own (0 to its count less one), not Deluge positions, and an engine names up to three pages of eight; FLT TYPE's two numbers are the engine's own rounding, so the pictures say `BAND 39` over `HIGH 61` where an earlier render said 40 and 60; undo is the Deluge's own action log with a step of the host's in it, so no patch of the engine was needed; while recording into the arranger the Deluge gives no undo step, and a setting's turn is then made without one.
 
 **The second build is built**, with its cases compared the same way. What it settled:
 
@@ -241,7 +243,7 @@ Second: Shift, Mute and Solo held and let go with drums on the keys, and a key p
 
 | Case | Build | Picture |
 |---|---|---|
-| SHAPE changed, encoder 5 touched; TRIM; the lower keys are tracks | First | [first-build](push-device-page-2/first-build.png), [first-build-trim](push-device-page-2/first-build-trim.png) |
+| SHAPE changed, encoder 5 touched; TRIM; TRIM with CLICK turned; the lower keys are tracks | First | [first-build](push-device-page-2/first-build.png), [first-build-trim](push-device-page-2/first-build-trim.png), [trim-click](push-device-page-2/trim-click.png) |
 | Whose value a turn changes | First | [this-clip](push-device-page-2/this-clip.png), [all-clips](push-device-page-2/all-clips.png) |
 | Delete held; with a readout that isn't quiet | First | [delete-held](push-device-page-2/delete-held.png), [alarm-delete-held](push-device-page-2/alarm-delete-held.png) |
 | MAIN; with SHAPE changed too | First, with the second's keys | [main](push-device-page-2/main.png), [main-shape-changed](push-device-page-2/main-shape-changed.png) |

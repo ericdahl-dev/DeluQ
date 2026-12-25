@@ -150,7 +150,7 @@ static double db(double ratio) {
 
 // A plain tone: one wave, no drop, no noise, no drive to speak of.
 static void plain(Drum& e, int wave, int note = 69) {
-	const int pots[Drum::kParamCount] = {note, 0, 40, 100, 80, 40, 0, 0, wave, 64, 0, 64, 20, 0, 0, 0, 0, 96};
+	const int pots[Drum::kParamCount] = {note, 0, 40, 100, 80, 40, 0, 0, wave, 64, 0, 64, 20, 0, 0, 0, 0, 96, 0};
 	for (int id = 0; id < Drum::kParamCount; id++) {
 		e.setParam(id, pots[id]);
 	}
@@ -473,6 +473,135 @@ static void referenceTests() {
 	}
 }
 
+// CLICK: a short burst at the hit, beside the noise part and whatever the mix. Off, there is nothing of it.
+static void clickTests() {
+	const auto hit = [](Drum& e, int velocity = 127) {
+		e.noteOn(60, velocity);
+		return render(e, kRate);
+	};
+	for (int preset : {0, 8, 9}) { // the kicks
+		Drum e;
+		e.loadPreset(preset);
+		CHECK(e.param(Drum::kClick) == 0);
+		const auto without = hit(e);
+		for (int pot : {32, 80, 127}) {
+			Drum c; // of its own: the noise goes on from hit to hit
+			c.loadPreset(preset);
+			c.setParam(Drum::kClick, pot);
+			const auto with = hit(c);
+			std::vector<double> added(with.size());
+			for (size_t i = 0; i < added.size(); i++) {
+				added[i] = with[i] - without[i];
+			}
+			const int last = [&] {
+				int i = static_cast<int>(added.size()) - 1;
+				while (i > 0 && added[static_cast<size_t>(i)] == 0.0) {
+					i--;
+				}
+				return i;
+			}();
+			const auto fresh = [&] { // the burst alone: a sound with nothing else in it
+				Drum bare;
+				plain(bare, 0);
+				bare.setParam(Drum::kToneDecay, 0);
+				bare.setParam(Drum::kPitch, 0);
+				bare.setParam(Drum::kToneAttack, 127); // still down when the click is over
+				bare.setParam(Drum::kClick, pot);
+				return hit(bare);
+			}();
+			std::vector<double> centered(1024, 0.0);
+			std::copy(fresh.begin(), fresh.begin() + 220, centered.begin() + 402);
+			const auto p = spectrum(centered, 0, 1024);
+			const double inside = band(p, 1024, 1000, 6000) / band(p, 1024, 20, 22050);
+			double sum = 0, half = 0;
+			for (int i = 0; i < 230; i++) {
+				sum += fresh[static_cast<size_t>(i)] * fresh[static_cast<size_t>(i)];
+			}
+			int most = 0; // where 90 % of its energy is past
+			while (half < 0.9 * sum) {
+				half += fresh[static_cast<size_t>(most)] * fresh[static_cast<size_t>(most)];
+				most++;
+			}
+			const auto early = [](const std::vector<double>& x) { // the first 5 ms, in the middle of the window
+				std::vector<double> padded(1024, 0.0);
+				std::copy(x.begin(), x.begin() + 220, padded.begin() + 402);
+				return band(spectrum(padded, 0, 1024), 1024, 1000, 6000);
+			};
+			const double more = db(early(with) / early(without));
+			std::printf("%s, CLICK %d: over after %.1f ms, 90 %% of it by %.1f ms, %.0f %% of it at 1 to 6 kHz; there %+.1f dB "
+			            "in the hit's first 5 ms, the peak %+.2f dB\n",
+			            Drum::kPreset[preset].name, pot, last / 44.1, most / 44.1, 100 * inside, more,
+			            20 * std::log10(peak(with) / peak(without)));
+			CHECK(last >= 44 && last <= 221);
+			CHECK(most >= 44 && most <= 221);
+			CHECK(inside > 0.85);
+			// HARD KICK is loud there by itself
+			CHECK(more > (preset == 9 ? 0.3 : 1.8) * (pot == 127 ? 5.0 : (pot == 80 ? 4.0 : 1.0)));
+			CHECK(peak(with) < 2 * peak(without));
+			CHECK(std::fabs(added[0]) < 0.05); // no step
+		}
+	}
+	{ // more of the pot is more of the click, and the same at every mix: not through the noise part, never idle
+		double before = 0;
+		for (int pot = 0; pot <= 127; pot += 16) {
+			Drum e;
+			plain(e, 0);
+			e.setParam(Drum::kPitch, 0);
+			e.setParam(Drum::kToneDecay, 0);
+			e.setParam(Drum::kClick, pot);
+			const double now = rms(hit(e), 0, 220);
+			CHECK(pot == 0 || now > before);
+			before = now;
+		}
+		for (int mix : {0, 64, 127}) {
+			Drum e;
+			e.setParam(Drum::kMix, mix);
+			CHECK(e.settingIdle(1, 1) == nullptr);
+		}
+	}
+	{ // it is over when the voice is shorter than it, and however time is cut the samples are the same
+		std::vector<std::vector<double>> runs;
+		for (int block : {1, 7, 64, 1000}) {
+			Drum e;
+			e.loadPreset(2);
+			e.setParam(Drum::kNoiseDecay, 0);
+			e.setParam(Drum::kClick, 100);
+			e.noteOn(60, 110);
+			auto x = render(e, 60, block);
+			e.noteOn(64, 90);
+			const auto y = render(e, 20000, block);
+			CHECK(!e.sounding());
+			x.insert(x.end(), y.begin(), y.end());
+			runs.push_back(x);
+		}
+		for (size_t i = 1; i < runs.size(); i++) {
+			CHECK(runs[i] == runs[0]);
+		}
+	}
+}
+
+// A sound without CLICK is saved as it was before there was one, so an older build reads it; one with it says version 2.
+static void recordTests() {
+	Drum e;
+	uint8_t record[Drum::kRecordBytes];
+	CHECK(e.save(record) == Drum::kRecordBytes - 1);
+	CHECK(record[4] == 1);
+	e.setParam(Drum::kClick, 77);
+	CHECK(e.save(record) == Drum::kRecordBytes);
+	CHECK(std::memcmp(record, "DRUM\x02", 5) == 0);
+	Drum other;
+	CHECK(other.load(record));
+	CHECK(other.param(Drum::kClick) == 77);
+	CHECK(other.save(std::span<uint8_t>(record, Drum::kRecordBytes - 1)) == 0); // no room
+	CHECK(!other.load(std::span<const uint8_t>(record, Drum::kRecordBytes - 1))); // version 2, cut short
+	Drum plainKick;
+	const size_t old = plainKick.save(record);
+	CHECK(other.load(std::span<const uint8_t>(record, old)));
+	CHECK(other.param(Drum::kClick) == 0); // an old record has none
+	record[4] = 3;
+	CHECK(!other.load(std::span<const uint8_t>(record, old)));
+}
+
 static uint64_t hashOf(const std::vector<double>& x) {
 	uint64_t h = 1469598103934665603ULL;
 	for (double v : x) {
@@ -523,10 +652,11 @@ static void seamTests() {
 			Drum e;
 			CHECK(e.loadPreset(preset));
 			uint8_t record[Drum::kRecordBytes];
-			CHECK(e.save(record) == Drum::kRecordBytes);
-			CHECK(std::memcmp(record, "DRUM\x01", 5) == 0);
+			const size_t bytes = e.save(record);
+			CHECK(bytes > 0);
+			CHECK(std::memcmp(record, preset < Drum::kKitPresets ? "DRUM\x01" : "DRUM\x02", 5) == 0);
 			Drum other;
-			CHECK(other.load(record));
+			CHECK(other.load(std::span<const uint8_t>(record, bytes)));
 			for (int id = 0; id < Drum::kParamCount; id++) {
 				CHECK(other.param(id) == Drum::kPreset[preset].pots[id]);
 				CHECK(Drum::kPreset[preset].pots[id] <= Drum::paramMax(id));
@@ -539,12 +669,13 @@ static void seamTests() {
 		}
 		Drum e;
 		uint8_t record[Drum::kRecordBytes];
-		e.save(record);
+		const size_t bytes = e.save(record);
+		const std::span<const uint8_t> saved(record, bytes);
 		record[0] = 'X';
-		CHECK(!e.load(record));
+		CHECK(!e.load(saved));
 		record[0] = 'D';
 		record[5 + Drum::kWave] = 9;
-		CHECK(!e.load(record));
+		CHECK(!e.load(saved));
 		CHECK(!e.load(std::span<const uint8_t>(record, 5)));
 		CHECK(e.param(Drum::kWave) == Drum::kPreset[0].pots[Drum::kWave]);
 		CHECK(e.save(std::span<uint8_t>(record, 4)) == 0);
@@ -599,8 +730,9 @@ static void seamTests() {
 	}
 	{ // the sound is pinned: a hit of each preset, hashed. A change here is a change of the sound: say so in the
 	  // pull request and raise kSoundRevision.
+		// The first sixteen, which have no CLICK, are what they were before there was one.
 		uint64_t all = 1469598103934665603ULL;
-		for (int preset = 0; preset < Drum::kPresets; preset++) {
+		for (int preset = 0; preset < Drum::kKitPresets; preset++) {
 			Drum e;
 			e.loadPreset(preset);
 			e.noteOn(60, 127);
@@ -622,6 +754,8 @@ int main() {
 	noiseTests();
 	mixAndDriveTests();
 	referenceTests();
+	clickTests();
+	recordTests();
 	seamTests();
 	std::printf(failures == 0 ? "drum: all tests pass\n" : "drum: %d FAILED\n", failures);
 	return failures == 0 ? 0 : 1;

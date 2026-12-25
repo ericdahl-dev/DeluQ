@@ -3,12 +3,13 @@
 
   drum-presets.py          writes, in deluge/tests/unit/headless/card:
                              SYNTHS/DRUM/Dnn NAME.XML   one synth preset a drum sound
-                             KITS/DRUM KIT.XML          a kit of all of them, a row each, the two hats choking each other
+                             KITS/DRUM KIT.XML          a kit of the first sixteen, a row each, the two hats choking each other
                              SONGS/DRUMBEAT.XML         the listening clip's beat (drum_beat.cpp) on that kit: one
                                                         16-bar clip in Session, two knob moves as automation
   drum-presets.py --check  writes nothing: fails if any of those files is not what it would write
 
-A file holds its sound as the engine's record in hex ("DRUM", a version, a byte a param).
+A file holds its sound as the engine's record in hex ("DRUM", a version, a byte a param; version 1, without CLICK, for a
+sound that has none, as the engine saves it).
 """
 import os
 import re
@@ -45,6 +46,8 @@ BARS = 16
 TICKS_A_STEP = 24  # 96 ticks a quarter note in the template song
 TICKS_A_BAR = 16 * TICKS_A_STEP
 BPM = 124
+CLICK = 18  # the last param (Drum::kClick)
+KIT = 16  # the kit's and the song's sounds: the first ones (Drum::kKitPresets)
 
 
 def presets():
@@ -57,7 +60,8 @@ def presets():
 
 
 def record(pots):
-    return (b"DRUM" + bytes([1]) + bytes(pots)).hex()
+    click = pots[CLICK] != 0
+    return (b"DRUM" + bytes([2 if click else 1]) + bytes(pots if click else pots[:CLICK])).hex()
 
 
 def position(pot):
@@ -204,13 +208,13 @@ def song_file(sounds):
 
 def files():
     sounds = presets()
-    if len(sounds) != 16:
-        raise SystemExit("expected the engine's 16 presets, found %d" % len(sounds))
+    if len(sounds) != 17 or any(len(pots) != CLICK + 1 for _, pots in sounds):
+        raise SystemExit("expected the engine's 17 presets of 19 params")
     out = {}
     for index, (name, pots) in enumerate(sounds):
         out["SYNTHS/DRUM/D%02d %s.XML" % (index + 1, name)] = synth_preset(pots)
-    out["KITS/DRUM KIT.XML"] = kit_file(sounds)
-    out["SONGS/DRUMBEAT.XML"] = song_file(sounds)
+    out["KITS/DRUM KIT.XML"] = kit_file(sounds[:KIT])
+    out["SONGS/DRUMBEAT.XML"] = song_file(sounds[:KIT])
     return out
 
 

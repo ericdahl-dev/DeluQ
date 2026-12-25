@@ -17,16 +17,16 @@ from push_mix_page import AMBER, BLACK, BLUE
 OUT = Path(__file__).resolve().parent / "push-device-page-2"
 
 # pitch drop drop-time tone-decay noise-filter noise-decay mix drive | wave fine tone-attack filter-type Q
-# noise-attack clap vibrato-rate vibrato-depth volume
+# noise-attack clap vibrato-rate vibrato-depth volume click
 (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE, WAVE, FINE, T_ATTACK, FLT_TYPE, FLT_RES, N_ATTACK, CLAP,
- VIB_RATE, VIB_DPTH, LEVEL) = range(18)
+ VIB_RATE, VIB_DPTH, LEVEL, CLICK) = range(19)
 PRESETS = {
-    "KICK": (31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96),
-    "SNARE": (54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69),
-    "CLOSED HAT": (114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35),
-    "CLAP": (55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48),
-    "COWBELL": (73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35),
-    "BLIP": (81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38),
+    "KICK": (31, 60, 64, 71, 88, 19, 43, 20, 0, 64, 0, 102, 14, 0, 0, 0, 0, 96, 0),
+    "SNARE": (54, 18, 46, 62, 96, 65, 76, 38, 1, 64, 0, 92, 14, 0, 0, 0, 0, 69, 0),
+    "CLOSED HAT": (114, 0, 62, 28, 112, 42, 127, 13, 3, 94, 0, 127, 32, 0, 0, 0, 0, 35, 0),
+    "CLAP": (55, 48, 62, 28, 72, 70, 127, 44, 0, 109, 0, 64, 47, 0, 3, 0, 0, 48, 0),
+    "COWBELL": (73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0),
+    "BLIP": (81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0),
 }
 KIT = ("KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "CLAP", "TOM", "ZAP", "METAL", "DEEP KICK", "HARD KICK", "TIGHT SNARE",
        "RIM", "LOW TOM", "SHAKER", "COWBELL", "BLIP")
@@ -34,11 +34,11 @@ KIT = ("KICK", "SNARE", "CLOSED HAT", "OPEN HAT", "CLAP", "TOM", "ZAP", "METAL",
 # --- The pages: each slot a param, or None. The tone's on the left, the noise's on the right ---
 PAGES = {"MAIN": (PITCH, DROP, DROP_TIME, T_DECAY, N_FILTER, N_DECAY, MIX, DRIVE),
          "SHAPE": (WAVE, T_ATTACK, VIB_RATE, VIB_DPTH, FLT_TYPE, FLT_RES, N_ATTACK, CLAP),
-         "TRIM": (FINE, None, None, None, None, None, None, LEVEL)}
+         "TRIM": (FINE, CLICK, None, None, None, None, None, LEVEL)}
 NAMES = {PITCH: "PITCH", DROP: "DROP", DROP_TIME: "DROPTIME", T_DECAY: "T DECAY", N_FILTER: "N FILTER", N_DECAY: "N DECAY",
          MIX: "MIX", DRIVE: "DRIVE", WAVE: "WAVE", FINE: "FINE", T_ATTACK: "T ATTACK", FLT_TYPE: "FLT TYPE",
          FLT_RES: "FLT RES", N_ATTACK: "N ATTACK", CLAP: "CLAP", VIB_RATE: "VIB RATE", VIB_DPTH: "VIB DPTH",
-         LEVEL: "LEVEL"}
+         LEVEL: "LEVEL", CLICK: "CLICK"}
 CHOICES = {WAVE: 4, CLAP: 5}
 BIPOLAR = (FINE, FLT_TYPE)
 
@@ -82,6 +82,8 @@ def text_of(id_, pot):
         return f"{hz:.1f} HZ" if hz < 9.95 else device.hz_text(round(hz))
     if id_ == VIB_DPTH:
         return "OFF" if pot == 0 else f"{pot // 10}.{pot % 10} ST"
+    if id_ == CLICK:
+        return "OFF" if pot == 0 else f"{max(1, (pot * 100 + 63) // 127)} %"
     return str(pot) if id_ == LEVEL else percent
 
 
@@ -272,6 +274,7 @@ def cases():
         # The first build: the lower keys are the tracks, as today
         "first-build": case("SHAPE", "KICK", SHAPED, touched=4, build=1),
         "first-build-trim": case("TRIM", "KICK", {FINE: 80}, build=1),
+        "trim-click": case("TRIM", "KICK", {CLICK: 80}, touched=1, build=1),
         "this-clip": case("MAIN", "KICK", {DROP: 90}, whose=True, build=1),
         "all-clips": case("SHAPE", "KICK", SHAPED, whose=True, build=1),
         "delete-held": case("SHAPE", "KICK", SHAPED, held="delete", build=1),

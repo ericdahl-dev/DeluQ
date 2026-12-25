@@ -309,7 +309,9 @@ double run(double seconds, std::function<void()> const& betweenSlices) {
 }
 
 void audioRoutineNow() {
-	runTask(AudioEngine::routine_task_id);
+	if (AudioEngine::routine_task_id >= 0) { // None yet, in a test that runs before the firmware's tasks are there
+		runTask(AudioEngine::routine_task_id);
+	}
 }
 
 void audioRoutineIfDue() {

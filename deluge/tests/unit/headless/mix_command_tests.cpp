@@ -1408,7 +1408,7 @@ TEST(HostedSettings, TheEnginesPagesOfSettingsAreTold) {
 		CHECK_EQUAL(1, int(device.clips));
 		char const* const names[2][8] = {
 		    {"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
-		    {"FINE", "", "", "", "", "", "", "LEVEL"}};
+		    {"FINE", "CLICK", "", "", "", "", "", "LEVEL"}};
 		for (int page = 0; page < 2; page++) {
 			for (int place = 0; place < 8; place++) {
 				engine_status::DeviceControl const& setting = device.settings[page][place];
@@ -1696,7 +1696,20 @@ TEST(HostedSettings, AnEngineOfThreePagesIsToldAndTurnedAsItSays) {
 // --- The kit's drums on the keys below the Device page (docs/ux/push-device-page-2.md section 6) ---
 namespace {
 /// DrumWorld's kit with more drums over KICK, each a row of the clip with a DRUM sound, none with a note.
+/// Session's view is up, with nothing held: the tests run before the firmware has opened one.
 struct KitWorld : DrumWorld {
+	RootUI* const shown = getRootUI();
+	uint32_t const mode = currentUIMode;
+	KitWorld() {
+		deluge::gui::setRootUILowLevel(&sessionView);
+		currentUIMode = UI_MODE_NONE;
+		CHECK(mix_command::canSelect());
+		drum->setSynthMode(SynthMode::FM, currentSong); // as a Sound with a hosted engine is; else its note-ons are dropped
+	}
+	~KitWorld() {
+		deluge::gui::setRootUILowLevel(shown);
+		currentUIMode = mode;
+	}
 	SoundDrum* add(char const* name) {
 		ParamManagerForTimeline params;
 		CHECK(params.setupWithPatching() == Error::NONE);
@@ -1705,6 +1718,7 @@ struct KitWorld : DrumWorld {
 		world().kit->addDrum(added);
 		added->setupAsSample(&params);
 		added->hosted_.set(hosted::Kind::DRUM);
+		added->setSynthMode(SynthMode::FM, currentSong);
 		added->drumName = name;
 		int32_t const at = world().kit_clip->noteRows.getNumElements();
 		NoteRow* const row = world().kit_clip->noteRows.insertNoteRowAtIndex(at);
@@ -1732,6 +1746,10 @@ struct KitWorld : DrumWorld {
 		CHECK_FALSE(row->hasNoNotes());
 	}
 };
+/// Whether a drum has a note that hasn't been let go: DRUM itself rings out by its own time.
+bool held(SoundDrum* drum) {
+	return drum->getArp()->hasAnyInputNotesActive();
+}
 } // namespace
 
 TEST_GROUP(DrumKeys){};
@@ -1766,23 +1784,23 @@ TEST(DrumKeys, StoppedAKeySelectsAndSoundsItsDrumWhileHeld) {
 	SoundDrum* const snare = kit.add("SNARE");
 	SoundDrum* const hat = kit.add("HAT");
 	kit.press(1);
-	POINTERS_EQUAL(snare, kit.world().kit->selectedDrum);
+	CHECK(kit.world().kit->selectedDrum == snare);
 	STRCMP_EQUAL("SNARE", kit.device().soundName);
-	CHECK(snare->anyNoteIsOn());
-	CHECK_FALSE(kit.drum->anyNoteIsOn());
+	CHECK(held(snare));
+	CHECK_FALSE(held(kit.drum));
 	kit.press(2, 1);
-	CHECK(snare->anyNoteIsOn());
-	CHECK(hat->anyNoteIsOn());
+	CHECK(held(snare));
+	CHECK(held(hat));
 	kit.letGo(0);
-	CHECK_FALSE(snare->anyNoteIsOn());
-	CHECK(hat->anyNoteIsOn());
+	CHECK_FALSE(held(snare));
+	CHECK(held(hat));
 	kit.letGo(1);
-	CHECK_FALSE(hat->anyNoteIsOn());
-	POINTERS_EQUAL(hat, kit.world().kit->selectedDrum);
+	CHECK_FALSE(held(hat));
+	CHECK(kit.world().kit->selectedDrum == hat);
 	kit.press(3);
 	ask(command_path::SelectDrum{.track = collected().currentTrack + 1, .drum = 0, .key = 0});
 	runTheTask();
-	POINTERS_EQUAL(hat, kit.world().kit->selectedDrum);
+	CHECK(kit.world().kit->selectedDrum == hat);
 	kit.letGo(5); // a key that sounds nothing
 }
 
@@ -1794,25 +1812,25 @@ TEST(DrumKeys, PlayingAKeySoundsOnlyADrumTheBeatDoesnt) {
 	kit.note(snare);
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 	CHECK(playbackHandler.playbackState != 0);
-	bool const before = snare->anyNoteIsOn();
+	bool const before = held(snare);
 	kit.press(1);
-	POINTERS_EQUAL(snare, kit.world().kit->selectedDrum);
-	CHECK(before == snare->anyNoteIsOn());
+	CHECK(kit.world().kit->selectedDrum == snare);
+	CHECK(before == held(snare));
 	kit.letGo();
-	CHECK(before == snare->anyNoteIsOn()); // nor does its release end the beat's own note
+	CHECK(before == held(snare)); // nor does its release end the beat's own note
 	kit.press(2);
-	CHECK(hat->anyNoteIsOn());
+	CHECK(held(hat));
 	kit.letGo();
-	CHECK_FALSE(hat->anyNoteIsOn());
+	CHECK_FALSE(held(hat));
 	playbackHandler.endPlayback();
 	snare->killAllVoices();
 	kit.rowOf(snare)->muted = true;
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
-	CHECK_FALSE(snare->anyNoteIsOn());
+	CHECK_FALSE(held(snare));
 	kit.press(1);
-	CHECK(snare->anyNoteIsOn());
+	CHECK(held(snare));
 	kit.letGo();
-	CHECK_FALSE(snare->anyNoteIsOn());
+	CHECK_FALSE(held(snare));
 	playbackHandler.endPlayback();
 }
 
@@ -1827,20 +1845,22 @@ TEST(DrumKeys, AKeysSoundIsNeverRecorded) {
 	kit.world().kit_clip->armedForRecording = true;
 	playbackHandler.recording = RecordingMode::NORMAL;
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	currentSong->setCurrentClip(kit.world().kit_clip); // the start of a recording goes to a clip that records
+	actionLogger.deleteAllLogs(); // the recording's own step
 	kit.press(1);
-	CHECK(hat->anyNoteIsOn());
+	CHECK(held(hat));
 	CHECK_FALSE(hat->auditioned);
 	kit.press(2, 1);
-	CHECK(muted->anyNoteIsOn());
+	CHECK(held(muted));
 	CHECK_FALSE(muted->auditioned);
 	kit.letGo(0);
 	kit.letGo(1);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
 	playbackHandler.endPlayback();
 	playbackHandler.recording = RecordingMode::OFF;
 	CHECK(kit.rowOf(hat)->hasNoNotes());
 	CHECK_EQUAL(1, kit.rowOf(muted)->notes.getNumElements());
 	CHECK_EQUAL(6, kit.rowOf(muted)->notes.getElement(0)->length);
-	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
 }
 
 // Delete and the drum's own key: every live control and every setting of the drum back, as one undo step, while playing
@@ -1864,9 +1884,9 @@ TEST(DrumKeys, AWholeDrumIsPutBackInOneUndoStep) {
 	}
 	kit.turn(kShape, kWave, 24);
 	kit.turn(kTrim, kLevel, -30);
-	engine_status::Device const own = kit.device();
-	CHECK(own.controls[1].state == SettingState::automated);
 	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	engine_status::Device const own = kit.device(); // playing: an automated control is where it is now
+	CHECK(own.controls[1].state == SettingState::automated);
 	reset();
 	CHECK(same(loaded, kit.device()));
 	CHECK(actionLogger.revert(BEFORE, false, false));
@@ -1876,8 +1896,8 @@ TEST(DrumKeys, AWholeDrumIsPutBackInOneUndoStep) {
 	CHECK(actionLogger.revert(AFTER, false, false));
 	CHECK(same(loaded, kit.device()));
 	CHECK(actionLogger.revert(BEFORE, false, false));
-	playbackHandler.endPlayback();
 	CHECK(same(own, kit.device()));
+	playbackHandler.endPlayback();
 	CHECK_EQUAL(2, snare->hosted_.setting(0, kWave));
 }
 

@@ -18,7 +18,7 @@
 }},
 {"first-build-trim", 1, 2, "KICK", {
     {"FINE", "+12 CT", 545392672, 0, 0, true, false, State::set, ""},
-    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"CLICK", "OFF", -2147483648, -2147483648, 0, false, false, State::unset, ""},
     {"", "", 0, 0, 0, false, false, State::unset, ""},
     {"", "", 0, 0, 0, false, false, State::unset, ""},
     {"", "", 0, 0, 0, false, false, State::unset, ""},
@@ -28,8 +28,23 @@
 }, {
     "TRIM",
 }, {
-    0xEA1E8546u, 0x3C21BB71u, 0x4AEE742Cu, 0xB4CB609Du, 0xB1A9D18Eu, 0x9D826534u, 0x04906C2Au, 0x166DF506u, 0x22308AE6u, 0x96D07E91u,
-    0x09AF32EBu, 0x1DEADD0Cu, 0x0FB8F387u, 0x0EE9C8BEu, 0x05FA6F90u, 0xB15161F6u, 0xB15161F6u, 0xA8A27617u, 0x32BB9BD8u, 0x00574B57u,
+    0xEA1E8546u, 0x3C21BB71u, 0x4AEE742Cu, 0xC7187FCCu, 0xF2216F7Du, 0x9D826534u, 0x9D4B79ACu, 0xC5017C02u, 0xACB5CF38u, 0x62C7838Fu,
+    0x09AF32EBu, 0x19059204u, 0xA81868B0u, 0xF9DB82C3u, 0x177E9681u, 0xB15161F6u, 0xB15161F6u, 0xA8A27617u, 0x32BB9BD8u, 0x00574B57u,
+}},
+{"trim-click", 1, 2, "KICK", {
+    {"FINE", "0 CT", 0, 0, 0, true, false, State::unset, ""},
+    {"CLICK", "63 %", 558007561, -2147483648, 0, false, false, State::set, ""},
+    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"", "", 0, 0, 0, false, false, State::unset, ""},
+    {"LEVEL", "96", 1099105803, 1099105803, 0, false, false, State::unset, ""},
+}, {
+    "TRIM",
+}, {
+    0xEA1E8546u, 0x3C21BB71u, 0x74B6BAC2u, 0xA73F2E73u, 0x92063EC2u, 0xEEBEAC32u, 0x57F286B1u, 0xB4BAFA40u, 0xA3AB6E1Bu, 0x850D8355u,
+    0x3A8C8BB3u, 0xBAC6C1B7u, 0x8F55672Bu, 0x8B576E98u, 0x8E1E7DFFu, 0xB15161F6u, 0xB15161F6u, 0xA8A27617u, 0x32BB9BD8u, 0x00574B57u,
 }},
 {"this-clip", 1, 0, "KICK", {
     {"PITCH", "49 Hz", -1099105804, -1099105804, 0, false, false, State::unset, ""},
