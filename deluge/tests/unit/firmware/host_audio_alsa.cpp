@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 extern "C" {
 #include "drivers/ssi/ssi.h"
@@ -116,28 +117,43 @@ public:
 		// Waits until the card has room for a period, so that it is copied out of the ring only then. A write that waited
 		// for the room would have copied the period a period's time (0.73 ms) before the card needed it, and an engine that
 		// rendered it in that time was late (docs/audits/hardware-timing.md, risk 6). What ends the wait early (the card ran
-		// dry, or is gone) the write that follows meets too, and handles; so with a card that says nothing for this long.
-		constexpr int kLongestWaitMs = 100;
+		// dry, or is gone) the write that follows meets too, and handles.
 		if (!period.again()) {
-			snd_pcm_wait(pcm_, kLongestWaitMs);
+			sent_ = 0;
 		}
+		if (!period.again() || full_) {
+			if (snd_pcm_wait(pcm_, kLongestWaitMs) == 0) { // no room in all that time, and no error
+				return ++silentWaits_ < kSilentWaits ? -EAGAIN : lost();
+			}
+			silentWaits_ = 0;
+		}
+		// Never waits (the device is non-blocking). A write may take a part: the rest goes at the next offer.
 		void const* const frames = shape_.isTheRings() ? period.frames() : laidOut(period);
-		long const n = snd_pcm_writei(pcm_, frames, kPeriod);
+		long const n = snd_pcm_writei(pcm_, static_cast<uint8_t const*>(frames) + sent_ * frameBytes_, kPeriod - sent_);
+		full_ = n >= 0 || n == -EAGAIN;
+		if (n > 0) {
+			failures_ = 0;
+			sent_ += (size_t)n;
+			return sent_ == kPeriod ? (long)kPeriod : -EAGAIN;
+		}
+		if (++failures_ == kMostFailures) {
+			return lost();
+		}
 		if (n == -EPIPE) {
-			snd_pcm_prepare(pcm_);
-			return -EPIPE;
+			return snd_pcm_prepare(pcm_) < 0 ? lost() : -EPIPE;
 		}
-		if (n < 0) {
-			// What ALSA can't recover from: the card unplugged (-ENODEV).
-			gone_ = snd_pcm_recover(pcm_, (int)n, 1) < 0;
-			return gone_ ? -ENODEV : -EAGAIN;
-		}
-		return n;
+		// What ALSA can't recover from: the card unplugged (-ENODEV).
+		return full_ || snd_pcm_recover(pcm_, (int)n, 1) >= 0 ? -EAGAIN : lost();
 	}
 
 	void close() override {
-		if (!gone_) {
-			snd_pcm_drain(pcm_); // not on a card that is gone: there is nothing to wait for
+		// Not on a card that is gone: there is nothing to wait for. Else what it has is played out (up to 6 ms), but a card
+		// that says nothing any more isn't waited for longer than this.
+		if (!gone_ && snd_pcm_drain(pcm_) == -EAGAIN) {
+			constexpr int kLongestDrainMs = 100;
+			for (int ms = 0; ms < kLongestDrainMs && snd_pcm_state(pcm_) == SND_PCM_STATE_DRAINING; ms++) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+			}
 		}
 		snd_pcm_close(pcm_);
 		pcm_ = nullptr;
@@ -158,6 +174,16 @@ public:
 	}
 
 private:
+	static constexpr int kLongestWaitMs = 100;
+	static constexpr int kSilentWaits = 5;   ///< In a row, half a second: the card says nothing any more. Its stalls are 3 ms
+	static constexpr int kMostFailures = 8;  ///< Writes that failed in a row, with no frame taken between: it won't play again
+
+	/// Given up, though it may still be plugged in: the player ends, and the keeper closes it and looks for a card again.
+	long lost() {
+		gone_ = true;
+		return -ENODEV;
+	}
+
 	/// The period as the card takes it: the mix, then each track pair, and the other channels as open() left them, silent.
 	void const* laidOut(host_audio::Period& period) {
 		if (!period.again()) { // else it is as it was laid out for the card the first time
@@ -214,12 +240,19 @@ private:
 	size_t sampleBytes_ = 0;
 	size_t frameBytes_ = 0;
 	std::vector<uint8_t> laidOut_; ///< A period in the card's shape, if that isn't the ring's
+	// take()'s, from one offer to the next.
+	size_t sent_ = 0;     ///< Frames of the period the card has taken
+	bool full_ = false;   ///< The last write found no room for all of it: the next offer waits, though it is the same period
+	int silentWaits_ = 0;
+	int failures_ = 0;
 	bool gone_ = false; ///< The player's, then close()'s once it has ended
 };
 AlsaCard alsaCard;
 
 bool AlsaCard::open(char const* device, std::string const& name, std::string* whyNot, bool& isRate) {
-	gone_ = false;
+	gone_ = full_ = false;
+	sent_ = 0;
+	silentWaits_ = failures_ = 0;
 	isRate = false;
 	if (whyNot != nullptr) {
 		snd_lib_error_set_handler(&noAlsaLine);
@@ -280,6 +313,7 @@ bool AlsaCard::open(char const* device, std::string const& name, std::string* wh
 		return false;
 	}
 	bufferFrames_ = (unsigned)buffer;
+	snd_pcm_nonblock(pcm_, 1); // from here on a card that hangs holds neither the player nor the stop
 	std::string const other =
 	    shape_.isTheRings() ? "" : ", " + std::to_string(shape_.channels) + " channels of " + snd_pcm_format_name(shape_.format);
 	std::printf("host_audio: %s at %u Hz, DMA period %lu frames, card buffer %lu frames, TX ring %d frames%s\n", device,

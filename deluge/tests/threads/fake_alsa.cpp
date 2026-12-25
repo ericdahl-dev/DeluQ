@@ -19,6 +19,19 @@ fake_alsa::Card theCtlCard;               // the card the controls are of
 snd_pcm_format_t theFormat = SND_PCM_FORMAT_UNKNOWN;
 unsigned theChannels = 0;
 std::vector<unsigned char> lastWritten;
+std::vector<unsigned char> allTaken;
+bool nonblocking = false;
+bool isSilent() {
+	return script.fallsSilent && written >= script.writes.size();
+}
+/// What waits for a card that says nothing gives up after this.
+long waitInVain() {
+	if (nonblocking) {
+		return -EAGAIN;
+	}
+	std::this_thread::sleep_for(std::chrono::seconds(2));
+	return -EIO;
+}
 std::chrono::steady_clock::time_point paceStart;
 
 /// The card a device's name is of: "hw:XR18", "hw:XR18,0" or "hw:1".
@@ -52,6 +65,11 @@ void start(Script with) {
 	log.clear();
 	log.reserve(256);
 	lastWritten.clear();
+	allTaken.clear();
+	nonblocking = false;
+}
+std::vector<unsigned char> const& taken() {
+	return allTaken;
 }
 std::vector<unsigned char> const& lastPeriod() {
 	return lastWritten;
@@ -89,14 +107,30 @@ int snd_pcm_close(snd_pcm_t*) {
 }
 int snd_pcm_drain(snd_pcm_t*) {
 	note("drain");
+	return nonblocking ? -EAGAIN : isSilent() ? int(waitInVain()) : 0; // -EAGAIN: under way
+}
+int snd_pcm_drop(snd_pcm_t*) {
+	note("drop");
+	return 0;
+}
+// Asked while a drain that doesn't wait goes on.
+snd_pcm_state_t snd_pcm_state(snd_pcm_t*) {
+	return isSilent() ? SND_PCM_STATE_DRAINING : SND_PCM_STATE_SETUP;
+}
+int snd_pcm_nonblock(snd_pcm_t*, int nonblock) {
+	nonblocking = nonblock != 0;
 	return 0;
 }
 int snd_pcm_prepare(snd_pcm_t*) {
 	note("prepare");
-	return 0;
+	return script.prepareResult;
 }
 int snd_pcm_wait(snd_pcm_t*, int timeout) {
 	note("wait " + std::to_string(timeout));
+	if (isSilent()) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(timeout));
+		return 0;
+	}
 	return 1;
 }
 snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const* data, snd_pcm_uframes_t frames) {
@@ -106,7 +140,14 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const* data, snd_pcm_uframes_t
 	if (script.pace > 0) {
 		std::this_thread::sleep_until(paceStart + std::chrono::duration<double>(double((written + 1) * frames) / script.pace));
 	}
-	return written < script.writes.size() ? script.writes[written++] : -ENODEV;
+	if (isSilent()) {
+		return waitInVain();
+	}
+	long const answer = written < script.writes.size() ? script.writes[written++] : script.then;
+	if (answer > 0) {
+		allTaken.insert(allTaken.end(), lastWritten.begin(), lastWritten.begin() + answer * long(lastWritten.size() / frames));
+	}
+	return answer;
 }
 // Not written down: only the pad latency measurement asks, after each write.
 int snd_pcm_delay(snd_pcm_t*, snd_pcm_sframes_t* frames) {
