@@ -663,6 +663,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
+| Delete | (none) | In song view, hold it and press a clip's pad: the clip is deleted. Undo brings it back, which on a Deluge it doesn't. After saving the song, undo can't bring back anything from before if the clip was the last to use one of its kit's drums: the save drops that drum. An empty row does nothing. |
+| Duplicate | (none) | In song view, hold it, press a clip's pad, then a pad in the row the copy should go to. The copy is off and in the next section, as on the Deluge. Undo takes it away again. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
@@ -680,6 +682,10 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Metronome | Tempo encoder, pushed | Press of the tempo knob. (The metronome itself is Shift + Tap Tempo.) |
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
+
+**Delete and Duplicate** pass the engine's tests; not yet tried on the Push. A few cases: a clip the arrangement plays stays
+in the arrangement, and that can't be undone (the popup says "Kept in arranger. No undo"); the last clip can't be deleted;
+neither works while recording. A track whose only clip you delete keeps its row in the arranger, empty.
 
 On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
 buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
@@ -871,8 +877,8 @@ These Push controls do nothing today. Their buttons stay dark.
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
 | Stop Clip | Does nothing yet. |
-| Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
-| Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
+| Convert, Double Loop, Fixed Length | Do nothing yet. |
+| Delete, Duplicate | Do nothing yet outside song view's rows layout, but for Delete on the Device page ([The Device page](#the-device-page)). |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
