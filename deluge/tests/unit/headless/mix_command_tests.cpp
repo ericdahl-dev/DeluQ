@@ -55,6 +55,17 @@ struct MixWorld {
 		command_path::poll();
 	}
 	~MixWorld() {
+		// A turn recorded while the song plays asks the view to show the automation, 25 ms on
+		// (View::notifyParamAutomationOccurred()): not after this world's song is gone, when the timer would find the
+		// gold knobs still on a sound of it, in whatever test runs next
+		uiTimerManager.unsetTimer(TimerName::DISPLAY_AUTOMATION);
+		// And the gold knobs let go of what was this song's, as the firmware has them do when a song is deleted
+		// (deleteOldSongBeforeLoadingNew(), deluge.cpp)
+		if (view.activeModControllableModelStack.song == currentSong) {
+			view.activeModControllableModelStack.modControllable = nullptr;
+			view.activeModControllableModelStack.setTimelineCounter(nullptr);
+			view.activeModControllableModelStack.paramManager = nullptr;
+		}
 		instruments.reset();
 		command_path::uninstall();
 		currentSong = booted;
@@ -819,19 +830,25 @@ TEST(HostedCommand, AKitsSelectedDrumWithAHostedEngineIsTheDevice) {
 // While a turn is being recorded the hand has the control, not the automation it writes: the page is told it is
 // overridden (engine patch 0048 lets that be read), and automated.
 TEST(HostedCommand, AControlBeingRecordedIsToldAsOverridden) {
-	HostedWorld hosted;
-	int const way = hosted.device().controls[0].position > 64 ? -1 : 1;
-	CHECK_FALSE(hosted.device().controls[0].overridden);
-	hosted.world().synth_clip->armedForRecording = true;
-	playbackHandler.recording = RecordingMode::NORMAL;
-	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
-	hosted.turn(0, 6 * way);
-	engine_status::Device const turned = hosted.device();
-	playbackHandler.endPlayback();
-	playbackHandler.recording = RecordingMode::OFF;
-	CHECK(turned.controls[0].state == engine_status::DeviceControl::State::automated);
-	CHECK(turned.controls[0].overridden);
-	CHECK_FALSE(turned.controls[1].overridden);
+	{
+		HostedWorld hosted;
+		int const way = hosted.device().controls[0].position > 64 ? -1 : 1;
+		CHECK_FALSE(hosted.device().controls[0].overridden);
+		hosted.world().synth_clip->armedForRecording = true;
+		StepHeldIn const inItsClipView(hosted.world().synth_clip, 0); // the gold knobs on this clip, no step held
+		playbackHandler.recording = RecordingMode::NORMAL;
+		playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+		hosted.turn(0, 6 * way);
+		engine_status::Device const turned = hosted.device();
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		CHECK(turned.controls[0].state == engine_status::DeviceControl::State::automated);
+		CHECK(turned.controls[0].overridden);
+		CHECK_FALSE(turned.controls[1].overridden);
+	}
+	// The recorded turn asked the view to show the automation in a moment. With the world's song gone nothing is left
+	// to ask: the timer read the gold knobs' sound, and crashed a later test's song load (#232's CI)
+	CHECK_FALSE(uiTimerManager.isTimerSet(TimerName::DISPLAY_AUTOMATION));
 }
 
 // A control automated while still the preset's own (a step held on a fresh preset) and then turned by hand, no step held
