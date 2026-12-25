@@ -43,14 +43,19 @@ std::optional<Page> pageOf(load_question::State const& state, int chosen) {
 		             : state.neverSaved                      ? "THIS SONG ISN'T SAVED"
 		                                                     : song + " ISN'T SAVED";
 		page.line = state.neverSaved ? "IT HAS NO FILE YET" : "IT HAS CHANGED SINCE IT WAS LOADED OR SAVED";
-		page.toLoad = "TO LOAD: " + toLoad;
+		page.toLoad = state.newSong ? "FOR A NEW SONG" : "TO LOAD: " + toLoad;
+		page.newSong = state.newSong;
 		page.saveAs = state.saveAs[0] != 0 ? "AS " + named(state.saveAs, 16) : "";
 		break;
 	case Phase::saving:
 		page.title = state.saveAs[0] != 0 ? "SAVING " + named(state.saveAs, 16) : "SAVING";
-		page.line = "THEN LOADING " + toLoad;
+		page.line = state.newSong ? "THEN A NEW SONG" : "THEN LOADING " + toLoad;
 		break;
 	case Phase::loading:
+		if (state.newSong) {
+			page.title = "NEW SONG";
+			break;
+		}
 		page.title = "LOADING " + toLoad;
 		page.line = !state.playing ? "" : state.neverSaved ? "THE SONG PLAYS ON" : song + " PLAYS ON";
 		break;
@@ -87,7 +92,7 @@ void render(Page const& page, push_page::Pixels pixels) {
 		else {
 			s.frame(x, 140, 236, 20, color::dim);
 		}
-		s.center(x, 143, 236, kChoices[i], 2, i == page.chosen ? color::black : color::white);
+		s.center(x, 143, 236, (page.newSong ? kNewSongChoices : kChoices)[i], 2, i == page.chosen ? color::black : color::white);
 	}
 }
 

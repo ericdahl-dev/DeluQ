@@ -1064,7 +1064,9 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
-  starts with, loading a preset, kit or sample, and New song (Shift + Browse), which has the Deluge's own question.
+  starts with, and loading a preset, kit or sample.
+- **Before a new song** (Shift + Browse) the same question comes, with SAVE, THEN NEW, NEW ANYWAY and CANCEL. With no
+  work unsaved it is the Deluge's own: `Clear song?`, and Master for yes. A new song stops the one that plays.
 - The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
   still shows the song browser.
 
@@ -2127,7 +2129,6 @@ here works today. The features for later have no plan or date yet.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
-- **Loading a song, more:** the same question before New song.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
