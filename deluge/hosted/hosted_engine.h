@@ -65,6 +65,9 @@ public:
 	virtual void allNotesOff() = 0;
 	/// Silence now, without tails: a stop that must not ring.
 	virtual void allSoundOff() = 0;
+	/// A kit chokes this drum (another of its choke group was hit): end what sounds, quickly. Cut, unless the engine
+	/// has something gentler.
+	virtual void choke() { allSoundOff(); }
 	virtual void sustainPedal(bool down) = 0;
 	/// -8192..8191 around the center, over the engine's own bend range.
 	virtual void pitchBend(int32_t bend) = 0;
