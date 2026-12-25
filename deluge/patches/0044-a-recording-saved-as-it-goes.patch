@@ -5,7 +5,7 @@ Purpose: FatFs writes a file's size into its folder entry only when it is synced
   last time, it now syncs the file, then writes the lengths in the file's header (RIFF, data, and the loop's end if it has
   one). In that order the header never says more than is there, so the file plays whenever the power goes. And at the end,
   what finalizeRecordedFile() writes past the file system (the header, or the altered sound) is synced too: it was
-  the last thing written, with nothing after it to make the card take it. A test may shorten the 5 seconds.
+  the last thing written, with nothing after it to make the card take it.
 Why not host-side: only the recorder knows its file, how much of it is written and where its header is.
 Upstream: not proposed (for Eric to raise): a real Deluge loses a recording under way in the same way, by reading
 Files: none

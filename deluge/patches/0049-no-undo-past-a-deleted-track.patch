@@ -1,7 +1,7 @@
 Subject: Deleting a track in the arranger wipes the undo history
 Purpose: A track held in the arranger and SAVE pressed deletes the track, if no clip of it is left. But an undo step may hold
   one: a clip that was only in the arrangement, deleted there with its instance. The track was freed (or put aside, a
-  synth edited since it was loaded), and undo then brought the clip back on it. Now what was done before can't be undone
+  synth edited since it was loaded), and undo then brought the clip back on it: the firmware froze (E245). Now what was done before can't be undone
   any more, as with the firmware's other ways to delete or replace a track.
 Why not host-side: the arranger deletes the track, and the undo history is the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
