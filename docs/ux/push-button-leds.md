@@ -93,7 +93,9 @@ and bright while the Deluge's LED for it is lit. Columns:
 - **Session / Clip**: normal, Note view off. Session, Clip and the arranger are the same for the buttons (section 1.1); the scene buttons split song view from clip view (section 3.3).
 - **Note**: Note view, Repeat off.
 - **Note, repeat**: Note view, Repeat on.
-- **Mix**: the Mix page shown, over any view. Nothing changes from the view underneath except Mix itself.
+- **Mix**: the Mix page shown, over any view. Nothing changes from the view underneath except Mix itself and, since the
+  page has keys, the buttons above and below the display (CC 102 to 109 and 20 to 27): push-mix-page.md section 14 has
+  theirs, not the tables below.
 - **Setup held**: no WAV take running.
 - **Browse**: the Deluge's load UI. Only the Deluge's LEDs tell it apart.
 
@@ -208,7 +210,7 @@ Each transition sends only the CCs whose value changes. Keep one last-sent value
 | A Deluge sidebar pad changes color while the clip view is up | That scene button: `sceneValue()`, so black is 124. |
 | Palette set | Play and Record, if dim: 123 changes to 4 and 16. |
 | A Deluge LED changes (`fromPanel`) | That button: bright, or **dim** in place of 0. A blink is the same change repeated. |
-| Mix pressed (shown) / again or a view button (hidden) | Mix 127 / Mix **16** (was 0). |
+| Mix pressed (shown) / again or a view button (hidden) | Mix 127 / Mix **16** (was 0), and the 16 buttons round the display (push-mix-page.md section 14 / the tables above). |
 | Setup pressed / released | Setup 127 / 16 (unless a take is not idle: the take's pattern). |
 | Lower 1, 2, 7, 8, Master or Metronome pressed / released | That button bright / dim. |
 | Entering Note view | Repeat: 127 if on, else **16** (was 0). The scene buttons get the rates if Repeat is on. |

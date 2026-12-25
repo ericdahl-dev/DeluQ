@@ -23,18 +23,25 @@ Song const* songSeen = nullptr;
 /// one, which then is often at the very same address: comparing the two wouldn't tell.
 bool songGone = false;
 
+/// What a command takes, on the host clock, which no test simulates.
 double seconds() {
 	return double(host_time::now()) / DELUGE_CLOCKS_PERf;
 }
 
-command_times::What whatIs(TurnParam const& /*command*/) {
-	return command_times::What::volume;
+command_times::What whatIs(TurnParam const& command) {
+	return command.param == Param::pan ? command_times::What::pan : command_times::What::volume;
+}
+command_times::What whatIs(SelectTrack const& /*command*/) {
+	return command_times::What::select;
+}
+command_times::What whatIs(SwitchTrack const& /*command*/) {
+	return command_times::What::mute;
 }
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }
 
-bool doIt(TurnParam const& command, bool /*songIsGone*/) {
+bool doIt(auto const& command, bool /*songIsGone*/) {
 	return act(command);
 }
 bool doIt(Bend const& command, bool songIsGone) {
@@ -45,11 +52,22 @@ bool unpublished = false; ///< Whether a command has changed the status since it
 double publishedAt = 0;
 
 void publishWhenDue() {
-	if (unpublished && seconds() - publishedAt >= kPublishEvery) {
+	if (unpublished && getSystemTime() - publishedAt >= kPublishEvery) {
 		engine_status::publishNow();
 		unpublished = false;
-		publishedAt = seconds();
+		publishedAt = getSystemTime();
 	}
+}
+
+/// Whether a track can be selected, for the buttons' lights: as mix_command::canSelect(), but a hold shorter than
+/// kBrieflyBusy isn't told, so the lights don't blink at every pad played.
+bool selects() {
+	static double couldAt = 0;
+	if (mix_command::canSelect()) {
+		couldAt = getSystemTime();
+		return true;
+	}
+	return !mix_command::menuOpen() && getSystemTime() - couldAt < kBrieflyBusy;
 }
 
 /// What the commands keep from one to the next is the last song's.
@@ -95,6 +113,7 @@ void poll() {
 	if (currentSong != nullptr) {
 		run();
 		said.rows = touch_strip_command::rowPlace();
+		said.selects = selects();
 	}
 	say(said);
 	polling = false;
@@ -108,7 +127,7 @@ void install() {
 	songSeen = currentSong;
 	songGone = false;
 	unpublished = false;
-	publishedAt = 0;
+	publishedAt = getSystemTime() - kPublishEvery; // The first is published at once
 	forgetSong();
 	touch_strip_command::reset();
 	if (task < 0) {

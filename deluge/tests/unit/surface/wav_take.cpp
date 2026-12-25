@@ -221,16 +221,6 @@ void drawTag(Pixels pixels, View const& view) {
 	}
 }
 
-void drawSongBesideTag(Pixels pixels, std::string_view song) {
-	Canvas const s{pixels};
-	s.fill(0, 0, 340, 20, kBlack);
-	std::string text = shortened(song, 15);
-	while (!text.empty() && text.back() == ' ') {
-		text.pop_back();
-	}
-	s.text(160, 3, text, 2, kWhite);
-}
-
 void drawBanner(Pixels pixels, std::string_view text) {
 	Canvas const s{pixels};
 	text = text.substr(0, 52);

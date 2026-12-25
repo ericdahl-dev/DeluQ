@@ -9,6 +9,7 @@
 #include "scroll_command.h"
 #include "surface_mapping.h"
 #include "touch_strip.h"
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -33,6 +34,18 @@ struct MidiMessage {
 
 /// The Deluge's encoders, as the surface names them.
 using DelugeEncoder = front_panel::Encoder;
+
+/// A track of the Session grid, for its key under the display on the Mix page: black for a column without one.
+struct TrackKey {
+	bool there = false;
+	bool selected = false;       ///< The current clip's track
+	bool muted = false;          ///< Muted, or in Session its clip off
+	bool soloed = false;
+	front_panel::Rgb color{}; ///< The track's, at its brightest
+	bool operator==(TrackKey const&) const = default;
+};
+/// The grid's columns the Push's two windows show, from the Deluge's left edge.
+using TrackKeys = std::array<TrackKey, 16>;
 
 /// What the core asks to be sent to the Push 2.
 struct Output {
@@ -79,6 +92,14 @@ public:
 	/// release from the Push 2 is), then each button and sidebar button still held, on the panel, so the firmware holds
 	/// none of them. None is held after it. A touch strip bend held is centered.
 	Output releaseAll(front_panel::FrontPanel& panel);
+
+	/// The tracks under the Mix page's keys, as the engine last said, as often as it likes: their colors on the keys.
+	Output tracks(TrackKeys const& tracks);
+	/// Whether the firmware says a track can be selected now (command_path::Says): while it can't, the keys are dark, and
+	/// do nothing.
+	Output selectable(bool can);
+	/// What the encoders turn on the Mix page: the volumes each time it is opened, the pans once chosen.
+	command_path::Param mixParam() const { return mixParam_; }
 
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
@@ -148,6 +169,15 @@ private:
 	/// The Mix page shown or not. The track encoders' steps short of a detent are dropped either way, so none left from
 	/// one meaning fires in the other.
 	void showMix(bool shown);
+	/// The Mix page's keys above and below the display. Whether it was one's press or release, with nothing more to do.
+	bool mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel);
+	/// What the lower keys do to their tracks: mute or solo them while that button is held (or Mute latched), else, with
+	/// none, select them.
+	std::optional<command_path::SwitchTrack::What> switching() const;
+	/// What a key of the Mix page shows: on, can be pressed, or dark.
+	uint8_t mixKeyValue(uint8_t cc) const;
+	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
+	void showUpperKeys(Output& out, front_panel::Mirror const& shown) const;
 	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
 	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
 	/// The pads in the window, as the mirror has them.
@@ -155,6 +185,13 @@ private:
 
 	static constexpr int kPushPads = 64;
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
+	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
+	TrackKeys tracks_{};
+	bool selectable_ = false;
+	bool muteHeld_ = false;
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page left
+	bool soloHeld_ = false;
+	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone
 	// Setup's combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup held; Setup used (in a combo, or
 	// with Record held), so its release does nothing; Record pressed in the WAV take's combo, so its release is
 	// swallowed; Record held and forwarded to the Deluge; Browse pressed in the share sync's combo, so its release is the

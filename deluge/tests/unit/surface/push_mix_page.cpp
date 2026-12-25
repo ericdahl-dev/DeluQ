@@ -15,6 +15,7 @@ constexpr int H = kDisplayHeight;
 constexpr int kMeterTop = 54;
 constexpr int kMeterBottom = kMeterTop + kMeterPixels; ///< One past the meter's lowest row
 constexpr size_t kSongCharacters = 28;
+constexpr size_t kSongShown = 8; ///< Between the keys and the audio load: x 244 to 337
 constexpr size_t kNameCharacters = 9;
 constexpr size_t kPopupCharacters = 52;
 
@@ -108,8 +109,23 @@ void drawReadout(Canvas const& s, int x, int w, std::string_view top, std::strin
 	s.text(x + 7 + font::width(std::max(top.size(), bottom.size()), 1), 3, r.value, 2, color);
 }
 
+/// What the encoders turn, over the first two encoders, as the buttons above them choose it: the one chosen filled.
+void drawKey(Canvas const& s, int i, std::string_view name, bool chosen) {
+	int const x = i * kColumnWidth + 2;
+	if (chosen) {
+		s.fill(x, 0, kColumnWidth - 4, 20, color::white);
+	}
+	else {
+		s.frame(x, 0, kColumnWidth - 4, 20, color::dim);
+	}
+	s.center(x, 3, kColumnWidth - 4, name, 2, chosen ? color::black : color::white);
+}
+
 void drawStatusLine(Canvas const& s, Page const& p) {
-	s.text(4, 3, p.song, 2, color::white);
+	drawKey(s, 0, "VOLUME", !p.pans);
+	drawKey(s, 1, "PAN", p.pans);
+	std::string song = p.song.substr(0, kSongShown);
+	s.text(244, 3, song, 2, color::white);
 	drawReadout(s, 346, 85, "AUDIO", "LOAD", p.load);
 	drawReadout(s, 434, 75, "UNDER", "RUNS", p.underruns);
 	drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
@@ -147,12 +163,26 @@ void drawFaderMark(Canvas const& s, int x, int volume, uint16_t ink) {
 	}
 }
 
+/// A pan's place: a bar from the center, half of it 16 px, over a line that shows its ends (design, section 14).
+void drawPanBar(Canvas const& s, int x, int pan, uint16_t ink) {
+	constexpr int kHalf = 16;
+	int const from = std::clamp(int(std::lround((pan - 64) * kHalf / 64.0)), -kHalf, kHalf);
+	s.fill(x, 31, 2 * kHalf + 1, 1, color::dim);
+	s.fill(x + kHalf + std::min(from, 0), 29, std::abs(from) + 1, 5, ink);
+	s.fill(x + kHalf, 26, 1, 11, ink);
+}
+
 void drawColumn(Canvas const& s, int i, Column const& c) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
 	s.text(x + 10, 25, c.heading, 2, color::dim); // the name key shows the selection
-	if (c.volume) {
-		uint16_t const ink = c.dimmed ? color::dim : color::white;
+	uint16_t const ink = c.dimmed ? color::dim : color::white;
+	if (c.pan) {
+		int const shownPan = engine_status::panForDisplay(*c.pan);
+		s.right(x + 75, 25, shownPan == 0 ? "C" : format("%c%d", shownPan < 0 ? 'L' : 'R', std::abs(shownPan)), 2, ink);
+		drawPanBar(s, x + 80, *c.pan, ink);
+	}
+	else if (c.volume) {
 		s.right(x + 75, 25, std::to_string(engine_status::volumeForDisplay(*c.volume)), 2, ink);
 	}
 	s.fill(x + 4, 44, 112, 4, shown);
@@ -278,6 +308,24 @@ uint16_t dimmed(uint16_t rgb565) {
 	return to565(c.r * 3 / 5, c.g * 3 / 5, c.b * 3 / 5);
 }
 
+TrackKeys trackKeys(engine_status::Status const& status) {
+	TrackKeys keys{};
+	for (size_t i = 0; status.song && i < keys.size(); i++) {
+		int const g = std::max(0, status.gridScroll) + int(i);
+		if (g >= std::min(status.gridCount, engine_status::kMaxTracks) || status.grid[g] == engine_status::kNotListed) {
+			continue;
+		}
+		engine_status::Track const& track = status.tracks[status.grid[g]];
+		Rgb const c = rgbOf(trackColor(track.hue));
+		keys[i] = {.there = true,
+		           .selected = status.currentTrack == status.grid[g],
+		           .muted = track.muted || track.off,
+		           .soloed = track.soloed,
+		           .color = {uint8_t(c.r), uint8_t(c.g), uint8_t(c.b)}};
+	}
+	return keys;
+}
+
 std::string popupText(popup_text::State const& popup, size_t characters) {
 	if (popup.kind == popup_text::Kind::none) {
 		return {};
@@ -366,6 +414,9 @@ Column Model::column(Input const& input, int i) const {
 	c.shown = true;
 	if (track.hasVolume) {
 		c.volume = track.volume;
+		if (input.pans) {
+			c.pan = track.pan;
+		}
 		c.heading = format("%d", g + 1);
 	}
 	else {
@@ -401,6 +452,7 @@ Page const& Model::update(Input const& input, double now) {
 	bool const loading = input.engine && !input.status.song && !shown_.song && now - *songGone_ < kNoSongSeconds;
 	if (!input.engine || loading) {
 		Page starting;
+		starting.pans = input.pans;
 		starting.message = "STARTING";
 		starting.load = starting.underruns = starting.output = {"--", Alert::quiet};
 		page_ = starting;
@@ -421,6 +473,7 @@ Page const& Model::update(Input const& input, double now) {
 			shown_ = input.status;
 		}
 	}
+	page_.pans = input.pans;
 	engine_status::Status const& status = shown_;
 	// What covers the columns: the dock (tracks 4 and 5), or a banner (every track's peak).
 	popup_text::State const& popup = input.popup;

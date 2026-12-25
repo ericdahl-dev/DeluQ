@@ -3,8 +3,8 @@
 The build design for the first page the host draws itself on the Push 2's display: the Mix view of
 [push2-ux-spec.md](../push2-ux-spec.md) (sections 4 and 4.4). The first version only showed; now the 8 encoders above
 the display set the 8 tracks' volumes, and each strip shows its volume under its encoder (section 12, Dex 8sy351of) and as a mark beside its meter (section 13,
-Dex q8h87qqc).
-Pan, sends and the upper strip's keys are still to come. Not yet tried on a real Push 2.
+Dex q8h87qqc). The keys above the display choose volumes or pans, and those below select the tracks (section 14, Dex
+ue7ubxax). Sends are still to come. Not yet tried on a real Push 2.
 
 ![All cases at 2x](push-mix-page/contact-sheet-2x.png)
 
@@ -15,7 +15,7 @@ RGB565 colors. If this text and a picture disagree, this text is right. `push_mi
 
 960 x 160, 8 columns of 120. Column i starts at X = 120i, under encoder i. One pixel is about 0.25 mm.
 
-| Band (y) | Now | When the encoders carry volume and pan |
+| Band (y) | Before the keys (sections 2 to 13) | As the spec has it. What is there of it now: section 14 |
 |---|---|---|
 | 0-19 | Status line: song, health, transport, bank | The spec's upper strip. Keys [Volume] [Pan] [Reverb] [Delay] [Sidechain] take x 0-599 and [Master] x 840-959; transport stays at x 600-839. Song and bank go; a health readout that is not quiet takes the place of the BPM (x 720-839). |
 | 20-43 | Encoder header: track number and volume (section 12); MIDI and CV: number and type | The same, for whichever property the upper strip picks |
@@ -33,7 +33,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 
 | Element | x, y, w, h | Text |
 |---|---|---|
-| Song name | 4, 3, 334, 14 | 2x, white, left, 28 characters |
+| Song name | 244, 3, 94, 14 | 2x, white, left, the first 8 characters (28 from x 4 before the keys, section 14) |
 | Audio load | box 346, 0, 85, 20 | labels AUDIO / LOAD 1x at (349, 2) and (349, 11); value 2x at (382, 3): `5%`, a whole number, at most `999%` |
 | Underruns | box 434, 0, 75, 20 | UNDER / RUNS at (437, 2), (437, 11); value at (470, 3): `0`; 1000 and more: `1K+` |
 | Output | box 512, 0, 81, 20 | OUT / DBFS at (515, 2), (515, 11); value at (542, 3): `-12`, `-INF`, `CLIP` |
@@ -196,7 +196,8 @@ measuring the audio load on the board (ADR 0007: a busy picture costs the engine
 | **Grid order and window** | Missing: the snapshot lists outputs in `firstOutput` order; the Session grid shows them in the reverse, without outputs that have no active clip (`SessionView::gridTrackFromIndex()`), from `songGridScrollX` and the Push's window |
 | **Popup text** | Missing: the display text hook (5vwxh1vv) |
 | **Volume** | Missing: each track's volume knob position, 0 to 128 (the firmware's -64 to +64 plus 64), of the same parameter the Deluge's volume gold knob sets, read from the track's **active clip** (spec D7: volume lives in each clip). Synth: the patched `params::GLOBAL_VOLUME_POST_FX` (`Sound`, `modKnobs[0][1]`); kit (its whole-kit volume) and audio: the unpatched `params::UNPATCHED_VOLUME` (`GlobalEffectable`). None for MIDI and CV. In the snapshot as a per-track `std::optional<int>` or a value with a "none" mark |
-| Pan, sends | Missing; for the upper strip's keys, later |
+| **Pan** | As the volume, of the parameter the pan gold knob sets: a synth's patched `params::LOCAL_PAN` (`modKnobs[0][0]`), a kit's and an audio track's unpatched `params::UNPATCHED_PAN` |
+| Sends | Missing; for the upper strip's keys, later |
 
 ## 11. Where this departs from the spec, and why
 
@@ -372,3 +373,49 @@ The whole map, as "from this position on, this height" (a 129-entry table in C++
 - **What moves it**: whatever moves the number (section 12); it is redrawn with it (section 8).
 - **Hidden by**: the popup banner, from its middle at y 67 up (position 86 and up, section 9); the OLED dock covers track
   3's mark but its tip (section 9).
+
+## 14. Pans and track select
+
+![Pans](push-mix-page/pans.png)
+
+**The keys above the display** (CC 102 and 103) choose what the 8 encoders turn: VOLUME, on each time Mix is opened, or
+PAN. The spec's other keys (Reverb, Delay, Sidechain, Master) have nothing to turn yet, so their buttons are dark and do
+nothing. **The keys below the display** (CC 20 to 27) select the track over them (spec 5.2). Off the page all 16 are the
+Deluge's, as before.
+
+| Element | x, y, w, h | Rule |
+|---|---|---|
+| VOLUME key | 2, 0, 116, 20; text centered, y 3 | 2x. Chosen: filled WHITE, black text. Not: a 1 px DIM frame, white text |
+| PAN key | 122, 0, 116, 20 | The same |
+| Song name | 244, 3 | The first 8 characters. The spec lets the song go; there is room for this much, and the HDMI screen has it whole |
+| Pan, as a number | right edge X+74, y 25 | In the volume's place while PAN is chosen. The Deluge's own -25 to 25 (`View::calculateKnobPosForDisplay()`), with the side as a letter, as `L13`, `R25`, and `C` for the center. WHITE, DIM when the track is dimmed |
+| Pan, as a bar | line X+80 to X+112, y 31, DIM; bar from X+96, y 29-33; center X+96, y 26-36 | 16 px to either side of the center: `round((position - 64) / 4)`. In the number's color |
+
+- **The fader mark stays the volume's** while PAN is chosen: it is on the meter's scale, where a pan has no place.
+- **A short stop at the center** (Eric, 2026-12-24): a pan turned onto the center rests there for 12 of the encoder's
+  steps, about 20 degrees, before it goes on. Turned back it leaves at once, and one that starts at the center moves at
+  once. However fast it is turned it stops the same.
+- **What can't be done is dark beforehand** (Eric, 2026-12-24): a column without a track, and all 8 lower keys while a
+  menu or browser is open or a pad has been held for a quarter of a second: a track can't be selected then. A shorter tap
+  doesn't put them out, or they would blink at every pad.
+
+**The buttons' lights** (values as push-button-leds.md section 2):
+
+| Button | Light |
+|---|---|
+| 102, 103 | The one chosen 122 (white), the other 123 (light gray) |
+| 104 to 109 | 0 |
+| 20 to 27 | The track's color (section 4) as a cube entry; a third of it for a track not selected |
+| 20 to 27 with Mute held | A third of the color for a track that is muted, or in Session has its clip off |
+| 20 to 27 with Solo held | A third of the color for a track that isn't soloed |
+| 60 Mute, 61 Solo | 123 (light gray); held: Mute amber (cube entry 56, or 122 white until the palette is DeluQ's), Solo blue (125). As the words MUTE and SOLO on the page. Off the page 0: they do nothing there yet |
+
+**Mute and Solo** (spec 5.2): while one is held the lower keys mute or solo their tracks, and all that have a track are
+lit, whatever is open or held: neither needs the view. Shift + Mute latches Mute until it is pressed again or the page is
+left. What they do is the Deluge's own:
+
+- **In Session** a track has no mute of its own. Its clip is switched off or on, at once: what Shift and its status pad do
+  (`Session::toggleClipStatus()`, `soloClipAction()`, both with `doInstant`). Without Shift the Deluge waits for the end
+  of the loop; that is Stop Clip's (decision D6), not built yet.
+- **In the Arranger** the track itself is muted or soloed, by the code its status pad runs there.
+- **Mute on a soloed track ends the solo** and leaves the track on, in both, as on the Deluge.

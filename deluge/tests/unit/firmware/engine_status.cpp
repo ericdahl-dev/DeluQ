@@ -129,9 +129,12 @@ void collect(Status& status) {
 				track.soloed = active->soloingInSessionMode;
 				track.off = !active->activeIfNoSolo;
 			}
-			if (std::optional<int32_t> const volume = mix_command::volumeKnobPosition(output)) {
+			using command_path::Param;
+			auto const position = [](int32_t knob) { return static_cast<uint8_t>(std::clamp<int32_t>(knob + 64, 0, 128)); };
+			if (std::optional<int32_t> const volume = mix_command::knobPosition(Param::volume, output)) {
 				track.hasVolume = true;
-				track.volume = static_cast<uint8_t>(std::clamp<int32_t>(*volume + 64, 0, 128));
+				track.volume = position(*volume);
+				track.pan = position(mix_command::knobPosition(Param::pan, output).value_or(0));
 			}
 			if (output == currentOutput) {
 				status.currentTrack = status.trackCount;

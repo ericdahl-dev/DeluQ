@@ -46,7 +46,9 @@ bool Link::pump() {
 	if (!scrollWaiting) {
 		route(core_.scrollable(scroll_command::possible()));
 	}
-	route(core_.rowPlace(command_path::says().rows));
+	auto const said = command_path::says();
+	route(core_.rowPlace(said.rows));
+	route(core_.selectable(said.selects));
 	route(core_.tick(now, panel_));
 	return changes.oled;
 }

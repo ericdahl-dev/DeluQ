@@ -30,6 +30,29 @@ constexpr uint8_t kMixCC = 112;
 /// The track encoders above the display, 1 to 8: CC 71 to 78 (Push 2 doc, MIDI Implementation Chart).
 constexpr uint8_t kFirstTrackEncoderCC = 71;
 constexpr int kTrackEncoders = 8;
+/// The keys above and below the display on the Mix page (push2-ux-spec 4.4 and 5.2). Above, what the encoders turn: key 1
+/// (CC 102) the volumes, key 2 the pans, the rest nothing yet. Below (CC 20 to 27), key n selects the track over it. Off
+/// the page they are the Deluge's again (the mute column, and kButtons).
+constexpr uint8_t kMixVolumeCC = 102;
+constexpr uint8_t kMixPanCC = 103;
+constexpr uint8_t kFirstLowerRowCC = 20;
+/// Held on the Mix page, the keys below the display mute or solo their tracks (push2-ux-spec 5.2). RGB buttons, as Ableton's
+/// Push2-map.json has them.
+constexpr uint8_t kMuteCC = 60;
+constexpr uint8_t kSoloCC = 61;
+/// On: Mute amber, a cube entry (255, 120, 0), so white until the palette is DeluQ's; Solo stock blue. As the page's words.
+constexpr uint8_t kMuteOn = 56;
+constexpr uint8_t kSoloOn = 125;
+constexpr bool isUpperKey(uint8_t cc) {
+	return cc >= 102 && cc < 110;
+}
+constexpr bool isLowerKey(uint8_t cc) {
+	return cc >= kFirstLowerRowCC && cc < kFirstLowerRowCC + 8;
+}
+/// A key that is on, or the one chosen, and one that can be pressed (push2-ux-spec 5.1): stock white and light gray.
+constexpr uint8_t kKeyOn = 122;
+constexpr uint8_t kKeyDim = 123;
+
 /// The view buttons (push2-ux-spec section 3) besides Mix: any of them leaves the Mix page, and still goes to the
 /// Deluge as it always does. Session, Clip, Note, Automate, Device, Browse, Setup.
 constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
@@ -39,6 +62,7 @@ constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
 /// Deluge button; Record is the Deluge's RECORD and Browse its LOAD, except in a combo.
 constexpr uint8_t kSetupCC = 30;
 constexpr uint8_t kRecordCC = 86;
+constexpr uint8_t kShiftCC = 49; ///< The Deluge's SHIFT too
 constexpr uint8_t kBrowseCC = 111;
 
 /// The arrow buttons that move the window across the main grid's 16 columns, and past them a screen at a time.

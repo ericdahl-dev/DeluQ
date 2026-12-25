@@ -128,6 +128,16 @@ puts the window back where the arrow found it.
 Their LEDs are dim (white palette 16) where a bar that way is there, as the firmware publishes it, and dark otherwise:
 also where a press is an X encoder detent.
 
+### The Mix page's keys and encoders
+
+The engine is asked for these with a command (ADR 0011); the Deluge's own button or knob there isn't pressed or turned.
+
+| Engine | Push 2 | Notes |
+|---|---|---|
+| A track selected (Mix page) | Lower-row buttons CC 20-27 | `command.h` (`SelectTrack`), `mix_command_engine.cpp`. |
+| A track muted or soloed (Mix page) | Mute (CC 60) or Solo (61) held, and a lower-row button | `command.h` (`SwitchTrack`), `mix_command_engine.cpp`. |
+| Tracks' volumes and pans (Mix page; upper-row CC 102 and 103 choose) | Track encoders CC 71-78 | `command.h` (`TurnParam`), `mix_command.h`. |
+
 ### Touch strip (rows and pitch bend)
 
 | Deluge | Push 2 | Notes |

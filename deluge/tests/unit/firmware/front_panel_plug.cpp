@@ -34,4 +34,8 @@ bool PlugPort::command(command_path::Command const& command, uint32_t song) {
 	return command_path::queue().post(command, song, pic_.queuedBytes());
 }
 
+bool PlugPort::commandHolds() {
+	return command_path::queue().holding();
+}
+
 } // namespace front_panel

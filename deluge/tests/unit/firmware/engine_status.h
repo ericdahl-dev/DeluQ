@@ -39,10 +39,16 @@ struct Track {
 	/// Whether it has a volume: a synth, kit or audio track with an active clip; not MIDI or CV.
 	bool hasVolume;
 	/// Its volume as the knob position its volume gold knob shows, 0 (the bottom) to 128 (the top): the firmware's -64
-	/// to +64 plus 64 (mix_command::volumeKnobPosition()), as the Mix page's encoders turn it. 0 with none.
+	/// to +64 plus 64 (mix_command::knobPosition()), as the Mix page's encoders turn it. 0 with none.
 	uint8_t volume;
-	uint8_t spare; ///< No padding
+	/// Its pan, likewise: 0 (left) to 128 (right), 64 the center. There with a volume; 0 without
+	uint8_t pan;
 };
+
+/// The number the Deluge's popup shows for a pan (Track::pan), -25 (left) to 25, likewise.
+inline int32_t panForDisplay(int32_t pan) {
+	return static_cast<int32_t>(std::round(static_cast<float>(pan) / 128.0f * 50.0f - 25.0f));
+}
 
 /// The number the Deluge's popup shows for a volume (Track::volume), 0 to 50, as View::calculateKnobPosForDisplay()
 /// works it out: in floats, the halves rounded away from zero.

@@ -112,11 +112,13 @@ class PushTag(unittest.TestCase):
                 if c != rec.push.BLACK and not (288 <= x < 672 and 8 <= y < 152):
                     self.assertTrue(x < rec.TAG_W and y < 20, (state, gap, x, y))
 
-    def test_mix_page_song_moves_right_of_the_tag(self):
-        s = rec.push_screen("mix", "recording", 754 * RATE, False)
-        for x in range(rec.TAG_W, rec.SONG_X):
-            for y in range(20):
-                self.assertEqual(s.px[y * rec.push.W + x], rec.push.BLACK, (x, y))
+    def test_the_word_on_the_pan_key_is_clear_of_the_tag(self):
+        word = range(120 + (120 - rec.push.width("PAN", 2)) // 2, 120 + (120 + rec.push.width("PAN", 2)) // 2)
+        self.assertGreater(word[0], rec.TAG_W + 8)
+        plain, taped = rec.push.case(), rec.push_screen("mix", "recording", 754 * RATE, False)
+        for y in range(20):
+            row = slice(y * rec.push.W + rec.TAG_W, (y + 1) * rec.push.W)
+            self.assertEqual(taped.px[row], plain.px[row], y)
 
 
 class HdmiBlock(unittest.TestCase):

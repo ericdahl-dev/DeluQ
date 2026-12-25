@@ -82,8 +82,8 @@ Changes PicFrontPanel::exchange(std::span<uint8_t> fromFirmware) {
 	std::vector<uint8_t> bytes;
 	bool full = false; // Whether the firmware's buffer had no room for all that was offered
 	for (;;) {
-		// Nothing goes while a scroll asked for hasn't been taken
-		bool const held = full || port_.scrollPending();
+		// Nothing goes while a scroll asked for, or a command that holds what follows, hasn't been taken
+		bool const held = full || port_.scrollPending() || port_.commandHolds();
 		// The bytes at the front of the queue, up to the first verb that is none
 		bytes.clear();
 		for (auto it = waiting_.begin(); !held && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
@@ -114,6 +114,7 @@ Changes PicFrontPanel::exchange(std::span<uint8_t> fromFirmware) {
 					gated = true; // It, and what's behind it, wait for a later pump
 					break;
 				}
+				gated = port_.commandHolds();
 			}
 			else {
 				auto const scroll = std::get<ScrollBy>(waiting_.front());
