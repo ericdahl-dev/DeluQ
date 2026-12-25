@@ -160,6 +160,13 @@ struct ScrollBy {
 	bool operator==(ScrollBy const&) const = default;
 };
 
+/// An answer to the question before a song is loaded over work that isn't saved (load_question.h): the choice is
+/// load_question::Choice's number.
+struct AnswerLoad {
+	uint8_t choice;
+	bool operator==(AnswerLoad const&) const = default;
+};
+
 /// The Push's Master knob turned (docs/ux/push-everyday.md section 2). What it turns is for the engine to say as the turn is
 /// taken: the song's volume, with Shift the next section or a preset, or the Deluge's SELECT in a menu.
 struct TurnMaster {
@@ -170,7 +177,7 @@ struct TurnMaster {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, ResetDrum, SelectDrum, LetGoDrum>;
+                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -220,6 +227,9 @@ constexpr Rule ruleOf(Quantize const& /*command*/) {
 	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+constexpr Rule ruleOf(AnswerLoad const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
 constexpr Rule ruleOf(DeleteClip const& /*command*/) {
@@ -278,6 +288,9 @@ constexpr int* amountOf(Quantize& command) {
 	return &command.steps;
 }
 constexpr int* amountOf(BrowseTrack& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(AnswerLoad& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(DeleteClip& /*command*/) {

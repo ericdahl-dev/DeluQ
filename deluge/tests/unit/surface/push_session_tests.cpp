@@ -7,6 +7,8 @@
 #include "push_device_from_status.h"
 #include "push_device_page.h"
 #include "push_mix_page.h"
+#include "push_load_question.h"
+#include "push_oled_view.h"
 #include "push_session.h"
 #include <algorithm>
 #include <cstdio>
@@ -66,6 +68,7 @@ struct Run {
 		now += kStep;
 		PushSession::In in{.connection = connection, .displayConnection = display, .engine = engine, .take = wav};
 		in.firmware.changes.oled = std::exchange(newOled, false);
+		in.firmware.question = question;
 		engine = nullptr;
 		auto const& out = session.step(in, now);
 		if (out.picture) {
@@ -73,6 +76,7 @@ struct Run {
 		}
 		give(out);
 	}
+	load_question::State question; ///< What the engine says of the load question, at each step
 	/// The firmware shows an OLED image with this pixel of its top row lit.
 	void oled(int x) {
 		panel.shown.oled.fill(0);
@@ -680,4 +684,69 @@ TEST(PushSession, MuteHeldShowsWhatLettingGoDoes) {
 		                   .strip = command_path::SwitchTrack::kSelected,
 		                   .what = command_path::SwitchTrack::What::mute})));
 	}
+}
+
+// The engine asks before a song is loaded over unsaved work: the display is the question's, the keys below it are lit
+// in pairs and answer, and when the engine has its answer all is as before.
+TEST(PushSession, TheLoadQuestionTakesTheDisplayAndTheKeysWhileTheEngineAsks) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	run.question.phase = load_question::Phase::asking;
+	load_question::State::put(run.question.song, "Night Bus");
+	load_question::State::put(run.question.toLoad, "Four Engines");
+	load_question::State::put(run.question.saveAs, "Night Bus 2");
+	run.steps(0.1);
+	CHECK_EQUAL(2, run.pictures.size());
+	std::vector<uint16_t> expected(surface::push_page::kPixels);
+	surface::load_view::render(*surface::load_view::pageOf(run.question, 0),
+	                           surface::push_page::Pixels(expected.data(), surface::push_page::kPixels));
+	CHECK(expected == run.pictures[1]);
+	CHECK_EQUAL(122, push.buttons[20]);
+	CHECK_EQUAL(123, push.buttons[23]);
+	CHECK_EQUAL(0, push.buttons[22]);
+	run.panel.verbs.clear();
+	run.press(0xB0, 23, 127);
+	run.press(0xB0, 23, 0);
+	CHECK((run.panel.verbs
+	       == std::vector<front_panel::Verb>{front_panel::Verb::command(command_path::AnswerLoad{.choice = 1})}));
+	run.question = {};
+	run.steps(0.1);
+	CHECK_EQUAL(3, run.pictures.size());
+	CHECK(run.pictures[2] == run.pictures[0]);
+	CHECK(push.buttons[20] != 122);
+}
+
+// In the song browser, with only performance unsaved, the frame round the OLED says what.
+TEST(PushSession, TheSongBrowsersNotSavedLineComesFromTheEngine) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	auto readings = std::make_unique<surface::hdmi::EngineReadings>();
+	readings->hasDashboard = true;
+	readings->dashboard.statusRead = true;
+	readings->dashboard.status.song = true;
+	readings->dashboard.status.trackCount = 1;
+	readings->dashboard.status.currentTrack = 0;
+	snprintf(readings->dashboard.status.tracks[0].name, sizeof readings->dashboard.status.tracks[0].name, "LEAD");
+	run.engine = readings.get();
+	run.steps(0.2);
+	size_t const before = run.pictures.size();
+	run.question.mutes = run.question.tempo = true;
+	run.steps(0.3);
+	CHECK_EQUAL(before + 1, run.pictures.size());
+	// The words are in the left panel, at y 84 and 104 (the design's section 5), where there was nothing
+	auto const lit = [](std::vector<uint16_t> const& picture) {
+		int n = 0;
+		for (int y = 84; y < 120; y++) {
+			for (int x = 10; x < 270; x++) {
+				n += picture[size_t(y) * 960 + x] != 0;
+			}
+		}
+		return n;
+	};
+	CHECK_EQUAL(0, lit(run.pictures[before - 1]));
+	CHECK(lit(run.pictures.back()) > 200);
 }

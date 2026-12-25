@@ -233,7 +233,7 @@ Pressing Master on a song in the browser replaces the one that is loaded, playin
 - **Save never overwrites.** It takes the name the Deluge itself fills in when New is pressed, which is a free one (the build checks that again before writing), and the question shows it. So there is no
   second question ("Overwrite?") and no typing, and the file on the card stays as it was.
 - **Save is the first choice**, so a second press of Master by habit saves too much, never too little.
-- **If saving fails, nothing is loaded.** The question stays with the reason as its title, such as `NOT SAVED: THE CARD IS FULL`, and **CANCEL is now the first choice**: a press by habit changes nothing
+- **If saving fails, nothing is loaded.** The question stays with the reason as its title, `NOT SAVED: CHECK THE CARD` (the firmware doesn't tell which failure it was), and **CANCEL is now the first choice**: a press by habit changes nothing
   ([load-save-failed](push-everyday/load-save-failed.png)). Overdubs still pending refuse a save too; then the title is `NOT SAVED: OVERDUBS PENDING`.
 - **The song plays on** while it asks and while it saves. The new song starts as it does now: at the end of the loop, or at once if stopped.
 - The six buttons that choose are lit (122 for the chosen pair, 123 for the others), lower 3 and 6 are dark. The pads do nothing meanwhile.

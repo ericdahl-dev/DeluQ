@@ -12,12 +12,13 @@ namespace command_times {
 /// What is timed: a command of each kind; and a
 /// whole run of the path's task that ran any, with the publishing of what they changed.
 enum class What : uint8_t {
-	volume, pan, select, mute, bend, shift, hosted, reset, touch, quantize, browse, clip, drum, scroll, master, run
+	volume, pan, select, mute, bend, shift, hosted, reset, touch, quantize, browse, answer, clip, drum, scroll, master, run
 };
-inline constexpr size_t kWhats = 16;
+inline constexpr size_t kWhats = 17;
 constexpr char const* nameOf(What what) {
 	constexpr char const* names[kWhats] = {"volume", "pan", "select", "mute or solo", "bend", "Shift used", "hosted control",
-	                                          "hosted reset", "touch", "quantize", "browse", "delete or duplicate", "drum key", "scroll",
+	                                          "hosted reset", "touch", "quantize", "browse", "load answer",
+	                                          "delete or duplicate", "drum key", "scroll",
 	                                          "Master", "a run"};
 	return names[size_t(what)];
 }

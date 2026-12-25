@@ -66,6 +66,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		view.keys = in.keys;
 		view.master = in.master;
 		view.master.shown = seen_.master.shown;
+		view.unsaved = in.unsaved;
 		if (in.hold.what) {
 			bool const solo = in.hold.what == command_path::SwitchTrack::What::solo;
 			view.held.emplace();
@@ -75,12 +76,13 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
-	bool const due = in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
+	bool const due = in.load != load_ || in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
 	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
 	                 || box != box_;
 	read_ = false;
 	mix_ = in.mix;
 	hold_ = in.hold;
+	load_ = in.load;
 	device_ = in.device;
 	hand_ = in.hand;
 	box_ = box;
@@ -88,7 +90,10 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	bool changed = false;
 	if (due) {
 		std::span<uint16_t, kPicturePixels> const pixels(drawing_.data(), kPicturePixels);
-		if (in.mix) {
+		if (in.load) {
+			load_view::render(*in.load, pixels);
+		}
+		else if (in.mix) {
 			mix::render(in.hold.tap ? tapped(model_.page(), model_.status(), in.hold) : model_.page(), oled, pixels);
 		}
 		else if (in.device) {

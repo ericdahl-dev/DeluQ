@@ -1,4 +1,5 @@
 #include "command_path_engine.h"
+#include "load_question.h"
 #include "command_path.h"
 #include "command_times.h"
 #include "definitions_cxx.hpp"
@@ -62,6 +63,9 @@ command_times::What whatIs(Quantize const& /*command*/) {
 }
 command_times::What whatIs(BrowseTrack const& /*command*/) {
 	return command_times::What::browse;
+}
+command_times::What whatIs(AnswerLoad const& /*command*/) {
+	return command_times::What::answer;
 }
 command_times::What whatIs(DeleteClip const& /*command*/) {
 	return command_times::What::clip;
@@ -184,6 +188,7 @@ void poll() {
 	}
 	say(said);
 	scroll_command::say();
+	load_question::state(); // says it to the surface
 	polling = false;
 }
 
@@ -208,6 +213,7 @@ void install() {
 	unpublished = false;
 	publishedAt = getSystemTime() - kPublishEvery; // The first is published at once
 	forgetSong();
+	load_question::install();
 	touch_strip_command::reset();
 	if (task < 0) {
 		// Often enough for a turn to feel immediate, and for a command to run between a pad's press and its release, which
@@ -225,6 +231,7 @@ void uninstall() {
 		removeTask(task);
 		task = -1;
 	}
+	load_question::uninstall();
 	forgetSong();
 	touch_strip_command::reset();
 	say({});

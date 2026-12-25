@@ -33,7 +33,6 @@
 0035-a-recording-ended-at-once.patch
 0036-a-held-track-moved-by-an-undo.patch
 0037-an-audio-clip-has-no-sound.patch
-0038-an-audio-clips-view-as-it-closes.patch
 0039-extensible-wav.patch
 0040-record-let-go-ends-arming.patch
 0041-the-automation-view-zooms-itself.patch
@@ -41,17 +40,16 @@
 0043-no-scale-menu-over-a-held-note.patch
 0044-a-recording-saved-as-it-goes.patch
 0045-a-recording-as-a-clips-view-opens.patch
-0046-no-scale-button-as-a-view-closes.patch
 0048-overriding-can-be-read.patch
 0049-no-undo-past-a-deleted-track.patch
 0050-say-so-when-a-sample-cant-play.patch
 0051-no-row-of-a-track-that-is-gone.patch
 0052-the-reverbs-sidechain-sync-stays.patch
-0053-no-gold-knobs-as-a-view-closes.patch
 0054-no-page-buttons-in-an-undrawn-menu.patch
+0055-a-question-before-a-song-is-loaded.patch
 0056-a-kit-choke-reaches-a-hosted-drum.patch
 0057-a-held-drum-with-no-row-left.patch
 0058-a-deleted-drum-is-stopped-first.patch
-0059-no-sample-of-another-clip.patch
 0060-back-out-of-the-presets.patch
 0061-no-new-sound-for-a-row-that-is-gone.patch
+0062-undo-goes-to-the-song-view-at-once.patch
