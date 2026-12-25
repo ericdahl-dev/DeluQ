@@ -756,6 +756,9 @@ two clips.
 You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
+What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
+as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
+
 ### Samples, kits and delay
 
 Tested on a PC and on the board's processor emulated (armhf under qemu). Kits and delay are also tried on the board
@@ -1260,8 +1263,8 @@ board with `scp`. The board's storage had about
 
 ## MIDI out
 
-Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board or with the Midihub:** none of
-this section has been heard on real gear yet.
+Status: built and tested on a PC with stand-in MIDI ports. The board has found a Blokas Midihub and opened its four ports.
+**Not yet played through it:** none of this section has been heard on real gear yet.
 
 DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
 port: MIDI tracks and MIDI clock. For playing and recording from a keyboard, see [MIDI in](#midi-in).
@@ -1335,8 +1338,8 @@ also stops the engine's MIDI timer, which nothing else uses.
 
 ## MIDI in
 
-Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board, with the Midihub or with a
-real keyboard:** none of this section has been played on real gear yet.
+Status: built and tested on a PC with stand-in MIDI ports. The board has found a Blokas Midihub and opened its four ports.
+**Not yet played through it, or with a real keyboard:** none of this section has been tried on real gear yet.
 
 DeluQ takes MIDI in from the same USB MIDI ports as [MIDI out](#midi-out), as a Deluge takes it from the devices on its
 USB host port: notes, CCs, the sustain pedal, pitch bend and MIDI clock. A keyboard plugged into the Midihub can play a
@@ -1565,8 +1568,8 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
-  Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built: [The
-  Mix page](#the-mix-page)).
+  Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
+  [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
@@ -1595,8 +1598,8 @@ here works today. The features for later have no plan or date yet.
 
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
-- **FM-1 synth engines:** synth engines from FM-1 custom firmwares, such as a Minimoog, a 303 and a Juno, played from
-  Deluge MIDI tracks (Dex sxaamdpx).
+- **More FM-1 synth engines:** others from FM-1 custom firmwares, such as a Minimoog, as synth types inside the engine, the
+  way FM1-8P and the 303 already are (Dex sxaamdpx).
 
 ## Keeping this manual current
 

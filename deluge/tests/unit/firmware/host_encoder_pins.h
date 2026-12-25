@@ -23,6 +23,9 @@ void turnAfter(uint32_t picBytes, front_panel::Encoder encoder, int detents);
 inline constexpr uint32_t kMostWaiting = 64;
 /// The firmware's thread: whether a turn that can begin, or has, hasn't been read to its end.
 bool turning();
+/// The firmware's thread: the turns asked for until now that it hasn't read are dropped. One under way ends with its
+/// detent, so the pins come to rest.
+void forget();
 /// The firmware's thread: from now on a black encoder's turn is given to the firmware as detents, 1 or -1 at each poll,
 /// and its pins rest. Null, as at first: its pins turn. For whoever has the firmware's encoders (turns_in_order.h).
 void giveDetentsTo(void (*detent)(front_panel::Encoder encoder, int one));
