@@ -318,7 +318,7 @@ TEST(NoteRepeatOnThePush2, TheRatesHandedBackInAClipViewShowBlackDim) {
 	panel.shown.pads[17][7] = {255, 0, 0};
 	leds.clear();
 	take(core.rowPlace(touch_strip_command::RowPlace{2, 3}));
-	CHECK(leds.empty());
+	CHECK((leds == std::map<int, int>{{116, 16}})); // Quantize, which works there; none of the rates
 	tap(56);
 	CHECK_EQUAL(48, leds[43]);
 	for (int cc = 36; cc <= 42; cc++) {
