@@ -264,9 +264,10 @@ void removeCardLeftovers() {
 // ---- The executor.
 
 namespace {
-constexpr size_t kEntriesAPiece = 64; ///< Folder entries listed a piece
-constexpr size_t kGroupsAPiece = 64;  ///< Paths planned a piece
-constexpr size_t kReleasedAPiece = 32; ///< Entries of each list given back a piece
+// A piece is short on the UNO Q too, some 0.2 ms: the engine's audio routine runs only between two (share_sync_engine.cpp).
+constexpr size_t kEntriesAPiece = 8; ///< Folder entries listed a piece
+constexpr size_t kGroupsAPiece = 8;  ///< Paths planned a piece
+constexpr size_t kReleasedAPiece = 16; ///< Entries of each list given back a piece
 
 enum class Outcome : uint8_t {
 	more,    ///< Not finished: another piece

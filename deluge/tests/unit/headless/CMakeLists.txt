@@ -62,6 +62,7 @@ if (DELUGE_HOST_MAIN_LOOP)
     dx7_bank_tests.cpp
     fm18p_presets_tests.cpp
     fm18p_sound_tests.cpp
+    hosted_cull_tests.cpp
     master_bus_tests.cpp
     physical_exciter_tests.cpp)
   list(TRANSFORM ordered_TESTS PREPEND ${CMAKE_CURRENT_LIST_DIR}/)

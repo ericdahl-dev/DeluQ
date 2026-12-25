@@ -2854,7 +2854,10 @@ storePendingNoteOn:
 		    modelStack->addOtherTwoThings(drum->toModControllable(), &paramManager);
 
 		if (on) {
-			if (noteMightBeConstant && drum->hasActiveVoices()
+			// DeluQ patch 0019: or a hosted engine still sounding, which has no voices
+			if (noteMightBeConstant
+			    && (drum->hasActiveVoices()
+			        || (drum->type == DrumType::SOUND && static_cast<SoundDrum*>(drum)->isSounding()))
 			    && drum->allowNoteTails(modelStackWithThreeMainThings->addSoundFlags())) {
 				// Alright yup the note's still sounding from before - no need to do anything
 				if (drum->type == DrumType::SOUND) {

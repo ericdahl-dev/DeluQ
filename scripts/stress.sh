@@ -10,7 +10,9 @@
 #   a few tries to fail again: give it several times.
 # Env: ROUNDS (steps a seed, default 300: a few minutes), SLOW (the most a card access takes, in microseconds, default 0:
 #   as fast as the disk; 20000 is a bad card), HANDS (what goes on meanwhile, a sum of 1 pads, 2 buttons, 4 scroll
-#   encoders, 8 knobs, 16 MIDI; default all, 31: leave some out to narrow a failure down), PARALLEL (seeds at the same
+#   encoders, 8 knobs, 16 MIDI; default all, 31: leave some out to narrow a failure down), CULL (the
+#   firmware ends voices after one audio routine in this many, as if it were far too late, default 0: only when it is),
+#   PARALLEL (seeds at the same
 #   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as
 #   pc-suites.sh's: the board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or
 #   deluge/build-armhf with TOOLCHAIN), JOBS and PC_DEPS (as pc-suites.sh's).
@@ -53,7 +55,7 @@ one() {
 		mcopy -s -i "$card" deluge/tests/unit/headless/card/* :: ||
 		{ echo "no card image" > "$OUT/$1.status"; : > "$log"; return; }
 	HEADLESS_CARD="$card" STRESS_SEED="${1#*-}" STRESS_ROUNDS="${ROUNDS:-300}" STRESS_SLOW="${SLOW:-0}" \
-		STRESS_HANDS="${HANDS:-31}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
+		STRESS_HANDS="${HANDS:-31}" STRESS_CULL="${CULL:-0}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
 	status=$?
 	# A run that ended early may leave a file half written: only a whole one's card must be clean.
 	if [ $status = 0 ]; then fsck.fat -n "$card" > "$OUT/$1.fsck" 2>&1 || status="fsck"; fi

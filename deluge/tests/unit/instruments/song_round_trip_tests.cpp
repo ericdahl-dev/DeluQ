@@ -621,7 +621,7 @@ TEST(SongRoundTripTests, TheHostedEngineGoesWhenTheSoundLeavesTheFmMode) {
 	CHECK_TRUE(world.synth->hosted_);
 	world.synth->setSynthMode(SynthMode::SUBTRACTIVE, world.song);
 	CHECK_FALSE(world.synth->hosted_);
-	CHECK_FALSE(world.synth->hasActiveVoices());
+	CHECK_FALSE(world.synth->isSounding());
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
 }
 
