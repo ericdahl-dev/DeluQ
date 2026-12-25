@@ -359,14 +359,19 @@ void LoadSongUI::performLoad() {
 		return;
 	}
 
+	// DeluQ patch 0063: looked at first. A file that is no song costs nothing of the one there is, and the browser stays
+	Error error = StorageManager::openDelugeFile(currentFileItem, "song");
+	if (error != Error::NONE) {
+		display->displayError(error);
+		performingLoad = false;
+		return;
+	}
+
 	actionLogger.deleteAllLogs();
 
 	if (arrangement.hasPlaybackActive()) {
 		playbackHandler.switchToSession();
 	}
-	Error error;
-
-	error = StorageManager::openDelugeFile(currentFileItem, "song");
 
 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
 	indicator_leds::setLedState(IndicatorLED::LOAD, false);

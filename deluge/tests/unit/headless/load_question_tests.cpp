@@ -387,6 +387,27 @@ TEST(LoadQuestion, ALoadThatFailsGivesTheDisplayBack) {
 	POINTERS_EQUAL(&sessionView, getCurrentUI()); // no UI was open after it (engine patch 0063)
 }
 
+// The file chosen is no song at all: nothing of the one that plays is lost, nor its edits, and the browser is still up.
+TEST(LoadQuestion, AFileThatIsNoSongCostsNothing) {
+	if (!card) {
+		return;
+	}
+	std::string const none = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound>\n</sound>\n";
+	editANote();
+	song_changes::Song const edited = song_changes::now();
+	writeCardFile(kOther, none.data(), none.size());
+	chooseTheOther();
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	CHECK(load_question::answer(Choice::loadAnyway));
+	host_main::run(0.5);
+	CHECK(load_question::said().phase == load_question::Phase::none);
+	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+	CHECK_EQUAL(2, tracks());
+	CHECK(edited == song_changes::now());
+	CHECK(load_question::changed().work); // still not saved, and asked about again
+}
+
 // SAVE, THEN LOAD: one new file, the old one as it was, the other song loaded; and the new file holds the edit.
 TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 	if (!card) {

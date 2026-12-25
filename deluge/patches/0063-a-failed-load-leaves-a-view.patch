@@ -1,21 +1,48 @@
-Subject: A song that can't be loaded while another plays leaves a view open
-Purpose: Loading a song closes every view first. If the file couldn't be loaded, as a damaged one, and a song was playing,
-  that one played on with no view open: the next press of Back, or anything else that closes a view,
-  crashed in closeUI(). Now the song view is up. Not the view that was: the clips that wouldn't sound any more have been
-  deleted by then, that view's own perhaps. With no song playing nothing changes: a new blank song brings its own view.
-Why not host-side: the views, and what a load closes, are the firmware's.
-Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Subject: A song that can't be loaded costs the one that plays as little as can be, and leaves a view open
+Purpose: Loading a song cleared the undo steps, deleted what wouldn't sound of the song that plays, or all of a stopped one,
+  and closed every view, all before the file had been looked at. A file that is no song costs nothing now: the error is
+  shown and the browser stays. With one that starts as a song and can't be read to its end the song that plays goes on, less
+  what was deleted; but no view was open then, and the next press of Back, or anything else that closes a view, crashed in
+  closeUI(). Now the song view is up. Not the view that was: the clips that wouldn't sound any more have been deleted by
+  then, that view's own perhaps. With no song playing a new blank one brings its own view, as before.
+Why not host-side: the views, and what a load closes and deletes, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading. There setupStartupSong() should look
+  whether its song was loaded, too, which DeluQ doesn't use
 Files: none
-Ticket: none (found in a test of the question before a load, 2026-12-25)
-Test: HeadlessTests, KitSongSwap.ASongThatCannotBeLoadedLeavesTheOtherItsView (deluge/tests/unit/headless/
-  kit_song_swap_tests.cpp) and LoadQuestion.ALoadThatFailsGivesTheDisplayBack (load_question_tests.cpp). Both fail without
-  the patch
+Ticket: none (found in a test of the question before a load, and in a review of this patch, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  ASongThatCannotBeLoadedLeavesTheOtherItsView and AFileThatIsNoSongCostsNothingOfTheOneThatPlays; LoadQuestion
+  (load_question_tests.cpp): ALoadThatFailsGivesTheDisplayBack and AFileThatIsNoSongCostsNothing. All fail without the
+  patch
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-index 15bde57aca4eaad789245bddee4b532c8c0441cd..c17fd30aafb64e88c88e0e7658186fd05b4d0c08 100644
+index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d 100644
 --- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 +++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
-@@ -422,6 +422,12 @@ fail:
+@@ -359,14 +359,19 @@ void LoadSongUI::performLoad() {
+ 		return;
+ 	}
+ 
++	// DeluQ patch 0063: looked at first. A file that is no song costs nothing of the one there is, and the browser stays
++	Error error = StorageManager::openDelugeFile(currentFileItem, "song");
++	if (error != Error::NONE) {
++		display->displayError(error);
++		performingLoad = false;
++		return;
++	}
++
+ 	actionLogger.deleteAllLogs();
+ 
+ 	if (arrangement.hasPlaybackActive()) {
+ 		playbackHandler.switchToSession();
+ 	}
+-	Error error;
+-
+-	error = StorageManager::openDelugeFile(currentFileItem, "song");
+ 
+ 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
+ 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
+@@ -422,6 +427,12 @@ fail:
  			setupBlankSong();
  			audioFileManager.deleteAnyTempRecordedSamplesFromMemory();
  		}
