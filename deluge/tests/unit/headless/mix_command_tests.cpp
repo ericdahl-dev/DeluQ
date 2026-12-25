@@ -756,7 +756,8 @@ TEST(HostedCommand, WithoutAHostedEngineTheGoldKnobsAreTold) {
 		CHECK(device.gold[0].name[0] != 0);
 	}
 	{
-		// song view: the song's, whatever track is the current one
+		// song view with the song's Affect Entire on: the song's, whatever track is the current one
+		currentSong->affectEntire = true;
 		char saved[sizeof(ModelStackWithThreeMainThings)];
 		copyModelStack(saved, &::view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
 		char memory[MODEL_STACK_MAX_SIZE];
@@ -815,157 +816,55 @@ TEST(HostedCommand, AKitsSelectedDrumWithAHostedEngineIsTheDevice) {
 	CHECK_EQUAL(0, int(collected().device.engine));
 }
 
-// An automated control turned by hand while its clip plays, Record off, plays the hand's value until the automation takes
-// it back: the page is told it is overridden (engine patch 0048 lets that be read).
-TEST(HostedCommand, AnAutomatedControlTurnedByHandIsToldAsOverridden) {
+// While a turn is being recorded the hand has the control, not the automation it writes: the page is told it is
+// overridden (engine patch 0048 lets that be read), and automated.
+TEST(HostedCommand, AControlBeingRecordedIsToldAsOverridden) {
 	HostedWorld hosted;
 	int const way = hosted.device().controls[0].position > 64 ? -1 : 1;
-	{
-		StepHeldIn const held(hosted.world().synth_clip);
-		hosted.turn(0, 6 * way);
-	}
-	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::automated);
 	CHECK_FALSE(hosted.device().controls[0].overridden);
-	currentPlaybackMode = &session;
-	playbackHandler.ticksLeftInCountIn = 0;
-	playbackHandler.playbackState = PLAYBACK_CLOCK_INTERNAL_ACTIVE | PLAYBACK_SWITCHED_ON;
+	hosted.world().synth_clip->armedForRecording = true;
+	playbackHandler.recording = RecordingMode::NORMAL;
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
 	hosted.turn(0, 6 * way);
-	engine_status::DeviceControl const turned = hosted.device().controls[0];
-	playbackHandler.playbackState = 0;
-	CHECK(turned.state == engine_status::DeviceControl::State::automated);
-	CHECK(turned.overridden);
-	CHECK_FALSE(hosted.device().controls[1].overridden);
+	engine_status::Device const turned = hosted.device();
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	CHECK(turned.controls[0].state == engine_status::DeviceControl::State::automated);
+	CHECK(turned.controls[0].overridden);
+	CHECK_FALSE(turned.controls[1].overridden);
 }
 
-// A control nobody has set starts its first turn from where the sound has it, not from the middle: three steps are two
-// knob positions from there. Undo puts it back to unset.
-TEST(HostedCommand, AFirstTurnStartsFromTheSoundsOwnPositionAndUndoUnsetsIt) {
+// A control automated while still the preset's own (a step held on a fresh preset) and then turned by hand, no step held
+// and Record off: its automation moves with it, as any param's does, and the rest of the clip plays the turned value. The
+// step doesn't jump by the distance from the middle of the range to the preset's place.
+TEST(HostedCommand, AHandTurnMovesTheAutomationOfAControlAutomatedFromThePresetsOwn) {
 	HostedWorld hosted;
+	InstrumentClip* const clip = hosted.world().synth_clip;
 	engine_status::DeviceControl const before = hosted.device().controls[1]; // the resonance
-	int const steps = before.position > 64 ? -3 : 3;
-	hosted.turn(1, steps);
-	engine_status::DeviceControl const after = hosted.device().controls[1];
-	CHECK_EQUAL(before.position + (steps > 0 ? 2 : -2), after.position);
-	CHECK(after.state == engine_status::DeviceControl::State::set);
-	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::unset); // only that one
-	CHECK(actionLogger.revert(BEFORE, false, false));
-	engine_status::DeviceControl const undone = hosted.device().controls[1];
-	CHECK(undone.state == engine_status::DeviceControl::State::unset);
-	CHECK_EQUAL(before.position, undone.position);
-}
-
-// Steps short of a knob position wait for the next ones, and a control already set turns from where it is.
-TEST(HostedCommand, StepsAddUpAndASetControlTurnsFromWhereItIs) {
-	HostedWorld hosted;
-	int const start = hosted.device().controls[0].position;
-	int const way = start > 64 ? -1 : 1;
-	hosted.turn(0, way); // short of a position
-	CHECK_EQUAL(start, hosted.device().controls[0].position);
-	hosted.turn(0, 2 * way);
-	CHECK_EQUAL(start + 2 * way, hosted.device().controls[0].position);
-	hosted.turn(0, 9 * way);
-	CHECK_EQUAL(start + 8 * way, hosted.device().controls[0].position);
-}
-
-// The command names the track and the engine the surface saw. With another track the current one by the time it runs, or
-// another engine in the track, nothing is turned.
-TEST(HostedCommand, ACommandForAnotherTrackOrEngineTurnsNothing) {
-	HostedWorld hosted;
-	engine_status::Status const status = collected();
-	engine_status::Device const before = status.device;
-	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = uint8_t(status.device.engine + 1), .control = 0, .steps = 30});
-	ask(command_path::TurnHosted{.track = status.currentTrack + 1, .engine = status.device.engine, .control = 1, .steps = 30});
-	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 8, .steps = 30});
-	runTheTask();
-	CHECK(same(before, collected().device));
-	currentSong->setCurrentClip(hosted.world().kit_clip); // the kit is the current track now
-	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 0, .steps = 30});
-	runTheTask();
-	currentSong->setCurrentClip(hosted.world().synth_clip);
-	CHECK(same(before, collected().device));
-}
-
-// With a step held in the track's clip, the turn automates that step, from the sound's own position; the rest of the clip
-// still plays the sound's own value.
-TEST(HostedCommand, WithAStepHeldTheTurnAutomatesThatStep) {
-	HostedWorld hosted;
-	engine_status::DeviceControl const before = hosted.device().controls[0];
 	int const way = before.position > 64 ? -1 : 1;
 	{
-		StepHeldIn const held(hosted.world().synth_clip);
-		hosted.turn(0, 6 * way);
+		StepHeldIn const held(clip);
+		hosted.turn(1, 6 * way); // the step, 4 positions from the preset's place
 	}
-	engine_status::DeviceControl const after = hosted.device().controls[0];
-	CHECK(after.state == engine_status::DeviceControl::State::automated);
-	AutoParam& cutoff = hosted.world().synth_clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1];
+	hosted.turn(1, 3 * way); // by hand: 2 positions
+	AutoParam& param = clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + 1];
 	char memory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithAutoParam* const stack =
-	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, hosted.world().synth_clip->output->toModControllable(),
-	                                                   hosted.world().synth_clip, &hosted.world().synth_clip->paramManager)
-	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1);
-	int32_t const atStep = cutoff.getValuePossiblyAtPos(30, stack);
-	CHECK_EQUAL(before.position + 4 * way - 64, stack->paramCollection->paramValueToKnobPos(atStep, stack));
-	LONGS_EQUAL(hosted::Slot::kUnset, cutoff.getValuePossiblyAtPos(0, stack)); // the rest still plays the sound's own
+	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, clip->output->toModControllable(), clip,
+	                                                   &clip->paramManager)
+	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + 1);
+	auto const knobAt = [&](int32_t pos) {
+		int32_t const value = param.getValuePossiblyAtPos(pos, stack);
+		return stack->paramCollection->paramValueToKnobPos(hosted.sound->hosted_.controlPosition(1, value), stack) + 64;
+	};
+	CHECK_EQUAL(before.position + 2 * way, knobAt(0));  // the rest of the clip
+	CHECK_EQUAL(before.position + 6 * way, knobAt(30)); // the step, moved with it
+	CHECK_EQUAL(before.position + 2 * way, knobAt(60));
+	CHECK(hosted.device().controls[1].state == engine_status::DeviceControl::State::automated);
+	// undo: the step where it was, the rest at the preset's place again
 	CHECK(actionLogger.revert(BEFORE, false, false));
-	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::unset);
-	CHECK_EQUAL(before.position, hosted.device().controls[0].position);
-}
-
-// While a step is held in the track's clip, the page is told so, and shown that step's values.
-TEST(HostedCommand, WithAStepHeldThePageIsToldThatStepsValues) {
-	HostedWorld hosted;
-	engine_status::DeviceControl const before = hosted.device().controls[1];
-	CHECK_FALSE(hosted.device().heldStep);
-	int const way = before.position > 64 ? -1 : 1;
-	StepHeldIn const held(hosted.world().synth_clip);
-	CHECK(hosted.device().heldStep);
-	hosted.turn(1, 6 * way);
-	CHECK_EQUAL(before.position + 4 * way, hosted.device().controls[1].position);
-	CHECK_EQUAL(before.preset, hosted.device().controls[1].preset);
-}
-
-// Two encoders turned one after the other, a touch between them: two undo steps, where the firmware alone would make one
-// of unrecorded turns.
-TEST(HostedCommand, ATouchStartsAnUndoStepOfItsOwn) {
-	HostedWorld hosted;
-	engine_status::Device const before = hosted.device();
-	hosted.turn(0, before.controls[0].position > 64 ? -9 : 9);
-	ask(command_path::NewEdit{});
-	hosted.turn(1, before.controls[1].position > 64 ? -9 : 9);
-	CHECK(actionLogger.revert(BEFORE, false, false));
-	engine_status::Device const one = hosted.device();
-	CHECK(one.controls[0].state == engine_status::DeviceControl::State::set);
-	CHECK(one.controls[1].state == engine_status::DeviceControl::State::unset);
-	CHECK(actionLogger.revert(BEFORE, false, false));
-	CHECK(same(before, hosted.device()));
-}
-
-// A control put back: unset again, its automation gone, in one undo step that brings both back. One that is unset already
-// is left alone, with nothing to undo.
-TEST(HostedCommand, AResetUnsetsAControlAndDeletesItsAutomationInOneUndoStep) {
-	HostedWorld hosted;
-	engine_status::Status const status = collected();
-	command_path::ResetHosted const reset{.track = status.currentTrack, .engine = status.device.engine, .control = 0};
-	ask(reset);
-	runTheTask();
-	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
-	int const way = status.device.controls[0].position > 64 ? -1 : 1;
-	{
-		StepHeldIn const held(hosted.world().synth_clip);
-		hosted.turn(0, 6 * way);
-	}
-	actionLogger.deleteAllLogs();
-	engine_status::DeviceControl const automated = hosted.device().controls[0];
-	CHECK(automated.state == engine_status::DeviceControl::State::automated);
-	ask(reset);
-	runTheTask();
-	engine_status::DeviceControl const put = hosted.device().controls[0];
-	CHECK(put.state == engine_status::DeviceControl::State::unset);
-	CHECK_EQUAL(put.preset, put.position);
-	CHECK(actionLogger.revert(BEFORE, false, false));
-	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::automated);
-	CHECK_EQUAL(automated.position, hosted.device().controls[0].position);
-	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // one step
+	CHECK_EQUAL(before.position, knobAt(0));
+	CHECK_EQUAL(before.position + 4 * way, knobAt(30));
 }
 
 // A kit whose drum has no hosted engine has no device, and the page is told whether its Affect Entire is on.

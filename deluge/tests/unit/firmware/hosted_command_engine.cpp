@@ -1,5 +1,6 @@
 #include "hosted_command_engine.h"
 #include "command_path_engine.h"
+#include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
 #include "control_curves.h"
@@ -18,6 +19,7 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "modulation/params/param_node.h"
 #include "modulation/params/param_set.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
@@ -119,9 +121,10 @@ void describeGoldKnobs(engine_status::Device& device) {
 	TimelineCounter* const counter = active.getTimelineCounterAllowNull();
 	Output* const output =
 	    counter != nullptr && counter != currentSong ? static_cast<Clip*>(counter)->output : nullptr;
-	if (active.modControllable == nullptr) {
-		// A kit's clip with Affect Entire off and no drum to turn: still the drum's place
-		device.whose = device.kit && !device.affectEntire ? Whose::drum : Whose::none;
+	if (active.modControllable == nullptr || active.song != currentSong) {
+		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. Otherwise nobody's: song view
+		// with the song's Affect Entire off
+		device.whose = device.kit && !device.affectEntire && rootUIIsClipMinderScreen() ? Whose::drum : Whose::none;
 		return;
 	}
 	device.whose = output == nullptr                        ? Whose::song
@@ -329,6 +332,31 @@ bool act(TurnHosted const& command) {
 	ModelStackWithAutoParam* turned = param();
 	if (turned == nullptr) {
 		return false;
+	}
+	// A control automated while still the preset's own (a step held on a fresh preset, or a recorded turn) keeps the
+	// marker as its clip value, and the firmware's automation is offsets from the clip value. A plain turn moves the clip
+	// value, here from the marker in the middle of the range to the preset's place and on, and the automation would jump
+	// that far with it. So first the clip value becomes the preset's place with the automation kept where it plays, and
+	// what rested on the marker becomes the preset's place too: nothing of that is heard. Then the turn moves all of it,
+	// as any param's.
+	bool const stepHeld = view.modLength != 0
+	                      && view.activeModControllableModelStack.getTimelineCounterAllowNull()
+	                             == turned->getTimelineCounterAllowNull();
+	if (!stepHeld && !ParamCollection::recordsAutomation(turned->getTimelineCounterAllowNull())
+	    && turned->autoParam->isAutomated() && turned->autoParam->getClipValue() == hosted::Slot::kUnset) {
+		AutoParam& param = *turned->autoParam;
+		int32_t const place = slot.controlPosition(command.control, hosted::Slot::kUnset);
+		param.setClipValueKeepingCurve(place);
+		for (int32_t i = 0; i < param.nodeCount(); i++) {
+			ParamNode const* const node = param.nodeAt(i);
+			if (param.getNodeValue(node) == hosted::Slot::kUnset) {
+				param.setNodeAtPos(node->pos, place, node->interpolated);
+			}
+		}
+		if (param.getCurrentValue() == hosted::Slot::kUnset) {
+			param.setCurrentValueWithNoReversionOrRecording(turned, place);
+		}
+		param.clipValueChangedLocally(nullptr);
 	}
 	// Where the seam will start from: on a held step the value there (View::modEncoderAction_existentParam()). A control
 	// nobody has set holds the marker, which as a knob position is the middle; its turn starts from where the sound has
