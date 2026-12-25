@@ -96,6 +96,18 @@ public:
 		return at == std::string::npos || end == std::string::npos ? "" : shown.substr(at, end + 1 - at);
 	}
 
+	/// What fsck.fat finds that a file could be lost by: two that share clusters, or one that leads to free ones or too few.
+	/// Not clusters that no file has: they are only room lost.
+	std::string harm() const {
+		std::string const found = run("fsck.fat -n " + disk() + " 2>&1").text;
+		for (char const* const what : {"share clusters", "Contains a free cluster", "cluster chain length is"}) {
+			if (found.find(what) != std::string::npos) {
+				return found;
+			}
+		}
+		return "";
+	}
+
 	/// Calls check for each disk a cut could leave from here on: from the moment before the first write to the end.
 	/// written() is how much had been written to the image by then.
 	void eachCut(std::function<void(std::string const& when)> const& check) {
@@ -215,6 +227,7 @@ int oldOrNewAtEachCut(Recording& recording, std::string const& path, std::string
 		std::string const clusters = recording.clustersOf(path);
 		CHECK_TEXT(clusters.empty() || clusters != recording.clustersOf(temporary),
 		           ("two names for one file: " + path + " " + when).c_str());
+		STRCMP_EQUAL_TEXT("", recording.harm().c_str(), when.c_str());
 		last = file.text == now ? "new" : "old";
 		news += file.text == now ? 1 : 0;
 	});

@@ -6,13 +6,24 @@
 // writes the new entry before it takes the old one away, so for a moment two names lead to the same clusters. Whoever then
 // deletes the one that looks temporary frees the clusters of the other.
 //
-// Here the entries change hands instead. A file's entry in its folder, with where it starts and how long it is, lies in one
-// sector, which the card writes whole or not at all. So:
-//   1. the new file's entry is emptied: its clusters belong to no name, and are known only here;
-//   2. the old file's entry says where the new clusters are: that is the moment;
-//   3. the new file's entry gets the old clusters, and is deleted with them.
-// A cut in between costs room on the card at most, the clusters no name leads to (fsck.fat finds them), and may leave the
-// temporary file, empty or with the old contents: its own clusters or none, so it is deleted or written over like any other.
+// Here the entries change hands instead. It rests on three things:
+//   - An entry, with where the file starts and how long it is, is 32 bytes at a multiple of 32, so it lies in one sector,
+//     which the card writes whole or not at all.
+//   - What an entry leads to is on the card before the entry is. The new file was closed, so its contents and its chain in
+//     the FAT are written; and each step below ends with f_sync(), which has everything so far on the disk (CTRL_SYNC;
+//     on a card image, host_card.cpp flushes it) before the next step writes anything.
+//   - The old clusters are freed last, by the deletion of the one entry that has them then.
+// The steps, and what a cut leaves after each:
+//   0. Nothing yet: `to` is the old file. `from` is the new one, whole, with clusters of its own.
+//   1. The entry of `from` is emptied. `to` is the old file. The new clusters belong to no name: room lost on the card.
+//   2. The entry of `to` gets the new clusters. This is the moment: `to` is the new file. The old clusters belong to no name.
+//   3. The entry of `from` gets the old clusters. `to` is the new file, `from` the old one, whole.
+//   4. `from` is deleted: FatFs takes its entry out of the folder first, and frees its chain after that. Cut in between, the
+//      rest of the old clusters belong to no name.
+// So at no point do two names lead to the same clusters, and none leads to clusters that are free. A temporary file left
+// behind, empty or whole, has its own clusters or none: it is deleted or written over like any other, with no look at what
+// else might use them. The room lost is found by fsck.fat. If `to` doesn't exist yet its entry is made in step 2, with the new
+// clusters in it from the start (FatFs may write its long name's entries first, which mean nothing alone).
 //
 // FAT16 and FAT32 only, as FatFs is built here (no exFAT), on the firmware's thread.
 #pragma once

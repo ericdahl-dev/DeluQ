@@ -103,8 +103,10 @@ any more:
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
 - Once the screen says a song is saved, it is on the board's disk, and pulling the plug doesn't take it back. If the
-  power goes while you save over an old song, you have the old one or the new one, whole. If it goes in the instant one
-  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording under way, a resample or
+  power goes while you save over an old song, you have the old one or the new one, whole. A file `TEMP0000` may then be
+  left in `SONGS`, empty or with the old song in it: delete it if you like. The same holds for a kit, a synth or a kit
+  row saved over an old preset, and for a file copied from the shared folder over the card's; and if the card is full or
+  the save fails, the old one is as it was. (A preset or song saved under a new name is there once it says it is saved.) A recording under way, a resample or
   an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
   resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
   is saved, a folder the sample browser doesn't open, so take it from there with a computer. (Tested
@@ -1076,7 +1078,9 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
   `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
-  presses.
+  presses. `SAVED WITHOUT A RECORDING` means the song is saved, but one of its audio clip recordings couldn't be moved to
+  its place in `SAMPLES/CLIPS`, because another file has its name, say. The recording is still in `SAMPLES/CLIPS/TEMP`:
+  copy it from there with a computer before you load another song. Not tried on the Push yet.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.
