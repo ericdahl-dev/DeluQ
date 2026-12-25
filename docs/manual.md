@@ -475,9 +475,10 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
   starts a new undo step. Loading a preset can't be undone.
 - **With Record on** while the song plays, a turn is recorded as automation. **With a step held** in the clip, a turn
   writes automation over that step, the page shows that step's values, and says STEP.
-- **An automated control** says AUTO. Turn it with Record off and the automation is overridden for a moment (AUTO as
-  an outline), then takes it back. To change an automated control for good, turn it with Record on, or put it back
-  with Delete (next).
+- **An automated control** says AUTO. Turn it with Record off and no step held, and all of its automation moves up or
+  down with it, by as much as you turned; undo takes that back. While you record a turn, AUTO is an outline: your hand
+  has the control until the automation takes it back. To be rid of a control's automation, put the control back with
+  Delete (next).
 - **Hold Delete and touch an encoder** to put its control back to the preset's own value. That also deletes the
   control's automation in this clip, and a value you set by hand. It is one undo step. Delete is lit dim when there is
   something to put back, and dark otherwise; while you hold it, turning an encoder turns nothing.
