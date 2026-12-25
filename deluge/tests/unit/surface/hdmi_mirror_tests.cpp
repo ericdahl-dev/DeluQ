@@ -1,9 +1,7 @@
-// The HDMI mirror's pure parts (hdmi_mirror.h): the Push 2 display frames as pixels, scaled for HDMI, and the status
-// line. Source for the frame format: displayFrame() (push2_frame.cpp) and the Push 2 doc's Display Interface Protocol:
-// 960x160, lines of 2048 bytes (1920 pixel bytes, 128 filler), RGB565 little-endian, XORed with E7 F3 E7 FF repeating.
+// The HDMI mirror's pure parts (hdmi_mirror.h): the Push 2 display's pictures scaled for HDMI, and the status
+// line.
 #include "CppUTest/TestHarness.h"
 #include "hdmi_mirror.h"
-#include "push2_frame.h"
 #include <array>
 #include <string>
 #include <string_view>
@@ -11,33 +9,6 @@
 #include <vector>
 
 namespace hdmi = surface::hdmi;
-
-TEST_GROUP(HdmiFramePixels){};
-
-// The OLED's top-left pixel, lit, is a 3x3 white block at (288, 8) of the 960x160 frame (the 128x48 OLED at 3x,
-// centered: (960 - 384) / 2 = 288, (160 - 144) / 2 = 8); everything else is black.
-TEST(HdmiFramePixels, AnOledPixelIsAWhiteBlockAndTheRestBlack) {
-	std::array<uint8_t, 768> image{};
-	image[0] = 1;
-	auto const pixels = hdmi::framePixels(surface::displayFrame(image));
-	CHECK_EQUAL(960 * 160, pixels.size());
-	int white = 0;
-	for (int y = 0; y < 160; y++) {
-		for (int x = 0; x < 960; x++) {
-			uint16_t const p = pixels[y * 960 + x];
-			bool const inBlock = x >= 288 && x < 291 && y >= 8 && y < 11;
-			CHECK_EQUAL(inBlock ? 0xFFFF : 0x0000, p);
-			white += p == 0xFFFF;
-		}
-	}
-	CHECK_EQUAL(9, white);
-}
-
-// A frame of any other size has no pixels.
-TEST(HdmiFramePixels, AFrameOfAnyOtherSizeHasNone) {
-	std::vector<uint8_t> const shortFrame(1000, 0);
-	CHECK(hdmi::framePixels(shortFrame).empty());
-}
 
 TEST_GROUP(HdmiLayout){};
 

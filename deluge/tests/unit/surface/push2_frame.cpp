@@ -1,66 +1,50 @@
 #include "push2_frame.h"
 #include "surface_mapping.h"
 #include <algorithm>
+#include <bit>
+#include <cstring>
 
 namespace surface {
-namespace {
-constexpr int kOledWidth = 128;
-constexpr int kOledHeight = 48;
-constexpr int kScale = mapping::kOledScale;
-constexpr size_t kLeftBytes = (kDisplayWidth - kOledWidth * kScale) / 2 * 2; // where the OLED starts in a line
-constexpr int kTop = (kDisplayHeight - kOledHeight * kScale) / 2;
-constexpr size_t kDrawnBytes = kOledWidth * kScale * 2; // the OLED's part of a line
-} // namespace
 
-namespace {
-void clear(std::vector<uint8_t>& bytes) {
-	for (size_t i = 0; i < bytes.size(); i++) {
-		bytes[i] = kDisplayMask[i % 4]; // black, masked
-	}
-}
-} // namespace
-
-DisplayFrame::DisplayFrame() : bytes_(kDisplayFrameBytes) {
-	clear(bytes_);
-}
-
-void DisplayFrame::draw(OledImage oledImage) {
-	if (picture_) {
-		clear(bytes_);
-		picture_ = false;
-	}
-	for (int y = 0; y < kOledHeight; y++) {
-		auto const line = bytes_.begin() + (kTop + y * kScale) * kDisplayLineBytes + kLeftBytes;
-		for (size_t i = 0; i < kDrawnBytes; i++) {
-			size_t const x = i / (2 * kScale);
-			bool const lit = oledImage[(y / 8) * kOledWidth + x] & (1 << (y % 8));
-			line[i] = (lit ? 0xFF : 0x00) ^ kDisplayMask[(kLeftBytes + i) % 4];
+void drawOled(OledImage oled, std::span<uint16_t, kPicturePixels> pixels) {
+	constexpr int kWidth = 128, kHeight = 48, kScale = mapping::kOledScale;
+	constexpr int kLeft = (kDisplayWidth - kWidth * kScale) / 2, kTop = (kDisplayHeight - kHeight * kScale) / 2;
+	std::ranges::fill(pixels, 0);
+	for (int y = 0; y < kHeight; y++) {
+		auto const line = pixels.begin() + (kTop + y * kScale) * kDisplayWidth + kLeft;
+		for (int x = 0; x < kWidth; x++) {
+			if (oled[(y / 8) * kWidth + x] & (1 << (y % 8))) {
+				std::fill_n(line + x * kScale, kScale, 0xFFFF);
+			}
 		}
 		for (int copy = 1; copy < kScale; copy++) {
-			std::copy_n(line, kDrawnBytes, line + copy * kDisplayLineBytes);
+			std::copy_n(line, kWidth * kScale, line + copy * kDisplayWidth);
 		}
 	}
 }
 
-void DisplayFrame::draw(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565) {
+DisplayFrame::DisplayFrame() : bytes_(kDisplayFrameBytes) {
+	for (size_t i = 0; i < bytes_.size(); i++) {
+		bytes_[i] = kDisplayMask[i % 4]; // black, masked
+	}
+}
+
+void DisplayFrame::draw(Picture picture) {
+	// Two pixels at a time, which the mask's four bytes cover: every OLED image and page goes through here.
+	static_assert(std::endian::native == std::endian::little);
+	uint32_t mask;
+	std::memcpy(&mask, kDisplayMask, sizeof mask);
 	for (int y = 0; y < kDisplayHeight; y++) {
 		uint8_t* const line = bytes_.data() + y * kDisplayLineBytes;
-		uint16_t const* const row = rgb565.data() + size_t(y) * kDisplayWidth;
-		for (int x = 0; x < kDisplayWidth; x++) {
-			uint16_t const c = row[x];
-			uint16_t const wire = uint16_t((c & 0x1F) << 11 | (c & 0x07E0) | c >> 11);
-			line[2 * x] = uint8_t(wire) ^ kDisplayMask[(2 * x) % 4];
-			line[2 * x + 1] = uint8_t(wire >> 8) ^ kDisplayMask[(2 * x + 1) % 4];
+		uint16_t const* const row = picture.data() + size_t(y) * kDisplayWidth;
+		for (int x = 0; x < kDisplayWidth; x += 2) {
+			uint32_t two;
+			std::memcpy(&two, row + x, sizeof two);
+			two = (two & 0x001F001F) << 11 | (two & 0x07E007E0) | (two >> 11 & 0x001F001F);
+			two ^= mask;
+			std::memcpy(line + 2 * x, &two, sizeof two);
 		}
 	}
-	picture_ = true;
-}
-
-std::vector<uint8_t> displayFrame(OledImage oledImage) {
-	DisplayFrame frame;
-	frame.draw(oledImage);
-	auto const bytes = frame.bytes();
-	return {bytes.begin(), bytes.end()};
 }
 
 } // namespace surface

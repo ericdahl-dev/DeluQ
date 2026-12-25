@@ -1,16 +1,18 @@
 // The Push session (Dex 1ju3sf73): everything true between plugging a Push 2 in and unplugging it, in one place. The start
 // (User mode, the identity, then every light, then the palette read, set and, at the end, put back), what the controls do
-// (surface_core.h), which lights were sent, Setup's light, and the goodbye. A new port is a new number, and with it
+// (surface_core.h), which lights were sent, Setup's light, what its display
+// shows (push_pictures.h), and the goodbye. A new port is a new number, and with it
 // everything known of the last one is gone: nothing has to be reset by hand.
 //
 // Pure: no thread, no clock, no device, no firmware. The surface runner (surface_runner.h) gives it the bytes that came
-// from the port, what the firmware shows (surface_link.h) and the time, and sends what it gives back. What the controls
+// from the port, what the firmware and the engine show (surface_link.h) and the time, and sends what it gives back. What the controls
 // mean for the firmware is played on the front panel it is given. From one thread.
 #pragma once
 #include "command_path.h"
 #include "front_panel.h"
 #include "midi_in.h"
 #include "push_palette.h"
+#include "push_pictures.h"
 #include "scroll_command.h"
 #include "surface_core.h"
 #include "wav_take.h"
@@ -69,18 +71,19 @@ public:
 		WireMessages toPush;
 		int wavCombos = 0;            ///< Setup held and Record pressed: a WAV take started or stopped (wav_take.h)
 		std::vector<std::string> log; ///< Lines for the log
+		/// What the Push 2's display, and the HDMI mirror, show from now on; none if the last picture still stands
+		std::optional<Picture> picture;
 	};
 	struct In {
 		unsigned connection = 0; ///< As fromPush()'s
+		/// 0 with no display, else a number of its own for each one opened: a new one gets the picture as it is
+		unsigned displayConnection = 0;
 		FirmwareSeen firmware;
-		std::optional<TrackKeys> tracks; ///< The tracks, when the engine's state was read since the last step
-		/// With them, the current track's hosted engine, for the Device page's encoders (surface::Core::device())
-		struct Device {
-			int track = -1;
-			uint8_t engine = 0;
-			bool resettable = false;
-		} device;
-		take::Take const* take = nullptr; ///< The WAV take, for Setup's light: none, and that shows only whether it is held
+		/// What came from the engine since the last readings, when there are any: the tracks' keys, the Device
+		/// page's encoders (Core::device()) and the Mix page
+		hdmi::EngineReadings const* engine = nullptr;
+		popup_text::State popup;          ///< The firmware's popup, with them
+		take::Take const* take = nullptr; ///< The WAV take, for Setup's light and its tag and banner; or none
 	};
 	/// What came from the Push 2, over all ports.
 	struct Counts {
@@ -108,7 +111,6 @@ public:
 	bool deviceShown() const { return core_.deviceShown(); }
 	uint8_t touched() const { return core_.touched(); }
 	Core const& core() const { return core_; }
-	command_path::Param mixParam() const { return core_.mixParam(); }
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }
 	Counts counts() const;
@@ -143,6 +145,8 @@ private:
 	Options const options_;
 	Core core_;
 	Connection port_;
+	PushPictures pictures_;
+	unsigned display_ = 0; ///< The display's number at the last step
 	Counts counts_;
 	Out out_;
 };

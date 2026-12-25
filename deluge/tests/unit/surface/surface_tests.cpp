@@ -9,6 +9,7 @@
 // - Deluge: the firmware's own encoding, cited by file.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "display_pin.h"
 #include "push_device_from_status.h"
 #include "midi_in.h"
 #include "panel_peer.h"
@@ -823,11 +824,11 @@ bool white(Bytes const& frame, int line, int pixel) {
 // flip or rotation matches: OLED (0, 0), (1, 0) to its right and (0, 9) below. On the display: pixels 288-290 and
 // 291-293 on lines 8-10, and pixels 288-290 on lines 35-37; 27 in all, every other pixel black.
 TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied) {
-	uint8_t oled[6 * 128] = {};
+	display_pin::Image oled{};
 	oled[0] = 0x01;   // (0, 0)
 	oled[1] = 0x01;   // (1, 0)
 	oled[128] = 0x02; // (0, 9): second row of bytes, bit 1
-	Bytes frame = surface::displayFrame(oled);
+	Bytes frame = display_pin::frameOf(display_pin::OledPicture(oled));
 
 	CHECK_EQUAL(160 * 2048, frame.size());
 	// Literal wire bytes, as spike 01's selftest checks them

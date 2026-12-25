@@ -49,20 +49,10 @@ MirrorPublisher::MirrorPublisher(SharedMirror& shared) : shared_(shared) {
 	shared_.dashboards = 0; // an engine before this one may have published one, and this one might not
 }
 
-void MirrorPublisher::show(std::span<uint8_t const> frame, double /*now*/) {
-	auto const pixels = framePixels(frame);
-	if (pixels.empty()) {
-		return;
-	}
-	Writing writing(shared_);
-	std::memcpy(shared_.pixels, pixels.data(), sizeof shared_.pixels);
-	shared_.frames++;
-}
-
-void MirrorPublisher::show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565, double /*now*/) {
+void MirrorPublisher::show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565) {
 	Writing writing(shared_);
 	for (size_t i = 0; i < rgb565.size(); i++) {
-		uint16_t const c = rgb565[i]; // to the Push's own order, as framePixels() gives it: red at the bottom
+		uint16_t const c = rgb565[i]; // to the Push's own order: red at the bottom
 		shared_.pixels[i] = uint16_t((c & 0x1F) << 11 | (c & 0x07E0) | c >> 11);
 	}
 	shared_.frames++;
