@@ -57,6 +57,9 @@ command_times::What whatIs(NewEdit const& /*command*/) {
 command_times::What whatIs(Quantize const& /*command*/) {
 	return command_times::What::quantize;
 }
+command_times::What whatIs(BrowseTrack const& /*command*/) {
+	return command_times::What::browse;
+}
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
