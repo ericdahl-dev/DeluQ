@@ -148,8 +148,8 @@ TEST(RxlPresets, TheSixteenSoundsAreOnTheCardAndEachLoadsAsTheEnginesOwnAndPlays
 		CHECK(preset.synth->hosted_.recordText(record) != 0);
 		STRCMP_EQUAL_TEXT(enginesRecord(index).c_str(), record, file.c_str());
 		double most = 0;
-		for (double sample : preset.play(60, 8192)) {
-			most = std::max(most, std::abs(sample));
+		for (StereoSample const& frame : preset.playStereo({60}, 8192, 0)) { // from the hit: the closed hat lasts 86 ms
+			most = std::max(most, std::abs(static_cast<double>(frame.l)));
 		}
 		CHECK_TEXT(most > 0, file.c_str());
 		LONGS_EQUAL(0, preset.synth->numActiveVoices()); // played by the engine, not by a Deluge Voice

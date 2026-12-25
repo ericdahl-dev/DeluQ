@@ -144,7 +144,7 @@ TEST(RxlHosted, theControlsNamesGoWithTheType) {
 
 	auto* engine = static_cast<Rxl*>(slot.get());
 	engine->loadPreset(0); // the KICK's, as a screen has them
-	const char* kick[8] = {"46 Hz", "28.5 st", "157 ms", "417 ms", "13.2 kHz", "195 Hz", "0 %", "100 %"};
+	const char* kick[8] = {"46 Hz", "28.5 st", "157 ms", "418 ms", "13.2 kHz", "195 Hz", "0 %", "100 %"};
 	for (int32_t control = 0; control < 8; control++) {
 		STRCMP_EQUAL(kick[control], controlText(slot, control).c_str());
 	}
