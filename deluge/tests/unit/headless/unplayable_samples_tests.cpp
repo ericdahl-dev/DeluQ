@@ -3,7 +3,7 @@
 // such file and how many more there are (deluge/hosted/unplayable_samples.h, engine patch 0050).
 #include "sampled_song.h"
 #include "hid/display/display.h"
-#include "hosted/unplayable_samples.h"
+#include "unplayable_samples.h"
 #include "popup_text.h"
 #include "preset_from_the_card.h"
 #include "storage/audio/audio_file_manager.h"
