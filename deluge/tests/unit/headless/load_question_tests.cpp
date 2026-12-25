@@ -18,12 +18,15 @@
 #include "playback/playback_handler.h"
 #include "host_main.h"
 #include "song_changes.h"
+#include "song_file_hooks.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace sampled_song;
 using load_question::Choice;
@@ -71,8 +74,8 @@ void loadOursWithAnotherOnTheCard() {
 	host_main::run(0.1);
 }
 
-/// The song browser open on the other song, and the select encoder pressed on it.
-void chooseTheOther() {
+/// The song browser open on the other song.
+void browseToTheOther() {
 	String name, dir;
 	name.set(&currentSong->name);
 	dir.set(&currentSong->dirPath);
@@ -86,8 +89,14 @@ void chooseTheOther() {
 	STRCMP_EQUAL("DELUQLQB", QwertyUI::enteredText.get());
 	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
 	CHECK_EQUAL(0, int(currentUIMode));
+}
+void pressSelect() {
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, true, false);
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, false, false);
+}
+void chooseTheOther() {
+	browseToTheOther();
+	pressSelect();
 }
 
 void editANote() {
@@ -285,6 +294,63 @@ TEST(LoadQuestion, AnAnswerDoesNotWaitForThePlayingSongsLoopToEnd) {
 	host_main::run(0.1);
 	CHECK_EQUAL(1, tracks());
 	CHECK(load_question::said().phase == load_question::Phase::none);
+}
+
+// A song chosen while one plays, with nothing to ask about: LOADING is said, then how many loops until it starts, which
+// Master sets meanwhile as the Deluge's select knob does; and once it is up, nothing.
+TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
+	if (!card) {
+		return;
+	}
+	using load_question::Phase;
+	browseToTheOther();
+	playbackHandler.setupPlaybackUsingInternalClock(); // the loop is 2 s: most of it is left once the song is read
+	host_main::run(0.02);
+	// As the press asks, before the load, which may be too short for any other task to see
+	CHECK_FALSE(hosted::song_file::asksBeforeLoad());
+	bool const loading = load_question::said().phase == Phase::loading;
+	// The press's task goes on until the new song is up, and the test with it: a hand of its own looks, and turns Master
+	static struct {
+		load_question::State armed;
+		std::vector<int> loops; ///< One at first, then three asked for and seen, then one again
+		int tracks = 0;         ///< The old song's, still, at the last
+	} seen;
+	seen = {};
+	addOnceTask(&pressSelect, 100, 0, "press", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	TaskID const hand = addRepeatingTask(
+	    [] {
+		    auto const said = load_question::said();
+		    size_t const step = seen.loops.size();
+		    constexpr int kAwaited[] = {1, 3, 1}; // a detent at a time, so two is seen on the way or not
+		    if (said.phase != Phase::armed || step == std::size(kAwaited) || (step != 0 && said.loops != kAwaited[step])) {
+			    return;
+		    }
+		    seen.loops.push_back(said.loops);
+		    if (step == 0) {
+			    seen.armed = said;
+		    }
+		    if (step < 2) {
+			    int const steps = step == 0 ? 16 : -16;
+			    command_path::act(command_path::TurnMaster{.grip = 1, .steps = steps}, false);
+		    }
+		    else {
+			    seen.tracks = tracks();
+		    }
+	    },
+	    50, 0.0005, 0.0005, 0.01, "hand", RESOURCE_NONE);
+	for (int i = 0; i < 1000 && tracks() != 1; i++) {
+		host_main::run(0.01);
+	}
+	host_main::run(0.1);
+	removeTask(hand);
+	CHECK(loading);
+	CHECK(seen.armed.playing);
+	STRCMP_EQUAL("DELUQTST", seen.armed.song.data());
+	STRCMP_EQUAL("DELUQLQB", seen.armed.toLoad.data());
+	CHECK((seen.loops == std::vector<int>{1, 3, 1}));
+	CHECK_EQUAL(2, seen.tracks);
+	CHECK_EQUAL(1, tracks());
+	CHECK(load_question::said().phase == Phase::none);
 }
 
 // The chosen song can't be loaded, with one playing: that plays on, and the display doesn't go on saying LOADING.

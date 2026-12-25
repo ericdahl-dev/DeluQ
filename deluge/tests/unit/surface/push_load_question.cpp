@@ -54,6 +54,12 @@ std::optional<Page> pageOf(load_question::State const& state, int chosen) {
 		page.title = "LOADING " + toLoad;
 		page.line = !state.playing ? "" : state.neverSaved ? "THE SONG PLAYS ON" : song + " PLAYS ON";
 		break;
+	case Phase::armed:
+		page.title = toLoad;
+		page.line = state.loops == 1 ? "STARTS IN 1 LOOP" : "STARTS IN " + std::to_string(state.loops) + " LOOPS";
+		page.hint = "TURN MASTER: MORE OR FEWER";
+		page.warning = "CHANGES FROM HERE ARE LOST";
+		break;
 	}
 	return page;
 }
@@ -64,6 +70,8 @@ void render(Page const& page, push_page::Pixels pixels) {
 	if (!page.keys) {
 		s.center(0, 34, kDisplayWidth, page.title, 3, color::white);
 		s.center(0, 74, kDisplayWidth, page.line, 2, color::text);
+		s.center(0, 98, kDisplayWidth, page.hint, 2, color::dim);
+		s.center(0, 122, kDisplayWidth, page.warning, 2, color::amber);
 		return;
 	}
 	s.center(0, 14, kDisplayWidth, page.title, 3, color::white);
