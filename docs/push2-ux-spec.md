@@ -267,7 +267,8 @@ What each feature writes:
 ### 2.7 Macro rules
 
 A macro mixes PIC bytes (read by the buttons-and-pads task every 5 ms, `registerTasks()` in `deluge.cpp`) and encoder
-pins (read every 1 ms, four pin changes a detent, `host_encoder_pins`). The two are not ordered with each other. So:
+pins (read every 1 ms, `host_encoder_pins`). Since 2026-12-24 a turn sent through the front panel is in order with the
+presses and releases around it (`turns_in_order.h`), which covers rules 1 and 2 for turns:
 
 1. Wait for the firmware to take a press before turning: an LED it sets in response where there is one, else the PIC
    RX queue drained plus one 5 ms period. Timeout 100 ms; on timeout the macro stops and the display says so.

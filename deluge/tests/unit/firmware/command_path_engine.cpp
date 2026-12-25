@@ -11,6 +11,7 @@
 #include "serial_ports.h"
 #include "timers_interrupts/clock_type.h"
 #include "touch_strip_engine.h"
+#include "turns_in_order.h"
 
 namespace command_path {
 namespace {
@@ -135,11 +136,13 @@ void install() {
 		// the firmware reads 5 ms after it at the earliest. Not while the card is busy.
 		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "command path", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 	}
+	turns_in_order::install();
 	queue().open();
 }
 
 void uninstall() {
 	queue().close();
+	turns_in_order::uninstall();
 	if (task >= 0) {
 		removeTask(task);
 		task = -1;

@@ -72,6 +72,12 @@ uint32_t picBytesRead();
 /// default: none. For the pad latency probe (pad_latency.h).
 void setPicByteHook(void (*hook)(uint8_t byte));
 
+/// Asks gate, on the firmware's thread, before the firmware reads a button's press or release or a pad's release from the PIC
+/// link: false, and there is nothing to read for now. A pad's press is never asked about, nor the second byte of a release,
+/// a byte put back or the PIC chip's own answers. Null, the default: nothing is held back. For the encoders' turns
+/// (turns_in_order.h).
+void setPicGate(bool (*gate)());
+
 /// What the PIC says about its pads and buttons, a byte for a press and two for a release.
 enum class PicEvent {
 	none, ///< Nothing, or the first half of a release whose other half hasn't come

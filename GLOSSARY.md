@@ -46,7 +46,10 @@ _Avoid_: host library (that's `HostCommon`, the host layer's own).
 The host layer's stand-in for the Deluge's six rotary encoders as the firmware reads them: two quadrature pins each,
 A and B, on port 1 (`readInput()`), which `hid/encoders.cpp` polls and decodes. A turn asked for in detents (from any
 thread, e.g. a Push 2 encoder's from the front panel) walks the pins round the quadrature cycle, one pin change each
-time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library).
+time the firmware has read both pins, four a detent (`host_encoder_pins.{h,cpp}`, common host library). In the engine
+the black encoders' turns are given as detents, one a poll, and their pins rest. A turn from the front panel comes in order
+with its presses (`turns_in_order.h`): it begins after those before it have been read, and a button's press or release, or a
+pad's release, is read after the turns before it. A pad's press waits for no turn.
 _Avoid_: encoder shim, fake encoder, the encoders' interrupts (the host never sets them up).
 
 **Settings' flash**
