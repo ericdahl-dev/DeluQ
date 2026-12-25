@@ -121,11 +121,20 @@ void drawKey(Canvas const& s, int i, std::string_view name, bool chosen) {
 	s.center(x, 3, kColumnWidth - 4, name, 2, chosen ? color::black : color::white);
 }
 
+/// What there is room for of a song's name, cut after a whole word if one ends in it: half a word beside the filled key
+/// reads as a third key's label.
+std::string_view songShown(std::string_view song) {
+	if (song.size() <= kSongShown) {
+		return song;
+	}
+	size_t const wordEnds = song.rfind(' ', kSongShown);
+	return song.substr(0, wordEnds != std::string_view::npos && wordEnds > 0 ? wordEnds : kSongShown);
+}
+
 void drawStatusLine(Canvas const& s, Page const& p) {
 	drawKey(s, 0, "VOLUME", !p.pans);
 	drawKey(s, 1, "PAN", p.pans);
-	std::string song = p.song.substr(0, kSongShown);
-	s.text(244, 3, song, 2, color::white);
+	s.text(244, 3, songShown(p.song), 2, color::dim);
 	drawReadout(s, 346, 85, "AUDIO", "LOAD", p.load);
 	drawReadout(s, 434, 75, "UNDER", "RUNS", p.underruns);
 	drawReadout(s, 512, 81, "OUT", "DBFS", p.output);
@@ -166,7 +175,10 @@ void drawFaderMark(Canvas const& s, int x, int volume, uint16_t ink) {
 /// A pan's place: a bar from the center, half of it 16 px, over a line that shows its ends (design, section 14).
 void drawPanBar(Canvas const& s, int x, int pan, uint16_t ink) {
 	constexpr int kHalf = 16;
-	int const from = std::clamp(int(std::lround((pan - 64) * kHalf / 64.0)), -kHalf, kHalf);
+	int from = std::clamp(int(std::lround((pan - 64) * kHalf / 64.0)), -kHalf, kHalf);
+	if (pan != 64 && std::abs(from) < 2) { // One pixel beside the center line doesn't show
+		from = pan < 64 ? -2 : 2;
+	}
 	s.fill(x, 31, 2 * kHalf + 1, 1, color::dim);
 	s.fill(x + kHalf + std::min(from, 0), 29, std::abs(from) + 1, 5, ink);
 	s.fill(x + kHalf, 26, 1, 11, ink);
@@ -175,7 +187,9 @@ void drawPanBar(Canvas const& s, int x, int pan, uint16_t ink) {
 void drawColumn(Canvas const& s, int i, Column const& c) {
 	int const x = i * kColumnWidth;
 	uint16_t const shown = c.dimmed ? dimmed(c.color) : c.color;
-	s.text(x + 10, 25, c.heading, 2, color::dim); // the name key shows the selection
+	// The name key shows the selection. From track 100 on the number is small beside a pan, whose letter would touch it
+	bool const small = c.pan && c.heading.size() > 2;
+	s.text(x + 10, small ? 32 : 25, c.heading, small ? 1 : 2, color::dim);
 	uint16_t const ink = c.dimmed ? color::dim : color::white;
 	if (c.pan) {
 		int const shownPan = engine_status::panForDisplay(*c.pan);

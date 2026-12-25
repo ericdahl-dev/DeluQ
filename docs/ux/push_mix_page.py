@@ -186,7 +186,7 @@ def key(s, i, name, chosen):
 def status_line(s, p):
     key(s, 0, "VOLUME", not p.get("pans"))
     key(s, 1, "PAN", p.get("pans"))
-    s.text(244, 3, p["song"][:8], 2, WHITE if p["state"] != "nosong" else DIM)
+    s.text(244, 3, song_shown(p["song"]), 2, DIM)
     readout(s, 346, 85, ("AUDIO", "LOAD"), p["load"], p["load_state"])
     readout(s, 434, 75, ("UNDER", "RUNS"), p["underruns"], p["under_state"])
     readout(s, 512, 81, ("OUT", "DBFS"), p["out"], p["out_state"])
@@ -219,10 +219,21 @@ def pan_text(position):
 def pan_bar(s, x, position, ink):
     """A bar from the center, X+96, 16 px to either side, over a line."""
     away = (position - 64) * 16 / 64
-    n = math.floor(abs(away) + 0.5) * (-1 if away < 0 else 1)
+    n = math.floor(abs(away) + 0.5)
+    if position != 64:
+        n = max(n, 2)  # one pixel beside the center line doesn't show
+    n *= -1 if away < 0 else 1
     s.fill(x + 80, 31, 33, 1, DIM)
     s.fill(x + 96 + min(n, 0), 29, abs(n) + 1, 5, ink)
     s.fill(x + 96, 26, 1, 11, ink)
+
+
+def song_shown(song, room=8):
+    """Cut after the last whole word there is room for, if there is one."""
+    if len(song) <= room:
+        return song
+    end = song.rfind(" ", 0, room + 1)
+    return song[:end] if end > 0 else song[:room]
 
 
 def column(s, i, t, any_solo, pans=False):
@@ -232,7 +243,8 @@ def column(s, i, t, any_solo, pans=False):
     shown = dimmed(color) if quiet else color
     volume = t.get("volume")
     heading = str(t["number"]) if volume is not None else f"{t['number']} {t['kind']}"
-    s.text(x + 10, 25, heading, 2, DIM)
+    small = pans and volume is not None and len(heading) > 2  # the pan's letter would touch it
+    s.text(x + 10, 32 if small else 25, heading, 1 if small else 2, DIM)
     if volume is not None:
         ink = DIM if quiet else WHITE
         if pans:
@@ -375,6 +387,9 @@ def cases():
                                 6: dict(mute=True, db=None, hold=None)}),
         "pans": case({0: dict(pan=64), 1: dict(pan=64), 2: dict(pan=0), 3: dict(pan=30, off=True, db=None, hold=None),
                       4: dict(pan=100), 6: dict(pan=128)}, select=1, pans=True),
+        "pans-from-101": page({**BASE, "bank": "101/108", "pans": True, "tracks": [
+            {**t, "number": 101 + i, "pan": pan, "selected": i == 1}
+            for i, (t, pan) in enumerate(zip(tracks(), (0, 128, 65, 63, 64, 0, 32, 0)))]}),
         "popup": case(popup="FILTER FREQ: 32"),
         "oled-dock": case(dock=True),
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],
