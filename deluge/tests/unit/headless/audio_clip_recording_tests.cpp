@@ -3,6 +3,7 @@
 // the recording as it is made).
 #include "sampled_song.h"
 #include "card_by_hand.h"
+#include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
@@ -207,4 +208,36 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 	CHECK(wav.size() > 2 * 44100 * 3 * 2); // a bar of 2 s, 24 bits, stereo
 	CHECK(wav.starts_with("RIFF"));
 	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
+}
+
+// The button that ends a recording is taken to have been pressed a little before it is heard of, and that much is taken
+// off. Ended sooner than that after its start, a recording had less than nothing left, and its file was made as long as
+// the card had room for: no song could be saved after (engine patch 0035).
+TEST(AudioClipRecording, OneEndedAtOnceDoesNotFillTheCard) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	MainLoop loop;
+	loop.run(0.1);
+	auto const room = [] {
+		DWORD clusters = 0;
+		FATFS* card = nullptr;
+		CHECK_EQUAL(FR_OK, f_getfree("", &clusters, &card));
+		return static_cast<int>(clusters);
+	};
+	int const before = room();
+	CHECK(audioRecorder.beginOutputRecording());
+	SampleRecorder* const recorder = audioRecorder.recorder;
+	for (int i = 0; i < 100 && recorder->numSamplesCaptured == 0; i++) {
+		loop.run(0.001);
+	}
+	int const captured = recorder->numSamplesCaptured;
+	CHECK(captured > 0 && captured < kInternalButtonPressLatency);
+	audioRecorder.endRecordingSoon(kInternalButtonPressLatency);
+	LONGS_EQUAL(captured, recorder->sample->lengthInSamples);
+	loop.run(1);
+	CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE); // it has ended
+	CHECK_COMPARE(before - room(), <=, 8);
 }
