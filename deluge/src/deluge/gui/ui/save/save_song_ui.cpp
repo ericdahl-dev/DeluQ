@@ -532,9 +532,10 @@ gotError:
 	}
 
 	display->removeWorkingAnimation();
-	char const* message = anyErrorMovingTempFiles
-	                          ? (deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES))
-	                          : (deluge::l10n::get(deluge::l10n::String::STRING_FOR_SONG_SAVED));
+	// DeluQ patch 0070: said, and below the song isn't called saved
+	if (anyErrorMovingTempFiles) {
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
+	}
 	// Update all of these
 	currentSong->name.set(&enteredText);
 	currentSong->dirPath.set(&currentDir);
@@ -545,7 +546,8 @@ gotError:
 	// While we're at it, save MIDI devices if there's anything new to save.
 	MIDIDeviceManager::writeDevicesToFile();
 
-	if (hosted::song_file::saved != nullptr) { // DeluQ patch 0055: the song is as its file now
+	// DeluQ patch 0055: the song is as its file now. 0070: unless its file names a recording that isn't there
+	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
 		hosted::song_file::saved();
 	}
 	close();
