@@ -1,7 +1,6 @@
 #include "song_loads.h"
 #include "hid/encoders.h"
 #include "host_encoder_pins.h"
-#include "note_repeat.h"
 #include "scroll_command.h"
 #include "scroll_command_engine.h"
 #include "serial_ports.h"
@@ -9,6 +8,14 @@
 class Song;
 
 namespace song_loads {
+
+namespace {
+void (*forgetToo)() = nullptr; // forgetTooWith()'s
+} // namespace
+
+void forgetTooWith(void (*forget)()) {
+	forgetToo = forget;
+}
 
 void forgetInput() {
 	namespace encoders = deluge::hid::encoders;
@@ -20,7 +27,9 @@ void forgetInput() {
 	for (size_t i = 0; i < encoders::kNumModEncoders; i++) {
 		encoders::modEncoderAt(i).take();
 	}
-	note_repeat::surfaceRepeater().forgetPresses();
+	if (forgetToo != nullptr) {
+		forgetToo();
+	}
 	scroll_command::forget();
 }
 

@@ -13,4 +13,7 @@ namespace song_loads {
 /// The firmware's thread: forgets it all, now.
 void forgetInput();
 
+/// The firmware's thread: called too as it does; null for none. For note repeat, which not every program has.
+void forgetTooWith(void (*forget)());
+
 } // namespace song_loads

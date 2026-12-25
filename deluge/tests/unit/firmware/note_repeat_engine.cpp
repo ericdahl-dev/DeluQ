@@ -17,6 +17,7 @@
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "serial_ports.h"
+#include "song_loads.h"
 #include "storage/flash_storage.h"
 #include <algorithm>
 
@@ -163,6 +164,7 @@ void poll() {
 }
 
 void install() {
+	song_loads::forgetTooWith([] { surfaceRepeater().forgetPresses(); });
 	if (task < 0) {
 		// Just after the pads' own task (registerTasks(), deluge.cpp), and often enough for a repeat to fall within a tick
 		// or so of its step.
@@ -175,6 +177,7 @@ void setPressHook(void (*hook)()) {
 }
 
 void uninstall() {
+	song_loads::forgetTooWith(nullptr);
 	if (task >= 0) {
 		removeTask(task);
 		task = -1;
