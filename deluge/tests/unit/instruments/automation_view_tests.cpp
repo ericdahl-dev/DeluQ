@@ -2968,8 +2968,7 @@ TEST(AutomationViewTests, TheHostedControlsAreLanesOfAHostedSoundOnly) {
 				STRCMP_EQUAL("CUTOFF RES ENV AMT ATTACK DECAY RELEASE OSC MIX CHORUS ", lanes.substr(0, 55).c_str());
 			}
 			else {
-				CHECK(lanes.size() >= 48);
-				STRCMP_EQUAL("CHORUS OSC MIX RELEASE DECAY ENV AMT RES CUTOFF ", lanes.substr(lanes.size() - 48).c_str());
+				STRCMP_EQUAL("CHORUS OSC MIX RELEASE DECAY ATTACK ENV AMT RES CUTOFF ", lanes.c_str());
 				CHECK(compressor_next);
 			}
 		}

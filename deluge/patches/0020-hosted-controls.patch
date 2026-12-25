@@ -233,7 +233,7 @@ index 468b75afe2ff1f85bfb7b5114a46af717171e75b..c484b81913da4049f8ba15e25d9cb5e6
  	summaries[1].paramCollection = new (memory_patched) PatchedParamSet(&summaries[1]);
  	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 54a3f3cdd43fdc950c964d530295315f9b3c82b4..81ddcf6cda14948defa03826483b0870867f0dd5 100644
+index 05859b2f94dbf74809ccdf4d7f5a458a01637616..0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -79,6 +79,15 @@ extern "C" {
