@@ -718,7 +718,8 @@ of the track, as one change that undo takes back (not yet tried on the Push). Tr
 ### The Master knob
 
 (Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
-volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. It isn't the EVO 4's level.
+volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. With Record on while the
+arrangement plays, a turn is recorded as automation; in song view it is not, as on the Deluge. It isn't the EVO 4's level.
 One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
 
 What the Deluge's select knob does outside menus is on **Shift + Master**:
