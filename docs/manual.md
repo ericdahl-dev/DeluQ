@@ -534,7 +534,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
-| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. With Setup held, the shared folder's sync instead (Setup, above). |
+| Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
@@ -812,7 +812,7 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts

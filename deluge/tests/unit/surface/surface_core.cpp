@@ -580,7 +580,10 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		return out;
 	}
 	if (type == kControlChange && message.data1 == mapping::kBrowseCC) {
-		browseForwarded_ = message.data2 != 0; // and on to the Deluge's LOAD, below
+		if (std::exchange(browseForwarded_, message.data2 != 0) && message.data2 == 0) {
+			panel.command(command_path::BrowseTrack{}); // In a clip a tap is for its track's presets
+		}
+		// and on to the Deluge's LOAD, below
 	}
 	if (type == kControlChange && message.data1 == mapping::kRecordCC) {
 		if (message.data2 != 0 && setupHeld_ && !recordForwarded_) {

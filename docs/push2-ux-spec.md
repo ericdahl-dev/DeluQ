@@ -716,7 +716,8 @@ page (SCALE_MODE, CROSS_SCREEN_EDIT), 7 and 8 the menu in the chain (Shift + tho
 
 [Load] and [Save] switch between loading and saving the same target (BACK, then the gesture; SAVE held + type opens
 `saveInstrumentPresetUI`). Lower keys change the target. [Close] is BACK. The master encoder (or encoder 1) scrolls.
-Shift + Browse is new song (Shift + LOAD, `context_menu::clearSong`). host, S (macros); host, M for the native list of
+Shift + Browse is new song (Shift + LOAD, `context_menu::clearSong`). Built 2026-12-25 as a command (`command_path::BrowseTrack`),
+but for a drum selected with no pad held: a kit clip opens the kits. host, S (macros); host, M for the native list of
 stage 4.
 
 **Name entry** (stage 4, host, M): when saving, the name is edited natively: encoders 1-8 each choose the letter at
