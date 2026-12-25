@@ -17,6 +17,11 @@
 #include "model/note/note_row.h"
 #include "playback/mode/session.h"
 #include "playback/playback_handler.h"
+#include "popup_text.h"
+#include "hid/display/display.h"
+#include "model/sample/sample.h"
+#include "processing/sound/sound_instrument.h"
+#include "storage/multi_range/multi_range.h"
 #include "host_main.h"
 #include "song_changes.h"
 #include "song_file_hooks.h"
@@ -436,6 +441,42 @@ TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 	host_main::run(0.2);
 	CHECK_EQUAL(2, tracks());
 	CHECK_EQUAL(edited.work, song_changes::now().work);
+}
+
+// A recording of the song's can't be moved out of TEMP, as another file has its name: the song is saved, but would play the
+// other file, or none. It is said, and the song isn't thrown away for the next one.
+TEST(LoadQuestion, ARecordingThatCannotBeMovedKeepsTheSong) {
+	if (!card) {
+		return;
+	}
+	auto* const synth = static_cast<SoundInstrument*>(clip(0).output);
+	auto* const sample = static_cast<Sample*>(synth->sources[0].ranges.getElement(0)->getAudioFileHolder()->audioFile);
+	CHECK(sample != nullptr);
+	for (char const* folder : {"SAMPLES/CLIPS", "SAMPLES/CLIPS/TEMP"}) {
+		f_mkdir(folder);
+	}
+	char const* const kTemp = "SAMPLES/CLIPS/TEMP/REC00099.WAV";
+	writeCardFile(kTemp, "the recording", 13);
+	sample->tempFilePathForRecording.set(kTemp); // and its place is taken
+	editANote();
+	chooseTheOther();
+	CHECK(load_question::answer(Choice::saveThenLoad));
+	load_question::State const after = load_question::state();
+	std::string const popup = popup_text::slot().read().text.data();
+	host_main::run(0.2);
+	int const there = tracks();
+	bool const temporary = !sample->tempFilePathForRecording.isEmpty();
+	sample->tempFilePathForRecording.clear();
+	f_unlink(kTemp);
+	display->cancelPopup();
+	CHECK_EQUAL(2, there); // the song that was
+	CHECK(after.open());
+	CHECK(after.failed == load_question::Failed::recording);
+	CHECK(after.first == Choice::cancel);
+	STRCMP_EQUAL("DELUQTST 3", after.saveAs.data()); // DELUQTST 2 is written
+	CHECK(temporary);
+	CHECK(popup.find("error moving temp files") != std::string::npos);
+	CHECK(load_question::changed().work);
 }
 
 // With DELUQTST 2 on the card already, the save goes to DELUQTST 3: never over a file.

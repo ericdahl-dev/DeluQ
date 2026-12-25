@@ -6,9 +6,11 @@
 // reads the song.
 // The C++ library first: the firmware's printf.h, which its screens bring, renames snprintf().
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <cmath>
 #include <cstring>
@@ -19,11 +21,23 @@
 #include "simulated_main_loop.h"
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "gui/ui/save/save_instrument_preset_ui.h"
+#include "gui/ui/save/save_kit_row_ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
 #include "hid/display/display.h"
 #include "model/clip/audio_clip.h"
+#include "model/clip/instrument_clip.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h"
 #include "playback/mode/session.h"
+#include "processing/sound/sound_drum.h"
+#include "processing/sound/sound_instrument.h"
+#include "share_sync_engine.h"
+#include "share_sync_request.h"
+#include "storage/audio/audio_file_manager.h"
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -74,6 +88,13 @@ public:
 	static std::string finished(std::string const& path) { return sampled_song::readCardFile(path); }
 	/// A file of the disk's; not ok if it isn't there, or its clusters don't lead to its end.
 	ShellOutput read(std::string const& path) const { return run("mtype -i " + disk() + " '::" + path + "' 2> /dev/null"); }
+	/// The clusters a file of the disk's says it is in, as mtools lists them: "<12-14>"; empty if it isn't there or empty.
+	std::string clustersOf(std::string const& path) const {
+		std::string const shown = run("mshowfat -i " + disk() + " '::" + path + "' 2> /dev/null").text;
+		size_t const at = shown.find('<');
+		size_t const end = shown.find('>', at);
+		return at == std::string::npos || end == std::string::npos ? "" : shown.substr(at, end + 1 - at);
+	}
 
 	/// Calls check for each disk a cut could leave from here on: from the moment before the first write to the end.
 	/// written() is how much had been written to the image by then.
@@ -167,6 +188,107 @@ void save(char const* name) {
 	saveSongUI.enteredText.set(name);
 	CHECK(saveSongUI.performSave(true));
 }
+/// Files after the ones there in a folder, so that the next one's entry is on another page of the disk than theirs.
+void fillAPageOf(std::string const& folder, bool make) {
+	for (int i = 0; i < 140; i++) {
+		char name[16];
+		snprintf(name, sizeof(name), "/FILL%04d.TXT", i);
+		if (make) {
+			writeCardFile(folder + name, "", 0);
+		}
+		else {
+			f_unlink((folder + name).c_str());
+		}
+	}
+}
+/// Fails unless each disk a cut could leave has the old contents or the new, whole, under the file's name; and the
+/// temporary file it was written as has no clusters of it, which whoever tidies up would free. How often it was new.
+int oldOrNewAtEachCut(Recording& recording, std::string const& path, std::string const& temporary, std::string const& old,
+                      std::string const& now) {
+	CHECK(old != now);
+	int cuts = 0, news = 0;
+	std::string last;
+	recording.eachCut([&](std::string const& when) {
+		ShellOutput const file = recording.read(path);
+		cuts++;
+		CHECK_TEXT(file.ok && (file.text == old || file.text == now), ("lost or broken: " + path + " " + when).c_str());
+		std::string const clusters = recording.clustersOf(path);
+		CHECK_TEXT(clusters.empty() || clusters != recording.clustersOf(temporary),
+		           ("two names for one file: " + path + " " + when).c_str());
+		last = file.text == now ? "new" : "old";
+		news += file.text == now ? 1 : 0;
+	});
+	STRCMP_EQUAL("new", last.c_str());
+	printf("\npower cut: %s over an old one, cut %d ways: the new one %d times\n", path.c_str(), cuts, news);
+	return news;
+}
+/// A song with one synth, saved nowhere, its clip the current one.
+SoundInstrument& loadASynth() {
+	loadSong(SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}})));
+	Clip* const clip = currentSong->sessionClips.getClipAtIndex(0);
+	currentSong->setCurrentClip(clip);
+	currentUIMode = UI_MODE_NONE;
+	changeRootUI(&instrumentClipView);
+	return static_cast<SoundInstrument&>(*clip->output);
+}
+/// A song with a kit of so many drums.
+Kit& loadAKit(int howMany) {
+	std::string drums, rows;
+	for (int i = 0; i < howMany; i++) {
+		std::string const n = std::to_string(i);
+		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+		         "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+		rows += "<noteRow drumIndex=\"" + n + "\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" volume=\"0x4CCCCCA8\">\n"
+		        "</soundParams>\n</noteRow>\n";
+	}
+	std::string text = SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}})).text();
+	text.insert(text.find("</instruments>"), "<kit presetName=\"CUTKIT\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	                                             + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n");
+	text.insert(text.find("</sessionClips>"),
+	            "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"CUTKIT\" "
+	            "instrumentPresetFolder=\"KITS\" isPlaying=\"0\" isSoloing=\"0\" length=\"384\" section=\"0\" "
+	            "affectEntire=\"0\">\n<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+	                + rows + "</noteRows>\n</instrumentClip>\n");
+	mountTheCard();
+	writeCardFile("SONGS/CUTSONG.XML", text.data(), text.size());
+	loadSong("SONGS/CUTSONG.XML");
+	f_unlink("SONGS/CUTSONG.XML");
+	Clip* const clip = currentSong->sessionClips.getClipAtIndex(1);
+	CHECK(clip->output->type == OutputType::KIT);
+	currentSong->setCurrentClip(clip);
+	currentUIMode = UI_MODE_NONE;
+	changeRootUI(&instrumentClipView);
+	return static_cast<Kit&>(*clip->output);
+}
+/// The current track saved as a preset of this name, over one of the same, as the save screen does.
+bool savePreset(char const* name) {
+	currentUIMode = UI_MODE_NONE;
+	CHECK(openUI(&saveInstrumentPresetUI));
+	saveInstrumentPresetUI.enteredText.set(name);
+	bool const saved = saveInstrumentPresetUI.performSave(true);
+	if (getCurrentUI() == &saveInstrumentPresetUI) {
+		saveInstrumentPresetUI.close();
+	}
+	return saved;
+}
+/// The card with so many clusters free, while one lives.
+class NearlyFull {
+public:
+	explicit NearlyFull(DWORD left) {
+		DWORD free = 0;
+		FATFS* fs = nullptr;
+		CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
+		FIL filler{};
+		CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
+		CHECK_EQUAL(FR_OK, f_lseek(&filler, (FSIZE_t)(free - left) * Cluster::size));
+		CHECK_EQUAL(FR_OK, f_close(&filler));
+	}
+	~NearlyFull() {
+		f_unlink("FILLER.BIN");
+		display->cancelPopup();
+	}
+};
+char const* const kSaving = ".deluq-saving.tmp"; ///< hosted::kSavingName (replace_file.h)
 /// Whether the engine can save: not without a card, nor on one mtools isn't there to read.
 bool canTest() {
 	return std::getenv("HEADLESS_CARD") != nullptr && run("mtype --version 2> /dev/null").ok;
@@ -188,8 +310,8 @@ TEST_GROUP(PowerCut) {
 	}
 };
 
-// Saved over an old one. The engine writes the new song beside it, deletes the old and gives the new its name: between
-// those two, here as on the Deluge, the new one is there whole under the name it was written with.
+// Saved over an old one. The engine writes the new song beside it, and the old one's entry in the folder then says where the
+// new one is (../../../hosted/replace_file.h): there is no moment without a song of that name.
 TEST(PowerCut, ASongSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole) {
 	if (!canTest()) {
 		return;
@@ -203,7 +325,7 @@ TEST(PowerCut, ASongSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole) {
 	std::string const now = sampled_song::readCardFile("SONGS/CUT.XML");
 	CHECK(old != now);
 	CHECK(now.size() > 1000);
-	int cuts = 0, olds = 0, news = 0, unnamed = 0;
+	int cuts = 0, olds = 0, news = 0;
 	std::string last;
 	recording.eachCut([&](std::string const& when) {
 		ShellOutput const song = recording.read("SONGS/CUT.XML");
@@ -217,17 +339,181 @@ TEST(PowerCut, ASongSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole) {
 			last = "new";
 		}
 		else {
-			ShellOutput const beside = recording.read("SONGS/TEMP0000.XML");
-			CHECK_TEXT(!song.ok && song.text.empty() && beside.ok && beside.text == now,
-			           ("the song is lost or broken " + when).c_str());
-			unnamed++;
-			last = "unnamed";
+			FAIL(("the song is lost or broken " + when).c_str());
 		}
 	});
-	printf("\npower cut: a save of %zu writes and %zu flushes, cut %d ways: the old song %d times, the new one %d, the "
-	            "new one not yet named %d\n",
-	            recording.writes(), recording.flushes(), cuts, olds, news, unnamed);
+	printf("\npower cut: a save of %zu writes and %zu flushes, cut %d ways: the old song %d times, the new one %d\n",
+	            recording.writes(), recording.flushes(), cuts, olds, news);
 	STRCMP_EQUAL("new", last.c_str()); // once the screen says it is saved, it is
+}
+
+// The song's entry in its folder and the temporary file's on different pages of the disk: when the one was renamed to the
+// other there was a moment with both, for the same clusters, and whoever deleted the temporary one freed the song's.
+TEST(PowerCut, ASongNeverSharesItsClustersWithItsTemporaryFile) {
+	if (!canTest()) {
+		return;
+	}
+	save("CUT");
+	fillAPageOf("SONGS", true);
+	std::string const old = sampled_song::readCardFile("SONGS/CUT.XML");
+	currentSong->setBPM(currentSong->calculateBPM() + 10, false);
+	Recording recording;
+	save("CUT");
+	recording.stop();
+	fillAPageOf("SONGS", false);
+	oldOrNewAtEachCut(recording, "SONGS/CUT.XML", "SONGS/TEMP0000.XML", old, Recording::finished("SONGS/CUT.XML"));
+}
+
+// A preset saved over an old one: the old file was emptied first, and a cut left neither.
+TEST(PowerCut, APresetSavedOverAnOldOneIsTheOldOneOrTheNewOneWhole) {
+	if (!canTest()) {
+		return;
+	}
+	f_unlink("SYNTHS/CUT.XML");
+	SoundInstrument& synth = loadASynth();
+	CHECK(savePreset("CUT"));
+	std::string const old = sampled_song::readCardFile("SYNTHS/CUT.XML");
+	synth.transpose += 5;
+	Recording recording;
+	CHECK(savePreset("CUT"));
+	recording.stop();
+	std::string const now = Recording::finished("SYNTHS/CUT.XML");
+	f_unlink("SYNTHS/CUT.XML");
+	changeRootUI(&sessionView);
+	oldOrNewAtEachCut(recording, "SYNTHS/CUT.XML", std::string("SYNTHS/") + kSaving, old, now);
+}
+TEST(PowerCut, AKitRowSavedOverAnOldPresetIsTheOldOneOrTheNewOneWhole) {
+	if (!canTest()) {
+		return;
+	}
+	f_unlink("SYNTHS/CUTROW.XML");
+	Kit& kit = loadAKit(2);
+	auto& clip = static_cast<InstrumentClip&>(*currentSong->sessionClips.getClipAtIndex(1));
+	auto& drum = static_cast<SoundDrum&>(*kit.firstDrum);
+	auto const saveRow = [&] {
+		currentUIMode = UI_MODE_NONE;
+		saveKitRowUI.setup(&drum, &clip.noteRows.getElement(0)->paramManager);
+		CHECK(openUI(&saveKitRowUI));
+		saveKitRowUI.enteredText.set("CUTROW");
+		CHECK(saveKitRowUI.performSave(true));
+	};
+	saveRow();
+	std::string const old = sampled_song::readCardFile("SYNTHS/CUTROW.XML");
+	drum.transpose += 5;
+	Recording recording;
+	saveRow();
+	recording.stop();
+	std::string const now = Recording::finished("SYNTHS/CUTROW.XML");
+	f_unlink("SYNTHS/CUTROW.XML");
+	changeRootUI(&sessionView);
+	oldOrNewAtEachCut(recording, "SYNTHS/CUTROW.XML", std::string("SYNTHS/") + kSaving, old, now);
+}
+
+// The card fills up as a kit is saved over a smaller one: the save fails, and the old one is as it was.
+TEST(PowerCut, OnAFullCardAPresetSavedOverIsStillTheOldOne) {
+	if (!canTest()) {
+		return;
+	}
+	f_mkdir("KITS");
+	f_unlink("KITS/CUTKIT.XML");
+	loadAKit(1);
+	CHECK(savePreset("CUTKIT"));
+	std::string const old = sampled_song::readCardFile("KITS/CUTKIT.XML");
+	loadAKit(48);
+	DWORD freeBefore = 0, freeAfter = 0;
+	FATFS* fs = nullptr;
+	bool saved = true;
+	{
+		NearlyFull const full(1);
+		f_getfree("", &freeBefore, &fs);
+		saved = savePreset("CUTKIT");
+		f_getfree("", &freeAfter, &fs);
+	}
+	std::string const there = sampled_song::readCardFile("KITS/CUTKIT.XML");
+	CHECK(savePreset("CUTKIT")); // and with room again it is saved
+	std::string const now = sampled_song::readCardFile("KITS/CUTKIT.XML");
+	f_unlink("KITS/CUTKIT.XML");
+	changeRootUI(&sessionView);
+	CHECK(now.size() > 2 * Cluster::size); // or it would have had room
+	CHECK_FALSE(saved);
+	CHECK(there == old);
+	CHECK_EQUAL(freeBefore, freeAfter);
+}
+
+// A file copied from the share over the card's: the old one was deleted before the new one had its name, and for a moment
+// it could have two.
+TEST(PowerCut, AFileFromTheShareIsTheOldOneOrTheNewOneWhole) {
+	if (!canTest()) {
+		return;
+	}
+	char name[] = "/tmp/power-cut-share-XXXXXX";
+	fs::path const share = mkdtemp(name);
+	std::string const old(40000, 'o');
+	std::string const theirs(50000, 'n');
+	f_mkdir("SYNTHS");
+	f_unlink("SYNTHS/CUTSHARE.XML");
+	writeCardFile("SYNTHS/CUTSHARE.XML", old.data(), old.size());
+	fillAPageOf("SYNTHS", true);
+	fs::create_directories(share / "SYNTHS");
+	std::ofstream(share / "SYNTHS/CUTSHARE.XML", std::ios::binary) << theirs;
+	fs::last_write_time(share / "SYNTHS/CUTSHARE.XML", fs::file_time_type::clock::now() + std::chrono::hours(1)); // the newer
+	share_sync_engine::configure({.shareRoot = share.string(), .quietSeconds = 0});
+	Recording recording;
+	share_sync_request::ask();
+	auto const giveUp = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	do {
+		share_sync_engine::tick();
+		host_main::run(0.01);
+	} while (share_sync_engine::busy() && std::chrono::steady_clock::now() < giveUp);
+	recording.stop();
+	std::string const now = Recording::finished("SYNTHS/CUTSHARE.XML");
+	share_sync_engine::configure({});
+	display->cancelPopup();
+	fillAPageOf("SYNTHS", false);
+	f_unlink("SYNTHS/CUTSHARE.XML");
+	fs::remove_all(share);
+	CHECK(now == theirs);
+	oldOrNewAtEachCut(recording, "SYNTHS/CUTSHARE.XML", "SYNTHS/.deluq-sync.tmp", old, now);
+}
+
+// A song's samples collected on a card that fills up: the save fails. With room again it is saved, with the samples whole:
+// the piece copied the first time was taken for the sample.
+TEST(PowerCut, ASampleCutShortByAFullCardIsCopiedAgain) {
+	if (!canTest()) {
+		return;
+	}
+	std::string const path = putWav("COLLECT", 3, sine(441));
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + path + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"132300\" />\n", SongFile::row(60, {{0, 96}})));
+	String collected, from;
+	CHECK(audioFileManager.setupAlternateAudioFileDir(collected, "SONGS", "CUT") == Error::NONE);
+	CHECK(collected.concatenate("/") == Error::NONE);
+	from.set(path.c_str());
+	CHECK(audioFileManager.setupAlternateAudioFilePath(collected, collected.getLength(), from) == Error::NONE);
+	f_unlink(collected.get());
+	auto const collect = [] {
+		currentUIMode = UI_MODE_NONE;
+		CHECK(openUI(&saveSongUI));
+		saveSongUI.enteredText.set("CUT");
+		saveSongUI.collectingSamples = true;
+		bool const saved = saveSongUI.performSave(true);
+		if (getCurrentUI() == &saveSongUI) {
+			saveSongUI.close();
+		}
+		return saved;
+	};
+	bool saved = true;
+	{
+		NearlyFull const full(4); // the sample is more, and a folder or two may be made
+		saved = collect();
+	}
+	CHECK(collect());
+	std::string const copy = Recording::finished(collected.get());
+	std::string const whole = Recording::finished(path);
+	f_unlink(collected.get());
+	CHECK_FALSE(saved);
+	CHECK_EQUAL(whole.size(), copy.size());
+	CHECK(copy == whole);
 }
 
 // Saved under a new name: until it is there whole, there is none, or an empty one, as on the Deluge.
