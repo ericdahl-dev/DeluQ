@@ -5,7 +5,8 @@
 # image made with mkfs.fat and read back with mtools (dosfstools and mtools, as in deluge-host), through the firmware's
 # own ff.c over test_card_image.cpp's disk.
 add_library(ShareSync STATIC EXCLUDE_FROM_ALL share_sync_plan.cpp share_sync.cpp share_sync_popup.cpp)
-target_include_directories(ShareSync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs)
+target_include_directories(ShareSync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../../hosted) # replace_file.h
 set_target_properties(ShareSync PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 
 set(fatfs ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/fatfs)

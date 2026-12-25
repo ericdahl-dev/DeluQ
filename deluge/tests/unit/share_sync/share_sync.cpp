@@ -1,4 +1,5 @@
 #include "share_sync.h"
+#include "replace_file.h"
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
@@ -409,7 +410,7 @@ struct Transfer {
 	uint64_t hash = kHashStart;
 	bool started = false;
 	/// Onto the card, after the last chunk, a directory lookup or so a piece (each reads the folder: long in a big one).
-	enum class Stage : uint8_t { copying, closed, cleared } stage = Stage::copying;
+	enum class Stage : uint8_t { copying, closed } stage = Stage::copying;
 	bool checked = false;       ///< Into the share: flushed, and the card's file still the one listed
 	int shareFd = -1;           ///< The share's side, open across pieces: its source, or its temporary file
 	ino_t shareIno = 0;
@@ -1044,7 +1045,7 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	using Stage = Transfer::Stage;
 	FILINFO info{};
 	if (t.stage == Stage::closed) {
-		// The file it replaces still the one listed: a save since then is never copied over. Then out of the way.
+		// The file it replaces still the one listed: a save since then is never copied over.
 		FRESULT const there = f_stat(t.to.c_str(), &info);
 		// (The engine's count of its writes too: a save the same size in FAT's same two seconds looks the same.)
 		bool const asListed = t.targetThere ? there == FR_OK && sameCard(info, t.targetSize, t.targetFatTime)
@@ -1053,15 +1054,11 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		if (!asListed) {
 			return Outcome::changed;
 		}
-		if (t.targetThere && f_unlink(t.to.c_str()) != FR_OK) {
+		// In its place in one step (replace_file.h), with the time it was written: the file it replaces was there until now.
+		if (f_stat(temp.c_str(), &info) != FR_OK || hosted::replaceFile(temp.c_str(), t.to.c_str()) != FR_OK) {
 			return Outcome::failed;
 		}
-		t.stage = Stage::cleared;
-		return Outcome::more;
-	}
-	if (t.stage == Stage::cleared) { // into place (a file saved under the name since the last piece: left as it is)
-		FRESULT const r = f_rename(temp.c_str(), t.to.c_str());
-		return r == FR_OK ? Outcome::done : r == FR_EXIST ? Outcome::changed : Outcome::failed;
+		return f_utime(t.to.c_str(), &info) == FR_OK ? Outcome::done : Outcome::failed;
 	}
 	struct stat st{};
 	if (fstat(t.shareFd, &st) != 0 || !sameShare(st, t.size, t.fromMtimeNs)) {

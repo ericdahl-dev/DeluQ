@@ -463,14 +463,13 @@ TEST(LoadQuestion, ARecordingThatCannotBeMovedKeepsTheSong) {
 	CHECK(load_question::answer(Choice::saveThenLoad));
 	load_question::State const after = load_question::state();
 	std::string const popup = popup_text::slot().read().text.data();
-	host_main::run(0.2);
-	int const there = tracks();
 	bool const temporary = !sample->tempFilePathForRecording.isEmpty();
-	sample->tempFilePathForRecording.clear();
+	sample->tempFilePathForRecording.clear(); // not a recording at all, for whatever comes next
 	f_unlink(kTemp);
-	display->cancelPopup();
-	CHECK_EQUAL(2, there); // the song that was
 	CHECK(after.open());
+	host_main::run(0.2);
+	display->cancelPopup();
+	CHECK_EQUAL(2, tracks()); // the song that was
 	CHECK(after.failed == load_question::Failed::recording);
 	CHECK(after.first == Choice::cancel);
 	STRCMP_EQUAL("DELUQTST 3", after.saveAs.data()); // DELUQTST 2 is written

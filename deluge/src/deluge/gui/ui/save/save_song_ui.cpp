@@ -25,6 +25,7 @@
 #include "io/debug/log.h"
 #include "model/sample/sample.h"
 #include "model/sample/sample_recorder.h" // DeluQ patch 0027
+#include "replace_file.h" // DeluQ patch 0068: deluge/hosted
 #include "song_file_hooks.h" // DeluQ patch 0055: deluge/hosted
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
@@ -351,7 +352,12 @@ gotError:
 				}
 
 				// Create file to write
-				auto created = StorageManager::createFile(destFilePath, false);
+				// DeluQ patch 0069: written beside its place, and in it only once it is whole: a piece left there by a full
+				// card was taken for the sample at the next try
+				std::string const saving = hosted::savingPath(destFilePath);
+				auto created = StorageManager::fileExists(destFilePath)
+				                   ? std::expected<FatFS::File, Error>(std::unexpected(Error::FILE_ALREADY_EXISTS))
+				                   : StorageManager::createFile(saving.c_str(), true);
 				if (!created) {
 					if (created.error() == Error::FILE_ALREADY_EXISTS) {
 						// No problem - the audio file was already there from
@@ -376,6 +382,8 @@ gotError:
 						                Cluster::size, &bytesRead);
 						if (result) {
 							D_PRINTLN("read fail");
+							static_cast<void>(created.value().close()); // DeluQ patch 0069
+							f_unlink(saving.c_str());
 							error = Error::UNSPECIFIED;
 							activeDeserializer->closeWriter();
 							display->removeLoadingAnimation();
@@ -390,6 +398,8 @@ gotError:
 						    created.value().write({(std::byte*)activeDeserializer->fileClusterBuffer, bytesRead});
 						if (!written || written.value() != bytesRead) {
 							D_PRINTLN("write fail %d", result);
+							static_cast<void>(created.value().close()); // DeluQ patch 0069
+							f_unlink(saving.c_str());
 							error = Error::UNSPECIFIED;
 							activeDeserializer->closeWriter();
 							display->removeLoadingAnimation();
@@ -400,6 +410,14 @@ gotError:
 						if (bytesRead < Cluster::size) {
 							break; // Stop - file clearly ended part-way through cluster
 						}
+					}
+					// DeluQ patch 0069
+					if (!created.value().close() || hosted::replaceFile(saving.c_str(), destFilePath) != FR_OK) {
+						f_unlink(saving.c_str());
+						activeDeserializer->closeWriter();
+						display->removeLoadingAnimation();
+						display->displayError(Error::WRITE_FAIL);
+						return false;
 					}
 				}
 
@@ -506,25 +524,18 @@ gotError:
 	// If "overwriting an existing file"...
 	if (fileAlreadyExisted) {
 
-		// Delete the old file
-		FRESULT result = f_unlink(filePath.get());
-		if (result != FR_OK) {
-cardError:
-			error = fresultToDelugeErrorCode(result);
+		// DeluQ patch 0068: put in the old one's place in one step, not deleted and renamed: a cut leaves one of the two
+		error = fresultToDelugeErrorCode(hosted::replaceFile(filePathDuringWrite.get(), filePath.get()));
+		if (error != Error::NONE) {
 			goto gotError;
-		}
-
-		// Rename the new file
-		result = f_rename(filePathDuringWrite.get(), filePath.get());
-		if (result != FR_OK) {
-			goto cardError;
 		}
 	}
 
 	display->removeWorkingAnimation();
-	char const* message = anyErrorMovingTempFiles
-	                          ? (deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES))
-	                          : (deluge::l10n::get(deluge::l10n::String::STRING_FOR_SONG_SAVED));
+	// DeluQ patch 0070: said, and below the song isn't called saved
+	if (anyErrorMovingTempFiles) {
+		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
+	}
 	// Update all of these
 	currentSong->name.set(&enteredText);
 	currentSong->dirPath.set(&currentDir);
@@ -535,7 +546,8 @@ cardError:
 	// While we're at it, save MIDI devices if there's anything new to save.
 	MIDIDeviceManager::writeDevicesToFile();
 
-	if (hosted::song_file::saved != nullptr) { // DeluQ patch 0055: the song is as its file now
+	// DeluQ patch 0055: the song is as its file now. 0070: unless its file names a recording that isn't there
+	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
 		hosted::song_file::saved();
 	}
 	close();
