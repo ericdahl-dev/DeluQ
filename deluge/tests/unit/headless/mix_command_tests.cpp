@@ -1962,6 +1962,7 @@ TEST(DrumKeys, EverySlotHasANumberOfItsOwn) {
 namespace {
 using command_path::SongControl;
 struct SongWorld : MixWorld {
+	SongWorld() { currentSong->setCurrentClip(world().synth_clip); } // playback starts with one
 	RMSFeedbackCompressor& compressor() { return currentSong->globalEffectable.compressor; }
 	engine_status::SongPage page() { return collected().songPage; }
 	engine_status::DeviceControl control(SongControl which) { return page().controls[int(which)]; }
@@ -2172,13 +2173,13 @@ TEST(SongCompressor, TheReductionToldIsTheReductionHeard) {
 		}
 		return 10 * std::log10(out / in);
 	};
-	double const faint = gain(1 << 12);
+	double const faint = gain(1 << 16);
 	CHECK_EQUAL(0, int(compressor.gainReduction));
-	double const loud = gain(1 << 22);
+	double const loud = gain(1 << 24);
 	CHECK(compressor.gainReduction > 0);
 	command_path::poll();
 	double const told = song.page().reduction / 10.0;
-	std::printf("taken off: told %.1f dB, heard %.2f dB\n", told, faint - loud);
+	printf("taken off: told %.1f dB, heard %.2f dB\n", told, faint - loud);
 	CHECK(faint - loud > 2);
 	DOUBLES_EQUAL(faint - loud, told, 0.7); // the firmware's number has steps of 0.54 dB, cut off
 	compressor.gainReduction = 0;
