@@ -562,6 +562,11 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 	// If we found it already as a non-hibernating one...
 	if (initialInstrument) {
 
+		// DeluQ patch 0060: the one there now, chosen again: nothing to go back to
+		if (initialInstrument == instrumentToReplace) {
+			return;
+		}
+
 		// ... check that our availabilityRequirement allows this
 		if (availabilityRequirement == Availability::INSTRUMENT_UNUSED) {
 			return;
@@ -648,8 +653,8 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
 
 gotAnInstrument:
 
-	// If swapping whole Instrument...
-	if (replacedWholeInstrument) {
+	// If swapping whole Instrument... DeluQ patch 0060: which another track has not got, as in performLoad()
+	if (replacedWholeInstrument && needToAddInstrumentToSong) {
 
 		// We know the Instrument hasn't been added to the Song, and this call will do it
 		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);

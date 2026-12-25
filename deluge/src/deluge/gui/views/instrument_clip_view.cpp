@@ -415,6 +415,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 				ModelStackWithNoteRow* modelStackWithNoteRow =
 				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, modelStack);
 
+				// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
+				if (modelStackWithNoteRow->getNoteRowAllowNull() == nullptr) {
+					return ActionResult::DEALT_WITH;
+				}
 				NoteRow* noteRow = modelStackWithNoteRow->getNoteRow();
 				if (noteRow->drum) {
 					noteRow->drum->drumWontBeRenderedForAWhile();
@@ -514,6 +518,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 				int32_t noteRowIndex;
 				NoteRow* noteRow =
 				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
+				// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
+				if (noteRow == nullptr) {
+					return ActionResult::DEALT_WITH;
+				}
 				cancelAllAuditioning();
 				if (noteRow->drum) {
 					noteRow->drum->drumWontBeRenderedForAWhile();
@@ -1046,6 +1054,10 @@ ramError:
 	else {
 		cutAuditionedNotesToOne();
 		noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
+		// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
+		if (noteRow == nullptr) {
+			return;
+		}
 		if (noteRow->drum) {
 			if (drumType != DrumType::SOUND && noteRow->drum->type == drumType) {
 				// If it's already that kind of Drum, well, no need to do it again

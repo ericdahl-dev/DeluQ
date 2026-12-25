@@ -1997,7 +1997,10 @@ void Kit::endAuditioningForDrum(ModelStackWithNoteRow* modelStack, Drum* drum, i
 		// If still here, haven't found paramManager yet
 		paramManagerForDrum = modelStack->song->getBackedUpParamManagerPreferablyWithClip((SoundDrum*)drum, NULL);
 		if (!paramManagerForDrum) {
-			FREEZE_WITH_ERROR("E312"); // Should make ALPHA_OR_BETA_VERSION after V3.0.0 release
+			// DeluQ patch 0057: the row it was held on was deleted since, with its parameters, as while another song loads. It
+			// is stopped without them. This was E312
+			drum->drumWontBeRenderedForAWhile();
+			return;
 		}
 	}
 

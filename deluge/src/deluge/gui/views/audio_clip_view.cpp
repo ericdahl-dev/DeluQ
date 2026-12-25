@@ -61,6 +61,10 @@ namespace deluge::gui {
 AudioClipView audioClipView{};
 
 inline Sample* getSample() {
+	// DeluQ patch 0059: none while this view closes and an undo has made another kind of clip the current one already
+	if (getCurrentAudioClip() == nullptr) {
+		return nullptr;
+	}
 	AudioClip& clip = *getCurrentAudioClip();
 	if (clip.getCurrentlyRecordingLinearly()) {
 		return clip.recorder->sample;

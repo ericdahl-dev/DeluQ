@@ -1,0 +1,48 @@
+Subject: A new sound asked for a kit's row that is gone from under the pad held is for none
+Purpose: With a row's audition pad held, Record, Load, Kit, Synth, MIDI or CV give the row another drum. The row is looked
+  for again by its place on the screen, and may be gone: scrolled away, or deleted. The firmware then froze (E379) or used
+  a null one (found by the stress test, scripts/stress.sh). Now nothing happens.
+Why not host-side: the rows, and what a button does with one, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  ANewSoundForARowThatIsGoneIsForNone. Freezes without the patch
+
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index 68c711bc8bf1a822e61f1970b78534046710fc95..a7799f9c32c3d7f6cb40f28226b96a77f83d05fc 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -415,6 +415,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+ 				ModelStackWithNoteRow* modelStackWithNoteRow =
+ 				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, modelStack);
+ 
++				// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
++				if (modelStackWithNoteRow->getNoteRowAllowNull() == nullptr) {
++					return ActionResult::DEALT_WITH;
++				}
+ 				NoteRow* noteRow = modelStackWithNoteRow->getNoteRow();
+ 				if (noteRow->drum) {
+ 					noteRow->drum->drumWontBeRenderedForAWhile();
+@@ -514,6 +518,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+ 				int32_t noteRowIndex;
+ 				NoteRow* noteRow =
+ 				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
++				// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
++				if (noteRow == nullptr) {
++					return ActionResult::DEALT_WITH;
++				}
+ 				cancelAllAuditioning();
+ 				if (noteRow->drum) {
+ 					noteRow->drum->drumWontBeRenderedForAWhile();
+@@ -1046,6 +1054,10 @@ ramError:
+ 	else {
+ 		cutAuditionedNotesToOne();
+ 		noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
++		// DeluQ patch 0061: the row may be gone from under the pad held: scrolled away, or deleted
++		if (noteRow == nullptr) {
++			return;
++		}
+ 		if (noteRow->drum) {
+ 			if (drumType != DrumType::SOUND && noteRow->drum->type == drumType) {
+ 				// If it's already that kind of Drum, well, no need to do it again
