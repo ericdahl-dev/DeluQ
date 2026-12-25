@@ -395,6 +395,11 @@ char const* getParamDisplayName(Kind kind, int32_t p) {
 
 	constexpr ParamType unc = UNPATCHED_NUM_SHARED;
 
+	// DeluQ patch 0020: a hosted control's plain name; with the sound known, the engine's own (below)
+	if (kind == Kind::UNPATCHED_SOUND && p >= UNPATCHED_HOSTED_1 && p <= UNPATCHED_HOSTED_8) {
+		return hosted::control::kPlainNames[p - UNPATCHED_HOSTED_1];
+	}
+
 	if (kind == Kind::UNPATCHED_SOUND && p < util::to_underlying(UNPATCHED_SOUND_MAX_NUM)) {
 		using enum UnpatchedSound;
 		static l10n::String const NAMES[UNPATCHED_SOUND_MAX_NUM - unc] = {
@@ -435,6 +440,13 @@ char const* getParamDisplayName(Kind kind, int32_t p, ModControllableAudio* modC
 	using enum l10n::String;
 
 	if (modControllable != nullptr) {
+		// DeluQ patch 0020: a hosted control is called what the sound's engine calls it
+		if (kind == Kind::UNPATCHED_SOUND && p >= UNPATCHED_HOSTED_1 && p <= UNPATCHED_HOSTED_8) {
+			auto const& slot = static_cast<Sound*>(modControllable)->hosted_;
+			if (char const* name = slot.controlName(p - UNPATCHED_HOSTED_1)) {
+				return name;
+			}
+		}
 		if (kind == Kind::PATCHED) {
 			if (char const* name = envelopeParamNameForMode(p, modControllable, false)) {
 				return name;
@@ -518,6 +530,10 @@ constexpr char const* paramNameForFileConst(Kind const kind, ParamType const par
 			return "portamento";
 
 		default:
+			// DeluQ patch 0020: hostedControl1 to 8
+			if (param - UNPATCHED_START >= UNPATCHED_HOSTED_1 && param - UNPATCHED_START <= UNPATCHED_HOSTED_8) {
+				return hosted::control::kFileNames[param - UNPATCHED_START - UNPATCHED_HOSTED_1];
+			}
 		    // Fall through to the other param kind handling
 		    ;
 		}

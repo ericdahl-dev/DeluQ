@@ -79,6 +79,15 @@ extern "C" {
 }
 
 namespace {
+// DeluQ patch 0020: hands the Sound's eight hosted control params, as this block has them, to its hosted engine
+void applyHostedControls(hosted::Slot& slot, ParamManager* paramManager) {
+	std::array<int32_t, hosted::Engine::kControls> positions;
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		positions[control] = paramManager->getUnpatchedValueForRender(params::UNPATCHED_HOSTED_1 + control);
+	}
+	slot.applyControls(positions);
+}
+
 struct ParamValue {
 	int32_t param;
 	int32_t value;
@@ -1745,6 +1754,8 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t 
                                   int32_t ticksLate, uint32_t samplesLate, int32_t fromMIDIChannel,
                                   bool noteMightBeConstant) {
 	if (hosted_) { // DeluQ patch 0019: the hosted engine takes the note and picks its own voice
+		// DeluQ patch 0020: with the controls as they stand now: a silent Sound isn't rendered, so render hasn't
+		applyHostedControls(hosted_, modelStack->paramManager);
 		hosted_->noteOn(noteCodePostArp, velocity);
 		reassessRenderSkippingStatus(modelStack);
 		return;
@@ -2361,8 +2372,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
 	// A note still waiting for a voice doesn't need us rendering: DeferredNoteOns starts it, and the new voice takes us
 	// out of render-skipping
 	bool skippingStatusNow =
-	    // DeluQ patch 0019: hasActiveVoices(), so a hosted engine's notes and tails count as voices do
-	    (!hasActiveVoices() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
+	    // DeluQ patch 0019: isSounding(), so a hosted engine's notes and tails count as voices do
+	    (!isSounding() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
 	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
 
 	if (skippingStatusNow != skippingRendering) {
@@ -2670,8 +2681,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
-	// DeluQ patch 0019: hasActiveVoices(), which counts a hosted engine
-	delay.setupWorkingState(delayWorkingState, timePerTickInverse, hasActiveVoices());
+	// DeluQ patch 0019: isSounding(), which counts a hosted engine
+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding());
 	delayWorkingState.analog_saturation = 8;
 
 	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
@@ -2714,6 +2725,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 
 	if (hosted_) { // DeluQ patch 0019: the hosted engine's block, where the voices' sum goes; idle, it adds silence
+		applyHostedControls(hosted_, paramManager); // DeluQ patch 0020: the eight live controls, automation in them
 		hosted_.renderAdd(sound_memory, output.size());
 	}
 
@@ -2818,7 +2830,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
-	          hasActiveVoices(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
+	          isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
 	processStutter(sound_stereo, paramManager);
 	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
 
@@ -3800,7 +3812,7 @@ bool Sound::anyNoteIsOn() {
 		return (getArp()->hasAnyInputNotesActive());
 	}
 
-	return hasActiveVoices(); // DeluQ patch 0019: counts a hosted engine
+	return isSounding(); // DeluQ patch 0019: counts a hosted engine
 }
 
 bool Sound::hasFilters() {
@@ -4559,6 +4571,13 @@ bool Sound::readParamTagFromFile(Deserializer& reader, char const* tagName, Para
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_PORTAMENTO, readAutomationUpToPos);
 		reader.exitTag("portamento");
 	}
+	// DeluQ patch 0020: a preset's hosted controls, hostedControl1 to 8 (which one is worked out before the value is
+	// read: tagName points into the reader's buffer)
+	else if (int32_t const hostedControl = hosted::control::indexOfFileName(tagName); hostedControl >= 0) {
+		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_HOSTED_1 + hostedControl,
+		                           readAutomationUpToPos);
+		reader.exitTag(hosted::control::kFileNames[hostedControl]);
+	}
 	else if (!strcmp(tagName, "compressorShape")) {
 		unpatchedParams->readParam(reader, unpatchedParamsSummary, params::UNPATCHED_SIDECHAIN_SHAPE,
 		                           readAutomationUpToPos);
@@ -4858,6 +4877,14 @@ void Sound::writeParamsToFile(Serializer& writer, ParamManager* paramManager, bo
 	UnpatchedParamSet* unpatchedParams = paramManager->getUnpatchedParamSet();
 
 	unpatchedParams->writeParamAsAttribute(writer, "portamento", params::UNPATCHED_PORTAMENTO, writeAutomation);
+	// DeluQ patch 0020: a preset's hosted controls: those that are set, so a plain sound's preset is as it was
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		AutoParam& param = unpatchedParams->params[params::UNPATCHED_HOSTED_1 + control];
+		if (!hosted::Slot::isUnset(param.getCurrentValue(), param.isAutomated())) {
+			unpatchedParams->writeParamAsAttribute(writer, hosted::control::kFileNames[control],
+			                                       params::UNPATCHED_HOSTED_1 + control, writeAutomation);
+		}
+	}
 	unpatchedParams->writeParamAsAttribute(writer, "compressorShape", params::UNPATCHED_SIDECHAIN_SHAPE,
 	                                       writeAutomation);
 

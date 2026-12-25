@@ -621,7 +621,7 @@ TEST(SongRoundTripTests, TheHostedEngineGoesWhenTheSoundLeavesTheFmMode) {
 	CHECK_TRUE(world.synth->hosted_);
 	world.synth->setSynthMode(SynthMode::SUBTRACTIVE, world.song);
 	CHECK_FALSE(world.synth->hosted_);
-	CHECK_FALSE(world.synth->hasActiveVoices());
+	CHECK_FALSE(world.synth->isSounding());
 	CHECK_EQUAL(std::string::npos, save(*world.song).find("hosted"));
 }
 
@@ -853,4 +853,104 @@ TEST(SongRoundTripTests, AnAudioClipWithoutParametersGetsPlainOnes) {
 	loadedWithout(*world.song, "params", nullptr, [](Song& song) {
 		CHECK(clipFor(song, OutputType::AUDIO)->paramManager.containsAnyMainParamCollections());
 	});
+}
+
+// The hosted controls (engine patch 0020): eight params of a Sound, which a hosted engine names and plays. One nobody
+// has set holds a marker and plays the engine's record.
+namespace {
+AutoParam& hostedControl(ParamManager& manager, int32_t control) {
+	return manager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + control];
+}
+ParamManager& synthParams(Song& song) {
+	return clipFor(song, OutputType::SYNTH)->paramManager;
+}
+} // namespace
+
+// Unset, a control is not in the song: a song of plain sounds is the file it was before the controls. Loaded back it
+// is unset again
+TEST(SongRoundTripTests, AHostedControlNobodySetIsNotInTheSongAndLoadsBackUnset) {
+	Instruments world;
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hostedControl"));
+	CHECK_EQUAL(std::string::npos, savePreset(*world.synth, world.synth_clip, *world.song).find("hostedControl"));
+	makeFm18p(world);
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(synthParams(*world.song), control).getCurrentValue());
+		LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(world.row->paramManager, control).getCurrentValue());
+	}
+	CHECK_EQUAL(std::string::npos, save(*world.song).find("hostedControl"));
+	CHECK_EQUAL(std::string::npos, savePreset(*world.synth, world.synth_clip, *world.song).find("hostedControl"));
+	LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+	CHECK_TRUE(loaded.synth->hosted_);
+	for (int32_t control = 0; control < hosted::Engine::kControls; control++) {
+		LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(synthParams(*loaded.song), control).getCurrentValue());
+	}
+}
+
+// Set, it is in the song under its own name, and in the preset; the others are still left out
+TEST(SongRoundTripTests, ASetHostedControlIsSavedInTheSongAndThePresetAndLoadsBack) {
+	Instruments world;
+	makeFm18p(world);
+	hostedControl(synthParams(*world.song), 0).setCurrentValueBasicForSetup(INT32_MAX);
+	hostedControl(synthParams(*world.song), 7).setCurrentValueBasicForSetup(-0x40000000);
+	std::string text = save(*world.song);
+	CHECK_TRUE(text.find("hostedControl1") != std::string::npos);
+	CHECK_TRUE(text.find("hostedControl8") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, text.find("hostedControl2"));
+
+	std::string preset = savePreset(*world.synth, world.synth_clip, *world.song);
+	CHECK_TRUE(preset.find("hostedControl1=\"0x7FFFFFFF\"") != std::string::npos);
+	CHECK_TRUE(preset.find("hostedControl8=\"0xC0000000\"") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, preset.find("hostedControl2"));
+	CHECK_TRUE(preset.find("hostedEngine=\"fm1-8p\"") != std::string::npos);
+
+	LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
+	LONGS_EQUAL(INT32_MAX, hostedControl(synthParams(*loaded.song), 0).getCurrentValue());
+	LONGS_EQUAL(-0x40000000, hostedControl(synthParams(*loaded.song), 7).getCurrentValue());
+	LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(synthParams(*loaded.song), 1).getCurrentValue());
+	// saved again, the clip's values are as they were. (The synth's baseline for a control is now the clip's value: a
+	// baseline the file doesn't have is taken from the clip, as for any param.)
+	std::string again = save(*loaded.song);
+	CHECK_TRUE(again.find("hostedControl1=\"1:7FFFFFFF\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedControl8=\"1:C0000000\"") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, again.find("hostedControl2"));
+}
+
+// The controls of a sound whose engine this firmware doesn't know are kept as read and saved again, with its record
+TEST(SongRoundTripTests, AnUnknownEnginesHostedControlsAreKeptAndSavedAgain) {
+	Instruments world;
+	makeFm18p(world);
+	hostedControl(synthParams(*world.song), 2).setCurrentValueBasicForSetup(0x12345678);
+	LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) {
+		replaceOnce(text, "hostedEngine=\"fm1-8p\"", "hostedEngine=\"later\"");
+	});
+	CHECK_FALSE(loaded.synth->hosted_);
+	LONGS_EQUAL(0x12345678, hostedControl(synthParams(*loaded.song), 2).getCurrentValue());
+	std::string again = save(*loaded.song);
+	CHECK_TRUE(again.find("hostedEngine=\"later\"") != std::string::npos);
+	CHECK_TRUE(again.find("hostedControl3=\"1:12345678\"") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, again.find("hostedControl1"));
+}
+
+// A kit's drum has the same eight
+TEST(SongRoundTripTests, AKitDrumsHostedControlIsSavedAndLoadsBack) {
+	Instruments world;
+	world.drum->setSynthMode(SynthMode::FM, world.song);
+	world.drum->hosted_.set(hosted::Kind::FM1_8P);
+	CHECK_TRUE(world.drum->hosted_);
+	hostedControl(world.row->paramManager, 3).setCurrentValueBasicForSetup(0x20000000);
+	std::string text = save(*world.song);
+	CHECK_TRUE(text.find("hostedControl4") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, text.find("hostedControl1"));
+	std::string read = text; // the reader works in the text it is given
+	Song* loaded = load(read);
+	auto* clip = static_cast<InstrumentClip*>(clipFor(*loaded, OutputType::KIT));
+	NoteRow* row = clip->noteRows.getElement(0);
+	CHECK_TRUE(static_cast<SoundDrum*>(row->drum)->hosted_);
+	LONGS_EQUAL(0x20000000, hostedControl(row->paramManager, 3).getCurrentValue());
+	LONGS_EQUAL(hosted::Slot::kUnset, hostedControl(row->paramManager, 0).getCurrentValue());
+	const std::string again = save(*loaded);
+	loaded->~Song();
+	delugeDealloc(loaded);
+	CHECK_TRUE(again.find("hostedControl4=\"1:20000000\"") != std::string::npos);
+	CHECK_EQUAL(std::string::npos, again.find("hostedControl1"));
 }

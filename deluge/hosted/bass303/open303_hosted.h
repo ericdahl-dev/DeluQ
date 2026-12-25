@@ -35,6 +35,14 @@ public:
 	/// The eight live controls, in the order of the Push's encoders.
 	static constexpr int32_t kLiveControls[8] = {kCutoff, kResonance, kEnvMod, kDecay,
 	                                             kAccent, kDrive,     kSlideTime, kWave};
+	// The seam's live controls are those eight pots, each over its whole range. They lie on top of the record: a
+	// control that is set plays its own value, and param() and save() still give the record's.
+	[[nodiscard]] ControlInfo controlInfo(int32_t control) const override;
+	[[nodiscard]] int32_t patchPosition(int32_t control) const override;
+	void setControl(int32_t control, int32_t position) override;
+	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
+	/// What the port plays now for a pot: the record's value, or a live control's.
+	[[nodiscard]] int32_t playing(int32_t id) const { return bass303_get(&voice_, id); }
 
 	/// The sounds a 303 track can start from: the first is what a new 303 sound is. Each is a record, as hex.
 	struct Preset {
@@ -58,8 +66,8 @@ public:
 	/// and the slide's state), so the port's files stay unchanged and a bend is not slowed by the slide time.
 	void pitchBend(int32_t bend) override;
 	[[nodiscard]] int32_t paramCount() const override { return kParamCount; }
-	void setParam(int32_t id, int32_t value) override { bass303_set(&voice_, id, value); }
-	[[nodiscard]] int32_t param(int32_t id) const override { return bass303_get(&voice_, id); }
+	void setParam(int32_t id, int32_t value) override;
+	[[nodiscard]] int32_t param(int32_t id) const override { return (id >= 0 && id < kParamCount) ? record_[id] : 0; }
 	void renderAdd(int32_t* stereo, size_t frames) override;
 	[[nodiscard]] bool sounding() const override { return voice_.gate != 0 || live_; }
 	[[nodiscard]] int32_t voiceLimit() const override { return 1; }
@@ -78,6 +86,9 @@ private:
 	bool accent_ = false;
 	float bendRatio_ = 1.0f; // what the port's pitch fields are multiplied by now
 	int8_t held_[kHeldMax];
+	uint8_t record_[kParamCount]; // the pots of the sound as loaded or set: what save() writes
+	bool controlSet_[kControls] = {}; // a live control lies on top of its pot
+	void setRecord(int32_t id, int32_t value);
 	int32_t heldCount_ = 0;
 };
 

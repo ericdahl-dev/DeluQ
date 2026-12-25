@@ -43,6 +43,14 @@ public:
 	void allSoundOff() override;
 	void sustainPedal(bool down) override;
 	void pitchBend(int32_t bend) override;
+	/// The eight live controls (Eric, 2026-12-24): cutoff, resonance, filter envelope amount; the LOUDNESS
+	/// envelope's attack, decay and release; a fade between the two oscillators; the chorus, all four settings.
+	enum Control : int32_t { kCutoff, kResonance, kEnvAmount, kAttack, kDecay, kRelease, kOscMix, kChorus };
+	[[nodiscard]] ControlInfo controlInfo(int32_t control) const override;
+	[[nodiscard]] int32_t patchPosition(int32_t control) const override;
+	void setControl(int32_t control, int32_t position) override;
+	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
+
 	[[nodiscard]] int32_t paramCount() const override { return FM_PARAM_COUNT; }
 	void setParam(int32_t id, int32_t value) override;
 	[[nodiscard]] int32_t param(int32_t id) const override;
@@ -55,8 +63,16 @@ public:
 	[[nodiscard]] int32_t soundRevision() const override { return FM_SOUND_REVISION; }
 	[[nodiscard]] const char* name() const override { return name_; }
 
+	/// The engine's param as it sounds now, a live control included (param() gives the record's).
+	[[nodiscard]] int32_t playing(int32_t id) const;
+
 private:
+	void play(uint16_t id, int32_t value);
+
 	fm_engine engine_;
+	int32_t record_[FM_PARAM_COUNT]; // the record's values: what save() and param() give, under the live controls
+	int32_t live_[kControls];        // the position each control plays, where liveSet_
+	bool liveSet_[kControls];
 	char savedName_[STORE_NAME_LEN + 1]; // as the record had it, so a save gives the record back
 	char name_[STORE_NAME_LEN + 1];      // sanitized
 	// The tail after the voices end (the chorus line drains): sounding() holds until kQuietFrames of zeros have come
