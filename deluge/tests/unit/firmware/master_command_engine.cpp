@@ -2,10 +2,10 @@
 #include "command_path_engine.h"
 #include "definitions_cxx.hpp"
 #include "extern.h"
-#include "gui/ui/browser/sample_browser.h"
+#include "gui/menu_item/source_selection/regular.h"
+#include "gui/menu_item/submenu.h"
+#include "gui/ui/browser/browser.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
-#include "gui/ui/load/load_instrument_preset_ui.h"
-#include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
@@ -154,18 +154,61 @@ std::optional<int32_t> sectionAfter(int32_t old) {
 	return std::nullopt; // Armed with no clip in it: everything stops
 }
 
+/// A menu's line that is up, which only the menu itself gets at.
+struct Line : deluge::gui::menu_item::Submenu {
+	static MenuItem* of(Submenu& menu) {
+		auto const& items = menu.*(&Line::items);
+		auto const line = menu.*(&Line::current_item_);
+		return line == items.end() ? nullptr : *line;
+	}
+};
+
+/// Whether pressing the knob opens something with this item up, as SoundEditor::buttonAction() goes on from the item's
+/// selectButtonPress(), which can't be asked without doing it. False for a toggle, which it switches, and for a value,
+/// which it leaves; and for the few whose press opens something only now and then.
+bool opens(MenuItem* item) {
+	// Not isSubmenu(), which the note editor's locks say yes to without being one
+	if (auto* const menu = dynamic_cast<deluge::gui::menu_item::Submenu*>(item)) {
+		MenuItem* const line = Line::of(*menu);
+		if (line == nullptr) {
+			return false;
+		}
+		if (menu->renderingStyle() != deluge::gui::menu_item::Submenu::RenderingStyle::HORIZONTAL) {
+			return line->shouldEnterSubmenu();
+		}
+		// There a value is turned in its place, and the press is its own
+		return line->isSubmenu() || line->allowToBeginSessionFromHorizontalMenu() || opens(line);
+	}
+	// A sound's param: the sources that modulate it, or with Shift its automation deleted; and a source: how much
+	return (item->getParamKind() == params::Kind::PATCHED && !Buttons::isShiftButtonPressed())
+	       || item == &deluge::gui::menu_item::source_selection::regularMenu;
+}
+
 /// In a menu: what pressing the knob does, the item that is up being a file, a folder, a choice or a menu's.
 Master::Press press() {
 	UI* const ui = getCurrentUI();
-	if (ui->getUIType() == UIType::CONTEXT_MENU) {
+	UIType const type = ui->getUIType();
+	if (type == UIType::CONTEXT_MENU) {
 		return Master::Press::choose;
 	}
 	if (ui == &soundEditor) {
-		return Master::Press::open;
+		return opens(soundEditor.getCurrentMenuItem()) ? Master::Press::open : Master::Press::none;
 	}
-	if (ui == &loadSongUI || ui == &loadInstrumentPresetUI || ui == &sampleBrowser) {
+	if (ui->isBrowser()) {
 		FileItem const* const item = Browser::getCurrentFileItem();
-		return item == nullptr ? Master::Press::none : item->isFolder ? Master::Press::open : Master::Press::load;
+		if (item != nullptr && item->isFolder) {
+			return Master::Press::open;
+		}
+		switch (type) {
+		case UIType::SAVE_INSTRUMENT_PRESET:
+		case UIType::SAVE_KIT_ROW:
+		case UIType::SAVE_MIDI_DEVICE_DEFINITION:
+		case UIType::SAVE_PATTERN:
+		case UIType::SAVE_SONG:
+			return Master::Press::save; // Under a new name too, which is no file yet
+		default:
+			return item == nullptr ? Master::Press::none : Master::Press::load;
+		}
 	}
 	return Master::Press::none;
 }

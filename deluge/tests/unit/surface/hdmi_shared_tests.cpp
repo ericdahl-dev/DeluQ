@@ -215,16 +215,16 @@ TEST(HdmiSharedMirror, ThePopupReachesTheReaderWithTheDashboard) {
 	STRCMP_EQUAL("Filter freq: 32", snapshot.dashboard.popup.text.data());
 }
 
-// Version 9's memory (nothing of the Master knob) isn't read by a version 10 kiosk: its magic was "DQM9", and the file has
-// another name.
-TEST(HdmiSharedMirror, VersionNinesMemoryIsntRead) {
+// An older version's memory (version 10's, with no settings of a hosted synth) isn't read by a version 11 kiosk: its
+// magic was "DQM:", and the file has another name.
+TEST(HdmiSharedMirror, AnOlderVersionsMemoryIsntRead) {
 	auto memory = zeroedMemory();
 	hdmi::MirrorPublisher publisher(*memory);
 	CHECK(hdmi::readMirror(*memory, *std::make_unique<hdmi::MirrorSnapshot>()));
-	memory->magic = 0x44514D39;
+	memory->magic = 0x44514D3A;
 	hdmi::MirrorSnapshot snapshot;
 	CHECK_FALSE(hdmi::readMirror(*memory, snapshot));
-	CHECK_EQUAL(0x44514D3Au, hdmi::SharedMirror::kMagic);
+	CHECK_EQUAL(0x44514D3Bu, hdmi::SharedMirror::kMagic);
 }
 
 // Readings added up keep the later popup, as they keep the later state: the publisher shows what is up now.

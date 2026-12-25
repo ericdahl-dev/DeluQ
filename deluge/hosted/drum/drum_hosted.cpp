@@ -24,6 +24,18 @@ constexpr float kBurstTime = 0.0035f; // and each one's time constant
 constexpr float kSilent = 1.0e-4f;  // an envelope 80 dB down is over
 constexpr const char* kControlNames[Engine::kControls] = {"PITCH",    "DROP",    "DROPTIME", "T DECAY",
                                                           "N FILTER", "N DECAY", "MIX",      "DRIVE"};
+// The settings' pages: a param for each slot, or -1
+constexpr int32_t kSettingParams[2][Engine::kSettingsAPage] = {
+    {Drum::kWave, Drum::kToneAttack, Drum::kVibratoRate, Drum::kVibratoDepth, Drum::kFilterType, Drum::kFilterQ,
+     Drum::kNoiseAttack, Drum::kClap},
+    {Drum::kFine, -1, -1, -1, -1, -1, -1, Drum::kVolume},
+};
+// from kWave on, in the params' order
+constexpr const char* kSettingNames[10] = {"WAVE",    "FINE",     "T ATTACK", "FLT TYPE", "FLT RES",
+                                           "N ATTACK", "CLAP",     "VIB RATE", "VIB DPTH", "LEVEL"};
+int32_t settingParam(int32_t page, int32_t slot) {
+	return (page >= 0 && page < 2 && slot >= 0 && slot < Engine::kSettingsAPage) ? kSettingParams[page][slot] : -1;
+}
 bool isControl(int32_t control) {
 	return control >= 0 && control < Engine::kControls;
 }
@@ -210,22 +222,155 @@ int32_t Drum::patchPosition(int32_t control) const {
 	return isControl(control) ? curve::notTheMarker(curve::linearPosition(record_[kLiveControls[control]], 0, 127)) : 0;
 }
 
-bool Drum::controlIdle(int32_t control) const {
-	if (!isControl(control)) {
-		return false;
-	}
-	switch (kLiveControls[control]) {
+// Why a param changes nothing at the next hit, the first reason that holds, or nullptr
+const char* Drum::idleWhy(int32_t id) const {
+	switch (id) {
 	case kPitch:
 	case kDrop:
-	case kToneDecay:
-		return play_[kMix] == 127; // all noise: no tone to shape
 	case kDropTime:
-		return play_[kMix] == 127 || play_[kDrop] == 0;
+	case kToneDecay:
+	case kWave:
+	case kFine:
+	case kToneAttack:
+	case kVibratoRate:
+	case kVibratoDepth:
+		if (play_[kMix] == 127) {
+			return "MIX NOISE"; // no tone to shape
+		}
+		if (id == kDropTime && play_[kDrop] == 0) {
+			return "NO DROP";
+		}
+		return (id == kVibratoRate && play_[kVibratoDepth] == 0) ? "NO DEPTH" : nullptr;
 	case kNoiseFilter:
 	case kNoiseDecay:
-		return play_[kMix] == 0; // all tone
+	case kFilterType:
+	case kFilterQ:
+	case kNoiseAttack:
+	case kClap:
+		return play_[kMix] == 0 ? "MIX TONE" : nullptr;
 	default:
-		return false;
+		return nullptr;
+	}
+}
+
+bool Drum::controlIdle(int32_t control) const {
+	return isControl(control) && idleWhy(kLiveControls[control]) != nullptr;
+}
+
+const char* Drum::controlIdleWhy(int32_t control) const {
+	const char* const why = isControl(control) ? idleWhy(kLiveControls[control]) : nullptr;
+	return why != nullptr ? why : "";
+}
+
+const char* Drum::settingPageName(int32_t page) const {
+	return page == 0 ? "SHAPE" : (page == 1 ? "TRIM" : "");
+}
+
+SettingInfo Drum::settingInfo(int32_t page, int32_t slot) const {
+	const int32_t id = settingParam(page, slot);
+	if (id < 0) {
+		return {"", 0, -1, false};
+	}
+	const bool stepped = id == kWave || id == kClap;
+	return {kSettingNames[id - kWave], kMax[id] + 1, (id == kFine || id == kFilterType) ? 64 : -1, stepped};
+}
+
+int32_t Drum::setting(int32_t page, int32_t slot) const {
+	const int32_t id = settingParam(page, slot);
+	return id < 0 ? 0 : record_[id];
+}
+
+void Drum::setSetting(int32_t page, int32_t slot, int32_t value) {
+	const int32_t id = settingParam(page, slot);
+	if (id >= 0) {
+		setParam(id, value);
+	}
+}
+
+const char* Drum::settingIdle(int32_t page, int32_t slot) const {
+	const int32_t id = settingParam(page, slot);
+	return id < 0 ? nullptr : idleWhy(id);
+}
+
+void Drum::settingText(int32_t page, int32_t slot, int32_t value, std::span<char> text) const {
+	if (!text.empty()) {
+		text[0] = 0;
+	}
+	const int32_t id = settingParam(page, slot);
+	if (id < 0) {
+		return;
+	}
+	const long pot = value < 0 ? 0 : (value > kMax[id] ? kMax[id] : value);
+	// 2^(cents / 1200) times `times`, rounded
+	const auto raised = [](int64_t times, long cents) {
+		const auto one = static_cast<int64_t>(curve::milliHzOfCents(0));
+		return static_cast<long>((times * static_cast<int64_t>(curve::milliHzOfCents(static_cast<int32_t>(cents))) + one / 2) / one);
+	};
+	switch (id) {
+	case kWave: {
+		constexpr const char* kWaves[4] = {"SINE", "TRI", "SAW", "SQUARE"};
+		text::print(text, kWaves[pot]);
+		break;
+	}
+	case kToneAttack:
+	case kNoiseAttack: // 0.5 ms and eight octaves of it over the pot
+		if (pot == 0) {
+			text::print(text, "OFF");
+		}
+		else if (const long hundredths = raised(50, pot * 9600 / 127); hundredths < 995) {
+			text::print(text, "%ld.%ld ms", (hundredths + 5) / 100, (hundredths + 5) / 10 % 10);
+		}
+		else {
+			text::print(text, "%ld ms", (hundredths + 50) / 100);
+		}
+		break;
+	case kVibratoRate: // 0.99085 Hz and eleven octaves
+		if (const long hundredths = (raised(99085, pot * 13200 / 127) + 500) / 1000; hundredths < 995) {
+			text::print(text, "%ld.%ld Hz", (hundredths + 5) / 100, (hundredths + 5) / 10 % 10);
+		}
+		else {
+			text::hz(text, (hundredths + 50) / 100);
+		}
+		break;
+	case kVibratoDepth:
+		if (pot == 0) {
+			text::print(text, "OFF");
+		}
+		else {
+			text::print(text, "%ld.%ld st", pot / 10, pot % 10);
+		}
+		break;
+	case kFilterType: { // as the hit mixes them: the pot over 63.5 is how far from lowpass, 1 the bandpass, 2 highpass
+		if (pot == 0 || pot == 64 || pot == 127) {
+			text::print(text, pot == 0 ? "LOW" : (pot == 64 ? "BAND" : "HIGH"));
+			break;
+		}
+		const long part = pot < 64 ? (pot * 200 + 63) / 127 : ((2 * pot - 127) * 100 + 63) / 127;
+		const long upper = part < 1 ? 1 : (part > 99 ? 99 : part);
+		text::print(text, pot < 64 ? "LOW:%ld BAND:%ld" : "BAND:%ld HIGH:%ld", 100 - upper, upper);
+		break;
+	}
+	case kFilterQ: { // 0.5 and four and a half octaves
+		const long tenths = raised(5, pot * 5400 / 127);
+		text::print(text, "%ld.%ld Q", tenths / 10, tenths % 10);
+		break;
+	}
+	case kClap:
+		if (pot == 0) {
+			text::print(text, "OFF");
+		}
+		else {
+			text::print(text, pot == 1 ? "%ld BURST" : "%ld BURSTS", pot);
+		}
+		break;
+	case kFine: {
+		const long cents = (pot - 64) * 50 / 64;
+		text::print(text, cents > 0 ? "+%ld ct" : "%ld ct", cents);
+		break;
+	}
+	default:
+		text::print(text, "%ld", pot);
+		break;
 	}
 }
 

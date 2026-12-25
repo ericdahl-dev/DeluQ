@@ -8,7 +8,10 @@
 #include "mix_command.h"
 #include "mix_command_engine.h"
 #include "model/action/action_logger.h"
+#include "memory/general_memory_allocator.h"
 #include "model/clip/clip.h"
+#include "model/clip/clip_array.h"
+#include "model/consequence/consequence.h"
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/kit.h"
 #include "model/instrument/midi_instrument.h"
@@ -27,6 +30,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace params = deluge::modulation::params;
 
@@ -34,6 +38,7 @@ namespace hosted_command {
 namespace {
 
 constexpr int kControls = engine_status::Device::kControls;
+static_assert(engine_status::Device::kSettingPages == hosted::Engine::kSettingPages);
 static_assert(kControls == hosted::Engine::kControls);
 
 // Each encoder between two turns: the steps are the surface's, the positions the firmware's.
@@ -42,6 +47,9 @@ mix_command::CenterStop centers[kControls]{}; ///< For a control with a center
 int32_t settingSteps[kControls]{};          ///< For a control with settings: steps short of the next one
 /// The sound those are for: another one's steps short of a position aren't this one's.
 Sound const* carriedFor = nullptr;
+
+/// And the page: 0 the controls, 1 and up a page of settings.
+int carriedPage = 0;
 
 void forgetTurns() {
 	std::ranges::fill(carries, mix_command::Carry{});
@@ -99,6 +107,112 @@ Target target() {
 		return {};
 	}
 	return at;
+}
+
+/// A step is held in that sound's clip (as mix_command::HeldStep has it): a control's turn is then that step's.
+bool stepHeldIn(Target const& at) {
+	return view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == at.clip
+	       && (at.row == nullptr || view.activeModControllableModelStack.modControllable == at.controllable);
+}
+
+/// Whether the song still has that sound: a track's, or a drum's of one of its kits.
+bool songHas(Sound const* sound) {
+	if (currentSong == nullptr) {
+		return false;
+	}
+	for (Output* output = currentSong->firstOutput; output != nullptr; output = output->next) {
+		if (output->type == OutputType::SYNTH && static_cast<Sound*>(static_cast<SoundInstrument*>(output)) == sound) {
+			return true;
+		}
+		if (output->type == OutputType::KIT) {
+			for (Drum* drum = static_cast<Kit*>(output)->firstDrum; drum != nullptr; drum = drum->next) {
+				if (drum->type == DrumType::SOUND && static_cast<Sound*>(static_cast<SoundDrum*>(drum)) == sound) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+/// How many clips that clip's track has, itself counted; at most 255.
+uint8_t clipsOf(Clip const* clip) {
+	int32_t clips = 0;
+	for (ClipArray* array : {&currentSong->sessionClips, &currentSong->arrangementOnlyClips}) {
+		for (int32_t i = 0; i < array->getNumElements(); i++) {
+			clips += array->getClipAtIndex(i)->output == clip->output;
+		}
+	}
+	return static_cast<uint8_t>(std::min<int32_t>(clips, 255));
+}
+
+/// A setting of a hosted engine as it was before an edit, for undo: a setting is no param of the Deluge's, so none of its
+/// own consequences keeps it. Reverting swaps it with the value there, so the same one undoes and redoes. Should the
+/// sound be gone from the song by then (its drum deleted, its track's preset changed), it does nothing.
+class ConsequenceHostedSetting final : public Consequence {
+public:
+	static constexpr uint8_t kType = 200; ///< None of Consequence's own
+	ConsequenceHostedSetting(Sound* sound, hosted::Kind kind, int32_t page, int32_t place, int32_t value)
+	    : sound_(sound), kind_(kind), page_(page), place_(place), value_(value) {
+		type = kType;
+	}
+	[[nodiscard]] bool isFor(Sound const* sound, int32_t page, int32_t place) const {
+		return sound == sound_ && page == page_ && place == place_;
+	}
+	Error revert(TimeType /*time*/, ModelStack* /*modelStack*/) override {
+		if (!songHas(sound_) || sound_->hosted_.kind() != kind_) {
+			return Error::NONE;
+		}
+		int32_t const now = sound_->hosted_.setting(page_, place_);
+		sound_->hosted_.setSetting(page_, place_, value_);
+		value_ = now;
+		forgetTurns();
+		return Error::NONE;
+	}
+
+private:
+	Sound* sound_;
+	hosted::Kind kind_;
+	int32_t page_;
+	int32_t place_;
+	int32_t value_;
+};
+
+/// The setting as it is now goes into that undo step, unless the step has an older value of it already. Without the
+/// memory the edit is made all the same, and can't be undone.
+void keepForUndo(Action* action, Sound* sound, int32_t page, int32_t place) {
+	if (action == nullptr) {
+		return; // Recording into the Arranger, or not on a view: the firmware keeps no step then
+	}
+	for (Consequence* has = action->firstConsequence; has != nullptr; has = has->next) {
+		if (has->type == ConsequenceHostedSetting::kType
+		    && static_cast<ConsequenceHostedSetting*>(has)->isFor(sound, page, place)) {
+			return;
+		}
+	}
+	if (void* const memory = GeneralMemoryAllocator::get().allocLowSpeed(sizeof(ConsequenceHostedSetting))) {
+		action->addConsequence(new (memory) ConsequenceHostedSetting(sound, sound->hosted_.kind(), page, place,
+		                                                             sound->hosted_.setting(page, place)));
+	}
+}
+
+/// A setting's value as a place on a bar, over the whole 32-bit range as a control's param value is: a stepped one in the
+/// middle of its cell, one with a center there exactly at its center value.
+int32_t placeOf(hosted::SettingInfo const& about, int32_t value) {
+	if (about.values < 2) {
+		return 0;
+	}
+	if (about.stepped) {
+		return hosted::curve::choicePosition(value, about.values);
+	}
+	if (about.center > 0 && about.center < about.values - 1) {
+		uint64_t const half = uint64_t{1} << 31;
+		return hosted::curve::down(value <= about.center
+		                               ? uint64_t(value) * half / uint64_t(about.center)
+		                               : half + uint64_t(value - about.center) * (half - 1)
+		                                            / uint64_t(about.values - 1 - about.center));
+	}
+	return hosted::curve::linearPosition(value, 0, about.values - 1);
 }
 
 /// The model stack a param of that sound is found with.
@@ -193,6 +307,10 @@ struct Seen {
 	Sound const* sound = nullptr;
 	uint8_t engine = 0;
 	int32_t positions[kControls]{};
+	int16_t settings[engine_status::Device::kSettingPages][kControls]{};
+	int16_t loaded[engine_status::Device::kSettingPages][kControls]{};
+	char const* idle[engine_status::Device::kSettingPages][kControls]{};
+	char const* why[kControls]{};
 	engine_status::Device device{};
 } seen;
 uint32_t made = 0;
@@ -229,9 +347,7 @@ void describe(engine_status::Device& device) {
 		return;
 	}
 	// A step held in this clip (as mix_command::HeldStep has it): what is shown is that step's
-	bool const heldStep =
-	    view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == at.clip
-	    && (at.row == nullptr || view.activeModControllableModelStack.modControllable == at.controllable);
+	bool const heldStep = stepHeldIn(at);
 	char memory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithThreeMainThings* const stack = stackOf(at, memory);
 	Sound const* const sound = at.sound;
@@ -264,6 +380,24 @@ void describe(engine_status::Device& device) {
 		same = same && states[i] == seen.device.controls[i].state && overridden[i] == seen.device.controls[i].overridden
 		       && slot.controlIdle(i) == seen.device.controls[i].idle;
 	}
+	constexpr int kPages = engine_status::Device::kSettingPages;
+	int16_t settings[kPages][kControls];
+	int16_t loaded[kPages][kControls];
+	char const* idle[kPages][kControls];
+	char const* why[kControls];
+	uint8_t const clips = clipsOf(at.clip);
+	same = same && clips == seen.device.clips;
+	for (int i = 0; i < kControls; i++) {
+		why[i] = slot.controlIdleWhy(i);
+		same = same && why[i] == seen.why[i];
+		for (int page = 0; page < kPages; page++) {
+			settings[page][i] = static_cast<int16_t>(slot.setting(page, i));
+			loaded[page][i] = static_cast<int16_t>(slot.loadedSetting(page, i));
+			idle[page][i] = slot.settingIdle(page, i);
+			same = same && settings[page][i] == seen.settings[page][i] && loaded[page][i] == seen.loaded[page][i]
+			       && idle[page][i] == seen.idle[page][i];
+		}
+	}
 	auto const engine = static_cast<uint8_t>(slot.kind());
 	if (same && seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
 	    && std::strncmp(name, seen.device.soundName, sizeof seen.device.soundName - 1) == 0) {
@@ -292,7 +426,35 @@ void describe(engine_status::Device& device) {
 		control.choices = about.choices;
 		control.state = states[i];
 		control.overridden = overridden[i];
+		snprintf(control.why, sizeof control.why, "%s", control.idle ? why[i] : "");
 	}
+	device.clips = clips;
+	device.settingPages = static_cast<uint8_t>(slot.settingPages());
+	for (int page = 0; page < device.settingPages; page++) {
+		snprintf(device.pageNames[page], sizeof device.pageNames[page], "%s", slot.settingPageName(page));
+		for (int i = 0; i < kControls; i++) {
+			hosted::SettingInfo const about = slot.settingInfo(page, i);
+			if (about.name[0] == 0) {
+				continue; // The page leaves it empty
+			}
+			engine_status::DeviceControl& setting = device.settings[page][i];
+			snprintf(setting.name, sizeof setting.name, "%s", about.name);
+			slot.settingText(page, i, settings[page][i], setting.text);
+			setting.value = placeOf(about, settings[page][i]);
+			setting.presetValue = placeOf(about, loaded[page][i]);
+			setting.position = static_cast<uint8_t>(knobOf(setting.value) + 64);
+			setting.preset = static_cast<uint8_t>(knobOf(setting.presetValue) + 64);
+			setting.idle = idle[page][i] != nullptr;
+			setting.bipolar = !about.stepped && about.center > 0 && about.center < about.values - 1;
+			setting.choices = about.stepped ? static_cast<uint8_t>(about.values) : 0;
+			setting.state = settings[page][i] != loaded[page][i] ? State::set : State::unset;
+			snprintf(setting.why, sizeof setting.why, "%s", setting.idle ? idle[page][i] : "");
+		}
+	}
+	std::memcpy(seen.settings, settings, sizeof settings);
+	std::memcpy(seen.loaded, loaded, sizeof loaded);
+	std::memcpy(seen.idle, idle, sizeof idle);
+	std::memcpy(seen.why, why, sizeof why);
 	seen.sound = sound;
 	seen.engine = engine;
 	std::ranges::copy(positions, seen.positions);
@@ -300,6 +462,71 @@ void describe(engine_status::Device& device) {
 	made++;
 }
 
+namespace {
+
+/// A setting turned (TurnHosted with a page): the sound's own value, in every clip. Not a step's, so with one held
+/// nothing is turned; not recorded; one undo step with the other unrecorded turns of this touch.
+bool turnSetting(Target const& at, command_path::TurnHosted const& command) {
+	hosted::Slot& slot = at.sound->hosted_;
+	int32_t const page = command.page - 1;
+	int32_t const place = command.control;
+	hosted::SettingInfo const about = slot.settingInfo(page, place);
+	if (about.name[0] == 0 || about.values < 2 || slot.settingIdle(page, place) != nullptr || command.steps == 0
+	    || stepHeldIn(at)) {
+		return false;
+	}
+	if (carriedFor != at.sound || carriedPage != command.page) {
+		forgetTurns();
+		carriedFor = at.sound;
+		carriedPage = command.page;
+	}
+	int32_t const now = slot.setting(page, place);
+	int32_t moved = 0;
+	if (about.stepped) {
+		int32_t& waiting = settingSteps[place];
+		if ((waiting > 0 && command.steps < 0) || (waiting < 0 && command.steps > 0)) {
+			waiting = 0; // Turned back
+		}
+		waiting += command.steps;
+		moved = waiting / kStepsASetting;
+		waiting -= moved * kStepsASetting;
+	}
+	else if (about.center > 0 && about.center < about.values - 1) {
+		// The stop counts in knob positions about a center, 64 either way: a setting's values are those, one for one
+		mix_command::CenterStop::Turn const turn = centers[place].turn(command.steps, now - about.center);
+		moved = turn.first + turn.then;
+	}
+	else {
+		moved = carries[place].positions(command.steps);
+	}
+	int32_t const to = std::clamp<int32_t>(now + moved, 0, about.values - 1);
+	if (to == now) {
+		return false;
+	}
+	keepForUndo(actionLogger.getNewAction(ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE, ActionAddition::ALLOWED), at.sound,
+	            page, place);
+	slot.setSetting(page, place, to);
+	at.clip->instrumentBeenEdited();
+	return true;
+}
+
+/// A setting put back to the sound as it was loaded (ResetHosted with a page): one undo step.
+bool resetSetting(Target const& at, command_path::ResetHosted const& command) {
+	hosted::Slot& slot = at.sound->hosted_;
+	int32_t const page = command.page - 1;
+	int32_t const place = command.control;
+	if (slot.settingInfo(page, place).name[0] == 0 || slot.setting(page, place) == slot.loadedSetting(page, place)) {
+		return false; // Nothing changed: nothing to put back
+	}
+	keepForUndo(actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED), at.sound, page, place);
+	slot.setSetting(page, place, slot.loadedSetting(page, place));
+	actionLogger.closeAction(ActionType::MISC);
+	at.clip->instrumentBeenEdited();
+	forgetTurns();
+	return true;
+}
+
+} // namespace
 } // namespace hosted_command
 
 namespace command_path {
@@ -308,11 +535,20 @@ bool act(TurnHosted const& command) {
 	using namespace hosted_command;
 	Target const at = target();
 	if (at.sound == nullptr || command.control < 0 || command.control >= kControls || command.track != at.track
-	    || command.engine != static_cast<uint8_t>(at.sound->hosted_.kind())
-	    || at.sound->hosted_.controlName(command.control) == nullptr) {
+	    || command.engine != static_cast<uint8_t>(at.sound->hosted_.kind())) {
 		return false; // Another track by now, or another engine, or none
 	}
+	if (command.page != 0) {
+		return turnSetting(at, command);
+	}
+	if (at.sound->hosted_.controlName(command.control) == nullptr) {
+		return false;
+	}
 	hosted::Slot& slot = at.sound->hosted_;
+	if (carriedPage != 0) {
+		forgetTurns();
+		carriedPage = 0;
+	}
 	if (slot.controlIdle(command.control) || command.steps == 0) {
 		return false; // Nothing would be heard: nothing is written
 	}
@@ -416,6 +652,9 @@ bool act(ResetHosted const& command) {
 	if (at.sound == nullptr || command.control < 0 || command.control >= kControls || command.track != at.track
 	    || command.engine != static_cast<uint8_t>(at.sound->hosted_.kind())) {
 		return false;
+	}
+	if (command.page != 0) {
+		return resetSetting(at, command);
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithAutoParam* const param =

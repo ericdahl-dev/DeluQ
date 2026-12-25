@@ -2423,3 +2423,60 @@ TEST(SurfaceQuantize, UnpluggedWhileHeldItEnds) {
 	core.releaseAll(panel);
 	CHECK((panel.verbs == Verbs{Verb::command(command_path::Quantize{command_path::Quantize::What::letGo})}));
 }
+
+// push2-ux-spec section 8: Delete (CC 118) or Duplicate (CC 88) held, a pad's press is theirs, for the clip in its row, and
+// so is its release. They are dim in song view (the Deluge's SONG lit, {3, 1}).
+TEST(SurfaceQuantize, DeleteAndDuplicateHeldTakeThePadsPresses) {
+	using command_path::DeleteClip;
+	using command_path::DuplicateClip;
+	using command_path::kNoRow;
+	Core core;
+	PanelPeer panel;
+	auto const pad = [](int x, int y) { return uint8_t(36 + 8 * y + x); };
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, pad(2, 3), 100}, panel);
+	core.fromPush({0xB0, 118, 0}, panel);
+	core.fromPush({0x80, pad(2, 3), 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(DeleteClip{3})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 88, 127}, panel);
+	core.fromPush({0x90, pad(0, 1), 100}, panel);
+	core.fromPush({0x90, pad(1, 1), 100}, panel); // its own row again
+	core.fromPush({0x90, pad(0, 4), 100}, panel);
+	core.fromPush({0xB0, 88, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(DuplicateClip{1, kNoRow}), Verb::command(DuplicateClip{1, 4})}));
+	panel.verbs.clear();
+	core.fromPush({0x80, pad(0, 1), 0}, panel);
+	CHECK(panel.verbs.empty());
+	core.fromPush({0x90, pad(0, 1), 100}, panel); // the Deluge's again
+	CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 1})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0xB0, 118, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(DeleteClip{kNoRow})}));
+}
+
+// Delete held as the Device page (CC 110) comes or goes is neither the page's nor for a clip any more: a pad is the
+// Deluge's, and its release is no tap.
+TEST(SurfaceQuantize, DeleteHeldAcrossTheDevicePageDeletesNoClip) {
+	Core core;
+	PanelPeer panel;
+	for (int i = 0; i < 2; i++) { // coming, then going
+		core.fromPush({0xB0, 118, 127}, panel);
+		core.fromPush({0xB0, 110, 127}, panel);
+		core.fromPush({0xB0, 110, 0}, panel);
+		CHECK_EQUAL(i == 0, core.deviceShown());
+		CHECK_FALSE(core.deleteHeld());
+		core.fromPush({0x90, 36, 100}, panel);
+		core.fromPush({0x80, 36, 0}, panel);
+		core.fromPush({0xB0, 118, 0}, panel);
+		CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
+		panel.verbs.clear();
+	}
+	core.fromPush({0xB0, 110, 127}, panel); // held on the page, a pad is the Deluge's
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0x80, 36, 0}, panel);
+	core.fromPush({0xB0, 118, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
+}

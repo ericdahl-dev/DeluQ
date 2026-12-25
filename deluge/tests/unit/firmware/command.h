@@ -68,6 +68,10 @@ struct TurnHosted {
 	uint8_t engine; ///< engine_status::Device::engine
 	int control;    ///< 0 to 7
 	int steps;      ///< Push 2 steps, + clockwise
+	/// 0: the live controls. 1 and up: that page of the engine's settings (engine_status::Device::settings[page - 1]),
+	/// control being the place on it. A setting is the sound's own, in every clip: not recorded, not a step's (with a
+	/// step held nothing is turned), and one undo step with the other unrecorded turns of a touch
+	int page = 0;
 	bool operator==(TurnHosted const&) const = default;
 };
 
@@ -77,6 +81,8 @@ struct ResetHosted {
 	int track;
 	uint8_t engine;
 	int control; ///< 0 to 7
+	/// As TurnHosted's. A setting goes back to the sound as it was loaded: one undo step
+	int page = 0;
 	bool operator==(ResetHosted const&) const = default;
 };
 
@@ -104,6 +110,21 @@ struct Quantize {
 struct BrowseTrack {
 	bool operator==(BrowseTrack const&) const = default;
 };
+
+/// Delete held and a clip's pad pressed in Session (docs/push2-ux-spec.md section 8): the clip in that row deleted, or with
+/// none (kNoRow, Delete tapped) what to do said. One undo step, which on a Deluge it is not. The pad's press goes nowhere
+/// else: on an empty row it would make a track.
+struct DeleteClip {
+	int row; ///< 0 at the bottom to 7
+	bool operator==(DeleteClip const&) const = default;
+};
+/// Duplicate held, a clip's pad, then another row's: the clip copied there, as the Deluge does with the first held.
+struct DuplicateClip {
+	int from;
+	int to; ///< Or kNoRow: only the first is pressed yet
+	bool operator==(DuplicateClip const&) const = default;
+};
+inline constexpr int kNoRow = -1;
 
 /// How far a scroll moves the view that is up: a bar, at any zoom (Page Left and Right), or a screen, 16 columns (the arrows
 /// past the edge of the Push 2's window).
@@ -134,7 +155,7 @@ struct TurnMaster {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack, AnswerLoad, TurnMaster>;
+                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -189,6 +210,12 @@ constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 constexpr Rule ruleOf(AnswerLoad const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+constexpr Rule ruleOf(DeleteClip const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
+constexpr Rule ruleOf(DuplicateClip const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
 
 /// Told, as a turn that goes on through a song's loading isn't to turn the new song up.
 constexpr Rule ruleOf(TurnMaster const& /*command*/) {
@@ -232,6 +259,12 @@ constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(AnswerLoad& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(DeleteClip& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(DuplicateClip& /*command*/) {
 	return nullptr;
 }
 

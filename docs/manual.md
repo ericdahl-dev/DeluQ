@@ -117,7 +117,8 @@ Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
 min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
-sound card clock +12.3 ppm`. See
+sound card clock +12.3 ppm; card buffer 128 frames, longest wait 0.98 ms (0 over 1.45 ms, 0 over 2.18), at least 205 frames
+left`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -132,6 +133,9 @@ which you hear as a click or a gap all the same:
   or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
   what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
   card; not yet tried on the board.)
+- **card buffer**: how near the sound card came to running dry in these 300 s: the longest it made the engine wait to hand over the next piece (0.73 ms
+  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling. For a trial of a
+  shorter buffer, which would make the pads 1.45 ms quicker ([the card's buffer](benchmarks/card-buffer.md)). Not yet tried on the board.
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -200,8 +204,9 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
 A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
 Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
 while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
-are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
-a start of the board with it.)
+are as fast as before. It starts and stops with the engine. (Tried on the board as installed,
+2026-12-25: 640 MB copied in 27 s while the song played, with nothing late and nothing culled. Not yet tried: a start of the
+board with it, and a reload of the Wi-Fi driver.)
 
 - To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
   receive thread (994): on core 3`),
@@ -234,7 +239,8 @@ On the board, with the start-up song for 25 minutes each way (2026-12-24): the a
 late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
 of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
 
-For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for the shorter sound card buffer ([the card's
+buffer](benchmarks/card-buffer.md)); not yet tried on the board. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
@@ -532,19 +538,19 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P, 303 or MINI track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303, MINI or DRUM track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
-| Encoder | FM1-8P | 303 | MINI |
-|---|---|---|---|
-| 1 | CUTOFF | CUTOFF | CUTOFF |
-| 2 | RES | RES | EMPHASIS |
-| 3 | ENV AMT | ENV MOD | CONTOUR |
-| 4 | ATTACK | DECAY | ATTACK |
-| 5 | DECAY | ACCENT | DECAY |
-| 6 | RELEASE | DRIVE | SUSTAIN |
-| 7 | OSC MIX | SLIDE | GLIDE |
-| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
+| Encoder | FM1-8P | 303 | MINI | DRUM |
+|---|---|---|---|---|
+| 1 | CUTOFF | CUTOFF | CUTOFF | PITCH |
+| 2 | RES | RES | EMPHASIS | DROP |
+| 3 | ENV AMT | ENV MOD | CONTOUR | DROPTIME |
+| 4 | ATTACK | DECAY | ATTACK | T DECAY |
+| 5 | DECAY | ACCENT | DECAY | N FILTER |
+| 6 | RELEASE | DRIVE | SUSTAIN | N DECAY |
+| 7 | OSC MIX | SLIDE | GLIDE | MIX |
+| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE | DRIVE |
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -575,7 +581,7 @@ CCs, or the song's in song view and the arranger (there the gold knobs turn the 
 In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
 to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
 
-**A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303, MINI or DRUM sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
@@ -659,6 +665,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
+| Delete | (none) | In song view, hold it and press a clip's pad: the clip is deleted. Undo brings it back, which on a Deluge it doesn't. After saving the song, undo can't bring back anything from before if the clip was the last to use one of its kit's drums: the save drops that drum. An empty row does nothing. |
+| Duplicate | (none) | In song view, hold it, press a clip's pad, then a pad in the row the copy should go to. The copy is off and in the next section, as on the Deluge. Undo takes it away again. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
@@ -676,6 +684,10 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Metronome | Tempo encoder, pushed | Press of the tempo knob. (The metronome itself is Shift + Tap Tempo.) |
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
+
+**Delete and Duplicate** pass the engine's tests; not yet tried on the Push. A few cases: a clip the arrangement plays stays
+in the arrangement, and that can't be undone (the popup says "Kept in arranger. No undo"); the last clip can't be deleted;
+neither works while recording. A track whose only clip you delete keeps its row in the arranger, empty.
 
 On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
 buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
@@ -712,7 +724,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303, MINI or DRUM track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -740,6 +752,9 @@ What the Deluge's select knob does outside menus is on **Shift + Master**:
   2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
 - **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
   1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **In a menu or a browser** the display says what a press of the knob does: PRESS: LOAD on a file, SAVE where you are
+  saving, OPEN on a folder or a menu's line that opens something, CHOOSE in a question. Nothing on a line that a press
+  switches on or off, or on a value.
 - **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
   held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
 - **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
@@ -859,13 +874,13 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303 or MINI track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI or DRUM track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
 | Stop Clip | Does nothing yet. |
-| Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
-| Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
+| Convert, Double Loop, Fixed Length | Do nothing yet. |
+| Delete, Duplicate | Do nothing yet outside song view's rows layout, but for Delete on the Device page ([The Device page](#the-device-page)). |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
@@ -1113,12 +1128,12 @@ What to know:
   stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
   and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
-  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  board, and slowly. Expect about 3 minutes for a 516 MB card with small changes, and
   up to about 8 when most of it is new. It prints how long
-  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
-  music stutter.
-  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
-    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  the copy took. **Not yet tried on the board.** A big copy over the Wi-Fi no longer makes the sound late: 640 MB at full speed
+  while the song played, with nothing late ([The board's tuning](#the-boards-tuning)).
+  - In a hurry: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes.
   - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
     full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
@@ -1961,7 +1976,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P, 303 or MINI sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303, MINI or DRUM sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
@@ -1995,8 +2010,8 @@ here works today. The features for later have no plan or date yet.
 
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
-- **More FM-1 synth engines:** others from FM-1 custom firmwares, such as a Minimoog, as synth types inside the engine, the
-  way FM1-8P and the 303 already are (Dex sxaamdpx).
+- **More FM-1 synth engines:** others from FM-1 custom firmwares, as synth types inside the engine, the way FM1-8P,
+  the 303 and MINI already are (Dex sxaamdpx).
 
 ## Keeping this manual current
 

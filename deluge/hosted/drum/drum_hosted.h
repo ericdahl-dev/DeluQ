@@ -63,6 +63,16 @@ public:
 	[[nodiscard]] bool controlIdle(int32_t control) const override;
 	void setControl(int32_t control, int32_t position) override;
 	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
+	[[nodiscard]] const char* controlIdleWhy(int32_t control) const override;
+	/// Two pages of settings: SHAPE, what makes a kick into a cowbell, the tone's four on the left and the noise's
+	/// four on the right; and TRIM, what fits a drum to the song and to the other drums.
+	[[nodiscard]] int32_t settingPages() const override { return 2; }
+	[[nodiscard]] const char* settingPageName(int32_t page) const override;
+	[[nodiscard]] SettingInfo settingInfo(int32_t page, int32_t slot) const override;
+	[[nodiscard]] int32_t setting(int32_t page, int32_t slot) const override;
+	void setSetting(int32_t page, int32_t slot, int32_t value) override;
+	void settingText(int32_t page, int32_t slot, int32_t value, std::span<char> text) const override;
+	[[nodiscard]] const char* settingIdle(int32_t page, int32_t slot) const override;
 	/// What plays at the next hit for a param: the record's value, or a live control's.
 	[[nodiscard]] int32_t playing(int32_t id) const { return (id >= 0 && id < kParamCount) ? play_[id] : 0; }
 
@@ -123,6 +133,7 @@ private:
 	float driveIn_ = 1.0f, gain_ = 0.0f;
 
 	void setRecord(int32_t id, int32_t value);
+	[[nodiscard]] const char* idleWhy(int32_t id) const;
 	template <bool Tone, bool Noise, bool Vibrato>
 	size_t run(int32_t* stereo, size_t frames);
 	void chunk();

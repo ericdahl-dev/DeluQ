@@ -12,13 +12,16 @@
 #include "hosted_command_engine.h"
 #include "control_curves.h"
 #include "fm18p_hosted.h"
+#include "drum/drum_hosted.h"
 #include "hosted_slot.h"
+#include "settings_test_engine.h"
 #include "processing/sound/sound_instrument.h"
 #include "instruments.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
 #include "popup_text.h"
 #include "serial_ports.h"
+#include "song_changes.h"
 #include "push_on_link.h"
 #include "gui/ui_timer_manager.h"
 #include "gui/ui/load/load_song_ui.h"
@@ -920,6 +923,15 @@ TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt
 			CHECK_TEXT(hitOf(world.drum, world.row) != heard, names[control]); // the next hit is another sound
 		}
 		edited = controlsOf(world.row);
+		// and two settings (the Device page's SHAPE and TRIM): the wave, and the level
+		ask(command_path::TurnHosted{
+		    .track = status.currentTrack, .engine = status.device.engine, .control = 0, .steps = 24, .page = 1});
+		ask(command_path::TurnHosted{
+		    .track = status.currentTrack, .engine = status.device.engine, .control = 7, .steps = -30, .page = 2});
+		runTheTask();
+		CHECK_EQUAL(3, world.drum->hosted_.setting(0, 0)); // a SNARE's triangle to a square
+		CHECK_EQUAL(49, world.drum->hosted_.setting(1, 7));
+		CHECK_EQUAL(69, world.drum->hosted_.loadedSetting(1, 7));
 		CHECK(world.drum->hosted_.recordText(record) != 0);
 
 		// the kit saved as a preset, as the Deluge's save of a kit writes it (SaveInstrumentPresetUI::performSave)
@@ -962,6 +974,10 @@ TEST(HostedCommand, AKitsDrumSynthRowIsEditedOnTheEightEncodersAndTheSongKeepsIt
 		char loadedRecord[hosted::Slot::kMaxRecordText];
 		CHECK(loaded->hosted_.recordText(loadedRecord) != 0);
 		STRCMP_EQUAL(record, loadedRecord);
+		// the settings came with the record, and are the loaded sound's now: nothing marks them as changed
+		CHECK_EQUAL(3, loaded->hosted_.setting(0, 0));
+		CHECK_EQUAL(3, loaded->hosted_.loadedSetting(0, 0));
+		CHECK_EQUAL(49, loaded->hosted_.loadedSetting(1, 7));
 		// the eight turns to the bit. (Not the samples: the noise goes on from hit to hit, and this engine is new.)
 		CHECK(controlsOf(loadedRow) == edited);
 		for (int32_t position : edited) {
@@ -1312,4 +1328,363 @@ TEST(HostedCommand, AControlWithSettingsMovesOneSettingEveryTwelveSteps) {
 	hosted.turn(chorus, 48);
 	STRCMP_EQUAL("FAST", hosted.device().controls[chorus].text);
 	CHECK_EQUAL(112, int(hosted.device().controls[chorus].position));
+}
+
+// --- A hosted engine's settings: the Device page's other pages (docs/ux/push-device-page-2.md) ---
+namespace {
+/// The kit's drum with a DRUM in it, a KICK, selected with Affect Entire off: what the Device page then shows.
+struct DrumWorld : MixWorld {
+	SoundDrum* drum;
+	DrumWorld() : drum(world().drum) {
+		drum->hosted_.set(hosted::Kind::DRUM);
+		CHECK_TRUE(drum->hosted_);
+		drum->drumName = "KICK";
+		world().kit->selectedDrum = drum;
+		world().kit_clip->affectEntire = false;
+		currentSong->setCurrentClip(world().kit_clip);
+		actionLogger.deleteAllLogs();
+	}
+	engine_status::Device device() { return collected().device; }
+	/// page: 0 the controls, 1 SHAPE, 2 TRIM, as the command has it
+	void turn(int page, int place, int steps) {
+		engine_status::Status const status = collected();
+		ask(command_path::TurnHosted{.track = status.currentTrack,
+		                             .engine = status.device.engine,
+		                             .control = place,
+		                             .steps = steps,
+		                             .page = page});
+		runTheTask();
+	}
+	void reset(int page, int place) {
+		engine_status::Status const status = collected();
+		ask(command_path::ResetHosted{
+		    .track = status.currentTrack, .engine = status.device.engine, .control = place, .page = page});
+		runTheTask();
+	}
+	/// A setting by the command's page
+	int setting(int page, int place) { return drum->hosted_.setting(page - 1, place); }
+	/// A second clip of the kit, a copy of the first, after the others.
+	InstrumentClip* secondClip() {
+		CHECK(currentSong->sessionClips.ensureEnoughSpaceAllocated(1));
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithTimelineCounter* stack =
+		    setupModelStackWithSong(memory, currentSong)->addTimelineCounter(world().kit_clip);
+		CHECK(world().kit_clip->clone(stack) == Error::NONE);
+		auto* copy = static_cast<InstrumentClip*>(stack->getTimelineCounter());
+		currentSong->sessionClips.insertClipAtIndex(copy, currentSong->sessionClips.getNumElements());
+		return copy;
+	}
+};
+/// What the drum's next hit plays in a clip's row, param by param: the row's eight controls on top of the record. (Not
+/// its samples: the noise goes on from hit to hit, so two hits of one sound differ.)
+using Plays = std::array<int32_t, hosted::Drum::kParamCount>;
+Plays playsOf(SoundDrum* drum, NoteRow* row) {
+	drum->hosted_.applyControls(controlsOf(row));
+	Plays plays;
+	for (int32_t id = 0; id < hosted::Drum::kParamCount; id++) {
+		plays[id] = static_cast<hosted::Drum*>(drum->hosted_.get())->playing(id);
+	}
+	return plays;
+}
+constexpr int kShape = 1;
+constexpr int kTrim = 2;
+// Places on SHAPE and TRIM
+constexpr int kWave = 0, kVibRate = 2, kVibDepth = 3, kFilterType = 4, kClap = 7, kFine = 0, kLevel = 7;
+using SettingState = engine_status::DeviceControl::State;
+} // namespace
+
+TEST_GROUP(HostedSettings){};
+
+// The page is told the engine's pages of settings by name and place, each as the sound was loaded; an engine without
+// settings has none, and its page is what it was.
+TEST(HostedSettings, TheEnginesPagesOfSettingsAreTold) {
+	{
+		DrumWorld kit;
+		engine_status::Device const device = kit.device();
+		CHECK_EQUAL(2, int(device.settingPages));
+		STRCMP_EQUAL("SHAPE", device.pageNames[0]);
+		STRCMP_EQUAL("TRIM", device.pageNames[1]);
+		CHECK_EQUAL(1, int(device.clips));
+		char const* const names[2][8] = {
+		    {"WAVE", "T ATTACK", "VIB RATE", "VIB DPTH", "FLT TYPE", "FLT RES", "N ATTACK", "CLAP"},
+		    {"FINE", "", "", "", "", "", "", "LEVEL"}};
+		for (int page = 0; page < 2; page++) {
+			for (int place = 0; place < 8; place++) {
+				engine_status::DeviceControl const& setting = device.settings[page][place];
+				STRCMP_EQUAL(names[page][place], setting.name);
+				CHECK(setting.state == SettingState::unset);
+				CHECK_EQUAL(int(setting.preset), int(setting.position));
+				CHECK_EQUAL(setting.presetValue, setting.value);
+				CHECK((setting.text[0] != 0) == (names[page][place][0] != 0));
+			}
+		}
+		// a KICK: a sine, no clap, the filter between band and high, no vibrato so its rate does nothing, no detuning
+		STRCMP_EQUAL("SINE", device.settings[0][kWave].text);
+		CHECK_EQUAL(4, int(device.settings[0][kWave].choices));
+		CHECK_EQUAL(16, int(device.settings[0][kWave].position)); // the middle of the first of four
+		STRCMP_EQUAL("OFF", device.settings[0][kClap].text);
+		CHECK_EQUAL(5, int(device.settings[0][kClap].choices));
+		STRCMP_EQUAL("BAND:39 HIGH:61", device.settings[0][kFilterType].text);
+		CHECK(device.settings[0][kFilterType].bipolar);
+		CHECK(device.settings[0][kFilterType].position > 64);
+		CHECK(device.settings[0][kVibRate].idle);
+		STRCMP_EQUAL("NO DEPTH", device.settings[0][kVibRate].why);
+		CHECK_FALSE(device.settings[0][kVibDepth].idle);
+		STRCMP_EQUAL("", device.settings[0][kVibDepth].why);
+		STRCMP_EQUAL("0 ct", device.settings[1][kFine].text);
+		CHECK(device.settings[1][kFine].bipolar);
+		CHECK_EQUAL(64, int(device.settings[1][kFine].position)); // the center exactly
+		CHECK_EQUAL(0, device.settings[1][kFine].value);
+		STRCMP_EQUAL("96", device.settings[1][kLevel].text);
+		CHECK_FALSE(device.settings[1][kLevel].bipolar);
+		for (engine_status::DeviceControl const& control : device.controls) {
+			STRCMP_EQUAL("", control.why); // none of the live eight is idle in a KICK
+		}
+	}
+	HostedWorld hosted;
+	engine_status::Device const device = hosted.device();
+	CHECK_EQUAL(0, int(device.settingPages));
+	STRCMP_EQUAL("", device.pageNames[0]);
+	STRCMP_EQUAL("", device.settings[0][0].name);
+	hosted.turn(0, 9);
+	engine_status::Status const status = collected();
+	ask(command_path::TurnHosted{
+	    .track = status.currentTrack, .engine = status.device.engine, .control = 0, .steps = 30, .page = 1});
+	runTheTask();
+	CHECK(same(status.device, collected().device)); // a setting it doesn't have: nothing
+}
+
+// A setting is the sound's own: turned in one clip of the kit it is heard and shown in the other, where a live control's
+// turn is its own clip's. The page is told how many clips there are, to say whose a turn is.
+TEST(HostedSettings, ASettingIsEveryClipsAndAControlIsThisClips) {
+	DrumWorld kit;
+	InstrumentClip* const other = kit.secondClip();
+	NoteRow* const otherRow = other->getNoteRowForDrum(kit.drum);
+	CHECK(otherRow != nullptr);
+	CHECK_EQUAL(2, int(kit.device().clips));
+	Plays const heardHere = playsOf(kit.drum, kit.world().row);
+	Plays const heardThere = playsOf(kit.drum, otherRow);
+	CHECK(heardHere == heardThere);
+
+	kit.turn(kShape, kWave, 36); // three on: a square
+	CHECK_EQUAL(3, kit.setting(kShape, kWave));
+	engine_status::DeviceControl const here = kit.device().settings[0][kWave];
+	STRCMP_EQUAL("SQUARE", here.text);
+	CHECK(here.state == SettingState::set);
+	CHECK_EQUAL(112, int(here.position)); // the middle of the last of four
+	CHECK_EQUAL(16, int(here.preset));    // and the loaded sound's is still told
+	Plays const squareThere = playsOf(kit.drum, otherRow);
+	CHECK(squareThere != heardThere);
+	CHECK_EQUAL(3, squareThere[hosted::Drum::kWave]);
+	CHECK(playsOf(kit.drum, kit.world().row) == squareThere);
+
+	kit.turn(0, 0, 30); // PITCH, a live control: this clip's row alone
+	CHECK(controlsOf(kit.world().row)[0] != hosted::Slot::kUnset);
+	CHECK(controlsOf(otherRow)[0] == hosted::Slot::kUnset);
+	CHECK(playsOf(kit.drum, otherRow) == squareThere);
+	CHECK(playsOf(kit.drum, kit.world().row) != squareThere);
+
+	currentSong->setCurrentClip(other);
+	engine_status::Device const there = kit.device();
+	STRCMP_EQUAL("SQUARE", there.settings[0][kWave].text);
+	CHECK(there.settings[0][kWave].state == SettingState::set);
+	CHECK(there.controls[0].state == SettingState::unset);
+}
+
+// A setting's turn can be undone and done again, the turns of one touch as one step and a new touch as a new one; it is
+// work a save would keep; and it is not automation, with Record on neither.
+TEST(HostedSettings, ASettingsTurnIsUndoneRedoneAndNeverRecorded) {
+	DrumWorld kit;
+	engine_status::Device const before = kit.device();
+	song_changes::Song const saved = song_changes::now();
+	kit.turn(kTrim, kLevel, -9);
+	kit.turn(kTrim, kLevel, -9);
+	CHECK_EQUAL(96 - 12, kit.setting(kTrim, kLevel)); // two values every three steps, as a control
+	CHECK(song_changes::now().work != saved.work);
+	kit.turn(kShape, kClap, 12);
+	CHECK_EQUAL(1, kit.setting(kShape, kClap));
+	ask(command_path::NewEdit{}); // the next encoder touched
+	kit.turn(kTrim, kFine, -6);
+	CHECK_EQUAL(60, kit.setting(kTrim, kFine));
+	engine_status::Device const edited = kit.device();
+	STRCMP_EQUAL("84", edited.settings[1][kLevel].text);
+	STRCMP_EQUAL("1 BURST", edited.settings[0][kClap].text);
+
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL(64, kit.setting(kTrim, kFine));
+	CHECK_EQUAL(84, kit.setting(kTrim, kLevel));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL(96, kit.setting(kTrim, kLevel));
+	CHECK_EQUAL(0, kit.setting(kShape, kClap));
+	CHECK(same(before, kit.device()));
+	CHECK(song_changes::now().work == saved.work);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK(same(edited, kit.device()));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+
+	// Record on and playing: the turn changes the sound all the same, and writes no automation
+	kit.world().kit_clip->armedForRecording = true;
+	StepHeldIn const inItsClipView(kit.world().kit_clip, 0); // the gold knobs on this clip, no step held
+	playbackHandler.recording = RecordingMode::NORMAL;
+	playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+	kit.turn(kTrim, kLevel, 9);
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	CHECK_EQUAL(102, kit.setting(kTrim, kLevel));
+	for (int i = 0; i < hosted::Engine::kControls; i++) {
+		CHECK_FALSE(kit.world().row->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + i]
+		                .isAutomated());
+	}
+}
+
+// Delete and a touch: the setting is the loaded sound's again, in one undo step. One that is the loaded sound's is left
+// alone, with nothing to undo.
+TEST(HostedSettings, ASettingIsPutBackToTheLoadedSoundInOneUndoStep) {
+	DrumWorld kit;
+	engine_status::Device const before = kit.device();
+	kit.reset(kShape, kWave);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	kit.turn(kShape, kWave, 12);
+	ask(command_path::NewEdit{});
+	kit.turn(kShape, kWave, 12);
+	CHECK_EQUAL(2, kit.setting(kShape, kWave));
+	kit.reset(kShape, kWave);
+	CHECK_EQUAL(0, kit.setting(kShape, kWave));
+	CHECK(same(before, kit.device()));
+	kit.reset(kTrim, 3); // an empty place
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL(2, kit.setting(kShape, kWave)); // one step: back to before the reset, not to between the turns
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK_EQUAL(0, kit.setting(kShape, kWave));
+}
+
+// With a step held a turn is meant for the step, and a setting has none: nothing is turned and nothing put back. An idle
+// setting isn't turned either, so that no edit nobody hears is saved.
+TEST(HostedSettings, AHeldStepOrAnIdleSettingTurnsNothing) {
+	DrumWorld kit;
+	engine_status::Device const before = kit.device();
+	{
+		StepHeldIn const held(kit.world().kit_clip);
+		CHECK(kit.device().heldStep);
+		kit.turn(kShape, kWave, 36);
+		kit.turn(kTrim, kLevel, -30);
+	}
+	CHECK(same(before, kit.device()));
+	kit.turn(kShape, kVibRate, 30); // no depth: the rate does nothing
+	CHECK(same(before, kit.device()));
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	kit.turn(kShape, kVibDepth, 3);
+	engine_status::Device const deep = kit.device();
+	CHECK_FALSE(deep.settings[0][kVibRate].idle);
+	STRCMP_EQUAL("", deep.settings[0][kVibRate].why);
+	kit.turn(kShape, kVibRate, 30);
+	CHECK_EQUAL(20, kit.setting(kShape, kVibRate));
+	// MIX turned to all noise on the first page: the tone's settings say so, and FINE on the other page too
+	kit.turn(0, 6, 200);
+	playsOf(kit.drum, kit.world().row); // the engine hears of a control at the next render or hit, as here
+	engine_status::Device const noise = kit.device();
+	STRCMP_EQUAL("NOISE", noise.controls[6].text);
+	STRCMP_EQUAL("MIX NOISE", noise.settings[0][kWave].why);
+	STRCMP_EQUAL("MIX NOISE", noise.settings[1][kFine].why);
+	STRCMP_EQUAL("MIX NOISE", noise.controls[0].why);
+	CHECK(noise.controls[0].idle);
+	CHECK_FALSE(noise.settings[1][kLevel].idle);
+	kit.turn(kShape, kWave, 36);
+	CHECK_EQUAL(0, kit.setting(kShape, kWave));
+}
+
+// A setting of a few positions goes one every twelve steps and stops at its ends; one with a center rests on it for
+// twelve steps, so pure BAND and no detuning are found without looking; the others go end to end in 0.9 of a turn.
+TEST(HostedSettings, PositionsGoByTwelveStepsAndACenterHolds) {
+	DrumWorld kit;
+	kit.turn(kShape, kClap, 11);
+	CHECK_EQUAL(0, kit.setting(kShape, kClap));
+	kit.turn(kShape, kClap, 1);
+	CHECK_EQUAL(1, kit.setting(kShape, kClap));
+	kit.turn(kShape, kClap, 100);
+	CHECK_EQUAL(4, kit.setting(kShape, kClap));
+	STRCMP_EQUAL("4 BURSTS", kit.device().settings[0][kClap].text);
+	CHECK_EQUAL(115, int(kit.device().settings[0][kClap].position)); // the middle of the last of five
+	kit.turn(kShape, kClap, -13);
+	CHECK_EQUAL(3, kit.setting(kShape, kClap));
+
+	CHECK_EQUAL(102, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, -57); // 38 values down, two every three steps
+	CHECK_EQUAL(64, kit.setting(kShape, kFilterType));
+	STRCMP_EQUAL("BAND", kit.device().settings[0][kFilterType].text);
+	CHECK_EQUAL(64, int(kit.device().settings[0][kFilterType].position));
+	kit.turn(kShape, kFilterType, -12); // it rests
+	CHECK_EQUAL(64, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, -3);
+	CHECK_EQUAL(62, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, -150);
+	CHECK_EQUAL(0, kit.setting(kShape, kFilterType));
+	STRCMP_EQUAL("LOW", kit.device().settings[0][kFilterType].text);
+	CHECK_EQUAL(0, int(kit.device().settings[0][kFilterType].position));
+	for (int step = 0; step < 96; step++) { // 64 values at two every three steps
+		kit.turn(kShape, kFilterType, 1);
+	}
+	CHECK_EQUAL(64, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, 12); // it rests
+	CHECK_EQUAL(64, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, 3);
+	CHECK_EQUAL(66, kit.setting(kShape, kFilterType));
+	kit.turn(kShape, kFilterType, 400);
+	CHECK_EQUAL(127, kit.setting(kShape, kFilterType));
+	STRCMP_EQUAL("HIGH", kit.device().settings[0][kFilterType].text);
+	CHECK_EQUAL(128, int(kit.device().settings[0][kFilterType].position));
+
+	kit.turn(kTrim, kLevel, -192); // a plain one: its whole range
+	CHECK_EQUAL(0, kit.setting(kTrim, kLevel));
+	CHECK_EQUAL(0, int(kit.device().settings[1][kLevel].position));
+	kit.turn(kTrim, kLevel, 192);
+	CHECK_EQUAL(127, kit.setting(kTrim, kLevel));
+	CHECK_EQUAL(128, int(kit.device().settings[1][kLevel].position));
+}
+
+// The pages are the engine's to say, not DRUM's two: an engine with eighteen settings on three pages
+// (settings_test_engine.h) is told page by page, and a setting of its third page is turned, undone and put back.
+TEST(HostedSettings, AnEngineOfThreePagesIsToldAndTurnedAsItSays) {
+	DrumWorld kit;
+	kit.drum->hosted_.adoptForTest(new hosted::SettingsTestEngine());
+	actionLogger.deleteAllLogs();
+	hosted_command::forgetSong(); // another engine in the same Sound: what was told of the last is not this one's
+	engine_status::Device const device = kit.device();
+	CHECK_EQUAL(3, int(device.settingPages));
+	STRCMP_EQUAL("TONE", device.pageNames[0]);
+	STRCMP_EQUAL("NOISE", device.pageNames[1]);
+	STRCMP_EQUAL("TRIM", device.pageNames[2]);
+	int settings = 0;
+	for (int page = 0; page < 3; page++) {
+		for (engine_status::DeviceControl const& setting : device.settings[page]) {
+			settings += setting.name[0] != 0;
+			CHECK(setting.state == SettingState::unset);
+		}
+	}
+	CHECK_EQUAL(18, settings);
+	STRCMP_EQUAL("N8", device.settings[1][7].name);
+	STRCMP_EQUAL("2.71", device.settings[1][7].text);
+	CHECK_EQUAL(3, int(device.settings[1][0].choices));
+	STRCMP_EQUAL("LEVEL", device.settings[2][7].name);
+	STRCMP_EQUAL("3.96", device.settings[2][7].text);
+	CHECK(device.settings[2][0].bipolar);
+	for (engine_status::DeviceControl const& control : device.controls) {
+		STRCMP_EQUAL("", control.name); // it has no live controls
+	}
+	kit.turn(3, 7, -9);
+	CHECK_EQUAL(90, kit.setting(3, 7));
+	STRCMP_EQUAL("3.90", kit.device().settings[2][7].text);
+	CHECK(kit.device().settings[2][7].state == SettingState::set);
+	kit.turn(2, 0, -12);
+	CHECK_EQUAL(1, kit.setting(2, 0)); // the middle of its three positions
+	kit.turn(4, 0, 30);                // a page it doesn't have
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(same(device, kit.device()));
+	CHECK(actionLogger.revert(AFTER, false, false));
+	kit.reset(3, 7);
+	CHECK_EQUAL(96, kit.setting(3, 7));
+	CHECK_EQUAL(1, kit.setting(2, 0));
 }
