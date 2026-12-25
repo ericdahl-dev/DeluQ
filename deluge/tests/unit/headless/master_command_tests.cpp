@@ -250,7 +250,10 @@ TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
 	auto const seen = [this](Browser& browser, Master::Press onAFile) {
 		currentUIMode = UI_MODE_NONE;
 		CHECK(openUI(&browser));
-		run(2);
+		for (int i = 0; i < 200 && currentUIMode != UI_MODE_NONE; i++) {
+			run(1); // it scrolls in
+		}
+		CHECK_EQUAL(UI_MODE_NONE, currentUIMode);
 		int files = 0;
 		int folders = 0;
 		for (int i = 0; i < 12; i++) {
