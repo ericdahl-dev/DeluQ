@@ -7,20 +7,26 @@
 
 namespace {
 int detents = 0; // The firmware's thread's
-void count(front_panel::Encoder /*encoder*/, int one) {
-	detents += one;
+void count(front_panel::Encoder encoder, int one) {
+	detents += encoder == front_panel::Encoder::SCROLL_X ? one : 0;
 }
-/// The firmware's poll of the horizontal encoder: both its pins.
+/// The firmware's poll: both pins of each encoder (kEncoderIrqMap, hid/encoders.cpp).
 void poll() {
-	host_encoder_pins::read(1, 11);
-	host_encoder_pins::read(1, 12);
+	constexpr uint8_t kPins[][2] = {{8, 10}, {11, 12}, {6, 7}, {3, 2}, {5, 4}, {0, 15}};
+	for (auto const& pins : kPins) {
+		host_encoder_pins::read(1, pins[0]);
+		host_encoder_pins::read(1, pins[1]);
+	}
 }
 } // namespace
 
 TEST_GROUP(EncoderTurns) {
 	void setup() override {
-		detents = 0;
 		host_encoder_pins::giveDetentsTo(&count);
+		while (host_encoder_pins::turning()) { // What the tests before this turned, which nothing here polls
+			poll();
+		}
+		detents = 0;
 	}
 	void teardown() override { host_encoder_pins::giveDetentsTo(nullptr); }
 };
