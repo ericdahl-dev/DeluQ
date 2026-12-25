@@ -871,7 +871,7 @@ While one or more step pads are held in a clip view, the upper strip shows [Lock
 
 | Encoder | Function | Tag, size |
 |---|---|---|
-| Master (CC 79) | The Deluge's select encoder: lists and menus, and every select gesture (with Scale held, the root note). Its push is the Master button (CC 28), behind the boot guard (section 2.8). | host, S |
+| Master (CC 79) | The song's volume; the Deluge's select encoder in lists and menus and with something held (with Scale held, the root note), and with Shift outside them (docs/ux/push-everyday.md, section 2). Its push is the Master button (CC 28), behind the boot guard (section 2.8). | host, S |
 | Tempo (CC 14) | The tempo encoder, 1 step a detent. Shift + turn: fine tempo. With Quantize held: quantize (section 8). | host, S |
 | Swing (CC 15) | Swing amount. Stage 1: each turn is sent as a virtual Shift held only around that turn's tempo pin walk (`PlaybackHandler::tempoEncoderAction()`), never on touch; stage 2: set directly, with the value in the header. | host, S |
 
@@ -1040,7 +1040,7 @@ Columns: the Push button and CC (from docs/push2-mapping.md); tap; with Shift; h
 | Upper row 1-8 (102-109) | Section 5 | | | host, S-M | ue7ubxax |
 | Lower row 1-8 (20-27) | Section 5 | | | host, S-M | ue7ubxax |
 | Track encoders 1-8 (71-78) | Section 6 | | | host, M | ue7ubxax, p2ds0jle |
-| Master encoder (79) | Select encoder | | | host, S | p2ds0jle |
+| Master encoder (79) | Song volume; select encoder in menus | Select encoder | | host, S | p2ds0jle |
 | Tempo encoder (14) | Tempo encoder | Fine tempo | | host, S | p2ds0jle |
 | Swing encoder (15) | Swing | | | host, S | p2ds0jle |
 | Touch strip | Bend (Note view); row scroll elsewhere | | | host, M | p2ds0jle |

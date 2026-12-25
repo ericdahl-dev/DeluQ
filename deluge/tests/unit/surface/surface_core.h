@@ -125,6 +125,9 @@ public:
 	Output device(int track, uint8_t engine, bool resettable, bool menu = false);
 	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
 	uint8_t touched() const { return touched_; }
+	/// Whether a finger rests on Master, and how often it has been turned, touched or let go: for how long its value stays up.
+	bool masterTouched() const { return masterTouched_; }
+	uint32_t masterMoves() const { return masterMoves_; }
 	/// Whether Delete is held on the Device page, and what the lower keys do (as the Mix page's): for the page's notice.
 	bool deleteHeld() const { return deleteHeld_; }
 	bool muting() const { return muteHeld_ || muteLatched_; }
@@ -142,11 +145,6 @@ public:
 	/// Which keys below the display are bright, from the left, as their buttons are lit (ledValue()): for their names
 	/// round the OLED, where they are the Deluge's.
 	std::array<bool, 8> lowerKeysLit() const;
-	/// Whether Shift is held, or latched, on the Push.
-	bool shiftHeld() const;
-	/// Whether a pad, but for one that plays a note in Note view, or a button of the Deluge's other than Shift is held:
-	/// the select knob then acts on that.
-	bool holdsForSelect() const;
 	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
 	/// (take::Take::setupLed()), not the core.
 	bool setupHeld() const { return setupHeld_; }
@@ -253,6 +251,9 @@ private:
 	int deviceTrack_ = -1;      ///< The current track, as the engine last said
 	uint8_t deviceEngine_ = 0;  ///< Its hosted engine, or 0
 	bool deviceResettable_ = false;
+	bool masterTouched_ = false;
+	uint32_t masterGrip_ = 0; ///< Counts its touches (command_path::TurnMaster::grip)
+	uint32_t masterMoves_ = 0;
 	uint8_t touched_ = 0;       ///< Track encoders touched, by bit
 	uint8_t resetByTouch_ = 0;  ///< Those whose touch put a control back: their turns do nothing until let go
 	bool deleteHeld_ = false;

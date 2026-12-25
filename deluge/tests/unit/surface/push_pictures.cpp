@@ -60,6 +60,7 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 	auto const sameHand = [](device::Hand const& a, device::Hand const& b) {
 		return a.touched == b.touched && a.mute == b.mute && a.solo == b.solo && a.remove == b.remove;
 	};
+	MasterBox const box = page ? masterBox(in.master) : MasterBox{};
 	oled_view::View view;
 	bool viewDue = false;
 	if (!page && engine_) {
@@ -77,12 +78,14 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		viewDue = view != view_ && (viewAt_ == 0 || now - viewAt_ >= kViewSeconds);
 	}
 	bool const due = in.mix != mix_ || in.hold != hold_ || in.device != device_ || viewDue || overlay != overlay_
-	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_));
+	                 || (in.newOled && oledSeen) || (read_ && page) || (in.device && !sameHand(in.hand, hand_))
+	                 || box != box_;
 	read_ = false;
 	mix_ = in.mix;
 	hold_ = in.hold;
 	device_ = in.device;
 	hand_ = in.hand;
+	box_ = box;
 	overlay_ = std::move(overlay);
 	bool changed = false;
 	if (due) {
@@ -104,6 +107,9 @@ std::optional<Picture> PushPictures::step(In const& in, OledImage oled, double n
 		}
 		else {
 			drawOled(oled, pixels);
+		}
+		if (page) {
+			drawMasterBox({pixels}, box);
 		}
 		if (!overlay_.empty()) {
 			take::drawTag(pixels, in.take->view());

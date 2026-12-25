@@ -59,8 +59,8 @@ struct DashboardData {
 /// and in the file's name (hdmi_shm.h), so a kiosk and an engine of different versions never map each other's memory,
 /// and the kiosk says ENGINE NOT RUNNING.
 struct SharedMirror {
-	static constexpr uint32_t kVersion = 9;
-	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM9"
+	static constexpr uint32_t kVersion = 10;
+	static constexpr uint32_t kMagic = 0x44514D30 + kVersion; ///< "DQM:"
 	uint32_t magic;                  ///< kMagic once the engine has set the memory up
 	std::atomic<uint32_t> sequence;  ///< Odd while the engine writes what follows, up to pixels
 	double heartbeat;                ///< When the engine last published, CLOCK_MONOTONIC seconds (the same clock in
@@ -86,7 +86,7 @@ static_assert(std::is_trivially_copyable_v<DashboardData>);
 static_assert(std::is_standard_layout_v<SharedMirror>);
 static_assert(sizeof(popup_text::State) == 140, "popup_text::State changed: raise SharedMirror::kVersion");
 static_assert(sizeof(WavTake) == 72, "WavTake changed: raise SharedMirror::kVersion");
-static_assert(sizeof(engine_status::Status) == 3188 && SharedMirror::kVersion == 9,
+static_assert(sizeof(engine_status::Status) == 3200 && SharedMirror::kVersion == 10,
               "engine_status::Status changed: raise SharedMirror::kVersion, then the size and the version here");
 
 /// What came from the engine over some time.

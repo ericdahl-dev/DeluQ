@@ -136,19 +136,6 @@ std::array<bool, 8> Core::lowerKeysLit() const {
 	return lit;
 }
 
-bool Core::shiftHeld() const {
-	return delugeLit_[mapping::kShiftCC]
-	       || std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
-}
-
-bool Core::holdsForSelect() const {
-	auto const shift = *mapping::delugeButtonFor(mapping::kShiftCC);
-	return affectHeld_ || !heldSidebar_.empty()
-	       || std::ranges::any_of(heldButtons_, [&](auto const& button) { return button != shift; })
-	       || (!inNoteView()
-	           && std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; }));
-}
-
 void Core::showLed(uint8_t cc, Output& out) {
 	uint8_t const value = ledValue(cc);
 	if (value != ledSent_[cc]) {
@@ -417,6 +404,8 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		panel.command(command_path::Quantize{.what = command_path::Quantize::What::letGo});
 	}
 	touched_ = resetByTouch_ = 0;
+	masterTouched_ = false;
+	masterGrip_++;
 	for (auto const& pad : heldSidebar_) {
 		panel.release(pad);
 	}
@@ -639,6 +628,25 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 	if ((type == kNoteOn || type == kNoteOff) && message.data1 >= mapping::kFirstTrackTouchNote
 	    && message.data1 < mapping::kFirstTrackTouchNote + mapping::kTrackEncoders) {
 		touch(message.data1 - mapping::kFirstTrackTouchNote, type == kNoteOn && message.data2 != 0, panel);
+		return out;
+	}
+	if ((type == kNoteOn || type == kNoteOff) && message.data1 == mapping::kMasterTouchNote) {
+		bool const on = type == kNoteOn && message.data2 != 0;
+		if (std::exchange(masterTouched_, on) != on) {
+			masterMoves_++;
+			if (on) {
+				masterGrip_++;
+				panel.command(command_path::NewEdit{}); // Its turns are an undo step of their own
+			}
+		}
+		return out;
+	}
+	if (type == kControlChange && message.data1 == mapping::kMasterCC) {
+		// Push 2 doc, Encoders: 7-bit two's complement, 1-63 right, 127-64 left
+		if (int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128; steps != 0) {
+			masterMoves_++;
+			panel.command(command_path::TurnMaster{.grip = masterGrip_, .steps = steps});
+		}
 		return out;
 	}
 	if (devicePage_ && shiftLifted_ && type == kControlChange && message.data1 == mapping::kShiftCC

@@ -2,6 +2,7 @@
 #include "hosted_command_engine.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "gui/ui/ui.h"
+#include "master_command_engine.h"
 #include "mix_command_engine.h"
 #include "model/clip/clip.h"
 #include "model/instrument/non_audio_instrument.h"
@@ -147,6 +148,7 @@ void collect(Status& status) {
 		status.trackCount++;
 	}
 	hosted_command::describe(status.device);
+	master_command::collect(status.master);
 	// The grid's columns, as SessionView::gridTrackFromIndex() counts them: the song's last output with an active clip
 	// is column 0.
 	status.gridScroll = song->songGridScrollX;
