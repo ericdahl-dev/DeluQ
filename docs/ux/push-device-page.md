@@ -37,8 +37,26 @@ listed, on black: readouts, identity, color bar, controls, name keys, then the p
 |---|---|---|
 | Track number | 10, 3 | 2x, DIM: the track's place in the Session grid, from 1, as on the Mix page |
 | Synth | 12 px after the number, y 3 | 2x, WHITE: the engine's `menuName` (`FM1-8P`, `303`). Without a hosted engine the track's kind: `SYNTH`, `KIT`, `AUDIO`, `MIDI`, `CV` |
-| Preset | 14 px after the synth, y 3 | 2x, TEXT: the track's name, which for a loaded synth is its preset's. As many characters as end by x 341 (18 after a one-digit number and `FM1-8P`), cut by the Mix page's rule, which keeps a number at the end |
+| Preset, or a notice | 14 px after the synth, y 3 | 2x, TEXT: the track's name, which for a loaded synth is its preset's. As many characters as end by x 341 (18 after a one-digit number and `FM1-8P`), cut by the Mix page's rule, which keeps a number at the end. A notice can stand in its place: below |
+| A drum's way out | 270, 2 and 270, 11 | 1x, DIM: `SHIFT+DEVICE` over `THE KIT`. Only on the page of a kit's drum (section 7); the preset or notice then ends by x 263 |
 | Audio load, underruns, output, play state, position, BPM, clock, bank | x 346 and on | Exactly the Mix page's (its sections 2 and 6), in the same places |
+
+**What stands in the preset's place.** One thing at a time, the first of these that is so:
+
+| Order | When | Words | Look |
+|---|---|---|---|
+| 1 | Delete is held, and at least one of the eight is set | `TOUCH A CONTROL TO RESET` | WHITE box, black text. It is 286 px wide, so it takes the number's, the synth's and the drum hint's place too: text 10, 3, box 6, 0, 294, 20 |
+| 2 | Mute or Solo is held, or Mute is latched | `MUTE`, `SOLO` | AMBER or BLUE box, black text |
+| 3 | A step is held | `STEP` | WHITE box, black text |
+| 4 | The track can't sound | `MUTED` (Arranger), `CLIP OFF` (Session), `OTHER SOLO` | AMBER text, BLUE for the solo; no box |
+| 5 | Otherwise | The preset | TEXT |
+
+A box means something is held in the hand and what the controls or keys do has changed; plain words say how the track is. So the
+hand comes before the track's state: the notice must answer the gesture being made, and it goes when the hand lets go. Delete is
+first because a touch then clears something. Mute and Solo come before a step because they change the row of keys under the
+other hand. In 4 the track's own mute or clip comes before another's solo, since ending the solo wouldn't make it sound; a soloed track
+always sounds. A box is 4 px wider than its text on each side, y 0, h 20. The preset is never lost: the start of its name is on the
+filled name key.
 
 There is no song name: the Mix page and the HDMI screen have it, and the preset needs the room.
 
@@ -47,17 +65,18 @@ There is no song name: the Mix page and the HDMI screen have it, and the preset 
 | Element | x, y, w, h | Rule |
 |---|---|---|
 | Name | X+10, 25, up to 94, 14 | 2x, WHITE: `ControlInfo::name`, at most 8 characters |
-| Color bar | 4, 44, 952, 4 | Once for the whole page, in the track color; the dimmed track color (3/5) when the engine wouldn't play the track |
+| Color bar | 4, 44, 952, 4 | Once for the whole page, in the track color; the dimmed track color (3/5) when the engine wouldn't play the track; TEXT when the encoders turn the song (section 7) |
 | Value | X+10, 55, up to 107, 21 | WHITE. The text of `controlText()` split at its space: the number at 3x, then 4 px on, the unit at 2x, y 62, so both stand on one baseline. The widest, `4.18 KHZ`, ends at X+116 |
-| Two values (OSC MIX) | X+10, y 50 and y 67 | 2x, WHITE, one above the other: `1:86` and `2:86`. For any text with a `:` in its second part. `1:100 2:100` at 2x is 130 px, wider than a column |
+| Two values (OSC MIX) | X+10, y 50 and y 67 | 2x, one above the other: `1:86` and `2:86`, the `1:` and `2:` DIM, the numbers WHITE from X+34. For any text with a `:` in its second part. `1:100 2:100` at 2x is 130 px, wider than a column |
 | Bar, continuous | X+10, 90, 100, 20 | TROUGH, with a 1 px DIM line at each end, which is what shows how far the control goes. Then the fill (section 3) |
 | Place on the bar | X+10+n | n = `(up(position) x 99 + 2^31) >> 32`, 0 to 99, where `up()` is `hosted::curve::up()`. Bottom 0, center 50, top 99 |
-| Fill | from X+10 to the place, y 90, h 20 | Bipolar controls (`ControlInfo::bipolar`): from the center, X+60, to the place |
+| Fill | from X+10 to the place, y 90, h 20 | Bipolar controls (`ControlInfo::bipolar`): from the center, X+60, to the place. An outline whose place is under 10 px from its start isn't drawn: it would have no inside to see and read as solid |
 | Center line | X+60, 88, 1, 24 | WHITE, only on a bipolar control |
+| Gap | 2 px each side of the pointer, y 90, h 20 | BLACK, cut to the bar's 100 px. White on a yellow or green fill has little contrast; the gap is what shows the pointer there |
 | Pointer | place - 1, 90, 3, 25 | WHITE. It ends 5 px under the bar. The one thing that is always there, so a control at 0 still has a sign |
 | Preset's mark | tip at the preset's place, y 83-87 | TEXT. A triangle over the bar, pointing down: 9, 7, 5, 3, 1 px wide. Only on a control that has been set (section 3) |
 | Bar, positions | cells from X+10, y 90, h 20, 4 px apart | `ControlInfo::choices` n: each cell `floor(104 / n) - 4` wide, so 22 for CHORUS's 4 and 48 for WAVE's 2. Cells not chosen: TROUGH in a 1 px DIM frame. The chosen one: the fill, and in place of the pointer a WHITE line under it, y 112, h 3, as wide as the cell. The preset's mark is over the middle of the preset's cell |
-| AUTO | box X+6, 117, 54, 20; text X+10, 120 | WHITE box, black 2x text, in the place the Mix page has MUTE. Only on an automated control |
+| AUTO | box X+6, 116, 54, 18; text X+10, 118 | 2x. The track color, with black text; overridden, a 1 px outline and the text in the track color (section 3). Only on an automated control. 6 px clear of the name key, 1 px of the pointer |
 | Name key | X+2, 140, 116, 20 | The Mix page's: the 8 tracks of the window |
 
 Nothing of a control is outside X+2 to X+118. In columns 3 and 6 nothing is where the OLED dock reaches into them
@@ -80,17 +99,20 @@ has changed, and where they were.
 |---|---|---|---|---|
 | **The preset's own** | Hollow: a 2 px outline in the track color, black inside | none: the pointer is on it | | `Slot::isUnset()`: never set, no automation |
 | **Set** | Solid, in the track color | Over the place the preset has it | | Turned, or saved so in the song or preset |
-| **Automated** | Solid, and moving with the automation | The same | **AUTO** | The param has automation (`AutoParam::isAutomated()`) |
+| **Automated** | Solid, and moving with the automation | The same | **AUTO**, solid | The param has automation (`AutoParam::isAutomated()`) |
+| **Overridden** | Solid, where the player's turn put it | The same | **AUTO**, an outline | Automated, and a turn is overriding it for now (`AutoParam::getOverridingTime()` not 0). Solid again when the automation takes over |
 | **Does nothing here** | none | none | the value says why, DIM: `GATE`, `--` | Section 4 |
 
 - **The value is white in all three.** The preset's own values are as live as any other: opening the page on a fresh
   preset must not look like a page of switched-off controls. DIM stays what it is on the Mix page: not in play.
 - **None of it is color alone**: outline against solid, a mark that is there or not, a word.
-- **Where the fill has no width** (0, or a bipolar control at its center) outline and solid look alike. The mark still
-  tells: it is there on a set control, over the pointer, and absent on one that is the preset's own. See RES and OSC MIX in
+- **Solid always means set**: a preset's own fill too short to be hollow isn't drawn at all, only the pointer (and the center line),
+  as ENV AMT at `+13 %` on [the gate tone](push-device-page/gate-tone.png).
+- **Where a set control's fill has no width** (0, or a bipolar control at its center) the mark tells: it is there, over the pointer, and
+  absent on a control that is the preset's own. See RES and OSC MIX in
   [ends](push-device-page/ends.png).
 - **Turned back to the mark**, a control plays the preset's value but stays set, and the song saves it. Undo of the first
-  turn should bring back *unset*; the build has to test that (section 9). A gesture for it is question 2.
+  turn should bring back *unset*; the build has to test that (section 9). The gesture for it is Delete (section 5).
 - **Automation while the song is stopped**: the value where the song stands, as the Deluge keeps it. AUTO stays.
 
 ![Automated](push-device-page/automated.png)
@@ -148,6 +170,13 @@ nor hear. The same goes for OSC MIX as `--`, when a tone has both oscillators at
 - **The first turn starts from the preset's place.** The param of an unset control holds a marker, in the middle of the
   range, so the command must put `Slot::controlPosition()` in it before it turns. Without that, a cutoff at 442 Hz would jump
   to 523 Hz at the first click.
+- **A held step.** While a step is held in a clip, the page shows the step's own values, the ones a turn changes, and `STEP` in the
+  preset's place. With several steps held, those of the one the Deluge's own knobs follow (`View::modPos`). Let go, the page shows the
+  playing values again ([held-step](push-device-page/held-step.png)).
+- **Back to the preset's own value: hold Delete and touch the encoder** (as on Ableton's Push). The control becomes unset: its bar goes hollow, its
+  mark goes, and its automation in this clip goes too, all in one undo step. While Delete is held the top strip says `TOUCH A CONTROL TO
+  RESET`, if any of the eight is set; an automated control is set. Touching one that is the preset's own, or a GATE one, does nothing. With
+  Delete held a turn doesn't also turn the control ([delete-held](push-device-page/delete-held.png)).
 - **Speed**: the Mix page's, two knob positions for three steps, so 0.9 of a turn from end to end (`mix_command::Carry`).
 - **A control with positions** moves one position every 12 steps, about 20 degrees (spec 6.2: "one option per 12 steps"),
   and lands on the middle of its zone (`choicePosition()`). At the speed above WAVE would need 96 steps.
@@ -155,7 +184,7 @@ nor hear. The same goes for OSC MIX as `--`, when a tone has both oscillators at
   OSC MIX with both oscillators full.
 - **Touching** an encoder inverts its name: a WHITE box X+2, 21, 116, 21, with the name in black. It says which column the hand is
   on, without looking down. Nothing opens and nothing is hidden: the spec's overlay (4.1) would cover four other
-  controls to show a value that is 3x already. Touch changes nothing in the sound.
+  controls to show a value that is 3x already. Without Delete, touch changes nothing in the sound.
 
 ![Touched](push-device-page/touched.png)
 
@@ -163,8 +192,10 @@ nor hear. The same goes for OSC MIX as `--`, when a tone has both oscillators at
 
 ## 6. Buttons and what lies over the page
 
-**Device** opens the page, and pressed again closes it. Mix goes to the Mix page. A view button (Session, Clip, Note,
-Automate, Browse, Setup) leaves it and does its own job, as on the Mix page. Whether the page is open doesn't depend on the track:
+**Device** opens the page, and pressed again closes it. **Session, Clip and Note keep it open** and do their own job: they change what the
+pads are, and the page goes on showing the sound, as on Ableton's Push. (They leave the Mix page, as before.) Mix goes to the
+Mix page. Automate, Browse and Setup leave the page and do their own job. **After Browse it comes back** when the browser closes, with a
+sound loaded or not, unless another page was opened meanwhile: having loaded a preset, the controls are what one turns next. Whether the page is open doesn't depend on the track:
 selecting another track shows that one's.
 
 **Shift + Device is AFFECT ENTIRE**, on this page and off it, and neither opens nor closes the page. Three things the build
@@ -176,10 +207,10 @@ has to get right:
 - Shift was used, so it must not latch (`ShiftUsed`, as Shift + Mute on the Mix page).
 
 **Above the display** (CC 102 to 109): all dark, and they do nothing. The strip over them has no key drawn, so nothing
-there asks to be pressed. Question 1 is about them.
+there asks to be pressed. Later they choose the gold knobs' pair on tracks without a hosted synth (section 11).
 
 **Below the display** (CC 20 to 27): the Mix page's row, whole. They select the track over them, and with Mute or Solo
-held they mute or solo it; the same lights, the same dark ones (a column without a track; all eight while a menu is open
+held they mute or solo it, and the top strip says `MUTE` or `SOLO` ([mute-held](push-device-page/mute-held.png)); the same lights, the same dark ones (a column without a track; all eight while a menu is open
 or a pad is held). One row, one behavior, on both pages.
 
 | Button | Light |
@@ -188,15 +219,17 @@ or a pad is held). One row, one behavior, on both pages.
 | 102 to 109 | 0 |
 | 20 to 27, 60 Mute, 61 Solo | As on the Mix page (its section 14) |
 | Mix (112) | 16 |
+| Delete (118) | 16 with a control to reset, else 0. Held: 127 |
 
 Affect Entire's own state then shows only with Shift held. For a kit it decides what the gold knobs turn, and the page
 says that in words (section 7).
 
 **A muted track** plays nothing however its controls are turned. Its color bar dims and its name key is the Mix page's outline
-with DIM text. The controls stay bright: they still turn ([muted-track](push-device-page/muted-track.png)).
+with DIM text, and the preset's place says why: `MUTED`, `CLIP OFF` or `OTHER SOLO`. The controls stay bright: they still turn
+([muted-track](push-device-page/muted-track.png), [other-solo](push-device-page/other-solo.png)).
 
-**A popup** is the Mix page's banner, y 44 to 71, over the values while it shows. The names, the bars and their pointers
-stay visible ([popup](push-device-page/popup.png)).
+**A popup** is the Mix page's banner, y 44 to 71. While it shows no value is drawn, or their lower rows would stick out under it: y 72 to
+82 is black. The names, marks, bars and pointers stay ([popup](push-device-page/popup.png)).
 
 **A menu open over the page** is the Mix page's OLED dock: image 352, 44, 256, 96 with its frame at 351, 44, 258, 96. It covers
 the values and bars of columns 4 and 5 and nothing of the others. All eight encoders still turn, so **a covered column shows its
@@ -218,29 +251,30 @@ gold knob (`getParamFromModEncoder()`), its name (`getParamDisplayName()`), its 
 
 | Element | x, y, w, h | Rule |
 |---|---|---|
-| Name, first word | X+10, 25 | Columns 1 (upper knob) and 2 (lower). 2x, WHITE: the Deluge's name up to its first space, 9 characters |
-| Name, the rest | X+10, 50 | 2x, WHITE, 9 characters. Together `LPF FREQUENCY`, `ENV1 ATTACK`, `DELAY AMOUNT` |
+| Name, last word | X+10, 25 | Columns 1 (upper knob) and 2 (lower). 2x, WHITE, 9 characters: the word that tells the two apart (`FREQUENCY` and `RESONANCE`, `LEVEL`) |
+| Name, what comes before | X+10, 50 | 2x, DIM, 9 characters: `LPF`, `MASTER`. Nothing for a name of one word (`PAN`) |
 | Value | X+10, 70 | 3x, WHITE: the Deluge's number, 0 to 50; a pan as `L13`, `C`, `R25`, as on the Mix page |
 | Bar | X+10, 96, 100, 20 | As section 2, 6 px lower. Always solid, without a mark: these params have no preset's value to go back to. Track color; TEXT when the knobs turn the song |
-| First line | centered in 240-719, y 72 | 2x, WHITE: `NO DEVICE PAGE FOR THIS TRACK` |
-| Second line | centered in 240-719, y 96 | 2x, DIM: whose knobs they are, below |
+| Line | centered in 240-719, y 84 | 2x, WHITE: whose parameters they are, below |
+| Kits: the other way | centered in 240-719, y 104 | 2x, DIM: `SHIFT + DEVICE: THE KIT` or `SHIFT + DEVICE: THIS DRUM`, whichever the encoders don't turn now. Only in the kit's clip view |
 | Encoders 7 and 8 | 730, 25 and 850, 25 | 2x, WHITE: `SCROLL X`, `SCROLL Y` |
 
 What the gold knobs turn depends on the Deluge's view, not on the selected track. In song view they are the song's, and the page
-must not claim otherwise ([song-view](push-device-page/song-view.png)). The second line says it, from
+must not claim otherwise: the line says so, and the color bar and the bars are TEXT, not the track's color ([song-view](push-device-page/song-view.png)). It comes from
 `view.activeModControllableModelStack`:
 
-| Track or view | Second line | Columns 1 and 2 |
+| Track or view | Line | Columns 1 and 2 |
 |---|---|---|
-| Synth or audio clip's view | `GOLD KNOBS 1 AND 2 TURN THIS TRACK` | The pair |
-| Kit, Affect Entire on | `GOLD KNOBS 1 AND 2 TURN THE KIT` | The kit's pair |
-| Kit, Affect Entire off | `GOLD KNOBS 1 AND 2 TURN THIS DRUM` | The selected drum's pair; empty with none selected |
-| MIDI | `GOLD KNOBS 1 AND 2 SEND CCS` | The two CCs, as the Deluge names them; empty where none is assigned |
-| CV | `A CV TRACK HAS NO GOLD KNOBS` | Empty ([cv-track](push-device-page/cv-track.png)) |
-| Song view, Arranger | `GOLD KNOBS 1 AND 2 TURN THE SONG` | The song's pair, in TEXT, not the track color |
+| Synth or audio clip's view | `ENCODERS 1 AND 2 TURN THIS TRACK` | The pair |
+| Kit, Affect Entire on | `ENCODERS 1 AND 2 TURN THE KIT` | The kit's pair |
+| Kit, Affect Entire off | `ENCODERS 1 AND 2 TURN THIS DRUM` | The selected drum's pair; empty with none selected ([kit](push-device-page/kit.png)) |
+| MIDI | `ENCODERS 1 AND 2 SEND CCS` | The two CCs, as the Deluge names them; empty where none is assigned |
+| CV | `NOTHING TO TURN ON A CV TRACK` | Empty ([cv-track](push-device-page/cv-track.png)) |
+| Song view, Arranger | `ENCODERS 1 AND 2 TURN THE SONG` | The song's pair |
 
 **A kit's drum with a hosted synth** is a sound like any other: with Affect Entire off and that drum selected, the page
-shows its eight controls, with the drum's name as the preset. With Affect Entire on, it is the kit, as above.
+shows its eight controls, with the drum's name as the preset and, beside it, the way back to the kit: `SHIFT+DEVICE` over `THE KIT`
+([hosted-drum](push-device-page/hosted-drum.png)). It is 1x, since 2x would need the whole strip and hide which drum this is; the kit's own page says the same at 2x. With Affect Entire on, it is the kit, as above.
 
 **A hosted synth in song view** shows its eight controls: they belong to the selected track, not to the view. The encoders 7 and 8 are
 controls there too. To scroll, use the arrows and Page, or leave the page.
@@ -255,8 +289,14 @@ controls there too. To scroll, use the arrows and Page, or leave the page.
 | Gate tone | Section 4 | [gate-tone](push-device-page/gate-tone.png) |
 | Automated | Section 3 | [automated](push-device-page/automated.png) |
 | Both ends, zero and center | Pointer and mark where the fill has no width | [ends](push-device-page/ends.png) |
+| A turn overrides the automation | CUTOFF's AUTO an outline, the others solid | [overridden](push-device-page/overridden.png) |
+| A held step, Delete held | Section 5 | [held-step](push-device-page/held-step.png), [delete-held](push-device-page/delete-held.png) |
+| A preset loaded over a sound with controls turned | The new preset's name and values, and the bars go hollow: the turns belonged to the sound that was replaced. A preset saved with controls set shows those solid. **This can't be undone**: loading a preset clears the Deluge's undo history (`load_instrument_preset_ui.cpp`), so what was turned is only kept if it was saved | as [fm18p](push-device-page/fm18p.png) |
+| A yellow track | The pointer's gap | [yellow-track](push-device-page/yellow-track.png) |
 | Encoder touched | Section 5 | [touched](push-device-page/touched.png) |
-| Muted, clip off | Section 6 | [muted-track](push-device-page/muted-track.png) |
+| Muted, clip off, another's solo | Section 6 | [muted-track](push-device-page/muted-track.png), [other-solo](push-device-page/other-solo.png) |
+| Mute or Solo held | Section 6 | [mute-held](push-device-page/mute-held.png) |
+| Kit, and a hosted synth on its drum | Section 7 | [kit](push-device-page/kit.png), [hosted-drum](push-device-page/hosted-drum.png) |
 | No hosted engine | Section 7 | [no-hosted-engine](push-device-page/no-hosted-engine.png), [song-view](push-device-page/song-view.png), [cv-track](push-device-page/cv-track.png) |
 | A song, but no track selected | `SELECT A TRACK BELOW`, 3x, TEXT, centered at y 81; no identity, no color bar. The encoders do nothing | [no-track](push-device-page/no-track.png) |
 | No song | As the Mix page: `NO SONG`, 3x, centered at y 81, after 0.5 s without one, with the health readouts; the lower keys dark, the encoders do nothing | [no-song](push-device-page/no-song.png) |
@@ -266,7 +306,7 @@ controls there too. To scroll, use the arrows and Page, or leave the page.
 
 Colors and font are the Mix page's (its sections 3 and 4): WHITE 21:1 on black, TEXT 13.1:1, DIM 6.4:1, and every track color
 at least 7:1, so names, values, outlines and marks all pass WCAG AA. TROUGH is decoration: the DIM lines at a bar's ends say where it ends.
-1x text is only in the readouts' fixed labels, never a value.
+1x text is only fixed labels, in the readouts and the drum's hint, never a value.
 
 **What redraws when**: a value, bar or mark at the next frame after the Push's encoder turned it, as the Mix page's volume; everything else at most
 10 times a second and only if it changed. While automation plays, that is the whole cost. Draw on the Push screen's thread (ADR 0007).
@@ -281,17 +321,20 @@ at least 7:1, so names, values, outlines and marks all pass WCAG AA. TROUGH is d
 | Position | `Slot::controlPosition()`; not in the snapshot |
 | The preset's position | `Engine::patchPosition()`; not in the snapshot |
 | Text | `Engine::controlText()`; not in the snapshot. 16 bytes hold today's longest |
-| Set, automated | `Slot::isUnset()` and `AutoParam::isAutomated()`; not in the snapshot |
+| Set, automated, overridden | `Slot::isUnset()`, `AutoParam::isAutomated()` and `getOverridingTime()`; not in the snapshot |
+| Whether a step is held, and the values there | `View::modLength` and `modPos`, `AutoParam::getValueAtPos()`; not in the snapshot |
+| Affect Entire of a kit's clip | `InstrumentClip::affectEntire`; not in the snapshot |
 | **Whether a control does anything now** (`GATE`, `--`) | Missing in the seam. A `bool` from the engine, not a comparison of its text |
 | Gold knobs: whose, names, positions, bipolar | Missing in the snapshot; the calls are in section 7 |
 | A command to turn a control | Missing: a sibling of `TurnParam`, for a control of the current track, which starts an unset param from the preset's position |
+| A command to reset a control | Missing: unset it and delete its automation in the clip, as one undoable change |
 | Encoder touch | The Push sends it (notes 0 to 7); the surface doesn't read it yet |
 
 All of it must be read on the firmware's thread and published in the snapshot; the page never calls an engine.
 
 Tests the build should add beside the pictures: the first turn of an unset control moves from the preset's position; undo of that
 turn makes it unset again; a GATE control's encoder writes nothing; Device's release after Shift was let go; AFFECT ENTIRE held in a
-drum's sound menu.
+drum's sound menu; Delete and a touch, then undo, with and without automation; the page back after Browse.
 
 ## 10. Where this departs from the spec, and why
 
@@ -307,12 +350,13 @@ Against [push2-ux-spec.md](../push2-ux-spec.md) sections 4 to 6.
 7. **Affect Entire moves to Shift + Device** (Eric's decision). [push-button-leds.md](push-button-leds.md) section 3.1 and the manual change when
    it is built.
 
-## 11. Open questions for Eric
+## 11. Decided, and later
 
-1. **Should the eight buttons above the display choose the gold knobs' pair on tracks without a hosted synth?** The Deluge has eight
-   parameter buttons for that and the Push has no place for them yet, so encoders 1 and 2 are stuck on the pair the song was saved
-   with. *Recommendation: yes, as the next step after this page.* There are exactly eight dark keys over exactly that display, and
-   it makes Device useful on every track. On FM1-8P and 303 tracks they stay dark.
-2. **How do you put a control back to the preset's own value?** Undo does it only right after the turn. *Recommendation: hold
-   Delete and touch the encoder*, as Ableton's Push does. Delete does nothing on DeluQ today. It would also clear that
-   control's automation in the clip, in one undo step.
+The first version's two questions are settled as it recommended:
+
+1. **Delete and a touch put a control back to the preset's own value**: section 5, part of this page.
+2. **The eight buttons above the display will choose the gold knobs' pair** on tracks without a hosted synth: the next step after this
+   page, not part of it. The Deluge has eight parameter buttons for that and the Push has no place for them yet, so encoders 1 and 2
+   stay on the pair the song starts with. Until then those buttons are dark, and on FM1-8P and 303 tracks they stay dark.
+
+No question is open.
