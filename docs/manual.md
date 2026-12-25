@@ -1119,6 +1119,8 @@ two clips.
 
 You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
+Undo (Back) out of a clip's preset browser restores its original preset even after trying several presets on a clip that
+shares its original sound with another clip. Not yet tried on the Push or the board.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
@@ -1156,7 +1158,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
   the first and last choice.
-- The pads, the other buttons and the other encoders do nothing while it asks. The song plays on.
+- The other Push pads, buttons and encoders do nothing while it asks. The song plays on.
+- If the song browser moves to another file while the question is open, the question closes without saving or loading.
 - While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
   `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does. The loading screen comes for every song chosen in the
   browser, asked about or not.

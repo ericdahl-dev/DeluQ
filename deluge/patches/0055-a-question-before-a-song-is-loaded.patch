@@ -6,6 +6,7 @@ Purpose: A song chosen in the song browser replaces the one that is loaded at on
   deluge/hosted/song_file_hooks.h, both null unless a host sets them: LoadSongUI::enterKeyPress(), the one place a
   player's choice of a song goes through (the select encoder and LOAD), asks the host and loads nothing if it says it
   has a question; and SaveSongUI::performSave() tells the host at its end, when the file is written and in its place.
+  The host cancels the question if the browser moves off the chosen file and checks the selection again before loading.
   The MIDI command for the next song (doQueueLoadNextSongIfAvailable()) and the start song don't go through
   enterKeyPress() and are never asked about.
 Why not host-side: enterKeyPress() is called from buttonAction() in the same file, so it can't be wrapped at link
@@ -16,7 +17,8 @@ Upstream: not proposed (for Eric to raise): a question before loading over unsav
 Files: none
 Ticket: none yet (the load question, the PM's blitz of 2026-12-25)
 Test: HeadlessTests, LoadQuestion (deluge/tests/unit/headless/load_question_tests.cpp). Without the patch no question
-  opens and a saved song is still asked about
+  opens and a saved song is still asked about. MovingTheBrowserCancelsTheQuestion checks that a turn before an answer
+  or before the deferred load leaves the edited song in place without writing or loading a file.
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 index 0ff8260337ab3ee7dcc2fe66e1988a343dcd2014..15bde57aca4eaad789245bddee4b532c8c0441cd 100644

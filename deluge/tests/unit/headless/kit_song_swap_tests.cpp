@@ -205,6 +205,74 @@ TEST(KitSongSwap, BackOutOfThePresetsOnTheOneTheyWereOpenedOn) {
 	changeRootUI(&sessionView);
 }
 
+// A copy shares the original preset. The first preview moves only the copy; the second replaces the copy's output.
+// Back must put the copy back on the original output and remove the preview track (engine patch 0060).
+TEST(KitSongSwap, BackAfterTwoPreviewsRestoresTheSharedPreset) {
+	if (noRealCard()) {
+		return;
+	}
+	loadSong(SongFile().synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}})));
+	Clip* const original = currentSong->sessionClips.getClipAtIndex(0);
+	Output* const shared = original->output;
+	CHECK(shared->name.set("REVERTA") == Error::NONE);
+	std::string const preset =
+	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
+	    "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+	    "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n"
+	    "<defaultParams oscAVolume=\"0x7FFFFFFF\" volume=\"0x4CCCCCA8\" />\n</sound>\n";
+	f_mkdir("SYNTHS");
+	char const* const paths[] = {"SYNTHS/REVERTA.XML", "SYNTHS/REVERTB.XML", "SYNTHS/REVERTC.XML"};
+	for (char const* path : paths) {
+		writeCardFile(path, preset.data(), preset.size());
+	}
+	CHECK(host_audio::start("null"));
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	currentSong->songViewYScroll = 0;
+	changeRootUI(&sessionView);
+	sessionView.padAction(3, 0, 127);
+	sessionView.padAction(3, 1, 127);
+	sessionView.padAction(3, 1, 0);
+	sessionView.padAction(3, 0, 0);
+	LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+	Clip* const copy = currentSong->sessionClips.getClipAtIndex(1);
+	POINTERS_EQUAL(shared, copy->output);
+	sessionView.padAction(3, 1, 127);
+	sessionView.padAction(3, 1, 0);
+	serial_ports::Plug pic{serial_ports::Item::pic};
+	for (int i = 0; i < 1500 && currentUIMode != UI_MODE_NONE; i++) {
+		serial_test_peer::drainAll(pic, UART_ITEM_PIC);
+		serial_test_peer::drainAll(pic, UART_ITEM_PIC_PADS);
+		host_main::run(0.01);
+	}
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+	POINTERS_EQUAL(copy, getCurrentClip());
+
+	using namespace deluge::hid::button;
+	instrumentClipView.buttonAction(LOAD, true, false);
+	instrumentClipView.buttonAction(SYNTH, true, false);
+	POINTERS_EQUAL(&loadInstrumentPresetUI, getCurrentUI());
+	getCurrentUI()->buttonAction(SYNTH, false, false);
+	getCurrentUI()->buttonAction(LOAD, false, false);
+	POINTERS_EQUAL(shared, copy->output);
+	for (char const* name : {"REVERTB", "REVERTC"}) {
+		loadInstrumentPresetUI.selectEncoderAction(1);
+		STRCMP_EQUAL(name, copy->output->name.get());
+		POINTERS_EQUAL(shared, original->output);
+		LONGS_EQUAL(2, currentSong->getNumOutputs());
+	}
+	getCurrentUI()->buttonAction(BACK, true, false);
+	getCurrentUI()->buttonAction(BACK, false, false);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+	POINTERS_EQUAL(shared, original->output);
+	POINTERS_EQUAL(shared, copy->output);
+	LONGS_EQUAL(1, currentSong->getNumOutputs());
+	changeRootUI(&sessionView);
+	for (char const* path : paths) {
+		f_unlink(path);
+	}
+}
+
 // A row's audition pad held, the row gone from under it, and a new sound asked for: E379, or a crash (engine patch 0061).
 TEST(KitSongSwap, ANewSoundForARowThatIsGoneIsForNone) {
 	if (noRealCard()) {
