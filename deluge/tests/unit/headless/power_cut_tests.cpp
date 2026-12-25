@@ -319,7 +319,7 @@ TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
 	if (!canTest() || sampled_song::noRealCard()) {
 		return;
 	}
-	loadAStereoSong(SongFile(120).audioClip("", 0, 0, 384 * 8, "isArmedForRecording=\"1\"",
+	loadAStereoSong(SongFile(120).audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
 	                                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
 	// The audio clip was added first, so it is the song's first.
 	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
@@ -333,6 +333,9 @@ TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
 	CHECK(clip.getCurrentlyRecordingLinearly());
 	std::string const clips = clip.recorder->filePathCreated.get();
 	std::string const outputs = audioRecorder.recorder->filePathCreated.get();
+	session.toggleClipStatus(&clip, nullptr, false, 0); // its pad: it ends with its 4 bars, 8 s
+	loop.run(1);
+	CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
 	audioRecorder.endRecordingSoon();
 	playbackHandler.endPlayback();
 	playbackHandler.recording = RecordingMode::OFF;
