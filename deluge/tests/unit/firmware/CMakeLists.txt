@@ -259,6 +259,7 @@ set(headless_host_SOURCES
   command_path_engine.cpp
   turns_in_order.cpp
   song_changes.cpp
+  load_question.cpp
   song_loads.cpp
   popup_display.cpp
   freeze_wait.cpp

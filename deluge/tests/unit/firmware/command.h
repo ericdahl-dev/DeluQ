@@ -115,9 +115,16 @@ struct ScrollBy {
 	bool operator==(ScrollBy const&) const = default;
 };
 
+/// An answer to the question before a song is loaded over work that isn't saved (load_question.h): the choice is
+/// load_question::Choice's number.
+struct AnswerLoad {
+	uint8_t choice;
+	bool operator==(AnswerLoad const&) const = default;
+};
+
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack>;
+                 Quantize, BrowseTrack, AnswerLoad>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -169,6 +176,9 @@ constexpr Rule ruleOf(Quantize const& /*command*/) {
 constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+constexpr Rule ruleOf(AnswerLoad const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -204,6 +214,9 @@ constexpr int* amountOf(Quantize& command) {
 	return &command.steps;
 }
 constexpr int* amountOf(BrowseTrack& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(AnswerLoad& /*command*/) {
 	return nullptr;
 }
 
