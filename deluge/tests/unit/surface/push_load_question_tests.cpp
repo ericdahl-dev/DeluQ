@@ -326,3 +326,44 @@ TEST(PushLoadQuestion, TheQuestionTakesTheDisplayAndGivesItBack) {
 	CHECK(back.has_value());
 	CHECK(std::equal(mix.begin(), mix.end(), back->begin()));
 }
+
+// What was held as the question opened does nothing more once it is let go: no tap of Mute, Solo, Delete or Duplicate. A
+// button of the Deluge's is still let go there.
+TEST(PushLoadQuestion, WhatWasHeldAsItOpenedIsNoTap) {
+	for (uint8_t const cc : {60, 61, 118, 88}) {
+		Core core;
+		PanelPeer panel;
+		core.selected({.there = true, .selected = true});
+		core.at(10);
+		core.fromPush({0xB0, cc, 127}, panel);
+		core.fromPush({0xB0, kBrowse, 127}, panel);
+		panel.verbs.clear();
+		core.loadQuestion(true, 0, false);
+		core.fromPush({0xB0, cc, 0}, panel);
+		CHECK(panel.verbs.empty());
+		core.fromPush({0xB0, kBrowse, 0}, panel);
+		CHECK_EQUAL(1, std::ranges::count_if(panel.verbs, [](Verb const& verb) { return verb.kind == Verb::Kind::release; }));
+	}
+}
+
+// A key or pad the question took, whose release never came: unplugged, or lost on the way. Pressed again once the question
+// has gone it is the Deluge's, and so is its release.
+TEST(PushLoadQuestion, NothingItTookStaysTakenAfterALostRelease) {
+	for (bool const unplugged : {true, false}) {
+		Asked asked;
+		asked.press(kUndo, 11);
+		asked.core.fromPush({0x90, 40, 100}, asked.panel);
+		if (unplugged) {
+			asked.core.releaseAll(asked.panel);
+		}
+		asked.core.loadQuestion(false, 0, false);
+		asked.panel.verbs.clear();
+		asked.press(kUndo, 12);
+		asked.release(kUndo);
+		asked.core.fromPush({0x90, 40, 100}, asked.panel);
+		asked.core.fromPush({0x80, 40, 0}, asked.panel);
+		CHECK_EQUAL(4, asked.panel.verbs.size());
+		CHECK((asked.panel.verbs[1] == Verb{Verb::Kind::release, asked.panel.verbs[0].what}));
+		CHECK((asked.panel.verbs[3] == Verb{Verb::Kind::release, asked.panel.verbs[2].what}));
+	}
+}

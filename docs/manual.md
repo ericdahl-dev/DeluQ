@@ -1011,7 +1011,7 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
   no file yet gets the name the Deluge fills in for a new song.
 - **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
-  `NOT SAVED: THE CARD IS FULL` (the second for any other failure of the card), and CANCEL is now the choice Master
+  `NOT SAVED: CHECK THE CARD` (it is full, gone or can't be written; the engine can't tell which), and CANCEL is now the choice Master
   presses.
 - **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
   rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at

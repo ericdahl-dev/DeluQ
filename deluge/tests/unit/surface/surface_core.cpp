@@ -422,6 +422,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	mixKeysHeld_.clear();
+	loadTook_.clear(); // no release will come for them
 	muteHeld_ = soloHeld_ = false;
 	tap_.reset();
 	heldArrow_ = 0;
@@ -651,6 +652,12 @@ Output Core::loadQuestion(bool asks, int first, bool failed) {
 	masterFree_ = false;
 	masterSteps_ = 0;
 	loadAnsweredAt_ = -1;
+	if (asks) {
+		// What was under way in the hands: a tap of Mute, Solo, Delete or Duplicate, and a held arrow
+		tap_.reset();
+		clipButtonUsed_ = true;
+		heldArrow_ = 0;
+	}
 	showLeds(out);
 	return out;
 }
@@ -676,6 +683,9 @@ bool Core::questionTook(MidiMessage message, front_panel::FrontPanel& panel) {
 		return std::erase(loadTook_, key) != 0;
 	}
 	if (!loadAsks_) {
+		if (!encoder) {
+			std::erase(loadTook_, key); // pressed again: the release of the question's press was lost on the way
+		}
 		return false;
 	}
 	bool const waits = loadAnsweredAt_ >= 0 && now_ - loadAnsweredAt_ < kAnswerWait;

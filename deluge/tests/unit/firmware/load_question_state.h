@@ -67,11 +67,13 @@ inline void say(State const& state) {
 	if (same) {
 		return;
 	}
-	detail::writes.fetch_add(1, std::memory_order_acq_rel);
+	uint32_t const at = detail::writes.load(std::memory_order_relaxed); // the only writer
+	detail::writes.store(at + 1, std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_release); // no word is seen before that it is odd
 	for (size_t i = 0; i < detail::kWords; i++) {
 		detail::words[i].store(now[i], std::memory_order_relaxed);
 	}
-	detail::writes.fetch_add(1, std::memory_order_acq_rel);
+	detail::writes.store(at + 2, std::memory_order_release);
 }
 
 /// Any thread: the last state said, whole.
@@ -82,7 +84,8 @@ inline State said() {
 		for (size_t i = 0; i < detail::kWords; i++) {
 			now[i] = detail::words[i].load(std::memory_order_relaxed);
 		}
-		if ((before & 1u) == 0 && detail::writes.load(std::memory_order_acquire) == before) {
+		std::atomic_thread_fence(std::memory_order_acquire); // the words were read before the second look
+		if ((before & 1u) == 0 && detail::writes.load(std::memory_order_relaxed) == before) {
 			break;
 		}
 	}
