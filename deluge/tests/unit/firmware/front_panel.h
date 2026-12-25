@@ -83,6 +83,8 @@ public:
 	virtual void release(Button button) = 0;
 	virtual void press(Pad pad) = 0;
 	virtual void release(Pad pad) = 0;
+	/// No pad or button is held, as the PIC says once the last is let go: the firmware releases any it still has as held.
+	virtual void nothingHeld() = 0;
 	/// Turns an encoder this many detents, positive clockwise.
 	virtual void turn(Encoder encoder, int detents) = 0;
 	/// Scrolls the view that is up by one unit, later (direction 1) or earlier (-1): the one verb no control of the
@@ -136,6 +138,7 @@ public:
 	void release(Button button) override;
 	void press(Pad pad) override;
 	void release(Pad pad) override;
+	void nothingHeld() override;
 	void turn(Encoder encoder, int detents) override;
 	void scroll(Scroll unit, int direction) override;
 	void command(command_path::Command const& command) override;

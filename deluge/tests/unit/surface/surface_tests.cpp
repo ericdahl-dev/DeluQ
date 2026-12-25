@@ -169,6 +169,53 @@ TEST(SurfacePads, APush2GoneReleasesEveryPadAndButtonStillHeld) {
 	CHECK(panel.verbs.empty());
 }
 
+// The PIC's own safeguard, which the surface has to play: once nothing is held the firmware is told so, and lets go of
+// whatever it still has as held. Once, a quarter of a second after the last release, and not while anything is held: a pad
+// of note repeat's (which never passes the panel), a sidebar pad or a button.
+TEST(SurfacePads, OnceNothingIsHeldTheFirmwareIsTold) {
+	Core core;
+	PanelPeer panel;
+	double now = 100;
+	auto const told = [&] { return std::ranges::count(panel.verbs, Verb::nothingHeld()); };
+	auto const wait = [&](double seconds) {
+		for (double const until = now + seconds; now < until; now += 0.01) {
+			core.tick(now, panel);
+		}
+	};
+	wait(1);
+	CHECK_EQUAL(0, told()); // nothing was held yet
+	core.fromPush({0x90, 55, 100}, panel);  // a pad
+	core.fromPush({0xB0, 49, 127}, panel);  // Shift
+	core.fromPush({0xB0, 102, 127}, panel); // a mute key
+	wait(1);
+	core.fromPush({0x80, 55, 0}, panel);
+	wait(1);
+	core.fromPush({0xB0, 49, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(0, told()); // the mute key is still held
+	core.fromPush({0xB0, 102, 0}, panel);
+	wait(Core::kNothingHeldAfter - 0.05);
+	CHECK_EQUAL(0, told());
+	wait(0.1);
+	CHECK_EQUAL(1, told());
+	CHECK(panel.verbs.back() == Verb::nothingHeld()); // after the release
+	wait(5);
+	CHECK_EQUAL(1, told()); // once
+
+	// A tap between two ticks counts too, and taps closer together than that are told of once.
+	for (int i = 0; i < 10; i++) {
+		core.fromPush({0x90, 55, 100}, panel);
+		core.fromPush({0x80, 55, 0}, panel);
+		wait(0.1);
+	}
+	CHECK_EQUAL(1, told());
+	wait(1);
+	CHECK_EQUAL(2, told());
+	core.fromPush({0xB0, 71, 1}, panel); // an encoder holds nothing
+	wait(1);
+	CHECK_EQUAL(2, told());
+}
+
 // The Push 2 gone with a pad held that was pressed before the window moved (Dex cvkp2qx6): it is released where it was
 // pressed, pad (3, 2), not at the column the Push 2 pad shows now (11, 2), and only once.
 TEST(SurfacePads, APush2GoneReleasesAPadHeldAcrossAWindowMoveWhereItWasPressed) {

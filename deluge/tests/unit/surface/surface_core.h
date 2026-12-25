@@ -124,10 +124,13 @@ public:
 
 	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by
 	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released. And the touch strip
-	/// follows the firmware's view: a bend held as Note view is left is centered.
+	/// follows the firmware's view: a bend held as Note view is left is centered. And kNothingHeldAfter after the last pad or
+	/// button held was let go, the firmware is told once that none is (FrontPanel::nothingHeld()): should a release have
+	/// been lost, nothing stays held. Not at once: the next hit would wait behind it.
 	Output tick(double now, front_panel::FrontPanel& panel);
 	static constexpr double kArrowRepeatDelay = 0.4;
 	static constexpr double kArrowRepeatEvery = 0.15;
+	static constexpr double kNothingHeldAfter = 0.25;
 
 	/// What changed on the front panel (its mirror now as shown).
 	Output fromPanel(front_panel::Changes const& changes, front_panel::Mirror const& shown);
@@ -178,6 +181,8 @@ private:
 	uint8_t mixKeyValue(uint8_t cc) const;
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
 	void showUpperKeys(Output& out, front_panel::Mirror const& shown) const;
+	/// Whether a pad or a button pressed from the Push 2 is still held for the firmware, note repeat's pads too.
+	bool anythingHeld() const;
 	/// The window 8 columns right or left, past the Deluge's screen a screen that way if the firmware can scroll it.
 	void moveWindow(bool right, Output& out, front_panel::FrontPanel& panel);
 	/// The pads in the window, as the mirror has them.
@@ -222,6 +227,8 @@ private:
 	front_panel::Pad pressedPad_[kPushPads]; ///< The Deluge pad each held Push 2 pad (note - 36) pressed, or x -1
 	std::vector<front_panel::Button> heldButtons_; ///< Deluge buttons pressed from the Push 2 and not yet released
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released
+	bool heldSinceTold_ = false; ///< Whether anything was held since the firmware was last told that nothing is
+	double nothingHeldSince_ = -1; ///< When tick() first saw nothing held after that; -1: not yet
 	int encoderSteps_[front_panel::kEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	PushPalette palette_;
 };

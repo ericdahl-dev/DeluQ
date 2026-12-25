@@ -149,6 +149,18 @@ TEST(FrontPanelPresses, AButtonPressIsItsByteAndAReleaseIsNextPadOffThenTheByte)
 	CHECK((port.bytes() == Bytes{179, 252, 179}));
 }
 
+// pic.h PIC::Response::NO_PRESSES_HAPPENING, a byte alone; behind the releases asked for before it.
+TEST(FrontPanelPresses, NothingHeldIsItsByteBehindTheReleases) {
+	FakePort port;
+	PicFrontPanel panel(port);
+	panel.release(Pad{3, 2});
+	panel.nothingHeld();
+	panel.pump();
+	CHECK_EQUAL(3, port.sent.size());
+	CHECK(port.sent.front() == Sent(uint8_t(252)));
+	CHECK(port.sent.back() == Sent(uint8_t(254)));
+}
+
 // Nothing reaches the firmware before pump(): the verbs wait, in order.
 TEST(FrontPanelPresses, NothingIsSentBeforeThePump) {
 	FakePort port;

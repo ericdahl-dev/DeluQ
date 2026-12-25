@@ -367,7 +367,12 @@ void Core::showMix(bool shown) {
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	bool const mixWas = mixShown_;
 	command_path::Param const paramWas = mixParam_;
+	bool const heldWas = anythingHeld();
 	Output out = played(message, panel);
+	if (heldWas || anythingHeld()) {
+		heldSinceTold_ = true;
+		nothingHeldSince_ = -1;
+	}
 	if (mixShown_ != mixWas || mixParam_ != paramWas) {
 		showUpperKeys(out, panel.mirror());
 	}
@@ -594,9 +599,24 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 	return out;
 }
 
+bool Core::anythingHeld() const {
+	return !heldButtons_.empty() || !heldSidebar_.empty()
+	       || std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; });
+}
+
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
 	followView(out, panel);
+	if (heldSinceTold_ && !anythingHeld()) {
+		if (nothingHeldSince_ < 0) {
+			nothingHeldSince_ = now;
+		}
+		else if (now - nothingHeldSince_ >= kNothingHeldAfter) {
+			panel.nothingHeld();
+			heldSinceTold_ = false;
+			nothingHeldSince_ = -1;
+		}
+	}
 	if (heldArrow_ == 0) {
 		return out;
 	}

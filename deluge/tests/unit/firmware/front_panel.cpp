@@ -51,6 +51,9 @@ void PicFrontPanel::release(Pad pad) {
 	waiting_.emplace_back(kNextPadOff);
 	waiting_.emplace_back(byteOf(pad));
 }
+void PicFrontPanel::nothingHeld() {
+	waiting_.emplace_back(pic_protocol::kNoPresses);
+}
 
 void PicFrontPanel::turn(Encoder encoder, int detents) {
 	waiting_.emplace_back(Turn{encoder, detents});
