@@ -501,7 +501,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		auto const rest = [&someone, &stuck] {
 			someone.pause();
 			host_main::run(0.03);
-			for (int i = 0; i < 100 && currentUIMode != UI_MODE_NONE; i++) {
+			// A second of the audio's time, which the firmware's animations go by: in an emulator it is slower than ours.
+			uint32_t const since = AudioEngine::audioSampleTimer;
+			for (int i = 0; i < 1000 && currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since < kSampleRate; i++) {
 				host_main::run(0.01);
 			}
 			if (currentUIMode != UI_MODE_NONE) { // with nothing held for a second: worth a look
