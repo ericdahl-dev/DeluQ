@@ -153,8 +153,8 @@ pc pc
 check pc-no-toolchain '! grep -q TOOLCHAIN_FILE "$T/cmake.args"'
 check pc-renderspike-not-run '! grep -q RenderSpike "$T/runs"'
 # (They run at once, so in any order; HeadlessTests is its three parts and Streaming32K.)
-check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
-check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
+check pc-runs-the-rest '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort | tr "\n" " ")" = "BounceTests HeadlessTests HeadlessTests HeadlessTests HeadlessTests InstrumentTests MemoryManagerTests ParameterTests ShareSyncTests SmallPointerTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
+check summary-in-the-same-order '[ "$(sed -nE "s/^- ([A-Za-z0-9-]+): .*/\1/p" "$T/pc/summary.md" | tr "\n" " ")" = "Build SurfaceTests ParameterTests InstrumentTests RenderSpike HeadlessTests HeadlessTests-1 HeadlessTests-2 HeadlessTests-3 Streaming32K BounceTests ShareSyncTests VoiceBenchTests UnitTests MemoryManagerTests SmallPointerTests SectionReorder " ]'
 
 # HeadlessTests' parts: each test runs once between them (SampleStreaming's again as Streaming32K),
 # a group no part names among them, and each part has a card image of its own.
@@ -204,11 +204,11 @@ check armhf-board-build 'grep -q -- "-C cross/board-build.cmake" "$T/cmake.args"
 check armhf-header 'head -1 "$T/armhf/summary.md" | grep -q "armhf"'
 check armhf-renderspike-runs 'grep -q "^RenderSpike voices=1 " "$T/runs"'
 check armhf-renderspike-pass 'grep -q "^- RenderSpike: PASS" "$T/armhf/summary.md"'
-check armhf-runs-all-nine '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort -u | tr "\n" " ")" = "BounceTests HeadlessTests InstrumentTests ParameterTests RenderSpike ShareSyncTests SurfaceTests VoiceBenchTests section_reorder_tests " ]'
+check armhf-runs-all-ten '[ "$(cut -d" " -f1 "$T/runs" | LC_ALL=C sort -u | tr "\n" " ")" = "BounceTests HeadlessTests InstrumentTests ParameterTests RenderSpike ShareSyncTests SurfaceTests UnitTests VoiceBenchTests section_reorder_tests " ]'
 
 TOOLCHAIN=/src/cross/armhf.cmake RUN=0 pc armhf-build-only
 check build-only-runs-nothing '[ ! -e "$T/runs" ]'
-check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 9 ]'
+check build-only-says-built '[ "$(grep -c ": BUILT, not run" "$T/armhf-build-only/summary.md")" = 10 ]'
 check build-only-passes 'TOOLCHAIN=/src/cross/armhf.cmake RUN=0 BUILD="$T/again" PATH="$T/bin:$PATH" sh "$PC" > /dev/null 2>&1'
 
 # The build folder's default, from the repository's root: run on a copy of the script so nothing lands in the checkout.

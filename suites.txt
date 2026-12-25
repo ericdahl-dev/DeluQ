@@ -20,6 +20,7 @@ HeadlessTests    HeadlessTests        unit/headless/HeadlessTests            spe
 ShareSyncTests   ShareSyncTests       unit/share_sync/ShareSyncTests         -        run
 BounceTests      BounceTests          unit/bounce/BounceTests                -        run
 VoiceBenchTests  VoiceBenchTests      unit/bench/VoiceBenchTests             -        run
+UnitTests        UnitTests            unit/UnitTests                         -        run
 MemoryManagerTests MemoryManagerTests 32bit_unit_tests/MemoryManagerTests    -        run32
 SmallPointerTests SmallPointerTests  32bit_unit_tests/SmallPointerTests     -        run32
 SectionReorder   section_reorder_tests section_reorder/section_reorder_tests -        run
