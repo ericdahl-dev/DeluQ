@@ -1,0 +1,36 @@
+Subject: An audio clip shorter than the screen opens into its automation view without crashing the engine
+Purpose: A clip opens into the view it was left in, and one shorter than the screen at the song's zoom is then zoomed in
+  on. For the automation view the instrument clip's view was asked to do that, and it draws the clip for the zoom's
+  animation. An audio clip has automation too, but no notes to draw: the engine crashed on a null clip (found by the
+  stress test, scripts/stress.sh). Now the automation view zooms and draws itself, in the row layout and in the grid.
+Why not host-side: the views and their animations are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
+  AShortAudioClipOpensIntoItsAutomationView. Crashes without the patch
+
+diff --git a/deluge/src/deluge/hid/led/pad_leds.cpp b/deluge/src/deluge/hid/led/pad_leds.cpp
+index ee666679128d8fdc113a6f1ebceadd684070ae5f..76e578f513571a6e197799cdd2cb2c752146566b 100644
+--- a/deluge/src/deluge/hid/led/pad_leds.cpp
++++ b/deluge/src/deluge/hid/led/pad_leds.cpp
+@@ -951,7 +951,8 @@ void timerRoutine() {
+ 				if (explodeAnimationDirection == 1) {
+ 					if (clip->onAutomationClipView) {
+ 						changeRootUI(&automationView); // We want to fade the sidebar in
+-						anyZoomingDone = instrumentClipView.zoomToMax(true);
++						// DeluQ patch 0041: its own zoom: the clip may be an audio clip, which instrumentClipView can't draw
++						anyZoomingDone = automationView.zoomToMax(true);
+ 						if (anyZoomingDone) {
+ 							uiNeedsRendering(&automationView, 0, 0xFFFFFFFF);
+ 						}
+@@ -1171,7 +1172,8 @@ void renderClipExpandOrCollapse() {
+ 			if (clip->onAutomationClipView && !onKeyboardScreen) {
+ 				changeRootUI(&automationView);
+ 				// If we need to zoom in horizontally because the Clip's too short...
+-				bool anyZoomingDone = instrumentClipView.zoomToMax(true);
++				// DeluQ patch 0041: its own zoom: the clip may be an audio clip, which instrumentClipView can't draw
++				bool anyZoomingDone = automationView.zoomToMax(true);
+ 				if (anyZoomingDone) {
+ 					uiNeedsRendering(&automationView, 0, 0xFFFFFFFF);
+ 				}

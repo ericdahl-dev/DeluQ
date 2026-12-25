@@ -1,0 +1,30 @@
+Subject: A view's sideways scroll ends when a menu was opened over it meanwhile
+Purpose: A sideways scroll is a short animation with a mode of its own (UI_MODE_HORIZONTAL_SCROLL), which whoever is on top
+  when it is done ends (scrollFinished()). Most menus have no such function: one opened during the scroll, over the view
+  that scrolls, left the mode on. In it the menu can't be left with Back, Select or a pad, nor most of the view's buttons
+  used after (found by the stress test, scripts/stress.sh). Now the animation ends its mode itself if nobody did, unless
+  another scroll has begun.
+Why not host-side: the animation and the modes are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
+  AScrollUnderAMenuOpenedMeanwhileEnds. Without the patch the mode stays on
+
+diff --git a/deluge/src/deluge/hid/led/pad_leds.cpp b/deluge/src/deluge/hid/led/pad_leds.cpp
+index 76e578f513571a6e197799cdd2cb2c752146566b..0d460092b5e710f92a4086f7680b4c4d18006c35 100644
+--- a/deluge/src/deluge/hid/led/pad_leds.cpp
++++ b/deluge/src/deluge/hid/led/pad_leds.cpp
+@@ -1468,6 +1468,12 @@ void horizontal::renderScroll() {
+ 
+ 	if (squaresScrolled >= areaToScroll) {
+ 		getCurrentUI()->scrollFinished();
++		// DeluQ patch 0042: a menu opened meanwhile knows nothing of the scroll of the view under it, which stayed in this
++		// mode. Not if a new scroll has begun
++		if (isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) && squaresScrolled >= areaToScroll) {
++			exitUIMode(UI_MODE_HORIZONTAL_SCROLL);
++			uiNeedsRendering(getRootUI(), 0xFFFFFFFF, 0);
++		}
+ 	}
+ 	else {
+ 		uiTimerManager.setTimer(TimerName::MATRIX_DRIVER, UI_MS_PER_REFRESH_SCROLLING);

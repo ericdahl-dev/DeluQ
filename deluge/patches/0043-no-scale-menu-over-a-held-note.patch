@@ -1,0 +1,27 @@
+Subject: Shift and Scale don't open the menu of scales while a pad is held in a clip's view
+Purpose: In a clip's view Shift and Scale opened the menu of scales with an audition pad held. The menu took the pad's
+  release: the note sounded on, the view took the pad for held, and with a pad held (UI_MODE_AUDITIONING) a menu can't be
+  left, with Back, Select or a pad (found by the stress test, scripts/stress.sh). The keyboard screen opens the same menu
+  only with nothing held; now the clip's view does too, and otherwise does nothing.
+Why not host-side: the button's meaning and the menu are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, ScaleMenu (deluge/tests/unit/headless/scale_menu_tests.cpp). Without the patch the note sounds on
+
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index 3f5341b3b2ad1135132ce55d8f70516b7999304a..79c6a172dac1ab89e9880bd635395cca1ccaa4e0 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -204,6 +204,11 @@ ActionResult InstrumentClipView::commandLearnUserScale() {
+ 
+ ActionResult InstrumentClipView::commandSelectScale() {
+ 	using namespace deluge::gui::context_menu;
++	// DeluQ patch 0043: not with a pad held, as the keyboard screen has it: the menu took the pad's release, so the pad
++	// stayed held, and with one held the menu can't be left
++	if (currentUIMode != UI_MODE_NONE && currentUIMode != UI_MODE_SCALE_MODE_BUTTON_PRESSED) {
++		return ActionResult::DEALT_WITH;
++	}
+ 	if (selectScale.setupAndCheckAvailability()) {
+ 		openUI(&selectScale);
+ 	}

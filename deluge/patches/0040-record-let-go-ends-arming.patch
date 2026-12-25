@@ -1,0 +1,63 @@
+Subject: Letting go of Record ends record arming in every view, not only where it is usually begun
+Purpose: Record held and a track's mute pad arm the track, in a mode of its own (UI_MODE_VIEWING_RECORD_ARMING) that lasts
+  while Record is held. The arranger's automation view and the performance view show the arranger's tracks and begin the
+  mode as the arranger does, but only the arranger's and the song view's own handling of the button ended it. In the
+  others the mode stayed on after Record was let go, for good: a mode in which most buttons and pads do nothing, and no
+  song can be loaded or saved (found by the stress test, scripts/stress.sh). Now the button itself ends it, wherever it is
+  let go: Buttons::buttonAction() gets every release, whatever view or menu is open.
+Why not host-side: the mode, and who may begin it, are the firmware's views'.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, RecordArming (deluge/tests/unit/headless/record_arming_tests.cpp). Without the patch the mode stays on
+  in the automation view
+
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index 95c2fa7ac4d86bda5d157d9641d2e99bd731903e..a9e560674893bb8832e5929734456a7b7a8125ae 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -1278,6 +1278,17 @@ ActionResult SessionView::timerCallback() {
+ 	return ActionResult::DEALT_WITH;
+ }
+ 
++// DeluQ patch 0040: the end of UI_MODE_VIEWING_RECORD_ARMING, in whatever view it began. Nothing if it isn't on
++void SessionView::endRecordArming() {
++	if (!viewingRecordArmingActive && !isUIModeActive(UI_MODE_VIEWING_RECORD_ARMING)) {
++		return;
++	}
++	viewingRecordArmingActive = false;
++	exitUIMode(UI_MODE_VIEWING_RECORD_ARMING);
++	PadLEDs::reassessGreyout(false);
++	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF);
++}
++
+ void SessionView::drawSectionRepeatNumber() {
+ 	int32_t number = currentSong->sections[sectionPressed].num_repetitions;
+ 	char const* outputText;
+diff --git a/deluge/src/deluge/gui/views/session_view.h b/deluge/src/deluge/gui/views/session_view.h
+index e3fc8ec39949a372d11a41e9b5579e5daa1c48d0..3a0857196f3bbb5bf40de6730b9045d6d72c91d4 100644
+--- a/deluge/src/deluge/gui/views/session_view.h
++++ b/deluge/src/deluge/gui/views/session_view.h
+@@ -127,6 +127,7 @@ public:
+ 	int8_t selectedMacro = -1;
+ 
+ 	Clip* getClipForLayout();
++	void endRecordArming(); // DeluQ patch 0040
+ 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
+ 	Clip* getClipForSelection();
+ 	/// The held pad is being used for something else, so it won't mute on release and is selected now
+diff --git a/deluge/src/deluge/hid/buttons.cpp b/deluge/src/deluge/hid/buttons.cpp
+index 21f193b96bc47243598d6f800fdac939e7342d69..2c18f47dbf7fbf32bf6fbd140c6ac87b3898451e 100644
+--- a/deluge/src/deluge/hid/buttons.cpp
++++ b/deluge/src/deluge/hid/buttons.cpp
+@@ -194,6 +194,10 @@ ActionResult buttonAction(deluge::hid::Button b, bool on, bool inCardRoutine) {
+ 
+ 		// Press off
+ 		else {
++			// DeluQ patch 0040: arming tracks lasts while this button is held, in whatever view: only the song and arranger
++			// views end it by themselves
++			sessionView.endRecordArming();
++
+ 			if (display->hasPopupOfType(PopupType::THRESHOLD_RECORDING_MODE)) {
+ 				display->cancelPopup();
+ 			}
