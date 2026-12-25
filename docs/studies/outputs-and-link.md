@@ -324,6 +324,25 @@ return, and the XR18's inputs as sources.
   and the loops must stay within the engine's own 7.8 ms. If that fails, way 1 is ready. Wi-Fi is the
   second risk, and only the board can answer it.
 
+  **It holds** (*measured*, 2026-12-25, in simulated time and offline renders, on ARM code: `link_clock_tests.cpp`). Way 2's two
+  variables are enough, with no engine patch. The first tick was put 30,011 samples after Play, then the ticks moved a sample about 20 times
+  a second for 10 minutes, once later and once earlier: some 11,500 samples each way, more than an hour's drift at 50 parts in a million.
+
+  | | How far from where it should be, in samples |
+  | --- | --- |
+  | 16ths straight and swung, and an arpeggio | 0, every one |
+  | A synced LFO | 4 at most, of a period of 44,100 |
+  | A synced delay's echoes | 1. The first echo of a delay just woken lacks up to a render (128) at its front, with or without steering: the engine changes the delay's buffers once a render |
+  | One-bar audio loops, speed and pitch independent or tied | 29 to 35 at most (0.8 ms): what the ticks had moved since the loop's start. A loop starts again on the moved tick |
+  | The same loop time-stretched | As with the clock left alone, to 20 samples |
+  | The tempo 2 % up over a bar in 40 steps | 35 behind for good if nothing corrects it, since `setBPM()` rounds the ticks to whole samples each time; 8 at most and back to 1 with a steerer |
+  | Six synths in the firmware's main loop for a minute, moved from a task | 0; no voice culled, direness 0 |
+
+  What it asks of the steerer: don't touch a tick that is due at the very next sample (moved earlier it plays late), and correct the phase after
+  each tempo step. A loop tied to its pitch is never pulled back inside its own length, so a long one drifts with the clocks: 2 samples a second at 50 parts in
+  a million. Not tested: a kit (its rows go through the same ticks), recording, MIDI clock out, and moves of more than a
+  sample. The tests stay in HeadlessTests, so an upstream sync that changes what the two variables mean fails there.
+
 ### Questions for Eric
 
 1. **Tracks on the mixer: stereo pairs or single channels?**

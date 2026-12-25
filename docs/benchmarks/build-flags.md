@@ -90,6 +90,36 @@ qemu, by instruction count: what a division costs in time on the board wasn't me
   divisions there could save up to 3 % of such a song. That is a change to fm1-8p itself.
 - `-mcpu=cortex-a53` with `-mfpu=neon` doesn't compile, for the reason above (argon).
 
+## Profile-guided and link-time optimization: not worth it
+
+Dex qfbf1b0p, 2026-12-25, on master 4e4a1ed2, GCC 14.2. Each arm is today's flags plus its own, on the engine's libraries only
+(the firmware's sources and `deluge/hosted`); the host layer is built as ever. Instructions counted under qemu, not time on
+the board:
+
+| Build | DEMO, 20 s (not in the training) | Four Engines, 19 s (in the training) | Code size |
+| --- | --- | --- | --- |
+| today's flags | 4,135 M | 3,811 M | 2.70 MB |
+| profile-guided | +0.3 % | -1.5 % | +5 % |
+| link-time | -0.8 % | +1.0 % | +11 % |
+| both | -1.0 % | -4.7 % | +26 % |
+
+- **The gain is under 5 %, and 1 % on a song the profile hasn't seen.** Most of the 4.7 % is the profile fitting the song it was
+  trained on.
+- **The sound is the same to the bit** in every arm: the first 30 s of DEMO and 65 s of Four Engines, with the random numbers seeded.
+- **The profile** (`-fprofile-generate -fprofile-update=atomic`, then `-fprofile-use -fprofile-partial-training`) came from
+  offline bounces under qemu: Four Engines whole, then 8 bars each of the repo's bounce songs and the card's own.
+- **Link-time optimization bypasses `--wrap`**: a call to a function it can see is bound before the linker looks. The files that
+  define wrapped functions (`ff.c`, `deluge.cpp`, `display.cpp`, `note_clipboard.cpp`) were compiled with `-fno-lto`. In the
+  bounce's disassembly the three functions wrapped there were then still called through their wrappers. The share sync's four
+  aren't in that program, and no test suite was run on these builds. The link also needs `gcc-ar`, and `-ffunction-sections` on
+  the link line.
+- **The upkeep:** a profile of 465 files (280 KB packed) that goes stale with each upstream sync and engine patch. Making it anew
+  takes an instrumented build and about 4 minutes of bounces under qemu, then a second build.
+
+Time could differ from the count: a Cortex-A53 also gains from fewer missed branches, and loses if larger code misses its
+instruction cache more. That wasn't measured. On the board on 2026-12-23, link-time optimization of everything, at `-O2`, took
+3.4 % off the mean render (above).
+
 ## What it doesn't show
 
 - Any change in culls or late periods. The song's render takes a small part of a core on average, so a few percent off

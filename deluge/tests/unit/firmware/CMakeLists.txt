@@ -258,6 +258,7 @@ set(headless_host_SOURCES
   hosted_command_engine.cpp
   command_path_engine.cpp
   turns_in_order.cpp
+  song_changes.cpp
   song_loads.cpp
   popup_display.cpp
   freeze_wait.cpp
@@ -288,7 +289,8 @@ function(deluge_headless_profile name)
   # And as a loaded song's view opens, what was played meanwhile is forgotten (song_loads.cpp).
   target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError"
     "LINKER:--wrap=_ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song"
-    "LINKER:--wrap=_Z18setUIForLoadedSongP4Song")
+    "LINKER:--wrap=_Z18setUIForLoadedSongP4Song"
+    "LINKER:--wrap=_Z13GetSerializerv")
 endfunction()
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.
