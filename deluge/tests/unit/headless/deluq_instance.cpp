@@ -21,6 +21,7 @@
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
+#include "track_outputs.h"
 #include "push2_rawmidi.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
@@ -401,6 +402,7 @@ void Instance::housekeeping() {
 	double const now = nowSeconds();
 	bool const cardPlaying = config_.waitForSoundCard ? keeper_.tick(now) : cardOpen_;
 	showWrongRate(cardPlaying);
+	track_outputs::follow(host_audio::trackPairs()); // before the first render for a card just opened
 	cardFilled_ = cardFilled_ && cardPlaying; // a card plugged in again starts empty too
 	if (cardPlaying && !cardFilled_) {
 		// Just opened: the card has taken the whole ring at once, and wants the next period in 0.73 ms. The engine fills
@@ -559,6 +561,7 @@ Report const& Instance::stop() {
 		host_audio::setSink(nullptr);
 	}
 	host_flash::flash().close(); // settings just changed are in their file before the engine goes
+	track_outputs::follow(0); // before the meters, whose tap it goes on to
 	output_meters::uninstall();
 	engine_status::uninstall();
 	share_sync_engine::configure({}); // its saves no longer noted

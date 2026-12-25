@@ -2,6 +2,7 @@
 // interfaces plugged in (host_audio::kAnyInterface), or "null", no card at a card's pace (null_card.h).
 #include "host_audio.h"
 #include "null_card.h"
+#include "track_ring.h"
 #include "definitions.h"
 #include "definitions_cxx.hpp"
 
@@ -14,6 +15,9 @@
 #include <cstring>
 #include <string>
 #include <vector>
+extern "C" {
+#include "drivers/ssi/ssi.h"
+}
 
 namespace {
 constexpr snd_pcm_uframes_t kPeriod = host_audio::Period::kFrames;
@@ -116,7 +120,7 @@ public:
 		if (!period.again()) {
 			snd_pcm_wait(pcm_, kLongestWaitMs);
 		}
-		void const* const frames = shape_.isTheRings() ? period.frames() : laidOut(period.frames());
+		void const* const frames = shape_.isTheRings() ? period.frames() : laidOut(period);
 		long const n = snd_pcm_writei(pcm_, frames, kPeriod);
 		if (n == -EPIPE) {
 			snd_pcm_prepare(pcm_);
@@ -138,6 +142,11 @@ public:
 		pcm_ = nullptr;
 	}
 
+	/// The pairs of outputs for tracks: none with four, since on the EVO 4 the second two are its loopback.
+	[[nodiscard]] unsigned trackPairs() const {
+		return shape_.channels <= 4 ? 0 : std::min((shape_.channels - 2) / 2, host_audio::TrackRing::kMaxPairs);
+	}
+
 	/// host_audio::framesInCard()'s, on the player's thread.
 	long queued() {
 		snd_pcm_sframes_t frames = 0;
@@ -145,18 +154,45 @@ public:
 	}
 
 private:
-	/// The period as the card takes it: left and right first, and the other channels as open() left them, silent.
-	void const* laidOut(int32_t const* frames) {
-		uint8_t* to = laidOut_.data();
-		for (size_t i = 0; i < kPeriod; i++, to += frameBytes_, frames += kRingChannels) {
-			for (size_t c = 0; c < 2; c++) {
-				// Little-endian, as this machine is: the sample's top bytes are its last. The rest are left out, as the master
-				// recorder does for its 24 bits.
-				std::memcpy(to + c * sampleBytes_, reinterpret_cast<uint8_t const*>(&frames[c]) + sizeof(int32_t) - sampleBytes_,
-				            sampleBytes_);
+	/// The period as the card takes it: the mix, then each track pair, and the other channels as open() left them, silent.
+	void const* laidOut(host_audio::Period& period) {
+		if (!period.again()) { // else it is as it was laid out for the card the first time
+			int32_t const* const mix = period.frames();
+			switch (sampleBytes_) {
+			case 4: layOut<4>(mix, period.place()); break;
+			case 3: layOut<3>(mix, period.place()); break;
+			default: layOut<2>(mix, period.place()); break;
 			}
 		}
+		else {
+			period.frames(); // offered again: the levels count it
+		}
 		return laidOut_.data();
+	}
+	template <size_t Bytes>
+	void layOut(int32_t const* mix, uint32_t place) {
+		// The mix is copied by now: its tracks, which the engine wrote after it, are the likelier to be there.
+		host_audio::TrackRing& tracks = host_audio::trackRing();
+		unsigned const pairs = tracks.pairs();
+		bool const whole = pairs > 0 && tracks.take(place);
+		for (size_t i = 0; i < kPeriod; i++) {
+			put<Bytes>(i, 0, mix[i * kRingChannels]);
+			put<Bytes>(i, 1, mix[i * kRingChannels + 1]);
+		}
+		for (unsigned pair = 0; pair < pairs; pair++) {
+			int32_t const* const samples = tracks.pair(pair, place);
+			for (size_t i = 0; i < kPeriod; i++) {
+				put<Bytes>(i, 2 + pair * 2, whole ? host_audio::TrackRing::load(&samples[i * 2]) : 0);
+				put<Bytes>(i, 3 + pair * 2, whole ? host_audio::TrackRing::load(&samples[i * 2 + 1]) : 0);
+			}
+		}
+	}
+	template <size_t Bytes>
+	void put(size_t frame, size_t channel, int32_t sample) {
+		// Little-endian, as this machine is: the sample's top bytes are its last. The rest are left out, as the master
+		// recorder does for its 24 bits.
+		std::memcpy(laidOut_.data() + frame * frameBytes_ + channel * Bytes,
+		            reinterpret_cast<uint8_t const*>(&sample) + sizeof(int32_t) - Bytes, Bytes);
 	}
 
 	snd_pcm_t* pcm_ = nullptr;
@@ -380,6 +416,7 @@ bool start(char const* device, std::string* whyNot) {
 	if (std::string(device) == "null") {
 		std::printf("host_audio: no sound card (null), played at %d Hz in %lu-frame periods\n", kSampleRate,
 		            (unsigned long)kPeriod);
+		trackRing().start(0, 0);
 		return startOn(nullCard);
 	}
 	refusedForRate.clear();
@@ -407,6 +444,7 @@ bool start(char const* device, std::string* whyNot) {
 		playingName = name;
 	}
 	pace.start();
+	host_audio::trackRing().start(alsaCard.trackPairs(), uint32_t((int32_t*)getTxBufferCurrentPlace() - getTxBufferStart()) / 2);
 	return startOn(alsaCard);
 }
 
@@ -418,6 +456,10 @@ std::string const& wrongRate() {
 	unsigned const rate = pace.otherRate();
 	words = rate == 0 ? "" : atAnotherRate(playingName, rate);
 	return words;
+}
+
+unsigned trackPairs() {
+	return playing() ? trackRing().pairs() : 0;
 }
 
 long framesInCard() {

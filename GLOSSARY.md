@@ -267,6 +267,16 @@ thread at SCHED_FIFO 80, offers the ring to the card, 32 frames (a **period**) a
 rings of its own.
 _Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
 
+**Track ring**
+Each track's frames beside the Codec ring's, at the same places (`host_audio::TrackRing`, `unit/firmware/track_ring.h`),
+so a track and the mix leave in one write and can't slip apart. A period that isn't whole when the player comes is played
+silent, and counted.
+
+**Track pair**
+The two outputs a track plays on besides the mix, on a sound card with more than four (`unit/firmware/track_pairs.h`):
+the first for outputs 3 and 4. A track keeps its pair until another song is loaded.
+_Avoid_: bus (upstream's multitrack USB buses, which a track is routed to and leaves the mix for).
+
 **Card**
 What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 or
 another USB interface through ALSA (`unit/firmware/host_audio_alsa.cpp`, which asks it for its outputs and sample format), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
