@@ -1466,6 +1466,9 @@ What to look for:
 - `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
   [The Push's own colors](#the-pushs-own-colors).
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
+- `Push 2 MIDI: messages for it were dropped while its port was full: shown everything again`: the Push stopped taking
+  messages for a while, so some lights would have been wrong. DeluQ starts it afresh, which lets go of any pad or button
+  you were holding. (Passes the tests with a pretend Push; not yet seen on the real one.)
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
 - When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,

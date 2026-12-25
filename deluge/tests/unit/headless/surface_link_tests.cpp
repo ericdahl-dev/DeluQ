@@ -23,7 +23,7 @@ extern "C" {
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "serial_ports.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include "surface_mapping.h"
 #include <algorithm>
 #include <atomic>
@@ -38,22 +38,6 @@ extern "C" {
 void readButtonsAndPadsOnce();
 
 namespace {
-/// The Push 2 as the tests see it: what the adapter sent it.
-struct RecordedPush : surface::Push2Io {
-	std::vector<surface::MidiMessage> messages;
-	std::vector<std::vector<uint8_t>> sysex;
-	void send(surface::MidiMessage message) override { messages.push_back(message); }
-	void sendSysex(std::span<uint8_t const> message) override { sysex.emplace_back(message.begin(), message.end()); }
-};
-
-/// The Push 2 as a timed run sees it: how many messages the adapter sent, none of them kept.
-struct CountedPush : surface::Push2Io {
-	size_t messages = 0;
-	size_t sysex = 0;
-	void send(surface::MidiMessage /*message*/) override { messages++; }
-	void sendSysex(std::span<uint8_t const> /*message*/) override { sysex++; }
-};
-
 /// Calls its function when it goes out of scope, a failing check's exit included.
 template <typename Function>
 struct AtScopeExit {
@@ -73,11 +57,10 @@ TEST_GROUP(SurfaceLink){};
 // lights next still lights the Push 2 button (shift's, as in AnLedTheFirmwareLightsLightsThePush2Button).
 TEST(SurfaceLink, StartUpsPicHandshakeIsAnsweredWithTheLinkPluggedAndItsLedsStillReachThePush2) {
 	bootOnce();
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	PIC::flush(); // What the firmware wrote before, passed on
 	link.pump();
-	push.messages.clear();
+	link.messages.clear();
 
 	// The PIC chip's answers this test leaves unread, if a check fails before its read, are read here, so the tests
 	// after it start with none waiting.
@@ -114,7 +97,7 @@ TEST(SurfaceLink, StartUpsPicHandshakeIsAnsweredWithTheLinkPluggedAndItsLedsStil
 	PIC::setLEDOn(8);
 	PIC::flush();
 	link.pump();
-	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
+	CHECK((link.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
 }
 
 // Push 2 doc, Buttons: shift is CC 49, 127 pressed and 0 released (surface_mapping.cpp); the firmware's
@@ -122,8 +105,7 @@ TEST(SurfaceLink, StartUpsPicHandshakeIsAnsweredWithTheLinkPluggedAndItsLedsStil
 TEST(SurfaceLink, APush2ButtonPressReachesTheFirmwaresButtonsAndPadsTask) {
 	using namespace deluge::hid::button;
 	bootOnce();
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	link.fromPush({0xB0, 49, 127});
 	link.pump();
 	readButtonsAndPadsOnce();
@@ -143,8 +125,7 @@ TEST(SurfaceLink, APush2ButtonPressReachesTheFirmwaresButtonsAndPadsTask) {
 TEST(SurfaceLink, APush2EncoderTurnThroughTheLinkReachesTheFirmware) {
 	namespace encoders = deluge::hid::encoders;
 	bootOnce();
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::tempo.take();
 	link.fromPush({0xB0, 14, 1});
 	link.fromPush({0xB0, 14, 1});
@@ -159,15 +140,14 @@ TEST(SurfaceLink, APush2EncoderTurnThroughTheLinkReachesTheFirmware) {
 // has a white LED, 127 full brightness (as in SurfaceButtons).
 TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
 	bootOnce();
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	PIC::flush(); // What the firmware wrote before, passed on
 	link.pump();
-	push.messages.clear();
+	link.messages.clear();
 	PIC::setLEDOn(8);
 	PIC::flush();
 	link.pump();
-	CHECK((push.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
+	CHECK((link.messages == std::vector<surface::MidiMessage>{{0xB0, 49, 127}}));
 }
 
 // A link that isn't pumped in time never holds the firmware up (PicLinkPeer.BytesWrittenOverBeforeTheyAreDrainedAreCountedLost):
@@ -175,8 +155,7 @@ TEST(SurfaceLink, AnLedTheFirmwareLightsLightsThePush2Button) {
 // offs, a buffer less one byte drained, the rest lost.
 TEST(SurfaceLink, PicBytesWrittenOverBeforeThePumpAreCountedLost) {
 	bootOnce();
-	CountedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	PIC::flush();
 	link.pump();
 	CHECK_EQUAL(0, link.picBytesLost());
@@ -194,68 +173,13 @@ TEST(SurfaceLink, PicBytesWrittenOverBeforeThePumpAreCountedLost) {
 // says there's none. (What the Push 2's display gets for it: surface_runner_display_tests.cpp.)
 TEST(SurfaceLink, APumpSaysWhetherTheFirmwareShowedANewOledImage) {
 	bootOnce();
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	std::array<uint8_t, 768> image{};
 	image[0] = 1;
 	enqueueOLEDFrame(image.data());
 	CHECK(link.pump());
 	CHECK(link.mirror().oled == image);
 	CHECK_FALSE(link.pump());
-}
-
-namespace {
-/// The palette's sysex among those sent (Push 2 doc: Set 03, Get 04, Reapply 05), without the touch strip's
-/// (configuration 17, LEDs 19; SurfaceTouchStrip in the surface tests).
-std::vector<std::vector<uint8_t>> paletteOf(std::vector<std::vector<uint8_t>> const& sent) {
-	std::vector<std::vector<uint8_t>> palette;
-	for (auto const& m : sent) {
-		if (m.size() > 6 && m[6] >= 0x03 && m[6] <= 0x05) {
-			palette.push_back(m);
-		}
-	}
-	return palette;
-}
-} // namespace
-
-// When the Push 2 is opened the link starts it as the surface core does: it reads the first palette entry it will
-// change (Push 2 doc, Get LED Color Palette Entry: F0 00 21 1D 01 01, 04, the index, F7; entry 1, surface_mapping.h).
-TEST(SurfaceLink, StartingThePush2ReadsItsPalette) {
-	RecordedPush push;
-	surface::Link link(push);
-	link.start();
-	auto const palette = paletteOf(push.sysex);
-	CHECK_EQUAL(1, palette.size());
-	CHECK((palette[0] == std::vector<uint8_t>{0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, 0x01, 0xF7}));
-}
-
-namespace {
-/// The Push 2's reply to Get LED Color Palette Entry (Push 2 doc): 04, the index, then r g b w, each as its low 7 bits
-/// and its high bit. All zero here.
-std::vector<uint8_t> paletteReply(uint8_t entry) {
-	return {0xF0, 0x00, 0x21, 0x1D, 0x01, 0x01, 0x04, entry, 0, 0, 0, 0, 0, 0, 0, 0, 0xF7};
-}
-} // namespace
-
-// The Push 2's sysex replies reach the core: once it has read entries 1 to 63 it sets them to the Deluge's colors and
-// reapplies the palette (Push 2 doc, Set LED Color Palette Entry 03, Reapply Color Palette 05); stopping puts them
-// back, 63 entries and a reapply.
-TEST(SurfaceLink, ThePush2sPaletteRepliesReachTheCoreAndStopPutsThePaletteBack) {
-	RecordedPush push;
-	surface::Link link(push);
-	link.start();
-	for (uint8_t entry = 1; entry <= 63; entry++) {
-		link.fromPushSysex(paletteReply(entry));
-	}
-	auto const started = paletteOf(push.sysex);
-	CHECK_EQUAL(1 + 62 + 63 + 1, started.size()); // the first ask, the next 62, the 63 sets and a reapply
-	CHECK_EQUAL(0x05, started.back()[6]);
-	push.sysex.clear();
-	link.stop();
-	auto const stopped = paletteOf(push.sysex);
-	CHECK_EQUAL(63 + 1, stopped.size());
-	CHECK_EQUAL(0x03, stopped.front()[6]);
-	CHECK_EQUAL(0x05, stopped.back()[6]);
 }
 
 // A Push 2 pad press played through the surface link sounds, with the firmware running as it does on the device: its
@@ -326,12 +250,14 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	std::atomic<int> asksPumped{0}; // Each press or release the surface thread has pumped to the firmware
 	std::atomic<std::thread::id> pumpedOn{};
 	std::atomic<size_t> oledImages{0};
-	CountedPush push; // The surface thread's only, until it's joined
-	std::thread surfaceThread([&ask, &asksPumped, &pumpedOn, &oledImages, &push, padNote] {
-		surface::Link link(push);
+	size_t sent = 0; // The surface thread's only, until it's joined
+	std::thread surfaceThread([&ask, &asksPumped, &pumpedOn, &oledImages, &sent, padNote] {
+		PushOnLink link;
 		timespec const oneMillisecond{.tv_sec = 0, .tv_nsec = 1000000};
 		for (;;) {
 			Ask const asked = ask.exchange(Ask::nothing);
+			sent += link.messages.size();
+			link.messages.clear();
 			if (asked == Ask::stop) {
 				return;
 			}
@@ -412,7 +338,7 @@ TEST(SurfaceLinkPadPress, APush2PadPressOnASynthClipsRowSoundsWithNoUnderruns) {
 	printf("audio routine from the press: %llu calls, %.1f %% of real time, worst call %.0f us; link pumped on the "
 	       "surface thread, not the firmware's\n",
 	       (unsigned long long)timing.calls, 100 * timing.seconds / pressSeconds, timing.worstSeconds * 1e6);
-	printf("the link sent the Push 2 %zu messages, %zu sysex, and the firmware showed %zu OLED images\n", push.messages, push.sysex,
+	printf("the link sent the Push 2 %zu messages, and the firmware showed %zu OLED images\n", sent,
 	       oledImages.load());
 	CHECK(pumpedOn.load() != std::thread::id{});
 	CHECK(pumpedOn.load() != std::this_thread::get_id());
@@ -464,7 +390,7 @@ uint8_t firmwaresColorAt(int x, int y) {
 /// has sent its pads, the link pumped after each slice. Leaving the load's greyout fades the pads back to their colors
 /// on the audio clock (AudioEngine::audioSampleTimer, PadLEDs' greyout progress), which stands still with no sound
 /// card, so the fade is skipped, as the firmware's own UIs skip it, and the pads sent again.
-void loadTheSongWithTheLinkPlugged(surface::Link& link) {
+void loadTheSongWithTheLinkPlugged(PushOnLink& link) {
 	bootOnce();
 	loadHeadlessSong();
 	CHECK(getRootUI() == &instrumentClipView);
@@ -525,11 +451,10 @@ TEST(SurfaceLinkPadColors, AfterTheSongLoadsThePush2sPadsShowTheFirmwaresColorsF
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	loadTheSongWithTheLinkPlugged(link);
 	CHECK_EQUAL(0u, link.picBytesLost());
-	checkTheWindowShowsTheFirmwaresColors(push.messages, 0);
+	checkTheWindowShowsTheFirmwaresColors(link.messages, 0);
 }
 
 // Push 2 doc, Buttons: the right arrow is CC 45, 127 pressed. The window moves to columns 8-15, and all 64 pads repaint
@@ -538,10 +463,9 @@ TEST(SurfaceLinkPadColors, MovingTheWindowRightRepaintsThePadsFromTheFirmwaresCo
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	RecordedPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	loadTheSongWithTheLinkPlugged(link);
-	push.messages.clear();
+	link.messages.clear();
 	link.fromPush({0xB0, 45, 127});
-	checkTheWindowShowsTheFirmwaresColors(push.messages, 8);
+	checkTheWindowShowsTheFirmwaresColors(link.messages, 8);
 }

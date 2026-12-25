@@ -28,7 +28,7 @@
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "storage/flash_storage.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include <cstdlib>
 #include <memory>
 #include <vector>
@@ -46,10 +46,6 @@ extern volatile int voices_started_this_render;
 }
 
 namespace {
-struct SilentPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
 constexpr int kSixteenth = 6615; ///< Samples in a 1/16 of the card's song
 constexpr int kStep = 32;        ///< Samples the tests move the song at once
 } // namespace
@@ -60,8 +56,7 @@ constexpr uint8_t kOtherPad = 36 + 8 * 6 + 5; // Pad (5, 6)
 } // namespace
 
 TEST_GROUP(NoteRepeatInTheFirmware) {
-	SilentPush push;
-	std::unique_ptr<surface::Link> link;
+	std::unique_ptr<PushOnLink> link;
 	uint8_t quantizeWas = 0;
 	uint8_t countInWas = 0;
 	bool midiClockWas = false;
@@ -75,7 +70,7 @@ TEST_GROUP(NoteRepeatInTheFirmware) {
 		quantizeWas = FlashStorage::recordQuantizeLevel;
 		countInWas = playbackHandler.countInBars;
 		midiClockWas = playbackHandler.midiInClockEnabled;
-		link = std::make_unique<surface::Link>(push);
+		link = std::make_unique<PushOnLink>();
 		note_repeat::install();
 		ready = true;
 	}
@@ -697,7 +692,7 @@ TEST(NoteRepeatInTheFirmware, TheSurfaceStoppingReleasesAHeldPad) {
 	openNoteView();
 	tap(56);
 	send({0x90, kPad, 90});
-	link->stop();
+	link->goodbye();
 	note_repeat::poll();
 	checkNothingIsHeld();
 }
@@ -885,7 +880,7 @@ TEST(NoteRepeatInTheFirmware, WithRepeatOffTheSurfaceStoppingReleasesAHeldPad) {
 	openNoteView();
 	send({0x90, kPad, 100});
 	CHECK_EQUAL(1, padsDown());
-	link->stop();
+	link->goodbye();
 	note_repeat::poll();
 	checkNothingIsHeld();
 }

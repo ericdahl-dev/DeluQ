@@ -6,13 +6,14 @@
 #include "card_by_hand.h"
 #include "headless_env.h"
 #include "host_stop.h"
-#include "midi_in.h"
+#include "note_repeat.h"
 #include "note_repeat_engine.h"
 #include "pad_latency_run.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "pic_pads.h"
 #include "pump_pace.h"
+#include "push_session.h"
 #include "sampled_song.h"
 #include "scheduler_api.h"
 #include "simulated_time.h"
@@ -45,13 +46,13 @@ bool putSongOnCard() {
 
 /// The surface runner's thread, in simulated time: the whole pump and the reads between, at the runner's own pace
 /// (pump_pace.h), a pump taking 0.1 ms.
-class SimulatedRunner : surface::Push2Io, surface::MidiInSink {
+class SimulatedRunner {
 public:
 	SimulatedRunner(SimulatedTime& time, pad_latency::Run& run)
-	    : time_(time), probe_(run.probe()), port_(run.port(nullptr)), link_(*this) {
+	    : time_(time), probe_(run.probe()), port_(run.port(nullptr)) {
 		time_.alongside([this] { return step(); });
 	}
-	~SimulatedRunner() override { time_.alongside(nullptr); }
+	~SimulatedRunner() { time_.alongside(nullptr); }
 
 private:
 	/// What the runner does at this moment: how long until the next, in seconds.
@@ -60,7 +61,7 @@ private:
 		auto const [what, atMost] = pace_.next(now);
 		if (what == surface::PumpPace::Do::pump) {
 			read();
-			link_.pump();
+			session_.step({.connection = 1, .firmware = link_.pump(0)}, 0);
 			pace_.pumped(now + std::chrono::microseconds(100));
 			return 1e-4;
 		}
@@ -77,20 +78,15 @@ private:
 	void read() {
 		uint8_t bytes[256];
 		while (size_t const n = port_->read(bytes)) {
-			parser_.feed({bytes, n}, *this);
+			session_.fromPush(1, {bytes, n}, 0);
 		}
 	}
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-	void message(surface::MidiMessage message) override { link_.fromPush(message); }
-	void sysex(std::span<uint8_t const> /*message*/) override {}
-
 	SimulatedTime& time_;
 	pad_latency::Probe& probe_;
 	surface::PumpPace pace_;
 	std::unique_ptr<surface::MidiPort> port_;
-	surface::MidiInParser parser_;
 	surface::Link link_;
+	surface::PushSession session_{link_.panel(), &note_repeat::surfaceRepeater(), std::nullopt, {}};
 };
 
 double meanMs(pad_latency::Result const& result, pad_latency::Nanos pad_latency::Hit::*from,

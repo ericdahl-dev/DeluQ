@@ -22,22 +22,17 @@
 #include "modulation/params/param_set.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include <climits>
 #include <cstdlib>
 #include <memory>
 
 namespace {
-struct SilentPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
 constexpr int kTop = 16320;
 } // namespace
 
 TEST_GROUP(TouchStripInTheFirmware) {
-	SilentPush push;
-	std::unique_ptr<surface::Link> link;
+	std::unique_ptr<PushOnLink> link;
 	bool ready = false;
 
 	void setup() override {
@@ -45,7 +40,7 @@ TEST_GROUP(TouchStripInTheFirmware) {
 			return;
 		}
 		bootOnce();
-		link = std::make_unique<surface::Link>(push);
+		link = std::make_unique<PushOnLink>();
 		note_repeat::install(); // Says whether the firmware is in Note view
 		command_path::install();
 		ready = true;
@@ -162,7 +157,7 @@ TEST(TouchStripInTheFirmware, OutsideNoteViewASwipeScrollsTheClipsRows) {
 	CHECK_EQUAL(before->above - 1, after->above);
 }
 
-// The engine stopped cleanly with the bend held (Link::stop()): the center is asked for, so the sound isn't left bent.
+// The engine stopped cleanly with the bend held (PushSession::goodbye()): the center is asked for, so the sound isn't left bent.
 TEST(TouchStripInTheFirmware, StoppingWithTheBendHeldAsksForTheCenter) {
 	if (!ready) {
 		return;
@@ -170,7 +165,7 @@ TEST(TouchStripInTheFirmware, StoppingWithTheBendHeldAsksForTheCenter) {
 	openNoteView();
 	touch(true);
 	at(kTop);
-	link->stop();
+	link->goodbye();
 	command_path::poll();
 	CHECK_EQUAL(0, synthBend());
 }
