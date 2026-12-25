@@ -13,6 +13,8 @@
 #include <memory>
 #include <new>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -32,6 +34,16 @@ void* operator new(size_t size) {
 		return p;
 	}
 	throw std::bad_alloc();
+}
+
+namespace {
+/// The files this thread put in place since the test cleared it, by name.
+thread_local std::vector<std::string> placedHere;
+}
+extern "C" int __real_rename(char const* from, char const* to);
+extern "C" int __wrap_rename(char const* from, char const* to) {
+	placedHere.push_back(fs::path(to).filename().string());
+	return __real_rename(from, to);
 }
 
 TEST_GROUP(ShareSyncRelease) {
@@ -83,4 +95,18 @@ TEST(ShareSyncRelease, NoPieceNorTheSyncsEndGivesBackEverythingAtOnce) {
 	CHECK(most < 400);
 	CHECK(mostOfAny < 400);
 	CHECK(atEnd < 100); // 1200 files: thousands, if it held them until then
+}
+
+// The manifest and the log replace their old files on a thread of their own: on the UNO Q that takes the engine's thread
+// 1 ms, as the song plays.
+TEST(ShareSyncRelease, TheManifestAndTheLogArentPutInPlaceOnTheSyncsThread) {
+	std::ofstream(dir / "share" / "SONGS" / "STILL-COPYING.XML") << "x"; // just now: skipped, which the log says
+	placedHere.clear();
+	share_sync::Sync sync(share_sync::Options{.shareRoot = (dir / "share").string(), .writeCard = false});
+	while (!sync.step([] { return true; })) {
+		std::this_thread::yield();
+	}
+	CHECK(fs::exists(dir / "share" / share_sync::kManifestName));
+	CHECK(fs::exists(dir / "share" / share_sync::kLogName));
+	CHECK_EQUAL(0, (int)placedHere.size());
 }
