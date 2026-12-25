@@ -508,7 +508,7 @@ Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, ui
 		}
 	}
 	int const pageWas = devicePage();
-	bool const keysWere = deviceEngine_ != 0 && devicePages_ != 0;
+	int const keysWere = deviceEngine_ != 0 ? devicePages_ : 0; // How many keys had pages
 	if (track != deviceTrack_ || engine != deviceEngine_ || sound != deviceSound_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
@@ -520,7 +520,7 @@ Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, ui
 	deviceResettable_ = resettable;
 	devicePages_ = pages;
 	leds = leds || devicePage() != pageWas;
-	if (deviceShown_ && (devicePage() != pageWas || keysWere != (deviceEngine_ != 0 && devicePages_ != 0))) {
+	if (deviceShown_ && (devicePage() != pageWas || keysWere != (deviceEngine_ != 0 ? devicePages_ : 0))) {
 		for (int y = 0; y < kDelugeRows; y++) { // The pages' keys: another synth has other pages, or none
 			uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
 			out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});

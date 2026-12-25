@@ -2447,6 +2447,18 @@ TEST(SurfaceDevice, ThePageChosenStaysAndDeviceOpensOnMain) {
 	CHECK_EQUAL(122, onePage.ccs[102]);
 	CHECK_EQUAL(123, onePage.ccs[103]);
 	CHECK_EQUAL(0, onePage.ccs[104]);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 102, 127}, panel); // MAIN, by its key: the choice is MAIN now
+	core.fromPush({0xB0, 102, 0}, panel);
+	Shown const fewer(core.device(2, 5, 0, false, 1, 3).toPush); // from three keys to two, the page the same
+	CHECK_EQUAL(122, fewer.ccs[102]);
+	CHECK_EQUAL(0, fewer.ccs[104]);
+	core.fromPush({0xB0, 103, 127}, panel);
+	core.fromPush({0xB0, 103, 0}, panel);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 104, 127}, panel); // TRIM again
+	core.fromPush({0xB0, 104, 0}, panel);
+	core.device(1, 1, 0, false, 0, 9);
 	Shown const back(core.device(0, 4, 0, false, 2, 7).toPush);
 	CHECK_EQUAL(2, core.devicePage());
 	CHECK_EQUAL(123, back.ccs[102]);
