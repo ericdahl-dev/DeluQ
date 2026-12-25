@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The reference pictures of the frame round the OLED (push-everyday.md, sections 1 and 2) as numbers, for the C++
+"""The reference pictures of the frame round the OLED (push-everyday.md, sections 1 to 3) as numbers, for the C++
 view's pixel test.
 
     python3 docs/ux/push_everyday_reference.py
@@ -31,16 +31,17 @@ def cases():
     def oled_view(lines, select=2, master=None, held=None, on=(), late=False, unsaved=None, **change):
         lines = lines if isinstance(lines, str) else ()
         screen = draw(lines, select, master, held, on, late, unsaved, **change)
-        drawn[id(screen)] = dict(oled=lines or "", master=master or day.VOLUME, held=held, on=on, unsaved=unsaved,
+        drawn[id(screen)] = dict(oled=lines or "", master=master or day.VOLUME, held=held, late=late, on=on, unsaved=unsaved,
                                  change=change)
         return screen
     day.oled_view = oled_view
     try:
         screens = day.cases()
         more = {"muted": oled_view((), mute=True), "every-key": oled_view((), on=day.KEYS),
+                "solo-held-clip-off": oled_view((), held="SOLO", off=True),
                 **{f"volume-{v}": oled_view((), master={**day.VOLUME, "volume": v}) for v in (0, 1, 3, 127, 128)}}
         return [(name, drawn[id(s)], s) for name, s in {**screens, **more}.items()
-                if id(s) in drawn and not drawn[id(s)]["held"]]
+                if id(s) in drawn]
     finally:
         day.oled_view = draw
 
@@ -73,7 +74,7 @@ def main():
         sums = [f'0x{zlib.crc32(b"".join(rows[y:y + BAND])):08X}u' for y in range(0, H, BAND)]
         keys = ", ".join(flag(k in p["on"]) for k in day.KEYS)
         out.append(f'{{"{name}", {text(p["oled"])}, {flag(p["change"].get("mute"))}, {flag(p["change"].get("off"))}, '
-                   f'{text(", ".join(p["unsaved"] or ()))}, {{{keys}}},')
+                   f'{text(", ".join(p["unsaved"] or ()))}, {{{keys}}}, {text(p["held"] or "")}, {flag(p["late"])},')
         out.append(f'    {master(p["master"])}, {{')
         out += ["    " + ", ".join(sums[i:i + 10]) + "," for i in range(0, len(sums), 10)]
         out.append("}},")

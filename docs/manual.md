@@ -400,6 +400,35 @@ The HDMI screen on the board's 1920 x 1080 monitor shows this picture only while
 [The HDMI screen](#the-hdmi-screen)); a monitor of another size mirrors it all the time.
 Press **Mix** for the Mix page instead, or **Device** for the Device page.
 
+### Mute and Solo
+
+They work the same on every page and in every view, with a menu open or a pad held too. (Checked by the engine's and the
+surface's tests; not yet tried on the Push.)
+
+- **Tap Mute or Solo** to mute or solo the selected track, or take it back. A tap is pressed and let go within 0.4 s; it
+  acts when you let go.
+- **Hold Mute or Solo and press a button below the display** to mute or solo that button's track. While you hold it, those
+  buttons are the tracks' in every view, the bright ones the tracks that sound, or with Solo the ones soloed.
+- **Changed your mind?** Hold it for longer than 0.4 s and let go: nothing happens. A button below the display pressed
+  meanwhile, a dark one too, also makes it no tap.
+- **Shift + Mute** keeps Mute on until you press Mute again, or go to another page.
+
+**The display says it.** With the OLED screen showing, the left says MUTE or SOLO, PRESS A TRACK BELOW, and what letting go
+does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are the tracks'. On the Mix and Device pages
+the selected track's name turns white for as long as letting go is a tap.
+
+**Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+
+**The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
+while it is soloed. Each is bright while held, too.
+
+A switch takes effect at once, not at the end of the loop:
+
+- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the
+  display says CLIP OFF, not MUTED, and the song saves it that way. On again, it plays from where the song is.
+- With the arrangement on, the track itself is muted, and the display says MUTED (MUTE on the Mix page).
+- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
+
 ### The Mix page
 
 Press **Mix** (it lights bright; dim when the page is not shown) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
@@ -471,16 +500,8 @@ Note view, you see and play that track's clip at once; in song view and the arra
 has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
 browser is open, or you are holding a pad. Not yet tried on the Push.
 
-**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead. While you hold one, the bright
-buttons are the tracks that sound, or with Solo the ones soloed. Shift + Mute keeps it on until you press Mute again or
-leave the page. It takes effect at once, not at the end of the loop.
-
-- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the page
-  dims the track and doesn't say MUTE, and the song saves it that way. On again, it plays from where the song is.
-- With the arrangement on, the track itself is muted, and the page says MUTE.
-- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
-
-Off the Mix page Mute and Solo do nothing yet. Not yet tried on the Push.
+**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead: see
+[Mute and Solo](#mute-and-solo), which work the same everywhere.
 
 While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
 knob pushes below). Leave the page for those.
@@ -622,6 +643,7 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Automate | LEARN | The Deluge's learn button. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
+| Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
 | Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
 | Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
@@ -793,7 +815,6 @@ These Push controls do nothing today. Their buttons stay dark.
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
-| Mute, Solo | Do nothing yet, except on the Mix page ([The Mix page](#the-mix-page)). |
 | Stop Clip | Does nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
 | Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
