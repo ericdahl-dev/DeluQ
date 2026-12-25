@@ -1,0 +1,31 @@
+Subject: The gold knobs do nothing while a clip's view closes
+Purpose: An undo of something done in the song view goes back there from a clip's view: it starts the view's closing
+  animation, then makes the clip that was current then the current one again. Until the animation is done the gold knobs
+  still went to the closing view, which turned them for the current clip, whatever it was: with an audio clip the engine
+  crashed on a null one (found by the stress test, scripts/stress.sh). Patch 0046 has the same for the Scale button. Now
+  the knobs' turns are dropped meanwhile, for every view that closes.
+Why not host-side: which view a knob goes to, and what it does there, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
+  AGoldKnobTurnedAsAClipClosesDoesNothing. Crashes without the patch
+
+diff --git a/deluge/src/deluge/hid/encoder_input.cpp b/deluge/src/deluge/hid/encoder_input.cpp
+index 7c6041d2a2fe21cf82bbbc654809680752f0d6a1..fac91dd289cf0f33862386d7bc84011ea86b4250 100644
+--- a/deluge/src/deluge/hid/encoder_input.cpp
++++ b/deluge/src/deluge/hid/encoder_input.cpp
+@@ -172,6 +172,13 @@ checkResult:
+ 			if (offset != 0) {
+ 				anything = true;
+ 
++				// DeluQ patch 0053: not while a clip's view closes: an undo that goes back to the song view has made another
++				// clip the current one by then, and the knobs still go to the closing view
++				if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING)
++				    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
++					continue;
++				}
++
+ 				getCurrentUI()->modEncoderAction(e, encoder.scaledOffset(offset));
+ 			}
+ 		}

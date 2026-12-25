@@ -1,0 +1,24 @@
+Subject: Whether a param's automation is overridden can be read
+Purpose: An automated param turned by hand with Record off plays the hand's value until the automation takes it back
+  (AutoParam's overriding time). The Push's Device page shows that state for a hosted engine's controls
+  (docs/ux/push-device-page.md section 3: AUTO as an outline), and AutoParam kept the time to itself: AutoParamData's
+  getOverridingTime() is protected. One using line makes it readable, as cancelOverriding() beside it already is.
+Why not host-side: the state is AutoParam's; nothing outside it can tell.
+Upstream: not proposed: nothing of the Deluge's own needs it.
+Files: none
+Ticket: Dex d28dpwb5
+Test: HeadlessTests, HostedCommand, AnAutomatedControlTurnedByHandIsToldAsOverridden
+  (deluge/tests/unit/headless/mix_command_tests.cpp)
+
+diff --git a/deluge/src/deluge/modulation/automation/auto_param.h b/deluge/src/deluge/modulation/automation/auto_param.h
+index 013ce627a66f948962439da9180aa9678d075290..0816e2aa7263682b3c939006ea35b6c8f3196b6c 100644
+--- a/deluge/src/deluge/modulation/automation/auto_param.h
++++ b/deluge/src/deluge/modulation/automation/auto_param.h
+@@ -162,6 +162,7 @@ public:
+ 	void releaseNodes() { nodes.empty(); }
+ 	void forgetNodes() { nodes.init(); }
+ 	using AutoParamData::cancelOverriding;
++	using AutoParamData::getOverridingTime; // DeluQ patch 0048: a host's screen says that automation is overridden
+ 	using AutoParamData::clearAutomationOffset;
+ 	using AutoParamData::resetInterpolationIncrement;
+ 	using AutoParamData::setNodeAtPos;

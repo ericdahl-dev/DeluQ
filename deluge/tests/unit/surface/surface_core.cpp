@@ -407,8 +407,28 @@ void Core::showDevice(bool shown) {
 	deviceShown_ = shown;
 }
 
-Output Core::device(int track, uint8_t engine, bool resettable) {
+Output Core::device(int track, uint8_t engine, bool resettable, bool menu) {
 	Output out;
+	if (deviceBack_ == Back::asked) {
+		if (menu) {
+			deviceBack_ = Back::open;
+		}
+		else if (--browserWait_ <= 0) {
+			deviceBack_ = Back::no; // Browse opened nothing
+		}
+	}
+	else if (deviceBack_ == Back::open && !menu) {
+		// The browser has closed: the page again, with its keys and lights
+		deviceBack_ = Back::no;
+		if (!keysShown()) {
+			showDevice(true);
+			for (int y = 0; y < kDelugeRows; y++) {
+				uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
+				out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});
+			}
+			showLeds(out);
+		}
+	}
 	if (track != deviceTrack_ || engine != deviceEngine_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
@@ -450,6 +470,7 @@ bool Core::deviceButton(bool on, front_panel::FrontPanel& panel) {
 		return true;
 	}
 	deviceHeld_ = true;
+	deviceBack_ = Back::no;
 	bool const show = !deviceShown_;
 	showMix(false);
 	showDevice(show);
@@ -532,6 +553,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showDevice(false);
 		}
 		if (tapped) {
+			deviceBack_ = Back::no;
+		}
+		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
 		return out;
@@ -607,6 +631,16 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showMix(mix && !mixShown_);
 		}
 		if (mix || std::ranges::find(mapping::kLeavesDevice, message.data1) != mapping::kLeavesDevice.end()) {
+			// Browse comes back to the page once its browser has closed; any other page asked for is the one wanted
+			if (message.data1 == mapping::kBrowseCC) {
+				if (deviceShown_) {
+					deviceBack_ = Back::asked;
+					browserWait_ = kBrowserWait;
+				}
+			}
+			else {
+				deviceBack_ = Back::no;
+			}
 			showDevice(false);
 		}
 		if (mix) {

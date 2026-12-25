@@ -3,8 +3,12 @@
 #include "CppUTest/TestHarness.h"
 #include "panel_peer.h"
 #include "pretend_push.h"
+#include "push_device_from_status.h"
+#include "push_device_page.h"
+#include "push_mix_page.h"
 #include "push_session.h"
 #include <algorithm>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -344,6 +348,65 @@ TEST(PushSession, MixShowsItsPageAtOnceAndAgainTheOledAsItIsByThen) {
 	run.step();
 	CHECK_EQUAL(3, run.pictures.size());
 	CHECK_EQUAL(0xFFFF, run.pictures[2][8 * 960 + 288 + 15]);
+}
+
+// Device shows its page, drawn from the engine's state: the hosted synth's controls. A finger on an encoder draws it again
+// (the control's name inverted), and Device once more shows the OLED.
+TEST(PushSession, DeviceShowsItsPageWithTheHostedSynthsControls) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	auto readings = std::make_unique<surface::hdmi::EngineReadings>();
+	readings->hasDashboard = true;
+	readings->dashboard.statusRead = true;
+	engine_status::Status& status = readings->dashboard.status;
+	status.song = true;
+	status.trackCount = 1;
+	status.currentTrack = 0;
+	snprintf(status.tracks[0].name, sizeof status.tracks[0].name, "LEAD");
+	status.device.engine = 1;
+	snprintf(status.device.engineName, sizeof status.device.engineName, "FM1-8P");
+	snprintf(status.device.controls[0].name, sizeof status.device.controls[0].name, "CUTOFF");
+	snprintf(status.device.controls[0].text, sizeof status.device.controls[0].text, "442 Hz");
+	run.engine = readings.get();
+	run.steps(0.1);
+	CHECK_EQUAL(1, run.pictures.size());
+	run.press(0xB0, 110, 127);
+	run.press(0xB0, 110, 0);
+	run.step();
+	CHECK_EQUAL(2, run.pictures.size());
+	CHECK(run.pictures[1] != run.pictures[0]);
+	// the page as drawn from the same state, with no hand on it
+	{
+		surface::mix::Model model;
+		surface::mix::Input input;
+		input.engine = true;
+		input.status = status;
+		model.update(input, 100);
+		std::vector<uint16_t> page(surface::kPicturePixels);
+		surface::device::render(surface::device::pageOf(model.page(), model.status(), surface::device::inputOf(status), {}),
+		                        run.panel.shown.oled,
+		                        std::span<uint16_t, surface::kPicturePixels>(page.data(), surface::kPicturePixels));
+		CHECK(page == run.pictures[1]);
+	}
+	run.press(0x90, 0, 127); // a finger on encoder 1
+	run.step();
+	CHECK_EQUAL(3, run.pictures.size());
+	run.press(0x80, 0, 0);
+	run.step();
+	CHECK_EQUAL(4, run.pictures.size());
+	CHECK(run.pictures[3] == run.pictures[1]);
+	// the Mix page is another picture
+	run.press(0xB0, kMix, 127);
+	run.press(0xB0, kMix, 0);
+	run.step();
+	CHECK_EQUAL(5, run.pictures.size());
+	CHECK(run.pictures[4] != run.pictures[1]);
+	run.press(0xB0, kMix, 127);
+	run.press(0xB0, kMix, 0);
+	run.step();
+	CHECK_EQUAL(6, run.pictures.size());
+	CHECK(run.pictures[5] == run.pictures[0]);
 }
 
 // A display that comes back has the picture as it was, the take's tag on it, at once: with the OLED and with the Mix page.

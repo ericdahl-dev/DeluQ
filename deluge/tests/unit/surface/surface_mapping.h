@@ -30,9 +30,9 @@ constexpr uint8_t kMixCC = 112;
 /// Device (docs/ux/push-device-page.md section 6): shows the host's Device page, the eight live controls of the current
 /// track's hosted engine, and back. With Shift it is the Deluge's AFFECT ENTIRE, as it was alone before the page.
 constexpr uint8_t kDeviceCC = 110;
-/// Whether Device opens that page. Off until the page's picture is in: Device alone is AFFECT ENTIRE, as ever, and nothing
-/// below changes what the Push does. surface::Core::enableDevicePage() turns it on for the tests.
-constexpr bool kDevicePage = false;
+/// Whether Device opens that page. Off, Device alone is AFFECT ENTIRE, as it was before the page, and nothing below
+/// changes what the Push does (surface::Core::enableDevicePage(), for the tests of that).
+constexpr bool kDevicePage = true;
 /// The view buttons that leave the Device page: Automate, Browse, Setup (Device itself and Mix do too). Session, Clip and
 /// Note change what the pads show and leave it open.
 constexpr std::array<uint8_t, 3> kLeavesDevice = {89, 111, 30};
