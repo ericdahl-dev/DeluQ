@@ -1336,7 +1336,8 @@ weAreInArrangementEditorOrInClipInstance:
 	writer.writeAttribute("release", AudioEngine::reverbSidechain.release);
 	writer.writeAttribute("volume", AudioEngine::reverbSidechainVolume);
 	writer.writeAttribute("shape", AudioEngine::reverbSidechainShape);
-	writer.writeAttribute("syncLevel", AudioEngine::reverbSidechain.syncLevel);
+	// DeluQ patch 0052: as readFromFile() reads it, and as every other sync is written
+	writer.writeAbsoluteSyncLevelToFile(this, "syncLevel", AudioEngine::reverbSidechain.syncLevel, true);
 	writer.closeTag();
 
 	writer.writeClosingTag("reverb");
