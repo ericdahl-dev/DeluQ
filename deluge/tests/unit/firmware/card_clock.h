@@ -2,10 +2,11 @@
 // in a million off the host's clock, so the answer is a line, host time against frames played, fitted to readings the
 // player takes: so many frames given to the card, so many still in it, at this time (docs/studies/outputs-and-link.md, L1).
 //
-// A single reading can be late by a few milliseconds, never early: the card says what it has played only as its transfers
-// end, those ends sometimes come in bunches, and the thread that asks may be held up. So of each block of readings (0.4 s)
-// only the one that is least late counts, and the line goes through the last 64 of those (24 s). One late reading,
-// or a stall, moves nothing.
+// A single reading can be off by a millisecond or more, either way. Late: the card says what it has played only as its
+// transfers end, those ends sometimes come in bunches, and the thread that asks may be held up. Early: between two
+// transfers the USB driver reckons by the bus's millisecond ticks, and counts a whole one as gone by though it came a moment after the
+// transfer (snd_usb_pcm_delay()): on the board 1 reading in 80. So of each block of readings (0.4 s) the middle one counts, by
+// how late it is, and the line goes through the last 64 of those (24 s). A few readings far off, or a stall, move nothing.
 //
 // Pure: no clock is read and no card asked here. The player writes, any thread reads the line (a sequence lock: the player
 // never waits). Nothing allocates.
@@ -59,23 +60,20 @@ public:
 		skip_ = kSkipped;
 		publish({}, false);
 	}
-	/// The card had played this many frames by this time, or more.
+	/// The card says it has played this many frames, at this time.
 	void read(uint64_t played, int64_t ns) {
 		if (skip_ > 0) {
 			skip_--;
 			return;
 		}
-		Point const now{played, ns};
-		if (readings_ == 0 || lateness(now, best_) < 0) {
-			best_ = now;
-		}
-		readings_++;
+		block_[readings_++] = {played, ns};
 		if (blocks_ == 0 && readings_ % 8 == 0) {
-			publish({best_.frame, best_.ns, rate_, rateKnown_}, true);
+			Point const now = middle();
+			publish({now.frame, now.ns, rate_, rateKnown_}, true);
 		}
 		if (readings_ == kBlockReadings) {
+			endBlock(middle());
 			readings_ = 0;
-			endBlock();
 		}
 	}
 
@@ -112,35 +110,37 @@ private:
 	[[nodiscard]] double lateness(Point const& a, Point const& b) const {
 		return (double)(a.ns - b.ns) - (double)(int64_t)(a.frame - b.frame) * rate_;
 	}
-	[[nodiscard]] Point const& block(size_t back) const { return points_[(blocks_ - 1 - back) % kBlocks]; }
+	/// The middle one of the block's readings so far, by how late they are.
+	[[nodiscard]] Point middle() const {
+		std::array<Point, kBlockReadings> readings = block_;
+		auto const half = readings.begin() + readings_ / 2;
+		std::nth_element(readings.begin(), half, readings.begin() + readings_,
+		                 [this](Point const& a, Point const& b) { return lateness(a, block_[0]) < lateness(b, block_[0]); });
+		return *half;
+	}
+	[[nodiscard]] Point const& point(size_t back) const { return points_[(blocks_ - 1 - back) % kBlocks]; }
 
-	void endBlock() {
-		if (blocks_ >= kLeastBlocks && std::abs((double)(best_.ns - last_.heardAt(best_.frame))) > kStepNs) {
+	void endBlock(Point const& now) {
+		if (blocks_ >= kLeastBlocks && std::abs((double)(now.ns - last_.heardAt(now.frame))) > kStepNs) {
 			blocks_ = 0; // it goes on from here, at the rate it had
 		}
-		points_[blocks_ % kBlocks] = best_;
+		points_[blocks_ % kBlocks] = now;
 		blocks_++;
 		if (blocks_ >= kLeastBlocks) {
 			fit();
-			return;
 		}
-		// Too few for a rate: the least late of the last few, since at a rate that is off the older ones mislead.
-		Point least = block(0);
-		for (size_t back = 1; back < std::min<size_t>(blocks_, 4); back++) {
-			if (lateness(block(back), least) < 0) {
-				least = block(back);
-			}
+		else { // too few for a rate
+			publish({now.frame, now.ns, rate_, rateKnown_}, true);
 		}
-		publish({least.frame, least.ns, rate_, rateKnown_}, true);
 	}
 	/// The least squares line through the blocks there are.
 	void fit() {
 		size_t const n = std::min(blocks_, kBlocks);
-		Point const newest = block(0);
+		Point const newest = point(0);
 		double x = 0, y = 0, xx = 0, xy = 0; // from the newest block's, small enough to square
 		for (size_t back = 0; back < n; back++) {
-			auto const frames = (double)(int64_t)(block(back).frame - newest.frame);
-			auto const ns = (double)(block(back).ns - newest.ns);
+			auto const frames = (double)(int64_t)(point(back).frame - newest.frame);
+			auto const ns = (double)(point(back).ns - newest.ns);
 			x += frames;
 			y += ns;
 			xx += frames * frames;
@@ -171,7 +171,7 @@ private:
 	bool rateKnown_ = false;
 	int skip_ = kSkipped;
 	int readings_ = 0; ///< Of the block now
-	Point best_{};     ///< Its least late
+	std::array<Point, kBlockReadings> block_{};
 	std::array<Point, kBlocks> points_{};
 	size_t blocks_ = 0; ///< Since the start or the interruption
 	CardLine last_{};
