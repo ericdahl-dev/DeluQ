@@ -96,7 +96,7 @@ TEST_GROUP(MasterCommand) {
 		command_path::install();
 		loadHeadlessSong();
 		PadLEDs::skipGreyoutFade();
-		run();
+		run(40); // over 0.3 s: the knob, as the last test left it, has rested
 		CHECK(getRootUI() == &instrumentClipView);
 		ready = true;
 	}
