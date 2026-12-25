@@ -19,6 +19,7 @@ add_executable(ParameterTests
   hosted_controls_tests.cpp
   open303_hosted_tests.cpp
   mini_hosted_tests.cpp
+  fm18p_first_note_tests.cpp
   ../../32bit_unit_tests/container/lazy_param_node_vector.cpp)
 target_include_directories(ParameterTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(ParameterTests PRIVATE -ffunction-sections -fdata-sections)
