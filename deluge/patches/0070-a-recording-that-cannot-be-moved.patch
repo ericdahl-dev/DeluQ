@@ -1,0 +1,40 @@
+Subject: A song saved while a recording of it couldn't be moved isn't called saved
+Purpose: An audio clip's recording is in SAMPLES/CLIPS/TEMP until its song is saved, and is moved out as it is. If that
+  fails, as when another file has its name, the song's file names a file that isn't the recording. The firmware had
+  the words for it, "Song saved, but error moving temp files", and never showed them; and the host was told that the song was
+  saved, so SAVE, THEN LOAD went on and threw it away. The words are shown now, and the host isn't told so.
+Why not host-side: only SaveSongUI::performSave() knows.
+Upstream: not proposed (for Eric to raise): a real Deluge doesn't show the words either, by reading
+Files: none
+Ticket: xntj4eqj
+Test: HeadlessTests, LoadQuestion.ARecordingThatCannotBeMovedKeepsTheSong (deluge/tests/unit/headless/
+  load_question_tests.cpp). Fails without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index b5b0bbe9d0d98275c35b7bf51478c5dd50fe6b6a..347af2d84649b1713bff55612e69fe27d9d641e6 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -532,9 +532,10 @@ gotError:
+ 	}
+ 
+ 	display->removeWorkingAnimation();
+-	char const* message = anyErrorMovingTempFiles
+-	                          ? (deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES))
+-	                          : (deluge::l10n::get(deluge::l10n::String::STRING_FOR_SONG_SAVED));
++	// DeluQ patch 0070: said, and below the song isn't called saved
++	if (anyErrorMovingTempFiles) {
++		display->displayPopup(deluge::l10n::get(deluge::l10n::String::STRING_FOR_ERROR_MOVING_TEMP_FILES));
++	}
+ 	// Update all of these
+ 	currentSong->name.set(&enteredText);
+ 	currentSong->dirPath.set(&currentDir);
+@@ -545,7 +546,8 @@ gotError:
+ 	// While we're at it, save MIDI devices if there's anything new to save.
+ 	MIDIDeviceManager::writeDevicesToFile();
+ 
+-	if (hosted::song_file::saved != nullptr) { // DeluQ patch 0055: the song is as its file now
++	// DeluQ patch 0055: the song is as its file now. DeluQ patch 0070: unless that names a recording that isn't there
++	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
+ 		hosted::song_file::saved();
+ 	}
+ 	close();

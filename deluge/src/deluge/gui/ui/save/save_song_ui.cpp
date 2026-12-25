@@ -546,7 +546,7 @@ gotError:
 	// While we're at it, save MIDI devices if there's anything new to save.
 	MIDIDeviceManager::writeDevicesToFile();
 
-	// DeluQ patch 0055: the song is as its file now. 0070: unless its file names a recording that isn't there
+	// DeluQ patch 0055: the song is as its file now. DeluQ patch 0070: unless that names a recording that isn't there
 	if (hosted::song_file::saved != nullptr && !anyErrorMovingTempFiles) {
 		hosted::song_file::saved();
 	}
