@@ -530,19 +530,19 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P, 303 or MINI track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303, MINI or DRUM track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
-| Encoder | FM1-8P | 303 | MINI |
-|---|---|---|---|
-| 1 | CUTOFF | CUTOFF | CUTOFF |
-| 2 | RES | RES | EMPHASIS |
-| 3 | ENV AMT | ENV MOD | CONTOUR |
-| 4 | ATTACK | DECAY | ATTACK |
-| 5 | DECAY | ACCENT | DECAY |
-| 6 | RELEASE | DRIVE | SUSTAIN |
-| 7 | OSC MIX | SLIDE | GLIDE |
-| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
+| Encoder | FM1-8P | 303 | MINI | DRUM |
+|---|---|---|---|---|
+| 1 | CUTOFF | CUTOFF | CUTOFF | PITCH |
+| 2 | RES | RES | EMPHASIS | DROP |
+| 3 | ENV AMT | ENV MOD | CONTOUR | DROPTIME |
+| 4 | ATTACK | DECAY | ATTACK | T DECAY |
+| 5 | DECAY | ACCENT | DECAY | N FILTER |
+| 6 | RELEASE | DRIVE | SUSTAIN | N DECAY |
+| 7 | OSC MIX | SLIDE | GLIDE | MIX |
+| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE | DRIVE |
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -573,7 +573,7 @@ CCs, or the song's in song view and the arranger (there the gold knobs turn the 
 In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
 to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
 
-**A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303, MINI or DRUM sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
@@ -710,7 +710,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303, MINI or DRUM track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -857,7 +857,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303 or MINI track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI or DRUM track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
@@ -1071,12 +1071,12 @@ What to know:
   stream from it at once without cutting out. Not yet tried on the board.
 - **Deploy time, and the music meanwhile:** the engine plays on while a `kiosk-only` deploy copies the new engine and card,
   and only stops at the end, to start again as the new one. The deploy sends only what changed since the card on the
-  board, and slowly, so that the music doesn't stutter. Expect about 3 minutes for a 516 MB card with small changes, and
+  board, and slowly. Expect about 3 minutes for a 516 MB card with small changes, and
   up to about 8 when most of it is new. It prints how long
-  the copy took. **Not yet tried on the board**; the copy before this one (all of the card, at full speed, 87 s) did make the
-  music stutter.
-  - In a hurry, or not playing: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
-    `DELUQ_COPY_SPEED=0` as fast as it goes. The music may stutter then.
+  the copy took. **Not yet tried on the board.** A big copy over the Wi-Fi no longer makes the sound late: 640 MB at full speed
+  while the song played, with nothing late ([The board's tuning](#the-boards-tuning)).
+  - In a hurry: `DELUQ_COPY_SPEED=4 ./hdmi-kiosk.sh kiosk-only` copies four times as fast, and
+    `DELUQ_COPY_SPEED=0` as fast as it goes.
   - It needs `rsync` on the board (`sudo apt install rsync`). Without it the deploy says so and copies the whole card at
     full speed, as before.
 - **Room on the board:** the new image is unpacked beside the old one before it replaces it, so the board's home
@@ -1919,7 +1919,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P, 303 or MINI sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303, MINI or DRUM sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
@@ -1951,8 +1951,8 @@ here works today. The features for later have no plan or date yet.
 
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
-- **More FM-1 synth engines:** others from FM-1 custom firmwares, such as a Minimoog, as synth types inside the engine, the
-  way FM1-8P and the 303 already are (Dex sxaamdpx).
+- **More FM-1 synth engines:** others from FM-1 custom firmwares, as synth types inside the engine, the way FM1-8P,
+  the 303 and MINI already are (Dex sxaamdpx).
 
 ## Keeping this manual current
 
