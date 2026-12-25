@@ -184,6 +184,22 @@ TEST(CommandQueue, AVolumeAndAPanAreTwoKnobs) {
 	checkTaken(pan);
 }
 
+// A hosted engine's control: its steps add up for one control of one track's engine, and not across controls, tracks or
+// engines.
+TEST(CommandQueue, AHostedControlsTurnsAddUpForTheSameControlTrackAndEngine) {
+	using command_path::TurnHosted;
+	post(TurnHosted{.track = 2, .engine = 1, .control = 3, .steps = 4});
+	post(TurnHosted{.track = 2, .engine = 1, .control = 3, .steps = -1});
+	post(TurnHosted{.track = 2, .engine = 1, .control = 4, .steps = 2});
+	post(TurnHosted{.track = 1, .engine = 1, .control = 4, .steps = 2});
+	post(TurnHosted{.track = 1, .engine = 2, .control = 4, .steps = 2});
+	checkTaken(TurnHosted{.track = 2, .engine = 1, .control = 3, .steps = 3});
+	checkTaken(TurnHosted{.track = 2, .engine = 1, .control = 4, .steps = 2});
+	checkTaken(TurnHosted{.track = 1, .engine = 1, .control = 4, .steps = 2});
+	checkTaken(TurnHosted{.track = 1, .engine = 2, .control = 4, .steps = 2});
+	checkNothing();
+}
+
 // Selecting a track holds back what is played after it until it is taken; a knob's turn doesn't. Twice is two commands.
 TEST(CommandQueue, SelectingATrackHoldsWhatFollowsUntilItIsTaken) {
 	post(turn(1, 3));

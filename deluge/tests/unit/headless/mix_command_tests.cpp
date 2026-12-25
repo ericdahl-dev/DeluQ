@@ -9,6 +9,9 @@
 #include "command_times.h"
 #include "engine_status.h"
 #include "hid/display/display.h"
+#include "hosted_command_engine.h"
+#include "hosted_slot.h"
+#include "processing/sound/sound_instrument.h"
 #include "instruments.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
@@ -650,4 +653,146 @@ TEST(MixCommand, AMidiTracksPanTurnsNothing) {
 	CHECK_EQUAL(0, panOf(world.synth));
 	CHECK_EQUAL(0, panOf(world.kit));
 	CHECK_EQUAL(0, panOf(world.audio));
+}
+
+// The Device page's encoders (command.h, TurnHosted; hosted_command_engine.h): a live control of the current track's hosted
+// engine, and what the page shows of it (engine_status::Device). The song's synth is given FM1-8P, and its clip made the
+// current one.
+namespace {
+struct HostedWorld : MixWorld {
+	Sound* sound;
+	HostedWorld() {
+		auto* const synth = static_cast<SoundInstrument*>(world().synth_clip->output);
+		synth->hosted_.set(hosted::Kind::FM1_8P);
+		CHECK_TRUE(synth->hosted_);
+		sound = synth;
+		currentSong->setCurrentClip(world().synth_clip);
+		actionLogger.deleteAllLogs();
+	}
+	engine_status::Device device() { return collected().device; }
+	void turn(int control, int steps) {
+		engine_status::Status const status = collected();
+		ask(command_path::TurnHosted{
+		    .track = status.currentTrack, .engine = status.device.engine, .control = control, .steps = steps});
+		runTheTask();
+	}
+};
+} // namespace
+
+TEST_GROUP(HostedCommand){};
+
+// The page is told the engine, the sound and the eight controls, each unset and where the sound itself has it.
+TEST(HostedCommand, TheCurrentTracksEngineAndItsEightControlsAreTold) {
+	HostedWorld hosted;
+	engine_status::Device const device = hosted.device();
+	CHECK_EQUAL(int(hosted::Kind::FM1_8P), int(device.engine));
+	STRCMP_EQUAL("FM1-8P", device.engineName);
+	STRCMP_EQUAL(hosted.sound->hosted_.soundName(), device.soundName);
+	CHECK(device.soundName[0] != 0);
+	for (int i = 0; i < engine_status::Device::kControls; i++) {
+		STRCMP_EQUAL(hosted.sound->hosted_.controlName(i), device.controls[i].name);
+		CHECK(device.controls[i].text[0] != 0);
+		CHECK(device.controls[i].state == engine_status::DeviceControl::State::unset);
+		CHECK(device.controls[i].position <= 128);
+	}
+	CHECK_EQUAL(4, int(device.controls[7].choices)); // the chorus
+}
+
+// A track with no hosted engine has no device, and a command for one turns nothing.
+TEST(HostedCommand, ATrackWithoutAHostedEngineHasNoDevice) {
+	MixWorld mix;
+	currentSong->setCurrentClip(mix.world().synth_clip);
+	engine_status::Status const status = collected();
+	engine_status::Device const none{};
+	MEMCMP_EQUAL(&none, &status.device, sizeof none);
+	ask(command_path::TurnHosted{
+	    .track = status.currentTrack, .engine = uint8_t(hosted::Kind::FM1_8P), .control = 0, .steps = 30});
+	runTheTask();
+	MEMCMP_EQUAL(&none, &collected().device, sizeof none);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // nothing to undo
+}
+
+// A control nobody has set starts its first turn from where the sound has it, not from the middle: three steps are two
+// knob positions from there. Undo puts it back to unset.
+TEST(HostedCommand, AFirstTurnStartsFromTheSoundsOwnPositionAndUndoUnsetsIt) {
+	HostedWorld hosted;
+	engine_status::DeviceControl const before = hosted.device().controls[1]; // the resonance
+	int const steps = before.position > 64 ? -3 : 3;
+	hosted.turn(1, steps);
+	engine_status::DeviceControl const after = hosted.device().controls[1];
+	CHECK_EQUAL(before.position + (steps > 0 ? 2 : -2), after.position);
+	CHECK(after.state == engine_status::DeviceControl::State::set);
+	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::unset); // only that one
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	engine_status::DeviceControl const undone = hosted.device().controls[1];
+	CHECK(undone.state == engine_status::DeviceControl::State::unset);
+	CHECK_EQUAL(before.position, undone.position);
+}
+
+// Steps short of a knob position wait for the next ones, and a control already set turns from where it is.
+TEST(HostedCommand, StepsAddUpAndASetControlTurnsFromWhereItIs) {
+	HostedWorld hosted;
+	int const start = hosted.device().controls[0].position;
+	int const way = start > 64 ? -1 : 1;
+	hosted.turn(0, way); // short of a position
+	CHECK_EQUAL(start, hosted.device().controls[0].position);
+	hosted.turn(0, 2 * way);
+	CHECK_EQUAL(start + 2 * way, hosted.device().controls[0].position);
+	hosted.turn(0, 9 * way);
+	CHECK_EQUAL(start + 8 * way, hosted.device().controls[0].position);
+}
+
+// The command names the track and the engine the surface saw. With another track the current one by the time it runs, or
+// another engine in the track, nothing is turned.
+TEST(HostedCommand, ACommandForAnotherTrackOrEngineTurnsNothing) {
+	HostedWorld hosted;
+	engine_status::Status const status = collected();
+	engine_status::Device const before = status.device;
+	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = uint8_t(status.device.engine + 1), .control = 0, .steps = 30});
+	ask(command_path::TurnHosted{.track = status.currentTrack + 1, .engine = status.device.engine, .control = 1, .steps = 30});
+	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 8, .steps = 30});
+	runTheTask();
+	MEMCMP_EQUAL(&before, &collected().device, sizeof before);
+	currentSong->setCurrentClip(hosted.world().kit_clip); // the kit is the current track now
+	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 0, .steps = 30});
+	runTheTask();
+	currentSong->setCurrentClip(hosted.world().synth_clip);
+	MEMCMP_EQUAL(&before, &collected().device, sizeof before);
+}
+
+// With a step held in the track's clip, the turn automates that step, from the sound's own position; the rest of the clip
+// still plays the sound's own value.
+TEST(HostedCommand, WithAStepHeldTheTurnAutomatesThatStep) {
+	HostedWorld hosted;
+	engine_status::DeviceControl const before = hosted.device().controls[0];
+	int const way = before.position > 64 ? -1 : 1;
+	{
+		StepHeldIn const held(hosted.world().synth_clip);
+		hosted.turn(0, 6 * way);
+	}
+	engine_status::DeviceControl const after = hosted.device().controls[0];
+	CHECK(after.state == engine_status::DeviceControl::State::automated);
+	CHECK_EQUAL(before.position, after.position); // at the clip's start, outside the step
+	AutoParam& cutoff = hosted.world().synth_clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1];
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* const stack =
+	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, hosted.world().synth_clip->output->toModControllable(),
+	                                                   hosted.world().synth_clip, &hosted.world().synth_clip->paramManager)
+	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1);
+	int32_t const atStep = cutoff.getValuePossiblyAtPos(30, stack);
+	CHECK_EQUAL(before.position + 4 * way - 64, stack->paramCollection->paramValueToKnobPos(atStep, stack));
+	LONGS_EQUAL(hosted::Slot::kUnset, cutoff.getValuePossiblyAtPos(0, stack));
+}
+
+// The page's texts are made again only when something of the device has changed.
+TEST(HostedCommand, TheDeviceIsDescribedAgainOnlyWhenItChanged) {
+	HostedWorld hosted;
+	hosted.device();
+	uint32_t const made = hosted_command::described();
+	hosted.device();
+	hosted.device();
+	CHECK_EQUAL(made, hosted_command::described());
+	hosted.turn(2, 6);
+	hosted.device();
+	CHECK_EQUAL(made + 1, hosted_command::described());
 }

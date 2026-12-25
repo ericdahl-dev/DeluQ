@@ -60,24 +60,6 @@ Output* trackInStrip(int window, int strip) {
 	return nullptr;
 }
 
-/// While it lives, a step held in the clip view (the view's modLength and modPos) is only its own clip's: the seam would
-/// step-automate another track's parameter over that step's region. Only the view's own clip takes it (as its gold knob
-/// would); another track's parameter turns as a plain value.
-class HeldStep {
-public:
-	explicit HeldStep(ModelStackWithAutoParam const& turned) : length_(view.modLength) {
-		if (turned.getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
-			view.modLength = 0;
-		}
-	}
-	~HeldStep() { view.modLength = length_; }
-	HeldStep(HeldStep const&) = delete;
-	HeldStep& operator=(HeldStep const&) = delete;
-
-private:
-	uint32_t const length_;
-};
-
 /// A track's parameter turned by knob positions, through the parameter-edit seam (engine patch 0002), the code a
 /// gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording, the track marked
 /// edited. With no popup (docs/ux/push-mix-page.md section 12): the seam shows none for its turns (engine patch 0010), and
@@ -133,6 +115,15 @@ RootUI* viewFor(Clip* clip) {
 }
 
 } // namespace
+
+HeldStep::HeldStep(ModelStackWithAutoParam const& turned) : length_(view.modLength) {
+	if (turned.getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
+		view.modLength = 0;
+	}
+}
+HeldStep::~HeldStep() {
+	view.modLength = length_;
+}
 
 bool menuOpen() {
 	return getRootUI() == nullptr || getCurrentUI() != static_cast<UI*>(getRootUI());

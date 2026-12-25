@@ -57,7 +57,19 @@ struct ShiftUsed {
 	bool operator==(ShiftUsed const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed>;
+/// A live control of the current track's hosted engine turned (deluge/hosted/hosted_engine.h: FM1-8P's cutoff, the 303's
+/// resonance): an encoder of the Push's Device page. The surface says which track and engine it meant, as the engine's
+/// status told it (engine_status::Device); if another track is the current one by the time the command runs, or the
+/// track's engine is another or gone, nothing is turned.
+struct TurnHosted {
+	int track;      ///< In the song's outputs, as engine_status::Status::tracks lists them
+	uint8_t engine; ///< engine_status::Device::engine
+	int control;    ///< 0 to 7
+	int steps;      ///< Push 2 steps, + clockwise
+	bool operator==(TurnHosted const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, TurnHosted>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -88,6 +100,10 @@ constexpr Rule ruleOf(ShiftUsed const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
 
+constexpr Rule ruleOf(TurnHosted const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
 	return &command.steps;
@@ -103,6 +119,10 @@ constexpr int* amountOf(SwitchTrack& /*command*/) {
 }
 constexpr int* amountOf(ShiftUsed& /*command*/) {
 	return nullptr;
+}
+
+constexpr int* amountOf(TurnHosted& command) {
+	return &command.steps;
 }
 
 inline Rule ruleOf(Command const& command) {

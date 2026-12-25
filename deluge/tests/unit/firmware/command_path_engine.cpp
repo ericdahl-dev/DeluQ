@@ -6,6 +6,7 @@
 #include "extern.h"
 #include "hid/buttons.h"
 #include "host_time.h"
+#include "hosted_command_engine.h"
 #include "mix_command_engine.h"
 #include "model/song/song.h"
 #include "scheduler_api.h"
@@ -41,6 +42,9 @@ command_times::What whatIs(SwitchTrack const& /*command*/) {
 }
 command_times::What whatIs(ShiftUsed const& /*command*/) {
 	return command_times::What::shift;
+}
+command_times::What whatIs(TurnHosted const& /*command*/) {
+	return command_times::What::hosted;
 }
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
@@ -78,6 +82,7 @@ bool selects() {
 /// What the commands keep from one to the next is the last song's.
 void forgetSong() {
 	mix_command::forgetSong();
+	hosted_command::forgetSong();
 	touch_strip_command::forgetSong();
 }
 
