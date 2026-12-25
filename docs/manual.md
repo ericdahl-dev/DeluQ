@@ -92,6 +92,10 @@ any more:
 
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
+- Once the screen says a song is saved, it is on the board's disk, and pulling the plug doesn't take it back. If the
+  power goes while you save over an old song, you have the old one or the new one, whole. If it goes in the instant one
+  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording still running is lost. (Tested
+  on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
   for the next program that uses it ([The Push's own colors](#the-pushs-own-colors)). Starting the service again lights
@@ -186,10 +190,15 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
-are in `docs/benchmarks/board-tuning.md`. In short: over 30 minutes with the tuning, the engine was never late by its own
-count, played 1 late period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods
-and culled 8 times. Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms. Not
-yet 0 of each, which is the aim: what is left is in the engine itself.
+are in `docs/benchmarks/board-tuning.md`. In short:
+
+- **What the tuning did (2026-12-22):** over 30 minutes with it, the engine was never late by its own count, played 1 late
+  period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods and culled 8 times.
+  Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms.
+- **The engine since (2026-12-24):** 35 minutes with nothing late, no underruns and nothing culled, which is the aim. Its
+  audio load was 19.0 %, its worst call 1.1 ms. That is one run of the start-up song.
+- **As the song starts,** two ordinary starts that day were as clean. A start whose [share sync](#the-shared-folder-on-your-network)
+  copies many files can still cull: one with 41 files culled 3 times, one with 98 never. That is being worked on.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.

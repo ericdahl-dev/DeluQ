@@ -124,6 +124,16 @@ jobs:
             -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -v "$PWD/.git:/src/.git:ro" -w /src deluge-host \
             sh scripts/pc-suites.sh
 
+      # The host layer's threads under ThreadSanitizer. After the suites, not beside them: both want the CPUs. Before the
+      # compiler cache is trimmed, so what it compiled is kept. seccomp=unconfined: scripts/thread-tests.sh says why.
+      - name: Thread tests
+        if: always() && steps.scope.outputs.suites != 'skip' && steps.pc.outcome != 'skipped'
+        timeout-minutes: 10
+        run: |
+          docker run --rm --security-opt seccomp=unconfined -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e PC_DEPS=/src/deluge/build-deps -e CCACHE_DIR=/src/deluge/build-ccache -e CCACHE_BASEDIR=/src \
+            -e CCACHE_MAXSIZE=2G -v "$PWD:/src" -w /src deluge-host sh scripts/thread-tests.sh
+
       - name: Results to the job summary
         if: always()
         run: cat deluge/build-pc/summary.md >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true

@@ -2,6 +2,7 @@
 #include "extern.h"
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
+#include "host_card.h"
 #include "host_main.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
@@ -105,6 +106,9 @@ share_sync::Options options(bool songLoaded = true) {
 		            auto const at = writes.find(k);
 		            return at == writes.end() ? uint64_t(0) : at->second;
 	            },
+	        .flushCard = &host_card::flush,
+	        .flushCardHere = &host_card::flushHere,
+	        .holdCardFlushes = &host_card::holdFlushes,
 	        .chunkBytes = 16 * 1024};
 }
 
