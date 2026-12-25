@@ -546,8 +546,6 @@ void setUIForLoadedSong(Song* song) {
 	// If in a Clip-minder view
 	if (currentClip && song->inClipMinderViewOnLoad) {
 		if (currentClip->onAutomationClipView) {
-			// DeluQ patch 0047: the clip's, though it may have shown the arranger of the song before
-			automationView.onArrangerView = false;
 			newUI = &automationView;
 		}
 		else if (currentClip->type == ClipType::INSTRUMENT) {

@@ -1,0 +1,28 @@
+Subject: An audio clip's view that closes isn't asked for another clip's sample
+Purpose: An undo of something done in the song view goes back there from a clip's view: it starts the view's closing
+  animation, then makes the clip that was current then the current one again. A recording that ended meanwhile told the
+  audio clip's view that its sample had changed, and the view looked for it in the current clip, a synth's, and crashed
+  the engine (found by the stress test, scripts/stress.sh). Patches 0038, 0046 and 0053 are of the same kind. Now there
+  is no sample then.
+Why not host-side: which clip is the current one, and what a view draws, are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
+  ARecordingThatEndsAsAnAudioClipCloses. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/views/audio_clip_view.cpp b/deluge/src/deluge/gui/views/audio_clip_view.cpp
+index 707fa1a4a1af5af9d758b2ed2723c8b2222b601e..4a1a37092b46e01b7439945703d64924cc1feb14 100644
+--- a/deluge/src/deluge/gui/views/audio_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/audio_clip_view.cpp
+@@ -61,6 +61,10 @@ namespace deluge::gui {
+ AudioClipView audioClipView{};
+ 
+ inline Sample* getSample() {
++	// DeluQ patch 0059: none while this view closes and an undo has made another kind of clip the current one already
++	if (getCurrentAudioClip() == nullptr) {
++		return nullptr;
++	}
+ 	AudioClip& clip = *getCurrentAudioClip();
+ 	if (clip.getCurrentlyRecordingLinearly()) {
+ 		return clip.recorder->sample;

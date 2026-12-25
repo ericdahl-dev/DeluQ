@@ -9,7 +9,7 @@ add_library(Fm18pEngine STATIC ${fm18p_SOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/fm1-
   ${CMAKE_CURRENT_SOURCE_DIR}/hosted_record_text.cpp ${CMAKE_CURRENT_SOURCE_DIR}/unplayable_samples.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/song_file_hooks.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp)
+  ${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp ${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp)
 target_include_directories(Fm18pEngine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(Fm18pEngine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/fm1-8p/engine)
 set_target_properties(Fm18pEngine PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,16 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/bass303/open303/bass303.
 # built without fused multiply-add for the same reason (mini/armhf.sh compares armhf with x86).
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp
   PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-ffp-contract=off")
+# DRUM (drum/PIN.md): DeluQ's own drum synth voice, under the same rules; the unit test pins a hash of its presets
+# that armhf and x86 must both give.
+# On a PC the suites are 32-bit x86, whose default float math is the x87's, with more bits in between than a float has:
+# SSE gives the single-precision results ARM and x86-64 give.
+set(DRUM_OPTIONS "-fno-exceptions;-ffp-contract=off")
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i[3-6]86|AMD64|amd64")
+  list(APPEND DRUM_OPTIONS -msse2 -mfpmath=sse)
+endif ()
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
+  PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS}")
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
 # {id, hex} for each, in the file's order.

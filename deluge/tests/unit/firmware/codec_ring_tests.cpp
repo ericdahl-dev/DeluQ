@@ -77,6 +77,8 @@ public:
 		}
 		host_audio::stop();
 	}
+	long queued() override { return inCard; }
+	long inCard = 0; ///< What it says it has and hasn't played
 	/// Called as the card is offered each period, with the step's number, before it answers.
 	std::function<void(size_t)> atOffer = [](size_t) {};
 
@@ -179,6 +181,42 @@ TEST(CodecRing, TheCardIsSentEveryFrameInOrder) {
 	CHECK_EQUAL(12u, host_audio::getStats().periods);
 	CHECK_EQUAL(0u, host_audio::getStats().underruns);
 	CHECK_EQUAL(leftOf(13 * kPeriodFrames), host_audio::getStats().peak); // the period the card went away on counts too
+}
+
+// The card clock (card_clock.h) as the player keeps it: frames counted from the ring's place, less those the card still
+// has, at the clock's time. Unknown at first, after an underrun, and once the card is gone.
+TEST(CodecRing, TheCardClockSaysWhenAFrameIsPlayed) {
+	std::vector<Step> script(400);
+	script[200].result = -EPIPE;
+	ScriptedCard card(script);
+	card.inCard = 64;
+	uint32_t const from = place();
+	std::vector<bool> known;      // the player's thread writes these, and they are looked at once it has ended
+	std::vector<double> off;      // nanoseconds
+	std::vector<uint64_t> taken;
+	card.atOffer = [&](size_t /*step*/) {
+		host_audio::CardLine line;
+		known.push_back(host_audio::cardLine(line));
+		if (known.back()) {
+			// Offered now: the frames before it were given a period's time ago (726 us, 0.04 % more than 32 frames last).
+			int64_t const given = host_audio::clockNow() - 726'000;
+			off.push_back((double)(line.heardAt(host_audio::framesTaken() - 64) - given));
+		}
+		taken.push_back(host_audio::framesTaken());
+	};
+	card.play();
+	for (double const ns : off) {
+		DOUBLES_EQUAL(0, ns, 100'000);
+	}
+	for (size_t step = 0; step < taken.size(); step++) {
+		CHECK_EQUAL(from + (step - (step > 200 ? 1 : 0)) * kPeriodFrames, taken[step]);
+	}
+	CHECK_FALSE(known[50]);
+	CHECK(known[190]);
+	CHECK_FALSE(known[202]);
+	CHECK(known[390]);
+	host_audio::CardLine line;
+	CHECK_FALSE(host_audio::cardLine(line));
 }
 
 // The ring as the engine is given it: aligned to its own size (the engine finds its room from the addresses), its RX

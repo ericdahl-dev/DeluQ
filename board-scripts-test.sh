@@ -239,6 +239,9 @@ board_standin() {
 	echo 0 > "$B/proc/irq/0/smp_affinity_list"; echo 0-3 > "$B/proc/irq/10/smp_affinity_list"
 	echo 0-1 > "$B/proc/irq/11/smp_affinity_list"; echo "0.10 0.20 0.30 1/100 1" > "$B/proc/loadavg"
 	: > "$B/slice-system.slice"; echo 0-3 > "$B/slice-init.scope"
+	mkdir -p "$B/proc/77"; echo 'napi/dummy#-0' > "$B/proc/77/comm"
+	printf 'Name:\tnapi/dummy#-0\nCpus_allowed_list:\t3\n' > "$B/proc/77/status"
+	printf '#!/bin/sh\necho "$*" >> "%s/taskset"\n' "$B" > "$B/taskset-bin"
 	cat > "$B/systemctl" <<EOF
 #!/bin/sh
 echo "SYSTEMCTL \$*" >> "$B/log"
@@ -267,7 +270,7 @@ EOF
 	chmod +x "$B/systemctl" "$B/sudo" "$B/vb"
 }
 bench_board() {
-	SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" VOICEBENCH=$B/vb OUT=$B/out \
+	SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" TASKSET="sh $B/taskset-bin" VOICEBENCH=$B/vb OUT=$B/out \
 		sh scripts/bench-board.sh
 }
 # restored <out>: every value is back, and the output says so.
@@ -289,6 +292,7 @@ board_standin
 bench_board > "$T/out.txt" 2>&1; rc=$?
 bad=$(restored "$T/out.txt")
 [ $rc = 0 ] || bad="$bad; exited $rc ($(tail -2 "$T/out.txt" | tr '\n' ' '))"
+[ "$(tr '\n' '/' < "$B/taskset")" = '-pc 0-2 77/-pc 3 77/' ] || bad="$bad; the Wi-Fi's thread: $(tr '\n' '/' < "$B/taskset")"
 grep -qx 'performance 0-2 0-2' "$B/during" 2>/dev/null || bad="$bad; VoiceBench didn't run tuned ($(head -1 "$B/during" 2>/dev/null))"
 grep -q 'at most' "$T/out.txt" || bad="$bad; no time estimate at the start"
 [ -s "$B/out/realtime-performance.csv" ] && [ -s "$B/out/offline.csv" ] && [ -s "$B/out/env.txt" ] ||
@@ -310,7 +314,7 @@ check bench-board-restores-after-a-failure "$bad"
 for sig in TERM INT HUP; do
 	board_standin; touch "$B/vb-hang"
 	# env puts SIGINT back to its default, which a shell ignores in a background job (as pause() above does).
-	env --default-signal=INT SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" VOICEBENCH=$B/vb \
+	env --default-signal=INT SYS=$B/sys PROC=$B/proc SUDO="sh $B/sudo" SYSTEMCTL="sh $B/systemctl" TASKSET="sh $B/taskset-bin" VOICEBENCH=$B/vb \
 		OUT=$B/out sh scripts/bench-board.sh > "$T/out.txt" 2>&1 &
 	pid=$!
 	i=0; while [ ! -e "$B/running" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done

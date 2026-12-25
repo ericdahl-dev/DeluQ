@@ -117,6 +117,38 @@ struct Device {
 };
 static_assert(sizeof(Device) == 36 + Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob), "no padding");
 
+/// What the Push 2's Master knob does now (docs/ux/push-everyday.md section 2; master_command_engine.h), without Shift and
+/// with it.
+struct Master {
+	enum class Does : uint8_t {
+		nothing, ///< Songs are being swapped
+		volume,  ///< The song's volume
+		menu,    ///< The Deluge's SELECT, in a menu, a browser or a question
+		held,    ///< The Deluge's SELECT, for the pad or button that is held
+	} does;
+	/// With Shift, where it is the volume without.
+	enum class Shift : uint8_t {
+		nothing, ///< Why: below
+		section, ///< Launches the next section once the loop ends: section
+		stop,    ///< Stops every clip once the loop ends, there being no section after this one: section
+		loops,   ///< How many loops until what is armed: loops, and section or thenStops
+		preset,
+		channel, ///< A MIDI or CV track's
+		mode,    ///< An audio track's
+		parameter, ///< The automation view's
+	} shift;
+	enum class Why : uint8_t { none, notPlaying, noOneSection, padsHeld } why;
+	uint8_t section; ///< From 1, as the Deluge orders them; 0 for none
+	uint16_t loops;
+	bool thenStops;
+	bool shiftHeld; ///< As the firmware has it: held, or latched by a tap where that is on
+	uint8_t volume; ///< The song's, as Track::volume
+	/// In a menu: what pressing the knob does.
+	enum class Press : uint8_t { none, load, open, choose } press;
+	uint8_t spare[2];
+};
+static_assert(sizeof(Master) == 12, "no padding");
+
 /// Plain bytes, all zero when there is no song.
 struct Status {
 	bool song;          ///< Whether there is a song (not while one is being replaced)
@@ -147,6 +179,7 @@ struct Status {
 	bool menu;
 	uint8_t spare;
 	Device device;
+	Master master;
 };
 constexpr uint8_t kNotListed = 0xFF;
 

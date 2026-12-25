@@ -16,6 +16,7 @@
 #include "timers_interrupts/timers_interrupts.h"
 #include "note_repeat_engine.h"
 #include "share_sync_engine.h"
+#include "song_clock.h"
 #include "command_path_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
@@ -443,6 +444,11 @@ void Instance::housekeeping() {
 		testFroze_ = true;
 		freezeWithError("TEST");
 	}
+	if (auto const latency = song_clock::latency()) { // the audio routine has just run (host_main::run())
+		latency_.seconds += *latency;
+		latency_.most = std::max(latency_.most, *latency);
+		latency_.count++;
+	}
 	count();
 	share_sync_engine::tick(); // a sync asked for from the Push 2, saves to copy into the share
 	host_main::hurry(share_sync_engine::busy());
@@ -455,6 +461,7 @@ void Instance::housekeeping() {
 		for (size_t i = 0; i < renders.size(); i++) {
 			renders[i] -= rendersAtPeriodStart_[i];
 		}
+		host_audio::CardLine line;
 		log(statusLine({.upSeconds = now - startedAt_,
 		                .periodSeconds = now - periodStartedAt_,
 		                .songPlaying = playbackHandler.isEitherClockActive(),
@@ -468,12 +475,16 @@ void Instance::housekeeping() {
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
 		                .renders = renders,
+		                .latencySeconds = latency_.count > 0 ? std::optional(latency_.seconds / latency_.count) : std::nullopt,
+		                .longestLatencySeconds = latency_.most,
+		                .cardPpm = host_audio::cardLine(line) && line.rateKnown ? std::optional(line.ppm()) : std::nullopt,
 		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
 		rendersAtPeriodStart_ = AudioEngine::renderLengths;
 		periodUnderruns_ = 0;
+		latency_ = {};
 		lateAtPeriodStart_ = late;
 		engine_late::mark();
 	}
@@ -713,6 +724,12 @@ std::string statusLine(Figures const& figures) {
 			add(line, "%s %u-%u%s %u", separator, (unsigned)(i * 16), (unsigned)(i * 16 + (last ? 0 : 15)),
 			    *separator == ';' ? " frames" : "", (unsigned)figures.renders[i]);
 			separator = ",";
+		}
+	}
+	if (figures.latencySeconds) {
+		add(line, "; output latency %.1f ms (%.1f at most)", *figures.latencySeconds * 1e3, figures.longestLatencySeconds * 1e3);
+		if (figures.cardPpm) {
+			add(line, ", sound card clock %+.1f ppm", *figures.cardPpm);
 		}
 	}
 	separator = "; the longest a command held the engine's thread:";

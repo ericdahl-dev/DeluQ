@@ -147,6 +147,21 @@ public:
 	void notNow() {
 		entries_[begin_.load(std::memory_order_relaxed) % kCapacity].amount.store(0, std::memory_order_release);
 	}
+	/// Whether a turn of Master is waiting whose turn it is: what is held as it was made has to be held until it is taken
+	/// (turns_in_order.h).
+	[[nodiscard]] bool masterWaits(uint32_t picBytesRead) const {
+		uint32_t const end = end_.load(std::memory_order_acquire);
+		for (uint32_t at = begin_.load(std::memory_order_relaxed); at != end; at++) {
+			Entry const& entry = entries_[at % kCapacity];
+			if (int32_t(picBytesRead - entry.afterPicBytes) < 0) {
+				return false; // It and those behind it came after a press that isn't read yet
+			}
+			if (std::holds_alternative<TurnMaster>(entry.command)) {
+				return true;
+			}
+		}
+		return false;
+	}
 	/// next() and done().
 	std::optional<Taken> take(uint32_t picBytesRead) {
 		auto const taken = next(picBytesRead);

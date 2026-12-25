@@ -1,0 +1,230 @@
+// Drums of a kit that are let go, or deleted, while they are still in use: as a song is loaded while another plays (engine
+// patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060 and 0061).
+// Needs the card image (HEADLESS_CARD).
+#include "sampled_song.h"
+#include "gui/ui/load/load_instrument_preset_ui.h"
+#include "gui/ui/save/save_song_ui.h"
+#include "gui/views/instrument_clip_view.h"
+#include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "host_audio.h"
+#include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
+#include "playback/playback_handler.h"
+#include "processing/sound/sound_drum.h"
+#include "serial_test_peer.h"
+#include <array>
+#include <cstring>
+
+using namespace sampled_song;
+
+namespace {
+/// A synth that plays, and a kit of two drums without notes, its clip off: short ones, or as long as they are held.
+std::string withAKit(bool lasting) {
+	std::string text = SongFile(200).synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}, {96, 90}})).text();
+	std::string drums;
+	std::string rows;
+	for (int i = 0; i < 2; i++) {
+		std::string const n = std::to_string(i);
+		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
+		         "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+		rows += "<noteRow drumIndex=\"" + n
+		        + "\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+		          "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0x90000000\" sustain=\""
+		        + (lasting ? "0x7FFFFFFF" : "0x80000000") + "\" release=\"0x80000000\" />\n</soundParams>\n</noteRow>\n";
+	}
+	std::string const kit = "<kit presetName=\"TWO\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+	                        + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
+	std::string const clip =
+	    "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"TWO\" instrumentPresetFolder=\"KITS\" "
+	    "isPlaying=\"0\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n"
+	    "<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+	    + rows + "</noteRows>\n</instrumentClip>\n";
+	text.insert(text.find("</instruments>"), kit);
+	text.insert(text.find("</sessionClips>"), clip);
+	return text;
+}
+/// That song, playing, with the kit's clip up.
+class KitUp {
+public:
+	explicit KitUp(bool lasting) {
+		mountTheCard();
+		std::string const text = withAKit(lasting);
+		writeCardFile("SONGS/KITSWAP.XML", text.data(), text.size());
+		loadSong("SONGS/KITSWAP.XML");
+		clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(1));
+		CHECK(clip->output->type == OutputType::KIT);
+		kit = static_cast<Kit*>(clip->output);
+		currentSong->setCurrentClip(clip);
+		changeRootUI(&instrumentClipView);
+		CHECK(host_audio::start("null"));
+		playbackHandler.setupPlaybackUsingInternalClock();
+		run(20);
+	}
+	void run(int hundredths) {
+		for (int i = 0; i < hundredths; i++) {
+			serial_test_peer::drainAll(pic_, UART_ITEM_PIC);
+			serial_test_peer::drainAll(pic_, UART_ITEM_PIC_PADS);
+			host_main::run(0.01);
+		}
+	}
+	Kit* kit = nullptr;
+	InstrumentClip* clip = nullptr;
+
+private:
+	serial_ports::Plug pic_{serial_ports::Item::pic};
+};
+} // namespace
+
+TEST_GROUP(KitSongSwap) {
+	void teardown() override {
+		if (playbackHandler.isEitherClockActive()) {
+			playbackHandler.endPlayback();
+		}
+		host_audio::stop();
+	}
+};
+
+// To make room for the song that loads, what won't sound any more of the one that plays is deleted, a kit's rows among it,
+// but not its drums; which are let go as the songs swap. Two pads held: the second's drum is the one the gold knobs turn, which is kept with its row; the first's isn't.
+TEST(KitSongSwap, ADrumHeldThatHasDiedAwayIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false);
+	auto* const drum = static_cast<SoundDrum*>(up.kit->firstDrum);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127); // their audition pads, held to the end
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 127);
+	CHECK(drum->auditioned);
+	POINTERS_EQUAL(drum->next, up.kit->selectedDrum);
+	for (int i = 0; i < 1500 && !drum->skippingRendering; i++) {
+		up.run(1);
+	}
+	CHECK(drum->skippingRendering); // it has died away
+	CHECK(drum->auditioned);
+	CHECK(playbackHandler.isEitherClockActive());
+	std::string const next = SongFile(200).synth("type=\"sine\"", "", SongFile::row(62, {{0, 90}})).text();
+	writeCardFile("SONGS/NEXT.XML", next.data(), next.size());
+	loadSong("SONGS/NEXT.XML"); // and returns once it plays
+	STRCMP_EQUAL("NEXT", currentSong->name.get());
+	up.run(5);
+	changeRootUI(&sessionView);
+}
+
+// A drum that sounds, and its row deleted: it is no more heard, but stayed on the kit's list of drums to render. The song
+// saved deletes it, as no clip has it (engine patch 0058).
+TEST(KitSongSwap, ASaveDeletesADrumWhoseRowWentWhileItSounded) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	Drum* const drum = up.kit->firstDrum;
+	Drum* const other = drum->next;
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	up.run(5);
+	CHECK(up.kit->drumsWithRenderingActive.searchExact((int32_t)drum) != -1);
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	up.clip->deleteNoteRow(setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(up.clip), 0);
+	up.run(5);
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ROWGONE");
+	CHECK(saveSongUI.performSave(true));
+	POINTERS_EQUAL(other, up.kit->firstDrum);
+	POINTERS_EQUAL(nullptr, other->next);
+	up.run(5);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+	changeRootUI(&sessionView);
+}
+
+// The presets opened for a kit whose clip is off, the next one tried, then its own again, and Back: it went to put the
+// preset it had come from into the song, which was there already, and the firmware froze, i009 (engine patch 0060).
+TEST(KitSongSwap, BackOutOfThePresetsOnTheOneTheyWereOpenedOn) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false);
+	std::string const preset =
+	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kit firmwareVersion=\"c1.4.0\" "
+	    "earliestCompatibleFirmware=\"4.1.0-alpha\">\n<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n"
+	    "</defaultParams>\n<soundSources>\n<sound name=\"DRUM0\" polyphonic=\"poly\" "
+	    "voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n"
+	    "<osc2 type=\"sine\" />\n<defaultParams oscAVolume=\"0x7FFFFFFF\" volume=\"0x4CCCCCA8\" "
+	    "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" sustain=\"0x7FFFFFFF\" "
+	    "release=\"0x80000000\" />\n</defaultParams>\n</sound>\n</soundSources>\n</kit>\n";
+	f_mkdir("KITS");
+	for (char const* path : {"KITS/TWO.XML", "KITS/TWOB.XML"}) {
+		writeCardFile(path, preset.data(), preset.size());
+	}
+	loadInstrumentPresetUI.setupLoadInstrument(OutputType::KIT, up.kit, up.clip); // as Load and Kit do
+	CHECK(openUI(&loadInstrumentPresetUI));
+	up.run(20);
+	POINTERS_EQUAL(&loadInstrumentPresetUI, getCurrentUI());
+	STRCMP_EQUAL("TWO", up.clip->output->name.get());
+	auto const turnUntil = [&up](int direction, char const* name) {
+		for (int i = 0; i < 6 && std::strcmp(name, up.clip->output->name.get()) != 0; i++) {
+			getCurrentUI()->selectEncoderAction(direction);
+			up.run(20);
+		}
+		STRCMP_EQUAL(name, up.clip->output->name.get());
+	};
+	turnUntil(1, "TWOB");
+	turnUntil(-1, "TWO");
+	getCurrentUI()->buttonAction(deluge::hid::button::BACK, true, false);
+	getCurrentUI()->buttonAction(deluge::hid::button::BACK, false, false);
+	up.run(5);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+	STRCMP_EQUAL("TWO", up.clip->output->name.get());
+	LONGS_EQUAL(2, currentSong->getNumOutputs());
+	changeRootUI(&sessionView);
+}
+
+// A row's audition pad held, the row gone from under it, and a new sound asked for: E379, or a crash (engine patch 0061).
+TEST(KitSongSwap, ANewSoundForARowThatIsGoneIsForNone) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	using namespace deluge::hid::button;
+	for (auto const button : {RECORD, LOAD, SYNTH, MIDI}) {
+		up.clip->yScroll = 0;
+		instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+		LONGS_EQUAL(UI_MODE_AUDITIONING, currentUIMode);
+		up.clip->yScroll = 5; // past both rows
+		getCurrentUI()->buttonAction(button, true, false);
+		getCurrentUI()->buttonAction(button, false, false);
+		POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+		up.clip->yScroll = 0;
+		instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+		up.run(5);
+		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	}
+	LONGS_EQUAL(2, up.clip->noteRows.getNumElements());
+	changeRootUI(&sessionView);
+}
+
+// A drum held on a row that is deleted, with its parameters, while its kit plays another clip, without one for it: let go,
+// there was nothing to let it go with, E312 (engine patch 0057).
+TEST(KitSongSwap, ADrumHeldWithNoRowLeftIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	auto* const drum = static_cast<SoundDrum*>(up.kit->firstDrum);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
+	up.run(5);
+	CHECK(drum->auditioned);
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	ModelStack* const song = setupModelStackWithSong(memory.data(), currentSong);
+	up.clip->deleteNoteRow(song->addTimelineCounter(up.clip), 0);
+	currentSong->deleteBackedUpParamManagersForModControllable(drum); // as Song::deleteSoundsWhichWontSound() does, with clips
+	drum->auditioned = true;
+	currentSong->stopAllAuditioning(); // as when the songs swap
+	CHECK_FALSE(drum->auditioned);
+	CHECK(drum->skippingRendering);
+	instrumentClipView.padAction(kDisplayWidth + 1, 0, 0);
+	up.run(5);
+	changeRootUI(&sessionView);
+}

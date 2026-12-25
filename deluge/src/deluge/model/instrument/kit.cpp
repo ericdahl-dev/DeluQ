@@ -462,6 +462,12 @@ void Kit::drumRemoved(Drum* drum) {
 		selectedDrum = nullptr;
 	}
 
+	// DeluQ patch 0058: the song or a MIDI note may have it sound still, or it has no row in the active Clip any more and was
+	// left on the list below (renderGlobalEffectableForClip()): stopped, it leaves it
+	if (drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
+		drum->drumWontBeRenderedForAWhile();
+	}
+
 	// The Drum is usually about to be deallocated, so it must not stay in the render list, or
 	// renderGlobalEffectableForClip() would use it after it's freed. Remove it in all builds.
 	int32_t i = drumsWithRenderingActive.searchExact((int32_t)drum);
@@ -1991,7 +1997,10 @@ void Kit::endAuditioningForDrum(ModelStackWithNoteRow* modelStack, Drum* drum, i
 		// If still here, haven't found paramManager yet
 		paramManagerForDrum = modelStack->song->getBackedUpParamManagerPreferablyWithClip((SoundDrum*)drum, NULL);
 		if (!paramManagerForDrum) {
-			FREEZE_WITH_ERROR("E312"); // Should make ALPHA_OR_BETA_VERSION after V3.0.0 release
+			// DeluQ patch 0057: the row it was held on was deleted since, with its parameters, as while another song loads. It
+			// is stopped without them. This was E312
+			drum->drumWontBeRenderedForAWhile();
+			return;
 		}
 	}
 

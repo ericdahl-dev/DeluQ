@@ -1,0 +1,39 @@
+Subject: Back out of the presets doesn't put a preset into the song a second time
+Purpose: Back out of the browser of synths, kits and MIDI channels puts back the one it was opened on. With a clip that is
+  off, and its own preset chosen again after another (one turn on and one back), that one is in the song already: it was
+  put in once more, and the firmware froze (i009; found by the stress test, scripts/stress.sh). Now nothing is done if it
+  is the one there, and if another track has it the clip goes to that track, as when it is loaded (performLoad()).
+Why not host-side: the browser and the song's list of tracks are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  BackOutOfThePresetsOnTheOneTheyWereOpenedOn. Freezes without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 1266b0bd2f0893c178626cd170240722ffbc9796..e1250d660c47186cdbeac4883b3bebccb7c182cd 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -562,6 +562,11 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 	// If we found it already as a non-hibernating one...
+ 	if (initialInstrument) {
+ 
++		// DeluQ patch 0060: the one there now, chosen again: nothing to go back to
++		if (initialInstrument == instrumentToReplace) {
++			return;
++		}
++
+ 		// ... check that our availabilityRequirement allows this
+ 		if (availabilityRequirement == Availability::INSTRUMENT_UNUSED) {
+ 			return;
+@@ -648,8 +653,8 @@ void LoadInstrumentPresetUI::revertToInitialPreset() {
+ 
+ gotAnInstrument:
+ 
+-	// If swapping whole Instrument...
+-	if (replacedWholeInstrument) {
++	// If swapping whole Instrument... DeluQ patch 0060: which another track has not got, as in performLoad()
++	if (replacedWholeInstrument && needToAddInstrumentToSong) {
+ 
+ 		// We know the Instrument hasn't been added to the Song, and this call will do it
+ 		currentSong->replaceInstrument(instrumentToReplace, initialInstrument);

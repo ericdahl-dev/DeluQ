@@ -7,6 +7,7 @@
 # change undone at the end (EXIT, INT, TERM, HUP, or a failure), printing each value it put back:
 #   - every cpufreq policy's governor to performance (the full mode's second pass sets schedutil itself);
 #   - every IRQ that can move, off the engine's CPU (ENGINE_CPU, default the last), through smp_affinity_list;
+#   - the network drivers' receive threads (napi/*), the Wi-Fi's, which board-tuning.sh keeps on the last core;
 #   - system.slice and init.scope (the services) off it too: systemctl set-property --runtime AllowedCPUs=.
 # user.slice is left alone: the ssh session running this and the HDMI kiosk's are there. The EVO 4 is never opened.
 # BENCH_TUNE=0: nothing changed, only recorded.
@@ -14,13 +15,14 @@
 # Usage: sh bench-board.sh            (the run: MODE, OUT and the rest from the environment)
 #        sh bench-board.sh governor G (sets every policy's governor to G: the protocol's BENCH_SET_GOVERNOR)
 # Env: MODE (short|full|dx7), OUT (results folder), VOICEBENCH (default ./VoiceBench), COMMIT, BENCH_TUNE (1),
-#   ENGINE_CPU, and for the tests SYS, PROC, SUDO (default sudo -n) and SYSTEMCTL (default systemctl).
+#   ENGINE_CPU, and for the tests SYS, PROC, SUDO (default sudo -n), SYSTEMCTL (default systemctl) and TASKSET (default taskset).
 # Checked by board-scripts-test.sh.
 set -u
 SYS=${SYS:-/sys}
 PROC=${PROC:-/proc}
 SUDO=${SUDO-sudo -n}
 SYSTEMCTL=${SYSTEMCTL:-systemctl}
+TASKSET=${TASKSET:-taskset}
 PROTOCOL_PID=""
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -73,7 +75,7 @@ restore() {
 	trap '' PIPE INT TERM HUP
 	stop_protocol
 	[ -f "$SAVED" ] || return 0
-	{ grep '^slice' "$SAVED"; grep -v '^slice' "$SAVED"; } > "$SAVED.order"
+	{ grep '^slice\|^thread' "$SAVED"; grep -v '^slice\|^thread' "$SAVED"; } > "$SAVED.order"
 	while read -r kind what old; do
 		case $kind in
 		governor)
@@ -83,6 +85,9 @@ restore() {
 			[ "$(cat "$PROC/irq/$what/smp_affinity_list" 2> /dev/null)" != "$old" ] || continue
 			echo "$old" | $SUDO tee "$PROC/irq/$what/smp_affinity_list" > /dev/null 2>&1 &&
 				say "restored: IRQ $what CPUs $old" ;;
+		thread)
+			$SUDO $TASKSET -pc "$old" "$what" > /dev/null &&
+				say "restored: network thread $what CPUs $old" ;;
 		slice)
 			[ "$old" = - ] && old=""
 			$SUDO $SYSTEMCTL set-property --runtime "$what" "AllowedCPUs=$old" &&
@@ -117,6 +122,11 @@ tune() {
 		fi
 		echo "slice $s ${old:--}" >> "$SAVED"
 	done
+	for c in "$PROC"/[0-9]*/comm; do
+		case "$(cat "$c" 2> /dev/null)" in napi/*) ;; *) continue ;; esac
+		c=${c%/comm}
+		echo "thread ${c##*/} $(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "$c/status")" >> "$SAVED"
+	done
 	# Saved first, then changed: an interrupted change is still undone.
 	trap 'restore' EXIT
 	trap 'exit 130' INT
@@ -130,6 +140,9 @@ tune() {
 	done
 	for s in system.slice init.scope; do
 		$SUDO $SYSTEMCTL set-property --runtime "$s" "AllowedCPUs=$OTHERS" || echo "couldn't move $s off CPU $ENGINE_CPU" >&2
+	done
+	for t in $(sed -n 's/^thread \([0-9]*\) .*/\1/p' "$SAVED"); do
+		$SUDO $TASKSET -pc "$OTHERS" "$t" > /dev/null || echo "couldn't move network thread $t off CPU $ENGINE_CPU" >&2
 	done
 	say "tuned: governor performance, $moved IRQs moved to CPUs $OTHERS ($stuck can't move), services on CPUs $OTHERS"
 }

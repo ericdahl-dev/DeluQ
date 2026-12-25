@@ -3,6 +3,7 @@
 // offers the ring to a card and moves the DMA position on, a period at a time, as the card takes them: at the card's
 // clock. The RX ring is silent: no input yet.
 #include "codec_ring.h"
+#include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "engine_late.h"
 #include "host_realtime.h"
 #include "host_time.h"
@@ -16,6 +17,7 @@ extern "C" {
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
+#include <ctime>
 #include <iterator>
 #include <memory>
 #include <pthread.h>
@@ -96,6 +98,8 @@ private:
 	static_assert(std::atomic<size_t>::is_always_lock_free);
 };
 Counts counts;
+host_audio::CardClock cardClock; // the player's to write, or startOn()'s and stop()'s while there is none
+std::atomic<uint64_t> taken{0};  // host_audio::framesTaken()
 host_audio::LevelMeter meter; // what another thread may read while playing (takeLevels())
 
 // What each period played is handed to (host_audio::setSink()): the master recorder. sinkBusy, set by the player
@@ -174,11 +178,14 @@ public:
 		// The "DMA" outranks the engine, as the codec's DMA does the CPU: it must never miss a period.
 		counts.realtime(makeRealtime(host_realtime::kAudioPriority));
 		Period period; // the one at txPosition: one the card didn't take is offered again
+		constexpr int kClockReadEvery = 4; // periods: asking an ALSA card is a system call or two
+		int untilClockRead = kClockReadEvery;
 		while (running.load(std::memory_order_relaxed)) {
 			long const n = card.take(period);
 			if (n == -EPIPE) {
 				counts.underran();
 				meter.underran();
+				cardClock.interrupted();
 				continue; // the period is played again: nothing handed on yet
 			}
 			if (n == -EAGAIN) {
@@ -205,6 +212,15 @@ public:
 			rxFrame.store((rxFrame.load(std::memory_order_relaxed) + kPeriod) & (SSI_RX_BUFFER_NUM_SAMPLES - 1),
 			              std::memory_order_release);
 			counts.period();
+			uint64_t const given = taken.load(std::memory_order_relaxed) + kPeriod;
+			taken.store(given, std::memory_order_release);
+			if (--untilClockRead == 0) {
+				untilClockRead = kClockReadEvery;
+				long const queued = card.queued();
+				if (queued >= 0) { // the time after it: a reading may be late, never early (card_clock.h)
+					cardClock.read(given - (uint64_t)queued, clockNow());
+				}
+			}
 		}
 		if (period.copied_) {
 			period.putBack();
@@ -230,6 +246,8 @@ bool startOn(Card& to) {
 	}
 	counts.reset();
 	meter.reset();
+	cardClock.start();
+	taken = txPosition.taken();
 	cardLost = false;
 	running = true;
 	card = &to;
@@ -247,6 +265,7 @@ void stop() {
 	}
 	player.join();
 	txPosition.settle();
+	cardClock.start();
 	card->close();
 	card = nullptr;
 	if (tapping) {
@@ -273,6 +292,25 @@ void setClock(uint64_t (*ticks)()) {
 
 void silence(bool on) {
 	silent.store(on, std::memory_order_relaxed);
+}
+
+bool cardLine(CardLine& line) {
+	return !lost() && cardClock.line(line);
+}
+
+uint64_t framesTaken() {
+	return taken.load(std::memory_order_acquire);
+}
+
+int64_t clockNow() {
+	if (auto* const ticks = clockSet.load(std::memory_order_relaxed)) {
+		uint64_t const now = ticks();
+		constexpr uint64_t kSecond = DELUGE_CLOCKS_PER;
+		return (int64_t)(now / kSecond * 1'000'000'000 + now % kSecond * 1'000'000'000 / kSecond);
+	}
+	timespec now{};
+	clock_gettime(CLOCK_MONOTONIC_RAW, &now);
+	return (int64_t)now.tv_sec * 1'000'000'000 + now.tv_nsec;
 }
 
 Stats getStats() {

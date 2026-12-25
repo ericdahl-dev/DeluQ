@@ -1,0 +1,30 @@
+Subject: A drum deleted while it is on its kit's list of drums to render is stopped first
+Purpose: Kit::drumRemoved() froze (E321) when the drum being deleted was still on that list. It can be: a drum whose row is
+  deleted while it sounds is silenced, but stays on the list, and saving the song deletes drums that no clip has. And Back
+  out of the sample browser deletes the new drum it had put on a row, which may have been played meanwhile (found so by
+  the stress test, scripts/stress.sh). Now such a drum is stopped, which takes it off the list, wherever it is deleted
+  from.
+Why not host-side: the firmware deletes the drum, and renders it.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  ASaveDeletesADrumWhoseRowWentWhileItSounded. Freezes with E321 without the patch
+
+diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
+index 2ff9eeaa70f896a22c0764cd6b363963abc9f07d..b475c1bedf601260bbc077cb97b94aeb0176e7ee 100644
+--- a/deluge/src/deluge/model/instrument/kit.cpp
++++ b/deluge/src/deluge/model/instrument/kit.cpp
+@@ -462,6 +462,12 @@ void Kit::drumRemoved(Drum* drum) {
+ 		selectedDrum = nullptr;
+ 	}
+ 
++	// DeluQ patch 0058: the song or a MIDI note may have it sound still, or it has no row in the active Clip any more and was
++	// left on the list below (renderGlobalEffectableForClip()): stopped, it leaves it
++	if (drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
++		drum->drumWontBeRenderedForAWhile();
++	}
++
+ 	// The Drum is usually about to be deallocated, so it must not stay in the render list, or
+ 	// renderGlobalEffectableForClip() would use it after it's freed. Remove it in all builds.
+ 	int32_t i = drumsWithRenderingActive.searchExact((int32_t)drum);

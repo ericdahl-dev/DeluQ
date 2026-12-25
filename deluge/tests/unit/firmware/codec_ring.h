@@ -7,6 +7,7 @@
 // or a test's. The ring asks one thing of it, take(), once a period. One ring and one player to a process, as the
 // Deluge has one codec.
 #pragma once
+#include "card_clock.h"
 #include "host_audio_levels.h"
 #include "ring_position.h"
 #include <cstddef>
@@ -55,6 +56,9 @@ public:
 	///   -EAGAIN  offered again at once, and nothing counted;
 	///   others   the card is gone (lost()), and the player ends.
 	virtual long take(Period& period) = 0;
+	/// On the player's thread, after take(): the frames it has and hasn't played yet, for the card clock (card_clock.h);
+	/// -1 if it can't say. None, for a card that takes a period as it has played it.
+	virtual long queued() { return 0; }
 	/// From stop(), on its thread, once the player has ended: what take() has is played out, and the card closed.
 	virtual void close() {}
 };
@@ -93,6 +97,14 @@ Stats getStats();
 Levels takeLevels();
 /// From any thread: the underruns since the last start, taking nothing (takeLevels() has one reader).
 uint64_t underruns();
+/// From any thread: when the card plays which frame (card_clock.h), in frames given to the card (framesTaken()) and
+/// clockNow()'s time. False with no card, and for the first tenth of a second of one.
+bool cardLine(CardLine& line);
+/// From any thread: the frames the card has been given. Counted from the ring's place at the start, so frame n is in the
+/// ring at n % RingPosition::kRing.
+uint64_t framesTaken();
+/// Nanoseconds on the host's own crystal (CLOCK_MONOTONIC_RAW, which no NTP slews), or on setClock()'s clock.
+int64_t clockNow();
 /// SCHED_FIFO at this priority for the calling thread. False without CAP_SYS_NICE (e.g. docker --cap-add SYS_NICE).
 bool makeRealtime(int priority);
 } // namespace host_audio

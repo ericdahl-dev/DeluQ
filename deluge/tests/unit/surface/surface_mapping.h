@@ -41,6 +41,10 @@ constexpr std::array<uint8_t, 3> kLeavesDevice = {89, 111, 30};
 constexpr uint8_t kDeleteCC = 118;
 /// The track encoders' touch, 1 to 8: notes 0 to 7, on with velocity 127 and with 0 (Push 2 doc, Encoders).
 constexpr uint8_t kFirstTrackTouchNote = 0;
+/// The Master encoder (Push 2 doc, MIDI Implementation Chart), and its touch: the song's volume, or the Deluge's SELECT, as
+/// the engine finds when it is turned (command_path::TurnMaster).
+constexpr uint8_t kMasterCC = 79;
+constexpr uint8_t kMasterTouchNote = 8;
 /// The track encoders above the display, 1 to 8: CC 71 to 78 (Push 2 doc, MIDI Implementation Chart).
 constexpr uint8_t kFirstTrackEncoderCC = 71;
 constexpr int kTrackEncoders = 8;
@@ -78,10 +82,8 @@ constexpr uint8_t kSetupCC = 30;
 constexpr uint8_t kRecordCC = 86;
 constexpr uint8_t kShiftCC = 49; ///< The Deluge's SHIFT too
 constexpr uint8_t kBrowseCC = 111;
-/// The load question's (docs/ux/push-everyday.md section 5): Master's button, encoder and touch, and Undo.
-constexpr uint8_t kMasterCC = 28;
-constexpr uint8_t kMasterEncoderCC = 79;
-constexpr uint8_t kMasterTouchNote = 8;
+/// The load question's (docs/ux/push-everyday.md section 5): Master's button, and Undo.
+constexpr uint8_t kMasterButtonCC = 28;
 constexpr uint8_t kUndoCC = 119;
 /// Quantize is the host's: held, the tempo encoder quantizes (command_path::Quantize). With Shift, a press of the tempo
 /// encoder, which clears the tempo's automation. The Deluge's SYNC SCALING, which it once was, has no button: its place is a

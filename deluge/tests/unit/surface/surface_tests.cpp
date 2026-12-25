@@ -758,14 +758,14 @@ TEST_GROUP(SurfaceEncoders){};
 
 // The Deluge's encoders are not on the PIC link (hid/encoders.cpp reads their pins), so a turn comes out as detents
 // for a named Deluge encoder, positive clockwise. Push 2 doc, Encoders, examples: CC 14 value 124 is "tempo encoder
-// turned left by 4 steps", CC 79 value 10 "master encoder turned right by 10 steps". The tempo encoder is detented, a
-// step a detent; the master encoder is smooth, 8 steps a detent (SurfaceEncoders below), so 10 steps are 1.
+// turned left by 4 steps". It is detented, a step a detent; the track encoders are smooth, 8 steps a detent (below), so 10
+// steps of track encoder 8 (CC 78) are 1. The master encoder is a command (master_words_tests.cpp).
 TEST(SurfaceEncoders, ATurnIsThatManyDetentsOfTheMappedEncoderInTheSameDirection) {
 	Core core;
 	PanelPeer panel;
 	core.fromPush({0xB0, 14, 124}, panel);
-	core.fromPush({0xB0, 79, 10}, panel);
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, -4), Verb::turn(DelugeEncoder::SELECT, 1)}));
+	core.fromPush({0xB0, 78, 10}, panel);
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, -4), Verb::turn(DelugeEncoder::SCROLL_Y, 1)}));
 }
 
 // Push 2 doc, Encoders: "The total step count sent for a 360° turn is approx. 210, except for the detented tempo
@@ -1722,7 +1722,7 @@ TEST(SurfaceMix, AKeyHeldAsThePageComesOrGoesEndsAsItBegan) {
 	CHECK(panel.verbs.empty());
 }
 
-// Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the master,
+// Off the Mix page the track encoders turn the Deluge's again, as before (encoder 1 the upper gold knob); the
 // tempo and swing encoders are the same on the page. A value of 0 is no turn.
 TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
 	Core core;
@@ -1730,9 +1730,8 @@ TEST(SurfaceMix, OffTheMixPageTheTrackEncodersTurnTheDelugesAgain) {
 	core.fromPush({0xB0, 112, 127}, panel);
 	core.fromPush({0xB0, 71, 0}, panel);
 	CHECK(panel.verbs.empty());
-	core.fromPush({0xB0, 79, 8}, panel); // master: select
 	core.fromPush({0xB0, 14, 1}, panel); // tempo
-	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SELECT, 1), Verb::turn(DelugeEncoder::TEMPO, 1)}));
+	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::TEMPO, 1)}));
 	core.fromPush({0xB0, 112, 127}, panel);
 	panel.verbs.clear();
 	core.fromPush({0xB0, 71, 8}, panel);

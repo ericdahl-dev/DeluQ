@@ -1,0 +1,605 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kit
+	firmwareVersion="c1.4.0"
+	earliestCompatibleFirmware="4.1.0-alpha"
+	lpfMode="24dB"
+	modFXType="none">
+	<defaultParams volume="0x00000000" pan="0x00000000" />
+	<soundSources>
+		<sound
+			name="KICK"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d011f3c404758132b14004000660e0000000060"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="SNARE"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0136122e3e60414c260140005c0e0000000045"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="CLOSED HAT"
+			path="SYNTHS/DRUM"
+			polyphonic="choke"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0172003e1c702a7f0d035e007f200000000023"
+			hostedSoundRevision="1"
+			hostedVoices="1"
+			chokeGroup="2">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="OPEN HAT"
+			path="SYNTHS/DRUM"
+			polyphonic="choke"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0172003e1c6e497f0d035e007f272000000021"
+			hostedSoundRevision="1"
+			hostedVoices="1"
+			chokeGroup="2">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="CLAP"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0137303e1c48467f2c006d00402f0003000030"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="TOM"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d012b124844411f1c1900400026180000000043"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="ZAP"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d012d684142651c08330240007f130000000028"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="METAL"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d014a003e466b381c19033f0040550000705f21"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="DEEP KICK"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d011c3046564c0c0f0d003500200e0000000060"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="HARD KICK"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d01215030425e18264000400072130000000056"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="TIGHT SNARE"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d01390e263465364f2c0140006c130000000043"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="RIM"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0150003e1f5b182c2603240040380000000030"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="LOW TOM"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0126104b4a3c1f191900330026180000000048"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="SHAKER"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0137303e1c6b327f06006d007218490000001d"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="COWBELL"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d0149003e4257280d20030600404900005d3223"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+		<sound
+			name="BLIP"
+			path="SYNTHS/DRUM"
+			polyphonic="poly"
+			voicePriority="1"
+			mode="fm"
+			hostedEngine="drum"
+			hostedRecord="4452554d015118192f5244000d00400040130000000026"
+			hostedSoundRevision="1"
+			hostedVoices="1">
+			<osc1 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<osc2 type="sine" transpose="0" cents="0" retrigPhase="-1" />
+			<unison num="1" detune="8" />
+			<defaultParams
+				portamento="0x80000000"
+				oscAVolume="0x7FFFFFFF"
+				oscBVolume="0x80000000"
+				noiseVolume="0x80000000"
+				modulator1Amount="0x80000000"
+				modulator2Amount="0x80000000"
+				carrier1Feedback="0x80000000"
+				carrier2Feedback="0x80000000"
+				volume="0x4CCCCCA8"
+				pan="0x00000000"
+				lpfFrequency="0x7FFFFFFF"
+				lpfResonance="0x80000000"
+				hpfFrequency="0x80000000"
+				hpfResonance="0x80000000"
+				modFXDepth="0x80000000"
+				delayFeedback="0x80000000"
+				reverbAmount="0x80000000"
+				sampleRateReduction="0x80000000"
+				bitCrush="0x80000000"
+				waveFold="0x80000000">
+				<envelope1 attack="0x80000000" decay="0xE6666654" sustain="0x7FFFFFFF" release="0x80000000" />
+			</defaultParams>
+		</sound>
+	</soundSources>
+	<selectedDrumIndex>0</selectedDrumIndex>
+</kit>

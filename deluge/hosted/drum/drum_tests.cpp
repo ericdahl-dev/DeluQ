@@ -1,0 +1,628 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+// The DRUM voice through hosted::Engine only. No firmware and no test framework: run.sh builds it with g++.
+#include "drum_hosted.h"
+#include "drum_reference.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+#include <string>
+#include <vector>
+
+using hosted::Drum;
+
+// Every allocation of the program is counted, so a test can say that a stretch of calls made none.
+static long allocations = 0;
+void* operator new(std::size_t size) {
+	allocations++;
+	void* p = std::malloc(size);
+	if (p == nullptr) {
+		std::abort();
+	}
+	return p;
+}
+void operator delete(void* p) noexcept {
+	std::free(p);
+}
+void operator delete(void* p, std::size_t) noexcept {
+	std::free(p);
+}
+
+static int failures = 0;
+#define CHECK(what)                                                                                                    \
+	do {                                                                                                               \
+		if (!(what)) {                                                                                                 \
+			std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #what);                                                 \
+			failures++;                                                                                                \
+		}                                                                                                              \
+	} while (0)
+
+static constexpr int kRate = 44100;
+static constexpr double kScale = 33554432.0; // the engine's 1.0 (2^25 of the Q31)
+static constexpr double kPi = 3.14159265358979323846;
+
+// Left channel in the voice's own units (1.0 is a plain full hit's limit).
+static std::vector<double> render(hosted::Engine& e, int frames, int block = 64) {
+	std::vector<int32_t> buf(static_cast<size_t>(frames) * 2, 0);
+	for (int at = 0; at < frames; at += block) {
+		e.renderAdd(buf.data() + 2 * at, static_cast<size_t>(frames - at < block ? frames - at : block));
+	}
+	std::vector<double> out(static_cast<size_t>(frames));
+	for (int i = 0; i < frames; i++) {
+		out[static_cast<size_t>(i)] = buf[static_cast<size_t>(2 * i)] / kScale;
+	}
+	return out;
+}
+static double rms(const std::vector<double>& x, int from, int to) {
+	double sum = 0;
+	for (int i = from; i < to; i++) {
+		sum += x[static_cast<size_t>(i)] * x[static_cast<size_t>(i)];
+	}
+	return std::sqrt(sum / (to - from));
+}
+static double peak(const std::vector<double>& x, int from = 0, int to = -1) {
+	double p = 0;
+	for (int i = from; i < (to < 0 ? static_cast<int>(x.size()) : to); i++) {
+		p = std::max(p, std::fabs(x[static_cast<size_t>(i)]));
+	}
+	return p;
+}
+// The last frame over 1 % of the peak, in frames: how long the sound is.
+static int length(const std::vector<double>& x) {
+	const double floor = 0.01 * peak(x);
+	for (int i = static_cast<int>(x.size()) - 1; i >= 0; i--) {
+		if (std::fabs(x[static_cast<size_t>(i)]) > floor) {
+			return i;
+		}
+	}
+	return 0;
+}
+// Pitch over a stretch, from upward zero crossings.
+static double pitchHz(const std::vector<double>& x, int from, int to) {
+	double first = -1, last = -1;
+	int count = 0;
+	for (int i = from + 1; i < to; i++) {
+		const double a = x[static_cast<size_t>(i - 1)], b = x[static_cast<size_t>(i)];
+		if (a < 0 && b >= 0) {
+			const double at = i - 1 + a / (a - b);
+			if (first < 0) {
+				first = at;
+			}
+			last = at;
+			count++;
+		}
+	}
+	return count > 1 ? (count - 1) * kRate / (last - first) : 0;
+}
+// The power at each frequency of `n` frames from `from` (a power of two; Hann window; bin k is k * 44100 / n Hz).
+static std::vector<double> spectrum(const std::vector<double>& x, int from, int n) {
+	std::vector<double> re(static_cast<size_t>(n)), im(static_cast<size_t>(n), 0.0);
+	for (int i = 0; i < n; i++) {
+		re[static_cast<size_t>(i)] = x[static_cast<size_t>(from + i)] * (0.5 - 0.5 * std::cos(2 * kPi * i / n));
+	}
+	for (int i = 1, j = 0; i < n; i++) { // bit reversal
+		int bit = n >> 1;
+		for (; j & bit; bit >>= 1) {
+			j ^= bit;
+		}
+		j ^= bit;
+		if (i < j) {
+			std::swap(re[static_cast<size_t>(i)], re[static_cast<size_t>(j)]);
+		}
+	}
+	for (int len = 2; len <= n; len <<= 1) {
+		const double angle = -2 * kPi / len;
+		for (int start = 0; start < n; start += len) {
+			for (int k = 0; k < len / 2; k++) {
+				const double c = std::cos(angle * k), sn = std::sin(angle * k);
+				const size_t u = static_cast<size_t>(start + k), v = static_cast<size_t>(start + k + len / 2);
+				const double tr = re[v] * c - im[v] * sn, ti = re[v] * sn + im[v] * c;
+				re[v] = re[u] - tr;
+				im[v] = im[u] - ti;
+				re[u] += tr;
+				im[u] += ti;
+			}
+		}
+	}
+	std::vector<double> power(static_cast<size_t>(n / 2));
+	for (int bin = 0; bin < n / 2; bin++) {
+		power[static_cast<size_t>(bin)] = re[static_cast<size_t>(bin)] * re[static_cast<size_t>(bin)]
+		                                  + im[static_cast<size_t>(bin)] * im[static_cast<size_t>(bin)];
+	}
+	return power;
+}
+static double band(const std::vector<double>& power, int n, double lo, double hi) {
+	double sum = 0;
+	for (int bin = 1; bin < n / 2; bin++) {
+		const double hz = static_cast<double>(bin) * kRate / n;
+		if (hz >= lo && hz < hi) {
+			sum += power[static_cast<size_t>(bin)];
+		}
+	}
+	return sum;
+}
+static double db(double ratio) {
+	return 10 * std::log10(ratio + 1e-30);
+}
+
+// A plain tone: one wave, no drop, no noise, no drive to speak of.
+static void plain(Drum& e, int wave, int note = 69) {
+	const int pots[Drum::kParamCount] = {note, 0, 40, 100, 80, 40, 0, 0, wave, 64, 0, 64, 20, 0, 0, 0, 0, 96};
+	for (int id = 0; id < Drum::kParamCount; id++) {
+		e.setParam(id, pots[id]);
+	}
+}
+
+static void restTests() {
+	Drum e;
+	CHECK(!e.sounding()); // nothing before a hit, and nothing added
+	CHECK(peak(render(e, 4096)) == 0.0);
+	e.noteOn(60, 127);
+	CHECK(e.sounding());
+	const auto x = render(e, 2 * kRate);
+	CHECK(peak(x) > 0.5);
+	CHECK(!e.sounding()); // the hit rang out by itself
+	CHECK(peak(render(e, 4096)) == 0.0);
+	e.noteOn(60, 127);
+	e.noteOff(60); // a drum rings out
+	CHECK(e.sounding() && peak(render(e, 2000)) > 0.5);
+	e.allSoundOff();
+	CHECK(!e.sounding() && peak(render(e, 2000)) == 0.0);
+	e.noteOn(60, 0); // not a note
+	e.noteOn(128, 100);
+	CHECK(!e.sounding());
+	{ // a choke: gone in 30 ms, with no step in it
+		Drum hat;
+		hat.loadPreset(3); // OPEN HAT
+		hat.noteOn(60, 127);
+		const auto open = render(hat, 2000);
+		hat.allNotesOff(); // a stop: a drum rings out
+		CHECK(peak(render(hat, 500)) > 0.3 * peak(open));
+		hat.choke();
+		const auto after = render(hat, kRate);
+		CHECK(peak(after, 1323) < 0.002 * peak(open));
+		CHECK(!hat.sounding());
+		CHECK(std::fabs(after[0]) < 1.5 * peak(open));
+	}
+}
+
+static void toneTests() {
+	for (int wave = 0; wave <= 3; wave++) { // A4 is 440 Hz with every wave, and a key is a semitone
+		Drum e;
+		plain(e, wave);
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		CHECK(std::fabs(pitchHz(x, 4000, 30000) - 440.0) < 0.5);
+		e.noteOn(72, 127);
+		CHECK(std::fabs(pitchHz(render(e, kRate), 4000, 30000) - 880.0) < 1.0);
+		e.noteOn(48, 127);
+		CHECK(std::fabs(pitchHz(render(e, kRate), 4000, 30000) - 220.0) < 0.3);
+	}
+	{ // the fine tuning: 50 cents each way
+		Drum e;
+		plain(e, 0);
+		e.setParam(Drum::kFine, 127);
+		e.noteOn(60, 127);
+		CHECK(std::fabs(pitchHz(render(e, kRate), 4000, 30000) - 440.0 * std::pow(2.0, 63.0 / 64 * 0.5 / 12)) < 0.5);
+	}
+	{ // every hit starts the wave anew: two hits are the same samples, whenever the second comes
+		Drum e;
+		plain(e, 2);
+		e.noteOn(60, 127);
+		const auto first = render(e, 3000);
+		render(e, 1234);
+		e.noteOn(60, 127);
+		CHECK(render(e, 3000) == first);
+		CHECK(std::fabs(first[0]) < 0.02); // a saw starts at its middle, not with a step
+	}
+	{ // the drop: the hit starts DROP semitones up and falls to the pitch with DROP TIME's time constant
+		Drum e;
+		plain(e, 0, 45); // 110 Hz
+		e.setParam(Drum::kDrop, 48);     // 24 semitones
+		e.setParam(Drum::kDropTime, 72); // 51 ms
+		e.setParam(Drum::kToneDecay, 127);
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		const double start = pitchHz(x, 0, 300);
+		std::printf("drop of 24 semitones onto 110 Hz: %.0f Hz over the first 7 ms, %.1f Hz after 0.7 s\n", start,
+		            pitchHz(x, 30000, 44000));
+		CHECK(start > 330.0 && start < 440.0); // 440 at the hit, 404 Hz by 3 ms
+		CHECK(std::fabs(pitchHz(x, 30000, 44000) - 110.0) < 0.3);
+		const double mid = pitchHz(x, 2000, 2500); // at 51 ms: 24 / e semitones left
+		CHECK(std::fabs(12 * std::log2(mid / 110.0) - 24 / std::exp(1.0)) < 1.0);
+		e.setParam(Drum::kDropTime, 30); // 5 ms: there much sooner
+		e.noteOn(60, 127);
+		CHECK(std::fabs(pitchHz(render(e, kRate), 2000, 4000) - 110.0) < 1.0);
+	}
+	{ // the decay: a time constant, so 8.7 dB down after one of them
+		Drum e;
+		plain(e, 0);
+		e.setParam(Drum::kToneDecay, 73); // 2 ms * 2^(73 * 10.5 / 127): 131 ms
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		const double tau = 0.002 * std::pow(2.0, 73 * 10.5 / 127) * kRate;
+		// from two to three of them: by then the level is under where the soft limit bends it
+		const int two = static_cast<int>(2 * tau), three = static_cast<int>(3 * tau);
+		const double fall = 20 * std::log10(rms(x, three, three + 441) / rms(x, two, two + 441));
+		CHECK(std::fabs(fall + 8.69) < 0.3);
+		e.setParam(Drum::kToneAttack, 100); // an attack: quiet at the hit, full by 39 ms
+		e.noteOn(60, 127);
+		const auto y = render(e, kRate);
+		CHECK(peak(y, 0, 100) < 0.1 * peak(y));
+	}
+	{ // a pure sine: once the hit has fallen under where the limit bends it (26 dB down, two seconds in), the
+	  // wave's own harmonics are 80 dB under it. At the hit the limit adds a third harmonic, as it did in the clip.
+		Drum e;
+		plain(e, 0, 57); // 220 Hz
+		e.setParam(Drum::kToneDecay, 100); // 0.62 s
+		e.noteOn(60, 127);
+		const auto x = render(e, 3 * kRate);
+		const auto p = spectrum(x, 2 * kRate, 8192);
+		double worst = 0;
+		for (int h = 2; h <= 9; h++) {
+			worst = std::max(worst, band(p, 8192, 220.0 * h - 12, 220.0 * h + 12));
+		}
+		std::printf("sine at 220 Hz, 26 dB down: its strongest harmonic %.1f dB under it\n",
+		            -db(worst / band(p, 8192, 208, 232)));
+		CHECK(db(worst / band(p, 8192, 208, 232)) < -55.0);
+	}
+}
+
+// How far under the fundamental the strongest partial lies that is no harmonic of `f0`: what folded back. The
+// decay (`tau` frames) is undone first, or each harmonic's skirt would be taken for a stray partial.
+static double strayDb(const std::vector<double>& x, int from, double f0, double tau, double top = 22050) {
+	const int n = 8192; // 5.4 Hz a bin
+	std::vector<double> flat(static_cast<size_t>(n));
+	for (int i = 0; i < n; i++) {
+		flat[static_cast<size_t>(i)] = x[static_cast<size_t>(from + i)] * std::exp(i / tau);
+	}
+	const auto p = spectrum(flat, 0, n);
+	double fundamental = 0, stray = 0;
+	for (int bin = 8; bin < n / 2; bin++) {
+		const double hz = bin * static_cast<double>(kRate) / n;
+		const double harmonic = std::floor(hz / f0 + 0.5) * f0;
+		if (std::fabs(hz - f0) < 12) {
+			fundamental = std::max(fundamental, p[static_cast<size_t>(bin)]);
+		}
+		if (std::fabs(hz - harmonic) >= 65 && hz < top) { // clear of the window's own skirt around a harmonic
+			stray = std::max(stray, p[static_cast<size_t>(bin)]);
+		}
+	}
+	return db(fundamental / stray);
+}
+
+static void aliasTests() {
+	const char* names[4] = {"sine", "triangle", "saw", "square"};
+	const double tau = 0.002 * std::pow(2.0, 100 * 10.5 / 127) * kRate; // T DECAY 100: 0.62 s
+	for (int wave = 1; wave <= 3; wave++) { // at C6 and C7
+		double all[2], heard[2], hit[2];
+		for (int k = 0; k < 2; k++) {
+			Drum e;
+			plain(e, wave, 84 + 12 * k);
+			e.setParam(Drum::kToneDecay, 100);
+			e.noteOn(60, 127);
+			const auto x = render(e, 3 * kRate);
+			const double f0 = 1046.5 * (k + 1);
+			all[k] = strayDb(x, 2 * kRate, f0, tau);          // 28 dB down: the oscillator's edges alone
+			heard[k] = strayDb(x, 2 * kRate, f0, tau, 12000); // of that, what lies under 12 kHz
+			hit[k] = strayDb(x, 0, f0, tau, 12000);           // and at the hit, into the soft limit
+		}
+		std::printf("%s, what folds back, in dB under the fundamental at C6 and C7: %.1f and %.1f; under 12 kHz %.1f "
+		            "and %.1f, and at the hit, where the limit bends it, %.1f and %.1f\n",
+		            names[wave], all[0], all[1], heard[0], heard[1], hit[0], hit[1]);
+		CHECK(all[0] > (wave == 1 ? 45.0 : 33.0) && all[1] > (wave == 1 ? 45.0 : 27.0));
+		CHECK(heard[0] > (wave == 1 ? 60.0 : 45.0) && heard[1] > (wave == 1 ? 55.0 : 38.0));
+		CHECK(hit[0] > 35.0 && hit[1] > 30.0);
+	}
+}
+
+static void noiseTests() {
+	{ // noise alone has no pitch, and the filter's three ends put it where they say
+		double share[3][3];
+		for (int type = 0; type < 3; type++) {
+			Drum e;
+			plain(e, 0);
+			e.setParam(Drum::kMix, 127);
+			e.setParam(Drum::kNoiseDecay, 127);
+			e.setParam(Drum::kNoiseFilter, 78); // 1.6 kHz
+			e.setParam(Drum::kFilterType, type == 0 ? 0 : (type == 1 ? 64 : 127));
+			e.setParam(Drum::kFilterQ, 30);
+			e.noteOn(60, 127);
+			const auto x = render(e, kRate);
+			const auto p = spectrum(x, 1000, 8192);
+			const double all = band(p, 8192, 20, 22050);
+			share[type][0] = db(band(p, 8192, 20, 500) / all);
+			share[type][1] = db(band(p, 8192, 800, 3200) / all);
+			share[type][2] = db(band(p, 8192, 6000, 22050) / all);
+			double top = 0;
+			for (double v : p) {
+				top = std::max(top, v);
+			}
+			CHECK(top / all < 0.02); // no one partial holds much of it
+		}
+		std::printf("noise at 1.6 kHz, share under 500 Hz / 0.8-3.2 kHz / over 6 kHz: low %.0f %.0f %.0f dB, band %.0f "
+		            "%.0f %.0f dB, high %.0f %.0f %.0f dB\n",
+		            share[0][0], share[0][1], share[0][2], share[1][0], share[1][1], share[1][2], share[2][0],
+		            share[2][1], share[2][2]);
+		CHECK(share[0][0] > share[1][0] + 6 && share[0][2] < -20); // lowpass: the bottom, hardly any top
+		CHECK(share[1][1] > -2 && share[1][0] < -8 && share[1][2] < -8);
+		CHECK(share[2][2] > share[1][2] + 6 && share[2][0] < -20);
+	}
+	{ // a clap: the bursts 11 ms apart, each falling before the next, then the tail
+		Drum e;
+		e.loadPreset(4);
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		int bursts = 0;
+		for (int b = 0; b < 4; b++) {
+			const double head = rms(x, b * 485, b * 485 + 120), foot = rms(x, b * 485 + 340, b * 485 + 480);
+			bursts += (b == 3 || head > 2.0 * foot) ? 1 : 0;
+			if (b > 0) {
+				CHECK(rms(x, b * 485, b * 485 + 120) > 1.8 * rms(x, b * 485 - 140, b * 485 - 5));
+			}
+		}
+		CHECK(bursts == 4);
+		CHECK(rms(x, 4 * 485, 4 * 485 + 2000) > 0.1 * rms(x, 0, 120)); // the tail goes on
+	}
+	{ // an attack on the noise: a shaker swells
+		Drum e;
+		e.loadPreset(13);
+		e.noteOn(60, 127);
+		const auto x = render(e, kRate);
+		CHECK(rms(x, 0, 60) < 0.4 * rms(x, 400, 600));
+	}
+}
+
+static void mixAndDriveTests() {
+	{ // velocity: the level by v^1.5
+		Drum e;
+		plain(e, 0);
+		e.noteOn(60, 127);
+		const double loud = peak(render(e, 4000));
+		e.noteOn(60, 64);
+		const double soft = peak(render(e, 4000));
+		CHECK(std::fabs(20 * std::log10(soft / loud) - 30 * std::log10(64.0 / 127)) < 0.3);
+	}
+	{ // drive: the level is made up, the wave is squarer (crest down), and nothing passes the limit
+		Drum e;
+		plain(e, 0, 45);
+		e.setParam(Drum::kToneDecay, 127);
+		e.noteOn(60, 127);
+		const auto clean = render(e, 8000);
+		e.setParam(Drum::kDrive, 127);
+		e.noteOn(60, 127);
+		const auto driven = render(e, 8000);
+		CHECK(peak(driven) < 1.001 && peak(driven) > 0.9);
+		CHECK(peak(driven) / rms(driven, 0, 8000) < 0.8 * peak(clean) / rms(clean, 0, 8000));
+	}
+	{ // every preset, every key and both ends of every live control: finite, within the volume's top, and it ends
+		double worst = 0;
+		for (int preset = 0; preset < Drum::kPresets; preset++) {
+			for (int note : {0, 36, 60, 96, 127}) {
+				for (int corner = 0; corner < 3; corner++) {
+					Drum e;
+					e.loadPreset(preset);
+					for (int control = 0; control < 8 && corner > 0; control++) {
+						e.setControl(control, corner == 1 ? -2147483647 - 1 : 2147483647);
+					}
+					e.noteOn(note, 127);
+					const auto x = render(e, (corner == 2 ? 30 : 4) * kRate, 4096); // the longest decay is 27 s to 80 dB
+					worst = std::max(worst, peak(x));
+					CHECK(!e.sounding());
+				}
+			}
+		}
+		std::printf("every preset, key and corner: peak %.2f (the volume's top is 1.32, times 1.29 with no drive)\n", worst);
+		CHECK(worst < 1.32 * 1.2858);
+	}
+}
+
+// The listening clip Eric approved (2026-12-25) came from drum_reference.h's plain voice. The first eight presets
+// are its eight drums, set by pots: each must be that sound, within what the pots' steps cost.
+static void referenceTests() {
+	using drum::Patch;
+	Patch ref[8];
+	// kick, snare, closed hat, open hat, clap, tom, zap, metal: drum_beat.cpp's kit
+	ref[0].wave = 0; ref[0].pitchHz = 49; ref[0].dropSemis = 30; ref[0].dropTime = 0.032f; ref[0].toneDecay = 0.115f; ref[0].filterMorph = 1.6f; ref[0].filterHz = 2600; ref[0].filterQ = 0.7f; ref[0].noiseDecay = 0.006f; ref[0].mix = 0.34f; ref[0].drive = 0.16f; ref[0].level = 1.0f;
+	ref[1].wave = 1; ref[1].pitchHz = 185; ref[1].dropSemis = 9; ref[1].dropTime = 0.012f; ref[1].toneDecay = 0.07f; ref[1].filterMorph = 1.45f; ref[1].filterHz = 3800; ref[1].filterQ = 0.7f; ref[1].noiseDecay = 0.085f; ref[1].mix = 0.6f; ref[1].drive = 0.3f; ref[1].level = 0.72f;
+	ref[2].wave = 3; ref[2].pitchHz = 6000; ref[2].dropSemis = 0; ref[2].toneDecay = 0.01f; ref[2].filterMorph = 2.0f; ref[2].filterHz = 8200; ref[2].filterQ = 1.1f; ref[2].noiseDecay = 0.022f; ref[2].mix = 1.0f; ref[2].drive = 0.1f; ref[2].level = 0.36f;
+	ref[3].wave = 3; ref[3].pitchHz = 6000; ref[3].dropSemis = 0; ref[3].toneDecay = 0.01f; ref[3].filterMorph = 2.0f; ref[3].filterHz = 7600; ref[3].filterQ = 1.3f; ref[3].noiseAttack = 0.002f; ref[3].noiseDecay = 0.13f; ref[3].mix = 1.0f; ref[3].drive = 0.1f; ref[3].level = 0.34f;
+	ref[4].wave = 0; ref[4].pitchHz = 200; ref[4].toneDecay = 0.01f; ref[4].filterMorph = 1.0f; ref[4].filterHz = 1250; ref[4].filterQ = 1.6f; ref[4].noiseDecay = 0.11f; ref[4].clap = 3; ref[4].mix = 1.0f; ref[4].drive = 0.35f; ref[4].level = 0.5f;
+	ref[5].wave = 0; ref[5].pitchHz = 98; ref[5].dropSemis = 9; ref[5].dropTime = 0.05f; ref[5].toneDecay = 0.10f; ref[5].filterMorph = 0.6f; ref[5].filterHz = 900; ref[5].filterQ = 0.9f; ref[5].noiseDecay = 0.012f; ref[5].mix = 0.22f; ref[5].drive = 0.2f; ref[5].level = 0.7f;
+	ref[6].wave = 2; ref[6].pitchHz = 110; ref[6].dropSemis = 52; ref[6].dropTime = 0.035f; ref[6].toneDecay = 0.09f; ref[6].filterMorph = 2.0f; ref[6].filterHz = 5000; ref[6].noiseDecay = 0.01f; ref[6].mix = 0.06f; ref[6].drive = 0.4f; ref[6].level = 0.42f;
+	ref[7].wave = 3; ref[7].pitchHz = 587; ref[7].dropSemis = 0; ref[7].toneDecay = 0.11f; ref[7].vibratoHz = 823; ref[7].vibratoSemis = 9.5f; ref[7].filterMorph = 1.0f; ref[7].filterHz = 6500; ref[7].filterQ = 4.0f; ref[7].noiseDecay = 0.05f; ref[7].mix = 0.22f; ref[7].drive = 0.2f; ref[7].level = 0.34f;
+	static const double edges[9] = {20, 60, 120, 400, 1000, 2500, 6000, 12000, 22050};
+	for (int i = 0; i < 8; i++) {
+		for (int velocity : {127, 99}) { // the clip's loud hit and its medium one
+			drum::Voice voice;
+			voice.p = ref[i];
+			voice.hit(velocity / 127.0f);
+			std::vector<double> want(kRate);
+			for (auto& v : want) {
+				v = voice.next();
+			}
+			Drum e;
+			e.loadPreset(i);
+			e.noteOn(60, velocity);
+			const auto got = render(e, kRate);
+			const double level = 20 * std::log10(peak(got) / peak(want));
+			const double loudness = 20 * std::log10(rms(got, 0, 4410) / rms(want, 0, 4410));
+			const double longer = 100.0 * (length(got) - length(want)) / length(want);
+			const auto a = spectrum(want, 0, 16384), b = spectrum(got, 0, 16384);
+			const double all = band(a, 16384, 20, 22050);
+			double worst = 0;
+			for (int k = 0; k < 8; k++) {
+				const double wa = band(a, 16384, edges[k], edges[k + 1]), wb = band(b, 16384, edges[k], edges[k + 1]);
+				if (wa > 0.003 * all) { // a band that holds more than -25 dB of the sound
+					worst = std::max(worst, std::fabs(db(wb / wa)));
+				}
+			}
+			if (velocity == 127) {
+				std::printf("%-10s against the clip's: peak %+.2f dB, first 100 ms %+.2f dB, length %+.1f %%, bands "
+				            "within %.2f dB\n",
+				            Drum::kPreset[i].name, level, loudness, longer, worst);
+			}
+			CHECK(std::fabs(level) < 0.5);
+			CHECK(std::fabs(loudness) < 0.5);
+			CHECK(std::fabs(longer) < 6.0); // a decay pot's step is 5.9 %
+			CHECK(worst < 1.0);
+		}
+	}
+}
+
+static uint64_t hashOf(const std::vector<double>& x) {
+	uint64_t h = 1469598103934665603ULL;
+	for (double v : x) {
+		const auto sample = static_cast<int32_t>(v * kScale);
+		uint32_t bits;
+		std::memcpy(&bits, &sample, 4);
+		h = (h ^ bits) * 1099511628211ULL;
+	}
+	return h;
+}
+
+static void seamTests() {
+	{ // the samples do not depend on how the caller cuts time
+		for (int preset : {0, 1, 4, 6, 7}) {
+			std::vector<std::vector<double>> runs;
+			for (int block : {1, 7, 64, 128, 1000}) {
+				Drum e;
+				e.loadPreset(preset);
+				e.noteOn(60, 110);
+				auto x = render(e, 5000, block);
+				e.noteOn(64, 90); // a hit over the last one's tail
+				const auto y = render(e, 20000, block);
+				x.insert(x.end(), y.begin(), y.end());
+				runs.push_back(x);
+			}
+			for (size_t i = 1; i < runs.size(); i++) {
+				CHECK(runs[i] == runs[0]);
+			}
+		}
+	}
+	{ // no call the audio routine makes allocates
+		Drum e;
+		std::vector<int32_t> buf(2 * 4096, 0);
+		const long before = allocations;
+		e.noteOn(60, 100);
+		e.renderAdd(buf.data(), 4096);
+		e.setControl(0, 0x7FFFFFFF);
+		e.setParam(Drum::kMix, 100);
+		e.noteOn(57, 100);
+		e.renderAdd(buf.data(), 4096);
+		e.choke();
+		e.renderAdd(buf.data(), 4096);
+		e.allSoundOff();
+		CHECK(allocations == before);
+	}
+	{ // the record: every preset saves and loads back the same sound; what is not a record changes nothing
+		for (int preset = 0; preset < Drum::kPresets; preset++) {
+			Drum e;
+			CHECK(e.loadPreset(preset));
+			uint8_t record[Drum::kRecordBytes];
+			CHECK(e.save(record) == Drum::kRecordBytes);
+			CHECK(std::memcmp(record, "DRUM\x01", 5) == 0);
+			Drum other;
+			CHECK(other.load(record));
+			for (int id = 0; id < Drum::kParamCount; id++) {
+				CHECK(other.param(id) == Drum::kPreset[preset].pots[id]);
+				CHECK(Drum::kPreset[preset].pots[id] <= Drum::paramMax(id));
+			}
+			e.noteOn(60, 100);
+			other.noteOn(60, 100);
+			CHECK(render(e, 8000) == render(other, 8000));
+			CHECK(std::strlen(Drum::kPreset[preset].name) > 0 && std::strlen(Drum::kPreset[preset].name) <= 12);
+			CHECK(peak(render(e, 100)) >= 0.0);
+		}
+		Drum e;
+		uint8_t record[Drum::kRecordBytes];
+		e.save(record);
+		record[0] = 'X';
+		CHECK(!e.load(record));
+		record[0] = 'D';
+		record[5 + Drum::kWave] = 9;
+		CHECK(!e.load(record));
+		CHECK(!e.load(std::span<const uint8_t>(record, 5)));
+		CHECK(e.param(Drum::kWave) == Drum::kPreset[0].pots[Drum::kWave]);
+		CHECK(e.save(std::span<uint8_t>(record, 4)) == 0);
+		CHECK(!e.loadPreset(-1) && !e.loadPreset(Drum::kPresets));
+	}
+	{ // the live controls: names that fit, texts that fit, a control on top of the record, idle ones said
+		Drum e;
+		char text[16];
+		for (int control = 0; control < 8; control++) {
+			const auto info = e.controlInfo(control);
+			CHECK(std::strlen(info.name) > 0 && std::strlen(info.name) <= 8);
+			for (int32_t position : {-2147483647 - 1, -1000000000, 0, 1000000000, 2147483647}) {
+				e.controlText(control, position, text);
+				CHECK(std::strlen(text) > 0 && std::strlen(text) < 12);
+			}
+			e.setControl(control, e.patchPosition(control)); // plays exactly the record
+			CHECK(e.playing(Drum::kLiveControls[control]) == e.param(Drum::kLiveControls[control]));
+		}
+		CHECK(std::strcmp(e.controlInfo(8).name, "") == 0);
+		e.controlText(0, e.patchPosition(0), text);
+		CHECK(std::strcmp(text, "49 Hz") == 0);
+		e.controlText(1, e.patchPosition(1), text);
+		CHECK(std::strcmp(text, "30.0 st") == 0);
+		e.controlText(6, 2147483647, text);
+		CHECK(std::strcmp(text, "NOISE") == 0);
+		e.setControl(3, 2147483647); // T DECAY all the way up: the next hit is longer, the record is as it was
+		CHECK(e.playing(Drum::kToneDecay) == 127 && e.param(Drum::kToneDecay) == Drum::kPreset[0].pots[Drum::kToneDecay]);
+		e.setParam(Drum::kToneDecay, 10);
+		CHECK(e.playing(Drum::kToneDecay) == 127 && e.param(Drum::kToneDecay) == 10);
+		Drum hat;
+		hat.loadPreset(2); // all noise: the tone's four are idle
+		CHECK(hat.controlIdle(0) && hat.controlIdle(1) && hat.controlIdle(2) && hat.controlIdle(3));
+		CHECK(!hat.controlIdle(4) && !hat.controlIdle(5) && !hat.controlIdle(6) && !hat.controlIdle(7));
+		Drum blip;
+		blip.loadPreset(15); // all tone
+		CHECK(blip.controlIdle(4) && blip.controlIdle(5) && !blip.controlIdle(0) && !blip.controlIdle(2));
+		blip.setParam(Drum::kDrop, 0);
+		CHECK(blip.controlIdle(2) && !blip.controlIdle(1));
+		CHECK(!blip.controlIdle(-1) && !blip.controlIdle(8));
+	}
+	{ // a control changes the next hit, not the one that sounds
+		Drum a, b;
+		a.noteOn(60, 100);
+		b.noteOn(60, 100);
+		const auto head = render(a, 1000);
+		CHECK(render(b, 1000) == head);
+		b.setControl(0, 2147483647);
+		CHECK(render(a, 3000) == render(b, 3000));
+		a.noteOn(60, 100);
+		b.noteOn(60, 100);
+		CHECK(render(a, 3000) != render(b, 3000));
+	}
+	{ // the sound is pinned: a hit of each preset, hashed. A change here is a change of the sound: say so in the
+	  // pull request and raise kSoundRevision.
+		uint64_t all = 1469598103934665603ULL;
+		for (int preset = 0; preset < Drum::kPresets; preset++) {
+			Drum e;
+			e.loadPreset(preset);
+			e.noteOn(60, 127);
+			auto x = render(e, kRate);
+			e.noteOn(55, 80);
+			const auto y = render(e, kRate / 2);
+			x.insert(x.end(), y.begin(), y.end());
+			all = (all ^ hashOf(x)) * 1099511628211ULL;
+		}
+		std::printf("hash of every preset's hits: 0x%016llxULL\n", static_cast<unsigned long long>(all));
+		CHECK(all == 0x0a962e78b4009ba3ULL);
+	}
+}
+
+int main() {
+	restTests();
+	toneTests();
+	aliasTests();
+	noiseTests();
+	mixAndDriveTests();
+	referenceTests();
+	seamTests();
+	std::printf(failures == 0 ? "drum: all tests pass\n" : "drum: %d FAILED\n", failures);
+	return failures == 0 ? 0 : 1;
+}

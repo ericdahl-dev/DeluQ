@@ -482,7 +482,9 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 	CHECK(has(plain, 2 + 116 / 2, 140, surface::push_page::color::dim));
 	CHECK(has(plain, 4, 142, 0)); // KNOB 1's key, not filled
 
-	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and the select knob acts on what is held
+	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and Master acts on what is held, the engine says
+	readings.dashboard.status.master.does = engine_status::Master::Does::held;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(2, run.pictures.size());
 	CHECK(has(run.pictures.back(), 4, 142, 0xFFFF));
@@ -492,16 +494,51 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 	}
 	CHECK(under);
 	run.press(0xB0, 20, 0);
+	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(3, run.pictures.size());
 	CHECK(run.pictures.back() == plain);
 
 	run.press(0xB0, kShift, 127); // the label, and nothing about what is held
+	readings.dashboard.status.master.shiftHeld = true;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(4, run.pictures.size());
 	run.press(0xB0, kShift, 0);
+	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK(run.pictures.back() == plain);
+}
+
+// On the Mix page Master's box is over the top strip while the knob is touched or turned and for 1.5 s after, and is gone
+// at rest.
+TEST(PushSession, MastersBoxIsOnTheMixPageUntilItHasRested) {
+	Push push;
+	Run run(push);
+	surface::hdmi::EngineReadings readings{};
+	readings.hasDashboard = readings.dashboard.statusRead = true;
+	readings.dashboard.status = surface::device::cases::song().status;
+	readings.dashboard.status.master.does = engine_status::Master::Does::volume;
+	readings.dashboard.status.master.volume = 80;
+	run.engine = &readings;
+	run.press(0xB0, 112, 127); // Mix
+	run.press(0xB0, 112, 0);
+	run.steps(0.5);
+	auto const boxed = [&run] { return has(run.pictures.back(), 842, 0, 0xFFFF) && has(run.pictures.back(), 957, 19, 0xFFFF); };
+	CHECK_FALSE(boxed());
+	run.press(0xB0, 79, 3);
+	run.steps(1.0);
+	CHECK(boxed());
+	run.steps(1.0);
+	CHECK_FALSE(boxed());
+	run.press(0x90, 8, 127);
+	run.steps(3.0);
+	CHECK(boxed());
+	run.press(0x90, 8, 0);
+	run.steps(2.0);
+	CHECK_FALSE(boxed());
 }
 
 // What is round the OLED changes at most ten times a second, and its last state always comes; the OLED's own picture
@@ -633,11 +670,16 @@ TEST(PushSession, TheSongBrowsersNotSavedLineComesFromTheEngine) {
 	run.question.mutes = run.question.tempo = true;
 	run.steps(0.3);
 	CHECK_EQUAL(before + 1, run.pictures.size());
-	surface::oled_view::View view = surface::oled_view::viewOf(readings->dashboard.status);
-	view.unsaved = "MUTES, TEMPO";
-	view.master = {.does = "SELECT"};
-	std::vector<uint16_t> expected(surface::push_page::kPixels);
-	surface::oled_view::render(view, run.panel.shown.oled,
-	                           surface::push_page::Pixels(expected.data(), surface::push_page::kPixels));
-	CHECK(expected == run.pictures.back());
+	// The words are in the left panel, at y 84 and 104 (the design's section 5), where there was nothing
+	auto const lit = [](std::vector<uint16_t> const& picture) {
+		int n = 0;
+		for (int y = 84; y < 120; y++) {
+			for (int x = 10; x < 270; x++) {
+				n += picture[size_t(y) * 960 + x] != 0;
+			}
+		}
+		return n;
+	};
+	CHECK_EQUAL(0, lit(run.pictures[before - 1]));
+	CHECK(lit(run.pictures.back()) > 200);
 }

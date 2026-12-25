@@ -35,14 +35,15 @@ something you did wrong.
 9. [The FM1-8P synth](#the-fm1-8p-synth)
 10. [The 303 synth](#the-303-synth)
 11. [The MINI synth](#the-mini-synth)
-12. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-13. [MIDI out](#midi-out)
-14. [MIDI in](#midi-in)
-15. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-16. [Known limits and quirks](#known-limits-and-quirks)
-17. [Troubleshooting](#troubleshooting)
-18. [Coming](#coming)
-19. [Keeping this manual current](#keeping-this-manual-current)
+12. [The DRUM synth](#the-drum-synth)
+13. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+14. [MIDI out](#midi-out)
+15. [MIDI in](#midi-in)
+16. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+17. [Known limits and quirks](#known-limits-and-quirks)
+18. [Troubleshooting](#troubleshooting)
+19. [Coming](#coming)
+20. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -115,7 +116,8 @@ service is restarted, or when the engine crashes; the service then starts it aga
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
-min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)`. See
+min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
+sound card clock +12.3 ppm`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -125,6 +127,11 @@ which you hear as a click or a gap all the same:
 - **engine late**: the engine's own count of renders that started after the sound card had played everything the
   render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
   last reset it; DeluQ's keeps counting from the engine's start.
+- **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
+  most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
+  card; not yet tried on the board.)
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -190,10 +197,19 @@ in place of the board's own `schedutil`). With `schedutil` the clock changed hun
 installs it with the engine; `./hdmi-kiosk.sh desktop` and `remove` stop it, which puts `schedutil` back. The board
 runs a little warmer (about 50 °C at the CPU with the song playing, tried on the board).
 
-- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`),
+A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
+Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
+while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
+are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
+a start of the board with it.)
+
+- To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
+  receive thread (994): on core 3`),
   or `./hdmi-kiosk.sh status`.
 - To undo it until the next boot, without stopping the sound: `ssh arduino@<board> sudo systemctl stop
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
+- What the Wi-Fi's service does: `ssh arduino@<board> journalctl -u deluq-wifi-core`. To stop it until the engine's next start:
+  `sudo systemctl stop deluq-wifi-core`.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
 are in `docs/benchmarks/board-tuning.md`. In short:
@@ -388,10 +404,10 @@ tried on the Push.)
 
 - **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
   OFF or OTHER SOLO, and the bar is dim.
-- **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
-  button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
   In the song browser it also says what of the performance isn't saved (see
   [Loading a song over work that isn't saved](#loading-a-song-over-work-that-isnt-saved)).
+- **Right, what the Master knob does now:** SONG VOLUME with the volume from 0 to 50, and what it would do with Shift;
+  SELECT in a menu or a browser, or FOR WHAT YOU HOLD. See [The Master knob](#the-master-knob).
 - **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
   KNOB Y. A name is filled white while its button is bright.
 
@@ -678,7 +694,8 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 | Track encoder 2 | Lower gold knob | Turns the lower gold knob. |
 | Track encoder 7 | Horizontal (X) encoder | Scrolls or zooms in time, edits a held step, as the Deluge's X knob does. |
 | Track encoder 8 | Vertical (Y) encoder | Scrolls rows up and down, transposes, as the Deluge's Y knob does. |
-| Master encoder | Select encoder | Menus and values. |
+| Master encoder | None, or the select encoder | The song's volume; in menus and browsers it scrolls and sets values. See [The Master knob](#the-master-knob). |
+| Shift + Master encoder | Select encoder | The next section, a preset and so on: [The Master knob](#the-master-knob). |
 | Tempo encoder | Tempo encoder | Tempo, one Deluge detent per Push click. Shift + turn sets swing. |
 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
@@ -700,6 +717,35 @@ On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
 (Master button in clip view), under Actions, then Track Link.
+
+### The Master knob
+
+(Passes the engine's tests; not yet tried on the Push.) Outside menus and browsers the **Master** knob is the **song's
+volume**. It is saved with the song, Undo takes a turn back, and a loaded song brings its own. With Record on while the
+arrangement plays, a turn is recorded as automation; in song view it is not, as on the Deluge. It isn't the EVO 4's level.
+One turn goes nearly from 0 to 50. Pressing the knob is as before: it opens and confirms menus.
+
+What the Deluge's select knob does outside menus is on **Shift + Master**:
+
+| Where | Shift + Master |
+|---|---|
+| Song view, Performance view | While playing, turned right: launches the next section when the loop ends, or stops everything if there is none. Once something is armed: how many loops until then |
+| Arranger | The loops until a launch into the arrangement, while one is armed |
+| A synth's or kit's clip, Note view | The next or previous preset (can't be undone) |
+| A MIDI or CV clip | The channel (can't be undone) |
+| An audio clip | The audio track's mode |
+| The automation view | Which parameter |
+
+- **It says what it will do before you turn it:** hold Shift, and the display has it beside the Deluge's screen: SECTION 3,
+  2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
+- **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
+  1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
+  held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
+- **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
+  Master does nothing until you lift your finger from it or let it rest for a third of a second.
+- **One gesture is gone:** in an audio clip, Shift + select moved the clip to another audio track. Shift + Master is
+  now the track's mode there.
 
 ### Page Left and Page Right
 
@@ -1461,7 +1507,13 @@ PC:
   contour's attack, decay and sustain, glide time, and drive (the mixer's level into its overload). In the automation
   editor they come after the compressor threshold, as CUTOFF, EMPHASIS, CONTOUR, ATTACK, DECAY, SUSTAIN, GLIDE and
   DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
-  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
+  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value. While CONTOUR is at nothing,
+  ATTACK, DECAY and SUSTAIN change nothing (the contour then moves no cutoff), and the synth reports them as idle the
+  way the FM1-8P does its own.
+- **High notes are cleaner than they were.** From about the A above middle C up, an oscillator's edges are smoothed
+  over four samples instead of two, which leaves less of the rough, out-of-tune grit a bright wave has near the top
+  of the keyboard and takes a little off the very top of the treble. Oscillators below that pitch sound exactly as
+  before. Not yet tried on the board.
 
 - **The eight are on the Push's encoders**, on the Device page: press **Device** on a MINI track
   ([The Device page](#the-device-page)). Not tried on the Push.
@@ -1470,6 +1522,83 @@ Not there yet: the rest of a sound (the oscillators' waves, ranges,
 tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
 no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
 nothing. The level against other tracks is a first guess.
+
+## The DRUM synth
+
+DRUM is a drum synth: one drum sound made from a tone and a noise, with no sample in it. It is an option of the synth
+mode menu after MINI, and it is DeluQ's own code. In a kit each row can be a DRUM of its own, so a whole kit can be
+synthesized.
+
+**Not yet played on the board or from the Push.** Its sounds have been heard in a listening clip made by the same
+voice on a PC (the eight drums of the first row of the table below, which the presets match), and the kit and the
+song below load and play in the tests on a PC. What works today, in those tests:
+
+- **The sound:** a tone (sine, triangle, saw or square) that starts above its pitch and drops onto it, and white
+  noise through a filter (low, band or high, or between), each with its own decay; the two are mixed and driven into
+  a soft limit, with the level made up. The noise can come as a clap: three or four quick bursts 11 ms apart, then
+  the tail.
+- **A hit is a note-on.** A drum rings out: letting the pad go does nothing. A new hit starts the sound over. The key
+  moves the tone's pitch, a semitone a key, with C3 (note 60) the pitch as set; in a kit a row plays that note.
+- **Velocity** sets the level, and a little of the drop and the drive: a soft hit is quieter, falls less far and is
+  cleaner.
+- **Eight controls**, the first eight of the sound, can be automated, and are on the Push's encoders on the Device
+  page: press **Device** on a DRUM track, or in a kit with a DRUM row selected ([The Device page](#the-device-page)).
+  The names and values fit its columns in a mockup. Not tried on the Push. They are:
+
+  | Control | What it does | Range |
+  |---|---|---|
+  | PITCH | where the tone lands | by semitones, 8 Hz to 12.5 kHz |
+  | DROP | how far above that the hit starts | 0 to 63.5 semitones |
+  | DROPTIME | how fast it falls | 1 ms to 1 s |
+  | T DECAY | the tone's decay | 2 ms to 2.9 s |
+  | N FILTER | the noise filter's frequency | 41 Hz to 16.7 kHz |
+  | N DECAY | the noise's decay | 2 ms to 2.9 s |
+  | MIX | tone against noise | all tone to all noise |
+  | DRIVE | how hard the mix hits the limit | none to 27 dB |
+
+  One never set plays the preset's own value, as with the FM1-8P's eight
+  ([The FM1-8P synth](#the-fm1-8p-synth)). A control changes the next hit, not the one that sounds. A control with
+  nothing to do is marked idle: the tone's four with MIX at all noise, the noise's two with MIX at all tone, DROPTIME
+  with DROP at 0.
+- **Sixteen presets** on the card, in `SYNTHS/DRUM`:
+
+  | | | | |
+  |---|---|---|---|
+  | `D01 KICK` | `D02 SNARE` | `D03 CLOSED HAT` | `D04 OPEN HAT` |
+  | `D05 CLAP` | `D06 TOM` | `D07 ZAP` | `D08 METAL` |
+  | `D09 DEEP KICK` | `D10 HARD KICK` | `D11 TIGHT SNARE` | `D12 RIM` |
+  | `D13 LOW TOM` | `D14 SHAKER` | `D15 COWBELL` | `D16 BLIP` |
+
+  A new DRUM sound is `D01 KICK`.
+- **A kit of all sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
+  has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
+  either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:
+  before, a choke did not reach one.)
+- **A song with that kit:** `SONGS/DRUMBEAT`, the listening clip's beat at 124 BPM: one 16-bar clip in Session, the
+  drums coming in one after another, with two knob moves as automation: the snare's N DECAY opens over bars 2 and 3,
+  the zap's DROP over bars 8 and 9. It is an extra: the start-up song is as it was.
+- A song, kit or preset saved with it keeps the sound (`hostedRecord`) and the eight controls as you turned them, and
+  loads back the same.
+- The Deluge's effects come after it, as for any synth or drum. In a song the hats are a little duller than the
+  listening clip (2 dB down from 6 to 12 kHz, 8 dB above 12 kHz): the song's compressor does that to every sound, the
+  Deluge's own too.
+
+**Working on the kit**, as the Deluge has it (read from the firmware; not tried on the Push or the board):
+
+1. Open `SONGS/DRUMBEAT`, or load `KITS/DRUM KIT` into a kit track. In the clip's view the scene buttons are the
+   drums' audition pads: press one to hear a drum and select it. (Note view shows four drums at a time.)
+2. Press **Device**: the page shows the selected drum's eight controls. The song's kit clip has Affect Entire off, so
+   the page is on the drum, not on the whole kit; a kit clip you make yourself starts with it on (Shift + Device).
+3. To save a drum as a preset of its own, hold its scene button and press **New** (the Deluge's SAVE): it is saved as
+   a synth preset, in `SYNTHS/DRUM`, with the eight controls as you left them.
+4. To put another sound on a row, with the Device page closed hold the row's scene button and press lower-row
+   button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
+   preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
+
+Not there yet: the rest of a sound (the wave, fine tuning, the tone's attack, the filter's type and resonance, the
+noise's attack, the clap, the vibrato's rate and depth, the volume) can only be set by a preset: there is no editor.
+There is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
+guess, by arithmetic.
 
 ## Recording what you hear to a WAV file
 
@@ -1555,7 +1684,7 @@ own channel.
 To make a MIDI track and set its channel (not yet tried on the Push):
 
 1. In clip view, press lower-row button 5 (the Deluge's MIDI button) to make the clip's track a MIDI track.
-2. Turn the Master encoder (the Deluge's select knob) to change the channel. The Deluge's screen shows it as MIDI 1 to
+2. Hold Shift and turn the Master encoder to change the channel. The Deluge's screen shows it as MIDI 1 to
    MIDI 16 (and the MPE zones past them).
 
 ### MIDI clock out
@@ -1753,7 +1882,7 @@ To read the engine's log, from the development machine:
 What to look for:
 
 - `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
-  longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
+  longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,
@@ -1811,6 +1940,11 @@ What to look for:
 
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
+
+### DRUM
+
+- **The rest of a sound:** a way to set the wave, the filter's type, the clap and the vibrato without a preset file.
+- **Heard on the board:** the kit and the song played there, and the eight controls turned on the Push.
 
 ### MINI
 

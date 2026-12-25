@@ -25,7 +25,7 @@ namespace {
 using Verbs = std::vector<Verb>;
 constexpr uint8_t kMaster = 28, kMasterEncoder = 79, kMasterTouch = 8, kUndo = 119, kBrowse = 111, kLower = 20;
 Button const kSelect{4, 3}; // definitions_cxx.hpp: SELECT_ENC
-int const kDetent = surface::mapping::stepsPerDetent(kMasterEncoder);
+int const kDetent = Core::kMasterStepsAChoice;
 
 Verb answer(int choice) {
 	return Verb::command(command_path::AnswerLoad{.choice = uint8_t(choice)});

@@ -5,6 +5,7 @@
 // I/O. Used from one thread: it draws into buffers of its own.
 #pragma once
 #include "hdmi_shared.h"
+#include "master_words.h"
 #include "popup_text.h"
 #include "push2_frame.h"
 #include "push_device_input.h"
@@ -63,6 +64,7 @@ private:
 	bool device_ = false;
 	device::Hand hand_;
 	device::Input deviceInput_{}; ///< The Device page's, as the engine last said
+	MasterBox box_; ///< What Master says on those pages
 	std::string overlay_; ///< All that the take's tag and banner show, empty for neither
 	std::vector<uint16_t> drawing_;
 	std::vector<uint16_t> shown_; ///< The last picture given out

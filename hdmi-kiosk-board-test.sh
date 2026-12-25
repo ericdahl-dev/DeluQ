@@ -20,6 +20,7 @@ XSESSION=root/usr/share/xsessions/deluq-kiosk.desktop
 ONLY=home/deluq-kiosk/kiosk-only-session.sh
 SERVICE=root/etc/systemd/system/deluq-engine.service
 TUNING=root/etc/systemd/system/deluq-tuning.service
+WIFI=root/etc/systemd/system/deluq-wifi-core.service
 TUNING_SH=root/usr/local/lib/deluq/board-tuning.sh
 
 # install: lightdm logs the user in, the session starts the kiosk, light-locker and the Arduino App Lab window (which
@@ -113,7 +114,7 @@ grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kios
 for l in "^User=arduino$" "^After=sound.target time-sync.target deluq-tuning.service$" "^Wants=time-sync.target deluq-tuning.service$" "^Environment=HEADLESS_AUDIO=auto$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" \
 	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^Environment=DELUQ_SETTINGS=$T/home/deluq-kiosk/settings.flash$" \
-	"^Environment=DELUQ_PUSH_PALETTE=$T/home/deluq-kiosk/push-palette.txt$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
+	"^Environment=DELUQ_PUSH_PALETTE=$T/home/deluq-kiosk/push-palette.txt$" "^CPUAffinity=0-2$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
 	"^Restart=always$" "^WantedBy=multi-user.target$"; do
 	grep -q -- "$l" "$T/$SERVICE" 2>/dev/null || bad="$bad; service has no '$l'"
@@ -146,6 +147,17 @@ grep -qx 'enable deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$b
 grep -qx 'restart deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not restarted"
 check kiosk-only-tuning "$bad"
 
+# The Wi-Fi driver's receive thread (do48d05c): a unit that lives as long as the engine's, enabled before the engine is
+# restarted, which starts it. The engine's own unit is what keeps the engine off that core.
+bad=""
+for l in "^BindsTo=deluq-engine.service$" "^After=deluq-engine.service$" "^WantedBy=deluq-engine.service$" \
+	"^ExecStart=/bin/sh $T/$TUNING_SH wifi$" "^ExecStopPost=/bin/sh $T/$TUNING_SH wifi-off$"; do
+	grep -q -- "$l" "$T/$WIFI" 2>/dev/null || bad="$bad; Wi-Fi unit has no '$l'"
+done
+[ "$(grep -x 'enable deluq-wifi-core.service\|restart deluq-engine.service' "$T/systemctl.log" | tr '\n' '/')" = \
+	"enable deluq-wifi-core.service/restart deluq-engine.service/" ] || bad="$bad; not enabled before the engine starts"
+check kiosk-only-wifi-core "$bad"
+
 # A tuning that fails to start doesn't stop the deploy: the engine's service is still written and restarted.
 mv "$T/bin/systemctl" "$T/systemctl.real"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl.log"\n[ "$*" = "restart deluq-tuning.service" ] && exit 1\nexit 0\n' "$T" > "$T/bin/systemctl"
@@ -172,6 +184,7 @@ for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION; do [ -f "$T/$f" ] || bad="$ba
 grep -q '^autologin-session=' "$T/$LIGHTDM" 2>/dev/null && bad="$bad; still logs into the kiosk-only session"
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped and disabled"
 [ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+[ -e "$T/$WIFI" ] && bad="$bad; $WIFI left"
 [ -e "$T/$TUNING_SH" ] && bad="$bad; $TUNING_SH left"
 grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted) and disabled"
 grep -qx 'restart lightdm' "$T/systemctl.log" 2>/dev/null || bad="$bad; now didn't restart lightdm"
@@ -198,6 +211,7 @@ bad=""
 for f in $LIGHTDM $KIOSK $LOCKER $APPLAB $SESSION $XSESSION $ONLY $SERVICE; do [ -e "$T/$f" ] && bad="$bad; $f left"; done
 grep -qx 'disable --now deluq-engine.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the engine's service not stopped"
 [ -e "$T/$TUNING" ] && bad="$bad; $TUNING left"
+[ -e "$T/$WIFI" ] && bad="$bad; $WIFI left"
 grep -qx 'disable --now deluq-tuning.service' "$T/systemctl.log" 2>/dev/null || bad="$bad; the tuning unit not stopped (reverted)"
 check remove-after-kiosk-only "$bad"
 

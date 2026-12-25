@@ -5,6 +5,7 @@
 // - A turn begins once the firmware has read the presses made before it (host_encoder_pins::turnAfter()).
 // - A button's press or release, and a pad's release, is read once the turns made before it have been taken, though it waits
 //   no longer than kLongestWait. What is behind it waits with it.
+// - The Push's Master knob is a command (command.h, TurnMaster), and counts as a turn here.
 // - A pad's press waits for no turn: a knob turning never holds up the pads.
 // - A turn of a black encoder is taken a detent at each run of the encoder task, a millisecond or two apart, not over the
 //   four runs that the pins' changes take, so that what waits doesn't wait long.
