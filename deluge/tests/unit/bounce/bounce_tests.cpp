@@ -13,6 +13,7 @@
 #include "bounce.h"
 #include "host_failure.h"
 #include "host_stop.h"
+#include "processing/engines/audio_engine.h"
 #include "../headless/song_content.h"
 #include <algorithm>
 #include <chrono>
@@ -376,6 +377,66 @@ TEST(Bounce, ASongsSamplesPlayWithoutAGap) {
 	std::swap(heard.left, heard.right);
 	SOUNDS_AS(1200, heard, 0.1, 7.9);
 	std::remove(options.out.c_str());
+}
+
+// Where notes are heard, with renders of either length (engine patch 0025). A song tick cuts the render before it short, so
+// a note starts exactly at its place, and with notes sounding at once (engine patch 0018, the default) is heard there
+// whatever the length. Upstream's way, DELUQ_NOTES_AT_ONCE=0, leaves a voice out of the render its note starts in: heard
+// one render late, so how late does depend on the length. 97 BPM: ticks fall anywhere in a render.
+TEST(Bounce, NotesAreHeardAtTheirPlaceWhateverTheRendersLength) {
+	auto first = sawSong("places-first.wav");
+	first.bars = 0.25;
+	CHECK(bounce::run(first).ok); // the snapshot is made, so the song can be put in it
+	std::remove(first.out.c_str());
+	std::vector<std::pair<int, int>> notes;
+	for (int n = 0; n < 24; n++) {
+		notes.emplace_back(n * 48 + 7 * (n % 5), 12);
+	}
+	std::string const song =
+	    sampled_song::SongFile(97)
+	        .synth("type=\"square\" transpose=\"0\" cents=\"0\" retrigPhase=\"0\"", "", sampled_song::SongFile::row(60, notes), 1152)
+	        .text();
+	sampled_song::writeCardFile("SONGS/PLACES.XML", song.data(), song.size());
+	struct Settings {
+		uint32_t const codecPeriod = AudioEngine::codecPeriod;
+		~Settings() {
+			AudioEngine::codecPeriod = codecPeriod;
+			unsetenv("DELUQ_NOTES_AT_ONCE");
+		}
+	} const asTheyWere;
+	auto const heardAt = [&](uint32_t codecPeriod, char const* atOnce) {
+		AudioEngine::codecPeriod = codecPeriod;
+		setenv("DELUQ_NOTES_AT_ONCE", atOnce, 1);
+		bounce::Options const options{.card = card, .song = "SONGS/PLACES.XML", .out = tempPath("places.wav")};
+		auto const result = bounce::run(options);
+		CHECK_TEXT(result.ok, result.error.c_str());
+		auto const left = samplesOf(options.out).left;
+		std::remove(options.out.c_str());
+		std::vector<int> starts;
+		for (int i = 0, silent = 1000; i < int(left.size()); i++) {
+			bool const sounds = std::abs(left[i]) > 1e-5;
+			if (sounds && silent >= 1000) {
+				starts.push_back(i);
+			}
+			silent = sounds ? 0 : silent + 1;
+		}
+		CHECK_EQUAL(notes.size(), starts.size());
+		return starts;
+	};
+	auto const upstreams = heardAt(0, "1");
+	auto const whole = heardAt(32, "1");
+	auto const upstreamsLate = heardAt(0, "0");
+	auto const wholeLate = heardAt(32, "0");
+	int apart = 0;
+	for (size_t n = 0; n < notes.size(); n++) {
+		CHECK_EQUAL(upstreams[n], whole[n]);
+		DOUBLES_EQUAL(notes[n].first * (44100 * 60 / (97 * 96.)), whole[n], 2);
+		for (int const late : {upstreamsLate[n] - upstreams[n], wholeLate[n] - whole[n]}) {
+			CHECK(late > 0 && late <= 128); // a render
+		}
+		apart = std::max(apart, std::abs(upstreamsLate[n] - wholeLate[n]));
+	}
+	CHECK(apart > 0);
 }
 
 TEST(Bounce, BarsGivenAreThatManyBars) {
