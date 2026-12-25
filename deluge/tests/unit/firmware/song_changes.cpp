@@ -2,6 +2,7 @@
 #include "extern.h"
 #include "host_main.h"
 #include "model/song/song.h"
+#include "processing/engines/audio_engine.h"
 #include "storage/storage_manager.h"
 #include <algorithm>
 #include <array>
@@ -122,6 +123,12 @@ private:
 	}
 	[[nodiscard]] Kind kindOf(std::string_view name, std::string_view text) const {
 		if (has(kView, name) || has(kViewToo, name)) {
+			return Kind::view;
+		}
+		// With the reverb's ducking on automatic, the engine copies these from the track with the most reverb
+		// (AudioEngine::updateReverbParams()), which a launch can change.
+		if (AudioEngine::reverbSidechainVolume < 0 && path_.size() > 1 && path_.back() == "compressor"
+		    && path_[path_.size() - 2] == "reverb" && (name == "attack" || name == "release" || name == "syncLevel")) {
 			return Kind::view;
 		}
 		// The song's own volume and tempo; a track's volume is work, and so is an automation of the song's. Without one it is
