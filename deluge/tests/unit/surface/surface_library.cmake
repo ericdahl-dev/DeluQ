@@ -31,6 +31,7 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/push_mix_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/master_words.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_oled_view.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/start_screen.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_load_question.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_device_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/engine_feed.cpp
@@ -59,5 +60,14 @@ target_sources(SurfaceRunner PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/push2_usb.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_shm.cpp)
 target_link_libraries(SurfaceRunner PUBLIC Surface ${CMAKE_DL_LIBS})
+
+# DeluqVersion: which commit this is (build_version.h), looked up at each build. For deluq and the kiosk alone: the rest is
+# told a build, so that no test's binary changes with each commit.
+add_custom_target(DeluqVersionFile BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/build_version.cpp VERBATIM
+  COMMAND ${CMAKE_COMMAND} -DSOURCE=${CMAKE_CURRENT_LIST_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/build_version.cpp
+          -P ${CMAKE_CURRENT_LIST_DIR}/build_version.cmake)
+add_library(DeluqVersion STATIC EXCLUDE_FROM_ALL ${CMAKE_CURRENT_BINARY_DIR}/build_version.cpp)
+target_include_directories(DeluqVersion PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+add_dependencies(DeluqVersion DeluqVersionFile)
 
 set_target_properties(Surface SurfaceRunner PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)

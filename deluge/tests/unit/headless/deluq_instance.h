@@ -82,6 +82,9 @@ struct Config {
 	/// The file the Push 2's factory colors are kept in, for the clean stop to put back (push_palette.h). Empty: they
 	/// are known only once a run has read them itself.
 	std::string pushPaletteFile;
+	/// The build the start screen names on the Push 2's display (surface/start_screen.h), empty if it isn't known: the
+	/// engine service's program gives its own (deluq_main.cpp). None: no start screen.
+	std::optional<std::string> startBuild;
 	/// The WAV take's folder (master_record.h; docs/ux/master-record.md): with the Push 2's MIDI on, Setup held +
 	/// Record records what the sound card plays to a WAV file there. Empty: no take. fromEnvironment(): DELUQ_RECORDINGS,
 	/// or $HOME/deluq-share/RECORDINGS.

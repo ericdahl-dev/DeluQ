@@ -290,7 +290,7 @@ void Runner::run(Options options) {
 		double wavUpdatedAt = -1;  // the take's last look at the recorder
 		Link link; // plugs into the PIC link, from this thread, which uses it from now on
 		PushSession session(link.panel(), &note_repeat::surfaceRepeater(), factoryColors.kept(),
-		                    {.replyTimeoutSeconds = options.replyTimeoutSeconds, .logInput = options.logPush2Midi});
+		                    {.replyTimeoutSeconds = options.replyTimeoutSeconds, .logInput = options.logPush2Midi, .startBuild = options.startBuild});
 		PushQueue toPush;
 		toPush.setPort(midi.get());
 		unsigned connections = midi ? 1 : 0;   // numbers given out, one for each port found

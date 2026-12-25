@@ -16,6 +16,7 @@
 #include "push_palette.h"
 #include "push_pictures.h"
 #include "scroll_command.h"
+#include "start_screen.h"
 #include "surface_core.h"
 #include "wav_take.h"
 #include <cstddef>
@@ -68,6 +69,8 @@ public:
 		double replyTimeoutSeconds = 0.3;
 		/// Whether each message from the Push 2 is logged, but channel pressure and pitch bend, which stream.
 		bool logInput = false;
+		/// The build the start screen names (start_screen.h), empty if it isn't known; none: no start screen.
+		std::optional<std::string> startBuild;
 	};
 	/// What a call gives back, good until the next one.
 	struct Out {
@@ -161,6 +164,10 @@ private:
 	/// How long the Device page says whose a turn is (docs/ux/push-device-page-2.md section 1).
 	static constexpr double kWhoseSeconds = 1.5;
 	double masterMovedAt_ = -kMasterStays;
+	start_screen::Watch start_;
+	bool startBegun_ = false, startOnDisplay_ = false; ///< Begun, and once more as the first display came
+	bool pressed_ = false;  ///< Anything on the Push 2 pressed, touched or turned yet
+	bool wantsScreen_ = false; ///< The firmware shows a popup or an error
 	unsigned display_ = 0; ///< The display's number at the last step
 	Counts counts_;
 	Out out_;

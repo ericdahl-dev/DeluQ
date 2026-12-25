@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace surface::hdmi::mixpage {
 namespace {
@@ -193,7 +194,7 @@ Strip Model::strip(int g, bool covered) const {
 	return s;
 }
 
-View const& Model::update(MirrorSnapshot const& snapshot, bool running, double boardCpu, double now) {
+void Model::look(MirrorSnapshot const& snapshot, bool running, double boardCpu, double now) {
 	View& v = view_;
 	v = View{};
 	v.cpu = {format("%d%%", int(std::lround(std::clamp(boardCpu, 0.0, 999.0)))), Alert::quiet};
@@ -209,7 +210,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 		dashboards_.reset();
 		shown_ = {}; // an engine that comes back starts with no song shown
 		songGone_.reset();
-		return v;
+		return;
 	}
 	goneSince_.reset();
 
@@ -225,7 +226,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 	Alert const underrunAlert = underruns_.update(snapshot.underruns, now);
 	engine_status::Status const& in = snapshot.dashboard.status;
 	if (snapshot.dashboards == 0 || !snapshot.dashboard.statusRead) {
-		return v; // starting: the engine's state isn't read yet
+		return; // starting: the engine's state isn't read yet
 	}
 	double const out = output_.shown().peak;
 	v.load = load_;
@@ -277,7 +278,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 			v.load = v.underruns = v.output = none;
 			v.panel = false;
 			v.banner.reset();
-			return v;
+			return;
 		}
 		if (!shown_.song || waited) {
 			noSong = true;
@@ -289,7 +290,7 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 		v.message = Message::noSong;
 		v.song = "NO SONG";
 		v.songDim = true;
-		return v;
+		return;
 	}
 	v.message = Message::none;
 	v.song = status.songName[0] ? readout::fitName(upper(std::string_view(status.songName,
@@ -315,7 +316,24 @@ View const& Model::update(MirrorSnapshot const& snapshot, bool running, double b
 	for (int g = 0; g < v.places; g++) {
 		v.strips[size_t(g)] = strip(g, covered);
 	}
-	return v;
+	return;
+}
+
+View const& Model::update(MirrorSnapshot const& snapshot, bool running, double boardCpu, double now) {
+	look(snapshot, running, boardCpu, now);
+	if (startBuild_) {
+		// As the kiosk starts, whether the engine is up by then or not, and each time the engine does
+		bool const starting = view_.message == Message::starting;
+		if (!std::exchange(updated_, true) || (starting && !starting_)) {
+			start_.begin(now);
+		}
+		starting_ = starting;
+		bool const needed = view_.message == Message::notRunning || view_.banner || view_.panel || view_.wav.state != 0;
+		if (start_.step(now, starting, needed)) {
+			view_.start = startBuild_;
+		}
+	}
+	return view_;
 }
 
 } // namespace surface::hdmi::mixpage
@@ -794,7 +812,8 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 	// The mix area: a message, or the strips; another layout, and all of it is drawn again (section 12).
 	Plan const plan = planFor(view.places);
 	std::string const mixKey = format("%d/%d/%d", int(view.message), view.message == Message::none ? view.places : 0,
-	                                  int(plan.kind));
+	                                  int(plan.kind))
+	                           + (view.start ? "/start/" + *view.start : "");
 	size_t const headerRects = changed.size();
 	bool const whole = mixKey_ != mixKey;
 	if (whole) {
@@ -802,6 +821,19 @@ std::vector<Rect> Painter::draw(View const& view, std::span<uint16_t const> push
 		clear(kMixRegion);
 		overlay_.reset();
 		keys_.resize(unit); // every unit after the header's is drawn again
+	}
+	if (view.start) {
+		if (whole) {
+			s.center(0, 260, kWidth, start_screen::kName, 24, color::white);
+			s.center(0, 460, kWidth, start_screen::buildLine(*view.start), 6, color::dim);
+			s.center(0, 580, kWidth, start_screen::kModified, 10, color::white);
+			s.center(0, 710, kWidth, start_screen::kVoices, 6, color::text);
+			if (view.message == Message::starting) {
+				s.center(0, 900, kWidth, "ENGINE STARTING", 6, color::dim);
+			}
+			changed.push_back(kMixRegion);
+		}
+		return changed;
 	}
 	if (view.message != Message::none) {
 		if (whole) {

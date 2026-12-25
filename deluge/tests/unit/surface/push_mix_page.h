@@ -121,6 +121,9 @@ public:
 	/// The page for this input at now (seconds, on a clock that only goes forward). Before any input: STARTING.
 	Page const& update(Input const& input, double now);
 	Page const& page() const { return page_; }
+	/// The page says STARTING.
+	bool starting() const { return page_.message == kStarting; }
+	static constexpr char const* kStarting = "STARTING";
 	/// The engine's state the page shows: the last with a song, for kNoSongSeconds after it goes.
 	engine_status::Status const& status() const { return shown_; }
 

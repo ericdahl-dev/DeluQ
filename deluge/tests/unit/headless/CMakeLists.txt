@@ -82,7 +82,7 @@ if (DELUGE_HOST_MAIN_LOOP)
   # still links CppUTest's library, which the profile's allocator stand-in (../parameters/mocks/memory.cpp) calls on a
   # bad free; its runner never runs here.
   add_executable(deluq deluq_main.cpp ${deluq_SOURCES})
-  target_link_libraries(deluq PRIVATE HostHeadlessProfile Surface Push2Surface)
+  target_link_libraries(deluq PRIVATE HostHeadlessProfile Surface Push2Surface DeluqVersion)
   target_link_options(deluq PRIVATE -Wl,--gc-sections)
   set_target_properties(deluq PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
   # Its divisions are its own: one from the shared libgcc would end the engine when it is by zero (host_divide.cpp).

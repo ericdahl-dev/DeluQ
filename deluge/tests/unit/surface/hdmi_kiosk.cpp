@@ -10,6 +10,7 @@
 // HdmiPageShot draws the same page into files). It redraws only what changed, at most HDMI_KIOSK_FPS times a second
 // (default 30): the rectangles the page says changed, or the frame when a new one arrives. HDMI_KIOSK_STRESS=1 sends the
 // whole screen every time instead, to measure a busy display's cost.
+#include "build_version.h"
 #include "hdmi_dashboard.h"
 #include "hdmi_mirror.h"
 #include "hdmi_mix_page.h"
@@ -155,7 +156,7 @@ int main() {
 		hdmi::drawBorder(layout, canvas, width);
 	}
 	std::vector<uint32_t> scaled; // drawFrame()'s scratch space
-	hdmi::mixpage::Model model;
+	hdmi::mixpage::Model model(deluq::buildVersion());
 	hdmi::mixpage::Painter painter;
 	std::optional<uint64_t> panelFrames; // the Push picture's frame copied for the panel, while it shows
 

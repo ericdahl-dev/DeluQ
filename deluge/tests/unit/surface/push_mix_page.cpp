@@ -295,7 +295,7 @@ Page const& Model::update(Input const& input, double now) {
 	if (!input.engine || loading) {
 		Page starting;
 		starting.pans = input.pans;
-		starting.message = "STARTING";
+		starting.message = kStarting;
 		starting.load = starting.underruns = starting.output = {"--", Alert::quiet};
 		page_ = starting;
 		return page_;
