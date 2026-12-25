@@ -9,6 +9,9 @@
 #include "model/sample/sample.h"
 #include "playback/mode/session.h"
 #include "simulated_time.h"
+#include <algorithm>
+#include <array>
+#include <vector>
 
 using namespace sampled_song;
 
@@ -210,10 +213,29 @@ TEST(AudioClipRecording, OneGoesOnWhenItsSongIsSaved) {
 	soundsAs(441, playedAlone(loop), 0.2, 1.8, __FILE__, __LINE__);
 }
 
+namespace {
+int roomOnTheCard() {
+	DWORD clusters = 0;
+	FATFS* card = nullptr;
+	CHECK_EQUAL(FR_OK, f_getfree("", &clusters, &card));
+	return static_cast<int>(clusters);
+}
+/// This many samples of something captured, at once.
+void capture(SampleRecorder& recorder, int samples) {
+	recorder.numSamplesToRunBeforeBeginningCapturing = 0;
+	std::vector<StereoSample> some(samples, StereoSample{1 << 28, -(1 << 27)});
+	if (samples > 0) {
+		recorder.feedAudio(some);
+	}
+	CHECK_EQUAL(samples, static_cast<int>(recorder.numSamplesCaptured));
+}
+constexpr std::array kAboutTheLatency{1, 379, 380, 381, 382, 500};
+} // namespace
+
 // The button that ends a recording is taken to have been pressed a little before it is heard of, and that much is taken
 // off. Ended sooner than that after its start, a recording had less than nothing left, and its file was made as long as
 // the card had room for: no song could be saved after (engine patch 0035).
-TEST(AudioClipRecording, OneEndedAtOnceDoesNotFillTheCard) {
+TEST(AudioClipRecording, AResampleEndedAtOnceDoesNotFillTheCard) {
 	if (noRealCard()) {
 		return;
 	}
@@ -221,23 +243,55 @@ TEST(AudioClipRecording, OneEndedAtOnceDoesNotFillTheCard) {
 	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
 	MainLoop loop;
 	loop.run(0.1);
-	auto const room = [] {
-		DWORD clusters = 0;
-		FATFS* card = nullptr;
-		CHECK_EQUAL(FR_OK, f_getfree("", &clusters, &card));
-		return static_cast<int>(clusters);
+	auto const resample = [&loop](int samples) {
+		std::string const what = std::to_string(samples) + " samples";
+		int const before = roomOnTheCard();
+		CHECK_TEXT(audioRecorder.beginOutputRecording(), what.c_str());
+		SampleRecorder& recorder = *audioRecorder.recorder;
+		capture(recorder, samples);
+		audioRecorder.endRecordingSoon(kInternalButtonPressLatency);
+		int const length = samples > 0 ? static_cast<int>(recorder.sample->lengthInSamples) : 0;
+		loop.run(1);
+		CHECK_TEXT(audioRecorder.recordingSource == AudioInputChannel::NONE, what.c_str()); // it has ended
+		CHECK_TEXT(before - roomOnTheCard() <= 8, what.c_str());
+		return length;
 	};
-	int const before = room();
-	CHECK(audioRecorder.beginOutputRecording());
-	SampleRecorder* const recorder = audioRecorder.recorder;
-	for (int i = 0; i < 100 && recorder->numSamplesCaptured == 0; i++) {
-		loop.run(0.001);
+	resample(0); // given up
+	for (int const samples : kAboutTheLatency) {
+		LONGS_EQUAL(std::max(samples - kInternalButtonPressLatency, 1), resample(samples));
 	}
-	int const captured = recorder->numSamplesCaptured;
-	CHECK(captured > 0 && captured < kInternalButtonPressLatency);
-	audioRecorder.endRecordingSoon(kInternalButtonPressLatency);
-	LONGS_EQUAL(captured, recorder->sample->lengthInSamples);
-	loop.run(1);
-	CHECK(audioRecorder.recordingSource == AudioInputChannel::NONE); // it has ended
-	CHECK_COMPARE(before - room(), <=, 8);
+}
+
+// A clip recorded from an input with no tempo yet, ended by a button too: of what is taken off, an input's own delay is
+// captured after the end, and with margins some more, so its length could be right and its loop's end below zero.
+TEST(AudioClipRecording, OneFromAnInputEndedAtOnceEndsWhereItsLoopDoesOrLater) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	loadSong(SongFile(120).audioClip(putWav("SHORT", 0.5, sine(300)), 0, 22050, 192));
+	MainLoop loop;
+	loop.run(0.1);
+	for (bool const margins : {false, true}) {
+		for (int const samples : {1, 85, 86, 87, 379, 380, 381}) {
+			std::string const what = std::to_string(samples) + (margins ? " samples, with margins" : " samples");
+			int const before = roomOnTheCard();
+			SampleRecorder* const recorder =
+			    AudioEngine::getNewRecorder(2, AudioRecordingFolder::CLIPS, AudioInputChannel::STEREO, false, margins,
+			                                kInternalButtonPressLatency, false, nullptr, {.neverUseThreshold = true});
+			CHECK_TEXT(recorder != nullptr, what.c_str());
+			recorder->autoDeleteWhenDone = true;
+			recorder->pointerHeldElsewhere = false;
+			capture(*recorder, samples);
+			recorder->endSyncedRecording(kInternalButtonPressLatency);
+			auto const length = static_cast<int64_t>(recorder->sample->lengthInSamples);
+			auto const loopEnd = static_cast<int64_t>(recorder->sample->fileLoopEndSamples);
+			int const left = std::max(samples + kAudioRecordLagCompensation - kInternalButtonPressLatency, 1);
+			LONGS_EQUAL_TEXT(left, loopEnd, what.c_str());
+			LONGS_EQUAL_TEXT(left + (margins ? kAudioClipMarginSizePostEnd : 0), length, what.c_str());
+			loop.run(1);
+			CHECK_TEXT(AudioEngine::firstRecorder == nullptr, what.c_str());
+			CHECK_TEXT(before - roomOnTheCard() <= 8, what.c_str());
+		}
+	}
 }

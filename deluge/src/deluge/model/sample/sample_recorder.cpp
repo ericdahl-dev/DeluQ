@@ -719,6 +719,12 @@ Error SampleRecorder::finalizeRecordedFile() {
 		currentRecordCluster = nullptr; // But currentRecordClusterIndex now refers to a cluster that'll never exist
 	}
 
+	// DeluQ patch 0035: whatever worked its length out, a recording is no longer than what it captured
+	if (sample->lengthInSamples > numSamplesCaptured) {
+		totalSampleLengthNowKnown(numSamplesCaptured,
+		                          std::min<uint32_t>(sample->fileLoopEndSamples, numSamplesCaptured));
+	}
+
 	uint32_t idealFileSizeBeforeAction = sample->audioDataStartPosBytes + sample->audioDataLengthBytes;
 	uint32_t dataLengthBeforeAction = sample->audioDataLengthBytes;
 
@@ -1212,11 +1218,10 @@ void SampleRecorder::endSyncedRecording(int32_t buttonLatencyForTempolessRecordi
 	if (numSamplesCaptured) {
 		int32_t numMoreSamplesTilEndLoopPoint =
 		    numSamplesExtraToCaptureAtEndSyncingWise - buttonLatencyForTempolessRecording;
-		// DeluQ patch 0035: ended within the button's latency of its start, a recording keeps what it has: with that taken
-		// off, its length was below zero, and its file was made about 4 GB long, or as long as the card had room for
-		if (static_cast<int32_t>(numSamplesCaptured) + numMoreSamplesTilEndLoopPoint <= 0) {
-			numMoreSamplesTilEndLoopPoint = 0;
-		}
+		// DeluQ patch 0035: at least one sample is left: ended within the button's latency of its start, a recording's
+		// length, or its loop's end, was below zero, and its file was made about 4 GB long, or as the card had room for
+		numMoreSamplesTilEndLoopPoint =
+		    std::max(numMoreSamplesTilEndLoopPoint, 1 - static_cast<int32_t>(numSamplesCaptured));
 		int32_t numMoreSamplesToCapture = numMoreSamplesTilEndLoopPoint;
 
 		D_PRINTLN("buttonLatencyForTempolessRecording:  %d", buttonLatencyForTempolessRecording);
