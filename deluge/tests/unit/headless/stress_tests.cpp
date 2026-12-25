@@ -28,6 +28,7 @@
 #include "host_audio.h"
 #include "host_card.h"
 #include "host_encoder_pins.h"
+#include "host_failure.h"
 #include "host_usb_midi.h"
 #include "io/midi/midi_engine.h"
 #include "model/clip/audio_clip.h"
@@ -593,6 +594,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int const hands = fromEnvironment("STRESS_HANDS", kAll);
 	std::mt19937 random(seed);
 	sayCrashes();
+	// And a freeze of the firmware's, or a failure of the host's.
+	auto const failureHook = std::exchange(firmware_host::failureHook, [](char const* message) { bad(message, 0, nullptr); });
 	for (char const* folder : {"SYNTHS", "KITS"}) {
 		f_mkdir(folder);
 	}
@@ -881,6 +884,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	engine_status::uninstall();
 	Voice::soundsAtOnce = soundedAtOnce;
 	SampleRecorder::millisecondsBetweenSaves = 5000;
+	firmware_host::failureHook = failureHook;
 	host_main::setAudioRoutineHooks(nullptr, nullptr);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
