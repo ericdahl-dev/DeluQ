@@ -5,15 +5,19 @@
 #           the UNO Q). What each was before is noted in /run/deluq-tuning first, once: applying again keeps the
 #           first note. Measured on the board with DEMO.XML: the engine's mean audio load fell from about 27 % to
 #           about 5 %, the firmware's thread from about 56 % of a core to about 27 %.
-#           Then the Wi-Fi driver's receive thread is kept on core 3, which the engine's service keeps off (CPUAffinity= in
-#           hdmi-kiosk-board.sh). It takes packets for up to 5 ms at a time without letting even a real-time thread in,
-#           so on the engine's core a copy over the network made it late (Dex do48d05c). At boot the thread comes about
-#           20 s in, after this script: it is waited for in the background.
-#   revert  the thread on every core again; each noted governor put back (schedutil on the stock board), the notes
-#           dropped. Nothing noted: no governor changes. /run is emptied at boot, when the governor is the kernel's default again anyway.
-#   status  each policy's governor and clock, and the thread's cores.
-# Env (for board-tuning-test.sh): TUNING_ROOT (default /) stands in for the root, TASKSET for taskset, WIFI_WAIT the
-# seconds to wait for the thread (120).
+#   revert  each noted governor put back (schedutil on the stock board), the notes dropped. Nothing noted: nothing
+#           changes. /run is emptied at boot, when the governor is the kernel's default again anyway.
+#   status  each policy's governor and clock, and the cores of the Wi-Fi driver's receive thread.
+#   wifi    keeps the Wi-Fi driver's receive thread on core 3 while the engine keeps off it (deluq-wifi-core.service, which
+#           runs and stops with the engine's; Dex do48d05c). The thread takes packets for up to 5 ms at a time and lets no
+#           other thread on its core meanwhile, not even a real-time one: on the engine's core, a copy over the network makes
+#           the engine late. But on core 3 with the engine still free to go there, it is late far more often still. So the
+#           thread is moved only once every thread of the engine's service is seen to be off core 3 (CPUAffinity= in that
+#           service), and goes back to every core if that no longer holds. Looked at every 10 s: a thread that comes late,
+#           as at boot, or anew, as when the driver is loaded again, is found then. Each change is said, for the journal.
+#   wifi-off  the thread on every core again.
+# Env (for board-tuning-test.sh): TUNING_ROOT (default /) stands in for the root, TASKSET for taskset, WIFI_EVERY the
+# seconds between two looks (10), WIFI_LOOKS how many (no end).
 ROOT=${TUNING_ROOT:-}
 CPUFREQ=$ROOT/sys/devices/system/cpu/cpufreq
 NOTES=$ROOT/run/deluq-tuning
@@ -24,27 +28,33 @@ TASKSET=${TASKSET:-taskset}
 # UNO Q has one, its Wi-Fi's (ath10k), today napi/dummy#-0. None is good to have on the engine's core. Only the kernel's
 # own: a child of kthreadd, 2.
 packet_threads() {
-	for c in "$ROOT"/proc/[0-9]*/comm; do
-		case "$(cat "$c" 2> /dev/null)" in
-		napi/*)
-			c=${c%/comm}
-			! grep -q '^PPid:[[:space:]]*2$' "$c/status" 2> /dev/null || echo "${c##*/}"
-			;;
-		esac
+	for c in $(grep -ls '^napi/' "$ROOT"/proc/[0-9]*/comm); do
+		c=${c%/comm}
+		! grep -q '^PPid:[[:space:]]*2$' "$c/status" 2> /dev/null || echo "${c##*/}"
 	done
 }
-# cores <list>: every packet thread on these cores; fails if there is none.
+# cores <list>: every packet thread that isn't yet on these cores put there, and said.
 cores() {
-	found=1
 	for pid in $(packet_threads); do
-		found=0
+		[ "$(cores_of "$pid")" != "$1" ] || continue
 		if $TASKSET -pc "$1" "$pid" > /dev/null; then
 			echo "Wi-Fi's receive thread ($pid): on core $1"
 		else
 			echo "couldn't put Wi-Fi's receive thread ($pid) on core $1" >&2
 		fi
 	done
-	return $found
+}
+cores_of() { sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "$ROOT/proc/$1/status" 2> /dev/null; }
+# engine_off_wifi_core: true if the engine's service runs, and none of its threads may go on the Wi-Fi's core.
+engine_off_wifi_core() {
+	seen=1
+	for p in $(cat "$ROOT/sys/fs/cgroup/system.slice/deluq-engine.service/cgroup.procs" 2> /dev/null); do
+		for mask in $(sed -n 's/^Cpus_allowed:[[:space:]]*//p' "$ROOT/proc/$p"/task/*/status 2> /dev/null); do
+			[ $((0x$mask >> WIFI_CORE & 1)) = 0 ] || return 1
+			seen=0
+		done
+	done
+	return $seen
 }
 
 case "$1" in
@@ -69,23 +79,9 @@ apply)
 			echo "$name: couldn't set performance" >&2
 		fi
 	done
-	if [ ! -d "$ROOT/sys/devices/system/cpu/cpu$WIFI_CORE" ]; then
-		echo "no core $WIFI_CORE: Wi-Fi's receive thread left where it is" >&2
-	elif ! cores $WIFI_CORE; then
-		(
-			left=${WIFI_WAIT:-120}
-			while [ "$left" -gt 0 ]; do
-				sleep 1
-				left=$((left - 1))
-				cores $WIFI_CORE && exit 0
-			done
-			echo "no Wi-Fi receive thread found: none moved; a fast copy over the network may be heard" >&2
-		) &
-	fi
 	exit 0
 	;;
 revert)
-	[ ! -d "$ROOT/sys/devices/system/cpu/cpu$WIFI_CORE" ] || cores 0-$WIFI_CORE || true
 	for p in "$CPUFREQ"/policy*; do
 		name=${p##*/}
 		[ -f "$NOTES/$name" ] || continue
@@ -104,11 +100,33 @@ status)
 		echo "${p##*/}: $(cat "$p/scaling_governor") at $(cat "$p/scaling_cur_freq" 2>/dev/null || echo '?') kHz"
 	done
 	for pid in $(packet_threads); do
-		echo "Wi-Fi's receive thread ($pid): on core $(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "$ROOT/proc/$pid/status")"
+		echo "Wi-Fi's receive thread ($pid): on core $(cores_of "$pid")"
 	done
 	;;
+wifi)
+	said=""
+	looks=0
+	while :; do
+		if engine_off_wifi_core; then
+			cores $WIFI_CORE
+			now=moved
+			[ -n "$(packet_threads)" ] || now="no Wi-Fi receive thread found: a fast copy over the network may make the engine late"
+		else
+			cores 0-$WIFI_CORE
+			now="the engine isn't kept off core $WIFI_CORE: Wi-Fi's receive thread left on every core"
+		fi
+		[ "$now" = "$said" ] || [ "$now" = moved ] || echo "$now"
+		said=$now
+		looks=$((looks + 1))
+		[ "$looks" != "${WIFI_LOOKS:-}" ] || exit 0
+		sleep "${WIFI_EVERY:-10}"
+	done
+	;;
+wifi-off)
+	cores 0-$WIFI_CORE
+	;;
 *)
-	echo "usage: $0 apply|revert|status" >&2
+	echo "usage: $0 apply|revert|status|wifi|wifi-off" >&2
 	exit 2
 	;;
 esac

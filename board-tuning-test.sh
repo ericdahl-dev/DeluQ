@@ -55,30 +55,70 @@ tune status
 grep -q 'policy0: schedutil' "$T/out.txt" || bad="$bad; no 'policy0: schedutil' in $(head -3 "$T/out.txt" | tr '\n' ' ')"
 check status "$bad"
 
-# Wi-Fi's receive thread: on core 3 with apply, on every core again with revert, named by status. Other threads are left.
-bad=""
-mkdir -p "$T/sys/devices/system/cpu/cpu3" "$T/proc/77" "$T/proc/78" "$T/proc/80"
-echo 'napi/dummy#-0' > "$T/proc/77/comm"; echo 'deluq' > "$T/proc/78/comm"
-echo 'napi/mine' > "$T/proc/80/comm"; printf 'PPid:\t1\n' > "$T/proc/80/status" # a program's, not the kernel's
-printf 'Name:\tnapi/dummy#-0\nPPid:\t2\nCpus_allowed_list:\t3\n' > "$T/proc/77/status"
-printf '#!/bin/sh\necho "$*" >> "%s/taskset.log"\n' "$T" > "$T/taskset"
+# The Wi-Fi driver's receive thread (do48d05c). On core 3 with the engine free to go there it is far worse than left alone,
+# so it goes there only while every thread of the engine's service is off core 3. The stand-in taskset does it, and notes it.
+ENGINE=$T/sys/fs/cgroup/system.slice/deluq-engine.service
+thread() { # thread <pid> <name> <parent> <cores>
+	mkdir -p "$T/proc/$1"; echo "$2" > "$T/proc/$1/comm"
+	printf 'PPid:\t%s\nCpus_allowed_list:\t%s\n' "$3" "$4" > "$T/proc/$1/status"
+}
+engine() { # engine <mask of its first thread> <mask of its second>; none: not running
+	rm -rf "$ENGINE" "$T/proc/50"
+	[ -n "$1" ] || return 0
+	mkdir -p "$ENGINE" "$T/proc/50/task/50" "$T/proc/50/task/51"; echo 50 > "$ENGINE/cgroup.procs"
+	printf 'Cpus_allowed:\t%s\n' "$1" > "$T/proc/50/task/50/status"
+	printf 'Cpus_allowed:\t%s\n' "$2" > "$T/proc/50/task/51/status"
+}
+cat > "$T/taskset" << EOF
+#!/bin/sh
+echo "\$*" >> "$T/taskset.log"
+sed -i "s/^Cpus_allowed_list:.*/Cpus_allowed_list:\t\$2/" "$T/proc/\$3/status"
+EOF
 chmod +x "$T/taskset"
-export TASKSET="$T/taskset"
-tune apply || bad="$bad; apply failed"
+export TASKSET="$T/taskset" WIFI_EVERY=0.2
+moves() { [ ! -f "$T/taskset.log" ] || tr "\n" "/" < "$T/taskset.log"; : > "$T/taskset.log"; }
+moves > /dev/null
+
+bad=""
+thread 77 'napi/dummy#-0' 2 0-3
+thread 78 'deluq' 1 0-2
+thread 80 'napi/mine' 1 0-3 # a program's, not the kernel's
+engine 7 7
+WIFI_LOOKS=3 tune wifi || bad="$bad; wifi failed"
+got=$(moves); [ "$got" = "-pc 3 77/" ] || bad="$bad; taskset got $got"
 tune status
 grep -q "Wi-Fi's receive thread (77): on core 3$" "$T/out.txt" || bad="$bad; status doesn't name it"
-tune revert || bad="$bad; revert failed"
-[ "$(tr '\n' '/' < "$T/taskset.log")" = "-pc 3 77/-pc 0-3 77/" ] || bad="$bad; taskset got $(tr '\n' '/' < "$T/taskset.log")"
-check wifi-thread-on-core-3 "$bad"
+tune wifi-off || bad="$bad; wifi-off failed"
+got=$(moves); [ "$got" = "-pc 0-3 77/" ] || bad="$bad; wifi-off: taskset got $got"
+check wifi-thread-on-core-3-and-back "$bad"
 
-# At boot the driver's thread comes after the script: apply doesn't wait for it, and it is moved once it is there.
 bad=""
-rm -r "$T/proc/77"; : > "$T/taskset.log"
-WIFI_WAIT=20 tune apply || bad="$bad; apply failed with no thread yet"
-[ -s "$T/taskset.log" ] && bad="$bad; moved a thread that isn't there"
-mkdir "$T/proc/79"; printf 'PPid:\t2\n' > "$T/proc/79/status"; echo 'napi/dummy#-0' > "$T/proc/79/comm"
-i=0; while [ ! -s "$T/taskset.log" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
-grep -qx -- '-pc 3 79' "$T/taskset.log" || bad="$bad; the late thread not moved ($(cat "$T/taskset.log"))"
-check wifi-thread-that-comes-late "$bad"
+for case in "f f" "7 f" ""; do # the engine free to go on core 3; one thread of it; not running
+	engine ${case% *} ${case#* }
+	WIFI_LOOKS=2 tune wifi
+	got=$(moves); [ -z "$got" ] || bad="$bad; engine '$case': taskset got $got"
+	[ "$(grep -c "the engine isn't kept off core 3" "$T/out.txt")" = 1 ] || bad="$bad; engine '$case': not said once"
+done
+check wifi-thread-stays-unless-the-engine-is-off-its-core "$bad"
+
+# The engine's limit gone while the thread is on core 3: it goes back.
+bad=""
+engine 7 7
+WIFI_LOOKS=25 TUNING_ROOT=$T sh ./board-tuning.sh wifi > "$T/out.txt" 2>&1 & w=$!
+sleep 1.5; printf 'Cpus_allowed:\tf\n' > "$T/proc/50/task/51/status"
+wait $w
+got=$(moves); [ "$got" = "-pc 3 77/-pc 0-3 77/" ] || bad="$bad; taskset got $got"
+check wifi-thread-goes-back "$bad"
+
+# No thread yet, as at boot: said once, and it is moved when it comes. The driver loaded again: the new one is moved too.
+bad=""
+rm -r "$T/proc/77"; engine 7 7
+WIFI_LOOKS=40 TUNING_ROOT=$T sh ./board-tuning.sh wifi > "$T/out.txt" 2>&1 & w=$!
+sleep 1.5; thread 79 'napi/dummy#-0' 2 0-3
+sleep 2; rm -r "$T/proc/79"; thread 81 'napi/dummy#-0' 2 0-3
+wait $w
+got=$(moves); [ "$got" = "-pc 3 79/-pc 3 81/" ] || bad="$bad; taskset got $got"
+grep -q 'no Wi-Fi receive thread found' "$T/out.txt" || bad="$bad; didn't say there was none"
+check wifi-thread-that-comes-late-or-anew "$bad"
 
 exit $failed
