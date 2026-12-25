@@ -11,8 +11,7 @@
 namespace command_path {
 
 /// What a knob turns.
-enum class Param : uint8_t { volume };
-inline constexpr int kParams = 1; ///< How many Param values there are
+enum class Param : uint8_t { volume, pan };
 
 /// A knob turned on the Mix page (docs/ux/push-mix-page.md section 12): the track in its strip, found when the command
 /// runs from the song as it is then.
@@ -34,43 +33,63 @@ struct Bend {
 	bool operator==(Bend const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend>;
+/// The track in a strip of the Mix page made the one worked on (docs/push2-ux-spec.md 5.2): its clip that plays, or would,
+/// becomes the song's current clip, and a clip's view that is up shows that one. The track is found as TurnParam finds it.
+struct SelectTrack {
+	int window; ///< As TurnParam's
+	int strip;  ///< 0 to 7: the button under the display
+	bool operator==(SelectTrack const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
 	/// What becomes of it when one of the same kind, for the same target, still waits and nothing was pressed between: their
-	/// amounts add up in the one waiting, or the one waiting takes on the later amount.
-	enum class Merge : uint8_t { addUp, latest } merge;
+	/// amounts add up in the one waiting, or the one waiting takes on the later amount, or it is one more.
+	enum class Merge : uint8_t { addUp, latest, never } merge;
 	/// Whether its act() is told of it even when the song it was asked for on has gone: for a command that is one moment of
 	/// a gesture, which goes on in the next song. Any other is dropped then.
 	bool toldOnceSongIsGone;
+	/// Whether what is played after it waits until it is done: for a command that changes what a press means.
+	bool holdsWhatFollows;
 };
 
 constexpr Rule ruleOf(TurnParam const& /*command*/) {
-	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false};
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(Bend const& /*command*/) {
-	return {.merge = Rule::Merge::latest, .toldOnceSongIsGone = true};
+	return {.merge = Rule::Merge::latest, .toldOnceSongIsGone = true, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(SelectTrack const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
 
-/// The part of a command that merges: the rest of it is its target.
-constexpr int& amountOf(TurnParam& command) {
-	return command.steps;
+/// The part of a command that merges, the rest of it being its target; null for one that never does.
+constexpr int* amountOf(TurnParam& command) {
+	return &command.steps;
 }
-constexpr int& amountOf(Bend& command) {
-	return command.value;
+constexpr int* amountOf(Bend& command) {
+	return &command.value;
+}
+constexpr int* amountOf(SelectTrack& /*command*/) {
+	return nullptr;
 }
 
 inline Rule ruleOf(Command const& command) {
 	return std::visit([](auto const& c) { return ruleOf(c); }, command);
 }
-inline int& amountOf(Command& command) {
-	return std::visit([](auto& c) -> int& { return amountOf(c); }, command);
+inline int* amountOf(Command& command) {
+	return std::visit([](auto& c) { return amountOf(c); }, command);
 }
 /// Whether two commands are of one kind and for one target.
 inline bool sameTarget(Command a, Command const& b) {
 	Command other = b;
-	amountOf(a) = amountOf(other) = 0;
+	for (Command* const command : {&a, &other}) {
+		if (int* const amount = amountOf(*command); amount != nullptr) {
+			*amount = 0;
+		}
+	}
 	return a == other;
 }
 

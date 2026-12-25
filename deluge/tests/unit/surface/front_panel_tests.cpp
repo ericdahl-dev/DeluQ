@@ -88,6 +88,8 @@ struct FakePort : PicPort {
 		}
 		return !commandsFull;
 	}
+	bool holds = false; ///< Whether a command sent holds back what follows it
+	bool commandHolds() override { return holds; }
 
 	Bytes bytes() const {
 		Bytes b;
@@ -490,4 +492,24 @@ TEST(FrontPanelCommands, ACommandIsForTheSongItWasAskedForOn) {
 	panel.command(kTurn);
 	panel.pump();
 	CHECK((port.sent == std::vector<Sent>{Commanded{kTurn, 1}, Commanded{kTurn, 2}}));
+}
+
+// A command that holds what follows it, as selecting a track does: a press after it waits until the firmware has taken it.
+TEST(FrontPanelCommands, WhatFollowsACommandThatHoldsWaitsForIt) {
+	struct Holding : FakePort {
+		bool command(command_path::Command const& command, uint32_t song) override {
+			holds = true;
+			return FakePort::command(command, song);
+		}
+	} holding;
+	PicFrontPanel held(holding);
+	held.command(command_path::SelectTrack{.window = 0, .strip = 2});
+	held.press(Button{8, 3});
+	held.pump();
+	held.pump();
+	CHECK_EQUAL(1u, holding.sent.size());
+	holding.holds = false;
+	held.pump();
+	CHECK_EQUAL(2u, holding.sent.size());
+	CHECK((holding.sent[1] == Sent{uint8_t(179)}));
 }

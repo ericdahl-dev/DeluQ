@@ -2,9 +2,16 @@
 #include "command_path_engine.h"
 #include "definitions_cxx.hpp"
 #include "engine_status.h"
+#include "gui/ui/keyboard/keyboard_screen.h"
+#include "gui/ui/root_ui.h"
+#include "gui/ui/ui.h"
+#include "gui/views/audio_clip_view.h"
+#include "gui/views/automation_view.h"
+#include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
 #include "mix_command.h"
 #include "model/clip/clip.h"
+#include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
@@ -18,8 +25,11 @@ namespace params = deluge::modulation::params;
 namespace mix_command {
 namespace {
 
-/// Each knob's steps short of a knob position, between turns: the steps are the surface's, the positions the firmware's.
-Carry carries[command_path::kParams][kSlots]{};
+using command_path::Param;
+
+// Each knob between two turns: the steps are the surface's, the positions the firmware's.
+Carry volumes[kSlots]{};
+CenterStop pans[kSlots]{};
 
 /// The track in a strip of the Mix page, as the page finds the one it shows there (push_mix_page.cpp,
 /// Model::column()) from what engine_status::collect() publishes: the Push's window from the Deluge's left edge
@@ -47,78 +57,111 @@ Output* trackInStrip(int window, int strip) {
 	return nullptr;
 }
 
-/// The parameter a knob of the Mix page turns on a track, in the model stack in memory, or null where the track has none.
-ModelStackWithAutoParam* parameterOf(command_path::Param param, char* memory, Output* output) {
-	switch (param) {
-	case command_path::Param::volume:
-		return volumeParam(memory, output);
-	}
-	return nullptr;
-}
-
-/// A parameter of the track in a strip turned by knob positions, through the parameter-edit seam (engine patch 0002),
-/// the code a gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording, the
-/// track marked edited. With no popup (docs/ux/push-mix-page.md section 12): the seam shows none for its turns (engine
-/// patch 0010), and the Mix page's strip shows the value.
-void turn(int window, int strip, command_path::Param param, int32_t positions) {
-	Output* const output = trackInStrip(window, strip);
-	if (output == nullptr) {
-		return;
-	}
-	char memory[MODEL_STACK_MAX_SIZE];
-	if (ModelStackWithAutoParam* const turned = parameterOf(param, memory, output); turned != nullptr) {
-		// A step held in the clip view (the view's modLength and modPos) is its clip's: the seam would step-automate
-		// this track's parameter over that step's region. Only the view's own clip takes it (as its gold knob would);
-		// another track's turns as a plain value.
-		uint32_t const heldLength = view.modLength;
-		if (turned->getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
+/// While it lives, a step held in the clip view (the view's modLength and modPos) is only its own clip's: the seam would
+/// step-automate another track's parameter over that step's region. Only the view's own clip takes it (as its gold knob
+/// would); another track's parameter turns as a plain value.
+class HeldStep {
+public:
+	explicit HeldStep(ModelStackWithAutoParam const& turned) : length_(view.modLength) {
+		if (turned.getTimelineCounterAllowNull() != view.activeModControllableModelStack.getTimelineCounterAllowNull()) {
 			view.modLength = 0;
 		}
-		view.modEncoderActionForParam(turned, positions);
-		view.modLength = heldLength;
 	}
+	~HeldStep() { view.modLength = length_; }
+	HeldStep(HeldStep const&) = delete;
+	HeldStep& operator=(HeldStep const&) = delete;
+
+private:
+	uint32_t const length_;
+};
+
+/// A track's parameter turned by knob positions, through the parameter-edit seam (engine patch 0002), the code a
+/// gold-knob turn runs: the value set as the user's, undoable, recorded as automation when recording, the track marked
+/// edited. With no popup (docs/ux/push-mix-page.md section 12): the seam shows none for its turns (engine patch 0010), and
+/// the Mix page's strip shows the value.
+void turn(Output* output, Param param, int32_t positions) {
+	char memory[MODEL_STACK_MAX_SIZE];
+	if (ModelStackWithAutoParam* const turned = parameterOf(param, memory, output); positions != 0 && turned != nullptr) {
+		HeldStep const held(*turned);
+		view.modEncoderActionForParam(turned, positions);
+	}
+}
+
+/// The knob position a turn of a track's parameter starts from, as the seam finds it: on a held note its lock's, on a held
+/// step the value there (View::modEncoderAction_existentParam()).
+int32_t positionToTurn(ModelStackWithAutoParam* stack) {
+	HeldStep const held(*stack);
+	int32_t value = 0;
+	if (instrumentClipView.noteLocks.getHeldValue(stack, &value) == HeldNoteLock::NONE) {
+		value = view.modLength != 0 ? stack->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), stack)
+		                            : stack->paramCollection->getValueForControl(stack);
+	}
+	return stack->paramCollection->paramValueToKnobPos(value, stack);
+}
+
+/// The view for a clip that is shown in place of another: the same view, if the clip has it, else the one it had last.
+RootUI* viewFor(Clip* clip) {
+	if (getRootUI() == &automationView) {
+		return &automationView;
+	}
+	if (clip->type != ClipType::INSTRUMENT) {
+		return &audioClipView;
+	}
+	if (getRootUI() == &deluge::gui::keyboardScreen || getRootUI() == &instrumentClipView) {
+		return getRootUI();
+	}
+	return static_cast<InstrumentClip*>(clip)->onKeyboardScreen ? static_cast<RootUI*>(&deluge::gui::keyboardScreen)
+	                                                            : &instrumentClipView;
 }
 
 } // namespace
 
-ModelStackWithAutoParam* volumeParam(char* memory, Output* output) {
+bool menuOpen() {
+	return getRootUI() == nullptr || getCurrentUI() != static_cast<UI*>(getRootUI());
+}
+
+bool canSelect() {
+	return !menuOpen() && isNoUIModeActive();
+}
+
+ModelStackWithAutoParam* parameterOf(Param param, char* memory, Output* output) {
 	Clip* const clip = output->getActiveClip();
 	if (clip == nullptr) {
 		return nullptr;
 	}
 	ModelStackWithThreeMainThings* const stack = setupModelStackWithThreeMainThingsButNoNoteRow(
 	    memory, currentSong, output->toModControllable(), clip, &clip->paramManager);
-	ModelStackWithAutoParam* volume = nullptr;
+	bool const pan = param == Param::pan;
+	ModelStackWithAutoParam* found = nullptr;
 	switch (output->type) {
-	case OutputType::SYNTH: // Sound's modKnobs[0][1]
-		volume = stack->getPatchedAutoParamFromId(params::GLOBAL_VOLUME_POST_FX);
+	case OutputType::SYNTH: // Sound's modKnobs[0]
+		found = stack->getPatchedAutoParamFromId(pan ? params::LOCAL_PAN : params::GLOBAL_VOLUME_POST_FX);
 		break;
-	case OutputType::KIT: // GlobalEffectable::getParameterFromKnob(), knob mode 0, the upper knob
+	case OutputType::KIT: // GlobalEffectable::getParameterFromKnob(), knob mode 0
 	case OutputType::AUDIO:
-		volume = stack->getUnpatchedAutoParamFromId(params::UNPATCHED_VOLUME);
+		found = stack->getUnpatchedAutoParamFromId(pan ? params::UNPATCHED_PAN : params::UNPATCHED_VOLUME);
 		break;
-	default: // MIDI and CV: no volume of their own
+	default: // MIDI and CV: none of their own
 		break;
 	}
 	// Both look the parameter up allowing its creation, which a ParamSet's fixed array never needs: nothing is allocated
 	// (ParamSet::getAutoParamFromId())
-	return volume != nullptr && volume->autoParam != nullptr ? volume : nullptr;
+	return found != nullptr && found->autoParam != nullptr ? found : nullptr;
 }
 
-std::optional<int32_t> volumeKnobPosition(Output const* output) {
+std::optional<int32_t> knobPosition(Param param, Output const* output) {
 	char memory[MODEL_STACK_MAX_SIZE];
 	// The stack needs the output's controls unconst; nothing here changes them
-	ModelStackWithAutoParam* const volume = volumeParam(memory, const_cast<Output*>(output));
-	if (volume == nullptr) {
+	ModelStackWithAutoParam* const stack = parameterOf(param, memory, const_cast<Output*>(output));
+	if (stack == nullptr) {
 		return std::nullopt;
 	}
-	return volume->paramCollection->paramValueToKnobPos(volume->paramCollection->getValueForControl(volume), volume);
+	return stack->paramCollection->paramValueToKnobPos(stack->paramCollection->getValueForControl(stack), stack);
 }
 
 void forgetSong() {
-	for (auto& ofParam : carries) {
-		std::ranges::fill(ofParam, Carry{});
-	}
+	std::ranges::fill(volumes, Carry{});
+	std::ranges::fill(pans, CenterStop{});
 }
 
 } // namespace mix_command
@@ -126,15 +169,57 @@ void forgetSong() {
 namespace command_path {
 
 bool act(TurnParam const& command) {
-	int const at = mix_command::slot(command.window, command.strip);
-	if (at < 0) {
+	using namespace mix_command;
+	int const at = slot(command.window, command.strip);
+	Output* const output = at < 0 ? nullptr : trackInStrip(command.window, command.strip);
+	if (output == nullptr) {
 		return false;
 	}
-	int32_t const positions = mix_command::carries[int(command.param)][at].positions(command.steps);
-	if (positions == 0) {
+	switch (command.param) {
+	case Param::volume: {
+		int32_t const positions = volumes[at].positions(command.steps);
+		turn(output, command.param, positions);
+		return positions != 0;
+	}
+	case Param::pan: {
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithAutoParam* const pan = parameterOf(command.param, memory, output);
+		if (pan == nullptr) {
+			return false;
+		}
+		CenterStop::Turn const turned = pans[at].turn(command.steps, positionToTurn(pan));
+		turn(output, command.param, turned.first);
+		turn(output, command.param, turned.then);
+		return turned != CenterStop::Turn{};
+	}
+	}
+	return false;
+}
+
+bool act(SelectTrack const& command) {
+	using namespace mix_command;
+	Output* const output =
+	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
+	if (output == nullptr || !canSelect()) {
 		return false;
 	}
-	mix_command::turn(command.window, command.strip, command.param, positions);
+	Clip* const clip = output->getActiveClip();
+	if (clip == currentSong->getCurrentClip()) {
+		return false;
+	}
+	currentSong->setCurrentClip(clip);
+	if (!rootUIIsClipMinderScreen()) {
+		// Session and the Arranger, as SessionView::gridSelectPressedClipIfHeld() has it: the song's clips are drawn again,
+		// and a controller that follows is told the clip's values
+		uiNeedsRendering(getRootUI());
+		view.sendMidiFollowFeedback();
+		return true;
+	}
+	int32_t& scroll = currentSong->xScroll[NAVIGATION_CLIP];
+	if (scroll >= clip->loopLength) {
+		scroll = 0; // The last clip was longer
+	}
+	changeRootUI(viewFor(clip));
 	return true;
 }
 

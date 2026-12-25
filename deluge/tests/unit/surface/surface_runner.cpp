@@ -245,7 +245,7 @@ class MixPage {
 public:
 	MixPage() : picture_(mix::kPixels), shown_(mix::kPixels) {}
 	/// What the feed read for the Push since the last time, at now.
-	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, int window, double now) {
+	void read(hdmi::EngineReadings const& readings, popup_text::State const& popup, Link const& link, double now) {
 		mix::Input input;
 		input.engine = readings.hasDashboard && readings.dashboard.statusRead;
 		input.status = readings.dashboard.status;
@@ -255,11 +255,10 @@ public:
 		input.audioSeconds = readings.audioSeconds;
 		input.seconds = readings.seconds;
 		input.popup = popup;
-		input.window = window;
+		input.window = link.windowLeft();
+		input.pans = link.mixParam() == command_path::Param::pan;
 		model_.update(input, now);
 	}
-	/// The song's name as the page shows it.
-	std::string const& song() const { return model_.page().song; }
 	/// Whether the page shows the OLED in its dock.
 	bool docked() const { return model_.page().dock; }
 	/// The page drawn now, with the OLED for its dock, if it differs from the last one given out (or force).
@@ -632,12 +631,9 @@ void Runner::run(Options options) {
 				}
 			}
 			// The take's tag and banner over a picture of the Push's, given out in its place.
-			auto const overlay = [&](PushScreen::Picture picture, bool mix) {
+			auto const overlay = [&](PushScreen::Picture picture) {
 				std::copy(picture.begin(), picture.end(), overlaid.begin());
 				take::Pixels pixels(overlaid.data(), overlaid.size());
-				if (mix && wavTake->view().state != take::State::idle) {
-					take::drawSongBesideTag(pixels, mixPage.song());
-				}
 				take::drawTag(pixels, wavTake->view());
 				if (std::string const banner = wavTake->banner(now); !banner.empty()) {
 					take::drawBanner(pixels, banner);
@@ -650,20 +646,23 @@ void Runner::run(Options options) {
 					publisher->readings(*readings);
 				}
 				if (auto const readings = feed.take(EngineFeed::Reader::push)) {
-					mixPage.read(*readings, options.popup ? options.popup() : popup_text::State{}, link.windowLeft(), now);
+					mixPage.read(*readings, options.popup ? options.popup() : popup_text::State{}, link, now);
+					if (readings->hasDashboard && readings->dashboard.statusRead) {
+						link.tracks(mix::trackKeys(readings->dashboard.status));
+					}
 				}
 			}
 			// Drawn with each reading, and with each new OLED while the page docks it (a menu's scrolling keeps up).
 			if (mixShown && link.mixShown() && (read || wavChanged || (newOled && mixPage.docked()))) {
 				if (auto const picture = mixPage.draw(oled, wavChanged)) {
-					showPicture(wavOverlay ? overlay(*picture, true) : *picture, now);
+					showPicture(wavOverlay ? overlay(*picture) : *picture, now);
 				}
 			}
 			if (link.mixShown() != mixShown) { // Mix pressed: the page or the OLED at once
 				mixShown = link.mixShown();
 				if (mixShown) {
 					auto const picture = *mixPage.draw(oled, true);
-					showPicture(wavOverlay ? overlay(picture, true) : picture, now);
+					showPicture(wavOverlay ? overlay(picture) : picture, now);
 				}
 				else {
 					oledDue = true;
@@ -674,7 +673,7 @@ void Runner::run(Options options) {
 				if (wavOverlay) { // the OLED as a picture, the tag and banner over it
 					take::Pixels pixels(overlaid.data(), overlaid.size());
 					take::drawOled(pixels, oled);
-					showPicture(overlay(PushScreen::Picture(overlaid.data(), overlaid.size()), false), now);
+					showPicture(overlay(PushScreen::Picture(overlaid.data(), overlaid.size())), now);
 				}
 				else {
 					oledDue = true; // the overlay gone: the OLED itself, below

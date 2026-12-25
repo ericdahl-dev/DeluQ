@@ -176,13 +176,11 @@ One tag, at the **top left, x 0-151, y 0-19**, in every Push page. It is drawn l
   (ADR 0007). The blink is on the LED (4.2).
 - **OLED view** (the Deluge's OLED at 3x, x 288-671, y 8-151): the tag sits in the black to its left and covers
   nothing ([push-oled-recording](master-record/push-oled-recording.png)).
-- **Mix page:** the song name gives way. While the tag shows, the name starts at **x 160** instead of 4 and is cut
-  to **15 characters** (`push.shortened()`, keeping a number at the end), so it ends by x 338 as before. Nothing
-  else on the status line moves ([push-mix-recording](master-record/push-mix-recording.png),
-  [push-mix-long](master-record/push-mix-long.png)).
-- **Later.** When the upper strip carries soft-key labels (stage 2), x 0-119 is key 1's label. The tag then moves to
-  the transport's place, x 600-839, which push-mix-page.md section 1 keeps for the transport. That is decided when
-  the strip is built, not now.
+- **Mix page:** since the upper strip has keys (push-mix-page.md section 14) the tag covers the VOLUME key and the
+  first 32 px of the PAN key, but not its word. Nothing moves ([push-mix-recording](master-record/push-mix-recording.png),
+  [push-mix-long](master-record/push-mix-long.png)). What the encoders turn is still told by the PAN key, filled or not,
+  by the lights of the buttons over the keys, and by the numbers (`40` or `R12`). The transport's place, x 600-839, was
+  the other choice: it would have hidden the position and the tempo, which nothing else on the Push shows.
 
 ### 4.2 The Setup LED (CC 30, white)
 
@@ -257,8 +255,8 @@ The Push page reads the same state from the surface directly, with no shared mem
 | [push-oled-saved](master-record/push-oled-saved.png) | Stopped: no tag, the saved banner |
 | [push-oled-disk-full](master-record/push-oled-disk-full.png) | The disk filled: the take saved, error tag and banner |
 | [push-oled-cant-create](master-record/push-oled-cant-create.png) | The file couldn't be made |
-| [push-mix-recording](master-record/push-mix-recording.png) | Mix page: the song moved right of the tag |
-| [push-mix-long](master-record/push-mix-long.png) | Mix page: a 10-hour time and a long song name, cut to 15 |
+| [push-mix-recording](master-record/push-mix-recording.png) | Mix page: the tag over the VOLUME key |
+| [push-mix-long](master-record/push-mix-long.png) | Mix page: a 10-hour time and a long song name, cut to 8 |
 | [push-mix-gap](master-record/push-mix-gap.png) | Mix page with a gap |
 | hdmi-* | Section 5 |
 
@@ -277,7 +275,7 @@ What `master_record_test.py` checks, against literals from this doc:
    gaps, engine stop.
 5. **Setup LED** values and blink phases (4.2).
 6. **Push tag bounds**: in every state the tag draws only in x 0-151, y 0-19, and never inside the OLED's place. On
-   the Mix page, the song keeps clear of the tag.
+   the Mix page, the word PAN keeps clear of the tag.
 7. **HDMI block**: no text under scale 4, at least 4.5:1 contrast for every string on what it is drawn on, no
    MAGENTA, and nothing in the block past x 604.
 

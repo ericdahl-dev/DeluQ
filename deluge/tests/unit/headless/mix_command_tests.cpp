@@ -144,10 +144,10 @@ struct StepHeldIn {
 	StepHeldIn& operator=(StepHeldIn const&) = delete;
 };
 
-/// Whether the track's volume has automation (the parameter the Mix page turns: mix_command::volumeParam()).
+/// Whether the track's volume has automation (the parameter the Mix page turns: mix_command::parameterOf(command_path::Param::volume, )).
 bool volumeAutomated(Output* output) {
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* const volume = mix_command::volumeParam(memory, output);
+	ModelStackWithAutoParam* const volume = mix_command::parameterOf(command_path::Param::volume, memory, output);
 	CHECK(volume != nullptr);
 	return volume->autoParam->isAutomated();
 }
@@ -156,12 +156,31 @@ void runTheTask() {
 	command_path::poll();
 }
 
-/// A strip's volume turned on the song now playing, with nothing pressed before that the firmware hasn't read.
-void askTurn(int window, int strip, int steps) {
+/// A command asked for on the song now playing, with nothing pressed before that the firmware hasn't read.
+void ask(command_path::Command const& command) {
 	auto& commands = command_path::queue();
-	CHECK(commands.post(
-	    command_path::TurnParam{.window = window, .strip = strip, .param = command_path::Param::volume, .steps = steps},
-	    commands.song(), serial_ports::picBytesRead()));
+	CHECK(commands.post(command, commands.song(), serial_ports::picBytesRead()));
+}
+/// A strip's volume turned, or another of its knobs.
+void askTurn(int window, int strip, int steps, command_path::Param param = command_path::Param::volume) {
+	ask(command_path::TurnParam{.window = window, .strip = strip, .param = param, .steps = steps});
+}
+/// A track's pan, as its knob position.
+int32_t panOf(Output* output) {
+	auto const pan = mix_command::knobPosition(command_path::Param::pan, output);
+	CHECK(pan.has_value());
+	return *pan;
+}
+/// The clip's output's pan as its pan gold knob sees it: knob mode 0, the lower knob.
+int32_t goldKnobPan(Clip* clip) {
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithTimelineCounter* withClip = setupModelStackWithSong(memory, currentSong)->addTimelineCounter(clip);
+	clip->getActiveModControllable(withClip);
+	auto* controls = reinterpret_cast<ModelStackWithThreeMainThings*>(withClip);
+	*controls->modControllable->getModKnobMode() = 0;
+	ModelStackWithAutoParam* stack = controls->modControllable->getParamFromModEncoder(0, controls, false);
+	CHECK(stack != nullptr && stack->autoParam != nullptr);
+	return stack->paramCollection->paramValueToKnobPos(stack->paramCollection->getValueForControl(stack), stack);
 }
 
 /// A kit's or an audio output's render adjustments, as its renderOutput() makes them (protected there).
@@ -169,11 +188,11 @@ struct OutputStage : GlobalEffectableForClip {
 	using GlobalEffectableForClip::RenderAdjustments;
 };
 
-/// Sets an output's volume, the parameter its gold knob turns (mix_command::volumeParam()), to a knob position, 0 to
+/// Sets an output's volume, the parameter its gold knob turns (mix_command::parameterOf(command_path::Param::volume, )), to a knob position, 0 to
 /// 128, through the parameter's own knob mapping (ParamCollection::knobPosToParamValue()).
 void setVolumePosition(Output* output, int position) {
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* const volume = mix_command::volumeParam(memory, output);
+	ModelStackWithAutoParam* const volume = mix_command::parameterOf(command_path::Param::volume, memory, output);
 	CHECK(volume != nullptr);
 	volume->autoParam->setCurrentValueBasicForSetup(volume->paramCollection->knobPosToParamValue(position - 64, volume));
 }
@@ -573,4 +592,65 @@ TEST(MixCommand, EveryVolumeKnobsGainGoesAsThePositionSquared) {
 		DOUBLES_EQUAL_TEXT(point.db, 20 * std::log10(g.kit / at102.kit), 0.05, ("kit, " + where).c_str());
 		DOUBLES_EQUAL_TEXT(point.db, 20 * std::log10(g.audio / at102.audio), 0.05, ("audio, " + where).c_str());
 	}
+}
+
+// With PAN chosen, a strip's encoder turns the pan its track's pan gold knob turns: a synth's, a kit's own and an audio
+// track's, and no volume. From the center 9 steps are 6 positions.
+TEST(MixCommand, APanTurnMovesThePanItsGoldKnobMoves) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	Volumes const volumes = volumesOf(world);
+	CHECK_EQUAL(0, goldKnobPan(world.synth_clip));
+	CHECK_EQUAL(0, goldKnobPan(world.kit_clip));
+	CHECK_EQUAL(0, goldKnobPan(world.audio_clip));
+	askTurn(0, stripOf(engine_status::Kind::synth), -9, command_path::Param::pan);
+	askTurn(0, stripOf(engine_status::Kind::kit), 9, command_path::Param::pan);
+	askTurn(0, stripOf(engine_status::Kind::audio), 3, command_path::Param::pan);
+	runTheTask();
+	runTheTask(); // a run does no more than it has time for
+	runTheTask();
+	CHECK_EQUAL(-6, goldKnobPan(world.synth_clip));
+	CHECK_EQUAL(6, goldKnobPan(world.kit_clip));
+	CHECK_EQUAL(2, goldKnobPan(world.audio_clip));
+	CHECK(volumes == volumesOf(world));
+	engine_status::Status const status = collected();
+	CHECK_EQUAL(64 - 6, status.tracks[status.grid[columnOf(engine_status::Kind::synth)]].pan);
+}
+
+// The stop at the center in the firmware: from 6 left, 9 steps reach it and the next 12 rest there, then 3 are 2 right. And
+// at once, as after the card was busy: 24 steps are the same.
+TEST(MixCommand, APanRestsAtTheCenter) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	int const strip = stripOf(engine_status::Kind::synth);
+	auto const turn = [strip](int steps) {
+		askTurn(0, strip, steps, command_path::Param::pan);
+		runTheTask();
+	};
+	turn(-9);
+	CHECK_EQUAL(-6, panOf(world.synth));
+	turn(9);
+	CHECK_EQUAL(0, panOf(world.synth));
+	turn(12);
+	CHECK_EQUAL(0, panOf(world.synth));
+	turn(3);
+	CHECK_EQUAL(2, panOf(world.synth));
+	turn(-3); // to the center from the right
+	turn(-12);
+	turn(-9);
+	CHECK_EQUAL(-6, panOf(world.synth));
+	turn(9 + 12 + 3);
+	CHECK_EQUAL(2, panOf(world.synth));
+}
+
+// MIDI and CV tracks have no pan, and nothing else is turned for them.
+TEST(MixCommand, AMidiTracksPanTurnsNothing) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	world.addMidiClip();
+	askTurn(0, stripOf(engine_status::Kind::midi), 30, command_path::Param::pan);
+	runTheTask();
+	CHECK_EQUAL(0, panOf(world.synth));
+	CHECK_EQUAL(0, panOf(world.kit));
+	CHECK_EQUAL(0, panOf(world.audio));
 }

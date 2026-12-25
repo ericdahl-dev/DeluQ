@@ -16,6 +16,7 @@ public:
 	bool scrollPending() const override;
 	uint32_t song() const override;
 	bool command(command_path::Command const& command, uint32_t song) override;
+	bool commandHolds() override;
 
 private:
 	serial_ports::Plug pic_{serial_ports::Item::pic};

@@ -135,11 +135,11 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
-- **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has no
-  control for: **volume** (a Mix page encoder), **bend** (the touch strip in Note view) and **scroll** (Page, or an
-  arrow past the edge). Since the engine started: the longest, and in brackets how many and their mean. The engine
-  renders nothing meanwhile, so these are part of the longest gap. **a run** is all the commands done in one go. Not yet
-  tried on the board.
+- **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has
+  no control for: **volume** and **pan** (a Mix page encoder), **select** (a track, on the Mix page), **bend** (the
+  touch strip in Note view) and **scroll** (Page, or an arrow past the edge). Since the engine started: the longest, and
+  in brackets how many and their mean. The engine renders nothing meanwhile, so these are part of the longest gap. **a
+  run** is all the commands done in one go. Not yet tried on the board.
 - **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
   in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
   finding the slip in the code; you needn't do anything.
@@ -324,7 +324,8 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 
 | Where | What it shows |
 |---|---|
-| Left | The song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| VOLUME, PAN | What the encoders set (below): the one chosen is filled white. |
+| Beside them | The first 8 letters of the song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
 | AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
 | OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |
@@ -335,10 +336,12 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
-- **Top:** the track's grid number, then its volume as a number (below). MIDI and CV tracks have no volume: their
-  number is followed by their kind instead (6 MIDI, 8 CV).
+- **Top:** the track's grid number, then its volume, or its pan, as a number (below). MIDI and CV tracks have neither:
+  their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
   at 40). Dimmed with the track.
+- **Pan:** in the volume's place while PAN is chosen, as the Deluge's own popup numbers it, 25 to either side: L13, R25,
+  or C for the center, with a small bar from the center.
 - **Fader mark:** a small triangle just right of the meter, pointing at it, shows where the volume knob sits on the
   meter's own dB scale, so you read it against the same ticks as the level. At the Deluge's 40 it points at the 0 dB
   tick; at 50 it is about 4 dB above it, at 25 about 8 dB below, and from 0 to 2 (the knob's lowest few steps, under
@@ -366,6 +369,19 @@ do nothing. Turning one raises no popup: the number in the strip is the value, s
 again, or a view button) and the encoders go back to their usual jobs ([Encoders](#encoders)). The master, tempo and
 swing encoders work the same on the page.
 Not yet tried on the Push.
+
+**The buttons above the display choose what the encoders set:** the first VOLUME, the second PAN. Mix always opens with
+VOLUME. The pan is the one the track's pan gold knob sets. Turned onto the center it rests there a moment, about 20
+degrees of the turn, so you find the center without looking; turned back it leaves at once. The other six buttons are
+dark and do nothing here. Not yet tried on the Push.
+
+**The buttons below the display select the tracks:** press one and its track is the one you work on. In a clip's view, or
+Note view, you see and play that track's clip at once; in song view and the arranger only the selection moves. Each button
+has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
+browser is open, or you are holding a pad. Not yet tried on the Push.
+
+While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
+knob pushes below). Leave the page for those.
 
 ### The pads
 
@@ -404,7 +420,7 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Control | Deluge pad | What it does |
 |---|---|---|
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -450,9 +466,10 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
 
-The lower-row buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray
-otherwise. Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no LED on the Deluge: they are dim gray,
-and white while you hold them.
+On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
+buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
+Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no LED on the Deluge: they are dim gray, and white
+while you hold them.
 
 Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
 at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting. To reset them, see
@@ -472,7 +489,7 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
-On the Mix page track encoders 1 to 8 set the volumes of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
+On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -590,7 +607,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet. |
 | Foot pedals | Do nothing yet. |
@@ -1482,9 +1499,9 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** pans on the encoders, track selection from the buttons under the display, TRACK n headings over
-  the Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built:
-  [The Mix page](#the-mix-page)).
+- **Mix page, more:** reverb, delay and sidechain sends on the encoders, mute and solo, TRACK n headings over the
+  Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built: [The
+  Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
