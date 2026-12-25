@@ -46,6 +46,12 @@ struct Options {
 	/// or over it onto the card, that sees the count change stops (a save the same size in FAT's same two seconds). None:
 	/// by time and size only.
 	std::function<uint64_t(std::string const&)> cardWrites;
+	/// The card on its disk, for a power cut (host_card.h): flushCard returns once everything written to it is, on the
+	/// sync's thread, and flushCardHere the same on another; false if the disk failed. holdCardFlushes(true): what is
+	/// written until holdCardFlushes(false) needn't be, each time, by itself. None: nothing is flushed.
+	std::function<bool()> flushCard;
+	std::function<bool()> flushCardHere;
+	std::function<void(bool)> holdCardFlushes;
 	/// The bytes read or written a piece of work.
 	size_t chunkBytes = 32 * 1024;
 	/// False: what the plan would copy onto the card waits for a sync that may (an export; the sync after the song

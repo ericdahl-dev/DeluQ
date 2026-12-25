@@ -4,10 +4,12 @@
 // which the run scripts make from a folder); without one, no card is in.
 #include "host_card.h"
 #include "card_reader.h"
+#include "card_write_order.h"
 #include "OSLikeStuff/scheduler_api.h"
 #include "definitions.h"
 #include "extern.h"
 #include "host_realtime.h"
+#include "host_time.h"
 #include "processing/engines/audio_engine.h"
 #include "unbuilt.h"
 #include <atomic>
@@ -43,6 +45,8 @@ extern int pendingGlobalMIDICommandNumClustersWritten;
 extern int currentlySearchingForCluster;
 
 namespace {
+using host_card::Done;
+using host_card::WriteOrder;
 constexpr UINT kSectorSize = 512;
 int image = -1; // the card image, once the card is initialized
 
@@ -76,16 +80,20 @@ host_card::CardReader& cardReader() {
 	return *reader;
 }
 
-/// One read or write of the firmware's own, in its own buffer: the firmware's thread waits until it is done.
+/// One read or write of the firmware's own, in its own buffer, or a flush of what it wrote: the firmware's thread waits until
+/// it is done.
 struct Transfer {
-	bool write;
+	enum class Kind { read, write, flush } kind;
 	off_t at;
 	BYTE* bytes;
 	size_t size;
 
-	/// Whether all of it was read or written.
+	/// Whether all of it was read or written, or is on the disk.
 	[[nodiscard]] bool run() const {
-		return (write ? pwrite(image, bytes, size, at) : pread(image, bytes, size, at)) == static_cast<ssize_t>(size);
+		if (kind == Kind::flush) {
+			return fdatasync(image) == 0;
+		}
+		return (kind == Kind::write ? pwrite(image, bytes, size, at) : pread(image, bytes, size, at)) == static_cast<ssize_t>(size);
 	}
 };
 
@@ -176,6 +184,30 @@ void serveAudio() {
 	sdRoutineLock = false;
 }
 
+WriteOrder order;
+bool flushesHeld = false; ///< holdFlushes()
+std::function<void(Done const&)> recorder;
+
+// What the firmware wrote put on the disk, on the thread of its own transfers. An eMMC takes some milliseconds, now and then
+// a hundred, so the card isn't taken: sample clusters go on being read, by the card reader, and handed over, and the audio
+// routine and the MIDI and gate output timer's interrupt run, as they do on the Deluge while it writes its card.
+bool flushWaiting() {
+	ownTransfers().start({.kind = Transfer::Kind::flush, .at = 0, .bytes = nullptr, .size = 0});
+	while (!ownTransfers().ended()) {
+		cardReader().kick(); // hands over what was read, and reads what else is asked for
+		serveAudio();
+		host_time::dispatchInterrupts();
+	}
+	if (!ownTransfers().ok()) {
+		return false;
+	}
+	order.flushed();
+	if (recorder) {
+		recorder({.flush = true, .at = 0, .bytes = nullptr, .size = 0});
+	}
+	return true;
+}
+
 // As diskio.c's readSectors() and disk_write(): the card taken from the sample clusters' reads (first letting those
 // queued be read, or only the one that is under way), the transfer, and the card given back. The audio routine runs once
 // for each access, as in sd_read_sect(), so that a file read a sector at a time keeps it served, and all the while the
@@ -191,6 +223,9 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	if (currentlyAccessingCard != 0) {
 		FREEZE_WITH_ERROR(write ? "E258" : "E259");
 		return RES_ERROR; // one inside another would mix the two up
+	}
+	if (write && !flushesHeld && order.flushBefore(sector, count) && !flushWaiting()) {
+		return RES_ERROR;
 	}
 	currentlyAccessingCard = 1;
 	if (!letClustersLoadFirst) {
@@ -213,7 +248,7 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	iovec const into{.iov_base = buff, .iov_len = bytes};
 	bool ok = !write && !ownTransfers().watched && preadv2(image, &into, 1, at, RWF_NOWAIT) == (ssize_t)bytes;
 	if (!ok) {
-		ownTransfers().start({.write = write, .at = at, .bytes = buff, .size = bytes});
+		ownTransfers().start({.kind = write ? Transfer::Kind::write : Transfer::Kind::read, .at = at, .bytes = buff, .size = bytes});
 		while (!ownTransfers().ended()) {
 			serveAudio();
 		}
@@ -221,6 +256,12 @@ DRESULT transfer(bool write, BYTE* buff, LBA_t sector, UINT count, bool letClust
 	}
 	cardReader().resume();
 	currentlyAccessingCard = 0;
+	if (write) {
+		order.wrote(sector, count); // also if it failed: part of it may be written
+		if (recorder && ok) {
+			recorder({.flush = false, .at = (uint64_t)at, .bytes = (std::byte const*)buff, .size = bytes});
+		}
+	}
 	return ok ? RES_OK : RES_ERROR;
 }
 } // namespace
@@ -253,7 +294,8 @@ DRESULT disk_read(BYTE /*pdrv*/, BYTE* buff, LBA_t sector, UINT count) {
 DRESULT disk_read_without_streaming_first(BYTE /*pdrv*/, BYTE* buff, DWORD sector, UINT count) {
 	return transfer(false, buff, sector, count, false);
 }
-// The card is written as well as read: mounting it, the firmware already writes to its FAT.
+// The card is written as well as read: mounting it, the firmware already writes to its FAT. In an order the disk keeps
+// (card_write_order.h).
 DRESULT disk_write(BYTE /*pdrv*/, const BYTE* buff, LBA_t sector, UINT count) {
 	loadAnyEnqueuedClustersRoutine();
 	return transfer(true, const_cast<BYTE*>(buff), sector, count, true); // only read from
@@ -264,7 +306,7 @@ DRESULT disk_ioctl(BYTE /*pdrv*/, BYTE cmd, void* buff) {
 	}
 	switch (cmd) {
 	case CTRL_SYNC:
-		return RES_OK;
+		return flushesHeld || !order.unflushed() || flushWaiting() ? RES_OK : RES_ERROR;
 	case GET_SECTOR_COUNT:
 		*static_cast<LBA_t*>(buff) = (LBA_t)(lseek(image, 0, SEEK_END) / kSectorSize);
 		return RES_OK;
@@ -321,6 +363,18 @@ uint8_t currentlyAccessingCard = 0;
 // NOLINTEND(readability-identifier-naming)
 
 namespace host_card {
+void holdFlushes(bool hold) {
+	flushesHeld = hold;
+}
+bool flush() {
+	return image < 0 || !order.unflushed() || flushWaiting();
+}
+bool flushHere() {
+	return image < 0 || fdatasync(image) == 0;
+}
+void setRecorder(std::function<void(Done const&)> to) {
+	recorder = std::move(to);
+}
 void setBeforeOwnTransfer(std::function<void()> before) {
 	ownTransfers().setBefore(std::move(before));
 }
