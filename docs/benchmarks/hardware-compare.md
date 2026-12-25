@@ -125,6 +125,10 @@ After an upstream sync, with webluge's `reference/1.2.1` folder somewhere outsid
   has one sample and then skips 31, and that one sample made the whole clip read -58.5 dB on 2026-12-24, when our exports of the
   two reverb clips began to start a render earlier. The sound was the same in every sample.
 - The export plays notes as 1.2.1 does, from the render they start in (`Voice::soundsAtOnce`, engine patch 0018).
-  Otherwise the later start would hide everything smaller. DeluQ plays so too, by default. `NOTES_AT_ONCE=0` exports upstream's way. The script sets it either way, so the
-  engine's defaults don't change the comparison.
+  Otherwise the later start would hide everything smaller. DeluQ plays so too, by default. `NOTES_AT_ONCE=0` exports upstream's way:
+  20 of the 42 clips then differ more than expected (2026-12-25), so the comparison needs it on.
+- [Whole periods](render-lengths.md) don't reach the export, which always renders 32 samples at a time. Exported with them on
+  and off, 39 of the 42 clips had every sample the same; the other three have an LFO that runs on from when the song was
+  loaded. The script turns them off all the same (`WHOLE_PERIODS=1` for on). It sets both, so the engine's defaults don't
+  change the comparison.
 - A clip that is random by design is held only to its level.

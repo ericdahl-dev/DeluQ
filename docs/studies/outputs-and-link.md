@@ -72,9 +72,14 @@ Two details decide whether that holds:
 - **Order.** The mix is in the ring some microseconds before its tracks are. A player that comes in between, on another core,
   would play the new mix with old tracks. The track ring therefore says up to which frame it is written. A period past that
   plays silence on the track channels and is counted, apart from the engine's own late count.
+  *As built:* one "written up to here" doesn't survive a late engine, which writes places the player has already passed. So
+  each period of the ring says which one it is, and which of its frames are written.
 - **No hidden delay in the mix.** The song's effects, compressor and glue work in place, and the limiter is written to have
   zero latency (*read*, `dsp/master_bus.h:9`). If one ever looks ahead, the tracks would lead the mix by that much. A test
   should hold it: an impulse from one track lands on the same frame in both.
+  *Corrected while building it (O2):* there is one, of half a sample. The song's compressor always runs, and its saturation
+  works on the mean of each sample and the one before (*measured*, `HeadlessTests`, `TrackOutputs`; *read*,
+  `getTanHAntialiased()`). The frames themselves are the same ones, and half a sample is 11 us, so nothing is done about it.
 
 The latency is the mix's, with nothing added. While stems are exported the engine says so (`startRender(false)`), and the track
 ring stays silent.
@@ -91,8 +96,10 @@ ring stays silent.
 - That is what a mixer wants: dry channels, then its own compressor and reverb. The cost is that DeluQ's reverb can only be
   heard through 1/2. A reverb return alone would need a small new patch, or version B's route of the *send* to the XR18's
   own reverb.
-- Level: upstream lifts its buses by 5 doublings and saturates (*read*, `drivers/usb/usb_audio_pcm.h:48`). Use the same, so
-  that a track sounds as loud on its pair whichever way it got there.
+- Level: 4 doublings, which puts a track 1.4 dB under where it is in the mix with the song's volume at its default.
+  *Corrected while building it (O2):* this study first said 5, as upstream lifts its buses (*read*,
+  `drivers/usb/usb_audio_pcm.h:48`). But the mix is at full scale at 2^26.8 of the outputs' own level (*measured*,
+  `readout::kMixFullScale`), so 5 would be 4.7 dB over the mix, and clip a track that doesn't clip there.
 - **A kit is one track.** Its kick can't get an output of its own from the tap, which sees whole outputs. For "kick on its own
   channel", put the kick in a kit by itself. Single kit rows need a new tap inside the kit's render: a later patch.
 
@@ -316,6 +323,25 @@ return, and the XR18's inputs as sources.
   for 10 simulated minutes, with a synth, a kit, swing and both kinds of audio loop. Every note must land on its sample,
   and the loops must stay within the engine's own 7.8 ms. If that fails, way 1 is ready. Wi-Fi is the
   second risk, and only the board can answer it.
+
+  **It holds** (*measured*, 2026-12-25, in simulated time and offline renders, on ARM code: `link_clock_tests.cpp`). Way 2's two
+  variables are enough, with no engine patch. The first tick was put 30,011 samples after Play, then the ticks moved a sample about 20 times
+  a second for 10 minutes, once later and once earlier: some 11,500 samples each way, more than an hour's drift at 50 parts in a million.
+
+  | | How far from where it should be, in samples |
+  | --- | --- |
+  | 16ths straight and swung, and an arpeggio | 0, every one |
+  | A synced LFO | 4 at most, of a period of 44,100 |
+  | A synced delay's echoes | Always the same distance from their note, so no drift. That distance is 7 more than with the clock left alone when the ticks move later, 115 more (2.6 ms) when they move earlier: under one render (128). Why wasn't looked into |
+  | One-bar audio loops, speed and pitch independent or tied | 29 to 35 at most (0.8 ms): what the ticks had moved since the loop's start. A loop starts again on the moved tick |
+  | The same loop time-stretched | As with the clock left alone, to 20 samples |
+  | The tempo 2 % up over a bar in 40 steps | 35 behind for good if nothing corrects it, since `setBPM()` rounds the ticks to whole samples each time; 8 at most and back to 1 with a steerer |
+  | Six synths in the firmware's main loop for a minute, moved from a task | 0; no voice culled, direness 0 |
+
+  What it asks of the steerer: don't touch a tick that is due at the very next sample (moved earlier it plays late), and correct the phase after
+  each tempo step. A loop tied to its pitch is never pulled back inside its own length, so a long one drifts with the clocks: 2 samples a second at 50 parts in
+  a million. Not tested: a kit (its rows go through the same ticks), recording, MIDI clock out, and moves of more than a
+  sample. The tests stay in HeadlessTests, so an upstream sync that changes what the two variables mean fails there.
 
 ### Questions for Eric
 
