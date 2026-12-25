@@ -749,7 +749,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
-  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade**
+  8, 16, 24 and 32 bit and 32-bit float, mono and stereo are tested, also with the extensible header that ffmpeg and many
+  editors give 24-bit files (a real Deluge refuses those). It can't play a WAV over 96 kHz, of 64-bit floats, compressed,
+  or with more than two channels: the sample browser says "File unsupported" when you choose one, and a song that uses
+  one loads without a message and is silent there. Not yet tried on the board. **Loop crossfade**
   can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
   44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
   its crossfade has none at all, so it can click where it repeats.
