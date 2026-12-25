@@ -4,6 +4,7 @@
 #include "fm18p_hosted.h"
 #include "drum/drum_hosted.h"
 #include "mini/mini_hosted.h"
+#include "rxl/rxl_hosted.h"
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -190,6 +191,9 @@ void Slot::set(Kind kind) {
 		break;
 	case Kind::DRUM:
 		engine_ = new (std::nothrow) Drum();
+		break;
+	case Kind::RXL:
+		engine_ = new (std::nothrow) Rxl();
 		break;
 	}
 	if (engine_ == nullptr) {

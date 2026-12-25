@@ -533,6 +533,13 @@ has an instance of its own. Its eight live controls are PITCH, DROP, DROPTIME, T
 DRIVE.
 _Avoid_: drum machine (it is one voice; the kit is the Deluge's), sample drum.
 
+**RXL**
+DeluQ's second drum synth voice (`deluge/hosted/rxl`), the fifth hosted engine, beside DRUM: one drum sound an instance,
+in one of four **types** (TONE, SNARE, CYMBAL, HAT), made of two or three oscillators that bend each other (FM), a click
+and a filter. In a file `hostedEngine="rxl"`. Its live controls' names go with the type. Its settings' pages are VOICE,
+COLOR and TRIM. Its voices come from the LXR-02 firmware published by Erica Synths, modified.
+_Avoid_: LXR (a trademark, and not what this is), DRUM 2.
+
 **Setting (of a hosted engine)**
 A value of a hosted engine's sound that is not one of its eight live controls: DRUM's wave, its filter's type, its
 level (`hosted::Engine::settingPages()` and on). It is the record's value and nothing else: no Deluge param, so no

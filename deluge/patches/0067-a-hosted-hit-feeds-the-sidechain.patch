@@ -1,0 +1,27 @@
+Subject: A hit of a hosted engine's sound feeds the sidechain
+Purpose: Each note a sound plays is a hit for the sidechain, as strong as the sound's SEND TO SIDECHAIN, and ducks the
+  sounds that have the sidechain patched to their volume. A sound played by a hosted engine (patch 0019) hands the note
+  to the engine and returned before that, so a DRUM kick ducked nothing, whatever its send. Now it is a hit too. One
+  thing isn't as for the firmware's own sounds: a note a LEGATO sound glides to is no hit there, while a hosted
+  engine does its own gliding, so each note it takes is one.
+Why not host-side: the note's way into the sound is inside Sound::noteOnPostArpeggiator().
+Upstream: no: hosted engines are DeluQ's
+Files: none. A song saved with a hosted sound and a send above 0 now ducks
+Ticket: 33skxn2z
+Test: HeadlessTests, HostedSidechain (deluge/tests/unit/headless/hosted_sidechain_tests.cpp). Without the patch the DRUM
+  kick doesn't duck
+
+diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
+index b4cf38b773c454ec241b2c324e0b9489f19ae4b7..f4c27106a9ddd2366ecbfccb98bb973334e6da2c 100644
+--- a/deluge/src/deluge/processing/sound/sound.cpp
++++ b/deluge/src/deluge/processing/sound/sound.cpp
+@@ -1757,6 +1757,9 @@ void Sound::noteOnPostArpeggiator(ModelStackWithSoundFlags* modelStack, int32_t
+ 		// DeluQ patch 0020: with the controls as they stand now: a silent Sound isn't rendered, so render hasn't
+ 		applyHostedControls(hosted_, modelStack->paramManager);
+ 		hosted_->noteOn(noteCodePostArp, velocity);
++		if (sideChainSendLevel != 0) { // DeluQ patch 0067: and it is a hit for the sidechain, as another sound's is
++			AudioEngine::registerSideChainHit(sideChainSendLevel);
++		}
+ 		reassessRenderSkippingStatus(modelStack);
+ 		return;
+ 	}

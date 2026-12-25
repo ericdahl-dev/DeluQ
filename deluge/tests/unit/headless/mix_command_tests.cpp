@@ -1907,6 +1907,43 @@ TEST(DrumKeys, AWholeDrumIsPutBackInOneUndoStep) {
 	CHECK_EQUAL(2, snare->hosted_.setting(0, kWave));
 }
 
+// The same for an engine with more pages than DRUM (RXL has three): something set on each of them, on the last alone too.
+TEST(DrumKeys, AWholeDrumOfAnEngineWithThreePagesIsPutBack) {
+	KitWorld kit;
+	kit.drum->hosted_.set(hosted::Kind::RXL);
+	CHECK_TRUE(kit.drum->hosted_);
+	engine_status::Device const loaded = kit.device();
+	CHECK_EQUAL(3, int(loaded.settingPages));
+	auto const reset = [&] {
+		engine_status::Status const status = collected();
+		ask(command_path::ResetDrum{.track = status.currentTrack, .engine = status.device.engine});
+		runTheTask();
+	};
+	/// Another value for the page's first setting, straight in the sound: which are idle is the preset's
+	auto const change = [&](int32_t page) {
+		int32_t place = 0;
+		while (kit.drum->hosted_.settingInfo(page, place).name[0] == 0) {
+			place++;
+		}
+		CHECK(kit.drum->hosted_.setSetting(page, place, kit.drum->hosted_.setting(page, place) == 0 ? 1 : 0));
+	};
+	for (int32_t page = 0; page < 3; page++) {
+		change(page);
+	}
+	kit.turn(0, 0, 30);
+	engine_status::Device const own = kit.device();
+	CHECK_FALSE(same(loaded, own));
+	reset();
+	CHECK(same(loaded, kit.device()));
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(same(own, kit.device()));
+	CHECK(actionLogger.revert(AFTER, false, false));
+	CHECK(same(loaded, kit.device()));
+	change(2);
+	reset();
+	CHECK(same(loaded, kit.device()));
+}
+
 // An undo step of a sound that has gone does nothing to another that was given its memory: told apart by the slot's number.
 TEST(DrumKeys, EverySlotHasANumberOfItsOwn) {
 	uint32_t first = 0;

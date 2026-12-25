@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using front_panel::Button;
@@ -371,4 +372,31 @@ TEST(PushLoadQuestion, NothingItTookStaysTakenAfterALostRelease) {
 		CHECK((asked.panel.verbs[1] == Verb{Verb::Kind::release, asked.panel.verbs[0].what}));
 		CHECK((asked.panel.verbs[3] == Verb{Verb::Kind::release, asked.panel.verbs[2].what}));
 	}
+}
+
+// Before a new song the same display with its own words, in the same places.
+TEST(PushLoadQuestion, TheWordsBeforeANewSong) {
+	load_question::State state = nightBus();
+	state.newSong = true;
+	state.toLoad = {};
+	load_view::Page const page = *load_view::pageOf(state, 0);
+	STRCMP_EQUAL("NIGHT BUS ISN'T SAVED", page.title.c_str());
+	STRCMP_EQUAL("FOR A NEW SONG", page.toLoad.c_str());
+	STRCMP_EQUAL("AS NIGHT BUS 2", page.saveAs.c_str());
+	CHECK_TRUE(page.newSong);
+	for (char const* const words : load_view::kNewSongChoices) {
+		CHECK(std::string_view(words).size() * 12 <= 232);
+	}
+	std::vector<uint16_t> load(surface::push_page::kPixels), fresh(surface::push_page::kPixels);
+	load_view::render(*load_view::pageOf(nightBus(), 0), surface::push_page::Pixels(load.data(), surface::push_page::kPixels));
+	load_view::render(page, surface::push_page::Pixels(fresh.data(), surface::push_page::kPixels));
+	for (size_t i = 0; i < load.size(); i++) { // only the third line and the first two keys differ
+		int const x = int(i % 960), y = int(i / 960);
+		CHECK(load[i] == fresh[i] || (y >= 70 && y < 84) || (y >= 143 && y < 157 && x < 600));
+	}
+	state.phase = load_question::Phase::saving;
+	STRCMP_EQUAL("THEN A NEW SONG", load_view::pageOf(state, 0)->line.c_str());
+	state.phase = load_question::Phase::loading;
+	STRCMP_EQUAL("NEW SONG", load_view::pageOf(state, 0)->title.c_str());
+	STRCMP_EQUAL("", load_view::pageOf(state, 0)->line.c_str());
 }

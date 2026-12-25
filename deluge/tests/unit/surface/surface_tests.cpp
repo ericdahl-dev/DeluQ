@@ -2888,6 +2888,19 @@ TEST(SurfaceDrumKeys, DeleteAndTheLitKeyPutTheWholeDrumBack) {
 	core.letGo(23);
 	core.letGo(118);
 	CHECK((core.taken() == Verbs{Verb::command(command_path::ResetDrum{.track = 0, .engine = 4})}));
+	// an engine of three pages of settings, something set on the last alone: its keys, the drums' and Delete's light
+	Shown const three(core.device(0, 5, 0b1000, false, 3, 9).toPush);
+	CHECK_EQUAL(123, three.ccs[105]);
+	core.drums(16, 3);
+	CHECK(core.drumKeys());
+	core.press(118);
+	core.press(23);
+	core.letGo(23);
+	Shown const gone(core.letGo(118).toPush);
+	CHECK_EQUAL(16, gone.ccs[118]); // still something to put back, as the engine last said
+	CHECK((core.taken() == Verbs{Verb::command(command_path::ResetDrum{.track = 0, .engine = 5})}));
+	Shown const back(core.device(0, 5, 0, false, 3, 9).toPush);
+	CHECK_EQUAL(0, back.ccs[118]);
 }
 
 // The Push unplugged, or the page closed, with a drum's key held: the drum is let go.

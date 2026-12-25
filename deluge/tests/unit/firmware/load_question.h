@@ -3,6 +3,9 @@
 // work has changed since it was loaded or last saved (song_changes.h: by what a save would write). Performance alone
 // (which clips play, mutes, the song's volume, the tempo) never asks: the song browser says it.
 //
+// The same is asked before a new song (Shift + Browse), in the place of the Deluge's own Clear song?, which stays for a song
+// with nothing to lose: SAVE, THEN NEW, NEW ANYWAY or CANCEL.
+//
 // The firmware tells the two moments it alone knows (engine patch 0055, deluge/hosted/song_file_hooks.h): a song
 // chosen, and a save that succeeded. The MIDI command for the next song, the start song and the host's own loads don't
 // go that way and are never asked about.

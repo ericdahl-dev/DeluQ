@@ -36,14 +36,15 @@ something you did wrong.
 10. [The 303 synth](#the-303-synth)
 11. [The MINI synth](#the-mini-synth)
 12. [The DRUM synth](#the-drum-synth)
-13. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-14. [MIDI out](#midi-out)
-15. [MIDI in](#midi-in)
-16. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-17. [Known limits and quirks](#known-limits-and-quirks)
-18. [Troubleshooting](#troubleshooting)
-19. [Coming](#coming)
-20. [Keeping this manual current](#keeping-this-manual-current)
+13. [The RXL synth](#the-rxl-synth)
+14. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+15. [MIDI out](#midi-out)
+16. [MIDI in](#midi-in)
+17. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+18. [Known limits and quirks](#known-limits-and-quirks)
+19. [Troubleshooting](#troubleshooting)
+20. [Coming](#coming)
+21. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -538,7 +539,7 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P, 303, MINI or DRUM track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303, MINI, DRUM or RXL track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
 | Encoder | FM1-8P | 303 | MINI | DRUM |
@@ -552,7 +553,8 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 | 7 | OSC MIX | SLIDE | GLIDE | MIX |
 | 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE | DRIVE |
 
-DRUM's eight are in [The DRUM synth](#the-drum-synth).
+DRUM's eight are in [The DRUM synth](#the-drum-synth). RXL's change their names with the kind of drum:
+[The RXL synth](#the-rxl-synth).
 
 - **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
   positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
@@ -583,11 +585,12 @@ CCs, or the song's in song view and the arranger (there the gold knobs turn the 
 In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
 to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
 
-**A kit's drum with an FM1-8P, 303, MINI or DRUM sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303, MINI, DRUM or RXL sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
 **A DRUM sound has more than eight: three pages**, on the first three buttons above the display. Not tried on the
-Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
+Push or the board; the pictures are checked pixel for pixel against the design's on a PC. **An RXL sound has four
+pages**, on the first four buttons: MAIN, VOICE, COLOR and TRIM. All that is said here of SHAPE and TRIM holds for them.
 
 - **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
@@ -622,9 +625,9 @@ Push or the board; the pictures are checked pixel for pixel against the design's
 
 **The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
 the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here, except a
-DRUM sound's three pages and, in a kit, the last one.
+DRUM sound's three pages, an RXL sound's four and, in a kit, the last one.
 
-**In a kit the buttons below the display are its drums**, of any kind (DRUM, another synth, samples), while Affect
+**In a kit the buttons below the display are its drums**, of any kind (DRUM, RXL, another synth, samples), while Affect
 entire is off. Not tried on the Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
 
 - **Eight drums at a time**, by name, in the order of the kit's rows from the bottom up, all in the kit's color; the
@@ -780,7 +783,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303, MINI or DRUM track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303, MINI, DRUM or RXL track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -930,7 +933,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI or DRUM track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI, DRUM or RXL track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
@@ -1080,7 +1083,9 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
-  starts with, loading a preset, kit or sample, and New song (Shift + Browse), which has the Deluge's own question.
+  starts with, and loading a preset, kit or sample.
+- **Before a new song** (Shift + Browse) the same question comes, with SAVE, THEN NEW, NEW ANYWAY and CANCEL. With no
+  work unsaved it is the Deluge's own: `Clear song?`, and Master for yes. A new song stops the one that plays.
 - The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
   still shows the song browser.
 
@@ -1670,6 +1675,15 @@ song below load and play in the tests on a PC. What works today, in those tests:
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
+**To make a kick duck a pad** (tested on a PC; not tried on the Push or the board):
+
+1. In the kit's clip, with Affect Entire off (Shift + Device), press the kick's scene button to select it. Press the
+   **Master button**, open SIDECHAIN, then SEND TO SIDECHAIN, and turn it up. Only a kit's rows have this item, so the kick has to be in a kit.
+2. In the pad's clip, press the **Master button**, open SIDECHAIN, then VOLUME DUCKING, and turn it up: the pad drops at each
+   kick and comes back. SHAPE and RELEASE there set how.
+
+A DRUM's hit did nothing there before; now it works as a sampled kick's does, and so do the other hosted sounds.
+
 **Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
@@ -1690,6 +1704,87 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
 guess, by arithmetic.
+
+## The RXL synth
+
+RXL is a second drum synth beside DRUM, for what DRUM doesn't have: metal hats and cymbals made from oscillators, FM,
+and clicks at the hit. It is an option of the synth mode menu after DRUM. In a kit any row can be a DRUM or an RXL, so
+the two mix freely.
+
+**Not yet played on the board or from the Push.** Eric has heard ten of its sounds in a listening clip made on a PC, and
+the first ten presets match it. He has heard the last five too ("fine for now"): they may still change. The kits and the song below load and play in the
+tests on a PC. What works today, in those tests:
+
+- **Four types of drum**, chosen with TYPE on the VOICE page:
+  - **TONE:** an oscillator that sweeps down onto its pitch, bent by a second one (FM) or mixed with it. For kicks,
+    toms, zaps, wood, cowbells and bells.
+  - **SNARE:** filtered noise and a sweeping oscillator.
+  - **CYMBAL** and **HAT:** one oscillator bent by two others at once. The HAT goes into its filter at half the level.
+- **A hit is a note-on.** A drum rings out: letting the pad go does nothing. A new hit starts the sound over. The key
+  moves all the oscillators together, a semitone a key, with C3 (note 60) as set; a SNARE's noise stays.
+- **Velocity** sets the level, before the drive.
+- **Eight controls**, which can be automated, on the Push's encoders on the Device page. Pitch, decay and filter are
+  where DRUM has them. Four of the names change with the type:
+
+  | Encoder | TONE | SNARE | CYMBAL, HAT | Range |
+  |---|---|---|---|---|
+  | 1 | PITCH | PITCH | PITCH | by semitones, 8 Hz to 12.5 kHz |
+  | 2 | SWEEP: how far above the pitch it starts | SWEEP | PITCH 2: the second oscillator | 0 to 60.5 semitones; a pitch |
+  | 3 | SWP TIME: how fast it falls | SWP TIME | PITCH 3: the third oscillator | 5 ms to 1.3 s; a pitch |
+  | 4 | DECAY | DECAY | DECAY | 10 ms to 5.1 s |
+  | 5 | FILTER | FILTER: the noise's | FILTER | 41 Hz to 16.7 kHz |
+  | 6 | FM PITCH: the second oscillator | N PITCH: the noise's | FM 3: how much the third bends | a pitch; 0 to 100 % |
+  | 7 | FM: how much it bends | MIX: tone to noise | FM 2: how much the second bends | 0 to 100 % |
+  | 8 | CLICK | CLICK | CLICK | 0 to 100 % |
+
+  In a TONE the FM fades with the sweep's time, so SWP TIME sets how long it lasts. With FM/MIX at MIX, encoders 6 and 7
+  are PITCH 2 and MIX. A control changes the next hit, not the one that sounds.
+- **Eighteen settings** are the rest of the sound, on three pages after MAIN
+  ([The Device page](#the-device-page)). They are the same in every clip and can't be automated:
+
+  | Page | Setting | What it does | Range |
+  |---|---|---|---|
+  | VOICE | DRIVE | drives the drum into a limit: fuller and louder | 0 to 100 % |
+  | VOICE | TYPE | the type of drum | TONE, SNARE, CYMBAL, HAT |
+  | VOICE | WAVE, WAVE 2, WAVE 3 | each oscillator's wave | SINE, TRI, SAW, SQUARE, NOISE |
+  | VOICE | FM/MIX | a TONE's second oscillator bends the first, or sounds beside it | FM, MIX |
+  | VOICE | ATTACK | how fast it comes up | off, 1 to 256 ms |
+  | VOICE | SLOPE | the decay's curve: to the left fast at first with a tail, to the right it holds | -64 to +63 |
+  | COLOR | SWP SLOP | the same for the sweep | -64 to +63 |
+  | COLOR | FLT TYPE | the filter (LOW 2 is a plainer LOW that keeps a kick's attack) | LOW, HIGH, BAND, NOTCH, PEAK, LOW 2, OFF |
+  | COLOR | FLT RES, FLT DRV | its resonance, and how hard it is driven | 0 to 100 % |
+  | COLOR | CLK TYPE | the click: a very fast fall of the pitch, a start in the middle of the wave, or a short noise, knock or stick | SNAP, STEP, TICK, KNOCK, STICK |
+  | COLOR | CLK PIT | the click higher or lower | -24 to +23.6 semitones |
+  | COLOR | REPEAT, REP TIME | so many short decays before the real one, as in a roll or a flam | off, 1 to 7; 3 to 192 ms |
+  | TRIM | FINE | fine tuning of all the oscillators | -50 to +49 cents |
+  | TRIM | LEVEL | the sound's volume | 0 to 127 |
+
+  A control or setting that does nothing right now is dim and says why: `NO FM`, `MIX TONE`, `NO CLICK`, `FLT OFF`,
+  `TONE ONLY` and the like.
+- **Fifteen presets** on the card, in `SYNTHS/RXL`:
+
+  | | | | |
+  |---|---|---|---|
+  | `R01 KICK` | `R02 SNARE` | `R03 CLOSED HAT` | `R04 OPEN HAT` |
+  | `R05 FM TOM` | `R06 COWBELL` | `R07 WOOD` | `R08 RIM` |
+  | `R09 RIDE` | `R10 ZAP` | `R11 SUB KICK` | `R12 HARD SNARE` |
+  | `R13 BELL` | `R14 ROLL` | `R15 GROWL` | |
+
+  A new RXL sound is `R01 KICK`.
+- **Two kits:** `KITS/RXL KIT` has all fifteen, a row each, the kick on the lowest row. `KITS/DRUM RXL KIT` mixes the
+  two drum synths: kick, snare and clap from DRUM; closed hat, open hat, ride, cowbell and rim from RXL. In both, a hit
+  of either hat fades the other out within 12 ms.
+- **A song:** `SONGS/RXLBEAT`, the listening clip's beat on `RXL KIT` at 124 BPM: one 16-bar clip in Session, the sounds
+  coming in one after another, with two knob moves as automation: the closed hat's FM 3 comes up over bars 3 and 4, the
+  FM tom's FM over bars 6 and 7. The kit clip has Affect Entire off, so **Device** shows the selected drum.
+- A song, kit or preset saved with it keeps the sound and the controls as you turned them.
+
+Working on a kit goes as in [The DRUM synth](#the-drum-synth); a drum saved from one of these rows goes to `SYNTHS/RXL`.
+
+RXL's voices come from the LXR-02 firmware published by Erica Synths, modified for DeluQ in December 2026. RXL isn't made
+or approved by Erica Synths. It has none of that instrument's samples or sounds.
+
+Not there yet: pan in the voice (the row's pan does that), pitch bend, and an LFO. There is no crash cymbal among the presets.
 
 ## Recording what you hear to a WAV file
 
@@ -2037,6 +2132,10 @@ here works today. The features for later have no plan or date yet.
 - **Saving a drum or a kit from the Device page** (the third build).
 - **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
 
+### RXL
+
+- **Heard on the board:** the kits and the song played there, and its pages turned on the Push.
+
 ### MINI
 
 - **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
@@ -2052,11 +2151,10 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P, 303, MINI or DRUM sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303, MINI, DRUM or RXL sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
-- **Loading a song, more:** the same question before New song.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).

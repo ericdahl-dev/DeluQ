@@ -37,7 +37,8 @@ struct State {
 	bool tempo = false;
 	bool playing = false; ///< The song plays on meanwhile
 	uint16_t loops = 0; ///< Armed: how many until it starts, this one counted, as the Deluge does
-	uint16_t spare = 0;
+	bool newSong = false; ///< It is for a new song (Shift + Browse), not one chosen in the browser: toLoad is empty
+	uint8_t spare = 0;
 	std::array<char, 40> song{};   ///< The song loaded, zero-terminated; empty for one never saved
 	std::array<char, 40> toLoad{}; ///< The song chosen
 	std::array<char, 40> saveAs{}; ///< The name SAVE, THEN LOAD saves under, a free one; empty while not known

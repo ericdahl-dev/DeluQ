@@ -4,8 +4,7 @@ The build design for four things the walk through an evening on the Push found (
 unexpected, Mute and Solo work on two pages only, the eight keys under the display have no names, and loading a song
 throws the last one away without a word. It is a sister of [the Mix page](push-mix-page.md) and [the Device
 page](push-device-page.md): same grid, font, colors and name keys. **Built so far: the frame round the OLED
-(section 1), the Master knob (section 2), Mute and Solo (section 3), and loading a song (section 5) but for its question
-before New song. Nothing here is tried on a real Push 2.**
+(section 1), the Master knob (section 2), Mute and Solo (section 3), and loading a song (section 5). Nothing here is tried on a real Push 2.**
 
 ![All cases at 2x](push-everyday/contact-sheet-2x.png)
 
@@ -240,7 +239,8 @@ Pressing Master on a song in the browser replaces the one that is loaded, playin
 - The six buttons that choose are lit (122 for the chosen pair, 123 for the others), lower 3 and 6 are dark. The pads do nothing meanwhile.
 - **The HDMI screen** shows the Deluge's own menu with the same three choices, since a menu is what it is in the engine.
 - **What doesn't ask**: loading a preset, kit or sample; the start song at switch-on; the Deluge's own move to the next song in a list. New song (Shift + Browse) has
-  the Deluge's own question, `Clear song?`, already. Asking there in the same words is worth doing next.
+  the Deluge's own question, `Clear song?`, which stays while no work is unsaved. With work unsaved this display takes its place, with
+  `FOR A NEW SONG` for what comes and `SAVE, THEN NEW`, `NEW ANYWAY`, `CANCEL` on the keys; then `SAVING NIGHT BUS 2`, `THEN A NEW SONG`, and `NEW SONG`.
 
 ### While it saves, loads and waits
 
