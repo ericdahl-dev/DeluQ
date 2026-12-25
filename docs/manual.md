@@ -769,8 +769,14 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
   8, 16, 24 and 32 bit and 32-bit float, mono and stereo are tested, also with the extensible header that ffmpeg and many
   editors give 24-bit files (a real Deluge refuses those). It can't play a WAV over 96 kHz, of 64-bit floats, compressed,
-  or with more than two channels: the sample browser says "File unsupported" when you choose one, and a song that uses
-  one loads without a message and is silent there. Not yet tried on the board. **Loop crossfade**
+  or with more than two channels: the sample browser says "File unsupported" when you choose one, and a song or preset that uses
+  one loads and is silent there, but tells you: one popup after the load, naming the first such file and how many more
+  there are, for example `MISSING: Kick.wav +3` for a file that isn't on the card, or `CAN'T PLAY: Kick.wav` when the
+  first one is there but refused (the count includes both kinds; a long name is cut short). It shows when the song or the
+  preset has loaded, when the Deluge's own popups would show, so not after a load that failed (that shows its own error).
+  It counts the samples the song's tracks, kits and audio clips use; a preset you haven't chosen isn't tried, and the
+  popup in the sample browser stays the Deluge's own. A song that has no file name in a sample slot says nothing: an empty
+  slot isn't a missing file. Tested on a PC; not yet tried on the Push or the board. **Loop crossfade**
   can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
   44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
   its crossfade has none at all, so it can click where it repeats.

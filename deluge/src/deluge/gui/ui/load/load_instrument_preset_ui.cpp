@@ -44,6 +44,7 @@
 #include "storage/storage_manager.h"
 #include "util/functions.h"
 #include "util/try.h"
+#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
 
 using namespace deluge;
 namespace encoders = deluge::hid::encoders;
@@ -873,6 +874,7 @@ Error LoadInstrumentPresetUI::performLoad(bool doClone) {
 	if (currentFileItem->instrument == instrumentToReplace && !doClone) {
 		return Error::NONE; // Happens if navigate over a folder's name (Instrument stays the same),
 	}
+	hosted::unplayable::begin(); // DeluQ patch 0050
 
 	// then back onto that neighbouring Instrument - you'd incorrectly get a "USED" error without this line.
 
@@ -1036,6 +1038,14 @@ giveUsedError:
 
 	instrumentToReplace = newInstrument;
 	display->removeWorkingAnimation();
+
+	// DeluQ patch 0050: say so, once, if the preset uses samples that can't be played
+	{
+		char unplayable[64];
+		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
+			display->displayPopup(unplayable);
+		}
+	}
 
 	// for the instrument we just loaded, let's check if there's any midi labels we should load
 	if (newInstrument->type == OutputType::MIDI_OUT) {
