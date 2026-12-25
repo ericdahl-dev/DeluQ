@@ -1,6 +1,7 @@
 #include "push_device_page.h"
 #include "font5x7.h"
 #include "readout.h"
+#include "reduction_hold.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -26,6 +27,7 @@ constexpr int kDrumPresetRight = 264;   ///< Before the drum's hint, likewise
 constexpr int kDrumHintLeft = 270;
 constexpr int kShortFill = 10; ///< An outline shorter than this has no inside to see: it would read as solid
 constexpr int kPointerGap = 2; ///< Black on each side of the pointer: white on yellow doesn't show
+constexpr int kReductionLeft = 730, kReductionTop = 86, kReductionWidth = 220, kReductionHeight = 26; ///< The song's meter
 constexpr int kDockLeft = 3, kDockRight = 4; ///< The columns whose values the dock covers
 
 template <size_t kBytes>
@@ -265,11 +267,11 @@ GoldLines goldLines(Whose whose, bool cv) {
 	return {cv ? "NOTHING TO TURN ON A CV TRACK" : "ENCODERS 1 AND 2 TURN NOTHING NOW", ""};
 }
 
-void drawGoldKnobs(Canvas const& s, Input const& input, bool cv, uint16_t ink, Over over) {
+void drawGoldKnobs(Canvas const& s, GoldKnob const (&gold)[2], Whose whose, bool cv, uint16_t ink, Over over) {
 	for (int i = 0; i < 2; i++) {
-		drawGoldKnob(s, i, input.gold[i], ink, over);
+		drawGoldKnob(s, i, gold[i], ink, over);
 	}
-	GoldLines const lines = goldLines(input.whose, cv);
+	GoldLines const lines = goldLines(whose, cv);
 	s.center(240, 84, 480, lines.line, 2, color::white);
 	s.center(240, 104, 480, lines.hint, 2, color::dim);
 	s.text(730, 25, "SCROLL X", 2, color::white);
@@ -309,6 +311,42 @@ void drawIdentity(Canvas const& s, Page const& p) {
 	int const room = ((drum ? kDrumPresetRight : kPresetRight) - x + 2) / (2 * font::kCellWidth);
 	s.text(x, 3, readout::fitName(p.preset, size_t(std::max(0, room))), 2, color::text);
 }
+/// What the song's compressor takes off, over the last two columns, which turn nothing (docs/ux/push-song-compressor.md
+/// section 5): the most of the last 1.5 s as a number, and a bar that lies, to the right as more is taken off.
+void drawReduction(Canvas const& s, Song const& song, Over over) {
+	std::string const off = push_page::upper(textOf(song.off));
+	s.text(kReductionLeft, 25, "GAIN REDUCTION", 2, off.empty() ? color::white : color::dim);
+	if (song.masterGlue && !over.popup) {
+		s.right(kReductionLeft + kReductionWidth, 62, "+ MST GLUE", 2, color::dim);
+	}
+	if (!off.empty()) {
+		if (!over.popup) {
+			s.text(kReductionLeft, 55, "OFF", 3, color::white);
+		}
+		s.text(kReductionLeft, 93, off, 2, color::dim);
+		return;
+	}
+	if (!over.popup) {
+		int const decibels = ReductionHold::decibels(song.held);
+		drawValue(s, kReductionLeft - 10, decibels != 0 ? "-" + std::to_string(decibels) + " DB" : "0 DB", color::white);
+	}
+	s.fill(kReductionLeft, kReductionTop, kReductionWidth, kReductionHeight, color::trough);
+	s.fill(kReductionLeft, kReductionTop, reductionPlace(song.reduction), kReductionHeight, color::amber);
+	for (int const tick : {2, 4, 6, 8, 12, 16}) {
+		int const x = kReductionLeft + reductionPlace(10 * tick);
+		s.fill(x, kReductionTop, 1, kReductionHeight, color::black);
+		s.fill(x, kReductionTop + kReductionHeight, 1, 4, color::dim);
+	}
+	if (int const held = reductionPlace(song.held); held >= 3) {
+		s.fill(kReductionLeft + held - 3, kReductionTop, 3, kReductionHeight, color::white);
+	}
+	s.text(kReductionLeft, 119, "0", 2, color::dim);
+	for (int const tick : {4, 8}) {
+		s.center(kReductionLeft + reductionPlace(10 * tick) - 5, 119, 10, std::to_string(tick), 2, color::dim);
+	}
+	s.right(kReductionLeft + kReductionWidth, 119, "20", 2, color::dim);
+}
+
 /// A synth with settings: the pages' keys, then what plays and which sound or a notice, a health readout only if one
 /// isn't quiet, and the transport (docs/ux/push-device-page-2.md section 3).
 void drawPagedStrip(Canvas const& s, Page const& p) {
@@ -334,7 +372,7 @@ void drawPagedStrip(Canvas const& s, Page const& p) {
 	else {
 		alarm = false;
 	}
-	int const left = int(p.pageKeys.size()) * kColumnWidth + 4;
+	int const left = p.namesLeft;
 	if (p.notice && !p.notice->lasting) { // In the synth's and the name's place
 		drawNotice(s, left + 2, *p.notice);
 		return;
@@ -353,10 +391,36 @@ int barPlace(double position, bool bipolar) {
 	return int(alongBar(position, bipolar) * (kBarWidth - 1) + 0.5);
 }
 
+int reductionPlace(int tenths) {
+	int const t = std::max(tenths, 0);
+	return std::min((t <= 80 ? 4 * t + 1 : t + 241) / 2, kReductionWidth);
+}
+
 namespace {
 /// The columns a page of a synth with settings shows.
 Control const* columnsOf(Input const& input, int page) {
 	return page > 0 && page <= input.pages ? input.settings[page - 1] : input.controls;
+}
+
+/// For the song, by the same order; KNOBS is the Deluge's own, whose params are recorded.
+std::optional<Notice> songNoticeOf(Input const& input, Hand const& hand) {
+	bool const comp = hand.songPage == 0;
+	if (comp && hand.remove && std::ranges::any_of(input.song.controls, [](Control const& c) { return c.state != State::unset; })) {
+		return Notice{"TOUCH: RESET", color::white, true};
+	}
+	if (hand.mute) {
+		return Notice{"MUTE A TRACK", color::amber, true};
+	}
+	if (hand.solo) {
+		return Notice{"SOLO A TRACK", color::blue, true};
+	}
+	if (comp && input.song.step) {
+		return Notice{"NOT PER STEP", color::white, true};
+	}
+	if (comp && input.recordOn) {
+		return Notice{.words = "NO AUTO", .color = color::amber, .lasting = true};
+	}
+	return std::nullopt;
 }
 
 /// For a synth with settings, by the order of docs/ux/push-device-page-2.md section 3.
@@ -439,6 +503,28 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 	if (!page.message.empty()) { // no song, or nothing from the engine yet
 		return page;
 	}
+	page.songKey = true;
+	if (hand.song) {
+		page.shown = page.song = true;
+		page.input = input;
+		page.touched = hand.touched;
+		page.engine = "SONG";
+		page.preset = status.songName[0] != 0 ? push_page::upper(textOf(status.songName)) : "UNSAVED SONG";
+		page.color = color::text; // The song's params are in no track's color
+		page.notice = songNoticeOf(input, hand);
+		page.pageShown = hand.songPage;
+		page.pageKeys.push_back({.name = "COMP", .changed = std::ranges::any_of(input.song.controls, [](Control const& c) {
+			                         return c.state != State::unset;
+		                         })});
+		if (!input.song.clipView) {
+			page.pageKeys.push_back({.name = "KNOBS"});
+		}
+		page.namesLeft = 2 * kColumnWidth + 4;
+		for (push_page::NameKey& key : page.keys) {
+			key.outlined = !hand.mute && !hand.solo; // Beside the song are the tracks: none of them is what shows
+		}
+		return page;
+	}
 	if (input.track < 0 || input.track >= std::min(status.trackCount, engine_status::kMaxTracks)) {
 		page.message = "SELECT A TRACK BELOW";
 		return page;
@@ -470,6 +556,7 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 				     return c.name[0] != 0 && c.state != State::unset;
 			     })});
 		}
+		page.namesLeft = int(page.pageKeys.size()) * kColumnWidth + 4;
 	}
 	if (hand.drums) {
 		engine_status::KitDrums const& drums = input.drums;
@@ -528,12 +615,23 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 		}
 		Input const& input = page.input;
 		Over const over{.popup = !page.dock && !page.popup.empty(), .dock = page.dock};
-		// The song's params are in no track's color.
-		bool const song =
-		    input.shows == Shows::goldKnobs && (input.whose == Whose::song || input.whose == Whose::songOff);
-		uint16_t const ink = song ? color::text : page.color;
-		s.fill(4, 44, 952, 4, page.dimmed && !song ? push_page::dimmed(ink) : ink);
-		if (input.shows == Shows::controls) {
+		uint16_t const ink = page.color;
+		s.fill(4, 44, 952, 4, page.dimmed ? push_page::dimmed(ink) : ink);
+		if (page.song && page.pageShown == 0) {
+			for (int i = 0; i < Song::kControls; i++) {
+				Control column = input.song.controls[i];
+				if (input.song.step) { // The song has none: all dim
+					column.idle = true;
+					column.why[0] = 0;
+				}
+				drawControl(s, i, column, ink, page.touched == i && !column.idle, over);
+			}
+			drawReduction(s, input.song, over);
+		}
+		else if (page.song) {
+			drawGoldKnobs(s, input.song.gold, input.song.whose, false, ink, over);
+		}
+		else if (input.shows == Shows::controls) {
 			Control const* const columns = columnsOf(input, paged ? page.pageShown : 0);
 			// A step held on a page of settings: a turn would be meant for the step, and a setting has none. All dim
 			bool const dark = paged && page.pageShown > 0 && input.step;
@@ -547,13 +645,17 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 			}
 		}
 		else if (input.shows == Shows::goldKnobs) {
-			drawGoldKnobs(s, input, page.cv, ink, over);
+			drawGoldKnobs(s, input.gold, input.whose, page.cv, ink, over);
 		}
 	}
 	for (int i = 0; i < push_page::kColumns; i++) {
 		if (page.keys[i].shown) {
 			push_page::drawNameKey(s, i, page.keys[i]);
 		}
+	}
+	if (page.songKey) { // In the BPM's place on every state of the page, so it never moves
+		s.fill(6 * kColumnWidth, 0, kColumnWidth, 20, color::black);
+		push_page::drawKey(s, 6, "SONG", page.song);
 	}
 	push_page::drawOver(s, page.dock, page.popup, oled);
 }

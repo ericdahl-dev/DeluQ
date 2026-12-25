@@ -36,6 +36,8 @@ struct Hand {
 	/// The keys below are the kit's drums, this one the first (docs/ux/push-device-page-2.md section 6); else the tracks
 	bool drums = false;
 	int firstDrum = 0;
+	bool song = false; ///< The song is shown, not a sound (docs/ux/push-song-compressor.md)
+	int songPage = 0;  ///< Its page: 0 COMP, 1 KNOBS
 	bool operator==(Hand const&) const = default;
 };
 
@@ -75,11 +77,15 @@ struct Page : push_page::Strip {
 		bool changed = false; ///< Something on it isn't the sound's own: a square after its word
 	};
 	std::vector<PageKey> pageKeys;
+	/// Where the names in the strip begin: after the pages' keys, or after the two there can be, for the song
+	int namesLeft = 0;
 	int pageShown = 0; ///< Which of them: its columns are input.controls, or input.settings[pageShown - 1]
 	/// In the bank's place, while the keys are the kit's drums: "DRUMS 1/2" over the button that goes to the next eight, or
 	/// "DRUMS" when these are all, and the button does nothing
 	std::string drums;
 	bool moreDrums = false;
+	bool songKey = false; ///< SONG over the seventh button, in the BPM's place: there is a song
+	bool song = false;    ///< And it is shown: engine is "SONG", preset its name, input.song its controls
 	std::string popup; ///< The popup banner's text, or empty
 	bool dock = false; ///< The OLED's picture in the middle (and no banner)
 };
@@ -94,5 +100,8 @@ void render(Page const& page, OledImage oled, Pixels pixels);
 /// Where a control's position is on its bar's 100 pixels: 0 to 99, a bipolar one's center 50. The nearer end for what
 /// is out of range, the bottom for what isn't a number.
 int barPlace(double position, bool bipolar);
+
+/// How far a gain reduction reaches along its meter's 220 pixels: 20 a dB to 8 dB, where glue is, then 5 a dB to 20.
+int reductionPlace(int tenths);
 
 } // namespace surface::device

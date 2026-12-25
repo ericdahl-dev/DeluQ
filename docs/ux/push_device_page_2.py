@@ -219,6 +219,7 @@ def page(p):
     s, hue = Screen(), 0
     page_keys(s, p["page"], p.get("changed", ()))
     transport(s, p)
+    device.song_key(s, False)
     identity(s, p)
     s.fill(4, 44, 952, 4, mix.dimmed(track_color(hue)) if p.get("off") else track_color(hue))
     for i, c in enumerate(p["params"]):

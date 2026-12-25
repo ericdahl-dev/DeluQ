@@ -77,6 +77,20 @@ enum class Shows : uint8_t {
 
 inline constexpr int kSettingPages = 3;
 
+/// The song, which the page can show in the sound's place (docs/ux/push-song-compressor.md).
+struct Song {
+	static constexpr int kControls = 6;
+	Control controls[kControls]; ///< Its compressor's: encoder i turns controls[i]. As settings: never automated
+	GoldKnob gold[2]; ///< Outside a clip's view: what the Deluge's gold knobs turn there
+	Whose whose;      ///< There: song or songOff
+	bool clipView;    ///< A clip's view is up: the gold knobs are the clip's
+	bool step;        ///< A step is held in it: the song's controls turn nothing
+	bool masterGlue;  ///< The second compressor is on too, which the meter doesn't count
+	int16_t reduction; ///< Taken off now, tenths of a dB
+	int16_t held;      ///< The most of it in the last 1.5 s (reduction_hold.h)
+	char off[16];      ///< Why nothing is taken off: "NO THRESH"; empty while the compressor is on
+};
+
 struct Input {
 	/// The selected track, as engine_status::Status::currentTrack: an index into its tracks, whose name, color and
 	/// place in the grid the page shows. Out of range: none, SELECT A TRACK BELOW.
@@ -100,11 +114,13 @@ struct Input {
 	GoldKnob gold[2];    ///< With Shows::goldKnobs: the upper knob, encoder 1, and the lower, encoder 2
 	engine_status::KitDrums drums; ///< The kit's, for the keys below while they are the drums' (Hand::drums)
 	uint8_t spare2[6];
+	Song song;
 };
 static_assert(std::is_trivially_copyable_v<Input>);
 static_assert(sizeof(Control) == 8 + 8 + 12 + 16 + 4 + 16 && sizeof(GoldKnob) == 2 + 27 + 3);
+static_assert(sizeof(Song) == Song::kControls * sizeof(Control) + 2 * sizeof(GoldKnob) + 8 + 16, "no padding");
 static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob)
-                                    + sizeof(engine_status::KitDrums) + 6,
+                                    + sizeof(engine_status::KitDrums) + 6 + sizeof(Song),
               "no padding");
 
 } // namespace surface::device

@@ -256,6 +256,7 @@ set(headless_host_SOURCES
   browse_command_engine.cpp
   clip_command_engine.cpp
   drum_command_engine.cpp
+  song_compressor_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
   master_command_engine.cpp

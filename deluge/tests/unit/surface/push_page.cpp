@@ -197,6 +197,11 @@ void drawNameKey(Canvas const& s, int i, NameKey const& c) {
 		s.fill(x + 2, 140, 116, 20, color::white);
 		s.center(x + 2, 143, 116, c.name, 2, color::black);
 	}
+	else if (c.selected && c.outlined) {
+		s.fill(x + 2, 140, 116, 20, c.dimmed ? dimmed(c.color) : c.color);
+		s.fill(x + 4, 142, 112, 16, color::black);
+		s.center(x + 2, 143, 116, c.name, 2, c.dimmed ? color::dim : color::white);
+	}
 	else if (c.selected) {
 		s.fill(x + 2, 140, 116, 20, c.color);
 		if (c.dimmed) {

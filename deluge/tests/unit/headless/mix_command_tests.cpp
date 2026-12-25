@@ -1957,3 +1957,272 @@ TEST(DrumKeys, EverySlotHasANumberOfItsOwn) {
 	CHECK(again->serial() != first);
 	again->~Slot();
 }
+
+// --- The song's compressor on the Device page (docs/ux/push-song-compressor.md, ../firmware/song_compressor_engine.h) ---
+namespace {
+using command_path::SongControl;
+struct SongWorld : MixWorld {
+	SongWorld() { currentSong->setCurrentClip(world().synth_clip); } // playback starts with one
+	RMSFeedbackCompressor& compressor() { return currentSong->globalEffectable.compressor; }
+	engine_status::SongPage page() { return collected().songPage; }
+	engine_status::DeviceControl control(SongControl which) { return page().controls[int(which)]; }
+	void turn(SongControl which, int steps) {
+		ask(command_path::TurnSong{.control = which, .steps = steps});
+		runTheTask();
+	}
+	void reset(SongControl which) {
+		ask(command_path::ResetSong{which});
+		runTheTask();
+	}
+	/// The six values as the firmware has them.
+	std::array<int32_t, 6> values() {
+		RMSFeedbackCompressor& c = compressor();
+		return {c.getThreshold(), c.getRatio(), c.getAttack(), c.getRelease(), c.getSidechain(), c.getBlend()};
+	}
+};
+} // namespace
+
+TEST_GROUP(SongCompressor){};
+
+// A new song's compressor is off: THRESH says so, the four that then do nothing say why, and THRESH and BLEND wait for a
+// turn. Every knob is where the song has it, in the firmware's own units.
+TEST(SongCompressor, ANewSongsIsOffAndSaysWhy) {
+	SongWorld song;
+	engine_status::SongPage const page = song.page();
+	char const* const names[6] = {"THRESH", "RATIO", "ATTACK", "RELEASE", "SC HPF", "BLEND"};
+	char const* const texts[6] = {"OFF", "4.0:1", "1.3 ms", "54 ms", "OFF", "100 %"};
+	int const positions[6] = {0, 64, 5, 5, 0, 128};
+	for (int i = 0; i < 6; i++) {
+		STRCMP_EQUAL(names[i], page.controls[i].name);
+		STRCMP_EQUAL(texts[i], page.controls[i].text);
+		CHECK_EQUAL(positions[i], int(page.controls[i].position));
+		CHECK(page.controls[i].state == SettingState::unset);
+		CHECK_EQUAL(i >= 1 && i <= 4, page.controls[i].idle);
+		STRCMP_EQUAL(i >= 1 && i <= 4 ? "NO THRESH" : "", page.controls[i].why);
+	}
+	STRCMP_EQUAL("NO THRESH", page.off);
+	CHECK_FALSE(page.masterGlue);
+	CHECK_FALSE(page.stepHeld);
+	auto const before = song.values();
+	song.turn(SongControl::ratio, 30); // it would do nothing: it isn't turned
+	CHECK(song.values() == before);
+}
+
+// A turn goes to the song's compressor, also with the song's Affect Entire off, two positions every three steps, to the
+// ends exactly; but RATIO stops one short of its end, where the firmware divides by zero.
+TEST(SongCompressor, ATurnGoesToTheEndsAndRatioStopsShort) {
+	SongWorld song;
+	bool const affected = currentSong->affectEntire;
+	currentSong->affectEntire = false;
+	song.turn(SongControl::threshold, 57);
+	CHECK_EQUAL(38 << 24, song.compressor().getThreshold());
+	STRCMP_EQUAL("14", song.control(SongControl::threshold).text);
+	CHECK(song.control(SongControl::threshold).state == SettingState::set);
+	CHECK_EQUAL(0, int(song.control(SongControl::threshold).preset));
+	STRCMP_EQUAL("", song.page().off);
+	CHECK_FALSE(song.control(SongControl::ratio).idle);
+	for (SongControl const which : {SongControl::threshold, SongControl::ratio, SongControl::attack, SongControl::release,
+	                                SongControl::sidechainHpf, SongControl::blend}) {
+		song.turn(which, 400);
+	}
+	CHECK((song.values() == std::array<int32_t, 6>{ONE_Q31, 127 << 24, ONE_Q31, ONE_Q31, ONE_Q31, ONE_Q31}));
+	char const* const most[6] = {"50", "256:1", "64.4 ms", "369 ms", "104 Hz", "100 %"};
+	for (int i = 0; i < 6; i++) {
+		STRCMP_EQUAL(most[i], song.page().controls[i].text);
+	}
+	CHECK(std::isfinite(song.compressor().getRatioForDisplay()));
+	song.compressor().setRatio(ONE_Q31); // a gold knob of the Deluge gets there
+	STRCMP_EQUAL("INF:1", song.control(SongControl::ratio).text);
+	song.turn(SongControl::ratio, 30);
+	CHECK_EQUAL(ONE_Q31, song.compressor().getRatio()); // up from the end is not down
+	song.turn(SongControl::ratio, -3);
+	CHECK_EQUAL(126 << 24, song.compressor().getRatio());
+	song.turn(SongControl::attack, -400);
+	STRCMP_EQUAL("0.5 ms", song.control(SongControl::attack).text);
+	song.turn(SongControl::sidechainHpf, -400);
+	song.turn(SongControl::sidechainHpf, 2);
+	STRCMP_EQUAL("1 Hz", song.control(SongControl::sidechainHpf).text); // not 0: it is on
+	currentSong->affectEntire = affected;
+}
+
+// With THRESH and BLEND both at 0 each can still be turned up, so no song is locked out.
+TEST(SongCompressor, BothAtZeroCanBeTurnedUpAgain) {
+	SongWorld song;
+	song.compressor().setBlend(0);
+	STRCMP_EQUAL("NO BLEND", song.page().off);
+	STRCMP_EQUAL("0 %", song.control(SongControl::blend).text);
+	song.turn(SongControl::threshold, 30);
+	CHECK_EQUAL(20 << 24, song.compressor().getThreshold());
+	STRCMP_EQUAL("NO BLEND", song.control(SongControl::ratio).why);
+	song.turn(SongControl::blend, 2);
+	STRCMP_EQUAL("1 %", song.control(SongControl::blend).text);
+	STRCMP_EQUAL("", song.page().off);
+	CHECK_FALSE(song.control(SongControl::ratio).idle);
+}
+
+// The turns of one touch are one undo step, a new touch another; a turn is work a save would keep, and an undo of all of it
+// is none. Playing or stopped.
+TEST(SongCompressor, ATouchIsAnUndoStepAndUnsavedWork) {
+	for (bool const playing : {false, true}) {
+		SongWorld song;
+		song.compressor().setThreshold(0x12345678); // no whole position: as an older song may have it
+		command_path::songIsUp();
+		song_changes::Song const saved = song_changes::now();
+		auto const first = song.values();
+		if (playing) {
+			playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+		}
+		song.turn(SongControl::threshold, 6);
+		song.turn(SongControl::threshold, 6);
+		song.turn(SongControl::ratio, -9);
+		auto const second = song.values();
+		CHECK_EQUAL((0x12 + 8) << 24, second[0]);
+		CHECK_EQUAL(58 << 24, second[1]);
+		ask(command_path::NewEdit{});
+		song.turn(SongControl::blend, -30);
+		auto const third = song.values();
+		CHECK(actionLogger.revert(BEFORE, false, false));
+		CHECK(song.values() == second);
+		if (!playing) {
+			CHECK(song_changes::now().work != saved.work);
+		}
+		CHECK(actionLogger.revert(BEFORE, false, false));
+		CHECK(song.values() == first);
+		CHECK(actionLogger.revert(AFTER, false, false));
+		CHECK(actionLogger.revert(AFTER, false, false));
+		CHECK(song.values() == third);
+		CHECK(actionLogger.revert(BEFORE, false, false));
+		CHECK(actionLogger.revert(BEFORE, false, false));
+		if (playing) {
+			playbackHandler.endPlayback();
+		}
+		else {
+			CHECK(song_changes::now().work == saved.work);
+		}
+	}
+}
+
+// Delete and a touch: the loaded value again to the bit, in one step of its own; and a turn back to the loaded position is
+// the loaded value too, so nothing is marked as changed that isn't.
+TEST(SongCompressor, AKnobIsPutBackAsTheSongWasLoaded) {
+	SongWorld song;
+	song.compressor().setThreshold(0x12345678);
+	command_path::songIsUp();
+	CHECK(song.control(SongControl::threshold).state == SettingState::unset);
+	song.reset(SongControl::threshold); // nothing to put back: no step
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	song.turn(SongControl::threshold, 9);
+	CHECK(song.control(SongControl::threshold).state == SettingState::set);
+	CHECK_EQUAL(0x12, int(song.control(SongControl::threshold).preset));
+	song.reset(SongControl::threshold);
+	CHECK_EQUAL(0x12345678, song.compressor().getThreshold());
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL((0x12 + 6) << 24, song.compressor().getThreshold());
+	song.turn(SongControl::threshold, -9);
+	CHECK_EQUAL(0x12345678, song.compressor().getThreshold());
+	CHECK(song.control(SongControl::threshold).state == SettingState::unset);
+}
+
+// A step held turns nothing of the song and puts nothing back; the page is told. With a clip's view up the gold knobs are
+// the clip's, and the page is told that too.
+TEST(SongCompressor, AHeldStepTurnsNothingOfTheSong) {
+	SongWorld song;
+	song.turn(SongControl::threshold, 30);
+	auto const before = song.values();
+	{
+		StepHeldIn const held(song.world().synth_clip);
+		CHECK(song.page().stepHeld);
+		song.turn(SongControl::threshold, 30);
+		song.reset(SongControl::threshold);
+	}
+	CHECK(song.values() == before);
+	CHECK_FALSE(song.page().stepHeld);
+	RootUI* const shown = getRootUI();
+	deluge::gui::setRootUILowLevel(&sessionView);
+	CHECK_FALSE(song.page().clipView);
+	CHECK(song.page().whose != engine_status::Device::Whose::none);
+	deluge::gui::setRootUILowLevel(&instrumentClipView);
+	CHECK(song.page().clipView);
+	song.turn(SongControl::threshold, 3); // turned with a clip open
+	CHECK_EQUAL(22 << 24, song.compressor().getThreshold());
+	deluge::gui::setRootUILowLevel(shown);
+}
+
+// What is told is what is taken off: a loud sine comes out that much less loud than a faint one, which is under the
+// threshold, in dB. Read as the firmware's comment has it, it would be less than half. The song's own gain is the same for
+// both, and at these levels its soft limit hardly bends either.
+TEST(SongCompressor, TheReductionToldIsTheReductionHeard) {
+	SongWorld song;
+	RMSFeedbackCompressor& compressor = song.compressor();
+	compressor.setThreshold(20 << 24);
+	compressor.setAttack(0);
+	auto const gain = [&](double amplitude) { // dB, once it has settled
+		compressor.reset();
+		double in = 0, out = 0;
+		for (int block = 0; block < 700; block++) {
+			std::array<StereoSample, 64> buffer;
+			for (size_t i = 0; i < buffer.size(); i++) {
+				double const x = amplitude * std::sin(2 * 3.14159265358979 * 441 * double(block * 64 + int(i)) / 44100);
+				buffer[i].l = buffer[i].r = q31_t(x);
+				in += block >= 600 ? x * x : 0;
+			}
+			compressor.render(buffer, 1 << 27, 1 << 27, 1 << 24);
+			for (StereoSample const& sample : buffer) {
+				out += block >= 600 ? double(sample.l) * sample.l : 0;
+			}
+		}
+		return 10 * std::log10(out / in);
+	};
+	double const faint = gain(1 << 16);
+	CHECK_EQUAL(0, int(compressor.gainReduction));
+	double const loud = gain(1 << 24);
+	CHECK(compressor.gainReduction > 0);
+	command_path::poll();
+	double const told = song.page().reduction / 10.0;
+	printf("taken off: told %.1f dB, heard %.2f dB\n", told, faint - loud);
+	CHECK(faint - loud > 2);
+	DOUBLES_EQUAL(faint - loud, told, 0.7); // the firmware's number has steps of 0.54 dB, cut off
+	compressor.gainReduction = 0;
+}
+
+// Another song's six are its own loaded ones: nothing of the last one's marks stays, and none of its undo steps.
+TEST(SongCompressor, AfterASongIsLoadedNothingIsMarked) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	char const* const path = "SONGS/GLUE.XML";
+	std::array<int32_t, 6> saved{};
+	{
+		SongWorld song;
+		song.compressor().setAttack(0x1234567);
+		song.compressor().setSidechain(0x7654321);
+		song.turn(SongControl::threshold, 57);
+		song.turn(SongControl::ratio, -30);
+		song.turn(SongControl::blend, -30);
+		CHECK(song.control(SongControl::blend).state == SettingState::set);
+		saved = song.values();
+		f_unlink(path);
+		CHECK(StorageManager::createXMLFile(path, smSerializer, true, false) == Error::NONE);
+		currentSong->writeToFile();
+		CHECK(GetSerializer().closeFileAfterWriting(path, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song\n",
+		                                            "\n</song>\n")
+		      == Error::NONE);
+	}
+	command_path::install();
+	currentSong->setSongFullPath(path);
+	CHECK(openUI(&loadSongUI));
+	loadSongUI.performLoad();
+	command_path::poll();
+	engine_status::SongPage const page = collected().songPage; // looked at, which changes nothing
+	RMSFeedbackCompressor& loaded = currentSong->globalEffectable.compressor;
+	CHECK((saved
+	       == std::array<int32_t, 6>{loaded.getThreshold(), loaded.getRatio(), loaded.getAttack(), loaded.getRelease(),
+	                                 loaded.getSidechain(), loaded.getBlend()}));
+	for (engine_status::DeviceControl const& control : page.controls) {
+		CHECK(control.state == SettingState::unset);
+	}
+	STRCMP_EQUAL("14", page.controls[0].text);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	command_path::uninstall();
+	f_unlink(path);
+}

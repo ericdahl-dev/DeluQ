@@ -265,6 +265,10 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			}
 			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound));
 			emit(core_.drums(status.drums.count, status.drums.selected));
+			emit(core_.song(status.song, status.songPage.clipView,
+			                std::ranges::any_of(status.songPage.controls, [](engine_status::DeviceControl const& control) {
+				                return control.state != engine_status::DeviceControl::State::unset;
+			                })));
 		}
 		wantsScreen_ = in.popup.kind == popup_text::Kind::popup || in.popup.kind == popup_text::Kind::freeze;
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);

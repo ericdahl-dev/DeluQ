@@ -178,6 +178,23 @@ struct KitDrums {
 };
 static_assert(sizeof(KitDrums) == 962, "no padding");
 
+/// The song as the Device page shows it (docs/ux/push-song-compressor.md; song_compressor_engine.h): its compressor, and what
+/// the Deluge's two gold knobs turn in song view and the Arranger.
+struct SongPage {
+	static constexpr int kControls = 6;
+	/// THRESH, RATIO, ATTACK, RELEASE, SC HPF and BLEND, as a hosted engine's settings are told: unset is the song as it was
+	/// loaded or made, idle says why
+	DeviceControl controls[kControls];
+	GoldKnob gold[2];     ///< Outside a clip's view: the upper knob, then the lower
+	Device::Whose whose;  ///< There: the song's, or nobody's
+	bool clipView;        ///< A clip's view is up (the gold knobs are the clip's), not song view or the Arranger
+	bool stepHeld;        ///< A step is held in it: the song's knobs turn nothing
+	bool masterGlue;      ///< The Master glue is on too, a second compressor, which reduction doesn't count
+	int16_t reduction;    ///< What the compressor takes off, tenths of a dB: the most in the last tenth of a second or two
+	char off[10];         ///< Why it takes off nothing: "NO THRESH", "NO BLEND"; empty while it is on
+};
+static_assert(sizeof(SongPage) == 392, "no padding");
+
 /// Plain bytes, all zero when there is no song.
 struct Status {
 	bool song;          ///< Whether there is a song (not while one is being replaced)
@@ -211,6 +228,7 @@ struct Status {
 	Master master;
 	KitDrums drums;
 	uint8_t spare2[2];
+	SongPage songPage;
 };
 constexpr uint8_t kNotListed = 0xFF;
 

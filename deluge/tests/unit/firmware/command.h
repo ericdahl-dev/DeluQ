@@ -108,6 +108,22 @@ struct LetGoDrum {
 	bool operator==(LetGoDrum const&) const = default;
 };
 
+/// A knob of the song's own compressor, in the order of the Push's encoders (docs/ux/push-song-compressor.md).
+enum class SongControl : uint8_t { threshold, ratio, attack, release, sidechainHpf, blend };
+/// One turned, on the Device page while it shows the song: in any view. A value of the song, not a param: not recorded, and
+/// nothing with a step held or while the compressor is off, but for the two that can switch it on. One undo step with the other
+/// unrecorded turns of a touch.
+struct TurnSong {
+	SongControl control;
+	int steps; ///< Push 2 steps, + clockwise
+	bool operator==(TurnSong const&) const = default;
+};
+/// One put back as the song was loaded or made (Delete held and its encoder touched). One undo step.
+struct ResetSong {
+	SongControl control;
+	bool operator==(ResetSong const&) const = default;
+};
+
 /// An encoder of the Mix or Device page touched: the turns that follow are an undo step of their own, not one with the
 /// turns of the encoder touched before (the firmware joins unrecorded turns of any params into one step).
 struct NewEdit {
@@ -177,7 +193,7 @@ struct TurnMaster {
 
 using Command =
     std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
-                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum>;
+                 Quantize, BrowseTrack, TurnMaster, DeleteClip, DuplicateClip, AnswerLoad, ResetDrum, SelectDrum, LetGoDrum, TurnSong, ResetSong>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -218,6 +234,12 @@ constexpr Rule ruleOf(TurnHosted const& /*command*/) {
 }
 
 constexpr Rule ruleOf(ResetHosted const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(TurnSong const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(ResetSong const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 constexpr Rule ruleOf(NewEdit const& /*command*/) {
@@ -279,6 +301,12 @@ constexpr int* amountOf(TurnHosted& command) {
 }
 
 constexpr int* amountOf(ResetHosted& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(TurnSong& command) {
+	return &command.steps;
+}
+constexpr int* amountOf(ResetSong& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(NewEdit& /*command*/) {

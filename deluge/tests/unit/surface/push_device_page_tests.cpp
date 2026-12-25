@@ -80,10 +80,21 @@ TEST(DevicePagePixels, EachCaseOfASynthWithSettingsIsTheDesignsPicture) {
 	}
 }
 
+// The song in the sound's place (docs/ux/push-song-compressor.md section 10), compared the same way
+// (push_song_compressor_reference.inc). Its pictures of a sound with the key SONG are the sister pages' own cases.
+TEST(DevicePagePixels, EachCaseOfTheSongIsTheDesignsPicture) {
+	CHECK_EQUAL(15u, cases::songReferences().size());
+	for (cases::SongReference const& reference : cases::songReferences()) {
+		Picture picture(cases::songPageOf(reference));
+		STRCMP_EQUAL(reference.name,
+		             (reference.name + differingRows(picture, cases::Reference{reference.name, {}, reference.bands})).c_str());
+	}
+}
+
 // Section 8: each case is its picture (docs/ux/push-device-page/*.png), compared as CRC-32s of every 8 rows
 // (push_device_page_reference.inc). The stand-in SWING in the dock is one pixel off an OLED's, so it isn't compared.
 TEST(DevicePagePixels, EachCaseIsTheDesignsPicture) {
-	CHECK(cases::references().size() >= 26);
+	CHECK(cases::references().size() >= 24);
 	for (cases::Reference const& reference : cases::references()) {
 		Picture picture(cases::caseOf(reference).page());
 		if (std::string(reference.name) == "menu-dock") {
@@ -288,7 +299,7 @@ TEST(DevicePageTrack, TheGoldKnobsViewsEachHaveTheirLine) {
 		CHECK(p.count(240, 84, 480, 14, color::white) > 0);
 		CHECK_EQUAL(whose == Whose::kit || whose == Whose::drum || whose == Whose::songOff,
 		            p.count(240, 104, 480, 14, color::dim) > 0);
-		CHECK_EQUAL(whose == Whose::song || whose == Whose::songOff, p.at(4, 44) == color::text);
+		CHECK(p.at(4, 44) != color::text); // the track's: the song has a page of its own
 		for (Picture const& other : seen) {
 			CHECK(!(p == other));
 		}
@@ -480,4 +491,81 @@ TEST(DevicePageSettings, OnlyAReadoutThatIsntQuietShowsAndTheNameIsCutForIt) {
 	Picture const under(page);
 	CHECK(under.count(512, 0, 81, 20, color::amber) > 0);
 	CHECK_EQUAL(0, under.count(512, 0, 81, 20, color::red));
+}
+
+// --- The song (docs/ux/push-song-compressor.md) ---
+namespace {
+/// The song's compressor at work, five of its controls turned, as the design's picture has it.
+cases::Case turnedSong() {
+	for (cases::SongReference const& reference : cases::songReferences()) {
+		if (std::string_view(reference.name) == "turned") {
+			return cases::songCaseOf(reference);
+		}
+	}
+	return {};
+}
+} // namespace
+
+TEST_GROUP(DevicePageSong){};
+
+// Section 5: 20 pixels a dB to 8 dB, then 5 to 20 dB, where it is full; to a pixel, halves up.
+TEST(DevicePageSong, TheMeterIsWideWhereGlueIs) {
+	CHECK_EQUAL(0, reductionPlace(0));
+	CHECK_EQUAL(0, reductionPlace(-3));
+	CHECK_EQUAL(20, reductionPlace(10));
+	CHECK_EQUAL(68, reductionPlace(34));
+	CHECK_EQUAL(160, reductionPlace(80));
+	CHECK_EQUAL(161, reductionPlace(81)); // 160.5
+	CHECK_EQUAL(206, reductionPlace(172));
+	CHECK_EQUAL(220, reductionPlace(200));
+	CHECK_EQUAL(220, reductionPlace(690));
+}
+
+// Section 6: what is said in the song's name's place, by the settings' pages' order. KNOBS is the Deluge's own: its params
+// are recorded and a step has them, so neither is said there.
+TEST(DevicePageSong, TheNoticeIsTheFirstReasonThatHolds) {
+	cases::Case c = turnedSong();
+	c.hand = {.mute = true, .solo = true, .remove = true, .song = true};
+	c.device.song.step = c.device.recordOn = true;
+	auto const words = [&] {
+		Page const page = c.page();
+		return page.notice ? std::string(page.notice->words) : std::string();
+	};
+	STRCMP_EQUAL("TOUCH: RESET", words().c_str());
+	c.hand.remove = false;
+	STRCMP_EQUAL("MUTE A TRACK", words().c_str());
+	c.hand.mute = false;
+	STRCMP_EQUAL("SOLO A TRACK", words().c_str());
+	c.hand.solo = false;
+	STRCMP_EQUAL("NOT PER STEP", words().c_str());
+	c.device.song.step = false;
+	STRCMP_EQUAL("NO AUTO", words().c_str());
+	c.hand.songPage = 1;
+	STRCMP_EQUAL("", words().c_str());
+	c.hand.remove = true;
+	STRCMP_EQUAL("", words().c_str());
+	c.hand.songPage = 0;
+	for (Control& control : c.device.song.controls) {
+		control.state = State::unset;
+	}
+	STRCMP_EQUAL("NO AUTO", words().c_str()); // Delete held, and nothing to put back
+}
+
+// The song needs no track, and a song never saved says so. Without a song there is neither page nor key.
+TEST(DevicePageSong, TheSongIsShownWithoutATrackAndHasTheKeysPlace) {
+	cases::Case c = turnedSong();
+	c.device.track = -1;
+	c.engine.status.currentTrack = -1;
+	c.engine.status.songName[0] = 0;
+	Page const page = c.page();
+	CHECK(page.shown);
+	STRCMP_EQUAL("UNSAVED SONG", page.preset.c_str());
+	CHECK(Picture(page).at(724, 2) == color::white); // SONG, filled
+	c.hand.song = false;
+	Page const none = c.page();
+	STRCMP_EQUAL("SELECT A TRACK BELOW", none.message.c_str());
+	CHECK(Picture(none).at(722, 2) == color::dim); // its frame
+	c.engine.status = {};
+	Picture const noSong(c.page());
+	CHECK_EQUAL(0, noSong.count(720, 0, 120, 20, color::dim));
 }
