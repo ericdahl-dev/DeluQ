@@ -106,6 +106,10 @@ public:
 	Out const& goodbye();
 
 	bool mixShown() const { return core_.mixShown(); }
+	/// As Core's: the Device page shown, and the track encoders touched.
+	bool deviceShown() const { return core_.deviceShown(); }
+	uint8_t touched() const { return core_.touched(); }
+	Core const& core() const { return core_; }
 	int windowLeft() const { return core_.windowLeft(); }
 	PushPalette const& palette() const { return core_.palette(); }
 	Counts counts() const;

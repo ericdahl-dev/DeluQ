@@ -27,6 +27,20 @@ bool menuOpen();
 /// output, which has neither, and for an output with no active clip. Allocates nothing.
 ModelStackWithAutoParam* parameterOf(command_path::Param param, char* memory, Output* output);
 
+/// While it lives, a step held in the clip view (the view's modLength and modPos) is only its own clip's: the seam would
+/// step-automate another track's parameter over that step's region. Only the view's own clip takes it (as its gold knob
+/// would); another track's parameter turns as a plain value.
+class HeldStep {
+public:
+	explicit HeldStep(ModelStackWithAutoParam const& turned);
+	~HeldStep();
+	HeldStep(HeldStep const&) = delete;
+	HeldStep& operator=(HeldStep const&) = delete;
+
+private:
+	uint32_t const length_;
+};
+
 /// That parameter as its knob position, -64 to +64, or nothing. Reads only; allocates nothing.
 std::optional<int32_t> knobPosition(command_path::Param param, Output const* output);
 
