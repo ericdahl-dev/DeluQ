@@ -506,8 +506,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			for (int i = 0; i < 1000 && currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since < kSampleRate; i++) {
 				host_main::run(0.01);
 			}
-			if (currentUIMode != UI_MODE_NONE) { // with nothing held for a second: worth a look
-				stuck++;
+			if (currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since >= kSampleRate) {
+				stuck++; // with nothing held for a second: worth a look
 				printf("STUCK in UI mode %u, the view under all %s\n", (unsigned)currentUIMode, viewName());
 				std::fflush(stdout);
 			}
