@@ -345,7 +345,8 @@ kiosk-only)
 		Environment=DELUQ_SETTINGS=$DIR/settings.flash
 		# The Push 2's factory colors, learned once and put back at each clean stop (1ju3sf73): no deploy touches it either.
 		Environment=DELUQ_PUSH_PALETTE=$DIR/push-palette.txt
-		Environment=HEADLESS_AUDIO=hw:EVO4
+		# Any USB interface that can play the engine's mix, the one with the most outputs; hw:EVO4 would force one.
+		Environment=HEADLESS_AUDIO=auto
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1

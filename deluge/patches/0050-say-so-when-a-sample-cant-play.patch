@@ -1,0 +1,125 @@
+Subject: A song or preset that uses a sample the engine can't play says so, once, after it loads
+Purpose: A sample that is missing from the card, or that the engine refuses (over 96 kHz, 64-bit float, compressed, more
+  than two channels), is skipped as a song or preset loads, without a word: the sound is silent there and the player
+  hunts for why. (Only an audio clip shows "File unreadable", during the load, where the loading animation covers it.)
+  The loader's one place for a sample file, AudioFileHolder::loadFile(), now notes each file it fails on (the
+  Deluge's own sample browser, and tries that don't read the card, excepted) with deluge/hosted/unplayable_samples.h,
+  which counts each file once however often the load tries it; the load-song UI and the preset browser's load begin the
+  count, and say "MISSING: Kick.wav +3" (the first, and how many more) in a popup when every sample has been tried and
+  the load has succeeded. A load that fails shows its own error and nothing of this. A sample that loads only when
+  a clip needs it later, and the presets of a song nobody has chosen, are not covered.
+Why not host-side: the loader's failures are swallowed inside the firmware (Source::loadAllSamples() and the loops
+  above it drop the error), and where a load ends is the load UIs' own.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: c8pyrcro
+Test: HeadlessTests, UnplayableSamples (deluge/tests/unit/headless/unplayable_samples_tests.cpp). Without the patch no
+  popup shows for any of them
+
+diff --git a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+index 23fae9ee0e35cfe5a4ca273234016ed8a6d83b53..1266b0bd2f0893c178626cd170240722ffbc9796 100644
+--- a/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_instrument_preset_ui.cpp
+@@ -44,6 +44,7 @@
+ #include "storage/storage_manager.h"
+ #include "util/functions.h"
+ #include "util/try.h"
++#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ 
+ using namespace deluge;
+ namespace encoders = deluge::hid::encoders;
+@@ -873,6 +874,7 @@ Error LoadInstrumentPresetUI::performLoad(bool doClone) {
+ 	if (currentFileItem->instrument == instrumentToReplace && !doClone) {
+ 		return Error::NONE; // Happens if navigate over a folder's name (Instrument stays the same),
+ 	}
++	hosted::unplayable::begin(); // DeluQ patch 0050
+ 
+ 	// then back onto that neighbouring Instrument - you'd incorrectly get a "USED" error without this line.
+ 
+@@ -1037,6 +1039,14 @@ giveUsedError:
+ 	instrumentToReplace = newInstrument;
+ 	display->removeWorkingAnimation();
+ 
++	// DeluQ patch 0050: say so, once, if the preset uses samples that can't be played
++	{
++		char unplayable[64];
++		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
++			display->displayPopup(unplayable);
++		}
++	}
++
+ 	// for the instrument we just loaded, let's check if there's any midi labels we should load
+ 	if (newInstrument->type == OutputType::MIDI_OUT) {
+ 		MIDIInstrument* midiInstrument = (MIDIInstrument*)newInstrument;
+diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+index 90098a06968be9fd95282de0a44d174852ec8099..0ff8260337ab3ee7dcc2fe66e1988a343dcd2014 100644
+--- a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
+@@ -49,6 +49,7 @@
+ #include "storage/storage_manager.h"
+ #include "util/try.h"
+ #include <string.h>
++#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ 
+ namespace deluge::gui {
+ 
+@@ -341,6 +342,7 @@ void LoadSongUI::doQueueLoadNextSongIfAvailable(int8_t offset) {
+ 
+ // Before calling this, you must set loadButtonReleased.
+ void LoadSongUI::performLoad() {
++	hosted::unplayable::begin(); // DeluQ patch 0050
+ 	performingLoad = true;
+ 	FileItem* currentFileItem = getCurrentFileItem();
+ 
+@@ -610,6 +612,15 @@ swapDone:
+ 		}
+ 	}
+ 
++	// DeluQ patch 0050: every sample the song uses has been tried by now. Say so, once, if some can't be played. Not
++	// after a failed load, which has shown its own error and returned above.
++	{
++		char unplayable[64];
++		if (hosted::unplayable::take(unplayable, sizeof unplayable)) {
++			display->displayPopup(unplayable);
++		}
++	}
++
+ 	performingLoad = false;
+ }
+ 
+diff --git a/deluge/src/deluge/storage/audio/audio_file_holder.cpp b/deluge/src/deluge/storage/audio/audio_file_holder.cpp
+index f338c142d1df36fdde34db1473d37b7f26d0bf9c..4d6064465957098f58bf8a6349a1e3adfc2e3410 100644
+--- a/deluge/src/deluge/storage/audio/audio_file_holder.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file_holder.cpp
+@@ -19,6 +19,7 @@
+ #include "definitions_cxx.hpp"
+ #include "storage/audio/audio_file.h"
+ #include "storage/audio/audio_file_manager.h"
++#include "unplayable_samples.h" // DeluQ patch 0050: deluge/hosted
+ 
+ AudioFileHolder::AudioFileHolder() {
+ 	audioFile = nullptr;
+@@ -47,6 +48,23 @@ Error AudioFileHolder::loadFile(bool reversed, bool manuallySelected, bool mayAc
+ 	Error error;
+ 	AudioFile* maybeNewAudioFile = audioFileManager.getAudioFileFromFilename(
+ 	    filePath, mayActuallyReadFile, &error, filePointer, audioFileType, makeWaveTableWorkAtAllCosts);
++	// DeluQ patch 0050: a file the loader can't play is noted, to be told of once the song or preset has loaded. Not one
++	// the player chose by hand (it has its own error), and not a try that didn't read the card.
++	if (maybeNewAudioFile == nullptr && !manuallySelected && mayActuallyReadFile) {
++		switch (error) {
++		case Error::FILE_UNREADABLE:
++		case Error::FILE_NOT_FOUND:
++			hosted::unplayable::note(filePath.get(), hosted::unplayable::Why::MISSING);
++			break;
++		case Error::FILE_UNSUPPORTED:
++		case Error::FILE_CORRUPTED:
++		case Error::FILE_TOO_BIG:
++			hosted::unplayable::note(filePath.get(), hosted::unplayable::Why::REFUSED);
++			break;
++		default:
++			break;
++		}
++	}
+ 	// If we found it...
+ 	if (maybeNewAudioFile != nullptr) {
+ 

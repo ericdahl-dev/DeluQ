@@ -268,8 +268,8 @@ rings of its own.
 _Avoid_: TX buffer (the ring's one half), audio buffer, ALSA player (the player is the ring's, whatever the card).
 
 **Card**
-What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 through
-ALSA (`unit/firmware/host_audio_alsa.cpp`), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
+What takes periods from the Codec ring, at its own pace (`host_audio::Card`, one function: `take()`): the EVO 4 or
+another USB interface through ALSA (`unit/firmware/host_audio_alsa.cpp`, which asks it for its outputs and sample format), the **null card**, which only keeps time (`unit/firmware/null_card.h`; the
 voice benchmark's, and deluq's with no sound card), or a test's, which follows a script or takes a period when told to
 (`unit/firmware/card_by_hand.h`). "Sound card" where the SD card's image, "the card" of the firmware's files, could
 be meant.

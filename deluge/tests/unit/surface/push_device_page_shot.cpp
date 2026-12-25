@@ -1,0 +1,31 @@
+// The Push 2 Device page's design cases (docs/ux/push-device-page.md, section 8), drawn by the page's own render() into
+// image files (PPM), one per case, to set beside the design's renders (docs/ux/push-device-page/*.png) with no board:
+//
+//     DevicePageShot <folder>
+//
+// The same cases as the pixel test's (push_device_page_tests.cpp).
+#include "page_shot.h"
+#include "push_device_page_cases.h"
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace device = surface::device;
+namespace page_shot = surface::page_shot;
+
+int main(int argc, char** argv) {
+	if (argc != 2) {
+		std::fprintf(stderr, "usage: %s <folder>\n", argv[0]);
+		return 2;
+	}
+	auto const oled = page_shot::swing();
+	std::vector<uint16_t> pixels(surface::push_page::kPixels);
+	for (device::cases::Reference const& reference : device::cases::references()) {
+		device::render(device::cases::caseOf(reference).page(), oled,
+		               device::Pixels(pixels.data(), surface::push_page::kPixels));
+		if (!page_shot::writePpm(std::string(argv[1]) + "/" + reference.name + ".ppm", pixels)) {
+			return 1;
+		}
+	}
+	return 0;
+}
