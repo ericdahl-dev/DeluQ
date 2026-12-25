@@ -340,7 +340,10 @@ private:
 				continue;
 			}
 			constexpr std::array kinds{kPads, kButtons, kScroll, kKnobs, kCommands};
-			int const kind = kinds[random() % kinds.size()];
+			int kind = kinds[random() % kinds.size()];
+			while ((does_ & kind) == 0 && (does_ & ~kMidi) != 0) {
+				kind = kinds[random() % kinds.size()];
+			}
 			if ((does_ & kind) != 0) {
 				events++;
 				int const turned = int(random() % 7) - 3;
@@ -381,11 +384,15 @@ private:
 		bool const known = engine_status::read(status) && random() % 8 != 0;
 		int const track = known ? status.currentTrack : int(random() % 12);
 		auto const engine = uint8_t(known ? status.device.engine : random() % 5);
-		int const which = int(random() % 10);
+		int which = int(random() % 10);
+		int const least = std::min({forEngine[1].load(), forEngine[2].load(), forEngine[3].load()});
+		bool const itsTurn = known && engine != 0 && engine < 4 && forEngine[engine] <= least + 10;
+		if (itsTurn && random() % 4 != 0) { // most of what is asked while an engine has its turn is for its knobs
+			which = random() % 4 == 0 ? 5 : 8;
+		}
 		if (known && (which == 5 || which > 7)) {
 			// Each engine its share: with none on the current track, or one turned more than another, another synth track first
-			int const least = std::min({forEngine[1].load(), forEngine[2].load(), forEngine[3].load()});
-			if (engine == 0 || forEngine[std::min<size_t>(engine, 4)] > least + 10) {
+			if (!itsTurn) {
 				if (auto const other = someSynthTrack(status, random)) {
 					return *other;
 				}
