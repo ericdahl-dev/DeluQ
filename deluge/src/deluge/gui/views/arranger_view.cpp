@@ -570,6 +570,10 @@ void ArrangerView::focusRegained() {
 }
 
 void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
+	// DeluQ patch 0036: the track whose audition pad is held. Only its address: it may be gone
+	Output const* const held =
+	    isUIModeActive(UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION) ? outputsOnScreen[yPressedEffective] : nullptr;
+
 	// First, clear out the Outputs onscreen
 	memset(outputsOnScreen, 0, sizeof(outputsOnScreen));
 
@@ -584,6 +588,22 @@ void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
 		}
 		row++;
 		output = output->next;
+	}
+
+	// DeluQ patch 0036: an undo while it is held puts the scroll back as it was: the track is on another row now, or on
+	// none, and then it is let go
+	if (held != nullptr && outputsOnScreen[yPressedEffective] != held) {
+		auto const* const now = std::find(std::begin(outputsOnScreen), std::end(outputsOnScreen), held);
+		if (now != std::end(outputsOnScreen)) {
+			yPressedEffective = static_cast<int32_t>(now - std::begin(outputsOnScreen));
+		}
+		else {
+			for (output = currentSong->firstOutput; output != nullptr && output != held; output = output->next) {}
+			if (output != nullptr) {
+				endAudition(output);
+			}
+			auditionEnded();
+		}
 	}
 
 	mustRedrawTickSquares = true;
