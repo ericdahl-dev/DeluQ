@@ -151,8 +151,19 @@ void checkRows() {
 		}
 	}
 }
+/// No UI is open twice, one over the other: closed, it would go on as one that is still open.
+void checkUIs() {
+	for (int one = 0; getUIUpOneLevel(one) != nullptr; one++) {
+		for (int other = one + 1; getUIUpOneLevel(other) != nullptr; other++) {
+			if (getUIUpOneLevel(one) == getUIUpOneLevel(other)) {
+				bad("a UI open twice: over it", other - one - 1, getUIUpOneLevel(one));
+			}
+		}
+	}
+}
 void checkSong() {
 	checkClips();
+	checkUIs();
 	checkRows();
 }
 /// And every clip's track is one of the song's. Only between two steps: a load takes them apart.
