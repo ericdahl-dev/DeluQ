@@ -94,6 +94,12 @@ public:
 		return true;
 	}
 
+	/// The firmware's thread: the nth byte waiting to be read, or -1.
+	int peek(size_t n) const {
+		uint32_t const from = tail_.load(std::memory_order_acquire) - uint32_t(size());
+		return n < size() ? bytes_[(from + n) % bytes_.size()] : -1;
+	}
+
 	/// The firmware's thread: how many wait to be read.
 	size_t size() const { return tail_.load(std::memory_order_acquire) - taken(); }
 
@@ -187,8 +193,28 @@ public:
 		}
 		lastRead_ = byte;
 		*readData = static_cast<char>(byte);
+		follow(byte);
 		return true;
 	}
+	/// picNext()'s and picTaken()'s.
+	PicEvent next() const {
+		if (putBack_) {
+			return eventOf(lastRead_, nextIsRelease_);
+		}
+		if (replies_.size() > 0) {
+			return PicEvent::other;
+		}
+		int const first = rx_.peek(0);
+		if (first < 0) {
+			return PicEvent::none;
+		}
+		if (nextIsRelease_ || first != pic_protocol::kNextPadOff) {
+			return eventOf(uint8_t(first), nextIsRelease_);
+		}
+		int const second = rx_.peek(1);
+		return second < 0 ? PicEvent::none : eventOf(uint8_t(second), true);
+	}
+	PicTaken taken() const { return taken_; }
 	/// How many of the PIC chip's own answers wait to be read.
 	size_t repliesWaiting() const { return replies_.size(); }
 
@@ -200,7 +226,11 @@ public:
 
 	/// The firmware puts back the byte it just read. One byte only, as on the Deluge: a flag, not a stack, so putting
 	/// back twice without a read between reads that byte again once.
-	void putCharBack() { putBack_ = true; }
+	void putCharBack() {
+		putBack_ = true;
+		taken_ = takenBefore_;
+		nextIsRelease_ = wasRelease_;
+	}
 
 	// The far end's side: the plug's thread only. It never writes uartItems or the TX rings: ThreadTests' suppressions
 	// (tests/threads/tsan.supp) hide every race on them, so a write from here would go unreported.
@@ -283,6 +313,22 @@ private:
 		return published + ((writePos - published) & mask) - mask;
 	}
 
+	static PicEvent eventOf(uint8_t byte, bool release) {
+		if (byte >= pic_protocol::kPadsEnd) {
+			return PicEvent::other;
+		}
+		return release ? PicEvent::padRelease : PicEvent::padPress;
+	}
+	/// The events in the bytes read (the PIC's port; meaningless, and unread, on the other).
+	void follow(uint8_t byte) {
+		takenBefore_ = taken_;
+		wasRelease_ = nextIsRelease_;
+		nextIsRelease_ = !wasRelease_ && byte == pic_protocol::kNextPadOff;
+		if (!nextIsRelease_) {
+			taken_ = {taken_.count + 1, eventOf(byte, wasRelease_)};
+		}
+	}
+
 	/// What the Deluge's PIC chip answers of itself, whatever is plugged in.
 	void playThePicChip(uint8_t message) {
 		if (message == pic_protocol::kRequestFirmwareVersion) {
@@ -299,6 +345,10 @@ private:
 	Replies replies_;
 	uint8_t lastRead_ = 0;
 	bool putBack_ = false;
+	bool nextIsRelease_ = false; ///< The last byte read said the next one is a release
+	PicTaken taken_;
+	bool wasRelease_ = false; ///< Both as they were before the last byte read, for one put back
+	PicTaken takenBefore_;
 	// Shared
 	RxQueue rx_; ///< What the far end queued for the firmware to read
 	std::atomic<uint32_t> published_{0}; ///< flushed_, for the far end
@@ -396,6 +446,14 @@ uint32_t picBytesRead() {
 
 void setPicByteHook(void (*hook)(uint8_t byte)) {
 	picByteHook.store(hook, std::memory_order_relaxed);
+}
+
+PicEvent picNext() {
+	return ports[UART_ITEM_PIC].next();
+}
+
+PicTaken picTaken() {
+	return ports[UART_ITEM_PIC].taken();
 }
 
 void startPositionsAt(Item item, uint32_t bytesSent) {

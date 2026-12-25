@@ -118,6 +118,11 @@ One of the firmware's serial ports, by its `UART_ITEM_*` number: the PIC's (`UAR
 tap and an RX queue in the serial ports module, and at most one Plug.
 _Avoid_: UART, channel (the device's SCIF channel is another number).
 
+**Pads in hand**
+The pads that wait on the PIC link taken several at a time, every millisecond (`unit/firmware/pic_pads.h`), through the
+firmware's own reader and in order, where its buttons-and-pads task alone takes a byte every 5 ms. Buttons stay that task's.
+_Avoid_: pad queue (the link's is the only one).
+
 **Plug**
 The far end of one serial port item, while it lives (`serial_ports::Plug`): `exchange()` queues bytes for the firmware
 to read and drains what it sent; the PIC's also takes OLED frames. Whoever constructs it is what's connected.

@@ -22,6 +22,7 @@ constexpr uint8_t kDeselectOled = 249;
 /// Responses to the firmware (pic.h PIC::Response)
 constexpr uint8_t kFirmwareVersionNext = 245; ///< The next byte is the version, with kOledPresent
 constexpr uint8_t kOledPresent = 128;         ///< The version byte's top bit: an OLED is fitted
+constexpr uint8_t kPadsEnd = 2 * 9 * kRows;   ///< Bytes below it are pads (Pad::isPad()), from it on buttons
 constexpr uint8_t kNextPadOff = 252;          ///< The next pad or button byte is a release
 constexpr uint8_t kUnknownBreak = 253;        ///< Ends start-up's read of the PIC's answers (deluge.cpp)
 

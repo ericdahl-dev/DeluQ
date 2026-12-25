@@ -11,18 +11,30 @@ which only the waits count and code takes no time at all: the board can only be 
 | 1 | The Push 2 scans its pads and sends 3 bytes over USB | the Push 2, the kernel | unknown | not seen by the measurement | no |
 | 2 | The surface runner reads its port (`push2_rawmidi.cpp`): the bytes wake it (`poll()`, `pump_pace.h`) | surface runner: ordinary | the wake-up; a pump under way (LEDs, the Mix page's picture ten times a second); 1 ms at most just after another message | about 0 (before: a sleep of 5 ms, so 0 to 5.1 ms, 2.6 on average) | done |
 | 3a | In Note view the press goes through note repeat's ring of commands, as the PIC link can't carry its velocity (`note_repeat.h`) | firmware: SCHED_FIFO 40 | the "note repeat" task, every 1 ms (2 at most). All that waits is taken in one go. A press after a button also waits for the PIC link's bytes | 0 to 1 ms | hardly worth it |
-| 3b | In any other view, and for the scene buttons (audition, mute): a byte on the PIC link, into a queue of 256 | firmware | the "buttons and pads" task, every 5 ms (10 at most), upstream's. It takes **one byte a run**, and a release is two | 0 to 5 ms, and 5 more for each byte ahead | by an engine patch |
+| 3b | In any other view, and for the scene buttons (audition, mute): a byte on the PIC link, into a queue of 256 | firmware | note repeat's task too, every 1 ms: up to 4 of the pads that wait (`pic_pads.h`). Buttons are left to upstream's "buttons and pads" task, a byte every 5 ms, and a pad after a button waits 5 ms as it did | 0 to 1 ms (before: 0 to 5 ms, and 5 more for each byte ahead) | done |
 | 4 | The note starts: its voice is made in the same call | firmware | nothing; but the fifth note and later since the last render wait for the next one | 0 | |
 | 5 | Its first render. Upstream leaves the voice out of the render it starts in (engine patch 0018 can change that) | firmware | the audio routine, which renders when the card has taken 32 frames | 0.7 to 1.5 ms; at once: 0 to 0.7 | **yes**: `DELUQ_NOTES_AT_ONCE` |
 | 6 | The Codec ring, 128 frames | the player: SCHED_FIFO 80 | the periods queued ahead | 2.9 ms, and up to 0.6 within the period | only with less room for a late render |
 | 7 | The sound card's own buffer, 4 periods of 32 frames | the kernel, the EVO 4 | the 96 frames before it | 2.2 ms (worked out) | only with less room for a card that stalls: the EVO's periods stop for up to 2.8 ms about every 306 s |
 | 8 | The EVO 4's converter | the EVO 4 | unknown | not seen by the measurement | no |
 
-So the steady part, the two buffers, is about 5 ms. What varied was mostly step 2, until the Push's bytes woke the runner;
-outside Note view, step 3b varies as much.
+So the steady part, the two buffers, is about 5 ms. What varied was mostly step 2, until the Push's bytes woke the runner,
+and outside Note view step 3b, until the pads that wait were taken together.
 
-A chord outside Note view is spread out: with one byte taken every 5 ms, eight pads pressed together start over 35 ms.
-That is read from the code, and a Deluge has the same task. In Note view they all start in one or two renders.
+## A chord outside Note view
+
+Note view, where the pads play a synth or a kit, always took a chord whole: its presses don't use the PIC link. The PIC
+link carries the pads of every other view and the scene buttons: rows auditioned, clips and sections launched. There eight
+pressed together started over 35 ms, and now within 3 (`pic_pads_tests.cpp`, in simulated time).
+
+A Deluge spreads them too, by reading: its task takes one byte every 5 ms, and a release is two bytes. Its firmware reads
+all that waits only while mic velocity is measuring, and in the main loop it had before the task scheduler, still in the
+source but not used: up to 16 in one go.
+
+What keeps its order and its distance: every byte is read by the firmware's own reader, in the order it came. Shift and then
+a pad is still a shortcut, with 5 ms at least between them, as is any button and the pad after it. A pad's release waits
+until 5 ms after the last press, so a tap that arrives all at once still sounds; it was 10. A scroll still holds back what
+follows it.
 
 ## In simulated time
 
@@ -35,9 +47,10 @@ link, with the runner's pump every 5.1 ms. Milliseconds. The sound card's buffer
 | Note view | `DELUQ_NOTES_AT_ONCE` | 4.02 | 2.87 | 4.01 | 4.69 | 4.90 | 5.16 | 5.16 |
 | Note view | `DELUQ_WHOLE_PERIODS` | 5.52 | 3.40 | 5.49 | 6.43 | 6.65 | 6.73 | 6.77 |
 | Note view | both | 4.12 | 2.92 | 4.08 | 4.99 | 5.22 | 5.37 | 5.38 |
-| the PIC link | as it is | 6.79 | 3.74 | 6.86 | 8.99 | 9.46 | 9.69 | 9.87 |
+| the PIC link | as it is | 4.70 | 3.51 | 4.67 | 5.41 | 5.66 | 5.83 | 5.86 |
+| the PIC link | the runner woken, but a byte every 5 ms | 6.79 | 3.74 | 6.86 | 8.99 | 9.46 | 9.69 | 9.87 |
 
-Before the Push's bytes woke the runner, when it read them once a pump:
+Before both, when the runner read the Push once a pump:
 
 | Way | Settings | Mean | Least | 50 % | 95 % | 99 % | 99.9 % | Worst |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
