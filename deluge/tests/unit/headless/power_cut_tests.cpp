@@ -256,6 +256,8 @@ std::string soundOf(std::string const& wav, std::string const& when) {
 	return "";
 }
 constexpr size_t kASecond = 44100 * 2 * 3;
+// The recordings these tests make stay on the card. The firmware keeps each in its list of files, and deleted behind its back
+// the next would get the same path: it finds its files by their paths, and three of one path it can't tell apart.
 
 /// Fails unless each disk a cut could leave has these recordings, made at once (by their paths as they were written), up to
 /// 5 s before, and the bit still on its way to the card; and all of them at the end.
@@ -320,7 +322,6 @@ TEST(PowerCut, ARecordingLosesFiveSecondsAtMost) {
 	loop.run(0.2);
 	CHECK(path.starts_with("SAMPLES/RESAMPLE/"));
 	areThereAtEachCut(recording, {path});
-	f_unlink(path.c_str());
 }
 
 // Two at once: an audio clip recording the mix, whose file has a loop in its header too, beside a recording of the output.
@@ -353,7 +354,6 @@ TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
 	recording.stop();
 	CHECK(clips.starts_with("SAMPLES/CLIPS/TEMP/"));
 	areThereAtEachCut(recording, {clips, outputs});
-	f_unlink(outputs.c_str());
 }
 
 // The card fills up as it records: what was saved until then plays.
@@ -383,7 +383,6 @@ TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
 	loop.run(0.2);
 	std::string const wav = Recording::finished(path);
 	f_unlink("FILLER.BIN");
-	f_unlink(path.c_str());
 	display->cancelPopup();
 	std::string const sound = soundOf(wav, "on a full card");
 	printf("\na full card: %.1f s in the file, %.1f s by its header\n", (double)wav.size() / kASecond,
