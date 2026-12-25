@@ -17,6 +17,7 @@
 
 #include "modulation/params/param_manager.h"
 #include "definitions_cxx.hpp"
+#include "hosted_slot.h" // DeluQ patch 0020: deluge/hosted
 #include "gui/views/view.h"
 #include "memory/general_memory_allocator.h"
 #include "model/action/action.h"
@@ -130,6 +131,12 @@ Error ParamManager::setupWithPatching() {
 	// ParamManager owns these placement-constructed collections and destroys them before deallocation.
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 	summaries[0].paramCollection = new (memory_unpatched) UnpatchedParamSet(&summaries[0], nullptr);
+	// DeluQ patch 0020: these are a Sound's params, however it then sets them up (a blank synth, a kit row, a file):
+	// its hosted controls start unset, where each plays its engine's record
+	for (int32_t p = deluge::modulation::params::UNPATCHED_HOSTED_1;
+	     p <= deluge::modulation::params::UNPATCHED_HOSTED_8; p++) {
+		getUnpatchedParamSet()->params[p].setCurrentValueBasicForSetup(hosted::Slot::kUnset);
+	}
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
 	summaries[1].paramCollection = new (memory_patched) PatchedParamSet(&summaries[1]);
 	// NOLINTNEXTLINE(cppcoreguidelines-owning-memory)

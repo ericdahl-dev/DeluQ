@@ -216,6 +216,10 @@ enum UnpatchedShared : ParamType {
 /// Unpatched params which are only used for Sounds
 enum UnpatchedSound : ParamType {
 	UNPATCHED_PORTAMENTO = UNPATCHED_NUM_SHARED,
+	/// DeluQ patch 0020: a hosted engine's eight live controls (deluge/hosted), 1 to 8 in a row. Each engine names,
+	/// scales and prints its own; unset (hosted::Slot::kUnset), a control plays the engine's record
+	UNPATCHED_HOSTED_1,
+	UNPATCHED_HOSTED_8 = UNPATCHED_HOSTED_1 + 7,
 	UNPATCHED_SOUND_MAX_NUM,
 };
 

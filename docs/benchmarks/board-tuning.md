@@ -30,7 +30,23 @@ not set). `isolcpus` would only do what the live pinning above did, which made n
 engine's way. RT throttling (`sched_rt_runtime_us` 950000 of 1000000) is far above the engine's real-time threads'
 share (about 45 % of one core) and was left as it is.
 
+## Since then: the target met once, 2026-12-24
+
+Master aede168f, `performance`, DEMO on the board, read from the engine's status lines. Two days of work on the engine
+itself lie between this and the table below.
+
+| Run | Engine late, late periods, underruns, culls | Direness max | Audio load | Worst call (us) |
+|---|---|---|---|---|
+| Two ordinary starts | 0 of each | 0 | - | - |
+| 35 minutes on, from the second | 0 of each | 0 | 19.0 % | 1129 |
+
+Fewest queued was 86 in the starts. Not all is clean: a start whose share sync culled 3 times (softly) while copying 41 files, and
+one that copied 98 never did. That is being worked on. It is one run of one song; the status lines aren't saved here.
+
 ## The table
+
+From here on, the page is of 2026-12-22.
+
 
 Each row is one 300 s status line of the engine (`journalctl -u deluq-engine`) and the snapshots taken a few seconds
 after it (the firmware thread's CPU time and preemptions from `/proc`, the clock's time at 2016 MHz from cpufreq's

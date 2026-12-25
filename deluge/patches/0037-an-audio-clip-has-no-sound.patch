@@ -1,0 +1,29 @@
+Subject: Shift and the sample browse pad don't crash the engine in an audio clip's view
+Purpose: An audio clip's shortcuts have the menu that browses for a sample (file0SelectorMenu), and that menu first makes
+  its oscillator the sound editor's current source. An audio clip has no sound: SoundEditor::setCurrentSource() took the
+  oscillator of a null one and read it, unless a multisample range was left from a sound looked at before, and the engine
+  crashed (found by the stress test, scripts/stress.sh). Now it leaves the source alone when there is no sound: setup()
+  has given the editor the audio clip's own sample controls, which were overwritten too.
+Why not host-side: the shortcut, the menu and the sound editor are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null sound too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, AudioClipViewByHand (deluge/tests/unit/headless/audio_clip_view_tests.cpp):
+  ShiftAndTheBrowsePadBrowseForItsSample. Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
+index bb254b2c1b15baf3e1abcf9a59eb336eeb4f42f7..7e94552cf38f4d955e17e335c5fac5c24e3e6590 100644
+--- a/deluge/src/deluge/gui/ui/sound_editor.cpp
++++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
+@@ -474,6 +474,11 @@ bool SoundEditor::editingGateDrumRow() {
+ }
+ 
+ void SoundEditor::setCurrentSource(int32_t sourceIndex) {
++	// DeluQ patch 0037: an audio clip has no sound, and no sources. setup() has given it its sample controls
++	if (currentSound == nullptr) {
++		currentSourceIndex = sourceIndex;
++		return;
++	}
+ 	currentSource = &currentSound->sources[sourceIndex];
+ 	currentSourceIndex = sourceIndex;
+ 	currentSampleControls = &currentSource->sampleControls;

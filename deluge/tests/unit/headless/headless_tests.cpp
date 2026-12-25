@@ -15,7 +15,7 @@
 #include "host_time.h"
 #include "OSLikeStuff/timers_interrupts/clock_type.h"
 #include "host_encoder_pins.h"
-#include "surface_link.h"
+#include "push_on_link.h"
 #include "surface_runner.h"
 #include "hid/encoders.h"
 #include "hid/encoder_input.h"
@@ -304,14 +304,9 @@ TEST_GROUP(HeadlessEncoders){};
 
 namespace {
 namespace encoders = deluge::hid::encoders;
-/// The Push 2 as these tests see it: what the link sends it goes nowhere.
-struct QuietPush : surface::Push2Io {
-	void send(surface::MidiMessage /*message*/) override {}
-	void sendSysex(std::span<uint8_t const> /*message*/) override {}
-};
 // Push 2 doc, Encoders: a turn is control change (0xB0) on the encoder's CC, value 7-bit two's complement: 1-63
 // right (clockwise), 127-64 left. Each message goes through the link, and the pump plays the turns it asks for.
-void turnPush2Encoder(surface::Link& link, uint8_t cc, int steps) {
+void turnPush2Encoder(PushOnLink& link, uint8_t cc, int steps) {
 	link.fromPush({0xB0, cc, uint8_t(steps & 0x7f)});
 	link.pump();
 }
@@ -327,8 +322,7 @@ void pollPins() {
 // Push 2 doc, MIDI Implementation Chart: CC 14 is the tempo encoder, which is detented: one step is one detent
 // (surface_mapping.cpp). Two steps clockwise are two detents clockwise of the Deluge's tempo encoder.
 TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::tempo.take();
 	turnPush2Encoder(link, 14, 1);
 	turnPush2Encoder(link, 14, 1);
@@ -338,8 +332,7 @@ TEST(HeadlessEncoders, ATempoEncoderTurnClockwiseIsThatManyDetentsClockwise) {
 
 // Push 2 doc, Encoders: 127 is one step left (counterclockwise). Three of them are three detents counterclockwise.
 TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounterclockwise) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::tempo.take();
 	for (int i = 0; i < 3; i++) {
 		turnPush2Encoder(link, 14, -1);
@@ -352,8 +345,7 @@ TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounter
 // smooth, 8 steps a detent (surface_mapping.cpp). 16 steps right are 2 detents clockwise; then 24 steps left (value
 // 104) are 3 detents counterclockwise.
 TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::select.take();
 	turnPush2Encoder(link, 79, 16);
 	pollPins();
@@ -366,8 +358,7 @@ TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
 // MIDI Implementation Chart: CC 77 is track encoder 7, which turns the Deluge's horizontal (scroll X) encoder, 8 steps
 // a detent. 8 steps right are 1 detent clockwise; 32 steps left (value 96) are 4 counterclockwise.
 TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::scrollX.take();
 	turnPush2Encoder(link, 77, 8);
 	pollPins();
@@ -380,8 +371,7 @@ TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
 // MIDI Implementation Chart: CC 78 is track encoder 8, which turns the Deluge's vertical (scroll Y) encoder, 8 steps
 // a detent. 24 steps right are 3 detents clockwise; 8 steps left (value 120) are 1 counterclockwise.
 TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::scrollY.take();
 	turnPush2Encoder(link, 78, 24);
 	pollPins();
@@ -396,8 +386,7 @@ TEST(HeadlessEncoders, ATrack8EncoderTurnIsThatManyDetentsOfScrollYEitherWay) {
 // (16 steps) clockwise are 8 edges, and 2 counterclockwise (value 112) are -8. The knob is first let go of any hold at
 // a parameter's center, which would spend an edge.
 TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEitherWay) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::mod1.clearCenterHold();
 	encoders::mod1.take();
 	turnPush2Encoder(link, 71, 16);
@@ -412,8 +401,7 @@ TEST(HeadlessEncoders, ATrack1EncoderTurnIsFourEdgesADetentOfTheUpperGoldKnobEit
 // detent, counted as the upper one is: 3 detents (24 steps) clockwise are 12 edges, and 1 counterclockwise (value
 // 120) is -4.
 TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEitherWay) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::mod0.clearCenterHold();
 	encoders::mod0.take();
 	turnPush2Encoder(link, 72, 24);
@@ -430,8 +418,7 @@ TEST(HeadlessEncoders, ATrack2EncoderTurnIsFourEdgesADetentOfTheLowerGoldKnobEit
 // 3 clockwise again (24 steps) 12. (CppUTest runs a file's tests last first, so this is the knob's first turn.)
 // LONGS_EQUAL, not CHECK_EQUAL: CHECK_EQUAL evaluates a failing actual again to print it, and take() is 0 by then.
 TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterReversing) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::mod0.clearCenterHold();
 	encoders::mod0.take();
 	turnPush2Encoder(link, 72, 16);
@@ -454,8 +441,7 @@ TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterRe
 // then 1 detent back (value 120): 2. The upper gold knob: 2 detents clockwise (16 steps, 8 edges), 3 changes polled,
 // then 1 back (value 120, -4 edges): 4.
 TEST(HeadlessEncoders, ATurnTheOtherWayMidTurnFollowsItAndTheFirmwareSumsThem) {
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	encoders::select.take();
 	turnPush2Encoder(link, 79, 24);
 	for (int i = 0; i < 6; i++) {
@@ -550,8 +536,7 @@ TEST(HeadlessEncoders, TempoEncoderTurnsClockwiseRaiseTheSongsTempoOneBPMADetent
 		return;
 	}
 	openTheCardsSongInSongView();
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	for (int i = 0; i < 3; i++) {
 		turnPush2Encoder(link, 14, 1);
 	}
@@ -564,8 +549,7 @@ TEST(HeadlessEncoders, TempoEncoderTurnsCounterclockwiseLowerTheSongsTempoOneBPM
 		return;
 	}
 	openTheCardsSongInSongView();
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	for (int i = 0; i < 3; i++) {
 		turnPush2Encoder(link, 14, -1);
 	}
@@ -581,8 +565,7 @@ TEST(HeadlessEncoders, TempoEncoderTurnsReachTheSongsTempoThroughTheFirmwaresSch
 		return;
 	}
 	openTheCardsSongInSongView();
-	QuietPush push;
-	surface::Link link(push);
+	PushOnLink link;
 	for (int i = 0; i < 3; i++) {
 		turnPush2Encoder(link, 14, 1);
 	}

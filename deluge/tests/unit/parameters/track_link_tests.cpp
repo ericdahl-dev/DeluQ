@@ -5736,6 +5736,8 @@ TEST(TrackLinkTests, ARecordingClipsEditIsntMadeAgainOnceTheSongIsWritten) {
 	CHECK(other_output.learnKnob(&midi.cable(), pan, 41, 0, 0, &world.song));
 
 	startRecording();
+	// Not 0 to start with: on a synth this param id is a hosted control, which starts at its unset marker
+	const int32_t waiting_before = panOf(waiting);
 	int32_t recorded_at_once = 0;
 	int32_t waited_during_write = 0;
 	{
@@ -5749,7 +5751,7 @@ TEST(TrackLinkTests, ARecordingClipsEditIsntMadeAgainOnceTheSongIsWritten) {
 	stopRecording();
 
 	CHECK(recorded_at_once > 0);
-	LONGS_EQUAL(0, waited_during_write);
+	LONGS_EQUAL(waiting_before, waited_during_write);
 	LONGS_EQUAL(recorded_at_once, waiting_after);
 	LONGS_EQUAL(recorded_at_once, recording_after);
 

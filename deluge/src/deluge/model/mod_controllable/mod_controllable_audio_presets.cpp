@@ -17,6 +17,7 @@
 
 // A sound's shared parameter baselines, apart from the audio processing, so the parameter tests can link them.
 
+#include "hosted_slot.h" // DeluQ patch 0020: deluge/hosted
 #include "memory/general_memory_allocator.h"
 #include "model/clip/instrument_clip.h"
 #include "model/mod_controllable/mod_controllable_audio.h"
@@ -188,6 +189,11 @@ void writePresetParams(Serializer& writer, const char* tag, params::Kind kind, c
 	writer.writeOpeningTagBeginning(tag);
 	for (size_t p = 0; p < N; ++p) {
 		char const* name = params::paramKeyForFile(kind, first + p);
+		// DeluQ patch 0020: nor has a hosted control that the preset leaves unset, so a song of plain sounds is as it was
+		if (kind == params::Kind::UNPATCHED_SOUND && p >= params::UNPATCHED_HOSTED_1 && p <= params::UNPATCHED_HOSTED_8
+		    && values.at(p) == hosted::Slot::kUnset) {
+			continue;
+		}
 		if (known.test(p) && strcmp(name, "none") != 0) {
 			writer.writeAttribute(name, values.at(p));
 		}

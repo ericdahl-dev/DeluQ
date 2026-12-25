@@ -544,21 +544,20 @@ std::string Report::text() const {
 	if (config.push2Display) {
 		add(text,
 		    "push 2 display: %s (opened %u times); %llu frames sent whole in %.1f s (%.2f fps), %llu failed, %llu OLED "
-		    "frames from the firmware (%llu replaced while the display was busy), %llu MIDI/sysex messages dropped, "
+		    "frames from the firmware (%llu replaced while the display was busy), "
 		    "%llu PIC bytes lost\n",
 		    shown.pushFound ? "found" : "NOT found", shown.displayOpens, (unsigned long long)shown.framesSent,
 		    shown.seconds, shown.seconds > 0 ? shown.framesSent / shown.seconds : 0.0,
 		    (unsigned long long)shown.framesFailed, (unsigned long long)shown.firmwareFrames,
-		    (unsigned long long)shown.framesReplaced, (unsigned long long)shown.midiDropped,
-		    (unsigned long long)shown.picBytesLost);
+		    (unsigned long long)shown.framesReplaced, (unsigned long long)shown.picBytesLost);
 		add(text,
 		    "push 2 midi: %s (opened %u times); in %llu messages, %llu sysex (%llu sysex dropped); out %llu messages, "
-		    "%llu sysex, %llu dropped (queue full), %llu unsent at the stop\n",
+		    "%llu sysex, %llu dropped (queue full; shown everything again %llu times), %llu unsent at the stop\n",
 		    !config.push2Midi ? "off" : shown.midiFound ? "User Port open" : "NOT found", shown.midiOpens,
 		    (unsigned long long)shown.midiIn, (unsigned long long)shown.sysexIn,
 		    (unsigned long long)shown.midiInDropped, (unsigned long long)shown.midiOut,
 		    (unsigned long long)shown.sysexOut, (unsigned long long)shown.midiOutDropped,
-		    (unsigned long long)shown.midiOutUnsent);
+		    (unsigned long long)shown.shownAgain, (unsigned long long)shown.midiOutUnsent);
 		add(text,
 		    "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms; woken by the Push between them %llu "
 		    "times (%.1f per s)\n",

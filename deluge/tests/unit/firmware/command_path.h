@@ -5,7 +5,8 @@
 //
 // - A command never runs before a press or release made before it: it carries how many PIC bytes were queued before it, and
 //   is given out once the firmware has read that many (serial_ports.h). The other way round is not promised: a press may
-//   run before a command asked for just before it, so a turning knob never holds up a pad.
+//   run before a command asked for just before it, so a turning knob never holds up a pad. Only a command that changes
+//   what a press means makes what follows wait for it (Rule::holdsWhatFollows, holding()).
 // - Commands run in the order asked for, but for those that merge (Rule::Merge): a knob turned while the card is busy is
 //   one command, its whole turn, whenever the card is free again.
 // - A command is the song's it was asked on: when another song has taken its place, it is dropped. What the player does
@@ -55,13 +56,15 @@ public:
 		}
 		uint32_t const end = end_.load(std::memory_order_relaxed);
 		uint32_t const begin = begin_.load(std::memory_order_acquire);
-		for (uint32_t at = end; at != begin; at--) {
+		Rule const rule = ruleOf(command);
+		int* const amount = amountOf(command);
+		for (uint32_t at = end; rule.merge != Rule::Merge::never && at != begin; at--) {
 			Entry& waiting = entries_[(at - 1) % kCapacity];
 			if (waiting.afterPicBytes != afterPicBytes || waiting.song != song) {
 				break; // A press between, or a song
 			}
 			if (sameTarget(waiting.command, command)) {
-				if (merge(waiting, amountOf(command), ruleOf(command).merge)) {
+				if (merge(waiting, *amount, rule.merge)) {
 					return true;
 				}
 				break; // The firmware has just taken it
@@ -74,9 +77,21 @@ public:
 		entry.command = command;
 		entry.song = song;
 		entry.afterPicBytes = afterPicBytes;
-		entry.amount.store(amountOf(command), std::memory_order_relaxed);
+		entry.amount.store(amount != nullptr ? *amount : 0, std::memory_order_relaxed);
 		end_.store(end + 1, std::memory_order_release);
+		if (rule.holdsWhatFollows) {
+			heldUntil_ = end + 1;
+		}
 		return true;
+	}
+
+	/// Whether a command posted holds what follows it back still: nothing is to be sent the firmware meanwhile. Once the
+	/// firmware's thread has taken it, it reads nothing before it has done it.
+	bool holding() {
+		if (heldUntil_ && int32_t(begin_.load(std::memory_order_acquire) - *heldUntil_) >= 0) {
+			heldUntil_.reset();
+		}
+		return heldUntil_.has_value();
 	}
 
 	// From the firmware's thread.
@@ -97,7 +112,10 @@ public:
 				return std::nullopt;
 			}
 			Taken taken{entry.command, songIsGone};
-			amountOf(taken.command) = entry.amount.exchange(kTaken, std::memory_order_acq_rel);
+			int const amount = entry.amount.exchange(kTaken, std::memory_order_acq_rel);
+			if (int* const its = amountOf(taken.command); its != nullptr) {
+				*its = amount;
+			}
 			begin_.store(begin + 1, std::memory_order_release);
 			return taken;
 		}
@@ -152,6 +170,7 @@ private:
 	std::atomic<uint32_t> end_{0};           ///< Entries queued, ever: the surface's thread writes it
 	std::atomic<uint32_t> song_{0};          ///< Counts the songs, written by the firmware's thread
 	std::atomic<bool> open_{false};
+	std::optional<uint32_t> heldUntil_; ///< The surface's thread's: entries to be taken or dropped before more is sent
 };
 
 /// The one between the surface and the running firmware.
@@ -163,29 +182,31 @@ inline Queue& queue() {
 /// What the firmware's thread says of the engine for the surface to show, as often as its task runs.
 struct Says {
 	std::optional<touch_strip_command::RowPlace> rows; ///< Where the view that is up is among its rows, if it has any
+	bool selects = false; ///< Whether a track can be selected (SelectTrack) as things are
 	bool operator==(Says const&) const = default;
 };
 namespace detail {
-/// Says as bits, read and written whole: 0 for no rows, else bit 31, the rows below in bits 16-30 and above in 0-15.
+/// Says as bits, read and written whole: selects in bit 15; bit 31 with rows, those below in bits 16-30, above in 0-14.
 inline std::atomic<uint32_t> saidBits{0};
 } // namespace detail
 
 /// The firmware's thread.
 inline void say(Says const& what) {
-	uint32_t bits = 0;
+	uint32_t bits = what.selects ? 0x8000u : 0;
 	if (what.rows) {
 		auto const clamp = [](int rows) { return uint32_t(std::clamp(rows, 0, 0x7FFF)); };
-		bits = 0x80000000u | clamp(what.rows->below) << 16 | clamp(what.rows->above);
+		bits |= 0x80000000u | clamp(what.rows->below) << 16 | clamp(what.rows->above);
 	}
 	detail::saidBits.store(bits, std::memory_order_release);
 }
 /// From any thread: what the firmware's thread last said.
 inline Says says() {
 	uint32_t const bits = detail::saidBits.load(std::memory_order_acquire);
-	if (bits == 0) {
-		return {};
+	Says what{.rows = std::nullopt, .selects = (bits & 0x8000u) != 0};
+	if ((bits & 0x80000000u) != 0) {
+		what.rows = touch_strip_command::RowPlace{int(bits >> 16 & 0x7FFF), int(bits & 0x7FFF)};
 	}
-	return {.rows = touch_strip_command::RowPlace{int(bits >> 16 & 0x7FFF), int(bits & 0xFFFF)}};
+	return what;
 }
 
 } // namespace command_path

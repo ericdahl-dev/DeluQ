@@ -219,6 +219,31 @@ int main(int argc, char** argv) {
 		     }
 		     c[6].muted = true;
 	     }));
+	shot("pans", withTracks(8, 1, [](Page& p) {
+		     p.pans = true;
+		     constexpr int kPans[] = {64, 64, 0, 30, 100, 0, 128, 0};
+		     for (int i = 0; i < 8; i++) {
+			     if (p.columns[i].volume) {
+				     p.columns[i].pan = kPans[i];
+			     }
+		     }
+		     silence(p.columns[3]);
+		     p.columns[3].dimmed = true;
+	     }));
+	{
+		Page p = base();
+		p.bank = "101/108";
+		p.pans = true;
+		std::vector<Row> rows = kTracks;
+		constexpr int kPans[] = {0, 128, 65, 63, 64, 0, 32, 0};
+		for (int i = 0; i < 8; i++) {
+			p.columns[i] = columnOf(101 + i, rows[i], i == 1);
+			if (p.columns[i].volume) {
+				p.columns[i].pan = kPans[i];
+			}
+		}
+		shot("pans-from-101", p);
+	}
 	shot("popup", withTracks(8, 2, [](Page& p) { p.popup = "FILTER FREQ: 32"; }));
 	shot("oled-dock", withTracks(8, 2, [](Page& p) { p.dock = true; }));
 	{

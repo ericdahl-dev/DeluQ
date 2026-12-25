@@ -57,6 +57,11 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t*, void const*, snd_pcm_uframes_t fram
 	note("write " + std::to_string(frames));
 	return written < script.writes.size() ? script.writes[written++] : -ENODEV;
 }
+// Not written down: only the pad latency measurement asks, after each write.
+int snd_pcm_delay(snd_pcm_t*, snd_pcm_sframes_t* frames) {
+	*frames = script.delay;
+	return script.delayResult;
+}
 int snd_pcm_recover(snd_pcm_t*, int err, int silent) {
 	note("recover " + std::to_string(err) + " " + std::to_string(silent));
 	return err == -EINTR || err == -EPIPE || err == -ESTRPIPE ? 0 : err; // the errors it handles

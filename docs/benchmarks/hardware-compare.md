@@ -30,7 +30,7 @@ Upstream d064a9f, engine patches 0001 to 0018, notes sounding from their own ren
 | Clip | Difference now, dB | Level, dB | With 1.2.1's behavior back, dB | Why it differs |
 |---|---|---|---|---|
 | Synth Engines: Engine DX7 Modern_000 | -108.3 | 0.00 | a last bit here and there | Newer firmware works out envelopes in floating point |
-| Synth Engines: Engine DX7 MkI_001 | -106.9 | 0.00 | -112.5 | Newer firmware works out envelopes in floating point |
+| Synth Engines: Engine DX7 MkI_001 | -108.3 | 0.00 | -112.5 | Newer firmware works out envelopes in floating point |
 | Synth Engines: Engine FM_002 | -70.6 | 0.00 | every sample the same | Newer firmware works out envelopes in floating point, and one sweeps a modulator here |
 | Synth Engines: Engine Wavetable_003 | -21.9 | +0.26 | -109.2 | The song's cable is stronger than a Deluge's menu goes; newer firmware holds it to the highest |
 | Synth Engines: Engine Ringmod_004 | -108.7 | 0.00 | every sample the same | Newer firmware works out envelopes in floating point |
@@ -44,8 +44,8 @@ Upstream d064a9f, engine patches 0001 to 0018, notes sounding from their own ren
 | FX: FX Decimation_007 | -108.4 | 0.00 | every sample the same | Newer firmware works out envelopes in floating point |
 | FX: FX Wavefold_008 | -108.6 | 0.00 | every sample the same | Newer firmware works out envelopes in floating point |
 | FX: FX Ladder 24dB_009 | -21.7 | -0.05 | - | Random by design: the 24 dB low-pass ladder puts noise on its cutoff, swept here with resonance |
-| FX: FX SVF Band_010 | -48.4 | 0.00 | every sample the same | The first note's first 16 ms, as the high-pass clip's; after that, envelopes in floating point |
-| FX: FX HPF_011 | -17.7 | +0.08 | every sample the same | The first note's first 20 ms: newer firmware starts a voice's filters from a set state |
+| FX: FX SVF Band_010 | -50.8 | 0.00 | every sample the same | The first note's first 16 ms, as the high-pass clip's; after that, envelopes in floating point |
+| FX: FX HPF_011 | -29.0 | +0.01 | every sample the same | The first note's first 20 ms: newer firmware starts a voice's filters from a set state |
 | FX: FX Dry_012 | -108.6 | 0.00 | every sample the same | Newer firmware works out envelopes in floating point |
 | Synth Sub: SYNT1_000 | -49.3 | 0.00 | - | Random by design: the 24 dB low-pass ladder puts noise on its cutoff |
 | Synth Sub: SYNT1_001 | -47.7 | 0.00 | - | Random by design: the 24 dB low-pass ladder puts noise on its cutoff |
@@ -120,6 +120,10 @@ After an upstream sync, with webluge's `reference/1.2.1` folder somewhere outsid
 - `hardware-compare.tsv` says, for each clip, the most it may differ and why. A clip that differs more, or is off in level,
   is named, and the command fails: something has changed since. One that comes much closer is named too, since its reason
   may be gone.
+- A clip's first render, 32 samples, is judged apart: "first 32 samples differ" stands beside the verdict and doesn't change
+  it. How much of a sound already playing gets into a file depends on when the recorder started. The Deluge's Freeverb clip
+  has one sample and then skips 31, and that one sample made the whole clip read -58.5 dB on 2026-12-24, when our exports of the
+  two reverb clips began to start a render earlier. The sound was the same in every sample.
 - The export plays notes as 1.2.1 does, from the render they start in (`Voice::soundsAtOnce`, engine patch 0018).
   Otherwise the later start would hide everything smaller. DeluQ plays so too, by default. `NOTES_AT_ONCE=0` exports upstream's way. The script sets it either way, so the
   engine's defaults don't change the comparison.

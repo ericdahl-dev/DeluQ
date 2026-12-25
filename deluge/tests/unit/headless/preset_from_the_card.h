@@ -184,6 +184,9 @@ public:
 		return peak;
 	}
 
+	/// The clip's params, the ones the sound plays with.
+	ParamManagerForTimeline& params() { return clip_->paramManager; }
+
 	SoundInstrument* synth = nullptr;
 
 private:

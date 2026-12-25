@@ -173,8 +173,20 @@ def readout(s, x, w, labels, value, state):
     s.text(x + 7 + width(max(labels, key=len), 1), 3, value, 2, color)
 
 
+def key(s, i, name, chosen):
+    """What the encoders turn, over the first two (section "Pans"): the one chosen filled."""
+    x = i * COLUMN + 2
+    if chosen:
+        s.fill(x, 0, COLUMN - 4, 20, WHITE)
+    else:
+        s.frame(x, 0, COLUMN - 4, 20, DIM)
+    s.center(x, 3, COLUMN - 4, name, 2, BLACK if chosen else WHITE)
+
+
 def status_line(s, p):
-    s.text(4, 3, p["song"][:28], 2, WHITE if p["state"] != "nosong" else DIM)
+    key(s, 0, "VOLUME", not p.get("pans"))
+    key(s, 1, "PAN", p.get("pans"))
+    s.text(244, 3, song_shown(p["song"]), 2, DIM)
     readout(s, 346, 85, ("AUDIO", "LOAD"), p["load"], p["load_state"])
     readout(s, 434, 75, ("UNDER", "RUNS"), p["underruns"], p["under_state"])
     readout(s, 512, 81, ("OUT", "DBFS"), p["out"], p["out_state"])
@@ -196,17 +208,50 @@ def status_line(s, p):
         s.right(956, 3, p["bank"], 2, TEXT)
 
 
-def column(s, i, t, any_solo):
+# --- The pan: in the volume's place while the encoders turn the pans (section "Pans") ---
+def pan_text(position):
+    """As the Deluge's popup, -25 to 25 (halves away from zero), with a letter for the side: L13, C, R25."""
+    value = position * 50 / KNOB_TOP - 25
+    n = math.floor(abs(value) + 0.5)
+    return "C" if n == 0 else f"{'L' if value < 0 else 'R'}{n}"
+
+
+def pan_bar(s, x, position, ink):
+    """A bar from the center, X+96, 16 px to either side, over a line."""
+    away = (position - 64) * 16 / 64
+    n = math.floor(abs(away) + 0.5)
+    if position != 64:
+        n = max(n, 2)  # one pixel beside the center line doesn't show
+    n *= -1 if away < 0 else 1
+    s.fill(x + 80, 31, 33, 1, DIM)
+    s.fill(x + 96 + min(n, 0), 29, abs(n) + 1, 5, ink)
+    s.fill(x + 96, 26, 1, 11, ink)
+
+
+def song_shown(song, room=8):
+    """Cut after the last whole word there is room for, if there is one."""
+    if len(song) <= room:
+        return song
+    end = song.rfind(" ", 0, room + 1)
+    return song[:end] if end > 0 else song[:room]
+
+
+def column(s, i, t, any_solo, pans=False):
     x = i * COLUMN
     color = track_color(t["hue"])
     quiet = not t.get("solo") and (t.get("mute") or t.get("off") or any_solo)
     shown = dimmed(color) if quiet else color
     volume = t.get("volume")
     heading = str(t["number"]) if volume is not None else f"{t['number']} {t['kind']}"
-    s.text(x + 10, 25, heading, 2, DIM)
+    small = pans and volume is not None and len(heading) > 2  # the pan's letter would touch it
+    s.text(x + 10, 32 if small else 25, heading, 1 if small else 2, DIM)
     if volume is not None:
         ink = DIM if quiet else WHITE
-        s.right(x + 75, 25, volume_text(volume), 2, ink)
+        if pans:
+            s.right(x + 75, 25, pan_text(t["pan"]), 2, ink)
+            pan_bar(s, x, t["pan"], ink)
+        else:
+            s.right(x + 75, 25, volume_text(volume), 2, ink)
     s.fill(x + 4, 44, 112, 4, shown)
     if t["kind"] in ("MIDI", "CV"):
         s.center(x + 76, 86, 32, "NO", 1, DIM)
@@ -276,7 +321,7 @@ def page(p):
         s.center(0, 81, W, p["message"], 3, TEXT)
     solo = any(t.get("solo") for t in p["tracks"])
     for i, t in enumerate(p["tracks"]):
-        column(s, i, t, solo)
+        column(s, i, t, solo, p.get("pans"))
     if p.get("popup"):
         popup(s, p["popup"])
     if p.get("dock"):
@@ -340,6 +385,11 @@ def cases():
         "volume-zero-selected": case({2: dict(volume=0)}),
         "volumes-dimmed": case({1: dict(off=True, db=None, hold=None), 2: dict(off=True, db=None, hold=None),
                                 6: dict(mute=True, db=None, hold=None)}),
+        "pans": case({0: dict(pan=64), 1: dict(pan=64), 2: dict(pan=0), 3: dict(pan=30, off=True, db=None, hold=None),
+                      4: dict(pan=100), 6: dict(pan=128)}, select=1, pans=True),
+        "pans-from-101": page({**BASE, "bank": "101/108", "pans": True, "tracks": [
+            {**t, "number": 101 + i, "pan": pan, "selected": i == 1}
+            for i, (t, pan) in enumerate(zip(tracks(), (0, 128, 65, 63, 64, 0, 32, 0)))]}),
         "popup": case(popup="FILTER FREQ: 32"),
         "oled-dock": case(dock=True),
         "no-song": page({**BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],

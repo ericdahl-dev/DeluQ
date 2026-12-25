@@ -1,0 +1,36 @@
+Subject: A WAV with the extensible header plays
+Purpose: ffmpeg and many editors write a WAV of more than 16 bits with the extensible header (WAVE_FORMAT_EXTENSIBLE, format
+  0xFFFE), whose last field says what is really in the file: PCM or floats, as in a plain one. AudioFile::loadFile() took
+  only the plain formats, so it refused these files as unsupported. The browser says so, but a song or a preset that
+  uses one loaded without a word and was silent there. Where the format is 0xFFFE it now reads on to that field and goes
+  by it. All else is as it was: what is neither PCM nor 32-bit floats is still refused, and so are more than two
+  channels.
+Why not host-side: the engine reads the file's header itself, straight from the card's clusters. The host could only give
+  it another file, and a user's file is never changed.
+Upstream: not proposed (for Eric to raise): a real Deluge refuses the same files, by reading; its code is the same
+Files: none
+Ticket: nyhwursf
+Test: HeadlessTests, WavFiles (deluge/tests/unit/headless/wav_files_tests.cpp): OnesWithTheExtensibleHeaderPlayToo (without
+  the patch none of them load), and what plain files, other chunks and unplayable files do
+
+diff --git a/deluge/src/deluge/storage/audio/audio_file.cpp b/deluge/src/deluge/storage/audio/audio_file.cpp
+index f45fa5f3cab749b43e59bcb4624e4291cafbb34b..ccace6cdaebb2b0f27481b5317f9a19a0c2bedca 100644
+--- a/deluge/src/deluge/storage/audio/audio_file.cpp
++++ b/deluge/src/deluge/storage/audio/audio_file.cpp
+@@ -163,6 +163,16 @@ doSetupWaveTable:
+ 
+ 				// Format
+ 				uint16_t format = header[0];
++				// DeluQ patch 0039: an extensible header says what is really in the file 24 bytes in, in the first two bytes
++				// of its subformat, after its own size, the bits in use and which speakers its channels are for
++				if (format == 0xFFFE && bytesCurrentChunkNotRoundedUp >= 26) {
++					uint16_t extension[5];
++					error = reader->readBytes((char*)&extension, sizeof(extension));
++					if (error != Error::NONE) {
++						return error;
++					}
++					format = extension[4];
++				}
+ 				if (format == WAV_FORMAT_PCM) {}
+ 				else if (format == WAV_FORMAT_FLOAT && byteDepth == 4) {
+ 					rawDataFormat = RawDataFormat::FLOAT;

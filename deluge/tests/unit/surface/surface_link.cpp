@@ -1,57 +1,24 @@
 #include "surface_link.h"
 #include "command_path.h"
-#include "note_repeat.h"
 #include "scroll_command.h"
-#include <chrono>
 
 namespace surface {
 
-Link::Link(Push2Io& push, std::optional<PushPalette::Colors> factoryColors)
-    : push_(push), core_(&note_repeat::surfaceRepeater(), factoryColors) {
-}
-
-void Link::start() {
-	route(core_.start(panel_.mirror()));
-}
-
-void Link::stop() {
-	// The palette put back (sysex) before the pads and buttons are blanked: as Core::stop() says, whatever order
-	// route() takes for other output.
-	auto const out = core_.stop(panel_);
-	panel_.send(); // A bend held is centered: a command, which waits on the panel until it is sent
-	for (auto const& message : out.sysexToPush) {
-		push_.sendSysex(message);
-	}
-	for (auto const& message : out.toPush) {
-		push_.send(message);
-	}
-}
-
-void Link::fromPushSysex(std::span<uint8_t const> message) {
-	route(core_.fromPushSysex(message));
-}
-
-void Link::fromPush(MidiMessage message) {
-	route(core_.fromPush(message, panel_));
-}
-
-bool Link::pump() {
-	double const now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-	auto const changes = panel_.pump();
-	route(core_.fromPanel(changes, panel_.mirror()));
+FirmwareSeen Link::pump(double now) {
+	FirmwareSeen seen;
+	seen.changes = panel_.pump();
 	// Read before the screens refused: the firmware counts a refusal before it marks the scroll taken
 	bool const scrollWaiting = panel_.scrollWaiting();
-	scrollsTaken(now);
+	scrollsTaken(now, seen);
 	// Else what the firmware says is from before a scroll asked for, or one still queued behind a full PIC buffer
 	if (!scrollWaiting) {
-		route(core_.scrollable(scroll_command::possible()));
+		seen.scrolls = scroll_command::possible();
 	}
-	route(core_.rowPlace(command_path::says().rows));
-	route(core_.tick(now, panel_));
-	return changes.oled;
+	seen.says = command_path::says();
+	return seen;
 }
 
-void Link::scrollsTaken(double now) {
+void Link::scrollsTaken(double now, FirmwareSeen& seen) {
 	// Each scroll timed from its own ask: one taken and the next asked within one pump is a new ask, not the old one
 	uint32_t const asks = scroll_command::asks.load(std::memory_order_acquire);
 	if (!scroll_command::pending()) {
@@ -64,30 +31,10 @@ void Link::scrollsTaken(double now) {
 	else if (now - scrollAskedAt_ > kScrollGiveUpAfter && scroll_command::cancel()) {
 		scrollAskedAt_ = -1;
 	}
-	uint32_t const earlier = scroll_command::screensRefused[0].load(std::memory_order_acquire);
-	uint32_t const later = scroll_command::screensRefused[1].load(std::memory_order_acquire);
-	route(core_.screensRefused(earlier - refusedSeen_[0], later - refusedSeen_[1], panel_));
-	refusedSeen_[0] = earlier;
-	refusedSeen_[1] = later;
-}
-
-uint64_t Link::picBytesLost() const {
-	return panel_.picBytesLost();
-}
-
-front_panel::Mirror const& Link::mirror() const {
-	return panel_.mirror();
-}
-
-void Link::route(Output const& out) {
-	if (out.wavCombo) {
-		wavCombos_++;
-	}
-	for (auto const& message : out.toPush) {
-		push_.send(message);
-	}
-	for (auto const& message : out.sysexToPush) {
-		push_.sendSysex(message);
+	for (int i = 0; i < 2; i++) {
+		uint32_t const refused = scroll_command::screensRefused[i].load(std::memory_order_acquire);
+		seen.screensRefused[i] = refused - refusedSeen_[i];
+		refusedSeen_[i] = refused;
 	}
 }
 

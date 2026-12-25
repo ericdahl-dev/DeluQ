@@ -16,6 +16,7 @@ function that does it.
   Waiting for an empty buffer instead, as the scroll does, would never end under a steady stream of presses.
 - **Only one way.** A press may run before a command asked for just before it. Were that promised too, a turning knob
   would hold up the pads, which come first.
+  A command that changes what a press means is the exception, selecting a track: what is played after it waits for it.
 - **A knob's steps add up** while they wait, if nothing was pressed between them. So however long the card was busy, the
   knob goes straight to where it was turned (Eric, 2026-12-24).
 - **A new song starts clean.** Commands asked for on the song before are dropped, those made while the new one loads

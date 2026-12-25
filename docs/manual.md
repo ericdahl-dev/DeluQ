@@ -92,6 +92,10 @@ any more:
 
 - The song you are working on stays loaded, with your unsaved changes, for as long as the board is on and the service
   runs. Save as on a Deluge to keep them past that.
+- Once the screen says a song is saved, it is on the board's disk, and pulling the plug doesn't take it back. If the
+  power goes while you save over an old song, you have the old one or the new one, whole. If it goes in the instant one
+  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording still running is lost. (Tested
+  on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
   for the next program that uses it ([The Push's own colors](#the-pushs-own-colors)). Starting the service again lights
@@ -135,11 +139,11 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
-- **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has no
-  control for: **volume** (a Mix page encoder), **bend** (the touch strip in Note view) and **scroll** (Page, or an
-  arrow past the edge). Since the engine started: the longest, and in brackets how many and their mean. The engine
-  renders nothing meanwhile, so these are part of the longest gap. **a run** is all the commands done in one go. Not yet
-  tried on the board.
+- **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has
+  no control for: **volume** and **pan** (a Mix page encoder), **select** and **mute or solo** (a track, on the Mix page), **bend** (the
+  touch strip in Note view) and **scroll** (Page, or an arrow past the edge). Since the engine started: the longest, and
+  in brackets how many and their mean. The engine renders nothing meanwhile, so these are part of the longest gap. **a
+  run** is all the commands done in one go. Not yet tried on the board.
 - **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
   in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
   finding the slip in the code; you needn't do anything.
@@ -186,10 +190,15 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
   deluq-tuning`. `sudo systemctl start deluq-tuning` sets it again.
 
 The figures, with the start-up song (DEMO.XML: a TR-909 kit, four synths and a delay), each over 300 s on the board,
-are in `docs/benchmarks/board-tuning.md`. In short: over 30 minutes with the tuning, the engine was never late by its own
-count, played 1 late period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods
-and culled 8 times. Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms. Not
-yet 0 of each, which is the aim: what is left is in the engine itself.
+are in `docs/benchmarks/board-tuning.md`. In short:
+
+- **What the tuning did (2026-12-22):** over 30 minutes with it, the engine was never late by its own count, played 1 late
+  period and culled 5 times; without it, in 20 minutes, it was late 2 times, played 12 late periods and culled 8 times.
+  Its audio load went from about 27 % to 20.5 %, its worst call from 1.2-2.2 ms to 1.0-1.5 ms.
+- **The engine since (2026-12-24):** 35 minutes with nothing late, no underruns and nothing culled, which is the aim. Its
+  audio load was 19.0 %, its worst call 1.1 ms. That is one run of the start-up song.
+- **As the song starts,** two ordinary starts that day were as clean. A start whose [share sync](#the-shared-folder-on-your-network)
+  copies many files can still cull: one with 41 files culled 3 times, one with 98 never. That is being worked on.
 
 ### How the engine renders
 
@@ -339,7 +348,8 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 
 | Where | What it shows |
 |---|---|
-| Left | The song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| VOLUME, PAN | What the encoders set (below): the one chosen is filled white. |
+| Beside them | The start of the song's name, dim: as many whole words as fit in 8 letters. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
 | AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
 | OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |
@@ -350,10 +360,12 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 **Eight columns,** one for each track, in the song view grid's left-to-right order (tracks with a clip), starting
 from the song view's scroll and the Push's 8-column window, in the arranger too. The page has no scrolling of its own.
 
-- **Top:** the track's grid number, then its volume as a number (below). MIDI and CV tracks have no volume: their
-  number is followed by their kind instead (6 MIDI, 8 CV).
+- **Top:** the track's grid number, then its volume, or its pan, as a number (below). MIDI and CV tracks have neither:
+  their number is followed by their kind instead (6 MIDI, 8 CV).
 - **Volume:** under each encoder, the track's volume as the Deluge's own popup numbers it, 0 to 50 (a new synth starts
   at 40). Dimmed with the track.
+- **Pan:** in the volume's place while PAN is chosen, as the Deluge's own popup numbers it, 25 to either side: L13, R25,
+  or C for the center, with a small bar from the center.
 - **Fader mark:** a small triangle just right of the meter, pointing at it, shows where the volume knob sits on the
   meter's own dB scale, so you read it against the same ticks as the level. At the Deluge's 40 it points at the 0 dB
   tick; at 50 it is about 4 dB above it, at 25 about 8 dB below, and from 0 to 2 (the knob's lowest few steps, under
@@ -381,6 +393,30 @@ do nothing. Turning one raises no popup: the number in the strip is the value, s
 again, or a view button) and the encoders go back to their usual jobs ([Encoders](#encoders)). The master, tempo and
 swing encoders work the same on the page.
 Not yet tried on the Push.
+
+**The buttons above the display choose what the encoders set:** the first VOLUME, the second PAN. Mix always opens with
+VOLUME. The pan is the one the track's pan gold knob sets. Turned onto the center it rests there a moment, about 20
+degrees of the turn, so you find the center without looking; turned back it leaves at once. The other six buttons are
+dark and do nothing here. Not yet tried on the Push.
+
+**The buttons below the display select the tracks:** press one and its track is the one you work on. In a clip's view, or
+Note view, you see and play that track's clip at once; in song view and the arranger only the selection moves. Each button
+has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
+browser is open, or you are holding a pad. Not yet tried on the Push.
+
+**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead. While you hold one, the bright
+buttons are the tracks that sound, or with Solo the ones soloed. Shift + Mute keeps it on until you press Mute again or
+leave the page. It takes effect at once, not at the end of the loop.
+
+- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the page
+  dims the track and doesn't say MUTE, and the song saves it that way. On again, it plays from where the song is.
+- With the arrangement on, the track itself is muted, and the page says MUTE.
+- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
+
+Off the Mix page Mute and Solo do nothing yet. Not yet tried on the Push.
+
+While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
+knob pushes below). Leave the page for those.
 
 ### The pads
 
@@ -422,7 +458,7 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 | Control | Deluge pad | What it does |
 |---|---|---|
 | Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -468,9 +504,10 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
 
-The lower-row buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray
-otherwise. Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no LED on the Deluge: they are dim gray,
-and white while you hold them.
+On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
+buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
+Lower-row buttons 1, 2, 7 and 8 stand for knob pushes, which have no LED on the Deluge: they are dim gray, and white
+while you hold them.
 
 Holding the Master button while the engine starts does **not** factory-reset the Deluge settings, as holding select
 at power-up would on a real Deluge: DeluQ ignores the Push until the engine has finished starting. To reset them, see
@@ -490,7 +527,7 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
 
-On the Mix page track encoders 1 to 8 set the volumes of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
+On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -608,11 +645,12 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet. |
 | Foot pedals | Do nothing yet. |
-| Mute, Solo, Stop Clip | Do nothing yet. |
+| Mute, Solo | Do nothing yet, except on the Mix page ([The Mix page](#the-mix-page)). |
+| Stop Clip | Does nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
@@ -726,7 +764,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
-  16 and 24 bit, mono and stereo are tested. Not yet tried on the board. **Loop crossfade**
+  8, 16, 24 and 32 bit and 32-bit float, mono and stereo are tested, also with the extensible header that ffmpeg and many
+  editors give 24-bit files (a real Deluge refuses those). It can't play a WAV over 96 kHz, of 64-bit floats, compressed,
+  or with more than two channels: the sample browser says "File unsupported" when you choose one, and a song that uses
+  one loads without a message and is silent there. Not yet tried on the board. **Loop crossfade**
   can be at most half the loop: a longer one plays as half the loop. A tiny loop, under 256 samples (about 6 ms at
   44.1 kHz), has none, since it would screech. A real Deluge with the newest firmware differs: there a loop under twice
   its crossfade has none at all, so it can click where it repeats.
@@ -1099,8 +1140,19 @@ endorsed by Roland or M-VAVE.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
-Not there yet: no knobs or automation of the synth's own parameters (cutoff, resonance and the rest are the tone's),
-no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+- **Eight controls of the synth can be automated:** cutoff, resonance, filter envelope amount, attack, decay,
+  release (those three of the loudness envelope), oscillator mix (a fade between the two oscillators) and chorus
+  (off, I, II, fast). They are parameters of the track as any other: in the automation editor, turning through the
+  parameters reaches them after the compressor threshold, as CUTOFF, RES, ENV AMT, ATTACK, DECAY, RELEASE, OSC MIX
+  and CHORUS. Only an FM1-8P track has them. They are saved with the song and the preset.
+  - A control you have never set plays the tone's own value. The 32 factory presets have none set; a preset you
+    save keeps those you have set.
+  - A control changes the whole track at once, every sounding note with it. So holding a step and turning one
+    writes automation over that step; it is not a lock on that one note.
+  - In the automation editor a control never set shows in the middle, wherever the tone has it, and the first edit
+    starts from there. The Push page to come starts from the tone's own position.
+
+Not there yet: the eight controls are not on the Push encoders, there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -1145,8 +1197,13 @@ in the tests on a PC:
   as for any synth. A note you let go ends with the 303's own short release.
 - A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
 
-Not there yet: no knobs or automation of cutoff, resonance, envelope amount, decay, accent, drive, slide time and
-waveform (the eight meant for the Push's encoders): they are the preset's. The sustain pedal does nothing. With the
+- **Eight controls can be automated:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and
+  waveform. In the automation editor, turning through the parameters reaches them after the compressor threshold, as
+  CUTOFF, RES, ENV MOD, DECAY, ACCENT, DRIVE, SLIDE and WAVE. Only a 303 track has them. They work as the FM1-8P's
+  eight do ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value, and in the editor
+  shows in the middle. Decay takes effect at the next note. Not tried on the board or from the Push.
+
+Not there yet: those eight are not on the Push's encoders. The sustain pedal does nothing. With the
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
@@ -1437,6 +1494,9 @@ What to look for:
 - `Push 2 colors: ...`: whether DeluQ knows the Push's factory colors. See
   [The Push's own colors](#the-pushs-own-colors).
 - `Push 2 display: gone`, `Push 2 MIDI: gone`, then `found`: the Push 2 unplugged and plugged back.
+- `Push 2 MIDI: messages for it were dropped while its port was full: shown everything again`: the Push stopped taking
+  messages for a while, so some lights would have been wrong. DeluQ starts it afresh, which lets go of any pad or button
+  you were holding. (Passes the tests with a pretend Push; not yet seen on the real one.)
 - `Midihub MH-24V00BD A: found`, `gone`: a USB MIDI port (here the Midihub's port A) plugged in or unplugged. See
   [MIDI out](#midi-out).
 - When the service stops, summary lines: whether the Push 2 was ever found (`push 2 display: found` or `NOT found`,
@@ -1486,13 +1546,13 @@ here works today. The features for later have no plan or date yet.
 
 ### 303
 
-- **Knobs and automation:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the
-  Push encoders, and recorded into a clip.
+- **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
+  encoders.
 
 ### FM1-8P
 
-- **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
-  chorus on the Push encoders.
+- **Knobs:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus on the
+  Push encoders, a page that opens with Device, with each one's value shown as the synth has it (Hz, ms, percent).
 - **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make
   them on a computer ([Your own patch banks](#your-own-patch-banks-as-fm1-8p-presets)).
 - **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
@@ -1501,9 +1561,9 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** pans on the encoders, track selection from the buttons under the display, TRACK n headings over
-  the Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built:
-  [The Mix page](#the-mix-page)).
+- **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
+  Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built: [The
+  Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).

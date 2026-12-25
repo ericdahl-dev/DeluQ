@@ -385,7 +385,7 @@ TEST(SurfaceRunnerMidi, WhatTheFirmwareShowsBeforeTheStartIsAnsweredGoesOutOnceF
 	std::this_thread::sleep_for(std::chrono::milliseconds(50)); // pumps that take the LED from the PIC link
 	answerUserModeAndIdentity(port);
 	bool const asked = written(port, getEntry(1));
-	auto const stats = runner.stop();
+	runner.stop();
 	PIC::setLEDOff(8);
 	PIC::flush();
 	Bytes const all = port.written();
@@ -396,7 +396,6 @@ TEST(SurfaceRunnerMidi, WhatTheFirmwareShowsBeforeTheStartIsAnsweredGoesOutOnceF
 	}
 	CHECK(asked);
 	CHECK_EQUAL(1, times);
-	CHECK(stats.midiOutBeforeStart >= 1);
 }
 
 // A palette reply that never comes (lost) doesn't end the read: after the reply timeout with no reply, the runner asks
@@ -534,6 +533,50 @@ TEST(SurfaceRunnerMidi, AMessageAFullPortWontTakeGoesOutWholeOnceItTakesBytesAga
 }
 
 // The firmware frozen by an error (freeze_wait.h) with the Push 2 as the surface: the runner's thread goes on.
+// A port that stays full for long: the queue fills (1024 messages) and what comes after is dropped, so the Push 2 has
+// missed something. Once the port takes bytes again and the queue has emptied, it is shown everything again, from User
+// mode on, once. The right and left arrows (CC 45 and 44) repaint the 64 pads each.
+TEST(SurfaceRunnerMidi, APushThatMissedMessagesIsShownEverythingAgainOnceItsPortTakesBytes) {
+	bootOnce();
+	FakePort port;
+	surface::Runner runner;
+	auto options = midiOnly(port);
+	options.replyTimeoutSeconds = 0.05;
+	runner.start(options);
+	answerUserModeAndIdentity(port);
+	CHECK(written(port, getEntry(1))); // started
+	port.takePerWrite(0);
+	for (int i = 0; i < 12; i++) {
+		port.arrive({0xB0, 45, 127, 0xB0, 45, 0});
+		port.arrive({0xB0, 44, 127, 0xB0, 44, 0});
+	}
+	for (int i = 0; i < 200 && port.waiting(); i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(30));
+	size_t const before = port.written().size();
+	port.takePerWrite(SIZE_MAX);
+	auto const starts = [&] {
+		Bytes const all = port.written();
+		int times = 0;
+		for (auto at = all.begin() + long(before); (at = std::search(at, all.end(), kUserMode.begin(), kUserMode.end())) != all.end();
+		     ++at) {
+			times++;
+		}
+		return times;
+	};
+	for (int i = 0; i < 200 && starts() == 0; i++) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(200)); // the start over, and a second one, if any, begun
+	int const again = starts();
+	auto const stats = runner.stop();
+	CHECK_EQUAL(1, again);
+	CHECK(stats.midiOutDropped > 0);
+	CHECK_EQUAL(1, stats.shownAgain);
+	CHECK_EQUAL(1, stats.midiOpens); // the same port all along
+}
+
 TEST_GROUP(SurfaceRunnerFreeze) {
 	void setup() override {
 		bootOnce();

@@ -28,9 +28,14 @@ inline constexpr double kLongestRun = 0.0002;
 /// after the last time, in seconds: the page has ten frames a second, and each publishing holds the thread too.
 inline constexpr double kPublishEvery = 0.01;
 
+/// See selects() in command_path_engine.cpp, in seconds.
+inline constexpr double kBrieflyBusy = 0.25;
+
 // What each command does. One a command, each in its own feature's file, called with a song there and the card free. True if
 // it changed what the engine's status says (engine_status.h), which is then published.
 bool act(TurnParam const& command);              // mix_command_engine.cpp
+bool act(SelectTrack const& command);            // mix_command_engine.cpp
+bool act(SwitchTrack const& command);            // mix_command_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 
 } // namespace command_path

@@ -3,9 +3,14 @@
 
 #include <string>
 
+class Clip;
+class Output;
 class Song;
 
 // Saves a song as saving one does (Song::writeToFile()), returning the file's text.
 std::string save(Song& song);
+// Saves an instrument's preset as saving one does (Output::writeToFile()), returning the file's text up to the closing
+// tag the save UI adds.
+std::string savePreset(Output& output, Clip* clip, Song& song);
 // Loads a song from a file's text as loading one does (LoadSongUI::performLoad()), without making it the current one.
 Song* load(std::string& text);
