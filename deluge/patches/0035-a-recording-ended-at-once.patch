@@ -19,10 +19,10 @@ Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_r
   OneFromAnInputEndedAtOnceEndsWhereItsLoopDoesOrLater (without the patch its length is -85)
 
 diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
-index d6bac57989fffec69efd9f3dbcffcf8ce533abf8..43a2bde709306091346d00cc3ae315098b881d8f 100644
+index be66bda38e979ce3144b2415e4249d97caf69229..451f18ba3244f471849e4bf950bdb3305b8a944d 100644
 --- a/deluge/src/deluge/model/sample/sample_recorder.cpp
 +++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
-@@ -719,6 +719,12 @@ Error SampleRecorder::finalizeRecordedFile() {
+@@ -720,6 +720,12 @@ Error SampleRecorder::finalizeRecordedFile() {
  		currentRecordCluster = nullptr; // But currentRecordClusterIndex now refers to a cluster that'll never exist
  	}
  
@@ -35,7 +35,7 @@ index d6bac57989fffec69efd9f3dbcffcf8ce533abf8..43a2bde709306091346d00cc3ae31509
  	uint32_t idealFileSizeBeforeAction = sample->audioDataStartPosBytes + sample->audioDataLengthBytes;
  	uint32_t dataLengthBeforeAction = sample->audioDataLengthBytes;
  
-@@ -1212,6 +1218,10 @@ void SampleRecorder::endSyncedRecording(int32_t buttonLatencyForTempolessRecordi
+@@ -1213,6 +1219,10 @@ void SampleRecorder::endSyncedRecording(int32_t buttonLatencyForTempolessRecordi
  	if (numSamplesCaptured) {
  		int32_t numMoreSamplesTilEndLoopPoint =
  		    numSamplesExtraToCaptureAtEndSyncingWise - buttonLatencyForTempolessRecording;
