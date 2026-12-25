@@ -402,8 +402,11 @@ public:
 	uint32_t getSyncedLFOPhaseIncrement(const LFOConfig& config);
 
 	/// @brief Does this sound have any active voices?
-	/// DeluQ patch 0019: or a hosted engine with a note or a tail out
-	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty() || hosted_.sounding(); }
+	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
+
+	/// DeluQ patch 0019: is anything sounding, a voice or a hosted engine's note or tail? Not what the culler or anything
+	/// else that goes on to a voice may ask: a hosted engine has none
+	[[nodiscard]] bool isSounding() const { return !voices_.empty() || hosted_.sounding(); }
 
 	/// DeluQ patch 0019: the hosted engine (deluge/hosted), which plays this sound's notes in place of Voices; empty
 	/// for the Deluge's own synths. A sound with one is in the FM mode: writeSynthMode() frees it in any other
