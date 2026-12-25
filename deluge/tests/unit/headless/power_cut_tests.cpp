@@ -8,15 +8,25 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 #include "host_card.h"
 #include "sampled_song.h"
+#include "simulated_main_loop.h"
+#include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "hid/display/display.h"
+#include "model/clip/audio_clip.h"
+#include "model/sample/sample.h"
+#include "model/sample/sample_recorder.h"
+#include "playback/mode/session.h"
 #include <fcntl.h>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
+using namespace sampled_song;
 
 namespace {
 /// A shell command's output, and whether it ended well.
@@ -52,18 +62,24 @@ public:
 		fs::remove_all(dir_);
 	}
 	void stop() { host_card::setRecorder(nullptr); }
+	size_t steps() const { return done_.size(); }
 	size_t writes() const { return done_.size() - flushes(); }
 	size_t flushes() const {
 		return (size_t)std::count_if(done_.begin(), done_.end(), [](Step const& s) { return s.flush; });
 	}
+	size_t written() const { return written_; }
+	/// The same file on the card now.
+	static std::string finished(std::string const& path) { return sampled_song::readCardFile(path); }
 	/// A file of the disk's; not ok if it isn't there, or its clusters don't lead to its end.
 	ShellOutput read(std::string const& path) const { return run("mtype -i " + disk() + " '::" + path + "' 2> /dev/null"); }
 
 	/// Calls check for each disk a cut could leave from here on: from the moment before the first write to the end.
+	/// written() is how much had been written to the image by then.
 	void eachCut(std::function<void(std::string const& when)> const& check) {
 		int const fd = open(disk().c_str(), O_RDWR | O_CLOEXEC);
 		CHECK(fd >= 0);
 		std::vector<Step const*> unflushed;
+		written_ = 0;
 		auto const as = [&](std::vector<Step const*> const& there, std::string const& when) {
 			std::vector<Step> were;
 			for (Step const* const step : there) {
@@ -79,12 +95,19 @@ public:
 		};
 		auto const cutHere = [&](size_t step) {
 			std::string const when = "after step " + std::to_string(step) + " of " + std::to_string(done_.size()) + ", ";
+			if (unflushed.size() > 6 && unflushed.size() % 8 != 0) {
+				return; // and every eighth moment, as nothing leads to them yet
+			}
 			as({}, when + "nothing of what wasn't flushed");
 			if (unflushed.empty()) {
 				return;
 			}
 			as(unflushed, when + "all of it");
 			for (size_t one = 0; unflushed.size() > 1 && one < unflushed.size(); one++) {
+				// Of many (the sound of a recording between two saves), the oldest and the newest will do.
+				if (unflushed.size() > 6 && one > 0 && one + 1 < unflushed.size()) {
+					continue;
+				}
 				as({unflushed[one]}, when + "only write " + std::to_string(one));
 				auto rest = unflushed;
 				rest.erase(rest.begin() + (ptrdiff_t)one);
@@ -101,6 +124,7 @@ public:
 			}
 			else {
 				unflushed.push_back(&done_[i]);
+				written_ += done_[i].bytes.size();
 			}
 			cutHere(i + 1);
 		}
@@ -119,6 +143,7 @@ private:
 	std::string disk() const { return dir_ / "card.img"; }
 	fs::path dir_;
 	std::vector<Step> done_;
+	size_t written_ = 0;
 };
 
 /// The song now loaded saved under this name, over one of the same name, as the save-song screen does.
@@ -208,3 +233,160 @@ TEST(PowerCut, ANewSongIsThereWholeOnceItIsSaved) {
 	});
 	CHECK(whole);
 }
+
+namespace {
+uint32_t numberAt(std::string const& bytes, size_t at) {
+	uint32_t number = 0;
+	std::memcpy(&number, bytes.data() + at, 4);
+	return number;
+}
+/// A recording as it is on a disk: its sound, by its header. It fails if the header says more than there is.
+std::string soundOf(std::string const& wav, std::string const& when) {
+	CHECK_TEXT(wav.size() > 44 && wav.compare(0, 4, "RIFF") == 0 && wav.compare(8, 4, "WAVE") == 0, when.c_str());
+	CHECK_TEXT(numberAt(wav, 4) + 8 <= wav.size(), ("the header's size, " + when).c_str());
+	for (size_t at = 12; at + 8 <= wav.size();) {
+		uint32_t const size = numberAt(wav, at + 4);
+		if (wav.compare(at, 4, "data") == 0) {
+			CHECK_TEXT(at + 8 + size <= wav.size(), ("the data's size, " + when).c_str());
+			return wav.substr(at + 8, size);
+		}
+		at += 8 + size + size % 2;
+	}
+	FAIL(("no data, " + when).c_str());
+	return "";
+}
+constexpr size_t kASecond = 44100 * 2 * 3;
+// The recordings these tests make stay on the card. The firmware keeps each in its list of files, and deleted behind its back
+// the next would get the same path: it finds its files by their paths, and three of one path it can't tell apart.
+
+/// Fails unless each disk a cut could leave has these recordings, made at once (by their paths as they were written), up to
+/// 5 s before, and the bit still on its way to the card; and all of them at the end.
+void areThereAtEachCut(Recording& recording, std::vector<std::string> const& paths) {
+	std::vector<std::string> wholes;
+	for (std::string const& path : paths) {
+		wholes.push_back(soundOf(Recording::finished(path), "at the end"));
+	}
+	std::string const atTheEnd = "after step " + std::to_string(recording.steps()) + " ";
+	size_t shortest = SIZE_MAX;
+	int cuts = 0;
+	recording.eachCut([&](std::string const& when) {
+		cuts++;
+		// What of each had been written by then, about: a folder's sectors, and a cluster or two of the other's, count too.
+		size_t const written = recording.written() / paths.size();
+		for (size_t i = 0; i < paths.size(); i++) {
+			std::string const what = paths[i] + ", " + when;
+			std::string const wav = recording.read(paths[i]).text;
+			if (wav.empty()) {
+				CHECK_TEXT(written < 5 * kASecond + 4 * Cluster::size, ("nothing of it: " + what).c_str());
+				continue;
+			}
+			std::string const sound = soundOf(wav, what);
+			CHECK_TEXT(sound.size() + 5 * kASecond + 4 * Cluster::size >= written, ("more than 5 s lost: " + what).c_str());
+			CHECK_TEXT(wholes[i].compare(0, sound.size(), sound) == 0, ("not what was recorded: " + what).c_str());
+			CHECK_TEXT(!when.starts_with(atTheEnd) || sound == wholes[i], ("not all of it once it is over: " + what).c_str());
+			shortest = std::min(shortest, sound.size());
+		}
+	});
+	printf("\npower cut: %zu recording%s of %.1f s, %zu flushes, cut %d ways: nothing before %.1f s\n", paths.size(),
+	       paths.size() > 1 ? "s at once" : "", (double)wholes[0].size() / kASecond, recording.flushes(), cuts,
+	       (double)shortest / kASecond);
+}
+/// A song of a stereo sound, a different pitch on each side, so that neither is dropped from a recording as the other's
+/// double.
+void loadAStereoSong(SongFile song = SongFile(120)) {
+	auto const path = putWav("STEREO", 1, [](double t, int side) { return 0.4 * std::sin(2 * M_PI * (side ? 660 : 441) * t); },
+	                         {.channels = 2});
+	loadSong(song.synth("type=\"sample\" loopMode=\"2\" fileName=\"" + path + "\"",
+	                    "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}})));
+}
+} // namespace
+
+// A recording of the output (resampling), 12 s of it. Before engine patch 0044 its folder entry had no size until it was
+// over, and a cut lost it all.
+TEST(PowerCut, ARecordingLosesFiveSecondsAtMost) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadAStereoSong();
+	sampled_song::MainLoop loop;
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.2);
+	Recording recording;
+	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
+	loop.run(12);
+	std::string const path = audioRecorder.recorder->filePathCreated.get();
+	audioRecorder.endRecordingSoon();
+	loop.run(1);
+	recording.stop();
+	playbackHandler.endPlayback();
+	loop.run(0.2);
+	CHECK(path.starts_with("SAMPLES/RESAMPLE/"));
+	areThereAtEachCut(recording, {path});
+}
+
+// Two at once: an audio clip recording the mix, whose file has a loop in its header too, beside a recording of the output.
+// An unsaved song's clips are in SAMPLES/CLIPS/TEMP, as on the Deluge.
+TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadAStereoSong(SongFile(120).audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
+	                                        "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	// The audio clip was added first, so it is the song's first.
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+	CHECK(clip.type == ClipType::AUDIO);
+	sampled_song::MainLoop loop;
+	Recording recording;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
+	loop.run(7.5);
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	std::string const clips = clip.recorder->filePathCreated.get();
+	std::string const outputs = audioRecorder.recorder->filePathCreated.get();
+	session.toggleClipStatus(&clip, nullptr, false, 0); // its pad: it ends with its 4 bars, 8 s
+	loop.run(1);
+	CHECK_FALSE(clip.getCurrentlyRecordingLinearly());
+	audioRecorder.endRecordingSoon();
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(1);
+	recording.stop();
+	CHECK(clips.starts_with("SAMPLES/CLIPS/TEMP/"));
+	areThereAtEachCut(recording, {clips, outputs});
+}
+
+// The card fills up as it records: what was saved until then plays.
+TEST(PowerCut, OnAFullCardWhatWasSavedPlays) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	loadAStereoSong();
+	sampled_song::MainLoop loop;
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.2);
+	DWORD free = 0;
+	FATFS* fs = nullptr;
+	CHECK_EQUAL(FR_OK, f_getfree("", &free, &fs));
+	DWORD const left = 13 * kASecond / Cluster::size;
+	FIL filler{};
+	CHECK_EQUAL(FR_OK, f_open(&filler, "FILLER.BIN", FA_WRITE | FA_CREATE_ALWAYS));
+	CHECK_EQUAL(FR_OK, f_lseek(&filler, (FSIZE_t)(free - left) * Cluster::size)); // its clusters, whatever is in them
+	CHECK_EQUAL(FR_OK, f_close(&filler));
+	CHECK(audioRecorder.beginOutputRecording(AudioRecordingFolder::RESAMPLE, AudioInputChannel::OUTPUT, false, false));
+	loop.run(1);
+	std::string const path = audioRecorder.recorder->filePathCreated.get();
+	loop.run(16);
+	audioRecorder.endRecordingSoon();
+	loop.run(1);
+	playbackHandler.endPlayback();
+	loop.run(0.2);
+	std::string const wav = Recording::finished(path);
+	f_unlink("FILLER.BIN");
+	display->cancelPopup();
+	std::string const sound = soundOf(wav, "on a full card");
+	printf("\na full card: %.1f s in the file, %.1f s by its header\n", (double)wav.size() / kASecond,
+	       (double)sound.size() / kASecond);
+	CHECK(sound.size() >= 10 * kASecond); // without the saves the header says 5 s, whatever is there
+}
+

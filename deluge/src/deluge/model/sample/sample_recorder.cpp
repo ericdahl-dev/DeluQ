@@ -566,6 +566,11 @@ aborted:
 		if (firstUnwrittenClusterIndex < currentRecordClusterIndex) {
 			error = writeOneCompletedCluster();
 
+			// DeluQ patch 0044: and every few seconds, what is written so far made a file that plays
+			if (error == Error::NONE) {
+				error = saveWhatIsWritten();
+			}
+
 			if (error != Error::NONE) {
 gotError:
 				hadCardError = true;
@@ -658,6 +663,38 @@ Error SampleRecorder::writeOneCompletedCluster() {
 	// If there was an error, we can only return now after removing that reason, because we'd already incremented
 	// firstUnwrittenClusterIndex, and we can't leave that incremented without removing the reason
 	return error;
+}
+
+// DeluQ patch 0044: a file's folder entry has its size only once it is synced or closed, and its header said 5 seconds until
+// the recording was over: the power gone before that, the whole take was. The size first, then the header: whenever the
+// power goes, the header says no more than is there, and the file plays.
+Error SampleRecorder::saveWhatIsWritten() {
+	uint32_t const frameBytes = recordingNumChannels * sample->byteDepth;
+	uint32_t const written = f_tell(&file->inner());
+	if (written - bytesSaved < kSecondsBetweenSaves * sample->sampleRate * frameBytes) {
+		return Error::NONE;
+	}
+	if (!file->sync()) {
+		return Error::SD_CARD;
+	}
+	bytesSaved = written;
+
+	// The header is in the first cluster, with the first of the sound. If there is no memory to read it back into, the
+	// next save does it
+	Cluster* cluster = sample->clusters.getElement(0)->getCluster(sample, 0, CLUSTER_LOAD_IMMEDIATELY); // Adds a "reason"
+	if (cluster == nullptr) {
+		return Error::NONE;
+	}
+	uint32_t const frames = (written - sample->audioDataStartPosBytes) / frameBytes;
+	audioDataLengthBytesAsWrittenToFile = frames * frameBytes;
+	loopEndSampleAsWrittenToFile = frames;
+	updateDataLengthInFirstCluster(cluster);
+	DRESULT result = disk_write(0, (BYTE*)cluster->data, sample->clusters.getElement(0)->sdAddress, 1);
+	if (result == RES_OK) {
+		result = disk_ioctl(0, CTRL_SYNC, nullptr);
+	}
+	audioFileManager.removeReasonFromCluster(*cluster, "DQ44");
+	return result == RES_OK ? Error::NONE : Error::SD_CARD;
 }
 
 Error SampleRecorder::finalizeRecordedFile() {
@@ -858,6 +895,9 @@ Error SampleRecorder::finalizeRecordedFile() {
 	if (sample->tempFilePathForRecording.isEmpty()) {
 		sampleBrowser.lastFilePathLoaded.set(&sample->filePath);
 	}
+
+	// DeluQ patch 0044: the header, or the altered sound, was written past the file system, after the file was closed
+	disk_ioctl(0, CTRL_SYNC, nullptr);
 
 	return Error::NONE;
 }

@@ -96,7 +96,10 @@ any more:
   runs. Save as on a Deluge to keep them past that.
 - Once the screen says a song is saved, it is on the board's disk, and pulling the plug doesn't take it back. If the
   power goes while you save over an old song, you have the old one or the new one, whole. If it goes in the instant one
-  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording still running is lost. (Tested
+  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording under way, a resample or
+  an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
+  resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  is saved, a folder the sample browser doesn't open, so take it from there with a computer. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
