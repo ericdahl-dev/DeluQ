@@ -3296,14 +3296,6 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
 					drum->~Drum();
 					delugeDealloc(toDealloc);
 				}
-				// DeluQ patch 0057: the Drum stays, without this row's parameters. Still held (by a pad or a MIDI note), it is
-				// let go now: Kit::stopAnyAuditioning(), as the songs swap, would find none to do it with
-				else if (noteRow->drum && noteRow->drum->auditioned) {
-					char modelStackMemory[MODEL_STACK_MAX_SIZE];
-					ModelStackWithNoteRow* modelStack = setupModelStackWithTimelineCounter(modelStackMemory, song, this)
-					                                        ->addNoteRow(getNoteRowId(noteRow, i), noteRow);
-					kit->endAuditioningForDrum(modelStack, noteRow->drum);
-				}
 
 				noteRows.deleteNoteRowAtIndex(i);
 
