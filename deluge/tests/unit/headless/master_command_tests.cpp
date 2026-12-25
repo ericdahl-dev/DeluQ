@@ -258,7 +258,7 @@ TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
 			bool const folder = item != nullptr && item->isFolder;
 			(folder ? folders : files)++;
 			CHECK(master().press == (folder ? Master::Press::open : onAFile));
-			browser.selectEncoderAction(i < 6 ? 1 : -1);
+			browser.selectEncoderAction(i < 3 ? -1 : 1); // a few before the song, then past it
 			run(1);
 		}
 		CHECK(files > 0);
