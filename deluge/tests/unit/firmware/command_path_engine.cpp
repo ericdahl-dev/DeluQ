@@ -23,6 +23,7 @@ Song const* songSeen = nullptr;
 /// one, which then is often at the very same address: comparing the two wouldn't tell.
 bool songGone = false;
 
+/// What a command takes, on the host clock, which no test simulates.
 double seconds() {
 	return double(host_time::now()) / DELUGE_CLOCKS_PERf;
 }
@@ -48,10 +49,10 @@ bool unpublished = false; ///< Whether a command has changed the status since it
 double publishedAt = 0;
 
 void publishWhenDue() {
-	if (unpublished && seconds() - publishedAt >= kPublishEvery) {
+	if (unpublished && getSystemTime() - publishedAt >= kPublishEvery) {
 		engine_status::publishNow();
 		unpublished = false;
-		publishedAt = seconds();
+		publishedAt = getSystemTime();
 	}
 }
 
@@ -60,10 +61,10 @@ void publishWhenDue() {
 bool selects() {
 	static double couldAt = 0;
 	if (mix_command::canSelect()) {
-		couldAt = seconds();
+		couldAt = getSystemTime();
 		return true;
 	}
-	return !mix_command::menuOpen() && seconds() - couldAt < kBrieflyBusy;
+	return !mix_command::menuOpen() && getSystemTime() - couldAt < kBrieflyBusy;
 }
 
 /// What the commands keep from one to the next is the last song's.
@@ -123,7 +124,7 @@ void install() {
 	songSeen = currentSong;
 	songGone = false;
 	unpublished = false;
-	publishedAt = 0;
+	publishedAt = getSystemTime() - kPublishEvery; // The first is published at once
 	forgetSong();
 	touch_strip_command::reset();
 	if (task < 0) {

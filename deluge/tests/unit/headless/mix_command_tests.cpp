@@ -6,6 +6,7 @@
 #include "boot_once.h"
 #include "command_path.h"
 #include "command_path_engine.h"
+#include "command_times.h"
 #include "engine_status.h"
 #include "hid/display/display.h"
 #include "instruments.h"
@@ -152,8 +153,14 @@ bool volumeAutomated(Output* output) {
 	return volume->autoParam->isAutomated();
 }
 
+/// Until there is nothing left for it to do: a run starts no further command once it has taken 0.2 ms
+/// (command_path::kLongestRun), which on a slow machine one does.
 void runTheTask() {
-	command_path::poll();
+	uint32_t const& runs = command_times::times[size_t(command_times::What::run)].count;
+	for (uint32_t before = runs + 1; before != runs;) {
+		before = runs;
+		command_path::poll();
+	}
 }
 
 /// A command asked for on the song now playing, with nothing pressed before that the firmware hasn't read.
@@ -606,8 +613,6 @@ TEST(MixCommand, APanTurnMovesThePanItsGoldKnobMoves) {
 	askTurn(0, stripOf(engine_status::Kind::synth), -9, command_path::Param::pan);
 	askTurn(0, stripOf(engine_status::Kind::kit), 9, command_path::Param::pan);
 	askTurn(0, stripOf(engine_status::Kind::audio), 3, command_path::Param::pan);
-	runTheTask();
-	runTheTask(); // a run does no more than it has time for
 	runTheTask();
 	CHECK_EQUAL(-6, goldKnobPan(world.synth_clip));
 	CHECK_EQUAL(6, goldKnobPan(world.kit_clip));
