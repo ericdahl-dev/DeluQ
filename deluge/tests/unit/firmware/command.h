@@ -69,7 +69,22 @@ struct TurnHosted {
 	bool operator==(TurnHosted const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, TurnHosted>;
+/// A live control of the current track's hosted engine put back (Delete held and its encoder touched): unset, so it plays
+/// the sound's own value again, and its automation in the clip deleted. One undo step. Track and engine as TurnHosted's.
+struct ResetHosted {
+	int track;
+	uint8_t engine;
+	int control; ///< 0 to 7
+	bool operator==(ResetHosted const&) const = default;
+};
+
+/// An encoder of the Mix or Device page touched: the turns that follow are an undo step of their own, not one with the
+/// turns of the encoder touched before (the firmware joins unrecorded turns of any params into one step).
+struct NewEdit {
+	bool operator==(NewEdit const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, TurnHosted, ResetHosted, NewEdit>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -104,6 +119,13 @@ constexpr Rule ruleOf(TurnHosted const& /*command*/) {
 	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
 
+constexpr Rule ruleOf(ResetHosted const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(NewEdit const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
 	return &command.steps;
@@ -123,6 +145,13 @@ constexpr int* amountOf(ShiftUsed& /*command*/) {
 
 constexpr int* amountOf(TurnHosted& command) {
 	return &command.steps;
+}
+
+constexpr int* amountOf(ResetHosted& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(NewEdit& /*command*/) {
+	return nullptr;
 }
 
 inline Rule ruleOf(Command const& command) {

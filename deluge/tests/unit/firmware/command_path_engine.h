@@ -39,5 +39,7 @@ bool act(SwitchTrack const& command);            // mix_command_engine.cpp
 bool act(ShiftUsed const& command);              // command_path_engine.cpp
 bool act(Bend const& command, bool songIsGone); // touch_strip_engine.cpp
 bool act(TurnHosted const& command);             // hosted_command_engine.cpp
+bool act(ResetHosted const& command);            // hosted_command_engine.cpp
+bool act(NewEdit const& command);                // hosted_command_engine.cpp
 
 } // namespace command_path

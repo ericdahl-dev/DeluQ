@@ -778,7 +778,6 @@ TEST(HostedCommand, WithAStepHeldTheTurnAutomatesThatStep) {
 	}
 	engine_status::DeviceControl const after = hosted.device().controls[0];
 	CHECK(after.state == engine_status::DeviceControl::State::automated);
-	CHECK_EQUAL(before.position, after.position); // at the clip's start, outside the step
 	AutoParam& cutoff = hosted.world().synth_clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1];
 	char memory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithAutoParam* const stack =
@@ -787,7 +786,79 @@ TEST(HostedCommand, WithAStepHeldTheTurnAutomatesThatStep) {
 	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1);
 	int32_t const atStep = cutoff.getValuePossiblyAtPos(30, stack);
 	CHECK_EQUAL(before.position + 4 * way - 64, stack->paramCollection->paramValueToKnobPos(atStep, stack));
-	LONGS_EQUAL(hosted::Slot::kUnset, cutoff.getValuePossiblyAtPos(0, stack));
+	LONGS_EQUAL(hosted::Slot::kUnset, cutoff.getValuePossiblyAtPos(0, stack)); // the rest still plays the sound's own
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::unset);
+	CHECK_EQUAL(before.position, hosted.device().controls[0].position);
+}
+
+// While a step is held in the track's clip, the page is told so, and shown that step's values.
+TEST(HostedCommand, WithAStepHeldThePageIsToldThatStepsValues) {
+	HostedWorld hosted;
+	engine_status::DeviceControl const before = hosted.device().controls[1];
+	CHECK_FALSE(hosted.device().heldStep);
+	int const way = before.position > 64 ? -1 : 1;
+	StepHeldIn const held(hosted.world().synth_clip);
+	CHECK(hosted.device().heldStep);
+	hosted.turn(1, 6 * way);
+	CHECK_EQUAL(before.position + 4 * way, hosted.device().controls[1].position);
+	CHECK_EQUAL(before.preset, hosted.device().controls[1].preset);
+}
+
+// Two encoders turned one after the other, a touch between them: two undo steps, where the firmware alone would make one
+// of unrecorded turns.
+TEST(HostedCommand, ATouchStartsAnUndoStepOfItsOwn) {
+	HostedWorld hosted;
+	engine_status::Device const before = hosted.device();
+	hosted.turn(0, before.controls[0].position > 64 ? -9 : 9);
+	ask(command_path::NewEdit{});
+	hosted.turn(1, before.controls[1].position > 64 ? -9 : 9);
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	engine_status::Device const one = hosted.device();
+	CHECK(one.controls[0].state == engine_status::DeviceControl::State::set);
+	CHECK(one.controls[1].state == engine_status::DeviceControl::State::unset);
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(same(before, hosted.device()));
+}
+
+// A control put back: unset again, its automation gone, in one undo step that brings both back. One that is unset already
+// is left alone, with nothing to undo.
+TEST(HostedCommand, AResetUnsetsAControlAndDeletesItsAutomationInOneUndoStep) {
+	HostedWorld hosted;
+	engine_status::Status const status = collected();
+	command_path::ResetHosted const reset{.track = status.currentTrack, .engine = status.device.engine, .control = 0};
+	ask(reset);
+	runTheTask();
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false));
+	int const way = status.device.controls[0].position > 64 ? -1 : 1;
+	{
+		StepHeldIn const held(hosted.world().synth_clip);
+		hosted.turn(0, 6 * way);
+	}
+	actionLogger.deleteAllLogs();
+	engine_status::DeviceControl const automated = hosted.device().controls[0];
+	CHECK(automated.state == engine_status::DeviceControl::State::automated);
+	ask(reset);
+	runTheTask();
+	engine_status::DeviceControl const put = hosted.device().controls[0];
+	CHECK(put.state == engine_status::DeviceControl::State::unset);
+	CHECK_EQUAL(put.preset, put.position);
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::automated);
+	CHECK_EQUAL(automated.position, hosted.device().controls[0].position);
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // one step
+}
+
+// A kit has no device, and the page is told whether its Affect Entire is on.
+TEST(HostedCommand, AKitIsToldWithItsAffectEntire) {
+	HostedWorld hosted;
+	currentSong->setCurrentClip(hosted.world().kit_clip);
+	hosted.world().kit_clip->affectEntire = false;
+	CHECK(hosted.device().kit);
+	CHECK_FALSE(hosted.device().affectEntire);
+	CHECK_EQUAL(0, int(hosted.device().engine));
+	hosted.world().kit_clip->affectEntire = true;
+	CHECK(hosted.device().affectEntire);
 }
 
 // The page's texts are made again only when something of the device has changed.

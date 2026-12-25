@@ -6,7 +6,9 @@
 #include "hosted_slot.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
+#include "model/action/action_logger.h"
 #include "model/clip/clip.h"
+#include "model/clip/instrument_clip.h"
 #include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
@@ -72,7 +74,6 @@ struct Seen {
 	Sound const* sound = nullptr;
 	uint8_t engine = 0;
 	int32_t positions[kControls]{};
-	engine_status::DeviceControl::State states[kControls]{};
 	engine_status::Device device{};
 } seen;
 uint32_t made = 0;
@@ -91,35 +92,57 @@ uint32_t described() {
 
 void describe(engine_status::Device& device) {
 	std::memset(&device, 0, sizeof device);
+	if (Clip const* const clip = currentSong != nullptr ? currentSong->getCurrentClip() : nullptr;
+	    clip != nullptr && clip->output != nullptr && clip->output->type == OutputType::KIT) {
+		device.kit = true;
+		device.affectEntire = static_cast<InstrumentClip const*>(clip)->affectEntire;
+		return;
+	}
 	Target const at = target();
 	if (at.sound == nullptr) {
 		return;
 	}
+	// A step held in this clip (as mix_command::HeldStep has it): what is shown is that step's
+	bool const heldStep =
+	    view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == at.clip;
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithThreeMainThings* const stack = setupModelStackWithThreeMainThingsButNoNoteRow(
+	    memory, currentSong, at.clip->output->toModControllable(), at.clip, &at.clip->paramManager);
 	Sound const* const sound = at.sound;
 	hosted::Slot const& slot = sound->hosted_;
 	UnpatchedParamSet* const set = at.clip->paramManager.getUnpatchedParamSet();
 	using State = engine_status::DeviceControl::State;
 	int32_t positions[kControls];
 	State states[kControls];
+	bool overridden[kControls];
+	bool same = seen.device.heldStep == heldStep;
 	for (int i = 0; i < kControls; i++) {
-		AutoParam const& param = set->params[params::UNPATCHED_HOSTED_1 + i];
-		int32_t const value = param.getCurrentValue();
+		AutoParam& param = set->params[params::UNPATCHED_HOSTED_1 + i];
+		int32_t value = param.getCurrentValue();
+		if (heldStep) {
+			char withParam[MODEL_STACK_MAX_SIZE];
+			copyModelStack(withParam, stack, sizeof(ModelStackWithThreeMainThings));
+			ModelStackWithAutoParam* const here = reinterpret_cast<ModelStackWithThreeMainThings*>(withParam)
+			                                          ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + i);
+			value = here != nullptr && here->autoParam != nullptr
+			            ? here->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), here)
+			            : value;
+		}
 		bool const automated = param.isAutomated();
+		overridden[i] = automated && param.getOverridingTime() != 0;
 		states[i] = automated ? State::automated : value == hosted::Slot::kUnset ? State::unset : State::set;
 		positions[i] = slot.controlPosition(i, value); // the marker plays the sound's own, automated or not
+		same = same && states[i] == seen.device.controls[i].state && overridden[i] == seen.device.controls[i].overridden
+		       && slot.controlIdle(i) == seen.device.controls[i].idle;
 	}
 	auto const engine = static_cast<uint8_t>(slot.kind());
-	bool sameIdle = true;
-	for (int i = 0; i < kControls; i++) {
-		sameIdle = sameIdle && slot.controlIdle(i) == seen.device.controls[i].idle;
-	}
-	if (sameIdle && seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
-	    && std::ranges::equal(states, seen.states)
+	if (same && seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
 	    && std::strncmp(slot.soundName(), seen.device.soundName, sizeof seen.device.soundName - 1) == 0) {
 		device = seen.device;
 		return;
 	}
 	device.engine = engine;
+	device.heldStep = heldStep;
 	hosted::EngineInfo const* const info = hosted::infoOf(slot.kind());
 	snprintf(device.engineName, sizeof device.engineName, "%s", info != nullptr ? info->menuName : "");
 	snprintf(device.soundName, sizeof device.soundName, "%s", slot.soundName());
@@ -137,11 +160,11 @@ void describe(engine_status::Device& device) {
 		control.bipolar = about.bipolar;
 		control.choices = about.choices;
 		control.state = states[i];
+		control.overridden = overridden[i];
 	}
 	seen.sound = sound;
 	seen.engine = engine;
 	std::ranges::copy(positions, seen.positions);
-	std::ranges::copy(states, seen.states);
 	seen.device = device;
 	made++;
 }
@@ -228,6 +251,39 @@ bool act(TurnHosted const& command) {
 	}
 	slot.controlsEdited();
 	return true;
+}
+
+bool act(ResetHosted const& command) {
+	using namespace hosted_command;
+	Target const at = target();
+	if (at.sound == nullptr || command.control < 0 || command.control >= kControls || command.track != at.track
+	    || command.engine != static_cast<uint8_t>(at.sound->hosted_.kind())) {
+		return false;
+	}
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* const param =
+	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, at.clip->output->toModControllable(), at.clip,
+	                                                   &at.clip->paramManager)
+	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
+	if (param == nullptr || param->autoParam == nullptr
+	    || hosted::Slot::isUnset(param->autoParam->getCurrentValue(), param->autoParam->isAutomated())) {
+		return false; // Nothing set, nothing automated: nothing to put back
+	}
+	// As the Deluge deletes a gold knob's automation (View::modEncoderButtonAction()): the param as it was is kept for
+	// undo, whole, so the value set after it comes back with the automation in one step
+	Action* const action = actionLogger.getNewAction(ActionType::AUTOMATION_DELETE, ActionAddition::NOT_ALLOWED);
+	param->autoParam->deleteAutomation(action, param);
+	param->autoParam->setCurrentValueWithNoReversionOrRecording(param, hosted::Slot::kUnset);
+	actionLogger.closeAction(ActionType::AUTOMATION_DELETE);
+	at.clip->instrumentBeenEdited();
+	forgetTurns();
+	at.sound->hosted_.controlsEdited();
+	return true;
+}
+
+bool act(NewEdit const& /*command*/) {
+	actionLogger.closeAction(ActionType::PARAM_UNAUTOMATED_VALUE_CHANGE);
+	return false;
 }
 
 } // namespace command_path

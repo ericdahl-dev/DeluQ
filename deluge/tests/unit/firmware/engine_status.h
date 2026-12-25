@@ -68,6 +68,9 @@ struct DeviceControl {
 	uint8_t position; ///< 0 (the bottom) to 128 (the top), as Track::volume
 	uint8_t preset;   ///< Where the sound itself has it, likewise: the position of one that is unset
 	bool idle;        ///< It does nothing with the sound loaded: its encoder turns nothing
+	/// Automated, and turned by hand with Record off: it plays the hand's value until the automation takes it back
+	/// (AutoParam::getOverridingTime())
+	bool overridden;
 	bool bipolar;     ///< It has a center, at 64
 	uint8_t choices;  ///< 0: continuous; else how many settings it has
 	State state;
@@ -80,6 +83,12 @@ struct Device {
 	uint8_t engine;      ///< 0: none. Else which (hosted::Kind), for TurnHosted
 	char engineName[11]; ///< "FM1-8P"
 	char soundName[20];  ///< The sound loaded, cut to fit
+	/// A step is held in the track's clip (the view's modLength): the controls' positions, texts and states are that
+	/// step's, which a turn then writes
+	bool heldStep;
+	bool kit;          ///< The current clip's track is a kit (which has no device here)
+	bool affectEntire; ///< That kit's clip has Affect Entire on: the gold knobs turn the kit, not the drum
+	uint8_t spare;
 	DeviceControl controls[kControls];
 };
 

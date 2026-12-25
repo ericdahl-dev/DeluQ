@@ -46,6 +46,12 @@ command_times::What whatIs(ShiftUsed const& /*command*/) {
 command_times::What whatIs(TurnHosted const& /*command*/) {
 	return command_times::What::hosted;
 }
+command_times::What whatIs(ResetHosted const& /*command*/) {
+	return command_times::What::reset;
+}
+command_times::What whatIs(NewEdit const& /*command*/) {
+	return command_times::What::touch;
+}
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }
