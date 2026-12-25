@@ -1084,8 +1084,10 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
 - While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
   `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does. The loading screen comes for every song chosen in the
   browser, asked about or not.
-- **If the new song can't be loaded** (its file is damaged) while another plays, that one plays on, and you are in song
-  view. A file cut off halfway may still load, as the part of the song that is there. Not tried on the Push yet.
+- **If the new song can't be loaded** while another plays, that one plays on. A file that isn't a song at all changes
+  nothing, and the browser stays open. With a damaged song you are in song view after it, and clips that weren't playing,
+  and unused drums, may be gone from the song that plays: load it again to have them back. A file cut off halfway may
+  still load, as the part of the song that is there. Not tried on the Push yet.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.

@@ -150,6 +150,10 @@ bool loadMounted(char const* path) {
 		return false;
 	}
 	loadSongUI.performLoad();
+	if (getCurrentUI() == &loadSongUI) { // The file is no song (engine patch 0063): the blank one stays, but not under its name
+		loadSongUI.close();
+		currentSong->name.clear();
+	}
 	return true;
 }
 

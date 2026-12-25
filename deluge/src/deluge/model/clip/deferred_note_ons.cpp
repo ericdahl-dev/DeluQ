@@ -401,6 +401,21 @@ void forgetNoteRow(NoteRow const* noteRow) {
 	removeIf([noteRow](DeferredNoteOn const& d) { return d.kind == Kind::SEQUENCED && d.noteRow == noteRow; });
 }
 
+// DeluQ patch 0065: a sequenced note that waits finds its row again by its drum
+void rowsMoved(InstrumentClip* clip) {
+	for (int32_t i = head; i < tail; i++) {
+		DeferredNoteOn& d = queue[i];
+		if (d.kind != Kind::SEQUENCED || d.clip != clip || d.drum == nullptr) {
+			continue;
+		}
+		int32_t index = 0;
+		if (NoteRow* row = clip->getNoteRowForDrum(d.drum, &index); row != nullptr) {
+			d.noteRow = row;
+			d.noteRowId = clip->getNoteRowId(row, index);
+		}
+	}
+}
+
 void forgetClip(InstrumentClip const* clip) {
 	removeIf([clip](DeferredNoteOn const& d) { return d.kind == Kind::SEQUENCED && d.clip == clip; });
 }

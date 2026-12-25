@@ -130,6 +130,7 @@ public:
 	bool isNoteRowStillAuditioningAsLinearRecordingEnded(NoteRow* noteRow) override;
 	bool allowNoteTails(NoteRow* noteRow);
 	void stopAnyAuditioning(ModelStack* modelStack) override;
+	void stopAuditioningByPads(ModelStack* modelStack); // DeluQ patch 0064
 	bool isAnyAuditioningHappening() override;
 	void beginAuditioningforDrum(ModelStackWithNoteRow* modelStack, Drum* drum, int32_t velocity,
 	                             int16_t const* mpeValues, int32_t fromMIDIChannel = MIDI_CHANNEL_NONE);

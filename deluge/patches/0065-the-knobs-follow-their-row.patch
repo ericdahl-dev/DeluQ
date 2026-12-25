@@ -1,46 +1,125 @@
-Subject: The gold knobs and the menus follow their kit row as another song loads
+Subject: What works on a kit row follows it as another song loads
 Purpose: As a song loads while another plays, the rows of a kit that won't sound any more are deleted, but for the one the
-  gold knobs work on. The rows lie one after the other in memory, so that one may move as others go, and the knobs and an open
-  sound menu (a load begun by MIDI doesn't close it) went on using its old address: whatever lay there was changed, or the
-  firmware froze (E411). They are given the new address after each row deleted.
-Why not host-side: the rows, the knobs and the menus are the firmware's.
+  gold knobs work on. The rows lie one after the other in memory, so those left may move, and their numbers change. Followed
+  now, after each row deleted:
+  - The gold knobs, which went on using the old address: whatever lay there was changed, or the firmware froze (E411).
+  - An open sound menu (a load begun by MIDI doesn't close it), the same; and its row is kept, which isn't always the gold
+    knobs': with Affect Entire on they turn the whole kit.
+  - The kit's arpeggiator, which holds rows by their numbers, as when a row is deleted by hand.
+  - A sequenced hit that waits for room to start, which was dropped.
+Why not host-side: the rows, the knobs, the menus and the arpeggiator are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
-Ticket: none (found by the stress test, scripts/stress.sh, 2026-12-25)
-Test: HeadlessTests, KitSongSwap.TheGoldKnobsKeepTheirRowAsTheOthersGo (deluge/tests/unit/headless/
-  kit_song_swap_tests.cpp). Fails without the patch
+Ticket: none (found by the stress test, scripts/stress.sh, and in a review of this patch, 2026-12-25)
+Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
+  TheGoldKnobsKeepTheirRowAsTheOthersGo, TheMenusKeepTheirRowWhenTheGoldKnobsTurnTheKit,
+  TheKitsArpeggiatorFollowsItsRowsDown and AHitThatWaitsFollowsItsRow. All fail without the patch
 
+diff --git a/deluge/src/deluge/model/clip/deferred_note_ons.cpp b/deluge/src/deluge/model/clip/deferred_note_ons.cpp
+index dd825d9d62ef81e1976e16aa4440718462b39443..afc3a33b1fe29ed1fd414a16401eac588b431674 100644
+--- a/deluge/src/deluge/model/clip/deferred_note_ons.cpp
++++ b/deluge/src/deluge/model/clip/deferred_note_ons.cpp
+@@ -401,6 +401,21 @@ void forgetNoteRow(NoteRow const* noteRow) {
+ 	removeIf([noteRow](DeferredNoteOn const& d) { return d.kind == Kind::SEQUENCED && d.noteRow == noteRow; });
+ }
+ 
++// DeluQ patch 0065: a sequenced note that waits finds its row again by its drum
++void rowsMoved(InstrumentClip* clip) {
++	for (int32_t i = head; i < tail; i++) {
++		DeferredNoteOn& d = queue[i];
++		if (d.kind != Kind::SEQUENCED || d.clip != clip || d.drum == nullptr) {
++			continue;
++		}
++		int32_t index = 0;
++		if (NoteRow* row = clip->getNoteRowForDrum(d.drum, &index); row != nullptr) {
++			d.noteRow = row;
++			d.noteRowId = clip->getNoteRowId(row, index);
++		}
++	}
++}
++
+ void forgetClip(InstrumentClip const* clip) {
+ 	removeIf([clip](DeferredNoteOn const& d) { return d.kind == Kind::SEQUENCED && d.clip == clip; });
+ }
+diff --git a/deluge/src/deluge/model/clip/deferred_note_ons.h b/deluge/src/deluge/model/clip/deferred_note_ons.h
+index 9c43a0bfab87ee37577053dda886e1081872f44b..c43a239743e3288d4622dc0ec3a52be0ee12b7aa 100644
+--- a/deluge/src/deluge/model/clip/deferred_note_ons.h
++++ b/deluge/src/deluge/model/clip/deferred_note_ons.h
+@@ -83,6 +83,9 @@ void sendWhatCanStart();
+ /// The NoteRow's sequenced note is being stopped, or the NoteRow is going away
+ void forgetNoteRow(NoteRow const* noteRow);
+ 
++/// DeluQ patch 0065: rows of this kit's Clip were deleted, and others may have moved
++void rowsMoved(InstrumentClip* clip);
++
+ /// The Clip is going away
+ void forgetClip(InstrumentClip const* clip);
+ 
 diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
-index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..d240f1bc3c85a1112cac3bc39b8715f12472b672 100644
+index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..996ebfff03ad622ff0e717b175b96e7a7507f116 100644
 --- a/deluge/src/deluge/model/clip/instrument_clip.cpp
 +++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  #include "gui/l10n/l10n.h"
  #include "gui/ui/browser/browser.h"
  #include "gui/ui/load/load_instrument_preset_ui.h"
-+#include "gui/ui/sound_editor.h" // DeluQ patch 0065
++#include "gui/ui/sample_marker_editor.h" // DeluQ patch 0065
++#include "gui/ui/sound_editor.h"
  #include "gui/views/arranger_view.h"
  #include "gui/views/automation_view.h"
  #include "gui/views/session_view.h"
-@@ -3299,6 +3300,22 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+@@ -3260,6 +3262,15 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
  
+ 		bool clipIsActive = song->isClipActive(this);
+ 
++		// DeluQ patch 0065: the drum whose menu is open, which isn't always the one of the gold knobs
++		Drum* menuDrum = nullptr;
++		bool const menuOpen = getCurrentUI() == &soundEditor || getCurrentUI() == &sampleMarkerEditor;
++		for (int32_t i = 0; menuOpen && i < noteRows.getNumElements(); i++) {
++			if (&noteRows.getElement(i)->paramManager == soundEditor.currentParamManager) {
++				menuDrum = noteRows.getElement(i)->drum;
++			}
++		}
++
+ 		for (int32_t i = 0; i < noteRows.getNumElements();) {
+ 			NoteRow* noteRow = noteRows.getElement(i);
+ 
+@@ -3269,7 +3280,8 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+ 			    && (!noteRow->drum || noteRow->drum->type != DrumType::SOUND
+ 			        || ((SoundDrum*)noteRow->drum)->skippingRendering)
+ 			    && (!noteRow->drum || noteRow->drum->type != DrumType::SOUND
+-			        || (SoundDrum*)noteRow->drum != view.activeModControllableModelStack.modControllable)) {
++			        || (SoundDrum*)noteRow->drum != view.activeModControllableModelStack.modControllable)
++			    && (menuDrum == nullptr || noteRow->drum != menuDrum)) { // DeluQ patch 0065
+ 
+ 				// OI!! Don't nest any of those conditions inside other if statements. We need the "else" below to take
+ 				// effect. Thanks
+@@ -3297,8 +3309,29 @@ bool InstrumentClip::deleteSoundsWhichWontSound(Song* song) {
+ 					delugeDealloc(toDealloc);
+ 				}
+ 
++				// DeluQ patch 0065: the kit's arpeggiator knows the active clip's rows by their numbers
++				if (kit->getActiveClip() == this) {
++					kit->removeDrumFromKitArpeggiator(i);
++				}
  				noteRows.deleteNoteRowAtIndex(i);
  
-+				// DeluQ patch 0065: the row kept for the gold knobs may have moved in memory, and they go on being turned; the
-+				// menus too, open under a load begun by MIDI
++				// DeluQ patch 0065: the rows kept may have moved in memory, and those above are one down. The gold knobs go on
++				// being turned; the menus too, open under a load begun by MIDI; and notes wait to be started
 +				ModelStackWithThreeMainThings& knobs = view.activeModControllableModelStack;
 +				if (knobs.getTimelineCounterAllowNull() == this && knobs.getNoteRowAllowNull() != nullptr) {
 +					int32_t keptIndex = 0;
 +					NoteRow* kept = getNoteRowForDrum(static_cast<SoundDrum*>(knobs.modControllable), &keptIndex);
 +					if (kept != nullptr) {
-+						if (soundEditor.currentParamManager == knobs.paramManager) {
-+							soundEditor.currentParamManager = &kept->paramManager;
-+							view.setSoundEditorParamManager(&kept->paramManager);
-+						}
 +						knobs.setNoteRow(kept, keptIndex);
 +						knobs.paramManager = &kept->paramManager;
 +					}
 +				}
++				if (NoteRow* kept = menuDrum != nullptr ? getNoteRowForDrum(menuDrum) : nullptr; kept != nullptr) {
++					soundEditor.currentParamManager = &kept->paramManager;
++					view.setSoundEditorParamManager(&kept->paramManager);
++				}
++				DeferredNoteOns::rowsMoved(this);
 +
  				AudioEngine::routineWithClusterLoading();
  			}

@@ -1,0 +1,26 @@
+Subject: The vertical encoder turned in a menu while a song loads doesn't crash
+Purpose: No view is open while a song loads or waits to start (nullifyUIs()), though turns still go to the UI that was on
+  top. That can be the menus, if MIDI chose the song (the next in the folder), and they passed the vertical encoder on to
+  the view under them: there is none, and it crashed. Now nothing happens.
+Why not host-side: the turn arrives in the firmware's own loop, and goes from the menu to the view inside the firmware.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found in a review of patch 0063, 2026-12-25)
+Test: HeadlessTests, KitSongSwap.TheMenusVerticalEncoderFindsNoViewWhileASongLoads (deluge/tests/unit/headless/
+  kit_song_swap_tests.cpp). Crashes without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/sound_editor.cpp b/deluge/src/deluge/gui/ui/sound_editor.cpp
+index 7e94552cf38f4d955e17e335c5fac5c24e3e6590..8368292c8ab130bb9977cfae1de2c11060b09896 100644
+--- a/deluge/src/deluge/gui/ui/sound_editor.cpp
++++ b/deluge/src/deluge/gui/ui/sound_editor.cpp
+@@ -1976,6 +1976,10 @@ ActionResult SoundEditor::verticalEncoderAction(int32_t offset, bool inCardRouti
+ 	else if (Buttons::isShiftButtonPressed() || Buttons::isButtonPressed(deluge::hid::button::X_ENC)) {
+ 		return ActionResult::DEALT_WITH;
+ 	}
++	// DeluQ patch 0066: there is no view under the menus while a song loads that MIDI chose
++	if (getRootUI() == nullptr) {
++		return ActionResult::DEALT_WITH;
++	}
+ 	return getRootUI()->verticalEncoderAction(offset, inCardRoutine);
+ }
+ 

@@ -1,8 +1,9 @@
 // Drums of a kit that are let go, or deleted, while they are still in use: as a song is loaded while another plays (engine
 // patch 0057), and as one is saved (engine patch 0058). And kits changed by their browsers and buttons (0060, 0061
-// and 0064), and the knobs as a kit's rows are deleted (0065).
+// and 0064), what keeps a kit's rows as others are deleted (0065), and loads that fail (0063 and 0066).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
+#include "deluq_instance.h"
 #include "gui/ui/load/load_instrument_preset_ui.h"
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
@@ -13,12 +14,16 @@
 #include "gui/views/view.h"
 #include "hid/button.h"
 #include "hid/matrix/pad.h"
+#include "extern.h"
 #include "host_audio.h"
+#include "model/action/action_logger.h"
+#include "model/clip/deferred_note_ons.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
 #include "playback/playback_handler.h"
+#include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
 #include "serial_test_peer.h"
 #include <array>
@@ -84,10 +89,15 @@ public:
 	void button(deluge::hid::Button which, bool on) {
 		on ? serial_test_peer::press(pic_, which) : serial_test_peer::release(pic_, which);
 	}
+	void letGoOfAll() {
+		std::memset(instrumentClipView.auditionPadIsPressed, 0, sizeof(instrumentClipView.auditionPadIsPressed));
+		kit->stopAnyAuditioning(setupModelStackWithSong(memory_.data(), currentSong));
+	}
 	Kit* kit = nullptr;
 	InstrumentClip* clip = nullptr;
 
 private:
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory_{};
 	serial_ports::Plug pic_{serial_ports::Item::pic};
 };
 } // namespace
@@ -397,4 +407,231 @@ TEST(KitSongSwap, ASongThatCannotBeLoadedLeavesTheOtherItsView) {
 	}
 	printf("%d of the 3 couldn't be loaded\n", failed);
 	CHECK(failed > 0);
+}
+
+// A file that is no song, chosen while one plays: what wouldn't sound of that one was deleted, and its undo steps, before
+// the file was looked at (engine patch 0063).
+TEST(KitSongSwap, AFileThatIsNoSongCostsNothingOfTheOneThatPlays) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false, 6);
+	Song const* const playing = currentSong;
+	std::string const none = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound>\n</sound>\n";
+	writeCardFile("SONGS/BROKEN.XML", none.data(), none.size());
+	CHECK(actionLogger.getNewAction(ActionType::NOTE_EDIT) != nullptr);
+	loadSong("SONGS/BROKEN.XML");
+	up.run(5);
+	POINTERS_EQUAL(playing, currentSong);
+	CHECK(playbackHandler.isEitherClockActive());
+	LONGS_EQUAL(6, up.clip->noteRows.getNumElements());
+	CHECK(actionLogger.firstAction[BEFORE] != nullptr);
+	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+	loadSongUI.close();
+	up.run(5);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+}
+
+// DeluQ's own start with such a file: the blank song there was stays up, not under the file's name, nor in the browser.
+TEST(KitSongSwap, AStartSongThatIsNoSongLeavesTheBlankOne) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	changeRootUI(&sessionView);
+	Song const* const blank = currentSong;
+	std::string const none = "not a song";
+	writeCardFile("SONGS/BROKEN.XML", none.data(), none.size());
+	CHECK(deluq::loadCardSong("SONGS/BROKEN.XML")); // so that DeluQ starts
+	POINTERS_EQUAL(blank, currentSong);
+	CHECK(currentSong->name.isEmpty());
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+}
+
+// A pad held as a song that can't be loaded takes the view from under it: the song view knew nothing of it (0063).
+TEST(KitSongSwap, APadHeldIntoALoadThatFailsIsLetGo) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	std::string astray = SongFile().audioClip("", 0, 0, 384).text();
+	std::string const track = "trackName=\"AUDIO1\"";
+	astray.replace(astray.find(track), track.size(), "trackName=\"NOBODY\"");
+	writeCardFile("SONGS/BROKEN.XML", astray.data(), astray.size());
+	Drum* const drum = up.kit->firstDrum;
+	up.auditionPad(0, true);
+	up.run(5);
+	CHECK(drum->auditioned);
+	loadSong("SONGS/BROKEN.XML");
+	up.run(5);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+	up.auditionPad(0, false);
+	up.run(5);
+	CHECK_FALSE(drum->auditioned);
+	LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+}
+
+// A pad pressed well above the last row makes a row just above that one, and lets go of that one (engine patch 0064).
+TEST(KitSongSwap, APadHighAboveTheRowsLetsGoOfTheRowItMade) {
+	if (noRealCard()) {
+		return;
+	}
+	f_mkdir("SYNTHS");
+	std::string const preset =
+	    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sound firmwareVersion=\"c1.4.0\" "
+	    "earliestCompatibleFirmware=\"4.1.0-alpha\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" "
+	    "lpfMode=\"24dB\" modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+	struct How {
+		uint8_t button;
+		bool atOnce; // let go as the browser opens, or once it is up
+	};
+	for (How const how : {How{deluge::hid::button::SYNTH, true}, How{deluge::hid::button::SYNTH, false},
+	                      How{deluge::hid::button::MIDI, false}}) {
+		KitUp up(true);
+		writeCardFile("SYNTHS/HELD.XML", preset.data(), preset.size());
+		up.auditionPad(5, true);
+		up.run(5);
+		LONGS_EQUAL(UI_MODE_ADDING_DRUM_NOTEROW, currentUIMode);
+		up.button(how.button, true);
+		if (!how.atOnce) {
+			up.run(50);
+			LONGS_EQUAL(1, instrumentClipView.getNumNoteRowsAuditioning());
+		}
+		up.auditionPad(5, false);
+		up.button(how.button, false);
+		up.run(50);
+		LONGS_EQUAL(3, up.clip->noteRows.getNumElements());
+		LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
+		LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+		for (Drum* drum = up.kit->firstDrum; drum != nullptr; drum = drum->next) {
+			CHECK_FALSE(drum->auditioned);
+		}
+		changeRootUI(&sessionView);
+		playbackHandler.endPlayback();
+		host_audio::stop();
+	}
+}
+
+// A drum held by a MIDI key sounds on as a pad whose row has gone is let go (engine patch 0064).
+TEST(KitSongSwap, APadLetGoLeavesADrumThatMidiHolds) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	Drum* const byMidi = up.kit->firstDrum;
+	Drum* const byPad = byMidi->next;
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(up.clip);
+	up.kit->beginAuditioningforDrum(up.clip->getNoteRowForDrum(stack, byMidi), byMidi, 100, zeroMPEValues, 3);
+	up.auditionPad(1, true);
+	up.run(5);
+	CHECK(byMidi->auditioned);
+	CHECK(byPad->auditioned);
+	up.clip->yScroll = 5;
+	up.auditionPad(1, false);
+	up.run(5);
+	bool const midiHeld = byMidi->auditioned;
+	bool const padHeld = byPad->auditioned;
+	up.letGoOfAll();
+	changeRootUI(&sessionView);
+	CHECK(midiHeld);
+	CHECK_FALSE(padHeld);
+}
+
+// The menus open on a drum with Affect Entire on, so the gold knobs turn the whole kit: the drum's row, without notes,
+// was deleted under them (engine patch 0065).
+TEST(KitSongSwap, TheMenusKeepTheirRowWhenTheGoldKnobsTurnTheKit) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false, 6);
+	Drum* const drum = up.kit->firstDrum->next;
+	up.kit->selectedDrum = drum;
+	up.clip->affectEntire = true;
+	view.setActiveModControllableTimelineCounter(up.clip);
+	CHECK(soundEditor.setup(up.clip, nullptr, 0, SoundEditor::KitTarget::DRUM));
+	CHECK(openUI(&soundEditor));
+	POINTERS_EQUAL(&up.clip->noteRows.getElement(1)->paramManager, soundEditor.currentParamManager);
+	POINTERS_EQUAL(nullptr, view.activeModControllableModelStack.getNoteRowAllowNull());
+	currentSong->deleteSoundsWhichWontSound();
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	POINTERS_EQUAL(drum, up.clip->noteRows.getElement(0)->drum);
+	POINTERS_EQUAL(&up.clip->noteRows.getElement(0)->paramManager, soundEditor.currentParamManager);
+	changeRootUI(&sessionView);
+}
+
+// The kit's arpeggiator holds rows by their numbers, which change as rows below them are deleted (engine patch 0065).
+TEST(KitSongSwap, TheKitsArpeggiatorFollowsItsRowsDown) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 127); // the gold knobs keep the second row
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 0);
+	up.run(2);
+	POINTERS_EQUAL(up.clip, up.kit->getActiveClip());
+	up.clip->arpSettings.mode = ArpMode::ARP;
+	ArpReturnInstruction said;
+	up.kit->arpeggiator.noteOn(&up.clip->arpSettings, 1, 100, &said, MIDI_CHANNEL_NONE, zeroMPEValues);
+	LONGS_EQUAL(1, up.kit->arpeggiator.notes.getNumElements());
+	currentSong->deleteSoundsWhichWontSound();
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	LONGS_EQUAL(1, up.kit->arpeggiator.notes.getNumElements());
+	auto const* const held = static_cast<ArpNote*>(up.kit->arpeggiator.notes.getElementAddress(0));
+	LONGS_EQUAL(0, held->inputCharacteristics[util::to_underlying(MIDICharacteristic::NOTE)]);
+	up.clip->arpSettings.mode = ArpMode::OFF;
+	up.kit->arpeggiator.reset();
+	changeRootUI(&sessionView);
+}
+
+// A sequenced hit that waits for room to start, as its row moves: it was dropped (engine patch 0065).
+TEST(KitSongSwap, AHitThatWaitsFollowsItsRow) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 127);
+	up.run(2);
+	instrumentClipView.padAction(kDisplayWidth + 1, 1, 0);
+	up.run(30);
+	auto* const drum = static_cast<SoundDrum*>(up.kit->firstDrum->next);
+	for (int i = 0; i < 1500 && drum->hasActiveVoices(); i++) {
+		up.run(1);
+	}
+	CHECK_FALSE(drum->hasActiveVoices());
+	for (int i = 0; i < 100 && !AudioEngine::wouldRefuseVoiceStart(); i++) {
+		AudioEngine::voiceStarted(0);
+	}
+	CHECK(AudioEngine::wouldRefuseVoiceStart()); // as in a render that has started all it may
+	PendingNoteOn hit{};
+	hit.noteRow = up.clip->noteRows.getElement(1);
+	hit.noteRowId = 1;
+	hit.velocity = 100;
+	CHECK(DeferredNoteOns::tryDefer(up.clip, hit));
+	currentSong->deleteSoundsWhichWontSound();
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	bool heard = drum->hasActiveVoices();
+	for (int i = 0; i < 20 && !heard; i++) {
+		up.run(1);
+		heard = drum->hasActiveVoices();
+	}
+	CHECK(heard);
+	drum->killAllVoices();
+	changeRootUI(&sessionView);
+}
+
+// The vertical encoder turned in a menu while a song loads that MIDI chose: no view is open under the menu (0066).
+TEST(KitSongSwap, TheMenusVerticalEncoderFindsNoViewWhileASongLoads) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(false);
+	CHECK(soundEditor.setup(up.clip));
+	CHECK(openUI(&soundEditor));
+	nullifyUIs(); // as a load does
+	POINTERS_EQUAL(&soundEditor, getCurrentUI());
+	getCurrentUI()->verticalEncoderAction(1, false);
+	changeRootUI(&sessionView);
 }

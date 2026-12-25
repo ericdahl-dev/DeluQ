@@ -23,6 +23,7 @@
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/ui.h"
 #include "gui/ui_timer_manager.h"
+#include "gui/views/instrument_clip_view.h" // DeluQ patch 0064
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "hid/buttons.h"
@@ -359,14 +360,19 @@ void LoadSongUI::performLoad() {
 		return;
 	}
 
+	// DeluQ patch 0063: looked at first. A file that is no song costs nothing of the one there is, and the browser stays
+	Error error = StorageManager::openDelugeFile(currentFileItem, "song");
+	if (error != Error::NONE) {
+		display->displayError(error);
+		performingLoad = false;
+		return;
+	}
+
 	actionLogger.deleteAllLogs();
 
 	if (arrangement.hasPlaybackActive()) {
 		playbackHandler.switchToSession();
 	}
-	Error error;
-
-	error = StorageManager::openDelugeFile(currentFileItem, "song");
 
 	currentUIMode = UI_MODE_LOADING_SONG_ESSENTIAL_SAMPLES;
 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
@@ -426,6 +432,9 @@ fail:
 		// it was in: what wouldn't sound any more has been deleted, the clip of that view perhaps
 		else {
 			currentUIMode = UI_MODE_NONE;
+			// DeluQ patch 0064: a pad held there is let go now, as the song view wouldn't know it
+			instrumentClipView.forgetAuditionPads();
+			currentSong->stopAllAuditioning();
 			changeRootUI(&sessionView);
 		}
 

@@ -1043,6 +1043,8 @@ ramError:
 		uiNeedsRendering(this, 0, 1 << yDisplayOfNewNoteRow);
 
 		lastAuditionedYDisplay = yDisplayOfNewNoteRow;
+		padOfRowHeld = padForNewNoteRow; // DeluQ patch 0064
+		rowHeldByPad = yDisplayOfNewNoteRow;
 	}
 
 	else {
@@ -5592,6 +5594,7 @@ ActionResult InstrumentClipView::auditionPadAction(int32_t velocity, int32_t yDi
 	if (sdRoutineLock && !allowSomeUserActionsEvenWhenInCardRoutine) {
 		return ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE; // Allowable sometimes if in card routine.
 	}
+	yDisplay = rowOfAuditionPad(yDisplay, velocity != 0); // DeluQ patch 0064
 
 	if (editedAnyPerNoteRowStuffSinceAuditioningBegan && !velocity) {
 		actionLogger.closeAction(ActionType::NOTE_NUDGE);
@@ -5729,6 +5732,7 @@ Drum* InstrumentClipView::getAuditionedDrum(int32_t velocity, int32_t yDisplay, 
 				// Remember what NoteRow was pressed - and limit to being no further than 1 above or 1 below the
 				// existing NoteRows
 				yDisplayOfNewNoteRow = yDisplay;
+				padForNewNoteRow = yDisplay; // DeluQ patch 0064
 				yDisplayOfNewNoteRow =
 				    std::max((int32_t)yDisplayOfNewNoteRow, (int32_t)-1 - getCurrentInstrumentClip()->yScroll);
 				int32_t maximum = getCurrentInstrumentClip()->getNumNoteRows() - getCurrentInstrumentClip()->yScroll;
@@ -5897,8 +5901,8 @@ void InstrumentClipView::stopNoteOnActiveClip(NoteRow* noteRow) {
 }
 
 // DeluQ patch 0064: a kit's pad let go when the row on the screen there is another by now, without a drum, or none: scrolled,
-// undone, or another clip chosen, while it was held. The drum that sounds isn't known here any more: none held, all are
-// let go
+// undone, or another clip chosen, while it was held. The drum that sounds isn't known here any more: none held, all that
+// pads sound are let go, but not those of MIDI notes
 void InstrumentClipView::finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack) {
 	// Held in another mode too: as a browser loads a sound for the row
 	if (!auditionPadIsPressed[yDisplay] && !isUIModeActive(UI_MODE_AUDITIONING)) {
@@ -5906,9 +5910,27 @@ void InstrumentClipView::finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelS
 	}
 	finishAuditioningRow(yDisplay, modelStack, nullptr);
 	if (!isUIModeActive(UI_MODE_AUDITIONING)) {
-		getCurrentInstrument()->stopAnyAuditioning(modelStack->toWithTimelineCounter()->toWithSong());
+		static_cast<Kit*>(getCurrentInstrument())
+		    ->stopAuditioningByPads(modelStack->toWithTimelineCounter()->toWithSong());
 	}
 	renderingNeededRegardlessOfUI(0, 1 << yDisplay);
+}
+
+// DeluQ patch 0064: the row an audition pad is for: its own; but for one held as a new row was made further down, that row
+int32_t InstrumentClipView::rowOfAuditionPad(int32_t yDisplay, bool on) {
+	if (yDisplay != padOfRowHeld) {
+		return yDisplay;
+	}
+	padOfRowHeld = -1;
+	return on ? yDisplay : rowHeldByPad;
+}
+
+// DeluQ patch 0064: no pad is held any more, whatever it sounded is stopped by the caller
+void InstrumentClipView::forgetAuditionPads() {
+	memset(auditionPadIsPressed, 0, sizeof(auditionPadIsPressed));
+	memset(lastAuditionedVelocityOnScreen, 255, sizeof(lastAuditionedVelocityOnScreen));
+	padOfRowHeld = -1;
+	auditioningSilently = false;
 }
 
 // sub-function of AuditionPadAction
