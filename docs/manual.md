@@ -1140,8 +1140,13 @@ in the tests on a PC:
   as for any synth. A note you let go ends with the 303's own short release.
 - A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
 
-Not there yet: no knobs or automation of cutoff, resonance, envelope amount, decay, accent, drive, slide time and
-waveform (the eight meant for the Push's encoders): they are the preset's. The sustain pedal does nothing. With the
+- **Eight controls can be automated:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and
+  waveform. In the automation editor, turning through the parameters reaches them after the compressor threshold, as
+  CUTOFF, RES, ENV MOD, DECAY, ACCENT, DRIVE, SLIDE and WAVE. Only a 303 track has them. They work as the FM1-8P's
+  eight do ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value, and in the editor
+  shows in the middle. Decay takes effect at the next note. Not tried on the board or from the Push.
+
+Not there yet: those eight are not on the Push's encoders. The sustain pedal does nothing. With the
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
@@ -1481,8 +1486,8 @@ here works today. The features for later have no plan or date yet.
 
 ### 303
 
-- **Knobs and automation:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the
-  Push encoders, and recorded into a clip.
+- **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
+  encoders.
 
 ### FM1-8P
 
