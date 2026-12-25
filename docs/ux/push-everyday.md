@@ -129,7 +129,7 @@ At rest there is nothing: these pages are full, and the OLED view teaches it.
 
 The habit to unlearn is turning Master for the next section or preset. A turn that expects one now moves the volume by a little (8 steps are 5 of
 128 positions), and the panel or box lights with `SONG VOLUME` or `SONG` under the eyes. The line `SHIFT: NEXT SECTION` stands beside it at all times on
-the OLED view. There is no start-up message or tutorial: it would be read once, on the wrong day. `docs/push-first-evening.md` lines 5, 7, 9 and 20 and the
+the OLED view. There is no tutorial at the start: it would be read once, on the wrong day (the start screen, section 8, says only what this is). `docs/push-first-evening.md` lines 5, 7, 9 and 20 and the
 manual's Encoders table change with the build.
 
 ## 3. Mute and Solo: a tap, and everywhere
@@ -318,3 +318,23 @@ Each stands alone: the frame of the OLED view with the key names (1, 4); Mute an
 | Mute held on those pages | [mix-mute-held](push-everyday/mix-mute-held.png), [device-mute-clip-off](push-everyday/device-mute-clip-off.png) |
 | Loading over changes | [load-question](push-everyday/load-question.png), [load-save-failed](push-everyday/load-save-failed.png), [load-saving](push-everyday/load-saving.png), [load-loading](push-everyday/load-loading.png), [load-armed](push-everyday/load-armed.png) |
 | Real frames of the firmware's | [oled-horizontal-menu](push-everyday/oled-horizontal-menu.png), [oled-context-menu](push-everyday/oled-context-menu.png), [oled-popup](push-everyday/oled-popup.png) |
+
+## 8. The start screen
+
+![The start screen](push-everyday/start.png)
+
+What this is and which build, for whoever switches it on. RXL's source asks for it too: the start-up screen must show that the firmware is modified (`deluge/hosted/rxl/NOTICE.md`,
+additional term 2; `PIN.md` there says how the rest is met).
+
+| Element | y | Rule |
+|---|---|---|
+| Name | 10 | 6x, WHITE, centered as all of it: `DELUQ` |
+| Build | 62 | 2x, DIM: `BUILD` and the commit's first 8 characters, a `+` after them if the files had changes of their own. **Left out if it isn't known** |
+| What it is | 88 | 3x, WHITE: `THE DELUGE FIRMWARE, MODIFIED` |
+| RXL | 126 | 2x, TEXT: `RXL: MODIFIED DRUM VOICES, SEE THE MANUAL`. No other maker's name on any screen |
+
+- **From the engine's start until the song is up, and at least 3 s.** An engine that comes up with no song ends it too, after the half second the pages wait before `NO SONG`.
+- **Gone at any press, touch or turn on the Push**, which does what it always does, and at a popup or an error of the firmware's.
+- A Push plugged in later gets it as it comes, unless something has been pressed before. Plugged in again: no.
+- Its picture is one, drawn on the surface's thread. The song's load doesn't wait for it.
+- The HDMI screen has the same words: [its section 10](hdmi-mix-page.md).

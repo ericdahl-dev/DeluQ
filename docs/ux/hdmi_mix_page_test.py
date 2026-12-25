@@ -11,7 +11,7 @@ CASES = hdmi.cases()
 class HdmiMixPage(unittest.TestCase):
     def test_every_case_draws_inside_its_places(self):
         # Screen asserts on every fill and string: on the screen, and inside its strip while a strip draws.
-        self.assertEqual(len(CASES), 22)
+        self.assertEqual(len(CASES), 23)
 
     def test_no_text_is_smaller_than_the_minimum(self):
         # Every string the screen draws. The menu panel is the one exception (section 2): it copies the Push's own

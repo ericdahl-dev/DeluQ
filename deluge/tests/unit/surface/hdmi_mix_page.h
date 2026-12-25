@@ -16,6 +16,7 @@
 #include "popup_text.h"
 #include "push_mix_page.h"
 #include "readout.h"
+#include "start_screen.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -111,6 +112,8 @@ struct WavBlock {
 /// The screen as shown: everything Painter draws.
 struct View {
 	Message message = Message::starting;
+	/// The start screen (start_screen.h) in the mix's place: the build it names, empty if it isn't known
+	std::optional<std::string> start;
 	// The header (section 5)
 	std::string song;     ///< At most 16 characters; empty with no engine
 	bool songDim = false; ///< NO SONG
@@ -164,6 +167,9 @@ private:
 /// The screen over time (sections 6 to 8, 10 and 12; the rules are readout.h's).
 class Model {
 public:
+	/// startBuild: the build the start screen names, empty if it isn't known; none: no start screen.
+	explicit Model(std::optional<std::string> startBuild = std::nullopt) : startBuild_(std::move(startBuild)) {}
+
 	/// What shows for this read of the shared memory at now (seconds, on a clock that only goes forward). running: an
 	/// engine publishes (engineRunning()); boardCpu: the board's CPU, percent, the kiosk's own.
 	View const& update(MirrorSnapshot const& snapshot, bool running, double boardCpu, double now);
@@ -184,6 +190,13 @@ private:
 		void update(double db, double now);
 	};
 	Strip strip(int g, bool covered) const;
+	/// update() but for the start screen.
+	void look(MirrorSnapshot const& snapshot, bool running, double boardCpu, double now);
+
+	std::optional<std::string> startBuild_;
+	start_screen::Watch start_;
+	bool starting_ = false; ///< The engine was starting at the last update
+	bool updated_ = false;
 
 	View view_{};
 	std::optional<double> goneSince_; ///< When there was first no engine

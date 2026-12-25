@@ -209,7 +209,18 @@ def load_wait(title, line, warning=None, hint=""):
     return s
 
 
+def start_screen(build):
+    """From the engine's start until its song is up, 3 s at least, or until a press."""
+    s = Screen()
+    s.center(0, 10, W, "DELUQ", 6, WHITE)
+    s.center(0, 62, W, f"BUILD {build}", 2, DIM)
+    s.center(0, 88, W, "THE DELUGE FIRMWARE, MODIFIED", 3, WHITE)
+    s.center(0, 126, W, "RXL: MODIFIED DRUM VOICES, SEE THE MANUAL", 2, TEXT)
+    return s
+
+
 # --- The cases ---
+BUILD = "1A2B3C4D"
 VOLUME = dict(does="SONG VOLUME", volume=64, hint="SHIFT: NEXT SECTION")
 BROWSER = ("LOAD SONG", "FOUR ENGINES", "NIGHT BUS")
 SONG_VIEW, CLIP_VIEW = ("NIGHT BUS", "SONG VIEW"), ("SYNTH", "T17 SOUNDTRACK")
@@ -253,6 +264,7 @@ def cases():
         "device-volume": volume_box(device_page(), 80),
         "device-mute-clip-off": tap_key(device_page(change=dict(off=True), held="mute"), 2, device.tracks(2, off=True)[2],
                                         "MUTE"),
+        "start": start_screen(BUILD),
         "load-question": load_question("NIGHT BUS", "NIGHT BUS 2", "FOUR ENGINES"),
         "load-save-failed": load_question("NIGHT BUS", "NIGHT BUS 2", "FOUR ENGINES", failed="NOT SAVED: CHECK THE CARD"),
         "load-saving": load_wait("SAVING NIGHT BUS 2", "THEN LOADING FOUR ENGINES"),

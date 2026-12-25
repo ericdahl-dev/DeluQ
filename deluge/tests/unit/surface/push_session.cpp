@@ -33,6 +33,9 @@ struct PushSession::Input : MidiInSink {
 		if (session.options_.logInput && (message.status & 0xF0) != 0xD0 && (message.status & 0xF0) != 0xE0) {
 			session.say("push 2 in: %02X %02X %02X", message.status, message.data1, message.data2);
 		}
+		// Not pressure, nor the touch strip's position, which come with a touch
+		uint8_t const type = message.status & 0xF0;
+		session.pressed_ = session.pressed_ || ((type == 0x90 || type == 0xB0) && message.data2 != 0);
 		session.emit(session.core_.fromPush(message, session.panel_));
 	}
 	void sysex(std::span<uint8_t const> message) override {
@@ -262,6 +265,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			}
 			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound));
 		}
+		wantsScreen_ = in.popup.kind == popup_text::Kind::popup || in.popup.kind == popup_text::Kind::freeze;
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}
 	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
@@ -271,6 +275,17 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	}
 	device::Hand hand = device::handOf(core_);
 	hand.whose = deviceSaidAt_ >= 0 && now - deviceSaidAt_ < kWhoseSeconds;
+	std::optional<std::string> start;
+	if (options_.startBuild) {
+		// From the first step, and for a first display that comes later from then, unless somebody plays already
+		if (!std::exchange(startBegun_, true) || (newDisplay && !std::exchange(startOnDisplay_, true))) {
+			startOnDisplay_ = startOnDisplay_ || newDisplay;
+			start_.begin(now);
+		}
+		if (start_.step(now, pictures_.starting(), pressed_ || wantsScreen_)) {
+			start = options_.startBuild;
+		}
+	}
 	out_.picture = pictures_.step({.mix = core_.mixShown(),
 	                               .device = core_.deviceShown(),
 	                               .hand = hand,
@@ -281,6 +296,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .master = masterPanel(now),
 	                               .hold = core_.switchHold(),
 	                               .load = load_view::pageOf(question, core_.loadChoice()),
+	                               .start = start,
 	                               .unsaved = unsavedLine(question)},
 	                              panel_.mirror().oled, now);
 	return out_;

@@ -79,7 +79,8 @@ surface::Runner::Options runnerOptions(Config const& config) {
 	                                 .push2Midi = config.push2Midi,
 	                                 .logPush2Midi = config.logPush2Midi,
 	                                 .pushPaletteFile = config.pushPaletteFile,
-	                                 .lookAgainSeconds = config.push2LookAgainSeconds};
+	                                 .lookAgainSeconds = config.push2LookAgainSeconds,
+	                                 .startBuild = config.startBuild};
 	options.levels = [] {
 		const auto levels = host_audio::takeLevels();
 		return surface::hdmi::EngineLevels{.underruns = levels.underruns,
