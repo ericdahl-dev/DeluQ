@@ -84,6 +84,25 @@ struct NewEdit {
 	bool operator==(NewEdit const&) const = default;
 };
 
+/// The Push's Quantize (docs/push2-ux-spec.md section 8). Held, the tempo encoder quantizes the clip that is up, a tenth of
+/// the way to the grid a step, or humanizes it: every row, or those whose scene buttons are held. One undo step a hold.
+struct Quantize {
+	enum class What : uint8_t {
+		turn,  ///< Steps of the tempo encoder, + to quantize
+		letGo, ///< Quantize let go after a turn: the next hold starts afresh
+		tapped ///< Let go with none: says what to do with it
+	};
+	What what;
+	int steps = 0;
+	bool operator==(Quantize const&) const = default;
+};
+
+/// Browse about to be let go (docs/push2-ux-spec.md 5.8): in a synth, kit or MIDI clip a tap opens that track's presets, as
+/// LOAD held and the type's button do on the Deluge, and in an audio clip the samples. LOAD alone opens the songs there. LOAD's release waits for it.
+struct BrowseTrack {
+	bool operator==(BrowseTrack const&) const = default;
+};
+
 /// How far a scroll moves the view that is up: a bar, at any zoom (Page Left and Right), or a screen, 16 columns (the arrows
 /// past the edge of the Push 2's window).
 enum class Scroll : uint8_t { bar, screen };
@@ -97,7 +116,8 @@ struct ScrollBy {
 };
 
 using Command =
-    std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit>;
+    std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed, ScrollBy, TurnHosted, ResetHosted, NewEdit,
+                 Quantize, BrowseTrack>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -143,6 +163,12 @@ constexpr Rule ruleOf(ResetHosted const& /*command*/) {
 constexpr Rule ruleOf(NewEdit const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
+constexpr Rule ruleOf(Quantize const& /*command*/) {
+	return {.merge = Rule::Merge::addUp, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
+constexpr Rule ruleOf(BrowseTrack const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -172,6 +198,12 @@ constexpr int* amountOf(ResetHosted& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(NewEdit& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(Quantize& command) {
+	return &command.steps;
+}
+constexpr int* amountOf(BrowseTrack& /*command*/) {
 	return nullptr;
 }
 

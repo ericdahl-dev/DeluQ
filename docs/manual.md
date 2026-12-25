@@ -254,8 +254,9 @@ DeluQ plays through any class-compliant USB audio interface that can do 44.1 kHz
 pretend cards in the tests, with no real interface but the EVO 4 yet.** It finds the interface by itself, by what it can
 do.
 
-- **The mix comes out of outputs 1 and 2.** Any others are silent. On a mixer such as the Behringer XR18 that is
-  USB channels 1 and 2.
+- **The mix comes out of outputs 1 and 2.** On a mixer such as the Behringer XR18 that is USB channels 1 and 2. An
+  interface with more than four outputs also plays each track on a pair of its own: see
+  [Tracks on outputs of their own](#tracks-on-outputs-of-their-own).
 - **Two interfaces plugged in:** the one with the most outputs plays. The one that plays is never left for another: it
   changes when you unplug it, or when the engine restarts.
 - **Set the interface to 44.1 kHz.** DeluQ doesn't convert to another rate. An XR18 comes set to 48 kHz; change it in
@@ -271,6 +272,28 @@ do.
 
 A board gets this with `./hdmi-kiosk.sh kiosk-only`, which writes `auto` into the engine service. Until then it plays only
 through the EVO 4.
+
+### Tracks on outputs of their own
+
+With an interface of more than four outputs, each track also plays on its own stereo pair, by itself and with nothing to
+set. **Tried only in the tests, with no real interface yet.** With the EVO 4, or any interface of two or four outputs,
+nothing is different.
+
+- **Which track is where:** outputs 1 and 2 are the whole song, as always. Then come the synths, kits and audio tracks in
+  the order of the Session grid, left to right: the first on 3 and 4, the second on 5 and 6, and so on. MIDI and CV tracks
+  make no sound of their own and take no pair. A track that is only in the arrangement, and not in the grid, takes one
+  too. The Push and the HDMI screen don't show the pairs yet.
+- **A track keeps its outputs** until you load another song. A new track takes the first free pair and moves none of the
+  others, and neither does moving a track in the grid. Deleting a track leaves its pair free for the next new one.
+- **There are eight pairs at most:** the XR18 has room for the mix and eight tracks. Later tracks are in the mix only.
+- **The tracks stay in the mix.** If you use the channels on the mixer, mute 1 and 2 there.
+- **A pair has the track with its own effects, its volume, pan, mute and solo.** It is dry of what the song adds:
+  reverb, the song's effects and volume, the compressor, the glue and the limiter. The metronome and sample previews are
+  in the mix only.
+- **A kit is one track.** To have a kick on a channel of its own, put it in a kit by itself.
+- A track's pair is in step with the mix (to within half a sample) and about 1.4 dB quieter than the track is in the mix (with
+  the song's volume where a new song has it), so a track that doesn't clip in the mix doesn't clip on its pair.
+- If the engine is late, the pairs are silent for that moment (0.7 ms at a time).
 
 ### No sound card
 
@@ -575,13 +598,13 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
-| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. With Setup held, the shared folder's sync instead (Setup, above). |
+| Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
-| Quantize | SYNC SCALING | Sync scaling. |
+| Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
 | Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
@@ -623,6 +646,13 @@ starts the count again.
 
 What you hold while you turn counts for the whole turn, however fast you turn and let go: Shift, a button, or a step.
 (Passes the engine's tests; not yet tried on the Push.)
+
+**To quantize,** in a clip's view hold **Quantize** and turn the tempo encoder right, 10% a click: every note moves that
+much of the way to the grid you see, so the zoom sets how fine. Left humanizes. To do only some rows, hold their scene
+buttons as well. It is the Deluge's own quantize, with no row sounding, and one Undo takes the whole turn back. It needs
+the Deluge's Quantize setting (in COMMUNITY FEATURES, on unless you turn it off). (Passes the engine's tests; not yet
+tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no button for now, nor has the Fill it can be
+set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
@@ -849,7 +879,7 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts

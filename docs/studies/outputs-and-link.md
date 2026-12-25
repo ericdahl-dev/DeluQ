@@ -72,9 +72,14 @@ Two details decide whether that holds:
 - **Order.** The mix is in the ring some microseconds before its tracks are. A player that comes in between, on another core,
   would play the new mix with old tracks. The track ring therefore says up to which frame it is written. A period past that
   plays silence on the track channels and is counted, apart from the engine's own late count.
+  *As built:* one "written up to here" doesn't survive a late engine, which writes places the player has already passed. So
+  each period of the ring says which one it is, and which of its frames are written.
 - **No hidden delay in the mix.** The song's effects, compressor and glue work in place, and the limiter is written to have
   zero latency (*read*, `dsp/master_bus.h:9`). If one ever looks ahead, the tracks would lead the mix by that much. A test
   should hold it: an impulse from one track lands on the same frame in both.
+  *Corrected while building it (O2):* there is one, of half a sample. The song's compressor always runs, and its saturation
+  works on the mean of each sample and the one before (*measured*, `HeadlessTests`, `TrackOutputs`; *read*,
+  `getTanHAntialiased()`). The frames themselves are the same ones, and half a sample is 11 us, so nothing is done about it.
 
 The latency is the mix's, with nothing added. While stems are exported the engine says so (`startRender(false)`), and the track
 ring stays silent.
@@ -91,8 +96,10 @@ ring stays silent.
 - That is what a mixer wants: dry channels, then its own compressor and reverb. The cost is that DeluQ's reverb can only be
   heard through 1/2. A reverb return alone would need a small new patch, or version B's route of the *send* to the XR18's
   own reverb.
-- Level: upstream lifts its buses by 5 doublings and saturates (*read*, `drivers/usb/usb_audio_pcm.h:48`). Use the same, so
-  that a track sounds as loud on its pair whichever way it got there.
+- Level: 4 doublings, which puts a track 1.4 dB under where it is in the mix with the song's volume at its default.
+  *Corrected while building it (O2):* this study first said 5, as upstream lifts its buses (*read*,
+  `drivers/usb/usb_audio_pcm.h:48`). But the mix is at full scale at 2^26.8 of the outputs' own level (*measured*,
+  `readout::kMixFullScale`), so 5 would be 4.7 dB over the mix, and clip a track that doesn't clip there.
 - **A kit is one track.** Its kick can't get an output of its own from the tap, which sees whole outputs. For "kick on its own
   channel", put the kick in a kit by itself. Single kit rows need a new tap inside the kit's render: a later patch.
 

@@ -6,7 +6,7 @@ above the display, "lower 3" the third below it, "scene" the column right of the
 a board deployed with that commit or later. The rest is in [the manual](manual.md).
 
 1. **Switch on:** EVO 4, Push and monitor plugged in, then power. After about 15 s the start song plays by itself.
-2. **Load:** tap Browse, turn Master to FOUR ENGINES, press Master. It starts when the playing loop ends, or at once if stopped.
+2. **Load:** press Session, tap Browse, turn Master to FOUR ENGINES, press Master. It starts when the playing loop ends, or at once if stopped.
 3. **See the clips:** it opens inside a clip. Press Session, then swipe the touch strip up once: one row a clip.
 4. **Careful there:** a clip's pad opens it, it doesn't launch. An empty pad makes a new track, and Undo won't undo that.
 5. **Careful, Master is not volume:** in Session, turned right while playing, it launches the next section or stops all.
@@ -16,9 +16,9 @@ a board deployed with that commit or later. The rest is in [the manual](manual.m
 9. **Still 303:** turn encoder 1, CUTOFF. It starts from where the preset has it. Hold Delete and touch it to put it back.
 10. **Record a sweep:** on that page, while it plays press Record, turn encoder 1, press Record. Undo takes the pass back.
 11. **New track:** Session, swipe up to an empty row, tap a pad in it. The new one-bar clip opens.
-12. **MINI bass:** hold Browse, press lower 3 (Undo goes up a folder). Turn Master to MINI, press, to A01 FAT BASS, press.
+12. **MINI bass:** tap Browse (Undo goes up a folder). Turn Master to MINI, press, to A01 FAT BASS, press.
 13. **Play it in:** Note, then Repeat; the scene buttons are the rates. Record, hold pads, Record. Note goes back.
-14. **Quantize:** in the clip hold a scene button and Metronome, turn Tempo right to 100%. Not the Quantize button.
+14. **Quantize:** in the clip hold Quantize, turn Tempo right to 100%. A scene button held too: only that row.
 15. **Copy a clip:** Session, hold the clip's pad, press a pad in another row. The copy is off, in the next section.
 16. **Launch:** upper 1 to 8 switch the rows' clips, top to bottom. A scene button launches its row's whole section.
 17. **Save under a new name:** tap New. A new name is already filled in: press Master. Wait for the saving to end.

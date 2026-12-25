@@ -58,6 +58,9 @@ bool sendingToHost() {
 void startRender(bool /*routeTracks*/) {
 	unbuiltFirmware();
 }
+void sendToHost(std::span<const StereoSample> /*frames*/, size_t /*renderOffset*/) {
+	unbuiltFirmware();
+}
 void fillInputRing(uint32_t /*rxPosition*/, size_t /*numSamples*/, size_t /*txQueued*/) {
 	unbuiltFirmware();
 }
