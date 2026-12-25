@@ -200,7 +200,7 @@ and CCs from the *Push doc* figure and Appendix A. All 20 are in `kButtons` in `
 | SAVE | 6, 3 | New | 87 | white | differs |
 | LEARN | 7, 0 | Automate | 89 | RGB, white (122) | differs |
 | BACK | 7, 1 | Undo | 119 | white | close (the Deluge's back is also its undo) |
-| SYNC_SCALING | 7, 2 | Quantize | 116 | white | differs |
+| SYNC_SCALING | 7, 2 | (none since 2026-12-25; a clip view key to come, push2-ux-spec 5.4) | | | |
 | TAP_TEMPO | 7, 3 | Tap Tempo | 3 | white | same |
 
 Each Deluge LED shows on the same Push button: `litValue()` in `surface_mapping.cpp` (palette entries 122, 126, 127
@@ -317,7 +317,7 @@ Eric's answers to the 7 questions this doc first asked, recorded as inputs for t
   lower (and upper) button rows act as soft keys whose labels change with the view and open options, menus and
   parameter pages; Q1's mod-pair select is one use of them.
 - **Push labels that mean something else in the current code:** New is SAVE, Undo is BACK, Repeat is TRIPLETS,
-  Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Quantize is SYNC_SCALING, Automate is LEARN, lower-row
+  Device is AFFECT_ENTIRE, Layout is CROSS_SCREEN_EDIT, Automate is LEARN, lower-row
   buttons 3-6 are SYNTH, KIT, MIDI, CV, and Metronome is the tempo encoder's push.
 - **Deluge functions that match a Push label** (firmware, as upstream has them):
   - Undo/redo is BACK and Shift + BACK (`View::buttonAction()`, `deluge/gui/views/view.cpp`), so Undo is a match.

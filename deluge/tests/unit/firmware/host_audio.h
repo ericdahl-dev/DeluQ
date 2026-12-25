@@ -6,8 +6,8 @@
 namespace host_audio {
 /// In place of a device: any USB interface that can play the ring, found by what it can do and never by its name.
 inline constexpr char const* kAnyInterface = "auto";
-/// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring: the mix on its first two outputs, silence on
-/// the others. The device is asked for its shape (outputs and sample format); it must play at 44.1 kHz in the ring's
+/// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring: the mix on its first two outputs, and on a
+/// card with more than four the song's tracks on the pairs after them (track_ring.h); silence on the others. The device is asked for its shape (outputs and sample format); it must play at 44.1 kHz in the ring's
 /// 32-frame periods. No mixer control of any card is ever changed.
 /// kAnyInterface: of the USB interfaces that can, the one with the most outputs. A card that isn't USB (HDMI, the
 /// board's own codecs) and one that only has MIDI (the Push 2, the Midihub) are never opened.
@@ -20,6 +20,9 @@ bool start(char const* device, std::string* whyNot = nullptr);
 /// on with a mixer that keeps a clock of its own, and the song is then too fast and too high. That is measured, so ask
 /// often, on the thread that starts and stops the card; it takes a second to tell.
 std::string const& wrongRate();
+/// The pairs of outputs the card that plays has for tracks, besides the mix's; 0 with two or four outputs (the EVO 4's
+/// third and fourth are its loopback), or no card. On the thread that starts and stops the card.
+unsigned trackPairs();
 /// On the player's thread, from its sink (setSink()): the frames written to the ALSA device and not played yet, those of
 /// the period just taken among them, as ALSA says (snd_pcm_delay()); -1 with no device open, or if it can't say.
 long framesInCard();

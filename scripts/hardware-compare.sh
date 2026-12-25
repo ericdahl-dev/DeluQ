@@ -11,8 +11,10 @@
 #     -v $PWD:/src -w /src deluge-cross sh scripts/hardware-compare.sh
 # Env: RECORDINGS, EXPECTED (default docs/benchmarks/hardware-compare.tsv), TOOLCHAIN (default /src/cross/armhf.cmake;
 #   empty: a build for this machine), BUILD (default deluge/build-compare), JOBS (default: every CPU), NOTES_AT_ONCE
-#   (default 1: voices sound from their own first render, engine patch 0018, as on the recordings' firmware; 0: as DeluQ
-#   plays by default).
+#   (default 1: voices sound from their own first render, engine patch 0018, as on the recordings' firmware and as DeluQ
+#   plays by default; 0: upstream's way, a render late), WHOLE_PERIODS (default 0: upstream's render lengths; 1: engine
+#   patch 0025's, DeluQ's default. The export doesn't ask for a length, so both are the same). Both are always set
+#   here, so DeluQ's own defaults don't move the comparison.
 # Exit status: 0 if every clip is as expected (or there are no recordings), 1 if not, 2 if it couldn't build, export or
 # compare, 3 if it exported them but has no python3 to compare them with (it says what to run).
 cd "$(dirname "$0")/.." || exit 2
@@ -46,8 +48,8 @@ for song in $list; do cp -r "$RECORDINGS/$song/card/." "$card/" || exit 2; done
 IFS=$old
 mkfs.fat -C -F 32 -s 32 -n DELUGE "$card.img" 1572864 > /dev/null && mcopy -s -Q -i "$card.img" "$card"/* :: || exit 2
 HEADLESS_CARD="$card.img" HEADLESS_HDMI_MIRROR=0 HEADLESS_EXPORT_SONGS="$songs" HEADLESS_EXPORT_TO="$BUILD/exports" \
-	HEADLESS_EXPORT_NOTES_AT_ONCE="${NOTES_AT_ONCE:-1}" timeout 3600 "$BUILD/unit/headless/HeadlessTests" -sg ClipExport \
-	-sn ExportsTheSongsNamed > "$BUILD/export.log" 2>&1 || { tail -20 "$BUILD/export.log"; exit 2; }
+	HEADLESS_EXPORT_NOTES_AT_ONCE="${NOTES_AT_ONCE:-1}" DELUQ_WHOLE_PERIODS="${WHOLE_PERIODS:-0}" \
+	timeout 3600 "$BUILD/unit/headless/HeadlessTests" -sg ClipExport -sn ExportsTheSongsNamed > "$BUILD/export.log" 2>&1 || { tail -20 "$BUILD/export.log"; exit 2; }
 rm -rf "$card" "$card.img"
 command -v python3 > /dev/null || {
 	echo "hardware compare: exported to $BUILD/exports; no python3 here (deluge-cross has none), so compare outside:"
