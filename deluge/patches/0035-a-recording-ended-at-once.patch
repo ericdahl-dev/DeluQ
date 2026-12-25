@@ -1,0 +1,31 @@
+Subject: A recording ended at once doesn't fill the card
+Purpose: The button that ends a recording is taken to have been pressed a little before it is heard of (380 samples for
+  the panel's), and that much is taken off the recording's end. A resample ended before that many samples were captured
+  got a length below zero. Its file was then "truncated" to that length, read as unsigned: made up to 4 GB long, or as
+  long as the card had room for, after which no song could be saved (found by the stress test, scripts/stress.sh: a file
+  of 186 MB after a press of a few ms). Now such a recording keeps what it has captured: nothing is taken off.
+  Not given up instead, as one that captured nothing is: AudioClip::finishLinearRecording() takes the recording's sample
+  right after ending it.
+Why not host-side: the recorder works its length out and writes its file itself.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp):
+  OneEndedAtOnceDoesNotFillTheCard. Without the patch the recording is -344 samples long
+
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index d6bac57989fffec69efd9f3dbcffcf8ce533abf8..e3bd3944908370b290a093987909498ef760a5ce 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -1212,6 +1212,11 @@ void SampleRecorder::endSyncedRecording(int32_t buttonLatencyForTempolessRecordi
+ 	if (numSamplesCaptured) {
+ 		int32_t numMoreSamplesTilEndLoopPoint =
+ 		    numSamplesExtraToCaptureAtEndSyncingWise - buttonLatencyForTempolessRecording;
++		// DeluQ patch 0035: ended within the button's latency of its start, a recording keeps what it has: with that taken
++		// off, its length was below zero, and its file was made about 4 GB long, or as long as the card had room for
++		if (static_cast<int32_t>(numSamplesCaptured) + numMoreSamplesTilEndLoopPoint <= 0) {
++			numMoreSamplesTilEndLoopPoint = 0;
++		}
+ 		int32_t numMoreSamplesToCapture = numMoreSamplesTilEndLoopPoint;
+ 
+ 		D_PRINTLN("buttonLatencyForTempolessRecording:  %d", buttonLatencyForTempolessRecording);
