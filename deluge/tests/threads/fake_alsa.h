@@ -11,6 +11,8 @@ struct Script {
 	int paramsResult = 0;     ///< snd_pcm_hw_params()'s
 	unsigned rate = 44100;    ///< The rate the card settles on
 	unsigned long period = 32; ///< And the period
+	int delayResult = 0;      ///< snd_pcm_delay()'s
+	long delay = 0;           ///< And the frames it says are queued
 	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order; -ENODEV once they are used up
 };
 void start(Script script);
