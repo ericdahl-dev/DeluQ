@@ -13,6 +13,8 @@ namespace surface::load_view {
 struct Page {
 	std::string title; ///< 3x, white
 	std::string line;  ///< 2x under it
+	std::string hint;    ///< While the song waits for the loop's end: what Master does
+	std::string warning; ///< And that the question isn't asked again
 	/// The question's own, not drawn while it saves or loads
 	bool keys = false;
 	std::string toLoad;  ///< "TO LOAD: FOUR ENGINES"

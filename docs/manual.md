@@ -1055,8 +1055,11 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   the first and last choice.
 - The pads, the other buttons and the other encoders do nothing while it asks. The song plays on.
 - While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
-  `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does, until the new song is up, which with a song playing is
-  at the end of the loop.
+  `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does. The loading screen comes for every song chosen in the
+  browser, asked about or not.
+- **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
+  LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
+  it isn't asked about again.
 - **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
   starts with, loading a preset, kit or sample, and New song (Shift + Browse), which has the Deluge's own question.
 - The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
@@ -2036,8 +2039,7 @@ here works today. The features for later have no plan or date yet.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
-- **Loading a song, more:** the screen that counts the loops until a loaded song starts (`STARTS IN 2 LOOPS`), the
-  saving and loading screens for loads that weren't asked about, and the same question before New song.
+- **Loading a song, more:** the same question before New song.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).

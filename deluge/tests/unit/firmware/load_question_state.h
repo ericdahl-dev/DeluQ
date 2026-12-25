@@ -22,7 +22,8 @@ enum class Phase : uint8_t {
 	none,
 	asking,  ///< Nothing is loaded until it is answered
 	saving,  ///< SAVE, THEN LOAD was chosen: the song is being written
-	loading, ///< An answer loads the chosen song: until it is up, which with a song playing is at its loop's end
+	loading, ///< A song chosen in the browser is being read, asked about or not
+	armed,   ///< Read, with a song playing: it starts at that one's loop's end, after loops of them
 };
 
 struct State {
@@ -35,6 +36,8 @@ struct State {
 	bool volume = false;
 	bool tempo = false;
 	bool playing = false; ///< The song plays on meanwhile
+	uint16_t loops = 0; ///< Armed: how many until it starts, this one counted, as the Deluge does
+	uint16_t spare = 0;
 	std::array<char, 40> song{};   ///< The song loaded, zero-terminated; empty for one never saved
 	std::array<char, 40> toLoad{}; ///< The song chosen
 	std::array<char, 40> saveAs{}; ///< The name SAVE, THEN LOAD saves under, a free one; empty while not known
