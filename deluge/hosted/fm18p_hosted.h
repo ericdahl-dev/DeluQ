@@ -18,14 +18,17 @@ public:
 	static constexpr int32_t kFactoryTones = 32;
 	/// The tone a new FM1-8P sound starts with.
 	static constexpr const char* kFirstTone = "SOUNDTRACK";
-	/// int16 from the engine to the Sound's Q31: the one place where the engine's block becomes the Sound's block
-	/// (renderAdd), so the int32 render before the soft clip (fm1-8p #500; Eric chose the cleaner output) changes
-	/// only that function and this number. The engine plays at its own level (output shift 0), where six loud voices
-	/// of SOUNDTRACK stay under its soft clip's knee (fm18p_hosted_tests.cpp), and the level is made up here. At 14
+	/// The engine's level to the Sound's Q31: the one place where the engine's block becomes the Sound's block
+	/// (renderAdd). It takes the engine's mix before the soft clip (fm_engine_render_add, fm1-8p #500; Eric chose the
+	/// cleaner output), Q8.24 with int16 full scale at 2^23, to the Sound's 2^(15 + kOutputShift): a shift left by
+	/// kMixShift. The engine plays at its own level (output shift 0), where six loud voices of SOUNDTRACK stay
+	/// under its soft clip's knee (fm18p_hosted_tests.cpp), and the level is made up here. At 14
 	/// the slow-chords song bounced at 0 dBFS peak, -3.7 dBFS RMS: clipped. 10 is 24 dB under that, which leaves
 	/// room for unison (15.6 dB over one poly note at 6 voices, fm1-8p/docs/voices.md). To be matched by ear against
 	/// a plain Deluge synth track and Eric's FM-1.
 	static constexpr int32_t kOutputShift = 10;
+	/// Q8.24 (full scale 2^23) to int16 steps (2^-8 of a unit) times 2^kOutputShift.
+	static constexpr int32_t kMixShift = kOutputShift - 8;
 
 	/// Starts with kFirstTone.
 	Fm18p();
@@ -76,14 +79,11 @@ private:
 	bool liveSet_[kControls];
 	char savedName_[STORE_NAME_LEN + 1]; // as the record had it, so a save gives the record back
 	char name_[STORE_NAME_LEN + 1];      // sanitized
-	// The tail after the voices end (the chorus line drains): sounding() holds until kQuietFrames of zeros have come
-	// out in a row, or kTailCapFrames at most, since nobody has checked that the chorus reaches exact zero in every
-	// mode. While a Sound skips rendering, the engine's LFO, chorus and releases stand still.
-	static constexpr uint32_t kQuietFrames = 2048;
-	static constexpr uint32_t kTailCapFrames = 5 * 44100;
+	// The tail after the voices end (the chorus line drains): sounding() holds until FM_RENDER_ADD_TAIL frames after
+	// the voices, from when every sample the engine adds is exactly 0 (fm1_8p.h). While a Sound skips rendering, the
+	// engine's LFO, chorus and releases stand still.
 	bool rang_ = false;        // a note has played since the last silence
-	uint32_t zeroRun_ = 0;     // frames of zeros in a row, up to now
-	uint32_t idleFrames_ = 0;  // frames rendered since the voices ended
+	uint32_t idleFrames_ = 0;  // frames rendered, in blocks that began with no voice sounding
 };
 
 } // namespace hosted
