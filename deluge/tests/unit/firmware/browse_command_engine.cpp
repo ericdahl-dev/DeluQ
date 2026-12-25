@@ -52,7 +52,7 @@ bool act(BrowseTrack const& /*command*/) {
 	indicator_leds::setLedState(IndicatorLED::LOAD, false);
 	loadInstrumentPresetUI.setupLoadInstrument(type, instrument, static_cast<InstrumentClip*>(clip));
 	openUI(&loadInstrumentPresetUI);
-	return true;
+	return false;
 }
 
 } // namespace command_path
