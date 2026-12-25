@@ -226,7 +226,7 @@ TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
 	if (!ready) {
 		return;
 	}
-	FRESULT const made = f_mkdir("SONGS/AFOLDER");
+	FRESULT const made = f_mkdir("SONGS/HEADLESS A"); // beside the song that is loaded
 	CHECK(made == FR_OK || made == FR_EXIST);
 	auto const seen = [this](Browser& browser, Master::Press onAFile) {
 		currentUIMode = UI_MODE_NONE;
@@ -239,7 +239,7 @@ TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
 			bool const folder = item != nullptr && item->isFolder;
 			(folder ? folders : files)++;
 			CHECK(master().press == (folder ? Master::Press::open : onAFile));
-			browser.selectEncoderAction(i < 6 ? -1 : 1);
+			browser.selectEncoderAction(i < 6 ? 1 : -1);
 			run(1);
 		}
 		CHECK(files > 0);
@@ -249,7 +249,7 @@ TEST(MasterCommand, InABrowserAPressLoadsSavesOrOpens) {
 	loadSongUI.close();
 	seen(saveSongUI, Master::Press::save);
 	saveSongUI.close();
-	f_unlink("SONGS/AFOLDER");
+	f_unlink("SONGS/HEADLESS A");
 }
 
 // A step held: the turn is SELECT's, for that step, wherever the scheduler stands and even with the step let go at once:
