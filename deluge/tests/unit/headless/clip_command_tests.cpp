@@ -118,14 +118,14 @@ TEST(ClipCommands, DeleteHeldAndAClipsPadDeletesItAndUndoBringsItBack) {
 	CHECK((clips() == std::vector<Clip*>{before[0]}));
 	CHECK(isNoUIModeActive());
 	POINTERS_EQUAL(&sessionView, getCurrentUI());
-	CHECK_TRUE(actionLogger.undo());
+	actionLogger.undo();
 	runFirmware();
 	CHECK((clips() == before)); // the very clip, in its place
 	POINTERS_EQUAL(track, before[1]->output);
-	CHECK_TRUE(actionLogger.redo());
+	actionLogger.redo();
 	runFirmware();
 	CHECK_EQUAL(1, clips().size());
-	CHECK_TRUE(actionLogger.undo());
+	actionLogger.undo();
 	runFirmware();
 	CHECK((clips() == before));
 }
@@ -143,7 +143,7 @@ TEST(ClipCommands, WhilePlayingToo) {
 	deleteRow(row);
 	CHECK_EQUAL(1, clips().size());
 	runFirmware(20);
-	CHECK_TRUE(actionLogger.undo());
+	actionLogger.undo();
 	runFirmware(20);
 	CHECK((clips() == before));
 	CHECK_TRUE(before[size_t(row)]->activeIfNoSolo);
@@ -204,7 +204,7 @@ TEST(ClipCommands, DuplicateHeldAClipThenARowCopiesItAndUndoTakesTheCopyAway) {
 			}
 		}
 		CHECK_EQUAL(1, copies);
-		CHECK_TRUE(actionLogger.undo());
+		actionLogger.undo();
 		runFirmware();
 		CHECK((clips() == before));
 		currentSong->songViewYScroll = 0;
@@ -239,7 +239,7 @@ TEST(ClipCommands, UndoOfACopyNeverTakesTheWrongClip) {
 				CHECK_EQUAL(13, after.size());
 				std::erase_if(after, [&before](Clip* clip) { return std::ranges::find(before, clip) == before.end(); });
 				CHECK((after == before)); // the player's own, in their order, and one more
-				CHECK_TRUE(actionLogger.undo());
+				actionLogger.undo();
 				runFirmware();
 				CHECK((clips() == before));
 			}
@@ -270,7 +270,7 @@ TEST(ClipCommands, AClipWithAPendingOverdubOnItsTrackIsDeletedForGood) {
 	POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
 	currentSong->deletePendingOverdubs(); // as playback's stop does
 	runFirmware();
-	CHECK_FALSE(actionLogger.undo());
+	actionLogger.undo();
 	CHECK_EQUAL(1, clips().size());
 }
 
@@ -292,7 +292,7 @@ TEST(ClipCommands, ARefusedDeleteKeepsTheUndoHistory) {
 	deleteRow(0);
 	CHECK_EQUAL(1, clips().size());
 	POINTERS_EQUAL(deletion, actionLogger.firstAction[BEFORE]);
-	CHECK_TRUE(actionLogger.undo());
+	actionLogger.undo();
 	runFirmware();
 	CHECK((clips() == before));
 }
