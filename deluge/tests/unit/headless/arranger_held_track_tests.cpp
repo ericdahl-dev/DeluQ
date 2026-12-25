@@ -5,8 +5,10 @@
 #include "gui/views/arranger_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/session_view.h"
+#include "hid/button.h"
 #include "instruments.h"
 #include "model/action/action_logger.h"
+#include "model/clip/clip_instance.h"
 #include "model/output.h"
 #include "playback/playback_handler.h"
 
@@ -105,6 +107,37 @@ TEST(ArrangerHeldTrack, AnUndoThatMovesItKeepsItHeldOnItsNewRow) {
 	POINTERS_EQUAL(held, arrangerView.outputsOnScreen[arrangerView.yPressedEffective]);
 	LONGS_EQUAL(UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION, currentUIMode);
 	arrangerView.padAction(kAudition, 2, 0); // the same pad, let go
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+}
+
+// A track's last clip, in the arrangement only, deleted there, then the track: undo would bring the clip back on a track that
+// is gone (engine patch 0049).
+TEST(ArrangerHeldTrack, NothingIsUndoneOnceItsTrackIsDeleted) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	Arranger arranger(0, 1, 0);
+	Output* const gone = track(1);
+	Clip* const clip = currentSong->getSessionClipWithOutput(gone);
+	gone->clipInstances.getElement(0)->clip = clip;
+	sessionView.removeClip(clip);
+	LONGS_EQUAL(1, currentSong->arrangementOnlyClips.getNumElements());
+	actionLogger.deleteAllLogs(); // as SAVE and the clip's pad do
+	arrangerView.repopulateOutputsOnScreen(true);
+	arrangerView.padAction(2, 1, 127);
+	arrangerView.padAction(2, 1, 0);
+	host_main::run(0.1);
+	LONGS_EQUAL(0, gone->clipInstances.getNumElements());
+	LONGS_EQUAL(0, currentSong->arrangementOnlyClips.getNumElements());
+	CHECK(actionLogger.firstAction[BEFORE] != nullptr);
+	arrangerView.padAction(kAudition, 1, 127);
+	POINTERS_EQUAL(gone, arrangerView.outputsOnScreen[arrangerView.yPressedEffective]);
+	arrangerView.buttonAction(deluge::hid::button::SAVE, true, false);
+	arrangerView.buttonAction(deluge::hid::button::SAVE, false, false);
+	arrangerView.padAction(kAudition, 1, 0);
+	LONGS_EQUAL(2, currentSong->getNumOutputs());
+	POINTERS_EQUAL(nullptr, actionLogger.firstAction[BEFORE]);
 	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
 }
 
