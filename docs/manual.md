@@ -1427,7 +1427,10 @@ song below load and play in the tests on a PC. What works today, in those tests:
   moves the tone's pitch, a semitone a key, with C3 (note 60) the pitch as set; in a kit a row plays that note.
 - **Velocity** sets the level, and a little of the drop and the drive: a soft hit is quieter, falls less far and is
   cleaner.
-- **Eight controls can be automated**, the first eight of the sound, named as the sound's page shows them:
+- **Eight controls**, the first eight of the sound, can be automated, and are on the Push's encoders on the Device
+  page: press **Device** on a DRUM track, or in a kit with a DRUM row selected ([The Device page](#the-device-page)).
+  The names fit its columns in a mockup; the longest values (a PITCH or N FILTER over 9999 Hz beside a full DROP or
+  decay) run close to the next column. Not tried on the Push.
 
   | Control | What it does | Range |
   |---|---|---|

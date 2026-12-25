@@ -525,3 +525,16 @@ menu not yet ported, a setting with no native control yet), and closes with that
 3, 4.4 and 5.7). It shows the OLED dock, and the upper keys and encoders 1-4 drive the sound editor's horizontal
 menus. It keeps every Deluge function reachable from the Push.
 _Avoid_: fallback mode, OLED view, Deluge mode.
+
+**DRUM**
+DeluQ's own drum synth voice (`deluge/hosted/drum`), the fourth hosted engine: one drum sound an instance, a tone
+that drops onto its pitch and a filtered noise, mixed and driven. In a file `hostedEngine="drum"`; in a kit each row
+has an instance of its own. Its eight live controls are PITCH, DROP, DROPTIME, T DECAY, N FILTER, N DECAY, MIX and
+DRIVE.
+_Avoid_: drum machine (it is one voice; the kit is the Deluge's), sample drum.
+
+**Choke (of a hosted drum)**
+What a kit does to the drums of a choke group when one of them, in choke mode, is hit: the firmware fast-releases
+their voices and, since engine patch 0056, calls `hosted::Engine::choke()` on a hosted one, which ends its sound at
+once unless the engine has something gentler (DRUM damps within 3 ms).
+_Avoid_: mute, cut group.
