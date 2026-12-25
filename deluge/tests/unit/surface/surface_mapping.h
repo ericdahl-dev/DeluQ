@@ -36,6 +36,13 @@ constexpr int kTrackEncoders = 8;
 constexpr uint8_t kMixVolumeCC = 102;
 constexpr uint8_t kMixPanCC = 103;
 constexpr uint8_t kFirstLowerRowCC = 20;
+/// Held on the Mix page, the keys below the display mute or solo their tracks (push2-ux-spec 5.2). RGB buttons, as Ableton's
+/// Push2-map.json has them.
+constexpr uint8_t kMuteCC = 60;
+constexpr uint8_t kSoloCC = 61;
+/// On: Mute amber, a cube entry (255, 120, 0), so white until the palette is DeluQ's; Solo stock blue. As the page's words.
+constexpr uint8_t kMuteOn = 56;
+constexpr uint8_t kSoloOn = 125;
 constexpr bool isUpperKey(uint8_t cc) {
 	return cc >= 102 && cc < 110;
 }
@@ -55,6 +62,7 @@ constexpr std::array<uint8_t, 7> kViewButtons = {51, 113, 50, 89, 110, 111, 30};
 /// Deluge button; Record is the Deluge's RECORD and Browse its LOAD, except in a combo.
 constexpr uint8_t kSetupCC = 30;
 constexpr uint8_t kRecordCC = 86;
+constexpr uint8_t kShiftCC = 49; ///< The Deluge's SHIFT too
 constexpr uint8_t kBrowseCC = 111;
 
 /// The arrow buttons that move the window across the main grid's 16 columns, and past them a screen at a time.

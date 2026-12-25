@@ -1245,6 +1245,7 @@ TEST(SurfacePalette, AReadGivenUpLeavesPlayAndRecordGray) {
 
 using command_path::Param;
 using command_path::SelectTrack;
+using command_path::SwitchTrack;
 using command_path::TurnParam;
 
 TEST_GROUP(SurfaceMix){};
@@ -1273,18 +1274,18 @@ TEST(SurfaceMix, MixTogglesThePageAndAnyViewButtonLeavesIt) {
 }
 
 // docs/ux/push-button-leds.md section 5: showing and leaving the Mix page sends Mix's LED and those of the 16 keys round
-// the display, which are the page's meanwhile, and nothing else, whether by Mix or by a view button (Clip, CC 113, which
+// the display, Mute and Solo, which are the page's meanwhile, and nothing else, whether by Mix or by a view button (Clip, CC 113, which
 // goes on to the Deluge's CLIP and lights no LED of its own here).
 TEST(SurfaceMix, MixShownAndLeftSendsOnlyMixAndItsKeys) {
 	Core core;
 	PanelPeer panel;
 	auto const sent = [&](MidiMessage message, uint8_t mix) {
 		auto const out = core.fromPush(message, panel).toPush;
-		CHECK_EQUAL(17u, out.size());
+		CHECK_EQUAL(19u, out.size());
 		CHECK(std::ranges::all_of(out, [mix](MidiMessage const& m) {
 			return m.status == 0xB0
 			       && ((m.data1 == 112 && m.data2 == mix) || (m.data1 >= 20 && m.data1 < 28)
-			           || (m.data1 >= 102 && m.data1 < 110));
+			           || (m.data1 >= 102 && m.data1 < 110) || m.data1 == 60 || m.data1 == 61);
 		}));
 	};
 	sent({0xB0, 112, 127}, 127);
@@ -1433,6 +1434,90 @@ TEST(SurfaceMix, WhileNoTrackCanBeSelectedTheKeysAreDark) {
 	CHECK(panel.verbs.empty());
 	Shown const can(core.selectable(true).toPush);
 	CHECK_EQUAL(48, can.ccs[20]);
+}
+
+// push2-ux-spec 5.2: while Mute (CC 60) is held the lower keys mute their tracks, whether or not one can be selected, and
+// show which sound: the red one does (cube entry 48), the green one in the second window is muted, so dim (8). Mute is gray
+// (123) while it can be held and white (122) held, until the palette is DeluQ's. Let go, the keys select again.
+TEST(SurfaceMix, WhileMuteIsHeldTheLowerKeysMuteTheirTracks) {
+	using What = command_path::SwitchTrack::What;
+	Core core;
+	PanelPeer panel;
+	auto keys = twoTracks();
+	keys[0].selected = false;
+	keys[9].muted = true;
+	core.tracks(keys);
+	Shown const mix(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	CHECK_EQUAL(123, mix.ccs[60]);
+	CHECK_EQUAL(123, mix.ccs[61]);
+	Shown const held(core.fromPush({0xB0, 60, 127}, panel).toPush);
+	CHECK_EQUAL(122, held.ccs[60]);
+	CHECK_EQUAL(48, held.ccs[20]);
+	core.fromPush({0xB0, 20, 127}, panel);
+	core.fromPush({0xB0, 20, 0}, panel);
+	core.fromPush({0xB0, 22, 127}, panel); // no track
+	core.fromPush({0xB0, 22, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SwitchTrack{.window = 0, .strip = 0, .what = What::mute})}));
+	Shown const second(core.fromPush({0xB0, 45, 127}, panel).toPush);
+	CHECK_EQUAL(8, second.ccs[21]);
+	Shown const let(core.fromPush({0xB0, 60, 0}, panel).toPush);
+	CHECK_EQUAL(123, let.ccs[60]);
+	CHECK_EQUAL(0, let.ccs[21]); // nothing can be selected here
+}
+
+// Solo (CC 61) the same: held, blue (125), the keys solo, and the tracks soloed are the bright ones.
+TEST(SurfaceMix, WhileSoloIsHeldTheLowerKeysSoloTheirTracks) {
+	using What = command_path::SwitchTrack::What;
+	Core core;
+	PanelPeer panel;
+	auto keys = twoTracks();
+	keys[1] = {.there = true, .soloed = true, .color = {0, 255, 0}};
+	core.tracks(keys);
+	core.fromPush({0xB0, 112, 127}, panel);
+	Shown const held(core.fromPush({0xB0, 61, 127}, panel).toPush);
+	CHECK_EQUAL(125, held.ccs[61]);
+	CHECK_EQUAL(32, held.ccs[20]); // red at a third
+	CHECK_EQUAL(12, held.ccs[21]);
+	core.fromPush({0xB0, 21, 127}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(SwitchTrack{.window = 0, .strip = 1, .what = What::solo})}));
+}
+
+// Shift (CC 49) and Mute latches it, until Mute is pressed again; leaving the page ends it too. Shift itself goes to the
+// Deluge as ever.
+TEST(SurfaceMix, ShiftAndMuteLatchesIt) {
+	Core core;
+	PanelPeer panel;
+	core.tracks(twoTracks());
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 60, 127}, panel);
+	CHECK(core.fromPush({0xB0, 60, 0}, panel).toPush.empty()); // still lit
+	core.fromPush({0xB0, 49, 0}, panel);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 20, 127}, panel);
+	CHECK_EQUAL(1u, panel.verbs.size());
+	Shown const off(core.fromPush({0xB0, 60, 127}, panel).toPush);
+	CHECK_EQUAL(123, off.ccs[60]);
+	core.fromPush({0xB0, 60, 0}, panel);
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 60, 127}, panel);
+	core.fromPush({0xB0, 112, 127}, panel);
+	Shown const back(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	CHECK_EQUAL(123, back.ccs[60]);
+}
+
+// Off the page Mute and Solo do nothing yet, and are dark.
+TEST(SurfaceMix, OffThePageMuteAndSoloAreDark) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 112, 127}, panel);
+	core.fromPush({0xB0, 60, 127}, panel);
+	Shown const off(core.fromPush({0xB0, 112, 127}, panel).toPush);
+	CHECK_EQUAL(0, off.ccs[60]);
+	CHECK_EQUAL(0, off.ccs[61]);
+	CHECK(core.fromPush({0xB0, 60, 0}, panel).toPush.empty());
+	CHECK(core.fromPush({0xB0, 61, 127}, panel).toPush.empty());
+	CHECK(panel.verbs.empty());
 }
 
 // A key held as the page comes or goes ends as it began: SYNTH (CC 22), pressed on the Deluge, is let go there; a key of the

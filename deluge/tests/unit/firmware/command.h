@@ -41,7 +41,17 @@ struct SelectTrack {
 	bool operator==(SelectTrack const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack>;
+/// The track in a strip of the Mix page muted or soloed, or no more (docs/push2-ux-spec.md 5.2), at once, as the Deluge does
+/// it: in Session its clip is switched off or on (Shift and its status pad), playing or not; in the Arranger the track is.
+struct SwitchTrack {
+	enum class What : uint8_t { mute, solo };
+	int window; ///< As TurnParam's
+	int strip;  ///< 0 to 7: the button under the display
+	What what;
+	bool operator==(SwitchTrack const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -64,6 +74,9 @@ constexpr Rule ruleOf(Bend const& /*command*/) {
 constexpr Rule ruleOf(SelectTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
 }
+constexpr Rule ruleOf(SwitchTrack const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -73,6 +86,9 @@ constexpr int* amountOf(Bend& command) {
 	return &command.value;
 }
 constexpr int* amountOf(SelectTrack& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(SwitchTrack& /*command*/) {
 	return nullptr;
 }
 

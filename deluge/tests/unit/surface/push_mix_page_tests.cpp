@@ -837,6 +837,14 @@ TEST(MixPagePans, TheTracksKeysAreTheGridsColumns) {
 	CHECK((keys[0].color == front_panel::Rgb{0, 255, 0}));
 	CHECK_EQUAL(255, keys[1].color.r);
 	CHECK_TRUE(keys[3].selected);
+	trackAt(in, 4).off = true; // Session's mute: its clip off
+	trackAt(in, 5).muted = true;
+	trackAt(in, 6).soloed = true;
+	keys = trackKeys(in.status);
+	CHECK_FALSE(keys[3].muted);
+	CHECK_TRUE(keys[4].muted);
+	CHECK_TRUE(keys[5].muted);
+	CHECK_TRUE(keys[6].soloed);
 	CHECK_FALSE(keys[2].selected);
 	CHECK_TRUE(keys[11].there);
 	CHECK_FALSE(keys[12].there);

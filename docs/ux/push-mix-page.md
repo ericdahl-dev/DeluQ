@@ -406,3 +406,16 @@ Deluge's, as before.
 | 102, 103 | The one chosen 122 (white), the other 123 (light gray) |
 | 104 to 109 | 0 |
 | 20 to 27 | The track's color (section 4) as a cube entry; a third of it for a track not selected |
+| 20 to 27 with Mute held | A third of the color for a track that is muted, or in Session has its clip off |
+| 20 to 27 with Solo held | A third of the color for a track that isn't soloed |
+| 60 Mute, 61 Solo | 123 (light gray); held: Mute amber (cube entry 56, or 122 white until the palette is DeluQ's), Solo blue (125). As the words MUTE and SOLO on the page. Off the page 0: they do nothing there yet |
+
+**Mute and Solo** (spec 5.2): while one is held the lower keys mute or solo their tracks, and all that have a track are
+lit, whatever is open or held: neither needs the view. Shift + Mute latches Mute until it is pressed again or the page is
+left. What they do is the Deluge's own:
+
+- **In Session** a track has no mute of its own. Its clip is switched off or on, at once: what Shift and its status pad do
+  (`Session::toggleClipStatus()`, `soloClipAction()`, both with `doInstant`). Without Shift the Deluge waits for the end
+  of the loop; that is Stop Clip's (decision D6), not built yet.
+- **In the Arranger** the track itself is muted or soloed, by the code its status pad runs there.
+- **Mute on a soloed track ends the solo** and leaves the track on, in both, as on the Deluge.

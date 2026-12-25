@@ -315,9 +315,12 @@ TrackKeys trackKeys(engine_status::Status const& status) {
 		if (g >= std::min(status.gridCount, engine_status::kMaxTracks) || status.grid[g] == engine_status::kNotListed) {
 			continue;
 		}
-		Rgb const c = rgbOf(trackColor(status.tracks[status.grid[g]].hue));
+		engine_status::Track const& track = status.tracks[status.grid[g]];
+		Rgb const c = rgbOf(trackColor(track.hue));
 		keys[i] = {.there = true,
 		           .selected = status.currentTrack == status.grid[g],
+		           .muted = track.muted || track.off,
+		           .soloed = track.soloed,
 		           .color = {uint8_t(c.r), uint8_t(c.g), uint8_t(c.b)}};
 	}
 	return keys;

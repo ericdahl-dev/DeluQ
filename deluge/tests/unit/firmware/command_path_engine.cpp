@@ -34,6 +34,9 @@ command_times::What whatIs(TurnParam const& command) {
 command_times::What whatIs(SelectTrack const& /*command*/) {
 	return command_times::What::select;
 }
+command_times::What whatIs(SwitchTrack const& /*command*/) {
+	return command_times::What::mute;
+}
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }

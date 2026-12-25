@@ -12,6 +12,7 @@
 #include "host_main.h"
 #include "gui/ui/ui.h"
 #include "gui/ui/load/load_song_ui.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
@@ -22,8 +23,13 @@
 #include "model/output.h"
 #include "model/song/song.h"
 #include "modulation/automation/auto_param.h"
+#include "model/clip/clip_instance.h"
+#include "playback/mode/arrangement.h"
+#include "playback/mode/session.h"
+#include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "note_repeat_engine.h"
+#include "serial_ports.h"
 #include "push_mix_page.h"
 #include "simulated_time.h"
 #include "surface_link.h"
@@ -326,4 +332,174 @@ TEST(CommandPath, TheFirmwareSaysWhenNoTrackCanBeSelected) {
 	bool const inMenu = command_path::says().selects;
 	loadSongUI.close();
 	CHECK_FALSE(inMenu);
+}
+
+namespace {
+using What = command_path::SwitchTrack::What;
+Clip* clipOf(int column) {
+	engine_status::Status status{};
+	engine_status::collect(status);
+	Output* output = currentSong->firstOutput;
+	for (int i = 0; i < status.grid[column]; i++) {
+		output = output->next;
+	}
+	return output->getActiveClip();
+}
+void ask(command_path::Command const& command) {
+	auto& commands = command_path::queue();
+	CHECK(commands.post(command, commands.song(), serial_ports::picBytesRead()));
+}
+void switchNow(int strip, What what) {
+	ask(command_path::SwitchTrack{.window = 0, .strip = strip, .what = what});
+	command_path::poll();
+}
+} // namespace
+
+// Mute in Session is the Deluge's: the track's clip is switched off, as Shift and its status pad do it, so at once and not
+// at the end of the loop, and on again likewise. Stopped or playing.
+TEST(CommandPath, MuteSwitchesATracksClipOffAndOnAtOnce) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Clip* const clip = clipOf(0);
+	Clip* const other = clipOf(1);
+	for (bool playing : {false, true}) {
+		if (playing) {
+			playbackHandler.setupPlaybackUsingInternalClock();
+			time->run(0.02);
+			CHECK(currentPlaybackMode == &session);
+		}
+		CHECK_TRUE(clip->activeIfNoSolo);
+		switchNow(0, What::mute);
+		bool const off = !clip->activeIfNoSolo && clip->armState == ArmState::OFF;
+		bool const otherOn = other->activeIfNoSolo;
+		switchNow(0, What::mute);
+		bool const on = clip->activeIfNoSolo && clip->armState == ArmState::OFF;
+		if (playing) {
+			playbackHandler.endPlayback();
+		}
+		CHECK_TRUE(off);
+		CHECK_TRUE(otherOn);
+		CHECK_TRUE(on);
+	}
+}
+
+// Solo in Session, at once too: the song then plays that clip alone, and all as before after. Mute on a soloed track ends
+// the solo, as on the Deluge, and leaves the track on.
+TEST(CommandPath, SoloPlaysATrackAloneAndMuteOnItEndsThat) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Clip* const clip = clipOf(0);
+	Clip* const other = clipOf(1);
+	playbackHandler.setupPlaybackUsingInternalClock();
+	time->run(0.02);
+	switchNow(0, What::solo);
+	bool const alone = currentSong->isClipActive(clip) && !currentSong->isClipActive(other);
+	switchNow(0, What::solo);
+	bool const both = currentSong->isClipActive(clip) && currentSong->isClipActive(other);
+	switchNow(0, What::solo);
+	switchNow(0, What::mute);
+	bool const after = currentSong->isClipActive(clip) && currentSong->isClipActive(other);
+	playbackHandler.endPlayback();
+	CHECK_TRUE(alone);
+	CHECK_TRUE(both);
+	CHECK_TRUE(after);
+}
+
+// A mute pressed while the card is busy comes as soon as it is free (Eric, 2026-12-24); one pressed while a song loads is
+// forgotten.
+TEST(CommandPath, ALateMuteComesAsSoonAsItCanAndNotOnANewSong) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Clip* const clip = clipOf(0);
+	sdRoutineLock = true;
+	switchNow(0, What::mute);
+	bool const early = !clip->activeIfNoSolo;
+	sdRoutineLock = false;
+	command_path::poll();
+	bool const then = !clip->activeIfNoSolo;
+	CHECK_FALSE(early);
+	CHECK_TRUE(then);
+	ask(command_path::SwitchTrack{.window = 0, .strip = 0, .what = What::mute});
+	loadHeadlessSong();
+	runFirmware();
+	CHECK_TRUE(clipOf(0)->activeIfNoSolo);
+}
+
+// In the Arranger the track itself is muted or soloed, as its status pad there does it, playing or not, whatever view is
+// up; the view's own state is as it was. Soloed, a mute ends the solo first.
+TEST(CommandPath, InTheArrangerMuteAndSoloAreTheTracks) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	Output* const track = clipOf(0)->output;
+	Output* const other = clipOf(1)->output;
+	for (Output* output : {track, other}) {
+		Clip* const clip = output->getActiveClip();
+		ClipInstance* const instance = output->clipInstances.getElement(output->clipInstances.insertAtKey(0));
+		instance->clip = clip;
+		instance->length = 64 * clip->loopLength;
+	}
+	PlaybackMode* const mode = currentPlaybackMode;
+	Output* const onRow = deluge::gui::arrangerView.outputsOnScreen[0];
+	for (bool playing : {false, true}) {
+		currentPlaybackMode = &arrangement;
+		currentSong->lastClipInstanceEnteredStartPos = 0;
+		if (playing) {
+			changeRootUI(&deluge::gui::arrangerView);
+			playbackHandler.setupPlaybackUsingInternalClock();
+			time->run(0.02);
+			CHECK_TRUE(arrangement.hasPlaybackActive());
+			CHECK_TRUE(track->getActiveClip()->activeIfNoSolo);
+		}
+		auto const sounds = [playing, &track](bool expected) {
+			return !playing || track->getActiveClip()->activeIfNoSolo == expected;
+		};
+		switchNow(0, What::mute);
+		bool const muted = track->mutedInArrangementMode && !other->mutedInArrangementMode && sounds(false);
+		switchNow(0, What::mute);
+		bool const unmuted = !track->mutedInArrangementMode && sounds(true);
+		switchNow(0, What::solo);
+		bool const soloed = track->soloingInArrangementMode && currentSong->isOutputActiveInArrangement(track)
+		                    && !currentSong->isOutputActiveInArrangement(other);
+		switchNow(0, What::mute);
+		bool const ended = !track->soloingInArrangementMode && !track->mutedInArrangementMode
+		                   && currentSong->isOutputActiveInArrangement(other);
+		if (playing) {
+			playbackHandler.endPlayback();
+		}
+		currentPlaybackMode = mode;
+		CHECK_TRUE(muted);
+		CHECK_TRUE(unmuted);
+		CHECK_TRUE(soloed);
+		CHECK_TRUE(ended);
+		CHECK_TRUE(isNoUIModeActive());
+		if (!playing) {
+			POINTERS_EQUAL(onRow, deluge::gui::arrangerView.outputsOnScreen[0]);
+		}
+	}
+}
+
+// From the Push: Mute held and the first key below the display, pressed and let go in one go.
+TEST(CommandPath, MuteHeldAndATracksKeyMutesItFromThePush) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	engine_status::Status status{};
+	engine_status::collect(status);
+	link->tracks(surface::mix::trackKeys(status));
+	link->fromPush({0xB0, 60, 127});
+	link->fromPush({0xB0, kFirstLowerKey, 127});
+	link->fromPush({0xB0, kFirstLowerKey, 0});
+	link->fromPush({0xB0, 60, 0});
+	runFirmware(2);
+	CHECK_FALSE(clipOf(0)->activeIfNoSolo);
+	CHECK_TRUE(clipOf(1)->activeIfNoSolo);
 }
