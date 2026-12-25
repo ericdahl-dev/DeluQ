@@ -200,8 +200,9 @@ runs a little warmer (about 50 °C at the CPU with the song playing, tried on th
 A third service, `deluq-wifi-core.service`, keeps the Wi-Fi out of the engine's way. While the board takes in a big file, its
 Wi-Fi driver holds a processor core for up to 5 ms at a time, and the engine waited for it: a big copy into the shared folder
 while a song played made the sound late. The driver's work now stays on one core and the engine on the other three. Copies
-are as fast as before. It starts and stops with the engine. (Tried on the board by hand; the installed version isn't yet, nor
-a start of the board with it.)
+are as fast as before. It starts and stops with the engine. (Tried on the board as installed,
+2026-12-25: 640 MB copied in 27 s while the song played, with nothing late and nothing culled. Not yet tried: a start of the
+board with it, and a reload of the Wi-Fi driver.)
 
 - To see it: `ssh arduino@<board> sh ~/deluq-kiosk/board-tuning.sh status` (`policy0: performance at 2016000 kHz`, `Wi-Fi's
   receive thread (994): on core 3`),
