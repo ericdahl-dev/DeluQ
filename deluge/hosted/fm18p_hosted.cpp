@@ -15,7 +15,7 @@ namespace hosted {
 
 namespace {
 constexpr uint32_t kSampleRate = 44100;
-constexpr size_t kChunk = 64; // frames rendered at a time, on the stack: 256 bytes
+constexpr size_t kChunk = 64; // frames rendered at a time, on the stack: 512 bytes
 
 } // namespace
 
@@ -56,7 +56,6 @@ void Fm18p::noteOn(int32_t note, int32_t velocity) {
 	if (note >= 0 && note <= 127 && velocity >= 1 && velocity <= 127) {
 		fm_engine_note_on(&engine_, static_cast<uint8_t>(note), static_cast<uint8_t>(velocity));
 		rang_ = true;
-		zeroRun_ = 0;
 		idleFrames_ = 0;
 	}
 }
@@ -289,27 +288,26 @@ void Fm18p::controlText(int32_t control, int32_t position, std::span<char> text)
 }
 
 void Fm18p::renderAdd(int32_t* stereo, size_t frames) {
-	int16_t chunk[2 * kChunk];
+	// The engine's own mix, Q8.24 before its soft clip (fm_engine_render_add, fm1_8p.h): int16 full scale is
+	// FM_RENDER_ADD_FULL_SCALE there, and here 2^(15 + kOutputShift), hence the shift. A call adds at most
+	// FM_RENDER_ADD_MAX, 17 times full scale, so the shifted chunk fits 31 bits.
+	int32_t chunk[2 * kChunk];
 	while (frames != 0) {
 		size_t n = frames < kChunk ? frames : kChunk;
-		fm_engine_render(&engine_, chunk, static_cast<uint32_t>(n));
+		const bool idleBefore = fm_engine_active_voices(&engine_) == 0;
+		std::memset(chunk, 0, 2 * n * sizeof chunk[0]);
+		fm_engine_render_add(&engine_, chunk, static_cast<uint32_t>(n));
 		if (rang_) {
-			for (size_t f = 0; f < n; f++) {
-				zeroRun_ = (chunk[2 * f] == 0 && chunk[2 * f + 1] == 0) ? zeroRun_ + 1 : 0;
-			}
-			if (fm_engine_active_voices(&engine_) == 0) {
-				idleFrames_ += static_cast<uint32_t>(n);
-				if (zeroRun_ >= kQuietFrames || idleFrames_ >= kTailCapFrames) {
-					rang_ = false;
-				}
-			}
-			else {
-				idleFrames_ = 0;
+			// Voices ended: from FM_RENDER_ADD_TAIL frames on, everything the engine adds is exactly 0 (fm1_8p.h). A
+			// block that began with a voice sounding does not count, so the tail is never cut short by the part of
+			// that block the voice was still in.
+			idleFrames_ = idleBefore ? idleFrames_ + static_cast<uint32_t>(n) : 0;
+			if (idleFrames_ >= FM_RENDER_ADD_TAIL && fm_engine_active_voices(&engine_) == 0) {
+				rang_ = false;
 			}
 		}
 		for (size_t i = 0; i < 2 * n; i++) {
-			// |chunk| <= 32767, so the product fits in 31 bits.
-			stereo[i] += static_cast<int32_t>(chunk[i]) * (1 << kOutputShift);
+			stereo[i] += chunk[i] * (1 << kMixShift);
 		}
 		stereo += 2 * n;
 		frames -= n;

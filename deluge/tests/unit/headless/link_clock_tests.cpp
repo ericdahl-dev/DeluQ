@@ -96,7 +96,8 @@ private:
 	size_t reading_ = 0;
 };
 
-/// The samples at which a sound starts: louder than a threshold after this many samples that weren't.
+/// The samples at which a sound starts, louder than a threshold after this many samples that weren't, and the last loud
+/// sample before each such silence.
 class Onsets {
 public:
 	Onsets(int32_t threshold, int quiet) : threshold_(threshold), quiet_(quiet), silentFor_(quiet) {}
@@ -108,10 +109,13 @@ public:
 			silentFor_ = 0;
 		}
 		else {
-			silentFor_++;
+			if (++silentFor_ == quiet_) {
+				ends.push_back(at - quiet_);
+			}
 		}
 	}
 	std::vector<uint32_t> times;
+	std::vector<uint32_t> ends; ///< ends[i]: of what started at times[i]
 
 private:
 	int32_t threshold_;
@@ -313,13 +317,13 @@ TEST(LinkClock, ASyncedLfoFollows) {
 	}
 }
 
-// A synced delay's echoes come as long after their note from the first to the last, however the ticks move: no drift. How
-// long that is, is not quite what it is with a clock left alone: 7 samples more with the ticks moving later, 115 (2.6 ms)
-// moving earlier, always under a render's length. Why wasn't looked into. A note every 4 bars, so the last one's echoes have
-// died away.
+// A synced delay's echoes stay where they are with a clock left alone. Heard is the end of each note's first echo, not its
+// start: a delay just woken plays its first echo from a render's start (Delay::process() changes buffers once a render), so
+// that echo lacks up to a render's length at its front, by where the renders fall. A note every 4 bars, so the last one's
+// echoes have died away and the delay has gone to sleep.
 TEST(LinkClock, ASyncedDelaysEchoesComeWhenTheyDid) {
 	constexpr int kRound = 4 * kBar;
-	std::vector<double> alone;
+	double aloneEnds = 0;
 	for (int const by : {0, 1, -1}) {
 		mountTheCard();
 		std::string text = SongFile(120).synth(kSaw, "", SongFile::row(60, {{0, 6}}), kRound).text();
@@ -335,6 +339,7 @@ TEST(LinkClock, ASyncedDelaysEchoesComeWhenTheyDid) {
 		song.play(songSeconds(), std::ref(nudger));
 		// Each note's first echo: the first onset after it.
 		std::vector<double> echoes;
+		Errors ends;
 		size_t i = 0;
 		for (int n = 0; i < song.onsets.times.size(); n++) {
 			double const note = std::floor(timeline.timeOf(n * kRound) + 1e-6);
@@ -343,23 +348,30 @@ TEST(LinkClock, ASyncedDelaysEchoesComeWhenTheyDid) {
 			}
 			if (i < song.onsets.times.size() && song.onsets.times[i] < note + kRound * timeline.samplesPerTick()) {
 				echoes.push_back(song.onsets.times[i] - note);
+				if (i < song.onsets.ends.size()) {
+					ends.add(song.onsets.ends[i] - note);
+				}
 			}
 			if (note > song.now()) {
 				break;
 			}
 		}
 		Errors errors;
-		if (by == 0) {
-			alone = echoes;
-		}
-		CHECK(!alone.empty());
+		CHECK(!echoes.empty());
 		for (double const echo : echoes) {
-			errors.add(echo - alone[0]);
+			errors.add(echo - echoes[0]);
+		}
+		if (by == 0) {
+			aloneEnds = ends.last;
 		}
 		say("first echo", by, nudger.moved, errors);
+		printf("  it ends %.1f to %.1f samples after its note\n", ends.least, ends.most);
 		CHECK((double)echoes.size() > songSeconds() / 8 - 1);
 		CHECK(errors.most - errors.least <= 2);
-		CHECK(std::abs(errors.last) <= SSI_TX_BUFFER_NUM_SAMPLES);
+		// The note's own end is a tick, and may have moved by one.
+		CHECK(ends.count > 0);
+		CHECK(ends.least >= aloneEnds - 2);
+		CHECK(ends.most <= aloneEnds + 2);
 	}
 }
 

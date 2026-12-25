@@ -54,6 +54,10 @@ public:
 	void modEncoderAction(int32_t whichModEncoder, int32_t offset) override;
 
 	void repopulateOutputsOnScreen(bool doRender = true);
+	// DeluQ patch 0051: the song's list of tracks has lost one, or has another in its place. outputsOnScreen, which the
+	// arranger's automation view uses too, never keeps one that is gone, whatever view is up
+	void trackRemoved();
+	void trackReplaced(Output const* old, Output* by);
 	bool renderSidebar(uint32_t whichRows, RGB image[][kDisplayWidth + kSideBarWidth],
 	                   uint8_t occupancyMask[][kDisplayWidth + kSideBarWidth]) override;
 	void drawMuteSquare(int32_t yDisplay, RGB thisImage[]);

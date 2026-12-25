@@ -3,7 +3,7 @@
 The sources of Eric Dahl's fm1-8p synth engine (github.com/ericdahl-dev/fm1-8p, GPL-3.0-or-later; see `LICENSE`),
 copied unchanged from commit
 
-    eb0f5281eaf2c5d1f252818d1ba2550cd1e1bf77
+    1d60f3e5912e10c5027bec890f9392b22b9e9a05
 
 `FM_SOUND_REVISION` 1. What is here: `engine/` (the synth), `firmware/patch_codec.{c,h}` and
 `firmware/patch_store_tags.h` (a patch as the bytes of a saved record), `tests/vectors/` (their frozen patch records
