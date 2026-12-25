@@ -40,12 +40,12 @@ TEST_GROUP(CommandPathThreads) {
 // turns merge.
 TEST(CommandPathThreads, NoStepIsLostOrTakenTwice) {
 	constexpr int kRounds = 3000;
-	std::atomic<bool> done{false};
+	constexpr int kPressEvery = 7;
+	constexpr int kPresses = (kRounds + kPressEvery - 1) / kPressEvery + 1; // and a last one, after everything
+	std::atomic<bool> allRead{false};
 	front_panel::PlugPort port;
 	front_panel::PicFrontPanel panel(port);
-	uint32_t const start = port.queuedBytes();
 	std::thread surface([&] {
-		uint32_t presses = 0;
 		for (int i = 0; i < kRounds; i++) {
 			for (int knob = 0; knob < 16; knob++) {
 				int const steps = i % 2 == 0 ? 3 : -1;
@@ -54,33 +54,28 @@ TEST(CommandPathThreads, NoStepIsLostOrTakenTwice) {
 				                        .param = Param::volume,
 				                        .steps = knob % 2 == 0 ? steps : -steps});
 			}
-			if (i % 7 == 0) {
+			if (i % kPressEvery == 0) {
 				panel.press(front_panel::Button{8, 0});
-				presses++;
 			}
 			panel.pump();
 		}
-		// A last press: once it is sent, everything before it has been
 		panel.press(front_panel::Button{8, 0});
-		presses++;
-		while (port.queuedBytes() - start != presses) {
+		while (!allRead.load(std::memory_order_acquire)) {
 			panel.pump();
 		}
-		done.store(true, std::memory_order_release);
 	});
 	int64_t taken[16]{};
-	for (bool last = false;;) {
-		readAll();
+	int read = 0;
+	while (read < kPresses) {
+		read += readAll();
 		while (auto const command = command_path::queue().take(serial_ports::picBytesRead())) {
 			auto const& turn = std::get<TurnParam>(command->command);
 			taken[turn.window + turn.strip] += turn.steps;
 		}
-		if (last) {
-			break;
-		}
-		last = done.load(std::memory_order_acquire); // Once more after that: everything has been sent
 	}
+	allRead.store(true, std::memory_order_release);
 	surface.join();
+	CHECK_EQUAL(kPresses, read);
 	for (int knob = 0; knob < 16; knob++) {
 		CHECK_EQUAL(int64_t(kRounds / 2) * (3 - 1) * (knob % 2 == 0 ? 1 : -1), taken[knob]);
 	}
