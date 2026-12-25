@@ -29,6 +29,9 @@ public:
 	int32_t const* frames();
 	/// Offered before, and not taken (Card::take() said why): frames() gives the same frames again, already copied.
 	[[nodiscard]] bool again() const { return copied_; }
+	/// Its place in the ring, in frames, once frames() has copied it: the tracks beside it are there in the track ring
+	/// (track_ring.h).
+	[[nodiscard]] uint32_t place() const { return place_; }
 
 private:
 	friend class Player;
@@ -36,6 +39,7 @@ private:
 	void putBack();
 	int32_t frames_[kFrames * kChannels] = {};
 	bool copied_ = false;
+	uint32_t place_ = 0;
 	int32_t peak_ = 0;
 	int32_t gain_ = kFrames; ///< silence()'s fade, a step a frame: kFrames is full
 };

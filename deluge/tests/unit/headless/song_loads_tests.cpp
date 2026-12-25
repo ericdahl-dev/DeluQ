@@ -122,6 +122,35 @@ TEST(SongLoads, PadsAndButtonsPressedMeanwhileAreForgotten) {
 	CHECK_EQUAL(saved + 1, notes());
 }
 
+// That nothing is held (surface_core.h, Core::tick()) among them: what is pressed after it is forgotten all the same.
+TEST(SongLoads, WhatIsPressedAfterNothingWasHeldIsForgottenToo) {
+	if (!ready) {
+		return;
+	}
+	int const saved = notes();
+	pad(true);
+	pad(false);
+	link->panel().nothingHeld();
+	pad(true);
+	pad(false);
+	button(kPlay, true);
+	button(kPlay, false);
+	link->panel().nothingHeld();
+	button(kShift, true);
+	link->pump();
+	load();
+	CHECK_EQUAL(saved, notes());
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	CHECK_FALSE(Buttons::isShiftButtonPressed());
+	button(kShift, false);
+	pad(true);
+	runFirmware();
+	CHECK_TRUE(padDown());
+	pad(false);
+	runFirmware();
+	CHECK_EQUAL(saved + 1, notes());
+}
+
 // A pad pressed meanwhile and let go once the song is there, then pressed again.
 TEST(SongLoads, ThePressOfAPadLetGoAfterwardsIsForgottenWithItsRelease) {
 	if (!ready) {

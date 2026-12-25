@@ -1,6 +1,6 @@
 // The HDMI mirror's shared memory: how the engine's process hands the kiosk (hdmi_kiosk.cpp, a process of its own under
 // X11) the Push 2 display frames and the engine's levels. The engine side is the display seam's second adapter
-// (MirrorPublisher, display_out.h), on the surface runner's thread; the kiosk only reads, but for its own counters. One
+// (MirrorPublisher), on the surface runner's thread; the kiosk only reads, but for its own counters. One
 // writer, a sequence lock: the sequence is odd while the engine writes, and a reader that sees it odd or changed reads
 // again. The engine never waits for the kiosk, and the kiosk never blocks the engine. Pure: the mapping is
 // hdmi_shm.cpp's.
@@ -11,7 +11,6 @@
 // constructed: a new file is zeros, which is a valid lock-free uint32_t. One writer only: the board lock keeps two
 // engines from running at once.
 #pragma once
-#include "display_out.h"
 #include "engine_status.h"
 #include "hdmi_mirror.h"
 #include "popup_text.h"
@@ -71,7 +70,7 @@ struct SharedMirror {
 	double audioLoad;                ///< The audio routine's share of real time since the last publish, percent
 	uint64_t dashboards;             ///< Times the dashboard's data was published; 0: this engine publishes none
 	DashboardData dashboard;
-	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last frame (framePixels())
+	uint16_t pixels[kFrameWidth * kFrameHeight]; ///< The last picture, in the Push's own order (hdmi::fromPushOrder())
 	// The kiosk's own, written only by it, read by the engine's run for its report.
 	std::atomic<uint32_t> kioskDraws;            ///< Times the kiosk drew a new picture
 	std::atomic<uint32_t> kioskFpsHundredths;    ///< The kiosk's redraw rate lately, in hundredths of a frame a second
@@ -112,19 +111,19 @@ struct EngineLevels {
 	double audioSeconds; ///< Time spent in the audio routine so far, seconds (only ever grows)
 };
 
-/// The display seam's HDMI adapter: puts each frame's pixels, every kPublishSeconds the engine's levels and a
+/// The HDMI mirror's engine side: puts each picture, every kPublishSeconds the engine's levels and a
 /// heartbeat, and each time it is given readings (EngineFeed, engine_feed.h, ten times a second) the dashboard's data
 /// in the shared memory. Never waits: the kiosk reads whenever it likes.
-class MirrorPublisher : public DisplayOut {
+class MirrorPublisher {
 public:
 	static constexpr double kPublishSeconds = 0.25;
 	/// Fills in the dashboard's data; what it leaves alone stays as it last was. EngineFeed's source.
 	using DashboardSource = std::function<void(DashboardData&)>;
 	explicit MirrorPublisher(SharedMirror& shared);
-	void show(std::span<uint8_t const> frame, double now) override;
-	/// A whole picture, 960x160 RGB565 (red in the top 5 bits): the Mix page's, as the Push shows it.
-	void show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565, double now);
-	void tick(double now) override;
+	/// The picture the Push shows from now on, 960x160 RGB565 (red in the top 5 bits).
+	void show(std::span<uint16_t const, size_t(kFrameWidth) * kFrameHeight> rgb565);
+	/// Called often (every few ms), at this time in seconds.
+	void tick(double now);
 	/// What came from the engine since the last readings: the dashboard's data is published at once; the levels are
 	/// kept for the next quarter second's publish, the peaks the loudest and the times added up.
 	void readings(EngineReadings const& readings);

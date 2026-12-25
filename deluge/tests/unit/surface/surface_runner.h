@@ -1,7 +1,7 @@
-// The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. Each
-// OLED image the firmware queues goes to the Push screen (push_screen.h), which draws it on the Push 2's display and
-// sends the last one again before the display's 2-second blackout, and, as the same frame, to the HDMI mirror's shared
-// memory (hdmi_shared.h), for the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex
+// The surface adapter on a thread of its own: the Push 2 at the far end of the PIC link while the firmware runs. What
+// the display shows, the OLED or the Mix page, the Push session draws (push_pictures.h), once for both screens: the picture
+// goes to the Push screen (push_screen.h), which sends the last one again before the display's 2-second blackout, and to
+// the HDMI mirror's shared memory (hdmi_shared.h), for the kiosk on the HDMI output (Dex tickets v67wq0xg, fz63lskj). With MIDI on (Dex
 // quut810b) the runner talks to the Push 2's User Port (midi_port.h; push2_rawmidi.h) and
 // gives what the port sends to the Push session (push_session.h), which knows the start, what the controls do and the
 // goodbye. What the session sends goes to the port through a bounded queue, whole messages in order, never waiting: what a
@@ -17,13 +17,11 @@
 // frame comes through the serial ports module's latest-frame slot (ADR 0001), and a frame the display can't take yet is
 // replaced by the next. A Push 2 that isn't there costs one log line (display and MIDI each); the firmware runs on with
 // nothing connected to the PIC link. With the HDMI mirror on, the link is plugged in whether or not the Push 2 is
-// there. With Mix pressed on the Push 2 (Dex hkilmnqg), the display shows the host's Mix page (push_mix_page.h)
-// instead of the OLED: the runner draws it, ten times a second, from what the engine feed reads, and gives the same
-// picture to the Push screen and the HDMI mirror; a picture that didn't change isn't sent again.
+// there.
 //
 // The Push 2 plugged in late, or unplugged and plugged back (Dex drxaap06, Options::lookAgainSeconds; replug.h): this
 // thread looks for the display and the MIDI port again every second while either isn't there, never the firmware's
-// thread or the audio thread. A display found gets the image the firmware last showed. A port found is a new number
+// thread or the audio thread. A display found gets the last picture at once. A port found is a new number
 // for the Push session, which gives it the whole start again (the palette read afresh, as the Push 2 may have been
 // switched off and on). When the port goes, the session releases every pad and button the Push 2 held to the firmware (Dex
 // cvkp2qx6), and says nothing until there is one again.
@@ -91,10 +89,10 @@ public:
 	struct Stats {
 		bool pushFound = false;      ///< Whether the Push 2's display was open at any time
 		uint32_t displayOpens = 0;   ///< How many times it was found and opened (more than 1: it was plugged back)
-		uint64_t firmwareFrames = 0; ///< OLED frames taken from the firmware and shown
+		uint64_t firmwareFrames = 0; ///< OLED frames taken from the firmware
 		uint64_t framesSent = 0;     ///< Frames that went to the display whole, repeats included
 		uint64_t framesFailed = 0;   ///< Frames whose sending failed part way
-		uint64_t framesReplaced = 0; ///< Firmware frames replaced by a newer one while the Push 2's display was busy
+		uint64_t framesReplaced = 0; ///< Pictures replaced by a newer one while the Push 2's display was busy
 		bool midiFound = false;      ///< Whether the Push 2's MIDI port was open at any time
 		uint32_t midiOpens = 0;      ///< How many times it was found and opened
 		uint64_t midiIn = 0;         ///< Channel messages from the Push 2
@@ -114,7 +112,7 @@ public:
 		double seconds = 0;          ///< From the display opening to the stop
 		bool mirrorOpen = false;     ///< Whether the HDMI mirror's shared memory was open
 		uint32_t kioskDraws = 0;     ///< Pictures the kiosk drew meanwhile (0 if no kiosk ran)
-		uint64_t mixPictures = 0;    ///< Mix page pictures that changed and were shown
+		uint64_t pictures = 0;       ///< Pictures given to the display and the HDMI mirror (Push session): each a change
 	};
 
 	Runner() = default;

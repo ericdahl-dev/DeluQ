@@ -113,6 +113,7 @@ int32_t const* Period::frames() {
 	if (!copied_) {
 		// The ring's frames, marked as taken (above): the engine may write them only once txPosition has moved past.
 		uint32_t const at = txPosition.taken();
+		place_ = at;
 		peak_ = 0;
 		bool late = false;
 		bool const silenced = silent.load(std::memory_order_relaxed);

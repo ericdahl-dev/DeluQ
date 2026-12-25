@@ -93,8 +93,5 @@ using Pixels = std::span<uint16_t>;
 void drawTag(Pixels pixels, View const& view);
 /// The surface's message banner (y 44-71, full width, framed), text at 3x.
 void drawBanner(Pixels pixels, std::string_view text);
-/// The OLED image (128 x 48, 6 rows of 128 bytes, bit n the nth pixel down) white on black at 3x, centered: the Push
-/// display's OLED view, as a picture the tag and a banner can go over.
-void drawOled(Pixels pixels, std::span<uint8_t const, 768> oled);
 
 } // namespace surface::take

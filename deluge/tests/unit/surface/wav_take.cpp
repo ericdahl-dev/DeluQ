@@ -229,18 +229,4 @@ void drawBanner(Pixels pixels, std::string_view text) {
 	s.text((W - font::width(text.size(), 3)) / 2, 48, text, 3, kWhite);
 }
 
-void drawOled(Pixels pixels, std::span<uint8_t const, 768> oled) {
-	constexpr int kScale = 3, kLeft = (W - 128 * kScale) / 2, kTop = (H - 48 * kScale) / 2;
-	std::fill(pixels.begin(), pixels.end(), kBlack);
-	for (int y = 0; y < 48; y++) {
-		for (int x = 0; x < 128; x++) {
-			if (oled[(y / 8) * 128 + x] & (1 << (y % 8))) {
-				for (int dy = 0; dy < kScale; dy++) {
-					std::fill_n(&pixels[size_t(kTop + y * kScale + dy) * W + kLeft + x * kScale], kScale, kWhite);
-				}
-			}
-		}
-	}
-}
-
 } // namespace surface::take
