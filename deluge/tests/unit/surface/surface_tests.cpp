@@ -528,7 +528,7 @@ TEST(SurfaceSidebar, InAClipViewABlackAuditionSquareIsDim) {
 }
 
 // Section 5: the clip view up or gone (its RowPlace there or not) sends each scene button whose Deluge color is black,
-// 124 or 0, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
+// 124 or 0, with Quantize's light, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
 TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
 	Core core;
 	Mirror mirror;
@@ -538,6 +538,8 @@ TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
 		up.push_back({0xB0, cc, 124});
 		gone.push_back({0xB0, cc, 0});
 	}
+	up.push_back({0xB0, 116, 16}); // and Quantize, which works there
+	gone.push_back({0xB0, 116, 0});
 	CHECK((core.rowPlace(touch_strip_command::RowPlace{2, 3}).toPush == up));
 	CHECK(core.rowPlace(touch_strip_command::RowPlace{3, 2}).toPush.empty()); // Still a clip view
 	CHECK((core.rowPlace(std::nullopt).toPush == gone));
