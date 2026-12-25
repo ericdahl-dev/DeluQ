@@ -39,6 +39,8 @@ namespace AudioEngine {
 extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
 } // namespace AudioEngine
 
+using namespace sampled_song;
+
 namespace {
 constexpr uint8_t kDelete = 118;
 constexpr uint8_t kDuplicate = 88;
@@ -341,13 +343,13 @@ TEST(ClipCommands, AKitsClipDeletedThenTheSongSavedComesBackWithNoFreedDrum) {
 	if (!ready) {
 		return;
 	}
-	for (bool const hosted : {false, true}) {
+	for (bool const isHosted : {false, true}) {
 		for (bool const playing : {false, true}) {
 			for (bool const active : {true, false}) {
-				sampled_song::mountTheCard();
+				mountTheCard();
 				std::string const text = kitSong();
 				writeCardFile("SONGS/DELUQKIT.XML", text.data(), text.size());
-				sampled_song::loadSong("SONGS/DELUQKIT.XML");
+				loadSong("SONGS/DELUQKIT.XML");
 				PadLEDs::skipGreyoutFade();
 				currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
 				currentSong->songViewYScroll = 0;
@@ -361,7 +363,7 @@ TEST(ClipCommands, AKitsClipDeletedThenTheSongSavedComesBackWithNoFreedDrum) {
 				Drum* const drum = kit->getDrumFromName("OWN");
 				CHECK(static_cast<InstrumentClip*>(before[own])->getNoteRowForDrum(drum) != nullptr);
 				CHECK(static_cast<InstrumentClip*>(before[1 - own])->getNoteRowForDrum(drum) == nullptr);
-				if (hosted) {
+				if (isHosted) {
 					static_cast<SoundDrum*>(drum)->hosted_.set(hosted::Kind::FM1_8P);
 				}
 				if (!active) {
@@ -413,7 +415,7 @@ TEST(ClipCommands, AKitsOnlyClipComesBackAfterASaveToo) {
 	if (!ready) {
 		return;
 	}
-	sampled_song::mountTheCard();
+	mountTheCard();
 	SongFile song;
 	song.synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}}));
 	std::string text = song.text();
@@ -424,7 +426,7 @@ TEST(ClipCommands, AKitsOnlyClipComesBackAfterASaveToo) {
 	size_t const clipEnd = kits.find("</instrumentClip>\n") + 18;
 	text.insert(text.find("</sessionClips>"), kits.substr(clipAt, clipEnd - clipAt));
 	writeCardFile("SONGS/DELUQKIT.XML", text.data(), text.size());
-	sampled_song::loadSong("SONGS/DELUQKIT.XML");
+	loadSong("SONGS/DELUQKIT.XML");
 	PadLEDs::skipGreyoutFade();
 	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
 	currentSong->songViewYScroll = 0;
