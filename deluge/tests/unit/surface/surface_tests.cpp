@@ -171,6 +171,53 @@ TEST(SurfacePads, APush2GoneReleasesEveryPadAndButtonStillHeld) {
 	CHECK(panel.verbs.empty());
 }
 
+// The PIC's own safeguard, which the surface has to play: once nothing is held the firmware is told so, and lets go of
+// whatever it still has as held. Once, a quarter of a second after the last release, and not while anything is held: a pad
+// of note repeat's (which never passes the panel), a sidebar pad or a button.
+TEST(SurfacePads, OnceNothingIsHeldTheFirmwareIsTold) {
+	Core core;
+	PanelPeer panel;
+	double now = 100;
+	auto const told = [&] { return std::ranges::count(panel.verbs, Verb::nothingHeld()); };
+	auto const wait = [&](double seconds) {
+		for (double const until = now + seconds; now < until; now += 0.01) {
+			core.tick(now, panel);
+		}
+	};
+	wait(1);
+	CHECK_EQUAL(0, told()); // nothing was held yet
+	core.fromPush({0x90, 55, 100}, panel);  // a pad
+	core.fromPush({0xB0, 49, 127}, panel);  // Shift
+	core.fromPush({0xB0, 102, 127}, panel); // a mute key
+	wait(1);
+	core.fromPush({0x80, 55, 0}, panel);
+	wait(1);
+	core.fromPush({0xB0, 49, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(0, told()); // the mute key is still held
+	core.fromPush({0xB0, 102, 0}, panel);
+	wait(Core::kNothingHeldAfter - 0.05);
+	CHECK_EQUAL(0, told());
+	wait(0.1);
+	CHECK_EQUAL(1, told());
+	CHECK(panel.verbs.back() == Verb::nothingHeld()); // after the release
+	wait(5);
+	CHECK_EQUAL(1, told()); // once
+
+	// A tap between two ticks counts too, and taps closer together than that are told of once.
+	for (int i = 0; i < 10; i++) {
+		core.fromPush({0x90, 55, 100}, panel);
+		core.fromPush({0x80, 55, 0}, panel);
+		wait(0.1);
+	}
+	CHECK_EQUAL(1, told());
+	wait(1);
+	CHECK_EQUAL(2, told());
+	core.fromPush({0xB0, 71, 1}, panel); // an encoder holds nothing
+	wait(1);
+	CHECK_EQUAL(2, told());
+}
+
 // The Push 2 gone with a pad held that was pressed before the window moved (Dex cvkp2qx6): it is released where it was
 // pressed, pad (3, 2), not at the column the Push 2 pad shows now (11, 2), and only once.
 TEST(SurfacePads, APush2GoneReleasesAPadHeldAcrossAWindowMoveWhereItWasPressed) {
@@ -1893,6 +1940,60 @@ TEST(SurfaceDevice, DevicesReleaseAfterShiftWasLetGoStillLetsAffectEntireGo) {
 	core.fromPush({0xB0, 110, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::release(kAffectEntire)}));
 	CHECK_FALSE(core.deviceShown());
+}
+
+// AFFECT ENTIRE held by Device counts as held for FrontPanel::nothingHeld(), with Shift let go before it too. What only the
+// page holds, Delete and touched encoders, doesn't keep the firmware from being told.
+TEST(SurfaceDevice, TheFirmwareIsToldNothingIsHeldOnlyAfterAffectEntire) {
+	DeviceCore core;
+	PanelPeer panel;
+	double now = 100;
+	auto const told = [&] { return std::ranges::count(panel.verbs, Verb::nothingHeld()); };
+	auto const wait = [&](double seconds) {
+		for (double const until = now + seconds; now < until; now += 0.01) {
+			core.tick(now, panel);
+		}
+	};
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 49, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(0, told());
+	core.fromPush({0xB0, 110, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(1, told());
+
+	core.fromPush({0xB0, 110, 127}, panel); // the page, and Device stays held
+	CHECK(core.deviceShown());
+	core.fromPush({0xB0, 118, 127}, panel); // Delete
+	CHECK(core.deleteHeld());
+	core.fromPush({0x90, 0, 127}, panel); // a finger on the first encoder
+	wait(1);
+	CHECK_EQUAL(1, told()); // nothing the firmware knows of was held
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0x80, 55, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(2, told());
+}
+
+// The Push 2 gone with AFFECT ENTIRE held: the Deluge lets it go, and Shift, which it let go already, not again. Nor does
+// the page still hold anything.
+TEST(SurfaceDevice, APush2GoneLetsAffectEntireGo) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::release(kAffectEntire)}));
+
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK(core.deviceShown());
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 0, 127}, panel);
+	core.releaseAll(panel);
+	CHECK_FALSE(core.deleteHeld());
+	CHECK_EQUAL(0, core.touched());
 }
 
 // On the page, on a track with a hosted engine, track encoder n turns control n, with the track and engine the engine

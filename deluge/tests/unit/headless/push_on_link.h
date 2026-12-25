@@ -51,6 +51,8 @@ public:
 	int windowLeft() const { return session_.windowLeft(); }
 	uint64_t picBytesLost() const { return link_.picBytesLost(); }
 	front_panel::Mirror const& mirror() const { return link_.mirror(); }
+	/// What the session plays, for a test that plays it too: what follows by the clock, without the wait.
+	front_panel::FrontPanel& panel() { return link_.panel(); }
 
 	std::vector<surface::MidiMessage> messages; ///< The channel messages sent to the Push 2
 
