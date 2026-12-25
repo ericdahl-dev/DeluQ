@@ -162,6 +162,9 @@
    each group's name and count over its items */
 .roadmap__lead { display: flex; flex-direction: column; gap: var(--s-1); }
 .roadmap__lead p { margin: 0; }
+/* one row on a wide screen, the link over the list's last column: the list below needs the height */
+@media (min-width: 1280px) { .roadmap__lead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 24px; align-items: baseline; }
+  .roadmap__lead p:first-child { grid-column: span 3; } }
 .roadmap__col { display: flex; flex-direction: column; gap: var(--s-4); align-self: stretch; }
 .roadmap__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
 .roadmap__name h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
@@ -175,9 +178,9 @@
 .roadmap__group--later .roadmap__name h3 { color: var(--muted); }
 /* the features for later show their titles only, so the list keeps to its screen; the manual has the rest */
 .roadmap__group--later .roadmap__items span { display: none; }
-/* below 1280 the roadmap shows its titles only, so it keeps to its two screens; the manual's Coming list, linked
+/* below 1280, or on a screen lower than 880, the roadmap shows its titles only, so it keeps to its two screens; the manual's Coming list, linked
    above it, has every item whole */
-@media (max-width: 1279px) {
+@media (max-width: 1279px), (max-height: 879px) {
   .roadmap__items span { display: none; }
   .roadmap__items { gap: var(--s-2); }
 }
