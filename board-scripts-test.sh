@@ -211,14 +211,14 @@ pause bench-engine-inactive "inactive" 0 "bench-run.sh"
 rm -f "$T/engine" "$T/run-rc"
 # The run: bench-board.sh, short and tuned by default, its time limit from the mode, into a folder for the results.
 expect bench-native "bench-run.sh" 0 \
-	'cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 10 1800 env HOME=/tmp MODE=short BENCH_TUNE=1 COMMIT=[0-9a-f]* OUT=uno-q-[0-9]*-short sh bench-board\.sh'
+	'cd ~/deluge-run/bench && board_run_guard flock ~/deluge-run/.board.lock timeout -s TERM -k 60 1800 env HOME=/tmp MODE=short BENCH_TUNE=1 COMMIT=[0-9a-f]* OUT=uno-q-[0-9]*-short sh bench-board\.sh'
 grep -q "results: $T/data/uno-q-[0-9]*-short" "$T/out.txt" || { echo "FAIL bench-native: doesn't say where the results went"; failed=1; }
 BENCH_MODE=full BENCH_TUNE=0 expect bench-full-untuned "bench-run.sh" 0 \
-	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=full BENCH_TUNE=0 .*OUT=uno-q-[0-9]*-full sh bench-board\.sh'
+	'timeout -s TERM -k 60 4800 env HOME=/tmp MODE=full BENCH_TUNE=0 .*OUT=uno-q-[0-9]*-full sh bench-board\.sh'
 # Its settings go into the board's command line: anything else stops it before it sends anything.
 # The dx7 mode: the DX7 and wavetable scenarios only, to a limit; its own time limit and folder.
 BENCH_MODE=dx7 expect bench-dx7 "bench-run.sh" 0 \
-	'timeout -s TERM -k 10 4800 env HOME=/tmp MODE=dx7 BENCH_TUNE=1 .*OUT=uno-q-[0-9]*-dx7 sh bench-board\.sh'
+	'timeout -s TERM -k 60 4800 env HOME=/tmp MODE=dx7 BENCH_TUNE=1 .*OUT=uno-q-[0-9]*-dx7 sh bench-board\.sh'
 for v in "BENCH_MODE=long" "BENCH_MODE=short;touch" "BENCH_TUNE=yes"; do
 	rm -f "$T/board.log"
 	if env "$v" PATH=$T/bin:$PATH sh bench-run.sh > "$T/out.txt" 2>&1; then
@@ -322,6 +322,22 @@ for sig in TERM INT HUP; do
 	pkill -f "$B/vb" 2>/dev/null
 	check bench-board-restores-on-$sig "$bad"
 done
+
+# A run killed while it puts the board back (2026-12-25, twice): the services come first, so they are back; and the next
+# run takes what the killed one left on the other CPUs for what it is, and puts it back to all of them.
+board_standin
+bench_board > "$T/out.txt" 2>&1
+bad=""
+[ "$(grep -m 1 '^restored: ' "$T/out.txt")" = 'restored: system.slice AllowedCPUs=(all)' ] ||
+	bad="$bad; first back was $(grep -m 1 '^restored: ' "$T/out.txt")"
+board_standin
+echo 0-2 > "$B/slice-system.slice"; echo 0-2 > "$B/slice-init.scope"; echo 0-2 > "$B/proc/irq/11/smp_affinity_list"
+bench_board > "$T/out.txt" 2>&1
+[ -z "$(cat "$B/slice-system.slice")" ] || bad="$bad; system.slice left on $(cat "$B/slice-system.slice")"
+[ -z "$(cat "$B/slice-init.scope")" ] || bad="$bad; init.scope left on $(cat "$B/slice-init.scope")"
+[ "$(cat "$B/proc/irq/11/smp_affinity_list")" = 0-3 ] || bad="$bad; IRQ 11 left on $(cat "$B/proc/irq/11/smp_affinity_list")"
+grep -q 'system.slice was on CPUs 0-2 already' "$T/out.txt" || bad="$bad; didn't say what it found"
+check bench-board-after-a-killed-run "$bad"
 
 board_standin
 BENCH_TUNE=0 bench_board > "$T/out.txt" 2>&1; rc=$?

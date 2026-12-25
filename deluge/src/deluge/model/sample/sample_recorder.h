@@ -157,6 +157,9 @@ public:
 
 	std::optional<FatFS::File> file;
 
+	// DeluQ patch 0044: a recording under way is saved each time this much of it is written; a test may shorten it
+	static inline uint32_t millisecondsBetweenSaves = 5000;
+
 private:
 	void setExtraBytesOnPreviousCluster(Cluster* currentCluster, int32_t currentClusterIndex);
 	Error writeCluster(int32_t clusterIndex, size_t numBytes);
@@ -172,8 +175,7 @@ private:
 	void detachSample();
 	Error truncateFileDownToSize(uint32_t newFileSize);
 	Error writeOneCompletedCluster();
-	// DeluQ patch 0044: the file's size and its header's, on the card every kSecondsBetweenSaves of what is recorded
-	static constexpr uint32_t kSecondsBetweenSaves = 5;
+	// DeluQ patch 0044: the file's size and its header's, on the card every millisecondsBetweenSaves of what is recorded
 	Error saveWhatIsWritten();
 	uint32_t bytesSaved = 0; ///< The file's length when last saved
 	AbsValueFollower envelopeFollower{};

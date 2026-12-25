@@ -211,9 +211,7 @@ TEST(SongChanges, NotesSoundsClipsAndTheSongsOwnSettingsAreWork) {
 	}
 }
 
-// What a save keeps comes back as it was, so that what differs after a load is what was done since. But for the reverb's
-// sidechain sync, which the firmware writes as it is and reads as if converted (Song::writeToFile(), readFromFile()): it
-// moves with each load. So the moment to compare with is the one after the load.
+// What a save keeps comes back as it was, so that what differs after a load is what was done since.
 TEST(SongChanges, ASongSavedAndLoadedAgainIsTheSame) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
@@ -221,12 +219,10 @@ TEST(SongChanges, ASongSavedAndLoadedAgainIsTheSame) {
 	loadTwoTracks();
 	host_main::run(0.1);
 	AudioEngine::reverbSidechainVolume = 1 << 29; // by hand, so that the sync is the song's
-	auto before = values(Kind::work);
+	auto const before = values(Kind::work);
 	auto const performance = values(Kind::performance);
 	saveAndLoadAgain();
 	host_main::run(0.1);
-	std::string const sync = "song/reverb/compressor/syncLevel#0";
-	before[sync] = values(Kind::work)[sync];
 	STRCMP_EQUAL("", differences(before, Kind::work).c_str());
 	STRCMP_EQUAL("", differences(performance, Kind::performance).c_str());
 	AudioEngine::reverbSidechainVolume = -1;

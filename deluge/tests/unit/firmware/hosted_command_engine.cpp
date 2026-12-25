@@ -1,5 +1,6 @@
 #include "hosted_command_engine.h"
 #include "command_path_engine.h"
+#include "gui/ui/ui.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
 #include "control_curves.h"
@@ -9,14 +10,20 @@
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
+#include "model/instrument/kit.h"
+#include "model/instrument/midi_instrument.h"
+#include "model/note/note_row.h"
 #include "model/model_stack.h"
 #include "model/output.h"
 #include "model/song/song.h"
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "modulation/params/param_node.h"
 #include "modulation/params/param_set.h"
+#include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
+#include "util/functions.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -42,31 +49,143 @@ void forgetTurns() {
 	std::ranges::fill(settingSteps, 0);
 }
 
-/// The current clip's track, if it is a synth with a hosted engine.
+/// The sound the page's encoders turn: the current clip's track, if it is a synth with a hosted engine, or that kit's
+/// selected drum, if it has one and Affect Entire is off (as the Deluge's gold knobs turn the drum then).
 struct Target {
 	Sound* sound = nullptr;
 	Clip* clip = nullptr;
 	int32_t track = -1; ///< In the song's outputs
+	ModControllable* controllable = nullptr;
+	ParamManager* params = nullptr; ///< The clip's, or for a drum its row's
+	NoteRow* row = nullptr;         ///< A drum's row in the clip
+	int32_t rowIndex = 0;
+	char const* drumName = nullptr; ///< For a drum
 };
 Target target() {
 	Clip* const clip = currentSong != nullptr ? currentSong->getCurrentClip() : nullptr;
-	if (clip == nullptr || clip->output == nullptr || clip->output->type != OutputType::SYNTH) {
+	if (clip == nullptr || clip->output == nullptr) {
 		return {};
 	}
-	auto* const sound = static_cast<SoundInstrument*>(clip->output);
-	if (!sound->hosted_ || clip->paramManager.getUnpatchedParamSet() == nullptr) {
-		return {};
-	}
-	int32_t track = 0;
+	Target at{.clip = clip, .track = 0};
 	for (Output const* o = currentSong->firstOutput; o != nullptr && o != clip->output; o = o->next) {
-		track++;
+		at.track++;
 	}
-	return {sound, clip, track};
+	if (clip->output->type == OutputType::SYNTH) {
+		auto* const sound = static_cast<SoundInstrument*>(clip->output);
+		at.sound = sound;
+		at.controllable = sound;
+		at.params = &clip->paramManager;
+	}
+	else if (clip->output->type == OutputType::KIT) {
+		auto* const kitClip = static_cast<InstrumentClip*>(clip);
+		Drum* const drum = static_cast<Kit*>(clip->output)->selectedDrum;
+		if (kitClip->affectEntire || drum == nullptr || drum->type != DrumType::SOUND) {
+			return {};
+		}
+		auto* const sound = static_cast<SoundDrum*>(drum);
+		at.row = kitClip->getNoteRowForDrum(drum, &at.rowIndex);
+		if (at.row == nullptr) {
+			return {}; // The drum has no row in this clip
+		}
+		at.sound = sound;
+		at.controllable = sound;
+		at.params = &at.row->paramManager;
+		at.drumName = sound->drumName.c_str();
+	}
+	else {
+		return {};
+	}
+	if (!at.sound->hosted_ || at.params->getUnpatchedParamSet() == nullptr) {
+		return {};
+	}
+	return at;
+}
+
+/// The model stack a param of that sound is found with.
+ModelStackWithThreeMainThings* stackOf(Target const& at, char* memory) {
+	ModelStackWithTimelineCounter* const withClip = setupModelStackWithTimelineCounter(memory, currentSong, at.clip);
+	return at.row != nullptr ? withClip->addNoteRow(at.rowIndex, at.row)->addOtherTwoThings(at.controllable, at.params)
+	                         : withClip->addOtherTwoThingsButNoNoteRow(at.controllable, at.params);
 }
 
 /// A param value as the knob position an unpatched param's knob shows, -64 to 64 (ParamSet::paramValueToKnobPos()).
 int32_t knobOf(int32_t value) {
 	return std::clamp<int32_t>(int32_t((int64_t(value) + (1 << 24)) >> 25), -64, 64);
+}
+
+/// What the Deluge's two gold knobs turn now, and whose it is: as View::modEncoderAction() finds the param, and as its
+/// popup names and numbers it (View::displayModEncoderValuePopup()).
+void describeGoldKnobs(engine_status::Device& device) {
+	using Whose = engine_status::Device::Whose;
+	ModelStackWithThreeMainThings& active = view.activeModControllableModelStack;
+	if (active.modControllable == nullptr || active.song != currentSong) {
+		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. In song view or the
+		// Arranger, nobody's because the song's Affect Entire is off. Otherwise nobody's
+		device.whose = !rootUIIsClipMinderScreen()          ? Whose::songOff
+		               : device.kit && !device.affectEntire ? Whose::drum
+		                                                    : Whose::none;
+		return;
+	}
+	TimelineCounter* const counter = active.getTimelineCounterAllowNull();
+	Output* const output =
+	    counter != nullptr && counter != currentSong ? static_cast<Clip*>(counter)->output : nullptr;
+	device.whose = output == nullptr                        ? Whose::song
+	               : output->type == OutputType::KIT        ? (active.modControllable == output->toModControllable()
+	                                                               ? Whose::kit
+	                                                               : Whose::drum)
+	               : output->type == OutputType::MIDI_OUT   ? Whose::midi
+	               : output->type == OutputType::CV         ? Whose::none
+	                                                        : Whose::track;
+	if (device.whose == Whose::none) {
+		return;
+	}
+	for (int knob = 0; knob < 2; knob++) {
+		char memory[MODEL_STACK_MAX_SIZE];
+		copyModelStack(memory, &active, sizeof(ModelStackWithThreeMainThings));
+		ModelStackWithAutoParam* const param = active.modControllable->getParamFromModEncoder(
+		    1 - knob, reinterpret_cast<ModelStackWithThreeMainThings*>(memory), false);
+		if (param == nullptr || param->autoParam == nullptr || param->paramCollection == nullptr) {
+			continue; // It turns nothing here
+		}
+		engine_status::GoldKnob& gold = device.gold[knob];
+		params::Kind const kind = param->paramCollection->getParamKind();
+		int32_t const id = param->paramId;
+		if (kind == params::Kind::PATCH_CABLE) {
+			ParamDescriptor descriptor;
+			descriptor.data = id;
+			snprintf(gold.name, sizeof gold.name, "%s->%s", sourceToStringShort(descriptor.getBottomLevelSource()),
+			         params::getPatchedParamShortName(descriptor.getJustTheParam(), view.activeAudioControls()));
+		}
+		else if (kind == params::Kind::MIDI && output != nullptr && output->type == OutputType::MIDI_OUT) {
+			std::string_view const name = static_cast<MIDIInstrument*>(output)->getNameFromCC(id);
+			if (!name.empty()) {
+				snprintf(gold.name, sizeof gold.name, "%.*s", int(name.size()), name.data());
+			}
+			else {
+				snprintf(gold.name, sizeof gold.name, "CC %d", int(id));
+			}
+		}
+		else if (kind == params::Kind::EXPRESSION) {
+			snprintf(gold.name, sizeof gold.name, "%s",
+			         id == X_PITCH_BEND ? "Pitch bend" : id == Z_PRESSURE ? "Channel pressure" : "Mod wheel");
+		}
+		else {
+			snprintf(gold.name, sizeof gold.name, "%s", params::getParamDisplayName(kind, id, view.activeAudioControls()));
+		}
+		// On a held step the value there, as a turn would start from (View::modEncoderAction_existentParam())
+		int32_t const value = view.modLength != 0 && param->timelineCounterIsSet()
+		                          ? param->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), param)
+		                          : param->paramCollection->getValueForControl(param);
+		int32_t position = param->paramCollection->paramValueToKnobPos(value, param) + kKnobPosOffset;
+		if (kind == params::Kind::PATCH_CABLE) {
+			position = View::convertPatchCableKnobPosToIndicatorLevel(position);
+		}
+		position = std::clamp<int32_t>(position, 0, kMaxKnobPos);
+		gold.position = static_cast<uint8_t>(position);
+		gold.number = static_cast<int16_t>(view.calculateKnobPosForDisplay(kind, id, position));
+		gold.bipolar = params::isParamBipolar(kind, id);
+		gold.pan = params::isParamPan(kind, id);
+	}
 }
 
 // What describe() made last, and what it made it from.
@@ -96,21 +215,29 @@ void describe(engine_status::Device& device) {
 	    clip != nullptr && clip->output != nullptr && clip->output->type == OutputType::KIT) {
 		device.kit = true;
 		device.affectEntire = static_cast<InstrumentClip const*>(clip)->affectEntire;
-		return;
 	}
 	Target const at = target();
 	if (at.sound == nullptr) {
+		if (currentSong != nullptr) {
+			describeGoldKnobs(device);
+		}
+		if (seen.sound != nullptr || std::memcmp(&device, &seen.device, sizeof device) != 0) {
+			seen = {};
+			seen.device = device;
+			made++;
+		}
 		return;
 	}
 	// A step held in this clip (as mix_command::HeldStep has it): what is shown is that step's
 	bool const heldStep =
-	    view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == at.clip;
+	    view.modLength != 0 && view.activeModControllableModelStack.getTimelineCounterAllowNull() == at.clip
+	    && (at.row == nullptr || view.activeModControllableModelStack.modControllable == at.controllable);
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithThreeMainThings* const stack = setupModelStackWithThreeMainThingsButNoNoteRow(
-	    memory, currentSong, at.clip->output->toModControllable(), at.clip, &at.clip->paramManager);
+	ModelStackWithThreeMainThings* const stack = stackOf(at, memory);
 	Sound const* const sound = at.sound;
 	hosted::Slot const& slot = sound->hosted_;
-	UnpatchedParamSet* const set = at.clip->paramManager.getUnpatchedParamSet();
+	UnpatchedParamSet* const set = at.params->getUnpatchedParamSet();
+	char const* const name = at.drumName != nullptr ? at.drumName : slot.soundName();
 	using State = engine_status::DeviceControl::State;
 	int32_t positions[kControls];
 	State states[kControls];
@@ -129,9 +256,9 @@ void describe(engine_status::Device& device) {
 			            : value;
 		}
 		bool const automated = param.isAutomated();
-		// Not told yet: AutoParam keeps its overriding time to itself (AutoParamData::getOverridingTime() is protected), and
-		// reading it takes a line of an engine patch
-		overridden[i] = false;
+		// A turn by hand with Record off plays over the automation until that takes the param back (engine patch 0048 lets
+		// the time be read)
+		overridden[i] = automated && param.getOverridingTime() != 0;
 		states[i] = automated ? State::automated : value == hosted::Slot::kUnset ? State::unset : State::set;
 		positions[i] = slot.controlPosition(i, value); // the marker plays the sound's own, automated or not
 		same = same && states[i] == seen.device.controls[i].state && overridden[i] == seen.device.controls[i].overridden
@@ -139,7 +266,7 @@ void describe(engine_status::Device& device) {
 	}
 	auto const engine = static_cast<uint8_t>(slot.kind());
 	if (same && seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
-	    && std::strncmp(slot.soundName(), seen.device.soundName, sizeof seen.device.soundName - 1) == 0) {
+	    && std::strncmp(name, seen.device.soundName, sizeof seen.device.soundName - 1) == 0) {
 		device = seen.device;
 		return;
 	}
@@ -147,7 +274,7 @@ void describe(engine_status::Device& device) {
 	device.heldStep = heldStep;
 	hosted::EngineInfo const* const info = hosted::infoOf(slot.kind());
 	snprintf(device.engineName, sizeof device.engineName, "%s", info != nullptr ? info->menuName : "");
-	snprintf(device.soundName, sizeof device.soundName, "%s", slot.soundName());
+	snprintf(device.soundName, sizeof device.soundName, "%s", name);
 	for (int i = 0; i < kControls; i++) {
 		engine_status::DeviceControl& control = device.controls[i];
 		hosted::ControlInfo const about = slot.controlInfo(i);
@@ -196,16 +323,42 @@ bool act(TurnHosted const& command) {
 	char memory[MODEL_STACK_MAX_SIZE];
 	// Found again for each turn: the seam may move the stack to a take of the clip (arrangement recording)
 	auto const param = [&]() -> ModelStackWithAutoParam* {
-		Clip* const clip = currentSong->getCurrentClip();
+		Target const now = target();
+		if (now.sound != at.sound) {
+			return nullptr;
+		}
 		ModelStackWithAutoParam* const found =
-		    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, clip->output->toModControllable(), clip,
-		                                                   &clip->paramManager)
-		        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
+		    stackOf(now, memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
 		return found != nullptr && found->autoParam != nullptr ? found : nullptr;
 	};
 	ModelStackWithAutoParam* turned = param();
 	if (turned == nullptr) {
 		return false;
+	}
+	// A control automated while still the preset's own (a step held on a fresh preset, or a recorded turn) keeps the
+	// marker as its clip value, and the firmware's automation is offsets from the clip value. A plain turn moves the clip
+	// value, here from the marker in the middle of the range to the preset's place and on, and the automation would jump
+	// that far with it. So first the clip value becomes the preset's place with the automation kept where it plays, and
+	// what rested on the marker becomes the preset's place too: nothing of that is heard. Then the turn moves all of it,
+	// as any param's.
+	bool const stepHeld = view.modLength != 0
+	                      && view.activeModControllableModelStack.getTimelineCounterAllowNull()
+	                             == turned->getTimelineCounterAllowNull();
+	if (!stepHeld && !ParamCollection::recordsAutomation(turned->getTimelineCounterAllowNull())
+	    && turned->autoParam->isAutomated() && turned->autoParam->getClipValue() == hosted::Slot::kUnset) {
+		AutoParam& param = *turned->autoParam;
+		int32_t const place = slot.controlPosition(command.control, hosted::Slot::kUnset);
+		param.setClipValueKeepingCurve(place);
+		for (int32_t i = 0; i < param.nodeCount(); i++) {
+			ParamNode const* const node = param.nodeAt(i);
+			if (param.getNodeValue(node) == hosted::Slot::kUnset) {
+				param.setNodeAtPos(node->pos, place, node->interpolated);
+			}
+		}
+		if (param.getCurrentValue() == hosted::Slot::kUnset) {
+			param.setCurrentValueWithNoReversionOrRecording(turned, place);
+		}
+		param.clipValueChangedLocally(nullptr);
 	}
 	// Where the seam will start from: on a held step the value there (View::modEncoderAction_existentParam()). A control
 	// nobody has set holds the marker, which as a knob position is the middle; its turn starts from where the sound has
@@ -266,9 +419,7 @@ bool act(ResetHosted const& command) {
 	}
 	char memory[MODEL_STACK_MAX_SIZE];
 	ModelStackWithAutoParam* const param =
-	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, at.clip->output->toModControllable(), at.clip,
-	                                                   &at.clip->paramManager)
-	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
+	    stackOf(at, memory)->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
 	if (param == nullptr || param->autoParam == nullptr
 	    || hosted::Slot::isUnset(param->autoParam->getCurrentValue(), param->autoParam->isAutomated())) {
 		return false; // Nothing set, nothing automated: nothing to put back

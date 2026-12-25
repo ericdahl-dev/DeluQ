@@ -54,6 +54,7 @@ struct Page : push_page::Strip {
 	uint16_t color = 0;  ///< The track's, trackColor(), full
 	bool dimmed = false; ///< The engine wouldn't play the track: its color bar dims, its controls don't
 	Input input{};       ///< The controls or the gold knobs
+	bool cv = false;     ///< A CV track: what the page says when the gold knobs turn nothing
 	std::optional<int> touched; ///< The encoder a hand is on, 0 to 7
 	std::array<push_page::NameKey, push_page::kColumns> keys{};
 	std::string popup; ///< The popup banner's text, or empty

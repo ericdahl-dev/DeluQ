@@ -19,8 +19,10 @@ has to be judged on the Push.
    white buttons, and stock 126 green, 127 red or 122 white on RGB buttons.
 2. **Dim** means the button does something here, but is not on.
 3. **Off** means the button does nothing here, for example an arrow with no grid left that way. Every Push button
-   DeluQ does not map also stays off (Mute, Solo, Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete,
+   DeluQ does not map also stays off (Stop Clip, Convert, Double Loop, Duplicate, Fixed Length, Delete,
    User, Add Device, Add Track, Up, Down, Accent, Octave Up, Octave Down, Select). They do nothing yet.
+   Mute and Solo work everywhere, so they are never off: dim (stock 123), bright while held and for the selected
+   track's state ([push-everyday.md](push-everyday.md) section 3).
 4. **The Deluge's LEDs keep their meaning.** When the Deluge lights PLAY, RECORD, SHIFT and so on, the Push button
    is bright exactly as today. The only change is what an unlit Deluge LED shows: dim, not off. A button with a Deluge
    LED does **not** go bright just because it is held: bright on it always means the Deluge's LED, so it never shows a
@@ -118,7 +120,7 @@ and bright while the Deluge's LED for it is lit. Columns:
 | Automate (89) | LEARN | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Quantize (116) | (host: quantize) | dim 16 in a clip's view, off elsewhere; bright 127 held | same | same | same | same | same |
 | Repeat (56) | TRIPLETS | dim 16 / bright 127 (LED) | **dim 16** (note repeat off; was off 0) | **bright 127** | as the view under it | as the view | as the view |
-| Device (110) | AFFECT ENTIRE | dim 16 / bright 127 (LED) | same | same | same | same | same |
+| Device (110) | The host's Device page; AFFECT ENTIRE with Shift (push-device-page.md, section 6) | bright 127 with the Device page open, else dim 16; while Shift is held, AFFECT ENTIRE's LED | same | same | same | same | same |
 | Lower 3 (22) | SYNTH | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Lower 4 (23) | KIT | dim 123 / bright 122 (LED) | same | same | same | same | same |
 | Lower 5 (24) | MIDI | dim 123 / bright 122 (LED) | same | same | same | same | same |
