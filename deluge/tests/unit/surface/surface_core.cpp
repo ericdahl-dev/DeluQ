@@ -611,7 +611,9 @@ bool Core::clipPad(int pad, bool on, front_panel::FrontPanel& panel) {
 	if (!on) {
 		return std::exchange(padEaten_[size_t(pad)], false);
 	}
-	if (!duplicateHeld_ && (!deleteHeld_ || deviceShown_)) {
+	if ((!duplicateHeld_ && (!deleteHeld_ || deviceShown_)) || pressedPad_[pad] != kNotPressed) {
+		// The Deluge's, and so is its release: also of a pad it still holds, whose last release was lost on the way
+		padEaten_[size_t(pad)] = false;
 		return false;
 	}
 	int const row = pad / mapping::kPadColumns;

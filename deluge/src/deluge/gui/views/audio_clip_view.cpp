@@ -61,10 +61,6 @@ namespace deluge::gui {
 AudioClipView audioClipView{};
 
 inline Sample* getSample() {
-	// DeluQ patch 0059: none while this view closes and an undo has made another kind of clip the current one already
-	if (getCurrentAudioClip() == nullptr) {
-		return nullptr;
-	}
 	AudioClip& clip = *getCurrentAudioClip();
 	if (clip.getCurrentlyRecordingLinearly()) {
 		return clip.recorder->sample;
@@ -108,10 +104,7 @@ bool AudioClipView::renderMainPads(uint32_t whichRows, RGB image[][kDisplayWidth
 		return true;
 	}
 
-	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
-	// view has changed the current clip by then
-	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
-	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
 		return true;
 	}
 	if (maybeRenderShortcutsOverview(whichRows, image, occupancyMask, drawUndefinedArea)) {
@@ -250,10 +243,7 @@ bool AudioClipView::renderSidebar(uint32_t whichRows, RGB image[][kDisplayWidth 
 		return true;
 	}
 
-	// DeluQ patch 0038: its own closing animation too, which draws the pads by itself: an undo that goes back to the song
-	// view has changed the current clip by then
-	if (isUIModeActive(UI_MODE_AUDIO_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING)
-	    || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
+	if (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION)) {
 		return true;
 	}
 
