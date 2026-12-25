@@ -572,6 +572,20 @@ void ArrangerView::focusRegained() {
 	}
 }
 
+// DeluQ patch 0051: the rows as the song's list is now, drawn again where they are shown
+void ArrangerView::trackRemoved() {
+	repopulateOutputsOnScreen(false);
+	if (getRootUI() == this || (getRootUI() == &automationView && automationView.onArrangerView)) {
+		uiNeedsRendering(getRootUI());
+	}
+}
+
+// DeluQ patch 0051: in its row, so a pad held there stays held
+void ArrangerView::trackReplaced(Output const* old, Output* by) {
+	std::replace_if(
+	    std::begin(outputsOnScreen), std::end(outputsOnScreen), [old](Output const* row) { return row == old; }, by);
+}
+
 void ArrangerView::repopulateOutputsOnScreen(bool doRender) {
 	// DeluQ patch 0036: the track whose audition pad is held. Only its address: it may be gone
 	Output const* const held =

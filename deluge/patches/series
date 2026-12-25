@@ -45,4 +45,5 @@
 0047-a-song-opens-in-its-clips-automation-view.patch
 0049-no-undo-past-a-deleted-track.patch
 0050-say-so-when-a-sample-cant-play.patch
+0051-no-row-of-a-track-that-is-gone.patch
 0053-no-gold-knobs-as-a-view-closes.patch
