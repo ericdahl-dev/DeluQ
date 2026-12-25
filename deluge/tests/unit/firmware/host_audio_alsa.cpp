@@ -175,24 +175,33 @@ private:
 		host_audio::TrackRing& tracks = host_audio::trackRing();
 		unsigned const pairs = tracks.pairs();
 		bool const whole = pairs > 0 && tracks.take(place);
-		for (size_t i = 0; i < kPeriod; i++) {
-			put<Bytes>(i, 0, mix[i * kRingChannels]);
-			put<Bytes>(i, 1, mix[i * kRingChannels + 1]);
-		}
+		layOutPair<Bytes>(0, [&](size_t i) { return mix[i * kRingChannels]; }, [&](size_t i) { return mix[i * kRingChannels + 1]; });
 		for (unsigned pair = 0; pair < pairs; pair++) {
 			int32_t const* const samples = tracks.pair(pair, place);
-			for (size_t i = 0; i < kPeriod; i++) {
-				put<Bytes>(i, 2 + pair * 2, whole ? host_audio::TrackRing::load(&samples[i * 2]) : 0);
-				put<Bytes>(i, 3 + pair * 2, whole ? host_audio::TrackRing::load(&samples[i * 2 + 1]) : 0);
+			if (whole) {
+				layOutPair<Bytes>(pair + 1, [&](size_t i) { return host_audio::TrackRing::load(&samples[i * 2]); },
+				                  [&](size_t i) { return host_audio::TrackRing::load(&samples[i * 2 + 1]); });
+			}
+			else {
+				layOutPair<Bytes>(pair + 1, [](size_t) { return 0; }, [](size_t) { return 0; });
 			}
 		}
 	}
+	/// Two channels of the period, left(i) and right(i) for each frame.
+	template <size_t Bytes, typename Left, typename Right>
+	void layOutPair(unsigned pair, Left left, Right right) {
+		uint8_t* to = laidOut_.data() + pair * 2 * Bytes;
+		size_t const step = frameBytes_; // in locals, or they are read again after every byte written
+		for (size_t i = 0; i < kPeriod; i++, to += step) {
+			put<Bytes>(to, left(i));
+			put<Bytes>(to + Bytes, right(i));
+		}
+	}
+	/// Little-endian, as this machine is: the sample's top bytes are its last. The rest are left out, as the master recorder
+	/// does for its 24 bits.
 	template <size_t Bytes>
-	void put(size_t frame, size_t channel, int32_t sample) {
-		// Little-endian, as this machine is: the sample's top bytes are its last. The rest are left out, as the master
-		// recorder does for its 24 bits.
-		std::memcpy(laidOut_.data() + frame * frameBytes_ + channel * Bytes,
-		            reinterpret_cast<uint8_t const*>(&sample) + sizeof(int32_t) - Bytes, Bytes);
+	static void put(uint8_t* to, int32_t sample) {
+		std::memcpy(to, reinterpret_cast<uint8_t const*>(&sample) + sizeof(int32_t) - Bytes, Bytes);
 	}
 
 	snd_pcm_t* pcm_ = nullptr;
