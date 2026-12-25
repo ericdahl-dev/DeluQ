@@ -4,6 +4,7 @@
 #include "definitions_cxx.hpp"
 #include "engine_status.h"
 #include "extern.h"
+#include "hid/buttons.h"
 #include "host_time.h"
 #include "mix_command_engine.h"
 #include "model/song/song.h"
@@ -11,6 +12,7 @@
 #include "serial_ports.h"
 #include "timers_interrupts/clock_type.h"
 #include "touch_strip_engine.h"
+#include "turns_in_order.h"
 
 namespace command_path {
 namespace {
@@ -36,6 +38,9 @@ command_times::What whatIs(SelectTrack const& /*command*/) {
 }
 command_times::What whatIs(SwitchTrack const& /*command*/) {
 	return command_times::What::mute;
+}
+command_times::What whatIs(ShiftUsed const& /*command*/) {
+	return command_times::What::shift;
 }
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
@@ -119,6 +124,11 @@ void poll() {
 	polling = false;
 }
 
+bool act(ShiftUsed const& /*command*/) {
+	Buttons::ignoreCurrentShiftForSticky(); // As the firmware does for a pad pressed with it (sendPadOrButton(), deluge.cpp)
+	return false;
+}
+
 void songDestroyed(Song const* song) {
 	songGone |= song == songSeen;
 }
@@ -135,11 +145,13 @@ void install() {
 		// the firmware reads 5 ms after it at the earliest. Not while the card is busy.
 		task = addRepeatingTask(&poll, 20, 0.002, 0.004, 0.01, "command path", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 	}
+	turns_in_order::install();
 	queue().open();
 }
 
 void uninstall() {
 	queue().close();
+	turns_in_order::uninstall();
 	if (task >= 0) {
 		removeTask(task);
 		task = -1;

@@ -33,7 +33,6 @@ TEST(NotesAtOnce, ANoteSoundsARenderSoonerWithIt) {
 	if (std::getenv("HEADLESS_CARD") == nullptr) {
 		return;
 	}
-	CHECK_FALSE(Voice::soundsAtOnce); // off unless asked for
 	size_t const upstream = firstHeard(false);
 	size_t const atOnce = firstHeard(true);
 	CHECK(upstream < 256);

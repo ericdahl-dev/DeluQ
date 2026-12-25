@@ -9,6 +9,8 @@
 #include "command_times.h"
 #include "engine_status.h"
 #include "headless_song.h"
+#include "hid/buttons.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "host_main.h"
 #include "gui/ui/ui.h"
 #include "gui/ui/load/load_song_ui.h"
@@ -45,6 +47,8 @@ extern volatile int voices_started_this_render; // audio_engine.cpp's own, which
 namespace {
 constexpr uint8_t kFirstStep = 36; ///< The Push 2's note for the Deluge's pad (0, 0)
 constexpr uint8_t kMix = 112;
+constexpr uint8_t kMute = 60;
+constexpr uint8_t kShift = 49;
 constexpr uint8_t kFirstTrackEncoder = 71;
 } // namespace
 
@@ -497,4 +501,36 @@ TEST(CommandPath, MuteHeldAndATracksKeyMutesItFromThePush) {
 	runFirmware(2);
 	CHECK_FALSE(clipOf(0)->activeIfNoSolo);
 	CHECK_TRUE(clipOf(1)->activeIfNoSolo);
+}
+
+// With the Deluge's sticky Shift on, a tap of Shift alone latches it. Shift and Mute on the Mix page is no such tap, though
+// the firmware sees only Shift: it lets go of Shift with the button, wherever the scheduler stands.
+TEST(CommandPath, ShiftUsedForTheMixPagesMuteIsNotLatched) {
+	if (!ready) {
+		return;
+	}
+	openClipView();
+	auto const was = runtimeFeatureSettings.get(RuntimeFeatureSettingType::ShiftIsSticky);
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::ShiftIsSticky, RuntimeFeatureStateToggle::On);
+	int latched = 0;
+	for (int i = 0; i < 20; i++) {
+		time->run(0.0005 * (i + 1));
+		link->fromPush({0xB0, kShift, 127});
+		link->fromPush({0xB0, kMute, 127});
+		link->fromPush({0xB0, kMute, 0});
+		link->fromPush({0xB0, kShift, 0});
+		runFirmware(4);
+		latched += Buttons::isShiftButtonPressed();
+		Buttons::clearShiftSticky();
+		link->fromPush({0xB0, kMute, 127}); // Mute itself latched: again, and it is not
+		link->fromPush({0xB0, kMute, 0});
+	}
+	link->fromPush({0xB0, kShift, 127});
+	link->fromPush({0xB0, kShift, 0});
+	runFirmware(4);
+	bool const aTapLatches = Buttons::isShiftButtonPressed();
+	Buttons::clearShiftSticky();
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::ShiftIsSticky, was);
+	CHECK_EQUAL(0, latched);
+	CHECK_TRUE(aTapLatches);
 }

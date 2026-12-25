@@ -3,7 +3,9 @@
 // cycle, four pin changes a detent (and two more for a gold knob, below), one change each time it has read both of an
 // encoder's pins.
 #include "host_encoder_pins.h"
+#include "serial_ports.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 
@@ -59,6 +61,8 @@ struct Encoder {
 	int phase = 0;       ///< Where in kCycle the pins are
 	int changesLeft = 0; ///< Pin changes left in the turn being made
 	int step = 0;        ///< +1 or -1 through kCycle
+	int detentsLeft = 0; ///< Detents left to give (giveDetentsTo())
+	bool unread = false; ///< Whether the firmware has yet to read the pins' last change
 	// Whether the firmware has read each pin since the pins last changed. Both are read for each sample it decodes, in
 	// either order (poll_encoder_pins() reads them as one call's two arguments), so a change waits for both.
 	bool readA = false;
@@ -66,8 +70,61 @@ struct Encoder {
 };
 Encoder encoders[front_panel::kEncoders];
 
+void (*giveDetent)(DelugeEncoder, int) = nullptr; // giveDetentsTo()'s, the firmware's thread's
+
+/// The turns that wait for the presses before them: turnAfter()'s thread puts them in, the firmware's takes them out.
+class Waiting {
+public:
+	struct Turn {
+		uint32_t picBytes;
+		DelugeEncoder encoder;
+		int detents;
+	};
+	bool put(Turn const& turn) {
+		uint32_t const end = end_.load(std::memory_order_relaxed);
+		if (end - begin_.load(std::memory_order_acquire) == kMostWaiting) {
+			return false;
+		}
+		turns_[end % kMostWaiting] = turn;
+		end_.store(end + 1, std::memory_order_release);
+		return true;
+	}
+	/// The first, if the firmware has read the bytes before it.
+	Turn const* next() const {
+		uint32_t const begin = begin_.load(std::memory_order_relaxed);
+		if (begin == end_.load(std::memory_order_acquire)) {
+			return nullptr;
+		}
+		Turn const& first = turns_[begin % kMostWaiting];
+		return int32_t(serial_ports::picBytesRead() - first.picBytes) >= 0 ? &first : nullptr;
+	}
+	/// All of them, whether the bytes before them have been read or not.
+	void dropAll() { begin_.store(end_.load(std::memory_order_acquire), std::memory_order_release); }
+	void drop() { begin_.store(begin_.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+
+private:
+	std::array<Turn, kMostWaiting> turns_{};
+	std::atomic<uint32_t> begin_{0};
+	std::atomic<uint32_t> end_{0};
+};
+constinit Waiting waiting;
+
 // Once the firmware has read both pins as they are, one pin changes, if a turn is under way or waiting.
 void advance(EncoderPins const& pins, Encoder& e) {
+	e.unread = false;
+	while (auto const* turn = waiting.next()) {
+		encoders[int(turn->encoder)].queued.fetch_add(turn->detents, std::memory_order_relaxed);
+		waiting.drop();
+	}
+	if (giveDetent != nullptr && !pins.gold && e.changesLeft == 0) {
+		e.detentsLeft += e.queued.exchange(0, std::memory_order_relaxed);
+		if (e.detentsLeft != 0) {
+			int const one = e.detentsLeft > 0 ? 1 : -1;
+			e.detentsLeft -= one;
+			giveDetent(pins.encoder, one);
+		}
+		return;
+	}
 	if (e.changesLeft == 0) {
 		const int detents = e.queued.exchange(0, std::memory_order_relaxed);
 		if (detents != 0) {
@@ -80,6 +137,7 @@ void advance(EncoderPins const& pins, Encoder& e) {
 		const bool stepBack = pins.gold && e.changesLeft == 1;
 		e.phase = (e.phase + (stepBack ? -e.step : e.step) + 4) % 4;
 		e.changesLeft--;
+		e.unread = true;
 	}
 }
 } // namespace
@@ -90,6 +148,39 @@ void turn(DelugeEncoder encoder, int detents) {
 		return;
 	}
 	encoders[index].queued.fetch_add(std::clamp(detents, -kMostDetents, kMostDetents), std::memory_order_relaxed);
+}
+
+void turnAfter(uint32_t picBytes, DelugeEncoder encoder, int detents) {
+	const int index = int(encoder);
+	if (index < 0 || index >= front_panel::kEncoders) {
+		return;
+	}
+	if (!waiting.put({picBytes, encoder, std::clamp(detents, -kMostDetents, kMostDetents)})) {
+		turn(encoder, detents);
+	}
+}
+
+bool turning() {
+	return waiting.next() != nullptr || std::ranges::any_of(encoders, [](Encoder const& e) {
+		return e.queued.load(std::memory_order_relaxed) != 0 || e.changesLeft > 0 || e.detentsLeft != 0 || e.unread;
+	});
+}
+
+void forget() {
+	waiting.dropAll();
+	for (auto const& pins : kPins) {
+		Encoder& e = encoders[int(pins.encoder)];
+		e.queued.store(0, std::memory_order_relaxed);
+		e.detentsLeft = 0;
+		int const confirming = pins.gold ? kGoldConfirmingChanges : 0;
+		if (e.changesLeft > confirming) {
+			e.changesLeft = (e.changesLeft - confirming) % kChangesPerDetent + confirming;
+		}
+	}
+}
+
+void giveDetentsTo(void (*detent)(DelugeEncoder, int)) {
+	giveDetent = detent;
 }
 
 std::optional<uint16_t> read(uint8_t port, uint8_t pin) {

@@ -26,6 +26,18 @@ function that does it.
 - **A limit on each run.** The task's thread renders the audio. A run starts no further command once 0.2 ms have
   passed. One command can't be interrupted, so each is timed, and the engine's status line says the longest.
 
+**The encoders' turns** (amended 2026-12-24) are ordered with the presses too, by the same position among the PIC bytes, but
+both ways (`turns_in_order.h`): what is held while an encoder turns has to be held for all of its detents. Shift let go up
+to 20 ms after a fast turn of 7 detents was lost for 14 to 82 % of them. So a button's press or release, and a pad's release,
+is read only once the turns before it have been taken. A pad's press isn't held back. To keep the wait short, a black
+encoder's detent takes one run of the encoder task, not the four its pins' changes took. The wait ends after 0.1 s whatever
+happens, since the firmware takes no turns while the card is busy.
+
+**What was played while a song loads** (amended 2026-12-24) is forgotten too, not only the commands (`song_loads.h`): the
+presses of pads and buttons that the firmware hasn't read when the new song's view opens, each with its release whenever
+that comes, the encoders' turns, Note view's pads and a scroll. Before, they played into the new song. What was held
+before the load and let go during it is let go.
+
 Not chosen: commands inside the PIC byte stream itself, which orders both ways but holds up the pads, and runs engine code
 inside a driver's read; and the surface saying what state it wants instead of what to do, which can't say "launch" or
 "undo".

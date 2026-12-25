@@ -203,6 +203,21 @@ are in `docs/benchmarks/board-tuning.md`. In short:
 - **As the song starts,** two ordinary starts that day were as clean. A start whose [share sync](#the-shared-folder-on-your-network)
   copies many files can still cull: one with 41 files culled 3 times, one with 98 never. That is being worked on.
 
+### How the engine renders
+
+Two things differ from the newest Deluge firmware, both on by themselves:
+
+- **A note sounds as soon as it starts.** The newest firmware lets each note wait for the next stretch of sound, up to 3 ms.
+- **The engine works in stretches that fit the sound card,** 64 samples each, instead of long and very short ones in turns.
+  That takes less of the processor for the same sound.
+
+On the board, with the start-up song for 25 minutes each way (2026-12-24): the audio load went from 18.9 % to 14.5 %, with no
+late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
+of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
+
+For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
+
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
 
@@ -427,8 +442,8 @@ at a time:** an 8-column window onto it.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
 - **How soon a pad sounds:** the engine now takes a pad's press as it arrives, where it looked for one every 5 ms. That is
-  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push, nor measured
-  on the board: `docs/benchmarks/pad-latency.md`.)
+  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push.) On the board a pad
+  in Note view is heard 9.1 ms after the Push 2 sends it on average, and 10.6 at the latest: `docs/benchmarks/pad-latency.md`.
 - **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
   and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
   the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the
@@ -514,6 +529,9 @@ at power-up would on a real Deluge: DeluQ ignores the Push until the engine has 
 
 The smooth Push encoders take about 8 steps for one Deluge detent, about 26 detents a turn. A change of direction
 starts the count again.
+
+What you hold while you turn counts for the whole turn, however fast you turn and let go: Shift, a button, or a step.
+(Passes the engine's tests; not yet tried on the Push.)
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 
@@ -741,6 +759,9 @@ two clips.
 You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
+What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
+as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
+
 ### Samples, kits and delay
 
 Tested on a PC and on the board's processor emulated (armhf under qemu). Kits and delay are also tried on the board
@@ -789,7 +810,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
 differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
 design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
-you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1. DeluQ doesn't: it starts them
+as 1.2.1 did ([How the engine renders](#how-the-engine-renders)).
 
 This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
 playing live, and nobody has listened to the clips side by side. The recordings are from
@@ -1244,8 +1266,8 @@ board with `scp`. The board's storage had about
 
 ## MIDI out
 
-Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board or with the Midihub:** none of
-this section has been heard on real gear yet.
+Status: built and tested on a PC with stand-in MIDI ports. The board has found a Blokas Midihub and opened its four ports.
+**Not yet played through it:** none of this section has been heard on real gear yet.
 
 DeluQ sends MIDI out of USB MIDI interfaces plugged into the board, as a Deluge does out of the devices on its USB host
 port: MIDI tracks and MIDI clock. For playing and recording from a keyboard, see [MIDI in](#midi-in).
@@ -1319,8 +1341,8 @@ also stops the engine's MIDI timer, which nothing else uses.
 
 ## MIDI in
 
-Status: built and tested on a PC with stand-in MIDI ports. **Not yet tried on the board, with the Midihub or with a
-real keyboard:** none of this section has been played on real gear yet.
+Status: built and tested on a PC with stand-in MIDI ports. The board has found a Blokas Midihub and opened its four ports.
+**Not yet played through it, or with a real keyboard:** none of this section has been tried on real gear yet.
 
 DeluQ takes MIDI in from the same USB MIDI ports as [MIDI out](#midi-out), as a Deluge takes it from the devices on its
 USB host port: notes, CCs, the sustain pedal, pitch bend and MIDI clock. A keyboard plugged into the Midihub can play a
@@ -1549,8 +1571,8 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
-  Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built: [The
-  Mix page](#the-mix-page)).
+  Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
+  [The Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).
@@ -1579,8 +1601,8 @@ here works today. The features for later have no plan or date yet.
 
 - **HDMI stage 3:** a big-screen editor view (Dex dfz2pbc5).
 - **Ableton Link tempo sync** (Dex 9dfi8ggz).
-- **FM-1 synth engines:** synth engines from FM-1 custom firmwares, such as a Minimoog, a 303 and a Juno, played from
-  Deluge MIDI tracks (Dex sxaamdpx).
+- **More FM-1 synth engines:** others from FM-1 custom firmwares, such as a Minimoog, as synth types inside the engine, the
+  way FM1-8P and the 303 already are (Dex sxaamdpx).
 
 ## Keeping this manual current
 

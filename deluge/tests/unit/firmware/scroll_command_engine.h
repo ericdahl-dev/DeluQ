@@ -9,6 +9,8 @@ namespace scroll_command {
 void install();
 /// What the task runs: takes one waiting scroll, if the firmware can take it now, and publishes what is possible.
 void poll();
+/// The firmware's thread: drops the scroll asked for, if one waits: what is behind it on the front panel goes on.
+void forget();
 /// Stops the task; scrolls still waiting are dropped, and nothing is possible.
 void uninstall();
 
