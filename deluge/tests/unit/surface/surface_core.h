@@ -171,6 +171,22 @@ public:
 	/// button held was let go, the firmware is told once that none is (FrontPanel::nothingHeld()): should a release have
 	/// been lost, nothing stays held. Not at once: the next hit would wait behind it.
 	Output tick(double now, front_panel::FrontPanel& panel);
+
+	/// The time, for what fromPush() takes as it comes: before each batch of messages.
+	void at(double now) { now_ = now; }
+	/// Whether the engine asks before loading a song over work that isn't saved (load_question_state.h), as often as it
+	/// says: first is the choice a press of Master makes as it opens (0 SAVE, THEN LOAD, 1 LOAD ANYWAY, 2 CANCEL), and
+	/// again once a save has failed. While it asks, the Push is the question's (docs/ux/push-everyday.md section 5): the
+	/// keys below the display in pairs, Master and Undo answer (command_path::AnswerLoad), and nothing else is played on
+	/// the Deluge. Master's turns count once the finger has lifted or rested for kMasterRest, its press and Browse's after
+	/// kMasterPressAfter.
+	Output loadQuestion(bool asks, int first, bool failed);
+	/// The choice Master would press now, as first; for the display.
+	int loadChoice() const { return loadChosen_; }
+	static constexpr double kMasterRest = 0.3;
+	static constexpr double kMasterPressAfter = 0.4;
+	/// An answer sent that changed nothing for this long can be given again.
+	static constexpr double kAnswerWait = 2.0;
 	static constexpr double kArrowRepeatDelay = 0.4;
 	static constexpr double kArrowRepeatEvery = 0.15;
 	static constexpr double kNothingHeldAfter = 0.25;
@@ -181,6 +197,8 @@ public:
 private:
 	/// fromPush() but for the button LEDs, which it sends after.
 	Output played(MidiMessage message, front_panel::FrontPanel& panel);
+	/// A message while the load question is asked, or the release of one it took. Whether it was the question's.
+	bool questionTook(MidiMessage message, front_panel::FrontPanel& panel);
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
 	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
 	bool inNoteView() const;
@@ -310,6 +328,19 @@ private:
 	std::vector<front_panel::Pad> heldSidebar_;    ///< Sidebar pads pressed from the Push 2 and not yet released
 	bool heldSinceTold_ = false; ///< Whether anything was held since the firmware was last told that nothing is
 	double nothingHeldSince_ = -1; ///< When tick() first saw nothing held after that; -1: not yet
+
+	double now_ = 0; ///< at()'s and tick()'s
+	bool loadAsks_ = false;   ///< The load question is asked
+	int loadFirst_ = 0;       ///< loadQuestion()'s
+	bool loadFailed_ = false; ///< loadQuestion()'s
+	int loadChosen_ = 0;
+	double loadAskedAt_ = 0;    ///< When it opened, or a save failed
+	bool masterFree_ = false;   ///< Master's turns count: the finger has lifted or rested since it opened
+	double masterTurnedAt_ = 0; ///< The last turn that didn't count, or when it opened
+	int masterSteps_ = 0;       ///< Turned, less than a detent
+	double loadAnsweredAt_ = -1; ///< When an answer was sent; -1: none waits
+	/// Buttons (CCs) and pads (notes, with bit 7) whose press the question took: their release is its too
+	std::vector<uint8_t> loadTook_;
 	int encoderSteps_[front_panel::kEncoders]{}; ///< Steps of each Deluge encoder not yet a detent, by DelugeEncoder
 	PushPalette palette_;
 };

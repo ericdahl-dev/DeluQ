@@ -390,6 +390,8 @@ tried on the Push.)
   OFF or OTHER SOLO, and the bar is dim.
 - **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
   button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
+  In the song browser it also says what of the performance isn't saved (see
+  [Loading a song over work that isn't saved](#loading-a-song-over-work-that-isnt-saved)).
 - **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
   KNOB Y. A name is filled white while its button is bright.
 
@@ -921,6 +923,46 @@ the card holds only what the repo puts on it, and each time the engine starts it
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
 as it was saved, with nothing of it played late. (Passes the engine's tests; not yet tried on the Push.)
+
+### Loading a song over work that isn't saved
+
+Choosing a song in the song browser replaces the one that is loaded, playing or not. When work in it isn't saved, the
+Push asks first, once, on its whole display. (Passes the engine's and the surface's tests, the display against the
+design's pictures; not yet tried on the Push or the board.)
+
+The title names the song: `NIGHT BUS ISN'T SAVED`, or `THIS SONG ISN'T SAVED` for one that has no file yet. Under it is
+the song you chose, `TO LOAD: FOUR ENGINES`. Three choices are over the buttons below the display, each over two of
+them; the buttons are lit, the pair Master would press brighter, and the third and sixth are dark.
+
+| Choice | How | What happens |
+|---|---|---|
+| **SAVE, THEN LOAD** | Lower button 1 or 2, or press Master | Saves the song under a new name, then loads the one you chose |
+| **LOAD ANYWAY** | Lower button 4 or 5, or turn Master to it and press | Loads. The changes are lost |
+| **CANCEL** | Lower button 7 or 8, or Undo, or turn Master to it and press | Back in the browser on the same song. Nothing has changed |
+
+- **Work** is what loading would lose: notes, automation, sounds and presets, the song's settings, a track's volume or
+  pan, clips and tracks made, deleted or recorded, the arrangement. It is told by what a save would write, so an edit
+  you undid is no change.
+- **Performance alone never asks:** which clips play, mutes and solos, the song's volume, the tempo. With some of that
+  different from the song's file, the song browser says so on the left of the Push display: `NOT SAVED:` and under it
+  those of `MUTES`, `VOLUME` and `TEMPO` that differ.
+- **Save never overwrites.** It saves under the song's name with the next number no file has, which the question
+  shows over the first choice: `AS NIGHT BUS 2`, then `NIGHT BUS 3`. The file you loaded stays as it was. A song with
+  no file yet gets the name the Deluge fills in for a new song.
+- **If saving fails, nothing is loaded.** The question stays, its title says `NOT SAVED: OVERDUBS PENDING` or
+  `NOT SAVED: THE CARD IS FULL` (the second for any other failure of the card), and CANCEL is now the choice Master
+  presses.
+- **A hand still moving doesn't answer.** As the question opens, Master's turns are ignored until your finger lifts or
+  rests for 0.3 seconds, and presses of Master for 0.4 seconds. Browse does nothing in the question. Turning stops at
+  the first and last choice.
+- The pads, the other buttons and the other encoders do nothing while it asks. The song plays on.
+- While the engine saves, the display says `SAVING NIGHT BUS 2` and `THEN LOADING FOUR ENGINES`; while it loads,
+  `LOADING FOUR ENGINES`, with `NIGHT BUS PLAYS ON` if it does, until the new song is up, which with a song playing is
+  at the end of the loop.
+- **What never asks:** the Deluge's MIDI command for the next or previous song in the folder, the song the engine
+  starts with, loading a preset, kit or sample, and New song (Shift + Browse), which has the Deluge's own question.
+- The HDMI screen shows the Push's picture of the question as it shows the browser; the Deluge's own screen behind it
+  still shows the song browser.
 
 ### Samples, kits and delay
 
@@ -1789,6 +1831,8 @@ here works today. The features for later have no plan or date yet.
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).
+- **Loading a song, more:** the screen that counts the loops until a loaded song starts (`STARTS IN 2 LOOPS`), the
+  saving and loading screens for loads that weren't asked about, and the same question before New song.
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).
 - **Name entry** on the Push for songs, sounds and kits (Dex g1vm7tm1).
 - **Note repeat follow-ups:** stutter in other views (Dex xgxt6g5o).

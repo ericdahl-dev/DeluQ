@@ -30,6 +30,7 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/push_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_mix_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_oled_view.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/push_load_question.cpp
   ${CMAKE_CURRENT_LIST_DIR}/push_device_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/engine_feed.cpp
   ${CMAKE_CURRENT_LIST_DIR}/../firmware/front_panel.cpp

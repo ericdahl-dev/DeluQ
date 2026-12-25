@@ -4,13 +4,15 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
-#include "hid/button.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
+#include "playback/playback_handler.h"
 #include "song_file_hooks.h"
+#include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
-#include <algorithm>
-#include <cstring>
+#include <cstdlib>
 #include <optional>
+#include <utility>
 #include <string>
 
 extern ::Song* currentSong;
@@ -20,50 +22,94 @@ namespace {
 
 std::optional<song_changes::Song> asItsFile; ///< None before the first song is up: then nothing is asked
 State question;
-bool answered = false;  ///< The chosen song is being loaded by an answer: the browser doesn't ask again
-bool savedNow = false;  ///< hosted::song_file::saved() came, during the save an answer asked for
+bool savedNow = false; ///< hosted::song_file::saved() came, during the save an answer asked for
+bool browsing = false; ///< The song browser was the UI on top at the last look
+/// A song has come up and its sums aren't taken yet: they are once the load has settled, at the next look with the
+/// song browser gone, or before anything is compared with them
+bool unsettled = false;
 
-template <size_t kBytes>
-void put(char (&out)[kBytes], char const* text) {
-	std::memset(out, 0, kBytes);
-	std::strncpy(out, text != nullptr ? text : "", kBytes - 1);
+void settle() {
+	if (std::exchange(unsettled, false)) {
+		asItsFile = song_changes::now();
+	}
+}
+
+void show(State const& state) {
+	question = state;
+	say(question);
 }
 
 void saved() {
 	savedNow = true;
-	songIsAsItsFile();
+	unsettled = false;
+	asItsFile = song_changes::now();
+}
+
+/// The song's name with the next number after it that no file in its folder has: NIGHT BUS, NIGHT BUS 2, NIGHT BUS 3.
+/// Empty for a song with no name, and when none is free.
+std::string nextFreeName() {
+	std::string base = currentSong->name.get();
+	if (base.empty()) {
+		return {};
+	}
+	int from = 2;
+	if (size_t const space = base.rfind(' '); space != std::string::npos && space + 1 < base.size()
+	                                           && base.find_first_not_of("0123456789", space + 1) == std::string::npos
+	                                           && base.size() - space < 6) {
+		from = std::atoi(base.c_str() + space + 1) + 1;
+		base.resize(space);
+	}
+	std::string const dir = currentSong->dirPath.get();
+	for (int n = from; n < from + 500; n++) {
+		std::string const name = base + " " + std::to_string(n);
+		if (!StorageManager::fileExists((dir + "/" + name + ".XML").c_str())) {
+			return name;
+		}
+	}
+	return {};
 }
 
 /// A song was chosen in the browser. True: the question is open, and nothing is loaded now.
 bool asks() {
-	if (answered || currentSong == nullptr || !asItsFile || question.open) {
-		return question.open && !answered;
+	settle();
+	if (currentSong == nullptr || !asItsFile) {
+		return false;
+	}
+	if (question.open()) {
+		return true; // a second press of the firmware's own button is no answer
 	}
 	if (song_changes::now().work == asItsFile->work) {
 		return false;
 	}
-	question = {};
-	question.open = true;
-	question.neverSaved = currentSong->name.isEmpty();
-	put(question.song, currentSong->name.get());
-	put(question.toLoad, QwertyUI::enteredText.get());
+	State asked = question; // with the browser's NOT SAVED line as it is
+	asked.phase = Phase::asking;
+	asked.failed = Failed::no;
+	asked.first = Choice::saveThenLoad;
+	asked.neverSaved = currentSong->name.isEmpty();
+	asked.playing = playbackHandler.isEitherClockActive();
+	State::put(asked.song, currentSong->name.get());
+	State::put(asked.toLoad, QwertyUI::enteredText.get());
+	State::put(asked.saveAs, nextFreeName().c_str());
+	show(asked);
 	return true;
 }
 
 /// The chosen song, loaded as the browser loads it on a press, without the question.
 void load() {
-	answered = true;
-	question = {};
-	// As a press of the select encoder and its release: let go, the load is armed or done at once
-	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, true, false);
-	answered = false;
-	if (getCurrentUI() == &loadSongUI) {
-		loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, false, false);
+	State loading = question;
+	loading.phase = Phase::loading;
+	loading.playing = playbackHandler.isEitherClockActive();
+	show(loading);
+	// As LoadSongUI::enterKeyPress() goes on for a file. With LOAD not held, a song that plays is armed for the swap at
+	// once; and the browser's scrolling in, after a save, is no reason to wait (as deluq::loadMounted())
+	loadSongUI.performLoad();
+	if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {
+		runtimeFeatureSettings.writeSettingsToFile();
 	}
+	state();
 }
 
-/// The song's path with the song browser's own name and folder put back after: the browser opens on the song the
-/// current one is named as.
+/// The song's own name and folder, to put back: the browser opens on the song the current one is named as.
 struct NamedAs {
 	String name, dir;
 	NamedAs() {
@@ -78,17 +124,23 @@ struct NamedAs {
 	}
 };
 
-/// Saves under the name the save UI fills in for a new file, which is a free one; checked again here. Whether the file
-/// was written.
-Failed saveAsNew() {
+/// Saves under the question's name, or for a song never saved the one the save UI fills in; neither over a file.
+Failed saveAsNew(State const& asked) {
 	if (currentSong->hasAnyPendingNextOverdubs()) {
 		return Failed::overdubsPending;
+	}
+	if (!asked.neverSaved && asked.saveAs[0] == 0) {
+		return Failed::card;
 	}
 	if (!openUI(&saveSongUI)) {
 		return Failed::card;
 	}
+	if (asked.saveAs[0] != 0) {
+		QwertyUI::enteredText.set(asked.saveAs.data());
+	}
 	String path;
-	bool ok = saveSongUI.getCurrentFilePath(&path) == Error::NONE && !StorageManager::fileExists(path.get());
+	bool ok = !QwertyUI::enteredText.isEmpty() && saveSongUI.getCurrentFilePath(&path) == Error::NONE
+	          && !StorageManager::fileExists(path.get());
 	savedNow = false;
 	ok = ok && saveSongUI.performSave(false) && savedNow;
 	if (getCurrentUI() == &saveSongUI) {
@@ -108,14 +160,17 @@ void uninstall() {
 	hosted::song_file::asksBeforeLoad = nullptr;
 	hosted::song_file::saved = nullptr;
 	asItsFile.reset();
-	question = {};
+	unsettled = false;
+	browsing = false;
+	show({});
 }
 
-void songIsAsItsFile() {
-	asItsFile = song_changes::now();
+void songIsUp() {
+	unsettled = true;
 }
 
 Changed changed() {
+	settle();
 	if (!asItsFile || currentSong == nullptr) {
 		return {};
 	}
@@ -124,20 +179,47 @@ Changed changed() {
 }
 
 State state() {
-	if (question.open && getCurrentUI() != &loadSongUI) {
-		question = {};
+	bool const browser = getCurrentUI() == &loadSongUI;
+	if (!browser && currentSong != nullptr) {
+		settle();
 	}
+	if (!browser && (browsing || question.phase != Phase::none)) {
+		show({});
+	}
+	else if (browser && !browsing && question.phase == Phase::none && asItsFile && !unsettled && currentSong != nullptr) {
+		// As the browser opens, once: what of the performance a load would lose
+		song_changes::Song const now = song_changes::now();
+		State told;
+		told.mutes = now.mutes != asItsFile->mutes;
+		told.volume = now.volume != asItsFile->volume;
+		told.tempo = now.tempo != asItsFile->tempo;
+		show(told);
+	}
+	browsing = browser;
 	return question;
 }
 
 bool answer(Choice choice) {
-	if (!state().open || currentSong == nullptr) {
+	if (!state().open() || currentSong == nullptr) {
 		return false;
 	}
-	switch (choice) {
-	case Choice::cancel:
-		question = {};
+	State const asked = question;
+	auto const fails = [&asked](Failed why) {
+		State failed = asked;
+		failed.failed = why;
+		failed.first = Choice::cancel;
+		show(failed);
 		return true;
+	};
+	switch (choice) {
+	case Choice::cancel: {
+		State back; // the browser, with its line
+		back.mutes = asked.mutes;
+		back.volume = asked.volume;
+		back.tempo = asked.tempo;
+		show(back);
+		return true;
+	}
 	case Choice::loadAnyway:
 		load();
 		return true;
@@ -147,27 +229,26 @@ bool answer(Choice choice) {
 	// the song browser on it again after
 	String chosen;
 	if (loadSongUI.getCurrentFilePath(&chosen) != Error::NONE) {
-		question.failed = Failed::card;
-		question.first = Choice::cancel;
-		return true;
+		return fails(Failed::card);
 	}
-	State const asked = question;
+	State saving = asked;
+	saving.phase = Phase::saving;
+	show(saving);
 	loadSongUI.close();
-	Failed const failed = saveAsNew();
+	Failed const failed = saveAsNew(asked);
 	NamedAs const own;
 	currentSong->setSongFullPath(chosen.get());
-	bool const browsing = openUI(&loadSongUI);
+	bool const again = openUI(&loadSongUI);
 	own.back();
-	if (!browsing) {
-		question = {};
+	browsing = again;
+	if (!again) {
+		show({});
 		return true;
 	}
 	if (failed != Failed::no) {
-		question = asked;
-		question.failed = failed;
-		question.first = Choice::cancel;
-		return true;
+		return fails(failed);
 	}
+	show(saving);
 	load();
 	return true;
 }

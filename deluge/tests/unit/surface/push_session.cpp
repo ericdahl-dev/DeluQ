@@ -192,10 +192,24 @@ void PushSession::setupLed(take::Take const* take, double now) {
 PushSession::Out const& PushSession::fromPush(unsigned connection, std::span<uint8_t const> bytes, double now) {
 	clear();
 	look(connection, now);
+	core_.at(now);
 	Input input(*this);
 	port_.parser.feed(bytes, input);
 	return out_;
 }
+
+namespace {
+/// The song browser's NOT SAVED line: what of the performance a load would lose.
+std::string unsavedLine(load_question::State const& state) {
+	std::string line;
+	for (auto const& [changed, word] : {std::pair{state.mutes, "MUTES"}, {state.volume, "VOLUME"}, {state.tempo, "TEMPO"}}) {
+		if (changed) {
+			line += (line.empty() ? "" : ", ") + std::string(word);
+		}
+	}
+	return line;
+}
+} // namespace
 
 MasterPanel PushSession::masterPanel() const {
 	// The Deluge's select knob, wherever the engine is
@@ -213,6 +227,8 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	emit(core_.rowPlace(in.firmware.says.rows));
 	emit(core_.selectable(in.firmware.says.selects));
 	emit(core_.tick(now, panel_));
+	load_question::State const& question = in.firmware.question;
+	emit(core_.loadQuestion(question.open(), int(question.first), question.failed != load_question::Failed::no));
 	if (port_.number != 0) {
 		handshake(now); // after what changed, which the start's own picture of everything holds
 		retryPalette(now);
@@ -242,7 +258,9 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	                               .take = in.take,
 	                               .keys = core_.lowerKeysLit(),
 	                               .master = masterPanel(),
-	                               .hold = core_.switchHold()},
+	                               .hold = core_.switchHold(),
+	                               .load = load_view::pageOf(question, core_.loadChoice()),
+	                               .unsaved = unsavedLine(question)},
 	                              panel_.mirror().oled, now);
 	return out_;
 }

@@ -6,13 +6,21 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/ui.h"
+#include "OSLikeStuff/scheduler_api.h"
 #include "hid/button.h"
+#include "host_audio.h"
 #include "load_question.h"
 #include "model/clip/instrument_clip.h"
 #include "model/note/note.h"
 #include "model/note/note_row.h"
 #include "playback/mode/session.h"
+#include "playback/playback_handler.h"
+#include "host_main.h"
 #include "song_changes.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <map>
 #include <set>
 #include <string>
 
@@ -22,6 +30,7 @@ using load_question::Choice;
 namespace {
 char const* const kOurs = "SONGS/DELUQTST.XML";
 char const* const kOther = "SONGS/DELUQLQB.XML";
+char const* const kNext = "SONGS/DELUQTSU.XML"; ///< The one after ours in the folder
 
 InstrumentClip& clip(int n) {
 	return *static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(n));
@@ -49,11 +58,12 @@ void loadOursWithAnotherOnTheCard() {
 	std::string const other = SongFile(100).synth(osc, zone, SongFile::row(67, {{0, 48}})).text();
 	mountTheCard();
 	for (std::string const& name : songFiles()) {
-		if (name.starts_with("DELUQTST") || name.starts_with("DELUQLQB")) {
+		if (name.starts_with("DELUQTST") || name.starts_with("DELUQLQB") || name.starts_with("DELUQTSU")) {
 			f_unlink(("SONGS/" + name).c_str());
 		}
 	}
 	writeCardFile(kOther, other.data(), other.size());
+	writeCardFile(kNext, other.data(), other.size());
 	loadSong(SongFile(120)
 	             .synth(osc, zone, SongFile::row(60, {{0, 96}, {192, 96}}))
 	             .synth(osc, zone, SongFile::row(64, {{96, 96}})));
@@ -69,7 +79,14 @@ void chooseTheOther() {
 	CHECK(openUI(&loadSongUI));
 	currentSong->name.set(&name);
 	currentSong->dirPath.set(&dir);
+	for (int i = 0; i < 30 && currentUIMode != UI_MODE_NONE; i++) {
+		host_main::run(0.1); // the browser scrolls in, and takes no press until it has
+	}
+	STRCMP_EQUAL("DELUQLQB", QwertyUI::enteredText.get());
+	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
+	CHECK_EQUAL(0, int(currentUIMode));
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, true, false);
+	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, false, false);
 }
 
 void editANote() {
@@ -89,8 +106,12 @@ TEST_GROUP(LoadQuestion) {
 	bool const card = std::getenv("HEADLESS_CARD") != nullptr;
 	void setup() override {
 		if (card) {
-			load_question::install();
+			command_path::install(); // with the question's hooks, and its look at each turn of the firmware's loop
 			loadOursWithAnotherOnTheCard();
+			// An output, so that the firmware's time goes on: its timers, which the browser's scrolling in waits for,
+			// count the samples rendered
+			CHECK(host_audio::start("null"));
+			host_main::run(0.05);
 		}
 	}
 	void teardown() override {
@@ -98,10 +119,51 @@ TEST_GROUP(LoadQuestion) {
 			if (getCurrentUI() == &loadSongUI) {
 				loadSongUI.close();
 			}
-			load_question::uninstall();
+			if (playbackHandler.isEitherClockActive()) {
+				playbackHandler.endPlayback();
+			}
+			host_audio::stop();
+			command_path::uninstall();
 		}
 	}
 };
+
+// A song just loaded doesn't change by itself: what a save would write of its work is the same right after the load and
+// a while later, stopped and playing.
+TEST(LoadQuestion, ASongLoadedStaysAsItsFile) {
+	if (!card) {
+		return;
+	}
+	auto const values = [] {
+		std::map<std::string, std::string> all;
+		song_changes::now([&](song_changes::Kind kind, std::string const& where, std::string const& value) {
+			if (kind == song_changes::Kind::work) {
+				all[where + "#" + std::to_string(all.count(where))] += value + "|";
+			}
+		});
+		return all;
+	};
+	loadSong(kOurs);
+	auto const loaded = values();
+	uint64_t const sum = song_changes::now().work;
+	host_main::run(0.3);
+	playbackHandler.playButtonPressed(0);
+	host_main::run(0.3);
+	playbackHandler.endPlayback();
+	host_main::run(0.1);
+	std::string differs;
+	auto const later = values();
+	for (auto const& [where, value] : later) {
+		auto const was = loaded.find(where);
+		if (was == loaded.end() || was->second != value) {
+			differs += where + ": " + (was == loaded.end() ? "(none)" : was->second) + " -> " + value + "\n";
+		}
+	}
+	STRCMP_EQUAL("", differs.c_str());
+	CHECK_EQUAL(loaded.size(), later.size());
+	CHECK(sum == song_changes::now().work);
+	CHECK_FALSE(load_question::changed().work);
+}
 
 // Nothing done to the song: the other loads at the press, as it always did.
 TEST(LoadQuestion, ASongWithNothingChangedLoadsAtOnce) {
@@ -110,7 +172,7 @@ TEST(LoadQuestion, ASongWithNothingChangedLoadsAtOnce) {
 	}
 	CHECK_FALSE(load_question::changed().work);
 	chooseTheOther();
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	host_main::run(0.2);
 	CHECK_EQUAL(1, tracks());
 }
@@ -124,8 +186,23 @@ TEST(LoadQuestion, PerformanceAloneNeverAsks) {
 	host_main::run(0.1);
 	CHECK_FALSE(load_question::changed().work);
 	CHECK(load_question::changed().performance);
+	// the browser says what a load would lose, from when it opens
+	String name, dir;
+	name.set(&currentSong->name);
+	dir.set(&currentSong->dirPath);
+	currentSong->setSongFullPath(kOther);
+	CHECK(openUI(&loadSongUI));
+	currentSong->name.set(&name);
+	currentSong->dirPath.set(&dir);
+	load_question::State const browser = load_question::state();
+	CHECK(browser.phase == load_question::Phase::none);
+	CHECK(browser.mutes);
+	CHECK_FALSE(browser.volume);
+	CHECK_FALSE(browser.tempo);
+	loadSongUI.close();
+	CHECK_FALSE(load_question::state().mutes);
 	chooseTheOther();
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	host_main::run(0.2);
 	CHECK_EQUAL(1, tracks());
 }
@@ -141,19 +218,21 @@ TEST(LoadQuestion, WorkChangedAsksAndCancelChangesNothing) {
 	song_changes::Song const edited = song_changes::now();
 	chooseTheOther();
 	load_question::State const asked = load_question::state();
-	CHECK(asked.open);
+	CHECK(asked.open());
 	CHECK(asked.first == Choice::saveThenLoad);
 	CHECK(asked.failed == load_question::Failed::no);
 	CHECK_FALSE(asked.neverSaved);
-	STRCMP_EQUAL("DELUQTST", asked.song);
-	STRCMP_EQUAL("DELUQLQB", asked.toLoad);
+	STRCMP_EQUAL("DELUQTST", asked.song.data());
+	STRCMP_EQUAL("DELUQTST 2", asked.saveAs.data());
+	STRCMP_EQUAL("DELUQLQB", asked.toLoad.data());
+	CHECK(load_question::said() == asked); // as the surface reads it
 	CHECK_EQUAL(2, tracks());
 	// a second press by habit, of the firmware's own button, is still the question
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, true, false);
-	CHECK(load_question::state().open);
+	CHECK(load_question::state().open());
 	CHECK_EQUAL(2, tracks());
 	CHECK(load_question::answer(Choice::cancel));
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
 	CHECK_EQUAL(2, tracks());
 	CHECK(edited == song_changes::now());
@@ -170,10 +249,10 @@ TEST(LoadQuestion, LoadAnywayLoadsAndWritesNothing) {
 	auto const files = songFiles();
 	std::string const ours = readCardFile(kOurs);
 	chooseTheOther();
-	CHECK(load_question::state().open);
+	CHECK(load_question::state().open());
 	CHECK(command_path::act(command_path::AnswerLoad{.choice = uint8_t(Choice::loadAnyway)}));
 	host_main::run(0.2);
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	CHECK_EQUAL(1, tracks());
 	CHECK(files == songFiles());
 	CHECK(ours == readCardFile(kOurs));
@@ -192,7 +271,7 @@ TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 	chooseTheOther();
 	CHECK(load_question::answer(Choice::saveThenLoad));
 	host_main::run(0.2);
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	CHECK_EQUAL(1, tracks());
 	CHECK(ours == readCardFile(kOurs));
 	auto const after = songFiles();
@@ -203,11 +282,28 @@ TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 			made = name;
 		}
 	}
-	CHECK(made.starts_with("DELUQTST"));
+	STRCMP_EQUAL("DELUQTST 2.XML", made.c_str());
 	loadSong("SONGS/" + made);
 	host_main::run(0.2);
 	CHECK_EQUAL(2, tracks());
 	CHECK_EQUAL(edited.work, song_changes::now().work);
+}
+
+// With DELUQTST 2 on the card already, the save goes to DELUQTST 3: never over a file.
+TEST(LoadQuestion, TheNameIsTheNextOneFree) {
+	if (!card) {
+		return;
+	}
+	std::string const taken = "as it was";
+	writeCardFile("SONGS/DELUQTST 2.XML", taken.data(), taken.size());
+	editANote();
+	chooseTheOther();
+	STRCMP_EQUAL("DELUQTST 3", load_question::state().saveAs.data());
+	CHECK(load_question::answer(Choice::saveThenLoad));
+	host_main::run(0.2);
+	CHECK_EQUAL(1, tracks());
+	CHECK(taken == readCardFile("SONGS/DELUQTST 2.XML"));
+	CHECK(songFiles().contains("DELUQTST 3.XML"));
 }
 
 // A save that can't be made (overdubs pending): nothing is loaded, the question stays and says why, and CANCEL is first.
@@ -222,10 +318,10 @@ TEST(LoadQuestion, ASaveThatFailsLoadsNothingAndPutsCancelFirst) {
 	CHECK(load_question::answer(Choice::saveThenLoad));
 	load_question::State const failed = load_question::state();
 	clip(1).isPendingOverdub = false;
-	CHECK(failed.open);
+	CHECK(failed.open());
 	CHECK(failed.failed == load_question::Failed::overdubsPending);
 	CHECK(failed.first == Choice::cancel);
-	STRCMP_EQUAL("DELUQLQB", failed.toLoad);
+	STRCMP_EQUAL("DELUQLQB", failed.toLoad.data());
 	CHECK_EQUAL(2, tracks());
 	CHECK(files == songFiles());
 	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
@@ -247,7 +343,7 @@ TEST(LoadQuestion, ASavedSongIsNotAskedAbout) {
 	host_main::run(0.1);
 	CHECK_FALSE(load_question::changed().work);
 	chooseTheOther();
-	CHECK_FALSE(load_question::state().open);
+	CHECK_FALSE(load_question::state().open());
 	host_main::run(0.2);
 	CHECK_EQUAL(1, tracks());
 }
@@ -258,8 +354,72 @@ TEST(LoadQuestion, TheNextSongCommandNeverAsks) {
 		return;
 	}
 	editANote();
-	loadSongUI.queueLoadNextSongIfAvailable(1);
+	CHECK(load_question::changed().work);
+	playbackHandler.setupPlaybackUsingInternalClock(); // the command is for a song that plays
+	host_main::run(0.1);
+	static bool loaded;
+	loaded = false;
+	addOnceTask(
+	    [] {
+		    loadSongUI.queueLoadNextSongIfAvailable(1);
+		    loaded = true;
+	    },
+	    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	for (int i = 0; i < 1000 && !loaded; i++) {
+		host_main::run(0.01);
+		CHECK_FALSE(load_question::said().open());
+	}
+	host_main::run(0.1);
+	CHECK(loaded);
+	CHECK_FALSE(load_question::state().open());
+	CHECK_EQUAL(1, tracks()); // the next song, and nobody was asked
+	CHECK_FALSE(load_question::changed().work);
+}
+
+// What it costs while a song plays: the sums of a big song (24 tracks, 4600 notes) are taken at the press, and the audio
+// routine must go on meanwhile. It is called between every 32 values (song_changes.cpp), so the longest time without
+// it doesn't grow with the song: here it must stay under a third of the 2.9 ms the output ring holds, by the thread's own
+// CPU time, which a busy test machine doesn't stretch.
+TEST(LoadQuestion, TheSumsOfABigSongPlayingLeaveNoGapInTheAudio) {
+	if (!card) {
+		return;
+	}
+	SongFile big(120);
+	for (int track = 0; track < 24; track++) {
+		std::string rows;
+		for (int row = 0; row < 12; row++) {
+			std::vector<std::pair<int, int>> notes;
+			for (int step = 0; step < 16; step++) {
+				notes.emplace_back(step * 24 + (row % 3) * 6, 6);
+			}
+			rows += SongFile::row(36 + track + row * 2, notes);
+		}
+		big.synth("type=\"sine\"", "", rows);
+	}
+	loadSong(big);
+	host_main::run(0.1);
+	playbackHandler.playButtonPressed(0);
 	host_main::run(0.5);
-	CHECK_FALSE(load_question::state().open);
-	CHECK(tracks() != 2 || !load_question::changed().work); // another song, or ours again from its file
+	size_t values = 0;
+	song_changes::now([&](song_changes::Kind, std::string const&, std::string const&) { values++; });
+	host_main::run(0.2);
+	double worstGap = 0, worstCpu = 0, longest = 0;
+	uint64_t calls = 0;
+	for (int i = 0; i < 10; i++) {
+		host_main::resetAudioRoutineTiming();
+		auto const start = std::chrono::steady_clock::now();
+		song_changes::now();
+		longest = std::max(longest, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+		host_main::AudioRoutineTiming const timing = host_main::audioRoutineTiming();
+		worstGap = std::max(worstGap, timing.longestGapSeconds);
+		worstCpu = std::max(worstCpu, timing.longestGapCpuSeconds);
+		calls = std::max(calls, timing.calls);
+		host_main::run(0.05);
+	}
+	playbackHandler.endPlayback();
+	printf("\nload question: a big song's sums, playing: %zu values, %.2f ms at most; the audio routine up to %llu times "
+	       "in it, the longest gap %.3f ms (%.3f ms of CPU time)\n",
+	       values, longest * 1000, static_cast<unsigned long long>(calls), worstGap * 1000, worstCpu * 1000);
+	CHECK(values > 1000);
+	CHECK(worstCpu < 0.001);
 }

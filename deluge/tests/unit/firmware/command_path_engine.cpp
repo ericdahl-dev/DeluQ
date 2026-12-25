@@ -162,6 +162,7 @@ void poll() {
 	}
 	say(said);
 	scroll_command::say();
+	load_question::state(); // says it to the surface
 	polling = false;
 }
 
