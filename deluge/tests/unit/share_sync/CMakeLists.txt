@@ -19,7 +19,8 @@ add_executable(ShareSyncTests ../RunAllTests.cpp ${share_sync_TESTS} test_card_i
   ${fatfs}/ff.c ${fatfs}/ffunicode.c)
 target_link_libraries(ShareSyncTests PRIVATE ShareSync CppUTest)
 target_compile_definitions(ShareSyncTests PRIVATE CPPUTEST_MEM_LEAK_DETECTION_DISABLED)
-# Which thread puts a file in place (share_sync_release_tests.cpp).
-target_link_options(ShareSyncTests PRIVATE LINKER:--wrap=rename)
+# Which thread puts a file in place, and the share's publish and directory flush fault seams.
+target_link_options(ShareSyncTests PRIVATE LINKER:--wrap=rename LINKER:--wrap=renameat LINKER:--wrap=renameat2
+  LINKER:--wrap=fsync)
 set_target_properties(ShareSyncTests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 add_test(NAME ShareSyncTests COMMAND ShareSyncTests)

@@ -41,10 +41,19 @@ namespace {
 /// The files this thread put in place since the test cleared it, by name.
 thread_local std::vector<std::string> placedHere;
 }
+namespace share_sync_test {
+void beforeRename(char const* name);
+}
 extern "C" int __real_rename(char const* from, char const* to);
 extern "C" int __wrap_rename(char const* from, char const* to) {
 	placedHere.push_back(fs::path(to).filename().string());
+	share_sync_test::beforeRename(placedHere.back().c_str());
 	return __real_rename(from, to);
+}
+extern "C" int __real_renameat(int fromFolder, char const* from, int toFolder, char const* to);
+extern "C" int __wrap_renameat(int fromFolder, char const* from, int toFolder, char const* to) {
+	placedHere.emplace_back(to);
+	return __real_renameat(fromFolder, from, toFolder, to);
 }
 
 TEST_GROUP(ShareSyncRelease) {
