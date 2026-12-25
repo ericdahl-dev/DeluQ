@@ -122,7 +122,20 @@ public:
 	/// Device::engine; engine 0 for none), and whether any of its controls is set or automated: what the page's encoders
 	/// turn, and whether Delete has anything to put back. menu: a UI is open over the Deluge's view
 	/// (engine_status::Status::menu), a browser among them.
-	Output device(int track, uint8_t engine, bool resettable, bool menu = false);
+	/// resettable: bit 0 for the controls, bit n for the engine's nth page of settings (one changed since the sound was
+	/// loaded). pages: how many pages of settings the engine has (engine_status::Device::settingPages). sound: any
+	/// number that is another for another sound on the same track, a kit's other drum.
+	Output device(int track, uint8_t engine, uint8_t resettable, bool menu = false, uint8_t pages = 0,
+	              uint32_t sound = 0);
+	/// The page of the Device page that shows (docs/ux/push-device-page-2.md section 2): 0 MAIN, the live controls, or
+	/// one of the engine's pages of settings, 1 and up, as the first upper keys choose it. Device opens the page on
+	/// MAIN. The choice stays from sound to sound; a synth without that page shows MAIN meanwhile.
+	int devicePage() const { return deviceEngine_ != 0 && devicePageWanted_ <= devicePages_ ? devicePageWanted_ : 0; }
+	/// Whether Shift is held on the Push.
+	bool shiftHeld() const;
+	/// Counts the moments the page says whose a turn is, this clip's or every clip's: when the page is chosen, and at
+	/// the first turn after the page or the sound has changed.
+	uint32_t deviceSaid() const { return deviceSaid_; }
 	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
 	uint8_t touched() const { return touched_; }
 	/// Whether a finger rests on Master, and how often it has been turned, touched or let go: for how long its value stays up.
@@ -274,7 +287,12 @@ private:
 	bool deviceShown_ = false;
 	int deviceTrack_ = -1;      ///< The current track, as the engine last said
 	uint8_t deviceEngine_ = 0;  ///< Its hosted engine, or 0
-	bool deviceResettable_ = false;
+	uint8_t deviceResettable_ = 0; ///< By page, as device() has it
+	uint8_t devicePages_ = 0;      ///< The engine's pages of settings
+	uint8_t devicePageWanted_ = 0; ///< The page chosen; devicePage() is the one shown
+	uint32_t deviceSound_ = 0;
+	uint32_t deviceSaid_ = 0;
+	bool deviceSaysAtTurn_ = false; ///< The page or the sound has changed since the last turn
 	bool masterTouched_ = false;
 	uint32_t masterGrip_ = 0; ///< Counts its touches (command_path::TurnMaster::grip)
 	uint32_t masterMoves_ = 0;

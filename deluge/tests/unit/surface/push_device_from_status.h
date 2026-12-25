@@ -46,9 +46,18 @@ inline Input inputOf(engine_status::Status const& status) {
 	input.drum = from.kit;
 	snprintf(input.engine, sizeof input.engine, "%s", from.engineName);
 	snprintf(input.preset, sizeof input.preset, "%s", from.soundName);
-	for (int i = 0; i < engine_status::Device::kControls; i++) {
-		engine_status::DeviceControl const& control = from.controls[i];
-		Control& to = input.controls[i];
+	static_assert(kSettingPages == engine_status::Device::kSettingPages);
+	input.pages = std::min<uint8_t>(from.settingPages, kSettingPages);
+	input.clips = from.clips;
+	input.recordOn = from.recordOn;
+	for (int i = 0; i < (1 + input.pages) * engine_status::Device::kControls; i++) {
+		int const page = i / engine_status::Device::kControls, place = i % engine_status::Device::kControls;
+		if (page > 0 && place == 0) {
+			snprintf(input.pageNames[page - 1], sizeof input.pageNames[page - 1], "%s", from.pageNames[page - 1]);
+		}
+		engine_status::DeviceControl const& control = page == 0 ? from.controls[place] : from.settings[page - 1][place];
+		Control& to = page == 0 ? input.controls[place] : input.settings[page - 1][place];
+		snprintf(to.why, sizeof to.why, "%s", control.why);
 		snprintf(to.name, sizeof to.name, "%s", control.name);
 		snprintf(to.text, sizeof to.text, "%s", control.text);
 		to.position = positionOf(control.value, control.bipolar);
@@ -77,6 +86,8 @@ inline Hand handOf(Core const& core) {
 	hand.mute = core.muting();
 	hand.solo = core.soloing();
 	hand.remove = core.deleteHeld();
+	hand.shift = core.shiftHeld();
+	hand.page = core.devicePage();
 	return hand;
 }
 

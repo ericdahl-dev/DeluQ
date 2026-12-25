@@ -83,6 +83,13 @@ struct Strip {
 	bool operator==(Strip const&) const = default;
 };
 void drawStrip(Canvas const& s, Strip const& strip);
+/// Its parts, for a page that lays the strip out its own way: one health readout with its two small labels, in a box
+/// when it warns; and the play state, position, BPM and bank, from x 606 on.
+void drawReadout(Canvas const& s, int x, int w, std::string_view top, std::string_view bottom, Readout const& readout);
+void drawTransport(Canvas const& s, Strip const& strip);
+/// A key over column i, for what the button above it chooses (the Mix page's VOLUME and PAN, the Device page's
+/// pages): the one chosen filled.
+void drawKey(Canvas const& s, int i, std::string_view name, bool chosen);
 
 /// A track's name over its button below the display.
 struct NameKey {

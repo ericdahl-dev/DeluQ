@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace surface::device {
 
@@ -28,6 +29,11 @@ struct Hand {
 	bool mute = false;          ///< Mute is held, or latched
 	bool solo = false;          ///< Solo is held
 	bool remove = false;        ///< Delete is held
+	bool shift = false;         ///< Shift is held
+	int page = 0;               ///< The page shown: 0 MAIN, the controls; 1 and up the synth's pages of settings
+	/// The page was just chosen, or first turned since it or the sound changed: for 1.5 s it says whose a turn is
+	bool whose = false;
+	bool operator==(Hand const&) const = default;
 };
 
 /// What stands in the preset's place in the top strip.
@@ -36,6 +42,8 @@ struct Notice {
 	uint16_t color = 0;
 	bool box = false;        ///< Black on a box of the color: something is held. Else plain words: how the track is
 	bool wholeStrip = false; ///< It takes the number's and the synth's place too
+	/// On a page with keys: it stays, so the drum's name stays beside it (NO AUTO, MUTED); else it takes the name's place
+	bool lasting = false;
 	bool operator==(Notice const&) const = default;
 };
 /// The one thing said in the preset's place, by the design's order (section 2, "What stands in the preset's place"), or
@@ -57,6 +65,14 @@ struct Page : push_page::Strip {
 	bool cv = false;     ///< A CV track: what the page says when the gold knobs turn nothing
 	std::optional<int> touched; ///< The encoder a hand is on, 0 to 7
 	std::array<push_page::NameKey, push_page::kColumns> keys{};
+	/// A synth with settings (docs/ux/push-device-page-2.md): the pages' keys in the strip's first columns, MAIN and the
+	/// synth's own. Empty for a synth without, whose page is as it was
+	struct PageKey {
+		std::string name;
+		bool changed = false; ///< Something on it isn't the sound's own: a square after its word
+	};
+	std::vector<PageKey> pageKeys;
+	int pageShown = 0; ///< Which of them: its columns are input.controls, or input.settings[pageShown - 1]
 	std::string popup; ///< The popup banner's text, or empty
 	bool dock = false; ///< The OLED's picture in the middle (and no banner)
 };
@@ -70,6 +86,6 @@ void render(Page const& page, OledImage oled, Pixels pixels);
 
 /// Where a control's position is on its bar's 100 pixels: 0 to 99, a bipolar one's center 50. The nearer end for what
 /// is out of range, the bottom for what isn't a number.
-int barPlace(float position, bool bipolar);
+int barPlace(double position, bool bipolar);
 
 } // namespace surface::device

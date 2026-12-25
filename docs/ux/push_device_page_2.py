@@ -66,11 +66,12 @@ def text_of(id_, pot):
         return f"{cents:+d} CT" if cents else "0 CT"
     if id_ in (T_ATTACK, N_ATTACK):
         ms = 0.5 * 2 ** (pot * 8 / 127)
-        return "OFF" if pot == 0 else f"{ms:.1f} MS" if ms < 10 else f"{ms:.0f} MS"
+        return "OFF" if pot == 0 else f"{ms:.1f} MS" if ms < 9.95 else f"{ms:.0f} MS"
     if id_ == FLT_TYPE:
         if pot in (0, 64, 127):
             return {0: "LOW", 64: "BAND", 127: "HIGH"}[pot]
-        up = min(max(round(pot * 100 / 64 if pot < 64 else (pot - 64) * 100 / 63), 1), 99)
+        # as the hit mixes the filter's outputs: the pot over 63.5 is how far from lowpass, 1 bandpass, 2 highpass
+        up = min(max((pot * 200 + 63) // 127 if pot < 64 else ((2 * pot - 127) * 100 + 63) // 127, 1), 99)
         return f"LOW:{100 - up} BAND:{up}" if pot < 64 else f"BAND:{100 - up} HIGH:{up}"
     if id_ == FLT_RES:
         return f"{0.5 * 2 ** (pot * 4.5 / 127):.1f} Q"
@@ -78,7 +79,7 @@ def text_of(id_, pot):
         return "OFF" if pot == 0 else f"{pot} BURST" + "S" * (pot > 1)
     if id_ == VIB_RATE:
         hz = 0.99085 * 2 ** (pot * 11 / 127)
-        return f"{hz:.1f} HZ" if hz < 10 else device.hz_text(round(hz))
+        return f"{hz:.1f} HZ" if hz < 9.95 else device.hz_text(round(hz))
     if id_ == VIB_DPTH:
         return "OFF" if pot == 0 else f"{pot // 10}.{pot % 10} ST"
     return str(pot) if id_ == LEVEL else percent

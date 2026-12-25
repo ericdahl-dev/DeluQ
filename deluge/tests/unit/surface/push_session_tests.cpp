@@ -414,6 +414,73 @@ TEST(PushSession, DeviceShowsItsPageWithTheHostedSynthsControls) {
 	CHECK(run.pictures[5] == run.pictures[0]);
 }
 
+// A synth with settings on a track with two clips (docs/ux/push-device-page-2.md section 1): a page's key shows the page
+// and, for a second and a half, whose its turns are; then the drum's name is back. The first turn on it says it again.
+TEST(PushSession, ASettingsPageSaysWhoseATurnIsForAMoment) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	auto readings = std::make_unique<surface::hdmi::EngineReadings>();
+	readings->hasDashboard = true;
+	readings->dashboard.statusRead = true;
+	engine_status::Status& status = readings->dashboard.status;
+	status.song = true;
+	status.trackCount = 1;
+	status.currentTrack = 0;
+	snprintf(status.tracks[0].name, sizeof status.tracks[0].name, "KIT");
+	engine_status::Device& device = status.device;
+	device.engine = 4;
+	device.kit = true;
+	device.settingPages = 2;
+	device.clips = 2;
+	snprintf(device.engineName, sizeof device.engineName, "DRUM");
+	snprintf(device.soundName, sizeof device.soundName, "KICK");
+	snprintf(device.pageNames[0], sizeof device.pageNames[0], "SHAPE");
+	snprintf(device.pageNames[1], sizeof device.pageNames[1], "TRIM");
+	snprintf(device.controls[0].name, sizeof device.controls[0].name, "PITCH");
+	snprintf(device.settings[0][0].name, sizeof device.settings[0][0].name, "WAVE");
+	snprintf(device.settings[0][0].text, sizeof device.settings[0][0].text, "SINE");
+	device.settings[0][0].choices = 4;
+	run.engine = readings.get();
+	run.steps(0.1);
+	run.press(0xB0, 110, 127);
+	run.press(0xB0, 110, 0);
+	run.steps(0.1);
+	size_t const opened = run.pictures.size();
+	// the page as drawn from the same state, for a hand
+	auto const drawn = [&](surface::device::Hand const& hand) {
+		surface::mix::Model model;
+		surface::mix::Input input;
+		input.engine = true;
+		input.status = status;
+		model.update(input, 100);
+		std::vector<uint16_t> page(surface::kPicturePixels);
+		surface::device::render(surface::device::pageOf(model.page(), model.status(), surface::device::inputOf(status), hand),
+		                        run.panel.shown.oled,
+		                        std::span<uint16_t, surface::kPicturePixels>(page.data(), surface::kPicturePixels));
+		return page;
+	};
+	CHECK(run.pictures.back() == drawn({}));
+	run.press(0xB0, 103, 127); // SHAPE
+	run.press(0xB0, 103, 0);
+	run.step();
+	CHECK_EQUAL(opened + 1, run.pictures.size());
+	CHECK(run.pictures.back() == drawn({.page = 1, .whose = true})); // ALL CLIPS
+	CHECK(drawn({.page = 1, .whose = true}) != drawn({.page = 1}));
+	run.steps(1.0);
+	CHECK_EQUAL(opened + 1, run.pictures.size()); // it stays
+	run.steps(0.7);
+	CHECK_EQUAL(opened + 2, run.pictures.size());
+	CHECK(run.pictures.back() == drawn({.page = 1})); // DRUM KICK again
+	run.press(0xB0, 71, 1); // a turn: the page has said whose since it was chosen
+	run.steps(0.1);
+	CHECK_EQUAL(opened + 2, run.pictures.size());
+	run.press(0xB0, 102, 127); // MAIN
+	run.press(0xB0, 102, 0);
+	run.step();
+	CHECK(run.pictures.back() == drawn({.page = 0, .whose = true})); // THIS CLIP
+}
+
 // A display that comes back has the picture as it was, the take's tag on it, at once: with the OLED and with the Mix page.
 TEST(PushSession, ADisplayThatComesBackShowsThePictureWithTheTakesTagAtOnce) {
 	for (bool const mix : {false, true}) {

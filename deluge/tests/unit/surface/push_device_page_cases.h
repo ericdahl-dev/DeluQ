@@ -207,4 +207,78 @@ inline Case caseOf(Reference const& reference) {
 	return c;
 }
 
+// --- A synth with settings: the first build's cases of docs/ux/push-device-page-2.md (section 9) ---
+
+struct PagedColumn {
+	char const* name;
+	char const* text;
+	int32_t position, preset; ///< Deluge param values
+	int choices;
+	bool bipolar, idle;
+	State state;
+	char const* why;
+};
+struct PagedReference {
+	char const* name;
+	int page; ///< The one shown: 0 MAIN, 1 SHAPE, 2 TRIM
+	char const* drum;
+	std::vector<PagedColumn> columns; ///< The shown page's eight; no name: an empty place
+	std::vector<char const*> changed; ///< The pages whose keys have the square
+	std::vector<uint32_t> bands;
+};
+inline std::vector<PagedReference> const& pagedReferences() {
+	static std::vector<PagedReference> const all = {
+#include "push_device_page_2_reference.inc"
+	};
+	return all;
+}
+
+/// DRUM on the kit's selected drum (the design's first track), the page of the reference shown. The other pages are
+/// as the sound was loaded, with nothing on them: the pictures have no marks there.
+inline Case pagedCaseOf(PagedReference const& reference) {
+	std::string_view const name = reference.name;
+	Case c{song()};
+	c.engine.status.currentTrack = c.device.track = 0;
+	c.device.shows = Shows::controls;
+	c.device.drum = true;
+	put(c.device.engine, "DRUM");
+	put(c.device.preset, reference.drum);
+	c.device.pages = 2;
+	c.device.clips = 1;
+	put(c.device.pageNames[0], "SHAPE");
+	put(c.device.pageNames[1], "TRIM");
+	c.hand.page = reference.page;
+	for (size_t i = 0; i < reference.columns.size() && i < 8; i++) {
+		PagedColumn const& from = reference.columns[i];
+		Control& to = reference.page == 0 ? c.device.controls[i] : c.device.settings[reference.page - 1][i];
+		to = controlOf({from.name, from.text, from.position, from.preset, from.choices, from.bipolar, from.idle,
+		                from.state});
+		put(to.why, from.why);
+	}
+	if (name == "first-build") {
+		c.hand.touched = 4;
+	}
+	else if (name == "this-clip" || name == "all-clips") {
+		c.device.clips = 2;
+		c.hand.whose = true;
+	}
+	else if (name == "delete-held" || name == "alarm-delete-held") {
+		c.hand.remove = true;
+	}
+	else if (name == "record-on") {
+		c.engine.status.recording = true;
+		c.device.recordOn = true;
+	}
+	return c;
+}
+/// The page of a case. The alarm's case has the load past its limit, which the Mix page's model would take some
+/// seconds of readings to say: put in as the model would have it.
+inline Page pagedPageOf(PagedReference const& reference) {
+	Page page = pagedCaseOf(reference).page();
+	if (std::string_view(reference.name) == "alarm-delete-held") {
+		page.load = {"93%", push_page::Alert::alarm};
+	}
+	return page;
+}
+
 } // namespace surface::device::cases
