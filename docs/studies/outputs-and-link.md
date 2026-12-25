@@ -329,7 +329,7 @@ return, and the XR18's inputs as sources.
   | One-bar audio loops, speed and pitch independent or tied | 29 to 35 at most (0.8 ms): what the ticks had moved since the loop's start. A loop starts again on the moved tick |
   | The same loop time-stretched | As with the clock left alone, to 20 samples |
   | The tempo 2 % up over a bar in 40 steps | 35 behind for good if nothing corrects it, since `setBPM()` rounds the ticks to whole samples each time; 8 at most and back to 1 with a steerer |
-  | Six synths in the firmware's main loop, moved from a task | 0; no voice culled, direness 0 |
+  | Six synths in the firmware's main loop for a minute, moved from a task | 0; no voice culled, direness 0 |
 
   What it asks of the steerer: don't touch a tick that is due at the very next sample (moved earlier it plays late), and correct the phase after
   each tempo step. A loop tied to its pitch is never pulled back inside its own length, so a long one drifts with the clocks: 2 samples a second at 50 parts in
