@@ -20,7 +20,8 @@ function that does it.
   knob goes straight to where it was turned (Eric, 2026-12-24).
 - **A new song starts clean.** Commands asked for on the song before are dropped, those made while the new one loads
   among them (Eric, 2026-12-24). That a song has gone is noted as it is deleted, not told from its address: with nothing
-  playing, the new song is often at the very same one.
+  playing, the new song is often at the very same one. A pitch bend is one moment of a gesture that can last longer than
+  the song: the touch strip held through a load leaves the new song alone until it has been let go.
 - **A limit on each run.** The task's thread renders the audio. A run starts no further command once 0.2 ms have
   passed. One command can't be interrupted, so each is timed, and the engine's status line says the longest.
 
@@ -28,5 +29,5 @@ Not chosen: commands inside the PIC byte stream itself, which orders both ways b
 inside a driver's read; and the surface saying what state it wants instead of what to do, which can't say "launch" or
 "undo".
 
-The scroll, pitch bend, share sync and note repeat move over in later pull requests. Until then their own channels run
-beside this one, as before.
+The Mix page's volumes went first, then the touch strip. The scroll, share sync and note repeat move over in later pull
+requests. Until then their own channels run beside this one, as before.

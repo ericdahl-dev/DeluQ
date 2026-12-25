@@ -5,6 +5,7 @@
 #include "command_path.h"
 #include <optional>
 
+using command_path::Bend;
 using command_path::Command;
 using command_path::Param;
 using command_path::Queue;
@@ -22,10 +23,11 @@ TEST_GROUP(CommandQueue) {
 	bool post(Command const& command, uint32_t afterPicBytes = 0) {
 		return queue.post(command, queue.song(), afterPicBytes);
 	}
-	void checkTaken(TurnParam const& expected, uint32_t picBytesRead = 0) {
+	void checkTaken(Command const& expected, uint32_t picBytesRead = 0) {
 		auto const taken = queue.take(picBytesRead);
 		CHECK(taken.has_value());
-		CHECK(Command{expected} == *taken);
+		CHECK(expected == taken->command);
+		CHECK_FALSE(taken->songIsGone);
 	}
 	void checkNothing(uint32_t picBytesRead = 0) { CHECK_FALSE(queue.take(picBytesRead).has_value()); }
 };
@@ -132,4 +134,42 @@ TEST(CommandQueue, WithNobodyTakingCommandsTheyAreForgotten) {
 	checkNothing();
 	post(turn(2, 3));
 	checkTaken(turn(2, 3));
+}
+
+// Of the bends that wait, only the latest counts: the center a release asks for is never lost behind an older value, nor
+// a turn between them.
+TEST(CommandQueue, OfTheBendsThatWaitTheLatestIsTaken) {
+	post(Bend{9000});
+	post(turn(1, 3));
+	post(Bend{16320});
+	post(Bend{Bend::kCenter});
+	checkTaken(Bend{Bend::kCenter});
+	checkTaken(turn(1, 3));
+	checkNothing();
+}
+
+// A bend asked for on a song that has gone is given all the same, marked so, and at once: whether the strip is still held
+// matters to the next song. A volume isn't.
+TEST(CommandQueue, ABendIsGivenEvenOnceItsSongHasGone) {
+	post(Bend{16320}, 7);
+	post(turn(1, 3), 7);
+	queue.newSong();
+	auto const taken = queue.take(0);
+	CHECK(taken.has_value());
+	CHECK(Command{Bend{16320}} == taken->command);
+	CHECK(taken->songIsGone);
+	checkNothing(7);
+}
+
+// What the firmware's thread says is read whole: rows below and above, or none; more than 15 bits' worth is the most.
+TEST(CommandQueue, WhatTheFirmwareSaysIsReadBack) {
+	using command_path::Says;
+	command_path::say({.rows = touch_strip_command::RowPlace{3, 200}});
+	CHECK((command_path::says() == Says{.rows = touch_strip_command::RowPlace{3, 200}}));
+	command_path::say({.rows = touch_strip_command::RowPlace{0, 0}});
+	CHECK((command_path::says() == Says{.rows = touch_strip_command::RowPlace{0, 0}}));
+	command_path::say({.rows = touch_strip_command::RowPlace{-1, 100'000}});
+	CHECK((command_path::says() == Says{.rows = touch_strip_command::RowPlace{0, 0x7FFF}}));
+	command_path::say({});
+	CHECK((command_path::says() == Says{}));
 }

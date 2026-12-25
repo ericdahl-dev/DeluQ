@@ -417,8 +417,9 @@ The surface API's write side (Dex p2ds0jle, miw6ia65; ADR 0011): **commands**, p
 volume by 3 steps" (`unit/firmware/command.h`), which the front panel module queues in order with PIC bytes and encoder pin
 turns, and which one task on the firmware's scheduler does (`command_path.h`, `command_path_engine.h`). A command never
 overtakes a press sent before it; a press may overtake a command. It waits while the card routine runs, and a knob's turns
-add up meanwhile; one asked for on a song that has gone since is dropped. So far the Mix page's volumes are on it; the scroll
-command, the touch strip's bend, the share sync and note repeat have channels of their own still.
+add up meanwhile; one asked for on a song that has gone since is dropped. The same task says what the surface shows of the
+engine (`command_path::says()`). So far the Mix page's volumes and the touch strip are on it; the scroll command, the
+share sync and note repeat have channels of their own still.
 _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
 
 **Scroll command**

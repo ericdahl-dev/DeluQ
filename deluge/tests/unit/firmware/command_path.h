@@ -9,11 +9,14 @@
 // - Commands run in the order asked for, but for those that merge (Rule::Merge): a knob turned while the card is busy is
 //   one command, its whole turn, whenever the card is free again.
 // - A command is the song's it was asked on: when another song has taken its place, it is dropped. What the player does
-//   while a song loads is asked on the one before.
+//   while a song loads is asked on the one before. (Rule::toldOnceSongIsGone is the one exception.)
+//
+// And the way back: what the firmware's thread says for the surface to show (says()).
 //
 // No firmware headers.
 #pragma once
 #include "command.h"
+#include "touch_strip_command.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -23,6 +26,12 @@
 #include <optional>
 
 namespace command_path {
+
+/// What the queue gives the firmware's thread.
+struct Taken {
+	Command command;
+	bool songIsGone; ///< The song it was asked for on isn't the one that plays: only with Rule::toldOnceSongIsGone
+};
 
 class Queue {
 public:
@@ -52,7 +61,7 @@ public:
 				break; // A press between, or a song
 			}
 			if (sameTarget(waiting.command, command)) {
-				if (merge(waiting, amountOf(command))) {
+				if (merge(waiting, amountOf(command), ruleOf(command).merge)) {
 					return true;
 				}
 				break; // The firmware has just taken it
@@ -73,22 +82,24 @@ public:
 	// From the firmware's thread.
 
 	/// The next command to run, taken, if there is one and the firmware has read the PIC bytes before it
-	/// (serial_ports::picBytesRead()). Those of songs gone are dropped on the way. At most kCapacity steps.
-	std::optional<Command> take(uint32_t picBytesRead) {
+	/// (serial_ports::picBytesRead()). Those of songs gone are dropped on the way, but for those whose rule says
+	/// otherwise. At most kCapacity steps.
+	std::optional<Taken> take(uint32_t picBytesRead) {
 		uint32_t const end = end_.load(std::memory_order_acquire);
 		uint32_t begin = begin_.load(std::memory_order_relaxed);
 		for (; begin != end; begin_.store(++begin, std::memory_order_release)) {
 			Entry& entry = entries_[begin % kCapacity];
-			if (entry.song != song_.load(std::memory_order_relaxed)) {
+			bool const songIsGone = entry.song != song_.load(std::memory_order_relaxed);
+			if (songIsGone && !ruleOf(entry.command).toldOnceSongIsGone) {
 				continue;
 			}
-			if (int32_t(picBytesRead - entry.afterPicBytes) < 0) {
+			if (!songIsGone && int32_t(picBytesRead - entry.afterPicBytes) < 0) {
 				return std::nullopt;
 			}
-			Command command = entry.command;
-			amountOf(command) = entry.amount.exchange(kTaken, std::memory_order_acq_rel);
+			Taken taken{entry.command, songIsGone};
+			amountOf(taken.command) = entry.amount.exchange(kTaken, std::memory_order_acq_rel);
 			begin_.store(begin + 1, std::memory_order_release);
-			return command;
+			return taken;
 		}
 		return std::nullopt;
 	}
@@ -117,14 +128,16 @@ private:
 		std::atomic<int> amount{0}; ///< The command's, as merged since: both threads change it while it waits
 	};
 
-	static bool merge(Entry& waiting, int amount) {
+	static bool merge(Entry& waiting, int amount, Rule::Merge how) {
 		int before = waiting.amount.load(std::memory_order_relaxed);
 		int after = 0;
 		do {
 			if (before == kTaken) {
 				return false;
 			}
-			after = int(std::clamp<int64_t>(int64_t(before) + amount, -kMostAmount, kMostAmount));
+			after = how == Rule::Merge::latest
+			            ? amount
+			            : int(std::clamp<int64_t>(int64_t(before) + amount, -kMostAmount, kMostAmount));
 		} while (!waiting.amount.compare_exchange_weak(before, after, std::memory_order_acq_rel));
 		return true;
 	}
@@ -145,6 +158,34 @@ private:
 inline Queue& queue() {
 	static constinit Queue theQueue;
 	return theQueue;
+}
+
+/// What the firmware's thread says of the engine for the surface to show, as often as its task runs.
+struct Says {
+	std::optional<touch_strip_command::RowPlace> rows; ///< Where the view that is up is among its rows, if it has any
+	bool operator==(Says const&) const = default;
+};
+namespace detail {
+/// Says as bits, read and written whole: 0 for no rows, else bit 31, the rows below in bits 16-30 and above in 0-15.
+inline std::atomic<uint32_t> saidBits{0};
+} // namespace detail
+
+/// The firmware's thread.
+inline void say(Says const& what) {
+	uint32_t bits = 0;
+	if (what.rows) {
+		auto const clamp = [](int rows) { return uint32_t(std::clamp(rows, 0, 0x7FFF)); };
+		bits = 0x80000000u | clamp(what.rows->below) << 16 | clamp(what.rows->above);
+	}
+	detail::saidBits.store(bits, std::memory_order_release);
+}
+/// From any thread: what the firmware's thread last said.
+inline Says says() {
+	uint32_t const bits = detail::saidBits.load(std::memory_order_acquire);
+	if (bits == 0) {
+		return {};
+	}
+	return {.rows = touch_strip_command::RowPlace{int(bits >> 16 & 0x7FFF), int(bits & 0xFFFF)}};
 }
 
 } // namespace command_path

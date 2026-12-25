@@ -11,10 +11,10 @@ namespace command_times {
 
 /// What is timed: a command of each kind; the scroll (scroll_command_engine.cpp), which has a task of its own still; and a
 /// whole run of the path's task that ran any, with the publishing of what they changed.
-enum class What : uint8_t { volume, scroll, run };
-inline constexpr size_t kWhats = 3;
+enum class What : uint8_t { volume, bend, scroll, run };
+inline constexpr size_t kWhats = 4;
 constexpr char const* nameOf(What what) {
-	constexpr char const* names[kWhats] = {"volume", "scroll", "a run"};
+	constexpr char const* names[kWhats] = {"volume", "bend", "scroll", "a run"};
 	return names[size_t(what)];
 }
 

@@ -393,7 +393,7 @@ TEST(SurfaceWindow, AHeldArrowStopsAtStop) {
 	core.scrollable({.laterScreen = true});
 	core.fromPush({0xB0, 45, 127}, panel);
 	core.tick(10.0, panel);
-	core.stop();
+	core.stop(panel);
 	core.tick(20.0, panel);
 	core.tick(30.0, panel);
 	CHECK_EQUAL(8, core.windowLeft());
@@ -857,7 +857,9 @@ TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied
 	CHECK_EQUAL(0, wrong);
 }
 
-TEST_GROUP(SurfacePalette){};
+TEST_GROUP(SurfacePalette) {
+	PanelPeer panel;
+};
 
 namespace {
 // Push 2 doc, General Sysex Format: F0, Ableton's ID 00 21 1D, device 01, model 01, the command ID, its arguments, F7.
@@ -965,7 +967,7 @@ TEST(SurfacePalette, ShutdownSetsEachEntryBackAsReadThenReappliesOnce) {
 	for (uint8_t i = 2; i <= 63; i++) {
 		core.fromPushSysex(entryReply(i, i, i));
 	}
-	auto out = core.stop();
+	auto out = core.stop(panel);
 	CHECK_EQUAL(64, paletteOf(out).size());
 	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 0x7F, 1, 0x10, 0, 0x20, 1, 0x30, 0})));
 	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
@@ -978,7 +980,7 @@ TEST(SurfacePalette, ShutdownBeforeThePaletteWasSetLeavesItAlone) {
 	Core core;
 	core.start(kDark);
 	core.fromPushSysex(entryReply(1, 10, 20));
-	CHECK(paletteOf(core.stop()).empty());
+	CHECK(paletteOf(core.stop(panel)).empty());
 }
 
 // The white value's high bit is carried both ways: entry 1 is read with w 200, 48 1 (200 - 128 = 72 = 0x48, high bit
@@ -997,7 +999,7 @@ TEST(SurfacePalette, WhitesHighBitIsKeptAndTheSetsGoOutInEntryOrder) {
 		CHECK_EQUAL(0x03, paletteOf(out)[k][6]);
 		CHECK_EQUAL(k + 1, paletteOf(out)[k][7]);
 	}
-	CHECK((paletteOf(core.stop())[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
+	CHECK((paletteOf(core.stop(panel))[0] == sysex({0x03, 1, 0x10, 0, 0x20, 0, 0x30, 0, 0x48, 1})));
 }
 
 // After start() asks for entry 1, only entry 1's reply counts. Ignored, each sending nothing: a reply for an entry not
@@ -1038,7 +1040,7 @@ TEST(SurfacePalette, ALaterStartReadsThePaletteAfresh) {
 		last = core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], i, 0}));
 	}
 	CHECK_EQUAL(64, paletteOf(last).size());
-	auto out = core.stop();
+	auto out = core.stop(panel);
 	CHECK((paletteOf(out)[0] == sysex({0x03, 1, 1, 0, 1, 0, 1, 0, 1, 0})));
 	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 63, 0, 63, 0, 63, 0, 63, 0})));
 }
@@ -1048,7 +1050,7 @@ TEST(SurfacePalette, ALaterStartReadsThePaletteAfresh) {
 TEST(SurfacePalette, AfterStopALateReplySendsNothing) {
 	Core reading;
 	reading.start(kDark);
-	reading.stop();
+	reading.stop(panel);
 	CHECK(paletteOf(reading.fromPushSysex(entryReply(1, 10, 20))).empty());
 }
 
@@ -1061,7 +1063,7 @@ TEST(SurfacePalette, StopBlanksEveryPadAndButtonLed) {
 	mirror.pads[0][0] = {255, 0, 0};
 	mirror.leds[8][3] = true;
 	core.start(mirror);
-	Shown const shown(core.stop().toPush);
+	Shown const shown(core.stop(panel).toPush);
 	for (int note = 36; note <= 99; note++) {
 		CHECK_EQUAL_TEXT(0, shown.notes[note], "pad note");
 	}
@@ -1085,7 +1087,7 @@ TEST(SurfacePalette, ThePaletteAKilledRunLeftIsPutBackToTheFactoryColorsKept) {
 		auto const* b = kLevelBytes[i % 4];
 		core.fromPushSysex(sysex({0x04, i, r[0], r[1], g[0], g[1], b[0], b[1], 0x7F, 0}));
 	}
-	auto const out = core.stop();
+	auto const out = core.stop(panel);
 	CHECK_EQUAL(64, paletteOf(out).size());
 	for (uint8_t i = 1; i <= 63; i++) {
 		CHECK((paletteOf(out)[i - 1] == sysex({0x03, i, 10, 0, 20, 0, 30, 0, 0x48, 1})));
@@ -1107,7 +1109,7 @@ TEST(SurfacePalette, APaletteWithOneEntryNotItsDelugeColorIsPutBack) {
 	}
 	core.fromPushSysex(sysex({0x04, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0}));
 	CHECK_FALSE(core.palette().factory().has_value());
-	auto out = core.stop();
+	auto out = core.stop(panel);
 	CHECK_EQUAL(64, paletteOf(out).size());
 	CHECK((paletteOf(out)[62] == sysex({0x03, 63, 0x7E, 1, 0x7F, 1, 0x7F, 1, 0x7F, 0})));
 }
@@ -1127,7 +1129,7 @@ TEST(SurfacePalette, AnEntryWhoseReplyIsLostIsAskedForAgainThreeTimesAtMost) {
 	CHECK(paletteOf(core.retryPaletteRead()).empty());
 	CHECK(core.palette().gaveUp());
 	CHECK(paletteOf(core.fromPushSysex(entryReply(2, 10, 20))).empty()); // too late: the read is over
-	CHECK(paletteOf(core.stop()).empty());
+	CHECK(paletteOf(core.stop(panel)).empty());
 }
 
 TEST(SurfacePalette, AReplyAfterARetryGoesOnAndEachEntryGetsItsOwnRetries) {
@@ -1173,7 +1175,7 @@ TEST(SurfacePalette, TheEntriesThatReadBackAsTheirDelugeColorsAreCounted) {
 	}
 	CHECK_EQUAL(30, core.palette().delugeEntriesRead());
 	CHECK_FALSE(core.palette().factory().has_value());
-	CHECK_EQUAL(64, paletteOf(core.stop()).size());
+	CHECK_EQUAL(64, paletteOf(core.stop(panel)).size());
 }
 
 // A read given up doesn't stay given up: the Push 2 plugged back in (start() again) reads afresh, with its own retries.
@@ -1216,7 +1218,7 @@ TEST(SurfacePalette, ALaterStartShowsPlayAndRecordInTheirOwnHueOnceItHasReadTheP
 	for (uint8_t i = 1; i <= 63; i++) {
 		core.fromPushSysex(entryReply(i, i, i));
 	}
-	core.stop();
+	core.stop(panel);
 	Shown const again(core.start(kDark).toPush);
 	CHECK_EQUAL(123, again.ccs[85]);
 	CHECK_EQUAL(123, again.ccs[86]);
@@ -1432,8 +1434,7 @@ TEST(SurfaceTouchStrip, OutsideNoteViewASwipeIsTheYEncodersDetents) {
 TEST(SurfaceTouchStrip, ASwipeDownIsDetentsDownAndNoBend) {
 	touch(true);
 	at(16320);
-	auto const out = at(16320 - 2048);
-	CHECK_FALSE(out.bend.has_value());
+	at(16320 - 2048);
 	CHECK((panel.verbs == Verbs{Verb::turn(DelugeEncoder::SCROLL_Y, -1)}));
 }
 
@@ -1443,7 +1444,7 @@ TEST(SurfaceTouchStrip, StartSetsTheStripForScrollingAndStopPutsItsDefaultBack) 
 	auto const started = core.start(kDark);
 	CHECK(has(started, config(0x03)));
 	CHECK(has(started, point(-1)));
-	CHECK(has(core.stop(), config(0x68)));
+	CHECK(has(core.stop(panel), config(0x68)));
 }
 
 // Where the firmware says the view is among its rows lights one LED: 4 rows below and 4 above is the middle, LED 15.
