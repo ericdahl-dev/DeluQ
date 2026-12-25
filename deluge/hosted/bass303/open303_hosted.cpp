@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "open303_hosted.h"
 
+#include "../control_curves.h"
+#include "../control_text.h"
+
 #include <cmath>
 #include <cstring>
 
@@ -35,9 +38,112 @@ bool Open303::loadPreset(int32_t index) {
 		return false;
 	}
 	for (int32_t id = 0; id < kParamCount; id++) {
-		bass303_set(&voice_, id, kPreset[index].pots[id]);
+		setRecord(id, kPreset[index].pots[id]);
 	}
 	return true;
+}
+
+// A pot of the record, played bare: any live control on it is gone
+void Open303::setRecord(int32_t id, int32_t value) {
+	bass303_set(&voice_, id, value);
+	record_[id] = static_cast<uint8_t>(bass303_get(&voice_, id));
+	for (int32_t control = 0; control < kControls; control++) {
+		if (kLiveControls[control] == id) {
+			controlSet_[control] = false;
+		}
+	}
+}
+
+void Open303::setParam(int32_t id, int32_t value) {
+	if (id < 0 || id >= kParamCount) {
+		return;
+	}
+	const int32_t max = paramMax(id);
+	record_[id] = static_cast<uint8_t>(value < 0 ? 0 : (value > max ? max : value));
+	for (int32_t control = 0; control < kControls; control++) {
+		if (kLiveControls[control] == id && controlSet_[control]) {
+			return; // the live control goes on playing its own value
+		}
+	}
+	bass303_set(&voice_, id, record_[id]);
+}
+
+namespace {
+constexpr const char* kControlNames[Engine::kControls] = {"CUTOFF", "RES",   "ENV MOD", "DECAY",
+                                                          "ACCENT", "DRIVE", "SLIDE",   "WAVE"};
+bool isControl(int32_t control) {
+	return control >= 0 && control < Engine::kControls;
+}
+} // namespace
+
+ControlInfo Open303::controlInfo(int32_t control) const {
+	if (!isControl(control)) {
+		return {"", false, 0};
+	}
+	const int32_t id = kLiveControls[control];
+	return {kControlNames[control], false, static_cast<uint8_t>(id == kWave ? paramMax(id) + 1 : 0)};
+}
+
+int32_t Open303::patchPosition(int32_t control) const {
+	if (!isControl(control)) {
+		return 0;
+	}
+	const int32_t id = kLiveControls[control];
+	return curve::notTheMarker(id == kWave ? curve::choicePosition(record_[id], paramMax(id) + 1)
+	                                       : curve::linearPosition(record_[id], 0, paramMax(id)));
+}
+
+namespace {
+int32_t potAt(int32_t id, int32_t position) {
+	const int32_t max = Open303::paramMax(id);
+	return id == Open303::kWave ? curve::choice(position, max + 1) : curve::linear(position, 0, max);
+}
+} // namespace
+
+void Open303::setControl(int32_t control, int32_t position) {
+	if (!isControl(control)) {
+		return;
+	}
+	const int32_t id = kLiveControls[control];
+	const int32_t pot = potAt(id, position);
+	controlSet_[control] = true;
+	if (bass303_get(&voice_, id) != pot) {
+		bass303_set(&voice_, id, pot);
+	}
+}
+
+void Open303::controlText(int32_t control, int32_t position, std::span<char> text) const {
+	if (!text.empty()) {
+		text[0] = 0;
+	}
+	if (!isControl(control)) {
+		return;
+	}
+	const int32_t id = kLiveControls[control];
+	const int32_t pot = potAt(id, position);
+	switch (id) {
+	case kCutoff: // 314 Hz times 2^(2.93 n): 6317 cents above note 0, and 3517 cents over the pot
+		text::hz(text, static_cast<long>((curve::milliHzOfCents(6317 + pot * 3517 / 127) + 500) / 1000));
+		break;
+	case kDecay: // 200 ms times 2^(3.32 n): 3986 cents over the pot
+		text::ms(text, static_cast<int32_t>(200 * curve::milliHzOfCents(pot * 3986 / 127) / curve::milliHzOfCents(0)));
+		break;
+	case kSlideTime: // 2 to 360 ms
+		text::ms(text, 2 + (358 * pot + 63) / 127);
+		break;
+	case kWave:
+		text::print(text, pot == 0 ? "SAW" : "SQUARE");
+		break;
+	case kDrive:
+		if (pot == 0) {
+			text::print(text, "OFF");
+			break;
+		}
+		[[fallthrough]];
+	default:
+		text::print(text, "%ld %%", (pot * 100L + 63) / 127);
+		break;
+	}
 }
 
 Open303::Open303() {
@@ -134,7 +240,7 @@ size_t Open303::save(std::span<uint8_t> record) const {
 	}
 	std::memcpy(record.data(), kMagic, 4);
 	record[4] = kRecordVersion;
-	std::memcpy(record.data() + 5, voice_.pot, kParamCount);
+	std::memcpy(record.data() + 5, record_, kParamCount);
 	return kRecordBytes;
 }
 
@@ -149,7 +255,7 @@ bool Open303::load(std::span<const uint8_t> record) {
 	}
 	allNotesOff();
 	for (int32_t id = 0; id < kParamCount; id++) {
-		bass303_set(&voice_, id, record[5 + static_cast<size_t>(id)]);
+		setRecord(id, record[5 + static_cast<size_t>(id)]);
 	}
 	return true;
 }

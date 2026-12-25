@@ -1100,8 +1100,19 @@ endorsed by Roland or M-VAVE.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a
   Deluge.)
 
-Not there yet: no knobs or automation of the synth's own parameters (cutoff, resonance and the rest are the tone's),
-no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+- **Eight controls of the synth can be automated:** cutoff, resonance, filter envelope amount, attack, decay,
+  release (those three of the loudness envelope), oscillator mix (a fade between the two oscillators) and chorus
+  (off, I, II, fast). They are parameters of the track as any other: in the automation editor, turning through the
+  parameters reaches them after the compressor threshold, as CUTOFF, RES, ENV AMT, ATTACK, DECAY, RELEASE, OSC MIX
+  and CHORUS. Only an FM1-8P track has them. They are saved with the song and the preset.
+  - A control you have never set plays the tone's own value. The 32 factory presets have none set; a preset you
+    save keeps those you have set.
+  - A control changes the whole track at once, every sounding note with it. So holding a step and turning one
+    writes automation over that step; it is not a lock on that one note.
+  - In the automation editor a control never set shows in the middle, wherever the tone has it, and the first edit
+    starts from there. The Push page to come starts from the tone's own position.
+
+Not there yet: the eight controls are not on the Push encoders, there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -1146,8 +1157,13 @@ in the tests on a PC:
   as for any synth. A note you let go ends with the 303's own short release.
 - A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
 
-Not there yet: no knobs or automation of cutoff, resonance, envelope amount, decay, accent, drive, slide time and
-waveform (the eight meant for the Push's encoders): they are the preset's. The sustain pedal does nothing. With the
+- **Eight controls can be automated:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and
+  waveform. In the automation editor, turning through the parameters reaches them after the compressor threshold, as
+  CUTOFF, RES, ENV MOD, DECAY, ACCENT, DRIVE, SLIDE and WAVE. Only a 303 track has them. They work as the FM1-8P's
+  eight do ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value, and in the editor
+  shows in the middle. Decay takes effect at the next note. Not tried on the board or from the Push.
+
+Not there yet: those eight are not on the Push's encoders. The sustain pedal does nothing. With the
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
@@ -1487,13 +1503,13 @@ here works today. The features for later have no plan or date yet.
 
 ### 303
 
-- **Knobs and automation:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the
-  Push encoders, and recorded into a clip.
+- **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
+  encoders.
 
 ### FM1-8P
 
-- **Knobs and automation:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and
-  chorus on the Push encoders.
+- **Knobs:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus on the
+  Push encoders, a page that opens with Device, with each one's value shown as the synth has it (Hz, ms, percent).
 - **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make
   them on a computer ([Your own patch banks](#your-own-patch-banks-as-fm1-8p-presets)).
 - **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
