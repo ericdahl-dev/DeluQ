@@ -127,6 +127,7 @@ public:
 	int8_t selectedMacro = -1;
 
 	Clip* getClipForLayout();
+	void endRecordArming(); // DeluQ patch 0040
 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
 	Clip* getClipForSelection();
 	/// The held pad is being used for something else, so it won't mute on release and is selected now

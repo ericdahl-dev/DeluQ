@@ -3,12 +3,13 @@
 Upstream's engine leaves out the first render of every voice, so a note sounds one render after it starts: up to 128
 samples, 2.9 ms. It does so on purpose ([#3229](https://github.com/SynthstromAudible/DelugeFirmware/pull/3229), January
 2025), to keep a voice's start and its first render out of the same render. Firmware 1.2.1 doesn't have the delay. Engine
-patch 0018 can take it out: `Voice::soundsAtOnce`, off by default. This page is what that costs.
+patch 0018 takes it out: `Voice::soundsAtOnce`. DeluQ and its bounce play so by default; `DELUQ_NOTES_AT_ONCE=0` puts
+upstream's way back. This page is what it costs.
 
-## To try it
+## To compare
 
-- **In the engine:** `DELUQ_NOTES_AT_ONCE=1` in the environment of the engine service. Its log then says
-  `notes sound at once (DELUQ_NOTES_AT_ONCE)`.
+- **In the engine:** `DELUQ_NOTES_AT_ONCE=0` in the environment of the engine service. Its log then says
+  `notes sound a render after they start, as upstream (DELUQ_NOTES_AT_ONCE=0)`.
 - **To measure it:** `VoiceBench --mode note-on --voices 1,4,8,16 --block 32,128 --scenario filtered,dx7-modern,dx7-mki,wavetable`
 
 ## How it is measured
@@ -36,5 +37,6 @@ nothing. Percent of the render's own time, medians. All rows are in [the raw tab
   and each of those costs more at once.
 - In 128-sample renders the voice starts weigh a quarter as much: 4 saws took 3.8 % at once, 2.9 % held.
 
-**Not measured on the board yet.** There the engine has to do this next to a playing song, so what decides is whether
-the late periods and culls stay where they are ([board tuning](board-tuning.md)).
+**On the board**, with DEMO playing for 25 minutes and [whole periods](render-lengths.md) on both times, it cost nothing that
+shows: audio load 14.5 % both ways, no late periods, 0 culls against 1. The table there has the rest. What it wins at the
+pads, with whole periods: 0.6 ms ([pad latency](pad-latency.md)).

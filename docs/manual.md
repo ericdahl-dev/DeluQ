@@ -200,6 +200,21 @@ are in `docs/benchmarks/board-tuning.md`. In short:
 - **As the song starts,** two ordinary starts that day were as clean. A start whose [share sync](#the-shared-folder-on-your-network)
   copies many files can still cull: one with 41 files culled 3 times, one with 98 never. That is being worked on.
 
+### How the engine renders
+
+Two things differ from the newest Deluge firmware, both on by themselves:
+
+- **A note sounds as soon as it starts.** The newest firmware lets each note wait for the next stretch of sound, up to 3 ms.
+- **The engine works in stretches that fit the sound card,** 64 samples each, instead of long and very short ones in turns.
+  That takes less of the processor for the same sound.
+
+On the board, with the start-up song for 25 minutes each way (2026-12-24): the audio load went from 18.9 % to 14.5 %, with no
+late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
+of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
+
+For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
+
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
 engine starts afresh then, and the HDMI screen shows ENGINE STARTING or ENGINE NOT RUNNING meanwhile.
 
@@ -334,7 +349,7 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 | Where | What it shows |
 |---|---|
 | VOLUME, PAN | What the encoders set (below): the one chosen is filled white. |
-| Beside them | The first 8 letters of the song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| Beside them | The start of the song's name, dim: as many whole words as fit in 8 letters. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
 | AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
 | OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |
@@ -424,8 +439,8 @@ at a time:** an 8-column window onto it.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
 - **How soon a pad sounds:** the engine now takes a pad's press as it arrives, where it looked for one every 5 ms. That is
-  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push, nor measured
-  on the board: `docs/benchmarks/pad-latency.md`.)
+  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push.) On the board a pad
+  in Note view is heard 9.1 ms after the Push 2 sends it on average, and 10.6 at the latest: `docs/benchmarks/pad-latency.md`.
 - **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
   and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
   the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the
@@ -792,7 +807,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 42 clips that a real Deluge exported were exported again by DeluQ's engine and compared, sample by sample. The
 differences we could trace come from the firmware (the Deluge had 1.2.1, DeluQ follows the newest); others are random by
 design, as noise is. With the older firmware's behavior put back for the test, 13 of the clips were the same in every sample. One difference
-you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1.
+you could notice playing: the newest firmware starts each note up to 3 ms later than 1.2.1. DeluQ doesn't: it starts them
+as 1.2.1 did ([How the engine renders](#how-the-engine-renders)).
 
 This was done offline on a PC, with the board's processor emulated: it says nothing about the board, its sound card or
 playing live, and nobody has listened to the clips side by side. The recordings are from

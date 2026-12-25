@@ -31,6 +31,7 @@
 #include "model/clip/instrument_clip.h"
 #include "model/instrument/instrument.h"
 #include "model/output.h"
+#include "note_repeat_engine.h"
 #include "playback/mode/session.h"
 #include "scheduler_api.h"
 #include "serial_ports.h"
@@ -226,6 +227,8 @@ public:
 		}
 	}
 	void goOn() { paused_ = false; }
+	/// Whether the link has taken all that was pressed and let go.
+	[[nodiscard]] bool allSent() const { return allSent_; }
 	std::atomic<uint64_t> events{0};
 
 private:
@@ -241,28 +244,37 @@ private:
 		auto const wait = [&random](int milliseconds) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(random() % milliseconds));
 		};
+		// All of it goes, in order: what doesn't fit goes later, as the Push's own link does (front_panel.cpp). Half a
+		// release would make the next press one.
+		std::vector<uint8_t> unsent;
+		auto const send = [&](std::initializer_list<uint8_t> bytes = {}) {
+			unsent.insert(unsent.end(), bytes);
+			size_t const queued = pic.exchange(unsent, drained).queued;
+			unsent.erase(unsent.begin(), unsent.begin() + std::ptrdiff_t(queued));
+			allSent_ = unsent.empty();
+		};
 		std::vector<uint8_t> held;
 		auto const press = [&](uint8_t what) {
 			if (std::ranges::find(held, what) != held.end()) {
 				return;
 			}
-			serial_test_peer::press(pic, what);
+			send({what});
 			wait(8);
 			if (random() % 4 == 0 && held.size() < 3) {
 				held.push_back(what); // for a while, others meanwhile
 			}
 			else {
-				serial_test_peer::release(pic, what);
+				send({252, what});
 			}
 		};
 		auto const letGo = [&] {
 			for (uint8_t const what : held) {
-				serial_test_peer::release(pic, what);
+				send({252, what});
 			}
 			held.clear();
 		};
 		while (!stop_) {
-			pic.exchange({}, drained);
+			send();
 			if (paused_) {
 				letGo();
 				still_ = true;
@@ -270,8 +282,12 @@ private:
 				continue;
 			}
 			if (!held.empty() && random() % 6 == 0) {
-				serial_test_peer::release(pic, held.back());
+				send({252, held.back()});
 				held.pop_back();
+			}
+			if (!unsent.empty()) { // the firmware reads a byte every 5 ms, and none while it loads
+				wait(6);
+				continue;
 			}
 			int const kind = 1 << (random() % 4);
 			if ((does_ & kind) != 0) {
@@ -301,6 +317,7 @@ private:
 	std::atomic<bool> stop_{false};
 	std::atomic<bool> paused_{false};
 	std::atomic<bool> still_{false};
+	std::atomic<bool> allSent_{true};
 	std::thread thread_; // last: it uses the others
 };
 
@@ -423,6 +440,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	loadSong("SONGS/ST0.XML");
 	cullOneIn = fromEnvironment("STRESS_CULL", 0);
 	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
+	note_repeat::install(); // as deluq has it: its task reads pads too (pic_pads.h)
 	auto const culledBefore = AudioEngine::cullCounts;
 	CHECK(host_audio::start("null"));
 	playbackHandler.setupPlaybackUsingInternalClock();
@@ -500,7 +518,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		// count-in) ends by itself: it isn't cut short, which nobody at a Deluge could do either.
 		auto const rest = [&someone, &stuck] {
 			someone.pause();
-			host_main::run(0.03);
+			do { // until the firmware has read all of it
+				host_main::run(0.03);
+			} while (!someone.allSent() || serial_ports::picBytesWaiting() > 0);
 			// A second of the audio's time, which the firmware's animations go by: in an emulator it is slower than ours.
 			uint32_t const since = AudioEngine::audioSampleTimer;
 			for (int i = 0; i < 1000 && currentUIMode != UI_MODE_NONE && AudioEngine::audioSampleTimer - since < kSampleRate; i++) {
@@ -649,6 +669,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	       (unsigned long long)late.latePeriods, AudioEngine::cullCounts.killed - culledBefore.killed,
 	       AudioEngine::cullCounts.terminated - culledBefore.terminated,
 	       AudioEngine::cullCounts.released - culledBefore.released);
+	note_repeat::uninstall();
 	host_main::setAudioRoutineHooks(nullptr, nullptr);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();

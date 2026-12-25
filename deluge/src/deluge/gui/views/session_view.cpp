@@ -1278,6 +1278,17 @@ ActionResult SessionView::timerCallback() {
 	return ActionResult::DEALT_WITH;
 }
 
+// DeluQ patch 0040: the end of UI_MODE_VIEWING_RECORD_ARMING, in whatever view it began. Nothing if it isn't on
+void SessionView::endRecordArming() {
+	if (!viewingRecordArmingActive && !isUIModeActive(UI_MODE_VIEWING_RECORD_ARMING)) {
+		return;
+	}
+	viewingRecordArmingActive = false;
+	exitUIMode(UI_MODE_VIEWING_RECORD_ARMING);
+	PadLEDs::reassessGreyout(false);
+	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF);
+}
+
 void SessionView::drawSectionRepeatNumber() {
 	int32_t number = currentSong->sections[sectionPressed].num_repetitions;
 	char const* outputText;

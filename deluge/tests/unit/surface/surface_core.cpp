@@ -187,12 +187,15 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		return false;
 	}
 	mixKeysHeld_.push_back(cc);
+	bool const shift =
+	    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+	if (shift) {
+		panel.command(command_path::ShiftUsed{});
+	}
 	if (cc == mapping::kSoloCC) {
 		soloHeld_ = true;
 	}
 	else if (cc == mapping::kMuteCC) {
-		bool const shift =
-		    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
 		muteHeld_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
 		muteLatched_ = !muteLatched_ && shift;
 	}

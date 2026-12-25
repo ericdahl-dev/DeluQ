@@ -204,6 +204,11 @@ ActionResult InstrumentClipView::commandLearnUserScale() {
 
 ActionResult InstrumentClipView::commandSelectScale() {
 	using namespace deluge::gui::context_menu;
+	// DeluQ patch 0043: not with a pad held, as the keyboard screen has it: the menu took the pad's release, so the pad
+	// stayed held, and with one held the menu can't be left
+	if (currentUIMode != UI_MODE_NONE && currentUIMode != UI_MODE_SCALE_MODE_BUTTON_PRESSED) {
+		return ActionResult::DEALT_WITH;
+	}
 	if (selectScale.setupAndCheckAvailability()) {
 		openUI(&selectScale);
 	}

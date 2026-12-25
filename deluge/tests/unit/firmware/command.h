@@ -51,7 +51,13 @@ struct SwitchTrack {
 	bool operator==(SwitchTrack const&) const = default;
 };
 
-using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack>;
+/// Shift held was used, for a key of the Push that is no control of the Deluge's: the firmware sees no press while Shift is
+/// held, and with sticky Shift on would take it for a tap, which latches it.
+struct ShiftUsed {
+	bool operator==(ShiftUsed const&) const = default;
+};
+
+using Command = std::variant<TurnParam, Bend, SelectTrack, SwitchTrack, ShiftUsed>;
 
 /// What the path does with a command. No defaults: a command without a rule of its own doesn't compile.
 struct Rule {
@@ -77,6 +83,10 @@ constexpr Rule ruleOf(SelectTrack const& /*command*/) {
 constexpr Rule ruleOf(SwitchTrack const& /*command*/) {
 	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = false};
 }
+/// What follows, Shift let go, waits for it: else the firmware could have latched Shift by then.
+constexpr Rule ruleOf(ShiftUsed const& /*command*/) {
+	return {.merge = Rule::Merge::never, .toldOnceSongIsGone = false, .holdsWhatFollows = true};
+}
 
 /// The part of a command that merges, the rest of it being its target; null for one that never does.
 constexpr int* amountOf(TurnParam& command) {
@@ -89,6 +99,9 @@ constexpr int* amountOf(SelectTrack& /*command*/) {
 	return nullptr;
 }
 constexpr int* amountOf(SwitchTrack& /*command*/) {
+	return nullptr;
+}
+constexpr int* amountOf(ShiftUsed& /*command*/) {
 	return nullptr;
 }
 

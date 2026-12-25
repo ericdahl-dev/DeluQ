@@ -18,7 +18,7 @@ Reference FX	SYNTH_CLIP_FX Decimation_007	no	-100	0.05	Newer firmware works out 
 Reference FX	SYNTH_CLIP_FX Wavefold_008	no	-100	0.05	Newer firmware works out envelopes in floating point
 Reference FX	SYNTH_CLIP_FX Ladder 24dB_009	no	-18	0.2	Random by design: the 24 dB low-pass ladder puts noise on its cutoff, swept here with resonance
 Reference FX	SYNTH_CLIP_FX SVF Band_010	no	-44	0.05	The first note's first 16 ms, as the high-pass clip's; after that, envelopes in floating point
-Reference FX	SYNTH_CLIP_FX HPF_011	no	-15	0.2	The first note's first 20 ms: newer firmware starts a voice's filters from a set state
+Reference FX	SYNTH_CLIP_FX HPF_011	no	-27	0.2	The first note's first 20 ms: newer firmware starts a voice's filters from a set state
 Reference FX	SYNTH_CLIP_FX Dry_012	no	-100	0.05	Newer firmware works out envelopes in floating point
 Reference Synth Sub	SYNTH_CLIP_SYNT1_000	no	-45	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
 Reference Synth Sub	SYNTH_CLIP_SYNT1_001	no	-43	0.05	Random by design: the 24 dB low-pass ladder puts noise on its cutoff
