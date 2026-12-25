@@ -267,7 +267,8 @@ TEST(MoreSections, AGridScrolledPastADelugesRowsKeepsItsScrollAndADelugeReadsIts
 // card/SAVED/PRE0003.XML, saved from the same song by upstream's engine at a640848, with no patch of the series. That
 // save is from an x86 build: upstream computes some saved values in floating point (the reverb's roomSize, for one) and
 // ARM rounds them differently, so on ARM the bytes differ before and after the patch alike, and the check runs on x86
-// only. The test above (no deluq field, no section past 23) runs on both.
+// only. The test above (no deluq field, no section past 23) runs on both. One value is no longer upstream's: patch 0052
+// writes the reverb's sidechain sync as the loader reads it, a step higher at this song's resolution.
 TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch) {
 #if defined(__arm__) || defined(__aarch64__)
 	return;
@@ -279,7 +280,11 @@ TEST(MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatc
 	loadHeadlessSong();
 	saveSongTo("SONGS/SECTIONS.XML");
 	std::string const saved = readCardFile("SONGS/SECTIONS.XML");
-	std::string const before = readCardFile("SAVED/PRE0003.XML");
+	std::string before = readCardFile("SAVED/PRE0003.XML");
+	std::string const syncLevel = "syncLevel=\"";
+	size_t const reverbs = before.find(syncLevel, before.find("<compressor", before.find("<reverb"))) + syncLevel.size();
+	CHECK(reverbs < before.find("</reverb>"));
+	before[reverbs]++;
 	CHECK_EQUAL(before.size(), saved.size());
 	if (before != saved) {
 		size_t at = 0;
