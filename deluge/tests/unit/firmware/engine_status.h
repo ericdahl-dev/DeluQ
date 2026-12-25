@@ -64,8 +64,10 @@ struct DeviceControl {
 		automated, ///< It has automation in the track's clip: position and text are where it is now
 	};
 	char name[9];  ///< The engine's, at most 8 characters; empty for a control the engine doesn't use
-	char text[15]; ///< Its value with the unit ("1.20 kHz"), cut to fit
+	char text[16]; ///< Its value with the unit ("1.20 kHz"), cut to fit; what the engine says of an idle one ("GATE")
 	uint8_t position; ///< 0 (the bottom) to 128 (the top), as Track::volume
+	uint8_t preset;   ///< Where the sound itself has it, likewise: the position of one that is unset
+	bool idle;        ///< It does nothing with the sound loaded: its encoder turns nothing
 	bool bipolar;     ///< It has a center, at 64
 	uint8_t choices;  ///< 0: continuous; else how many settings it has
 	State state;

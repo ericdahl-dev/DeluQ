@@ -136,6 +136,8 @@ public:
 	[[nodiscard]] ControlInfo controlInfo(int32_t control) const {
 		return engine_ != nullptr ? engine_->controlInfo(control) : ControlInfo{"", false, 0};
 	}
+	/// Whether a control does nothing with the sound loaded (Engine::controlIdle()).
+	[[nodiscard]] bool controlIdle(int32_t control) const { return engine_ != nullptr && engine_->controlIdle(control); }
 	/// A control's value at a position as a screen shows it ("1.20 kHz"), with a closing 0; "" for an empty slot.
 	void controlText(int32_t control, int32_t position, std::span<char> text) const {
 		if (engine_ != nullptr) {

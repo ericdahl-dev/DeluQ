@@ -46,6 +46,9 @@ public:
 	[[nodiscard]] virtual ControlInfo controlInfo(int32_t /*control*/) const { return {"", false, 0}; }
 	/// Where the control stands for the loaded record: setControl(i, patchPosition(i)) plays exactly the record.
 	[[nodiscard]] virtual int32_t patchPosition(int32_t /*control*/) const { return 0; }
+	/// Whether the control does nothing with the sound that is loaded (a loudness envelope's times on a tone whose amp
+	/// is a gate): a screen says so, and a host turns nothing, so that no edit nobody hears is saved.
+	[[nodiscard]] virtual bool controlIdle(int32_t /*control*/) const { return false; }
 	/// Plays the control at a position, from the next render on. No allocation: the audio routine calls it.
 	virtual void setControl(int32_t /*control*/, int32_t /*position*/) {}
 	/// The value at a position as a screen shows it, unit included ("1.20 kHz"), with a closing 0; "" for no room.

@@ -10,6 +10,8 @@
 #include "engine_status.h"
 #include "hid/display/display.h"
 #include "hosted_command_engine.h"
+#include "control_curves.h"
+#include "fm18p_hosted.h"
 #include "hosted_slot.h"
 #include "processing/sound/sound_instrument.h"
 #include "instruments.h"
@@ -30,6 +32,7 @@
 #include "processing/engines/audio_engine.h"
 #include "extern.h"
 #include <cmath>
+#include <cstring>
 #include <optional>
 
 namespace params = deluge::modulation::params;
@@ -659,6 +662,9 @@ TEST(MixCommand, AMidiTracksPanTurnsNothing) {
 // engine, and what the page shows of it (engine_status::Device). The song's synth is given FM1-8P, and its clip made the
 // current one.
 namespace {
+bool same(engine_status::Device const& a, engine_status::Device const& b) {
+	return std::memcmp(&a, &b, sizeof a) == 0;
+}
 struct HostedWorld : MixWorld {
 	Sound* sound;
 	HostedWorld() {
@@ -704,11 +710,11 @@ TEST(HostedCommand, ATrackWithoutAHostedEngineHasNoDevice) {
 	currentSong->setCurrentClip(mix.world().synth_clip);
 	engine_status::Status const status = collected();
 	engine_status::Device const none{};
-	MEMCMP_EQUAL(&none, &status.device, sizeof none);
+	CHECK(same(none, status.device));
 	ask(command_path::TurnHosted{
 	    .track = status.currentTrack, .engine = uint8_t(hosted::Kind::FM1_8P), .control = 0, .steps = 30});
 	runTheTask();
-	MEMCMP_EQUAL(&none, &collected().device, sizeof none);
+	CHECK(same(none, collected().device));
 	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // nothing to undo
 }
 
@@ -752,12 +758,12 @@ TEST(HostedCommand, ACommandForAnotherTrackOrEngineTurnsNothing) {
 	ask(command_path::TurnHosted{.track = status.currentTrack + 1, .engine = status.device.engine, .control = 1, .steps = 30});
 	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 8, .steps = 30});
 	runTheTask();
-	MEMCMP_EQUAL(&before, &collected().device, sizeof before);
+	CHECK(same(before, collected().device));
 	currentSong->setCurrentClip(hosted.world().kit_clip); // the kit is the current track now
 	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 0, .steps = 30});
 	runTheTask();
 	currentSong->setCurrentClip(hosted.world().synth_clip);
-	MEMCMP_EQUAL(&before, &collected().device, sizeof before);
+	CHECK(same(before, collected().device));
 }
 
 // With a step held in the track's clip, the turn automates that step, from the sound's own position; the rest of the clip
@@ -795,4 +801,57 @@ TEST(HostedCommand, TheDeviceIsDescribedAgainOnlyWhenItChanged) {
 	hosted.turn(2, 6);
 	hosted.device();
 	CHECK_EQUAL(made + 1, hosted_command::described());
+}
+
+// The page is told where the sound itself has each control, and that stays when the control is turned: the mark on
+// its bar.
+TEST(HostedCommand, ThePresetsOwnPositionIsToldAndStaysWhenTheControlIsTurned) {
+	HostedWorld hosted;
+	engine_status::DeviceControl const before = hosted.device().controls[0];
+	CHECK_EQUAL(before.position, before.preset);
+	hosted.turn(0, before.position > 64 ? -9 : 9);
+	engine_status::DeviceControl const after = hosted.device().controls[0];
+	CHECK(after.position != before.position);
+	CHECK_EQUAL(before.preset, after.preset);
+}
+
+// With the tone's amp a gate, attack, decay and release shape nothing: the page is told, and their encoders write
+// nothing, so no edit nobody heard is saved or undone. The others still turn.
+TEST(HostedCommand, AControlThatDoesNothingNowIsToldAndItsEncoderWritesNothing) {
+	HostedWorld hosted;
+	CHECK_FALSE(hosted.device().controls[hosted::Fm18p::kAttack].idle);
+	hosted.sound->hosted_->setParam(FM_PARAM_AMP_GATE, 1);
+	engine_status::Device const before = hosted.device();
+	for (int control : {hosted::Fm18p::kAttack, hosted::Fm18p::kDecay, hosted::Fm18p::kRelease}) {
+		CHECK(before.controls[control].idle);
+		STRCMP_EQUAL("GATE", before.controls[control].text);
+		hosted.turn(control, 30);
+	}
+	CHECK(same(before, hosted.device()));
+	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // nothing was written
+	CHECK_FALSE(before.controls[hosted::Fm18p::kCutoff].idle);
+	hosted.turn(hosted::Fm18p::kCutoff, before.controls[0].position > 64 ? -9 : 9);
+	CHECK(hosted.device().controls[0].state == engine_status::DeviceControl::State::set);
+}
+
+// A control with settings, the chorus's four: twelve steps are one setting, fewer wait, and it lands on the middle of the
+// setting's zone. Past the last setting nothing more is turned.
+TEST(HostedCommand, AControlWithSettingsMovesOneSettingEveryTwelveSteps) {
+	HostedWorld hosted;
+	int const chorus = hosted::Fm18p::kChorus;
+	auto const setting = [&] { return (hosted.device().controls[chorus].position * 4) / 129; };
+	hosted.turn(chorus, -60); // to the bottom: OFF
+	CHECK_EQUAL(0, setting());
+	STRCMP_EQUAL("OFF", hosted.device().controls[chorus].text);
+	hosted.turn(chorus, 11);
+	CHECK_EQUAL(0, setting());
+	hosted.turn(chorus, 1);
+	CHECK_EQUAL(1, setting());
+	CHECK_EQUAL(48, int(hosted.device().controls[chorus].position)); // the middle of the second of four
+	STRCMP_EQUAL("I", hosted.device().controls[chorus].text);
+	hosted.turn(chorus, 24);
+	STRCMP_EQUAL("FAST", hosted.device().controls[chorus].text);
+	hosted.turn(chorus, 48);
+	STRCMP_EQUAL("FAST", hosted.device().controls[chorus].text);
+	CHECK_EQUAL(112, int(hosted.device().controls[chorus].position));
 }

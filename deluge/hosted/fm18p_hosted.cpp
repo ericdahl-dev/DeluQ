@@ -176,6 +176,19 @@ int32_t Fm18p::patchPosition(int32_t control) const {
 	}
 }
 
+bool Fm18p::controlIdle(int32_t control) const {
+	switch (control) {
+	case kAttack:
+	case kDecay:
+	case kRelease: // With the amp as a gate (VCA MODE GATE) the loudness envelope's times shape nothing
+		return record_[FM_PARAM_AMP_GATE] != 0;
+	case kOscMix: // Both oscillators at 0: nothing to fade between
+		return std::max(record_[FM_PARAM_OSC1_LEVEL], record_[FM_PARAM_OSC2_LEVEL]) <= 0;
+	default:
+		return false;
+	}
+}
+
 void Fm18p::setControl(int32_t control, int32_t position) {
 	if (control < 0 || control >= kControls) {
 		return;

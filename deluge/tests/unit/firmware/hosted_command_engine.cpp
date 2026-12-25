@@ -2,6 +2,7 @@
 #include "command_path_engine.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/view.h"
+#include "control_curves.h"
 #include "hosted_slot.h"
 #include "mix_command.h"
 #include "mix_command_engine.h"
@@ -28,8 +29,16 @@ static_assert(kControls == hosted::Engine::kControls);
 
 // Each encoder between two turns: the steps are the surface's, the positions the firmware's.
 mix_command::Carry carries[kControls]{};
+mix_command::CenterStop centers[kControls]{}; ///< For a control with a center
+int32_t settingSteps[kControls]{};          ///< For a control with settings: steps short of the next one
 /// The sound those are for: another one's steps short of a position aren't this one's.
 Sound const* carriedFor = nullptr;
+
+void forgetTurns() {
+	std::ranges::fill(carries, mix_command::Carry{});
+	std::ranges::fill(centers, mix_command::CenterStop{});
+	std::ranges::fill(settingSteps, 0);
+}
 
 /// The current clip's track, if it is a synth with a hosted engine.
 struct Target {
@@ -71,7 +80,7 @@ uint32_t made = 0;
 } // namespace
 
 void forgetSong() {
-	std::ranges::fill(carries, mix_command::Carry{});
+	forgetTurns();
 	carriedFor = nullptr;
 	seen = {};
 }
@@ -100,7 +109,11 @@ void describe(engine_status::Device& device) {
 		positions[i] = slot.controlPosition(i, value); // the marker plays the sound's own, automated or not
 	}
 	auto const engine = static_cast<uint8_t>(slot.kind());
-	if (seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
+	bool sameIdle = true;
+	for (int i = 0; i < kControls; i++) {
+		sameIdle = sameIdle && slot.controlIdle(i) == seen.device.controls[i].idle;
+	}
+	if (sameIdle && seen.sound == sound && seen.engine == engine && std::ranges::equal(positions, seen.positions)
 	    && std::ranges::equal(states, seen.states)
 	    && std::strncmp(slot.soundName(), seen.device.soundName, sizeof seen.device.soundName - 1) == 0) {
 		device = seen.device;
@@ -119,6 +132,8 @@ void describe(engine_status::Device& device) {
 		snprintf(control.name, sizeof control.name, "%s", about.name);
 		slot.controlText(i, positions[i], control.text);
 		control.position = static_cast<uint8_t>(knobOf(positions[i]) + 64);
+		control.preset = static_cast<uint8_t>(knobOf(slot.controlPosition(i, hosted::Slot::kUnset)) + 64);
+		control.idle = slot.controlIdle(i);
 		control.bipolar = about.bipolar;
 		control.choices = about.choices;
 		control.state = states[i];
@@ -143,35 +158,75 @@ bool act(TurnHosted const& command) {
 	    || at.sound->hosted_.controlName(command.control) == nullptr) {
 		return false; // Another track by now, or another engine, or none
 	}
+	hosted::Slot& slot = at.sound->hosted_;
+	if (slot.controlIdle(command.control) || command.steps == 0) {
+		return false; // Nothing would be heard: nothing is written
+	}
 	if (carriedFor != at.sound) {
-		std::ranges::fill(carries, mix_command::Carry{});
+		forgetTurns();
 		carriedFor = at.sound;
 	}
-	int32_t const positions = carries[command.control].positions(command.steps);
-	if (positions == 0) {
-		return false;
-	}
 	char memory[MODEL_STACK_MAX_SIZE];
-	ModelStackWithAutoParam* const turned =
-	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, at.clip->output->toModControllable(), at.clip,
-	                                                   &at.clip->paramManager)
-	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
-	if (turned == nullptr || turned->autoParam == nullptr) {
+	// Found again for each turn: the seam may move the stack to a take of the clip (arrangement recording)
+	auto const param = [&]() -> ModelStackWithAutoParam* {
+		Clip* const clip = currentSong->getCurrentClip();
+		ModelStackWithAutoParam* const found =
+		    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, clip->output->toModControllable(), clip,
+		                                                   &clip->paramManager)
+		        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + command.control);
+		return found != nullptr && found->autoParam != nullptr ? found : nullptr;
+	};
+	ModelStackWithAutoParam* turned = param();
+	if (turned == nullptr) {
 		return false;
 	}
-	mix_command::HeldStep const held(*turned);
 	// Where the seam will start from: on a held step the value there (View::modEncoderAction_existentParam()). A control
 	// nobody has set holds the marker, which as a knob position is the middle; its turn starts from where the sound has
 	// the control, so the seam is asked for the way from the middle to there as well. One edit, and one undo back to unset.
-	int32_t const value = view.modLength != 0 ? turned->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), turned)
-	                                          : turned->paramCollection->getValueForControl(turned);
-	int32_t offset = positions;
-	if (value == hosted::Slot::kUnset) {
-		int32_t const from = knobOf(at.sound->hosted_.controlPosition(command.control, value));
-		offset = std::clamp<int32_t>(from + positions, -64, 64) - knobOf(value);
+	int32_t value = 0;
+	{
+		mix_command::HeldStep const held(*turned);
+		value = view.modLength != 0 ? turned->autoParam->getValuePossiblyAtPos(int32_t(view.modPos), turned)
+		                            : turned->paramCollection->getValueForControl(turned);
 	}
-	view.modEncoderActionForParam(turned, offset);
-	at.sound->hosted_.controlsEdited();
+	int32_t const position = slot.controlPosition(command.control, value);
+	int32_t const start = knobOf(position);
+	hosted::ControlInfo const about = slot.controlInfo(command.control);
+	int32_t first = 0;
+	int32_t then = 0;
+	if (about.choices > 1) {
+		int32_t& waiting = settingSteps[command.control];
+		if ((waiting > 0 && command.steps < 0) || (waiting < 0 && command.steps > 0)) {
+			waiting = 0; // Turned back
+		}
+		waiting += command.steps;
+		int32_t const settings = waiting / kStepsASetting;
+		waiting -= settings * kStepsASetting;
+		int32_t const now = hosted::curve::choice(position, about.choices);
+		int32_t const to = std::clamp<int32_t>(now + settings, 0, about.choices - 1);
+		first = to == now ? 0 : knobOf(hosted::curve::choicePosition(to, about.choices)) - start;
+	}
+	else if (about.bipolar) {
+		mix_command::CenterStop::Turn const turn = centers[command.control].turn(command.steps, start);
+		first = turn.first;
+		then = turn.then;
+	}
+	else {
+		first = carries[command.control].positions(command.steps);
+	}
+	first = std::clamp<int32_t>(start + first, -64, 64) - start;
+	if (first == 0 && then == 0) {
+		return false;
+	}
+	{
+		mix_command::HeldStep const held(*turned);
+		view.modEncoderActionForParam(turned, start + first - knobOf(value));
+	}
+	if (then != 0 && (turned = param()) != nullptr) {
+		mix_command::HeldStep const held(*turned);
+		view.modEncoderActionForParam(turned, then);
+	}
+	slot.controlsEdited();
 	return true;
 }
 
