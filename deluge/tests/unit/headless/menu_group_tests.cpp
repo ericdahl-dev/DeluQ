@@ -2,6 +2,7 @@
 // LFOs) that has not been drawn as pages: vertical menus are set, or it has only just been opened (engine patch 0054).
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
+#include "gui/menu_item/horizontal_menu_group.h"
 #include "gui/ui/menus.h"
 #include "gui/ui/sound_editor.h"
 #include "gui/ui/ui.h"
