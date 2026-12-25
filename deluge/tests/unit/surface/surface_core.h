@@ -39,6 +39,8 @@ using DelugeEncoder = front_panel::Encoder;
 struct TrackKey {
 	bool there = false;
 	bool selected = false;       ///< The current clip's track
+	bool muted = false;          ///< Muted, or in Session its clip off
+	bool soloed = false;
 	front_panel::Rgb color{}; ///< The track's, at its brightest
 	bool operator==(TrackKey const&) const = default;
 };
@@ -169,6 +171,9 @@ private:
 	void showMix(bool shown);
 	/// The Mix page's keys above and below the display. Whether it was one's press or release, with nothing more to do.
 	bool mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel);
+	/// What the lower keys do to their tracks: mute or solo them while that button is held (or Mute latched), else, with
+	/// none, select them.
+	std::optional<command_path::SwitchTrack::What> switching() const;
 	/// What a key of the Mix page shows: on, can be pressed, or dark.
 	uint8_t mixKeyValue(uint8_t cc) const;
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
@@ -183,6 +188,9 @@ private:
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};
 	bool selectable_ = false;
+	bool muteHeld_ = false;
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page left
+	bool soloHeld_ = false;
 	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone
 	// Setup's combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup held; Setup used (in a combo, or
 	// with Record held), so its release does nothing; Record pressed in the WAV take's combo, so its release is

@@ -35,6 +35,7 @@ Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	mixKeysHeld_.clear();
+	muteHeld_ = soloHeld_ = false;
 	blank(out);
 	for (int y = 0; y < kDelugeRows; y++) {
 		for (int x = windowLeft_; x < windowLeft_ + mapping::kPadColumns; x++) {
@@ -86,6 +87,9 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	switch (cc) {
 	case mapping::kMixCC:
 		return lit(mixShown_);
+	case mapping::kMuteCC:
+	case mapping::kSoloCC:
+		return mixShown_ ? mixKeyValue(cc) : mapping::kLedOff;
 	case mapping::kWindowLeftCC:
 		return scroll(!atLeft || possible_.earlierScreen);
 	case mapping::kWindowRightCC:
@@ -120,14 +124,29 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : mapping::delugeButtonCCs()) {
 		showLed(cc, out);
 	}
-	constexpr uint8_t kHostCCs[] = {mapping::kMixCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	constexpr uint8_t kHostCCs[] = {mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
 	                                mapping::kPageLeftCC, mapping::kPageRightCC};
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
 	}
 }
 
+std::optional<command_path::SwitchTrack::What> Core::switching() const {
+	using What = command_path::SwitchTrack::What;
+	if (soloHeld_) {
+		return What::solo;
+	}
+	return muteHeld_ || muteLatched_ ? std::optional(What::mute) : std::nullopt;
+}
+
 uint8_t Core::mixKeyValue(uint8_t cc) const {
+	if (cc == mapping::kMuteCC) {
+		uint8_t const on = palette_.set() ? mapping::kMuteOn : mapping::kKeyOn;
+		return muteHeld_ || muteLatched_ ? on : mapping::kKeyDim;
+	}
+	if (cc == mapping::kSoloCC) {
+		return soloHeld_ ? mapping::kSoloOn : mapping::kKeyDim;
+	}
 	if (mapping::isUpperKey(cc)) {
 		bool const pan = cc == mapping::kMixPanCC;
 		if (!pan && cc != mapping::kMixVolumeCC) {
@@ -136,11 +155,15 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
 	}
 	TrackKey const& track = tracks_[size_t(windowLeft_ + cc - mapping::kFirstLowerRowCC)];
-	if (!track.there || !selectable_) {
+	auto const switches = switching();
+	if (!track.there || (!switches && !selectable_)) {
 		return mapping::kLedOff;
 	}
+	bool const bright = !switches                                             ? track.selected
+	                    : *switches == command_path::SwitchTrack::What::solo ? track.soloed
+	                                                                         : !track.muted;
 	// A third of the color is dim, and never none: paletteIndex()'s lowest level is from 20 on
-	auto const level = [&track](uint8_t c) { return uint8_t(track.selected ? c : c / 3); };
+	auto const level = [bright](uint8_t c) { return uint8_t(bright ? c : c / 3); };
 	return mapping::paletteIndex(level(track.color.r), level(track.color.g), level(track.color.b));
 }
 
@@ -153,18 +176,37 @@ void Core::showUpperKeys(Output& out, front_panel::Mirror const& shown) const {
 }
 
 bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
+	bool const switches = cc == mapping::kMuteCC || cc == mapping::kSoloCC;
 	if (!on) {
+		if (switches) {
+			(cc == mapping::kMuteCC ? muteHeld_ : soloHeld_) = false;
+		}
 		return std::erase(mixKeysHeld_, cc) != 0; // Else pressed before the page came: the Deluge's
 	}
-	if (!mixShown_ || (!mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
+	if (!mixShown_ || (!switches && !mapping::isUpperKey(cc) && !mapping::isLowerKey(cc))) {
 		return false;
 	}
 	mixKeysHeld_.push_back(cc);
-	if (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC) {
+	if (cc == mapping::kSoloCC) {
+		soloHeld_ = true;
+	}
+	else if (cc == mapping::kMuteCC) {
+		bool const shift =
+		    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+		muteHeld_ = !muteLatched_; // Pressed again it ends the latch, and is no hold
+		muteLatched_ = !muteLatched_ && shift;
+	}
+	else if (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
 	}
 	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
-		panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = cc - mapping::kFirstLowerRowCC});
+		int const strip = cc - mapping::kFirstLowerRowCC;
+		if (auto const what = switching()) {
+			panel.command(command_path::SwitchTrack{.window = windowLeft_, .strip = strip, .what = *what});
+		}
+		else {
+			panel.command(command_path::SelectTrack{.window = windowLeft_, .strip = strip});
+		}
 	}
 	return true;
 }
@@ -283,6 +325,7 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 	}
 	heldSidebar_.clear();
 	mixKeysHeld_.clear();
+	muteHeld_ = soloHeld_ = false;
 	heldArrow_ = 0;
 	showLeds(out); // a button lit while held, dim again
 	return out;
@@ -313,6 +356,7 @@ void Core::showMix(bool shown) {
 			}
 		}
 		mixParam_ = command_path::Param::volume;
+		muteHeld_ = muteLatched_ = soloHeld_ = false;
 	}
 	mixShown_ = shown;
 }

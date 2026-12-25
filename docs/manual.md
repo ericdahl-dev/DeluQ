@@ -136,7 +136,7 @@ which you hear as a click or a gap all the same:
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
 - **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has
-  no control for: **volume** and **pan** (a Mix page encoder), **select** (a track, on the Mix page), **bend** (the
+  no control for: **volume** and **pan** (a Mix page encoder), **select** and **mute or solo** (a track, on the Mix page), **bend** (the
   touch strip in Note view) and **scroll** (Page, or an arrow past the edge). Since the engine started: the longest, and
   in brackets how many and their mean. The engine renders nothing meanwhile, so these are part of the longest gap. **a
   run** is all the commands done in one go. Not yet tried on the board.
@@ -380,6 +380,17 @@ Note view, you see and play that track's clip at once; in song view and the arra
 has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
 browser is open, or you are holding a pad. Not yet tried on the Push.
 
+**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead. While you hold one, the bright
+buttons are the tracks that sound, or with Solo the ones soloed. Shift + Mute keeps it on until you press Mute again or
+leave the page. It takes effect at once, not at the end of the loop.
+
+- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the page
+  dims the track and doesn't say MUTE, and the song saves it that way. On again, it plays from where the song is.
+- With the arrangement on, the track itself is muted, and the page says MUTE.
+- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
+
+Off the Mix page Mute and Solo do nothing yet. Not yet tried on the Push.
+
 While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
 knob pushes below). Leave the page for those.
 
@@ -614,7 +625,8 @@ These Push controls do nothing today. Their buttons stay dark.
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet. |
 | Foot pedals | Do nothing yet. |
-| Mute, Solo, Stop Clip | Do nothing yet. |
+| Mute, Solo | Do nothing yet, except on the Mix page ([The Mix page](#the-mix-page)). |
+| Stop Clip | Does nothing yet. |
 | Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
@@ -1518,7 +1530,7 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
-- **Mix page, more:** reverb, delay and sidechain sends on the encoders, mute and solo, TRACK n headings over the
+- **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page that shows meters, names, volumes and fader marks is built: [The
   Mix page](#the-mix-page)).
 - **Popups drawn natively** on the Push display, not as the OLED picture (Dex iw2tgroa).

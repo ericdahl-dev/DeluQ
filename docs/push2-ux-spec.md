@@ -1071,7 +1071,8 @@ Every Deluge LED shows somewhere, from the mirror (the surface reads each `PIC::
 Mute, Solo and Stop Clip: full while held or latched; Solo off in clip views. Repeat and Accent: full while on.
 Quantize: off when the Quantize community setting is off. Left/Right: dim when there are more columns that way.
 Page Left/Right: dim when scrolling is possible. Octave Up/Down: dim when there is room. White buttons
-(*Push doc*, "2.6 LEDs") use off, dim and full. RGB buttons are the soft-key rows, the scene buttons, Play, Record and
+(*Push doc*, "2.6 LEDs") use off, dim and full. Mute, Solo and Stop Clip are RGB too (Ableton's `Push2-map.json`:
+"Color"; corrected 2026-12-24). The other RGB buttons are the soft-key rows, the scene buttons, Play, Record and
 Automate (docs/push2-mapping.md, front-panel table); Play and Record keep their green and red. host, S.
 
 ### 9.3 Pads and scene buttons

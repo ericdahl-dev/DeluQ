@@ -5,6 +5,7 @@
 #include "gui/ui/keyboard/keyboard_screen.h"
 #include "gui/ui/root_ui.h"
 #include "gui/ui/ui.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/audio_clip_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
@@ -18,6 +19,8 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param.h"
 #include "modulation/params/param_collection.h"
+#include "playback/mode/arrangement.h"
+#include "playback/mode/session.h"
 #include <algorithm>
 
 namespace params = deluge::modulation::params;
@@ -97,6 +100,21 @@ int32_t positionToTurn(ModelStackWithAutoParam* stack) {
 		                            : stack->paramCollection->getValueForControl(stack);
 	}
 	return stack->paramCollection->paramValueToKnobPos(value, stack);
+}
+
+/// A track muted or soloed in the Arranger, or no more, by the code its status pad runs (ArrangerView's; what that calls to
+/// start and stop the track is private to it). That finds the track by the pad's row, and what is meant by the UI mode, so
+/// both are set for the call: the X encoder's push held is a solo, and a clip's pad held a mute that doesn't look at
+/// RECORD.
+void switchInArranger(Output* output, bool solo) {
+	uint32_t const mode = currentUIMode;
+	Output* const shown = arrangerView.outputsOnScreen[0];
+	arrangerView.outputsOnScreen[0] = output;
+	currentUIMode = solo ? UI_MODE_HOLDING_HORIZONTAL_ENCODER_BUTTON : UI_MODE_HOLDING_ARRANGEMENT_ROW;
+	arrangerView.handleStatusPadAction(0, 1, getRootUI());
+	currentUIMode = mode;
+	arrangerView.outputsOnScreen[0] = shown;
+	uiNeedsRendering(getRootUI(), 0, 0xFFFFFFFF); // Its own row, wherever that is
 }
 
 /// The view for a clip that is shown in place of another: the same view, if the clip has it, else the one it had last.
@@ -220,6 +238,26 @@ bool act(SelectTrack const& command) {
 		scroll = 0; // The last clip was longer
 	}
 	changeRootUI(viewFor(clip));
+	return true;
+}
+
+bool act(SwitchTrack const& command) {
+	using namespace mix_command;
+	Output* const output =
+	    slot(command.window, command.strip) < 0 ? nullptr : trackInStrip(command.window, command.strip);
+	if (output == nullptr || getRootUI() == nullptr) { // None is up while songs are swapped
+		return false;
+	}
+	bool const solo = command.what == SwitchTrack::What::solo;
+	if (currentPlaybackMode == &arrangement) {
+		switchInArranger(output, solo);
+	}
+	else if (solo) {
+		session.soloClipAction(output->getActiveClip(), true, kInternalButtonPressLatency);
+	}
+	else {
+		session.toggleClipStatus(output->getActiveClip(), nullptr, true, kInternalButtonPressLatency);
+	}
 	return true;
 }
 
