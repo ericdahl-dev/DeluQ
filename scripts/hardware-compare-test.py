@@ -49,11 +49,31 @@ class HardwareCompare(unittest.TestCase):
             self.assertEqual(0, status, out)
             self.assertIn("| none | +0.00 | 100 % | as expected | because |", out.replace("-0.00", "+0.00"))
 
+    def test_a_start_the_recorder_caught_in_part_does_not_decide(self):
+        # A clip that is sounding as its file starts: the Deluge's has one sample, then goes on 31 further.
+        sounding = TONE[20:]
+        cut = sounding[:1] + sounding[32:]
+        for export in (sounding, sounding[32:]):
+            status, out, _ = self.compare(cut, export)
+            self.assertEqual(0, status, out)
+            self.assertIn("| none | ", out)
+            self.assertIn("| as expected; first 32 samples differ, " if export is sounding else "| as expected |", out)
+
+    def test_a_fault_in_the_first_render_is_said(self):
+        # A sweep: a steady tone would fit again a cycle on, without the fault.
+        sweep = [round(2000000 * math.sin(2 * math.pi * (300 + i / 4) * i / 44100)) for i in range(1, 8001)]
+        status, out, _ = self.compare(sweep, [0] * 32 + sweep[32:])
+        self.assertEqual(0, status, out)
+        self.assertIn("first 32 samples differ, ", out)
+
+    def test_a_difference_just_after_the_start_is_found(self):
+        self.assertEqual(1, self.compare(TONE, TONE[:32] + [0] * 32 + TONE[64:])[0])
+
     def test_half_as_loud_is_6_dB_down_and_that_far_off(self):
         status, out, _ = self.compare(TONE, [s / 2 for s in TONE])
         self.assertEqual(1, status)
         self.assertIn("| -6.0 | -6.02 | ", out)
-        self.assertIn("| LEVEL OFF |", out)
+        self.assertIn("| LEVEL OFF; ", out)
 
     def test_an_added_tone_60_dB_down_is_found(self):
         size = 0.001 * math.sqrt(2 * sum(s * s for s in TONE) / len(TONE))  # a sine that is a thousandth as loud
@@ -61,7 +81,7 @@ class HardwareCompare(unittest.TestCase):
         status, out, _ = self.compare(TONE, with_more)
         self.assertEqual(1, status)
         self.assertIn("| -60.0 | +0.00 | ", out)
-        self.assertIn("| DIFFERS MORE |", out)
+        self.assertIn("| DIFFERS MORE; ", out)
         self.assertEqual(0, self.compare(TONE, with_more, difference="-58")[0])
         self.assertIn("closer than expected", self.compare(TONE, with_more, difference="-40")[1])
 
