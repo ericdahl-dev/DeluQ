@@ -135,6 +135,11 @@ which you hear as a click or a gap all the same:
   buffer) makes the engine late however short its calls are. In brackets, how much of the gap the engine's thread
   spent working: close to the gap, other work on the engine's thread took it (a screen update, a file, a sync step);
   well under it, the thread was held off by the board or asleep.
+- **the longest a command held the engine's thread** is there once you have used the Push for something the Deluge has no
+  control for: **volume** (a Mix page encoder), **bend** (the touch strip in Note view) and **scroll** (Page, or an
+  arrow past the edge). Since the engine started: the longest, and in brackets how many and their mean. The engine
+  renders nothing meanwhile, so these are part of the longest gap. **a run** is all the commands done in one go. Not yet
+  tried on the board.
 - **integer divisions by zero** is there only if there were any. The engine's code makes some, for example for silence
   in a time-stretched sample. A Deluge plays on, and so does DeluQ. The count and the place of the first are for
   finding the slip in the code; you needn't do anything.
@@ -382,12 +387,18 @@ at a time:** an 8-column window onto it.
   window goes back where it was.
 - **Arrow lights:** an arrow is lit dim when there is more grid that way, the next screen included, and dark when
   there is none. (They were full white before.)
+- **How soon a pad sounds:** the engine now takes a pad's press as it arrives, where it looked for one every 5 ms. That is
+  2.6 ms sooner on average and up to 5, and steadier. (By the engine's own tests; not yet tried on the Push, nor measured
+  on the board: `docs/benchmarks/pad-latency.md`.)
 - **Velocity:** in Note view (a synth's keyboard, or a kit's drums layout at the zoom of one pad a drum) a pad plays,
   and records, at the velocity you strike it, Repeat on or off. (Tested in the engine's own tests; not yet tried on
   the Push.) At wider zooms the drums layout takes a drum's velocity from where in its pads you strike it, as on the
   Deluge (not tested here). Elsewhere pads play at the Deluge's default velocity, as a Deluge's pads do: the clip
   view's audition column is on the scene buttons, which have no velocity. A pad you press just after Shift is still a
   shortcut.
+- **Several at once:** pads or scene buttons you press together outside Note view (auditioned rows, clips, sections)
+  start together, within about 3 ms. They used to start one every 5 ms, as on a Deluge, so eight were spread over 35 ms.
+  In Note view they always did start together. (Tested in the engine's own tests; not yet tried on the Push.)
 
 ### The sidebar: scene and upper-row buttons
 

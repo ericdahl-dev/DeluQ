@@ -1,8 +1,7 @@
 #include "surface_link.h"
+#include "command_path.h"
 #include "note_repeat.h"
 #include "scroll_command.h"
-#include "mix_command.h"
-#include "touch_strip_command.h"
 #include <chrono>
 
 namespace surface {
@@ -18,10 +17,8 @@ void Link::start() {
 void Link::stop() {
 	// The palette put back (sysex) before the pads and buttons are blanked: as Core::stop() says, whatever order
 	// route() takes for other output.
-	auto const out = core_.stop();
-	if (out.bend) {
-		touch_strip_command::askBend(*out.bend); // A bend held is centered
-	}
+	auto const out = core_.stop(panel_);
+	panel_.send(); // A bend held is centered: a command, which waits on the panel until it is sent
 	for (auto const& message : out.sysexToPush) {
 		push_.sendSysex(message);
 	}
@@ -49,7 +46,7 @@ bool Link::pump() {
 	if (!scrollWaiting) {
 		route(core_.scrollable(scroll_command::possible()));
 	}
-	route(core_.rowPlace(touch_strip_command::place()));
+	route(core_.rowPlace(command_path::says().rows));
 	route(core_.tick(now, panel_));
 	return changes.oled;
 }
@@ -85,12 +82,6 @@ front_panel::Mirror const& Link::mirror() const {
 void Link::route(Output const& out) {
 	if (out.wavCombo) {
 		wavCombos_++;
-	}
-	if (out.bend) {
-		touch_strip_command::askBend(*out.bend);
-	}
-	if (out.mixTurn) {
-		mix_command::askTurn(out.mixTurn->window, out.mixTurn->strip, out.mixTurn->steps);
 	}
 	for (auto const& message : out.toPush) {
 		push_.send(message);

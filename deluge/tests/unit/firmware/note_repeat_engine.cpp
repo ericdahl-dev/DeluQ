@@ -12,6 +12,7 @@
 #include "model/output.h"
 #include "model/song/song.h"
 #include "note_repeat.h"
+#include "pic_pads.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
@@ -142,6 +143,12 @@ FirmwarePort& port() {
 
 int8_t task = -1;
 
+/// The task: the pads that wait on the PIC link first, since a press here waits for what is there.
+void takePadsThenPoll() {
+	pic_pads::poll();
+	poll();
+}
+
 } // namespace
 
 void poll() {
@@ -159,7 +166,7 @@ void install() {
 	if (task < 0) {
 		// Just after the pads' own task (registerTasks(), deluge.cpp), and often enough for a repeat to fall within a tick
 		// or so of its step.
-		task = addRepeatingTask(&poll, 10, 0.0005, 0.001, 0.002, "note repeat", RESOURCE_NONE);
+		task = addRepeatingTask(&takePadsThenPoll, 10, 0.0005, 0.001, 0.002, "note repeat", RESOURCE_NONE);
 	}
 }
 

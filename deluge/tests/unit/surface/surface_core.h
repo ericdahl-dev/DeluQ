@@ -1,7 +1,7 @@
 // The Push 2 surface adapter's core: the Push 2 played as the Deluge's front panel. Pure, no I/O: Push 2 MIDI in
-// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll); what the front panel's
-// mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O that moves
-// messages to and from the Push 2 is not here.
+// becomes verbs on the front panel (../firmware/front_panel.h: press, release, turn, scroll, command); what the front
+// panel's mirror says changed becomes Push 2 MIDI. The Push side only: the PIC's encoding is the front panel's, and the I/O
+// that moves messages to and from the Push 2 is not here.
 #pragma once
 
 #include "front_panel.h"
@@ -34,26 +34,12 @@ struct MidiMessage {
 /// The Deluge's encoders, as the surface names them.
 using DelugeEncoder = front_panel::Encoder;
 
-/// A track encoder turned on the Mix page (docs/ux/push-mix-page.md section 12): the volume of the track in its strip,
-/// for the firmware's mix command (mix_command.h), which scales the steps.
-struct MixTurn {
-	int window; ///< The Push's window the strips stood for: Core::windowLeft() when it was turned, 0 or 8
-	int strip;  ///< 0 to 7: track encoder 1 to 8
-	int steps;  ///< Push 2 steps, + clockwise
-	bool operator==(MixTurn const&) const = default;
-};
-
 /// What the core asks to be sent to the Push 2.
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
 	std::vector<std::vector<uint8_t>> sysexToPush; ///< Whole sysex messages for the Push 2, F0 to F7, in order
-	/// A pitch bend for the instrument of the clip that is up (touch_strip_command.h), 14 bits: the touch strip's in Note
-	/// view, the center when it is let go
-	std::optional<int> bend;
 	/// Setup held and Record pressed: start or stop a WAV take (docs/ux/master-record.md). The Deluge saw nothing.
 	bool wavCombo = false;
-	/// On the Mix page, a track encoder's turn: the volume of the track in its strip. The Deluge saw nothing.
-	std::optional<MixTurn> mixTurn;
 };
 
 class Core {
@@ -71,8 +57,8 @@ public:
 	Output start(front_panel::Mirror const& shown);
 
 	/// At a clean exit: puts the Push 2's own palette back (PushPalette::stop()), then sends every pad and button LED
-	/// black.
-	Output stop();
+	/// black. A touch strip bend held is centered, on the panel.
+	Output stop(front_panel::FrontPanel& panel);
 
 	/// When the awaited palette reply hasn't come for a while: as PushPalette::retry().
 	Output retryPaletteRead();
@@ -116,7 +102,8 @@ public:
 	Output screensRefused(uint32_t earlier, uint32_t later, front_panel::FrontPanel& panel);
 
 	/// The time now, in seconds on any steady clock, called often (each pump): an arrow held moves the window on by
-	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released.
+	/// itself, kArrowRepeatDelay after its press and then every kArrowRepeatEvery, until it is released. And the touch strip
+	/// follows the firmware's view: a bend held as Note view is left is centered.
 	Output tick(double now, front_panel::FrontPanel& panel);
 	static constexpr double kArrowRepeatDelay = 0.4;
 	static constexpr double kArrowRepeatEvery = 0.15;
@@ -130,10 +117,12 @@ private:
 	std::unique_ptr<NoteRepeatPage> noteRepeat_;
 	/// Whether the firmware is in Note view, as note repeat's repeater last saw it (none: never).
 	bool inNoteView() const;
-	/// What the touch strip asks for: rows as the Y encoder's detents on the panel, the rest into out.
-	void apply(TouchStrip::Effect const& effect, Output& out, front_panel::FrontPanel* panel);
+	/// What the touch strip asks for on the panel: rows, as the Y encoder's detents, and a bend, as a command.
+	static void play(TouchStrip::Effect const& effect, front_panel::FrontPanel& panel);
+	/// The touch strip's sysex into out, or held while a palette reply is awaited.
+	void show(TouchStrip::Effect const& effect, Output& out);
 	/// The touch strip told of a change of view, if the firmware's changed since it was last told.
-	void followView(Output& out);
+	void followView(Output& out, front_panel::FrontPanel& panel);
 	/// The touch strip's sysex held while a palette reply is awaited, sent: the latest of each command, in order.
 	void sendStripHeld(Output& out);
 	/// The Push 2 pad color for main-grid pad (x, y), which must be in the window.

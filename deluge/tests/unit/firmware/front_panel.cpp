@@ -60,19 +60,31 @@ void PicFrontPanel::scroll(Scroll unit, int direction) {
 	waiting_.emplace_back(ScrollBy{unit, direction});
 }
 
+void PicFrontPanel::command(command_path::Command const& command) {
+	waiting_.emplace_back(Asked{command, port_.song()});
+}
+
 void PicFrontPanel::inTurn(std::function<void()> then) {
 	waiting_.emplace_back(std::move(then));
 }
 
 Changes PicFrontPanel::pump() {
-	Changes changes;
 	std::array<uint8_t, 256> fromFirmware{};
+	Changes changes = exchange(fromFirmware);
+	if (port_.takeFrame(mirror_.oled)) {
+		changes.oled = true;
+	}
+	return changes;
+}
+
+Changes PicFrontPanel::exchange(std::span<uint8_t> fromFirmware) {
+	Changes changes;
 	std::vector<uint8_t> bytes;
 	bool full = false; // Whether the firmware's buffer had no room for all that was offered
 	for (;;) {
 		// Nothing goes while a scroll asked for hasn't been taken
 		bool const held = full || port_.scrollPending();
-		// The bytes at the front of the queue, up to its first turn or scroll
+		// The bytes at the front of the queue, up to the first verb that is none
 		bytes.clear();
 		for (auto it = waiting_.begin(); !held && it != waiting_.end() && std::holds_alternative<uint8_t>(*it); ++it) {
 			bytes.push_back(std::get<uint8_t>(*it));
@@ -97,18 +109,21 @@ Changes PicFrontPanel::pump() {
 				call();
 				continue;
 			}
+			else if (auto const* asked = std::get_if<Asked>(&waiting_.front())) {
+				if (!port_.command(asked->command, asked->song)) {
+					gated = true; // It, and what's behind it, wait for a later pump
+					break;
+				}
+			}
 			else {
 				auto const scroll = std::get<ScrollBy>(waiting_.front());
 				gated = port_.scroll(scroll.unit, scroll.direction);
 			}
 			waiting_.pop_front();
 		}
-		if (moved.drained < fromFirmware.size() && (full || gated || waiting_.empty())) {
+		if ((fromFirmware.empty() || moved.drained < fromFirmware.size()) && (full || gated || waiting_.empty())) {
 			break;
 		}
-	}
-	if (port_.takeFrame(mirror_.oled)) {
-		changes.oled = true;
 	}
 	return changes;
 }

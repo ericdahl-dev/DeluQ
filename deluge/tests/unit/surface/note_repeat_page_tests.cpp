@@ -7,6 +7,7 @@
 #include "panel_peer.h"
 #include "surface_core.h"
 #include "touch_strip_command.h"
+#include <variant>
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -339,7 +340,7 @@ TEST(NoteRepeatOnThePush2, TheSurfaceStoppingReleasesThePadsAndBlanksTheLeds) {
 	tap(56);
 	push({0x90, 36, 100});
 	push({0x90, 37, 100});
-	take(core.stop());
+	take(core.stop(panel));
 	repeater.run(firmware);
 	at(24);
 	CHECK(firmware.down.empty());
@@ -357,24 +358,30 @@ TEST_GROUP(TouchStripInNoteView) {
 	surface::Core core{&repeater};
 	std::optional<int> bend; ///< The last bend asked for
 
-	void setup() override {
+	void setup() override { pump(); }
+	/// The bends played on the panel, taken off it: what is left is what else reached the front panel.
+	void takeBends() {
+		std::erase_if(panel.verbs, [this](front_panel::Verb const& verb) {
+			auto const* const command = std::get_if<command_path::Command>(&verb.what);
+			auto const* const asked = command != nullptr ? std::get_if<command_path::Bend>(command) : nullptr;
+			if (asked != nullptr) {
+				bend = asked->value;
+			}
+			return asked != nullptr;
+		});
+	}
+	void push(MidiMessage message) {
+		core.fromPush(message, panel);
 		repeater.run(firmware);
-		take(core.fromPanel({}, panel.shown));
+		takeBends();
 	}
-	surface::Output take(surface::Output out) {
-		if (out.bend) {
-			bend = out.bend;
-		}
-		return out;
-	}
-	surface::Output push(MidiMessage message) {
-		auto out = take(core.fromPush(message, panel));
-		repeater.run(firmware);
-		return out;
-	}
+	/// As the link's pump: what the firmware changed, then the time. What the second sends the Push 2.
 	surface::Output pump() {
 		repeater.run(firmware);
-		return take(core.fromPanel({}, panel.shown));
+		core.fromPanel({}, panel.shown);
+		auto out = core.tick(0, panel);
+		takeBends();
+		return out;
 	}
 	void touch(bool on) { push({0x90, 12, uint8_t(on ? 127 : 0)}); }
 	void at(int position) { push({0xE0, uint8_t(position & 0x7F), uint8_t(position >> 7)}); }
@@ -440,6 +447,7 @@ TEST(TouchStripInNoteView, LeavingNoteViewCentersAHeldBendAndSetsTheStripForScro
 TEST(TouchStripInNoteView, APush2GoneCentersAHeldBend) {
 	touch(true);
 	at(0);
-	take(core.releaseAll(panel));
+	core.releaseAll(panel);
+	takeBends();
 	CHECK(bend == 8192);
 }

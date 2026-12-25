@@ -43,6 +43,10 @@ public:
 	/// last exchange, as much as fits in fromFirmware, in order. Never blocks.
 	Moved exchange(std::span<uint8_t const> toFirmware, std::span<uint8_t> fromFirmware);
 
+	/// How many bytes for the firmware have been queued, ever, those of plugs before this one too: a place in what it reads,
+	/// which it has reached once picBytesRead() is as many. 32 bits, which wrap: compared by their difference.
+	[[nodiscard]] uint32_t queuedBytes() const;
+
 	/// The PIC's plug only: the latest OLED frame the firmware queued since the last take, if any. The OLED is on the
 	/// PIC link (its select, deselect and acknowledgements are PIC bytes), but its frames aren't serial bytes: the
 	/// module copies each as the firmware queues it, so the firmware never waits on the OLED's select over the link.
@@ -60,9 +64,29 @@ size_t picRepliesWaiting();
 /// what the plug has queued (its thread only).
 size_t picBytesWaiting();
 
+/// How many of the bytes plugs have queued on the PIC link the firmware is done with (its thread only): read and not put
+/// back, or dropped as the plug that queued them went. As Plug::queuedBytes() counts them.
+uint32_t picBytesRead();
+
 /// Calls hook on the firmware's thread with each byte it takes from the PIC link, a byte it had put back too; null, the
 /// default: none. For the pad latency probe (pad_latency.h).
 void setPicByteHook(void (*hook)(uint8_t byte));
+
+/// What the PIC says about its pads and buttons, a byte for a press and two for a release.
+enum class PicEvent {
+	none, ///< Nothing, or the first half of a release whose other half hasn't come
+	padPress,
+	padRelease,
+	other, ///< A button pressed or released, or anything else
+};
+/// The firmware's thread only: the next event it has to read, whole, left where it is.
+PicEvent picNext();
+/// The firmware's thread only: how many events it has read, and the last one. One it put back isn't read yet.
+struct PicTaken {
+	uint32_t count = 0;
+	PicEvent last = PicEvent::none;
+};
+PicTaken picTaken();
 
 /// Tests only: the item, unplugged, as if it had already sent this many bytes since start-up, all of them drained,
 /// so a test can reach the byte counts a long run does (they're 32 bits wide and wrap). What the module recorded of

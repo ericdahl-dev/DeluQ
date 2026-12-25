@@ -8,6 +8,7 @@
 // among its rows, as one lit point. In Note view the strip is a pitch bend, centered when the finger lifts, and the
 // Push 2 lights its LEDs itself, as its default bend display.
 #pragma once
+#include "command.h"
 #include "touch_strip_command.h"
 #include <array>
 #include <cstdint>

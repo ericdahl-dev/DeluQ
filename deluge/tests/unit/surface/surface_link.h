@@ -44,8 +44,8 @@ public:
 	/// As Core::palette().
 	PushPalette const& palette() const { return core_.palette(); }
 
-	/// A message from the Push 2. What it means for the firmware goes at the next pump(): presses, releases and encoder
-	/// turns, in the order they came.
+	/// A message from the Push 2. What it means for the firmware goes at the next pump() or sendToFirmware(): presses,
+	/// releases and encoder turns, in the order they came.
 	void fromPush(MidiMessage message);
 
 	/// A whole sysex message from the Push 2, F0 to F7.
@@ -53,9 +53,13 @@ public:
 
 	/// Plays what waits on the front panel, and passes the lights the firmware changed on it since to the Push 2, and
 	/// which ways it says the view can scroll (Core::scrollable()) and where among its rows (Core::rowPlace()); moves a
-	/// held arrow on (Core::tick()). A touch strip bend goes to the firmware as it is asked for (touch_strip_command.h). Returns
-	/// whether the firmware has shown a new OLED image since the last pump: mirror().oled is the latest.
+	/// held arrow on (Core::tick()). Returns whether the firmware has shown a new OLED image since the last pump:
+	/// mirror().oled is the latest.
 	bool pump();
+
+	/// Between two pumps: what came from the Push 2 goes on to the firmware now, and nothing else is done. What the
+	/// firmware shows waits for the next pump().
+	void sendToFirmware() { panel_.send(); }
 
 	/// Bytes the firmware sent the PIC that were written over before pump() drained them, since the link was made.
 	uint64_t picBytesLost() const;

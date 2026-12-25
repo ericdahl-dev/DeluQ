@@ -118,6 +118,11 @@ One of the firmware's serial ports, by its `UART_ITEM_*` number: the PIC's (`UAR
 tap and an RX queue in the serial ports module, and at most one Plug.
 _Avoid_: UART, channel (the device's SCIF channel is another number).
 
+**Pads in hand**
+The pads that wait on the PIC link taken several at a time, every millisecond (`unit/firmware/pic_pads.h`), through the
+firmware's own reader and in order, where its buttons-and-pads task alone takes a byte every 5 ms. Buttons stay that task's.
+_Avoid_: pad queue (the link's is the only one).
+
 **Plug**
 The far end of one serial port item, while it lives (`serial_ports::Plug`): `exchange()` queues bytes for the firmware
 to read and drains what it sent; the PIC's also takes OLED frames. Whoever constructs it is what's connected.
@@ -148,10 +153,10 @@ _Avoid_: surface shim, bridge.
 The module that plays the Deluge's front panel in the Deluge's own terms (`front_panel::FrontPanel`,
 `unit/firmware/front_panel.h`): press and release a button or a pad, turn an encoder, and read the mirror. The seam
 between the surface core (Push 2 terms) and the firmware. Two adapters: `PicFrontPanel`, the one place the PIC's
-encoding lives, which queues presses, turns and scrolls (the scroll command) in one ordered queue and plays them
-through a `PicPort` (the real one, `PlugPort` in `front_panel_plug.h`, is the PIC's Plug, the encoders' pins and the
-scroll command); and the panel peer (`unit/surface/panel_peer.h`), which records the verbs for the surface core's
-tests.
+encoding lives, which queues presses, turns, scrolls (the scroll command) and the command path's commands in one
+ordered queue and plays them through a `PicPort` (the real one, `PlugPort` in `front_panel_plug.h`, is the PIC's Plug,
+the encoders' pins, the scroll command and the command path's queue); and the panel peer
+(`unit/surface/panel_peer.h`), which records the verbs for the surface core's tests.
 _Avoid_: PIC emulator, front panel shim.
 
 **Push screen**
@@ -310,10 +315,10 @@ _Avoid_: voice stealing (a new note taking an old voice, which isn't a cull).
 
 **Surface runner**
 The surface link on a thread of its own while the firmware runs (`surface::Runner`, `unit/surface/surface_runner.h`):
-an ordinary thread (SCHED_OTHER, nice 10), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
+an ordinary thread (SCHED_OTHER), below the audio thread, that opens the Push 2 and the HDMI mirror's shared
 memory and its MIDI port (each when asked), plugs the link into the PIC link if any opened, and pumps it every 5 ms,
-handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, each pump
-first reads the Push MIDI port and plays what came on the link. A missing Push 2 is one log line.
+handing each new OLED image to the Push screen and, as a frame, to the mirror publisher. With the MIDI port open, what the
+Push 2 sends wakes it between pumps too, and is played on the link at once (`pump_pace.h`). A missing Push 2 is one log line.
 _Avoid_: surface thread (that's the thread, not the module), daemon.
 
 **Push MIDI port**
@@ -408,16 +413,19 @@ Repeat went on: the Repeater plays it again, but its release comes over the PIC 
 _Avoid_: arpeggiator (the Deluge has its own), note echo, stutter (Repeat held in the other views).
 
 **Command path**
-The surface API's write side (Dex p2ds0jle): commands such as set parameter, pad press with velocity, clip launch or
-select track, which the front panel module queues in order with PIC bytes and encoder pin turns, so a command never
-overtakes a press sent before it, and which the surface API's task executes. Commands wait while the card routine
-runs.
+The surface API's write side (Dex p2ds0jle, miw6ia65; ADR 0011): **commands**, plain data such as "turn this strip's
+volume by 3 steps" (`unit/firmware/command.h`), which the front panel module queues in order with PIC bytes and encoder pin
+turns, and which one task on the firmware's scheduler does (`command_path.h`, `command_path_engine.h`). A command never
+overtakes a press sent before it; a press may overtake a command. It waits while the card routine runs, and a knob's turns
+add up meanwhile; one asked for on a song that has gone since is dropped. The same task says what the surface shows of the
+engine (`command_path::says()`). So far the Mix page's volumes and the touch strip are on it; the scroll command, the
+share sync and note repeat have channels of their own still.
 _Avoid_: RPC, control channel, macro (a macro is virtual Deluge presses; a command calls the engine).
 
 **Scroll command**
-The first command of the command path (Dex 00a6diln, `unit/firmware/scroll_command.h`): the view that is up scrolled
-a bar at any zoom (Page Left/Right) or a screen (Left/Right past the edge of the Push's window), which no Deluge
-control does. The surface asks for it through the front panel, in order with the presses before it, and sends nothing
+The first of the surface's commands (Dex 00a6diln, `unit/firmware/scroll_command.h`), on a channel of its own until it
+moves to the command path: the view that is up scrolled a bar at any zoom (Page Left/Right) or a screen (Left/Right
+past the edge of the Push's window), which no Deluge control does. The surface asks for it through the front panel, in order with the presses before it, and sends nothing
 after it until it is taken (or given up, after 0.5 s); a task on the firmware's scheduler takes it
 (`scroll_command_engine.h`), and publishes which ways the view can scroll, for the buttons' LEDs, and the screens it
 didn't scroll, for the window to move back. The firmware's own Shift, held or sticky, drops it.

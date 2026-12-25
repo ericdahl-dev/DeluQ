@@ -8,6 +8,7 @@
 #include "host_stop.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
+#include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "sound_card_keeper.h"
 #include "storage/flash_storage.h"
@@ -223,6 +224,18 @@ TEST(EngineStatusLine, SaysHowLongTheRendersWere) {
 	STRCMP_EQUAL(" on CPU)", endOf({}).c_str());
 }
 
+// How long the Push 2's commands held the engine's thread since the start (command_times.h), those kinds there were: the
+// longest, how many and their mean. Worked by hand: 3 volumes in 0.000150 s are 50 us each.
+TEST(EngineStatusLine, SaysHowLongTheCommandsHeldTheThread) {
+	command_times::Times times{};
+	times[size_t(command_times::What::volume)] = {.count = 3, .seconds = 0.00015, .longest = 0.00009};
+	times[size_t(command_times::What::run)] = {.count = 2, .seconds = 0.0002, .longest = 0.00013};
+	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012, .commands = times});
+	STRCMP_EQUAL(" on CPU); the longest a command held the engine's thread: volume 90 us (3, mean 50 us), a run 130 us (2, "
+	             "mean 100 us)",
+	             line.substr(line.find(" on CPU)")).c_str());
+}
+
 // Divisions by zero (host_divide.h) are said once there are any, with where the first was.
 TEST(EngineStatusLine, SaysHowManyDivisionsByZeroThereWere) {
 	std::string const line = deluq::statusLine({.longestGapCpuSeconds = 0.000012,
@@ -427,6 +440,23 @@ TEST(DeluqInstance, ASongThatIsStoppedIsNoFailure) {
 	CHECK_FALSE(result.playing);
 	CHECK(result.ran >= 0.5); // it ran on after the song stopped
 	CHECK_EQUAL(0, result.exitStatus());
+}
+
+// The engine's first renders, as the card opens, find it overloaded, having no others to go by. The song doesn't start so,
+// with cheaper oscillators and filters for its first 2 s. (The card here plays nothing, so nothing renders, and no direness
+// falls by itself.)
+TEST(DeluqInstance, TheSongStartsWithNoDireness) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	auto o = options();
+	deluq::Instance instance(o);
+	AudioEngine::cpuDireness = 14;
+	instance.run(0.1);
+	CHECK(playbackHandler.isEitherClockActive());
+	int const direness = AudioEngine::cpuDireness;
+	AudioEngine::cpuDireness = 0;
+	CHECK_EQUAL(0, direness);
 }
 
 // No EVO 4 at the start: the instance doesn't end (the service used to start again every 5 s). The firmware runs, the

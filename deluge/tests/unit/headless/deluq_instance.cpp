@@ -17,8 +17,7 @@
 #include "note_repeat_engine.h"
 #include "scroll_command_engine.h"
 #include "share_sync_engine.h"
-#include "touch_strip_engine.h"
-#include "mix_command_engine.h"
+#include "command_path_engine.h"
 #include "output_meters.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -296,8 +295,7 @@ Instance::Instance(Config config)
 	if (config_.push2Midi) {
 		note_repeat::install(); // The Push 2's note repeat
 		scroll_command::install(); // Page Left/Right and the arrows' engine scroll (scroll_command.h)
-		touch_strip_command::install(); // The touch strip's bend and its LEDs' row place (touch_strip_command.h)
-		mix_command::install(); // The Mix page's encoders on the tracks' volumes (mix_command.h)
+		command_path::install(); // What the Push 2 asks of the engine: the Mix page's volumes, the touch strip (command_path.h)
 		noteRepeat_ = true;
 	}
 	if (config_.usbMidi) {
@@ -378,6 +376,12 @@ void Instance::housekeeping() {
 			std::this_thread::sleep_for(std::chrono::microseconds(100));
 		}
 		cardFilled_ = true;
+		if (!playStarted_) {
+			// The engine's first renders are now: with none to go by, it took this one for as long as it lasts, and itself for
+			// overloaded (direness 14, which takes 1.75 s to fall). Nothing has played yet, so the song starts without it.
+			AudioEngine::cpuDireness = 0;
+			engine_late::mark(); // the first status line's highest is the song's
+		}
 		return;
 	}
 	if (cardPlaying && !playStarted_) {
@@ -391,6 +395,7 @@ void Instance::housekeeping() {
 		playStarted_ = true;
 		playStartedAt_ = now;
 		report_.soundCardStarted = true;
+		return; // the song's first notes before the share sync's first step: that is for the next slice
 	}
 	if (padLatency_ && playStarted_ && now - playStartedAt_ >= 1) { // the song's start is over
 		padLatency_->probe().begin();
@@ -427,6 +432,7 @@ void Instance::housekeeping() {
 		                .late = late,
 		                .lateBefore = lateAtPeriodStart_,
 		                .renders = renders,
+		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
 		periodStartedAt_ = now;
@@ -465,8 +471,7 @@ Report const& Instance::stop() {
 	if (noteRepeat_) {
 		note_repeat::uninstall(); // Every pad it holds released
 		scroll_command::uninstall();
-		touch_strip_command::uninstall();
-		mix_command::uninstall();
+		command_path::uninstall();
 	}
 	if (report_.playing) {
 		playbackHandler.endPlayback();
@@ -552,9 +557,12 @@ std::string Report::text() const {
 		    (unsigned long long)shown.midiInDropped, (unsigned long long)shown.midiOut,
 		    (unsigned long long)shown.sysexOut, (unsigned long long)shown.midiOutDropped,
 		    (unsigned long long)shown.midiOutUnsent);
-		add(text, "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms\n",
+		add(text,
+		    "surface pump: %llu pumps (%.1f per s), worst gap between pumps %.1f ms; woken by the Push between them %llu "
+		    "times (%.1f per s)\n",
 		    (unsigned long long)shown.pumps, shown.seconds > 0 ? shown.pumps / shown.seconds : 0.0,
-		    shown.worstPumpGapSeconds * 1e3);
+		    shown.worstPumpGapSeconds * 1e3, (unsigned long long)shown.readsBetweenPumps,
+		    shown.seconds > 0 ? shown.readsBetweenPumps / shown.seconds : 0.0);
 	}
 	if (config.usbMidi) {
 		add(text,
@@ -669,6 +677,15 @@ std::string statusLine(Figures const& figures) {
 			bool const last = i + 1 == figures.renders.size(); // 128, the most there are
 			add(line, "%s %u-%u%s %u", separator, (unsigned)(i * 16), (unsigned)(i * 16 + (last ? 0 : 15)),
 			    *separator == ';' ? " frames" : "", (unsigned)figures.renders[i]);
+			separator = ",";
+		}
+	}
+	separator = "; the longest a command held the engine's thread:";
+	for (size_t i = 0; i < figures.commands.size(); i++) {
+		command_times::Time const& time = figures.commands[i];
+		if (time.count != 0) {
+			add(line, "%s %s %.0f us (%u, mean %.0f us)", separator, command_times::nameOf(command_times::What(i)),
+			    time.longest * 1e6, (unsigned)time.count, time.seconds / time.count * 1e6);
 			separator = ",";
 		}
 	}

@@ -248,9 +248,11 @@ set(headless_host_SOURCES
   host_flash.cpp
   host_card.cpp
   note_repeat_engine.cpp
+  pic_pads.cpp
   scroll_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
+  command_path_engine.cpp
   popup_display.cpp
   freeze_wait.cpp
   host_usb_midi.cpp
@@ -276,7 +278,9 @@ function(deluge_headless_profile name)
   deluge_host_profile(${name} ${profile_UNPARSED_ARGUMENTS}
     FIRMWARE FirmwareAudioEngine FirmwareMainLoop FirmwareMemory LIBS ${profile_LIBS} ${CMAKE_DL_LIBS})
   # The firmware's freeze (FREEZE_WITH_ERROR) goes to the host's own (popup_display.cpp), whichever display is on.
-  target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError")
+  # And a song's deletion is noted by the Command path (command_path_engine.cpp): the first call of Song::~Song().
+  target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError"
+    "LINKER:--wrap=_ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song")
 endfunction()
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.

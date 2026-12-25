@@ -8,8 +8,10 @@
 #include "card_by_hand.h"
 #include "engine_late.h"
 #include "host_main.h"
+#include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "simulated_time.h"
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -58,4 +60,37 @@ TEST(HostWorkBetweenSlices, NoPeriodIsLateWhenTasksAreOverdueAfterIt) {
 	});
 	CHECK(slices > 1);
 	CHECK_EQUAL(before, latePeriods());
+}
+
+// Two milliseconds of host work, a step of the share sync as the song starts, and its pieces 0.25 ms each. In one go it
+// leaves the engine so little queued that its direness goes to the top, 14, and culls a voice. With the audio routine
+// asked for between the pieces the ring stays as full as ever.
+TEST(HostWorkBetweenSlices, WorkDoneInPiecesRaisesNoDireness) {
+	bootOnce();
+	host_main::run(0.2);
+	CardByHand card;
+	SimulatedTime time([&card] { card.takePeriod(); });
+	simulated = &time;
+	time.run(0.1);
+	auto const highestDireness = [&](bool audioBetween) {
+		time.run(2.5); // down to 0 again: it falls 1 per 1/8 s
+		AudioEngine::cpuDireness = 0;
+		int highest = 0;
+		int slices = 0;
+		host_main::run(0.3, [&] {
+			slices++;
+			for (int piece = 0; piece < 8; piece++) {
+				time.spend(0.00025);
+				if (audioBetween) {
+					host_main::audioRoutineIfDue();
+				}
+			}
+			host_main::audioRoutineNow();
+			highest = std::max<int>(highest, AudioEngine::cpuDireness);
+		});
+		CHECK(slices > 1);
+		return highest;
+	};
+	CHECK_EQUAL(14, highestDireness(false)); // what it is about
+	CHECK_EQUAL(0, highestDireness(true));
 }

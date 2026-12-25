@@ -2372,8 +2372,8 @@ void Sound::reassessRenderSkippingStatus(ModelStackWithSoundFlags* modelStack, b
 	// A note still waiting for a voice doesn't need us rendering: DeferredNoteOns starts it, and the new voice takes us
 	// out of render-skipping
 	bool skippingStatusNow =
-	    // DeluQ patch 0019: hasActiveVoices(), so a hosted engine's notes and tails count as voices do
-	    (!hasActiveVoices() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
+	    // DeluQ patch 0019: isSounding(), so a hosted engine's notes and tails count as voices do
+	    (!isSounding() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
 	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
 
 	if (skippingStatusNow != skippingRendering) {
@@ -2681,8 +2681,8 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 	}
 	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
 	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
-	// DeluQ patch 0019: hasActiveVoices(), which counts a hosted engine
-	delay.setupWorkingState(delayWorkingState, timePerTickInverse, hasActiveVoices());
+	// DeluQ patch 0019: isSounding(), which counts a hosted engine
+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding());
 	delayWorkingState.analog_saturation = 8;
 
 	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
@@ -2830,7 +2830,7 @@ void Sound::render(ModelStackWithThreeMainThings* modelStack, std::span<StereoSa
 
 	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
 	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
-	          hasActiveVoices(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
+	          isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
 	processStutter(sound_stereo, paramManager);
 	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
 
@@ -3812,7 +3812,7 @@ bool Sound::anyNoteIsOn() {
 		return (getArp()->hasAnyInputNotesActive());
 	}
 
-	return hasActiveVoices(); // DeluQ patch 0019: counts a hosted engine
+	return isSounding(); // DeluQ patch 0019: counts a hosted engine
 }
 
 bool Sound::hasFilters() {

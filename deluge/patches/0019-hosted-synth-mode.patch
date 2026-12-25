@@ -2,8 +2,9 @@ Subject: Hosted engines: a Sound played by a whole synth of its own (FM1-8P firs
 Purpose: A Sound gets one member, hosted::Slot (deluge/hosted), which holds a hosted engine or nothing. There is no
   new SynthMode: a hosted sound is in the FM mode, and the Slot says which engine plays it. With an engine,
   post-arpeggiator note-ons and note-offs go to it and no Voice is made; Sound::render adds its block where the
-  voices are summed, in stereo, before the Sound's effects; hasActiveVoices() counts its notes and tails, and is
-  what render skipping, the delay and the effects ask in place of voices_.empty(); killAllVoices() cuts it too;
+  voices are summed, in stereo, before the Sound's effects; the new isSounding() counts its notes and tails, and is
+  what render skipping, the delay, the effects, anyNoteIsOn() and a kit row's note held across its clip's loop ask in
+  place of voices_.empty() or hasActiveVoices(); killAllVoices() cuts it too;
   writeSynthMode() frees it when the sound leaves the FM mode. Saved after "mode" as hostedEngine (the engine's
   name), hostedRecord (its record as hex), hostedSoundRevision and hostedVoices; on reading, every "hosted..." tag
   goes to the Slot. The synth mode menu shows each engine as an option by its own name, before the physical mode's
@@ -12,7 +13,9 @@ Purpose: A Sound gets one member, hosted::Slot (deluge/hosted), which holds a ho
   and their making are all in deluge/hosted: another engine changes nothing here.
 Why not host-side: which Voices a note makes, what Sound::render sums and when a Sound stops rendering are decided
   inside Sound; the host sees a Sound only through its notes and its output. The engine, its choice and its memory
-  are host-side (deluge/hosted): the patch adds one member and calls on it.
+  are host-side (deluge/hosted): the patch adds one member and calls on it. hasActiveVoices() stays upstream's, true
+  only with a Voice: it is what the culler goes by before it takes a sound's least important Voice, and counting a
+  hosted engine there crashed the engine under load.
 Upstream: not proposed (it hosts synths that are not the Deluge's; a real Deluge skips the four attributes and
   opens the sound as the FM synth the rest of the file describes, with its notes)
 Files: none
@@ -20,7 +23,8 @@ Ticket: d28dpwb5
 Test: BounceTests, AnFm18pTrackPlaysItsNotesAndRingsOutInTheTail (deluge/tests/unit/bounce): a song whose synth has
   hostedEngine="fm1-8p" bounces to four sounding chords and a release after the song's end (fails without the
   patch: a plain FM sine plays and stops with the notes). HeadlessTests, Fm18pSound and Fm18pPresets (the endings
-  and the card's presets); InstrumentTests, SongRoundTripTests' Fm18p and hosted tests (save and load, the menu, a
+  and the card's presets), HostedCull (the culler with FM1-8P, 303 and other sounds: crashes if hasActiveVoices()
+  counts a hosted engine); InstrumentTests, SongRoundTripTests' Fm18p and hosted tests (save and load, the menu, a
   plain FM synth untouched); none of these compiles without the patch.
 
 diff --git a/deluge/src/deluge/gui/menu_item/synth_mode.h b/deluge/src/deluge/gui/menu_item/synth_mode.h
@@ -76,6 +80,22 @@ index 538a7a39f71bf784d60b75cd58c6bf5a1983ab00..80cbdaac2e594188393fc7f29089ae37
  		if (!physicalSelectable()) {
  			options.pop_back();
  		}
+diff --git a/deluge/src/deluge/model/note/note_row.cpp b/deluge/src/deluge/model/note/note_row.cpp
+index 8d9f79764a029694cc9d993c40544a8648019a94..13aac1942f83d845ec18053e025398ea829638f2 100644
+--- a/deluge/src/deluge/model/note/note_row.cpp
++++ b/deluge/src/deluge/model/note/note_row.cpp
+@@ -2854,7 +2854,10 @@ storePendingNoteOn:
+ 		    modelStack->addOtherTwoThings(drum->toModControllable(), &paramManager);
+ 
+ 		if (on) {
+-			if (noteMightBeConstant && drum->hasActiveVoices()
++			// DeluQ patch 0019: or a hosted engine still sounding, which has no voices
++			if (noteMightBeConstant
++			    && (drum->hasActiveVoices()
++			        || (drum->type == DrumType::SOUND && static_cast<SoundDrum*>(drum)->isSounding()))
+ 			    && drum->allowNoteTails(modelStackWithThreeMainThings->addSoundFlags())) {
+ 				// Alright yup the note's still sounding from before - no need to do anything
+ 				if (drum->type == DrumType::SOUND) {
 diff --git a/deluge/src/deluge/processing/engines/audio_engine.cpp b/deluge/src/deluge/processing/engines/audio_engine.cpp
 index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..9ab3e4be6e18589446970c8c8487b76377c06dfa 100644
 --- a/deluge/src/deluge/processing/engines/audio_engine.cpp
@@ -89,7 +109,7 @@ index 1a08f7829a410d9aab8b22e3a6cf486296e2eced..9ab3e4be6e18589446970c8c8487b763
  	logAction("AudioDriver::routine");
  
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f9b3c82b4 100644
+index 56a0888b257604e3887824e20dc7d628b3ddebff..05859b2f94dbf74809ccdf4d7f5a458a01637616 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
 @@ -490,6 +490,21 @@ Error Sound::readTagFromFileOrError(Deserializer& reader, char const* tagName, P
@@ -147,8 +167,8 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f
  	// out of render-skipping
  	bool skippingStatusNow =
 -	    (voices_.empty() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
-+	    // DeluQ patch 0019: hasActiveVoices(), so a hosted engine's notes and tails count as voices do
-+	    (!hasActiveVoices() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
++	    // DeluQ patch 0019: isSounding(), so a hosted engine's notes and tails count as voices do
++	    (!isSounding() && (delay.repeatsUntilAbandon == 0u) && !stutterer.isStuttering(this)
  	     && ((arpSettings == nullptr) || !getArp()->hasAnyInputNotesActive() || arpSettings->mode == ArpMode::OFF));
  
  	if (skippingStatusNow != skippingRendering) {
@@ -157,8 +177,8 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f
  	delayWorkingState.userDelayRate = paramFinalValues[params::GLOBAL_DELAY_RATE - params::FIRST_GLOBAL];
  	uint32_t timePerTickInverse = playbackHandler.getTimePerInternalTickInverse(true);
 -	delay.setupWorkingState(delayWorkingState, timePerTickInverse, !voices_.empty());
-+	// DeluQ patch 0019: hasActiveVoices(), which counts a hosted engine
-+	delay.setupWorkingState(delayWorkingState, timePerTickInverse, hasActiveVoices());
++	// DeluQ patch 0019: isSounding(), which counts a hosted engine
++	delay.setupWorkingState(delayWorkingState, timePerTickInverse, isSounding());
  	delayWorkingState.analog_saturation = 8;
  
  	// Union of the params locked by this Sound's voices' notes. Some per-voice params are also gated at Sound level
@@ -188,7 +208,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f
  	processSRRAndBitcrushing(sound_stereo, &postFXVolume, paramManager, kSoundUnit);
  	processFX(sound_stereo, modFXType_, modFXRate, modFXDepth, delayWorkingState, &postFXVolume, paramManager,
 -	          !voices_.empty(), reverbSendAmount >> 1);
-+	          hasActiveVoices(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
++	          isSounding(), reverbSendAmount >> 1); // DeluQ patch 0019: counts a hosted engine
  	processStutter(sound_stereo, paramManager);
  	deluge::dsp::renderStereoWidth(sound_stereo, stereoWidth);
  
@@ -207,7 +227,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f
  	}
  
 -	return !voices_.empty();
-+	return hasActiveVoices(); // DeluQ patch 0019: counts a hosted engine
++	return isSounding(); // DeluQ patch 0019: counts a hosted engine
  }
  
  bool Sound::hasFilters() {
@@ -244,7 +264,7 @@ index 56a0888b257604e3887824e20dc7d628b3ddebff..54a3f3cdd43fdc950c964d530295315f
  
  const Sound::ActiveVoice& Sound::getLowestPriorityVoice() const {
 diff --git a/deluge/src/deluge/processing/sound/sound.h b/deluge/src/deluge/processing/sound/sound.h
-index 14de4c8dd329e5325fedb289011c4be562e00f08..b11068a66b795c2370f0ad7d0dca1f95d8e35dd4 100644
+index 14de4c8dd329e5325fedb289011c4be562e00f08..f61f8df547586169d52403b734b529b5901f97ad 100644
 --- a/deluge/src/deluge/processing/sound/sound.h
 +++ b/deluge/src/deluge/processing/sound/sound.h
 @@ -18,6 +18,7 @@
@@ -255,17 +275,18 @@ index 14de4c8dd329e5325fedb289011c4be562e00f08..b11068a66b795c2370f0ad7d0dca1f95
  #include "model/clip/deferred_note_ons.h"
  #include "model/mod_controllable/mod_controllable_audio.h"
  #include "model/sample/sample_recorder.h"
-@@ -401,7 +402,12 @@ public:
- 	uint32_t getSyncedLFOPhaseIncrement(const LFOConfig& config);
- 
+@@ -403,6 +404,14 @@ public:
  	/// @brief Does this sound have any active voices?
--	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
-+	/// DeluQ patch 0019: or a hosted engine with a note or a tail out
-+	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty() || hosted_.sounding(); }
+ 	[[nodiscard]] bool hasActiveVoices() const override { return !voices_.empty(); }
+ 
++	/// DeluQ patch 0019: is anything sounding, a voice or a hosted engine's note or tail? Not what the culler or anything
++	/// else that goes on to a voice may ask: a hosted engine has none
++	[[nodiscard]] bool isSounding() const { return !voices_.empty() || hosted_.sounding(); }
 +
 +	/// DeluQ patch 0019: the hosted engine (deluge/hosted), which plays this sound's notes in place of Voices; empty
 +	/// for the Deluge's own synths. A sound with one is in the FM mode: writeSynthMode() frees it in any other
 +	hosted::Slot hosted_;
- 
++
  	/// @brief Get the number of active voices
  	[[nodiscard]] size_t numActiveVoices() const { return voices_.size(); }
+ 

@@ -1,4 +1,5 @@
 #include "front_panel_plug.h"
+#include "command_path.h"
 #include "host_encoder_pins.h"
 #include "scroll_command.h"
 
@@ -23,6 +24,14 @@ bool PlugPort::scroll(Scroll unit, int direction) {
 
 bool PlugPort::scrollPending() const {
 	return scroll_command::pending();
+}
+
+uint32_t PlugPort::song() const {
+	return command_path::queue().song();
+}
+
+bool PlugPort::command(command_path::Command const& command, uint32_t song) {
+	return command_path::queue().post(command, song, pic_.queuedBytes());
 }
 
 } // namespace front_panel

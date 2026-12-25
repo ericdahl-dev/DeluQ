@@ -2,6 +2,7 @@
 // Push 2 that outlives a run (pretend_push.h). When DeluQ stops, the Push 2 has its factory colors back, even if the
 // run before was killed. No firmware, no waiting.
 #include "CppUTest/TestHarness.h"
+#include "panel_peer.h"
 #include "pretend_push.h"
 #include "surface_core.h"
 #include <deque>
@@ -22,9 +23,9 @@ public:
 	/// The port opened: the start, and what follows from the Push 2's answers. `answers`: how many of them come.
 	void open(int answers = 1000) { play(core.start({}), answers); }
 	/// The clean stop.
-	void stop() { play(core.stop(), 0); }
+	void stop() { play(core.stop(panel_), 0); }
 	/// The Push 2 unplugged: what the core sends then reaches nobody.
-	void unplugged() { core.stop(); }
+	void unplugged() { core.stop(panel_); }
 
 	Core core;
 
@@ -45,6 +46,7 @@ private:
 		}
 	}
 	Push& push_;
+	front_panel::PanelPeer panel_;
 };
 } // namespace
 
