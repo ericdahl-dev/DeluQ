@@ -25,10 +25,12 @@
 #include "processing/engines/audio_engine.h"
 #include "note_repeat_engine.h"
 #include "push_mix_page.h"
+#include "simulated_time.h"
 #include "surface_link.h"
 #include "extern.h"
 #include <cstdlib>
 #include <memory>
+#include <optional>
 
 namespace AudioEngine {
 extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
@@ -47,6 +49,9 @@ constexpr uint8_t kFirstTrackEncoder = 71;
 TEST_GROUP(CommandPath) {
 	SilentPush push;
 	std::unique_ptr<surface::Link> link;
+	/// The scheduler's clock moves only as it idles, so the order of what its tasks do is the same on a slow machine. No card
+	/// takes periods: nothing plays aloud here.
+	std::optional<SimulatedTime> time;
 	bool ready = false;
 
 	void setup() override {
@@ -54,6 +59,8 @@ TEST_GROUP(CommandPath) {
 			return;
 		}
 		bootOnce();
+		host_main::run(0); // The scheduler's tasks, which simulated time needs there
+		time.emplace([] {});
 		link = std::make_unique<surface::Link>(push);
 		note_repeat::install(); // As deluq has it: its task reads pads too
 		command_path::install();
@@ -66,6 +73,7 @@ TEST_GROUP(CommandPath) {
 		command_path::uninstall();
 		note_repeat::uninstall();
 		link.reset();
+		time.reset();
 		AudioEngine::killAllVoices(); // Never rendered, so never over; and the count of starts, for the tests after
 		AudioEngine::voices_started_this_render = 0;
 	}
@@ -74,7 +82,7 @@ TEST_GROUP(CommandPath) {
 	void runFirmware(int slices = 10) {
 		for (int i = 0; i < slices; i++) {
 			link->pump();
-			host_main::run(0.01);
+			time->run(0.01);
 			AudioEngine::audioSampleTimer += 441 * 2;
 			AudioEngine::voices_started_this_render = 0;
 		}
@@ -125,11 +133,11 @@ TEST(CommandPath, ATurnRightAfterAStepIsPressedIsTheStepsAtEveryPhase) {
 	for (int i = 0; i < 20; i++) {
 		openClipView();
 		CHECK_FALSE(volumeAutomated());
-		host_main::run(0.0005 * (i + 1));
+		time->run(0.0005 * (i + 1));
 		link->fromPush({0x90, kFirstStep, 100});
 		turnVolume(-30);
 		link->pump();
-		host_main::run(0.06);
+		time->run(0.06);
 		steps += volumeAutomated();
 		link->fromPush({0x80, kFirstStep, 0});
 		runFirmware(3);
@@ -146,12 +154,12 @@ TEST(CommandPath, ATurnBetweenAStepsPressAndItsReleaseIsTheStepsAtEveryPhase) {
 	int steps = 0;
 	for (int i = 0; i < 20; i++) {
 		openClipView();
-		host_main::run(0.0005 * (i + 1));
+		time->run(0.0005 * (i + 1));
 		link->fromPush({0x90, kFirstStep, 100});
 		turnVolume(-30);
 		link->fromPush({0x80, kFirstStep, 0});
 		link->pump();
-		host_main::run(0.06);
+		time->run(0.06);
 		steps += volumeAutomated();
 		runFirmware(3);
 	}
@@ -193,7 +201,7 @@ TEST(CommandPath, AVolumeTurnedWhileTheCardIsBusyGoesStraightThereAfter) {
 	for (int i = 0; i < 2; i++) {
 		turnVolume(-15);
 		link->pump();
-		host_main::run(0.02);
+		time->run(0.02);
 		int const meanwhile = volume();
 		if (meanwhile != before) {
 			sdRoutineLock = false;
@@ -279,13 +287,13 @@ TEST(CommandPath, APadRightAfterATracksKeyIsThatTracksAtEveryPhase) {
 		engine_status::collect(status);
 		link->tracks(surface::mix::trackKeys(status));
 		runFirmware(2);
-		host_main::run(0.0005 * (i + 1));
+		time->run(0.0005 * (i + 1));
 		link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 127});
 		link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 0});
 		link->fromPush({0x90, kFirstStep, 100});
 		for (int pump = 0; pump < 20; pump++) {
 			link->pump();
-			host_main::run(0.005);
+			time->run(0.005);
 		}
 		// The step held is the clip's that the gold knobs are on
 		wrong += getCurrentClip() == first || view.modLength == 0
