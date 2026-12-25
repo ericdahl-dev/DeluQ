@@ -70,6 +70,13 @@ TEST(TrackPairs, AnotherSongStartsAfresh) {
 	STRCMP_EQUAL("........", song.with("", 0).c_str());
 }
 
+// The memory of a song deleted is the next one's: the same addresses, for other tracks.
+TEST(TrackPairs, ASongAtTheLastOnesAddressStartsAfreshOnceThatIsForgotten) {
+	song.with("ABC");
+	song.pairs.forget();
+	STRCMP_EQUAL("CBA.....", song.with("CBA").c_str());
+}
+
 TEST(TrackPairs, ASmallerCardTakesThePairsItHasAndABiggerOneAddsToThem) {
 	song.with("ABCDE");
 	song.with("BCDE"); // B to E on the second to the fifth

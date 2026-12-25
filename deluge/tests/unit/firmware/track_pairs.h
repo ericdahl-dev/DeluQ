@@ -53,6 +53,8 @@ public:
 			pairOf_[i] = owned == owners_.end() ? kNone : int8_t(owned - owners_.begin());
 		}
 	}
+	/// The song is gone, and the next may be at its address, with tracks at its tracks'.
+	void forget() { *this = {}; }
 	static constexpr int8_t kNone = -1;
 	/// The pair of the song's track with this index, from 0 for outputs 3 and 4; or kNone.
 	[[nodiscard]] int pairOf(int32_t index) const { return index >= 0 && size_t(index) < count_ ? pairOf_[index] : kNone; }

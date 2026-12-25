@@ -17,6 +17,9 @@ namespace track_outputs {
 /// no tap of this module's, and the engine sends nothing here. Called often; between renders.
 void follow(unsigned pairs);
 
+/// A song is being deleted (Song::~Song(), command_path_engine.cpp): the next starts with every pair free.
+void songGone();
+
 // What the engine tells USB audio, from its stand-ins.
 /// Whether the frames that go to the card are wanted (sendingToHost()).
 bool wanted();

@@ -27,6 +27,7 @@ extern "C" {
 // audio_engine.cpp's own, which its header doesn't declare.
 namespace AudioEngine {
 void renderAudio(size_t numSamples);
+extern volatile int voices_started_this_render;
 extern StereoSample* renderingBufferOutputPos;
 extern StereoSample* renderingBufferOutputEnd;
 } // namespace AudioEngine
@@ -72,6 +73,13 @@ struct Playing {
 		AudioEngine::renderingBufferOutputPos = AudioEngine::renderingBufferOutputEnd;
 		host_audio::setClock(&ticksNow);
 		plug(pairs);
+		// Every test from the same place: the ring full but for the rest of a period, and the next window at a period's start.
+		play(256);
+		length_ = 31 - (AudioEngine::i2sTXBufferPos - uint32_t(uintptr_t(getTxBufferStart()))) / sizeof(StereoSample) % 32;
+		play(1);
+		length_ = 0;
+		mix.clear();
+		tracks = {};
 		jcong = 380116160; // its value at start-up: a new song seeds it from a running timer
 		note(true);
 	}
@@ -84,6 +92,7 @@ struct Playing {
 		host_audio::setClock(nullptr);
 	}
 	void note(bool on) {
+		AudioEngine::voices_started_this_render = 0; // as each audio routine's render does: it limits how many may start
 		auto* const stack = world.stack(memory)
 		                        ->addTimelineCounter(world.synth_clip)
 		                        ->addOtherTwoThingsButNoNoteRow(world.synth, &world.synth_clip->paramManager);

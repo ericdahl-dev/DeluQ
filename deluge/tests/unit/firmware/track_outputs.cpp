@@ -65,6 +65,10 @@ void follow(unsigned now) {
 	rendered = 0;
 }
 
+void songGone() {
+	pairs.forget();
+}
+
 bool wanted() {
 	return pairsNow != 0;
 }
