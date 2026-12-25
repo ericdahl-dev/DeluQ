@@ -78,6 +78,12 @@ constexpr uint8_t kSetupCC = 30;
 constexpr uint8_t kRecordCC = 86;
 constexpr uint8_t kShiftCC = 49; ///< The Deluge's SHIFT too
 constexpr uint8_t kBrowseCC = 111;
+/// Quantize is the host's: held, the tempo encoder quantizes (command_path::Quantize). With Shift, a press of the tempo
+/// encoder, which clears the tempo's automation. The Deluge's SYNC SCALING, which it once was, has no button: its place is a
+/// key of the clip view's (docs/push2-ux-spec.md 5.4).
+constexpr uint8_t kQuantizeCC = 116;
+constexpr uint8_t kTempoCC = 14;
+constexpr uint8_t kMetronomeCC = 9; ///< The Deluge's TEMPO_ENC
 
 /// The arrow buttons that move the window across the main grid's 16 columns, and past them a screen at a time.
 /// Their LEDs are the window indicator: a dim arrow shows which way there is more grid.

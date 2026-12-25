@@ -211,6 +211,8 @@ private:
 	bool keysShown() const { return mixShown_ || deviceShown_; }
 	/// Device, with the page enabled. True if the press or release was the host's.
 	bool deviceButton(bool on, front_panel::FrontPanel& panel);
+	/// Quantize pressed or let go.
+	void quantize(bool on, front_panel::FrontPanel& panel);
 	/// A track encoder touched or let go.
 	void touch(int encoder, bool on, front_panel::FrontPanel& panel);
 
@@ -223,6 +225,8 @@ private:
 	uint8_t touched_ = 0;       ///< Track encoders touched, by bit
 	uint8_t resetByTouch_ = 0;  ///< Those whose touch put a control back: their turns do nothing until let go
 	bool deleteHeld_ = false;
+	bool quantizeHeld_ = false;
+	bool quantizeUsed_ = false; ///< Whether Tempo has been turned, or Shift was on, since Quantize was pressed
 	bool deviceHeld_ = false;   ///< Device's press was the host's: its release is too
 	bool affectHeld_ = false;   ///< Shift + Device pressed the Deluge's AFFECT ENTIRE: Device's release lets it go
 	bool shiftLifted_ = false;  ///< Shift is held on the Push but let go on the Deluge, for AFFECT ENTIRE

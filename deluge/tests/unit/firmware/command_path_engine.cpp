@@ -54,6 +54,9 @@ command_times::What whatIs(ResetHosted const& /*command*/) {
 command_times::What whatIs(NewEdit const& /*command*/) {
 	return command_times::What::touch;
 }
+command_times::What whatIs(Quantize const& /*command*/) {
+	return command_times::What::quantize;
+}
 command_times::What whatIs(ScrollBy const& /*command*/) {
 	return command_times::What::scroll;
 }
