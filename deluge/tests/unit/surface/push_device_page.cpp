@@ -21,6 +21,10 @@ constexpr size_t kNameCharacters = 8;
 constexpr size_t kColumnCharacters = 9; ///< At 2x, from X+10 to X+116
 constexpr int kColumnRight = 118;       ///< Nothing of a column is past X+118
 constexpr int kPresetRight = 342;       ///< The preset's name ends before it
+constexpr int kDrumPresetRight = 264;   ///< Before the drum's hint, likewise
+constexpr int kDrumHintLeft = 270;
+constexpr int kShortFill = 10; ///< An outline shorter than this has no inside to see: it would read as solid
+constexpr int kPointerGap = 2; ///< Black on each side of the pointer: white on yellow doesn't show
 constexpr int kDockLeft = 3, kDockRight = 4; ///< The columns whose values the dock covers
 
 template <size_t kBytes>
@@ -97,7 +101,7 @@ void drawBar(Canvas const& s, int left, int y, Bar const& b, uint16_t ink) {
 	int const at = barPlace(b.position, b.bipolar);
 	int const from = b.bipolar ? kCenter : 0;
 	int const low = std::min(at, from), high = std::max(at, from);
-	if (high > low) {
+	if (high > low && (b.solid || high - low >= kShortFill)) {
 		if (b.solid) {
 			s.fill(left + low, y, high - low + 1, kBarHeight, ink);
 		}
@@ -111,7 +115,17 @@ void drawBar(Canvas const& s, int left, int y, Bar const& b, uint16_t ink) {
 	if (b.preset) {
 		drawPresetMark(s, left + barPlace(*b.preset, b.bipolar), y);
 	}
+	int const gap = std::max(at - 1 - kPointerGap, 0);
+	s.fill(left + gap, y, std::min(at + 2 + kPointerGap, kBarWidth) - gap, kBarHeight, color::black);
 	s.fill(left + at - 1, y, 3, kBarHeight + 5, color::white);
+}
+
+/// A line of a value at 2x, cut to its column: "1:86" with its "1:" dim.
+void drawValueLine(Canvas const& s, int x, int y, std::string_view text, uint16_t ink) {
+	text = text.substr(0, kColumnCharacters);
+	size_t const label = text.find(':') + 1; // 0 without one
+	s.text(x, y, text.substr(0, label), 2, color::dim);
+	s.text(x + int(label) * 2 * font::kCellWidth, y, text.substr(label), 2, ink);
 }
 
 /// The number at 3x and its unit at 2x on the same baseline. Two values ("1:86 2:100") are at 2x, one above the other,
@@ -124,33 +138,41 @@ void drawValue(Canvas const& s, int x, std::string_view text, uint16_t ink) {
 	int const unit = x + 10 + font::width(first.size(), 3) + 4;
 	int const end = rest.empty() ? unit - 4 : unit + font::width(rest.size(), 2);
 	if (rest.contains(':') || end > x + kColumnRight) {
-		s.text(x + 10, kTop - 5, first.substr(0, kColumnCharacters), 2, ink);
-		s.text(x + 10, kTop + 12, rest.substr(0, kColumnCharacters), 2, ink);
+		drawValueLine(s, x + 10, kTop - 5, first, ink);
+		drawValueLine(s, x + 10, kTop + 12, rest, ink);
 		return;
 	}
 	s.text(x + 10, kTop, first, 3, ink);
 	s.text(unit, kTop + 7, rest, 2, ink);
 }
 
-/// covered: the dock hides its value, which a touch then shows in the name's place.
-void drawControl(Canvas const& s, int i, Control const& c, uint16_t trackColor, bool touched, bool covered) {
+/// What lies over the page, as far as it changes what is drawn under it.
+struct Over {
+	bool popup; ///< The banner: no values, whose lower rows would stick out under it
+	bool dock;  ///< The dock hides some columns' values, which a touch then shows in the name's place
+};
+
+void drawControl(Canvas const& s, int i, Control const& c, uint16_t ink, bool touched, Over over) {
 	std::string const name = push_page::upper(textOf(c.name)).substr(0, kNameCharacters);
 	if (name.empty()) {
 		return;
 	}
 	std::string const text = push_page::upper(textOf(c.text));
 	int const x = i * kColumnWidth;
-	uint16_t const ink = c.idle ? color::dim : color::white;
+	uint16_t const words = c.idle ? color::dim : color::white;
 	if (touched) {
 		std::string value = text;
 		std::erase(value, ' ');
+		bool const covered = over.dock && (i == kDockLeft || i == kDockRight);
 		s.fill(x + 2, 21, 116, 21, color::white);
 		s.text(x + 10, 25, covered ? value.substr(0, kColumnCharacters) : name, 2, color::black);
 	}
 	else {
-		s.text(x + 10, 25, name, 2, ink);
+		s.text(x + 10, 25, name, 2, words);
 	}
-	drawValue(s, x, text, ink);
+	if (!over.popup) {
+		drawValue(s, x, text, words);
+	}
 	if (c.idle) {
 		return;
 	}
@@ -161,10 +183,14 @@ void drawControl(Canvas const& s, int i, Control const& c, uint16_t trackColor, 
 	         .choices = c.choices,
 	         .solid = set,
 	         .preset = set ? std::optional(c.preset) : std::nullopt},
-	        trackColor);
+	        ink);
 	if (c.state == State::automated) {
-		s.fill(x + 6, 117, 54, 20, color::white);
-		s.text(x + 10, 120, "AUTO", 2, color::black);
+		s.fill(x + 6, 116, 54, 18, ink);
+		s.text(x + 10, 118, "AUTO", 2, color::black);
+	}
+	else if (c.state == State::overridden) {
+		s.frame(x + 6, 116, 54, 18, ink);
+		s.text(x + 10, 118, "AUTO", 2, ink);
 	}
 }
 
@@ -175,22 +201,24 @@ std::string goldNumber(GoldKnob const& knob) {
 	return knob.number == 0 ? "C" : (knob.number < 0 ? "L" : "R") + std::to_string(std::abs(int(knob.number)));
 }
 
-/// Its name on two lines, the Deluge's number, and a bar that is always solid: it has no preset's place to go back to.
-void drawGoldKnob(Canvas const& s, int i, GoldKnob const& knob, uint16_t ink) {
+/// Its name's last word, which tells the two apart, and under the color bar what comes before it; the Deluge's number;
+/// and a bar that is always solid: it has no preset's place to go back to.
+void drawGoldKnob(Canvas const& s, int i, GoldKnob const& knob, uint16_t ink, Over over) {
 	std::string const name = push_page::upper(textOf(knob.name));
 	if (name.empty()) {
 		return;
 	}
 	int const x = i * kColumnWidth;
-	size_t const space = name.find(' ');
-	s.text(x + 10, 25, std::string_view(name).substr(0, std::min(space, kColumnCharacters)), 2, color::white);
-	if (space != std::string::npos) {
-		s.text(x + 10, 50, std::string_view(name).substr(space + 1, kColumnCharacters), 2, color::white);
+	size_t const space = name.rfind(' ');
+	size_t const last = space == std::string::npos ? 0 : space + 1;
+	s.text(x + 10, 25, std::string_view(name).substr(last, kColumnCharacters), 2, color::white);
+	if (!over.popup) {
+		std::string_view const before = std::string_view(name).substr(0, last == 0 ? 0 : space);
+		s.text(x + 10, 50, before.substr(0, kColumnCharacters), 2, color::dim);
+		s.text(x + 10, 70, goldNumber(knob), 3, color::white);
 	}
-	s.text(x + 10, 70, goldNumber(knob), 3, color::white);
-	float const along = float(knob.position) / 128;
 	drawBar(s, x + kBarLeft, kBarTop + kGoldBarDown,
-	        {.position = knob.bipolar ? 2 * along - 1 : along,
+	        {.position = positionOfKnob(knob.position, knob.bipolar),
 	         .bipolar = knob.bipolar,
 	         .choices = 0,
 	         .solid = true,
@@ -198,40 +226,66 @@ void drawGoldKnob(Canvas const& s, int i, GoldKnob const& knob, uint16_t ink) {
 	        ink);
 }
 
-char const* whoseKnobs(GoldKnobs whose) {
+/// Whose params the encoders turn, and for a kit, how to turn the other's.
+struct GoldLines {
+	char const* line;
+	char const* hint;
+};
+GoldLines goldLines(Whose whose) {
 	switch (whose) {
-	case GoldKnobs::none: break;
-	case GoldKnobs::track: return "GOLD KNOBS 1 AND 2 TURN THIS TRACK";
-	case GoldKnobs::kit: return "GOLD KNOBS 1 AND 2 TURN THE KIT";
-	case GoldKnobs::drum: return "GOLD KNOBS 1 AND 2 TURN THIS DRUM";
-	case GoldKnobs::midi: return "GOLD KNOBS 1 AND 2 SEND CCS";
-	case GoldKnobs::song: return "GOLD KNOBS 1 AND 2 TURN THE SONG";
+	case Whose::none: break;
+	case Whose::track: return {"ENCODERS 1 AND 2 TURN THIS TRACK", ""};
+	case Whose::kit: return {"ENCODERS 1 AND 2 TURN THE KIT", "SHIFT + DEVICE: THIS DRUM"};
+	case Whose::drum: return {"ENCODERS 1 AND 2 TURN THIS DRUM", "SHIFT + DEVICE: THE KIT"};
+	case Whose::midi: return {"ENCODERS 1 AND 2 SEND CCS", ""};
+	case Whose::song: return {"ENCODERS 1 AND 2 TURN THE SONG", ""};
 	}
-	return "A CV TRACK HAS NO GOLD KNOBS";
+	return {"NOTHING TO TURN ON A CV TRACK", ""};
 }
 
-void drawGoldKnobs(Canvas const& s, Page const& p) {
-	uint16_t const ink = p.input.whose == GoldKnobs::song ? color::text : p.color;
+void drawGoldKnobs(Canvas const& s, Input const& input, uint16_t ink, Over over) {
 	for (int i = 0; i < 2; i++) {
-		drawGoldKnob(s, i, p.input.gold[i], ink);
+		drawGoldKnob(s, i, input.gold[i], ink, over);
 	}
-	s.center(240, 72, 480, "NO DEVICE PAGE FOR THIS TRACK", 2, color::white);
-	s.center(240, 96, 480, whoseKnobs(p.input.whose), 2, color::dim);
+	GoldLines const lines = goldLines(input.whose);
+	s.center(240, 84, 480, lines.line, 2, color::white);
+	s.center(240, 104, 480, lines.hint, 2, color::dim);
 	s.text(730, 25, "SCROLL X", 2, color::white);
 	s.text(850, 25, "SCROLL Y", 2, color::white);
 }
 
-/// The top strip's left: the track's number, what plays it, and its whole name.
+void drawNotice(Canvas const& s, int x, Notice const& notice) {
+	if (notice.box) {
+		s.fill(x - 4, 0, font::width(notice.words.size(), 2) + 8, 20, notice.color);
+	}
+	s.text(x, 3, notice.words, 2, notice.box ? color::black : notice.color);
+}
+
+/// The top strip's left: the track's number, what plays it, and its whole name or a notice in the name's place.
 void drawIdentity(Canvas const& s, Page const& p) {
 	int x = 10;
+	if (p.notice && p.notice->wholeStrip) {
+		drawNotice(s, x, *p.notice);
+		return;
+	}
 	if (!p.number.empty()) {
 		s.text(x, 3, p.number, 2, color::dim);
 		x += font::width(p.number.size(), 2) + 12;
 	}
 	s.text(x, 3, p.engine, 2, color::white);
 	x += font::width(p.engine.size(), 2) + 14;
-	size_t const room = size_t(std::max(0, (kPresetRight - x) / (2 * font::kCellWidth)));
-	s.text(x, 3, readout::fitName(p.preset, room), 2, color::text);
+	bool const drum = p.input.drum && p.input.shows == Shows::controls;
+	if (drum) {
+		s.text(kDrumHintLeft, 2, "SHIFT+DEVICE", 1, color::dim);
+		s.text(kDrumHintLeft, 11, "THE KIT", 1, color::dim);
+	}
+	if (p.notice) {
+		drawNotice(s, x, *p.notice);
+		return;
+	}
+	// The last character's blank column (2 px at this size) may be past the end.
+	int const room = ((drum ? kDrumPresetRight : kPresetRight) - x + 2) / (2 * font::kCellWidth);
+	s.text(x, 3, readout::fitName(p.preset, size_t(std::max(0, room))), 2, color::text);
 }
 } // namespace
 
@@ -239,7 +293,33 @@ int barPlace(float position, bool bipolar) {
 	return int(alongBar(position, bipolar) * (kBarWidth - 1) + 0.5);
 }
 
-Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input const& input, std::optional<int> touched) {
+std::optional<Notice> noticeOf(Input const& input, engine_status::Track const& track,
+                               engine_status::Status const& status, Hand const& hand) {
+	bool const anySet = input.shows == Shows::controls && std::ranges::any_of(input.controls, [](Control const& c) {
+		                    return c.name[0] != 0 && c.state != State::unset;
+	                    });
+	if (hand.remove && anySet) {
+		return Notice{"TOUCH A CONTROL TO RESET", color::white, true, true};
+	}
+	if (hand.mute) {
+		return Notice{"MUTE", color::amber, true};
+	}
+	if (hand.solo) {
+		return Notice{"SOLO", color::blue, true};
+	}
+	if (input.step) {
+		return Notice{"STEP", color::white, true};
+	}
+	if (!mix::silenced(track, status)) {
+		return std::nullopt;
+	}
+	if (track.muted) {
+		return Notice{"MUTED", color::amber};
+	}
+	return track.off ? Notice{"CLIP OFF", color::amber} : Notice{"OTHER SOLO", color::blue};
+}
+
+Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input const& input, Hand const& hand) {
 	Page page;
 	static_cast<push_page::Strip&>(page) = mix;
 	page.message = mix.message;
@@ -269,7 +349,8 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 	page.color = push_page::trackColor(track.hue);
 	page.dimmed = mix::silenced(track, status);
 	page.input = input;
-	page.touched = touched;
+	page.touched = hand.touched;
+	page.notice = noticeOf(input, track, status, hand);
 	return page;
 }
 
@@ -282,15 +363,19 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 	}
 	if (page.shown) {
 		drawIdentity(s, page);
-		s.fill(4, 44, 952, 4, page.dimmed ? push_page::dimmed(page.color) : page.color);
-		if (page.input.shows == Shows::controls) {
+		Input const& input = page.input;
+		Over const over{.popup = !page.dock && !page.popup.empty(), .dock = page.dock};
+		// The song's params are in no track's color.
+		bool const song = input.shows == Shows::goldKnobs && input.whose == Whose::song;
+		uint16_t const ink = song ? color::text : page.color;
+		s.fill(4, 44, 952, 4, page.dimmed && !song ? push_page::dimmed(ink) : ink);
+		if (input.shows == Shows::controls) {
 			for (int i = 0; i < push_page::kColumns; i++) {
-				bool const covered = page.dock && (i == kDockLeft || i == kDockRight);
-				drawControl(s, i, page.input.controls[i], page.color, page.touched == i, covered);
+				drawControl(s, i, input.controls[i], ink, page.touched == i, over);
 			}
 		}
-		else if (page.input.shows == Shows::goldKnobs) {
-			drawGoldKnobs(s, page);
+		else if (input.shows == Shows::goldKnobs) {
+			drawGoldKnobs(s, input, ink, over);
 		}
 	}
 	for (int i = 0; i < push_page::kColumns; i++) {

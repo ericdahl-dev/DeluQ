@@ -62,7 +62,7 @@ std::string differingRows(Picture const& picture, cases::Reference const& refere
 
 /// FM1-8P's track with every control unset, continuous and at the middle, named C1 to C8.
 cases::Case fm18p() {
-	cases::Case c{cases::song(), {}, std::nullopt};
+	cases::Case c{cases::song()};
 	c.engine.status.currentTrack = c.device.track = 2;
 	c.device.shows = Shows::controls;
 	cases::put(c.device.engine, "FM1-8P");
@@ -80,7 +80,7 @@ TEST_GROUP(DevicePagePixels){};
 // Section 8: each case is its picture (docs/ux/push-device-page/*.png), compared as CRC-32s of every 8 rows
 // (push_device_page_reference.inc). The stand-in SWING in the dock is one pixel off an OLED's, so it isn't compared.
 TEST(DevicePagePixels, EachCaseIsTheDesignsPicture) {
-	CHECK(cases::references().size() >= 15);
+	CHECK(cases::references().size() >= 23);
 	for (cases::Reference const& reference : cases::references()) {
 		Picture picture(cases::caseOf(reference).page());
 		if (std::string(reference.name) == "menu-dock") {
@@ -102,6 +102,11 @@ TEST(DevicePageBar, APositionsPlaceIsTheDesigns) {
 	CHECK_EQUAL(0, barPlace(positionOf(INT32_MIN, true), true));
 	CHECK_EQUAL(50, barPlace(positionOf(0, true), true));
 	CHECK_EQUAL(99, barPlace(positionOf(INT32_MAX, true), true));
+	for (bool const bipolar : {false, true}) { // and a knob's 129 steps
+		CHECK_EQUAL(0, barPlace(positionOfKnob(0, bipolar), bipolar));
+		CHECK_EQUAL(50, barPlace(positionOfKnob(64, bipolar), bipolar));
+		CHECK_EQUAL(99, barPlace(positionOfKnob(128, bipolar), bipolar));
+	}
 }
 
 TEST(DevicePageBar, NoPositionLeavesTheBar) {
@@ -121,7 +126,7 @@ TEST(DevicePageBar, AnyPositionDrawsInsideItsColumn) {
 	float const inf = std::numeric_limits<float>::infinity();
 	for (float const position : {-inf, -2.0f, -1.0f, 0.0f, 0.5f, 1.0f, 2.0f, inf, float(NAN)}) {
 		for (int const choices : {0, 1, 2, 4, 13, 14, 255}) {
-			for (State const state : {State::unset, State::set, State::automated}) {
+			for (State const state : {State::unset, State::set, State::automated, State::overridden}) {
 				cases::Case c = fm18p();
 				std::memset(c.device.controls, 0, sizeof c.device.controls);
 				Control& control = c.device.controls[3];
@@ -151,7 +156,7 @@ TEST(DevicePageText, ATextTooLongForItsColumnStaysInIt) {
 		cases::put(control.name, "RESONANCE X");
 		cases::put(control.text, text);
 		for (bool const touched : {false, true}) {
-			c.touched = touched ? std::optional(2) : std::nullopt;
+			c.hand.touched = touched ? std::optional(2) : std::nullopt;
 			Picture const p(c.page());
 			CHECK_EQUAL_TEXT(242 * 91, p.count(0, 48, 242, 91, color::black), text);
 			CHECK_EQUAL_TEXT(602 * 91, p.count(358, 48, 602, 91, color::black), text);
@@ -168,7 +173,7 @@ TEST(DevicePageText, ALongPresetIsCutBeforeTheReadouts) {
 	cases::put(c.device.preset, "THE LONGEST NAME OF A PRESET 12");
 	Picture const p(c.page());
 	CHECK_EQUAL(4 * 20, p.count(342, 0, 4, 20, color::black));
-	cases::put(c.device.preset, "THE LONGEST NAME12"); // 18 characters
+	cases::put(c.device.preset, "THE LONGEST NAME 12"); // 19 characters: x 116 to 341
 	CHECK(p == Picture(c.page()));
 	CHECK(!(p == named));
 }
@@ -185,6 +190,51 @@ TEST(DevicePageText, AFullArrayIsReadToItsEndOnly) {
 	CHECK_EQUAL(sizeof c.device.preset, page.preset.size());
 	Picture const p(page);
 	CHECK_EQUAL(4 * 20, p.count(342, 0, 4, 20, color::black));
+}
+
+TEST_GROUP(DevicePageNotice){};
+
+// Section 2, "What stands in the preset's place": the hand comes before the track's state. Every reason at once, then
+// the first taken away each time.
+TEST(DevicePageNotice, TheFirstReasonInTheDesignsOrderIsSaid) {
+	cases::Case c = fm18p();
+	es::Track& track = c.engine.status.tracks[2];
+	auto said = [&] {
+		std::optional<Notice> const notice = c.page().notice;
+		return notice ? std::string(notice->words) : std::string();
+	};
+	c.engine.status.anySolo = true;
+	track.muted = track.off = true;
+	c.device.step = c.hand.solo = c.hand.mute = c.hand.remove = true;
+	c.device.controls[7].state = State::set;
+	STRCMP_EQUAL("TOUCH A CONTROL TO RESET", said().c_str());
+	c.device.controls[7].state = State::unset; // nothing to reset
+	STRCMP_EQUAL("MUTE", said().c_str());
+	c.hand.mute = false;
+	STRCMP_EQUAL("SOLO", said().c_str());
+	c.hand.solo = false;
+	STRCMP_EQUAL("STEP", said().c_str());
+	c.device.step = false;
+	STRCMP_EQUAL("MUTED", said().c_str());
+	track.muted = false;
+	STRCMP_EQUAL("CLIP OFF", said().c_str());
+	track.off = false;
+	STRCMP_EQUAL("OTHER SOLO", said().c_str());
+	track.soloed = true;
+	STRCMP_EQUAL("", said().c_str());
+	track.muted = true; // a soloed track always sounds
+	STRCMP_EQUAL("", said().c_str());
+}
+
+TEST(DevicePageNotice, ABoxIsForTheHandAndWordsForTheTrack) {
+	cases::Case c = fm18p();
+	c.hand.solo = true;
+	CHECK(Picture(c.page()).at(112, 0) == color::blue); // x 116, less 4
+	c.hand.solo = false;
+	c.engine.status.tracks[2].muted = true;
+	Picture const p(c.page());
+	CHECK_EQUAL(0, p.count(112, 0, 4, 20, color::amber));
+	CHECK(p.count(116, 0, 226, 20, color::amber) > 0);
 }
 
 TEST_GROUP(DevicePageTrack){};
@@ -223,6 +273,24 @@ TEST(DevicePageTrack, ATrackThatIsNotInTheGridHasNoNumber) {
 	CHECK(page.number.empty());
 }
 
+// Section 7: each view's line. A kit's says the way to the other; only the song's color bar is in no track's color.
+TEST(DevicePageTrack, TheGoldKnobsViewsEachHaveTheirLine) {
+	cases::Case c = fm18p();
+	c.device.shows = Shows::goldKnobs;
+	std::vector<Picture> seen;
+	for (Whose const whose : {Whose::none, Whose::track, Whose::kit, Whose::drum, Whose::midi, Whose::song}) {
+		c.device.whose = whose;
+		Picture const p(c.page());
+		CHECK(p.count(240, 84, 480, 14, color::white) > 0);
+		CHECK_EQUAL(whose == Whose::kit || whose == Whose::drum, p.count(240, 104, 480, 14, color::dim) > 0);
+		CHECK_EQUAL(whose == Whose::song, p.at(4, 44) == color::text);
+		for (Picture const& other : seen) {
+			CHECK(!(p == other));
+		}
+		seen.push_back(p);
+	}
+}
+
 TEST(DevicePageTrack, NoTrackSaysToSelectOne) {
 	for (int const track : {-1, 8, int(es::kMaxTracks), INT32_MIN, INT32_MAX}) {
 		cases::Case c = fm18p();
@@ -245,7 +313,7 @@ TEST(DevicePageTrack, BeforeTheEngineItSaysStarting) {
 TEST(DevicePageTrack, AnUnusedSlotIsAnEmptyColumn) {
 	cases::Case c = fm18p();
 	c.device.controls[5].name[0] = 0;
-	c.touched = 5;
+	c.hand.touched = 5;
 	Picture const p(c.page());
 	CHECK_EQUAL(120 * 23, p.count(600, 20, 120, 23, color::black));
 	CHECK_EQUAL(120 * 91, p.count(600, 48, 120, 91, color::black));

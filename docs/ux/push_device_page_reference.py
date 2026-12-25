@@ -37,7 +37,7 @@ def cases():
 
 
 def control(c):
-    state = "automated" if c["automated"] else "set" if c["set"] else "unset"
+    state = "overridden" if c.get("overridden") else "automated" if c["automated"] else "set" if c["set"] else "unset"
     flag = lambda v: "true" if v else "false"
     return (f'{{"{c["name"]}", "{c["text"]}", {c["position"] - (1 << 31)}, {c["preset"] - (1 << 31)}, {c["choices"]}, '
             f'{flag(c["bipolar"])}, {flag(c["idle"])}, State::{state}}}')
@@ -51,8 +51,8 @@ def bands(p, screen):
 
 
 def main():
-    out = ["// Made by docs/ux/push_device_page_reference.py: each reference picture's controls, and the CRC-32 of every 8 rows'",
-           "// RGB bytes. Don't edit: run it again after changing the design's renderer.", ""]
+    out = ["// Made by docs/ux/push_device_page_reference.py: each reference picture's controls, and the CRC-32 of",
+           "// every 8 rows' RGB bytes. Don't edit: run it again after changing the design's renderer.", ""]
     for name, p, screen in cases():
         out.append(f'{{"{name}", {{')
         out += [f"    {control(c)}," for c in p.get("controls", ())]

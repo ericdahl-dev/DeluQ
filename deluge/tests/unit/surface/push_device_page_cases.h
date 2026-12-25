@@ -85,17 +85,17 @@ inline mix::Input song() {
 	return in;
 }
 
-/// What the engine says, and the encoder touched.
+/// What the engine says, and what the hands are on.
 struct Case {
 	mix::Input engine;
 	Input device{};
-	std::optional<int> touched;
+	Hand hand{};
 
 	Page page() const {
 		mix::Model model;
 		model.update(engine, 0);
 		model.update(engine, 1); // past the half second NO SONG waits
-		return pageOf(model.page(), model.status(), device, touched);
+		return pageOf(model.page(), model.status(), device, hand);
 	}
 };
 
@@ -110,7 +110,7 @@ inline GoldKnob goldKnob(char const* name, int position, int number, bool pan = 
 
 inline Case caseOf(Reference const& reference) {
 	std::string_view const name = reference.name;
-	Case c{song(), {}, std::nullopt};
+	Case c{song()};
 	auto select = [&](int track) { c.engine.status.currentTrack = c.device.track = track; };
 	auto hosted = [&](int track, char const* engine) {
 		select(track);
@@ -120,7 +120,7 @@ inline Case caseOf(Reference const& reference) {
 			c.device.controls[i] = controlOf(reference.controls[i]);
 		}
 	};
-	auto gold = [&](int track, GoldKnobs whose) {
+	auto gold = [&](int track, Whose whose) {
 		select(track);
 		c.device.shows = Shows::goldKnobs;
 		c.device.whose = whose;
@@ -132,17 +132,27 @@ inline Case caseOf(Reference const& reference) {
 		hosted(4, "FM1-8P");
 	}
 	else if (name == "no-hosted-engine") {
-		gold(3, GoldKnobs::track);
+		gold(3, Whose::track);
 		c.device.gold[0] = goldKnob("LPF frequency", 80, 31);
 		c.device.gold[1] = goldKnob("LPF resonance", 32, 13);
 	}
 	else if (name == "song-view") {
-		gold(3, GoldKnobs::song);
+		gold(3, Whose::song);
 		c.device.gold[0] = goldKnob("Master level", 102, 40);
 		c.device.gold[1] = goldKnob("Pan", 64, 0, true);
 	}
+	else if (name == "kit") {
+		gold(0, Whose::drum);
+		c.device.gold[0] = goldKnob("LPF frequency", 90, 35);
+		c.device.gold[1] = goldKnob("LPF resonance", 20, 8);
+	}
+	else if (name == "hosted-drum") {
+		hosted(0, "FM1-8P");
+		put(c.device.preset, "T21 T O M S");
+		c.device.drum = true;
+	}
 	else if (name == "cv-track") {
-		gold(7, GoldKnobs::none);
+		gold(7, Whose::none);
 	}
 	else if (name == "no-track") {
 		select(-1);
@@ -154,7 +164,22 @@ inline Case caseOf(Reference const& reference) {
 	else {
 		hosted(2, "FM1-8P");
 		if (name == "touched") {
-			c.touched = 0;
+			c.hand.touched = 0;
+		}
+		else if (name == "held-step") {
+			c.device.step = true;
+		}
+		else if (name == "delete-held") {
+			c.hand.remove = true;
+		}
+		else if (name == "mute-held") {
+			c.hand.mute = true;
+		}
+		else if (name == "other-solo") {
+			c.engine.status.tracks[3].soloed = c.engine.status.anySolo = true;
+		}
+		else if (name == "yellow-track") {
+			c.engine.status.tracks[2].hue = 32;
 		}
 		else if (name == "muted-track") {
 			c.engine.status.tracks[2].off = true;
@@ -165,7 +190,7 @@ inline Case caseOf(Reference const& reference) {
 		}
 		else if (name == "menu-dock") {
 			c.engine.status.menu = true;
-			c.touched = 3;
+			c.hand.touched = 3;
 		}
 	}
 	return c;

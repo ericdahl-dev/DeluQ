@@ -16,10 +16,32 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace surface::device {
 
 using push_page::Pixels;
+
+/// What the player's hands are on, as the surface knows it.
+struct Hand {
+	std::optional<int> touched; ///< An encoder, 0 to 7
+	bool mute = false;          ///< Mute is held, or latched
+	bool solo = false;          ///< Solo is held
+	bool remove = false;        ///< Delete is held
+};
+
+/// What stands in the preset's place in the top strip.
+struct Notice {
+	std::string_view words;
+	uint16_t color = 0;
+	bool box = false;        ///< Black on a box of the color: something is held. Else plain words: how the track is
+	bool wholeStrip = false; ///< It takes the number's and the synth's place too
+	bool operator==(Notice const&) const = default;
+};
+/// The one thing said in the preset's place, by the design's order (section 2, "What stands in the preset's place"), or
+/// nothing: the preset.
+std::optional<Notice> noticeOf(Input const& input, engine_status::Track const& track,
+                               engine_status::Status const& status, Hand const& hand);
 
 /// The page as shown: everything render() draws.
 struct Page : push_page::Strip {
@@ -28,6 +50,7 @@ struct Page : push_page::Strip {
 	std::string number;  ///< Its place in the Session grid, from 1; empty for one that isn't in it
 	std::string engine;  ///< "FM1-8P", "SYNTH"
 	std::string preset;  ///< Cut to fit when drawn
+	std::optional<Notice> notice; ///< In the preset's place
 	uint16_t color = 0;  ///< The track's, trackColor(), full
 	bool dimmed = false; ///< The engine wouldn't play the track: its color bar dims, its controls don't
 	Input input{};       ///< The controls or the gold knobs
@@ -38,8 +61,8 @@ struct Page : push_page::Strip {
 };
 
 /// The page for what the Mix page's model shows now, the state it shows it from (mix::Model::status()), the engine's
-/// controls, and the encoder touched, if any.
-Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input const& input, std::optional<int> touched);
+/// controls, and what the hands are on.
+Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input const& input, Hand const& hand);
 
 /// Draws the page on black into pixels, the dock with oled in it.
 void render(Page const& page, OledImage oled, Pixels pixels);
