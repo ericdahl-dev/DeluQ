@@ -1,0 +1,27 @@
+Subject: A MIDI note doesn't crash the engine when a track has no active clip
+Purpose: Every MIDI note received is offered to every track. A synth, MIDI or CV track the note isn't learned to is then
+  asked whether its clip shows the Norns keyboard layout, which took an active clip for granted. A track has none until
+  one is made on it, as when it was added in the arranger: the next note from a keyboard, on any channel, read a null
+  clip and crashed the engine (found by the stress test, scripts/stress.sh). Now such a track is passed over.
+Why not host-side: the note is offered inside the firmware's playback handler and instruments.
+Upstream: not proposed (for Eric to raise): a real Deluge reads the null clip too, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-24)
+Test: HeadlessTests, NoCurrentClip (deluge/tests/unit/headless/no_current_clip_tests.cpp):
+  ATrackWithNoClipIsOfferedANote. Crashes without the patch
+
+diff --git a/deluge/src/deluge/model/instrument/melodic_instrument.cpp b/deluge/src/deluge/model/instrument/melodic_instrument.cpp
+index 11652d216288e439d7955688f54d4e7161567030..8c0d7fdecc4b2994e4f150ae637604887e30710d 100644
+--- a/deluge/src/deluge/model/instrument/melodic_instrument.cpp
++++ b/deluge/src/deluge/model/instrument/melodic_instrument.cpp
+@@ -260,7 +260,9 @@ void MelodicInstrument::offerReceivedNote(ModelStackWithTimelineCounter* modelSt
+ 	// this ignores input differentiation, but since midi learn doesn't work for norns grid
+ 	// you can't set a device
+ 	// norns midigrid mod sends deluge midi note_on messages on channel 16 to update pad brightness
+-	else if (instrumentClip->keyboardState.currentLayout == KeyboardLayoutType::KeyboardLayoutTypeNorns
++	// DeluQ patch 0032: a track may have no active clip
++	else if (instrumentClip != nullptr
++	         && instrumentClip->keyboardState.currentLayout == KeyboardLayoutType::KeyboardLayoutTypeNorns
+ 	         && instrumentClip->onKeyboardScreen && instrumentClip->output
+ 	         && instrumentClip->output->type == OutputType::MIDI_OUT
+ 	         && ((MIDIInstrument*)instrumentClip->output)->getChannel() == midiChannel) {
