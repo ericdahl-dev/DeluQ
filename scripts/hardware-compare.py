@@ -9,6 +9,7 @@ docs/benchmarks/hardware-compare.md says how it is done and what the figures mea
 Expected (a TSV, # starts a comment): song, clip, whether it is exported with the song's effects (yes or no, for
 hardware-compare.sh), difference in dB (at most; - if it says nothing),
 level in dB (how far from the recording's, at most), and why.
+A clip's first render (32 samples) is judged apart: "first 32 samples differ" beside the verdict, which it doesn't change.
 Exit status: 0 if every clip is as expected, 1 if not, 2 if something is missing or can't be read.
 """
 import array
@@ -19,6 +20,7 @@ import sys
 
 RATE = 44100
 SEARCH = 128  # samples either way: exports start up to a render or two apart
+START = 32  # samples: a render, at a clip's start, compared on its own (compare())
 SAME = -140.0  # what "no difference" is shown as
 BETTER = 12.0  # dB under what is expected: the reason given may no longer hold
 
@@ -80,8 +82,11 @@ def lag_of(recording, export):
 
 
 def compare(recording, export):
-    """(difference, level, share of samples the same): the difference's power against the recording's and the export's
-    against it, in dB, from the first sound to the recording's last, with the two lined up."""
+    """(difference, level, share of samples the same, start): the difference's power against the recording's and the
+    export's against it, in dB, from the first sound to the recording's last, with the two lined up. The first render is
+    left out of those and is the last figure, its own difference against the clip's level: a clip already sounding as its
+    file starts has as much of it as the recorder caught (the Deluge's Freeverb clip: one sample, then 31 missing), and
+    that one sample would be the whole quiet clip's difference."""
     if not any(recording):
         raise Problem("the recording is silent")
     lag = lag_of(recording, export)
@@ -90,8 +95,10 @@ def compare(recording, export):
     b = b[:last] + [0] * (last - len(b))
     a = a[:last]
     off = [x - y for x, y in zip(a, b)]
-    here = power(a)
-    return max(db(power(off) / here), SAME), max(db(power(b) / here), SAME), sum(1 for d in off if d == 0) / last
+    rest = START if any(a[START:]) else 0  # all of a clip that is no longer than a render
+    here = power(a[rest:])
+    return (max(db(power(off[rest:]) / here), SAME), max(db(power(b[rest:]) / here), SAME),
+            sum(1 for d in off[rest:] if d == 0) / (last - rest), max(db(power(off[:START]) / here), SAME))
 
 
 def read_expected(path):
@@ -141,13 +148,15 @@ def run_compare(expected, recordings, exports):
     for row in rows:
         try:
             recording = read_wav(recordings / row["song"] / "device" / (row["clip"] + ".WAV"))
-            difference, level, same = compare(recording, read_wav(export_of(exports / row["song"], row["clip"])))
+            difference, level, same, start = compare(recording, read_wav(export_of(exports / row["song"], row["clip"])))
         except Problem as problem:
             raise Problem(f"{row['song']}, {row['clip']}: {problem}") from None
         except OSError as problem:
             raise Problem(str(problem)) from None
         says = verdict(row, difference, level)
         off += says.isupper()
+        if row["difference"] is not None and start > row["difference"]:
+            says += f"; first {START} samples differ, {start:.1f} dB"
         shown = "none" if difference <= SAME else f"{difference:.1f}"
         print(f"| {row['song']} | {row['clip']} | {shown} | {level:+.2f} | {100 * same:.0f} % | {says} | {row['why']} |")
     print(f"\n{len(rows)} clips, {off} not as expected")
