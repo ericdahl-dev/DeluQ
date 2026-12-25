@@ -9,6 +9,7 @@
 // - Deluge: the firmware's own encoding, cited by file.
 #include "CppUTest/CommandLineTestRunner.h"
 #include "CppUTest/TestHarness.h"
+#include "display_pin.h"
 #include "push_device_from_status.h"
 #include "midi_in.h"
 #include "panel_peer.h"
@@ -168,6 +169,53 @@ TEST(SurfacePads, APush2GoneReleasesEveryPadAndButtonStillHeld) {
 	panel.verbs.clear();
 	core.releaseAll(panel);
 	CHECK(panel.verbs.empty());
+}
+
+// The PIC's own safeguard, which the surface has to play: once nothing is held the firmware is told so, and lets go of
+// whatever it still has as held. Once, a quarter of a second after the last release, and not while anything is held: a pad
+// of note repeat's (which never passes the panel), a sidebar pad or a button.
+TEST(SurfacePads, OnceNothingIsHeldTheFirmwareIsTold) {
+	Core core;
+	PanelPeer panel;
+	double now = 100;
+	auto const told = [&] { return std::ranges::count(panel.verbs, Verb::nothingHeld()); };
+	auto const wait = [&](double seconds) {
+		for (double const until = now + seconds; now < until; now += 0.01) {
+			core.tick(now, panel);
+		}
+	};
+	wait(1);
+	CHECK_EQUAL(0, told()); // nothing was held yet
+	core.fromPush({0x90, 55, 100}, panel);  // a pad
+	core.fromPush({0xB0, 49, 127}, panel);  // Shift
+	core.fromPush({0xB0, 102, 127}, panel); // a mute key
+	wait(1);
+	core.fromPush({0x80, 55, 0}, panel);
+	wait(1);
+	core.fromPush({0xB0, 49, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(0, told()); // the mute key is still held
+	core.fromPush({0xB0, 102, 0}, panel);
+	wait(Core::kNothingHeldAfter - 0.05);
+	CHECK_EQUAL(0, told());
+	wait(0.1);
+	CHECK_EQUAL(1, told());
+	CHECK(panel.verbs.back() == Verb::nothingHeld()); // after the release
+	wait(5);
+	CHECK_EQUAL(1, told()); // once
+
+	// A tap between two ticks counts too, and taps closer together than that are told of once.
+	for (int i = 0; i < 10; i++) {
+		core.fromPush({0x90, 55, 100}, panel);
+		core.fromPush({0x80, 55, 0}, panel);
+		wait(0.1);
+	}
+	CHECK_EQUAL(1, told());
+	wait(1);
+	CHECK_EQUAL(2, told());
+	core.fromPush({0xB0, 71, 1}, panel); // an encoder holds nothing
+	wait(1);
+	CHECK_EQUAL(2, told());
 }
 
 // The Push 2 gone with a pad held that was pressed before the window moved (Dex cvkp2qx6): it is released where it was
@@ -480,7 +528,7 @@ TEST(SurfaceSidebar, InAClipViewABlackAuditionSquareIsDim) {
 }
 
 // Section 5: the clip view up or gone (its RowPlace there or not) sends each scene button whose Deluge color is black,
-// 124 or 0, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
+// 124 or 0, with Quantize's light, and nothing else: here scene 1 (CC 43, (17, 7)) red stays as it is.
 TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
 	Core core;
 	Mirror mirror;
@@ -490,6 +538,8 @@ TEST(SurfaceSidebar, TheClipViewUpOrGoneSendsOnlyTheBlackSceneButtons) {
 		up.push_back({0xB0, cc, 124});
 		gone.push_back({0xB0, cc, 0});
 	}
+	up.push_back({0xB0, 116, 16}); // and Quantize, which works there
+	gone.push_back({0xB0, 116, 0});
 	CHECK((core.rowPlace(touch_strip_command::RowPlace{2, 3}).toPush == up));
 	CHECK(core.rowPlace(touch_strip_command::RowPlace{3, 2}).toPush.empty()); // Still a clip view
 	CHECK((core.rowPlace(std::nullopt).toPush == gone));
@@ -550,7 +600,7 @@ TEST(SurfaceStartAndStop, StartBlanksEveryPadAndButtonLed) {
 // stands, dim where it does something but isn't on. Nothing lit, the palette not read: the white buttons standing for
 // the Deluge's dim 16; Play, Record, Automate and the lower row (RGB) stock 123, light gray; Mix dim 16 (the page not
 // shown); the right arrow dim 16 (the window at the left), the left arrow and Page off (nothing that way). Setup (CC
-// 30) is the runner's, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
+// 30) is the runner's, and Quantize dim only in a clip's view, sent after the core's start, so 0 here. Every button DeluQ doesn't map, and the sidebar with
 // the Deluge's pads black, stays off.
 TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
 	Core core;
@@ -563,7 +613,7 @@ TEST(SurfaceStartAndStop, StartShowsEveryMappedButtonDim) {
 	    {85, 123}, {86, 123}, {89, 123},                                                           // Play, Record, Automate
 	    {20, 123}, {21, 123}, {22, 123}, {23, 123}, {24, 123}, {25, 123}, {26, 123}, {27, 123},   // lower row
 	    {49, 16},  {51, 16},  {113, 16}, {50, 16}, {119, 16}, {111, 16}, {87, 16}, {58, 16},     // Shift ... Scale
-	    {31, 16},  {3, 16},   {116, 16}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
+	    {31, 16},  {3, 16},   {116, 0}, {56, 16}, {110, 16}, {28, 16},  {9, 16},                // Layout ... Metronome
 	    {112, 16}, {45, 16},  {44, 0},   {62, 0},  {63, 0},   {30, 0},                            // Mix, arrows, Page, Setup
 	};
 	for (auto const& w : kWant) {
@@ -823,11 +873,11 @@ bool white(Bytes const& frame, int line, int pixel) {
 // flip or rotation matches: OLED (0, 0), (1, 0) to its right and (0, 9) below. On the display: pixels 288-290 and
 // 291-293 on lines 8-10, and pixels 288-290 on lines 35-37; 27 in all, every other pixel black.
 TEST(SurfaceDisplay, AnOledFrameIsAPush2FrameScaledAndCenteredWithTheMaskApplied) {
-	uint8_t oled[6 * 128] = {};
+	display_pin::Image oled{};
 	oled[0] = 0x01;   // (0, 0)
 	oled[1] = 0x01;   // (1, 0)
 	oled[128] = 0x02; // (0, 9): second row of bytes, bit 1
-	Bytes frame = surface::displayFrame(oled);
+	Bytes frame = display_pin::frameOf(display_pin::OledPicture(oled));
 
 	CHECK_EQUAL(160 * 2048, frame.size());
 	// Literal wire bytes, as spike 01's selftest checks them
@@ -1894,6 +1944,60 @@ TEST(SurfaceDevice, DevicesReleaseAfterShiftWasLetGoStillLetsAffectEntireGo) {
 	CHECK_FALSE(core.deviceShown());
 }
 
+// AFFECT ENTIRE held by Device counts as held for FrontPanel::nothingHeld(), with Shift let go before it too. What only the
+// page holds, Delete and touched encoders, doesn't keep the firmware from being told.
+TEST(SurfaceDevice, TheFirmwareIsToldNothingIsHeldOnlyAfterAffectEntire) {
+	DeviceCore core;
+	PanelPeer panel;
+	double now = 100;
+	auto const told = [&] { return std::ranges::count(panel.verbs, Verb::nothingHeld()); };
+	auto const wait = [&](double seconds) {
+		for (double const until = now + seconds; now < until; now += 0.01) {
+			core.tick(now, panel);
+		}
+	};
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 49, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(0, told());
+	core.fromPush({0xB0, 110, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(1, told());
+
+	core.fromPush({0xB0, 110, 127}, panel); // the page, and Device stays held
+	CHECK(core.deviceShown());
+	core.fromPush({0xB0, 118, 127}, panel); // Delete
+	CHECK(core.deleteHeld());
+	core.fromPush({0x90, 0, 127}, panel); // a finger on the first encoder
+	wait(1);
+	CHECK_EQUAL(1, told()); // nothing the firmware knows of was held
+	core.fromPush({0x90, 55, 100}, panel);
+	core.fromPush({0x80, 55, 0}, panel);
+	wait(1);
+	CHECK_EQUAL(2, told());
+}
+
+// The Push 2 gone with AFFECT ENTIRE held: the Deluge lets it go, and Shift, which it let go already, not again. Nor does
+// the page still hold anything.
+TEST(SurfaceDevice, APush2GoneLetsAffectEntireGo) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	core.fromPush({0xB0, 110, 127}, panel);
+	panel.verbs.clear();
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::release(kAffectEntire)}));
+
+	core.fromPush({0xB0, 110, 127}, panel);
+	CHECK(core.deviceShown());
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 0, 127}, panel);
+	core.releaseAll(panel);
+	CHECK_FALSE(core.deleteHeld());
+	CHECK_EQUAL(0, core.touched());
+}
+
 // On the page, on a track with a hosted engine, track encoder n turns control n, with the track and engine the engine
 // last told; without a hosted engine the encoders are the Deluge's.
 TEST(SurfaceDevice, TheEncodersTurnTheHostedEnginesControls) {
@@ -2050,4 +2154,51 @@ TEST(SurfaceDevice, ThePagesHandIsMadeFromTheCore) {
 	CHECK_EQUAL(5, hand.touched.value_or(-1));
 	CHECK(hand.remove);
 	CHECK_FALSE(hand.mute);
+}
+
+// push2-ux-spec section 8: Quantize (CC 116) held, the tempo encoder (CC 14) quantizes; tapped, it says so. It is no
+// Deluge button any more (it was SYNC SCALING), and is dim where there is a clip to quantize.
+TEST_GROUP(SurfaceQuantize){};
+
+TEST(SurfaceQuantize, HeldTheTempoEncoderQuantizes) {
+	using command_path::Quantize;
+	using What = Quantize::What;
+	Core core;
+	PanelPeer panel;
+	Shown const inClip(core.rowPlace(touch_strip_command::RowPlace{0, 0}).toPush);
+	CHECK_EQUAL(16, inClip.ccs[116]);
+	Shown const held(core.fromPush({0xB0, 116, 127}, panel).toPush);
+	CHECK_EQUAL(127, held.ccs[116]);
+	core.fromPush({0xB0, 14, 1}, panel);
+	core.fromPush({0xB0, 14, 126}, panel);
+	Shown const let(core.fromPush({0xB0, 116, 0}, panel).toPush);
+	CHECK_EQUAL(16, let.ccs[116]);
+	CHECK((panel.verbs == Verbs{Verb::command(Quantize{What::turn, 1}), Verb::command(Quantize{What::turn, -2}),
+	                            Verb::command(Quantize{What::letGo})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 14, 1}, panel); // the song's tempo again
+	CHECK((panel.verbs == Verbs{Verb::turn(front_panel::Encoder::TEMPO, 1)}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 116, 127}, panel);
+	core.fromPush({0xB0, 116, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::command(Quantize{What::tapped})}));
+}
+
+// With Shift held a press is one of the Deluge's tempo encoder, which then clears the tempo's automation.
+TEST(SurfaceQuantize, WithShiftItPressesTheTempoEncoder) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 49, 127}, panel);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 116, 127}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Button{4, 1}), Verb::release(Button{4, 1})}));
+}
+
+// The Push unplugged with it held: what was begun is over.
+TEST(SurfaceQuantize, UnpluggedWhileHeldItEnds) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 116, 127}, panel);
+	core.releaseAll(panel);
+	CHECK((panel.verbs == Verbs{Verb::command(command_path::Quantize{command_path::Quantize::What::letGo})}));
 }

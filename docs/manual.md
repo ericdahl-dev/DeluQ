@@ -34,14 +34,15 @@ something you did wrong.
 8. [The physical synth's exciters](#the-physical-synths-exciters)
 9. [The FM1-8P synth](#the-fm1-8p-synth)
 10. [The 303 synth](#the-303-synth)
-11. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-12. [MIDI out](#midi-out)
-13. [MIDI in](#midi-in)
-14. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-15. [Known limits and quirks](#known-limits-and-quirks)
-16. [Troubleshooting](#troubleshooting)
-17. [Coming](#coming)
-18. [Keeping this manual current](#keeping-this-manual-current)
+11. [The MINI synth](#the-mini-synth)
+12. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+13. [MIDI out](#midi-out)
+14. [MIDI in](#midi-in)
+15. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+16. [Known limits and quirks](#known-limits-and-quirks)
+17. [Troubleshooting](#troubleshooting)
+18. [Coming](#coming)
+19. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -95,7 +96,10 @@ any more:
   runs. Save as on a Deluge to keep them past that.
 - Once the screen says a song is saved, it is on the board's disk, and pulling the plug doesn't take it back. If the
   power goes while you save over an old song, you have the old one or the new one, whole. If it goes in the instant one
-  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording still running is lost. (Tested
+  replaces the other, the new one is in `SONGS` as `TEMP0000`, as on a Deluge. A recording under way, a resample or
+  an audio clip's, is saved every 5 seconds, so a power cut costs at most about its last 5: what is there plays. A
+  resample is then in `SAMPLES/RESAMPLE` as always. An audio clip's recording is in `SAMPLES/CLIPS/TEMP` until its song
+  is saved, a folder the sample browser doesn't open, so take it from there with a computer. (Tested
   on a PC with every moment the power could go; not yet tried on the board.)
 - The Push 2 stays set up. It goes dark when the service stops: the Push is left in Live mode, and with no Ableton
   Live connected it has nothing to show. It does not return to a stock Ableton screen; its factory colors are put back
@@ -250,8 +254,9 @@ DeluQ plays through any class-compliant USB audio interface that can do 44.1 kHz
 pretend cards in the tests, with no real interface but the EVO 4 yet.** It finds the interface by itself, by what it can
 do.
 
-- **The mix comes out of outputs 1 and 2.** Any others are silent. On a mixer such as the Behringer XR18 that is
-  USB channels 1 and 2.
+- **The mix comes out of outputs 1 and 2.** On a mixer such as the Behringer XR18 that is USB channels 1 and 2. An
+  interface with more than four outputs also plays each track on a pair of its own: see
+  [Tracks on outputs of their own](#tracks-on-outputs-of-their-own).
 - **Two interfaces plugged in:** the one with the most outputs plays. The one that plays is never left for another: it
   changes when you unplug it, or when the engine restarts.
 - **Set the interface to 44.1 kHz.** DeluQ doesn't convert to another rate. An XR18 comes set to 48 kHz; change it in
@@ -267,6 +272,28 @@ do.
 
 A board gets this with `./hdmi-kiosk.sh kiosk-only`, which writes `auto` into the engine service. Until then it plays only
 through the EVO 4.
+
+### Tracks on outputs of their own
+
+With an interface of more than four outputs, each track also plays on its own stereo pair, by itself and with nothing to
+set. **Tried only in the tests, with no real interface yet.** With the EVO 4, or any interface of two or four outputs,
+nothing is different.
+
+- **Which track is where:** outputs 1 and 2 are the whole song, as always. Then come the synths, kits and audio tracks in
+  the order of the Session grid, left to right: the first on 3 and 4, the second on 5 and 6, and so on. MIDI and CV tracks
+  make no sound of their own and take no pair. A track that is only in the arrangement, and not in the grid, takes one
+  too. The Push and the HDMI screen don't show the pairs yet.
+- **A track keeps its outputs** until you load another song. A new track takes the first free pair and moves none of the
+  others, and neither does moving a track in the grid. Deleting a track leaves its pair free for the next new one.
+- **There are eight pairs at most:** the XR18 has room for the mix and eight tracks. Later tracks are in the mix only.
+- **The tracks stay in the mix.** If you use the channels on the mixer, mute 1 and 2 there.
+- **A pair has the track with its own effects, its volume, pan, mute and solo.** It is dry of what the song adds:
+  reverb, the song's effects and volume, the compressor, the glue and the limiter. The metronome and sample previews are
+  in the mix only.
+- **A kit is one track.** To have a kick on a channel of its own, put it in a kit by itself.
+- A track's pair is in step with the mix (to within half a sample) and about 1.4 dB quieter than the track is in the mix (with
+  the song's volume where a new song has it), so a track that doesn't clip in the mix doesn't clip on its pair.
+- If the engine is late, the pairs are silent for that moment (0.7 ms at a time).
 
 ### No sound card
 
@@ -507,13 +534,13 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Clip | CLIP | Clip view. |
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
-| Browse | LOAD | Load, as on the Deluge: songs, synths, kits. With Setup held, the shared folder's sync instead (Setup, above). |
+| Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
 | New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
-| Quantize | SYNC SCALING | Sync scaling. |
+| Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Device | AFFECT ENTIRE | Affect entire. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
@@ -554,6 +581,13 @@ starts the count again.
 
 What you hold while you turn counts for the whole turn, however fast you turn and let go: Shift, a button, or a step.
 (Passes the engine's tests; not yet tried on the Push.)
+
+**To quantize,** in a clip's view hold **Quantize** and turn the tempo encoder right, 10% a click: every note moves that
+much of the way to the grid you see, so the zoom sets how fine. Left humanizes. To do only some rows, hold their scene
+buttons as well. It is the Deluge's own quantize, with no row sounding, and one Undo takes the whole turn back. It needs
+the Deluge's Quantize setting (in COMMUNITY FEATURES, on unless you turn it off). (Passes the engine's tests; not yet
+tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no button for now, nor has the Fill it can be
+set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
 
@@ -778,7 +812,7 @@ The engine has a card image, like the Deluge's SD card, at `~/deluq-kiosk/card.i
 song `SONGS/HEADLESS.XML` from it and starts it playing. That song is made from the Deluge's own blank song: 100 BPM,
 two clips.
 
-You can load other songs and synths from the card with Browse (the Deluge's LOAD), as on a Deluge. Out of the box
+You can load other songs and synths from the card with Browse: from song view the songs, from a clip its track's presets. Out of the box
 the card holds only what the repo puts on it, and each time the engine starts it loads HEADLESS.XML again.
 
 What you play on the Push while a song loads is forgotten: pads, buttons, encoders and the touch strip. The new song starts
@@ -1244,6 +1278,44 @@ Not there yet: those eight are not on the Push's encoders. The sustain pedal doe
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
+## The MINI synth
+
+MINI is a bass and lead synth in the manner of the Minimoog, an option of the synth mode menu after the 303: one
+voice a track, three oscillators and noise through a mixer that overloads and a 24 dB ladder filter that sings at
+full emphasis. It is DeluQ's own small model, written from what is published about the circuit; it is not a
+calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
+with or endorsed by Moog Music.
+
+**Not yet tried on the board or from the Push.** It has been heard only in clips bounced through the engine, beside
+the Deluge's own synth at the same settings (`docs/studies/mini-vs-deluge.md`). What works today, in the tests on a
+PC:
+
+- **Choosing it:** MINI is an option of the synth mode menu, after the 303. In a file it is an FM synth with
+  `hostedEngine="mini"`.
+- **One note at a time, the newest:** the last note you play sounds, and letting it go returns to a note still held.
+  (The original plays the lowest key; the newest suits clips and pads.)
+- **Legato:** a note that starts while another is held moves the pitch and leaves both contours going. Notes that do
+  not overlap start the contours anew. In a clip, make a note reach into the next one to tie them.
+- **Glide** slews every change of pitch, tied or not, when it is on.
+- **Decay is the release:** there is no release time. With the preset's decay switch on, a note you let go dies away
+  over the decay time; with it off, it stops at once.
+- **Eight presets** on the card, in `SYNTHS/MINI`: `A01 FAT BASS` (what a new MINI sound is), `A02 SUB BASS`,
+  `A03 PLUCK BASS`, `A04 DRIVEN BASS`, `A05 SAW LEAD`, `A06 SQUARE LEAD`, `A07 FIFTH LEAD` and `A08 WHISTLE` (the
+  filter singing by itself, in tune with the keys).
+- Velocity changes nothing, as on the original. Pitch bend moves it up to 2 semitones. The Deluge's effects come
+  after it, as for any synth.
+- A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
+- **Eight controls can be automated:** cutoff, emphasis (the filter's resonance), contour amount, the filter
+  contour's attack, decay and sustain, glide time, and drive (the mixer's level into its overload). In the automation
+  editor they come after the compressor threshold, as CUTOFF, EMPHASIS, CONTOUR, ATTACK, DECAY, SUSTAIN, GLIDE and
+  DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
+  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
+
+Not there yet: those eight are not on the Push's encoders. The rest of a sound (the oscillators' waves, ranges,
+tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
+no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
+nothing. The level against other tracks is a first guess.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1587,6 +1659,11 @@ here works today. The features for later have no plan or date yet.
 
 - **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
   encoders.
+
+### MINI
+
+- **Knobs:** cutoff, emphasis, contour amount, attack, decay, sustain, glide and drive on the Push encoders.
+- **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
 
 ### FM1-8P
 

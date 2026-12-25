@@ -189,7 +189,7 @@ TEST(SurfaceRunnerDisplay, MixShowsTheMixPageInPlaceOfTheOledAndAViewButtonBring
 	CHECK_EQUAL(3, frames.size());
 	CHECK(frames[2] == pin.wire);
 	auto const stats = runner.stop();
-	CHECK_EQUAL(1, stats.mixPictures);
+	CHECK_EQUAL(3, stats.pictures);
 }
 
 namespace {

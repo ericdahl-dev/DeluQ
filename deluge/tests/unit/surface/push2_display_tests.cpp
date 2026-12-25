@@ -4,7 +4,6 @@
 // Interface Protocol, and spike 01's push2_display_test.py, which drew color bars on the Push 2 from the UNO Q.
 #include "CppUTest/TestHarness.h"
 #include "display_pin.h"
-#include "hdmi_mirror.h"
 #include "push2_display.h"
 #include <algorithm>
 #include <vector>
@@ -15,7 +14,7 @@ TEST_GROUP(SurfaceDisplayWire){};
 
 // Push 2 doc: "the following fixed message of 16 bytes: { 0xFF, 0xCC, 0xAA, 0x88, 0x00 x 12 }", then 160 lines of 2048
 // bytes, "typically sent using larger buffers, for example of 16kbytes each" (spike 01: CHUNK = 16384): 327,680 bytes
-// is 20 chunks. A blank OLED image's frame is all mask (E7 F3 E7 FF repeating, displayFrame()): the chunks carry it as
+// is 20 chunks. A blank OLED image's frame is all mask (E7 F3 E7 FF repeating): the chunks carry it as
 // it is, so the mask is applied once, not again (twice would give zeros).
 TEST(SurfaceDisplayWire, AFrameIsTheHeaderThenTwentyChunksOf16KBAsGiven) {
 	surface::DisplayFrame const blank;
@@ -63,10 +62,10 @@ bool isHeader(std::vector<uint8_t> const& transfer) {
 	return transfer == std::vector<uint8_t>{0xFF, 0xCC, 0xAA, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 }
 
-display_pin::Image imageWithPixelAt(int x) {
+display_pin::OledPicture imageWithPixelAt(int x) {
 	display_pin::Image oled{};
 	oled[x] = 0x01;
-	return oled;
+	return display_pin::OledPicture(oled);
 }
 } // namespace
 
@@ -86,7 +85,7 @@ TEST(SurfaceDisplayWriter, AFrameShownIsSentWhole) {
 	for (size_t i = 1; i < sink.transfers.size(); i++) {
 		sent.insert(sent.end(), sink.transfers[i].begin(), sink.transfers[i].end());
 	}
-	CHECK(surface::displayFrame(image) == sent);
+	CHECK(display_pin::frameOf(image) == sent);
 }
 
 // The bytes sent for an image, header and all, are those the documented format gives (display_pin.h).
@@ -94,23 +93,24 @@ TEST(SurfaceDisplayWriter, TheBytesSentForAnImageAreTheDocumentedOnes) {
 	display_pin::HashingSink sink;
 	surface::DisplayWriter writer(sink);
 	for (auto const& pin : display_pin::pins()) {
-		writer.show(pin.image, 0.0);
+		writer.show(display_pin::OledPicture(pin.image), 0.0);
 		CHECK_TEXT(sink.frames().back() == pin.wire, pin.name);
 	}
 	CHECK_EQUAL(3, sink.frames().size());
 	CHECK_EQUAL(0, sink.misplaced());
 }
 
-// A frame drawn on again holds the new image only, byte for byte: nothing of the last one shows through.
+// A frame drawn on again holds the new picture only, byte for byte: nothing of the last one shows through.
 TEST(SurfaceDisplayWire, AFrameDrawnOnAgainHoldsOnlyTheNewImage) {
 	surface::DisplayFrame frame;
-	frame.draw(display_pin::noise());
-	frame.draw(display_pin::filled(0x00));
-	CHECK(std::ranges::equal(surface::displayFrame(display_pin::filled(0x00)), frame.bytes()));
+	frame.draw(display_pin::OledPicture(display_pin::noise()));
+	frame.draw(display_pin::OledPicture(display_pin::filled(0x00)));
+	surface::DisplayFrame const blank;
+	CHECK(std::ranges::equal(blank.bytes(), frame.bytes()));
 }
 
 // A whole picture (the Mix page's, RGB565 with red on top) goes on the wire in the display's own order, red at the
-// bottom (hdmi::framePixels() reads it back); an OLED image drawn after it holds that image alone.
+// bottom, low byte first, each byte masked.
 TEST(SurfaceDisplayWire, APictureGoesOnTheWireWithRedAtTheBottom) {
 	std::vector<uint16_t> picture(size_t(surface::kDisplayWidth) * surface::kDisplayHeight);
 	picture[0] = 0xF800;          // red
@@ -119,15 +119,17 @@ TEST(SurfaceDisplayWire, APictureGoesOnTheWireWithRedAtTheBottom) {
 	picture.back() = 0xFACA;      // the page's RED
 	surface::DisplayFrame frame;
 	frame.draw(std::span<uint16_t const, 960 * 160>(picture.data(), picture.size()));
-	auto const pixels = surface::hdmi::framePixels(frame.bytes());
-	CHECK_EQUAL(0x001F, pixels[0]);
-	CHECK_EQUAL(0xF800, pixels[1]);
-	CHECK_EQUAL(0x07E0, pixels[2]);
-	CHECK_EQUAL(0x0000, pixels[3]);
-	CHECK_EQUAL(0x52DF, pixels.back()); // 0xFACA: red 31, green 22, blue 10
+	auto const wire = [&](int x, int y) {
+		size_t const i = size_t(y) * 2048 + size_t(x) * 2;
+		uint8_t const mask[4] = {0xE7, 0xF3, 0xE7, 0xFF};
+		return (frame.bytes()[i] ^ mask[i % 4]) | (frame.bytes()[i + 1] ^ mask[(i + 1) % 4]) << 8;
+	};
+	CHECK_EQUAL(0x001F, wire(0, 0));
+	CHECK_EQUAL(0xF800, wire(1, 0));
+	CHECK_EQUAL(0x07E0, wire(2, 0));
+	CHECK_EQUAL(0x0000, wire(3, 0));
+	CHECK_EQUAL(0x52DF, wire(959, 159)); // 0xFACA: red 31, green 22, blue 10
 	CHECK_EQUAL(0xE7, frame.bytes()[1920]); // a line's filler stays black, masked
-	frame.draw(display_pin::filled(0x00));
-	CHECK(std::ranges::equal(surface::displayFrame(display_pin::filled(0x00)), frame.bytes()));
 }
 
 // A write that fails mid-frame ends that frame: none of its other chunks are sent, and the next frame starts with a

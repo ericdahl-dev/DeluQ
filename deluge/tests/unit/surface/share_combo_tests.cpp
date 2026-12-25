@@ -54,7 +54,7 @@ TEST(ShareCombo, BrowseThenSetupIsALoadAndNoSync) {
 	core.fromPush({0xB0, kBrowse, 0}, panel);
 	core.fromPush({0xB0, kSetup, 0}, panel);
 	CHECK_EQUAL(0, asks());
-	CHECK((panel.verbs == Verbs{Verb::press(kLoad), Verb::release(kLoad)}));
+	CHECK((panel.verbs == Verbs{Verb::press(kLoad), Verb::command(command_path::BrowseTrack{}), Verb::release(kLoad)}));
 	CHECK_EQUAL(0, hints()); // Setup wasn't tapped alone: Browse was held through it, as Record held first
 }
 
@@ -64,7 +64,7 @@ TEST(ShareCombo, BrowseAloneIsALoad) {
 	core.fromPush({0xB0, kBrowse, 127}, panel);
 	core.fromPush({0xB0, kBrowse, 0}, panel);
 	CHECK_EQUAL(0, asks());
-	CHECK((panel.verbs == Verbs{Verb::press(kLoad), Verb::release(kLoad)}));
+	CHECK((panel.verbs == Verbs{Verb::press(kLoad), Verb::command(command_path::BrowseTrack{}), Verb::release(kLoad)}));
 }
 
 // Setup released before Browse: Browse's release still isn't the firmware's (its press never was).
@@ -200,7 +200,7 @@ TEST(SetupCombos, RecordAndBrowseAloneAreTheDelugesOwn) {
 	core.fromPush({0xB0, kBrowse, 127}, panel);
 	core.fromPush({0xB0, kBrowse, 0}, panel);
 	CHECK((panel.verbs
-	       == Verbs{Verb::press(kDelugeRecord), Verb::release(kDelugeRecord), Verb::press(kLoad), Verb::release(kLoad)}));
+	       == Verbs{Verb::press(kDelugeRecord), Verb::release(kDelugeRecord), Verb::press(kLoad), Verb::command(command_path::BrowseTrack{}), Verb::release(kLoad)}));
 	CHECK_EQUAL(0, asks());
 	CHECK_EQUAL(0, hints());
 }

@@ -96,6 +96,7 @@ void PushSession::clear() {
 	out_.toPush.clear();
 	out_.log.clear();
 	out_.wavCombos = 0;
+	out_.picture.reset();
 }
 
 /// The port as if it had never been: a new Connection.
@@ -211,10 +212,26 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 		retryPalette(now);
 	}
 	setupLed(in.take, now);
-	if (in.tracks) {
-		emit(core_.tracks(*in.tracks));
-		emit(core_.device(in.device.track, in.device.engine, in.device.resettable));
+	if (in.engine != nullptr) {
+		if (in.engine->hasDashboard && in.engine->dashboard.statusRead) {
+			engine_status::Status const& status = in.engine->dashboard.status;
+			emit(core_.tracks(mix::trackKeys(status)));
+			// The current track's hosted engine, for the Device page's encoders and Delete's light
+			bool resettable = false;
+			for (engine_status::DeviceControl const& control : status.device.controls) {
+				resettable = resettable
+				             || (control.name[0] != 0 && control.state != engine_status::DeviceControl::State::unset);
+			}
+			emit(core_.device(status.currentTrack, status.device.engine, resettable));
+		}
+		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}
+	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
+	out_.picture = pictures_.step({.mix = core_.mixShown(),
+	                               .newDisplay = newDisplay,
+	                               .newOled = in.firmware.changes.oled,
+	                               .take = in.take},
+	                              panel_.mirror().oled, now);
 	return out_;
 }
 

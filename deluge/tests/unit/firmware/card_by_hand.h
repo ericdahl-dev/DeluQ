@@ -5,8 +5,10 @@
 #include <cerrno>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <span>
+#include <utility>
 #include <vector>
 
 /// A sound card for simulated time: the codec's player hands it a period, and it takes that only when takePeriod() says
@@ -14,7 +16,10 @@
 /// it, however late the machine runs the player.
 class CardByHand : public host_audio::Card {
 public:
-	CardByHand() { CHECK(host_audio::startOn(*this)); }
+	/// offered: called with each period once, as it is offered, on the player's thread; takePeriod() returns after it.
+	explicit CardByHand(std::function<void(host_audio::Period&)> offered = {}) : onOffer_(std::move(offered)) {
+		CHECK(host_audio::startOn(*this));
+	}
 	~CardByHand() override {
 		{
 			std::lock_guard const lock(mutex_);
@@ -26,6 +31,9 @@ public:
 	long take(host_audio::Period& period) override {
 		// Copied as it is offered, not as it is taken: takePeriod() returns with the next one ready.
 		int32_t const* const frames = period.frames();
+		if (onOffer_) {
+			onOffer_(period);
+		}
 		std::unique_lock lock(mutex_);
 		frames_ = {frames, kPeriodSamples};
 		offered_ = true;
@@ -55,6 +63,7 @@ public:
 
 private:
 	static constexpr size_t kPeriodSamples = host_audio::Period::kFrames * host_audio::Period::kChannels;
+	std::function<void(host_audio::Period&)> const onOffer_;
 	std::mutex mutex_;
 	std::condition_variable changed_;
 	std::span<int32_t const> frames_; ///< The period offered

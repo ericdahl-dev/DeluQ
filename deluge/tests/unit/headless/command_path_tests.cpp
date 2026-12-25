@@ -253,7 +253,7 @@ TEST(CommandPath, ALowerKeySelectsItsTrackAndTheClipViewFollows) {
 	engine_status::collect(status);
 	CHECK(status.gridCount >= 2);
 	int const other = firstStrip == 0 ? 1 : 0;
-	link->tracks(surface::mix::trackKeys(status));
+	link->engine(status);
 	runFirmware(2); // the firmware says a track can be selected
 	currentSong->xScroll[NAVIGATION_CLIP] = 1 << 20; // far past any clip's end
 	link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 127});
@@ -268,7 +268,7 @@ TEST(CommandPath, ALowerKeySelectsItsTrackAndTheClipViewFollows) {
 	changeRootUI(&sessionView);
 	runFirmware(3);
 	engine_status::collect(status);
-	link->tracks(surface::mix::trackKeys(status));
+	link->engine(status);
 	link->fromPush({0xB0, uint8_t(kFirstLowerKey + firstStrip), 127});
 	link->fromPush({0xB0, uint8_t(kFirstLowerKey + firstStrip), 0});
 	runFirmware(3);
@@ -289,7 +289,7 @@ TEST(CommandPath, APadRightAfterATracksKeyIsThatTracksAtEveryPhase) {
 		int const other = strip() == 0 ? 1 : 0;
 		engine_status::Status status{};
 		engine_status::collect(status);
-		link->tracks(surface::mix::trackKeys(status));
+		link->engine(status);
 		runFirmware(2);
 		time->run(0.0005 * (i + 1));
 		link->fromPush({0xB0, uint8_t(kFirstLowerKey + other), 127});
@@ -492,7 +492,7 @@ TEST(CommandPath, MuteHeldAndATracksKeyMutesItFromThePush) {
 	openClipView();
 	engine_status::Status status{};
 	engine_status::collect(status);
-	link->tracks(surface::mix::trackKeys(status));
+	link->engine(status);
 	link->fromPush({0xB0, 60, 127});
 	link->fromPush({0xB0, kFirstLowerKey, 127});
 	link->fromPush({0xB0, kFirstLowerKey, 0});

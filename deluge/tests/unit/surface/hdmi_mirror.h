@@ -1,5 +1,5 @@
-// The HDMI mirror's pure parts: the Push 2 display frames (displayFrame()'s 960x160) as pixels, scaled up for the UNO
-// Q's HDMI output, with a status line under them. No I/O: the X11 window is hdmi_kiosk.cpp's.
+// The HDMI mirror's pure parts: the Push 2 display's pictures (960x160 pixels) scaled up for the UNO Q's HDMI
+// output, with a status line under them. No I/O: the X11 window is hdmi_kiosk.cpp's.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -16,17 +16,13 @@ constexpr int kCellWidth = 6;      ///< The status line's font: 5x7 glyphs in 6x
 constexpr int kCellHeight = 8;
 constexpr int kStatusColumns = 80; ///< Characters the status line has room for across the screen
 
-/// A Push 2 display frame (displayFrame()'s 160 lines of 2048 bytes, mask applied) as its 960x160 pixels, RGB565, row
-/// by row: the mask taken off and each line's 128 filler bytes dropped. Empty if the frame isn't kDisplayFrameBytes.
-std::vector<uint16_t> framePixels(std::span<uint8_t const> frame);
-
 /// An RGB565 color (red in the top 5 bits) as the kiosk's 32-bit XRGB (0x00RRGGBB), each channel widened by repeating
 /// its top bits: red r << 3 | r >> 2, green g << 2 | g >> 4, blue b << 3 | b >> 2.
 constexpr uint32_t xrgb(uint16_t rgb565) {
 	uint32_t const red = rgb565 >> 11, green = (rgb565 >> 5) & 0x3F, blue = rgb565 & 0x1F;
 	return (red << 3 | red >> 2) << 16 | (green << 2 | green >> 4) << 8 | (blue << 3 | blue >> 2);
 }
-/// A pixel in the Push's own order (blue in the top 5 bits, red in the bottom 5: framePixels()) as RGB565.
+/// A pixel in the Push's own order (blue in the top 5 bits, red in the bottom 5) as RGB565.
 constexpr uint16_t fromPushOrder(uint16_t pixel) {
 	return uint16_t((pixel & 0x1F) << 11 | (pixel & 0x07E0) | pixel >> 11);
 }
@@ -50,7 +46,7 @@ struct Layout {
 };
 Layout layoutFor(int screenWidth, int screenHeight);
 
-/// Draws a frame's pixels (framePixels(): 960x160, the Push 2's 16-bit pixels, blue in the top 5 bits and red in the
+/// Draws a frame's pixels (960x160, the Push 2's 16-bit pixels, blue in the top 5 bits and red in the
 /// bottom 5, as spike 01 drew them) at this scale into 32-bit XRGB pixels (0x00RRGGBB), as an X11 24-bit image holds
 /// them: frame pixel (x, y) fills out[(y * scale + dy) * stride + x * scale + dx] for dx, dy below scale. Draws nothing if
 /// the pixels aren't 960x160 or out is too small.
