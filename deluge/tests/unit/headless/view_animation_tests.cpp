@@ -12,6 +12,7 @@
 #include "model/clip/audio_clip.h"
 #include "model/clip/instrument_clip.h"
 #include "host_audio.h"
+#include "host_encoder_pins.h"
 #include "serial_test_peer.h"
 #include <array>
 
@@ -183,4 +184,31 @@ TEST(ViewAnimation, ScalePressedAsAClipClosesDoesNothing) {
 	panel.runUntilStill();
 	POINTERS_EQUAL(&sessionView, getRootUI());
 	CHECK_EQUAL(inScaleMode, static_cast<InstrumentClip*>(song.synth)->inScaleMode);
+}
+
+// Nor does a gold knob, which the closing view would turn for that other clip (engine patch 0053).
+TEST(ViewAnimation, AGoldKnobTurnedAsAClipClosesDoesNothing) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	currentSong->setCurrentClip(song.audio);
+	Panel panel;
+	panel.run(10);
+	actionLogger.deleteAllLogs();
+	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	CHECK(action != nullptr);
+	action->recordClipLengthChange(song.synth, song.synth->loopLength);
+	actionLogger.closeAction(ActionType::MISC);
+	currentSong->setCurrentClip(song.synth);
+	changeRootUI(&instrumentClipView);
+	panel.run(10);
+	actionLogger.undo();
+	LONGS_EQUAL(UI_MODE_INSTRUMENT_CLIP_COLLAPSING, currentUIMode);
+	POINTERS_EQUAL(song.audio, getCurrentClip());
+	host_encoder_pins::turn(front_panel::Encoder::MOD_0, 2);
+	host_encoder_pins::turn(front_panel::Encoder::MOD_1, -2);
+	panel.run(3);
+	panel.runUntilStill();
+	POINTERS_EQUAL(&sessionView, getRootUI());
 }
