@@ -94,6 +94,24 @@ class Column(unittest.TestCase):
             self.assertEqual(at(filled, 100), color)
             self.assertEqual(at(empty, 100), mix.TROUGH)
 
+    def test_the_pointer_stands_in_a_black_gap_inside_the_bar(self):
+        at, _ = drawn(a_control(device.HALF, set_=True))
+        for y in (90, 109):
+            self.assertEqual([at(x, y) for x in range(56, 65)], [mix.track_color(HUE)] + [mix.BLACK] * 2
+                             + [mix.WHITE] * 3 + [mix.BLACK] * 2 + [mix.TROUGH])
+        for position, outside in ((0, 8), (device.TOP, 111)):
+            at, _ = drawn(a_control(position, set_=True))
+            self.assertEqual(at(outside, 95), mix.BLACK)
+
+    def test_a_short_outline_is_not_drawn_but_a_short_solid_is(self):
+        color = mix.track_color(HUE)
+        for bipolar, start in ((False, 0), (True, 50)):
+            for length in (9, 10):
+                position = next(p for p in range(0, device.TOP, 1 << 20) if device.bar_x(p) == start + length)
+                for set_ in (False, True):
+                    at, _ = drawn(a_control(position, set_=set_, bipolar=bipolar))
+                    self.assertEqual(at(10 + start + 3, 90) == color, set_ or length == 10, (bipolar, length, set_))
+
     def test_choices_are_steps_and_the_chosen_one_is_underlined(self):
         for n, cell in ((4, 22), (2, 48)):
             for chosen in range(n):
@@ -102,9 +120,16 @@ class Column(unittest.TestCase):
                     self.assertEqual(at(10 + i * (cell + 4) + 5, 113), mix.WHITE if i == chosen else mix.BLACK)
 
     def test_auto_is_a_word_and_only_when_automated(self):
-        for automated, ink in ((False, mix.BLACK), (True, mix.WHITE)):
+        for automated, ink in ((False, mix.BLACK), (True, mix.track_color(HUE))):
             at, _ = drawn(a_control(0, automated=automated))
-            self.assertEqual(at(6, 117), ink)
+            self.assertEqual([at(6, 115), at(6, 116), at(6, 133), at(6, 134)], [mix.BLACK, ink, ink, mix.BLACK])
+
+    def test_an_overridden_auto_is_an_outline(self):
+        color = mix.track_color(HUE)
+        for overridden in (False, True):
+            at, _ = drawn(a_control(0, automated=True, overridden=overridden))
+            self.assertEqual((at(6, 116), at(59, 133)), (color, color))
+            self.assertEqual(at(8, 119), mix.BLACK if overridden else color)
 
     def test_a_control_that_does_nothing_is_dim_and_has_no_bar(self):
         for text in ("GATE", "--"):
@@ -122,11 +147,48 @@ class Column(unittest.TestCase):
 
 
 class Page(unittest.TestCase):
+    def test_no_values_beside_a_popup(self):
+        for how in (dict(controls=device.fm18p(device.SOUNDTRACK, device.TURNED)),
+                    dict(gold=(("LPF FREQUENCY", 80), ("PAN", 0, True)))):
+            s = device.case("FM1-8P", 2, popup="SONG SAVED", **how)
+            self.assertEqual(set(s.px[72 * mix.W:83 * mix.W]), {mix.BLACK})
+
+    def test_a_gold_knobs_telling_word_is_in_the_header(self):
+        s, plain = mix.Screen(), mix.Screen()
+        device.gold_knob(s, 0, "LPF FREQUENCY", 80, mix.TEXT)
+        plain.text(10, 25, "FREQUENCY", 2, mix.WHITE)
+        plain.text(10, 50, "LPF", 2, mix.DIM)
+        self.assertEqual(s.px[:70 * mix.W], plain.px[:70 * mix.W])
+
     def test_the_top_strip_is_the_mix_pages_from_the_readouts_on(self):
         a = device.cases()["fm18p"]
         b = mix.case()
         for y in range(20):
             self.assertEqual(a.px[y * mix.W + 346:y * mix.W + 960], b.px[y * mix.W + 346:y * mix.W + 960])
+
+    def test_who_gets_the_presets_place(self):
+        set_, unset = dict(controls=[a_control(0, set_=True)]), dict(controls=[a_control(0)])
+        for p, track, any_solo, words in (
+                (dict(held="delete", **set_), dict(mute=True), True, device.RESET),
+                (dict(held="delete", **unset), dict(), False, None),
+                (dict(held="delete", **unset), dict(off=True), False, "CLIP OFF"),
+                (dict(held="mute"), dict(mute=True), True, "MUTE"), (dict(held="solo"), dict(), False, "SOLO"),
+                (dict(held="step"), dict(off=True), False, "STEP"), ({}, dict(mute=True), True, "MUTED"),
+                ({}, dict(off=True), True, "CLIP OFF"), ({}, dict(), True, "OTHER SOLO"),
+                ({}, dict(solo=True, mute=True), True, None), ({}, dict(), False, None)):
+            said = device.notice(p, track, any_solo)
+            self.assertEqual(said and said[0], words, (p, track, any_solo))
+
+    def test_every_notice_stays_clear_of_the_readouts(self):
+        track = dict(number=128, name="A VERY LONG DRUM NAME", hue=0)
+        for p in (dict(held="delete", controls=[a_control(0, set_=True)]), dict(held="step"), dict(held="mute"), {}):
+            for drum in (None, "A VERY LONG DRUM NAME"):
+                s = mix.Screen()
+                device.identity(s, dict(engine="FM1-8P", drum=drum, **p), track, True)
+                self.assertTrue(all(s.px[y * mix.W + x] == mix.BLACK for y in range(20) for x in range(344, 960)))
+                if drum:
+                    self.assertTrue(all(s.px[y * mix.W + x] == mix.BLACK for y in range(20) for x in range(265, 270))
+                                    or p.get("held") == "delete")
 
     def test_a_long_name_and_a_big_number_stay_clear_of_the_readouts(self):
         s = mix.Screen()
