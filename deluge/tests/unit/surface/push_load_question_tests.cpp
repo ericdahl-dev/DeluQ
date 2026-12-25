@@ -297,6 +297,8 @@ TEST(PushLoadQuestion, TheWords) {
 	CHECK_EQUAL(1, page.chosen);
 	state.failed = load_question::Failed::overdubsPending;
 	STRCMP_EQUAL("NOT SAVED: OVERDUBS PENDING", load_view::pageOf(state, 2)->title.c_str());
+	state.failed = load_question::Failed::recording;
+	STRCMP_EQUAL("SAVED WITHOUT A RECORDING", load_view::pageOf(state, 2)->title.c_str());
 	state = nightBus();
 	load_question::State::put(state.song, "A song with a very long name 12");
 	load_question::State::put(state.saveAs, "A song with a very long name 13");

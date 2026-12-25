@@ -1,0 +1,62 @@
+Subject: A sample copied as a song is saved is there whole or not at all
+Purpose: Saving a song copies its samples in two cases, collecting them into its folder and bringing them back out of one.
+  A copy that a full card cut short stayed under the sample's name, and the next save took it for the sample: the song
+  was saved with a piece of it. It is written beside its place now, and put there once it is whole.
+Why not host-side: the copy is in the middle of SaveSongUI::performSave().
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: xntj4eqj
+Test: HeadlessTests, PowerCut.ASampleCutShortByAFullCardIsCopiedAgain (deluge/tests/unit/headless/power_cut_tests.cpp).
+  Fails without the patch
+
+diff --git a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+index 4cf1b62a4e0709af7649916e63dd0f883e60e02b..b5b0bbe9d0d98275c35b7bf51478c5dd50fe6b6a 100644
+--- a/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
++++ b/deluge/src/deluge/gui/ui/save/save_song_ui.cpp
+@@ -352,7 +352,12 @@ gotError:
+ 				}
+ 
+ 				// Create file to write
+-				auto created = StorageManager::createFile(destFilePath, false);
++				// DeluQ patch 0069: written beside its place, and in it only once it is whole: a piece left there by a full
++				// card was taken for the sample at the next try
++				std::string const saving = hosted::savingPath(destFilePath);
++				auto created = StorageManager::fileExists(destFilePath)
++				                   ? std::expected<FatFS::File, Error>(std::unexpected(Error::FILE_ALREADY_EXISTS))
++				                   : StorageManager::createFile(saving.c_str(), true);
+ 				if (!created) {
+ 					if (created.error() == Error::FILE_ALREADY_EXISTS) {
+ 						// No problem - the audio file was already there from
+@@ -377,6 +382,8 @@ gotError:
+ 						                Cluster::size, &bytesRead);
+ 						if (result) {
+ 							D_PRINTLN("read fail");
++							static_cast<void>(created.value().close()); // DeluQ patch 0069
++							f_unlink(saving.c_str());
+ 							error = Error::UNSPECIFIED;
+ 							activeDeserializer->closeWriter();
+ 							display->removeLoadingAnimation();
+@@ -391,6 +398,8 @@ gotError:
+ 						    created.value().write({(std::byte*)activeDeserializer->fileClusterBuffer, bytesRead});
+ 						if (!written || written.value() != bytesRead) {
+ 							D_PRINTLN("write fail %d", result);
++							static_cast<void>(created.value().close()); // DeluQ patch 0069
++							f_unlink(saving.c_str());
+ 							error = Error::UNSPECIFIED;
+ 							activeDeserializer->closeWriter();
+ 							display->removeLoadingAnimation();
+@@ -402,6 +411,14 @@ gotError:
+ 							break; // Stop - file clearly ended part-way through cluster
+ 						}
+ 					}
++					// DeluQ patch 0069
++					if (!created.value().close() || hosted::replaceFile(saving.c_str(), destFilePath) != FR_OK) {
++						f_unlink(saving.c_str());
++						activeDeserializer->closeWriter();
++						display->removeLoadingAnimation();
++						display->displayError(Error::WRITE_FAIL);
++						return false;
++					}
+ 				}
+ 
+ 				activeDeserializer->closeWriter(); // Close source file

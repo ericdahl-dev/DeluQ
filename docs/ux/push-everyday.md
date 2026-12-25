@@ -235,6 +235,7 @@ Pressing Master on a song in the browser replaces the one that is loaded, playin
 - **Save is the first choice**, so a second press of Master by habit saves too much, never too little.
 - **If saving fails, nothing is loaded.** The question stays with the reason as its title, `NOT SAVED: CHECK THE CARD` (the firmware doesn't tell which failure it was), and **CANCEL is now the first choice**: a press by habit changes nothing
   ([load-save-failed](push-everyday/load-save-failed.png)). Overdubs still pending refuse a save too; then the title is `NOT SAVED: OVERDUBS PENDING`.
+  A song saved while a recording of it couldn't be moved out of `SAMPLES/CLIPS/TEMP` keeps the question open too: `SAVED WITHOUT A RECORDING`.
 - **The song plays on** while it asks and while it saves. The new song starts as it does now: at the end of the loop, or at once if stopped.
 - The six buttons that choose are lit (122 for the chosen pair, 123 for the others), lower 3 and 6 are dark. The pads do nothing meanwhile.
 - **The HDMI screen** shows the Deluge's own menu with the same three choices, since a menu is what it is in the engine.

@@ -1,0 +1,112 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+// A file put in another's place on the card, so that a pulled plug at any moment leaves the old one or the new one, whole.
+// For the firmware's saves (engine patches 0068 and 0069) and the share sync's copies to the card.
+//
+// FatFs can delete the old file and rename the new one. Between the two there is no file of that name; and f_rename()
+// writes the new entry before it takes the old one away, so for a moment two names lead to the same clusters. Whoever then
+// deletes the one that looks temporary frees the clusters of the other.
+//
+// Here the entries change hands instead. It rests on three things:
+//   - An entry, with where the file starts and how long it is, is 32 bytes at a multiple of 32, so it lies in one sector,
+//     which the card writes whole or not at all.
+//   - What an entry leads to is on the card before the entry is. The new file was closed, so its contents and its chain in
+//     the FAT are written; and each step below ends with f_sync(), which has everything so far on the disk (CTRL_SYNC;
+//     on a card image, host_card.cpp flushes it) before the next step writes anything.
+//   - The old clusters are freed last, by the deletion of the one entry that has them then.
+// The steps, and what a cut leaves after each:
+//   0. Nothing yet: `to` is the old file. `from` is the new one, whole, with clusters of its own.
+//   1. The entry of `from` is emptied. `to` is the old file. The new clusters belong to no name: room lost on the card.
+//   2. The entry of `to` gets the new clusters. This is the moment: `to` is the new file. The old clusters belong to no name.
+//   3. The entry of `from` gets the old clusters. `to` is the new file, `from` the old one, whole.
+//   4. `from` is deleted: FatFs takes its entry out of the folder first, and frees its chain after that. Cut in between, the
+//      rest of the old clusters belong to no name.
+// So at no point do two names lead to the same clusters, and none leads to clusters that are free. A temporary file left
+// behind, empty or whole, has its own clusters or none: it is deleted or written over like any other, with no look at what
+// else might use them. The room lost is found by fsck.fat. If `to` doesn't exist yet its entry is made in step 2, with the new
+// clusters in it from the start (FatFs may write its long name's entries first, which mean nothing alone).
+//
+// FAT16 and FAT32 only, as FatFs is built here (no exFAT), on the firmware's thread.
+#pragma once
+#include <string>
+extern "C" {
+#if __has_include("fatfs/ff.h")
+#include "fatfs/ff.h"
+#else
+#include "ff.h"
+#endif
+}
+
+namespace hosted {
+
+/// What a file is written as before it takes another's place, in the same folder. Hidden: no browser and no share shows it.
+constexpr char const* kSavingName = ".deluq-saving.tmp";
+
+/// That name beside this path.
+inline std::string savingPath(char const* path) {
+	std::string const whole = path;
+	size_t const slash = whole.rfind('/');
+	return (slash == std::string::npos ? "" : whole.substr(0, slash + 1)) + kSavingName;
+}
+
+/// Steps 1 to 3: the file `source`, open for writing with all of it written and synced, in the place of `to`, or if isNew as
+/// `to`, which must not be there (FR_EXIST). `source` stays open, with the old contents, or none: to be closed and deleted. With an error before the
+/// moment itself, `to` is as it was, and `source` too.
+inline FRESULT takePlace(FIL& source, char const* to, bool isNew) {
+	constexpr BYTE kModified = 0x40; // FatFs's FA_MODIFIED, which only ff.c knows: f_sync() writes the entry
+	struct Contents {
+		DWORD start;
+		FSIZE_t size;
+	};
+	auto const of = [](FIL const& file) { return Contents{file.obj.sclust, file.obj.objsize}; };
+	auto const give = [](FIL& file, Contents const& contents) {
+		file.obj.sclust = contents.start;
+		file.obj.objsize = contents.size;
+		file.flag |= kModified;
+		return f_sync(&file);
+	};
+
+	static FIL target; // half a kilobyte
+	FRESULT result = isNew ? FR_OK : f_open(&target, to, FA_WRITE);
+	if (result != FR_OK) { // a read-only one, say
+		return result;
+	}
+	Contents const now = of(source);
+	Contents const none{0, 0};
+	Contents const old = isNew ? none : of(target);
+	result = give(source, none);
+	if (result == FR_OK && isNew) {
+		// Its entry goes to the card with its clusters in it: FatFs writes it no sooner than the f_sync() below
+		result = f_open(&target, to, FA_WRITE | FA_CREATE_NEW);
+	}
+	if (result != FR_OK) {
+		give(source, now);
+		if (!isNew) {
+			f_close(&target);
+		}
+		return result;
+	}
+	result = give(target, now);
+	if (result == FR_OK) {
+		give(source, old);
+	}
+	FRESULT const closed = f_close(&target);
+	return result != FR_OK ? result : closed;
+}
+
+/// All four: puts the file `from`, written and closed, in the place of `to`. `from` is gone then.
+inline FRESULT replaceFile(char const* from, char const* to) {
+	static FIL source;
+	FRESULT result = f_open(&source, from, FA_WRITE);
+	if (result != FR_OK) {
+		return result;
+	}
+	FILINFO info;
+	result = takePlace(source, to, f_stat(to, &info) == FR_NO_FILE);
+	f_close(&source);
+	if (result == FR_OK) {
+		f_unlink(from); // left behind it does no harm
+	}
+	return result;
+}
+
+} // namespace hosted

@@ -61,7 +61,7 @@ void log(std::string const& line) {
 	}
 }
 
-/// The path from the card's root, without a leading slash; empty if it isn't in a synced folder, or is in a TEMP folder.
+/// The path from the card's root, without a leading slash; empty if it isn't in a synced folder, is in a TEMP folder or hidden.
 std::string syncedPath(char const* path) {
 	std::string p = path != nullptr ? path : "";
 	while (p.starts_with('/')) {
@@ -72,7 +72,8 @@ std::string syncedPath(char const* path) {
 	for (char const* folder : share_sync::kFolders) {
 		inFolder = inFolder || upper.starts_with(std::string(folder) + "/");
 	}
-	return inFolder && upper.find("/TEMP/") == std::string::npos ? p : std::string();
+	bool const hidden = p.find("/.") != std::string::npos; // what a save is written as at first (replace_file.h)
+	return inFolder && !hidden && upper.find("/TEMP/") == std::string::npos ? p : std::string();
 }
 
 /// The files the engine has loaded: the audio file manager's samples, and the song open (none before the card's song

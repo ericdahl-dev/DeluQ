@@ -16,7 +16,12 @@ namespace load_question {
 enum class Choice : uint8_t { saveThenLoad, loadAnyway, cancel };
 
 /// Why a save asked for from the question didn't happen.
-enum class Failed : uint8_t { no, overdubsPending, card };
+enum class Failed : uint8_t {
+	no,
+	overdubsPending,
+	card,
+	recording, ///< The song is written, but a recording of it couldn't be moved to its place
+};
 
 enum class Phase : uint8_t {
 	none,
