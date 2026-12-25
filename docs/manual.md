@@ -114,7 +114,8 @@ service is restarted, or when the engine crashes; the service then starts it aga
 Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
-min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU)`. See
+min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
+sound card clock +12.3 ppm`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -124,6 +125,11 @@ which you hear as a click or a gap all the same:
 - **engine late**: the engine's own count of renders that started after the sound card had played everything the
   render before had queued. The Deluge's settings menu shows the same count under render headroom, from when the menu
   last reset it; DeluQ's keeps counting from the engine's start.
+- **output latency**: how long after the engine has rendered it a sound leaves DeluQ for the sound card's own electronics, on average and at
+  most in these 300 s. What the interface adds after that isn't in it: no software knows it. **sound card clock**: how much faster (+)
+  or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
+  what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
+  card; not yet tried on the board.)
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -1600,7 +1606,7 @@ To read the engine's log, from the development machine:
 What to look for:
 
 - `engine up ... s: song playing, 0 underruns (0 new), worst audio call ... us, audio load ... %; engine late ...;
-  longest gap between audio calls ... us (... us on CPU)`: the status line, one every 300 s. `song stopped` means the
+  longest gap between audio calls ... us (... us on CPU); output latency ... ms ...`: the status line, one every 300 s. `song stopped` means the
   song isn't playing; `no sound card` means the EVO 4 isn't there. The figures after `engine late` are explained in
   [It plays until it is stopped](#it-plays-until-it-is-stopped).
 - `sound card (any USB interface) not there (...)`, `gone`, `still not there after ... s`, `found after ... s`: the EVO 4,
