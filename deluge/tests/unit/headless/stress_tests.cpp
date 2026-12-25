@@ -102,7 +102,7 @@ void sayCrashes() {
 #endif
 		bad("a crash at an address: signal", signal, what->si_addr);
 	};
-	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
+	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
 		sigaction(signal, &action, nullptr);
 	}
 }
