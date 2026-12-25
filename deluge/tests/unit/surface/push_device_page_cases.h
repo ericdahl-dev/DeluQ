@@ -154,6 +154,17 @@ inline Case caseOf(Reference const& reference) {
 	else if (name == "cv-track") {
 		gold(7, Whose::none);
 	}
+	else if (name == "song-view-off") {
+		gold(3, Whose::songOff);
+	}
+	else if (name == "nothing-to-turn") {
+		gold(6, Whose::none);
+	}
+	else if (name == "midi-cc") {
+		gold(5, Whose::midi);
+		c.device.gold[0] = goldKnob("CC 74", 80, 31);
+		c.device.gold[1] = goldKnob("CC 71", 32, 13);
+	}
 	else if (name == "no-track") {
 		select(-1);
 	}

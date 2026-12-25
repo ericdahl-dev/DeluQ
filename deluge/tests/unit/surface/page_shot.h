@@ -24,6 +24,18 @@ inline std::vector<uint8_t> rgbBytes(std::vector<uint16_t> const& pixels) {
 	return out;
 }
 
+/// zlib's CRC-32, as the reference's checksums are made.
+inline uint32_t crc32(uint8_t const* data, size_t size) {
+	uint32_t crc = ~0u;
+	for (size_t i = 0; i < size; i++) {
+		crc ^= data[i];
+		for (int bit = 0; bit < 8; bit++) {
+			crc = crc & 1 ? 0xEDB88320u ^ (crc >> 1) : crc >> 1;
+		}
+	}
+	return ~crc;
+}
+
 inline bool writePpm(std::string const& path, std::vector<uint16_t> const& pixels) {
 	std::FILE* f = std::fopen(path.c_str(), "wb");
 	if (f == nullptr) {

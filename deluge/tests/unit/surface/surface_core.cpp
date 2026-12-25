@@ -127,6 +127,28 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	                                     : delugeLit_[cc]);
 }
 
+std::array<bool, 8> Core::lowerKeysLit() const {
+	std::array<bool, 8> lit{};
+	for (size_t i = 0; i < lit.size(); i++) {
+		uint8_t const cc = uint8_t(mapping::kFirstLowerRowCC + i);
+		lit[i] = !keysShown() && ledValue(cc) == mapping::litValue(cc);
+	}
+	return lit;
+}
+
+bool Core::shiftHeld() const {
+	return delugeLit_[mapping::kShiftCC]
+	       || std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+}
+
+bool Core::holdsForSelect() const {
+	auto const shift = *mapping::delugeButtonFor(mapping::kShiftCC);
+	return affectHeld_ || !heldSidebar_.empty()
+	       || std::ranges::any_of(heldButtons_, [&](auto const& button) { return button != shift; })
+	       || (!inNoteView()
+	           && std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; }));
+}
+
 void Core::showLed(uint8_t cc, Output& out) {
 	uint8_t const value = ledValue(cc);
 	if (value != ledSent_[cc]) {
@@ -407,8 +429,28 @@ void Core::showDevice(bool shown) {
 	deviceShown_ = shown;
 }
 
-Output Core::device(int track, uint8_t engine, bool resettable) {
+Output Core::device(int track, uint8_t engine, bool resettable, bool menu) {
 	Output out;
+	if (deviceBack_ == Back::asked) {
+		if (menu) {
+			deviceBack_ = Back::open;
+		}
+		else if (--browserWait_ <= 0) {
+			deviceBack_ = Back::no; // Browse opened nothing
+		}
+	}
+	else if (deviceBack_ == Back::open && !menu) {
+		// The browser has closed: the page again, with its keys and lights
+		deviceBack_ = Back::no;
+		if (!keysShown()) {
+			showDevice(true);
+			for (int y = 0; y < kDelugeRows; y++) {
+				uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
+				out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});
+			}
+			showLeds(out);
+		}
+	}
 	if (track != deviceTrack_ || engine != deviceEngine_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
@@ -450,6 +492,7 @@ bool Core::deviceButton(bool on, front_panel::FrontPanel& panel) {
 		return true;
 	}
 	deviceHeld_ = true;
+	deviceBack_ = Back::no;
 	bool const show = !deviceShown_;
 	showMix(false);
 	showDevice(show);
@@ -532,6 +575,9 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showDevice(false);
 		}
 		if (tapped) {
+			deviceBack_ = Back::no;
+		}
+		if (tapped) {
 			share_sync_request::hint(); // until there is a Setup view
 		}
 		return out;
@@ -607,6 +653,16 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			showMix(mix && !mixShown_);
 		}
 		if (mix || std::ranges::find(mapping::kLeavesDevice, message.data1) != mapping::kLeavesDevice.end()) {
+			// Browse comes back to the page once its browser has closed; any other page asked for is the one wanted
+			if (message.data1 == mapping::kBrowseCC) {
+				if (deviceShown_) {
+					deviceBack_ = Back::asked;
+					browserWait_ = kBrowserWait;
+				}
+			}
+			else {
+				deviceBack_ = Back::no;
+			}
 			showDevice(false);
 		}
 		if (mix) {

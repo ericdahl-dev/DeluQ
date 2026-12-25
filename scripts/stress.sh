@@ -10,8 +10,9 @@
 #   a few tries to fail again: give it several times.
 # Env: ROUNDS (steps a seed, default 300: a few minutes), SLOW (the most a card access takes, in microseconds, default 0:
 #   as fast as the disk; 20000 is a bad card), HANDS (what goes on meanwhile, a sum of 1 pads, 2 buttons, 4 scroll
-#   encoders, 8 knobs, 16 MIDI; default all, 31: leave some out to narrow a failure down), CULL (the
+#   encoders, 8 knobs, 16 MIDI, 32 the Push 2's commands, command.h; default all, 63: leave some out to narrow a failure down), CULL (the
 #   firmware ends voices after one audio routine in this many, as if it were far too late, default 0: only when it is),
+#   SAVES (a recording under way is saved each time this many milliseconds of it are written, default 300),
 #   PARALLEL (seeds at the same
 #   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as
 #   pc-suites.sh's: the board's build, run by qemu-user in deluge-cross), BUILD (default deluge/build-pc, or
@@ -58,7 +59,7 @@ one() {
 		mcopy -s -i "$card" deluge/tests/unit/headless/card/* :: ||
 		{ echo "no card image" > "$OUT/$1.status"; : > "$log"; return; }
 	HEADLESS_CARD="$card" STRESS_SEED="${1#*-}" STRESS_ROUNDS="${ROUNDS:-300}" STRESS_SLOW="${SLOW:-0}" \
-		STRESS_HANDS="${HANDS:-31}" STRESS_CULL="${CULL:-0}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
+		STRESS_HANDS="${HANDS:-63}" STRESS_CULL="${CULL:-0}" STRESS_SAVES="${SAVES:-300}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
 	status=$?
 	# A run that ended early may leave a file half written: only a whole one's card must be clean.
 	if [ $status = 0 ]; then fsck.fat -n "$card" > "$OUT/$1.fsck" 2>&1 || status="fsck"; fi
@@ -78,6 +79,7 @@ for name in $names; do
 	if [ "$status" = 0 ] && ! grep -aq "rounds in" "$log"; then status="nothing ran"; fi
 	if [ "$status" = 0 ]; then
 		echo "seed ${name#*-}: PASS, $(grep -a 'rounds in' "$log")"
+		grep -a 'commands done' "$log" | sed 's/^/    /'
 		rm -f "${OUT:?}/${name:?}.img"
 		continue
 	fi

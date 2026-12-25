@@ -8,10 +8,14 @@
 // the machine's, so a seed that fails may need a few tries to fail again. STRESS_SLOW: how long each of the firmware's
 // own card accesses takes at most, in microseconds (default 0: as fast as the disk). STRESS_HANDS: what goes on
 // meanwhile, a sum of kPads and the others below (default all). STRESS_CULL: the firmware ends voices as if a render
-// were far too late, after one audio routine in this many (default 0: only when one is).
+// were far too late, after one audio routine in this many (default 0: only when one is). STRESS_SAVES: a recording under
+// way is saved each time this many milliseconds of it are written (default 300; DeluQ's own is 5000, engine patch 0044).
 #include "sampled_song.h"
 #include "extern.h"
 #include "engine_late.h"
+#include "command_path_engine.h"
+#include "command_times.h"
+#include "engine_status.h"
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/keyboard/keyboard_screen.h"
@@ -24,18 +28,24 @@
 #include "host_audio.h"
 #include "host_card.h"
 #include "host_encoder_pins.h"
+#include "host_failure.h"
 #include "host_usb_midi.h"
 #include "io/midi/midi_engine.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
 #include "model/instrument/instrument.h"
+#include "model/note/note_row.h"
+#include "processing/sound/sound_drum.h"
 #include "model/output.h"
+#include "model/sample/sample_recorder.h"
+#include "model/voice/voice.h"
 #include "note_repeat_engine.h"
 #include "playback/mode/session.h"
 #include "scheduler_api.h"
 #include "serial_ports.h"
-#include "serial_test_peer.h"
+#include "surface_link.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -45,10 +55,13 @@
 #include <execinfo.h>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <thread>
 #include <ucontext.h>
+#include <utility>
 #include <unistd.h>
+#include <variant>
 
 using namespace sampled_song;
 
@@ -57,7 +70,7 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice); // its o
 } // namespace AudioEngine
 
 namespace {
-enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kAll = 31 };
+enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kCommands = 32, kAll = 63 };
 
 int fromEnvironment(char const* name, int otherwise) {
 	char const* const value = std::getenv(name);
@@ -94,7 +107,7 @@ void sayCrashes() {
 #endif
 		bad("a crash at an address: signal", signal, what->si_addr);
 	};
-	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE}) {
+	for (int const signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
 		sigaction(signal, &action, nullptr);
 	}
 }
@@ -123,6 +136,39 @@ void checkClips() {
 			bad("clip", i, clip);
 		}
 	}
+}
+/// Every row of the arranger is empty or one of the song's tracks, while it is up: a pad there uses it. But in a load.
+bool loading = false;
+void checkRows() {
+	if (loading || currentSong == nullptr
+	    || !(getRootUI() == &arrangerView || (getRootUI() == &automationView && automationView.onArrangerView))) {
+		return;
+	}
+	for (int row = 0; row < kDisplayHeight; row++) {
+		Output* const track = arrangerView.outputsOnScreen[row];
+		Output* one = currentSong->firstOutput;
+		while (one != nullptr && one != track) {
+			one = one->next;
+		}
+		if (track != nullptr && one == nullptr) {
+			bad("the arranger's row", row, track);
+		}
+	}
+}
+/// No UI is open twice, one over the other: closed, it would go on as one that is still open.
+void checkUIs() {
+	for (int one = 0; getUIUpOneLevel(one) != nullptr; one++) {
+		for (int other = one + 1; getUIUpOneLevel(other) != nullptr; other++) {
+			if (getUIUpOneLevel(one) == getUIUpOneLevel(other)) {
+				bad("a UI open twice: over it", other - one - 1, getUIUpOneLevel(one));
+			}
+		}
+	}
+}
+void checkSong() {
+	checkClips();
+	checkUIs();
+	checkRows();
 }
 /// And every clip's track is one of the song's. Only between two steps: a load takes them apart.
 void checkTracks() {
@@ -170,8 +216,8 @@ std::string hostedEngineOf(std::string const& path) {
 	return text.substr(from, to - from);
 }
 
-/// Six streamed samples, a sampled synth, an FM1-8P and a 303 in a loop of a bar; with recording, an empty audio clip too, armed to record
-/// the mix.
+/// Six streamed samples, a sampled synth, an FM1-8P, a 303, a MINI, and a kit of a MINI and an FM1-8P drum, in a loop of a bar;
+/// with recording, an empty audio clip too, armed to record the mix.
 std::string songText(int variant, bool recording = false) {
 	SongFile song(200);
 	auto const sample = [](int i) { return std::string(kSamples) + "/LONG" + std::to_string(i % 8) + ".WAV"; };
@@ -184,13 +230,40 @@ std::string songText(int variant, bool recording = false) {
 	               + SongFile::row(64 + variant, {{0, 180}, {192, 180}}));
 	static std::string const keys = hostedEngineOf("SYNTHS/FM1-8P/T17 SOUNDTRACK.XML");
 	static std::string const bass = hostedEngineOf("SYNTHS/303/A01 SAW LINE.XML");
+	static std::string const mini = hostedEngineOf("SYNTHS/MINI/A01 FAT BASS.XML");
+	song.hosted(mini, SongFile::row(43, {{0, 90}, {96, 40}}) + SongFile::row(50 + variant, {{48, 200}}));
 	song.hosted(keys, SongFile::row(55, {{0, 300}}) + SongFile::row(59 + variant, {{96, 200}}));
 	song.hosted(bass, SongFile::row(36, {{0, 40}, {96, 40}, {192, 90}}) + SongFile::row(39 + variant, {{48, 40}}));
+	auto const withKit = [&](std::string text) {
+		std::string const params = "oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+		                           "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" "
+		                           "sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n";
+		std::string drums;
+		std::string rows;
+		int drum = 0;
+		for (std::string const& engine : {mini, keys}) {
+			drums += "<sound name=\"DRUM" + std::to_string(drum) + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"fm\" "
+			         + engine + "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+			rows += "<noteRow drumIndex=\"" + std::to_string(drum) + "\" noteData=\"0x000000" + (drum == 0 ? "18" : "78")
+			        + "000000306414\">\n<soundParams " + params + "</soundParams>\n</noteRow>\n";
+			drum++;
+		}
+		std::string const kit = "<kit presetName=\"HOSTED\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+		                        + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
+		std::string const clip =
+		    "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"HOSTED\" instrumentPresetFolder=\"KITS\" "
+		    "isPlaying=\"1\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n<kitParams "
+		    "volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+		    + rows + "</noteRows>\n</instrumentClip>\n";
+		text.insert(text.find("</instruments>"), kit);
+		text.insert(text.find("</sessionClips>"), clip);
+		return text;
+	};
 	if (recording) {
 		song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
 		               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
 	}
-	return song.text();
+	return withKit(song.text());
 }
 /// A synth's preset that plays a sample, and a kit's of two of them.
 std::string soundText() {
@@ -208,7 +281,8 @@ std::string kitText() {
 	       + soundText() + soundText() + "</soundSources>\n</kit>\n";
 }
 
-/// Somebody at the Deluge, on a thread of their own: random pads, buttons and encoders.
+/// Somebody at the Push 2, on a thread of their own: random pads, buttons, encoders and commands, played on the front
+/// panel, through the link that carries the Push 2's.
 class Someone {
 public:
 	Someone(int does, unsigned seed) : does_(does), thread_([this, seed] { play(seed); }) {}
@@ -227,54 +301,71 @@ public:
 		}
 	}
 	void goOn() { paused_ = false; }
-	/// Whether the link has taken all that was pressed and let go.
+	/// Whether the front panel has sent on all that was asked of it.
 	[[nodiscard]] bool allSent() const { return allSent_; }
 	std::atomic<uint64_t> events{0};
+	/// Hosted controls asked for on the current track, by its engine (hosted::Kind).
+	std::array<std::atomic<int>, 5> forEngine{};
+	std::atomic<int> forDrums{0}; ///< Of those, on a kit's drum
 
 private:
 	void play(unsigned seed) {
 		using namespace deluge::hid::button;
+		using front_panel::Button;
+		using front_panel::Pad;
 		// Not Play, the tempo or the select encoder, nor the encoders' buttons: they stop the song, or put off its end,
 		// which a load waits for, for as long as they like.
 		std::array const buttons{SCALE_MODE, CROSS_SCREEN_EDIT, AFFECT_ENTIRE, SHIFT, RECORD, CLIP_VIEW, SESSION_VIEW, BACK};
 		using front_panel::Encoder;
 		std::mt19937 random(seed);
-		serial_ports::Plug pic(serial_ports::Item::pic);
-		std::array<uint8_t, 4096> drained{};
+		surface::Link link;
+		front_panel::FrontPanel& panel = link.panel();
 		auto const wait = [&random](int milliseconds) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(random() % milliseconds));
 		};
-		// All of it goes, in order: what doesn't fit goes later, as the Push's own link does (front_panel.cpp). Half a
-		// release would make the next press one.
-		std::vector<uint8_t> unsent;
-		auto const send = [&](std::initializer_list<uint8_t> bytes = {}) {
-			unsent.insert(unsent.end(), bytes);
-			size_t const queued = pic.exchange(unsent, drained).queued;
-			unsent.erase(unsent.begin(), unsent.begin() + std::ptrdiff_t(queued));
-			allSent_ = unsent.empty();
+		// What the panel can't send yet goes later, in order: allSent_ once a call behind all of it was made.
+		int asked = 0;
+		int sent = 0;
+		auto const pump = [&](bool more) {
+			if (more) {
+				allSent_ = false;
+				panel.inTurn([&sent, now = ++asked] { sent = now; });
+			}
+			link.pump();
+			allSent_ = sent == asked;
 		};
-		std::vector<uint8_t> held;
-		auto const press = [&](uint8_t what) {
+		using Control = std::variant<Button, Pad>;
+		std::vector<Control> held;
+		auto const release = [&](Control const& what) {
+			std::visit([&panel](auto const& control) { panel.release(control); }, what);
+			pump(true);
+		};
+		auto const press = [&](Control const& what) {
 			if (std::ranges::find(held, what) != held.end()) {
 				return;
 			}
-			send({what});
+			std::visit([&panel](auto const& control) { panel.press(control); }, what);
+			pump(true);
 			wait(8);
 			if (random() % 4 == 0 && held.size() < 3) {
 				held.push_back(what); // for a while, others meanwhile
 			}
 			else {
-				send({252, what});
+				release(what);
 			}
 		};
 		auto const letGo = [&] {
-			for (uint8_t const what : held) {
-				send({252, what});
+			for (Control const& what : held) {
+				release(what);
+			}
+			if (!held.empty()) {
+				panel.nothingHeld();
+				pump(true);
 			}
 			held.clear();
 		};
 		while (!stop_) {
-			send();
+			pump(false);
 			if (paused_) {
 				letGo();
 				still_ = true;
@@ -282,36 +373,112 @@ private:
 				continue;
 			}
 			if (!held.empty() && random() % 6 == 0) {
-				send({252, held.back()});
+				release(held.back());
 				held.pop_back();
 			}
-			if (!unsent.empty()) { // the firmware reads a byte every 5 ms, and none while it loads
+			if (!allSent_) { // the firmware reads a byte every 5 ms, and none while it loads
 				wait(6);
 				continue;
 			}
-			int const kind = 1 << (random() % 4);
+			constexpr std::array kinds{kPads, kButtons, kScroll, kKnobs, kCommands};
+			int kind = kinds[random() % kinds.size()];
+			while ((does_ & kind) == 0 && (does_ & ~kMidi) != 0) {
+				kind = kinds[random() % kinds.size()];
+			}
 			if ((does_ & kind) != 0) {
 				events++;
 				int const turned = int(random() % 7) - 3;
 				bool const one = random() % 2 != 0;
 				switch (kind) {
 				case kPads:
-					press(random() % 144);
+					press(Pad{int(random() % front_panel::kColumns), int(random() % front_panel::kRows)});
 					break;
-				case kButtons:
-					press(static_cast<uint8_t>(buttons[random() % buttons.size()]));
+				case kButtons: {
+					int const led = int(buttons[random() % buttons.size()]) - 2 * front_panel::kLedColumns * front_panel::kRows;
+					press(Button{led % front_panel::kLedColumns, led / front_panel::kLedColumns});
+				}
 					break;
 				case kScroll:
-					host_encoder_pins::turn(one ? Encoder::SCROLL_X : Encoder::SCROLL_Y, turned);
+					panel.turn(one ? Encoder::SCROLL_X : Encoder::SCROLL_Y, turned);
+					break;
+				case kCommands:
+					panel.command(someCommand(random));
 					break;
 				default:
-					host_encoder_pins::turn(one ? Encoder::MOD_0 : Encoder::MOD_1, turned);
+					panel.turn(one ? Encoder::MOD_0 : Encoder::MOD_1, turned);
 					break;
 				}
+				pump(true);
 			}
 			wait(6);
 		}
 		letGo();
+	}
+	/// Any but the touch strip's bend, as the Mix and Device pages and the arrows ask for them. A hosted engine's control is
+	/// mostly the current track's, as the status says it, so that it is turned.
+	command_path::Command someCommand(std::mt19937& random) {
+		using namespace command_path;
+		int const window = random() % 4 == 0 ? 8 : 0;
+		int const strip = int(random() % 8);
+		int const steps = int(random() % 41) - 20;
+		static thread_local engine_status::Status status;
+		bool const known = engine_status::read(status) && random() % 8 != 0;
+		int const track = known ? status.currentTrack : int(random() % 12);
+		auto const engine = uint8_t(known ? status.device.engine : random() % 5);
+		int which = int(random() % 10);
+		int const least = std::min({forEngine[1].load(), forEngine[2].load(), forEngine[3].load()});
+		bool const itsTurn = known && engine != 0 && engine < 4 && forEngine[engine] <= least + 10;
+		if (itsTurn && random() % 4 != 0) { // most of what is asked while an engine has its turn is for its knobs
+			which = random() % 4 == 0 ? 5 : 8;
+		}
+		if (known && (which == 5 || which > 7)) {
+			// Each engine its share: with none on the current track, or one turned more than another, another synth track first
+			if (!itsTurn) {
+				if (auto const other = someSynthTrack(status, random)) {
+					return *other;
+				}
+			}
+			forEngine[std::min<size_t>(engine, forEngine.size() - 1)]++;
+			forDrums += status.device.kit ? 1 : 0;
+		}
+		switch (which) {
+		case 0:
+			return TurnParam{window, strip, Param::volume, steps};
+		case 1:
+			return TurnParam{window, strip, Param::pan, steps};
+		case 2:
+			return SelectTrack{window, strip};
+		case 3:
+			return SwitchTrack{window, strip, random() % 2 != 0 ? SwitchTrack::What::mute : SwitchTrack::What::solo};
+		case 4:
+			return ScrollBy{random() % 2 != 0 ? Scroll::bar : Scroll::screen, random() % 2 != 0 ? 1 : -1};
+		case 5:
+			return ResetHosted{.track = track, .engine = engine, .control = strip};
+		case 6:
+			return NewEdit{};
+		case 7:
+			return ShiftUsed{};
+		default:
+			return TurnHosted{.track = track, .engine = engine, .control = strip, .steps = steps};
+		}
+	}
+	/// Selects one of the synth tracks in the Push's reach, if there is any.
+	static std::optional<command_path::SelectTrack> someSynthTrack(engine_status::Status const& status,
+	                                                               std::mt19937& random) {
+		std::vector<int> places;
+		for (int column = 0; column < std::min<int>(status.gridCount, engine_status::kMaxTracks); column++) {
+			int const place = column - status.gridScroll;
+			uint8_t const track = status.grid[column];
+			if (place >= 0 && place < 16 && track != engine_status::kNotListed
+			    && (status.tracks[track].kind == engine_status::Kind::synth || status.tracks[track].kind == engine_status::Kind::kit)) {
+				places.push_back(place);
+			}
+		}
+		if (places.empty()) {
+			return std::nullopt;
+		}
+		int const place = places[random() % places.size()];
+		return command_path::SelectTrack{place / 8 * 8, place % 8};
 	}
 	int const does_;
 	std::atomic<bool> stop_{false};
@@ -427,6 +594,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int const hands = fromEnvironment("STRESS_HANDS", kAll);
 	std::mt19937 random(seed);
 	sayCrashes();
+	// And a freeze of the firmware's, or a failure of the host's.
+	auto const failureHook = std::exchange(firmware_host::failureHook, [](char const* message) { bad(message, 0, nullptr); });
 	for (char const* folder : {"SYNTHS", "KITS"}) {
 		f_mkdir(folder);
 	}
@@ -438,9 +607,27 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		writeCardFile("SONGS/ST" + std::to_string(v) + ".XML", text.data(), text.size());
 	}
 	loadSong("SONGS/ST0.XML");
+	bool kitThere = false;
+	for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		if (clip->output->type == OutputType::KIT) {
+			auto& rows = static_cast<InstrumentClip*>(clip)->noteRows;
+			kitThere = rows.getNumElements() == 2;
+			for (int row = 0; row < rows.getNumElements(); row++) {
+				Drum* const drum = rows.getElement(row)->drum;
+				CHECK(drum != nullptr && drum->type == DrumType::SOUND);
+				CHECK(static_cast<SoundDrum*>(drum)->hosted_.kind() != hosted::Kind::NONE);
+			}
+		}
+	}
+	CHECK_TEXT(kitThere, "the song's kit of hosted drums");
 	cullOneIn = fromEnvironment("STRESS_CULL", 0);
-	host_main::setAudioRoutineHooks(&checkClips, &cullNowAndThen);
-	note_repeat::install(); // as deluq has it: its task reads pads too (pic_pads.h)
+	host_main::setAudioRoutineHooks(&checkSong, &cullNowAndThen);
+	SampleRecorder::millisecondsBetweenSaves = fromEnvironment("STRESS_SAVES", 300);
+	bool const soundedAtOnce = std::exchange(Voice::soundsAtOnce, true); // as deluq has it by default
+	engine_status::install(); // as deluq has them: note repeat's task reads pads too (pic_pads.h)
+	note_repeat::install();
+	command_path::install();
 	auto const culledBefore = AudioEngine::cullCounts;
 	CHECK(host_audio::start("null"));
 	playbackHandler.setupPlaybackUsingInternalClock();
@@ -506,6 +693,9 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int putOff = 0;
 	int stuck = 0;
 	uint64_t events = 0;
+	std::array<int, 5> forEngine{};
+	int forDrums = 0;
+	auto const commandsBefore = command_times::times;
 	uint64_t messages = 0;
 	auto const from = std::chrono::steady_clock::now();
 	auto const seconds = [from] {
@@ -575,7 +765,11 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				if (files.contains(saved) && random() % 2 != 0) {
 					path = saved;
 				}
-				loads += fromAView([path] { loadSong(path); }) ? 1 : 0;
+				loads += fromAView([path] {
+					loading = true;
+					loadSong(path);
+					loading = false;
+				}) ? 1 : 0;
 				break;
 			}
 			case 2:
@@ -610,7 +804,11 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 				rest(); // until it records: the clip that does could be moved or gone by then
 				playbackHandler.endPlayback();
 				playbackHandler.recording = RecordingMode::OFF;
-				if (!fromAView([] { loadSong("SONGS/ST3.XML"); })) {
+				if (!fromAView([] {
+					    loading = true;
+					    loadSong("SONGS/ST3.XML");
+					    loading = false;
+				    })) {
 					break;
 				}
 				rest();
@@ -648,6 +846,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			}
 		}
 		events = someone.events;
+		std::ranges::copy(someone.forEngine, forEngine.begin());
+		forDrums = someone.forDrums;
 		messages = keyboard != nullptr ? keyboard->messages : 0;
 	}
 	host_main::run(0.1);
@@ -662,14 +862,29 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	engine_late::Counts late{};
 	engine_late::read(late);
 	printf("%d rounds in %.1f s: %d songs loaded, %d saved (%d refused, an overdub pending), %d presets, %d recordings (%d "
-	       "files in SAMPLES/CLIPS), %d put off (never at rest), %d times stuck in a mode, %llu presses and turns, %llu MIDI messages, %llu slow card accesses, %llu late "
+	       "files in SAMPLES/CLIPS), %d put off (never at rest), %d times stuck in a mode, %llu presses, turns and commands, %llu MIDI messages, %llu slow card accesses, %llu late "
 	       "periods, voices culled: %u killed, %u terminated, %u released\n",
 	       rounds, seconds(), loads, saves, refused, presets, recordings, filesIn("SAMPLES/CLIPS"), putOff, stuck,
 	       (unsigned long long)events, (unsigned long long)messages, (unsigned long long)accesses,
 	       (unsigned long long)late.latePeriods, AudioEngine::cullCounts.killed - culledBefore.killed,
 	       AudioEngine::cullCounts.terminated - culledBefore.terminated,
 	       AudioEngine::cullCounts.released - culledBefore.released);
+	printf("commands done:");
+	for (size_t i = 0; i < command_times::kWhats; i++) {
+		printf(" %s %u,", command_times::nameOf(static_cast<command_times::What>(i)),
+		       (unsigned)(command_times::times[i].count - commandsBefore[i].count));
+	}
+	printf(" hosted controls asked of the current track, by its engine:");
+	for (int const count : forEngine) {
+		printf(" %d", count);
+	}
+	printf(", on a drum %d\n", forDrums);
+	command_path::uninstall();
 	note_repeat::uninstall();
+	engine_status::uninstall();
+	Voice::soundsAtOnce = soundedAtOnce;
+	SampleRecorder::millisecondsBetweenSaves = 5000;
+	firmware_host::failureHook = failureHook;
 	host_main::setAudioRoutineHooks(nullptr, nullptr);
 	if (playbackHandler.isEitherClockActive()) {
 		playbackHandler.endPlayback();
