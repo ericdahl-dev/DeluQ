@@ -34,14 +34,15 @@ something you did wrong.
 8. [The physical synth's exciters](#the-physical-synths-exciters)
 9. [The FM1-8P synth](#the-fm1-8p-synth)
 10. [The 303 synth](#the-303-synth)
-11. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-12. [MIDI out](#midi-out)
-13. [MIDI in](#midi-in)
-14. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-15. [Known limits and quirks](#known-limits-and-quirks)
-16. [Troubleshooting](#troubleshooting)
-17. [Coming](#coming)
-18. [Keeping this manual current](#keeping-this-manual-current)
+11. [The MINI synth](#the-mini-synth)
+12. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+13. [MIDI out](#midi-out)
+14. [MIDI in](#midi-in)
+15. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+16. [Known limits and quirks](#known-limits-and-quirks)
+17. [Troubleshooting](#troubleshooting)
+18. [Coming](#coming)
+19. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -1210,6 +1211,43 @@ Not there yet: those eight are not on the Push's encoders. The sustain pedal doe
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
+## The MINI synth
+
+MINI is a bass and lead synth in the manner of the Minimoog, an option of the synth mode menu after the 303: one
+voice a track, three oscillators and noise through a mixer that overloads and a 24 dB ladder filter that sings at
+full emphasis. It is DeluQ's own small model, written from what is published about the circuit; it is not a
+calibrated copy and no other project's code is in it. Minimoog is a trademark of Moog Music; DeluQ is not affiliated
+with or endorsed by Moog Music.
+
+**Not yet tried on the board or from the Push, and nobody has listened to it inside the engine.** What works today,
+in the tests on a PC:
+
+- **Choosing it:** MINI is an option of the synth mode menu, after the 303. In a file it is an FM synth with
+  `hostedEngine="mini"`.
+- **One note at a time, the newest:** the last note you play sounds, and letting it go returns to a note still held.
+  (The original plays the lowest key; the newest suits clips and pads.)
+- **Legato:** a note that starts while another is held moves the pitch and leaves both contours going. Notes that do
+  not overlap start the contours anew. In a clip, make a note reach into the next one to tie them.
+- **Glide** slews every change of pitch, tied or not, when it is on.
+- **Decay is the release:** there is no release time. With the preset's decay switch on, a note you let go dies away
+  over the decay time; with it off, it stops at once.
+- **Eight presets** on the card, in `SYNTHS/MINI`: `A01 FAT BASS` (what a new MINI sound is), `A02 SUB BASS`,
+  `A03 PLUCK BASS`, `A04 DRIVEN BASS`, `A05 SAW LEAD`, `A06 SQUARE LEAD`, `A07 FIFTH LEAD` and `A08 WHISTLE` (the
+  filter singing by itself, in tune with the keys).
+- Velocity changes nothing, as on the original. Pitch bend moves it up to 2 semitones. The Deluge's effects come
+  after it, as for any synth.
+- A song or preset saved with it keeps the sound (`hostedRecord`) and loads back the same.
+- **Eight controls can be automated:** cutoff, emphasis (the filter's resonance), contour amount, the filter
+  contour's attack, decay and sustain, glide time, and drive (the mixer's level into its overload). In the automation
+  editor they come after the compressor threshold, as CUTOFF, EMPHASIS, CONTOUR, ATTACK, DECAY, SUSTAIN, GLIDE and
+  DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
+  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
+
+Not there yet: those eight are not on the Push's encoders. The rest of a sound (the oscillators' waves, ranges,
+tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
+no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
+nothing. The level against other tracks is a first guess.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -1551,6 +1589,11 @@ here works today. The features for later have no plan or date yet.
 
 - **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
   encoders.
+
+### MINI
+
+- **Knobs:** cutoff, emphasis, contour amount, attack, decay, sustain, glide and drive on the Push encoders.
+- **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
 
 ### FM1-8P
 
