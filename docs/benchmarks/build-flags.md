@@ -65,6 +65,31 @@ The renders of a length are the same to the bit in every build.
 "The same to the bit" covers the demo song only. With the trio effect on, `-O3` and `-O2` differ by at most 1 step of
 16 bits (under qemu, #103).
 
+## Hardware integer division: not worth it
+
+The board's build targets a Cortex-A9, which has no integer division, so each one is a call to the compiler's library, though
+the Cortex-A53 has instructions for it. Dex 6nwhrroe, 2026-12-24, on master d1279484: today's flags against
+`-O3 -mcpu=cortex-a7 -mtune=cortex-a53`, which adds them (640 in HeadlessTests, against none) and no fused multiply-adds. Under
+qemu, by instruction count: what a division costs in time on the board wasn't measured.
+
+| 20 s of the song, rendered offline | 32-bit divisions, share of all instructions | 64-bit divisions |
+| --- | --- | --- |
+| DEMO | 0.06 % | 0.01 % |
+| Four Engines (FM1-8P, the 303 and others) | 0.7 % | 3.3 % |
+
+- **The gain can be no more than the 32-bit column.** On the board the day before, at `-O2`, the same change (`v7ve` against
+  `a53`, above) left DEMO as it was, and VoiceBench 2 % slower.
+- **The sound is the same to the bit:** 30 s of each song, with the random numbers seeded. The 42 clips of
+  [hardware-compare.md](hardware-compare.md) don't export the same twice in either build, so they can't show that; against the
+  Deluge's recordings both builds give the same verdicts.
+- **No division by zero** in those two songs, in Four Engines' arrangement or in the 42 clips. It would matter: the
+  library gives the largest value, the instruction gives 0, and the engine's count of them (`host_divide.cpp`) would miss
+  the 32-bit ones. That is the one armhf test that fails with the instructions: `DivideByZero, A32BitOneToo`.
+- **The 64-bit divisions stay library calls either way.** In Four Engines nearly all are FM1-8P's: `amp_share()` in its `voice.c`,
+  about 10,500 a second at some 300 instructions each, and 2,000 a second from `fm_osc_pair_next()`. Fewer or narrower
+  divisions there could save up to 3 % of such a song. That is a change to fm1-8p itself.
+- `-mcpu=cortex-a53` with `-mfpu=neon` doesn't compile, for the reason above (argon).
+
 ## What it doesn't show
 
 - Any change in culls or late periods. The song's render takes a small part of a core on average, so a few percent off
