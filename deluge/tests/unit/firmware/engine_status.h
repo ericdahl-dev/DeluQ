@@ -71,7 +71,7 @@ struct DeviceControl {
 	uint8_t preset;   ///< Where the sound itself has it, likewise: the position of one that is unset
 	bool idle;        ///< It does nothing with the sound loaded: its encoder turns nothing
 	/// Automated, and turned by hand with Record off: it plays the hand's value until the automation takes it back
-	/// (AutoParam::getOverridingTime())
+	/// (AutoParam::getOverridingTime()). Always false for now: the firmware doesn't let that be read yet
 	bool overridden;
 	bool bipolar;     ///< It has a center, at 64
 	uint8_t choices;  ///< 0: continuous; else how many settings it has

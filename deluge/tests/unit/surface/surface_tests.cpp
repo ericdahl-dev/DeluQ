@@ -1790,6 +1790,7 @@ namespace {
 struct DeviceCore : Core {
 	DeviceCore() { enableDevicePage(true); }
 };
+constexpr Button kShift{8, 0};
 constexpr Button kAffectEntire{3, 0};
 } // namespace
 

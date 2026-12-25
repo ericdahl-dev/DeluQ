@@ -129,7 +129,9 @@ void describe(engine_status::Device& device) {
 			            : value;
 		}
 		bool const automated = param.isAutomated();
-		overridden[i] = automated && param.getOverridingTime() != 0;
+		// Not told yet: AutoParam keeps its overriding time to itself (AutoParamData::getOverridingTime() is protected), and
+		// reading it takes a line of an engine patch
+		overridden[i] = false;
 		states[i] = automated ? State::automated : value == hosted::Slot::kUnset ? State::unset : State::set;
 		positions[i] = slot.controlPosition(i, value); // the marker plays the sound's own, automated or not
 		same = same && states[i] == seen.device.controls[i].state && overridden[i] == seen.device.controls[i].overridden
