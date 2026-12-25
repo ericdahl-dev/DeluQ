@@ -162,6 +162,7 @@ public:
 	void releaseNodes() { nodes.empty(); }
 	void forgetNodes() { nodes.init(); }
 	using AutoParamData::cancelOverriding;
+	using AutoParamData::getOverridingTime; // DeluQ patch 0048: a host's screen says that automation is overridden
 	using AutoParamData::clearAutomationOffset;
 	using AutoParamData::resetInterpolationIncrement;
 	using AutoParamData::setNodeAtPos;

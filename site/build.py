@@ -280,7 +280,7 @@ def parse_coming(manual_text):
 ASIDE = re.compile(r"\s*(?<!\])\((?:[^()]|\([^()]*\))*\)")
 
 
-POINT_LENGTH = 80  # characters: two or three lines of a roadmap column on a wide screen, so the list keeps to its screen as it grows
+POINT_LENGTH = 68  # characters: two lines of a roadmap column on a wide screen, so the list keeps to its screen as it grows
 
 
 def first_point(desc):

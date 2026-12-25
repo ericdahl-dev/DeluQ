@@ -30,9 +30,9 @@ constexpr uint8_t kMixCC = 112;
 /// Device (docs/ux/push-device-page.md section 6): shows the host's Device page, the eight live controls of the current
 /// track's hosted engine, and back. With Shift it is the Deluge's AFFECT ENTIRE, as it was alone before the page.
 constexpr uint8_t kDeviceCC = 110;
-/// Whether Device opens that page. Off until the page's picture is in: Device alone is AFFECT ENTIRE, as ever, and nothing
-/// below changes what the Push does. surface::Core::enableDevicePage() turns it on for the tests.
-constexpr bool kDevicePage = false;
+/// Whether Device opens that page. Off, Device alone is AFFECT ENTIRE, as it was before the page, and nothing below
+/// changes what the Push does (surface::Core::enableDevicePage(), for the tests of that).
+constexpr bool kDevicePage = true;
 /// The view buttons that leave the Device page: Automate, Browse, Setup (Device itself and Mix do too). Session, Clip and
 /// Note change what the pads show and leave it open.
 constexpr std::array<uint8_t, 3> kLeavesDevice = {89, 111, 30};
@@ -50,7 +50,7 @@ constexpr int kTrackEncoders = 8;
 constexpr uint8_t kMixVolumeCC = 102;
 constexpr uint8_t kMixPanCC = 103;
 constexpr uint8_t kFirstLowerRowCC = 20;
-/// Held on the Mix page, the keys below the display mute or solo their tracks (push2-ux-spec 5.2). RGB buttons, as Ableton's
+/// Held, the keys below the display mute or solo their tracks; tapped, the selected one (docs/ux/push-everyday.md section 3). RGB buttons, as Ableton's
 /// Push2-map.json has them.
 constexpr uint8_t kMuteCC = 60;
 constexpr uint8_t kSoloCC = 61;

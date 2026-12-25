@@ -75,7 +75,8 @@ Measured on the board (PR #20): the engine is running about 15 s after power-up,
 - **HDMI screen:** first ENGINE STARTING, then the song, the transport and the engine's health along the top, and a
   meter strip for each track under it. See [The HDMI screen](#the-hdmi-screen).
 - **Push 2:** every pad and button goes dark for a moment, then the pads and buttons light in the Deluge's colors, and
-  the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display.
+  the display shows the Deluge's OLED screen, scaled up, in the middle of the Push's display,
+  with the selected track on its left and the names of the buttons under it.
 - **Sound:** the card's song starts playing by itself, through the EVO 4.
 
 The board boots straight into DeluQ: there is no desktop, no login and no keyboard needed.
@@ -388,15 +389,58 @@ Two things change with the view:
 ### The Push display
 
 The display shows the Deluge's OLED screen (128 x 48 pixels), scaled up three times and centered, white on black.
+Round it is what the Push's own controls do. (Checked by the surface's tests against the design's pictures; not yet
+tried on the Push.)
+
+- **Left, the selected track:** its number and name, and a bar in its color. When it makes no sound, why: MUTED, CLIP
+  OFF or OTHER SOLO, and the bar is dim.
+- **Right, what the Master knob does now:** SELECT everywhere for now, as the Deluge's select knob. With a pad or a
+  button held (but for the pads you play in Note view) it says FOR WHAT YOU HOLD, and with Shift held SHIFT + MASTER.
+- **Below, the names of the eight buttons under the display:** KNOB 1, KNOB 2, SYNTH, KIT, MIDI, CV, KNOB X and
+  KNOB Y. A name is filled white while its button is bright.
+
+When the Deluge draws in the top four rows of its screen, as a popup of four lines does, the whole screen shows and the eight
+names give way to it for that long. Otherwise those rows, which are black, are left out.
+
 The HDMI screen on the board's 1920 x 1080 monitor shows this picture only while the Deluge has a menu open (see
 [The HDMI screen](#the-hdmi-screen)); a monitor of another size mirrors it all the time.
-Press **Mix** for the Mix page instead.
+Press **Mix** for the Mix page instead, or **Device** for the Device page.
+
+### Mute and Solo
+
+They work the same on every page and in every view, with a menu open or a pad held too. (Checked by the engine's and the
+surface's tests; not yet tried on the Push.)
+
+- **Tap Mute or Solo** to mute or solo the selected track, or take it back. A tap is pressed and let go within 0.4 s; it
+  acts when you let go.
+- **Hold Mute or Solo and press a button below the display** to mute or solo that button's track. While you hold it, those
+  buttons are the tracks' in every view, the bright ones the tracks that sound, or with Solo the ones soloed.
+- **Changed your mind?** Hold it for longer than 0.4 s and let go: nothing happens. A button below the display pressed
+  meanwhile, a dark one too, also makes it no tap.
+- **Shift + Mute** keeps Mute on until you press Mute again, or go to another page.
+
+**The display says it.** With the OLED screen showing, the left says MUTE or SOLO, PRESS A TRACK BELOW, and what letting go
+does now (`TAP: T17 SOUNDTRACK`, or `LET GO: NOTHING`), and the names below are the tracks'. On the Mix and Device pages
+the selected track's name turns white for as long as letting go is a tap.
+
+**Watch for START NOW:** a tap of Mute on a track whose clip is off starts that clip at once, in the middle of the loop.
+
+**The lights** are for the selected track: Mute is bright amber while the track is muted or its clip off, Solo bright blue
+while it is soloed. Each is bright while held, too.
+
+A switch takes effect at once, not at the end of the loop:
+
+- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the
+  display says CLIP OFF, not MUTED, and the song saves it that way. On again, it plays from where the song is.
+- With the arrangement on, the track itself is muted, and the display says MUTED (MUTE on the Mix page).
+- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
 
 ### The Mix page
 
 Press **Mix** (it lights bright; dim when the page is not shown) and the display shows a Push-style page of the tracks in place of the OLED screen. Press
-Mix again, or any view button (Session, Clip, Note, Automate, Device, Browse, Setup), to go back to the OLED screen;
-the view button still does what it always does on the Deluge. Mix itself presses nothing on the Deluge.
+Mix again, or any view button (Session, Clip, Note, Automate, Browse, Setup), to go back to the OLED screen;
+the view button still does what it always does on the Deluge. Device goes to the Device page. Mix itself presses
+nothing on the Deluge.
 
 Tried on the real Push and the HDMI screen (2026-12-17): Mix showed the colored page on both, the track names, the
 level numbers and the dimmed tracks were readable from the playing position, and pressing Mix again went back to the
@@ -462,19 +506,76 @@ Note view, you see and play that track's clip at once; in song view and the arra
 has its track's color, the selected one bright. Dark means there is nothing to select: no track in that column, a menu or
 browser is open, or you are holding a pad. Not yet tried on the Push.
 
-**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead. While you hold one, the bright
-buttons are the tracks that sound, or with Solo the ones soloed. Shift + Mute keeps it on until you press Mute again or
-leave the page. It takes effect at once, not at the end of the loop.
-
-- In song view a mute is the Deluge's own: it switches the track's clip off, as Shift and its status pad do, so the page
-  dims the track and doesn't say MUTE, and the song saves it that way. On again, it plays from where the song is.
-- With the arrangement on, the track itself is muted, and the page says MUTE.
-- Mute on a soloed track ends the solo and leaves the track on, as on the Deluge. Press it again to mute.
-
-Off the Mix page Mute and Solo do nothing yet. Not yet tried on the Push.
+**Hold Mute or Solo** and the buttons below the display mute or solo their tracks instead: see
+[Mute and Solo](#mute-and-solo), which work the same everywhere.
 
 While the page shows, these 16 buttons don't do their usual jobs (the mute column above; SYNTH, KIT, MIDI, CV and the
 knob pushes below). Leave the page for those.
+
+### The Device page
+
+Press **Device** (it lights bright; dim when the page is not shown) and the display shows the sound of the track you
+are working on, in place of the OLED screen. Press Device again to go back. Device presses nothing on the Deluge; its
+old job, Affect entire, is **Shift + Device**, on the page and off it.
+
+**Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
+
+**An FM1-8P, 303 or MINI track** shows the synth's eight controls, one over each track encoder, each with its name, its
+value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
+
+| Encoder | FM1-8P | 303 | MINI |
+|---|---|---|---|
+| 1 | CUTOFF | CUTOFF | CUTOFF |
+| 2 | RES | RES | EMPHASIS |
+| 3 | ENV AMT | ENV MOD | CONTOUR |
+| 4 | ATTACK | DECAY | ATTACK |
+| 5 | DECAY | ACCENT | DECAY |
+| 6 | RELEASE | DRIVE | SUSTAIN |
+| 7 | OSC MIX | SLIDE | GLIDE |
+| 8 | CHORUS (off, I, II, fast) | WAVE (saw, square) | DRIVE |
+
+- **Turn an encoder** to change its control. It takes about 0.9 of a turn from one end to the other. A control with
+  positions (CHORUS, WAVE) moves one position every 12 steps, and ENV AMT and OSC MIX rest at their center for a
+  moment. No popup comes up: the value is over the bar.
+- **A control you have never turned** plays the preset's own value: its bar is an outline. The first turn starts from
+  there. Once turned, the bar is solid, and a small mark stays over the place the preset has it.
+- **Undo** takes back a turn; undo of a control's first turn makes it the preset's own again. Touching another encoder
+  starts a new undo step. Loading a preset can't be undone.
+- **With Record on** while the song plays, a turn is recorded as automation. **With a step held** in the clip, a turn
+  writes automation over that step, the page shows that step's values, and says STEP.
+- **An automated control** says AUTO. Turn it with Record off and no step held, and all of its automation moves up or
+  down with it, by as much as you turned; undo takes that back. While you record a turn, AUTO is an outline: your hand
+  has the control until the automation takes it back. To be rid of a control's automation, put the control back with
+  Delete (next).
+- **Hold Delete and touch an encoder** to put its control back to the preset's own value. That also deletes the
+  control's automation in this clip, and a value you set by hand. It is one undo step. Delete is lit dim when there is
+  something to put back, and dark otherwise; while you hold it, turning an encoder turns nothing.
+- **A control that does nothing in this sound** is dim and says why: GATE for attack, decay and release of an FM1-8P
+  tone that uses its envelope as a gate, `--` for OSC MIX when both oscillators are off. Its encoder writes nothing.
+- **Touching an encoder** inverts its control's name, so you see which column your hand is on.
+- On these tracks encoders 1, 2, 7 and 8 are controls too, not the gold knobs and the X and Y knobs. To scroll, use
+  the arrows and Page Left and Right, or leave the page.
+
+**Any other track** shows what the Deluge's two gold knobs turn: the two parameters' names, their numbers as the
+Deluge shows them and a bar each, over encoders 1 and 2, which turn them as they do off the page. Encoders 7 and 8
+stay the X and Y knobs. A line says whose parameters they are: this track's, the kit's, this drum's, a MIDI track's
+CCs, or the song's in song view and the arranger (there the gold knobs turn the song, whatever track is selected).
+In song view and the arranger with the song's Affect entire off they turn nothing, and the page says so, with the way
+to give them the song: Shift + Device. A MIDI track's CC with no name of its own shows as `CC 74`.
+
+**A kit's drum with an FM1-8P, 303 or MINI sound** shows its eight controls when that drum is selected and Affect entire is
+off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
+
+**The buttons below the display select the tracks**, and with **Mute** or **Solo** held they mute or solo them, as on
+the Mix page ([The Mix page](#the-mix-page)). The buttons above the display are dark and do nothing here.
+
+**Session, Clip and Note keep the page open** and do their own job, so you can change what the pads show and keep
+the sound in front of you. Mix goes to the Mix page. Automate, Browse and Setup leave the page. After **Browse** the
+page comes back when the Deluge's browser closes, with a sound loaded or not, unless you asked for another page
+meanwhile.
+
+The board's 1920 x 1080 HDMI screen keeps its own page of the tracks; a monitor of another size shows the Device
+page, as it shows whatever the Push display shows.
 
 ### The pads
 
@@ -515,8 +616,8 @@ The Deluge has two columns of pads to the right of its grid. On the Push they ar
 
 | Control | Deluge pad | What it does |
 |---|---|---|
-| Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. Each sits on the same row as the pads beside it. |
-| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)). |
+| Scene buttons (right of the pads), top to bottom | The audition column (in song view, the section column), rows 8 down to 1 | As on the Deluge: in a clip view, audition the row beside it; in song view, launch a section. In song view with **grid** layout they pick the grid's mode instead: the top one launch, the one below it edit. Press one to stay in its mode, or hold it and use a pad to have it only that long. The sections are on the upper row there. Each sits on the same row as the pads beside it. |
+| Upper-row buttons (above the display), 1 to 8 | The mute column (in song view, the clip status column), rows 8 down to 1 | As on the Deluge: mute a row in a clip view; in song view, a clip's status; in song view with **grid** layout, launch a section. **Left to right is top to bottom:** button 1 is the top row, button 8 the bottom row. On the Mix page they are its keys instead ([The Mix page](#the-mix-page)). |
 
 Both rows light in the Deluge's colors for those pads. In a clip's view, a scene button whose Deluge pad is black is
 dim gray instead of dark, because it still auditions its row. (Not yet tried on the Push.) In song view, the Arranger,
@@ -541,14 +642,16 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Note | KEYBOARD | The keyboard screen: Note view. |
 | Undo | BACK | The Deluge's back button, which is also its undo. Shift + Undo is redo. |
 | Browse | LOAD | Tapped, opens what the view is about: in song view and the arranger the songs; in a synth, kit or MIDI clip that track's presets; in an audio clip the samples. (A CV clip has no presets: the songs.) Held with another button it is the Deluge's LOAD: with SYNTH, say, the synth presets. Passes the engine's tests; not yet tried on the Push. With Setup held, the shared folder's sync instead (Setup, above). |
-| New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). |
+| New | SAVE | Save, as on the Deluge. Also the Deluge's delete gesture (SAVE with a clip or row held). A reverb sidechain sync you set by hand stays as it is over saves and loads; before, each one made it a step longer (not yet tried on the board). |
 | Scale | SCALE | Scale mode. |
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
-| Device | AFFECT ENTIRE | Affect entire. |
+| Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
+| Device | None: the Device page | Opens and closes the Device page ([The Device page](#the-device-page)). Presses nothing on the Deluge. |
+| Shift + Device | AFFECT ENTIRE | Affect entire. The Deluge doesn't see Shift with it, and Shift doesn't stick on. |
 | Lower-row button 3 (below the display) | SYNTH | Synth. |
 | Lower-row button 4 | KIT | Kit. |
 | Lower-row button 5 | MIDI | MIDI. |
@@ -596,6 +699,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
+On the Device page, on an FM1-8P, 303 or MINI track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -713,13 +817,13 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303 or MINI track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
-| Touching an encoder | Does nothing yet. |
+| Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
-| Mute, Solo | Do nothing yet, except on the Mix page ([The Mix page](#the-mix-page)). |
 | Stop Clip | Does nothing yet. |
-| Convert, Double Loop, Duplicate, Fixed Length, Delete | Do nothing yet. |
+| Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
+| Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 
@@ -1148,7 +1252,7 @@ stays the same at any width.
 1. **For the song:** in song view press the **Master button**, turn the Master encoder to MASTER and press again.
    LEVEL, PAN and WIDTH are side by side: press **lower-row button 5** (the Deluge's MIDI), under WIDTH.
    **For a synth or a kit row:** press the Master button in its clip, open MASTER, press **Layout** for the second
-   page, where WIDTH is the first item. For a whole kit, turn Affect entire on (**Device**) first; WIDTH is then
+   page, where WIDTH is the first item. For a whole kit, turn Affect entire on (**Shift + Device**) first; WIDTH is then
    the third item of its MASTER menu, as in the song's.
 2. Turn the Master encoder.
 
@@ -1228,9 +1332,11 @@ board and heard. What works today, in the tests on a PC:
   - A control changes the whole track at once, every sounding note with it. So holding a step and turning one
     writes automation over that step; it is not a lock on that one note.
   - In the automation editor a control never set shows in the middle, wherever the tone has it, and the first edit
-    starts from there. The Push page to come starts from the tone's own position.
+    starts from there. On the Push's Device page it shows where the tone has it, and the first turn starts from there.
+- **The eight controls are on the Push's encoders**, on the Device page: press **Device** on an FM1-8P track
+  ([The Device page](#the-device-page)).
 
-Not there yet: the eight controls are not on the Push encoders, there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
+Not there yet: there is no pan, and the Deluge's mono, legato and unison settings do nothing for it. The other pages of the sound menu
 still show the Deluge's own oscillator and FM settings, which do nothing here. The level against other tracks is a
 first guess.
 
@@ -1280,8 +1386,10 @@ board and heard. What works today, in the tests on a PC:
   CUTOFF, RES, ENV MOD, DECAY, ACCENT, DRIVE, SLIDE and WAVE. Only a 303 track has them. They work as the FM1-8P's
   eight do ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value, and in the editor
   shows in the middle. Decay takes effect at the next note. Not tried on the board or from the Push.
+- **The eight are on the Push's encoders**, on the Device page: press **Device** on a 303 track
+  ([The Device page](#the-device-page)).
 
-Not there yet: those eight are not on the Push's encoders. The sustain pedal does nothing. With the
+Not there yet: the sustain pedal does nothing. With the
 arpeggiator, whether its notes overlap, and so slide, has not been tried. The level against other tracks is a first
 guess.
 
@@ -1319,7 +1427,10 @@ PC:
   DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
   ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
 
-Not there yet: those eight are not on the Push's encoders. The rest of a sound (the oscillators' waves, ranges,
+- **The eight are on the Push's encoders**, on the Device page: press **Device** on a MINI track
+  ([The Device page](#the-device-page)). Not tried on the Push.
+
+Not there yet: the rest of a sound (the oscillators' waves, ranges,
 tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
 no editor. There is no modulation (no vibrato or filter wobble from the third oscillator), and the sustain pedal does
 nothing. The level against other tracks is a first guess.
@@ -1665,20 +1776,12 @@ What to look for:
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
 
-### 303
-
-- **Knobs:** cutoff, resonance, envelope amount, decay, accent, drive, slide time and waveform on the Push
-  encoders.
-
 ### MINI
 
-- **Knobs:** cutoff, emphasis, contour amount, attack, decay, sustain, glide and drive on the Push encoders.
 - **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
 
 ### FM1-8P
 
-- **Knobs:** cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus on the
-  Push encoders, a page that opens with Device, with each one's value shown as the synth has it (Hz, ms, percent).
 - **Bank import on the share:** `.syx` and `.fm18p` files dropped there become presets by themselves. Until then, make
   them on a computer ([Your own patch banks](#your-own-patch-banks-as-fm1-8p-presets)).
 - **A cleaner output:** the synth's sound taken before its soft clip, when fm1-8p offers it.
@@ -1687,6 +1790,8 @@ here works today. The features for later have no plan or date yet.
 
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
+- **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
+  on tracks without an FM1-8P, 303 or MINI sound (the page is built: [The Device page](#the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the
   Deluge's own names as on the HDMI screen (the page is built, with meters, volumes, pans, track select, Mute and Solo:
   [The Mix page](#the-mix-page)).

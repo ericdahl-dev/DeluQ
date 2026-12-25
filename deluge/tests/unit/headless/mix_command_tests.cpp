@@ -21,6 +21,9 @@
 #include "serial_ports.h"
 #include "push_on_link.h"
 #include "gui/ui_timer_manager.h"
+#include "gui/ui/root_ui.h"
+#include "gui/ui/ui.h"
+#include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "model/action/action_logger.h"
 #include "model/global_effectable/global_effectable_for_clip.h"
@@ -29,6 +32,11 @@
 #include "modulation/automation/auto_param.h"
 #include "modulation/params/param_collection.h"
 #include "playback/mode/arrangement.h"
+#include "playback/mode/session.h"
+#include "playback/playback_handler.h"
+#include "model/instrument/kit.h"
+#include "model/note/note_row.h"
+#include "processing/sound/sound_drum.h"
 #include "processing/engines/audio_engine.h"
 #include "extern.h"
 #include <cmath>
@@ -50,6 +58,17 @@ struct MixWorld {
 		command_path::poll();
 	}
 	~MixWorld() {
+		// A turn recorded while the song plays asks the view to show the automation, 25 ms on
+		// (View::notifyParamAutomationOccurred()): not after this world's song is gone, when the timer would find the
+		// gold knobs still on a sound of it, in whatever test runs next
+		uiTimerManager.unsetTimer(TimerName::DISPLAY_AUTOMATION);
+		// And the gold knobs let go of what was this song's, as the firmware has them do when a song is deleted
+		// (deleteOldSongBeforeLoadingNew(), deluge.cpp)
+		if (view.activeModControllableModelStack.song == currentSong) {
+			view.activeModControllableModelStack.modControllable = nullptr;
+			view.activeModControllableModelStack.setTimelineCounter(nullptr);
+			view.activeModControllableModelStack.paramManager = nullptr;
+		}
 		instruments.reset();
 		command_path::uninstall();
 		currentSong = booted;
@@ -704,18 +723,185 @@ TEST(HostedCommand, TheCurrentTracksEngineAndItsEightControlsAreTold) {
 	CHECK_EQUAL(4, int(device.controls[7].choices)); // the chorus
 }
 
-// A track with no hosted engine has no device, and a command for one turns nothing.
+// A track with no hosted engine has no device (no engine, no control named), and a command for one turns nothing.
 TEST(HostedCommand, ATrackWithoutAHostedEngineHasNoDevice) {
 	MixWorld mix;
 	currentSong->setCurrentClip(mix.world().synth_clip);
 	engine_status::Status const status = collected();
-	engine_status::Device const none{};
-	CHECK(same(none, status.device));
+	CHECK_EQUAL(0, int(status.device.engine));
+	for (engine_status::DeviceControl const& control : status.device.controls) {
+		CHECK_EQUAL(0, int(control.name[0]));
+	}
 	ask(command_path::TurnHosted{
 	    .track = status.currentTrack, .engine = uint8_t(hosted::Kind::FM1_8P), .control = 0, .steps = 30});
 	runTheTask();
-	CHECK(same(none, collected().device));
+	CHECK(same(status.device, collected().device));
 	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // nothing to undo
+}
+
+// Without a hosted engine the page is told what the Deluge's two gold knobs turn, as the Deluge names and numbers it, and
+// whose it is: that follows the Deluge's view, not the track.
+TEST(HostedCommand, WithoutAHostedEngineTheGoldKnobsAreTold) {
+	MixWorld mix;
+	currentSong->setCurrentClip(mix.world().synth_clip);
+	using Whose = engine_status::Device::Whose;
+	{
+		StepHeldIn const inClip(mix.world().synth_clip, 0); // the clip's view, no step held
+		engine_status::Device const device = collected().device;
+		CHECK(device.whose == Whose::track);
+		for (int knob = 0; knob < 2; knob++) {
+			CHECK(device.gold[knob].name[0] != 0);
+			CHECK(device.gold[knob].position <= 128);
+			CHECK(device.gold[knob].number >= -25 && device.gold[knob].number <= 50);
+		}
+		CHECK(std::strcmp(device.gold[0].name, device.gold[1].name) != 0);
+		// the upper knob is the Deluge's mod encoder 1: turned as the Deluge turns it, its position follows
+		::view.modEncoderAction(1, device.gold[0].position > 64 ? -6 : 6);
+		engine_status::Device const turned = collected().device;
+		CHECK_EQUAL(device.gold[0].position + (device.gold[0].position > 64 ? -6 : 6), turned.gold[0].position);
+		CHECK_EQUAL(device.gold[1].position, turned.gold[1].position);
+		STRCMP_EQUAL(device.gold[0].name, turned.gold[0].name);
+	}
+	{
+		mix.world().kit_clip->affectEntire = true;
+		StepHeldIn const inClip(mix.world().kit_clip, 0);
+		engine_status::Device const device = collected().device;
+		CHECK(device.whose == Whose::kit);
+		CHECK(device.gold[0].name[0] != 0);
+	}
+	{
+		// song view with the song's Affect Entire on: the song's, whatever track is the current one
+		currentSong->affectEntire = true;
+		char saved[sizeof(ModelStackWithThreeMainThings)];
+		copyModelStack(saved, &::view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
+		char memory[MODEL_STACK_MAX_SIZE];
+		ModelStackWithTimelineCounter* const withSong =
+		    setupModelStackWithSong(memory, currentSong)->addTimelineCounter(currentSong);
+		currentSong->getActiveModControllable(withSong);
+		copyModelStack(&::view.activeModControllableModelStack, withSong, sizeof(ModelStackWithThreeMainThings));
+		engine_status::Device const device = collected().device;
+		copyModelStack(&::view.activeModControllableModelStack, saved, sizeof(ModelStackWithThreeMainThings));
+		CHECK(device.whose == Whose::song);
+		CHECK(device.gold[0].name[0] != 0);
+	}
+	{
+		// song view itself, as the Deluge opens it: with the song's Affect Entire off the knobs are nobody's, and the
+		// page is told that it is for that, not for a CV track; with it on they are the song's
+		UI* const before = getRootUI();
+		currentSong->affectEntire = false;
+		changeRootUI(&sessionView);
+		::view.setActiveModControllableTimelineCounter(currentSong);
+		engine_status::Device const off = collected().device;
+		CHECK(off.whose == Whose::songOff);
+		CHECK_EQUAL(0, off.gold[0].name[0]);
+		currentSong->affectEntire = true;
+		::view.setActiveModControllableTimelineCounter(currentSong);
+		CHECK(collected().device.whose == Whose::song);
+		if (before != nullptr && before != &sessionView) {
+			changeRootUI(before);
+		}
+	}
+}
+
+// A kit's drum with a hosted engine, selected with Affect Entire off, is a sound like any other: the page is told its
+// eight controls with the drum's name, and an encoder turns the drum's own param, in its row. With Affect Entire on the
+// kit has no device.
+TEST(HostedCommand, AKitsSelectedDrumWithAHostedEngineIsTheDevice) {
+	MixWorld mix;
+	Instruments& world = mix.world();
+	world.drum->hosted_.set(hosted::Kind::FM1_8P);
+	CHECK_TRUE(world.drum->hosted_);
+	world.drum->drumName = "TOM";
+	world.kit->selectedDrum = world.drum;
+	world.kit_clip->affectEntire = false;
+	currentSong->setCurrentClip(world.kit_clip);
+	actionLogger.deleteAllLogs();
+	engine_status::Status const status = collected();
+	CHECK(status.device.kit);
+	CHECK_EQUAL(int(hosted::Kind::FM1_8P), int(status.device.engine));
+	STRCMP_EQUAL("TOM", status.device.soundName);
+	engine_status::DeviceControl const before = status.device.controls[1];
+	CHECK(before.state == engine_status::DeviceControl::State::unset);
+	int const steps = before.position > 64 ? -3 : 3;
+	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 1, .steps = steps});
+	runTheTask();
+	engine_status::DeviceControl const after = collected().device.controls[1];
+	CHECK(after.state == engine_status::DeviceControl::State::set);
+	CHECK_EQUAL(before.position + (steps > 0 ? 2 : -2), after.position);
+	// the drum's own param, in its row; the kit's own is untouched
+	CHECK(world.row->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + 1].getCurrentValue()
+	      != hosted::Slot::kUnset);
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK(collected().device.controls[1].state == engine_status::DeviceControl::State::unset);
+	// put back by a reset, too
+	ask(command_path::TurnHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 1, .steps = steps});
+	runTheTask();
+	ask(command_path::ResetHosted{.track = status.currentTrack, .engine = status.device.engine, .control = 1});
+	runTheTask();
+	CHECK(collected().device.controls[1].state == engine_status::DeviceControl::State::unset);
+	world.kit_clip->affectEntire = true;
+	CHECK_EQUAL(0, int(collected().device.engine));
+	CHECK(collected().device.kit);
+	world.kit_clip->affectEntire = false;
+	world.kit->selectedDrum = nullptr;
+	CHECK_EQUAL(0, int(collected().device.engine));
+}
+
+// While a turn is being recorded the hand has the control, not the automation it writes: the page is told it is
+// overridden (engine patch 0048 lets that be read), and automated.
+TEST(HostedCommand, AControlBeingRecordedIsToldAsOverridden) {
+	{
+		HostedWorld hosted;
+		int const way = hosted.device().controls[0].position > 64 ? -1 : 1;
+		CHECK_FALSE(hosted.device().controls[0].overridden);
+		hosted.world().synth_clip->armedForRecording = true;
+		StepHeldIn const inItsClipView(hosted.world().synth_clip, 0); // the gold knobs on this clip, no step held
+		playbackHandler.recording = RecordingMode::NORMAL;
+		playbackHandler.setupPlaybackUsingInternalClock(0, false, false, true);
+		hosted.turn(0, 6 * way);
+		engine_status::Device const turned = hosted.device();
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		CHECK(turned.controls[0].state == engine_status::DeviceControl::State::automated);
+		CHECK(turned.controls[0].overridden);
+		CHECK_FALSE(turned.controls[1].overridden);
+	}
+	// The recorded turn asked the view to show the automation in a moment. With the world's song gone nothing is left
+	// to ask: the timer read the gold knobs' sound, and crashed a later test's song load (#232's CI)
+	CHECK_FALSE(uiTimerManager.isTimerSet(TimerName::DISPLAY_AUTOMATION));
+}
+
+// A control automated while still the preset's own (a step held on a fresh preset) and then turned by hand, no step held
+// and Record off: its automation moves with it, as any param's does, and the rest of the clip plays the turned value. The
+// step doesn't jump by the distance from the middle of the range to the preset's place.
+TEST(HostedCommand, AHandTurnMovesTheAutomationOfAControlAutomatedFromThePresetsOwn) {
+	HostedWorld hosted;
+	InstrumentClip* const clip = hosted.world().synth_clip;
+	engine_status::DeviceControl const before = hosted.device().controls[1]; // the resonance
+	int const way = before.position > 64 ? -1 : 1;
+	{
+		StepHeldIn const held(clip);
+		hosted.turn(1, 6 * way); // the step, 4 positions from the preset's place
+	}
+	hosted.turn(1, 3 * way); // by hand: 2 positions
+	AutoParam& param = clip->paramManager.getUnpatchedParamSet()->params[params::UNPATCHED_HOSTED_1 + 1];
+	char memory[MODEL_STACK_MAX_SIZE];
+	ModelStackWithAutoParam* const stack =
+	    setupModelStackWithThreeMainThingsButNoNoteRow(memory, currentSong, clip->output->toModControllable(), clip,
+	                                                   &clip->paramManager)
+	        ->getUnpatchedAutoParamFromId(params::UNPATCHED_HOSTED_1 + 1);
+	auto const knobAt = [&](int32_t pos) {
+		int32_t const value = param.getValuePossiblyAtPos(pos, stack);
+		return stack->paramCollection->paramValueToKnobPos(hosted.sound->hosted_.controlPosition(1, value), stack) + 64;
+	};
+	CHECK_EQUAL(before.position + 2 * way, knobAt(0));  // the rest of the clip
+	CHECK_EQUAL(before.position + 6 * way, knobAt(30)); // the step, moved with it
+	CHECK_EQUAL(before.position + 2 * way, knobAt(60));
+	CHECK(hosted.device().controls[1].state == engine_status::DeviceControl::State::automated);
+	// undo: the step where it was, the rest at the preset's place again
+	CHECK(actionLogger.revert(BEFORE, false, false));
+	CHECK_EQUAL(before.position, knobAt(0));
+	CHECK_EQUAL(before.position + 4 * way, knobAt(30));
 }
 
 // A control nobody has set starts its first turn from where the sound has it, not from the middle: three steps are two
@@ -849,7 +1035,7 @@ TEST(HostedCommand, AResetUnsetsAControlAndDeletesItsAutomationInOneUndoStep) {
 	CHECK_FALSE(actionLogger.revert(BEFORE, false, false)); // one step
 }
 
-// A kit has no device, and the page is told whether its Affect Entire is on.
+// A kit whose drum has no hosted engine has no device, and the page is told whether its Affect Entire is on.
 TEST(HostedCommand, AKitIsToldWithItsAffectEntire) {
 	HostedWorld hosted;
 	currentSong->setCurrentClip(hosted.world().kit_clip);

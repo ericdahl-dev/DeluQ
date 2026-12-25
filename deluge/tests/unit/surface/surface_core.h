@@ -47,6 +47,14 @@ struct TrackKey {
 /// The grid's columns the Push's two windows show, from the Deluge's left edge.
 using TrackKeys = std::array<TrackKey, 16>;
 
+/// What Mute and Solo do now, for the display.
+struct SwitchHold {
+	std::optional<command_path::SwitchTrack::What> what; ///< What a key below the display does to its track; none: not held
+	bool latched = false; ///< Mute latched, with Shift: nothing is let go
+	bool tap = false;     ///< Letting go now switches the selected track
+	bool operator==(SwitchHold const&) const = default;
+};
+
 /// What the core asks to be sent to the Push 2.
 struct Output {
 	std::vector<MidiMessage> toPush;  ///< Messages for the Push 2
@@ -95,31 +103,50 @@ public:
 
 	/// The tracks under the Mix page's keys, as the engine last said, as often as it likes: their colors on the keys.
 	Output tracks(TrackKeys const& tracks);
+	/// The selected track, as the engine last said, wherever it is in the grid: what a tap of Mute or Solo is for, and what
+	/// their lights show. Not there: none.
+	Output selected(TrackKey const& track);
 	/// Whether the firmware says a track can be selected now (command_path::Says): while it can't, the keys are dark, and
 	/// do nothing.
 	Output selectable(bool can);
 	/// What the encoders turn on the Mix page: the volumes each time it is opened, the pans once chosen.
 	command_path::Param mixParam() const { return mixParam_; }
 
-	/// Whether Device opens the Device page (mapping::kDevicePage); for the tests, until it is on for good.
+	/// Whether Device opens the Device page (mapping::kDevicePage): off, Device alone is AFFECT ENTIRE.
 	void enableDevicePage(bool on) { devicePage_ = on; }
 	/// Whether the display shows the Device page (mapping::kDeviceCC): Device turns it on and off; Mix, Automate, Browse
-	/// and Setup off. Never with the Mix page.
+	/// and Setup off. Never with the Mix page. Left by Browse, it comes back when the browser closes (device()'s menu),
+	/// unless another page was asked for meanwhile.
 	bool deviceShown() const { return deviceShown_; }
 	/// The hosted engine of the current track, as the engine last said (engine_status::Status::currentTrack and
 	/// Device::engine; engine 0 for none), and whether any of its controls is set or automated: what the page's encoders
-	/// turn, and whether Delete has anything to put back.
-	Output device(int track, uint8_t engine, bool resettable);
+	/// turn, and whether Delete has anything to put back. menu: a UI is open over the Deluge's view
+	/// (engine_status::Status::menu), a browser among them.
+	Output device(int track, uint8_t engine, bool resettable, bool menu = false);
 	/// The track encoders a finger rests on, bit n for encoder n + 1: the page inverts their names.
 	uint8_t touched() const { return touched_; }
 	/// Whether Delete is held on the Device page, and what the lower keys do (as the Mix page's): for the page's notice.
 	bool deleteHeld() const { return deleteHeld_; }
 	bool muting() const { return muteHeld_ || muteLatched_; }
 	bool soloing() const { return soloHeld_; }
+	/// Mute or Solo held (or Mute latched), on any page or view: the keys below the display are the tracks' then
+	/// (docs/ux/push-everyday.md section 3).
+	SwitchHold switchHold() const;
+	/// Mute or Solo let go this soon, with no key below the display pressed meanwhile, is a tap: it switches the selected
+	/// track.
+	static constexpr double kTapSeconds = 0.4;
 
 	/// Whether the display shows the Mix page (mapping::kMixCC), not the OLED: Mix turns it on and off, any other view
 	/// button off.
 	bool mixShown() const { return mixShown_; }
+	/// Which keys below the display are bright, from the left, as their buttons are lit (ledValue()): for their names
+	/// round the OLED, where they are the Deluge's.
+	std::array<bool, 8> lowerKeysLit() const;
+	/// Whether Shift is held, or latched, on the Push.
+	bool shiftHeld() const;
+	/// Whether a pad, but for one that plays a note in Note view, or a button of the Deluge's other than Shift is held:
+	/// the select knob then acts on that.
+	bool holdsForSelect() const;
 	/// Whether Setup (mapping::kSetupCC) is held: for its LED, which the runner sends with the WAV take's
 	/// (take::Take::setupLed()), not the core.
 	bool setupHeld() const { return setupHeld_; }
@@ -193,6 +220,10 @@ private:
 	/// What the lower keys do to their tracks: mute or solo them while that button is held (or Mute latched), else, with
 	/// none, select them.
 	std::optional<command_path::SwitchTrack::What> switching() const;
+	/// Mute or Solo pressed or let go.
+	void switchKey(uint8_t cc, bool on, bool shift, front_panel::FrontPanel& panel);
+	/// Whether the keys below the display are the tracks': on a page, and wherever Mute or Solo is held.
+	bool lowerKeysTracks() const { return keysShown() || switching(); }
 	/// What a key of the Mix page shows: on, can be pressed, or dark.
 	uint8_t mixKeyValue(uint8_t cc) const;
 	/// The upper keys, as the Mix page has them or, off it, the Deluge's mute column.
@@ -230,13 +261,22 @@ private:
 	bool deviceHeld_ = false;   ///< Device's press was the host's: its release is too
 	bool affectHeld_ = false;   ///< Shift + Device pressed the Deluge's AFFECT ENTIRE: Device's release lets it go
 	bool shiftLifted_ = false;  ///< Shift is held on the Push but let go on the Deluge, for AFFECT ENTIRE
+	/// Browse left the Device page: it waits for the browser to open (for kBrowserWait of the engine's states at most),
+	/// then for it to close, and comes back.
+	enum class Back : uint8_t { no, asked, open } deviceBack_ = Back::no;
+	int browserWait_ = 0;
+	static constexpr int kBrowserWait = 20; ///< About two seconds of the engine's states
 	bool mixShown_ = false;  ///< Whether the display shows the Mix page
 	command_path::Param mixParam_ = command_path::Param::volume; ///< What its encoders turn
 	TrackKeys tracks_{};
 	bool selectable_ = false;
 	bool muteHeld_ = false;
-	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page left
+	bool muteLatched_ = false; ///< Shift and Mute: as if held, until Mute is pressed again or the page changes
 	bool soloHeld_ = false;
+	/// What letting go of Mute or Solo now does to the selected track, if it is still a tap
+	std::optional<command_path::SwitchTrack::What> tap_;
+	double tapSince_ = -1; ///< When tick() first saw it held; -1: not yet
+	TrackKey selected_{};
 	std::vector<uint8_t> mixKeysHeld_; ///< Its keys (CC) held: their releases are the page's, even once it has gone
 	// Setup's combos (docs/ux/master-record.md section 2, share_sync_request.h): Setup held; Setup used (in a combo, or
 	// with Record held), so its release does nothing; Record pressed in the WAV take's combo, so its release is
