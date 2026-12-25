@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 import push_mix_page as mix
-from push_mix_page import (BLACK, COLUMN, DIM, TEXT, TROUGH, W, WHITE, Screen, dimmed, is_quiet, name_key,
+from push_mix_page import (AMBER, BLACK, BLUE, COLUMN, DIM, TEXT, TROUGH, W, WHITE, Screen, dimmed, is_quiet, name_key,
                            shortened, track_color, width)
 
 HERE = Path(__file__).resolve().parent
@@ -178,6 +178,12 @@ def bass303(preset, turned=None, automated=()):
     return controls(BASS303, at, bass303_text, turned, automated)
 
 
+def overridden(controls_, *which):
+    for i in which:
+        controls_[i]["overridden"] = True
+    return controls_
+
+
 def controls(info, preset, text, turned, automated):
     out = []
     for i, (name, bipolar, choices) in enumerate(info):
@@ -191,6 +197,7 @@ def controls(info, preset, text, turned, automated):
 
 # --- One control (section "Each control's column") ---
 BAR_X, BAR_Y, BAR_W, BAR_H = 10, 90, 100, 20
+SHORT = 10  # an outline shorter than this has no inside to see: it would read as solid
 
 
 def bar_x(position):
@@ -202,8 +209,10 @@ def value_text(s, x, y, text, ink):
     """The number at 3x and its unit at 2x on the same baseline; two values ("1:100 2:86") at 2x, one above the other."""
     first, _, rest = text.partition(" ")
     if ":" in rest:
-        s.text(x, y - 5, first, 2, ink)
-        s.text(x, y + 12, rest, 2, ink)
+        for line, part in ((y - 5, first), (y + 12, rest)):
+            label, _, number = part.partition(":")
+            s.text(x, line, label + ":", 2, DIM)
+            s.text(x + 24, line, number, 2, ink)
         return
     s.text(x, y, first, 3, ink)
     s.text(x + width(first, 3) + 4, y + 7, rest, 2, ink)
@@ -247,51 +256,92 @@ def bar(s, x, c, color, y=BAR_Y):
     at = bar_x(c["position"])
     start = bar_x(HALF) if c["bipolar"] else 0
     low, high = min(at, start), max(at, start)
-    if high > low:
+    if high > low and (c["set"] or high - low >= SHORT):
         (s.fill if c["set"] else lambda *a: hollow(s, *a))(left + low, y, high - low + 1, BAR_H, color)
     if c["bipolar"]:
         s.fill(left + start, y - 2, 1, BAR_H + 4, WHITE)
     if c["set"] and c.get("preset") is not None:
         mark(s, left + bar_x(c["preset"]), y)
+    gap = max(at - 3, 0)
+    s.fill(left + gap, y, min(at + 4, BAR_W) - gap, BAR_H, BLACK)
     s.fill(left + at - 1, y, 3, BAR_H + 5, WHITE)
 
 
-def control(s, i, c, hue, touched=False, covered=False):
+def control(s, i, c, hue, touched=False, covered=False, banner=False):
     x = i * COLUMN
     if touched:
         s.fill(x + 2, 21, 116, 21, WHITE)
         s.text(x + 10, 25, (c["text"].replace(" ", "") if covered else c["name"]), 2, BLACK)
     else:
         s.text(x + 10, 25, c["name"], 2, DIM if c["idle"] else WHITE)
-    value_text(s, x + 10, 55, c["text"], DIM if c["idle"] else WHITE)
+    if not banner:
+        value_text(s, x + 10, 55, c["text"], DIM if c["idle"] else WHITE)
     if c["idle"]:
         return
     bar(s, x, c, track_color(hue))
     if c["automated"]:
-        s.fill(x + 6, 117, 54, 20, WHITE)
-        s.text(x + 10, 120, "AUTO", 2, BLACK)
+        overridden = c.get("overridden")
+        (Screen.frame if overridden else Screen.fill)(s, x + 6, 116, 54, 18, track_color(hue))
+        s.text(x + 10, 118, "AUTO", 2, track_color(hue) if overridden else BLACK)
 
 
 # --- The Deluge's gold knobs, where there is no hosted engine (section "A track without its own page") ---
-def gold_knob(s, i, name, step, color, bipolar=False):
-    """Name on two lines, the Deluge's own number, and the bar 6 px lower than a control's, solid: no preset's value."""
+def gold_knob(s, i, name, step, color, bipolar=False, banner=False):
+    """The name's last word in the header and what comes before it under the color bar, the Deluge's own number, and the
+    bar 6 px lower than a control's, solid: no preset's value."""
     x = i * COLUMN
-    first, _, rest = name.partition(" ")
-    s.text(x + 10, 25, first[:9], 2, WHITE)
-    s.text(x + 10, 50, rest[:9], 2, WHITE)
-    number = mix.pan_text(step) if bipolar else mix.volume_text(step)
-    s.text(x + 10, 70, number, 3, WHITE)
+    before, _, telling = name.rpartition(" ")
+    s.text(x + 10, 25, telling[:9], 2, WHITE)
+    if not banner:
+        s.text(x + 10, 50, before[:9], 2, DIM)
+        s.text(x + 10, 70, mix.pan_text(step) if bipolar else mix.volume_text(step), 3, WHITE)
     bar(s, x, dict(position=knob(step), choices=0, bipolar=bipolar, set=True), color, BAR_Y + 6)
 
 
-def identity(s, p, t):
-    """The top strip's left: the track's number, what plays it, and its whole name."""
+RESET = "TOUCH A CONTROL TO RESET"
+
+
+def notice(p, t, any_solo):
+    """What takes the preset's place: (words, color, in a box), or None. The order is the design's; a box is for what is
+    held in the hand, plain words for how the track is."""
+    held = p.get("held")
+    if held == "delete" and any(c["set"] for c in p.get("controls", ())):
+        return RESET, WHITE, True
+    if held in ("mute", "solo"):
+        return held.upper(), AMBER if held == "mute" else BLUE, True
+    if held == "step":
+        return "STEP", WHITE, True
+    if t.get("solo"):
+        return None
+    if t.get("mute") or t.get("off"):
+        return "MUTED" if t.get("mute") else "CLIP OFF", AMBER, False
+    return ("OTHER SOLO", BLUE, False) if any_solo else None
+
+
+def identity(s, p, t, any_solo=False):
+    """The top strip's left: the track's number, what plays it, and its whole name or a notice in the name's place."""
+    said = notice(p, t, any_solo)
+    if said and said[0] == RESET:  # the one that needs the whole room
+        s.fill(6, 0, width(RESET, 2) + 8, 20, WHITE)
+        s.text(10, 3, RESET, 2, BLACK)
+        return
     number = str(t["number"])
     s.text(10, 3, number, 2, DIM)
     x = 10 + width(number, 2) + 12
     s.text(x, 3, p["engine"], 2, WHITE)
     x += width(p["engine"], 2) + 14
-    s.text(x, 3, shortened(t["name"].upper(), (342 - x) // 12).rstrip(), 2, TEXT)
+    end = 342
+    if p.get("drum"):
+        end = 264
+        s.text(270, 2, "SHIFT+DEVICE", 1, DIM)
+        s.text(270, 11, "THE KIT", 1, DIM)
+    if said:
+        words, color, box = said
+        if box:
+            s.fill(x - 4, 0, width(words, 2) + 8, 20, color)
+        s.text(x, 3, words, 2, BLACK if box else color)
+        return
+    s.text(x, 3, shortened((p.get("drum") or t["name"]).upper(), (end - x + 2) // 12).rstrip(), 2, TEXT)
 
 
 def page(p):
@@ -302,16 +352,22 @@ def page(p):
     chosen = next((t for t in p["tracks"] if t.get("selected")), None)
     solo = any(t.get("solo") for t in p["tracks"])
     if chosen:
-        identity(s, p, chosen)
+        identity(s, p, chosen, solo)
         color = track_color(chosen["hue"])
-        s.fill(4, 44, 952, 4, dimmed(color) if is_quiet(chosen, solo) else color)
+        if p.get("song_knobs"):
+            color = TEXT
+        elif is_quiet(chosen, solo):
+            color = dimmed(color)
+        s.fill(4, 44, 952, 4, color)
     for i, c in enumerate(p.get("controls", ())):
-        control(s, i, c, chosen["hue"], i == p.get("touched"), bool(p.get("dock")) and i in (3, 4))
+        control(s, i, c, chosen["hue"], i == p.get("touched"), bool(p.get("dock")) and i in (3, 4),
+                bool(p.get("popup")))
     for i, knob_ in enumerate(p.get("gold", ())):
-        gold_knob(s, i, *knob_[:2], TEXT if p.get("song_knobs") else track_color(chosen["hue"]), *knob_[2:])
-    if p.get("lines"):
-        s.center(240, 72, 480, p["lines"][0], 2, WHITE)
-        s.center(240, 96, 480, p["lines"][1], 2, DIM)
+        gold_knob(s, i, *knob_[:2], TEXT if p.get("song_knobs") else track_color(chosen["hue"]), *knob_[2:],
+                  banner=bool(p.get("popup")))
+    if p.get("line"):
+        s.center(240, 84, 480, p["line"], 2, WHITE)
+        s.center(240, 104, 480, p.get("hint", ""), 2, DIM)
         s.text(730, 25, "SCROLL X", 2, WHITE)
         s.text(850, 25, "SCROLL Y", 2, WHITE)
     for i, t in enumerate(p["tracks"]):
@@ -334,12 +390,14 @@ def tracks(select, **change):
 
 def case(engine, select, **over):
     change = over.pop("change", {})
-    return page({**mix.BASE, "engine": engine, "tracks": tracks(select, **change), **over})
+    ts = tracks(select, **change)
+    if "solo" in over:
+        ts[over["solo"]]["solo"] = True
+    return page({**mix.BASE, "engine": engine, "tracks": ts, **over})
 
 
 SOUNDTRACK, ORGAN = "FM1-8P/T17 SOUNDTRACK.XML", "FM1-8P/T10 ORGAN 2.XML"
 TURNED = {0: 92, 1: 58, 2: 40, 5: 96, 7: 112}
-NO_PAGE = "NO DEVICE PAGE FOR THIS TRACK"
 
 
 def cases():
@@ -349,14 +407,23 @@ def cases():
         "303": case("303", 1, controls=bass303("303/A02 ACID.XML", {0: 74, 7: 96})),
         "gate-tone": case("FM1-8P", 4, controls=fm18p(ORGAN)),
         "automated": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, TURNED, automated=(0, 2, 7))),
+        "overridden": case("FM1-8P", 2, controls=overridden(fm18p(SOUNDTRACK, TURNED, automated=(0, 2, 7)), 0)),
+        "held-step": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, {**TURNED, 0: 118}, automated=(0,)), held="step"),
+        "delete-held": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, TURNED), held="delete"),
+        "mute-held": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK), held="mute"),
         "ends": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, {0: 128, 1: 0, 2: 0, 3: 0, 4: 128, 5: 1, 6: 64, 7: 0})),
         "touched": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, TURNED), touched=0),
         "muted-track": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK), change=dict(off=True)),
+        "other-solo": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK), solo=3),
+        "yellow-track": case("FM1-8P", 2, controls=fm18p(SOUNDTRACK, TURNED, automated=(0,)), change=dict(hue=32)),
         "no-hosted-engine": case("SYNTH", 3, gold=(("LPF FREQUENCY", 80), ("LPF RESONANCE", 32)),
-                                 lines=(NO_PAGE, "GOLD KNOBS 1 AND 2 TURN THIS TRACK")),
+                                 line="ENCODERS 1 AND 2 TURN THIS TRACK"),
         "song-view": case("SYNTH", 3, gold=(("MASTER LEVEL", 102), ("PAN", 64, True)),
-                          lines=(NO_PAGE, "GOLD KNOBS 1 AND 2 TURN THE SONG"), song_knobs=True),
-        "cv-track": case("CV", 7, lines=(NO_PAGE, "A CV TRACK HAS NO GOLD KNOBS")),
+                          line="ENCODERS 1 AND 2 TURN THE SONG", song_knobs=True),
+        "kit": case("KIT", 0, gold=(("LPF FREQUENCY", 90), ("LPF RESONANCE", 20)),
+                    line="ENCODERS 1 AND 2 TURN THIS DRUM", hint="SHIFT + DEVICE: THE KIT"),
+        "hosted-drum": case("FM1-8P", 0, controls=fm18p("FM1-8P/T21 T O M S.XML"), drum="T21 T O M S"),
+        "cv-track": case("CV", 7, line="NOTHING TO TURN ON A CV TRACK"),
         "no-track": page({**mix.BASE, "tracks": [{**t, "selected": False} for t in tracks(0)],
                           "message": "SELECT A TRACK BELOW"}),
         "no-song": page({**mix.BASE, "song": "", "state": "nosong", "out": "-INF", "tracks": [],
