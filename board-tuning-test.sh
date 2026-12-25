@@ -55,4 +55,30 @@ tune status
 grep -q 'policy0: schedutil' "$T/out.txt" || bad="$bad; no 'policy0: schedutil' in $(head -3 "$T/out.txt" | tr '\n' ' ')"
 check status "$bad"
 
+# Wi-Fi's receive thread: on core 3 with apply, on every core again with revert, named by status. Other threads are left.
+bad=""
+mkdir -p "$T/sys/devices/system/cpu/cpu3" "$T/proc/77" "$T/proc/78" "$T/proc/80"
+echo 'napi/dummy#-0' > "$T/proc/77/comm"; echo 'deluq' > "$T/proc/78/comm"
+echo 'napi/mine' > "$T/proc/80/comm"; printf 'PPid:\t1\n' > "$T/proc/80/status" # a program's, not the kernel's
+printf 'Name:\tnapi/dummy#-0\nPPid:\t2\nCpus_allowed_list:\t3\n' > "$T/proc/77/status"
+printf '#!/bin/sh\necho "$*" >> "%s/taskset.log"\n' "$T" > "$T/taskset"
+chmod +x "$T/taskset"
+export TASKSET="$T/taskset"
+tune apply || bad="$bad; apply failed"
+tune status
+grep -q "Wi-Fi's receive thread (77): on core 3$" "$T/out.txt" || bad="$bad; status doesn't name it"
+tune revert || bad="$bad; revert failed"
+[ "$(tr '\n' '/' < "$T/taskset.log")" = "-pc 3 77/-pc 0-3 77/" ] || bad="$bad; taskset got $(tr '\n' '/' < "$T/taskset.log")"
+check wifi-thread-on-core-3 "$bad"
+
+# At boot the driver's thread comes after the script: apply doesn't wait for it, and it is moved once it is there.
+bad=""
+rm -r "$T/proc/77"; : > "$T/taskset.log"
+WIFI_WAIT=20 tune apply || bad="$bad; apply failed with no thread yet"
+[ -s "$T/taskset.log" ] && bad="$bad; moved a thread that isn't there"
+mkdir "$T/proc/79"; printf 'PPid:\t2\n' > "$T/proc/79/status"; echo 'napi/dummy#-0' > "$T/proc/79/comm"
+i=0; while [ ! -s "$T/taskset.log" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+grep -qx -- '-pc 3 79' "$T/taskset.log" || bad="$bad; the late thread not moved ($(cat "$T/taskset.log"))"
+check wifi-thread-that-comes-late "$bad"
+
 exit $failed

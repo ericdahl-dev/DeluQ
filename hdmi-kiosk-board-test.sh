@@ -113,7 +113,7 @@ grep -qE 'startxfce4|xfwm4|xfconf' "$T/$ONLY" 2>/dev/null && bad="$bad; the kios
 for l in "^User=arduino$" "^After=sound.target time-sync.target deluq-tuning.service$" "^Wants=time-sync.target deluq-tuning.service$" "^Environment=HEADLESS_AUDIO=auto$" "^Environment=HEADLESS_CARD=$T/home/deluq-kiosk/card.img$" \
 	"^Environment=HEADLESS_PUSH2_DISPLAY=1$" "^Environment=HEADLESS_HDMI_MIRROR=1$" \
 	"^Environment=DELUQ_SHARE=$T/home/deluq-share$" "^Environment=DELUQ_SETTINGS=$T/home/deluq-kiosk/settings.flash$" \
-	"^Environment=DELUQ_PUSH_PALETTE=$T/home/deluq-kiosk/push-palette.txt$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
+	"^Environment=DELUQ_PUSH_PALETTE=$T/home/deluq-kiosk/push-palette.txt$" "^CPUAffinity=0-2$" "^LimitRTPRIO=95$" "^LimitMEMLOCK=infinity$" \
 	"^ExecStart=/usr/bin/flock $T/home/deluge-run/.board.lock $T/home/deluq-kiosk/deluq$" \
 	"^Restart=always$" "^WantedBy=multi-user.target$"; do
 	grep -q -- "$l" "$T/$SERVICE" 2>/dev/null || bad="$bad; service has no '$l'"

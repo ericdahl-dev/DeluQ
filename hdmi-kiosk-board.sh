@@ -288,7 +288,7 @@ kiosk-only)
 	Exec=$ONLY
 	DESKTOP
 	# The board's tuning (1bh1qsw7, docs/benchmarks/board-tuning.md): board-tuning.sh apply as root before the engine
-	# starts (every core's cpufreq governor to performance), revert when the unit stops (desktop, remove). Root runs its
+	# starts (every core's cpufreq governor to performance, Wi-Fi's receive thread to core 3), revert when the unit stops (desktop, remove). Root runs its
 	# own copy, not the one in the user's folder. Restarted, so a redeploy applies the new script; if that fails, the
 	# deploy goes on and the engine runs untuned (a tuning problem mustn't take the sound away).
 	if [ -e "$TUNING" ] && ! ours "$TUNING"; then
@@ -303,7 +303,7 @@ kiosk-only)
 		# The board's real-time tuning for the DeluQ engine (Dex 1bh1qsw7): board-tuning.sh apply before the engine
 		# starts, revert when this unit stops. sudo systemctl stop $TUNING_UNIT reverts it until the next boot.
 		[Unit]
-		Description=DeluQ board tuning (cpufreq governor performance)
+		Description=DeluQ board tuning (cpufreq governor performance, Wi-Fi off the engine's cores)
 		Before=$UNIT
 		[Service]
 		Type=oneshot
@@ -350,6 +350,9 @@ kiosk-only)
 		Environment=HEADLESS_CARD=$DIR/card.img
 		Environment=HEADLESS_PUSH2_DISPLAY=1
 		Environment=HEADLESS_HDMI_MIRROR=1
+		# Off core 3, where board-tuning.sh keeps the Wi-Fi driver's receive thread: it can hold a core for 5 ms, and a
+		# real-time thread there waits (do48d05c).
+		CPUAffinity=0-2
 		LimitRTPRIO=95
 		LimitMEMLOCK=infinity
 		LimitCORE=0
