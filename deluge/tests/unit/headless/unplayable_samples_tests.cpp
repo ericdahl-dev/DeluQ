@@ -59,7 +59,7 @@ void loadSongOf(std::vector<std::string> const& files) {
 
 TEST_GROUP(UnplayableSamples) {
 	void setup() override {
-		mountTheCard();
+		sampled_song::mountTheCard();
 		clearPopups();
 		unplayable::begin();
 	}
@@ -208,7 +208,7 @@ TEST(UnplayableSamples, AKitWithTwoMissingFilesNamesTheFirstAndCountsTheOther) {
 	std::string const xml = "<kit firmwareVersion=\"c1.4.0\" earliestCompatibleFirmware=\"4.1.0-alpha\">\n"
 	                        "<defaultParams volume=\"0x00000000\" pan=\"0x00000000\">\n</defaultParams>\n<soundSources>\n"
 	                        + sound("GONEKIT1") + sound("GONEKIT2") + "</soundSources>\n</kit>\n";
-	mountTheCard();
+	sampled_song::mountTheCard();
 	writeCardFile("SYNTHS/MISSKIT.XML", xml.data(), xml.size());
 	FilePointer pointer{};
 	CHECK(StorageManager::fileExists("SYNTHS/MISSKIT.XML", &pointer));
