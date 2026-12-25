@@ -82,6 +82,7 @@ TEST(VoiceBenchSmoke, WithWholePeriodsNoRenderIsOfTheFewFramesLeftOver) {
 		uint32_t const was = AudioEngine::codecPeriod;
 		~PeriodAside() { AudioEngine::codecPeriod = was; }
 	} const aside;
+	CHECK_EQUAL(32, aside.was); // whole periods, unless DELUQ_WHOLE_PERIODS=0
 	using Lengths = decltype(AudioEngine::renderLengths);
 	struct Renders {
 		Lengths byLength;

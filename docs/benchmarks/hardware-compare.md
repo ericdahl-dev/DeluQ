@@ -77,8 +77,8 @@ Upstream d064a9f, engine patches 0001 to 0018, notes sounding from their own ren
 Each reason was tested: 1.2.1's behavior was put back, and the clip compared again (the fourth column).
 
 - **Notes sound one render after they start,** on purpose, and still end on time ([note starts](note-starts.md)). It is in
-  every synth, so the comparison leaves it out (`Voice::soundsAtOnce`, engine patch 0018); as DeluQ plays by default, it
-  alone makes a difference of about -41 dB, in the notes' ends.
+  every synth, so the comparison leaves it out (`Voice::soundsAtOnce`, engine patch 0018); with upstream's way it
+  alone makes a difference of about -41 dB, in the notes' ends. DeluQ plays as 1.2.1 does here, by default.
 - **Envelopes** are worked out in floating point.
 - **A patch cable's strength** is held to the menu's highest. The generated wavetable song asks for one and a half times
   that, which no Deluge can set.
@@ -125,5 +125,6 @@ After an upstream sync, with webluge's `reference/1.2.1` folder somewhere outsid
   has one sample and then skips 31, and that one sample made the whole clip read -58.5 dB on 2026-12-24, when our exports of the
   two reverb clips began to start a render earlier. The sound was the same in every sample.
 - The export plays notes as 1.2.1 does, from the render they start in (`Voice::soundsAtOnce`, engine patch 0018).
-  Otherwise the later start would hide everything smaller. `NOTES_AT_ONCE=0` exports as DeluQ plays by default.
+  Otherwise the later start would hide everything smaller. DeluQ plays so too, by default. `NOTES_AT_ONCE=0` exports upstream's way. The script sets it either way, so the
+  engine's defaults don't change the comparison.
 - A clip that is random by design is held only to its level.

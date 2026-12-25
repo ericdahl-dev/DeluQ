@@ -1,11 +1,11 @@
-Subject: Renders that end where the codec's periods do (off by default)
+Subject: Renders that end where the codec's periods do (the host turns it on)
 Purpose: getRenderSize() renders about twice the room it finds in the codec's ring, rounded to 4 samples. On the Deluge the
   room grows a sample at a time. Here the sound card takes 32 at a time: with room for 32 the engine renders 60, puts out
   32 and then 28, finds room for 4, renders those 4, and so on in turns (measured: VoiceBench, 5171 renders of 60 and 5171
   of 4 in 7.5 s). About 40 % of a 32-sample render's instructions don't depend on its length (docs/studies/multicore.md), so
   the ones of 4 are nearly all waste. With AudioEngine::codecPeriod set, what is rendered past the room there is comes in
   whole periods, the number nearest to upstream's doubling and no more than there is time for: 64 each, with as much queued
-  as upstream has when it renders its 60. 0, the default, is upstream's rule. The host sets it from DELUQ_WHOLE_PERIODS.
+  as upstream has when it renders its 60. 0, the default, is upstream's rule. The host sets it, unless DELUQ_WHOLE_PERIODS=0.
   AudioEngine::renderLengths counts the renders by length, for the engine's status line.
 Why not host-side: the length is worked out inside the audio engine. The host could hide the 4 samples of room left over,
   but the next render would then start with fewer queued, which the engine's direness and culling take for overload, and
