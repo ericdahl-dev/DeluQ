@@ -192,17 +192,16 @@
   .frame.coming__shot > img { position: absolute; inset: 50% auto auto 0; width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
 
-/* The sounds, two to a row: each a panel with its waveform, drawn from the file's own peaks, over the browser's own
-   player. Up to four keep to the section's one screen: with a second row the waveforms are lower */
+/* The sounds, in two rows of three places, the whole song in two of them: each a panel with its waveform, drawn from the
+   file's own peaks, over the browser's own player, all within the section's one screen */
 .listen { display: flex; flex-direction: column; gap: var(--s-5); }
 .listen__head { display: flex; flex-direction: column; gap: var(--s-4); }
 .listen__head h2 { max-width: none; }
 .listen__head p { max-width: 46rem; }
 .listen p { margin: 0; }
-.clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); --wave: 200px; }
-.clips:has(> :nth-child(3)) { --wave: 36px; gap: var(--s-4); }
-.clip { display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-5); background: var(--surface); border-radius: var(--r-md); }
-.clips:has(> :nth-child(3)) > .clip { gap: var(--s-3); padding: var(--s-4); }
+.clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); --wave: 80px; }
+.clip--wide { grid-column: span 2; }
+.clip { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); background: var(--surface); border-radius: var(--r-md); }
 .clip h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
 .clip p { margin: 0; }
 .clip audio { display: block; width: 100%; }
@@ -210,4 +209,5 @@
 .clip__wave path { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, var(--surface)); stroke-width: 4; }
 /* what has been played, as far as site.js says (--at, 0 to 1) */
 .clip__wave .clip__played { stroke: var(--accent); clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
-@media (max-width: 639px) { .clips { grid-template-columns: minmax(0, 1fr); --wave: 110px; } }
+@media (max-width: 1023px) { .clips { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) { .clips { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); } .listen { gap: var(--s-4); } .clip--wide { grid-column: auto; } }
