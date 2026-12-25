@@ -96,8 +96,8 @@ public:
 
 	/// The firmware's thread: the nth byte waiting to be read, or -1.
 	int peek(size_t n) const {
-		uint32_t const from = tail_.load(std::memory_order_acquire) - uint32_t(size());
-		return n < size() ? bytes_[(from + n) % bytes_.size()] : -1;
+		uint32_t const at = taken() + uint32_t(n);
+		return static_cast<int32_t>(tail_.load(std::memory_order_acquire) - at) > 0 ? bytes_[at % bytes_.size()] : -1;
 	}
 
 	/// The firmware's thread: how many wait to be read.
