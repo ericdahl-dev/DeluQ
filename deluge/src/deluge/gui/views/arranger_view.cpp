@@ -470,6 +470,9 @@ void ArrangerView::deleteOutput() {
 		return;
 	}
 
+	// DeluQ patch 0049: can't undo past this: a step may hold a clip or an instance of this track, deleted before
+	actionLogger.deleteAllLogs();
+
 	output->clipInstances.empty(); // Because none of these have Clips, this is ok
 	output->cutAllSound();
 	currentSong->deleteOrHibernateOutput(output);
