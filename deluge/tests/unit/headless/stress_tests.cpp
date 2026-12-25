@@ -33,7 +33,10 @@
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip.h"
 #include "model/clip/instrument_clip.h"
+#include "model/drum/drum.h"
 #include "model/instrument/instrument.h"
+#include "model/note/note_row.h"
+#include "processing/sound/sound_drum.h"
 #include "model/output.h"
 #include "model/sample/sample_recorder.h"
 #include "model/voice/voice.h"
@@ -212,8 +215,8 @@ std::string hostedEngineOf(std::string const& path) {
 	return text.substr(from, to - from);
 }
 
-/// Six streamed samples, a sampled synth, an FM1-8P, a 303 and a MINI in a loop of a bar; with recording, an empty audio
-/// clip too, armed to record the mix.
+/// Six streamed samples, a sampled synth, an FM1-8P, a 303, a MINI, and a kit of a MINI and an FM1-8P drum, in a loop of a bar;
+/// with recording, an empty audio clip too, armed to record the mix.
 std::string songText(int variant, bool recording = false) {
 	SongFile song(200);
 	auto const sample = [](int i) { return std::string(kSamples) + "/LONG" + std::to_string(i % 8) + ".WAV"; };
@@ -230,11 +233,36 @@ std::string songText(int variant, bool recording = false) {
 	song.hosted(mini, SongFile::row(43, {{0, 90}, {96, 40}}) + SongFile::row(50 + variant, {{48, 200}}));
 	song.hosted(keys, SongFile::row(55, {{0, 300}}) + SongFile::row(59 + variant, {{96, 200}}));
 	song.hosted(bass, SongFile::row(36, {{0, 40}, {96, 40}, {192, 90}}) + SongFile::row(39 + variant, {{48, 40}}));
+	auto const withKit = [&](std::string text) {
+		std::string const params = "oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+		                           "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0xE6666654\" "
+		                           "sustain=\"0x7FFFFFFF\" release=\"0x80000000\" />\n";
+		std::string drums;
+		std::string rows;
+		int drum = 0;
+		for (std::string const& engine : {mini, keys}) {
+			drums += "<sound name=\"DRUM" + std::to_string(drum) + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"fm\" "
+			         + engine + "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+			rows += "<noteRow drumIndex=\"" + std::to_string(drum) + "\" noteData=\"0x000000" + (drum == 0 ? "18" : "78")
+			        + "000000306414\">\n<soundParams " + params + "</soundParams>\n</noteRow>\n";
+			drum++;
+		}
+		std::string const kit = "<kit presetName=\"HOSTED\" presetFolder=\"KITS\">\n<soundSources>\n" + drums
+		                        + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
+		std::string const clip =
+		    "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"HOSTED\" instrumentPresetFolder=\"KITS\" "
+		    "isPlaying=\"1\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n<kitParams "
+		    "volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
+		    + rows + "</noteRows>\n</instrumentClip>\n";
+		text.insert(text.find("</instruments>"), kit);
+		text.insert(text.find("</sessionClips>"), clip);
+		return text;
+	};
 	if (recording) {
 		song.audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
 		               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
 	}
-	return song.text();
+	return withKit(song.text());
 }
 /// A synth's preset that plays a sample, and a kit's of two of them.
 std::string soundText() {
@@ -277,6 +305,7 @@ public:
 	std::atomic<uint64_t> events{0};
 	/// Hosted controls asked for on the current track, by its engine (hosted::Kind).
 	std::array<std::atomic<int>, 5> forEngine{};
+	std::atomic<int> forDrums{0}; ///< Of those, on a kit's drum
 
 private:
 	void play(unsigned seed) {
@@ -409,6 +438,7 @@ private:
 				}
 			}
 			forEngine[std::min<size_t>(engine, forEngine.size() - 1)]++;
+			forDrums += status.device.kit ? 1 : 0;
 		}
 		switch (which) {
 		case 0:
@@ -439,7 +469,7 @@ private:
 			int const place = column - status.gridScroll;
 			uint8_t const track = status.grid[column];
 			if (place >= 0 && place < 16 && track != engine_status::kNotListed
-			    && status.tracks[track].kind == engine_status::Kind::synth) {
+			    && (status.tracks[track].kind == engine_status::Kind::synth || status.tracks[track].kind == engine_status::Kind::kit)) {
 				places.push_back(place);
 			}
 		}
@@ -574,6 +604,20 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		writeCardFile("SONGS/ST" + std::to_string(v) + ".XML", text.data(), text.size());
 	}
 	loadSong("SONGS/ST0.XML");
+	bool kitThere = false;
+	for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		if (clip->output->type == OutputType::KIT) {
+			auto const& rows = static_cast<InstrumentClip*>(clip)->noteRows;
+			kitThere = rows.getNumElements() == 2;
+			for (int row = 0; row < rows.getNumElements(); row++) {
+				Drum* const drum = static_cast<InstrumentClip*>(clip)->noteRows.getElement(row)->drum;
+				CHECK(drum != nullptr && drum->type == DrumType::SOUND);
+				CHECK(static_cast<SoundDrum*>(drum)->hosted_.kind() != hosted::Kind::NONE);
+			}
+		}
+	}
+	CHECK_TEXT(kitThere, "the song's kit of hosted drums");
 	cullOneIn = fromEnvironment("STRESS_CULL", 0);
 	host_main::setAudioRoutineHooks(&checkSong, &cullNowAndThen);
 	SampleRecorder::millisecondsBetweenSaves = fromEnvironment("STRESS_SAVES", 300);
@@ -647,6 +691,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	int stuck = 0;
 	uint64_t events = 0;
 	std::array<int, 5> forEngine{};
+	int forDrums = 0;
 	auto const commandsBefore = command_times::times;
 	uint64_t messages = 0;
 	auto const from = std::chrono::steady_clock::now();
@@ -799,6 +844,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		}
 		events = someone.events;
 		std::ranges::copy(someone.forEngine, forEngine.begin());
+		forDrums = someone.forDrums;
 		messages = keyboard != nullptr ? keyboard->messages : 0;
 	}
 	host_main::run(0.1);
@@ -829,7 +875,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	for (int const count : forEngine) {
 		printf(" %d", count);
 	}
-	printf("\n");
+	printf(", on a drum %d\n", forDrums);
 	command_path::uninstall();
 	note_repeat::uninstall();
 	engine_status::uninstall();
