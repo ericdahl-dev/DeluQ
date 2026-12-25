@@ -78,6 +78,22 @@ TEST(AlsaCard, ItOpensTheCardInTheRingsPeriodsAndSaysSo) {
 	                calls.c_str());
 }
 
+// Another buffer asked for (DELUQ_CARD_FRAMES): the card is opened with it, and says what it got. None with no card.
+TEST(AlsaCard, ItsBufferIsWhatWasAskedFor) {
+	fake_alsa::start({.writes = {32}});
+	host_audio::setCardFrames(96);
+	bool started = false;
+	std::string const line = printed(stdout, [&] { started = host_audio::start("hw:TEST"); });
+	host_audio::setCardFrames(host_audio::kCardFrames);
+	CHECK(started);
+	CHECK_EQUAL(96u, host_audio::cardFrames());
+	untilLost();
+	host_audio::stop();
+	CHECK_EQUAL(0u, host_audio::cardFrames());
+	STRCMP_CONTAINS("card buffer 96 frames", line.c_str());
+	STRCMP_CONTAINS("period 32; buffer 96; ", joined(fake_alsa::calls()).c_str());
+}
+
 // What the pad latency measurement asks from the player's sink: the frames queued, as ALSA says, or -1.
 TEST(AlsaCard, ItSaysHowManyFramesAreQueuedOnThePlayersThread) {
 	struct Asks : master_record::PeriodSink {

@@ -24,6 +24,7 @@ constexpr snd_pcm_uframes_t kPeriod = host_audio::Period::kFrames;
 constexpr unsigned kRingChannels = host_audio::Period::kChannels;
 
 host_audio::NullCard nullCard; // "null"
+unsigned wantedCardFrames = host_audio::kCardFrames; // host_audio::setCardFrames()
 
 // ALSA's own line on stderr for an error ("ALSA lib ... Cannot get card index for EVO4"), dropped: a caller that tries
 // again every few seconds (whyNot given) says it itself, once.
@@ -142,6 +143,9 @@ public:
 		pcm_ = nullptr;
 	}
 
+	/// Its buffer as ALSA gave it, in frames; 0 with none open.
+	[[nodiscard]] unsigned bufferFrames() const { return pcm_ != nullptr ? bufferFrames_ : 0; }
+
 	/// The pairs of outputs for tracks: none with four, since on the EVO 4 the second two are its loopback.
 	[[nodiscard]] unsigned trackPairs() const {
 		return shape_.channels <= 4 ? 0 : std::min((shape_.channels - 2) / 2, host_audio::TrackRing::kMaxPairs);
@@ -206,6 +210,7 @@ private:
 
 	snd_pcm_t* pcm_ = nullptr;
 	Shape shape_{};
+	unsigned bufferFrames_ = 0;
 	size_t sampleBytes_ = 0;
 	size_t frameBytes_ = 0;
 	std::vector<uint8_t> laidOut_; ///< A period in the card's shape, if that isn't the ring's
@@ -257,7 +262,7 @@ bool AlsaCard::open(char const* device, std::string const& name, std::string* wh
 	snd_pcm_hw_params_set_rate_near(pcm_, hw, &rate, nullptr);
 	snd_pcm_uframes_t period = kPeriod;
 	snd_pcm_hw_params_set_period_size_near(pcm_, hw, &period, nullptr);
-	snd_pcm_uframes_t buffer = kPeriod * 4;
+	snd_pcm_uframes_t buffer = wantedCardFrames;
 	snd_pcm_hw_params_set_buffer_size_near(pcm_, hw, &buffer);
 	err = snd_pcm_hw_params(pcm_, hw);
 	if (err < 0 || rate != (unsigned)kSampleRate || period != kPeriod) {
@@ -274,6 +279,7 @@ bool AlsaCard::open(char const* device, std::string const& name, std::string* wh
 		pcm_ = nullptr;
 		return false;
 	}
+	bufferFrames_ = (unsigned)buffer;
 	std::string const other =
 	    shape_.isTheRings() ? "" : ", " + std::to_string(shape_.channels) + " channels of " + snd_pcm_format_name(shape_.format);
 	std::printf("host_audio: %s at %u Hz, DMA period %lu frames, card buffer %lu frames, TX ring %d frames%s\n", device,
@@ -465,6 +471,25 @@ std::string const& wrongRate() {
 	unsigned const rate = pace.otherRate();
 	words = rate == 0 ? "" : atAnotherRate(playingName, rate);
 	return words;
+}
+
+unsigned cardFramesFrom(std::string const& setting, std::string& refused) {
+	refused.clear();
+	for (unsigned const frames : {kCardFrames, 96u, 64u}) {
+		if (setting == std::to_string(frames)) {
+			return frames;
+		}
+	}
+	refused = "\"" + setting + "\" is no sound card buffer DeluQ plays with (128, 96, or 64 for a test), so " + std::to_string(kCardFrames) + " it is";
+	return kCardFrames;
+}
+
+void setCardFrames(unsigned frames) {
+	wantedCardFrames = frames;
+}
+
+unsigned cardFrames() {
+	return playing() ? alsaCard.bufferFrames() : 0;
 }
 
 unsigned trackPairs() {

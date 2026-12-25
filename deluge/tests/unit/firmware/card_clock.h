@@ -33,6 +33,10 @@ struct CardLine {
 	[[nodiscard]] int64_t heardAt(uint64_t of) const {
 		return ns + (int64_t)std::llround((double)(int64_t)(of - frame) * nsPerFrame);
 	}
+	/// How many frames it has played by this time.
+	[[nodiscard]] int64_t playedBy(int64_t at) const {
+		return (int64_t)frame + (int64_t)std::llround((double)(at - ns) / nsPerFrame);
+	}
 	/// How fast the card's crystal is against the host's clock, in parts per million.
 	[[nodiscard]] double ppm() const { return (kNominalNs / nsPerFrame - 1) * 1e6; }
 };
