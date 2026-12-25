@@ -480,6 +480,7 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 
 	run.press(0xB0, 20, 127); // KNOB 1 held: its button is bright, and Master acts on what is held, the engine says
 	readings.dashboard.status.master.does = engine_status::Master::Does::held;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(2, run.pictures.size());
 	CHECK(has(run.pictures.back(), 4, 142, 0xFFFF));
@@ -490,16 +491,19 @@ TEST(PushSession, TheOledIsShownInItsFrame) {
 	CHECK(under);
 	run.press(0xB0, 20, 0);
 	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(3, run.pictures.size());
 	CHECK(run.pictures.back() == plain);
 
 	run.press(0xB0, kShift, 127); // the label, and nothing about what is held
 	readings.dashboard.status.master.shiftHeld = true;
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK_EQUAL(4, run.pictures.size());
 	run.press(0xB0, kShift, 0);
 	readings.dashboard.status.master = {};
+	run.engine = &readings;
 	run.steps(0.5);
 	CHECK(run.pictures.back() == plain);
 }
