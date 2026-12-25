@@ -340,9 +340,11 @@ std::future<bool> flushLater(int fd) {
 /// The manifest's temporary file flushed, closed and renamed over the old one, then the folder flushed: the renames on the
 /// share's disk too (its journal keeps them in order: the copies' before this). Whether it is in place; if not, the
 /// temporary file is gone. Off the firmware's thread, all of it: replacing the old file took longest, 1 ms on the UNO Q.
-std::future<bool> placeManifestLater(int fd, std::string temp, std::string shareRoot) {
-	return std::async(std::launch::async, [fd, temp = std::move(temp), shareRoot = std::move(shareRoot)] {
-		bool const flushed = fdatasync(fd) == 0;
+std::future<bool> placeManifestLater(int fd, std::string temp, std::string shareRoot, std::function<bool()> flushCard) {
+	return std::async(std::launch::async, [fd, temp = std::move(temp), shareRoot = std::move(shareRoot),
+	                                       flushCard = std::move(flushCard)] {
+		// The card first: the manifest never says a copy is there that a power cut could take back.
+		bool const flushed = (!flushCard || flushCard()) && fdatasync(fd) == 0;
 		bool const closed = close(fd) == 0;
 		if (!flushed || !closed || rename(temp.c_str(), join(shareRoot, kManifestName).c_str()) != 0) {
 			unlink(temp.c_str());
@@ -371,6 +373,23 @@ void addToLog(std::string const& file, std::vector<std::string> const& lines) {
 	writeWhole(file, log);
 }
 } // namespace
+
+/// While one lives, what is written to the card isn't flushed by itself: a temporary file's making, which needs it once.
+class CardFlushesHeld {
+public:
+	explicit CardFlushesHeld(Options const& options) : options_(options) { hold(true); }
+	~CardFlushesHeld() { hold(false); }
+	CardFlushesHeld(CardFlushesHeld const&) = delete;
+	CardFlushesHeld& operator=(CardFlushesHeld const&) = delete;
+
+private:
+	void hold(bool on) {
+		if (options_.holdCardFlushes) {
+			options_.holdCardFlushes(on);
+		}
+	}
+	Options const& options_;
+};
 
 /// One copy in progress: from one side to the other, a chunk a piece.
 struct Transfer {
@@ -1013,6 +1032,7 @@ Outcome Sync::State::startToCard(Transfer& t, std::string const& folder, std::st
 		return Outcome::changed;
 	}
 	t.shareIno = st.st_ino;
+	CardFlushesHeld const held(options);
 	if (!makeCardFolders(folder) || f_open(&t.card, temp.c_str(), FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
 		return Outcome::failed;
 	}
@@ -1052,6 +1072,7 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		return Outcome::failed;
 	}
 	if (got > 0) {
+		CardFlushesHeld const held(options);
 		UINT written = 0;
 		FRESULT const r = writeHeld(t.card, t.cardOpen, temp, t.offset, buffer.data(), UINT(got), written);
 		if (r != FR_OK || written != UINT(got)) {
@@ -1069,7 +1090,13 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	close(t.shareFd);
 	t.shareFd = -1;
 	t.cardOpen = false;
-	if (f_close(&t.card) != FR_OK || f_stat(temp.c_str(), &info) != FR_OK) {
+	{
+		CardFlushesHeld const held(options);
+		if (f_close(&t.card) != FR_OK || f_stat(temp.c_str(), &info) != FR_OK) {
+			return Outcome::failed;
+		}
+	}
+	if (options.flushCard && !options.flushCard()) { // whole on the disk before it takes the old one's place
 		return Outcome::failed;
 	}
 	// Both sides as they will be once in place (a rename keeps the time).
@@ -1322,7 +1349,7 @@ void Sync::State::writePiece() {
 		phase = Phase::finishing;
 		return;
 	}
-	manifestPlaced = placeManifestLater(std::exchange(manifestFd, -1), temp, options.shareRoot);
+	manifestPlaced = placeManifestLater(std::exchange(manifestFd, -1), temp, options.shareRoot, options.flushCardHere);
 }
 
 void Sync::State::finish() {

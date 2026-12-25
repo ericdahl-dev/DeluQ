@@ -259,3 +259,46 @@ TEST(OwnCardReads, TheSampleClustersAskedForAreReadFirst) {
 	CHECK_FALSE(asked.empty());
 	CHECK_FALSE(pending);
 }
+
+// A flush of what was written (card_write_order.h) may take the disk a tenth of a second. Unlike a read or a write it
+// doesn't take the card: sample clusters asked for are read meanwhile, and the audio routine runs.
+TEST(OwnCardReads, SampleClustersAreReadWhileAFlushWaits) {
+	if (noCard()) {
+		return;
+	}
+	auto const path = sampled_song::putWav("FLUSH", 6, sampled_song::sine(441));
+	sampled_song::loadSong(sampled_song::SongFile().audioClip(path, 0, 6 * 44100, 192));
+	offline_render::readWhatWasAskedFor();
+	auto* const clip = static_cast<AudioClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	auto* const sample = static_cast<Sample*>(clip->sampleHolder.audioFile);
+	std::vector<uint8_t> const bytes(512, 1);
+	FIL file{};
+	CHECK_EQUAL(FR_OK, f_open(&file, "FLUSH.BIN", FA_WRITE | FA_CREATE_ALWAYS));
+	UINT written = 0;
+	host_card::holdFlushes(true);
+	FRESULT const result = f_write(&file, bytes.data(), bytes.size(), &written);
+	FRESULT const closed = f_close(&file);
+	host_card::holdFlushes(false);
+	std::vector<Cluster*> asked;
+	for (int i = 2; i < 10 && i < sample->clusters.getNumElements() - 1; i++) {
+		asked.push_back(sample->clusters.getElement(i)->getCluster(sample, i, CLUSTER_ENQUEUE));
+	}
+	CountingAudio counting;
+	host_card::setBeforeOwnTransfer([] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); });
+	bool const flushed = host_card::flush();
+	uint32_t const calls = audioRoutineCalls;
+	audioFileManager.loadAnyEnqueuedClusters(); // finishes off what was read
+	bool const pending = audioFileManager.hasClusterLoadsPending();
+	host_card::setBeforeOwnTransfer(nullptr);
+	offline_render::readWhatWasAskedFor();
+	for (Cluster* const cluster : asked) {
+		audioFileManager.removeReasonFromCluster(*cluster, "test");
+	}
+	f_unlink("FLUSH.BIN");
+	CHECK_EQUAL(FR_OK, result);
+	CHECK_EQUAL(FR_OK, closed);
+	CHECK(flushed);
+	CHECK_FALSE(asked.empty());
+	CHECK_FALSE(pending);
+	CHECK(calls >= 20);
+}

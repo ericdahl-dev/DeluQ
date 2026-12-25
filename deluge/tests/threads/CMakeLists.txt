@@ -47,6 +47,7 @@ add_executable(ThreadTests
   ${unit}/surface/note_repeat_tests.cpp ${unit}/surface/push_screen_tests.cpp
   ${unit}/headless/surface_runner_display_tests.cpp
   ${unit}/headless/surface_runner_replug_tests.cpp
+  ${unit}/headless/push_wire_pin_tests.cpp
   # The card reader: sample clusters read on its thread, delivered on the firmware's (shared with HeadlessTests).
   ${unit}/firmware/card_reader.cpp ${unit}/firmware/card_reader_tests.cpp
   # The settings' flash: the firmware's thread changes it, a thread of its own saves it (shared with HeadlessTests).

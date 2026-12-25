@@ -1,9 +1,30 @@
-// The card image's sectors (host_card.cpp), for tests that need a card that is slow, or never answers.
+// The card image's sectors (host_card.cpp): what the disk is sure to have of them, for the share sync; and, for tests, a card
+// that is slow, or never answers, and a record of what was written and flushed.
 #pragma once
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 
 namespace host_card {
-/// While one is set, the firmware's own reads and writes (not the sample clusters' reads) call this first, on the thread
-/// that does them, and none takes the short way past that thread that a read of what is in memory has. Null: as ever.
+/// The firmware's thread: whether its writes from now on aren't flushed by themselves (card_write_order.h), for a file
+/// nothing leads to yet, written in many pieces; the caller flushes it with flush() before something does.
+void holdFlushes(bool hold);
+/// The firmware's thread, between FatFs's calls: everything written so far is on the disk when it returns. The audio routine
+/// runs meanwhile. False if the disk failed.
+bool flush();
+/// The same from any other thread, which waits for the disk itself.
+bool flushHere();
+
+/// While one is set, the firmware's own reads, writes and flushes (not the sample clusters' reads) call this first, on the
+/// thread that does them, and none takes the short way past that thread that a read of what is in memory has. Null: as ever.
 void setBeforeOwnTransfer(std::function<void()> before);
+/// What the firmware's own thread asked of the image, in order, each once it is done: a write (its bytes) or a flush.
+struct Done {
+	bool flush;
+	uint64_t at;
+	std::byte const* bytes;
+	size_t size;
+};
+/// Null: none. On the firmware's thread.
+void setRecorder(std::function<void(Done const&)> recorder);
 } // namespace host_card
