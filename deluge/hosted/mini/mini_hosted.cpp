@@ -47,17 +47,90 @@ inline float soft(float x) {
 	return x * (27.0f + xx) / (27.0f + 9.0f * xx);
 }
 
-// The step an ideal edge leaves out, spread over the two frames around it (polyBLEP). `t` is the phase past the edge.
-inline float blep(float t, float dt) {
+// What a unit step up at an edge must be given so that it is band-limited (polyBLEP): the difference between the
+// step smoothed and the step itself. `t` is the phase past the edge, `dt` the phase a frame.
+// Two points, one frame each side of the edge: what low notes get, where nothing of the edge reaches the ear folded.
+inline float blep2(float t, float dt) {
 	if (t < dt) {
 		t = t / dt;
-		return t + t - t * t - 1.0f;
+		return 0.5f * (t + t - t * t - 1.0f);
 	}
 	if (t > 1.0f - dt) {
 		t = (t - 1.0f) / dt;
-		return t * t + t + t + 1.0f;
+		return 0.5f * (t * t + t + t + 1.0f);
 	}
 	return 0.0f;
+}
+// Four points, two frames each side, the step smoothed by a cubic B-spline (Valimaki, Pekonen and Nam, 2012): what
+// high notes get. It folds 11 dB less back than two points do (a saw at C7: the strongest stray partial 61 dB under
+// the fundamental, not 50), and takes 3 dB off the top at 15 kHz, which is why low notes are left with two.
+inline float blep4(float t, float dt) {
+	float r = 0.0f;
+	const float two = dt + dt;
+	if (t < two) { // after the edge
+		float d = t / dt;
+		if (d < 1.0f) {
+			r = d * (0.66666667f + d * d * (d * 0.125f - 0.33333333f)) - 0.5f;
+		}
+		else {
+			d -= 1.0f;
+			r = d * (0.16666667f + d * (d * (0.16666667f - d * 0.041666668f) - 0.25f)) - 0.041666668f;
+		}
+	}
+	const float until = 1.0f - t;
+	if (until <= two) { // before the next one
+		float d = until / dt;
+		if (d <= 1.0f) {
+			d = 1.0f - d;
+			r += 0.041666668f + d * (0.16666667f + d * (0.25f + d * (0.16666667f - d * 0.125f)));
+		}
+		else {
+			d = 2.0f - d;
+			const float dd = d * d;
+			r += dd * dd * 0.041666668f;
+		}
+	}
+	return r;
+}
+// `four` is how much of the four-point correction a note gets: none under 459 Hz (a 96th of the rate), all of it
+// from 919 Hz, a blend over the octave between so that a glide passes no seam.
+inline float blep(float t, float dt, float four) {
+	if (four <= 0.0f) {
+		return blep2(t, dt);
+	}
+	if (four >= 1.0f) {
+		return blep4(t, dt);
+	}
+	const float two = blep2(t, dt);
+	return two + four * (blep4(t, dt) - two);
+}
+
+// And for a corner, where the slope changes by one a frame: the same idea one integration on (a two-point
+// polyBLAMP). `t` is the phase past the corner; the result is in frames, to be scaled by the slope's change.
+inline float blamp(float t, float dt) {
+	float d;
+	if (t < dt) {
+		d = 1.0f - t / dt;
+	}
+	else if (t > 1.0f - dt) {
+		d = 1.0f - (1.0f - t) / dt;
+	}
+	else {
+		return 0.0f;
+	}
+	return d * d * d * 0.16666667f;
+}
+
+// What a triangle (-1 at phase 0, 1 at a half) is given at its two corners from 459 Hz up (`four`, as for the edges),
+// to round them as much as band-limiting asks: the slope changes by 8 dt a frame at each. Nothing under that, so a
+// low triangle is the samples it always was.
+inline float corners(float p, float dt, float four) {
+	if (four <= 0.0f) {
+		return 0.0f;
+	}
+	float half = p + 0.5f;
+	half = half >= 1.0f ? half - 1.0f : half;
+	return four * 8.0f * dt * (blamp(p, dt) - blamp(half, dt));
 }
 
 constexpr float kRangeSemis[6] = {-48.0f, -24.0f, -12.0f, 0.0f, 12.0f, 24.0f};
@@ -151,6 +224,20 @@ void Mini::setControl(int32_t control, int32_t position) {
 	if (play_[id] != pot) {
 		play_[id] = pot;
 		dirty_ = true;
+	}
+}
+
+bool Mini::controlIdle(int32_t control) const {
+	if (!isControl(control)) {
+		return false;
+	}
+	switch (kLiveControls[control]) {
+	case kFilterAttack:
+	case kFilterDecay:
+	case kFilterSustain:
+		return play_[kContour] == 0;
+	default:
+		return false;
 	}
 }
 
@@ -258,6 +345,8 @@ void Mini::chunk() {
 			osc.inc = inc; // the first chunk: nothing to ramp from
 		}
 		osc.incStep = (inc - osc.inc) * (1.0f / kChunk);
+		const float four = inc * 96.0f - 1.0f; // 0 at a 96th of the rate, 1 at a 48th
+		osc.four = four < 0.0f ? 0.0f : (four > 1.0f ? 1.0f : four);
 	}
 	float cutoff = cutoffBase_ + contourRange_ * filter_.level + keyTrack_ * (key - 60.0f);
 	cutoff = cutoff < 0.0f ? 0.0f : (cutoff > 134.0f ? 134.0f : cutoff); // 8 Hz to 18.8 kHz
@@ -406,19 +495,21 @@ void Mini::renderAdd(int32_t* stereo, size_t frames) {
 			if (osc.level > 0.0f) {
 				float v;
 				if (osc.wave == 0) {
-					v = 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f);
+					v = 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f) + corners(p, dt, osc.four);
 				}
 				else if (osc.wave <= 2) {
-					v = 2.0f * p - 1.0f - blep(p, dt);
+					v = 2.0f * p - 1.0f - 2.0f * blep(p, dt, osc.four);
 					if (osc.wave == 1) {
-						v = 0.5f * (v + 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f));
+						v = 0.5f * (v + 1.0f - 4.0f * (p < 0.5f ? 0.5f - p : p - 0.5f))
+						    + 0.5f * corners(p, dt, osc.four);
 					}
 				}
 				else {
 					const float w = osc.width;
 					float past = p - w;
 					past = past < 0.0f ? past + 1.0f : past;
-					v = (p < w ? 1.0f : -1.0f) - (2.0f * w - 1.0f) + blep(p, dt) - blep(past, dt);
+					v = (p < w ? 1.0f : -1.0f) - (2.0f * w - 1.0f)
+					    + 2.0f * (blep(p, dt, osc.four) - blep(past, dt, osc.four));
 				}
 				mix += v * osc.level;
 			}

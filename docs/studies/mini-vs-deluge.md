@@ -76,9 +76,12 @@ Each segment leveled to the same loudness, 4 bars:
   the three low sounds. MINI is the rounder of the two.
 - **Glide.** The same curve: within 0.3 of a semitone of each other from 20 ms on, both there by 150 ms. At 10 ms
   MINI is 1.3 semitones further along; the pitch is read over 20 ms, so the first points are smeared.
-- **Aliasing up high.** MINI is the worse. One saw at C7 through the open filter leaves a stray partial at 10.6 kHz
+- **Aliasing up high.** MINI is the worse. One saw at C7 through the open filter left a stray partial at 10.6 kHz
   53 dB under the fundamental, and 46 dB under at C8; the Deluge's saw shows none above the measurement's floor (63
-  to 67 dB under). MINI's oscillators are corrected at each edge over two samples only.
+  to 67 dB under). MINI's oscillators were then corrected at each edge over two samples only. Since then an
+  oscillator from 919 Hz up is corrected over four (blending in from 459 Hz; lower ones are the samples they were),
+  which takes 11 dB off what folds back: by the engine's own test (`mini_tests.cpp`, the engine alone) 60.5 dB under
+  at C7 and 54.0 dB at C8, from 49.3 and 42.7 by the same measure. Closer, and still behind the Deluge.
 - **The envelope's snap** was not settled: see the contour's decay above.
 
 So by figures MINI wins on the low end under resonance and loses on aliasing; the rest is close, as it sounded.

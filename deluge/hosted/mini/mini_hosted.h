@@ -55,7 +55,8 @@ public:
 		kVolume,      // 0..127, 96 plain
 		kParamCount
 	};
-	static constexpr int32_t kSoundRevision = 1;
+	// 2: oscillators from 459 Hz up have four-point edges and rounded triangle corners; lower ones sound as in 1.
+	static constexpr int32_t kSoundRevision = 2;
 	static constexpr size_t kRecordBytes = 5 + kParamCount; // "MINI", a version, the params
 	static constexpr int32_t kChunk = 16;
 	static int32_t paramMax(int32_t id);
@@ -69,6 +70,8 @@ public:
 	[[nodiscard]] int32_t patchPosition(int32_t control) const override;
 	void setControl(int32_t control, int32_t position) override;
 	void controlText(int32_t control, int32_t position, std::span<char> text) const override;
+	/// ATTACK, DECAY and SUSTAIN shape nothing while the playing CONTOUR is 0: the contour then moves no cutoff.
+	[[nodiscard]] bool controlIdle(int32_t control) const override;
 	/// What plays now for a param: the record's value, or a live control's.
 	[[nodiscard]] int32_t playing(int32_t id) const { return (id >= 0 && id < kParamCount) ? play_[id] : 0; }
 
@@ -115,6 +118,7 @@ private:
 		float inc = 0.0f, incStep = 0.0f; // a cycle's part a frame, and its ramp within a chunk
 		float level = 0.0f;
 		float width = 0.5f;
+		float four = 0.0f; // how much of the four-point edge correction this pitch gets (mini_hosted.cpp)
 		uint8_t wave = 2;
 	};
 

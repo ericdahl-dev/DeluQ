@@ -1276,7 +1276,13 @@ PC:
   contour's attack, decay and sustain, glide time, and drive (the mixer's level into its overload). In the automation
   editor they come after the compressor threshold, as CUTOFF, EMPHASIS, CONTOUR, ATTACK, DECAY, SUSTAIN, GLIDE and
   DRIVE. Only a MINI track has them. They work as the FM1-8P's eight do
-  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value.
+  ([The FM1-8P synth](#the-fm1-8p-synth)): one never set plays the preset's own value. While CONTOUR is at nothing,
+  ATTACK, DECAY and SUSTAIN change nothing (the contour then moves no cutoff), and the synth reports them as idle the
+  way the FM1-8P does its own.
+- **High notes are cleaner than they were.** From about the A above middle C up, an oscillator's edges are smoothed
+  over four samples instead of two, which leaves less of the rough, out-of-tune grit a bright wave has near the top
+  of the keyboard and takes a little off the very top of the treble. Oscillators below that pitch sound exactly as
+  before. Not yet tried on the board.
 
 Not there yet: those eight are not on the Push's encoders. The rest of a sound (the oscillators' waves, ranges,
 tuning and levels, noise, the loudness contour, key tracking, the decay switch) can only be set by a preset: there is
