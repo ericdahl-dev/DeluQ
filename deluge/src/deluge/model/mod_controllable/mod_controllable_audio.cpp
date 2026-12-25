@@ -725,6 +725,13 @@ void ModControllableAudio::writeLayeredParamTags(Serializer& writer, ParamManage
 			if (strcmp(name, "none") == 0) {
 				continue;
 			}
+			// DeluQ patch 0020: a hosted control nobody has set is not written, so a song of plain sounds is as it was;
+			// read back, the param is unset again
+			if (kind == params::Kind::UNPATCHED_SOUND && p >= params::UNPATCHED_HOSTED_1
+			    && p <= params::UNPATCHED_HOSTED_8
+			    && hosted::Slot::isUnset(set->params[p].getCurrentValue(), set->params[p].isAutomated())) {
+				continue;
+			}
 			// Copy each parameter just before writing it: writing can run playback and MIDI input, which may change
 			// it.
 			AutoParamSnapshot copy;
