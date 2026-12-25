@@ -223,7 +223,7 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 				resettable = resettable
 				             || (control.name[0] != 0 && control.state != engine_status::DeviceControl::State::unset);
 			}
-			emit(core_.device(status.currentTrack, status.device.engine, resettable));
+			emit(core_.device(status.currentTrack, status.device.engine, resettable, status.menu));
 		}
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}

@@ -19,7 +19,9 @@ inline constexpr int32_t kStepsASetting = 12;
 /// Another song has taken the last one's place: steps short of a knob position are dropped.
 void forgetSong();
 
-/// What the Device page shows of the current clip's track: all zero unless it is a synth with a hosted engine. On the firmware's thread; allocates nothing. The texts are made again only when a control, the sound or the
+/// What the Device page shows of the current clip's track: its hosted engine's controls (a synth's, or those of a kit's
+/// selected drum with Affect Entire off), or with no hosted engine what the Deluge's two gold knobs turn now. On the
+/// firmware's thread; allocates nothing. A hosted engine's texts are made again only when a control, the sound or the
 /// engine has changed since the last call: otherwise this is eight values compared and one copy.
 void describe(engine_status::Device& device);
 
