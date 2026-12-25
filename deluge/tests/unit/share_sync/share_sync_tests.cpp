@@ -992,7 +992,7 @@ Pieces bigLibrarySync() {
 // shared with other work does less in it), but a piece that is long by its work is long in every one.
 TEST(ShareSync, AWholeSyncIsShortPiecesWithABigLibrary) {
 	Pieces best = bigLibrarySync();
-	// A few lookups in a folder of 300, or a chunk: 112 sectors at most, as measured. A copy that seeks from the file's
+	// A few lookups in a folder of 300, or a chunk: 131 sectors at most, as measured. A copy that seeks from the file's
 	// start each chunk, or a card listed whole, reads thousands. The same on any machine: the first sync's.
 	CHECK_TEXT(best.sectors <= 150, ("worst piece " + std::to_string(best.sectors) + " sectors").c_str());
 	for (int more = 0; more < 4 && !shortEnough(best); more++) {

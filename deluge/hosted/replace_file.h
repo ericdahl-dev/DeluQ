@@ -48,9 +48,10 @@ inline std::string savingPath(char const* path) {
 	return (slash == std::string::npos ? "" : whole.substr(0, slash + 1)) + kSavingName;
 }
 
-/// Puts the file `from`, written and closed, in the place of `to`, or makes `to` if there is none: `from` is gone then. With
-/// an error before the moment itself, `to` is as it was.
-inline FRESULT replaceFile(char const* from, char const* to) {
+/// Steps 1 to 3: the file `source`, open for writing with all of it written and synced, in the place of `to`, or if isNew as
+/// `to`, which must not be there (FR_EXIST). `source` stays open, with the old contents, or none: to be closed and deleted. With an error before the
+/// moment itself, `to` is as it was, and `source` too.
+inline FRESULT takePlace(FIL& source, char const* to, bool isNew) {
 	constexpr BYTE kModified = 0x40; // FatFs's FA_MODIFIED, which only ff.c knows: f_sync() writes the entry
 	struct Contents {
 		DWORD start;
@@ -64,15 +65,9 @@ inline FRESULT replaceFile(char const* from, char const* to) {
 		return f_sync(&file);
 	};
 
-	static FIL source, target; // half a kilobyte each
-	FRESULT result = f_open(&source, from, FA_WRITE);
-	if (result != FR_OK) {
-		return result;
-	}
-	result = f_open(&target, to, FA_WRITE);
-	bool const isNew = result == FR_NO_FILE;
-	if (result != FR_OK && !isNew) { // a read-only one, say
-		f_close(&source);
+	static FIL target; // half a kilobyte
+	FRESULT result = isNew ? FR_OK : f_open(&target, to, FA_WRITE);
+	if (result != FR_OK) { // a read-only one, say
 		return result;
 	}
 	Contents const now = of(source);
@@ -85,7 +80,6 @@ inline FRESULT replaceFile(char const* from, char const* to) {
 	}
 	if (result != FR_OK) {
 		give(source, now);
-		f_close(&source);
 		if (!isNew) {
 			f_close(&target);
 		}
@@ -96,12 +90,23 @@ inline FRESULT replaceFile(char const* from, char const* to) {
 		give(source, old);
 	}
 	FRESULT const closed = f_close(&target);
-	f_close(&source);
-	if (result != FR_OK || closed != FR_OK) {
-		return result != FR_OK ? result : closed;
+	return result != FR_OK ? result : closed;
+}
+
+/// All four: puts the file `from`, written and closed, in the place of `to`. `from` is gone then.
+inline FRESULT replaceFile(char const* from, char const* to) {
+	static FIL source;
+	FRESULT result = f_open(&source, from, FA_WRITE);
+	if (result != FR_OK) {
+		return result;
 	}
-	f_unlink(from); // left behind it does no harm
-	return FR_OK;
+	FILINFO info;
+	result = takePlace(source, to, f_stat(to, &info) == FR_NO_FILE);
+	f_close(&source);
+	if (result == FR_OK) {
+		f_unlink(from); // left behind it does no harm
+	}
+	return result;
 }
 
 } // namespace hosted
