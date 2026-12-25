@@ -30,8 +30,14 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/mini/mini_hosted.cpp
   PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-ffp-contract=off")
 # DRUM (drum/PIN.md): DeluQ's own drum synth voice, under the same rules; the unit test pins a hash of its presets
 # that armhf and x86 must both give.
+# On a PC the suites are 32-bit x86, whose default float math is the x87's, with more bits in between than a float has:
+# SSE gives the single-precision results ARM and x86-64 give.
+set(DRUM_OPTIONS "-fno-exceptions;-ffp-contract=off")
+if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i[3-6]86|AMD64|amd64")
+  list(APPEND DRUM_OPTIONS -msse2 -mfpmath=sse)
+endif ()
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/drum/drum_hosted.cpp
-  PROPERTIES COMPILE_OPTIONS "-fno-exceptions;-ffp-contract=off")
+  PROPERTIES COMPILE_OPTIONS "${DRUM_OPTIONS}")
 
 # fm1-8p's frozen patch records (fm1-8p/tests/vectors/records.txt), as a table a test can walk without a file system:
 # {id, hex} for each, in the file's order.
