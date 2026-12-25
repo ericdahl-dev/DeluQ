@@ -118,15 +118,15 @@ int32_t knobOf(int32_t value) {
 void describeGoldKnobs(engine_status::Device& device) {
 	using Whose = engine_status::Device::Whose;
 	ModelStackWithThreeMainThings& active = view.activeModControllableModelStack;
-	TimelineCounter* const counter = active.getTimelineCounterAllowNull();
-	Output* const output =
-	    counter != nullptr && counter != currentSong ? static_cast<Clip*>(counter)->output : nullptr;
 	if (active.modControllable == nullptr || active.song != currentSong) {
 		// In a kit's clip with Affect Entire off and no drum to turn: still the drum's place. Otherwise nobody's: song view
 		// with the song's Affect Entire off
 		device.whose = device.kit && !device.affectEntire && rootUIIsClipMinderScreen() ? Whose::drum : Whose::none;
 		return;
 	}
+	TimelineCounter* const counter = active.getTimelineCounterAllowNull();
+	Output* const output =
+	    counter != nullptr && counter != currentSong ? static_cast<Clip*>(counter)->output : nullptr;
 	device.whose = output == nullptr                        ? Whose::song
 	               : output->type == OutputType::KIT        ? (active.modControllable == output->toModControllable()
 	                                                               ? Whose::kit
