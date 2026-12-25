@@ -194,6 +194,10 @@ TEST(LoadQuestion, PerformanceAloneNeverAsks) {
 	CHECK(openUI(&loadSongUI));
 	currentSong->name.set(&name);
 	currentSong->dirPath.set(&dir);
+	CHECK_FALSE(load_question::state().mutes); // not while it scrolls in
+	for (int i = 0; i < 30 && currentUIMode != UI_MODE_NONE; i++) {
+		host_main::run(0.1);
+	}
 	load_question::State const browser = load_question::state();
 	CHECK(browser.phase == load_question::Phase::none);
 	CHECK(browser.mutes);
@@ -373,6 +377,40 @@ TEST(LoadQuestion, TheNextSongCommandNeverAsks) {
 	CHECK(loaded);
 	CHECK_FALSE(load_question::state().open());
 	CHECK_EQUAL(1, tracks()); // the next song, and nobody was asked
+	CHECK_FALSE(load_question::changed().work);
+}
+
+// A song loaded while one plays waits in the song browser for the loop's end, and the firmware's loop goes on meanwhile:
+// the question's look at each turn must leave the songs alone then, the old one half gone and the new one not yet up
+// (found by the stress test: a crash in Song::writeToFile() from the look).
+TEST(LoadQuestion, TheLookTakesNoSumsWhileASongLoads) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.2);
+	// A clip off: were the sums taken for the browser's NOT SAVED line while the load runs, it would say MUTES
+	session.toggleClipStatus(&clip(1), nullptr, true, 0);
+	host_main::run(0.1);
+	static bool loaded;
+	static bool told;
+	loaded = told = false;
+	addOnceTask(
+	    [] {
+		    loadSong(kOther);
+		    loaded = true;
+	    },
+	    100, 0, "load", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	TaskID const watcher = addRepeatingTask([] { told = told || load_question::said().mutes; }, 50, 0.001, 0.001, 0.01,
+	                                        "watch", RESOURCE_NONE);
+	for (int i = 0; i < 1000 && !loaded; i++) {
+		host_main::run(0.01);
+	}
+	removeTask(watcher);
+	CHECK_FALSE(told);
+	host_main::run(0.1);
+	CHECK(loaded);
+	CHECK_EQUAL(1, tracks());
 	CHECK_FALSE(load_question::changed().work);
 }
 

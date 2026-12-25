@@ -24,6 +24,7 @@ std::optional<song_changes::Song> asItsFile; ///< None before the first song is 
 State question;
 bool savedNow = false; ///< hosted::song_file::saved() came, during the save an answer asked for
 bool browsing = false; ///< The song browser was the UI on top at the last look
+bool lineTold = false; ///< The browser's NOT SAVED line has been worked out since it opened
 /// A song has come up and its sums aren't taken yet: they are once the load has settled, at the next look with the
 /// song browser gone, or before anything is compared with them
 bool unsettled = false;
@@ -161,7 +162,7 @@ void uninstall() {
 	hosted::song_file::saved = nullptr;
 	asItsFile.reset();
 	unsettled = false;
-	browsing = false;
+	browsing = lineTold = false;
 	show({});
 }
 
@@ -180,22 +181,30 @@ Changed changed() {
 
 State state() {
 	bool const browser = getCurrentUI() == &loadSongUI;
-	if (!browser && currentSong != nullptr) {
-		settle();
+	// Sums only with nothing under way: while a song loads the firmware's loop goes on (LoadSongUI::performLoad() waits
+	// in it for the loop's end), with the old song half gone and the new one not yet up. Then the UI mode says so.
+	bool const quiet = currentUIMode == UI_MODE_NONE && currentSong != nullptr;
+	if (!browser) {
+		if (quiet) {
+			settle();
+		}
+		if (browsing || question.phase != Phase::none) {
+			show({});
+		}
+		browsing = lineTold = false;
+		return question;
 	}
-	if (!browser && (browsing || question.phase != Phase::none)) {
-		show({});
-	}
-	else if (browser && !browsing && question.phase == Phase::none && asItsFile && !unsettled && currentSong != nullptr) {
-		// As the browser opens, once: what of the performance a load would lose
+	browsing = true;
+	if (!lineTold && quiet && question.phase == Phase::none && asItsFile && !unsettled) {
+		// Once the browser has scrolled in: what of the performance a load would lose
 		song_changes::Song const now = song_changes::now();
 		State told;
 		told.mutes = now.mutes != asItsFile->mutes;
 		told.volume = now.volume != asItsFile->volume;
 		told.tempo = now.tempo != asItsFile->tempo;
 		show(told);
+		lineTold = true;
 	}
-	browsing = browser;
 	return question;
 }
 
@@ -240,7 +249,7 @@ bool answer(Choice choice) {
 	currentSong->setSongFullPath(chosen.get());
 	bool const again = openUI(&loadSongUI);
 	own.back();
-	browsing = again;
+	browsing = lineTold = again;
 	if (!again) {
 		show({});
 		return true;

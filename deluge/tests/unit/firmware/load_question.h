@@ -30,7 +30,8 @@ struct Changed {
 Changed changed();
 
 /// The question as it is, and as it is said to the surface (said()). Closed by itself once the song browser isn't the UI
-/// on top any more. As often as the firmware's thread likes: the song's sums are taken only as the song browser opens.
+/// on top any more. As often as the firmware's thread likes: the song's sums are taken once after a load and once as the
+/// song browser has opened, and never while a song loads or anything else is under way (a UI mode).
 State state();
 
 /// An answer. Nothing without an open question. saveThenLoad saves under the name the question shows, a free one, never
