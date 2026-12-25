@@ -34,6 +34,16 @@ Do not retune those eight. A change to the voice that moves the pinned hash (`dr
 `deluge/tests/unit/parameters/drum_hosted_tests.cpp`, which x86 and armhf CI both run) is a change of the sound:
 say so in the pull request and raise `kSoundRevision`.
 
+## CLICK
+
+Asked for by Eric after the clip, for kicks: a burst of its own at the hit (`kClick`), beside the tone and the noise and
+after the drive, whose limit a driven kick fills. A sine that falls from 2.5 kHz (6 kHz with the pot all the way up) to
+1.2 kHz while it dies away, over in 4.9 ms, nine tenths of it in the first 1.9 ms and at least 93 % of it between 1 and 6 kHz
+(`drum_tests.cpp`, `clickTests()`). At 0 none of it runs: the first sixteen presets have none and their pinned hash did not
+move. A sound without it is saved as version 1 of the record, the same bytes as before; one with it as version 2, a byte
+longer, which a build from before it doesn't read: it plays its first preset for that sound and keeps the record it was
+given.
+
 ## What it costs
 
 Instructions for a second of one sounding voice, armhf (`-O3 -mtune=cortex-a53`), counted under qemu-user with a

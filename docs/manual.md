@@ -589,7 +589,7 @@ off, with the drum's name. With Affect entire on (Shift + Device) the page is th
 **A DRUM sound has more than eight: three pages**, on the first three buttons above the display. Not tried on the
 Push or the board; the pictures are checked pixel for pixel against the design's on a PC.
 
-- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** two: see
+- **MAIN** is the eight controls above. **SHAPE** has eight settings of the sound, **TRIM** three: see
   [The DRUM synth](#the-drum-synth) for what each does. The page shown has its button bright and its word filled on
   the display; the other two are dim. Device always opens the page on MAIN. From drum to drum and track to track the
   page you chose stays; on a synth without it (an FM1-8P) you see its eight, and your page is back on the next DRUM.
@@ -1612,7 +1612,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
   ([The FM1-8P synth](#the-fm1-8p-synth)). A control changes the next hit, not the one that sounds. A control with
   nothing to do is marked idle: the tone's four with MIX at all noise, the noise's two with MIX at all tone, DROPTIME
   with DROP at 0.
-- **Sixteen presets** on the card, in `SYNTHS/DRUM`:
+- **Seventeen presets** on the card, in `SYNTHS/DRUM`:
 
   | | | | |
   |---|---|---|---|
@@ -1620,9 +1620,10 @@ song below load and play in the tests on a PC. What works today, in those tests:
   | `D05 CLAP` | `D06 TOM` | `D07 ZAP` | `D08 METAL` |
   | `D09 DEEP KICK` | `D10 HARD KICK` | `D11 TIGHT SNARE` | `D12 RIM` |
   | `D13 LOW TOM` | `D14 SHAKER` | `D15 COWBELL` | `D16 BLIP` |
+  | `D17 CLICK KICK` | | | |
 
-  A new DRUM sound is `D01 KICK`.
-- **A kit of all sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
+  A new DRUM sound is `D01 KICK`. `D17 CLICK KICK` is `D10 HARD KICK` with CLICK at 79 %, the one preset that has it.
+- **A kit of the first sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
   has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
   either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:
   before, a choke did not reach one.)
@@ -1647,7 +1648,7 @@ song below load and play in the tests on a PC. What works today, in those tests:
    button 3 (SYNTH), and pick a preset. To make a hat a shaker, load `D14 SHAKER` into its row: the row then has the
    preset's own mode, which is not choke mode, so it no longer cuts or is cut by the other hat.
 
-**Ten settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
+**Eleven settings** are the rest of the sound, on the Device page's SHAPE and TRIM pages
 ([The Device page](#the-device-page)). They are kept with the sound, in a song, kit or preset; they are the same in
 every clip of the track, and can't be automated. Not tried on the Push or the board.
 
@@ -1662,6 +1663,7 @@ every clip of the track, and can't be automated. Not tried on the Push or the bo
 | SHAPE | N ATTACK | the noise's attack | off, 0.5 ms to 128 ms |
 | SHAPE | CLAP | the noise as a clap | off, 1 to 4 bursts |
 | TRIM | FINE | fine tuning | -50 to +49 cents |
+| TRIM | CLICK | a click in front of a kick: a burst of 5 ms at the hit, 1 to 6 kHz, louder and brighter as you turn it up. The same at any MIX and DRIVE | off, 1 to 100 % |
 | TRIM | LEVEL | the sound's volume | 0 to 127 |
 
 Not there yet: there is no pan in the voice (the row's pan does that) and no pitch bend. The level against other tracks is a first
@@ -2013,7 +2015,6 @@ here works today. The features for later have no plan or date yet.
 - **The kit's drums on the eight buttons below the display**, on the Device page: choose a drum without leaving it
   (the second build of the design, docs/ux/push-device-page-2.md).
 - **Saving a drum or a kit from the Device page** (the third build).
-- **A click for kicks:** a short burst at the hit, as a setting on TRIM.
 - **Heard on the board:** the kit and the song played there, and the controls and settings turned on the Push.
 
 ### MINI
