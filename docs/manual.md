@@ -334,7 +334,7 @@ Deluge screen. (Not yet tried: what drawing the page ten times a second costs th
 | Where | What it shows |
 |---|---|
 | VOLUME, PAN | What the encoders set (below): the one chosen is filled white. |
-| Beside them | The first 8 letters of the song's name. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
+| Beside them | The start of the song's name, dim: as many whole words as fit in 8 letters. UNSAVED SONG if it has none. NO SONG if none is loaded (after half a second, so loading a song doesn't flash it); STARTING before the engine has said anything. |
 | AUDIO LOAD | The audio engine's share of real time. Amber from 70% (until it drops under 65%), red from 90% (until under 85%). |
 | UNDER RUNS | How many times the sound card ran dry. Red for 10 s after one, then an amber number until 60 s after it. |
 | OUT | The output's peak in dBFS, or -INF. CLIP, red, for 3 s after the output reached full scale. |

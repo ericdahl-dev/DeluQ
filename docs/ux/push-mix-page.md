@@ -33,7 +33,7 @@ glyph (section 3). Draw in the order listed, on black: status line, columns, the
 
 | Element | x, y, w, h | Text |
 |---|---|---|
-| Song name | 244, 3, 94, 14 | 2x, white, left, the first 8 characters (28 from x 4 before the keys, section 14) |
+| Song name | 244, 3, 94, 14 | 2x, DIM, left, at most 8 characters, cut after a whole word (section 14) |
 | Audio load | box 346, 0, 85, 20 | labels AUDIO / LOAD 1x at (349, 2) and (349, 11); value 2x at (382, 3): `5%`, a whole number, at most `999%` |
 | Underruns | box 434, 0, 75, 20 | UNDER / RUNS at (437, 2), (437, 11); value at (470, 3): `0`; 1000 and more: `1K+` |
 | Output | box 512, 0, 81, 20 | OUT / DBFS at (515, 2), (515, 11); value at (542, 3): `-12`, `-INF`, `CLIP` |
@@ -378,6 +378,8 @@ The whole map, as "from this position on, this height" (a 129-entry table in C++
 
 ![Pans](push-mix-page/pans.png)
 
+![Pans of tracks 101 to 108](push-mix-page/pans-from-101.png)
+
 **The keys above the display** (CC 102 and 103) choose what the 8 encoders turn: VOLUME, on each time Mix is opened, or
 PAN. The spec's other keys (Reverb, Delay, Sidechain, Master) have nothing to turn yet, so their buttons are dark and do
 nothing. **The keys below the display** (CC 20 to 27) select the track over them (spec 5.2). Off the page all 16 are the
@@ -387,9 +389,10 @@ Deluge's, as before.
 |---|---|---|
 | VOLUME key | 2, 0, 116, 20; text centered, y 3 | 2x. Chosen: filled WHITE, black text. Not: a 1 px DIM frame, white text |
 | PAN key | 122, 0, 116, 20 | The same |
-| Song name | 244, 3 | The first 8 characters. The spec lets the song go; there is room for this much, and the HDMI screen has it whole |
+| Song name | 244, 3 | DIM, at most 8 characters, cut after the last whole word that fits if there is one (`NIGHT` of `NIGHT BUS`): half a word beside the filled key reads as a third key. The spec lets the song go; there is room for this much, and the HDMI screen has it whole |
 | Pan, as a number | right edge X+74, y 25 | In the volume's place while PAN is chosen. The Deluge's own -25 to 25 (`View::calculateKnobPosForDisplay()`), with the side as a letter, as `L13`, `R25`, and `C` for the center. WHITE, DIM when the track is dimmed |
-| Pan, as a bar | line X+80 to X+112, y 31, DIM; bar from X+96, y 29-33; center X+96, y 26-36 | 16 px to either side of the center: `round((position - 64) / 4)`. In the number's color |
+| Pan, as a bar | line X+80 to X+112, y 31, DIM; bar from X+96, y 29-33; center X+96, y 26-36 | 16 px to either side of the center: `round((position - 64) / 4)`, and at least 2 px for any pan off the center. In the number's color |
+| Track number from 100 on | X+10, y 32 | 1x while PAN is chosen: `L25` starts at X+40, and three digits at 2x end at X+43. Under VOLUME it stays 2x |
 
 - **The fader mark stays the volume's** while PAN is chosen: it is on the meter's scale, where a pan has no place.
 - **A short stop at the center** (Eric, 2026-12-24): a pan turned onto the center rests there for 12 of the encoder's
