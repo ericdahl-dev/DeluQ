@@ -139,13 +139,13 @@ class FirstPoint(unittest.TestCase):
 
     def test_a_long_one_ends_after_a_whole_word(self):
         got = build.first_point("cutoff, resonance, envelope amount, attack, decay, release, oscillator mix and chorus on the encoders.")
-        self.assertEqual("cutoff, resonance, envelope amount, attack, decay, release, oscillator mix and…", got)
+        self.assertEqual("cutoff, resonance, envelope amount, attack, decay, release…", got)
 
     def test_a_long_one_is_not_cut_inside_code_or_a_link(self):
-        got = build.first_point("a bounce that leaves the song that plays quite alone as it goes on, and `deluq-bounce with spaces` beside it.")
-        self.assertEqual("a bounce that leaves the song that plays quite alone as it goes on, and…", got)
-        got = build.first_point("a bounce that leaves the song that plays quite alone as it goes on, see [the long link text](#x) for it.")
-        self.assertEqual("a bounce that leaves the song that plays quite alone as it goes on, see…", got)
+        got = build.first_point("a bounce that leaves the song that plays quite alone, and `deluq-bounce with spaces` beside it.")
+        self.assertEqual("a bounce that leaves the song that plays quite alone, and…", got)
+        got = build.first_point("a bounce that leaves the song that plays quite alone, see [the long link text](#x) for it.")
+        self.assertEqual("a bounce that leaves the song that plays quite alone, see…", got)
 
 
 class RoadmapHtml(unittest.TestCase):

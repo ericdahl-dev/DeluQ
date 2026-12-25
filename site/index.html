@@ -194,9 +194,9 @@
         <div class="status__group">
           <h3 title="Built, waiting for a try"><span class="dot dot--wait" aria-hidden="true"></span>Not yet tried on the DeluQ hardware</h3>
           <ul>
-            <li>Page Left, Page Right, the arrows and the touch strip.</li>
-            <li>Note repeat at other rates or while recording; a Push&nbsp;2 plugged in late, or unplugged with buttons held; a boot with no EVO&nbsp;4.</li>
-            <li>Reverb; MIDI in and out; WAV recording; the shared folder's sync; a monitor plugged in after boot; the HDMI track strips.</li>
+            <li>The Device page, Page Left and Right, arrows, touch strip, Quantize.</li>
+            <li>Note repeat at other rates or while recording; a Push&nbsp;2 plugged in late; a boot with no EVO&nbsp;4.</li>
+            <li>Reverb; MIDI in and out; WAV recording; tracks on their own outputs; share sync; HDMI track strips; HDMI plugged in after boot.</li>
             <li>A full playing session: no Push control is signed off yet.</li>
           </ul>
         </div>
@@ -207,7 +207,7 @@
           <h3 title="Known, and in the manual"><span class="dot dot--limit" aria-hidden="true"></span>DeluQ's known limits</h3>
           <ul>
             <li>A restart reloads the card's song: unsaved changes are lost.</li>
-            <li>Many buttons, and encoders 3 to 6 off Mix, do nothing yet.</li>
+            <li>Many buttons, and some encoders, do nothing yet.</li>
             <li>A crash restarts the engine; a firmware error pauses it until you press Master (not yet tried on the board).</li>
           </ul>
         </div>
@@ -267,15 +267,19 @@
 
 <section class="section" id="coming" aria-labelledby="coming-h">
   <div class="wrap stack-5">
-    <div class="section-head">
-      <h2 id="coming-h">The Push Mix page, built and tried</h2>
-      <p>Press Mix and the Push display shows each track's name, volume, level meter, solo and mute in place of the Deluge screen, with a mark beside each meter where its volume sits. The eight encoders above it set the volumes. The page is built and tried on a real Push; its volume encoders and marks are not tried yet.</p>
+    <h2 id="coming-h">The Push Mix and Device pages</h2>
+    <div class="grid grid--top pages">
+      <p class="span-6">Press Mix: each track's volume, level meter, solo and mute, with the encoders on the volumes. It has run on a real Push; its encoders and marks are not tried yet. <a href="manual/#the-mix-page">The Mix page in the manual</a>.</p>
+      <p class="span-6">Press Device: the eight controls of an FM1-8P, 303 or MINI sound, one to an encoder, with their values. Tested on a PC, and not yet tried on the Push or the board. <a href="manual/#the-device-page">The Device page in the manual</a>.</p>
     </div>
-    <div class="frame render coming__shot fill">
+    <div class="frame render coming__shot">
       <img src="assets/push-mix-page-2x.png" width="1920" height="320" loading="lazy"
         alt="The Push 2 Mix page as its code draws it: eight track columns, from TR-808 and SUB BASS to a MIDI and a CV track, each with its volume as a number and a level meter in its own color, a small triangle beside the meter marking the volume, under a status line with the song name, audio load, underruns, output level, position and tempo.">
     </div>
-    <p><a class="link" href="manual/#the-mix-page">Read about the Mix page in the manual</a></p>
+    <div class="frame render coming__shot">
+      <img src="assets/push-device-page-2x.png" width="1920" height="320" loading="lazy"
+        alt="The Push 2 Device page as its design draws it, for the FM1-8P sound Soundtrack: eight controls from CUTOFF to CHORUS, each with its value and a bar, CUTOFF at 3.22 kHz with its name lit because its encoder is touched, over the names of eight tracks.">
+    </div>
   </div>
 </section>
 
