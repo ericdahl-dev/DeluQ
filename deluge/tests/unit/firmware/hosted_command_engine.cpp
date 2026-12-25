@@ -24,6 +24,7 @@
 #include "modulation/params/param_collection.h"
 #include "modulation/params/param_node.h"
 #include "modulation/params/param_set.h"
+#include "playback/playback_handler.h"
 #include "processing/sound/sound_drum.h"
 #include "processing/sound/sound_instrument.h"
 #include "util/functions.h"
@@ -334,6 +335,7 @@ void describe(engine_status::Device& device) {
 		device.kit = true;
 		device.affectEntire = static_cast<InstrumentClip const*>(clip)->affectEntire;
 	}
+	device.recordOn = playbackHandler.recording != RecordingMode::OFF;
 	Target const at = target();
 	if (at.sound == nullptr) {
 		if (currentSong != nullptr) {
@@ -358,7 +360,7 @@ void describe(engine_status::Device& device) {
 	int32_t positions[kControls];
 	State states[kControls];
 	bool overridden[kControls];
-	bool same = seen.device.heldStep == heldStep;
+	bool same = seen.device.heldStep == heldStep && seen.device.recordOn == device.recordOn;
 	for (int i = 0; i < kControls; i++) {
 		AutoParam& param = set->params[params::UNPATCHED_HOSTED_1 + i];
 		int32_t value = param.getCurrentValue();

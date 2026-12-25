@@ -121,7 +121,9 @@ struct Device {
 	/// How many clips the track has, the current one counted: with more than one, a control's turn is this clip's
 	/// alone and a setting's is every clip's
 	uint8_t clips;
-	char pageNames[kSettingPages][6]; ///< "SHAPE", "TRIM": at most 5 characters
+	/// Record is on, playing or not (the Deluge's RECORD lit): a control's turn would be recorded, a setting's never
+	bool recordOn;
+	char pageNames[kSettingPages][7]; ///< "SHAPE", "TRIM": at most 5 characters
 	DeviceControl controls[kControls];
 	/// The settings, page by page, as the controls are but for this: never automated, and never a held step's.
 	/// unset is the sound as it was loaded, whose value preset and presetValue are; set is one changed since. Empty
@@ -130,7 +132,7 @@ struct Device {
 	GoldKnob gold[2]; ///< With no engine: the upper knob (the Deluge's mod encoder 1), then the lower
 };
 static_assert(sizeof(Device)
-                  == 56 + (1 + Device::kSettingPages) * Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob),
+                  == 60 + (1 + Device::kSettingPages) * Device::kControls * sizeof(DeviceControl) + 2 * sizeof(GoldKnob),
               "no padding");
 
 /// What the Push 2's Master knob does now (docs/ux/push-everyday.md section 2; master_command_engine.h), without Shift and

@@ -2378,6 +2378,191 @@ TEST(SurfaceDevice, ThePagesHandIsMadeFromTheCore) {
 	CHECK_FALSE(hand.mute);
 }
 
+// A synth with settings (docs/ux/push-device-page-2.md section 2): the first upper keys are its pages, MAIN and the
+// engine's own, the one shown bright and the others dim; the rest are dark and do nothing. The encoders turn, and Delete
+// and a touch puts back, what the page shown has.
+TEST(SurfaceDevice, ASynthWithSettingsHasItsPagesOnTheUpperKeys) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	Shown const keys(core.device(2, 4, 0, false, 2, 7).toPush);
+	CHECK_EQUAL(122, keys.ccs[102]);
+	CHECK_EQUAL(123, keys.ccs[103]);
+	CHECK_EQUAL(123, keys.ccs[104]);
+	for (int cc = 105; cc < 110; cc++) {
+		CHECK_EQUAL(0, keys.ccs[cc]);
+	}
+	CHECK_EQUAL(0, core.devicePage());
+	Shown const shape(core.fromPush({0xB0, 103, 127}, panel).toPush);
+	core.fromPush({0xB0, 103, 0}, panel);
+	CHECK_EQUAL(1, core.devicePage());
+	CHECK_EQUAL(123, shape.ccs[102]);
+	CHECK_EQUAL(122, shape.ccs[103]);
+	CHECK_EQUAL(123, shape.ccs[104]);
+	core.fromPush({0xB0, 105, 127}, panel); // no page of this synth's
+	core.fromPush({0xB0, 105, 0}, panel);
+	CHECK_EQUAL(1, core.devicePage());
+	CHECK(panel.verbs.empty()); // the keys are the host's: the firmware hears of none
+	core.fromPush({0xB0, 71, 3}, panel);
+	using command_path::ResetHosted;
+	using command_path::TurnHosted;
+	CHECK((panel.verbs == Verbs{Verb::command(TurnHosted{.track = 2, .engine = 4, .control = 0, .steps = 3, .page = 1})}));
+	panel.verbs.clear();
+	core.fromPush({0xB0, 104, 127}, panel);
+	core.fromPush({0xB0, 104, 0}, panel);
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 7, 127}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(command_path::NewEdit{}),
+	                Verb::command(ResetHosted{.track = 2, .engine = 4, .control = 7, .page = 2})}));
+	// a synth without settings: no keys, and the encoders turn its controls
+	Shown const none(core.device(3, 1, 0).toPush);
+	for (int cc = 102; cc < 110; cc++) {
+		CHECK_EQUAL(0, none.ccs[cc]);
+	}
+}
+
+// The page chosen stays from drum to drum and track to track; a synth without that page shows MAIN, and the choice comes
+// back with the next that has it. Device opens the page on MAIN.
+TEST(SurfaceDevice, ThePageChosenStaysAndDeviceOpensOnMain) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 104, 127}, panel);
+	core.fromPush({0xB0, 104, 0}, panel);
+	CHECK_EQUAL(2, core.devicePage());
+	CHECK(core.device(0, 4, 0, false, 2, 8).toPush.empty()); // the kit's next drum: the same page, the same lights
+	CHECK_EQUAL(2, core.devicePage());
+	Shown const fm(core.device(1, 1, 0, false, 0, 9).toPush); // FM1-8P has none
+	CHECK_EQUAL(0, core.devicePage());
+	CHECK_EQUAL(0, fm.ccs[102]);
+	CHECK_EQUAL(0, fm.ccs[104]);
+	panel.verbs.clear();
+	core.fromPush({0xB0, 71, 3}, panel);
+	CHECK((panel.verbs
+	       == Verbs{Verb::command(command_path::TurnHosted{.track = 1, .engine = 1, .control = 0, .steps = 3})}));
+	Shown const onePage(core.device(2, 5, 0, false, 1, 3).toPush); // a synth with one page: MAIN again, two keys
+	CHECK_EQUAL(0, core.devicePage());
+	CHECK_EQUAL(122, onePage.ccs[102]);
+	CHECK_EQUAL(123, onePage.ccs[103]);
+	CHECK_EQUAL(0, onePage.ccs[104]);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 102, 127}, panel); // MAIN, by its key: the choice is MAIN now
+	core.fromPush({0xB0, 102, 0}, panel);
+	Shown const fewer(core.device(2, 5, 0, false, 1, 3).toPush); // from three keys to two, the page the same
+	CHECK_EQUAL(122, fewer.ccs[102]);
+	CHECK_EQUAL(0, fewer.ccs[104]);
+	core.fromPush({0xB0, 103, 127}, panel);
+	core.fromPush({0xB0, 103, 0}, panel);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 104, 127}, panel); // TRIM again
+	core.fromPush({0xB0, 104, 0}, panel);
+	core.device(1, 1, 0, false, 0, 9);
+	Shown const back(core.device(0, 4, 0, false, 2, 7).toPush);
+	CHECK_EQUAL(2, core.devicePage());
+	CHECK_EQUAL(123, back.ccs[102]);
+	CHECK_EQUAL(122, back.ccs[104]);
+	core.fromPush({0xB0, 110, 127}, panel); // closed
+	core.fromPush({0xB0, 110, 0}, panel);
+	Shown const opened(core.fromPush({0xB0, 110, 127}, panel).toPush);
+	CHECK_EQUAL(0, core.devicePage());
+	CHECK_EQUAL(122, opened.ccs[102]);
+	CHECK_EQUAL(123, opened.ccs[104]);
+}
+
+// Delete's light is for what the page shown has to put back: a finger can't reset what isn't shown.
+TEST(SurfaceDevice, DeleteIsLitForWhatThePageShownHasChanged) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	Shown const main(core.device(0, 4, 0b010, false, 2, 7).toPush); // something on SHAPE
+	CHECK(main.ccs[118] <= 0);
+	Shown const shape(core.fromPush({0xB0, 103, 127}, panel).toPush);
+	CHECK_EQUAL(16, shape.ccs[118]);
+	Shown const trim(core.fromPush({0xB0, 104, 127}, panel).toPush);
+	CHECK_EQUAL(0, trim.ccs[118]);
+}
+
+// Whose a turn is, this clip's or every clip's, is said when a page is chosen and at the first turn after the page was
+// opened or the sound changed (Core::deviceSaid() counts the times), not at every turn.
+TEST(SurfaceDevice, WhoseATurnIsIsSaidAtThePagesKeyAndTheFirstTurn) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.device(0, 4, 0, false, 2, 7);
+	uint32_t said = core.deviceSaid();
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK_EQUAL(said + 1, core.deviceSaid()); // the first turn on the page
+	core.fromPush({0xB0, 71, 1}, panel);
+	core.fromPush({0xB0, 72, 1}, panel);
+	CHECK_EQUAL(said + 1, core.deviceSaid());
+	core.fromPush({0xB0, 103, 127}, panel);
+	CHECK_EQUAL(said + 2, core.deviceSaid()); // the page chosen
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK_EQUAL(said + 2, core.deviceSaid()); // it has just said so
+	core.device(0, 4, 0, false, 2, 8);         // another drum
+	core.fromPush({0xB0, 71, 1}, panel);
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK_EQUAL(said + 3, core.deviceSaid());
+	core.fromPush({0xB0, 103, 127}, panel); // the same page asked for again: said again
+	CHECK_EQUAL(said + 4, core.deviceSaid());
+}
+
+// The page's input for a synth with settings: its pages by name, each setting as a control with why it is idle, how
+// many clips the track has and whether Record is on. The hand has the page shown and Shift.
+TEST(SurfaceDevice, ThePagesInputHasTheSettingsAndTheHandThePage) {
+	engine_status::Status status{};
+	status.song = true;
+	status.currentTrack = 0;
+	status.device.engine = 4;
+	status.device.kit = true;
+	status.device.settingPages = 2;
+	status.device.clips = 3;
+	status.device.recordOn = true;
+	snprintf(status.device.pageNames[0], sizeof status.device.pageNames[0], "SHAPE");
+	snprintf(status.device.pageNames[1], sizeof status.device.pageNames[1], "TRIM");
+	engine_status::DeviceControl& fine = status.device.settings[1][0];
+	snprintf(fine.name, sizeof fine.name, "FINE");
+	snprintf(fine.text, sizeof fine.text, "+12 ct");
+	snprintf(fine.why, sizeof fine.why, "MIX NOISE");
+	fine.bipolar = fine.idle = true;
+	fine.value = 1073741824;
+	fine.state = engine_status::DeviceControl::State::set;
+	snprintf(status.device.controls[2].name, sizeof status.device.controls[2].name, "DROPTIME");
+	snprintf(status.device.controls[2].why, sizeof status.device.controls[2].why, "NO DROP");
+	surface::device::Input const input = surface::device::inputOf(status);
+	CHECK_EQUAL(2, int(input.pages));
+	CHECK_EQUAL(3, int(input.clips));
+	CHECK(input.recordOn);
+	STRCMP_EQUAL("SHAPE", input.pageNames[0]);
+	STRCMP_EQUAL("TRIM", input.pageNames[1]);
+	STRCMP_EQUAL("FINE", input.settings[1][0].name);
+	STRCMP_EQUAL("+12 ct", input.settings[1][0].text);
+	STRCMP_EQUAL("MIX NOISE", input.settings[1][0].why);
+	DOUBLES_EQUAL(0.5, input.settings[1][0].position, 1e-9);
+	CHECK(input.settings[1][0].state == surface::device::State::set);
+	CHECK(input.settings[1][0].idle);
+	STRCMP_EQUAL("", input.settings[0][0].name);
+	STRCMP_EQUAL("NO DROP", input.controls[2].why);
+	status.device.settingPages = 9; // more than the page has keys for
+	CHECK_EQUAL(surface::device::kSettingPages, int(surface::device::inputOf(status).pages));
+
+	DeviceCore core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.device(0, 4, 0, false, 2, 7);
+	core.fromPush({0xB0, 104, 127}, panel);
+	CHECK_EQUAL(2, surface::device::handOf(core).page);
+	CHECK_FALSE(surface::device::handOf(core).shift);
+	core.fromPush({0xB0, 49, 127}, panel);
+	CHECK(surface::device::handOf(core).shift);
+}
+
 // push2-ux-spec section 8: Quantize (CC 116) held, the tempo encoder (CC 14) quantizes; tapped, it says so. It is no
 // Deluge button any more (it was SYNC SCALING), and is dim where there is a clip to quantize.
 TEST_GROUP(SurfaceQuantize){};

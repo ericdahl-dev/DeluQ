@@ -227,19 +227,37 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			master_ = status.master;
 			emit(core_.selected(mix::selectedKey(status)));
 			// The current track's hosted engine, for the Device page's encoders and Delete's light
-			bool resettable = false;
-			for (engine_status::DeviceControl const& control : status.device.controls) {
-				resettable = resettable
-				             || (control.name[0] != 0 && control.state != engine_status::DeviceControl::State::unset);
+			// and whether Delete has anything to put back, on its controls (bit 0) and on each page of its settings
+			engine_status::Device const& device = status.device;
+			auto const anySet = [](engine_status::DeviceControl const (&page)[engine_status::Device::kControls]) {
+				return std::ranges::any_of(page, [](engine_status::DeviceControl const& control) {
+					return control.name[0] != 0 && control.state != engine_status::DeviceControl::State::unset;
+				});
+			};
+			uint8_t resettable = anySet(device.controls) ? 1 : 0;
+			uint8_t const pages = std::min<uint8_t>(device.settingPages, engine_status::Device::kSettingPages);
+			for (int page = 0; page < pages; page++) {
+				resettable |= uint8_t(anySet(device.settings[page]) ? 2u << page : 0u);
 			}
-			emit(core_.device(status.currentTrack, status.device.engine, resettable, status.menu));
+			// Another drum of the kit is another sound on the same track: told apart by its name
+			uint32_t sound = 2166136261u;
+			for (char const c : device.soundName) {
+				sound = (sound ^ uint8_t(c)) * 16777619u;
+			}
+			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound));
 		}
 		pictures_.read(*in.engine, in.popup, core_.windowLeft(), core_.mixParam() == command_path::Param::pan, now);
 	}
 	bool const newDisplay = std::exchange(display_, in.displayConnection) != in.displayConnection && display_ != 0;
+	// Whose a turn is, this clip's or every clip's, stays up for a moment after the core says it is to be said
+	if (std::exchange(deviceSaid_, core_.deviceSaid()) != core_.deviceSaid()) {
+		deviceSaidAt_ = now;
+	}
+	device::Hand hand = device::handOf(core_);
+	hand.whose = deviceSaidAt_ >= 0 && now - deviceSaidAt_ < kWhoseSeconds;
 	out_.picture = pictures_.step({.mix = core_.mixShown(),
 	                               .device = core_.deviceShown(),
-	                               .hand = device::handOf(core_),
+	                               .hand = hand,
 	                               .newDisplay = newDisplay,
 	                               .newOled = in.firmware.changes.oled,
 	                               .take = in.take,

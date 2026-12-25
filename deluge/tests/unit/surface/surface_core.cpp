@@ -100,7 +100,7 @@ uint8_t Core::ledValue(uint8_t cc) const {
 	if (devicePage_ && cc == mapping::kDeleteCC) {
 		return !deviceShown_ ? mapping::kLedOff
 		       : deleteHeld_ ? mapping::litValue(cc)
-		       : deviceResettable_ && deviceEngine_ != 0 ? mapping::kLedDim : mapping::kLedOff;
+		       : (deviceResettable_ >> devicePage() & 1) != 0 && deviceEngine_ != 0 ? mapping::kLedDim : mapping::kLedOff;
 	}
 	switch (cc) {
 	case mapping::kQuantizeCC:
@@ -180,7 +180,13 @@ uint8_t Core::mixKeyValue(uint8_t cc) const {
 	}
 	if (mapping::isUpperKey(cc)) {
 		bool const pan = cc == mapping::kMixPanCC;
-		if (deviceShown_ || (!pan && cc != mapping::kMixVolumeCC)) { // The Device page's are all dark, and do nothing
+		if (deviceShown_) { // The pages of a synth that has settings: the one shown bright. The rest dark, and do nothing
+			int const page = cc - mapping::kFirstUpperRowCC;
+			return deviceEngine_ == 0 || devicePages_ == 0 || page > devicePages_ ? mapping::kLedOff
+			       : page == devicePage()                                        ? mapping::kKeyOn
+			                                                                     : mapping::kKeyDim;
+		}
+		if (!pan && cc != mapping::kMixVolumeCC) {
 			return mapping::kLedOff;
 		}
 		return (mixParam_ == command_path::Param::pan) == pan ? mapping::kKeyOn : mapping::kKeyDim;
@@ -273,6 +279,15 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 	}
 	else if (mixShown_ && (cc == mapping::kMixVolumeCC || cc == mapping::kMixPanCC)) {
 		mixParam_ = cc == mapping::kMixPanCC ? command_path::Param::pan : command_path::Param::volume;
+	}
+	else if (deviceShown_ && mapping::isUpperKey(cc)) {
+		// A page of a synth with settings (docs/ux/push-device-page-2.md section 2). Pressed again, the page says once
+		// more whose its turns are
+		if (mixKeyValue(cc) != mapping::kLedOff) {
+			devicePageWanted_ = uint8_t(cc - mapping::kFirstUpperRowCC);
+			deviceSaid_++;
+			deviceSaysAtTurn_ = false;
+		}
 	}
 	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
 		int const strip = cc - mapping::kFirstLowerRowCC;
@@ -467,11 +482,17 @@ void Core::showDevice(bool shown) {
 		deleteHeld_ = false; // Held for a clip it isn't the page's, nor the other way round
 		clipButtonUsed_ = true;
 		resetByTouch_ = 0;
+		devicePageWanted_ = 0; // Device opens the page on MAIN
+		deviceSaysAtTurn_ = true;
 	}
 	deviceShown_ = shown;
 }
 
-Output Core::device(int track, uint8_t engine, bool resettable, bool menu) {
+bool Core::shiftHeld() const {
+	return std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+}
+
+Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, uint8_t pages, uint32_t sound) {
 	Output out;
 	if (deviceBack_ == Back::asked) {
 		if (menu) {
@@ -493,13 +514,26 @@ Output Core::device(int track, uint8_t engine, bool resettable, bool menu) {
 			showLeds(out);
 		}
 	}
-	if (track != deviceTrack_ || engine != deviceEngine_) {
+	int const pageWas = devicePage();
+	int const keysWere = deviceEngine_ != 0 ? devicePages_ : 0; // How many keys had pages
+	if (track != deviceTrack_ || engine != deviceEngine_ || sound != deviceSound_) {
 		resetByTouch_ = touched_; // A finger resting through a track change puts nothing back, and turns nothing by mistake
 		deviceTrack_ = track;
 		deviceEngine_ = engine;
+		deviceSound_ = sound;
+		deviceSaysAtTurn_ = true;
 	}
-	if (resettable != deviceResettable_) {
-		deviceResettable_ = resettable;
+	bool leds = resettable != deviceResettable_ || pages != devicePages_;
+	deviceResettable_ = resettable;
+	devicePages_ = pages;
+	leds = leds || devicePage() != pageWas;
+	if (deviceShown_ && (devicePage() != pageWas || keysWere != (deviceEngine_ != 0 ? devicePages_ : 0))) {
+		for (int y = 0; y < kDelugeRows; y++) { // The pages' keys: another synth has other pages, or none
+			uint8_t const cc = mapping::sidebarCC({mapping::kMuteColumn, y});
+			out.toPush.push_back(MidiMessage{kControlChange, cc, mixKeyValue(cc)});
+		}
+	}
+	if (leds) {
 		showLeds(out);
 	}
 	return out;
@@ -556,8 +590,8 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	panel.command(command_path::NewEdit{});
 	if (deviceShown_ && deleteHeld_ && deviceEngine_ != 0) {
 		resetByTouch_ |= bit;
-		panel.command(
-		    command_path::ResetHosted{.track = deviceTrack_, .engine = deviceEngine_, .control = encoder});
+		panel.command(command_path::ResetHosted{
+		    .track = deviceTrack_, .engine = deviceEngine_, .control = encoder, .page = devicePage()});
 	}
 }
 
@@ -616,6 +650,7 @@ void Core::quantize(bool on, front_panel::FrontPanel& panel) {
 
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	bool const mixWas = keysShown();
+	int const pageWas = devicePage();
 	command_path::Param const paramWas = mixParam_;
 	bool const heldWas = anythingHeld();
 	Output out = played(message, panel);
@@ -623,7 +658,7 @@ Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 		heldSinceTold_ = true;
 		nothingHeldSince_ = -1;
 	}
-	if (keysShown() != mixWas || mixParam_ != paramWas) {
+	if (keysShown() != mixWas || mixParam_ != paramWas || devicePage() != pageWas) {
 		showUpperKeys(out, panel.mirror());
 	}
 	// Only a button changes a button LED: pads, pressure and the touch strip (notes, aftertouch, pitch bend) never do,
@@ -836,7 +871,10 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		int const steps = message.data2 < 64 ? message.data2 : message.data2 - 128;
 		if (steps != 0 && !deleteHeld_ && (resetByTouch_ & (1u << control)) == 0) {
 			panel.command(command_path::TurnHosted{
-			    .track = deviceTrack_, .engine = deviceEngine_, .control = control, .steps = steps});
+			    .track = deviceTrack_, .engine = deviceEngine_, .control = control, .steps = steps, .page = devicePage()});
+			if (std::exchange(deviceSaysAtTurn_, false)) {
+				deviceSaid_++; // The first turn here: the page says whose it is
+			}
 		}
 	}
 	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
