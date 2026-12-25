@@ -1,12 +1,36 @@
-// ALSA's PCM functions as the EVO 4's card calls them (../unit/firmware/host_audio_alsa.cpp), for ThreadTests: the
+// ALSA's functions as the sound card calls them (../unit/firmware/host_audio_alsa.cpp), for ThreadTests: the
 // image has no 64-bit ALSA library, only its headers. Every call is written down, in order, and answered from the
 // test's script; what each error means is as ALSA's documentation has it (snd_pcm_writei(), snd_pcm_recover()).
+//
+// The cards plugged in are the script's too: what each says of itself, and the shapes it plays in. What asks and changes
+// nothing isn't written down (the shape, the cards' names). A card's controls are opened to be read only: any other way
+// of opening them is refused here, so a card whose mixer could be touched fails the tests.
 #pragma once
+#include <alsa/asoundlib.h>
 #include <string>
 #include <vector>
 
 namespace fake_alsa {
+/// A sample format, and the most channels the card plays in it.
+struct Shape {
+	snd_pcm_format_t format = SND_PCM_FORMAT_S32_LE;
+	unsigned channels = 4;
+};
+/// A sound card; by default the EVO 4 as the engine has always opened it.
+struct Card {
+	std::string id = "EVO4";          ///< "hw:EVO4" opens it
+	std::string name = "EVO4";        ///< For people
+	std::string driver = "USB-Audio"; ///< The kernel's driver: a USB device's is always this
+	bool playback = true;             ///< False: MIDI only, like the Push 2 and the Midihub
+	std::vector<Shape> shapes = {{}};
+	unsigned lowestRate = 44100;
+	unsigned highestRate = 44100;
+	unsigned long shortestPeriod = 32;
+	int openResult = 0;
+	int paramsResult = 0;
+};
 struct Script {
+	std::vector<Card> cards;  ///< The cards plugged in. None: any device opens, with the EVO 4's shape
 	int openResult = 0;       ///< snd_pcm_open()'s
 	int paramsResult = 0;     ///< snd_pcm_hw_params()'s
 	unsigned rate = 44100;    ///< The rate the card settles on
@@ -14,8 +38,11 @@ struct Script {
 	int delayResult = 0;      ///< snd_pcm_delay()'s
 	long delay = 0;           ///< And the frames it says are queued
 	std::vector<long> writes; ///< Each snd_pcm_writei()'s answer, in order; -ENODEV once they are used up
+	double pace = 0;          ///< Frames a second the card really plays; 0: as fast as they are written
 };
 void start(Script script);
 /// The calls since start(), once the player has stopped.
 std::vector<std::string> const& calls();
+/// The bytes of the last period written, once the player has stopped.
+std::vector<unsigned char> const& lastPeriod();
 } // namespace fake_alsa

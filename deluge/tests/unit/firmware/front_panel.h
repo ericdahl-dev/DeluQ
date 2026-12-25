@@ -9,6 +9,7 @@
 #pragma once
 #include "command.h"
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -24,9 +25,7 @@ enum class Encoder { SCROLL_Y, SCROLL_X, TEMPO, SELECT, MOD_0, MOD_1 };
 constexpr int kEncoders = 6; ///< How many Encoder values there are
 static_assert(int(Encoder::MOD_1) == kEncoders - 1, "kEncoders must count Encoder");
 
-/// How far a scroll command moves the view that is up (scroll_command.h): a bar, at any zoom (Page Left and Right), or
-/// a screen, the 16 columns the Deluge shows (Left and Right from the edge of the Push 2's window).
-enum class Scroll : uint8_t { bar, screen };
+using command_path::Scroll;
 
 /// A front-panel button, and its LED, by its place in the button matrix (definitions_cxx.hpp, e.g. playButtonCoord):
 /// x 0-8, y 0-3. LED x + 9 y is the button's own.
@@ -87,15 +86,15 @@ public:
 	virtual void nothingHeld() = 0;
 	/// Turns an encoder this many detents, positive clockwise.
 	virtual void turn(Encoder encoder, int detents) = 0;
-	/// Scrolls the view that is up by one unit, later (direction 1) or earlier (-1): the one verb no control of the
-	/// Deluge's has (scroll_command.h).
-	virtual void scroll(Scroll unit, int direction) = 0;
 	/// Asks the engine for something no control of the Deluge's does (command.h), in turn with the verbs before it: the
 	/// firmware does it after those, on the song that is up now, or not at all (command_path.h).
 	virtual void command(command_path::Command const& command) = 0;
+	/// The command that scrolls the view that is up by one unit, later (direction 1) or earlier (-1).
+	void scroll(Scroll unit, int direction) { command(command_path::ScrollBy{unit, direction}); }
 	/// Calls then() once every verb asked for before it has gone to the firmware's side: so what then() sends the
 	/// firmware another way (note repeat's ring) doesn't overtake them. Never from the firmware's thread.
-	virtual void inTurn(std::function<void()> then) = 0;
+	/// press: then() is a pad's press: forgotten with those a new song forgets.
+	virtual void inTurn(std::function<void()> then, bool press = false) = 0;
 	virtual Mirror const& mirror() const = 0;
 };
 
@@ -113,10 +112,6 @@ public:
 	/// The latest OLED frame the firmware queued since the last take, if any.
 	virtual bool takeFrame(OledFrame& frame) = 0;
 	virtual void turn(Encoder encoder, int detents) = 0;
-	/// Asks the firmware for a scroll. True if it was asked for and the firmware hasn't taken it yet: until
-	/// scrollPending() is false, nothing after it is sent. False if the firmware won't take it (nothing takes scrolls).
-	virtual bool scroll(Scroll unit, int direction) = 0;
-	virtual bool scrollPending() const = 0;
 	/// The song now playing (command_path::Queue::song()).
 	virtual uint32_t song() const = 0;
 	/// Queues a command asked for on that song, behind the bytes queued so far. False if there is no room for it now.
@@ -127,9 +122,10 @@ public:
 };
 
 /// The front panel over the PIC link and the encoders' pins: the one place the PIC's encoding lives. Its verbs wait in
-/// one queue, in order, until pump(): a turn, a scroll or a command never overtakes a press asked for before it, and waits
-/// while the firmware's PIC buffer is full. What follows a scroll, or a command that holds, waits until the firmware has taken it, so the firmware
-/// reads nothing asked for after a scroll before it. Used from one thread.
+/// one queue, in order, until pump(): a turn or a command never overtakes a press asked for before it, and waits while the
+/// firmware's PIC buffer is full. What follows a command that holds waits until the firmware has done it. Once another song
+/// has taken the last one's place (PicPort::song()), the presses and turns that still wait here are forgotten, as the
+/// firmware forgets those it hasn't read (song_loads.h). Used from one thread.
 class PicFrontPanel : public FrontPanel {
 public:
 	explicit PicFrontPanel(PicPort& port);
@@ -140,10 +136,9 @@ public:
 	void release(Pad pad) override;
 	void nothingHeld() override;
 	void turn(Encoder encoder, int detents) override;
-	void scroll(Scroll unit, int direction) override;
 	void command(command_path::Command const& command) override;
-	/// At pump(), once the bytes before it are queued for the firmware and a scroll before it has been taken.
-	void inTurn(std::function<void()> then) override;
+	/// At pump(), once the bytes before it are queued for the firmware and a command before it that holds has been done.
+	void inTurn(std::function<void()> then, bool press = false) override;
 	Mirror const& mirror() const override { return mirror_; }
 
 	/// Sends what waits, in order, and reads what the firmware has sent into the mirror. Returns what changed.
@@ -152,8 +147,8 @@ public:
 	/// Only the first half of pump(): sends what waits, in order, and reads nothing.
 	void send() { exchange({}); }
 
-	/// Whether a scroll waits: in the queue, or asked for and not yet taken by the firmware.
-	bool scrollWaiting() const;
+	/// Whether a scroll waits, in the queue or for the firmware to do it: what the firmware says of its view is from before.
+	bool scrollWaiting();
 
 	/// Bytes the firmware sent that were written over before pump() drained them, since the panel was made.
 	uint64_t picBytesLost() const { return picBytesLost_; }
@@ -163,21 +158,29 @@ private:
 		Encoder encoder;
 		int detents;
 	};
-	struct ScrollBy {
-		Scroll unit;
-		int direction;
-	};
 	struct Asked {
 		command_path::Command command;
 		uint32_t song; ///< The one it was asked for on, which may be gone when there is room to send it
+	};
+	struct InTurn {
+		std::function<void()> then;
+		bool press;
 	};
 	/// pump()'s, and send()'s, whose room for what the firmware sent is none. What was read goes to changes.
 	Changes exchange(std::span<uint8_t> fromFirmware);
 	void read(uint8_t byte, Changes& changes);
 
 	PicPort& port_;
-	/// Verbs not yet sent, in order: PIC bytes, turns, scrolls, commands and calls in turn
-	std::deque<std::variant<uint8_t, Turn, ScrollBy, Asked, std::function<void()>>> waiting_;
+	/// If another song has taken the last one's place, forgets the presses and turns that wait. Before anything is asked for
+	/// or sent, so that all that waits is from before.
+	void noticeSong();
+	void release(uint8_t byte);
+
+	/// Verbs not yet sent, in order: PIC bytes, turns, commands and calls in turn
+	std::deque<std::variant<uint8_t, Turn, Asked, InTurn>> waiting_;
+	uint32_t song_;
+	bool halfARelease_ = false;    ///< Whether the last byte sent says that the next is a release
+	std::bitset<256> forgotten_; ///< Pads and buttons, by their byte, whose press was forgotten and that aren't let go yet
 	std::vector<uint8_t> message_; ///< The firmware's message being received
 	Mirror mirror_;
 	uint64_t picBytesLost_ = 0;

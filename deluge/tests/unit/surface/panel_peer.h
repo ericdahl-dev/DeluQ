@@ -9,10 +9,10 @@ namespace front_panel {
 
 /// One verb played on the front panel.
 struct Verb {
-	enum class Kind { press, release, nothingHeld, turn, scroll, command };
+	enum class Kind { press, release, nothingHeld, turn, command };
 	Kind kind;
-	std::variant<Button, Pad, Encoder, Scroll, command_path::Command> what;
-	int detents = 0; ///< A turn's, or a scroll's direction
+	std::variant<Button, Pad, Encoder, command_path::Command> what;
+	int detents = 0; ///< A turn's
 	bool operator==(Verb const&) const = default;
 
 	static Verb press(Button b) { return {Kind::press, b}; }
@@ -21,8 +21,8 @@ struct Verb {
 	static Verb release(Pad p) { return {Kind::release, p}; }
 	static Verb nothingHeld() { return {Kind::nothingHeld, Button{}}; }
 	static Verb turn(Encoder e, int detents) { return {Kind::turn, e, detents}; }
-	static Verb scroll(Scroll unit, int direction) { return {Kind::scroll, unit, direction}; }
 	static Verb command(command_path::Command const& c) { return {Kind::command, c}; }
+	static Verb scroll(Scroll unit, int direction) { return command(command_path::ScrollBy{unit, direction}); }
 };
 
 struct PanelPeer : FrontPanel {
@@ -35,10 +35,9 @@ struct PanelPeer : FrontPanel {
 	void release(Pad p) override { verbs.push_back(Verb::release(p)); }
 	void nothingHeld() override { verbs.push_back(Verb::nothingHeld()); }
 	void turn(Encoder e, int detents) override { verbs.push_back(Verb::turn(e, detents)); }
-	void scroll(Scroll unit, int direction) override { verbs.push_back(Verb::scroll(unit, direction)); }
 	void command(command_path::Command const& c) override { verbs.push_back(Verb::command(c)); }
 	/// At once: the peer sends nothing anywhere, so nothing can be overtaken.
-	void inTurn(std::function<void()> then) override { then(); }
+	void inTurn(std::function<void()> then, bool /*press*/ = false) override { then(); }
 	Mirror const& mirror() const override { return shown; }
 };
 

@@ -27,7 +27,7 @@ public:
 	}
 	/// Whether the firmware has shown a new OLED image since the last.
 	bool pump() {
-		auto const seen = link_.pump(now());
+		auto const seen = link_.pump();
 		said_ = seen.says;
 		carryOut(session_.step({.connection = 1, .firmware = seen}, now()));
 		return seen.changes.oled;
@@ -48,6 +48,8 @@ public:
 	int windowLeft() const { return session_.windowLeft(); }
 	uint64_t picBytesLost() const { return link_.picBytesLost(); }
 	front_panel::Mirror const& mirror() const { return link_.mirror(); }
+	/// What the session plays, for a test that plays it too: what follows by the clock, without the wait.
+	front_panel::FrontPanel& panel() { return link_.panel(); }
 
 	std::vector<surface::MidiMessage> messages; ///< The channel messages sent to the Push 2
 
