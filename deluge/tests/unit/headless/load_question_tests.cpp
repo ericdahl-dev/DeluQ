@@ -18,9 +18,11 @@
 #include "playback/playback_handler.h"
 #include "host_main.h"
 #include "song_changes.h"
+#include "song_file_hooks.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -304,11 +306,13 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 	browseToTheOther();
 	playbackHandler.setupPlaybackUsingInternalClock(); // the loop is 2 s: most of it is left once the song is read
 	host_main::run(0.02);
+	// As the press asks, before the load, which may be too short for any other task to see
+	CHECK_FALSE(hosted::song_file::asksBeforeLoad());
+	bool const loading = load_question::said().phase == Phase::loading;
 	// The press's task goes on until the new song is up, and the test with it: a hand of its own looks, and turns Master
 	static struct {
-		bool loading = false;
 		load_question::State armed;
-		std::vector<int> loops; ///< As they change
+		std::vector<int> loops; ///< One at first, then three asked for and seen, then one again
 		int tracks = 0;         ///< The old song's, still, at the last
 	} seen;
 	seen = {};
@@ -316,16 +320,17 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 	TaskID const hand = addRepeatingTask(
 	    [] {
 		    auto const said = load_question::said();
-		    seen.loading = seen.loading || said.phase == Phase::loading;
-		    if (said.phase != Phase::armed || (!seen.loops.empty() && seen.loops.back() == said.loops)) {
+		    size_t const step = seen.loops.size();
+		    constexpr int kAwaited[] = {1, 3, 1}; // a detent at a time, so two is seen on the way or not
+		    if (said.phase != Phase::armed || step == std::size(kAwaited) || (step != 0 && said.loops != kAwaited[step])) {
 			    return;
 		    }
 		    seen.loops.push_back(said.loops);
-		    if (seen.loops.size() == 1) {
+		    if (step == 0) {
 			    seen.armed = said;
 		    }
-		    if (seen.loops.size() < 3) {
-			    int const steps = seen.loops.size() == 1 ? 16 : -16;
+		    if (step < 2) {
+			    int const steps = step == 0 ? 16 : -16;
 			    command_path::act(command_path::TurnMaster{.grip = 1, .steps = steps}, false);
 		    }
 		    else {
@@ -338,7 +343,7 @@ TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
 	}
 	host_main::run(0.1);
 	removeTask(hand);
-	CHECK(seen.loading);
+	CHECK(loading);
 	CHECK(seen.armed.playing);
 	STRCMP_EQUAL("DELUQTST", seen.armed.song.data());
 	STRCMP_EQUAL("DELUQLQB", seen.armed.toLoad.data());
