@@ -57,7 +57,21 @@ render: 64 frames, 1.5 ms, further on.
   - By the same arithmetic a period is late after the same hold-up either way: 2.5 ms for DEMO, 2.0 ms for a song that takes
     45 % of a core upstream's way. So the start's 2 ms is what is near the limit, for a heavy song, and it isn't these settings'.
 - **Sound.** Envelopes, LFOs and parameter ramps move once a render, so they move in steps of 64 frames instead of 60 and
-  4. Nobody has listened to the two side by side. A song played live never renders in the same steps twice anyway, and the offline golden renders don't use the ring.
+  4. Nobody has listened to the two side by side. A song played live never renders in the same steps twice anyway.
+- **A bounce changes too.** `deluq-bounce` asks for its render lengths as the live engine does, so it renders 64 frames where
+  upstream's rule gives 60, and isn't sample for sample what it was. Two bounces of a full song (Four Engines, 16 bars, the ARM
+  build under qemu, whole periods off and on):
+  - With notes at once, the default, the difference is -49 dB and notes stay where they were: a song tick always cuts the
+    render before it, so a note starts on its own frame whatever the length.
+  - With `DELUQ_NOTES_AT_ONCE=0` it is -30 dB, and nearly everything is 4 frames later. Upstream leaves a voice out of the
+    render its note starts in, so a note is as late as that render is long, here 60 or 64 frames
+    (`Bounce.NotesAreHeardAtTheirPlaceWhateverTheRendersLength`).
+  - An FM1-8P track differs by -43 dB with notes at once or without. The first note starts on the same frame; what follows is up
+    to 4 frames apart.
+
+  To compare a bounce with one made before 2026-12-25, set both to 0.
+- **The firmware's own export of clips and tracks doesn't change.** It renders 32 frames at a time without asking, so the
+  [hardware comparison](hardware-compare.md) is the same either way.
 
 ## Turning it off
 
