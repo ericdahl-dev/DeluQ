@@ -19,7 +19,7 @@ taking it 2.67, and its buffer 5.05. With both off the first render took 0.3 lon
 No late period was played either way. The engine's own count of late renders was 18 with the default and 12 with both off; what
 those are isn't explained yet (DEMO has 0 either way).
 
-The card's buffer holds a hit 5 ms, where 2.2 were worked out below. The rest of the figures here are from simulated time, in
+The card's buffer holds a hit 5 ms, where 2.2 were worked out below: the USB transfers under way hold about as much as ALSA's buffer again. The rest of the figures here are from simulated time, in
 which only the waits count and code takes no time at all.
 
 ## The way, step by step
