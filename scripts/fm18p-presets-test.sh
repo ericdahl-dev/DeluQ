@@ -36,6 +36,6 @@ check a-stray-preset-is-noticed '! python3 "$T/scripts/fm18p-presets.py" --check
 python3 "$T/scripts/fm18p-presets.py" > /dev/null
 check and-removed-by-a-remake '[ ! -e "$T/$folder/T99 STRAY.XML" ] && python3 "$T/scripts/fm18p-presets.py" --check > /dev/null'
 # a new sound revision in the engine's header shows up as presets to remake
-sed -i 's/^#define FM_SOUND_REVISION 1$/#define FM_SOUND_REVISION 2/' "$T/deluge/hosted/fm1-8p/engine/fm1_8p.h"
+sed -i "s/^#define FM_SOUND_REVISION [0-9]*$/#define FM_SOUND_REVISION 99/" "$T/deluge/hosted/fm1-8p/engine/fm1_8p.h"
 check a-new-sound-revision-is-noticed '! python3 "$T/scripts/fm18p-presets.py" --check > /dev/null'
 exit $fail

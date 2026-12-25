@@ -53,7 +53,7 @@ TEST(Fm18pHosted, aNewOneStartsWithSoundtrackAndSixVoices) {
 	hosted::Engine& engine = *fresh();
 	STRCMP_EQUAL("SOUNDTRACK", engine.name());
 	LONGS_EQUAL(6, engine.voiceLimit());
-	LONGS_EQUAL(1, engine.soundRevision());
+	LONGS_EQUAL(6, engine.soundRevision());
 }
 
 

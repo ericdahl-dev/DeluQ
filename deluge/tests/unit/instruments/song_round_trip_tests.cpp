@@ -554,7 +554,7 @@ TEST(SongRoundTripTests, AnFm18pSynthLoadsBackWithTheSameRecordAndTheSameSoundTo
 		CHECK_TRUE(text.find("mode=\"fm\"") != std::string::npos);
 		CHECK_TRUE(text.find("hostedEngine=\"fm1-8p\"") != std::string::npos);
 		CHECK_TRUE(text.find("hostedRecord=\"" + record + "\"") != std::string::npos);
-		CHECK_TRUE(text.find("hostedSoundRevision=\"1\"") != std::string::npos);
+		CHECK_TRUE(text.find("hostedSoundRevision=\"6\"") != std::string::npos);
 		CHECK_TRUE(text.find("hostedVoices=\"6\"") != std::string::npos);
 
 		LoadedSynth loaded = fm18pAfterLoad(world, [](std::string&) {});
@@ -603,7 +603,7 @@ TEST(SongRoundTripTests, AnFm18pSynthFromALaterRevisionStillLoadsItsRecord) {
 	CHECK_TRUE(static_cast<hosted::Fm18p*>(world.synth->hosted_.get())->loadFactoryTone(9));
 	const std::string record = recordOf(*world.synth);
 	LoadedSynth loaded = fm18pAfterLoad(world, [&](std::string& text) {
-		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"99\"\n\t\t\thostedFuture=\"1\"");
+		replaceOnce(text, "hostedSoundRevision=\"6\"", "hostedSoundRevision=\"99\"\n\t\t\thostedFuture=\"1\"");
 		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"8\"");
 	});
 	STRCMP_EQUAL(record.c_str(), recordOf(*loaded.synth).c_str());
@@ -650,7 +650,7 @@ TEST(SongRoundTripTests, AnUnknownHostedEngineLoadsAsAPlainFmSynthAndIsSavedAgai
 	const auto later = [&](std::string& text) {
 		replaceOnce(text, "hostedEngine=\"fm1-8p\"", "hostedEngine=\"later\"");
 		replaceRecord(text, record);
-		replaceOnce(text, "hostedSoundRevision=\"1\"", "hostedSoundRevision=\"12\"");
+		replaceOnce(text, "hostedSoundRevision=\"6\"", "hostedSoundRevision=\"12\"");
 		replaceOnce(text, "hostedVoices=\"6\"", "hostedVoices=\"1\"");
 	};
 	LoadedSynth loaded = fm18pAfterLoad(world, later);

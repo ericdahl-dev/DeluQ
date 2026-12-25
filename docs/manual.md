@@ -1486,6 +1486,7 @@ board and heard. What works today, in the tests on a PC:
 - A song or preset saved with it keeps the sound (`hostedRecord`, with `hostedSoundRevision` and `hostedVoices`) and
   loads back with the same sound, to the bit. A file whose record can't be read plays SOUNDTRACK, and keeps the
   record as it was when saved, so the sound is not lost to the default.
+- **Songs saved before sound revision 6 play with the newer sound.** In our tests of the 32 factory tones, patches saved at revision 1 sound different only through the five listed changes (not yet heard on the board): (1) there is one LFO delay for all voices, which you hear with overlapping notes on tones 04, 06, 07, 08, 12, 15, 18, 20, 26, 28 and 30; (2) the mod wheel's vibrato is a triangle wave and ignores the LFO delay; (3) the first note after a sound is loaded starts at that sound's own settings; (4) a synced voice's first note has no burst (tones 02, 04, 05, 15, 21, 22, 23 and 25); (5) SYNC does nothing while oscillator 2 plays noise (tone 21).
 - A song or preset whose synth is a hosted one this DeluQ doesn't have (from a later version) plays as a plain FM
   synth here and keeps that synth's sound when saved, unless you choose another synth mode for it.
 - On a real Deluge such a song or preset opens with its notes as a plain FM synth: one sine wave. (Not tried on a

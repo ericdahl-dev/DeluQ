@@ -80,7 +80,7 @@ class Presets(unittest.TestCase):
             self.assertEqual(sorted(("mode", "hostedEngine", "hostedRecord"), key=keys.index),
                              ["mode", "hostedEngine", "hostedRecord"])  # the engine is made by "hostedEngine"
             self.assertEqual([sound.get(k) for k in ("mode", "hostedEngine", "hostedSoundRevision", "hostedVoices")],
-                             ["fm", "fm1-8p", "1", "6"])
+                             ["fm", "fm1-8p", "6", "6"])
 
     def test_the_factory_bank_gives_the_cards_factory_presets(self):
         # scripts/fm18p-presets.py's, "T01 PIANO 1.XML", which HeadlessTests loads and plays
