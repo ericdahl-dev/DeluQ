@@ -263,6 +263,29 @@ TEST(LoadQuestion, LoadAnywayLoadsAndWritesNothing) {
 	CHECK_FALSE(load_question::changed().work); // the new song is as its file
 }
 
+// With the song playing the load waits for the loop's end. The answer doesn't: it comes back at once, the old song
+// plays on with LOADING said, and the firmware's loop, the Push's commands in it, goes on until the new song is up.
+TEST(LoadQuestion, AnAnswerDoesNotWaitForThePlayingSongsLoopToEnd) {
+	if (!card) {
+		return;
+	}
+	editANote();
+	chooseTheOther();
+	CHECK(load_question::state().open());
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	CHECK(load_question::answer(Choice::loadAnyway));
+	CHECK_EQUAL(2, tracks());
+	CHECK(load_question::said().phase == load_question::Phase::loading);
+	CHECK(load_question::said().playing);
+	for (int i = 0; i < 1000 && tracks() != 1; i++) {
+		host_main::run(0.01);
+	}
+	host_main::run(0.1);
+	CHECK_EQUAL(1, tracks());
+	CHECK(load_question::said().phase == load_question::Phase::none);
+}
+
 // SAVE, THEN LOAD: one new file, the old one as it was, the other song loaded; and the new file holds the edit.
 TEST(LoadQuestion, SaveThenLoadSavesUnderANewNameAndLoads) {
 	if (!card) {

@@ -1,4 +1,5 @@
 #include "load_question.h"
+#include "OSLikeStuff/scheduler_api.h"
 #include "command_path_engine.h"
 #include "definitions_cxx.hpp"
 #include "gui/ui/load/load_song_ui.h"
@@ -95,19 +96,29 @@ bool asks() {
 	return true;
 }
 
-/// The chosen song, loaded as the browser loads it on a press, without the question.
-void load() {
-	State loading = question;
-	loading.phase = Phase::loading;
-	loading.playing = playbackHandler.isEitherClockActive();
-	show(loading);
-	// As LoadSongUI::enterKeyPress() goes on for a file. With LOAD not held, a song that plays is armed for the swap at
-	// once; and the browser's scrolling in, after a save, is no reason to wait (as deluq::loadMounted())
+/// The chosen song, loaded as LoadSongUI::enterKeyPress() goes on for a file. With LOAD not held, a song that plays is
+/// armed for the swap at once; and the browser's scrolling in, after a save, is no reason to wait (as
+/// deluq::loadMounted()).
+void loadNow() {
+	if (getCurrentUI() != &loadSongUI || question.phase != Phase::loading) {
+		state(); // the browser was left meanwhile
+		return;
+	}
 	loadSongUI.performLoad();
 	if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {
 		runtimeFeatureSettings.writeSettingsToFile();
 	}
 	state();
+}
+
+/// The chosen song, loaded without the question: in a task of its own, not in the command that answered. With a song
+/// playing the load waits for its loop's end, for bars, and the Push's other commands must go on meanwhile.
+void load() {
+	State loading = question;
+	loading.phase = Phase::loading;
+	loading.playing = playbackHandler.isEitherClockActive();
+	show(loading);
+	addOnceTask(&loadNow, 100, 0, "load asked", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 }
 
 /// The song's own name and folder, to put back: the browser opens on the song the current one is named as.
