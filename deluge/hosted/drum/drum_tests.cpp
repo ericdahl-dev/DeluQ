@@ -730,20 +730,28 @@ static void seamTests() {
 	}
 	{ // the sound is pinned: a hit of each preset, hashed. A change here is a change of the sound: say so in the
 	  // pull request and raise kSoundRevision.
-		// The first sixteen, which have no CLICK, are what they were before there was one.
-		uint64_t all = 1469598103934665603ULL;
-		for (int preset = 0; preset < Drum::kKitPresets; preset++) {
-			Drum e;
-			e.loadPreset(preset);
-			e.noteOn(60, 127);
-			auto x = render(e, kRate);
-			e.noteOn(55, 80);
-			const auto y = render(e, kRate / 2);
-			x.insert(x.end(), y.begin(), y.end());
-			all = (all ^ hashOf(x)) * 1099511628211ULL;
-		}
-		std::printf("hash of every preset's hits: 0x%016llxULL\n", static_cast<unsigned long long>(all));
-		CHECK(all == 0x0a962e78b4009ba3ULL);
+		// The first sixteen, which have no CLICK, are what they were before there was one; those added later have a
+		// number of their own.
+		const auto hits = [](int first, int end) {
+			uint64_t all = 1469598103934665603ULL;
+			for (int preset = first; preset < end; preset++) {
+				Drum e;
+				e.loadPreset(preset);
+				e.noteOn(60, 127);
+				auto x = render(e, kRate);
+				e.noteOn(55, 80);
+				const auto y = render(e, kRate / 2);
+				x.insert(x.end(), y.begin(), y.end());
+				all = (all ^ hashOf(x)) * 1099511628211ULL;
+			}
+			return all;
+		};
+		const uint64_t kit = hits(0, Drum::kKitPresets);
+		const uint64_t later = hits(Drum::kKitPresets, Drum::kPresets);
+		std::printf("hash of the kit's presets' hits: 0x%016llxULL, of the later ones': 0x%016llxULL\n",
+		            static_cast<unsigned long long>(kit), static_cast<unsigned long long>(later));
+		CHECK(kit == 0x0a962e78b4009ba3ULL);
+		CHECK(later == 0x5d989adedb027bbfULL);
 	}
 }
 

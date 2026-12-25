@@ -44,6 +44,13 @@ move. A sound without it is saved as version 1 of the record, the same bytes as 
 longer, which a build from before it doesn't read: it plays its first preset for that sound and keeps the record it was
 given.
 
+## The presets after the kit's sixteen
+
+CLICK KICK and SNAP SNARE are presets alone, not rows of the card's kit, and both have some CLICK. Eric picked SNAP SNARE
+by ear on 2026-12-25, as the snare of a song in A minor bounced on a PC; it is tuned as it was there, onto A3. Its LEVEL is
+the one thing changed since: set by arithmetic so that it is as loud as SNARE. They are pinned by a hash of their own, in both
+tests.
+
 ## What it costs
 
 Instructions for a second of one sounding voice, armhf (`-O3 -mtune=cortex-a53`), counted under qemu-user with a

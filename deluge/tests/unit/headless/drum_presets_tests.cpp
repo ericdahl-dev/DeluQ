@@ -138,7 +138,7 @@ TEST(DrumPresets, TheKitLoadsWithAnEngineOfItsOwnOnEveryRow) {
 	mountTheCard();
 	KitFromTheCard card("KITS", "DRUM KIT");
 	std::vector<SoundDrum*> const drums = card.drums();
-	LONGS_EQUAL(hosted::Drum::kKitPresets, drums.size()); // the first sixteen: CLICK KICK is a preset alone
+	LONGS_EQUAL(hosted::Drum::kKitPresets, drums.size()); // the first sixteen: the later ones are presets alone
 	std::set<hosted::Engine*> engines;
 	for (int32_t index = 0; index < hosted::Drum::kKitPresets; index++) {
 		SoundDrum* drum = drums[index];

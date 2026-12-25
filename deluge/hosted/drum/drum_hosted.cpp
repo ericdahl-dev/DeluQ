@@ -179,8 +179,10 @@ const Drum::Preset Drum::kPreset[Drum::kPresets] = {
     {"COWBELL", {73, 0, 62, 66, 87, 40, 13, 32, 3, 6, 0, 64, 73, 0, 0, 93, 50, 35, 0}},
     // a sine an octave down in 4 ms
     {"BLIP", {81, 24, 25, 47, 82, 68, 0, 13, 0, 64, 0, 64, 19, 0, 0, 0, 0, 38, 0}},
-    // HARD KICK with a click in front, the one preset that has it
+    // HARD KICK with a click in front
     {"CLICK KICK", {33, 80, 48, 66, 94, 24, 38, 64, 0, 64, 0, 114, 19, 0, 0, 0, 0, 86, 100}},
+    // a driven triangle that drops 62 semitones onto A3 (220 Hz) in a few ms, the snap, and bright noise after it
+    {"SNAP SNARE", {57, 124, 44, 30, 92, 52, 78, 92, 1, 64, 0, 104, 12, 0, 0, 0, 0, 39, 30}},
 };
 
 bool Drum::loadPreset(int32_t index) {

@@ -208,8 +208,8 @@ def song_file(sounds):
 
 def files():
     sounds = presets()
-    if len(sounds) != 17 or any(len(pots) != CLICK + 1 for _, pots in sounds):
-        raise SystemExit("expected the engine's 17 presets of 19 params")
+    if len(sounds) != 18 or any(len(pots) != CLICK + 1 for _, pots in sounds):
+        raise SystemExit("expected the engine's 18 presets of 19 params")
     out = {}
     for index, (name, pots) in enumerate(sounds):
         out["SYNTHS/DRUM/D%02d %s.XML" % (index + 1, name)] = synth_preset(pots)
