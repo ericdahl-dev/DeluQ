@@ -8,6 +8,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/ui.h"
 #include "hid/display/display.h"
+#include "host_main.h"
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
@@ -16,6 +17,7 @@
 #include "share_sync_popup.h"
 #include "share_sync_request.h"
 #include "storage/storage_manager.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
@@ -204,6 +206,41 @@ TEST(ShareSyncEngine, ASaveRenamedIntoPlaceReachesTheShareUnderItsName) {
 	CHECK(fs::exists(share / "SONGS/SHARE-SAVE.XML"));
 	CHECK_FALSE(fs::exists(share / "SONGS/SHARE-SAVE.TMP"));
 	CHECK(readFile(share / "SONGS/SHARE-SAVE.XML") == readCard("SONGS/SHARE-SAVE.XML"));
+}
+
+// A sync that copied many files says each on a line of its own, and the journal takes its time: the audio routine runs
+// between them.
+TEST(ShareSyncEngine, ManyLinesOfTheLogLeaveTheAudioRoutineItsTurn) {
+	if (!cardIn()) {
+		return;
+	}
+	static int linesSinceAudio;
+	int most = 0;
+	int lines = 0;
+	linesSinceAudio = 0;
+	share_sync_engine::configure({.shareRoot = share.string(),
+	                              .log =
+	                                  [&](std::string const&) {
+		                                  std::this_thread::sleep_for(std::chrono::microseconds(300));
+		                                  lines++;
+		                                  most = std::max(most, ++linesSinceAudio);
+	                                  },
+	                              .quietSeconds = 0});
+	host_main::run(0.01); // the scheduler's tasks, if they aren't there yet
+	for (int i = 0; i < 12; i++) {
+		writeCard(("SONGS/MANY" + std::to_string(i) + ".XML").c_str(), "<song/>");
+	}
+	auto const hooks = host_main::audioRoutineHooks();
+	host_main::setAudioRoutineHooks([] { linesSinceAudio = 0; }, nullptr);
+	bool const done = ticksUntil([] { return !share_sync_engine::savesWaiting() && !share_sync_engine::busy(); });
+	host_main::setAudioRoutineHooks(hooks.before, hooks.after);
+	for (int i = 0; i < 12; i++) {
+		f_unlink(("SONGS/MANY" + std::to_string(i) + ".XML").c_str());
+	}
+	share_sync_engine::configure({}); // its log is this test's
+	CHECK(done);
+	CHECK(lines >= 12);
+	CHECK_EQUAL(1, most);
 }
 
 // With no share configured, a save is noted nowhere.

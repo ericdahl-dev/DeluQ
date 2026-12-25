@@ -10,6 +10,7 @@
 #include <future>
 #include <map>
 #include <sys/stat.h>
+#include <utility>
 #include <unistd.h>
 #include <unordered_map>
 
@@ -335,6 +336,40 @@ bool ready(std::future<bool>& f) {
 std::future<bool> flushLater(int fd) {
 	return std::async(std::launch::async, [fd] { return fdatasync(fd) == 0; });
 }
+
+/// The manifest's temporary file flushed, closed and renamed over the old one, then the folder flushed: the renames on the
+/// share's disk too (its journal keeps them in order: the copies' before this). Whether it is in place; if not, the
+/// temporary file is gone. Off the firmware's thread, all of it: replacing the old file took longest, 1 ms on the UNO Q.
+std::future<bool> placeManifestLater(int fd, std::string temp, std::string shareRoot) {
+	return std::async(std::launch::async, [fd, temp = std::move(temp), shareRoot = std::move(shareRoot)] {
+		bool const flushed = fdatasync(fd) == 0;
+		bool const closed = close(fd) == 0;
+		if (!flushed || !closed || rename(temp.c_str(), join(shareRoot, kManifestName).c_str()) != 0) {
+			unlink(temp.c_str());
+			return false;
+		}
+		if (int const folder = open(shareRoot.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); folder >= 0) {
+			fsync(folder);
+			close(folder);
+		}
+		return true;
+	});
+}
+
+/// The lines at the end of the share's log, which keeps its newest half when it grows past its limit.
+void addToLog(std::string const& file, std::vector<std::string> const& lines) {
+	std::string log = readWhole(file);
+	for (auto const& line : lines) {
+		log += line + "\n";
+	}
+	if (log.size() > kLogLimit) { // from a line's start
+		size_t cut = log.size() - kLogLimit / 2;
+		size_t const line = log.find('\n', cut);
+		cut = line == std::string::npos ? log.size() : line + 1;
+		log = log.substr(cut);
+	}
+	writeWhole(file, log);
+}
 } // namespace
 
 /// One copy in progress: from one side to the other, a chunk a piece.
@@ -356,6 +391,7 @@ struct Transfer {
 	bool started = false;
 	/// Onto the card, after the last chunk, a directory lookup or so a piece (each reads the folder: long in a big one).
 	enum class Stage : uint8_t { copying, closed, cleared } stage = Stage::copying;
+	bool checked = false;       ///< Into the share: flushed, and the card's file still the one listed
 	int shareFd = -1;           ///< The share's side, open across pieces: its source, or its temporary file
 	ino_t shareIno = 0;
 	FIL card{};                 ///< The card's side, the same way
@@ -394,8 +430,8 @@ struct Sync::State {
 	size_t manifestAt = 0;    ///< Where in it (loading), or the files written (writing)
 	int manifestFd = -1;      ///< Its temporary file, while it is written
 	bool manifestOk = true;
-	std::future<bool> manifestFlushed;
-	std::future<bool> folderFlushed; ///< The share's root, after the manifest is renamed into place
+	std::future<bool> manifestPlaced; ///< placeManifestLater()'s
+	std::future<bool> logWritten;
 	uint32_t serial = 0;
 	bool newCard = false;  ///< A card the last sync didn't see (share_sync_plan.h)
 	int64_t listedAt = 0;
@@ -513,7 +549,7 @@ struct Sync::State {
 	Outcome transferPiece(Transfer& t);
 	Outcome startToCard(Transfer& t, std::string const& folder, std::string const& temp);
 	Outcome pieceToCard(Transfer& t, std::string const& temp);
-	Outcome startToShare(Transfer& t, std::string const& folder, std::string const& temp);
+	Outcome startToShare(Transfer& t, std::string const& folder);
 	Outcome pieceToShare(Transfer& t, std::string const& temp);
 	void abandon(Transfer& t);
 	void forgetIfSaved(Transfer const& t);
@@ -539,8 +575,10 @@ Sync::Sync(Options options, std::vector<std::string> cardPaths) : Sync(std::move
 // card stays whole), go at the next start (removeCardLeftovers): this may not be the firmware's thread.
 Sync::~Sync() {
 	State& s = *state_;
-	if (s.manifestFlushed.valid()) {
-		s.manifestFlushed.wait();
+	for (auto* const job : {&s.manifestPlaced, &s.logWritten}) {
+		if (job->valid()) {
+			job->wait();
+		}
 	}
 	if (s.manifestFd >= 0) {
 		close(s.manifestFd);
@@ -553,11 +591,11 @@ Sync::~Sync() {
 		if (t.flushed.valid()) {
 			t.flushed.wait();
 		}
+		if (!t.toCard && (t.shareFd >= 0 || t.checked)) { // its temporary file: open, or whole and not in place yet
+			unlink(s.root(join(parentOf(t.to), kTempName)).c_str());
+		}
 		if (t.shareFd >= 0) {
 			close(t.shareFd);
-			if (!t.toCard) {
-				unlink(s.root(join(parentOf(t.to), kTempName)).c_str());
-			}
 		}
 	}
 }
@@ -956,7 +994,7 @@ Outcome Sync::State::transferPiece(Transfer& t) {
 	std::string const temp = t.toCard ? join(folder, kTempName) : root(join(folder, kTempName));
 	if (!t.started) {
 		t.started = true;
-		return t.toCard ? startToCard(t, folder, temp) : startToShare(t, folder, temp);
+		return t.toCard ? startToCard(t, folder, temp) : startToShare(t, folder);
 	}
 	return t.toCard ? pieceToCard(t, temp) : pieceToShare(t, temp);
 }
@@ -1043,7 +1081,7 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	return Outcome::more;
 }
 
-Outcome Sync::State::startToShare(Transfer& t, std::string const& folder, std::string const& temp) {
+Outcome Sync::State::startToShare(Transfer& t, std::string const& folder) {
 	if (!makeShareFolders(options.shareRoot, folder)) {
 		return Outcome::failed;
 	}
@@ -1052,8 +1090,7 @@ Outcome Sync::State::startToShare(Transfer& t, std::string const& folder, std::s
 		return Outcome::changed;
 	}
 	t.writesAtStart = writesTo(t.from);
-	t.shareFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
-	return t.shareFd < 0 ? Outcome::failed : Outcome::more;
+	return Outcome::more; // the temporary file is the next piece's
 }
 
 Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
@@ -1063,10 +1100,10 @@ Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
 		return writesTo(t.from) == t.writesAtStart && f_stat(t.from.c_str(), &info) == FR_OK
 		       && sameCard(info, t.size, t.fromFatTime);
 	};
-	if (t.flushed.valid()) { // the copy on the share's disk: into place
-		if (!ready(t.flushed)) {
-			return Outcome::more;
-		}
+	if (t.flushed.valid() && !ready(t.flushed)) {
+		return Outcome::more;
+	}
+	if (t.flushed.valid()) { // the copy on the share's disk
 		bool const flushed = t.flushed.get();
 		bool const closed = close(t.shareFd) == 0;
 		t.shareFd = -1;
@@ -1074,6 +1111,13 @@ Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
 			return Outcome::failed;
 		}
 		if (!cardAsListed()) {
+			return Outcome::changed;
+		}
+		t.checked = true;
+		return Outcome::more;
+	}
+	if (t.checked) { // into place
+		if (writesTo(t.from) != t.writesAtStart) { // saved since the last piece
 			return Outcome::changed;
 		}
 		struct stat st{};
@@ -1090,6 +1134,10 @@ Outcome Sync::State::pieceToShare(Transfer& t, std::string const& temp) {
 		t.cardSize = t.size;
 		t.cardFatTime = t.fromFatTime;
 		return Outcome::done;
+	}
+	if (t.shareFd < 0) {
+		t.shareFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
+		return t.shareFd < 0 ? Outcome::failed : Outcome::more;
 	}
 	if (writesTo(t.from) != t.writesAtStart) { // the time and size are checked at the end: a folder lookup each
 		return Outcome::changed;
@@ -1234,29 +1282,14 @@ void Sync::State::actPiece() {
 }
 
 void Sync::State::writePiece() {
-	// Straight into a temporary file, some lines a piece, flushed to the share's disk, then into place.
+	// Straight into a temporary file, some lines a piece, then flushed to the share's disk and put in place.
 	std::string const temp = root(kTempName);
-	if (manifestFlushed.valid()) {
-		if (!ready(manifestFlushed)) {
+	if (manifestPlaced.valid()) {
+		if (!ready(manifestPlaced)) {
 			return;
 		}
-		bool ok = manifestFlushed.get();
-		ok = close(manifestFd) == 0 && ok;
-		manifestFd = -1;
-		if (!ok || rename(temp.c_str(), root(kManifestName).c_str()) != 0) {
-			unlink(temp.c_str());
+		if (!manifestPlaced.get()) {
 			fail(std::string("writing the manifest ") + kManifestName);
-		}
-		else { // the renames on the share's disk too (its journal keeps them in order: the copies' before this)
-			std::string const folder = options.shareRoot;
-			folderFlushed = std::async(std::launch::async, [folder] {
-				int const fd = open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-				bool const ok = fd >= 0 && fsync(fd) == 0;
-				if (fd >= 0) {
-					close(fd);
-				}
-				return ok;
-			});
 		}
 		phase = Phase::finishing;
 		return;
@@ -1266,6 +1299,9 @@ void Sync::State::writePiece() {
 		manifestFd = open(temp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0664);
 		manifestOk = manifestFd >= 0;
 		manifestText = manifest.header();
+		if (manifestOk) {
+			return; // a file made is a piece's work
+		}
 	}
 	for (size_t n = 0; n < kManifestLinesAPiece && manifestAt < manifest.files.size(); n++) {
 		manifestText += Manifest::line(manifest.files[manifestAt++]);
@@ -1286,28 +1322,21 @@ void Sync::State::writePiece() {
 		phase = Phase::finishing;
 		return;
 	}
-	manifestFlushed = flushLater(manifestFd);
+	manifestPlaced = placeManifestLater(std::exchange(manifestFd, -1), temp, options.shareRoot);
 }
 
 void Sync::State::finish() {
-	if (folderFlushed.valid()) {
-		if (!ready(folderFlushed)) {
+	if (!result.log.empty()) {
+		if (!logWritten.valid()) { // The last of result.log: nothing adds to it from here on
+			logWritten = std::async(std::launch::async, [this] {
+				addToLog(root(kLogName), result.log);
+				return true;
+			});
 			return;
 		}
-		folderFlushed.get();
-	}
-	if (!result.log.empty()) {
-		std::string log = readWhole(root(kLogName));
-		for (auto const& line : result.log) {
-			log += line + "\n";
+		if (!ready(logWritten)) {
+			return;
 		}
-		if (log.size() > kLogLimit) { // the newest half, from a line's start
-			size_t cut = log.size() - kLogLimit / 2;
-			size_t const line = log.find('\n', cut);
-			cut = line == std::string::npos ? log.size() : line + 1;
-			log = log.substr(cut);
-		}
-		writeWhole(root(kLogName), log);
 	}
 	result.done = true;
 	phase = Phase::releasing;
