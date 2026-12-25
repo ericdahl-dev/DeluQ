@@ -7,10 +7,12 @@
 #include "gui/ui/ui.h"
 #include "model/settings/runtime_feature_settings.h"
 #include "model/song/song.h"
+#include "playback/mode/session.h"
 #include "playback/playback_handler.h"
 #include "song_file_hooks.h"
 #include "storage/flash_storage.h"
 #include "storage/storage_manager.h"
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <utility>
@@ -29,6 +31,9 @@ bool lineTold = false; ///< The browser's NOT SAVED line has been worked out sin
 /// A song has come up and its sums aren't taken yet: they are once the load has settled, at the next look with the
 /// song browser gone, or before anything is compared with them
 bool unsettled = false;
+
+/// An answer's load is asked of the scheduler and hasn't begun.
+bool loadAsked = false;
 
 void settle() {
 	if (std::exchange(unsettled, false)) {
@@ -71,6 +76,17 @@ std::string nextFreeName() {
 	return {};
 }
 
+/// What is told of a load as it begins: the names, and that a song plays on.
+State loadingNow() {
+	State now;
+	now.phase = Phase::loading;
+	now.playing = playbackHandler.isEitherClockActive();
+	now.neverSaved = currentSong->name.isEmpty();
+	State::put(now.song, currentSong->name.get());
+	State::put(now.toLoad, QwertyUI::enteredText.get());
+	return now;
+}
+
 /// A song was chosen in the browser. True: the question is open, and nothing is loaded now.
 bool asks() {
 	settle();
@@ -81,6 +97,7 @@ bool asks() {
 		return true; // a second press of the firmware's own button is no answer
 	}
 	if (song_changes::now().work == asItsFile->work) {
+		show(loadingNow()); // the load begins as this returns
 		return false;
 	}
 	State asked = question; // with the browser's NOT SAVED line as it is
@@ -109,14 +126,14 @@ State browserOnly(State const& state) {
 /// armed for the swap at once; and the browser's scrolling in, after a save, is no reason to wait (as
 /// deluq::loadMounted()).
 void loadNow() {
+	loadAsked = false;
 	if (getCurrentUI() != &loadSongUI || question.phase != Phase::loading) {
 		state(); // the browser was left meanwhile
 		return;
 	}
 	loadSongUI.performLoad();
 	if (getCurrentUI() == &loadSongUI) {
-		// It failed, with a song playing on: the firmware has said why, and the display is the browser's again
-		show(browserOnly(question));
+		state(); // It failed, with a song playing on
 		return;
 	}
 	if (FlashStorage::defaultStartupSongMode == StartupSongMode::LASTOPENED) {
@@ -132,6 +149,7 @@ void load() {
 	loading.phase = Phase::loading;
 	loading.playing = playbackHandler.isEitherClockActive();
 	show(loading);
+	loadAsked = true;
 	addOnceTask(&loadNow, 100, 0, "load asked", RESOURCE_SD | RESOURCE_SD_ROUTINE);
 }
 
@@ -187,7 +205,7 @@ void uninstall() {
 	hosted::song_file::saved = nullptr;
 	asItsFile.reset();
 	unsettled = false;
-	browsing = lineTold = false;
+	browsing = lineTold = loadAsked = false;
 	show({});
 }
 
@@ -220,6 +238,19 @@ State state() {
 		return question;
 	}
 	browsing = true;
+	if (question.phase == Phase::loading || question.phase == Phase::armed) {
+		if (currentUIMode == UI_MODE_NONE && !loadAsked) {
+			// It failed, with a song playing on: the firmware has said why, and the display is the browser's again
+			show(browserOnly(question));
+			return question;
+		}
+		State now = question;
+		bool const armed = currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED;
+		now.phase = armed ? Phase::armed : Phase::loading;
+		now.loops = armed ? uint16_t(std::clamp<int32_t>(session.numRepeatsTilLaunch, 1, 9999)) : 0;
+		show(now);
+		return question;
+	}
 	if (!lineTold && quiet && question.phase == Phase::none && asItsFile && !unsettled) {
 		// Once the browser has scrolled in: what of the performance a load would lose
 		song_changes::Song const now = song_changes::now();

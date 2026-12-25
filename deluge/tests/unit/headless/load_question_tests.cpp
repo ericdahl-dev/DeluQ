@@ -71,8 +71,8 @@ void loadOursWithAnotherOnTheCard() {
 	host_main::run(0.1);
 }
 
-/// The song browser open on the other song, and the select encoder pressed on it.
-void chooseTheOther() {
+/// The song browser open on the other song.
+void browseToTheOther() {
 	String name, dir;
 	name.set(&currentSong->name);
 	dir.set(&currentSong->dirPath);
@@ -86,8 +86,14 @@ void chooseTheOther() {
 	STRCMP_EQUAL("DELUQLQB", QwertyUI::enteredText.get());
 	POINTERS_EQUAL(&loadSongUI, getCurrentUI());
 	CHECK_EQUAL(0, int(currentUIMode));
+}
+void pressSelect() {
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, true, false);
 	loadSongUI.buttonAction(deluge::hid::button::SELECT_ENC, false, false);
+}
+void chooseTheOther() {
+	browseToTheOther();
+	pressSelect();
 }
 
 void editANote() {
@@ -285,6 +291,50 @@ TEST(LoadQuestion, AnAnswerDoesNotWaitForThePlayingSongsLoopToEnd) {
 	host_main::run(0.1);
 	CHECK_EQUAL(1, tracks());
 	CHECK(load_question::said().phase == load_question::Phase::none);
+}
+
+// A song chosen while one plays, with nothing to ask about: LOADING is said, then how many loops until it starts, which
+// Master sets meanwhile as the Deluge's select knob does; and once it is up, nothing.
+TEST(LoadQuestion, ALoadThatWaitsForTheLoopsEndSaysHowManyAndMasterSetsThem) {
+	if (!card) {
+		return;
+	}
+	using load_question::Phase;
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	browseToTheOther();
+	static bool loading;
+	loading = false;
+	addOnceTask(&pressSelect, 100, 0, "press", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	TaskID const watcher = addRepeatingTask([] { loading = loading || load_question::said().phase == Phase::loading; }, 50,
+	                                        0.0005, 0.0005, 0.01, "watch", RESOURCE_NONE);
+	for (int i = 0; i < 400 && load_question::said().phase != Phase::armed; i++) {
+		host_main::run(0.005);
+	}
+	removeTask(watcher);
+	auto const armed = load_question::said();
+	CHECK(loading);
+	CHECK(armed.phase == Phase::armed);
+	CHECK(armed.playing);
+	CHECK_EQUAL(1, armed.loops);
+	STRCMP_EQUAL("DELUQTST", armed.song.data());
+	STRCMP_EQUAL("DELUQLQB", armed.toLoad.data());
+	auto const turn = [](int steps) {
+		command_path::act(command_path::TurnMaster{.grip = 1, .steps = steps}, false);
+		host_main::run(0.03);
+		return int(load_question::said().loops);
+	};
+	int const more = turn(16);
+	int const fewer = turn(-16);
+	CHECK_EQUAL(3, more);
+	CHECK_EQUAL(1, fewer);
+	CHECK_EQUAL(2, tracks()); // the old one still
+	for (int i = 0; i < 1000 && tracks() != 1; i++) {
+		host_main::run(0.01);
+	}
+	host_main::run(0.1);
+	CHECK_EQUAL(1, tracks());
+	CHECK(load_question::said().phase == Phase::none);
 }
 
 // The chosen song can't be loaded, with one playing: that plays on, and the display doesn't go on saying LOADING.
