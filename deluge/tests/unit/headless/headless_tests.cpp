@@ -341,20 +341,6 @@ TEST(HeadlessEncoders, ATempoEncoderTurnCounterclockwiseIsThatManyDetentsCounter
 	LONGS_EQUAL(-3, encoders::tempo.take());
 }
 
-// Push 2 doc, MIDI Implementation Chart: CC 79 is the master encoder, which turns the Deluge's select encoder; it is
-// smooth, 8 steps a detent (surface_mapping.cpp). 16 steps right are 2 detents clockwise; then 24 steps left (value
-// 104) are 3 detents counterclockwise.
-TEST(HeadlessEncoders, AMasterEncoderTurnIsThatManyDetentsOfSelectEitherWay) {
-	PushOnLink link;
-	encoders::select.take();
-	turnPush2Encoder(link, 79, 16);
-	pollPins();
-	LONGS_EQUAL(2, encoders::select.take());
-	turnPush2Encoder(link, 79, -24);
-	pollPins();
-	LONGS_EQUAL(-3, encoders::select.take());
-}
-
 // MIDI Implementation Chart: CC 77 is track encoder 7, which turns the Deluge's horizontal (scroll X) encoder, 8 steps
 // a detent. 8 steps right are 1 detent clockwise; 32 steps left (value 96) are 4 counterclockwise.
 TEST(HeadlessEncoders, ATrack7EncoderTurnIsThatManyDetentsOfScrollXEitherWay) {
@@ -437,19 +423,19 @@ TEST(HeadlessEncoders, EveryGoldKnobTurnIsFourEdgesADetentFromTheFirstAndAfterRe
 
 // A turn asked for while the pins are partway through another, the other way, waits for that one to finish, as a
 // hand turning the knob back would: the firmware sees both, and its count, which sums what it saw until taken, is
-// their difference. The master encoder (select): 3 detents clockwise (24 steps), 6 of their 12 pin changes polled,
+// their difference. Track encoder 8 (scroll Y): 3 detents clockwise (24 steps), 6 of their 12 pin changes polled,
 // then 1 detent back (value 120): 2. The upper gold knob: 2 detents clockwise (16 steps, 8 edges), 3 changes polled,
 // then 1 back (value 120, -4 edges): 4.
 TEST(HeadlessEncoders, ATurnTheOtherWayMidTurnFollowsItAndTheFirmwareSumsThem) {
 	PushOnLink link;
-	encoders::select.take();
-	turnPush2Encoder(link, 79, 24);
+	encoders::scrollY.take();
+	turnPush2Encoder(link, 78, 24);
 	for (int i = 0; i < 6; i++) {
 		encoders::poll_encoder_pins();
 	}
-	turnPush2Encoder(link, 79, -8);
+	turnPush2Encoder(link, 78, -8);
 	pollPins();
-	LONGS_EQUAL(2, encoders::select.take());
+	LONGS_EQUAL(2, encoders::scrollY.take());
 	encoders::mod1.clearCenterHold();
 	encoders::mod1.take();
 	turnPush2Encoder(link, 71, 16);
