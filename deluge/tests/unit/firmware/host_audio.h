@@ -4,10 +4,22 @@
 #include <string>
 
 namespace host_audio {
-// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring. "null" plays to no card, at the card's pace
-// (the player sleeps a period's time after each): a PC with no sound card can run the engine, and record it. False, with the reason on stderr, if not;
-// with whyNot given, the reason goes there and not to stderr (the engine's session tries again, and says so itself).
+/// In place of a device: any USB interface that can play the ring, found by what it can do and never by its name.
+inline constexpr char const* kAnyInterface = "auto";
+/// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring: the mix on its first two outputs, silence on
+/// the others. The device is asked for its shape (outputs and sample format); it must play at 44.1 kHz in the ring's
+/// 32-frame periods. No mixer control of any card is ever changed.
+/// kAnyInterface: of the USB interfaces that can, the one with the most outputs. A card that isn't USB (HDMI, the
+/// board's own codecs) and one that only has MIDI (the Push 2, the Midihub) are never opened.
+/// "null" plays to no card, at the card's pace (the player sleeps a period's time after each): a PC with no sound card
+/// can run the engine, and record it. False, with the reason on stderr, if not; with whyNot given, the reason goes there
+/// and not to stderr (the engine's session tries again, and says so itself).
 bool start(char const* device, std::string* whyNot = nullptr);
+/// Words for the player about an interface at another rate, such as "XR18 is at 48 kHz: set it to 44.1"; empty if there
+/// is none. Either the last start failed for that, or the card that plays runs faster than it was asked to: Linux goes
+/// on with a mixer that keeps a clock of its own, and the song is then too fast and too high. That is measured, so ask
+/// often, on the thread that starts and stops the card; it takes a second to tell.
+std::string const& wrongRate();
 /// On the player's thread, from its sink (setSink()): the frames written to the ALSA device and not played yet, those of
 /// the period just taken among them, as ALSA says (snd_pcm_delay()); -1 with no device open, or if it can't say.
 long framesInCard();
