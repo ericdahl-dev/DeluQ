@@ -74,13 +74,33 @@ Each segment leveled to the same loudness, 4 bars:
   filter as much as its ladder.
 - **The top.** The Deluge is 2 to 3 dB stronger between 3 and 8 kHz in every sound, and its centroid is higher in
   the three low sounds. MINI is the rounder of the two.
-- **Glide.** The same curve: within 0.3 of a semitone of each other from 20 ms on, both there by 150 ms.
+- **Glide.** The same curve: within 0.3 of a semitone of each other from 20 ms on, both there by 150 ms. At 10 ms
+  MINI is 1.3 semitones further along; the pitch is read over 20 ms, so the first points are smeared.
 - **Aliasing up high.** MINI is the worse. One saw at C7 through the open filter leaves a stray partial at 10.6 kHz
   53 dB under the fundamental, and 46 dB under at C8; the Deluge's saw shows none above the measurement's floor (63
   to 67 dB under). MINI's oscillators are corrected at each edge over two samples only.
 - **The envelope's snap** was not settled: see the contour's decay above.
 
 So by figures MINI wins on the low end under resonance and loses on aliasing; the rest is close, as it sounded.
+
+## What a voice costs
+
+Instructions, not time: the armhf build (`-O3 -mtune=cortex-a53`) run under qemu-user with a plugin that counts every
+instruction executed. Each figure is a four-bar bounce with one note held throughout, less the same song with no
+note, over its 9.6 s. Two runs of the same pair differ by under 1 %. Not measured on the board, and an instruction
+count is not the A53's time: a divide costs more than an add.
+
+| One voice, sound a, held | Instructions a voice-second | A frame |
+| --- | --- | --- |
+| MINI (three saws) | 13.5 million | 306 |
+| The Deluge's subtractive synth, two saws through its 24 dB ladder | 6.6 million | 149 |
+| The same, one saw | 6.1 million | 139 |
+| The Deluge's three-saw sound as compared here (both tracks) | 12.7 million | 288 |
+| The 303 (Open303), its first preset | 13.5 million | 306 |
+
+So MINI costs about twice one Deluge voice with a ladder, and about what the Deluge needs for the same three saws
+or the 303 needs for its one. Outside a song, the voices alone (`mini_render --bench`, and the same loop for Open303):
+13.3 million for MINI and 12.3 million for Open303.
 
 ## Where the sounds are
 

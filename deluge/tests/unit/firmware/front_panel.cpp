@@ -49,7 +49,7 @@ void PicFrontPanel::noticeSong() {
 					continue;
 				}
 			}
-			else if (*byte != kNextPadOff) {
+			else if (*byte != kNextPadOff && *byte != pic_protocol::kNoPresses) { // true for the new song too
 				forgotten_[*byte] = true;
 				continue;
 			}
@@ -93,6 +93,9 @@ void PicFrontPanel::press(Pad pad) {
 
 void PicFrontPanel::release(Pad pad) {
 	release(byteOf(pad));
+}
+void PicFrontPanel::nothingHeld() {
+	waiting_.emplace_back(pic_protocol::kNoPresses);
 }
 
 void PicFrontPanel::turn(Encoder encoder, int detents) {

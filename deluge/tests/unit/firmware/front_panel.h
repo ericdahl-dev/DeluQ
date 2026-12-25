@@ -82,6 +82,8 @@ public:
 	virtual void release(Button button) = 0;
 	virtual void press(Pad pad) = 0;
 	virtual void release(Pad pad) = 0;
+	/// No pad or button is held, as the PIC says once the last is let go: the firmware releases any it still has as held.
+	virtual void nothingHeld() = 0;
 	/// Turns an encoder this many detents, positive clockwise.
 	virtual void turn(Encoder encoder, int detents) = 0;
 	/// Asks the engine for something no control of the Deluge's does (command.h), in turn with the verbs before it: the
@@ -132,6 +134,7 @@ public:
 	void release(Button button) override;
 	void press(Pad pad) override;
 	void release(Pad pad) override;
+	void nothingHeld() override;
 	void turn(Encoder encoder, int detents) override;
 	void command(command_path::Command const& command) override;
 	/// At pump(), once the bytes before it are queued for the firmware and a command before it that holds has been done.
