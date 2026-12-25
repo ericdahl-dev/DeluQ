@@ -18,6 +18,7 @@
 #                  WAV files. The card's own song (Supersaw::render) only on ARM; on a PC a copy of it with saws.
 #   VoiceBenchTests the voice benchmark's seams (deluge/tests/unit/bench): a step of each synth scenario at 8 voices and
 #                  its late periods, and the null card. No card image, no sound card; a few seconds.
+#   UnitTests      upstream's unit tests of the firmware (deluge/tests/unit), which guard an upstream sync.
 #   MemoryManagerTests, SmallPointerTests  upstream's tests of the allocator and of code that needs 32-bit pointers
 #                  (deluge/tests/32bit_unit_tests). On a PC only: they are 32-bit x86 programs.
 #   SectionReorder deluge/tests/section_reorder (ninja target section_reorder_tests): every section move's undo/redo
@@ -240,6 +241,7 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
 	run VoiceBenchTests VoiceBenchTests "" -- --
+	run UnitTests UnitTests "" -- --
 	if [ -z "${TOOLCHAIN:-}" ]; then
 		run MemoryManagerTests MemoryManagerTests "" -- --
 		run SmallPointerTests SmallPointerTests "" -- --
@@ -264,6 +266,7 @@ if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL 
 if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests
+show UnitTests
 if [ -z "${TOOLCHAIN:-}" ]; then show MemoryManagerTests; show SmallPointerTests; fi
 show SectionReorder
 say ""
