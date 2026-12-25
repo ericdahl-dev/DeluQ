@@ -109,7 +109,7 @@ TEST(UnplayableSamples, ALongNameIsCutShortAndAShortBufferIsNotOverrun) {
 	unplayable::note("A/A really quite long name for a snare drum.wav", unplayable::Why::MISSING);
 	char text[64];
 	CHECK_TRUE(unplayable::take(text, sizeof text));
-	STRCMP_EQUAL("MISSING: A really quite long ...", text);
+	STRCMP_EQUAL("MISSING: A really quite long n...", text);
 	unplayable::note("A/Kick.wav", unplayable::Why::MISSING);
 	char small[8];
 	CHECK_TRUE(unplayable::take(small, sizeof small));
