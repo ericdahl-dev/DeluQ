@@ -80,11 +80,14 @@ Each segment leveled to the same loudness, 4 bars:
   53 dB under the fundamental, and 46 dB under at C8; the Deluge's saw shows none above the measurement's floor (63
   to 67 dB under). MINI's oscillators were then corrected at each edge over two samples only. Since then an
   oscillator from 919 Hz up is corrected over four (blending in from 459 Hz; lower ones are the samples they were),
-  which takes 11 dB off what folds back: by the engine's own test (`mini_tests.cpp`, the engine alone) 60.5 dB under
-  at C7 and 54.0 dB at C8, from 49.3 and 42.7 by the same measure. Closer, and still behind the Deluge.
+  which takes 11 to 14 dB off what folds back. The same two songs bounced again: 67.1 dB under at C7 and 60.6 dB at
+  C8, against the Deluge's 67.9 and 62.2. By the engine's own test (`mini_tests.cpp`, the engine alone, nothing after
+  the open filter) 60.5 dB under at C7 and 54.0 dB at C8, from 49.3 and 42.7. Within 1 to 2 dB of the Deluge now, and
+  still the one behind.
 - **The envelope's snap** was not settled: see the contour's decay above.
 
-So by figures MINI wins on the low end under resonance and loses on aliasing; the rest is close, as it sounded.
+So by figures MINI wins on the low end under resonance and lost on aliasing until its edges were redone; the rest is
+close, as it sounded.
 
 ## What a voice costs
 
