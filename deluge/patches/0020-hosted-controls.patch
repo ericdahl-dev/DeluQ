@@ -5,10 +5,13 @@ Purpose: A Sound gets eight more unpatched params, UNPATCHED_HOSTED_1 to 8 ("hos
   are cutoff, resonance, filter envelope amount, attack, decay, release, oscillator mix and chorus. Sound hands the
   eight, as this block has them, to the Slot before the engine renders, and before a note-on, since a silent Sound
   isn't rendered. They start at a marker, hosted::Slot::kUnset: an unset control plays the engine's record, so a
-  preset that says nothing of them sounds as it did. An unset one is not written, to a preset (hostedControl1 to 8
-  among the default params) or to a song (the same names in layeredUnpatchedParams), so a file of plain sounds is the
-  file it was. With the sound known, the display name is the engine's (getParamDisplayName with a mod controllable);
-  without, "Hosted 1" to "Hosted 8". The names, the marker and the engines are all in deluge/hosted: another
+  preset that says nothing of them sounds as it did. The start is in ParamManager::setupWithPatching(), where every
+  Sound's param set is made: a blank synth and a kit row never go through Sound::initParams(). An unset one is not written, to a preset (hostedControl1 to 8
+  among the default params) or to a song (the same names in layeredUnpatchedParams, and in the output's preset
+  baselines), so a file of plain sounds is the file it was. With the sound known, the display name is the engine's (getParamDisplayName with a mod controllable);
+  without, "Hosted 1" to "Hosted 8". The automation view has the eight as lanes after the compressor threshold,
+  and steps past those the clip's sound doesn't have (no hosted engine, or one that names fewer), as it steps past
+  portamento in a kit. The names, the marker and the engines are all in deluge/hosted: another
   engine, or another choice of eight, changes nothing here. A param that automation moves through the marker's
   value plays the record for that one block (one value in 2^32).
 Why not host-side: automation, recording, per-clip values, undo and saving belong to the Deluge's params; a control
@@ -28,6 +31,12 @@ Test: InstrumentTests, SongRoundTripTests (deluge/tests/unit/instruments/song_ro
   record, param for param; a control changed while a note sounds is the engine's from the next block, and the
   record's value is back when it is unset again; a control changed in a rest shapes the next note from its start
   (fails without the hand-over before the note-on); a preset's hostedControl attributes are read and played.
+  HeadlessTests, MoreSections, ASongWithNothingPastSection23SavesTheSameBytesAsBeforeThePatch: the card's song
+  saves the same bytes (it failed while a blank synth's controls started at 0 and were written). HeadlessTests,
+  ParamEditSeam: a turn of a hosted control while recording records automation and undo takes it back; with a step
+  held it automates that step and locks nothing. InstrumentTests, AutomationViewTests,
+  TheHostedControlsAreLanesOfAHostedSoundOnly: the eight lanes under the engine's names, in both directions, and
+  none for a plain sound; the recorded values (deluge/tests/unit/instruments/recorded) have the eight.
   ParameterTests, HostedControls (deluge/tests/unit/parameters/hosted_controls_tests.cpp): the Slot's unset rule, the
   file names and the engine's eight, without the firmware.
 
@@ -118,6 +127,30 @@ index 56a4c43df744a5bd71b7aa9a5614248655f09d01..7dac26d9d594e42e2f813c29a74434de
  			// Copy each parameter just before writing it: writing can run playback and MIDI input, which may change
  			// it.
  			AutoParamSnapshot copy;
+diff --git a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
+index 175565c6433a9a42dc90c30d13ec33b4e5f29385..ee9ac249650744ebfc222bc7c1e5f4ff7128a0d2 100644
+--- a/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
++++ b/deluge/src/deluge/model/mod_controllable/mod_controllable_audio_presets.cpp
+@@ -17,6 +17,7 @@
+ 
+ // A sound's shared parameter baselines, apart from the audio processing, so the parameter tests can link them.
+ 
++#include "hosted_slot.h" // DeluQ patch 0020: deluge/hosted
+ #include "memory/general_memory_allocator.h"
+ #include "model/clip/instrument_clip.h"
+ #include "model/mod_controllable/mod_controllable_audio.h"
+@@ -188,6 +189,11 @@ void writePresetParams(Serializer& writer, const char* tag, params::Kind kind, c
+ 	writer.writeOpeningTagBeginning(tag);
+ 	for (size_t p = 0; p < N; ++p) {
+ 		char const* name = params::paramKeyForFile(kind, first + p);
++		// DeluQ patch 0020: nor has a hosted control that the preset leaves unset, so a song of plain sounds is as it was
++		if (kind == params::Kind::UNPATCHED_SOUND && p >= params::UNPATCHED_HOSTED_1 && p <= params::UNPATCHED_HOSTED_8
++		    && values.at(p) == hosted::Slot::kUnset) {
++			continue;
++		}
+ 		if (known.test(p) && strcmp(name, "none") != 0) {
+ 			writer.writeAttribute(name, values.at(p));
+ 		}
 diff --git a/deluge/src/deluge/modulation/params/param.cpp b/deluge/src/deluge/modulation/params/param.cpp
 index 5b452206b55631c16904a48845a3006d7ed9715c..ec62088428098e69d4c171d1e92eef162751c0d0 100644
 --- a/deluge/src/deluge/modulation/params/param.cpp

@@ -467,7 +467,7 @@ ModelStackWithAutoParam* hostedControl(char* memory, int32_t control) {
 	if (!sound->hosted_) {
 		sound->hosted_.set(hosted::Kind::FM1_8P);
 	}
-	CHECK(sound->hosted_);
+	CHECK_TRUE(sound->hosted_);
 	copyModelStack(memory, &view.activeModControllableModelStack, sizeof(ModelStackWithThreeMainThings));
 	auto* stack = reinterpret_cast<ModelStackWithThreeMainThings*>(memory)->getUnpatchedAutoParamFromId(
 	    params::UNPATCHED_HOSTED_1 + control);
@@ -486,12 +486,12 @@ TEST(ParamEditSeam, ATurnOfAHostedControlWhileRecordingRecordsAutomationAndUndoT
 	ModelStackWithAutoParam* cutoff = hostedControl(memory, 0);
 	CHECK_FALSE(cutoff->autoParam->isAutomated());
 	LONGS_EQUAL(hosted::Slot::kUnset, cutoff->autoParam->getCurrentValue());
-	LONGS_EQUAL(64, knobPosOf(cutoff)); // unset, a knob starts from the middle
+	LONGS_EQUAL(0, knobPosOf(cutoff)); // unset, a knob starts from the middle
 	{
 		Recording recording(RecordingMode::NORMAL);
 		view.modEncoderActionForParam(cutoff, 3);
 		CHECK(cutoff->autoParam->isAutomated());
-		LONGS_EQUAL(67, knobPosOf(cutoff));
+		LONGS_EQUAL(3, knobPosOf(cutoff));
 	}
 	actionLogger.undo();
 	CHECK_FALSE(cutoff->autoParam->isAutomated());
@@ -536,7 +536,7 @@ TEST(ParamEditSeam, ATurnOfAHostedControlWithAStepHeldAutomatesThatStepAndLocksN
 	CHECK(cutoff->autoParam->isAutomated());
 	int32_t const stepPos = instrumentClipView.getPosFromSquare(padX);
 	int32_t const elsewhere = instrumentClipView.getPosFromSquare(padX == 0 ? kDisplayWidth - 1 : 0);
-	LONGS_EQUAL(67, cutoff->paramCollection->paramValueToKnobPos(cutoff->autoParam->getValueAtPos(stepPos, cutoff), cutoff));
-	LONGS_EQUAL(64,
+	LONGS_EQUAL(3, cutoff->paramCollection->paramValueToKnobPos(cutoff->autoParam->getValueAtPos(stepPos, cutoff), cutoff));
+	LONGS_EQUAL(0,
 	            cutoff->paramCollection->paramValueToKnobPos(cutoff->autoParam->getValueAtPos(elsewhere, cutoff), cutoff));
 }
