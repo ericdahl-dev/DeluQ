@@ -68,7 +68,7 @@ TEST_GROUP(DevicePagePixels){};
 // Section 8: each case is its picture (docs/ux/push-device-page/*.png), compared as CRC-32s of every 8 rows
 // (push_device_page_reference.inc). The stand-in SWING in the dock is one pixel off an OLED's, so it isn't compared.
 TEST(DevicePagePixels, EachCaseIsTheDesignsPicture) {
-	CHECK(cases::references().size() >= 23);
+	CHECK(cases::references().size() >= 26);
 	for (cases::Reference const& reference : cases::references()) {
 		Picture picture(cases::caseOf(reference).page());
 		if (std::string(reference.name) == "menu-dock") {
@@ -266,12 +266,14 @@ TEST(DevicePageTrack, TheGoldKnobsViewsEachHaveTheirLine) {
 	cases::Case c = fm18p();
 	c.device.shows = Shows::goldKnobs;
 	std::vector<Picture> seen;
-	for (Whose const whose : {Whose::none, Whose::track, Whose::kit, Whose::drum, Whose::midi, Whose::song}) {
+	for (Whose const whose :
+	     {Whose::none, Whose::track, Whose::kit, Whose::drum, Whose::midi, Whose::song, Whose::songOff}) {
 		c.device.whose = whose;
 		Picture const p(c.page());
 		CHECK(p.count(240, 84, 480, 14, color::white) > 0);
-		CHECK_EQUAL(whose == Whose::kit || whose == Whose::drum, p.count(240, 104, 480, 14, color::dim) > 0);
-		CHECK_EQUAL(whose == Whose::song, p.at(4, 44) == color::text);
+		CHECK_EQUAL(whose == Whose::kit || whose == Whose::drum || whose == Whose::songOff,
+		            p.count(240, 104, 480, 14, color::dim) > 0);
+		CHECK_EQUAL(whose == Whose::song || whose == Whose::songOff, p.at(4, 44) == color::text);
 		for (Picture const& other : seen) {
 			CHECK(!(p == other));
 		}

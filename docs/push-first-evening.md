@@ -12,9 +12,9 @@ a board deployed with that commit or later. The rest is in [the manual](manual.m
 5. **Careful, Master is not volume:** in Session, turned right while playing, it launches the next section or stops all.
 6. **Tracks:** Mix shows them. Encoders are volumes; upper 2 makes them pans, upper 1 volumes again. Lower 1 to 8 select.
 7. **Mute, solo:** on the Mix page hold Mute or Solo and press a lower button. The same again takes it back.
-8. **303 cutoff:** select its track on the Mix page, press Session if a clip is open, then Clip, then Clip again.
-9. **Still 303:** that is the automation view. Turn Master left to CUTOFF, then turn encoder 1. It starts from the middle.
-10. **Record a sweep:** while it plays press Record, turn encoder 1, press Record. Undo takes the whole pass back.
+8. **303 cutoff:** select its track with its lower button on the Mix page, then press Device: its eight controls.
+9. **Still 303:** turn encoder 1, CUTOFF. It starts from where the preset has it. Hold Delete and touch it to put it back.
+10. **Record a sweep:** on that page, while it plays press Record, turn encoder 1, press Record. Undo takes the pass back.
 11. **New track:** Session, swipe up to an empty row, tap a pad in it. The new one-bar clip opens.
 12. **MINI bass:** tap Browse (Undo goes up a folder). Turn Master to MINI, press, to A01 FAT BASS, press.
 13. **Play it in:** Note, then Repeat; the scene buttons are the rates. Record, hold pads, Record. Note goes back.

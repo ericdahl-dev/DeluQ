@@ -63,19 +63,24 @@ say() {
 	echo "$*" 2> /dev/null
 }
 
-# restore: everything tune changed, back as it was, from the saved file; each value printed. Once.
+# restore: everything tune changed, back as it was, from the saved file; each value printed. Once. The services first, and
+# only the IRQs that moved: a run cut off is killed a while after it is told to stop (bench-run.sh), and each value here
+# takes a tenth of a second on the board. On 2026-12-25 two runs were killed among the IRQs, and the services, the engine's
+# among them, stayed off the last core for hours.
 restore() {
 	[ "$restored" = 0 ] || return 0
 	restored=1
 	trap '' PIPE INT TERM HUP
 	stop_protocol
 	[ -f "$SAVED" ] || return 0
+	{ grep '^slice' "$SAVED"; grep -v '^slice' "$SAVED"; } > "$SAVED.order"
 	while read -r kind what old; do
 		case $kind in
 		governor)
 			echo "$old" | $SUDO tee "$what/scaling_governor" > /dev/null &&
 				say "restored: ${what##*/} governor $old" ;;
 		irq)
+			[ "$(cat "$PROC/irq/$what/smp_affinity_list" 2> /dev/null)" != "$old" ] || continue
 			echo "$old" | $SUDO tee "$PROC/irq/$what/smp_affinity_list" > /dev/null 2>&1 &&
 				say "restored: IRQ $what CPUs $old" ;;
 		slice)
@@ -83,7 +88,8 @@ restore() {
 			$SUDO $SYSTEMCTL set-property --runtime "$what" "AllowedCPUs=$old" &&
 				say "restored: $what AllowedCPUs=${old:-(all)}" ;;
 		esac
-	done < "$SAVED"
+	done < "$SAVED.order"
+	rm -f "$SAVED.order"
 	mv -f "$SAVED" "$OUT/tune-restored.txt"
 }
 
@@ -96,10 +102,19 @@ tune() {
 	for a in "$PROC"/irq/[0-9]*/smp_affinity_list; do
 		[ -f "$a" ] || continue
 		n=${a%/smp_affinity_list}; n=${n##*/}
-		echo "irq $n $(cat "$a")" >> "$SAVED"
+		old=$(cat "$a")
+		if [ "$old" = "$OTHERS" ]; then
+			say "IRQ $n was on CPUs $OTHERS already, left so by a run that was cut off: it goes back to all"
+			old=0-$((CPUS - 1))
+		fi
+		echo "irq $n $old" >> "$SAVED"
 	done
 	for s in system.slice init.scope; do
 		old=$($SYSTEMCTL show -p AllowedCPUs --value "$s" 2> /dev/null)
+		if [ "$old" = "$OTHERS" ]; then
+			say "$s was on CPUs $OTHERS already, left so by a run that was cut off: it goes back to all"
+			old=""
+		fi
 		echo "slice $s ${old:--}" >> "$SAVED"
 	done
 	# Saved first, then changed: an interrupted change is still undone.

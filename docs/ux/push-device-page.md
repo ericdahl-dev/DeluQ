@@ -251,7 +251,7 @@ gold knob (`getParamFromModEncoder()`), its name (`getParamDisplayName()`), its 
 
 | Element | x, y, w, h | Rule |
 |---|---|---|
-| Name, last word | X+10, 25 | Columns 1 (upper knob) and 2 (lower). 2x, WHITE, 9 characters: the word that tells the two apart (`FREQUENCY` and `RESONANCE`, `LEVEL`) |
+| Name, last word | X+10, 25 | Columns 1 (upper knob) and 2 (lower). 2x, WHITE, 9 characters: the word that tells the two apart (`FREQUENCY` and `RESONANCE`, `LEVEL`). A MIDI CC with no name of its own stays whole here (`CC 74`), with nothing under the bar: its number alone, over the value, would read as a second value ([midi-cc](push-device-page/midi-cc.png)) |
 | Name, what comes before | X+10, 50 | 2x, DIM, 9 characters: `LPF`, `MASTER`. Nothing for a name of one word (`PAN`) |
 | Value | X+10, 70 | 3x, WHITE: the Deluge's number, 0 to 50; a pan as `L13`, `C`, `R25`, as on the Mix page |
 | Bar | X+10, 96, 100, 20 | As section 2, 6 px lower. Always solid, without a mark: these params have no preset's value to go back to. Track color; TEXT when the knobs turn the song |
@@ -271,6 +271,8 @@ must not claim otherwise: the line says so, and the color bar and the bars are T
 | MIDI | `ENCODERS 1 AND 2 SEND CCS` | The two CCs, as the Deluge names them; empty where none is assigned |
 | CV | `NOTHING TO TURN ON A CV TRACK` | Empty ([cv-track](push-device-page/cv-track.png)) |
 | Song view, Arranger | `ENCODERS 1 AND 2 TURN THE SONG` | The song's pair |
+| Song view, Arranger, the song's Affect Entire off | `ENCODERS 1 AND 2 TURN NOTHING NOW`, and under it at y 104, 2x, DIM: `SHIFT + DEVICE: THE SONG` | Empty; the color bar TEXT, as in song view ([song-view-off](push-device-page/song-view-off.png)) |
+| Anywhere else the Deluge has nothing under them | `ENCODERS 1 AND 2 TURN NOTHING NOW` | Empty ([nothing-to-turn](push-device-page/nothing-to-turn.png)). The CV words are for a CV track only |
 
 **A kit's drum with a hosted synth** is a sound like any other: with Affect Entire off and that drum selected, the page
 shows its eight controls, with the drum's name as the preset and, beside it, the way back to the kit: `SHIFT+DEVICE` over `THE KIT`
@@ -297,7 +299,7 @@ controls there too. To scroll, use the arrows and Page, or leave the page.
 | Muted, clip off, another's solo | Section 6 | [muted-track](push-device-page/muted-track.png), [other-solo](push-device-page/other-solo.png) |
 | Mute or Solo held | Section 6 | [mute-held](push-device-page/mute-held.png) |
 | Kit, and a hosted synth on its drum | Section 7 | [kit](push-device-page/kit.png), [hosted-drum](push-device-page/hosted-drum.png) |
-| No hosted engine | Section 7 | [no-hosted-engine](push-device-page/no-hosted-engine.png), [song-view](push-device-page/song-view.png), [cv-track](push-device-page/cv-track.png) |
+| No hosted engine | Section 7 | [no-hosted-engine](push-device-page/no-hosted-engine.png), [song-view](push-device-page/song-view.png), [song-view-off](push-device-page/song-view-off.png), [cv-track](push-device-page/cv-track.png), [nothing-to-turn](push-device-page/nothing-to-turn.png), [midi-cc](push-device-page/midi-cc.png) |
 | A song, but no track selected | `SELECT A TRACK BELOW`, 3x, TEXT, centered at y 81; no identity, no color bar. The encoders do nothing | [no-track](push-device-page/no-track.png) |
 | No song | As the Mix page: `NO SONG`, 3x, centered at y 81, after 0.5 s without one, with the health readouts; the lower keys dark, the encoders do nothing | [no-song](push-device-page/no-song.png) |
 | Nothing from the engine yet | As no song, but `STARTING` | none |

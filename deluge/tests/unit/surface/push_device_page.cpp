@@ -201,15 +201,22 @@ std::string goldNumber(GoldKnob const& knob) {
 	return knob.number == 0 ? "C" : (knob.number < 0 ? "L" : "R") + std::to_string(std::abs(int(knob.number)));
 }
 
+/// A MIDI CC with no name of its own: "CC 74".
+bool unnamedCc(std::string_view name) {
+	return name.size() > 3 && name.starts_with("CC ")
+	       && std::all_of(name.begin() + 3, name.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
 /// Its name's last word, which tells the two apart, and under the color bar what comes before it; the Deluge's number;
-/// and a bar that is always solid: it has no preset's place to go back to.
+/// and a bar that is always solid: it has no preset's place to go back to. An unnamed CC stays whole in the header: its
+/// number alone, over the value, would read as a second value.
 void drawGoldKnob(Canvas const& s, int i, GoldKnob const& knob, uint16_t ink, Over over) {
 	std::string const name = push_page::upper(textOf(knob.name));
 	if (name.empty()) {
 		return;
 	}
 	int const x = i * kColumnWidth;
-	size_t const space = name.rfind(' ');
+	size_t const space = unnamedCc(name) ? std::string::npos : name.rfind(' ');
 	size_t const last = space == std::string::npos ? 0 : space + 1;
 	s.text(x + 10, 25, std::string_view(name).substr(last, kColumnCharacters), 2, color::white);
 	if (!over.popup) {
@@ -231,23 +238,24 @@ struct GoldLines {
 	char const* line;
 	char const* hint;
 };
-GoldLines goldLines(Whose whose) {
+GoldLines goldLines(Whose whose, bool cv) {
 	switch (whose) {
 	case Whose::none: break;
+	case Whose::songOff: return {"ENCODERS 1 AND 2 TURN NOTHING NOW", "SHIFT + DEVICE: THE SONG"};
 	case Whose::track: return {"ENCODERS 1 AND 2 TURN THIS TRACK", ""};
 	case Whose::kit: return {"ENCODERS 1 AND 2 TURN THE KIT", "SHIFT + DEVICE: THIS DRUM"};
 	case Whose::drum: return {"ENCODERS 1 AND 2 TURN THIS DRUM", "SHIFT + DEVICE: THE KIT"};
 	case Whose::midi: return {"ENCODERS 1 AND 2 SEND CCS", ""};
 	case Whose::song: return {"ENCODERS 1 AND 2 TURN THE SONG", ""};
 	}
-	return {"NOTHING TO TURN ON A CV TRACK", ""};
+	return {cv ? "NOTHING TO TURN ON A CV TRACK" : "ENCODERS 1 AND 2 TURN NOTHING NOW", ""};
 }
 
-void drawGoldKnobs(Canvas const& s, Input const& input, uint16_t ink, Over over) {
+void drawGoldKnobs(Canvas const& s, Input const& input, bool cv, uint16_t ink, Over over) {
 	for (int i = 0; i < 2; i++) {
 		drawGoldKnob(s, i, input.gold[i], ink, over);
 	}
-	GoldLines const lines = goldLines(input.whose);
+	GoldLines const lines = goldLines(input.whose, cv);
 	s.center(240, 84, 480, lines.line, 2, color::white);
 	s.center(240, 104, 480, lines.hint, 2, color::dim);
 	s.text(730, 25, "SCROLL X", 2, color::white);
@@ -349,6 +357,7 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 	page.color = push_page::trackColor(track.hue);
 	page.dimmed = mix::silenced(track, status);
 	page.input = input;
+	page.cv = track.kind == engine_status::Kind::cv;
 	page.touched = hand.touched;
 	page.notice = noticeOf(input, track, status, hand);
 	return page;
@@ -366,7 +375,8 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 		Input const& input = page.input;
 		Over const over{.popup = !page.dock && !page.popup.empty(), .dock = page.dock};
 		// The song's params are in no track's color.
-		bool const song = input.shows == Shows::goldKnobs && input.whose == Whose::song;
+		bool const song =
+		    input.shows == Shows::goldKnobs && (input.whose == Whose::song || input.whose == Whose::songOff);
 		uint16_t const ink = song ? color::text : page.color;
 		s.fill(4, 44, 952, 4, page.dimmed && !song ? push_page::dimmed(ink) : ink);
 		if (input.shows == Shows::controls) {
@@ -375,7 +385,7 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 			}
 		}
 		else if (input.shows == Shows::goldKnobs) {
-			drawGoldKnobs(s, input, ink, over);
+			drawGoldKnobs(s, input, page.cv, ink, over);
 		}
 	}
 	for (int i = 0; i < push_page::kColumns; i++) {
