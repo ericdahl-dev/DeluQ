@@ -295,3 +295,42 @@ TEST(AudioClipRecording, OneFromAnInputEndedAtOnceEndsWhereItsLoopDoesOrLater) {
 		}
 	}
 }
+
+// A recording given up is deleted by its recorder a little later. A song saved before that moved its file all the same,
+// still open: an empty file stayed among the clips' recordings, and what had been recorded was taken by no file (engine
+// patch 0027).
+TEST(AudioClipRecording, OneGivenUpAsItsSongIsSavedLeavesNothing) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	SongFile song(120);
+	song.synth("type=\"sample\" loopMode=\"2\" fileName=\"" + putWav("SINE441", 1, sine(441)) + "\"",
+	           "<zone startSamplePos=\"0\" endSamplePos=\"44100\" />\n", SongFile::row(60, {{0, 384}}))
+	    .audioClip("", 0, 0, 384 * 4, "isArmedForRecording=\"1\"",
+	               "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"");
+	loadSong(song);
+	int before = 0;
+	for (int i = 0; i < 2; i++) { // the first makes the folders and the song's file, which stay
+		before = roomOnTheCard();
+		playbackHandler.recordButtonPressed();
+		playbackHandler.playButtonPressed(0);
+		loop.run(2);
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(1);
+		CHECK(clip->getCurrentlyRecordingLinearly());
+		CHECK(roomOnTheCard() < before);
+		clip->abortRecording();
+		CHECK(AudioEngine::firstRecorder != nullptr); // its file is still there
+		currentUIMode = UI_MODE_NONE;
+		CHECK(openUI(&saveSongUI));
+		saveSongUI.enteredText.set("GIVENUP");
+		CHECK(saveSongUI.performSave(true));
+		playbackHandler.endPlayback();
+		playbackHandler.recording = RecordingMode::OFF;
+		loop.run(0.5);
+		CHECK(AudioEngine::firstRecorder == nullptr);
+		loadSong(song);
+		loop.run(0.2);
+	}
+	CHECK_EQUAL(before, roomOnTheCard());
+}
