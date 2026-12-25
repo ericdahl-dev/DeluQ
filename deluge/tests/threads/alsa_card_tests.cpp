@@ -5,6 +5,7 @@
 #include "host_audio.h"
 #include "master_record.h"
 #include "sound_card_keeper.h"
+#include "track_ring.h"
 #include <cerrno>
 #include <cstdio>
 #include <string>
@@ -256,6 +257,59 @@ TEST(AlsaCard, AnInterfaceWith18OutputsPlaysTheMixOnTheFirstTwo) {
 	STRCMP_CONTAINS("interleaved; S32_LE; channels 18; rate 44100; period 32; buffer 128; params; ", calls.c_str());
 	STRCMP_CONTAINS("TX ring 128 frames, 18 channels of S32_LE\n", said.c_str());
 	check(periodOf({0x78, 0x56, 0x34, 0x12, 0x88, 0xA9, 0xCB, 0xED}, 18 * 4));
+}
+
+namespace {
+/// Plays to this card with the engine writing the same frame again and again to the first two track pairs, and gives
+/// whether the last period the card got is these.
+void playedWithTracks(fake_alsa::Card const& card, std::vector<unsigned char> const& frame) {
+	fake_alsa::start({.cards = {card}, .writes = std::vector<long>(1 << 16, 32), .pace = 44100});
+	fillRing();
+	CHECK(host_audio::start("auto"));
+	CHECK_EQUAL(8u, host_audio::trackPairs());
+	std::vector<int32_t> first;
+	std::vector<int32_t> second;
+	for (int i = 0; i < 128; i++) {
+		first.insert(first.end(), {0x01020304, 0x05060708});
+		second.insert(second.end(), {-1, 0x7FFFFFFF});
+	}
+	while (host_audio::getStats().periods < 40) {
+		host_audio::trackRing().write(0, 128, {first.data(), second.data()});
+		usleep(200);
+	}
+	host_audio::stop();
+	check(periodOf(frame, frame.size()));
+}
+} // namespace
+
+// The tracks beside the mix in the same write (track_ring.h): the first on outputs 3 and 4, the next on 5 and 6; the
+// pairs with no track silent.
+TEST(AlsaCard, TheTracksPlayOnThePairsAfterTheMix) {
+	std::vector<unsigned char> frame{0x78, 0x56, 0x34, 0x12, 0x88, 0xA9, 0xCB, 0xED, 0x04, 0x03, 0x02, 0x01,
+	                                 0x08, 0x07, 0x06, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F};
+	frame.resize(18 * 4, 0);
+	playedWithTracks(kXr18, frame);
+	frame = {0x56, 0x34, 0x12, 0xA9, 0xCB, 0xED, 0x03, 0x02, 0x01, 0x07, 0x06, 0x05, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F};
+	frame.resize(18 * 3, 0);
+	playedWithTracks(kXr18Packed, frame);
+}
+
+// Two outputs, or four, as the EVO 4 has (its loopback is the second two): none for tracks. Nor with no sound card.
+TEST(AlsaCard, ACardWithTwoOrFourOutputsHasNoneForTracks) {
+	auto const pairsOf = [](char const* device, unsigned channels) {
+		fake_alsa::start({.cards = {{.shapes = {{SND_PCM_FORMAT_S32_LE, channels}}}}, .writes = {32}});
+		CHECK(host_audio::start(device));
+		unsigned const pairs = host_audio::trackPairs();
+		host_audio::stop();
+		return pairs;
+	};
+	CHECK_EQUAL(0u, pairsOf("auto", 2));
+	CHECK_EQUAL(0u, pairsOf("auto", 4));
+	CHECK_EQUAL(1u, pairsOf("auto", 5));
+	CHECK_EQUAL(2u, pairsOf("auto", 6));
+	CHECK_EQUAL(8u, pairsOf("auto", 32));
+	CHECK_EQUAL(0u, pairsOf("null", 18));
+	CHECK_EQUAL(0u, host_audio::trackPairs());
 }
 
 // Packed 24-bit: the top three bytes of each sample.

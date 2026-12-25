@@ -1,4 +1,4 @@
-// The Push screen (push_screen.h): OLED images in, what reaches the display out, on which thread and when, and that
+// The Push screen (push_screen.h): pictures in, what reaches the display out, on which thread and when, and that
 // whoever shows an image never waits for it. Run by SurfaceTests and, under ThreadSanitizer, by ThreadTests
 // (../../threads).
 #include "CppUTest/TestHarness.h"
@@ -82,6 +82,9 @@ auto const kPins = display_pin::pins();
 auto const& kBlank = kPins[0];
 auto const& kFull = kPins[1];
 auto const& kNoise = kPins[2];
+display_pin::OledPicture const kBlankShown(kBlank.image);
+display_pin::OledPicture const kFullShown(kFull.image);
+display_pin::OledPicture const kNoiseShown(kNoise.image);
 /// No repeat comes during a test that isn't about repeats.
 constexpr double kNoRepeat = 3600;
 } // namespace
@@ -92,7 +95,7 @@ TEST_GROUP(PushScreen){};
 TEST(PushScreen, AnImageShownReachesTheDisplayOnTheScreensOwnThread) {
 	HeldDisplay display;
 	surface::PushScreen screen(display, kNoRepeat);
-	screen.show(kNoise.image);
+	screen.show(kNoiseShown);
 	CHECK((std::vector<uint64_t>{kNoise.wire}) == display.waitForFrames(1));
 	auto const threads = display.threads();
 	CHECK_EQUAL(1, threads.size());
@@ -105,12 +108,12 @@ TEST(PushScreen, WhileTheDisplayIsBusyShowReturnsAndOnlyTheLatestImageWaits) {
 	HeldDisplay display;
 	display.hold();
 	surface::PushScreen screen(display, kNoRepeat);
-	screen.show(kBlank.image);
+	screen.show(kBlankShown);
 	CHECK(display.waitForHeaders(1)); // the screen's thread is sending, held
 
 	auto const before = Clock::now();
-	screen.show(kFull.image);
-	screen.show(kNoise.image);
+	screen.show(kFullShown);
+	screen.show(kNoiseShown);
 	auto const took = Clock::now() - before;
 	display.letGo();
 
@@ -127,7 +130,7 @@ TEST(PushScreen, WhileTheDisplayIsBusyShowReturnsAndOnlyTheLatestImageWaits) {
 TEST(PushScreen, TheLastImageIsSentAgainWithNobodyCalling) {
 	HeldDisplay display;
 	surface::PushScreen screen(display, 0.2);
-	screen.show(kNoise.image);
+	screen.show(kNoiseShown);
 	auto frames = display.waitForFrames(3);
 	screen.stop();
 	CHECK(frames.size() >= 3);
@@ -143,7 +146,7 @@ TEST(PushScreen, AFailedFrameIsTriedAgainWithNobodyCalling) {
 	HeldDisplay display;
 	display.refuse(1);
 	surface::PushScreen screen(display, kNoRepeat);
-	screen.show(kFull.image);
+	screen.show(kFullShown);
 	CHECK((std::vector<uint64_t>{kFull.wire}) == display.waitForFrames(1));
 	auto const counts = screen.stop();
 	CHECK_EQUAL(1, counts.sent);
@@ -156,15 +159,15 @@ TEST(PushScreen, StopWaitsForTheFrameBeingSentAndDropsTheOneWaiting) {
 	HeldDisplay display;
 	display.hold();
 	surface::PushScreen screen(display, kNoRepeat);
-	screen.show(kBlank.image);
+	screen.show(kBlankShown);
 	CHECK(display.waitForHeaders(1));
-	screen.show(kFull.image);
+	screen.show(kFullShown);
 	screen.requestStop(); // returns though the display is held
 	display.letGo();
 	auto const counts = screen.stop();
 	CHECK_EQUAL(1, counts.sent);
 	CHECK((std::vector<uint64_t>{kBlank.wire}) == display.waitForFrames(1));
-	screen.show(kNoise.image);
+	screen.show(kNoiseShown);
 	CHECK_EQUAL(1, screen.stop().sent);
 	CHECK_EQUAL(1, display.headersAt().size());
 }
@@ -176,33 +179,4 @@ TEST(PushScreen, NothingIsSentBeforeTheFirstImage) {
 	std::this_thread::sleep_for(milliseconds(50));
 	CHECK_EQUAL(0, screen.stop().sent);
 	CHECK_EQUAL(0, display.headersAt().size());
-}
-
-namespace {
-/// The hash of the frame the display gets for a picture: the header, then its frame's bytes.
-uint64_t pictureWire(std::vector<uint16_t> const& picture) {
-	surface::DisplayFrame frame;
-	frame.draw(surface::PushScreen::Picture(picture.data(), picture.size()));
-	uint64_t h = display_pin::hash(surface::kDisplayFrameHeader);
-	return display_pin::hash(frame.bytes(), h);
-}
-} // namespace
-
-// A picture (the Mix page) goes as an image does; while the display is busy, the latest of an image and a picture waits
-// in place of the other.
-TEST(PushScreen, APictureShownReachesTheDisplayAndTheLatestOfAPictureAndAnImageWaits) {
-	std::vector<uint16_t> picture(960 * 160, 0xFACA);
-	HeldDisplay display;
-	display.hold();
-	surface::PushScreen screen(display, kNoRepeat);
-	screen.show(kBlank.image);
-	CHECK(display.waitForHeaders(1));
-	screen.show(surface::PushScreen::Picture(picture.data(), picture.size()));
-	screen.show(kNoise.image);
-	screen.show(surface::PushScreen::Picture(picture.data(), picture.size()));
-	display.letGo();
-	CHECK((std::vector<uint64_t>{kBlank.wire, pictureWire(picture)}) == display.waitForFrames(2));
-	auto const counts = screen.stop();
-	CHECK_EQUAL(2, counts.sent);
-	CHECK_EQUAL(2, counts.replaced);
 }

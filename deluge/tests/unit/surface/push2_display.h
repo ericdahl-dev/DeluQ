@@ -37,7 +37,7 @@ public:
 	virtual bool write(std::span<uint8_t const> transfer) = 0;
 };
 
-/// The Push screen's work without its thread or clock (push_screen.h): draws OLED images on its one frame and sends it
+/// The Push screen's work without its thread or clock (push_screen.h): draws pictures on its one frame and sends it
 /// to a sink, one whole frame at a time (displayTransfers()), at the times it's told. Used from one thread (the Push
 /// screen's), never the firmware's real-time one: a write can take as long as the USB transfer.
 class DisplayWriter {
@@ -46,10 +46,8 @@ public:
 	/// a run asks for a steady refresh rate).
 	explicit DisplayWriter(DisplaySink& sink, double repeatSeconds = kKeepAliveSeconds);
 
-	/// A new OLED image, at this time in seconds: its frame is drawn and sent.
-	void show(OledImage oledImage, double now);
-	/// A whole new picture (DisplayFrame::draw()), at this time in seconds: drawn and sent.
-	void show(std::span<uint16_t const, size_t(kDisplayWidth) * kDisplayHeight> rgb565, double now);
+	/// A new picture, at this time in seconds: its frame is drawn and sent.
+	void show(Picture picture, double now);
 
 	/// At this time in seconds: sends the last frame again if none has gone for repeatSeconds (kKeepAliveSeconds by
 	/// default), or kRetrySeconds after a failed one, since the Push 2 turns its display black when no frame arrives
@@ -76,8 +74,8 @@ private:
 
 	DisplaySink& sink_;
 	double repeatSeconds_;
-	DisplayFrame frame_;      ///< The latest image's
-	bool shown_ = false;      ///< Whether there has been an image
+	DisplayFrame frame_;      ///< The latest picture's
+	bool shown_ = false;      ///< Whether there has been a picture
 	double lastTriedAt_ = 0;  ///< When frame_ was last sent, or its sending failed
 	bool lastFailed_ = false; ///< Whether that sending failed
 	Counts counts_{};

@@ -470,6 +470,9 @@ void ArrangerView::deleteOutput() {
 		return;
 	}
 
+	// DeluQ patch 0049: can't undo past this: a step may hold a clip or an instance of this track, deleted before
+	actionLogger.deleteAllLogs();
+
 	output->clipInstances.empty(); // Because none of these have Clips, this is ok
 	output->cutAllSound();
 	currentSong->deleteOrHibernateOutput(output);
@@ -567,6 +570,20 @@ void ArrangerView::focusRegained() {
 	if (!doingAutoScrollNow) {
 		reassessWhetherDoingAutoScroll(); // Can start, but can't stop
 	}
+}
+
+// DeluQ patch 0051: the rows as the song's list is now, drawn again where they are shown
+void ArrangerView::trackRemoved() {
+	repopulateOutputsOnScreen(false);
+	if (getRootUI() == this || (getRootUI() == &automationView && automationView.onArrangerView)) {
+		uiNeedsRendering(getRootUI());
+	}
+}
+
+// DeluQ patch 0051: in its row, so a pad held there stays held
+void ArrangerView::trackReplaced(Output const* old, Output* by) {
+	std::replace_if(
+	    std::begin(outputsOnScreen), std::end(outputsOnScreen), [old](Output const* row) { return row == old; }, by);
 }
 
 void ArrangerView::repopulateOutputsOnScreen(bool doRender) {

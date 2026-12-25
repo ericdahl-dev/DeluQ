@@ -230,17 +230,6 @@ TEST(WavTake, TheTagInEachState) {
 	}
 }
 
-TEST(WavTake, TheOledAtThreeTimesCentered) {
-	std::vector<uint8_t> oled(768, 0);
-	oled[0] = 0x01; // the top left pixel
-	auto p = blank();
-	drawOled(p, std::span<uint8_t const, 768>(oled.data(), 768));
-	LONGS_EQUAL(0xFFFF, at(p, 288, 8));
-	LONGS_EQUAL(0xFFFF, at(p, 290, 10));
-	LONGS_EQUAL(0, at(p, 291, 8));
-	LONGS_EQUAL(0, at(p, 0, 0));
-}
-
 // The stop takes a while (the writer draining a slow disk): WAV SAVING all the while, the combo ignored, and the take
 // never waits on it; then the saved banner.
 TEST(WavTake, SavingShowsUntilTheWriterHasFinished) {

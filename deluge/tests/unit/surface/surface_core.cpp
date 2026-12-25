@@ -5,6 +5,7 @@
 #include "surface_mapping.h"
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace surface {
 
@@ -33,6 +34,7 @@ Core::~Core() = default;
 
 Output Core::start(front_panel::Mirror const& shown) {
 	Output out;
+	quantizeHeld_ = false;
 	setupHeld_ = setupUsed_ = recordOwned_ = recordForwarded_ = browseEaten_ = browseForwarded_ = false; // a replug: nothing is held any more
 	mixKeysHeld_.clear();
 	muteHeld_ = soloHeld_ = false;
@@ -96,6 +98,8 @@ uint8_t Core::ledValue(uint8_t cc) const {
 		       : deviceResettable_ && deviceEngine_ != 0 ? mapping::kLedDim : mapping::kLedOff;
 	}
 	switch (cc) {
+	case mapping::kQuantizeCC:
+		return quantizeHeld_ ? mapping::litValue(cc) : clipView() ? mapping::kLedDim : mapping::kLedOff;
 	case mapping::kMixCC:
 		return lit(mixShown_);
 	case mapping::kMuteCC:
@@ -135,7 +139,7 @@ void Core::showLeds(Output& out) {
 	for (uint8_t const cc : mapping::delugeButtonCCs()) {
 		showLed(cc, out);
 	}
-	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
+	constexpr uint8_t kHostCCs[] = {mapping::kDeleteCC, mapping::kQuantizeCC, mapping::kMixCC, mapping::kMuteCC, mapping::kSoloCC, mapping::kWindowLeftCC, mapping::kWindowRightCC,
 	                                mapping::kPageLeftCC, mapping::kPageRightCC};
 	for (uint8_t const cc : kHostCCs) {
 		showLed(cc, out);
@@ -278,6 +282,7 @@ Output Core::rowPlace(std::optional<touch_strip_command::RowPlace> place) {
 				out.toPush.push_back({kControlChange, cc, mapping::sceneValue(0, clipView())});
 			}
 		}
+		showLed(mapping::kQuantizeCC, out);
 	}
 	return out;
 }
@@ -330,10 +335,23 @@ Output Core::releaseAll(front_panel::FrontPanel& panel) {
 		}
 		pressed = kNotPressed;
 	}
+	if (affectHeld_) {
+		panel.release(*mapping::delugeButtonFor(mapping::kDeviceCC));
+		affectHeld_ = false;
+	}
+	if (shiftLifted_) { // The Deluge let it go already
+		std::erase(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC));
+		shiftLifted_ = false;
+	}
 	for (auto const& button : heldButtons_) {
 		panel.release(button);
 	}
 	heldButtons_.clear();
+	deviceHeld_ = deleteHeld_ = false;
+	if (std::exchange(quantizeHeld_, false)) {
+		panel.command(command_path::Quantize{.what = command_path::Quantize::What::letGo});
+	}
+	touched_ = resetByTouch_ = 0;
 	for (auto const& pad : heldSidebar_) {
 		panel.release(pad);
 	}
@@ -458,10 +476,32 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	}
 }
 
+void Core::quantize(bool on, front_panel::FrontPanel& panel) {
+	using command_path::Quantize;
+	if (on) {
+		auto const tempo = *mapping::delugeButtonFor(mapping::kMetronomeCC);
+		quantizeHeld_ = true;
+		quantizeUsed_ =
+		    std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
+		if (quantizeUsed_) {
+			panel.press(tempo);
+			panel.release(tempo);
+		}
+	}
+	else if (std::exchange(quantizeHeld_, false)) {
+		panel.command(Quantize{.what = quantizeUsed_ ? Quantize::What::letGo : Quantize::What::tapped});
+	}
+}
+
 Output Core::fromPush(MidiMessage message, front_panel::FrontPanel& panel) {
 	bool const mixWas = keysShown();
 	command_path::Param const paramWas = mixParam_;
+	bool const heldWas = anythingHeld();
 	Output out = played(message, panel);
+	if (heldWas || anythingHeld()) {
+		heldSinceTold_ = true;
+		nothingHeldSince_ = -1;
+	}
 	if (keysShown() != mixWas || mixParam_ != paramWas) {
 		showUpperKeys(out, panel.mirror());
 	}
@@ -516,6 +556,16 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		std::erase(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC));
 		return out;
 	}
+	if (type == kControlChange && message.data1 == mapping::kQuantizeCC) {
+		quantize(message.data2 != 0, panel);
+		return out;
+	}
+	if (type == kControlChange && message.data1 == mapping::kTempoCC && quantizeHeld_) {
+		quantizeUsed_ = true;
+		panel.command(command_path::Quantize{.what = command_path::Quantize::What::turn,
+		                                     .steps = message.data2 < 64 ? message.data2 : message.data2 - 128});
+		return out;
+	}
 	if (type == kControlChange && mixKey(message.data1, message.data2 != 0, panel)) {
 		return out;
 	}
@@ -530,7 +580,10 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 		return out;
 	}
 	if (type == kControlChange && message.data1 == mapping::kBrowseCC) {
-		browseForwarded_ = message.data2 != 0; // and on to the Deluge's LOAD, below
+		if (std::exchange(browseForwarded_, message.data2 != 0) && message.data2 == 0) {
+			panel.command(command_path::BrowseTrack{}); // In a clip a tap is for its track's presets
+		}
+		// and on to the Deluge's LOAD, below
 	}
 	if (type == kControlChange && message.data1 == mapping::kRecordCC) {
 		if (message.data2 != 0 && setupHeld_ && !recordForwarded_) {
@@ -725,9 +778,24 @@ Output Core::screensRefused(uint32_t earlier, uint32_t later, front_panel::Front
 	return out;
 }
 
+bool Core::anythingHeld() const {
+	return affectHeld_ || !heldButtons_.empty() || !heldSidebar_.empty()
+	       || std::ranges::any_of(pressedPad_, [](auto const& pad) { return pad != kNotPressed; });
+}
+
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
 	followView(out, panel);
+	if (heldSinceTold_ && !anythingHeld()) {
+		if (nothingHeldSince_ < 0) {
+			nothingHeldSince_ = now;
+		}
+		else if (now - nothingHeldSince_ >= kNothingHeldAfter) {
+			panel.nothingHeld();
+			heldSinceTold_ = false;
+			nothingHeldSince_ = -1;
+		}
+	}
 	if (heldArrow_ == 0) {
 		return out;
 	}

@@ -2,6 +2,7 @@
 // alone, offline, to a WAV on the card. scripts/hardware-compare.sh uses it to export the songs a real Deluge exported,
 // and compares the two (docs/benchmarks/hardware-compare.md).
 #include "sampled_song.h"
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <sstream>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "model/voice/voice.h"
+#include "processing/engines/audio_engine.h"
 #include "processing/stem_export/stem_export.h"
 
 using namespace sampled_song;
@@ -66,6 +68,37 @@ TEST(ClipExport, WritesAWavForEachClip) {
 		CHECK(wav.size() > 44100 * 3); // the clip's second, at 24 bits
 		f_unlink(path.c_str());
 	}
+}
+
+// The firmware's export renders 32 samples at a time itself, without asking how much room the codec's ring has, so whole
+// periods (engine patch 0025, DELUQ_WHOLE_PERIODS) don't change it, and the hardware comparison doesn't depend on them.
+TEST(ClipExport, IsTheSameWithRendersOfEitherLength) {
+	if (noRealCard()) {
+		return;
+	}
+	std::string const song = SongFile(97)
+	                             .synth("type=\"square\" retrigPhase=\"0\"", "", SongFile::row(57, {{0, 48}, {55, 48}, {130, 48}}), 192)
+	                             .text();
+	mountTheCard();
+	writeCardFile("SONGS/LENGTHS.XML", song.data(), song.size());
+	uint32_t const was = AudioEngine::codecPeriod;
+	auto const exported = [](uint32_t codecPeriod) {
+		AudioEngine::codecPeriod = codecPeriod;
+		std::string wav;
+		for (auto const& path : exportClips("LENGTHS", false)) {
+			wav += readCardFile(path);
+			f_unlink(path.c_str());
+		}
+		return wav;
+	};
+	std::string const upstreams = exported(0);
+	std::string const whole = exported(32);
+	AudioEngine::codecPeriod = was;
+	// The sound, not the files: how much silence follows it, and so the sizes in the header, vary from run to run.
+	size_t const from = upstreams.find("data") + 8;
+	size_t const both = std::min(upstreams.size(), whole.size());
+	CHECK(both > from + 44100 * 3); // the clip's second, at 24 bits
+	CHECK(upstreams.compare(from, both - from, whole, from, both - from) == 0);
 }
 
 // For scripts/hardware-compare.sh. HEADLESS_EXPORT_SONGS: the names of songs on the card, one a line, each with a + in

@@ -2,7 +2,7 @@
 
 Beside the engine ([PIN.md](PIN.md)), copied unchanged from the same commit,
 
-    eb0f5281eaf2c5d1f252818d1ba2550cd1e1bf77
+    1d60f3e5912e10c5027bec890f9392b22b9e9a05
 
 for `scripts/fm18p-bank-presets.py`, which makes Deluge presets of patch banks:
 

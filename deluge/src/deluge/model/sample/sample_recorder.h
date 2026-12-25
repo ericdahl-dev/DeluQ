@@ -172,6 +172,10 @@ private:
 	void detachSample();
 	Error truncateFileDownToSize(uint32_t newFileSize);
 	Error writeOneCompletedCluster();
+	// DeluQ patch 0044: the file's size and its header's, on the card every kSecondsBetweenSaves of what is recorded
+	static constexpr uint32_t kSecondsBetweenSaves = 5;
+	Error saveWhatIsWritten();
+	uint32_t bytesSaved = 0; ///< The file's length when last saved
 	AbsValueFollower envelopeFollower{};
 	// For monitorInputLevels once the threshold has triggered: the loudest per-cycle mean absolute sample values from
 	// the audio routine, not yet folded into approxRMSLevel by getInputLevels(). The peak rather than an average, so

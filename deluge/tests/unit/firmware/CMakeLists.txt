@@ -237,6 +237,7 @@ set(no_start_up_SOURCES
 set(headless_host_SOURCES
   host_memory.cpp
   host_engine_io.cpp
+  track_outputs.cpp
   host_main.cpp
   host_realtime.cpp
   engine_status.cpp
@@ -250,11 +251,14 @@ set(headless_host_SOURCES
   note_repeat_engine.cpp
   pic_pads.cpp
   scroll_command_engine.cpp
+  quantize_command_engine.cpp
+  browse_command_engine.cpp
   touch_strip_engine.cpp
   mix_command_engine.cpp
   hosted_command_engine.cpp
   command_path_engine.cpp
   turns_in_order.cpp
+  song_changes.cpp
   song_loads.cpp
   popup_display.cpp
   freeze_wait.cpp
@@ -271,7 +275,7 @@ deluge_host_profile(HostInstrumentProfile
 # engine: the firmware's audio engine, playing the Codec ring through ALSA, on the host's clock, with the firmware's
 # own allocator; otherwise as the instrument profile.
 deluge_host_profile(HostEngineProfile
-  host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp host_clock_real.cpp ${no_start_up_SOURCES}
+  host_memory.cpp ${sound_card_SOURCES} host_engine_io.cpp track_outputs.cpp host_clock_real.cpp ${no_start_up_SOURCES}
   FIRMWARE FirmwareAudioEngine FirmwareMemory LIBS asound ${CMAKE_DL_LIBS})
 target_link_options(HostEngineProfile INTERFACE ${host_memory_LINK_OPTIONS})
 # deluge_headless_profile(<name> <host sources>... [LIBS <libraries>...]): a host profile on the firmware's start-up,
@@ -285,7 +289,8 @@ function(deluge_headless_profile name)
   # And as a loaded song's view opens, what was played meanwhile is forgotten (song_loads.cpp).
   target_link_options(${name} INTERFACE ${host_memory_LINK_OPTIONS} "LINKER:--wrap=freezeWithError"
     "LINKER:--wrap=_ZN6deluge3gui13NoteClipboard13songDestroyedEPK4Song"
-    "LINKER:--wrap=_Z18setUIForLoadedSongP4Song")
+    "LINKER:--wrap=_Z18setUIForLoadedSongP4Song"
+    "LINKER:--wrap=_Z13GetSerializerv")
 endfunction()
 # headless: the firmware's start-up, task scheduler and audio engine, with the hardware answering as it does with
 # nothing connected, the card a disk image, the display the firmware's own and the firmware's own allocator.

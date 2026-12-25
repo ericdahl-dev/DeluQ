@@ -110,10 +110,6 @@ void mixToMonoChannel(uint8_t /*routing*/, std::span<const StereoSample> /*rende
 void mixReverbSend(uint8_t /*routing*/, std::span<const int32_t> /*send*/) {
 	unbuiltFirmware();
 }
-// Unreached: the audio engine sends to the host only while sendingToHost(), which no host profile is.
-void sendToHost(std::span<const StereoSample> /*frames*/, size_t /*renderOffset*/) {
-	unbuiltFirmware();
-}
 bool directMonitoring = true;
 OutputSource outputSource = OutputSource::MAIN_MIX;
 bool routingToTrackBuses = false;

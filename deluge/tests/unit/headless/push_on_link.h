@@ -33,11 +33,14 @@ public:
 		return seen.changes.oled;
 	}
 	void sendToFirmware() { link_.sendToFirmware(); }
-	/// The engine's state read: the tracks, for the Mix page's keys.
-	void tracks(surface::TrackKeys const& tracks) {
+	/// The engine's state read, for the Mix page's keys.
+	void engine(engine_status::Status const& status) {
+		surface::hdmi::EngineReadings readings{.hasDashboard = true};
+		readings.dashboard.statusRead = true;
+		readings.dashboard.status = status;
 		surface::FirmwareSeen seen;
 		seen.says = said_;
-		carryOut(session_.step({.connection = 1, .firmware = seen, .tracks = tracks}, now()));
+		carryOut(session_.step({.connection = 1, .firmware = seen, .engine = &readings}, now()));
 	}
 	/// The clean stop.
 	void goodbye() {
@@ -48,6 +51,8 @@ public:
 	int windowLeft() const { return session_.windowLeft(); }
 	uint64_t picBytesLost() const { return link_.picBytesLost(); }
 	front_panel::Mirror const& mirror() const { return link_.mirror(); }
+	/// What the session plays, for a test that plays it too: what follows by the clock, without the wait.
+	front_panel::FrontPanel& panel() { return link_.panel(); }
 
 	std::vector<surface::MidiMessage> messages; ///< The channel messages sent to the Push 2
 

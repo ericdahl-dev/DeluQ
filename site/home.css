@@ -80,7 +80,7 @@
 .parts p { margin: 0; }
 .hardware__map { --p-h: 640px; min-height: 640px; display: flex; align-items: center; }
 .hardware__map .dg { width: 100%; }
-@media (max-width: 639px) { .hardware__map { --p-h: 600px; min-height: 600px; } .parts { margin-top: var(--s-2); } .parts li { padding: var(--s-2) 0; } }
+@media (max-width: 639px) { .hardware__map { --p-h: 700px; min-height: 700px; } .parts { margin-top: var(--s-2); } .parts li { padding: var(--s-2) 0; } }
 
 /* A tablet held upright stacks the splits: the status section takes two screens there, its photograph taller;
    the hardware map and the HDMI shot are sized to keep their sections at one */
@@ -166,6 +166,8 @@
 .roadmap__items li { line-height: 1.4; }
 .roadmap__items strong { display: block; font-weight: 500; color: var(--ink); }
 .roadmap__items span { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); }
+/* a tablet: two columns */
+@media (min-width: 640px) and (max-width: 1023px) { .grid > .roadmap__col { grid-column: span 6; } }
 .roadmap__group--later .roadmap__name h3 { color: var(--muted); }
 /* the features for later show their titles only, so the list keeps to its screen; the manual has the rest */
 .roadmap__group--later .roadmap__items span { display: none; }
@@ -178,7 +180,8 @@
 /* a phone: the HDMI render cut to its first tracks at a size that can be read; the Mix page render as a strip of its
    first columns across a black screen that runs to the section's foot */
 @media (max-width: 639px) {
-  .roadmap__shot { --ratio: 100%; }
+  .roadmap__shot { --ratio: 90%; }
+  .roadmap__items li { line-height: 1.3; }
   /* the list one after another, close enough that it keeps to its screen as it grows */
   .roadmap { row-gap: var(--s-3); }
   .roadmap__col { gap: var(--s-3); }
@@ -189,14 +192,22 @@
   .frame.coming__shot > img { position: absolute; inset: 50% auto auto 0; width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
 
-/* The sounds: each a panel with its waveform, drawn from the file's own peaks, over the browser's own player */
-.clips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-5); }
-.clip { display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-6); background: var(--surface); border-radius: var(--r-md); }
+/* The sounds, in two rows of three places, the whole song in two of them: each a panel with its waveform, drawn from the
+   file's own peaks, over the browser's own player, all within the section's one screen */
+.listen { display: flex; flex-direction: column; gap: var(--s-5); }
+.listen__head { display: flex; flex-direction: column; gap: var(--s-4); }
+.listen__head h2 { max-width: none; }
+.listen__head p { max-width: 46rem; }
+.listen p { margin: 0; }
+.clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); --wave: 80px; }
+.clip--wide { grid-column: span 2; }
+.clip { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); background: var(--surface); border-radius: var(--r-md); }
 .clip h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
 .clip p { margin: 0; }
 .clip audio { display: block; width: 100%; }
-.clip__wave { display: block; width: 100%; height: 360px; }
+.clip__wave { display: block; width: 100%; height: var(--wave); }
 .clip__wave path { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, var(--surface)); stroke-width: 4; }
 /* what has been played, as far as site.js says (--at, 0 to 1) */
 .clip__wave .clip__played { stroke: var(--accent); clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
-@media (max-width: 639px) { .clip { padding: var(--s-4); gap: var(--s-4); } .clip__wave { height: 220px; } }
+@media (max-width: 1023px) { .clips { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 639px) { .clips { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); } .listen { gap: var(--s-4); } .clip--wide { grid-column: auto; } }
