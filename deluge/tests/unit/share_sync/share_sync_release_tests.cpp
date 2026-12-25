@@ -2,6 +2,7 @@
 // is all that may come between two runs of the audio routine. Counted in memory given back, which the time follows and
 // no busy machine changes.
 #include "CppUTest/TestHarness.h"
+#include "ff.h"
 #include "share_sync.h"
 #include "test_card_image.h"
 #include <algorithm>
@@ -109,4 +110,62 @@ TEST(ShareSyncRelease, TheManifestAndTheLogArentPutInPlaceOnTheSyncsThread) {
 	CHECK(fs::exists(dir / "share" / share_sync::kManifestName));
 	CHECK(fs::exists(dir / "share" / share_sync::kLogName));
 	CHECK_EQUAL(0, (int)placedHere.size());
+}
+
+// The manifest says what is on the card, so the card's disk has it first: a power cut then never leaves the manifest with a
+// copy that isn't there. If the disk fails, the old manifest stays.
+TEST(ShareSyncRelease, TheCardIsFlushedBeforeTheManifestIsPutInPlace) {
+	fs::path const manifest = dir / "share" / share_sync::kManifestName;
+	for (bool const works : {false, true}) {
+		int flushes = 0;
+		bool thereAlready = false;
+		share_sync::Options options{.shareRoot = (dir / "share").string(), .writeCard = false};
+		options.flushCardHere = [&] {
+			flushes++;
+			thereAlready = fs::exists(manifest);
+			return works;
+		};
+		share_sync::Sync sync(options);
+		sync.run();
+		CHECK_EQUAL(1, flushes);
+		CHECK_FALSE(thereAlready);
+		CHECK_EQUAL(works, fs::exists(manifest));
+		CHECK_EQUAL(!works, sync.result().failed);
+	}
+}
+
+// Each copy onto the card is on its disk, whole, before it takes a name of its own.
+TEST(ShareSyncRelease, ACopyIsFlushedBeforeItGetsItsName) {
+	fs::remove_all(dir / "share" / "SYNTHS");
+	fs::remove_all(dir / "share" / "KITS");
+	int flushes = 0;
+	int held = 0;
+	bool namedEarly = false;
+	unsigned most = 0;
+	share_sync::Options options{.shareRoot = (dir / "share").string()};
+	auto const named = [] {
+		unsigned n = 0;
+		DIR songs{};
+		FILINFO info{};
+		if (f_opendir(&songs, "SONGS") == FR_OK) {
+			while (f_readdir(&songs, &info) == FR_OK && info.fname[0] != 0) {
+				n += info.fname[0] != '.' ? 1 : 0;
+			}
+			f_closedir(&songs);
+		}
+		return n;
+	};
+	options.flushCard = [&] {
+		namedEarly |= named() != (unsigned)flushes;
+		flushes++;
+		return true;
+	};
+	options.holdCardFlushes = [&](bool hold) { held += hold ? 1 : -1; };
+	share_sync::Sync sync(options);
+	sync.run();
+	most = named();
+	CHECK_FALSE(namedEarly);
+	CHECK_EQUAL(400, flushes);
+	CHECK_EQUAL(400u, most);
+	CHECK_EQUAL(0, held);
 }
