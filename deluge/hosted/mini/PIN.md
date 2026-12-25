@@ -14,9 +14,10 @@ measure:
   the cutoff (439 Hz and 892 Hz for two keys an octave apart, `mini_tests.cpp`), but the dial is not calibrated to
   the instrument's, and neither are the emphasis dial or the contour's range.
 - The mixer's overload is a smooth limit with a DRIVE param in front; the instrument's comes from the levels alone.
-- The waves are ideal shapes with polyBLEP edges: triangle, shark (triangle and saw in equal parts), saw, square
-  (50 %), wide pulse (25 %), narrow pulse (12.5 %). The third oscillator has the same waves as the others; the
-  instrument's has a reversed saw in place of the shark.
+- The waves are ideal shapes with polyBLEP edges (two points under 459 Hz, blending to four points from 919 Hz up,
+  where the triangle's corners are rounded too; `mini_tests.cpp` holds the aliasing figures): triangle, shark
+  (triangle and saw in equal parts), saw, square (50 %), wide pulse (25 %), narrow pulse (12.5 %). The third
+  oscillator has the same waves as the others; the instrument's has a reversed saw in place of the shark.
 - No oscillator drift, no modulation section (the third oscillator or noise to pitch and filter, the mod wheel), no
   external input, no A-440, and the third oscillator always follows the keys.
 - The last note has priority, not the lowest (`mini_hosted.h` says why). Velocity does nothing, as on the
