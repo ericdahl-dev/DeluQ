@@ -17,6 +17,7 @@
 #include "surface_core.h"
 #include <algorithm>
 #include <iterator>
+#include <random>
 #include <vector>
 
 using front_panel::Button;
@@ -2479,4 +2480,66 @@ TEST(SurfaceQuantize, DeleteHeldAcrossTheDevicePageDeletesNoClip) {
 	core.fromPush({0x80, 36, 0}, panel);
 	core.fromPush({0xB0, 118, 0}, panel);
 	CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
+}
+
+// A pad's press and its release go the same way, whatever is pressed, let go or opened in between: each that the Deluge got
+// pressed it gets let go, once, and nothing is let go that it never got. Delete and Duplicate, the Device and Mix pages, the
+// window and the view buttons, in any order.
+TEST(SurfaceQuantize, EveryPadPressedOnTheDelugeIsLetGoThere) {
+	std::mt19937 random(1);
+	for (int run = 0; run < 200; run++) {
+		Core core;
+		PanelPeer panel;
+		std::array<bool, 64> padDown{};
+		std::array<bool, 128> buttonDown{};
+		constexpr uint8_t kPressed[] = {118, 88, 118, 88, 110, 112, 45, 44, 51, 113, 50, 60};
+		auto const pad = [&](int which) {
+			bool const on = padDown[size_t(which)] = !padDown[size_t(which)];
+			core.fromPush({uint8_t(on ? 0x90 : 0x80), uint8_t(36 + which), uint8_t(on ? 100 : 0)}, panel);
+		};
+		auto const button = [&](uint8_t cc) {
+			bool const on = buttonDown[cc] = !buttonDown[cc];
+			core.fromPush({0xB0, cc, uint8_t(on ? 127 : 0)}, panel);
+		};
+		for (int i = 0; i < 300; i++) {
+			random() % 2 != 0 ? pad(int(random() % 6)) : button(kPressed[random() % std::size(kPressed)]);
+		}
+		for (int which = 0; which < 6; which++) {
+			if (padDown[size_t(which)]) {
+				pad(which);
+			}
+		}
+		for (int x = 0; x < 16; x++) {
+			int down = 0;
+			for (auto const& verb : panel.verbs) {
+				if (verb == Verb::press(Pad{x, 0})) {
+					down++;
+				}
+				else if (verb == Verb::release(Pad{x, 0})) {
+					down--;
+				}
+				CHECK(down == 0 || down == 1);
+			}
+			CHECK_EQUAL(0, down);
+		}
+	}
+}
+
+// Even with a release lost on the way from the Push: the next press starts afresh, so the Deluge is left with no pad held.
+TEST(SurfaceQuantize, AfterALostReleaseNoPadStaysHeld) {
+	Core core;
+	PanelPeer panel;
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 36, 100}, panel); // Delete's; its release never comes
+	core.fromPush({0xB0, 118, 0}, panel);
+	panel.verbs.clear();
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0x80, 36, 0}, panel);
+	CHECK((panel.verbs == Verbs{Verb::press(Pad{0, 0}), Verb::release(Pad{0, 0})}));
+	panel.verbs.clear();
+	core.fromPush({0x90, 36, 100}, panel); // the Deluge's; its release never comes
+	core.fromPush({0xB0, 118, 127}, panel);
+	core.fromPush({0x90, 36, 100}, panel);
+	core.fromPush({0x80, 36, 0}, panel);
+	CHECK(panel.verbs.back() == Verb::release(Pad{0, 0}));
 }
