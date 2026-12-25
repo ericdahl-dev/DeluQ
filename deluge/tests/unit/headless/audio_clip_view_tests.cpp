@@ -53,7 +53,7 @@ TEST(AudioClipViewByHand, ShiftAndTheBrowsePadBrowseForItsSample) {
 }
 
 // An undo of something done in the song view goes back there, and the current clip is again what it was then: another
-// one, while the audio clip's view still closes (engine patch 0038).
+// one, which the audio clip's view then drew (engine patch 0062).
 TEST(AudioClipViewByHand, AnUndoThatLeavesItDrawsNoClipThatIsNotThere) {
 	if (noRealCard()) {
 		return;
@@ -102,7 +102,6 @@ TEST(AudioClipViewByHand, AnUndoThatLeavesItDrawsNoClipThatIsNotThere) {
 	changeRootUI(&audioClipView);
 	run(10);
 	actionLogger.undo();
-	LONGS_EQUAL(UI_MODE_AUDIO_CLIP_COLLAPSING, currentUIMode);
 	POINTERS_EQUAL(synths, getCurrentClip());
 	uiNeedsRendering(&audioClipView);
 	runUntilStill();

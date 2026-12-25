@@ -1,0 +1,30 @@
+Subject: An undo that goes from a clip's view to the song view goes there at once
+Purpose: An undo of something done in the song view goes back there from a clip's view, and makes the clip that was current
+  then the current one again. It started the closing animation of the clip's view first, and until that was done, buttons,
+  pads, knobs, timers and recordings still went to that view, which found the other clip, of another kind perhaps, or none:
+  six crashes so far, all found by the stress test (scripts/stress.sh). Four had a patch each (0038, 0046, 0053 and 0059,
+  which this one replaces). Now the song view is up at once, as the arranger is in the same case.
+Why not host-side: the undo and the views are the firmware's.
+Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
+Files: none
+Ticket: none (found by the stress test, 2026-12-25)
+Test: HeadlessTests, ViewAnimation (deluge/tests/unit/headless/view_animation_tests.cpp):
+  ScalePressedAsAClipClosesDoesNothing, AGoldKnobTurnedAsAClipClosesDoesNothing, ARecordingThatEndsAsAnAudioClipCloses and
+  AnAuditionPadPressedAsAClipClosesFindsAClip; AudioClipViewByHand (audio_clip_view_tests.cpp):
+  AnUndoThatLeavesItDrawsNoClipThatIsNotThere. All crash without the patch
+
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 1177a1c9af7878dcc34c67f387742f53be6a1cc1..09239a0e23f2d90fdfeb3388375528c507989842 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -673,7 +673,9 @@ otherOption:
+ 		}
+ 
+ 		else if (whichAnimation == Animation::CLIP_MINDER_TO_SESSION) {
+-			sessionView.transitionToSessionView();
++			// DeluQ patch 0062: at once, as to the arranger. While the clip's view closed, step by step, the buttons, pads and
++			// knobs still went to it, but another clip is the current one from here on, of another kind perhaps, or none
++			changeRootUI(&sessionView);
+ 		}
+ 
+ 		else if (whichAnimation == Animation::SESSION_TO_CLIP_MINDER) {

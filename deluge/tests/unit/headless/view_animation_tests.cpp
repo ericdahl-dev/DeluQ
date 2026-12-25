@@ -127,6 +127,14 @@ struct SynthAndAudio {
 		changeRootUI(&sessionView);
 	}
 };
+/// Something done in the song view that can be undone.
+void stepOfTheSongView(Clip* clip) {
+	actionLogger.deleteAllLogs();
+	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
+	CHECK(action != nullptr);
+	action->recordClipLengthChange(clip, clip->loopLength);
+	actionLogger.closeAction(ActionType::MISC);
+}
 } // namespace
 
 // A clip that begins to record becomes the current one, unless a clip's view is shown. While one was only opening, the
@@ -159,8 +167,9 @@ TEST(ViewAnimation, ARecordingThatBeginsAsAClipOpensLeavesItTheCurrentOne) {
 	POINTERS_EQUAL(song.audio, getCurrentClip());
 }
 
-// An undo of something done in the song view goes back there, and makes the clip that was current then the current one
-// again, while the clip's view still closes. The Scale button was still taken for that view's clip (engine patch 0046).
+// An undo of something done in the song view goes back there from a clip's view, and makes the clip that was current then
+// the current one again. The clip's view closed step by step, and all that was pressed meanwhile was taken for its clip,
+// with the other one there: now the song view is up at once (engine patch 0062). The Scale button:
 TEST(ViewAnimation, ScalePressedAsAClipClosesDoesNothing) {
 	if (noRealCard()) {
 		return;
@@ -169,17 +178,12 @@ TEST(ViewAnimation, ScalePressedAsAClipClosesDoesNothing) {
 	currentSong->setCurrentClip(song.audio);
 	Panel panel;
 	panel.run(10);
-	actionLogger.deleteAllLogs();
-	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
-	CHECK(action != nullptr);
-	action->recordClipLengthChange(song.synth, song.synth->loopLength);
-	actionLogger.closeAction(ActionType::MISC);
+	stepOfTheSongView(song.synth);
 	currentSong->setCurrentClip(song.synth);
 	changeRootUI(&instrumentClipView);
 	panel.run(10);
 	bool const inScaleMode = static_cast<InstrumentClip*>(song.synth)->inScaleMode;
 	actionLogger.undo();
-	LONGS_EQUAL(UI_MODE_INSTRUMENT_CLIP_COLLAPSING, currentUIMode);
 	POINTERS_EQUAL(song.audio, getCurrentClip());
 	panel.tap(deluge::hid::button::SCALE_MODE);
 	panel.runUntilStill();
@@ -187,7 +191,7 @@ TEST(ViewAnimation, ScalePressedAsAClipClosesDoesNothing) {
 	CHECK_EQUAL(inScaleMode, static_cast<InstrumentClip*>(song.synth)->inScaleMode);
 }
 
-// Nor does a gold knob, which the closing view would turn for that other clip (engine patch 0053).
+// A gold knob:
 TEST(ViewAnimation, AGoldKnobTurnedAsAClipClosesDoesNothing) {
 	if (noRealCard()) {
 		return;
@@ -196,16 +200,11 @@ TEST(ViewAnimation, AGoldKnobTurnedAsAClipClosesDoesNothing) {
 	currentSong->setCurrentClip(song.audio);
 	Panel panel;
 	panel.run(10);
-	actionLogger.deleteAllLogs();
-	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
-	CHECK(action != nullptr);
-	action->recordClipLengthChange(song.synth, song.synth->loopLength);
-	actionLogger.closeAction(ActionType::MISC);
+	stepOfTheSongView(song.synth);
 	currentSong->setCurrentClip(song.synth);
 	changeRootUI(&instrumentClipView);
 	panel.run(10);
 	actionLogger.undo();
-	LONGS_EQUAL(UI_MODE_INSTRUMENT_CLIP_COLLAPSING, currentUIMode);
 	POINTERS_EQUAL(song.audio, getCurrentClip());
 	host_encoder_pins::turn(front_panel::Encoder::MOD_0, 2);
 	host_encoder_pins::turn(front_panel::Encoder::MOD_1, -2);
@@ -214,9 +213,33 @@ TEST(ViewAnimation, AGoldKnobTurnedAsAClipClosesDoesNothing) {
 	POINTERS_EQUAL(&sessionView, getRootUI());
 }
 
-// And the other way round, an audio clip's view that closes: a recording that ends meanwhile tells it that its sample has
-// changed, and it looked for that of the other clip (engine patch 0059).
-TEST(ViewAnimation, ARecordingThatEndsAsAnAudioClipCloses) {
+// An audition pad, twice, as the first of a view may only choose the clip:
+TEST(ViewAnimation, AnAuditionPadPressedAsAClipClosesFindsAClip) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	currentSong->setCurrentClip(song.audio);
+	Panel panel;
+	panel.run(10);
+	stepOfTheSongView(song.synth);
+	currentSong->setCurrentClip(song.synth);
+	changeRootUI(&instrumentClipView);
+	panel.run(10);
+	actionLogger.undo();
+	POINTERS_EQUAL(song.audio, getCurrentClip());
+	for (int i = 0; i < 2; i++) {
+		getCurrentUI()->padAction(kDisplayWidth + 1, 7, 127);
+		panel.run(1);
+		getCurrentUI()->padAction(kDisplayWidth + 1, 7, 0);
+		panel.run(1);
+	}
+	panel.runUntilStill();
+	POINTERS_EQUAL(&sessionView, getRootUI());
+}
+
+// The clip whose view is up is what is undone: it goes, and no view of it is left.
+TEST(ViewAnimation, AnUndoThatTakesTheClipAwayWhoseViewIsUp) {
 	if (noRealCard()) {
 		return;
 	}
@@ -227,15 +250,35 @@ TEST(ViewAnimation, ARecordingThatEndsAsAnAudioClipCloses) {
 	actionLogger.deleteAllLogs();
 	Action* const action = actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED);
 	CHECK(action != nullptr);
-	action->recordClipLengthChange(song.synth, song.synth->loopLength);
+	CHECK(action->recordClipExistenceChange(currentSong, &currentSong->sessionClips, song.audio, ExistenceChangeType::CREATE));
 	actionLogger.closeAction(ActionType::MISC);
 	currentSong->setCurrentClip(song.audio);
 	changeRootUI(&audioClipView);
 	panel.run(10);
 	actionLogger.undo();
-	LONGS_EQUAL(UI_MODE_AUDIO_CLIP_COLLAPSING, currentUIMode);
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+	panel.run(3);
+	panel.runUntilStill();
+	POINTERS_EQUAL(&sessionView, getRootUI());
+	actionLogger.deleteAllLogs();
+}
+
+// And the other way round, an audio clip's view: a recording that ends tells the view that is up that its sample has
+// changed.
+TEST(ViewAnimation, ARecordingThatEndsAsAnAudioClipCloses) {
+	if (noRealCard()) {
+		return;
+	}
+	SynthAndAudio const song;
+	currentSong->setCurrentClip(song.synth);
+	Panel panel;
+	panel.run(10);
+	stepOfTheSongView(song.synth);
+	currentSong->setCurrentClip(song.audio);
+	changeRootUI(&audioClipView);
+	panel.run(10);
+	actionLogger.undo();
 	POINTERS_EQUAL(song.synth, getCurrentClip());
-	POINTERS_EQUAL(&audioClipView, getRootUI());
 	getRootUI()->sampleNeedsReRendering(static_cast<Sample*>(static_cast<AudioClip*>(song.audio)->sampleHolder.audioFile));
 	panel.runUntilStill();
 	POINTERS_EQUAL(&sessionView, getRootUI());

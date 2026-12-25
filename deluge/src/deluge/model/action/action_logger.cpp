@@ -673,7 +673,9 @@ otherOption:
 		}
 
 		else if (whichAnimation == Animation::CLIP_MINDER_TO_SESSION) {
-			sessionView.transitionToSessionView();
+			// DeluQ patch 0062: at once, as to the arranger. While the clip's view closed, step by step, the buttons, pads and
+			// knobs still went to it, but another clip is the current one from here on, of another kind perhaps, or none
+			changeRootUI(&sessionView);
 		}
 
 		else if (whichAnimation == Animation::SESSION_TO_CLIP_MINDER) {
