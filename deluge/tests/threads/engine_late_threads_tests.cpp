@@ -9,23 +9,32 @@
 
 TEST_GROUP(EngineLateThreads){};
 
+namespace {
+/// Every field from n, so a read with fields from two publishes shows.
+engine_late::Counts from(uint64_t n) {
+	return {.renders = n,
+	        .engineUnderruns = n,
+	        .nearMisses = n,
+	        .direnessRises = n,
+	        .culls = {.hard = n, .audioClips = n},
+	        .published = n};
+}
+} // namespace
+
 TEST(EngineLateThreads, ReadsAreWholeWhilePublishingAndCountingLatePeriods) {
 	constexpr uint64_t kPublishes = 20000;
 	constexpr uint64_t kLate = 5000;
 	std::atomic<bool> done{false};
-	std::thread firmware([&] {
-		for (uint64_t n = 1; n <= kPublishes; n++) {
-			// Every field from n, so a read with fields from two publishes shows.
-			engine_late::publish({.renders = n,
-			                      .engineUnderruns = n,
-			                      .nearMisses = n,
-			                      .direnessRises = n,
-			                      .culls = {.hard = n, .audioClips = n},
-			                      .published = n});
+	// The first before anyone reads: until then the store has what another test published (EngineLateStore's), whose fields
+	// all differ. A reader that came before the firmware's thread had begun took that for a mixed read.
+	engine_late::publish(from(1));
+	std::jthread firmware([&] {
+		for (uint64_t n = 2; n <= kPublishes; n++) {
+			engine_late::publish(from(n));
 		}
 		done = true;
 	});
-	std::thread player([] {
+	std::jthread player([] {
 		for (uint64_t n = 0; n < kLate; n++) {
 			engine_late::periodPlayedLate();
 		}
@@ -35,7 +44,7 @@ TEST(EngineLateThreads, ReadsAreWholeWhilePublishingAndCountingLatePeriods) {
 	while (!done.load()) {
 		engine_late::mark();
 		engine_late::Counts counts{};
-		if (engine_late::read(counts) && counts.published != 0) {
+		if (engine_late::read(counts)) {
 			CHECK_EQUAL(counts.published, counts.renders);
 			CHECK_EQUAL(counts.published, counts.engineUnderruns);
 			CHECK_EQUAL(counts.published, counts.nearMisses);
