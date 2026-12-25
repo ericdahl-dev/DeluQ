@@ -279,6 +279,12 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 	maybeStartShortcutOverview(b, on);
 
 	// Scale mode button
+	// DeluQ patch 0046: not while this view closes, as the other buttons have it: an undo that goes back to the song view
+	// has made another clip the current one by then
+	if (b == SCALE_MODE
+	    && (isUIModeActive(UI_MODE_INSTRUMENT_CLIP_COLLAPSING) || isUIModeActive(UI_MODE_IMPLODE_ANIMATION))) {
+		return ActionResult::DEALT_WITH;
+	}
 	if (b == SCALE_MODE && currentUIMode != UI_MODE_HOLDING_LOAD_BUTTON) {
 		return handleScaleButtonAction(on, inCardRoutine);
 	}

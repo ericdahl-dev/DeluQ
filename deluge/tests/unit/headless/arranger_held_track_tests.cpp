@@ -3,6 +3,7 @@
 // Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "gui/views/arranger_view.h"
+#include "gui/views/automation_view.h"
 #include "gui/views/session_view.h"
 #include "instruments.h"
 #include "model/action/action_logger.h"
@@ -105,4 +106,33 @@ TEST(ArrangerHeldTrack, AnUndoThatMovesItKeepsItHeldOnItsNewRow) {
 	LONGS_EQUAL(UI_MODE_HOLDING_ARRANGEMENT_ROW_AUDITION, currentUIMode);
 	arrangerView.padAction(kAudition, 2, 0); // the same pad, let go
 	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+}
+
+// A song saved in a clip's automation view, loaded from the arranger's automation view: the view went on as the
+// arranger's, with the tracks of the song before, freed (engine patch 0047).
+TEST(ArrangerHeldTrack, ASongLoadedIntoAClipsAutomationViewShowsNoTrackOfTheOneBefore) {
+	if (noRealCard()) {
+		return;
+	}
+	mountTheCard();
+	std::string text = SongFile().synth("type=\"sine\"", "", SongFile::row(60, {{0, 96}})).text();
+	std::string const clip = "<instrumentClip ";
+	text.insert(text.find(clip) + clip.size(), "beingEdited=\"1\" onAutomationInstrumentClipView=\"1\" ");
+	writeCardFile("SONGS/INAUTO.XML", text.data(), text.size());
+	std::string const file = putWav("HELD", 0.5, sine(300));
+	loadSong(SongFile().audioClip(file, 0, 22050, 192).audioClip(file, 0, 22050, 192));
+	changeRootUI(&arrangerView);
+	automationView.onArrangerView = true; // as Clip does there
+	changeRootUI(&automationView);
+	host_main::run(0.1);
+	loadSong("SONGS/INAUTO.XML");
+	host_main::run(0.1);
+	POINTERS_EQUAL(&automationView, getRootUI());
+	CHECK_FALSE(automationView.onArrangerView);
+	getCurrentUI()->padAction(kAudition, 3, 127); // a row of the clip, not a track
+	LONGS_EQUAL(UI_MODE_AUDITIONING, currentUIMode);
+	getCurrentUI()->padAction(kAudition, 3, 0);
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	changeRootUI(&sessionView);
+	host_main::run(0.1);
 }
