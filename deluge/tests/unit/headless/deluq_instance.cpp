@@ -213,6 +213,9 @@ Config Config::fromEnvironment() {
 		config.pushPaletteFile = palette;
 	}
 	config.notesSoundAtOnce = envFlagOr("DELUQ_NOTES_AT_ONCE", config.notesSoundAtOnce);
+	if (char const* frames = std::getenv("DELUQ_CARD_FRAMES"); frames != nullptr && frames[0] != '\0') {
+		config.cardFrames = host_audio::cardFramesFrom(frames, config.cardFramesRefused);
+	}
 	config.padLatencyHits = unsigned(std::max(envSeconds("DELUQ_PAD_LATENCY", 0), 0.0));
 	if (char const* csv = std::getenv("DELUQ_PAD_LATENCY_CSV"); csv != nullptr) {
 		config.padLatencyCsv = csv;
@@ -246,6 +249,14 @@ Instance::Instance(Config config)
 	soundedAtOnce_ = std::exchange(Voice::soundsAtOnce, config_.notesSoundAtOnce);
 	if (!config_.notesSoundAtOnce) {
 		log("notes sound a render after they start, as upstream (DELUQ_NOTES_AT_ONCE=0)");
+	}
+	host_audio::setCardFrames(config_.cardFrames);
+	if (!config_.cardFramesRefused.empty()) {
+		log("DELUQ_CARD_FRAMES refused: " + config_.cardFramesRefused);
+	}
+	else if (config_.cardFrames != host_audio::kCardFrames) {
+		log("sound card buffer: " + std::to_string(config_.cardFrames) + " frames asked for (DELUQ_CARD_FRAMES)"
+		    + (config_.cardFrames < 96 ? ", for a test only: a stall of the board is a click" : ""));
 	}
 	// The Push 2's display shows the firmware's OLED (surface_runner.h) from before the song loads, so the frames its
 	// loading draws reach it. The same frames, and the card's levels, go to the HDMI kiosk's shared memory
@@ -478,6 +489,8 @@ void Instance::housekeeping() {
 		                .latencySeconds = latency_.count > 0 ? std::optional(latency_.seconds / latency_.count) : std::nullopt,
 		                .longestLatencySeconds = latency_.most,
 		                .cardPpm = host_audio::cardLine(line) && line.rateKnown ? std::optional(line.ppm()) : std::nullopt,
+		                .cardFrames = host_audio::cardFrames(),
+		                .cardWatch = host_audio::takeCardWatch(),
 		                .commands = command_times::times,
 		                .dividedByZero = host_divide::byZero()}));
 		report_.statusLines++;
@@ -730,6 +743,15 @@ std::string statusLine(Figures const& figures) {
 		add(line, "; output latency %.1f ms (%.1f at most)", *figures.latencySeconds * 1e3, figures.longestLatencySeconds * 1e3);
 		if (figures.cardPpm) {
 			add(line, ", sound card clock %+.1f ppm", *figures.cardPpm);
+		}
+	}
+	if (figures.cardFrames != 0) {
+		host_audio::CardWatch::Figures const& watch = figures.cardWatch;
+		add(line, "; card buffer %u frames, longest wait %.2f ms (%u over %.2f ms, %u over %.2f)", figures.cardFrames,
+		    watch.longestUs * 1e-3, (unsigned)watch.overTwo, host_audio::CardWatch::kLongUs * 1e-3, (unsigned)watch.overThree,
+		    host_audio::CardWatch::kVeryLongUs * 1e-3);
+		if (watch.leastHeld != host_audio::CardWatch::Figures::kUnknown) {
+			add(line, ", at least %d frames left", (int)watch.leastHeld);
 		}
 	}
 	separator = "; the longest a command held the engine's thread:";

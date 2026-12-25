@@ -86,6 +86,8 @@ constexpr uint8_t kBrowseCC = 111;
 /// encoder, which clears the tempo's automation. The Deluge's SYNC SCALING, which it once was, has no button: its place is a
 /// key of the clip view's (docs/push2-ux-spec.md 5.4).
 constexpr uint8_t kQuantizeCC = 116;
+constexpr uint8_t kDuplicateCC = 88; ///< The host's: command_path::DuplicateClip
+constexpr uint8_t kSessionCC = 51;   ///< The Deluge's SONG, lit in song view
 constexpr uint8_t kTempoCC = 14;
 constexpr uint8_t kMetronomeCC = 9; ///< The Deluge's TEMPO_ENC
 

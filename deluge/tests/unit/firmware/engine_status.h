@@ -162,7 +162,7 @@ struct Master {
 	bool shiftHeld; ///< As the firmware has it: held, or latched by a tap where that is on
 	uint8_t volume; ///< The song's, as Track::volume
 	/// In a menu: what pressing the knob does.
-	enum class Press : uint8_t { none, load, open, choose } press;
+	enum class Press : uint8_t { none, load, open, choose, save } press;
 	uint8_t spare[2];
 };
 static_assert(sizeof(Master) == 12, "no padding");

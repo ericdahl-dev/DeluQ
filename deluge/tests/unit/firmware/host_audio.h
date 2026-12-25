@@ -6,6 +6,17 @@
 namespace host_audio {
 /// In place of a device: any USB interface that can play the ring, found by what it can do and never by its name.
 inline constexpr char const* kAnyInterface = "auto";
+/// The ALSA buffer asked of a card, in frames: 4 of the ring's periods. As much again waits in USB, since the driver makes
+/// transfers for all of it, so each period less is heard 1.45 ms sooner and leaves less for a stall of the board
+/// (docs/benchmarks/card-buffer.md).
+inline constexpr unsigned kCardFrames = 128;
+/// The buffer that a setting (DELUQ_CARD_FRAMES) asks for: 128, 96, or 64, which is for a test only. Anything else is
+/// kCardFrames, with the reason in refused.
+unsigned cardFramesFrom(std::string const& setting, std::string& refused);
+/// For the cards opened from now on. On the thread that starts and stops the card.
+void setCardFrames(unsigned frames);
+/// The buffer of the card that plays, as ALSA gave it; 0 with none, or the null card.
+unsigned cardFrames();
 /// Opens the ALSA device (e.g. "hw:EVO4") and starts playing the TX ring: the mix on its first two outputs, and on a
 /// card with more than four the song's tracks on the pairs after them (track_ring.h); silence on the others. The device is asked for its shape (outputs and sample format); it must play at 44.1 kHz in the ring's
 /// 32-frame periods. No mixer control of any card is ever changed.

@@ -263,6 +263,33 @@ TEST(EngineStatusLine, SaysTheOutputLatencyAndTheCardsClock) {
 	STRCMP_EQUAL(" on CPU); output latency 6.1 ms (7.0 at most), sound card clock -12.3 ppm", endOf(0.00612, -12.34).c_str());
 }
 
+// How near the sound card came to running dry (card_watch.h), with a card's own buffer to say it of: not for the null card.
+TEST(EngineStatusLine, SaysHowNearTheCardCameToRunningDry) {
+	auto const endOf = [](unsigned frames, host_audio::CardWatch::Figures const& watch) {
+		std::string const line =
+		    deluq::statusLine({.longestGapCpuSeconds = 0.000012, .cardFrames = frames, .cardWatch = watch});
+		return line.substr(line.find(" on CPU)"));
+	};
+	STRCMP_EQUAL(" on CPU)", endOf(0, {.longestUs = 2840}).c_str());
+	STRCMP_EQUAL(" on CPU); card buffer 96 frames, longest wait 2.84 ms (3 over 1.45 ms, 1 over 2.18), at least 71 frames left",
+	             endOf(96, {.longestUs = 2840, .overTwo = 3, .overThree = 1, .leastHeld = 71}).c_str());
+	STRCMP_EQUAL(" on CPU); card buffer 128 frames, longest wait 0.75 ms (0 over 1.45 ms, 0 over 2.18)",
+	             endOf(128, {.longestUs = 751}).c_str());
+}
+
+// DELUQ_CARD_FRAMES: 128 unless it is 96 or 64; anything else is refused in words, and 128.
+TEST(EngineStatusLine, TheCardsBufferIsASettingWithThreeValues) {
+	std::string refused;
+	for (unsigned const frames : {128u, 96u, 64u}) {
+		CHECK_EQUAL(frames, host_audio::cardFramesFrom(std::to_string(frames), refused));
+		CHECK(refused.empty());
+	}
+	for (char const* setting : {"32", "100", "96 ", "0x60", "many", "-96"}) {
+		CHECK_EQUAL(128u, host_audio::cardFramesFrom(setting, refused));
+		CHECK_TEXT(refused.find(setting) != std::string::npos, setting);
+	}
+}
+
 // How long the Push 2's commands held the engine's thread since the start (command_times.h), those kinds there were: the
 // longest, how many and their mean. Worked by hand: 3 volumes in 0.000150 s are 50 us each.
 TEST(EngineStatusLine, SaysHowLongTheCommandsHeldTheThread) {

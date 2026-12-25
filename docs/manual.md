@@ -117,7 +117,8 @@ Every 300 s the engine writes one status line to its log, for example
 `engine up 300 s: song playing, 0 underruns (0 new), worst audio call 312 us, audio load 5.0 %; engine late 0 (0 new),
 late periods 0 (0 new), fewest queued 96, near misses 0, direness max 0, culls 0 (0 new: 0 hard, 0 soft, 0 under
 min), voices culled 0; longest gap between audio calls 230 us (12 us on CPU); output latency 6.1 ms (7.0 at most),
-sound card clock +12.3 ppm`. See
+sound card clock +12.3 ppm; card buffer 128 frames, longest wait 0.98 ms (0 over 1.45 ms, 0 over 2.18), at least 205 frames
+left`. See
 [Troubleshooting](#troubleshooting) for how to read the log, and [The board's tuning](#the-boards-tuning) for what the
 figures read on the board with the start-up song.
 
@@ -132,6 +133,9 @@ which you hear as a click or a gap all the same:
   or slower (-) the card's crystal runs than the board's, in parts per million. Tens are normal, and nothing to act on: it will be
   what keeps DeluQ in step with others on Ableton Link. It is there from about 6 s after the card starts. (Both pass the tests with a made-up
   card; not yet tried on the board.)
+- **card buffer**: how near the sound card came to running dry in these 300 s: the longest it made the engine wait to hand over the next piece (0.73 ms
+  is the usual), how many waits were long, and the fewest samples it still had. A long wait is the board stalling. For a trial of a
+  shorter buffer, which would make the pads 1.45 ms quicker ([the card's buffer](benchmarks/card-buffer.md)). Not yet tried on the board.
 - **late periods**: 32-frame periods the sound card was given before the engine had rendered them; each plays what
   that part of the buffer held 2.9 ms before. Counted by DeluQ itself, not the engine: the plainest sign of a glitch.
   The engine has until the sound card has room for the period; until Dex ea1nswib's fix for bunched periods, a period
@@ -235,7 +239,8 @@ On the board, with the start-up song for 25 minutes each way (2026-12-24): the a
 late sound either way. A note played on the pads in Note view is heard 0.6 ms sooner: 9.1 ms after the Push 2 sends it instead
 of 9.7, on average over 3000 pretend hits each way. Nobody has compared the two by ear.
 
-For a developer: `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
+For a developer: `DELUQ_CARD_FRAMES=96` in the engine service's environment asks for the shorter sound card buffer ([the card's
+buffer](benchmarks/card-buffer.md)); not yet tried on the board. `DELUQ_NOTES_AT_ONCE=0` and `DELUQ_WHOLE_PERIODS=0` in the engine service's environment turn them off, each by
 itself. The figures: `docs/benchmarks/note-starts.md` and `docs/benchmarks/render-lengths.md`.
 
 When a developer runs tests on the board, the service is stopped for them and started again when they finish: the
@@ -695,6 +700,8 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Layout | CROSS SCREEN | Cross-screen edit. |
 | Tap Tempo | TAP TEMPO | Tap tempo. Shift + Tap Tempo turns the metronome on and off. |
 | Automate | LEARN | The Deluge's learn button. |
+| Delete | (none) | In song view, hold it and press a clip's pad: the clip is deleted. Undo brings it back, which on a Deluge it doesn't. After saving the song, undo can't bring back anything from before if the clip was the last to use one of its kit's drums: the save drops that drum. An empty row does nothing. |
+| Duplicate | (none) | In song view, hold it, press a clip's pad, then a pad in the row the copy should go to. The copy is off and in the next section, as on the Deluge. Undo takes it away again. |
 | Quantize | (none) | Hold it and turn the tempo encoder: quantizes the clip you are in, below. Tapped, it says so. Shift + Quantize clears the tempo's automation. Dim in a clip's view, dark elsewhere. |
 | Repeat | TRIPLETS | Triplets view, as on the Deluge, except in Note view, where it is note repeat. |
 | Mute, Solo | None: the Push's own | Tapped, for the selected track; held, for the track of the button pressed below the display ([Mute and Solo](#mute-and-solo)). |
@@ -712,6 +719,10 @@ bright and dim. Holding a button doesn't light it, except the six whose Deluge b
 | Metronome | Tempo encoder, pushed | Press of the tempo knob. (The metronome itself is Shift + Tap Tempo.) |
 | Page Left | One bar left | See [Page Left and Page Right](#page-left-and-page-right). |
 | Page Right | One bar right | See [Page Left and Page Right](#page-left-and-page-right). |
+
+**Delete and Duplicate** pass the engine's tests; not yet tried on the Push. A few cases: a clip the arrangement plays stays
+in the arrangement, and that can't be undone (the popup says "Kept in arranger. No undo"); the last clip can't be deleted;
+neither works while recording. A track whose only clip you delete keeps its row in the arranger, empty.
 
 On the Mix page the lower-row buttons select tracks instead ([The Mix page](#the-mix-page)). Off it, the lower-row
 buttons 3-6 (SYNTH, KIT, MIDI, CV) light white when the Deluge LED they stand for is lit, and dim gray otherwise.
@@ -776,6 +787,9 @@ What the Deluge's select knob does outside menus is on **Shift + Master**:
   2 LOOPS, PRESET, or STOP ALL in red. NOTHING NOW means that a turn does nothing there.
 - **On the Mix and Device pages** a small box at the top right shows it: SONG 31 while you touch or turn the knob and for
   1.5 s after, and MASTER: SECTION 3 or the like while Shift is held.
+- **In a menu or a browser** the display says what a press of the knob does: PRESS: LOAD on a file, SAVE where you are
+  saving, OPEN on a folder or a menu's line that opens something, CHOOSE in a question. Nothing on a line that a press
+  switches on or off, or on a value.
 - **With a step, a clip's pad or a Deluge button held,** Master is the Deluge's select knob for what you hold, as before: a
   held step's probability, the scale's root with Scale held. The pads you play in Note view don't count as held.
 - **A turn that was scrolling doesn't turn the song up or down.** When a menu, a browser or a load closes under your hand,
@@ -900,8 +914,8 @@ These Push controls do nothing today. Their buttons stay dark.
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
 | Stop Clip | Does nothing yet. |
-| Convert, Double Loop, Duplicate, Fixed Length | Do nothing yet. |
-| Delete | Does nothing yet, except on the Device page ([The Device page](#the-device-page)). |
+| Convert, Double Loop, Fixed Length | Do nothing yet. |
+| Delete, Duplicate | Do nothing yet outside song view's rows layout, but for Delete on the Device page ([The Device page](#the-device-page)). |
 | Select, User, Add Device, Add Track | Do nothing yet. |
 | Accent, Octave Up, Octave Down | Do nothing yet. |
 

@@ -8,6 +8,7 @@
 // Deluge has one codec.
 #pragma once
 #include "card_clock.h"
+#include "card_watch.h"
 #include "host_audio_levels.h"
 #include "ring_position.h"
 #include <cstddef>
@@ -103,6 +104,8 @@ bool cardLine(CardLine& line);
 /// From any thread: the frames the card has been given. Counted from the ring's place at the start, so frame n is in the
 /// ring at n % RingPosition::kRing.
 uint64_t framesTaken();
+/// How near the card came to running dry since the last call (card_watch.h). From one thread.
+CardWatch::Figures takeCardWatch();
 /// Nanoseconds on the host's own crystal (CLOCK_MONOTONIC_RAW, which no NTP slews), or on setClock()'s clock.
 int64_t clockNow();
 /// SCHED_FIFO at this priority for the calling thread. False without CAP_SYS_NICE (e.g. docker --cap-add SYS_NICE).
