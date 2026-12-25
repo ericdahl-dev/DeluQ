@@ -135,6 +135,22 @@ with the period being taken still counted as queued, up to 32 samples optimistic
 from the engine's write position. The old figures are kept, but don't compare them with deluq as it is now, or with new ones.
 The board hasn't been measured on the Codec ring yet.
 
+### History: hold-ups between the main loop's slices, up to 2026-12-25
+
+The bench runs the main loop in slices of 0.1 s and looks at the voices between them. The firmware's thread was real-time
+only inside a slice (`host_main::run()`), so ten times a second it was an ordinary thread for a moment, and any other
+ordinary thread on its CPU could take it, for a tick (4 ms on the board) or so. deluq's thread is real-time for as long as it plays,
+so this was the bench's alone. It shows in the results as a single event at any N, however light the load: direness 14 with 32
+to 64 frames queued, often a cull, or 4 to 5 late periods with 96 queued (a hold-up longer than the ring, which the engine can't see).
+
+The evidence is in the CSVs' `direness_first_s`: of the hold-ups in the first 12 s of steps under 40 % load in the board's runs, 23 of 24 came 2 to 13 ms
+after a multiple of 0.1 s (each slice takes about 0.14 ms more than 0.1 s, so the excess grows along a step).
+
+Now the thread is real-time from the warm-up to the end of the measuring, and a step is invalid if it is ever found ordinary between two
+slices. **Every run from before that is a floor**: a ramp could stop, or a long run fail, on one of these events with the
+engine at a fraction of its time. The board's worst cases are `fm` (lifted, 104) in uno-q-20261222-short and `wavetable` (lifted,
+80) in uno-q-20261223-dx7. The offline curves are not touched by it.
+
 ### History: the hosted engine culled at the first step (fixed by #83)
 
 Until the idle fix (469ya8a6, #83), the engine with limits as is culled to `MIN_VOICES` (7) at the smallest N, with

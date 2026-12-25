@@ -9,6 +9,8 @@
 #include "mix_command_engine.h"
 #include "model/song/song.h"
 #include "scheduler_api.h"
+#include "scroll_command.h"
+#include "scroll_command_engine.h"
 #include "serial_ports.h"
 #include "timers_interrupts/clock_type.h"
 #include "touch_strip_engine.h"
@@ -42,14 +44,20 @@ command_times::What whatIs(SwitchTrack const& /*command*/) {
 command_times::What whatIs(ShiftUsed const& /*command*/) {
 	return command_times::What::shift;
 }
+command_times::What whatIs(ScrollBy const& /*command*/) {
+	return command_times::What::scroll;
+}
 command_times::What whatIs(Bend const& /*command*/) {
 	return command_times::What::bend;
 }
 
-bool doIt(auto const& command, bool /*songIsGone*/) {
+std::optional<bool> doIt(auto const& command, bool /*songIsGone*/) {
 	return act(command);
 }
-bool doIt(Bend const& command, bool songIsGone) {
+std::optional<bool> doIt(Bend const& command, bool songIsGone) {
+	return act(command, songIsGone);
+}
+std::optional<bool> doIt(ScrollBy const& command, bool songIsGone) {
 	return act(command, songIsGone);
 }
 
@@ -81,8 +89,15 @@ void forgetSong() {
 	touch_strip_command::forgetSong();
 }
 
+void newSong() {
+	songSeen = currentSong;
+	songGone = false;
+	queue().newSong();
+	forgetSong();
+}
+
 void run() {
-	auto taken = queue().take(serial_ports::picBytesRead());
+	auto taken = queue().next(serial_ports::picBytesRead());
 	if (!taken) { // Nearly always: no clock is read for it
 		publishWhenDue();
 		return;
@@ -90,11 +105,17 @@ void run() {
 	double const started = seconds();
 	double before = started;
 	while (taken) {
-		unpublished |= std::visit([&taken](auto const& c) { return doIt(c, taken->songIsGone); }, taken->command);
+		auto const changed = std::visit([&taken](auto const& c) { return doIt(c, taken->songIsGone); }, taken->command);
+		if (!changed) {
+			queue().notNow();
+			break;
+		}
+		unpublished |= *changed;
+		queue().done();
 		double const after = seconds();
 		command_times::add(std::visit([](auto const& c) { return whatIs(c); }, taken->command), after - before);
 		before = after;
-		taken = after - started < kLongestRun ? queue().take(serial_ports::picBytesRead()) : std::nullopt;
+		taken = after - started < kLongestRun ? queue().next(serial_ports::picBytesRead()) : std::nullopt;
 	}
 	publishWhenDue();
 	command_times::add(command_times::What::run, seconds() - started);
@@ -109,10 +130,7 @@ void poll() {
 	}
 	polling = true;
 	if (songGone || currentSong != songSeen) {
-		songSeen = currentSong;
-		songGone = false;
-		queue().newSong();
-		forgetSong();
+		newSong();
 	}
 	Says said;
 	if (currentSong != nullptr) {
@@ -121,12 +139,19 @@ void poll() {
 		said.selects = selects();
 	}
 	say(said);
+	scroll_command::say();
 	polling = false;
 }
 
 bool act(ShiftUsed const& /*command*/) {
 	Buttons::ignoreCurrentShiftForSticky(); // As the firmware does for a pad pressed with it (sendPadOrButton(), deluge.cpp)
 	return false;
+}
+
+void songIsUp() {
+	if (task >= 0) {
+		newSong();
+	}
 }
 
 void songDestroyed(Song const* song) {
@@ -159,6 +184,7 @@ void uninstall() {
 	forgetSong();
 	touch_strip_command::reset();
 	say({});
+	scroll_command::publish({});
 }
 
 } // namespace command_path

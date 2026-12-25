@@ -31,7 +31,8 @@ namespace command_path {
 /// What the queue gives the firmware's thread.
 struct Taken {
 	Command command;
-	bool songIsGone; ///< The song it was asked for on isn't the one that plays: only with Rule::toldOnceSongIsGone
+	/// The song it was asked for on isn't the one that plays, or it was given up on: only with Rule::toldOnceSongIsGone
+	bool songIsGone;
 };
 
 class Queue {
@@ -81,50 +82,85 @@ public:
 		end_.store(end + 1, std::memory_order_release);
 		if (rule.holdsWhatFollows) {
 			heldUntil_ = end + 1;
+			heldSince_ = -1; // The next holding() starts the clock
 		}
 		return true;
 	}
 
 	/// Whether a command posted holds what follows it back still: nothing is to be sent the firmware meanwhile. Once the
-	/// firmware's thread has taken it, it reads nothing before it has done it.
-	bool holding() {
+	/// firmware's thread has taken it, it reads nothing before it has done it. now: seconds, on any steady clock. The firmware
+	/// may take no commands for long (a song that loads while another plays waits for the player): one that has held for
+	/// kLongestHold and isn't being done is given up on, and what follows it goes on.
+	bool holding(double now) {
 		if (heldUntil_ && int32_t(begin_.load(std::memory_order_acquire) - *heldUntil_) >= 0) {
+			heldUntil_.reset();
+		}
+		if (!heldUntil_) {
+			return false;
+		}
+		if (heldSince_ < 0) {
+			heldSince_ = now;
+		}
+		if (now - heldSince_ < kLongestHold) {
+			return true;
+		}
+		int waiting = 0; // Its amount: what holds never merges
+		if (entries_[(*heldUntil_ - 1) % kCapacity].amount.compare_exchange_strong(waiting, kGivenUp,
+		                                                                           std::memory_order_acq_rel)) {
 			heldUntil_.reset();
 		}
 		return heldUntil_.has_value();
 	}
+	static constexpr double kLongestHold = 0.5;
 
 	// From the firmware's thread.
 
-	/// The next command to run, taken, if there is one and the firmware has read the PIC bytes before it
-	/// (serial_ports::picBytesRead()). Those of songs gone are dropped on the way, but for those whose rule says
-	/// otherwise. At most kCapacity steps.
-	std::optional<Taken> take(uint32_t picBytesRead) {
+	/// The next command to run, if there is one and the firmware has read the PIC bytes before it
+	/// (serial_ports::picBytesRead()). Those of songs gone, or given up on, are dropped on the way, but for those whose rule
+	/// says otherwise. At most kCapacity steps. It is the next until done() is called.
+	std::optional<Taken> next(uint32_t picBytesRead) {
 		uint32_t const end = end_.load(std::memory_order_acquire);
 		uint32_t begin = begin_.load(std::memory_order_relaxed);
 		for (; begin != end; begin_.store(++begin, std::memory_order_release)) {
 			Entry& entry = entries_[begin % kCapacity];
-			bool const songIsGone = entry.song != song_.load(std::memory_order_relaxed);
-			if (songIsGone && !ruleOf(entry.command).toldOnceSongIsGone) {
-				continue;
-			}
-			if (!songIsGone && int32_t(picBytesRead - entry.afterPicBytes) < 0) {
+			bool gone = entry.song != song_.load(std::memory_order_relaxed)
+			            || entry.amount.load(std::memory_order_acquire) == kGivenUp;
+			if (!gone && int32_t(picBytesRead - entry.afterPicBytes) < 0) {
 				return std::nullopt;
 			}
-			Taken taken{entry.command, songIsGone};
 			int const amount = entry.amount.exchange(kTaken, std::memory_order_acq_rel);
+			gone |= amount == kGivenUp;
+			if (gone && !ruleOf(entry.command).toldOnceSongIsGone) {
+				continue;
+			}
+			Taken taken{entry.command, gone};
 			if (int* const its = amountOf(taken.command); its != nullptr) {
 				*its = amount;
 			}
-			begin_.store(begin + 1, std::memory_order_release);
 			return taken;
 		}
 		return std::nullopt;
+	}
+	/// The one next() gave is done.
+	void done() { begin_.store(begin_.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
+	/// It can't be done now: next() gives it again. Only for one without an amount.
+	void notNow() {
+		entries_[begin_.load(std::memory_order_relaxed) % kCapacity].amount.store(0, std::memory_order_release);
+	}
+	/// next() and done().
+	std::optional<Taken> take(uint32_t picBytesRead) {
+		auto const taken = next(picBytesRead);
+		if (taken) {
+			done();
+		}
+		return taken;
 	}
 
 	/// Another song has taken the last one's place: the commands asked for until now are dropped.
 	void newSong() { song_.fetch_add(1, std::memory_order_acq_rel); }
 
+	/// From any thread: whether someone takes commands.
+	bool isOpen() const { return open_.load(std::memory_order_acquire); }
 	/// Someone takes commands from now on; what was asked for before is forgotten.
 	void open() {
 		dropAll();
@@ -137,6 +173,7 @@ public:
 	}
 
 private:
+	static constexpr int kGivenUp = INT_MIN + 1; ///< An amount of a command the surface gave up on
 	static constexpr int kTaken = INT_MIN; ///< An amount the firmware has taken: nothing merges into it any more
 
 	struct Entry {
@@ -170,6 +207,7 @@ private:
 	std::atomic<uint32_t> end_{0};           ///< Entries queued, ever: the surface's thread writes it
 	std::atomic<uint32_t> song_{0};          ///< Counts the songs, written by the firmware's thread
 	std::atomic<bool> open_{false};
+	double heldSince_ = -1;             ///< The surface's thread's: when holding() was first asked of the last that holds
 	std::optional<uint32_t> heldUntil_; ///< The surface's thread's: entries to be taken or dropped before more is sent
 };
 

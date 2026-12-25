@@ -1,8 +1,8 @@
 // The sound card kept open while the engine runs (Dex drxaap06). With no EVO 4 plugged in, the engine service's
 // program used to end, and systemd started it again every 5 s, song load and all. Now the engine runs on without
 // sound, and the keeper tries the card again every few seconds: at the start, and again if the card goes away while it
-// plays. It says so in the log when the card isn't there, when it is found, and now and then while it waits, not at
-// every try. Pure: the card is three functions (host_audio's, or a test's) and the time is given to it.
+// plays. It says so in the log when the card isn't there, when it is found, when the reason changes, and now and then
+// while it waits, not at every try. Pure: the card is three functions (host_audio's, or a test's) and the time is given to it.
 // Used from one thread: the firmware's, between two slices of its main loop (deluq_instance.cpp).
 #pragma once
 #include <cstdio>
@@ -20,7 +20,7 @@ public:
 		/// Stops playing and closes the card.
 		std::function<void()> close;
 	};
-	/// name: the card's, for the log ("hw:EVO4"). retrySeconds: how long after a try that failed the next one is.
+	/// name: the card's, for the log ("hw:EVO4", or "(any USB interface)"). retrySeconds: how long after a try that failed the next one is.
 	SoundCardKeeper(std::string name, Card card, double retrySeconds, std::function<void(std::string const&)> log)
 	    : name_(std::move(name)), card_(std::move(card)), retrySeconds_(retrySeconds), log_(std::move(log)) {}
 
@@ -34,6 +34,7 @@ public:
 			nextTryAt_ = now + retrySeconds_;
 			tries_ = 0;
 			said_ = true;
+			saidWhy_.clear();
 			log_("sound card " + name_ + " gone: trying again every " + seconds(retrySeconds_)
 			     + " s; the engine runs on without sound");
 		}
@@ -56,12 +57,14 @@ public:
 		}
 		nextTryAt_ = now + retrySeconds_;
 		tries_++;
+		bool const another = whyNot != saidWhy_; // such as one plugged in that can't play: said at once
+		saidWhy_ = whyNot;
 		if (!said_) {
 			said_ = true;
 			log_("sound card " + name_ + " not there (" + whyNot + "): trying again every " + seconds(retrySeconds_)
 			     + " s; the engine runs on without sound");
 		}
-		else if (tries_ > 1 && (tries_ - 1) % kSayAgainEvery == 0) {
+		else if (another || (tries_ > 1 && (tries_ - 1) % kSayAgainEvery == 0)) {
 			log_("sound card " + name_ + " still not there after " + seconds(now - waitingSince_) + " s (" + whyNot + ")");
 		}
 		return false;
@@ -97,6 +100,7 @@ private:
 	bool playing_ = false;
 	bool tried_ = false;       ///< Whether the card has been tried at all
 	bool said_ = false;        ///< Whether the log says the card isn't there (so finding it is said too)
+	std::string saidWhy_;      ///< The last failed try's reason
 	double nextTryAt_ = 0;
 	double waitingSince_ = 0;  ///< When the card was first found missing, or went away
 	unsigned tries_ = 0;       ///< Tries that failed since then

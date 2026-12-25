@@ -1,6 +1,6 @@
 #!/bin/sh
 # The suites on a PC: configure deluge/tests for this x86-64 Linux host as CI builds it (no options: 32-bit, -m32), with
-# the audio engine and the main loop on, build the nine suites' executables, run those a PC with no sound card can run,
+# the audio engine and the main loop on, build the suites' executables, run those a PC with no sound card can run,
 # and write a short markdown summary (one line per suite: PASS/FAIL and CppUTest's count line) for a job summary or a
 # pull request. The board suites (suites-run.sh) are still the test of the port; this is the build check CI can do.
 #   SurfaceTests, ParameterTests, InstrumentTests  run as they are.
@@ -18,6 +18,8 @@
 #                  WAV files. The card's own song (Supersaw::render) only on ARM; on a PC a copy of it with saws.
 #   VoiceBenchTests the voice benchmark's seams (deluge/tests/unit/bench): a step of each synth scenario at 8 voices and
 #                  its late periods, and the null card. No card image, no sound card; a few seconds.
+#   MemoryManagerTests, SmallPointerTests  upstream's tests of the allocator and of code that needs 32-bit pointers
+#                  (deluge/tests/32bit_unit_tests). On a PC only: they are 32-bit x86 programs.
 #   SectionReorder deluge/tests/section_reorder (ninja target section_reorder_tests): every section move's undo/redo
 #                  round trip, 266,112 scenarios at 64 sections. Not CppUTest: its "Passed N ..." line is its count line.
 # Runs inside deluge-host (cross/Dockerfile.host: gcc-multilib, 32-bit ALSA, dosfstools, mtools). On the devvm:
@@ -37,12 +39,13 @@ cd "$(dirname "$0")/.." || exit 2
 if [ -n "${TOOLCHAIN:-}" ]; then BUILD=${BUILD:-deluge/build-armhf}; else BUILD=${BUILD:-deluge/build-pc}; fi
 mkdir -p "$BUILD" && BUILD=$(cd "$BUILD" && pwd) || exit 2
 SUMMARY=${SUMMARY:-$BUILD/summary.md}
-# The suites and what is built besides them are the lines of suites.txt: column 5 run (a suite) or build (built only).
-SUITES=$(echo $(awk '$1 !~ /^#/ && NF && $5 == "run" { print $1 }' suites.txt))
+# The suites and what is built besides them are the lines of suites.txt: column 5 run (a suite), run32 (one of the PC's
+# 32-bit x86 build alone) or build (built only).
+SUITES=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && ($5 == "run" || $5 == "run32" && arm == "") { print $1 }' suites.txt))
 # deluq: the engine service's program (deluge/tests/unit/headless/deluq_main.cpp), built here so a break in it stops
 # CI; not a suite, and not run (it plays until it is stopped). deluq-bounce: the bounce's program (bounce.sh runs it).
 # VoiceBench: the voice benchmark's ramp (docs/benchmarks/voices.md), built for the same reason; bench-run.sh runs it.
-TARGETS=$(echo $(awk '$1 !~ /^#/ && NF && $5 != "-" { print $2 }' suites.txt))
+TARGETS=$(echo $(awk -v arm="${TOOLCHAIN:-}" '$1 !~ /^#/ && NF && $5 != "-" && !($5 == "run32" && arm != "") { print $2 }' suites.txt))
 failed=0
 : > "$SUMMARY"
 say() { printf '%s\n' "$*" >> "$SUMMARY"; printf '%s\n' "$*"; }
@@ -237,6 +240,10 @@ if [ $has_card = 1 ]; then for p in $HEADLESS_PARTS; do headless $p & done; fi
 	[ $has_card32k = 0 ] || run BounceTests BounceTests "$bnote" -- HEADLESS_CARD="$BUILD/card32k.img" --
 	run ShareSyncTests ShareSyncTests "" -- --
 	run VoiceBenchTests VoiceBenchTests "" -- --
+	if [ -z "${TOOLCHAIN:-}" ]; then
+		run MemoryManagerTests MemoryManagerTests "" -- --
+		run SmallPointerTests SmallPointerTests "" -- --
+	fi
 } &
 wait
 
@@ -257,6 +264,7 @@ if [ $has_card32k = 1 ]; then show Streaming32K; else say "- Streaming32K: FAIL 
 if [ $has_card32k = 1 ]; then show BounceTests; else say "- BounceTests: FAIL (no card image)"; failed=1; fi
 show ShareSyncTests
 show VoiceBenchTests
+if [ -z "${TOOLCHAIN:-}" ]; then show MemoryManagerTests; show SmallPointerTests; fi
 show SectionReorder
 say ""
 say "Total $(( $(date +%s) - start )) s. Logs: $BUILD (configure.log, build.log, suite-<name>.txt)."

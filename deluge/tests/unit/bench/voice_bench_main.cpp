@@ -195,6 +195,9 @@ int runChild(Options const& o) {
 				              .limits = Limits::Lifted, .settleSeconds = o.timing.settleSeconds,
 				              .measureSeconds = o.timing.stepSeconds};
 				Row row = bench.run(s);
+				if (host_stop::requested()) {
+					break; // cut short: no row
+				}
 				row.phase = "offline";
 				emit(csv, row);
 				points.emplace_back(n, row.meanUs);
@@ -226,6 +229,9 @@ int runChild(Options const& o) {
 		              .settleSeconds = o.timing.settleSeconds,
 		              .measureSeconds = probe->phase == Phase::Confirm ? o.timing.confirmSeconds : o.timing.stepSeconds};
 		Row row = bench.run(s);
+		if (host_stop::requested()) {
+			break; // cut short: neither a pass nor a failure, and no row
+		}
 		row.phase = nameOf(probe->phase);
 		emit(csv, row);
 		// An invalid step says nothing either way: it runs again, three times at most, then counts as a failure.
@@ -242,7 +248,9 @@ int runChild(Options const& o) {
 		              .settleSeconds = o.timing.settleSeconds, .measureSeconds = o.timing.holdSeconds};
 		Row row = bench.run(s);
 		row.phase = "hold";
-		emit(csv, row);
+		if (!host_stop::requested()) {
+			emit(csv, row);
+		}
 	}
 	if (csv != nullptr) {
 		std::fclose(csv);

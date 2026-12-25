@@ -78,6 +78,10 @@ void setPicByteHook(void (*hook)(uint8_t byte));
 /// (turns_in_order.h).
 void setPicGate(bool (*gate)());
 
+/// The firmware's thread: the presses of pads and buttons that it hasn't read yet are never read, nor is the release of any
+/// of them, whenever it comes. The rest is: the releases of what was pressed before.
+void forgetPresses();
+
 /// What the PIC says about its pads and buttons, a byte for a press and two for a release.
 enum class PicEvent {
 	none, ///< Nothing, or the first half of a release whose other half hasn't come

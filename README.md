@@ -193,7 +193,7 @@ it, which fails a pull request that edits `deluge/src` or `deluge/lib` without a
 the tree, or adds a hunk without its marker or a patch without its header. Then it builds the deluge-host image (layers
 cached), runs the board scripts' tests in it (`board-scripts-test.sh`, `hdmi-kiosk-board-test.sh`: they need setsid and
 `env --default-signal`), and runs `scripts/pc-suites.sh` in it: deluge/tests configured as CI builds it
-(x86-64, -m32) with the audio engine and main loop on, the nine suites' executables built, and those a PC can run run.
+(x86-64, -m32) with the audio engine and main loop on, the suites' executables built, and those a PC can run run.
 The results go to the job summary. Compiles go through ccache, its cache kept between runs with GitHub's cache (master
 saves what it used if it compiled anything new, a pull request if that was over a tenth of its compiles:
 `scripts/ccache-trim.sh`; the nightly sync only restores master's), and the summary gives the hit rate.
@@ -225,7 +225,7 @@ report. The scripts' tests, the benchmark tables' checks and the engine patch ch
 `.github/workflows/armhf-cross.yml` runs on the same events, as its own check, so a break that shows only in the
 UNO Q's cross build stops here instead of on the board. It builds the deluge-cross image from `cross/Dockerfile`
 (layers cached; it carries ccache, the card image's tools and the armhf C++ runtime, as the devvm's image does), and
-runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the nine suites
+runs `scripts/pc-suites.sh` in it with `TOOLCHAIN=/src/cross/armhf.cmake`: the suites
 cross-built with the deployed build's optimization (`cross/board-build.cmake`) and with the audio engine and main loop
 on, as `suites-run.sh` builds them for the board. Compiles go
 through ccache, with its own cache kept the way pc-suites keeps its. Then the same executables run under qemu-user

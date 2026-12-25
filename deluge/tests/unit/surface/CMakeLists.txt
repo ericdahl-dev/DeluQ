@@ -25,7 +25,9 @@ add_executable(HdmiPageShot EXCLUDE_FROM_ALL hdmi_page_shot.cpp)
 # The Push 2 Mix page's design cases, drawn by its own render() into image files (PPM), to compare with the design's
 # renders (docs/ux/push-mix-page/): MixPageShot <folder>.
 add_executable(MixPageShot EXCLUDE_FROM_ALL push_mix_page_shot.cpp)
-foreach (shot IN ITEMS HdmiPageShot MixPageShot)
+# The Push 2 Device page's, likewise (docs/ux/push-device-page/): DevicePageShot <folder>.
+add_executable(DevicePageShot EXCLUDE_FROM_ALL push_device_page_shot.cpp)
+foreach (shot IN ITEMS HdmiPageShot MixPageShot DevicePageShot)
   target_link_libraries(${shot} PRIVATE Surface)
   set_target_properties(${shot} PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 endforeach ()

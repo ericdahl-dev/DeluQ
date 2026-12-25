@@ -1,5 +1,6 @@
 #include "note_repeat.h"
 #include <algorithm>
+#include <type_traits>
 #include <utility>
 
 namespace note_repeat {
@@ -109,7 +110,11 @@ void Repeater::run(Port& port) {
 	size_t const sent = sent_.load(std::memory_order_acquire);
 	blocked_ = false;
 	for (size_t taken = taken_.load(std::memory_order_relaxed); taken != sent; taken++) {
-		if (!obey(ring_[taken % kRing], port, moment)) {
+		Command const& command = ring_[taken % kRing];
+		bool const press = command.kind == Command::Kind::press || command.kind == Command::Kind::adopt;
+		bool const forgotten = press && std::make_signed_t<size_t>(forgetUntil_ - taken) > 0;
+		// A press forgotten isn't held, so its release does nothing
+		if (!forgotten && !obey(command, port, moment)) {
 			blocked_ = true;
 			break;
 		}

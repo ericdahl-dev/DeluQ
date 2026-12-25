@@ -1,5 +1,5 @@
 #include "scroll_command_engine.h"
-#include "command_times.h"
+#include "command_path_engine.h"
 #include "definitions_cxx.hpp"
 #include "extern.h"
 #include "gui/ui/ui.h"
@@ -11,7 +11,6 @@
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
 #include "gui/views/timeline_view.h"
-#include "host_time.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
 #include "model/clip/clip.h"
@@ -19,8 +18,6 @@
 #include "model/time_signature.h"
 #include "scheduler_api.h"
 #include "scroll_command.h"
-#include "serial_ports.h"
-#include "timers_interrupts/clock_type.h"
 #include <algorithm>
 #include <cstdlib>
 
@@ -34,8 +31,6 @@ namespace scroll_command {
 namespace {
 
 using deluge::gui::BarPageLayout;
-
-int8_t task = -1;
 
 /// What a scroll by hand ends, as the X encoder's (ClipNavigationTimelineView::horizontalEncoderAction()): a clip view
 /// following a linear recording as it extends stops following, and stays where it was scrolled to.
@@ -187,85 +182,45 @@ Possible possibleNow() {
 	return {can(Scroll::bar, -1), can(Scroll::bar, 1), can(Scroll::screen, -1), can(Scroll::screen, 1)};
 }
 
-/// Takes the scroll asked for, if one is and the firmware can take it now.
-void takeOne() {
-	// After the presses and releases asked for before it (takeable()), and the last scroll's or zoom's animation,
-	// during which the views ignore the X encoder
-	uint8_t const what = takeable(serial_ports::picBytesWaiting);
-	if (what == 0 || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
-		return;
-	}
-	if (Buttons::isShiftButtonPressed()) {
-		// Held or sticky: Shift + Page does nothing (Shift + X turn would change the clip's length): dropped
-		if (claim(what)) {
-			publish(possibleNow());
-			finish(false);
-		}
-		return;
-	}
-	if (!claim(what)) {
-		return; // The surface gave up on it
-	}
-	auto const [unit, direction] = decode(what);
-	UI* ui = getCurrentUI();
-	int32_t const before = position(ui);
-	uint64_t const started = host_time::now();
-	ActionResult const result = scroll(unit, direction);
-	command_times::add(command_times::What::scroll, double(host_time::now() - started) / DELUGE_CLOCKS_PERf);
-	if (result == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
-		// Unclaimed, for the next poll. Safe as a plain store: while the claim bit is set, cancel() can't change asked,
-		// and the surface asks nothing new
-		asked.store(what, std::memory_order_release);
-		return;
-	}
-	publish(possibleNow());
-	finish(position(getCurrentUI()) != before);
-}
-
 } // namespace
 
-void poll() {
-	static bool polling = false; // Rendering the view can reach the scheduler again, and so this
-	if (polling || sdRoutineLock) {
+void say() {
+	static double saidAt = 0;
+	double const now = getSystemTime();
+	if (now - saidAt < kSayEvery || isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
 		return;
 	}
-	if (currentSong == nullptr || getCurrentUI() == nullptr) {
-		// Nothing to scroll: what was asked is dropped, so what waits behind it on the front panel goes on
-		uint8_t const what = waitingAsk();
-		if (what != 0 && claim(what)) {
-			publish({});
-			finish(false);
-		}
-		return;
-	}
-	polling = true;
-	takeOne();
-	if (!isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) && !isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
-		publish(possibleNow());
-	}
-	polling = false;
-}
-
-void install() {
-	if (task < 0) {
-		// Often enough to feel at once; not while the card is busy, as the views can't scroll then
-		task = addRepeatingTask(&poll, 20, 0.005, 0.01, 0.03, "scroll command", RESOURCE_SD | RESOURCE_SD_ROUTINE);
-	}
-	installed.store(true, std::memory_order_release);
-}
-
-void uninstall() {
-	installed.store(false, std::memory_order_release);
-	if (task >= 0) {
-		removeTask(task);
-		task = -1;
-	}
-	publish({});
-	cancel(); // Dropped: what waits behind it on the front panel goes on
-	// A scroll the surface asked for just as installed went false (between its check and its CAS) is dropped by the
-	// store below without being counted refused: the front panel goes on at once (pending() is false), and only a
-	// screen's window stays where the arrow moved it. Were the store missed, Link::kScrollGiveUpAfter would recover.
-	asked.store(0, std::memory_order_release);
+	saidAt = now;
+	publish(currentSong != nullptr && getCurrentUI() != nullptr ? possibleNow() : Possible{});
 }
 
 } // namespace scroll_command
+
+namespace command_path {
+
+std::optional<bool> act(ScrollBy const& command, bool gone) {
+	using namespace scroll_command;
+	UI* ui = getCurrentUI();
+	// With Shift held or sticky it does nothing: Shift + X turn would change the clip's length
+	if (gone || ui == nullptr || Buttons::isShiftButtonPressed()) {
+		publish(gone || ui == nullptr ? Possible{} : possibleNow()); // say() says what a new view can do
+		refused(command);
+		return false;
+	}
+	// The views ignore the X encoder during the last scroll's or zoom's animation
+	if (isUIModeActive(UI_MODE_HORIZONTAL_SCROLL) || isUIModeActive(UI_MODE_HORIZONTAL_ZOOM)) {
+		return std::nullopt;
+	}
+	int32_t const before = position(ui);
+	if (scroll(command.unit, command.direction) == ActionResult::REMIND_ME_OUTSIDE_CARD_ROUTINE) {
+		return std::nullopt;
+	}
+	// Both before the command is done, from when on the surface believes them
+	publish(possibleNow());
+	if (position(getCurrentUI()) == before) {
+		refused(command);
+	}
+	return false;
+}
+
+} // namespace command_path

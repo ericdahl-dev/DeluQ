@@ -98,6 +98,8 @@ public:
 		Turn const& first = turns_[begin % kMostWaiting];
 		return int32_t(serial_ports::picBytesRead() - first.picBytes) >= 0 ? &first : nullptr;
 	}
+	/// All of them, whether the bytes before them have been read or not.
+	void dropAll() { begin_.store(end_.load(std::memory_order_acquire), std::memory_order_release); }
 	void drop() { begin_.store(begin_.load(std::memory_order_relaxed) + 1, std::memory_order_release); }
 
 private:
@@ -162,6 +164,19 @@ bool turning() {
 	return waiting.next() != nullptr || std::ranges::any_of(encoders, [](Encoder const& e) {
 		return e.queued.load(std::memory_order_relaxed) != 0 || e.changesLeft > 0 || e.detentsLeft != 0 || e.unread;
 	});
+}
+
+void forget() {
+	waiting.dropAll();
+	for (auto const& pins : kPins) {
+		Encoder& e = encoders[int(pins.encoder)];
+		e.queued.store(0, std::memory_order_relaxed);
+		e.detentsLeft = 0;
+		int const confirming = pins.gold ? kGoldConfirmingChanges : 0;
+		if (e.changesLeft > confirming) {
+			e.changesLeft = (e.changesLeft - confirming) % kChangesPerDetent + confirming;
+		}
+	}
 }
 
 void giveDetentsTo(void (*detent)(DelugeEncoder, int)) {
