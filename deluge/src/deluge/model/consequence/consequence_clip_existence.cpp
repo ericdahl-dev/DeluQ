@@ -19,6 +19,7 @@
 #include "definitions_cxx.hpp"
 #include "hid/display/display.h"
 #include "io/debug/log.h"
+#include "io/midi/midi_follow.h" // DeluQ patch 0062: release held MIDI Follow notes on session clip removal
 #include "memory/general_memory_allocator.h"
 #include "model/clip/audio_clip.h"
 #include "model/clip/clip_array.h"
@@ -57,6 +58,11 @@ void ConsequenceClipExistence::prepareForDestruction(int32_t whichQueueActionIn,
 }
 
 Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
+	// DeluQ patch 0062: release held notes before the active clip can change. A note-off can reuse the timeline stack,
+	// so set up the stack for detachment afterwards.
+	if (time == util::to_underlying(type) && clipArray == &modelStack->song->sessionClips) {
+		midiFollow.removeClip(clip, modelStack);
+	}
 	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
 
 	if (time != util::to_underlying(type)) { // (Re-)create
@@ -80,6 +86,14 @@ Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
 #endif
 
 		clipArray->insertClipAtIndex(clip, clipIndex);
+
+		// DeluQ patch 0062: put back cleared assignments without replacing a macro assigned since removal.
+		auto& macros = modelStack->song->sessionMacros;
+		for (size_t i = 0; i < macros.size(); i++) {
+			if ((clipLaunchMacroSlots & (1u << i)) && macros[i].kind == NO_MACRO) {
+				macros[i] = {CLIP_LAUNCH, clip, clip->output, clip->section};
+			}
+		}
 
 		clip->activeIfNoSolo = false;   // So we can toggle it back on, below
 		clip->armState = ArmState::OFF; // In case was left on before
@@ -128,6 +142,14 @@ Error ConsequenceClipExistence::revert(TimeType time, ModelStack* modelStack) {
 				session.unsoloClip(clip);
 			}
 
+			// DeluQ patch 0062: remember exactly which clip-launch macros this removal is about to clear.
+			clipLaunchMacroSlots = 0;
+			auto const& macros = modelStack->song->sessionMacros;
+			for (size_t i = 0; i < macros.size(); i++) {
+				if (macros[i].kind == CLIP_LAUNCH && macros[i].clip == clip) {
+					clipLaunchMacroSlots |= 1u << i;
+				}
+			}
 			modelStackWithTimelineCounter->song->removeSessionClipLowLevel(clip, clipIndex);
 		}
 		else {

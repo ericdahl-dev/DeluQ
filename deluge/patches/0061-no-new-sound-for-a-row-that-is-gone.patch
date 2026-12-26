@@ -1,19 +1,20 @@
 Subject: A new sound asked for a kit's row that is gone from under the pad held is for none
 Purpose: With a row's audition pad held, Record, Load, Kit, Synth, MIDI or CV give the row another drum. The row is looked
   for again by its place on the screen, and may be gone: scrolled away, or deleted. The firmware then froze (E379) or used
-  a null one (found by the stress test, scripts/stress.sh). Now nothing happens.
+  a null one (found by the stress test, scripts/stress.sh). Now nothing happens. The model-stack lookups, including
+  the one Record uses before checking for a missing row, pass a defined ID of zero when there is no row.
 Why not host-side: the rows, and what a button does with one, are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
-  ANewSoundForARowThatIsGoneIsForNone. Freezes without the patch
+  ANewSoundForARowThatIsGoneIsForNone, including the missing row's ID before pressing Record.
 
 diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-index 68c711bc8bf1a822e61f1970b78534046710fc95..a7799f9c32c3d7f6cb40f28226b96a77f83d05fc 100644
+index d40f25f3d17042dfe6b6dabdc66f0433759d1b1c..3ee90da20d0b65a83d81ceb266dcde643b80aeea 100644
 --- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
 +++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
-@@ -415,6 +415,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+@@ -409,6 +409,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
  				ModelStackWithNoteRow* modelStackWithNoteRow =
  				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, modelStack);
  
@@ -24,7 +25,7 @@ index 68c711bc8bf1a822e61f1970b78534046710fc95..a7799f9c32c3d7f6cb40f28226b96a77
  				NoteRow* noteRow = modelStackWithNoteRow->getNoteRow();
  				if (noteRow->drum) {
  					noteRow->drum->drumWontBeRenderedForAWhile();
-@@ -514,6 +518,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+@@ -508,6 +512,10 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
  				int32_t noteRowIndex;
  				NoteRow* noteRow =
  				    getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
@@ -35,7 +36,7 @@ index 68c711bc8bf1a822e61f1970b78534046710fc95..a7799f9c32c3d7f6cb40f28226b96a77
  				cancelAllAuditioning();
  				if (noteRow->drum) {
  					noteRow->drum->drumWontBeRenderedForAWhile();
-@@ -1046,6 +1054,10 @@ ramError:
+@@ -1038,6 +1046,10 @@ ramError:
  	else {
  		cutAuditionedNotesToOne();
  		noteRow = getCurrentInstrumentClip()->getNoteRowOnScreen(lastAuditionedYDisplay, currentSong, &noteRowIndex);
@@ -46,3 +47,43 @@ index 68c711bc8bf1a822e61f1970b78534046710fc95..a7799f9c32c3d7f6cb40f28226b96a77
  		if (noteRow->drum) {
  			if (drumType != DrumType::SOUND && noteRow->drum->type == drumType) {
  				// If it's already that kind of Drum, well, no need to do it again
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 97e7ed71f8c2e60450cc0e431fe2b738a3d7fdd0..270f489b45bd2130505dffd271395656478cecaa 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -949,7 +949,7 @@ void InstrumentClip::toggleNoteRowMute(ModelStackWithNoteRow* modelStack) {
+ ModelStackWithNoteRow* InstrumentClip::getNoteRowOnScreen(int32_t yDisplay, ModelStackWithTimelineCounter* modelStack) {
+ 	int32_t noteRowIndex;
+ 	NoteRow* noteRow = getNoteRowOnScreen(yDisplay, modelStack->song, &noteRowIndex);
+-	int32_t noteRowId;
++	int32_t noteRowId = 0; // DeluQ patch 0061: pass a defined ID even when there's no row.
+ 	if (noteRow) {
+ 		noteRowId = getNoteRowId(noteRow, noteRowIndex);
+ 	}
+@@ -981,7 +981,7 @@ NoteRow* InstrumentClip::getNoteRowOnScreen(int32_t yDisplay, Song* song, int32_
+ ModelStackWithNoteRow* InstrumentClip::getNoteRowForYNote(int32_t yNote, ModelStackWithTimelineCounter* modelStack) {
+ 	int32_t noteRowIndex;
+ 	NoteRow* noteRow = getNoteRowForYNote(yNote, &noteRowIndex);
+-	int32_t noteRowId;
++	int32_t noteRowId = 0; // DeluQ patch 0061: same null-row convention as getNoteRowOnScreen().
+ 	if (noteRow) {
+ 		noteRowId = getNoteRowId(noteRow, noteRowIndex);
+ 	}
+@@ -1007,7 +1007,7 @@ NoteRow* InstrumentClip::getNoteRowForYNote(int32_t yNote, int32_t* getIndex) {
+ // May set noteRow to NULL, of course.
+ // Will correctly do that if we're not a Kit Clip.
+ ModelStackWithNoteRow* InstrumentClip::getNoteRowForSelectedDrum(ModelStackWithTimelineCounter* modelStack) {
+-	int32_t noteRowId;
++	int32_t noteRowId = 0; // DeluQ patch 0061: the lookup may leave the ID untouched.
+ 	NoteRow* noteRow = nullptr;
+ 	if (output->type == OutputType::KIT) {
+ 		Kit* kit = (Kit*)output;
+@@ -1019,7 +1019,7 @@ ModelStackWithNoteRow* InstrumentClip::getNoteRowForSelectedDrum(ModelStackWithT
+ }
+ 
+ ModelStackWithNoteRow* InstrumentClip::getNoteRowForDrum(ModelStackWithTimelineCounter* modelStack, Drum* drum) {
+-	int32_t noteRowId;
++	int32_t noteRowId = 0; // DeluQ patch 0061: the lookup may leave the ID untouched.
+ 	NoteRow* noteRow = getNoteRowForDrum(drum, &noteRowId);
+ 	return modelStack->addNoteRow(noteRowId, noteRow);
+ }

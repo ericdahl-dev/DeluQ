@@ -70,7 +70,8 @@ bool HorizontalMenu::focusChild(const MenuItem* child) {
 ActionResult HorizontalMenu::buttonAction(hid::Button b, bool on, bool inCardRoutine) {
 	using namespace hid::button;
 
-	if (!on) {
+	// DeluQ patch 0054: only horizontal menus handle page navigation and column buttons.
+	if (!on || renderingStyle() != HORIZONTAL) {
 		return Submenu::buttonAction(b, on, inCardRoutine);
 	}
 

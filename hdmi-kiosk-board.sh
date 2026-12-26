@@ -19,6 +19,12 @@
 #            enabled and started now, after the board's tuning (deluq-tuning.service: board-tuning.sh apply, every
 #            core's cpufreq governor at performance; 1bh1qsw7). install's files are written too, so desktop is one
 #            step back. sshd is never touched.
+#            With a deploy's files in ~/deluq-kiosk/.new (hdmi-kiosk.sh copies them there) it puts them in place too: while
+#            the engine plays, card-swap.py looks for what only the old card has; then the engine is stopped, which has it
+#            copy its last saves into the share, the new card gets the settings and the share what is only on the old
+#            card, the files are swapped and the engine starts. From the stop on it runs by itself, on the board alone: a lost
+#            connection doesn't stop it, and the engine is started again whatever happens. deploy.log says how it went.
+#   back     the card and engine before this deploy again (card.img.prev, deluq.prev), as carefully; a second back undoes it.
 #   desktop  back from kiosk-only, in one command: the engine's service stopped and removed, the tuning reverted and
 #            its unit removed, the kiosk-only session
 #            removed, and the rest as install leaves it (the desktop with the kiosk over it; Escape shows the desktop).
@@ -55,6 +61,11 @@ WIFI_UNIT=deluq-wifi-core.service
 WIFI=$ROOT/etc/systemd/system/$WIFI_UNIT
 TUNING_SH=$ROOT/usr/local/lib/deluq/board-tuning.sh # root's own copy of $DIR/board-tuning.sh, which the unit runs
 LOCK=$HOME/deluge-run/.board.lock # the board's lock, which every run script takes
+SHARE=$HOME/deluq-share
+NEW=$DIR/.new # what a deploy brought, until it is in place
+CHANGING=$DIR/.changing.lock # held while the files are swapped: the next deploy waits for it
+DEPLOY_LOG=$DIR/deploy.log
+case $0 in /*) SELF=$0 ;; *) SELF=$PWD/$0 ;; esac
 
 ours() { [ -f "$1" ] && grep -qF "$MARK" "$1"; }
 
@@ -216,6 +227,46 @@ stale_mirror() {
 	done
 }
 
+# look [<card-swap.py's options>]: what the old card has and nothing else, looked up while the engine plays, slowly.
+look() {
+	speed=${DELUQ_COPY_SPEED:-1}
+	python3 -I "$NEW/card-pace.py" $((16 * speed)) "$NEW" python3 -I "$NEW/card-swap.py" look "$DIR" --share "$SHARE" "$@"
+}
+
+# change_over <swap or back>: change below, by itself, with what it says shown here as long as there is a here. Its exit code.
+change_over() {
+	: > "$DEPLOY_LOG"
+	setsid sh "$SELF" change "$1" >> "$DEPLOY_LOG" 2>&1 < /dev/null &
+	changing=$!
+	tail -n +1 -s 0.2 -f --pid=$changing "$DEPLOY_LOG" || true
+	wait $changing
+}
+
+# change <swap or back>: the engine stopped, the files swapped, the engine started. Only ours is stopped and started; whatever
+# else holds the board's lock, nothing is changed under it.
+change() {
+	trap '' HUP PIPE
+	exec 9> "$CHANGING"
+	flock 9
+	if ours "$SERVICE"; then
+		trap 'rm -rf "$NEW"; $SUDO systemctl start $UNIT && echo "started the engine" || echo "the engine did NOT start: sudo systemctl status $UNIT"' EXIT
+		$SUDO systemctl stop $UNIT
+	else
+		trap 'rm -rf "$NEW"' EXIT
+	fi
+	echo "$1 at $(date '+%Y-%m-%d %H:%M:%S')"
+	no_settings=
+	[ "${DELUQ_KEEP_SETTINGS:-1}" != 0 ] || no_settings=--no-settings
+	[ "$1" = swap ] || no_settings=
+	# It has 2 minutes: it reads little, and the engine is silent.
+	if timeout -k 5 "${DELUQ_SWAP_SECONDS:-120}" flock -w 20 "$LOCK" \
+		python3 -I "$NEW/card-swap.py" "$1" "$DIR" --share "$SHARE" $no_settings; then
+		return 0
+	fi
+	echo "NOT CHANGED: the card and engine are as they were"
+	return 1
+}
+
 restart_if_now() {
 	if [ "$1" = now ]; then
 		$SUDO systemctl restart lightdm
@@ -236,7 +287,25 @@ desktop)
 	stale_mirror
 	restart_if_now "$2"
 	;;
+change)
+	change "$2"
+	exit
+	;;
+back)
+	# Whatever a deploy that was cut off left there; one that swaps its files now is waited for.
+	flock -w 180 "$CHANGING" rm -rf "$NEW"
+	mkdir "$NEW"
+	cp "$DIR/card-swap.py" "$DIR/card-settings.py" "$DIR/card-pace.py" "$NEW/"
+	# Not looked at, a card that can't be read say, everything is compared with the engine stopped.
+	look --new "$DIR/card.img.prev" || echo "going on without the look beforehand: this takes longer"
+	change_over back
+	;;
 kiosk-only)
+	FROM=$DIR
+	if [ -f "$NEW/card.img" ]; then
+		FROM=$NEW
+		look || { rm -rf "$NEW"; echo "The cards couldn't be compared: nothing is changed." >&2; exit 1; }
+	fi
 	mkdir -p "$(dirname "$LOCK")" # flock makes the lock, not its folder: on a fresh board nothing else does
 	desktop_files
 	stale_mirror
@@ -327,11 +396,11 @@ kiosk-only)
 	# deploy goes on and the engine runs untuned (a tuning problem mustn't take the sound away).
 	if [ -e "$TUNING" ] && ! ours "$TUNING"; then
 		echo "left $TUNING as it is: install didn't write it"
-	elif [ ! -f "$DIR/board-tuning.sh" ]; then
-		echo "no $DIR/board-tuning.sh (hdmi-kiosk.sh copies it): the board's tuning not installed"
+	elif [ ! -f "$FROM/board-tuning.sh" ]; then
+		echo "no $FROM/board-tuning.sh (hdmi-kiosk.sh copies it): the board's tuning not installed"
 	else
 		$SUDO mkdir -p "$(dirname "$TUNING_SH")"
-		$SUDO install -m 755 "$DIR/board-tuning.sh" "$TUNING_SH"
+		$SUDO install -m 755 "$FROM/board-tuning.sh" "$TUNING_SH"
 		put "$TUNING" "$SUDO" 644 <<-UNIT
 		$MARK
 		# The board's real-time tuning for the DeluQ engine (Dex 1bh1qsw7): board-tuning.sh apply before the engine
@@ -399,8 +468,13 @@ kiosk-only)
 		UNIT
 		$SUDO systemctl daemon-reload
 		wifi_core
+		$SUDO systemctl enable $UNIT
 		# enable --now leaves a running service as it is: restarted, so a redeploy runs the new deluq.
-		$SUDO systemctl enable $UNIT && $SUDO systemctl restart $UNIT
+		[ "$FROM" = "$NEW" ] || $SUDO systemctl restart $UNIT
+	fi
+	if [ "$FROM" = "$NEW" ]; then
+		change_over swap || exit 1
+		echo "To go back to the card and engine before: sh ~/deluq-kiosk/hdmi-kiosk-board.sh back"
 	fi
 	restart_if_now "$2"
 	;;
@@ -445,7 +519,7 @@ status)
 	DISPLAY=:0 xset q 2>/dev/null | grep -E 'timeout:|DPMS|Monitor is' || echo "can't read X's blanking settings on :0"
 	;;
 *)
-	echo "usage: $0 install|kiosk-only [now]|desktop [now]|remove [now]|status" >&2
+	echo "usage: $0 install|kiosk-only [now]|back|desktop [now]|remove [now]|status" >&2
 	exit 2
 	;;
 esac
