@@ -18,12 +18,16 @@
 #                            core's cpufreq governor at performance while the engine's service is installed.
 #                            DELUQ_CARD_EXTRA=<folder> adds a folder's contents to the card (factory sounds, songs), and
 #                            DELUQ_START_SONG=<path in it> picks the song played at start: see extra_card below.
-#                            The settings on the board's card (its SETTINGS folder: community features, MIDI devices, MIDI
-#                            Follow...) are carried over to the new card (scripts/card-settings.py, pbcoalp8), over any
-#                            the extra folder has. DELUQ_KEEP_SETTINGS=0 leaves them behind: the extra folder's SETTINGS,
+#                            Nothing on the board's card is lost by it (scripts/card-swap.py, xntj4eqj): with the engine
+#                            stopped, what is neither on the new card nor in the share goes into the share, and the
+#                            card before stays, as card.img.prev. The settings (the card's SETTINGS folder: community
+#                            features, MIDI devices, MIDI Follow...) are carried over to the new card
+#                            (scripts/card-settings.py, pbcoalp8), over any the extra folder has. DELUQ_KEEP_SETTINGS=0 leaves them behind: the extra folder's SETTINGS,
 #                            or with none there the Deluge's defaults.
 #                            The engine plays on while the card is copied (om6114nb): only what changed is sent, slowly.
 #                            DELUQ_COPY_SPEED=<n> copies n times as fast, 0 as fast as it goes: see quiet below.
+#   ./hdmi-kiosk.sh back     the card and engine before the last kiosk-only again. On the board itself, over ssh alone:
+#                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh back
 #   ./hdmi-kiosk.sh desktop  one command back from kiosk-only: the engine's service stopped and removed, the desktop
 #                            with the kiosk over it (as install leaves it), shown at once. On the board itself:
 #                            sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now
@@ -46,6 +50,7 @@
 set -e
 cd "$(dirname "$0")"
 BOARD=arduino@192.168.3.74
+CARD_TOOLS="card-settings.py card-swap.py card-pace.py"
 # build <targets...>: cross-builds them in the devvm (deluge-cross, build-cross-main, as headless-run.sh), stripped, and
 # for deluq the card image too.
 build() {
@@ -64,40 +69,18 @@ build() {
 	'"$card"
 }
 
-# copy <board command> <files beside HdmiKiosk...>: unpacked beside, then renamed into place (a running kiosk or engine
-# keeps its old executable until it restarts), then the board command in ~/deluq-kiosk. A card image already there is
-# kept as card.img.prev first (a hard link, so the old card, saves and all, stays whole; one deploy back). A failed
-# unpack or move (a full disk) takes the half-unpacked ~/deluq-kiosk/.new away again.
-# The card's settings go from the old image into the new one before it is put in place, so no deploy, not even one cut
-# off here, ever leaves a card without them. Files that are only on the old card (not on the new one, not in the share)
-# are named before they go. All of it while the old engine plays on, so the sound is off no longer for it: it reads both
-# cards' tables and folders and a few small files. Whatever goes wrong with it, the deploy goes on.
+# copy <files beside HdmiKiosk...>: into ~/deluq-kiosk/.new on the board, beside what runs. A failed copy (a full disk) takes
+# it away again.
 copy() {
-	cmd=$1; shift
-	prev=
-	settings=
-	case " $* " in *" card.img "*)
-		# shellcheck disable=SC2088
-		prev='{ [ ! -f ~/deluq-kiosk/card.img ] || ln -f ~/deluq-kiosk/card.img ~/deluq-kiosk/card.img.prev; } &&'
-		settings='{ timeout 60 python3 -I ~/deluq-kiosk/.new/card-settings.py ~/deluq-kiosk/card.img ~/deluq-kiosk/.new/card.img --share ~/deluq-share'
-		[ "${DELUQ_KEEP_SETTINGS:-1}" != 0 ] || settings="$settings --no-settings"
-		settings="$settings"' < /dev/null ||
-			echo "card settings: NOT kept (card-settings.py failed: $?); the old card is ~/deluq-kiosk/card.img.prev"; } &&' ;;
-	esac
 	if [ -n "$quiet" ]; then
 		quiet_copy "$@"
 	else
 		# The ~ in the paths is the board's home: the board's shell expands it.
 		# shellcheck disable=SC2088
 		tar -czf - -C deluge/build-cross-main --transform 's,^\(HdmiKiosk\|deluq\)\.stripped$,\1,' HdmiKiosk.stripped "$@" \
-			-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py |
+			-C "$PWD" hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" $CARD_TOOLS |
 			ssh $BOARD "mkdir -p ~/deluq-kiosk/.new && { tar -xzmf - -C ~/deluq-kiosk/.new || { rm -rf ~/deluq-kiosk/.new; exit 1; }; }"
 	fi
-	# shellcheck disable=SC2088
-	ssh $BOARD "{ rm -f ~/deluq-kiosk/.new/card-pace.py && $prev $settings
-		mv -f ~/deluq-kiosk/.new/HdmiKiosk ~/deluq-kiosk/.new/hdmi-kiosk-board.sh ~/deluq-kiosk/.new/board-tuning.sh ~/deluq-kiosk/.new/card-settings.py $(for f in "$@"; do printf '~/deluq-kiosk/.new/%s ' "${f%.stripped}"; done)~/deluq-kiosk/ ||
-			{ rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
-		rmdir ~/deluq-kiosk/.new && $cmd" < /dev/null
 }
 
 # quiet_copy <files beside HdmiKiosk...>: the same files into ~/deluq-kiosk/.new, without the engine that is playing
@@ -114,7 +97,7 @@ copy() {
 # Cut off or out of room, it takes .new away again and the deploy ends there: the old card and engine play on.
 quiet_copy() {
 	started=$(date +%s)
-	tar -czf - hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" card-settings.py card-pace.py |
+	tar -czf - hdmi-kiosk-board.sh board-tuning.sh -C "$PWD/scripts" $CARD_TOOLS |
 		ssh $BOARD 'mkdir -p ~/deluq-kiosk/.new && tar -xzmf - -C ~/deluq-kiosk/.new' || copy_failed
 	for f in HdmiKiosk.stripped "$@"; do
 		echo "copying ${f%.stripped} to the board: what changed"
@@ -144,11 +127,16 @@ copy_failed() {
 	exit 1
 }
 
-# board_tools: takes away what a deploy that was cut off left, and sets quiet if the board has what quiet_copy needs.
+# board_tools: takes away what a deploy that was cut off left, once one that still swaps its files is done; stops with no
+# python3 on the board; and sets quiet if the board has what quiet_copy needs.
 board_tools() {
-	quiet=$(ssh $BOARD 'rm -rf ~/deluq-kiosk/.new
-		rsync --version > /dev/null 2>&1 && python3 -I -c "" > /dev/null 2>&1 && echo yes || true' < /dev/null)
-	[ -n "$quiet" ] || echo "The board has no rsync (sudo apt install rsync) or no python3: the whole card is copied, at full speed. The music may stutter."
+	# shellcheck disable=SC2088
+	ssh $BOARD 'mkdir -p ~/deluq-kiosk && flock -w 180 ~/deluq-kiosk/.changing.lock rm -rf ~/deluq-kiosk/.new' < /dev/null ||
+		{ echo "Another deploy is swapping the card on the board. Nothing copied." >&2; exit 1; }
+	ssh $BOARD 'python3 -I -c ""' < /dev/null > /dev/null 2>&1 ||
+		{ echo "The board has no python3 (sudo apt install python3): without it a deploy can't see what only the old card has. Nothing copied." >&2; exit 1; }
+	quiet=$(ssh $BOARD 'rsync --version > /dev/null 2>&1 && echo yes || true' < /dev/null)
+	[ -n "$quiet" ] || echo "The board has no rsync (sudo apt install rsync): the whole card is copied, at full speed. The music may stutter."
 }
 
 # extra_card: with DELUQ_CARD_EXTRA=<folder>, its contents go on the card image after the repo's card folder (a file in
@@ -203,14 +191,25 @@ case $speed in *[!0-9]* | 0[0-9]* | ?????*) echo "DELUQ_COPY_SPEED: a whole numb
 case "$1" in
 install)
 	build HdmiKiosk
-	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }'
+	copy
+	# shellcheck disable=SC2088
+	ssh $BOARD '{ mv -f ~/deluq-kiosk/.new/* ~/deluq-kiosk/ && rmdir ~/deluq-kiosk/.new || { rm -rf ~/deluq-kiosk/.new; exit 1; }; } &&
+		sh ~/deluq-kiosk/hdmi-kiosk-board.sh install && { pkill -x HdmiKiosk && echo "restarted the running kiosk" || true; }' < /dev/null
 	;;
 kiosk-only)
 	extra_card
 	build HdmiKiosk deluq
 	board_tools
 	board_room
-	copy 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh kiosk-only now' deluq.stripped card.img
+	copy deluq.stripped card.img
+	# The board does the rest, and once the engine is stopped by itself: hdmi-kiosk-board.sh, change_over.
+	ssh $BOARD "DELUQ_KEEP_SETTINGS=${DELUQ_KEEP_SETTINGS:-1} DELUQ_COPY_SPEED=$speed sh ~/deluq-kiosk/.new/hdmi-kiosk-board.sh kiosk-only now" < /dev/null || {
+		echo "The deploy didn't finish. If the connection was lost the board goes on by itself: ssh $BOARD cat deluq-kiosk/deploy.log" >&2
+		exit 1
+	}
+	;;
+back)
+	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh back' < /dev/null
 	;;
 desktop)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh desktop now'
@@ -221,7 +220,7 @@ remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh remove && { pkill -f "deluq-kiosk/[k]iosk-session.sh"; pkill -x HdmiKiosk; true; }'
 	echo "Left on the board: ~/deluq-kiosk (HdmiKiosk, hdmi-kiosk-board.sh, kiosk.log; after kiosk-only deluq, card.img"
 	echo "and the Deluge's saved settings, settings.flash, and the Push 2's colors, push-palette.txt, too, and HeadlessTests from before deluq was the engine's program). To delete them:"
-	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk hdmi-kiosk-board.sh card-settings.py kiosk.log deluq HeadlessTests card.img settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
+	echo "  ssh $BOARD 'cd ~/deluq-kiosk && rm -f HdmiKiosk HdmiKiosk.prev hdmi-kiosk-board.sh card-settings.py card-swap.py card-pace.py kiosk.log deploy.log deluq deluq.prev HeadlessTests card.img card.img.prev card.img.prev.only .changing.lock settings.flash push-palette.txt && cd && rmdir ~/deluq-kiosk'"
 	;;
 status)
 	ssh $BOARD 'sh ~/deluq-kiosk/hdmi-kiosk-board.sh status; [ ! -f ~/deluq-kiosk/share-board.sh ] || sh ~/deluq-kiosk/share-board.sh status'
@@ -253,7 +252,7 @@ share-remove)
 	ssh $BOARD 'sh ~/deluq-kiosk/share-board.sh remove' < /dev/null
 	;;
 *)
-	echo "usage: $0 install|kiosk-only|desktop|remove|status|share|share-remove" >&2
+	echo "usage: $0 install|kiosk-only|back|desktop|remove|status|share|share-remove" >&2
 	exit 2
 	;;
 esac
