@@ -590,6 +590,74 @@ TEST(ShareSync, ANewCardsStartSongIsKeptAsBakByTheStartUpHalf) {
 	CHECK_FALSE(fs::exists(sides.share / "SONGS/HEADLESS.XML.1.bak"));
 }
 
+// The share's old start song was being written as the new card started: it is left, and the deploy's choice stands at the
+// next sync, whatever the share's date.
+TEST(ShareSync, ANewCardsStartSongLeftAtStartUpStillGoesIntoTheShare) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/HEADLESS.XML";
+	writeFile(shared, "my start song");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/HEADLESS.XML", "the deploy's start song");
+	writeFile(shared, "my start song, edited", 1);
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync first(o);
+	first.run();
+	CHECK_EQUAL(1, first.result().skippedBusy);
+	writeFile(shared, "my start song, edited", -60); // newer than the card's
+	CHECK_EQUAL(1, sides.sync().baks);
+	STRCMP_EQUAL("the deploy's start song", sides.card("SONGS/HEADLESS.XML").c_str());
+	STRCMP_EQUAL("the deploy's start song", readFile(shared).c_str());
+	STRCMP_EQUAL("my start song, edited", readFile(sides.share / "SONGS/HEADLESS.XML.bak").c_str());
+	CHECK_EQUAL(0, sides.sync().copied);
+}
+
+// The share's file didn't fit on a new card: what the card has is the repo's, not a change of the player's. The sync after
+// the load copied it over the share's, with no .bak.
+TEST(ShareSync, AShareFileThatDoesntFitOnANewCardIsNotReplacedByTheCards) {
+	Sides sides;
+	std::string const mine(3 * 1024 * 1024, 'm');
+	fs::path const shared = sides.share / "SAMPLES/A.WAV";
+	writeFile(shared, mine);
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SAMPLES/A.WAV", "the repo's");
+	sides.onCard("SAMPLES/FULL.BIN", std::string(31 * 1024 * 1024, 'f'));
+	auto o = sides.options();
+	o.writeShare = false;
+	Sync first(o);
+	first.run();
+	CHECK_EQUAL(1, first.result().cardFull);
+	o.writeShare = true;
+	o.writeCard = false;
+	Sync(o).run();
+	CHECK(readFile(shared) == mine);
+	STRCMP_EQUAL("the repo's", sides.card("SAMPLES/A.WAV").c_str());
+	CHECK_EQUAL(FR_OK, f_unlink("SAMPLES/FULL.BIN"));
+	fs::remove(sides.share / "SAMPLES/FULL.BIN");
+	CHECK_EQUAL(1, sides.sync().copied); // with room it goes onto the card
+	CHECK(sides.card("SAMPLES/A.WAV") == mine);
+}
+
+// A file left on a new card is a change once the player saves over it: both are kept.
+TEST(ShareSync, ASaveOverAFileLeftOnANewCardIsKeptAndSoIsTheShares) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "mine");
+	sides.sync();
+	sides.newCard();
+	sides.onCard("SONGS/A.XML", "the repo's");
+	writeFile(shared, "mine, edited", 1);
+	CHECK_EQUAL(1, sides.sync().skippedBusy);
+	writeFile(shared, "mine, edited");
+	engineWrites("SONGS/A.XML", "box save");
+	CHECK_EQUAL(1, sides.sync().baks);
+	STRCMP_EQUAL("box save", sides.card("SONGS/A.XML").c_str());
+	STRCMP_EQUAL("box save", readFile(shared).c_str());
+	STRCMP_EQUAL("mine, edited", readFile(sides.share / "SONGS/A.XML.bak").c_str());
+}
+
 // A save on the box after a new card's start-up is not taken for the new card's: the next whole sync leaves it (B1).
 TEST(ShareSync, ASaveAfterANewCardsStartUpIsNotOverwritten) {
 	Sides sides;
@@ -704,6 +772,27 @@ TEST(ShareSync, AFileLoadedAfterTheListingIsNotCopiedOver) {
 	auto const r = s.result();
 	CHECK_EQUAL(1, r.skippedInUse);
 	STRCMP_EQUAL("old", sides.card("KITS/K.XML").c_str());
+}
+
+// The same for one loaded while it is being copied over (a sync asked for waits while a browser is open): looked at again as
+// the copy is to take its place.
+TEST(ShareSync, AFileLoadedWhileItIsCopiedOverStays) {
+	Sides sides;
+	std::string const old(40000, 'o');
+	writeFile(sides.share / "SAMPLES/A.WAV", old);
+	sides.sync();
+	writeFile(sides.share / "SAMPLES/A.WAV", std::string(40000, 'n'), 30);
+	bool loaded = false;
+	auto o = sides.options();
+	o.chunkBytes = 4096;
+	o.inUse = [&] { return loaded ? std::set<std::string>{"SAMPLES/A.WAV"} : std::set<std::string>{}; };
+	Sync s(o);
+	auto const r = stepWith(s, [] { return copyingOntoTheCard("SAMPLES"); }, [&] { loaded = true; });
+	CHECK(sides.card("SAMPLES/A.WAV") == old);
+	CHECK_EQUAL(1, r.skippedInUse);
+	CHECK_EQUAL(0, r.copied);
+	CHECK(sides.cardDir("SAMPLES").find(".deluq-sync.tmp") == std::string::npos);
+	CHECK_EQUAL(1, sides.sync().copied); // no longer loaded
 }
 
 // A folder link in the share (a loop, say) is not followed (S7).
@@ -887,6 +976,27 @@ TEST(ShareSync, AFileDatedInTheFutureIsCopied) {
 	auto const r = sides.sync();
 	CHECK_EQUAL(1, r.copied);
 	STRCMP_EQUAL("future", sides.card("SONGS/F.XML").c_str());
+}
+
+// A computer still writing a file over the network can stop for longer than the 5 s, and its date can be in the future: the
+// piece there isn't taken while the computer has it open to write. It went over the card's, the last whole one.
+TEST(ShareSync, AFileStillOpenForWritingIsLeftHoweverLongTheWriterPauses) {
+	Sides sides;
+	fs::path const shared = sides.share / "SONGS/A.XML";
+	writeFile(shared, "the whole old song");
+	sides.sync();
+	for (int64_t const ageSeconds : {60, -3600}) {
+		std::ofstream writer(shared, std::ios::binary | std::ios::trunc);
+		writer << "half a" << std::flush;
+		fs::last_write_time(shared, fs::file_time_type::clock::now() - std::chrono::seconds(ageSeconds));
+		auto const r = sides.sync();
+		STRCMP_EQUAL("the whole old song", sides.card("SONGS/A.XML").c_str());
+		CHECK_EQUAL(1, r.skippedBusy);
+		CHECK_EQUAL(0, r.copied);
+	}
+	writeFile(shared, "the whole new song");
+	CHECK_EQUAL(1, sides.sync().copied);
+	STRCMP_EQUAL("the whole new song", sides.card("SONGS/A.XML").c_str());
 }
 
 // Note patterns, MIDI track presets, MIDI device definitions and DX7 banks (zrpaae49) go both ways as songs do, whatever

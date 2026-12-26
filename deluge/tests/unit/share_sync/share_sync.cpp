@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -95,6 +96,21 @@ int openShareFile(int root, std::string const& path) {
 	int const fd = openat(folder, nameOf(path).c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
 	close(folder);
 	return fd;
+}
+
+/// Whether someone has the file open to write, a computer that copies it in by way of Samba among them: then the kernel
+/// refuses a read lease on it. False too where it gives none (another's file, or a file system without): its time must do.
+bool beingWritten(int fd) {
+	// Opened to write while we have the lease, for a moment, sends a signal: SIGIO, which would end the program, if not this
+	// one, which is ignored.
+	if (fcntl(fd, F_SETSIG, SIGURG) != 0) {
+		return false;
+	}
+	if (fcntl(fd, F_SETLEASE, F_RDLCK) != 0) {
+		return errno == EAGAIN;
+	}
+	fcntl(fd, F_SETLEASE, F_UNLCK);
+	return false;
 }
 
 /// A stage of our own, even if a stopped sync left one or a client used the name.
@@ -265,6 +281,8 @@ enum class Outcome : uint8_t {
 	failed,  ///< Something went wrong: in the log
 	full,    ///< The card is full
 	changed, ///< The source, or the file it would replace, changed since the listing: the next sync takes it
+	busy,    ///< The source is still being written
+	inUse,   ///< The engine has loaded the file it would replace
 };
 
 bool sameShare(struct stat const& st, uint64_t size, int64_t mtime) {
@@ -684,6 +702,7 @@ struct Sync::State {
 	Outcome placeBak(Transfer& t);
 	void abandon(Transfer& t);
 	void forgetIfSaved(Transfer const& t);
+	void stillNew(Action const& action);
 	void endAction(Action const& action, Transfer const* done);
 	void writePiece();
 	void finish();
@@ -1075,6 +1094,9 @@ void Sync::State::planPiece() {
 		bool const startSong = key(action.path) == kStartSong;
 		if ((!options.writeCard && action.op == Op::toCard)
 		    || (!options.writeShare && action.op == Op::toShare && !startSong)) {
+			if (action.op == Op::toCard) {
+				stillNew(action);
+			}
 			continue; // a later sync takes it
 		}
 		if (action.op == Op::toCard || action.op == Op::toShare) {
@@ -1096,6 +1118,16 @@ bool Sync::State::beginAction(Action const& action) {
 		if (options.inUse && options.inUse().contains(k)) {
 			result.skippedInUse++;
 			log("skipped " + action.path + ": in use by the loaded song");
+			return false;
+		}
+		int const source = openShareFile(shareRootFd, s->path);
+		bool const busy = source >= 0 && beingWritten(source);
+		if (source >= 0) {
+			close(source);
+		}
+		if (busy) {
+			result.skippedBusy++;
+			log("skipped " + action.path + ": still being copied in");
 			return false;
 		}
 		if (action.keepBak) { // the card's file, changed too, kept in the share first
@@ -1159,6 +1191,9 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 		if (!asListed) {
 			return Outcome::changed;
 		}
+		if (options.inUse && options.inUse().contains(key(t.to))) { // loaded since the copy began: it may stream from there
+			return Outcome::inUse;
+		}
 		// In its place in one step (replace_file.h): the file it replaces was there until now, and is the temporary one now.
 		FRESULT const placed = hosted::takePlace(t.card, t.to.c_str(), !t.targetThere);
 		if (placed != FR_OK) {
@@ -1201,6 +1236,9 @@ Outcome Sync::State::pieceToCard(Transfer& t, std::string const& temp) {
 	if (t.offset != t.size || stat(root(t.from).c_str(), &st) != 0 || st.st_ino != t.shareIno
 	    || !sameShare(st, t.size, t.fromMtimeNs)) {
 		return Outcome::changed;
+	}
+	if (beingWritten(t.shareFd)) {
+		return Outcome::busy;
 	}
 	close(t.shareFd);
 	t.shareFd = -1;
@@ -1431,6 +1469,24 @@ void Sync::State::forgetIfSaved(Transfer const& t) {
 	}
 }
 
+/// A new card's file left as it is, with another of its name in the share. The manifest's card is this one from now on, but
+/// the card's file is still the deploy's, not a change someone made on it: the next sync must not take it for one.
+void Sync::State::stillNew(Action const& action) {
+	std::string const k = key(action.path);
+	ShareFile const* const s = shareOf(k);
+	CardFile const* const c = cardOf(k);
+	if (!newCard || s == nullptr || c == nullptr) {
+		return;
+	}
+	Known left{.path = s->path, .hash = c->hash.value_or(0), .shareSize = s->size, .shareMtimeNs = 0, .cardSize = c->size,
+	           .cardFatTime = c->fatTime}; // the card's as known, the share's as changed
+	if (k == kStartSong) { // the other way round, and whatever the share's is by then is kept as .bak
+		left.hash = 0;
+		left.cardFatTime = kStartSongWaits;
+	}
+	manifest.put(std::move(left));
+}
+
 void Sync::State::endAction(Action const& action, Transfer const* done) {
 	actionBegun = false;
 	acting++;
@@ -1457,6 +1513,9 @@ void Sync::State::actPiece() {
 		 : action.why == Skip::busy ? result.skippedBusy
 		                            : result.skippedBadName)++;
 		log("skipped " + action.path + ": " + why[int(action.why)]);
+		if (action.why != Skip::badName) {
+			stillNew(action);
+		}
 		acting++;
 		return;
 	}
@@ -1484,6 +1543,7 @@ void Sync::State::actPiece() {
 				}
 				if (!file->hash) {
 					fail("checking the file to replace: " + file->path);
+					stillNew(action);
 					endAction(action, nullptr);
 					return false;
 				}
@@ -1503,6 +1563,7 @@ void Sync::State::actPiece() {
 		}
 		actionBegun = true;
 		if (!beginAction(action)) {
+			stillNew(action);
 			endAction(action, nullptr);
 		}
 		return;
@@ -1515,6 +1576,7 @@ void Sync::State::actPiece() {
 	std::string const where = t.toCard ? "onto the card" : "into the share";
 	if (outcome != Outcome::done) {
 		abandon(t);
+		stillNew(action);
 		if (outcome == Outcome::full) {
 			result.cardFull++;
 			log("not copied " + where + ", the card is full: " + t.from);
@@ -1523,6 +1585,14 @@ void Sync::State::actPiece() {
 			result.skippedChanged++;
 			forgetIfSaved(t);
 			log("skipped " + action.path + ": changed while syncing (the next sync takes it)");
+		}
+		else if (outcome == Outcome::busy) {
+			result.skippedBusy++;
+			log("skipped " + action.path + ": still being copied in");
+		}
+		else if (outcome == Outcome::inUse) {
+			result.skippedInUse++;
+			log("skipped " + action.path + ": in use by the loaded song");
 		}
 		else {
 			fail("copying " + t.from + " " + where);

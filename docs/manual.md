@@ -1417,10 +1417,13 @@ board.
   the client's version is kept as a `.bak`.
 - **After a deploy** (a new card image): the folder's copy of a file wins over the new card's, so a deploy never rolls
   back what you saved. The exception is the start song, `SONGS/HEADLESS.XML`: the one you deployed wins, and the
-  folder's old one is kept as `SONGS/HEADLESS.XML.bak`.
+  folder's old one is kept as `SONGS/HEADLESS.XML.bak`. A file that sync has to leave the first time, because the card
+  is full or it is still being copied in, keeps this rule at the next one. (Tested on a PC, not yet tried on the board.)
 - **Left as they are, and listed in the log:**
-  - a file still being copied in (changed in the last few seconds), or changed while it syncs: the next sync takes it;
-  - a file the loaded song uses (a sample it plays): never replaced under the song;
+  - a file still being copied in (changed in the last few seconds, or still open for writing on the computer, however
+    long it pauses), or changed while it syncs: the next sync takes it;
+  - a file the loaded song uses (a sample it plays, also one that Collect Media put in the song's folder): never replaced
+    under the song;
   - names the card can't hold (characters such as `: * ? " < > |`, letters outside plain ASCII) and names that
     differ from another only in upper and lower case, at any folder level, on both a full sync and an export after a save;
   - links (symlinks), hidden files, and a Mac's `.DS_Store` and `._*` files.

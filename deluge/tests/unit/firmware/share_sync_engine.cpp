@@ -92,6 +92,7 @@ std::set<std::string> inUse(bool withSong) {
 	for (int32_t i = 0; i < audioFileManager.audioFiles.getNumElements(); i++) {
 		auto* file = static_cast<AudioFile*>(audioFileManager.audioFiles.getElement(i));
 		add(file->filePath.get());
+		add(file->loadedFromAlternatePath.get()); // where it is, if that is the song's own folder (Collect Media)
 	}
 	if (withSong && currentSong != nullptr) {
 		add(currentSong->getSongFullPath().get());

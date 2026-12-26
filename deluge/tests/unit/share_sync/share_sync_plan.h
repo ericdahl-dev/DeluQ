@@ -15,9 +15,12 @@
 //   nothing, and its files are the deploy's, rebuildable from the repo, so the share is the user's copy: what differs
 //   goes onto the card, with no .bak. But for SONGS/HEADLESS.XML, the deploy's chosen start song, which goes into the
 //   share, the share's old one kept as SONGS/HEADLESS.XML.bak.
+//   What such a sync leaves undone (no room, still being written) keeps this rule, though the manifest's card is the new one
+//   from then on: the manifest has the card's file as known and the share's as changed, or the start song's mark
+//   (kStartSongWaits).
 // - Skipped, and reported: names FAT can't hold or that clash with another but for case (bad name); share files changed
-//   in the last 5 s (still being copied in); card files the engine has loaded, which a copy onto the card would leave
-//   it reading stale clusters of (in use).
+//   in the last 5 s, or that someone has open for writing, which the executor finds (still being copied in); card files
+//   the engine has loaded, which a copy onto the card would leave it reading stale clusters of (in use).
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -113,6 +116,9 @@ bool fatName(std::string_view path);
 constexpr int64_t kSettleNs = 5'000'000'000;
 /// The song the engine loads at start, which a deploy chooses.
 constexpr char const* kStartSong = "SONGS/HEADLESS.XML";
+
+/// Known::cardFatTime of a start song a deploy chose that isn't in the share yet: a time no FAT file has (its month is 15).
+constexpr uint32_t kStartSongWaits = 0xFFFFFFFF;
 
 /// The paths (as each side names them) whose content hash the planner needs: a file whose size or time isn't the
 /// manifest's, or one on both sides that the manifest doesn't know.
