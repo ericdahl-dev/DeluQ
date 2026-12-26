@@ -1,0 +1,37 @@
+Subject: A folder that grows is cleared before it is the folder's
+Purpose: A new file in a full folder makes the folder a cluster longer. FatFs put the new cluster in the folder's chain first
+  and cleared it after. Cut in between, the folder ends in what a deleted file had left there, read as entries: names of
+  nothing, with places on the card that belong to others or to nobody. The folder's own files are whole. But whoever then
+  deletes such an entry, a player in the browser, or a tidy-up of the card, frees clusters of another file, which the next save
+  writes over. Now the cluster is a chain of its own until it is cleared, and only then linked: a cut before that costs a
+  cluster of room. The neighbors keep this order already: f_mkdir() clears the new folder and writes its dot entries before
+  its parent has it; and a file's new clusters are its own only as far as its size says, which is written last.
+Why not host-side: the order of the two is inside FatFs's dir_next().
+Upstream: not proposed (for Eric to raise): a real Deluge has the same FatFs, R0.14b, by reading. FatFs's own R0.16 with
+  patch 2 (July 2026) still links first (read in a copy on GitHub), and none of its listed patches is about it. For FAT16 and
+  FAT32 only, as FatFs is built in both: exFAT marks a folder's chain in another way
+Files: none
+Ticket: none (found by PowerCut.ASongNeverSharesItsClustersWithItsTemporaryFile in CI, 2026-12-25)
+Test: HeadlessTests, PowerCut.AFolderThatGrowsNeverHasOldDataInIt (deluge/tests/unit/headless/power_cut_tests.cpp). Fails
+  without the patch
+
+diff --git a/deluge/src/fatfs/ff.c b/deluge/src/fatfs/ff.c
+index e9eaa42a3737ac9ff8ab811d05cd05fc4f8d19b5..8f7fed3832b88ef07d85428d5a495e0c467f52c1 100644
+--- a/deluge/src/fatfs/ff.c
++++ b/deluge/src/fatfs/ff.c
+@@ -1779,11 +1779,14 @@ static FRESULT dir_next (	/* FR_OK(0):succeeded, FR_NO_FILE:End of table, FR_DEN
+ 					if (!stretch) {								/* If no stretch, report EOT */
+ 						dp->sect = 0; return FR_NO_FILE;
+ 					}
+-					clst = create_chain(&dp->obj, dp->clust);	/* Allocate a cluster */
++					/* DeluQ patch 0072: a chain of its own at first, and the table's only once it is cleared: cut in between, what a
++					   deleted file had left there was read as this folder's files (FAT only: no exFAT here) */
++					clst = create_chain(&dp->obj, 0);			/* Allocate a cluster */
+ 					if (clst == 0) return FR_DENIED;			/* No free cluster */
+ 					if (clst == 1) return FR_INT_ERR;			/* Internal error */
+ 					if (clst == 0xFFFFFFFF) return FR_DISK_ERR;	/* Disk error */
+ 					if (dir_clear(fs, clst) != FR_OK) return FR_DISK_ERR;	/* Clean up the stretched table */
++					if (put_fat(fs, dp->clust, clst) != FR_OK) return FR_DISK_ERR;
+ 					if (FF_FS_EXFAT) dp->obj.stat |= 4;			/* exFAT: The directory has been stretched */
+ #else
+ 					if (!stretch) dp->sect = 0;					/* (this line is to suppress compiler warning) */
