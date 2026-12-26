@@ -207,6 +207,8 @@
   .roadmap__items span { display: none; }
   .roadmap__items { gap: var(--s-2); }
 }
+/* a small laptop: the titles spread out, or its second screen ends in a gap */
+@media (min-width: 1024px) and (max-width: 1279px) { .roadmap__items { gap: var(--s-4); } .roadmap__col { gap: var(--s-6); } }
 /* a phone: the HDMI render cut to its first tracks at a size that can be read; the Push pages' renders as strips of their
    first columns across a black screen that runs to the section's foot */
 @media (max-width: 639px) {
