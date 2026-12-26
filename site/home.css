@@ -28,6 +28,8 @@
 }
 
 .nav__logo .nav__mark { width: 28px; height: 28px; border-radius: 6px; }
+/* a small laptop's header has room for five links beside the logo: Sound, one scroll below Status, waits for a wider one */
+@media (min-width: 1024px) and (max-width: 1139px) { .nav--split .nav__item:has(> [href="#listen"]) { display: none; } }
 
 /* A phone: the hero's photograph takes what the words leave, as the kit does for a render, so the hero stays
    one screen (the kit's 4:5 stage would push it past the fold) */
@@ -134,6 +136,8 @@
   #status .status__group h3 { margin-bottom: var(--s-1); }
 }
 @media (max-width: 639px) {
+  /* the first two groups are the longer part: each takes its own height, not half of the two screens */
+  main > #status.g2m > .wrap { grid-template-rows: auto 1fr; }
   #hardware .wrap > .grid, #status .wrap > .grid { display: contents; }
   .status__rest { display: flex; flex-direction: column; gap: var(--s-6); }
   #hardware .hardware__map { align-self: start; }
@@ -178,9 +182,6 @@
    each group's name and count over its items */
 .roadmap__lead { display: flex; flex-direction: column; gap: var(--s-1); }
 .roadmap__lead p { margin: 0; }
-/* one row on a wide screen, the link over the list's last column: the list below needs the height */
-@media (min-width: 1280px) { .roadmap__lead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 24px; align-items: baseline; }
-  .roadmap__lead p:first-child { grid-column: span 3; } }
 .roadmap__col { display: flex; flex-direction: column; gap: var(--s-4); align-self: stretch; }
 .roadmap__name { display: flex; align-items: baseline; gap: var(--s-2); margin: 0 0 var(--s-2); padding-bottom: var(--s-2); border-bottom: 1px solid var(--line); }
 .roadmap__name h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
@@ -189,6 +190,12 @@
 .roadmap__items li { line-height: 1.4; }
 .roadmap__items strong { display: block; font-weight: 500; color: var(--ink); }
 .roadmap__items span { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); }
+/* one row on a wide screen, the link over the list's last column: the list below needs the height */
+@media (min-width: 1280px) { .roadmap__lead { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 24px; align-items: baseline; }
+  .roadmap__lead p:first-child { grid-column: span 3; }
+  /* the Push 2 column is ten items long */
+  .roadmap__items { gap: var(--s-1); }
+  .roadmap__items li { line-height: 1.35; } }
 /* a tablet: two columns */
 @media (min-width: 640px) and (max-width: 1023px) { .grid > .roadmap__col { grid-column: span 6; } }
 .roadmap__group--later .roadmap__name h3 { color: var(--muted); }
@@ -206,24 +213,21 @@
   .roadmap__shot { --ratio: 90%; }
   .roadmap__items li { line-height: 1.3; }
   /* the list one after another, close enough that it keeps to its screen as it grows */
-  .roadmap { row-gap: var(--s-3); }
-  .roadmap__col { gap: var(--s-3); }
+  .roadmap { row-gap: var(--s-5); }
+  .roadmap__col { gap: var(--s-5); }
   .roadmap__name { margin-bottom: var(--s-1); padding-bottom: var(--s-1); }
-  .roadmap__items { gap: 0; }
+  .roadmap__items { gap: var(--s-1); }
   .frame.roadmap__shot > img { object-fit: cover; object-position: 0 50%; }
   .frame.coming__shot { --ratio: 46%; }
   .frame.coming__shot > img { position: absolute; inset: 50% auto auto var(--s-2); width: 250%; max-width: none; height: auto; object-fit: initial; transform: translateY(-50%); }
 }
 
-/* The sounds, in two rows of three places, the whole song in two of them: each a panel with its waveform, drawn from the
-   file's own peaks, over the browser's own player, all within the section's one screen */
-.listen { display: flex; flex-direction: column; gap: var(--s-5); }
+/* The sounds: each clip is its waveform, drawn from the file's own level, over the browser's own player */
+.listen { display: flex; flex-direction: column; gap: var(--s-6); }
 .listen__head { display: flex; flex-direction: column; gap: var(--s-4); }
 .listen__head h2 { max-width: none; }
 .listen__head p { max-width: 46rem; }
 .listen p { margin: 0; }
-.clips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); --wave: 80px; }
-.clip--wide { grid-column: span 2; }
 .clip { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); background: var(--surface); border-radius: var(--r-md); }
 .clip h3 { margin: 0; font-size: var(--t-body); font-weight: 500; }
 .clip p { margin: 0; }
@@ -232,5 +236,47 @@
 .clip__wave path { fill: none; stroke: color-mix(in srgb, var(--ink) 30%, var(--surface)); stroke-width: 4; }
 /* what has been played, as far as site.js says (--at, 0 to 1) */
 .clip__wave .clip__played { stroke: var(--accent); clip-path: inset(0 calc(100% - var(--at, 0) * 100%) 0 0); }
-@media (max-width: 1023px) { .clips { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 639px) { .clips { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); } .listen { gap: var(--s-4); } .clip--wide { grid-column: auto; } }
+
+/* The song on one screen, its waveform as tall as the screen allows; the five synths on the next, a row each: its
+   words, its waveform, and its player over what the clip plays */
+.clip--lead { flex: 1 1 auto; padding: 0; background: none; gap: var(--s-4); min-height: 0; }
+.clip--lead h3 { font-size: var(--t-card); }
+.clip--lead > * { flex: none; }
+.clip--lead .clip__wave { flex: 1 1 0; height: auto; min-height: 120px; background: var(--surface); border-radius: var(--r-md); }
+.clip--lead p { max-width: 46rem; }
+.synths { list-style: none; margin: 0; padding: 0; }
+.synth { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); align-items: center; padding-block: var(--s-2); border-top: 1px solid var(--line); }
+.synth__words { grid-column: span 5; display: grid; grid-template-columns: 5rem minmax(0, 1fr); column-gap: var(--s-4); align-items: baseline; }
+.synth h3, #synths .nb { white-space: nowrap; }
+.synth h3 { margin: 0; font-size: var(--t-card); line-height: 1.2; }
+.synth > .clip { grid-column: 6 / -1; background: none; padding: 0; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 3fr); gap: var(--s-1) var(--gutter); align-items: center; --wave: 84px; }
+.synth .clip__wave { grid-row: span 2; }
+.synth audio { height: 40px; }
+.synth .clip__wave path { stroke: color-mix(in srgb, var(--ink) 30%, var(--bg)); }
+.synth .clip__wave .clip__played { stroke: var(--accent); }
+.synth p { font-size: var(--t-small); }
+.synth__words p { font-size: var(--t-body); }
+.clip__where { color: color-mix(in srgb, var(--ink) 80%, var(--bg)); white-space: nowrap; }
+.listen__fine { font-size: var(--t-small); max-width: 60rem; }
+@media (min-width: 1024px) { #synths .listen { gap: var(--s-4); } }
+/* a wide but low screen: the sounds and the status grow rather than run into the next section */
+@media (min-width: 1280px) and (max-height: 879px) {
+  main > :is(#status, #listen, #synths).section { height: auto; min-height: 100svh; }
+  main > :is(#status, #listen, #synths).section > .wrap { height: auto; }
+}
+@media (max-width: 1023px) {
+  .clip--lead .clip__wave { flex: none; height: 240px; }
+  .clip--lead { flex: none; }
+  .synth { row-gap: var(--s-3); padding-block: var(--s-4); }
+  .synth__words, .synth > .clip { grid-column: 1 / -1; }
+}
+@media (max-width: 639px) {
+  #synths { --hm: 2; }
+  .listen { gap: var(--s-4); }
+  .clip--lead { flex: 1 1 auto; }
+  .clip--lead .clip__wave { flex: 1 1 120px; height: auto; }
+  .synth { row-gap: var(--s-2); padding-block: var(--s-3); }
+  .synth__words { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-1); }
+  .synth > .clip { grid-template-columns: minmax(0, 1fr); --wave: 80px; }
+  .synth .clip__wave { grid-row: auto; }
+}
