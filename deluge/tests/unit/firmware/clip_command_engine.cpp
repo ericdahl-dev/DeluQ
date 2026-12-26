@@ -6,7 +6,6 @@
 #include "gui/ui/ui.h"
 #include "gui/views/session_view.h"
 #include "hid/display/display.h"
-#include "io/midi/midi_follow.h"
 #include "model/action/action.h"
 #include "model/action/action_logger.h"
 #include "model/clip/clip.h"
@@ -112,7 +111,6 @@ bool act(DeleteClip const& command) {
 		return true;
 	}
 	Action* const action = actionLogger.getNewAction(ActionType::CLIP_DELETE, ActionAddition::NOT_ALLOWED);
-	midiFollow.removeClip(clip);
 	if (action == nullptr
 	    || !action->recordClipExistenceChange(currentSong, &currentSong->sessionClips, clip, ExistenceChangeType::DELETE)) {
 		actionLogger.deleteAllLogs(); // No memory for the step
@@ -138,6 +136,7 @@ bool act(DuplicateClip const& command) {
 		return false;
 	}
 	int32_t const before = currentSong->sessionClips.getNumElements();
+	int32_t const scrollBefore = currentSong->getYScrollSongViewWithoutPendingOverdubs();
 	uintptr_t const all = everyClip();
 	sessionView.cloneClip(uint8_t(command.from), uint8_t(command.to));
 	if (currentSong->sessionClips.getNumElements() != before + 1) {
@@ -148,6 +147,9 @@ bool act(DuplicateClip const& command) {
 	auto* const copy = reinterpret_cast<Clip*>(all ^ everyClip());
 	bool const found = currentSong->sessionClips.getIndexForClip(copy) != -1;
 	Action* const action = found ? actionLogger.getNewAction(ActionType::MISC, ActionAddition::NOT_ALLOWED) : nullptr;
+	if (action != nullptr) {
+		action->yScrollSongView[BEFORE] = scrollBefore; // cloneClip() may have scrolled before the action took its snapshots
+	}
 	if (action == nullptr
 	    || !action->recordClipExistenceChange(currentSong, &currentSong->sessionClips, copy, ExistenceChangeType::CREATE)) {
 		actionLogger.deleteAllLogs();
