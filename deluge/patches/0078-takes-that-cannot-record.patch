@@ -1,0 +1,110 @@
+Subject: A take that can't record isn't launched on the track of the clip that plays
+Purpose: Record held and a clip's pad makes a take: a new clip that begins recording at the bar, on a track of its own, which it
+  gets as it begins. Of an audio clip that only plays, its track without an input, the take couldn't record and got no track:
+  it was launched all the same, empty, on the track of the clip above, which was on still. A track plays its active clip
+  only, now the take. The other took a voice at its next loop that nothing played, and nothing stopped. If another
+  song was loaded while it played, or after Stop when the track had a clip of its own in the arranger, that voice was still
+  reading the sample as its song went: freeze E078. A take of any clip did the same if Record had gone off by the bar, which it does by itself as the last
+  recording ends. Now a take that can't record when it is launched is deleted, as pressing Record off does with those that
+  wait. And of an audio track without an input none is made: the display says so, as it does for the MIDI command that makes
+  takes. The check that freezes is as it was.
+Why not host-side: which clips launch, and on which track, is decided inside Session::doLaunch().
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading. Its
+  source names a report of E078 while recording an audio clip (V4.0.0-beta2, forum discussion 4106), perhaps this
+Files: none
+Ticket: none (push2-seq's Dex ro2g26n8; found by scripts/stress.sh, seeds 716 and 804, 2026-12-26)
+Test: HeadlessTests, Takes.AfterOneOfAnAudioTrackWithNoInputTheNextSongLoads (E078 without the patch),
+  NoneIsMadeOfAnAudioTrackWithNoInput and OneThatWaitsIsGoneIfRecordIsOffByTheBar, which fail without it too
+  (deluge/tests/unit/headless/takes_tests.cpp)
+
+diff --git a/deluge/src/deluge/gui/views/session_view.cpp b/deluge/src/deluge/gui/views/session_view.cpp
+index 958a04e5c79ca439c405fd32395f41b71ab56078..48b43572f52214e4bbf6a5d428788da23a26edcf 100644
+--- a/deluge/src/deluge/gui/views/session_view.cpp
++++ b/deluge/src/deluge/gui/views/session_view.cpp
+@@ -809,6 +809,13 @@ holdingRecord:
+ 							display->displayPopup(deluge::l10n::get(
+ 							    deluge::l10n::String::STRING_FOR_CANT_CREATE_OVERDUB_WHILE_CLIPS_SOLOING));
+ 						}
++						// DeluQ patch 0078: said, as the MIDI command for a take does
++						else if (sourceClip->type == ClipType::AUDIO
++						         && static_cast<AudioOutput*>(sourceClip->output)->inputChannel
++						                == AudioInputChannel::NONE) {
++							display->displayPopup(deluge::l10n::get(
++							    deluge::l10n::String::STRING_FOR_AUDIO_TRACK_HAS_NO_INPUT_CHANNEL));
++						}
+ 					}
+ 				}
+ 
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 27c1fa5055492e89e392db1f89d099f8cc5416f2..a81fcb3e88f6f5b993bb6c9612db8e5612083816 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -5970,6 +5970,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+ 	sessionClips.deleteAtIndex(clipIndex);
+ }
+ 
++// DeluQ patch 0078: a take gets a track of its own as it begins to record. One that is launched and can't, with Record off by
++// then or no input on its track, was on with nothing in it on the track of the clip that plays.
++bool Song::deletePendingOverdubsWhichCannotRecord() {
++	bool anyDeleted = false;
++	for (int32_t c = sessionClips.getNumElements() - 1; c >= 0; c--) {
++		Clip* clip = sessionClips.getClipAtIndex(c);
++		if (clip->isPendingOverdub
++		    && (playbackHandler.recording != RecordingMode::NORMAL || !clip->wantsToBeginLinearRecording(this))) {
++			removeSessionClip(clip, c, true);
++			anyDeleted = true;
++		}
++	}
++	if (anyDeleted) {
++		sessionView.requestRendering(getRootUI());
++	}
++	return anyDeleted;
++}
++
+ // originalClipIndex is optional
+ bool Song::deletePendingOverdubs(Output* onlyWithOutput, int32_t* originalClipIndex,
+                                  bool createConsequencesForOtherLinearlyRecordingClips) {
+@@ -6063,6 +6081,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
+ 			return nullptr;
+ 		}
+ 	}
++	// DeluQ patch 0078: nor of an audio track with no input, which couldn't record
++	if (clip->type == ClipType::AUDIO
++	    && static_cast<AudioOutput*>(clip->output)->inputChannel == AudioInputChannel::NONE) {
++		return nullptr;
++	}
+ 	// Use the traditional cloning looper only for clips that don't support overdubbing in place.
+ 	if (clip->shouldCloneForOverdubs()) {
+ 		char modelStackMemory[MODEL_STACK_MAX_SIZE];
+diff --git a/deluge/src/deluge/model/song/song.h b/deluge/src/deluge/model/song/song.h
+index b0483a08d47de1d658f96a0a8a3f13f2e14dd1fc..f6300da2c44a96a9ed3399d2fb89326aec2ee876 100644
+--- a/deluge/src/deluge/model/song/song.h
++++ b/deluge/src/deluge/model/song/song.h
+@@ -398,6 +398,7 @@ public:
+ 	                       bool clarifyPerColumn = false) const;
+ 	void replaceOutputLowLevel(Output* newOutput, Output* oldOutput);
+ 	void removeSessionClip(Clip* clip, int32_t clipIndex, bool forceClipsAboveToMoveVertically = false);
++	bool deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
+ 	bool deletePendingOverdubs(Output* onlyWithOutput = nullptr, int32_t* originalClipIndex = nullptr,
+ 	                           bool createConsequencesForOtherLinearlyRecordingClips = false);
+ 	Clip* getPendingOverdubWithOutput(Output* output);
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index 9adbeed70f93bb3920086914d09c951480610e7c..412b3b2a1904ebd3e49cd99a7be443e8cc34354d 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -294,6 +294,7 @@ bool Session::giveClipOpportunityToBeginLinearRecording(Clip* clip, int32_t clip
+ void Session::doLaunch(bool isFillLaunch) {
+ 	bool loopSongSelfWrap = !isFillLaunch && loopSongSelfWrapArmed;
+ 	if (!isFillLaunch) {
++		currentSong->deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
+ 		loopSongSelfWrapArmed = false;
+ 		loopSongWrapArmed = false;
+ 	}
+@@ -2232,6 +2233,7 @@ void Session::resetPlayPos(int32_t newPos, bool doingComplete, int32_t buttonPre
+ 	// In case any still playing after switch from arrangement. Remember,
+ 	// this function will be called on playback begin, song swap, and more
+ 	currentSong->deactivateAnyArrangementOnlyClips();
++	currentSong->deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
+ 
+ 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
+ 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);
