@@ -37,14 +37,15 @@ something you did wrong.
 11. [The MINI synth](#the-mini-synth)
 12. [The DRUM synth](#the-drum-synth)
 13. [The RXL synth](#the-rxl-synth)
-14. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
-15. [MIDI out](#midi-out)
-16. [MIDI in](#midi-in)
-17. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
-18. [Known limits and quirks](#known-limits-and-quirks)
-19. [Troubleshooting](#troubleshooting)
-20. [Coming](#coming)
-21. [Keeping this manual current](#keeping-this-manual-current)
+14. [The M24 synth](#the-m24-synth)
+15. [Recording what you hear to a WAV file](#recording-what-you-hear-to-a-wav-file)
+16. [MIDI out](#midi-out)
+17. [MIDI in](#midi-in)
+18. [Bounce: a song to a WAV file](#bounce-a-song-to-a-wav-file)
+19. [Known limits and quirks](#known-limits-and-quirks)
+20. [Troubleshooting](#troubleshooting)
+21. [Coming](#coming)
+22. [Keeping this manual current](#keeping-this-manual-current)
 
 ## Start-up
 
@@ -546,7 +547,7 @@ old job, Affect entire, is **Shift + Device**, on the page and off it.
 
 **Not yet tried on the Push or the board.** It passes the engine's and the surface's tests on a PC.
 
-**An FM1-8P, 303, MINI, DRUM or RXL track** shows the synth's eight controls, one over each track encoder, each with its name, its
+**An FM1-8P, 303, MINI, DRUM, RXL or M24 track** shows the synth's eight controls, one over each track encoder, each with its name, its
 value as the synth has it (Hz, ms, percent) and a bar. The top line has the synth, the preset's name and the track.
 
 | Encoder | FM1-8P | 303 | MINI | DRUM |
@@ -562,6 +563,7 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 
 DRUM's eight are in [The DRUM synth](#the-drum-synth). RXL's change their names with the kind of drum:
 [The RXL synth](#the-rxl-synth).
+M24's first chooses the model, and the others go with it: [The M24 synth](#the-m24-synth).
 
 **The page can show the song instead of a sound: SONG**, the seventh button above the display, goes to it and back
 ([The song on the Device page](#the-song-on-the-device-page)). Its place on the display was the BPM's, which is on the Mix page and the HDMI screen.
@@ -594,7 +596,7 @@ stay the X and Y knobs. A line says whose parameters they are: this track's, the
 CCs. A MIDI track's CC with no name of its own shows as `CC 74`. That is in a clip's view: in song view and the arranger
 the page of such a track is [the song's](#the-song-on-the-device-page).
 
-**A kit's drum with an FM1-8P, 303, MINI, DRUM or RXL sound** shows its eight controls when that drum is selected and Affect entire is
+**A kit's drum with an FM1-8P, 303, MINI, DRUM, RXL or M24 sound** shows its eight controls when that drum is selected and Affect entire is
 off, with the drum's name. With Affect entire on (Shift + Device) the page is the kit's.
 
 **A DRUM sound has more than eight: three pages**, on the first three buttons above the display. Not tried on the
@@ -859,7 +861,7 @@ tried on the Push.) The button was the Deluge's SYNC SCALING before; that has no
 set to be.
 
 On the Mix page track encoders 1 to 8 set the volumes or pans of the 8 tracks shown instead ([The Mix page](#the-mix-page)).
-On the Device page, on an FM1-8P, 303, MINI, DRUM or RXL track, they turn the synth's eight controls ([The Device page](#the-device-page)).
+On the Device page, on an FM1-8P, 303, MINI, DRUM, RXL or M24 track, they turn the synth's eight controls ([The Device page](#the-device-page)).
 
 With Track Link on, turning a gold knob set to a patch cable the clip doesn't have yet creates that cable in every clip
 of the track, as one change that undo takes back (not yet tried on the Push). Track Link is in the clip's sound menu
@@ -1009,7 +1011,7 @@ These Push controls do nothing today. Their buttons stay dark.
 | Push control | |
 |---|---|
 | Up and Down arrows | Do nothing yet. |
-| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI, DRUM or RXL track's controls). |
+| Track encoders 3, 4, 5 and 6 | Do nothing yet, except on the Mix page (volumes and pans) and the Device page (an FM1-8P, 303, MINI, DRUM, RXL or M24 track's controls). |
 | Swing encoder | Does nothing yet (swing is Shift + the tempo encoder). |
 | Touching an encoder | Does nothing yet, except on the Mix and Device pages: there it starts a new undo step, and the Device page shows which control it is. |
 | Foot pedals | Do nothing yet. |
@@ -1916,6 +1918,98 @@ or approved by Erica Synths. It has none of that instrument's samples or sounds.
 
 Not there yet: pan in the voice (the row's pan does that), pitch bend, and an LFO. There is no crash cymbal among the presets.
 
+## The M24 synth
+
+M24 is a synth of many sound models: one knob walks through them, from filtered saws to bells, vowels, strings and drums, and
+each comes in with a sound of its own. It is an option of the synth mode menu after RXL. The name says 24 because 24 models are
+planned. **There are 21 for now:** the three FM sets, FM BASS, FM KEYS and FM PADS, still need sounds that are ours to give
+away. Songs you make now will not change when they come.
+
+**Not yet on the board, and not yet played from the Push.** Eric has heard the models in listening clips made on a PC and liked
+them. How each comes in through M24's own envelope, and the presets, are new. What works today, in the tests on a PC:
+
+- **MODEL**, the first control, chooses the model. The next three and the eighth are the model's own and have its names:
+
+| Group | Model | What it is | 2 | 3 | 4 | 8 |
+|---|---|---|---|---|---|---|
+| ANALOG | **FILTER** | Saw or square through a filter | RES | CUTOFF | WAVE | HIGHS |
+| ANALOG | **DUO** | Two oscillators, from unison to octaves | DETUNE | SQUARE | SAW | SYNC |
+| ANALOG | **FOLD** | A simple wave folded until it rings | SHAPE | FOLD | SKEW | SINE |
+| DIGITAL | **PHASE** | A sine bent out of shape, hard and buzzy | RATIO | BEND | SKEW | FREE |
+| DIGITAL | **WAVES** | A map of single waves to walk across | BANK | WAVE X | WAVE Y | LO-FI |
+| DIGITAL | **PARTIALS** | 24 sines, soft and clear like an organ | PEAKS | CENTER | FOCUS | ORGAN |
+| DIGITAL | **TERRAIN** | An orbit over a landscape, glassy | LAND | SIZE | PLACE | BITE |
+| FM | **FM** | Two sines: bells, basses, clang | RATIO | FM | FEEDBACK | SUB |
+| HARMONY | **STRINGS** | A string machine: one key, one chord, stereo | CHORD | TONE | REGISTER |  |
+| HARMONY | **CHORDS** | One key plays a chord | CHORD | INVERT | WAVE | ROOT |
+| HARMONY | **CHIP** | A game console's arpeggio | CHORD | ARP | PULSE | BASS |
+| VOICE | **FORMANT** | Two resonances, like a throat | SPREAD | FORMANT | WIDTH | FILTERED |
+| VOICE | **VOWELS** | A machine that sings A, E, I, O, U | VOICE | SIZE | VOWEL | BUZZ |
+| STRUCK | **PLUCK** | A plucked string | MATERIAL | BRIGHT | LENGTH | PICK |
+| STRUCK | **BELL** | A struck bar, plate or bell | MATERIAL | BRIGHT | LENGTH | STRIKE |
+| TEXTURE | **SWARM** | Eight saws drifting apart | SPREAD | RATE | OVERLAP | SINES |
+| TEXTURE | **NOISE** | Noise you can play in tune | FILTER | RATE | RES | SPLIT |
+| TEXTURE | **DUST** | Droplets, crackle and rain | SCATTER | DENSITY | RING | CLICKS |
+| DRUMS | **KICK** | A kick, from round to driven | PUNCH | TONE | DECAY | KICK 2 |
+| DRUMS | **SNARE** | A snare: drum against rattle | NOISE | TONE | DECAY | SNARE 2 |
+| DRUMS | **HAT** | A hi-hat: metal against noise | NOISE | BRIGHT | DECAY | HAT 2 |
+
+- **A model comes with a home sound.** The controls and settings nobody has set go to values that suit it. When you turn MODEL,
+  the controls you had set by hand in this clip are let go of, since 40 % CUTOFF means nothing as 40 % of a bell's MATERIAL.
+  **Undo** brings the model and those controls back in one step, and so does turning back before you lift your finger. Settings
+  you set by hand stay.
+- **A new model is heard from the next note.** A note that is held keeps the one it began with.
+- **Encoders 5 to 7** are the same for most models: **ENV AMT**, how far each note's envelope moves knob 3, to either side;
+  **DECAY**, how a note dies, also after you let the key go (the time shown is to 30 dB down); **SUSTAIN**, from 0 % for a struck
+  sound to 100 % for an organ. PLUCK and BELL have envelopes of their own, so the three are idle and say `OWN ENV`; CHIP has no
+  ENV AMT. The drums have **PITCH** on 5, in semitones, and nothing on 6 and 7.
+- **Encoder 8** brings in the model's second output: OFF is the first alone, 100 % the second alone. STRINGS is in stereo
+  instead.
+- **All eight can be automated**, MODEL too. Automation of a control stays with its knob when the model changes: what moved
+  CUTOFF then moves knob 3 of the new model. Turned with Record on, or for a held step, MODEL writes only itself. While MODEL
+  has automation, a turn by hand plays until the automation has its next model. Automation that glides from one model to
+  another passes through others on its way: give MODEL steps, not slopes.
+- **Eight settings** on the SHAPE page, the same in every clip and not automatable:
+
+  | Setting | What it does | Range |
+  |---|---|---|
+  | ATTACK | how fast a note comes up | OFF, 1 ms to 4 s |
+  | RELEASE | how it dies once the key is let go | DECAY (as that), or 10 ms to 8 s |
+  | DARKEN | how much of its highs a sound loses as it fades; 0 % only gets quieter | 0 to 100 % |
+  | VEL TONE | how much a harder hit moves knob 3; velocity always sets the level | 0 to 100 % |
+  | VOICES | how many notes at once; with 1, overlapping notes are tied | 1 to 8 |
+  | GLIDE | how long a tied note slides | OFF, 1 ms to 4 s |
+  | FINE | fine tuning | -50 to +49 cents |
+  | LEVEL | the sound's volume | 0 to 127 |
+
+- **STRINGS, CHORDS and CHIP play a chord from one key.** CHIP plays it as an arpeggio, one step for each note you play,
+  whichever keys they are.
+- **Thirty-two presets** on the card, in `SYNTHS/M24`, all about as loud as each other:
+
+  | | | | |
+  |---|---|---|---|
+  | `M01 RUBBER BASS` (FILTER) | `M02 SOFT BRASS` (FILTER) | `M03 SQUARE LEAD` (FILTER) | `M04 WIDE DUO` (DUO) |
+  | `M05 SYNC LEAD` (DUO) | `M06 FOLDED TIN` (FOLD) | `M07 BUZZ CLAV` (PHASE) | `M08 WAVE WALK` (WAVES) |
+  | `M09 SLOW GLASS` (WAVES) | `M10 SOFT KEYS` (PARTIALS) | `M11 PIPES` (PARTIALS) | `M12 GLASS ORBIT` (TERRAIN) |
+  | `M13 TWO SINES` (FM) | `M14 DEEP SUB` (FM) | `M15 TUBE BELL` (FM) | `M16 STRING SHEET` (STRINGS) |
+  | `M17 OCTAVE STRINGS` (STRINGS) | `M18 HOUSE STAB` (CHORDS) | `M19 MAJOR ORGAN` (CHORDS) | `M20 ARCADE` (CHIP) |
+  | `M21 THROAT` (FORMANT) | `M22 SMALL CHOIR` (VOWELS) | `M23 NYLON` (PLUCK) | `M24 STEEL WIRE` (PLUCK) |
+  | `M25 SMALL BELL` (BELL) | `M26 WOOD BAR` (BELL) | `M27 SAW SWARM` (SWARM) | `M28 TUNED WIND` (NOISE) |
+  | `M29 RAIN` (DUST) | `M30 ROUND KICK` (KICK) | `M31 DRY SNARE` (SNARE) | `M32 CLOSED HAT` (HAT) |
+
+  A new M24 sound is `M01 RUBBER BASS`.
+- **In a kit** a row can be an M24. A drum model plays at its own pitch on the row's note, C3. A choke fades it out in 3 ms.
+- The sustain pedal holds notes, and pitch bend moves them up to 2 semitones. The Deluge's effects and its sidechain work as for
+  any synth.
+- A song, kit or preset saved with it keeps the sound and the controls. A model a later DeluQ adds, opened in this one, plays
+  as another model and is saved as it was.
+
+M24's models are open source by Emilie Gillet, from Mutable Instruments Plaits, under the MIT license, changed for DeluQ in
+December 2026. M24 isn't made or approved by Mutable Instruments.
+
+Not there yet: the map of models on the Push's display (for now the Device page shows MODEL as a name and a bar), the three FM
+sets, and spoken words.
+
 ## Recording what you hear to a WAV file
 
 DeluQ can record exactly what it sends to the EVO 4, the master after the song's effects, to a WAV file on the board.
@@ -2262,6 +2356,12 @@ What to look for:
 Planned and not built yet (from `docs/push2-ux-spec.md` and the Dex task list), grouped by where it shows up. Nothing
 here works today. The features for later have no plan or date yet.
 
+### M24
+
+- **The map on the Push:** all models in words while you turn MODEL (the next part of the design).
+- **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
+- **Heard on the board:** the presets played there, and the controls turned on the Push.
+
 ### MINI
 
 - **The rest of a sound:** a way to set the oscillators, the mixer and the loudness contour without a preset file.
@@ -2277,7 +2377,7 @@ here works today. The features for later have no plan or date yet.
 - **Native Push pages:** per-view soft keys on the buttons above and below the display, named parameters on all 8
   track encoders, Device banks, the Deluge's parameter buttons (Dex ue7ubxax).
 - **Device page, more:** the eight buttons above the display choosing which pair of parameters the gold knobs turn,
-  on tracks without an FM1-8P, 303, MINI, DRUM or RXL sound (the page is built: [The Device page](#the-device-page)).
+  on tracks without an FM1-8P, 303, MINI, DRUM, RXL or M24 sound (the page is built: [The Device page](#the-device-page)).
 - **Song on the Device page:** its filters, delay, reverb, level and width, beside its compressor (built:
   [The song on the Device page](#the-song-on-the-device-page)).
 - **Mix page, more:** reverb, delay and sidechain sends on the encoders, Stop Clip, TRACK n headings over the

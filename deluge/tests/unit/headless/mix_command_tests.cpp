@@ -1335,6 +1335,136 @@ TEST(HostedCommand, AControlWithSettingsMovesOneSettingEveryTwelveSteps) {
 	CHECK_EQUAL(112, int(hosted.device().controls[chorus].position));
 }
 
+// --- A map of models: M24's first control (hosted::Engine::places(), Dex f2h0bqs3) ---
+namespace {
+using ControlState = engine_status::DeviceControl::State;
+struct MapWorld : HostedWorld {
+	MapWorld() {
+		sound->hosted_.set(hosted::Kind::M24);
+		CHECK_TRUE(sound->hosted_);
+		collected();
+		actionLogger.deleteAllLogs();
+	}
+	void touch() {
+		ask(command_path::NewEdit{});
+		runTheTask();
+	}
+	void reset(int control) {
+		engine_status::Status const status = collected();
+		ask(command_path::ResetHosted{.track = status.currentTrack, .engine = status.device.engine, .control = control});
+		runTheTask();
+	}
+	static bool undo() { return actionLogger.revert(BEFORE, false, false); }
+};
+} // namespace
+
+// Twelve steps are a place on the map. The names go with it at once, though nothing sounds, the controls set by hand are let
+// go of and stand at the new model's home, and one undo brings model and controls back.
+TEST(HostedCommand, AnotherModelLetsGoOfTheControlsSetByHandInOneUndoStep) {
+	MapWorld map;
+	engine_status::Device const first = map.device();
+	CHECK_EQUAL(21, int(first.places));
+	CHECK_EQUAL(0, int(first.place));
+	STRCMP_EQUAL("FILTER", first.controls[0].text);
+	STRCMP_EQUAL("CUTOFF", first.controls[2].name);
+	map.turn(2, 12);
+	map.turn(5, -9);
+	engine_status::Device const set = map.device();
+	CHECK(set.controls[2].state == ControlState::set && set.controls[5].state == ControlState::set);
+	map.touch();
+	map.turn(0, 11);
+	CHECK_EQUAL(0, int(map.device().place));
+	map.turn(0, 1);
+	engine_status::Device const duo = map.device();
+	CHECK_EQUAL(1, int(duo.place));
+	CHECK_EQUAL(0, int(duo.placeBefore));
+	CHECK(duo.letGo);
+	STRCMP_EQUAL("DUO", duo.controls[0].text);
+	STRCMP_EQUAL("SQUARE", duo.controls[2].name);
+	CHECK(duo.controls[2].state == ControlState::unset && duo.controls[5].state == ControlState::unset);
+	STRCMP_EQUAL("SQUARE", duo.controls[2].text); // its home, 45 %
+	map.turn(0, 12 * 40); // it stops at the end
+	STRCMP_EQUAL("HAT", map.device().controls[0].text);
+	CHECK_EQUAL(128, int(map.device().controls[0].position));
+	CHECK(map.undo());
+	engine_status::Device const back = map.device();
+	CHECK_EQUAL(0, int(back.place));
+	CHECK(back.controls[0].state == ControlState::unset);
+	for (int control : {2, 5}) {
+		CHECK(back.controls[control].state == ControlState::set);
+		CHECK_EQUAL(set.controls[control].value, back.controls[control].value);
+		STRCMP_EQUAL(set.controls[control].text, back.controls[control].text);
+	}
+}
+
+// Turned back to where it was before the finger lifts, everything is as it was; after a new touch it isn't
+TEST(HostedCommand, AModelTurnedBackInTheSameTouchBringsTheControlsBack) {
+	MapWorld map;
+	map.turn(2, 12);
+	engine_status::Device const set = map.device();
+	map.touch();
+	map.turn(0, 36);
+	CHECK_EQUAL(3, int(map.device().place));
+	CHECK(map.device().controls[2].state == ControlState::unset);
+	map.turn(0, -36);
+	engine_status::Device const back = map.device();
+	CHECK_EQUAL(0, int(back.place));
+	CHECK_FALSE(back.letGo);
+	CHECK(back.controls[0].state == ControlState::unset);
+	CHECK_EQUAL(set.controls[2].value, back.controls[2].value);
+	map.turn(0, 12);
+	map.touch();
+	map.turn(0, -12);
+	CHECK_EQUAL(0, int(map.device().place));
+	CHECK(map.device().controls[2].state == ControlState::unset);
+}
+
+// For a held step the map writes only itself, and the page is told of that step's model
+TEST(HostedCommand, AHeldStepsModelIsItsOwnAndLetsGoOfNothing) {
+	MapWorld map;
+	map.turn(2, 12);
+	{
+		StepHeldIn const held(map.world().synth_clip);
+		map.turn(0, 24);
+		engine_status::Device const step = map.device();
+		CHECK_EQUAL(2, int(step.place));
+		STRCMP_EQUAL("FOLD", step.controls[0].text);
+		STRCMP_EQUAL("SHAPE", step.controls[1].name);
+		CHECK(step.controls[2].state == ControlState::set);
+	}
+	engine_status::Device const after = map.device();
+	CHECK(after.controls[0].state == ControlState::automated);
+	CHECK(after.controls[2].state == ControlState::set);
+	{ // another step is the sound's own model still
+		StepHeldIn const held(map.world().synth_clip);
+		view.modPos = 0;
+		engine_status::Device const other = map.device();
+		CHECK_EQUAL(0, int(other.place));
+		STRCMP_EQUAL("CUTOFF", other.controls[2].name);
+	}
+}
+
+// Automation of a control stays at its knob through a change of model; Delete and a touch on the map is one too
+TEST(HostedCommand, AutomationStaysAndAResetOfTheMapLetsGoAsWell) {
+	MapWorld map;
+	{
+		StepHeldIn const held(map.world().synth_clip);
+		map.turn(3, 9);
+	}
+	map.touch();
+	map.turn(0, 12);
+	CHECK(map.device().controls[3].state == ControlState::automated);
+	map.turn(2, 12);
+	map.touch();
+	map.reset(0);
+	engine_status::Device const put = map.device();
+	CHECK_EQUAL(0, int(put.place));
+	CHECK(put.controls[2].state == ControlState::unset && put.controls[3].state == ControlState::automated);
+	CHECK(map.undo());
+	CHECK_EQUAL(1, int(map.device().place));
+	CHECK(map.device().controls[2].state == ControlState::set);
+}
+
 // --- A hosted engine's settings: the Device page's other pages (docs/ux/push-device-page-2.md) ---
 namespace {
 /// The kit's drum with a DRUM in it, a KICK, selected with Affect Entire off: what the Device page then shows.

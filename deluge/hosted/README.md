@@ -27,3 +27,14 @@ comes from. `bass303/run.sh` builds and runs the voice's own tests with plain g+
 `hostedEngine="rxl"`, in menus RXL. Its voices come from the LXR-02 firmware published by Erica Synths, modified;
 GPL-3.0-only, so a build with it is GPL-3.0-only as a whole. `rxl/PIN.md` says from what commit, what was changed and
 what was left out, and `rxl/run.sh` builds and runs the voice's own tests with plain g++.
+
+## M24
+
+`m24/` is many sound models in one synth: `Kind::M24`, saved as `hostedEngine="m24"`, in menus M24. The models are open source
+by Emilie Gillet (MIT), changed for our rate by `m24/make-models.py`; `m24/PIN.md` says from what commits, what was changed
+and what was left out, and `m24/run.sh` builds and runs its tests with plain g++.
+
+It is the first engine whose first control is a **map** (`Engine::places()` and on): a control that chooses one of many named
+models in groups. A model comes with a home sound, so an unset control's position depends on the model chosen
+(`releaseControl()`, `patchPosition()`, `settingHome()`), and a screen says which model it asks about (`look()`,
+`Slot::Look`).
