@@ -1957,6 +1957,20 @@ void SessionView::removeClip(Clip* clip) {
 		return;
 	}
 
+	// DeluQ patch 0079: a recording with no clock yet is given up with its clip, which only a clock's end did. If no other
+	// clip records, playing ends too: it only waited for this one's length
+	if (playbackHandler.playbackState && !playbackHandler.isEitherClockActive() && clip->getCurrentlyRecordingLinearly()) {
+		clip->abortRecording();
+		bool anotherRecords = false;
+		for (int32_t c = 0; c < currentSong->sessionClips.getNumElements(); c++) {
+			anotherRecords |= currentSong->sessionClips.getClipAtIndex(c)->getCurrentlyRecordingLinearly();
+		}
+		if (!anotherRecords) {
+			playbackHandler.endPlayback();
+			clipIndex = currentSong->sessionClips.getIndexForClip(clip); // takes that waited are gone
+		}
+	}
+
 	clip->stopAllNotesPlaying(currentSong); // Stops any MIDI-controlled auditioning / stuck notes
 
 	// DeluQ patch 0062: release MIDI Follow notes before forgetting their routes or detaching the clip.

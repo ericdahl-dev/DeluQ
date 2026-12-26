@@ -440,3 +440,59 @@ TEST(AudioClipRecording, NoTakeIsMadeWhileASoloWaitsForTheBar) {
 	playbackHandler.endPlayback();
 	loop.run(0.1);
 }
+
+namespace {
+/// An empty audio clip, armed to record the mix, is the only one on: Record and Play record it with no clock yet, its length
+/// to be the tempo. Then its pad is held and Save pressed, which deletes it.
+void recordWithNoClockAndDelete(MainLoop& loop, bool another) {
+	using namespace deluge::hid::button;
+	char const* const armed = "isArmedForRecording=\"1\"";
+	char const* const fromTheMix = "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\"";
+	SongFile song(120);
+	song.audioClip("", 0, 0, 384, armed, fromTheMix).audioClip("", 0, 0, 384, armed, fromTheMix, another);
+	loadSong(song);
+	changeRootUI(&sessionView);
+	loop.run(0.1);
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.5);
+	CHECK(playbackHandler.playbackState && !playbackHandler.isEitherClockActive());
+	CHECK(currentSong->sessionClips.getClipAtIndex(0)->getCurrentlyRecordingLinearly());
+	int const row = -currentSong->songViewYScroll;
+	sessionView.padAction(3, row, 127);
+	Buttons::buttonAction(SAVE, true, false);
+	Buttons::buttonAction(SAVE, false, false);
+	sessionView.padAction(3, row, 0);
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+	loop.run(0.5);
+}
+} // namespace
+
+// The clip was deleted with its recording going on: freeze i001 (engine patch 0079). With nothing left that records there is
+// nothing to wait for, so playing ends, as it does when Back is pressed then.
+TEST(AudioClipRecording, OneWithNoClockYetIsGivenUpWithItsClip) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	recordWithNoClockAndDelete(loop, false);
+	CHECK(AudioEngine::firstRecorder == nullptr);
+	CHECK_FALSE(playbackHandler.playbackState);
+}
+
+// Another that records meanwhile goes on.
+TEST(AudioClipRecording, OneGivenUpWithNoClockYetLeavesTheOther) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	recordWithNoClockAndDelete(loop, true);
+	auto* const other = static_cast<AudioClip*>(currentSong->sessionClips.getClipAtIndex(0));
+	CHECK(other->getCurrentlyRecordingLinearly());
+	POINTERS_EQUAL(other->recorder, AudioEngine::firstRecorder);
+	POINTERS_EQUAL(nullptr, AudioEngine::firstRecorder->next);
+	playbackHandler.playButtonPressed(0); // ends it, and playing
+	loop.run(0.5);
+	CHECK_FALSE(other->isEmpty());
+	CHECK(AudioEngine::firstRecorder == nullptr);
+}
