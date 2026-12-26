@@ -2,20 +2,46 @@ Subject: The page buttons do nothing in a menu of several that isn't drawn as pa
 Purpose: A menu made of several horizontal ones (the envelopes, the LFOs, the arpeggiator, voice, reverb) knows which of
   them it shows only once it is drawn as pages. With horizontal menus switched off, or on a 7-segment display, it never is:
   the buttons that turn pages and choose on them (Cross Screen, Scale, Synth, Kit, MIDI, CV) then crashed the engine on a
-  null one, and so they did in a menu only just opened (found by the stress test, scripts/stress.sh). Now they do nothing
-  there, as in any other horizontal menu that isn't drawn.
+  null one, and so they did in a menu only just opened (found by the stress test, scripts/stress.sh). If a previous visit
+  left a page, the buttons could act on that page instead. Each visit starts without a page, and vertical menus don't
+  dispatch these buttons as horizontal navigation.
 Why not host-side: the menus are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, MenuGroup (deluge/tests/unit/headless/menu_group_tests.cpp):
-  ItsPageButtonsDoNothingInAVerticalMenu. Crashes without the patch
+  ItsPageButtonsDoNothingInAVerticalMenu: draw and turn a page horizontally, then reopen vertically and check that the
+  page buttons leave the selected item alone.
 
+diff --git a/deluge/src/deluge/gui/menu_item/horizontal_menu.cpp b/deluge/src/deluge/gui/menu_item/horizontal_menu.cpp
+index 01ab11ec34c30a688d956655fcfa1277cf41a360..83235b3daac2101a02eef75ad04db4731e5e6f1e 100644
+--- a/deluge/src/deluge/gui/menu_item/horizontal_menu.cpp
++++ b/deluge/src/deluge/gui/menu_item/horizontal_menu.cpp
+@@ -70,7 +70,8 @@ bool HorizontalMenu::focusChild(const MenuItem* child) {
+ ActionResult HorizontalMenu::buttonAction(hid::Button b, bool on, bool inCardRoutine) {
+ 	using namespace hid::button;
+ 
+-	if (!on) {
++	// DeluQ patch 0054: only horizontal menus handle page navigation and column buttons.
++	if (!on || renderingStyle() != HORIZONTAL) {
+ 		return Submenu::buttonAction(b, on, inCardRoutine);
+ 	}
+ 
 diff --git a/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp b/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
-index 09862146a2cd4cbaaef98caa46880d91dc095e48..401d11a1f52df8763e20fca1eeb22406fc079bfb 100644
+index 09862146a2cd4cbaaef98caa46880d91dc095e48..2ed26f7a9ac65c391d2c0216952db0ce50eca557 100644
 --- a/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
 +++ b/deluge/src/deluge/gui/menu_item/horizontal_menu_group.cpp
-@@ -94,6 +94,11 @@ void HorizontalMenuGroup::renderMenuItems(std::span<MenuItem*> items, const Menu
+@@ -30,6 +30,9 @@ std::string_view HorizontalMenuGroup::getTitle() const {
+ }
+ 
+ void HorizontalMenuGroup::beginSession(MenuItem* navigatedBackwardFrom) {
++	// DeluQ patch 0054: no page belongs to this visit until it is drawn.
++	current_menu_ = nullptr;
++	paging = {};
+ 	HorizontalMenu::beginSession(navigatedBackwardFrom);
+ 	navigated_backward_from = navigatedBackwardFrom;
+ 	lastSelectedItemPosition = kNoSelection;
+@@ -94,6 +97,11 @@ void HorizontalMenuGroup::renderMenuItems(std::span<MenuItem*> items, const Menu
  
  void HorizontalMenuGroup::handleInstrumentButtonPress(std::span<MenuItem*> visiblePageItems, const MenuItem* previous,
                                                        int32_t pressedButtonPosition) {
@@ -27,7 +53,7 @@ index 09862146a2cd4cbaaef98caa46880d91dc095e48..401d11a1f52df8763e20fca1eeb22406
  	// Redirect handling to the current menu
  	current_menu_->handleInstrumentButtonPress(visiblePageItems, previous, pressedButtonPosition);
  	current_item_ = current_menu_->current_item_;
-@@ -157,6 +162,11 @@ HorizontalMenu::Paging& HorizontalMenuGroup::preparePaging(std::span<MenuItem*>,
+@@ -157,6 +165,11 @@ HorizontalMenu::Paging& HorizontalMenuGroup::preparePaging(std::span<MenuItem*>,
  }
  
  void HorizontalMenuGroup::switchVisiblePage(int32_t direction) {

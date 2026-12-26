@@ -30,6 +30,9 @@ std::string_view HorizontalMenuGroup::getTitle() const {
 }
 
 void HorizontalMenuGroup::beginSession(MenuItem* navigatedBackwardFrom) {
+	// DeluQ patch 0054: no page belongs to this visit until it is drawn.
+	current_menu_ = nullptr;
+	paging = {};
 	HorizontalMenu::beginSession(navigatedBackwardFrom);
 	navigated_backward_from = navigatedBackwardFrom;
 	lastSelectedItemPosition = kNoSelection;

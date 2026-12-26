@@ -715,13 +715,14 @@ gentle one after it, which belongs to the instrument: every song goes through it
 
 What has no page on the Push yet is in the Deluge's own menus, on the display as the Deluge shows them. Turn the
 **Master** knob to a line and press it to open it; **Undo** goes back. By the code of the menus, not each tried on the Push.
+Page and column buttons don't change the selection in vertical menus, even after you've visited the horizontal version.
 
 | You want | Go to |
 |---|---|
 | The song's level, pan and stereo width | Song view, press Master, MASTER ([Stereo width](#stereo-width)) |
 | The song's filters | Song view, press Master, FILTERS |
 | The song's EQ, delay, reverb, mod FX, distortion, stutter | Song view, press Master, FX |
-| The song's compressor | Here: Device, SONG. (In the menus it is in no list: open MASTER, then Shift + Scale twice.) |
+| The song's compressor | Here: Device, SONG. (In the menus it is in no list: with horizontal menus on, open MASTER, then Shift + Scale twice.) |
 | Swing's interval, the song's time signature, the active scales, threshold recording, stem export | Song view, press Master: further down the list |
 | Everything of a synth or a kit's row: oscillators, envelopes, LFOs, filters, arpeggiator, unison, patch cables, its own compressor and sidechain | Its clip, press Master |
 | A whole kit's level, filters, FX, compressor, sidechain | The kit's clip with Affect entire on (Shift + Device), press Master |
@@ -1165,8 +1166,8 @@ them; the buttons are lit, the pair Master would press brighter, and the third a
   browser, asked about or not.
 - **If the new song can't be loaded** while another plays, that one plays on. A file that isn't a song at all changes
   nothing, and the browser stays open. With a damaged song you are in song view after it, and clips that weren't playing,
-  and unused drums, may be gone from the song that plays: load it again to have them back. A file cut off halfway may
-  still load, as the part of the song that is there. Not tried on the Push yet.
+  along with their launch macros, and unused drums may be gone from the song that plays: load it again to have them back.
+  A file cut off halfway may still load, as the part of the song that is there. Not tried on the Push yet.
 - **With a song playing** the new one waits for the loop's end, and the display counts: `FOUR ENGINES`, `STARTS IN 2
   LOOPS`. Turn Master for more loops or fewer. `CHANGES FROM HERE ARE LOST`: the old song can still be played with, and
   it isn't asked about again.
@@ -1186,6 +1187,8 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
 
 - **Kits** load and their drums play their samples, as on a Deluge. A long sample isn't read whole first: it starts
   at once and the rest streams from the card as it plays, a piece (a card cluster) at a time.
+  Removing an unused MIDI drum row releases a note held on it; saving also releases a still-sounding MIDI drum it removes.
+  Not tried on the Push or the board yet.
 - **Sampled synths** play in tune over the keyboard, with one sample or several, cut, once, looped (with loop points)
   or stretched to the note, reversed, and with speed independent of pitch or linked to it. WAV files of 8 to 96 kHz,
   8, 16, 24 and 32 bit and 32-bit float, mono and stereo are tested, also with the extensible header that ffmpeg and many

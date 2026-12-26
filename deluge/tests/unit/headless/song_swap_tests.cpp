@@ -70,6 +70,52 @@ TEST(SongSwap, ATrackIsKeptWhileAClipOfItIs) {
 	loadSong("SONGS/SWAP.XML");
 }
 
+// A failed load can leave the playing song with one less clip on a track, and a macro pointing at the deleted clip.
+TEST(SongSwap, AFailedLoadClearsOnlyThePrunedClipsLaunchMacro) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	mountTheCard();
+	std::string text = SongFile().synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}})).text();
+	auto const start = text.find("<instrumentClip ");
+	auto const end = text.find("</sessionClips>");
+	CHECK(start != std::string::npos && end != std::string::npos);
+	std::string inactive = text.substr(start, end - start);
+	std::string const on = "isPlaying=\"1\"";
+	inactive.replace(inactive.find(on), on.size(), "isPlaying=\"0\"");
+	text.insert(end, inactive);
+	writeCardFile("SONGS/SWAPMACRO.XML", text.data(), text.size());
+	loadSong("SONGS/SWAPMACRO.XML");
+	Song* const playing = currentSong;
+	LONGS_EQUAL(2, playing->sessionClips.getNumElements());
+	Clip* const kept = playing->sessionClips.getClipAtIndex(0);
+	Clip* const pruned = playing->sessionClips.getClipAtIndex(1);
+	POINTERS_EQUAL(kept->output, pruned->output);
+	playing->sessionMacros[0] = {.kind = CLIP_LAUNCH, .clip = pruned};
+	playing->sessionMacros[1] = {.kind = CLIP_LAUNCH, .clip = kept};
+
+	std::string broken = SongFile().audioClip("", 0, 0, 384).text();
+	std::string const track = "trackName=\"AUDIO1\"";
+	broken.replace(broken.find(track), track.size(), "trackName=\"NOBODY\"");
+	writeCardFile("SONGS/SWAPBAD.XML", broken.data(), broken.size());
+	changeRootUI(&sessionView);
+	playbackHandler.setupPlaybackUsingInternalClock();
+	view.setActiveModControllableTimelineCounter(kept);
+	CHECK(kept->isActiveOnOutput());
+	CHECK_FALSE(pruned->isActiveOnOutput());
+	loadSong("SONGS/SWAPBAD.XML");
+
+	POINTERS_EQUAL(playing, currentSong);
+	POINTERS_EQUAL(&sessionView, getCurrentUI());
+	CHECK(playbackHandler.isEitherClockActive());
+	LONGS_EQUAL(1, playing->sessionClips.getNumElements());
+	POINTERS_EQUAL(kept, playing->sessionClips.getClipAtIndex(0));
+	LONGS_EQUAL(NO_MACRO, playing->sessionMacros[0].kind);
+	POINTERS_EQUAL(nullptr, playing->sessionMacros[0].clip);
+	LONGS_EQUAL(CLIP_LAUNCH, playing->sessionMacros[1].kind);
+	POINTERS_EQUAL(kept, playing->sessionMacros[1].clip);
+}
+
 // While the song loaded waits for the playing one's loop to end, no view is open, but the buttons still go to the one
 // that was: Shift and Scale, which open the scale menu from the clip view, opened it with no view under it, and the
 // firmware's drawing then called itself without end (engine patch 0023).

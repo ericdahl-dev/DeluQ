@@ -668,10 +668,8 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
 					char modelStackMemory[MODEL_STACK_MAX_SIZE];
 					ModelStackWithTimelineCounter* modelStack =
 					    currentSong->setupModelStackWithCurrentClip(modelStackMemory);
+					// DeluQ patch 0058: deleting the row also ends its live audition.
 					clip->deleteNoteRow(modelStack, noteRowIndex);
-
-					// Note: I should fix this - if deleting a NoteRow of a MIDI drum that we're auditioning via MIDI,
-					// this will leave a stuck note...
 
 					// If NoteRow was bottom half of screen...
 					if (yDisplay < (kDisplayHeight >> 1)) {

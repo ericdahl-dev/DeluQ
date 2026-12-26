@@ -4,7 +4,8 @@ Purpose: Loading a song cleared the undo steps, deleted what wouldn't sound of t
   shown and the browser stays. With one that starts as a song and can't be read to its end the song that plays goes on, less
   what was deleted; but no view was open then, and the next press of Back, or anything else that closes a view, crashed in
   closeUI(). Now the song view is up. Not the view that was: the clips that wouldn't sound any more have been deleted by
-  then, that view's own perhaps. With no song playing a new blank one brings its own view, as before.
+  then, that view's own perhaps. Destroying a clip also clears its launch macros, so the reopened view cannot follow a
+  reference to a deleted clip. With no song playing a new blank one brings its own view, as before.
 Why not host-side: the views, and what a load closes and deletes, are the firmware's.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading. There setupStartupSong() should look
   whether its song was loaded, too, which DeluQ doesn't use
@@ -12,8 +13,8 @@ Files: none
 Ticket: none (found in a test of the question before a load, and in a review of this patch, 2026-12-25)
 Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
   ASongThatCannotBeLoadedLeavesTheOtherItsView and AFileThatIsNoSongCostsNothingOfTheOneThatPlays; LoadQuestion
-  (load_question_tests.cpp): ALoadThatFailsGivesTheDisplayBack and AFileThatIsNoSongCostsNothing. All fail without the
-  patch
+  (load_question_tests.cpp): ALoadThatFailsGivesTheDisplayBack and AFileThatIsNoSongCostsNothing; SongSwap
+  (song_swap_tests.cpp): AFailedLoadClearsOnlyThePrunedClipsLaunchMacro.
 
 diff --git a/deluge/src/deluge/gui/ui/load/load_song_ui.cpp b/deluge/src/deluge/gui/ui/load/load_song_ui.cpp
 index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b9dc31c6d 100644
@@ -55,3 +56,42 @@ index 15bde57aca4eaad789245bddee4b532c8c0441cd..c0b5af3d2c34ec43e0cd61b66b12468b
  
  		display->removeWorkingAnimation();
  		currentUIMode = UI_MODE_NONE;
+diff --git a/deluge/src/deluge/model/song/song.cpp b/deluge/src/deluge/model/song/song.cpp
+index 7ad7f6124552cbe3c87334fee3721e7be22825e3..64e4bc90973594f5811215104f776011af6455a1 100644
+--- a/deluge/src/deluge/model/song/song.cpp
++++ b/deluge/src/deluge/model/song/song.cpp
+@@ -3482,9 +3482,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
+ 	setBPM(newBPM, shouldLogAction);
+ }
+ 
++// DeluQ patch 0063: pruning for a load destroys clips without going through session removal.
++static void clearClipLaunchMacros(Song& song, Clip* clip) {
++	for (auto& macro : song.sessionMacros) {
++		if (macro.kind == CLIP_LAUNCH && macro.clip == clip) {
++			macro = {};
++		}
++	}
++}
++
+ void Song::deleteClipObject(Clip* clip, bool songBeingDestroyedToo, InstrumentRemoval instrumentRemovalInstruction) {
+ 
+ 	if (!songBeingDestroyedToo) {
++		clearClipLaunchMacros(*this, clip);
+ 		// Callers must remove any ClipInstances referencing this Clip first, or the arrangement is left pointing at
+ 		// freed memory - and pickAnActiveClipIfPossible() would pick this Clip back up mid-destruction (E411/E412).
+ 		if (clip->output && clip->output->clipHasInstance(clip)) {
+@@ -5954,12 +5964,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
+ 		clip->activeIfNoSolo = false;
+ 	}
+ 
+-	for (int y = 0; y < 8; y++) {
+-		auto& m = sessionMacros[y];
+-		if (m.kind == CLIP_LAUNCH && m.clip == clip) {
+-			m.kind = NO_MACRO;
+-		}
+-	}
++	// DeluQ patch 0063: also clear the macros when a clip leaves Session without being destroyed.
++	clearClipLaunchMacros(*this, clip);
+ 
+ 	sessionClips.deleteAtIndex(clipIndex);
+ }

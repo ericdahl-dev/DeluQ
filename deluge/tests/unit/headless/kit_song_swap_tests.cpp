@@ -16,16 +16,22 @@
 #include "hid/matrix/pad.h"
 #include "extern.h"
 #include "host_audio.h"
+#include "io/midi/midi_device_manager.h"
+#include "io/midi/midi_engine.h"
 #include "model/action/action_logger.h"
 #include "model/clip/deferred_note_ons.h"
 #include "model/clip/instrument_clip.h"
 #include "model/drum/drum.h"
+#include "model/drum/midi_drum.h"
 #include "model/instrument/kit.h"
 #include "model/note/note_row.h"
+#include "model/settings/runtime_feature_settings.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
 #include "processing/sound/sound_drum.h"
 #include "serial_test_peer.h"
+#include "timers_interrupts/timers_interrupts.h"
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -163,6 +169,81 @@ TEST(KitSongSwap, ASaveDeletesADrumWhoseRowWentWhileItSounded) {
 	changeRootUI(&sessionView);
 }
 
+// Deleting an empty MIDI drum row while its learned key is held sends note-off before the row goes. Saving also stops
+// a drum that's still sounding with no row (engine patch 0058).
+TEST(KitSongSwap, ADeletedMidiDrumSendsNoteOff) {
+	if (noRealCard()) {
+		return;
+	}
+	using namespace deluge::hid::button;
+	KitUp up(true);
+	playbackHandler.endPlayback();
+	instrumentClipView.padAction(0, 0, 127); // this row has a note and will stay
+	instrumentClipView.padAction(0, 0, 0);
+	up.auditionPad(1, true);
+	up.run(5);
+	up.button(MIDI, true); // change the empty row to a MIDI drum
+	up.button(MIDI, false);
+	up.auditionPad(1, false);
+	up.run(5);
+	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+	CHECK(up.clip->containsAnyNotes());
+	CHECK(up.clip->isActiveOnOutput());
+	Drum* const assigned = up.clip->noteRows.getElement(1)->drum;
+	CHECK(assigned && assigned->type == DrumType::MIDI);
+	auto* const drum = static_cast<MIDIDrum*>(assigned);
+	drum->channel = 4;
+	drum->note = 63;
+	drum->midiInput.channelOrZone = 3;
+	drum->midiInput.noteOrCC = 60;
+	serial_ports::Plug midi(serial_ports::Item::midi);
+	auto const drainMidi = [&midi](std::array<uint8_t, 3> const& message) {
+		{
+			CriticalSectionGuard guard;
+			midiEngine.flushAllQueuedMIDI(guard);
+		}
+		std::array<uint8_t, 256> sent{};
+		auto const end = sent.begin() + midi.exchange({}, sent).drained;
+		return std::search(sent.begin(), end, message.begin(), message.end()) != end;
+	};
+	std::array<uint8_t, 3> const noteOn{0x94, 63, 100};
+	std::array<uint8_t, 3> const noteOff{0x84, 63, kDefaultNoteOffVelocity};
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(up.clip);
+	up.kit->offerReceivedNote(stack, MIDIDeviceManager::dinMIDIPorts, true, 3, 60, 100, false, nullptr);
+	CHECK(drum->auditioned && drum->hasActiveVoices());
+	CHECK(drainMidi(noteOn));
+
+	auto const setting = RuntimeFeatureSettingType::DeleteUnusedKitRows;
+	auto const was = runtimeFeatureSettings.get(setting);
+	runtimeFeatureSettings.set(setting, RuntimeFeatureStateToggle::On);
+	for (auto const button : {KIT, SHIFT, SAVE}) { // Kit first; Shift + Kit would create a new kit
+		up.button(button, true);
+	}
+	up.run(5);
+	for (auto const button : {SAVE, SHIFT, KIT}) {
+		up.button(button, false);
+	}
+	up.run(5);
+	runtimeFeatureSettings.set(setting, was);
+	LONGS_EQUAL(1, up.clip->noteRows.getNumElements());
+	CHECK_FALSE(drum->auditioned || drum->hasActiveVoices());
+	CHECK(drainMidi(noteOff));
+	up.kit->offerReceivedNote(stack, MIDIDeviceManager::dinMIDIPorts, false, 3, 60, 64, false, nullptr);
+	CHECK_FALSE(drainMidi(noteOff));
+
+	// Exercise the save fallback separately: start the now-unassigned drum without a row.
+	drum->noteOn(nullptr, 100, zeroMPEValues);
+	CHECK(drainMidi(noteOn));
+	CHECK(openUI(&saveSongUI));
+	saveSongUI.enteredText.set("ROWMIDIGONE");
+	CHECK(saveSongUI.performSave(true));
+	CHECK(drainMidi(noteOff));
+	POINTERS_EQUAL(up.clip->noteRows.getElement(0)->drum, up.kit->firstDrum);
+	POINTERS_EQUAL(nullptr, up.kit->firstDrum->next);
+	changeRootUI(&sessionView);
+}
+
 // The presets opened for a kit whose clip is off, the next one tried, then its own again, and Back: it went to put the
 // preset it had come from into the song, which was there already, and the firmware froze, i009 (engine patch 0060).
 TEST(KitSongSwap, BackOutOfThePresetsOnTheOneTheyWereOpenedOn) {
@@ -280,11 +361,19 @@ TEST(KitSongSwap, ANewSoundForARowThatIsGoneIsForNone) {
 	}
 	KitUp up(true);
 	using namespace deluge::hid::button;
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(up.clip);
 	for (auto const button : {RECORD, LOAD, SYNTH, MIDI}) {
 		up.clip->yScroll = 0;
 		instrumentClipView.padAction(kDisplayWidth + 1, 0, 127);
 		LONGS_EQUAL(UI_MODE_AUDITIONING, currentUIMode);
 		up.clip->yScroll = 5; // past both rows
+		if (button == RECORD) {
+			// Record uses the model-stack lookup before checking whether the row exists.
+			auto const* const missing = up.clip->getNoteRowOnScreen(0, stack);
+			POINTERS_EQUAL(nullptr, missing->getNoteRowAllowNull());
+			LONGS_EQUAL(0, missing->noteRowId);
+		}
 		getCurrentUI()->buttonAction(button, true, false);
 		getCurrentUI()->buttonAction(button, false, false);
 		POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
