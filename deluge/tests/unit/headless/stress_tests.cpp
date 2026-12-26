@@ -192,6 +192,19 @@ void checkRecordings() {
 		}
 	}
 }
+/// An audio clip that sounds is its track's active clip: another's voice nothing stops, and the next load freezes, E078
+/// (engine patch 0078). At rest only.
+void checkVoices() {
+	for (ClipArray* const clips : {&currentSong->sessionClips, &currentSong->arrangementOnlyClips}) {
+		for (int i = 0; i < clips->getNumElements(); i++) {
+			Clip* const clip = clips->getClipAtIndex(i);
+			if (clip->type == ClipType::AUDIO && static_cast<AudioClip*>(clip)->voiceSample != nullptr
+			    && clip->output->getActiveClip() != clip) {
+				bad("a voice that nothing stops, of clip", i, clip);
+			}
+		}
+	}
+}
 /// Every row of the arranger is empty or one of the song's tracks, while it is up: a pad there uses it. But in a load.
 bool loading = false;
 void checkRows() {
@@ -1035,6 +1048,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 			rest();
 			checkTracks();
 			checkRecordings();
+			checkVoices();
 			someone.goOn();
 
 			int const step = random() % 8;

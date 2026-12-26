@@ -22,7 +22,7 @@
 # is put off, and counted. "STUCK in UI mode N" in a log (counted too): N was still on a second of audio after everything
 # was let go. No failure by itself: worth a look.
 # A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a recording goes on
-# that no clip has, or that never ends, a file reads back
+# that no clip has, or that never ends, an audio clip sounds that isn't its track's active one, a file reads back
 # other than it was saved, or fsck.fat finds the card's file system broken after. Its log and card image are left in
 # $BUILD/stress, and what it was doing is printed: the last round, and where a check's or a crash's trace leads.
 # Exit status: 0 if every seed passed, 1 if one failed, 2 if it didn't build.

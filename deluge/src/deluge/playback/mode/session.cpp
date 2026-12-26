@@ -294,6 +294,7 @@ bool Session::giveClipOpportunityToBeginLinearRecording(Clip* clip, int32_t clip
 void Session::doLaunch(bool isFillLaunch) {
 	bool loopSongSelfWrap = !isFillLaunch && loopSongSelfWrapArmed;
 	if (!isFillLaunch) {
+		currentSong->deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
 		loopSongSelfWrapArmed = false;
 		loopSongWrapArmed = false;
 	}
@@ -2232,6 +2233,7 @@ void Session::resetPlayPos(int32_t newPos, bool doingComplete, int32_t buttonPre
 	// In case any still playing after switch from arrangement. Remember,
 	// this function will be called on playback begin, song swap, and more
 	currentSong->deactivateAnyArrangementOnlyClips();
+	currentSong->deletePendingOverdubsWhichCannotRecord(); // DeluQ patch 0078
 
 	char modelStackMemory[MODEL_STACK_MAX_SIZE];
 	ModelStack* modelStack = setupModelStackWithSong(modelStackMemory, currentSong);

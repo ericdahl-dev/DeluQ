@@ -1,12 +1,16 @@
 // Takes of a clip, made in the song view with Record held and a clip's pad, and what else is pressed about them
-// (engine patch 0074). Needs the card image (HEADLESS_CARD).
+// (engine patches 0074 and 0078). Needs the card image (HEADLESS_CARD).
 #include "sampled_song.h"
 #include "simulated_main_loop.h"
 #include "gui/views/session_view.h"
 #include "gui/views/view.h"
 #include "hid/button.h"
 #include "hid/buttons.h"
+#include "model/clip/audio_clip.h"
 #include "model/clip/clip.h"
+#include "model/clip/clip_instance.h"
+#include "model/output.h"
+#include "playback/mode/arrangement.h"
 #include "playback/mode/session.h"
 
 using namespace sampled_song;
@@ -122,4 +126,88 @@ TEST(Takes, AnotherClipHeldMeanwhileStaysHeld) {
 	POINTERS_EQUAL(other, view.activeModControllableModelStack.getTimelineCounterAllowNull());
 	sessionView.padAction(3, itsRow, 0);
 	loop.run(0.5);
+}
+
+namespace {
+/// No track has two of its clips on, and no clip plays that isn't its track's active one: nothing would stop it.
+void everyTrackHasItsClip() {
+	for (int i = 0; i < currentSong->sessionClips.getNumElements(); i++) {
+		Clip* const clip = currentSong->sessionClips.getClipAtIndex(i);
+		if (currentSong->isClipActive(clip)) {
+			POINTERS_EQUAL(clip, clip->output->getActiveClip());
+		}
+		if (clip->type == ClipType::AUDIO && static_cast<AudioClip*>(clip)->voiceSample != nullptr) {
+			POINTERS_EQUAL(clip, clip->output->getActiveClip());
+		}
+	}
+}
+} // namespace
+
+namespace {
+/// Record held and the pad below the first clip, an audio clip that only plays, its track without an input; and two bars.
+void aTakeOfAClipThatOnlyPlays(MainLoop& loop) {
+	playbackHandler.playButtonPressed(0);
+	loop.run(0.5);
+	press(RECORD, true);
+	sessionView.padAction(3, row(-1), 127);
+	sessionView.padAction(3, row(-1), 0);
+	press(RECORD, false);
+	loop.run(4); // the clip has begun again since the take was launched
+}
+void loadAClipThatOnlyPlays(MainLoop& loop) {
+	loadSong(SongFile(120)
+	             .audioClip(putWav("TAKE", 3, sine(300)), 0, 88200, 384)
+	             .synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}})));
+	changeRootUI(&sessionView);
+	loop.run(0.1);
+}
+} // namespace
+
+// There was a take of it all the same. It couldn't record, so it got no track of its own, and was launched on that of the
+// clip, which played on (engine patch 0078).
+TEST(Takes, NoneIsMadeOfAnAudioTrackWithNoInput) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadAClipThatOnlyPlays(loop);
+	aTakeOfAClipThatOnlyPlays(loop);
+	everyTrackHasItsClip();
+	LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+}
+
+// Then, if the track has a clip of its own in the arranger too, that one was its active clip after Stop, and the one that had
+// played was still reading its sample as the next song took it away: freeze E078.
+TEST(Takes, AfterOneOfAnAudioTrackWithNoInputTheNextSongLoads) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	loadAClipThatOnlyPlays(loop);
+	Clip* const clip = currentSong->sessionClips.getClipAtIndex(0);
+	auto& instances = clip->output->clipInstances;
+	ClipInstance* const instance = instances.getElement(instances.insertAtKey(0));
+	instance->clip = clip;
+	instance->length = 384;
+	arrangement.doUniqueCloneOnClipInstance(instance);
+	LONGS_EQUAL(1, currentSong->arrangementOnlyClips.getNumElements());
+	aTakeOfAClipThatOnlyPlays(loop);
+	playbackHandler.endPlayback();
+	loadSong(SongFile(120).synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}})));
+	loop.run(0.1);
+	LONGS_EQUAL(1, currentSong->sessionClips.getNumElements());
+}
+
+// Record goes off by itself as the last recording ends. A take that still waited then was launched, empty, on the clip's track.
+TEST(Takes, OneThatWaitsIsGoneIfRecordIsOffByTheBar) {
+	if (noRealCard()) {
+		return;
+	}
+	MainLoop loop;
+	aTakeOfTheFirst(loop);
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(2); // over the bar's end
+	LONGS_EQUAL(2, currentSong->sessionClips.getNumElements());
+	everyTrackHasItsClip();
+	CHECK(currentSong->isClipActive(currentSong->sessionClips.getClipAtIndex(0)));
 }
