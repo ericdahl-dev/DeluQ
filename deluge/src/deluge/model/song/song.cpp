@@ -3482,9 +3482,19 @@ void Song::setTempoFromParams(int32_t magnitude, int8_t whichValue, bool shouldL
 	setBPM(newBPM, shouldLogAction);
 }
 
+// DeluQ patch 0063: pruning for a load destroys clips without going through session removal.
+static void clearClipLaunchMacros(Song& song, Clip* clip) {
+	for (auto& macro : song.sessionMacros) {
+		if (macro.kind == CLIP_LAUNCH && macro.clip == clip) {
+			macro = {};
+		}
+	}
+}
+
 void Song::deleteClipObject(Clip* clip, bool songBeingDestroyedToo, InstrumentRemoval instrumentRemovalInstruction) {
 
 	if (!songBeingDestroyedToo) {
+		clearClipLaunchMacros(*this, clip);
 		// Callers must remove any ClipInstances referencing this Clip first, or the arrangement is left pointing at
 		// freed memory - and pickAnActiveClipIfPossible() would pick this Clip back up mid-destruction (E411/E412).
 		if (clip->output && clip->output->clipHasInstance(clip)) {
@@ -5954,12 +5964,8 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
 		clip->activeIfNoSolo = false;
 	}
 
-	for (int y = 0; y < 8; y++) {
-		auto& m = sessionMacros[y];
-		if (m.kind == CLIP_LAUNCH && m.clip == clip) {
-			m.kind = NO_MACRO;
-		}
-	}
+	// DeluQ patch 0063: also clear the macros when a clip leaves Session without being destroyed.
+	clearClipLaunchMacros(*this, clip);
 
 	sessionClips.deleteAtIndex(clipIndex);
 }

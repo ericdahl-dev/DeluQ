@@ -1,27 +1,59 @@
-Subject: A drum deleted while it is on its kit's list of drums to render is stopped first
+Subject: A drum that is deleted while it still sounds is stopped first
 Purpose: Kit::drumRemoved() froze (E321) when the drum being deleted was still on that list. It can be: a drum whose row is
   deleted while it sounds is silenced, but stays on the list, and saving the song deletes drums that no clip has. And Back
   out of the sample browser deletes the new drum it had put on a row, which may have been played meanwhile (found so by
   the stress test, scripts/stress.sh). Now such a drum is stopped, which takes it off the list, wherever it is deleted
-  from.
-Why not host-side: the firmware deletes the drum, and renders it.
+  from. A live audition is ended before its active row is removed. MIDI and gate drums aren't in the render list,
+  so removal stops them separately, including when saving deletes a drum that no longer has a row.
+Why not host-side: the firmware owns the audition, MIDI and gate output, render list, and drum lifetime.
 Upstream: not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: none
 Ticket: none (found by the stress test, 2026-12-25)
 Test: HeadlessTests, KitSongSwap (deluge/tests/unit/headless/kit_song_swap_tests.cpp):
-  ASaveDeletesADrumWhoseRowWentWhileItSounded. Freezes with E321 without the patch
+  ASaveDeletesADrumWhoseRowWentWhileItSounded (E321 without the original fix) and ADeletedMidiDrumSendsNoteOff.
 
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index 79c6a172dac1ab89e9880bd635395cca1ccaa4e0..d40f25f3d17042dfe6b6dabdc66f0433759d1b1c 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -660,11 +660,9 @@ ActionResult InstrumentClipView::buttonAction(deluge::hid::Button b, bool on, bo
+ 					char modelStackMemory[MODEL_STACK_MAX_SIZE];
+ 					ModelStackWithTimelineCounter* modelStack =
+ 					    currentSong->setupModelStackWithCurrentClip(modelStackMemory);
++					// DeluQ patch 0058: deleting the row also ends its live audition.
+ 					clip->deleteNoteRow(modelStack, noteRowIndex);
+ 
+-					// Note: I should fix this - if deleting a NoteRow of a MIDI drum that we're auditioning via MIDI,
+-					// this will leave a stuck note...
+-
+ 					// If NoteRow was bottom half of screen...
+ 					if (yDisplay < (kDisplayHeight >> 1)) {
+ 						if (!noteRowIndex || clip->noteRows.getNumElements() >= (kDisplayHeight >> 1)) {
+diff --git a/deluge/src/deluge/model/clip/instrument_clip.cpp b/deluge/src/deluge/model/clip/instrument_clip.cpp
+index 7856ad1a9b840d2025d884a43b8d4a7ee80a074d..97e7ed71f8c2e60450cc0e431fe2b738a3d7fdd0 100644
+--- a/deluge/src/deluge/model/clip/instrument_clip.cpp
++++ b/deluge/src/deluge/model/clip/instrument_clip.cpp
+@@ -3326,6 +3326,10 @@ void InstrumentClip::deleteNoteRow(ModelStackWithTimelineCounter* modelStack, in
+ 	noteRow->stopCurrentlyPlayingNote(modelStackWithNoteRow);
+ 
+ 	Kit* kit = (Kit*)output;
++	// DeluQ patch 0058: release a live audition while the active row and its kit arp index still exist.
++	if (kit->getActiveClip() == this && noteRow->drum && noteRow->drum->auditioned) {
++		kit->endAuditioningForDrum(modelStackWithNoteRow, noteRow->drum);
++	}
+ 	kit->removeDrumFromKitArpeggiator(noteRowIndex);
+ 
+ 	noteRow->setDrum(nullptr, (Kit*)output, modelStackWithNoteRow);
 diff --git a/deluge/src/deluge/model/instrument/kit.cpp b/deluge/src/deluge/model/instrument/kit.cpp
-index cdfe261895fffb627ea35d71b506a504877c2475..ac873f0b8d371050afc58cc2f48636c8b5029e6b 100644
+index cdfe261895fffb627ea35d71b506a504877c2475..e4e1942493f7ebbfe07f87cd6db194ac8cd4fd55 100644
 --- a/deluge/src/deluge/model/instrument/kit.cpp
 +++ b/deluge/src/deluge/model/instrument/kit.cpp
-@@ -462,6 +462,12 @@ void Kit::drumRemoved(Drum* drum) {
+@@ -462,6 +462,11 @@ void Kit::drumRemoved(Drum* drum) {
  		selectedDrum = nullptr;
  	}
  
-+	// DeluQ patch 0058: the song or a MIDI note may have it sound still, or it has no row in the active Clip any more and was
-+	// left on the list below (renderGlobalEffectableForClip()): stopped, it leaves it
-+	if (drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
++	// DeluQ patch 0058: stop sound drums still on the render list, and MIDI and gate drums that never enter it.
++	if (drum->type != DrumType::SOUND || drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
 +		drum->drumWontBeRenderedForAWhile();
 +	}
 +

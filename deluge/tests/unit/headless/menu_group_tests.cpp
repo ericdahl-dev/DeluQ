@@ -39,18 +39,35 @@ TEST(MenuGroup, ItsPageButtonsDoNothingInAVerticalMenu) {
 	currentSong->setCurrentClip(clip);
 	changeRootUI(&instrumentClipView);
 	host_main::run(0.1);
-	runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus, RuntimeFeatureStateToggle::Off);
-	CHECK(soundEditor.setup(clip, &deluge::gui::envMenuGroup, 0));
-	CHECK(openUI(&soundEditor));
-	host_main::run(0.1);
-	POINTERS_EQUAL(&soundEditor, getCurrentUI());
 	using namespace deluge::hid::button;
+	auto& group = deluge::gui::envMenuGroup;
+	auto const press = [](auto button) {
+		soundEditor.buttonAction(button, true, false);
+		soundEditor.buttonAction(button, false, false);
+		host_main::run(0.2); // longer than the page buttons' debounce time
+	};
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus, RuntimeFeatureStateToggle::On);
+	CHECK(soundEditor.setup(clip, &group, 0));
+	CHECK(openUI(&soundEditor));
+	CHECK(group.renderingStyle() == deluge::gui::menu_item::Submenu::HORIZONTAL);
+	group.renderOLED(); // a page from this visit would otherwise remain cached
+	CHECK(group.getTitle() != group.MenuItem::getTitle());
+	host_main::run(0.2);
+	MenuItem* const first = group.getCurrentItem();
+	press(CROSS_SCREEN_EDIT);
+	CHECK(first != group.getCurrentItem());
+	press(BACK);
+	POINTERS_EQUAL(&instrumentClipView, getCurrentUI());
+
+	runtimeFeatureSettings.set(RuntimeFeatureSettingType::HorizontalMenus, RuntimeFeatureStateToggle::Off);
+	CHECK(soundEditor.setup(clip, &group, 0));
+	CHECK(openUI(&soundEditor));
+	CHECK(group.getTitle() == group.MenuItem::getTitle());
+	MenuItem* const was = group.getCurrentItem();
 	for (auto const button : {CROSS_SCREEN_EDIT, SCALE_MODE, SYNTH, KIT, MIDI, CV}) {
-		MenuItem* const was = soundEditor.getCurrentMenuItem();
-		getCurrentUI()->buttonAction(button, true, false);
-		getCurrentUI()->buttonAction(button, false, false);
-		host_main::run(0.2); // longer than the menu takes two presses for one
+		press(button);
 		POINTERS_EQUAL(&soundEditor, getCurrentUI());
-		POINTERS_EQUAL(was, soundEditor.getCurrentMenuItem());
+		POINTERS_EQUAL(&group, soundEditor.getCurrentMenuItem());
+		POINTERS_EQUAL(was, group.getCurrentItem());
 	}
 }

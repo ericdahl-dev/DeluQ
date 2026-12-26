@@ -951,7 +951,7 @@ void InstrumentClip::toggleNoteRowMute(ModelStackWithNoteRow* modelStack) {
 ModelStackWithNoteRow* InstrumentClip::getNoteRowOnScreen(int32_t yDisplay, ModelStackWithTimelineCounter* modelStack) {
 	int32_t noteRowIndex;
 	NoteRow* noteRow = getNoteRowOnScreen(yDisplay, modelStack->song, &noteRowIndex);
-	int32_t noteRowId;
+	int32_t noteRowId = 0; // DeluQ patch 0061: pass a defined ID even when there's no row.
 	if (noteRow) {
 		noteRowId = getNoteRowId(noteRow, noteRowIndex);
 	}
@@ -983,7 +983,7 @@ NoteRow* InstrumentClip::getNoteRowOnScreen(int32_t yDisplay, Song* song, int32_
 ModelStackWithNoteRow* InstrumentClip::getNoteRowForYNote(int32_t yNote, ModelStackWithTimelineCounter* modelStack) {
 	int32_t noteRowIndex;
 	NoteRow* noteRow = getNoteRowForYNote(yNote, &noteRowIndex);
-	int32_t noteRowId;
+	int32_t noteRowId = 0; // DeluQ patch 0061: same null-row convention as getNoteRowOnScreen().
 	if (noteRow) {
 		noteRowId = getNoteRowId(noteRow, noteRowIndex);
 	}
@@ -1009,7 +1009,7 @@ NoteRow* InstrumentClip::getNoteRowForYNote(int32_t yNote, int32_t* getIndex) {
 // May set noteRow to NULL, of course.
 // Will correctly do that if we're not a Kit Clip.
 ModelStackWithNoteRow* InstrumentClip::getNoteRowForSelectedDrum(ModelStackWithTimelineCounter* modelStack) {
-	int32_t noteRowId;
+	int32_t noteRowId = 0; // DeluQ patch 0061: the lookup may leave the ID untouched.
 	NoteRow* noteRow = nullptr;
 	if (output->type == OutputType::KIT) {
 		Kit* kit = (Kit*)output;
@@ -1021,7 +1021,7 @@ ModelStackWithNoteRow* InstrumentClip::getNoteRowForSelectedDrum(ModelStackWithT
 }
 
 ModelStackWithNoteRow* InstrumentClip::getNoteRowForDrum(ModelStackWithTimelineCounter* modelStack, Drum* drum) {
-	int32_t noteRowId;
+	int32_t noteRowId = 0; // DeluQ patch 0061: the lookup may leave the ID untouched.
 	NoteRow* noteRow = getNoteRowForDrum(drum, &noteRowId);
 	return modelStack->addNoteRow(noteRowId, noteRow);
 }
@@ -3359,6 +3359,10 @@ void InstrumentClip::deleteNoteRow(ModelStackWithTimelineCounter* modelStack, in
 	noteRow->stopCurrentlyPlayingNote(modelStackWithNoteRow);
 
 	Kit* kit = (Kit*)output;
+	// DeluQ patch 0058: release a live audition while the active row and its kit arp index still exist.
+	if (kit->getActiveClip() == this && noteRow->drum && noteRow->drum->auditioned) {
+		kit->endAuditioningForDrum(modelStackWithNoteRow, noteRow->drum);
+	}
 	kit->removeDrumFromKitArpeggiator(noteRowIndex);
 
 	noteRow->setDrum(nullptr, (Kit*)output, modelStackWithNoteRow);

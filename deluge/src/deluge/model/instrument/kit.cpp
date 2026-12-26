@@ -462,9 +462,8 @@ void Kit::drumRemoved(Drum* drum) {
 		selectedDrum = nullptr;
 	}
 
-	// DeluQ patch 0058: the song or a MIDI note may have it sound still, or it has no row in the active Clip any more and was
-	// left on the list below (renderGlobalEffectableForClip()): stopped, it leaves it
-	if (drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
+	// DeluQ patch 0058: stop sound drums still on the render list, and MIDI and gate drums that never enter it.
+	if (drum->type != DrumType::SOUND || drumsWithRenderingActive.searchExact((int32_t)drum) != -1) {
 		drum->drumWontBeRenderedForAWhile();
 	}
 
