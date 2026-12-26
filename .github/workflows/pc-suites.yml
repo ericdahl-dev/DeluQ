@@ -33,6 +33,7 @@ jobs:
           sh scripts/ccache-trim-test.sh
           sh scripts/ci-scope-test.sh
           sh scripts/fm18p-presets-test.sh
+          sh scripts/deluq-drums-test.sh
           sh suites-board-test.sh
           sh scripts/suites-manifest-test.sh
           sh scripts/hdmi-shot-test.sh
