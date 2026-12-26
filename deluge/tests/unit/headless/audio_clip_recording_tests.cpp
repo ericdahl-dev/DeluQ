@@ -5,6 +5,9 @@
 #include "simulated_main_loop.h"
 #include "gui/ui/audio_recorder.h"
 #include "gui/ui/save/save_song_ui.h"
+#include "gui/views/session_view.h"
+#include "hid/button.h"
+#include "hid/buttons.h"
 #include "model/clip/audio_clip.h"
 #include "model/sample/sample.h"
 #include "playback/mode/session.h"
@@ -205,6 +208,57 @@ void capture(SampleRecorder& recorder, int samples) {
 }
 constexpr std::array kAboutTheLatency{1, 379, 380, 381, 382, 500};
 } // namespace
+
+// Ending a tempoless recording with another take can put the corrected end back in the first cluster. The recorder
+// kept a reason on the second cluster after writing it, then tried to destroy it anyway (engine patch 0077).
+TEST(AudioClipRecording, ATempolessTakeCanBeTrimmedBackToOneCluster) {
+	if (noRealCard()) {
+		return;
+	}
+	using namespace deluge::hid::button;
+	MainLoop loop;
+	loadSong(SongFile(120).audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                                "mode=\"Sampler\" inputChannel=\"mix\" outputRecordingIndex=\"0\""));
+	currentSong->sessionLayout = SessionLayoutType::SessionLayoutTypeRows;
+	changeRootUI(&sessionView);
+	currentSong->thresholdRecordingMode = ThresholdRecordingMode::OFF;
+	loop.run(0.1);
+	auto const tap = [](deluge::hid::Button button) {
+		Buttons::buttonAction(button, true, false);
+		Buttons::buttonAction(button, false, false);
+	};
+	tap(RECORD);
+	tap(PLAY);
+	CHECK(playbackHandler.playbackState);
+	CHECK_FALSE(playbackHandler.isEitherClockActive());
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+	CHECK(clip.recorder != nullptr);
+	Sample& sample = *clip.recorder->sample;
+	int const frameBytes = sample.numChannels * sample.byteDepth;
+	int const framesInFirst = (Cluster::size - sample.audioDataStartPosBytes) / frameBytes;
+	int const captured = framesInFirst + kInternalButtonPressLatency / 2;
+	int const kept = captured - kInternalButtonPressLatency;
+	// Feed the exact number of frames so the button-latency correction crosses the boundary on any test card.
+	capture(*clip.recorder, captured);
+	LONGS_EQUAL(2, sample.clusters.getNumElements());
+	int const takeRow = -1 - currentSong->songViewYScroll;
+	Buttons::buttonAction(RECORD, true, false);
+	sessionView.padAction(3, takeRow, 127);
+	sessionView.padAction(3, takeRow, 0);
+	Buttons::buttonAction(RECORD, false, false);
+	CHECK(playbackHandler.isEitherClockActive());
+	POINTERS_EQUAL(&sample, clip.sampleHolder.audioFile);
+	LONGS_EQUAL(kept, sample.lengthInSamples);
+	loop.run(0.25);
+	LONGS_EQUAL(1, sample.clusters.getNumElements());
+	char const* const path =
+	    sample.tempFilePathForRecording.isEmpty() ? sample.filePath.get() : sample.tempFilePathForRecording.get();
+	std::string const wav = readCardFile(path);
+	CHECK(wav.starts_with("RIFF"));
+	LONGS_EQUAL(sample.audioDataStartPosBytes + kept * frameBytes, wav.size());
+	playbackHandler.endPlayback();
+	loop.run(0.1);
+}
 
 // The button that ends a recording is taken to have been pressed a little before it is heard of, and that much is taken
 // off. Ended sooner than that after its start, a recording had less than nothing left, and its file was made as long as

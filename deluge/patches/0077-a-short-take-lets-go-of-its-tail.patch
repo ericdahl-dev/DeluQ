@@ -1,0 +1,30 @@
+Subject: A short take lets go of its tail before trimming the file
+Purpose: Ending a tempoless audio clip recording can put its latency-corrected end in the first cluster even though it
+  captured into the second. An audio clip recorder keeps the first two clusters in memory for playback. Before trimming
+  the file, give back the recorder's reason on any of those clusters being removed, instead of freezing with E036.
+Why not host-side: the firmware recorder owns the reasons and truncates the file on the card.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex dbb3gxf5; found by a fuzz of the song view, 2026-12-26; cause and fix by Hermes)
+Test: HeadlessTests, AudioClipRecording (deluge/tests/unit/headless/audio_clip_recording_tests.cpp).
+  ATempolessTakeCanBeTrimmedBackToOneCluster ends the first take with Record and a pad, then checks the cluster count
+  and WAV size after the card routine. Without the change, the retained reason on the discarded cluster trips E036.
+diff --git a/deluge/src/deluge/model/sample/sample_recorder.cpp b/deluge/src/deluge/model/sample/sample_recorder.cpp
+index d6695ef83bbdaa40d4d5a75750fd908283296f41..87814c855f78f079d27ccd787921c3ed24299b99 100644
+--- a/deluge/src/deluge/model/sample/sample_recorder.cpp
++++ b/deluge/src/deluge/model/sample/sample_recorder.cpp
+@@ -1724,7 +1724,13 @@ Error SampleRecorder::truncateFileDownToSize(uint32_t newFileSize) {
+ 	int32_t numToDelete = sample->clusters.getNumElements() - numClustersAfterAction;
+ 	if (numToDelete > 0) {
+ 		for (int32_t i = numClustersAfterAction; i < sample->clusters.getNumElements(); i++) {
+-			sample->clusters.getElement(i)->~SampleCluster();
++			SampleCluster* sampleCluster = sample->clusters.getElement(i);
++			// DeluQ patch 0077: give back the recorder's retained start reasons on clusters that won't reach detachSample().
++			if (keepingReasonsForFirstClusters && i < kNumClustersLoadedAhead) {
++				sampleCluster->cluster->numReasonsHeldBySampleRecorder--;
++				audioFileManager.removeReasonFromCluster(*sampleCluster->cluster, "DQ77");
++			}
++			sampleCluster->~SampleCluster();
+ 		}
+ 		sample->clusters.deleteAtIndex(numClustersAfterAction, numToDelete);
+ 	}
