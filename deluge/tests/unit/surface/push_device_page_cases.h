@@ -2,6 +2,7 @@
 // each made the way the device makes it, the Mix page's model fed what the engine says, and the engine's controls put
 // on what it shows (pageOf()). The controls are the reference renderer's (push_device_page_reference.inc).
 #pragma once
+#include "hosted_maps.h"
 #include "push_device_page.h"
 #include <cmath>
 #include <cstdint>
@@ -395,6 +396,73 @@ inline Page songPageOf(SongReference const& reference) {
 		page.load = {"93%", push_page::Alert::alarm};
 	}
 	return page;
+}
+
+// --- A synth with a map of models, M24 (docs/ux/push-device-page-m24.md) ---
+
+struct MapReference {
+	char const* name;
+	int page;
+	char const* sound;
+	int place, before;
+	bool letGo;
+	std::vector<PagedColumn> columns;
+	std::vector<uint32_t> bands;
+};
+inline std::vector<MapReference> const& mapReferences() {
+	static std::vector<MapReference> const all = {
+#include "push_device_page_m24_reference.inc"
+	};
+	return all;
+}
+
+inline Case mapCaseOf(MapReference const& reference) {
+	std::string_view const name = reference.name;
+	bool const drum = name.starts_with("1-drum");
+	Case c{song()};
+	c.engine.status.currentTrack = c.device.track = drum ? 0 : 2;
+	if (!drum) {
+		put(c.engine.status.tracks[2].name, reference.sound);
+		c.engine.status.tracks[2].hue = 45;
+	}
+	c.device.shows = Shows::controls;
+	c.device.drum = drum;
+	put(c.device.engine, "M24");
+	put(c.device.preset, reference.sound);
+	c.device.pages = 1;
+	c.device.clips = 1;
+	put(c.device.pageNames[0], "SHAPE");
+	c.device.map = {.engine = uint8_t(hosted::Kind::M24),
+	                .places = uint8_t(hosted::m24::places()),
+	                .place = uint8_t(reference.place),
+	                .before = uint8_t(reference.before),
+	                .letGo = reference.letGo,
+	                .spare = {}};
+	c.hand.page = reference.page;
+	for (size_t i = 0; i < reference.columns.size() && i < 8; i++) {
+		PagedColumn const& from = reference.columns[i];
+		Control& to = reference.page == 0 ? c.device.controls[i] : c.device.settings[0][i];
+		to = controlOf({from.name, from.text, from.position, from.preset, from.choices, from.bipolar, from.idle, from.state});
+		put(to.why, from.why);
+	}
+	if (drum) {
+		putKit(c, 16, reference.sound);
+	}
+	if (name == "model-touched" || name == "model-turned") {
+		c.hand.touched = 0;
+	}
+	c.hand.map = name == "model-turned";
+	c.hand.autoStays = name == "auto-stays";
+	if (name == "model-automated") { // the engine says the model's own names: the page has to put the numbers there
+		char const* const names[8] = {nullptr, "RES", "CUTOFF", "WAVE", nullptr, nullptr, nullptr, "HIGHS"};
+		for (int i = 0; i < 8; i++) {
+			if (names[i] != nullptr) {
+				put(c.device.controls[i].name, names[i]);
+				put(c.device.controls[i].text, "SAW");
+			}
+		}
+	}
+	return c;
 }
 
 } // namespace surface::device::cases

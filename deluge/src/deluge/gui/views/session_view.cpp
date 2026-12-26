@@ -809,6 +809,13 @@ holdingRecord:
 							display->displayPopup(deluge::l10n::get(
 							    deluge::l10n::String::STRING_FOR_CANT_CREATE_OVERDUB_WHILE_CLIPS_SOLOING));
 						}
+						// DeluQ patch 0078: said, as the MIDI command for a take does
+						else if (sourceClip->type == ClipType::AUDIO
+						         && static_cast<AudioOutput*>(sourceClip->output)->inputChannel
+						                == AudioInputChannel::NONE) {
+							display->displayPopup(deluge::l10n::get(
+							    deluge::l10n::String::STRING_FOR_AUDIO_TRACK_HAS_NO_INPUT_CHANNEL));
+						}
 					}
 				}
 

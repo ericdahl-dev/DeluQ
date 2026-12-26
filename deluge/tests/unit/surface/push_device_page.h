@@ -38,12 +38,15 @@ struct Hand {
 	int firstDrum = 0;
 	bool song = false; ///< The song is shown, not a sound (docs/ux/push-song-compressor.md)
 	int songPage = 0;  ///< Its page: 0 COMP, 1 KNOBS
+	bool map = false;  ///< The synth's first control is turned: the map of its models is shown
+	/// The map has gone, another model was chosen on it, and a knob is automated: for 1.5 s it says that that stays
+	bool autoStays = false;
 	bool operator==(Hand const&) const = default;
 };
 
 /// What stands in the preset's place in the top strip.
 struct Notice {
-	std::string_view words;
+	std::string words;
 	uint16_t color = 0;
 	bool box = false;        ///< Black on a box of the color: something is held. Else plain words: how the track is
 	bool wholeStrip = false; ///< It takes the number's and the synth's place too
@@ -79,6 +82,11 @@ struct Page : push_page::Strip {
 	std::vector<PageKey> pageKeys;
 	/// Where the names in the strip begin: after the pages' keys, or after the two there can be, for the song
 	int namesLeft = 0;
+	/// A synth with a map of models (hosted_maps.h), turned: every place in its columns, a group each, in place of the controls
+	struct Place {
+		std::string_view group, name, line;
+	};
+	std::vector<Place> map; ///< Empty: the controls
 	int pageShown = 0; ///< Which of them: its columns are input.controls, or input.settings[pageShown - 1]
 	/// In the bank's place, while the keys are the kit's drums: "DRUMS 1/2" over the button that goes to the next eight, or
 	/// "DRUMS" when these are all, and the button does nothing

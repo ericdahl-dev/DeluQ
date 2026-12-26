@@ -263,7 +263,17 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 			for (char const c : device.soundName) {
 				sound = (sound ^ uint8_t(c)) * 16777619u;
 			}
-			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound));
+			emit(core_.device(status.currentTrack, device.engine, resettable, status.menu, pages, sound, device.places > 0));
+			if (core_.mapShown() && !map_.shown) {
+				map_.placeWas = map_.place; // Turned since the last step: this reading may have the next model already
+				map_.soundWas = map_.sound;
+				map_.known = true;
+			}
+			map_.place = device.places > 0 ? device.place : 0;
+			map_.sound = sound ^ uint32_t(status.currentTrack);
+			map_.automated = std::any_of(device.controls + 1, std::end(device.controls), [](engine_status::DeviceControl const& c) {
+				return c.state == engine_status::DeviceControl::State::automated; // Also one this model has no use for
+			});
 			emit(core_.drums(status.drums.count, status.drums.selected));
 			emit(core_.song(status.song, status.songPage.clipView,
 			                std::ranges::any_of(status.songPage.controls, [](engine_status::DeviceControl const& control) {
@@ -280,6 +290,17 @@ PushSession::Out const& PushSession::step(In const& in, double now) {
 	}
 	device::Hand hand = device::handOf(core_);
 	hand.whose = deviceSaidAt_ >= 0 && now - deviceSaidAt_ < kWhoseSeconds;
+	// Once the map of models has gone, that the knobs' automation stays where another model has been chosen. The engine's last
+	// word on the place may come a moment after the finger has lifted
+	if (std::exchange(map_.shown, hand.map) != hand.map) {
+		map_.wentAt = hand.map ? -1 : now;
+		if (hand.map && !std::exchange(map_.known, false)) {
+			map_.placeWas = map_.place;
+			map_.soundWas = map_.sound;
+		}
+	}
+	hand.autoStays = map_.wentAt >= 0 && now - map_.wentAt < kWhoseSeconds && map_.automated && map_.place != map_.placeWas
+	                 && map_.sound == map_.soundWas;
 	std::optional<std::string> start;
 	if (options_.startBuild) {
 		// From the first step, and for a first display that comes later from then, unless somebody plays already

@@ -468,8 +468,8 @@ void describe(engine_status::Device& device) {
 	for (int i = 0; i < kControls; i++) {
 		engine_status::DeviceControl& control = device.controls[i];
 		hosted::ControlInfo const about = slot.controlInfo(i);
-		if (about.name[0] == 0) {
-			continue; // The engine doesn't use it
+		if (about.name[0] == 0 && places == 0) {
+			continue; // The engine doesn't use it. Of a map another model may, and it keeps its place meanwhile
 		}
 		snprintf(control.name, sizeof control.name, "%s", about.name);
 		slot.controlText(i, positions[i], control.text);

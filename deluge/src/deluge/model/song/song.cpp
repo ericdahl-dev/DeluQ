@@ -5970,6 +5970,24 @@ void Song::removeSessionClipLowLevel(Clip* clip, int32_t clipIndex) {
 	sessionClips.deleteAtIndex(clipIndex);
 }
 
+// DeluQ patch 0078: a take gets a track of its own as it begins to record. One that is launched and can't, with Record off by
+// then or no input on its track, was on with nothing in it on the track of the clip that plays.
+bool Song::deletePendingOverdubsWhichCannotRecord() {
+	bool anyDeleted = false;
+	for (int32_t c = sessionClips.getNumElements() - 1; c >= 0; c--) {
+		Clip* clip = sessionClips.getClipAtIndex(c);
+		if (clip->isPendingOverdub
+		    && (playbackHandler.recording != RecordingMode::NORMAL || !clip->wantsToBeginLinearRecording(this))) {
+			removeSessionClip(clip, c, true);
+			anyDeleted = true;
+		}
+	}
+	if (anyDeleted) {
+		sessionView.requestRendering(getRootUI());
+	}
+	return anyDeleted;
+}
+
 // originalClipIndex is optional
 bool Song::deletePendingOverdubs(Output* onlyWithOutput, int32_t* originalClipIndex,
                                  bool createConsequencesForOtherLinearlyRecordingClips) {
@@ -6062,6 +6080,11 @@ Clip* Song::createPendingNextOverdubBelowClip(Clip* clip, int32_t clipIndex, Ove
 		if (one->armState == ArmState::ON_TO_SOLO) {
 			return nullptr;
 		}
+	}
+	// DeluQ patch 0078: nor of an audio track with no input, which couldn't record
+	if (clip->type == ClipType::AUDIO
+	    && static_cast<AudioOutput*>(clip->output)->inputChannel == AudioInputChannel::NONE) {
+		return nullptr;
 	}
 	// Use the traditional cloning looper only for clips that don't support overdubbing in place.
 	if (clip->shouldCloneForOverdubs()) {
