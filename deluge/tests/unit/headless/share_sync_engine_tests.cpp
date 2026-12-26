@@ -12,7 +12,10 @@
 #include "model/song/song.h"
 #include "playback/playback_handler.h"
 #include "popup_text.h"
+#include "processing/sound/sound_instrument.h"
+#include "sampled_song.h"
 #include "share_sync.h"
+#include "storage/audio/audio_file.h"
 #include "share_sync_engine.h"
 #include "share_sync_popup.h"
 #include "share_sync_request.h"
@@ -340,6 +343,40 @@ TEST(ShareSyncEngine, TheOpenSongIsNotCopiedOver) {
 	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
 	CHECK_EQUAL(1, share_sync_engine::lastResult().skippedInUse);
 	CHECK(readCard(relative.c_str()) == before);
+}
+
+// A sample the open song plays from its own folder, where Collect Media puts it, is in use by where it is on the card, not
+// only by the name the song has for it: the song streams from its clusters, which a copy over it would free.
+TEST(ShareSyncEngine, ACollectedSampleTheOpenSongPlaysIsNotCopiedOver) {
+	if (!cardIn()) {
+		return;
+	}
+	using namespace sampled_song;
+	constexpr char const* kCollected = "SONGS/DELUQTST/DELUQTST_COLLECTED.WAV"; // DELUQTST.XML's folder
+	std::string const sample = putWav("COLLECTED", 0.5, sine(441));
+	std::string const ours = readCard(sample.c_str());
+	f_unlink(sample.c_str());
+	f_mkdir("SONGS/DELUQTST");
+	writeCard(kCollected, ours);
+	loadSong(SongFile(120).synth("type=\"sample\" loopMode=\"2\" fileName=\"" + sample + "\"",
+	                             "<zone startSamplePos=\"0\" endSamplePos=\"22050\" />\n", SongFile::row(60, {{0, 96}})));
+	auto* const synth = static_cast<SoundInstrument*>(currentSong->sessionClips.getClipAtIndex(0)->output);
+	auto* const loaded = synth->sources[0].ranges.getElement(0)->getAudioFileHolder()->audioFile;
+	CHECK(loaded != nullptr);
+	STRCMP_EQUAL(kCollected, loaded->loadedFromAlternatePath.get());
+	configure();
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); })); // the first sync: both sides known
+	writeFile(share / kCollected, "another sound"); // by its time a minute old
+	share_sync_request::ask();
+	CHECK(ticksUntil([] { return !share_sync_engine::busy(); }));
+	bool const kept = readCard(kCollected) == ours;
+	unsigned const inUse = share_sync_engine::lastResult().skippedInUse;
+	CHECK(deluq::loadCardSong());
+	f_unlink(kCollected);
+	f_unlink("SONGS/DELUQTST");
+	CHECK(kept);
+	CHECK_EQUAL(1, inUse);
 }
 
 // A preset saved while the share's is being copied over it, at the same size and in FAT's same two seconds, so that only

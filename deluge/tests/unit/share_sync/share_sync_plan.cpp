@@ -243,7 +243,8 @@ std::vector<Action> plan(Input const& input) {
 			// A card file hashed is changed by its content (an export hashes what it saved: FAT's time is to 2 s).
 			bool const cardChanged = known == nullptr
 			                         || (c->hash ? *c->hash != known->hash : cardStampChanged(*c, *known, newCard));
-			if (newCard && cardChanged) {
+			bool const waits = known != nullptr && known->cardFatTime == kStartSongWaits;
+			if ((newCard || waits) && cardChanged) {
 				bool const startSong = k == kStartSong;
 				op = startSong ? Op::toShare : Op::toCard;
 				keepBak = startSong;
