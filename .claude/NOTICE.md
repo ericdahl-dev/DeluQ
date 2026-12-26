@@ -2,7 +2,8 @@
 
 The agents in `agents/` are adapted from [agency-agents](https://github.com/msitarzewski/agency-agents) at commit
 b8426d6313d39f733f139feae19600b8082eff61, and rewritten for DeluQ on 2026-12-26. `realtime-audio-engineer.md` draws on its Embedded
-Firmware Engineer, Game Audio Engineer and Performance Benchmarker; the others on the agents of the same names.
+Firmware Engineer, Game Audio Engineer and Performance Benchmarker; the others on the agents of the same names. The Agents
+Orchestrator came later the same day.
 In this project they take the place of agents of the same name in your own `~/.claude/agents`.
 
 The original's license:
