@@ -160,6 +160,15 @@ private:
 	engine_status::Master master_{}; ///< As the engine last said
 	uint32_t masterMoves_ = 0;       ///< As the core had them at the last step
 	uint32_t deviceSaid_ = 0;        ///< Likewise (Core::deviceSaid())
+	/// The synth's map of models, where it has one: as the engine last said it, and as it was when the page showed it
+	struct {
+		bool shown = false;
+		uint8_t place = 0, placeWas = 0;
+		uint32_t sound = 0, soundWas = 0;
+		bool automated = false; ///< One of the other knobs is
+		bool known = false;     ///< placeWas is from before a reading that came with the turn
+		double wentAt = -1;     ///< When the page left it; -1: never, or it is shown
+	} map_;
 	double deviceSaidAt_ = -1;       ///< When that last changed; -1: never
 	/// How long the Device page says whose a turn is (docs/ux/push-device-page-2.md section 1).
 	static constexpr double kWhoseSeconds = 1.5;

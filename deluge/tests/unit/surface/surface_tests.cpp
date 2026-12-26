@@ -1989,6 +1989,70 @@ TEST(SurfaceDevice, WithThePageOffDeviceIsAffectEntire) {
 	CHECK((panel.verbs == Verbs{Verb::press(kAffectEntire), Verb::release(kAffectEntire)}));
 }
 
+// M24's map of models (docs/ux/push-device-page-m24.md section 2): with the first step of MODEL, not with a touch; until the
+// finger lifts or another control is turned.
+TEST(SurfaceDevice, TheMapOfModelsComesWithATurnAndGoesWithTheFinger) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.device(1, 5, 0, false, 1, 0, true);
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK_FALSE(core.mapShown()); // the page isn't there
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.fromPush({0x90, 0, 127}, panel);
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK(core.mapShown());
+	core.tick(10, panel);
+	CHECK(core.mapShown()); // as long as the finger rests there
+	core.fromPush({0x90, 0, 0}, panel);
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 71, 127}, panel);
+	CHECK(core.mapShown());
+	core.fromPush({0xB0, 73, 1}, panel);
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK(core.mapShown());
+	core.fromPush({0xB0, 103, 127}, panel); // SHAPE
+	core.fromPush({0xB0, 103, 0}, panel);
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 71, 1}, panel); // ATTACK
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 102, 127}, panel);
+	core.fromPush({0xB0, 102, 0}, panel);
+	CHECK_FALSE(core.mapShown());
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK(core.mapShown());
+	core.device(2, 5, 0, false, 1, 0, true); // another track
+	CHECK_FALSE(core.mapShown());
+}
+
+TEST(SurfaceDevice, TheMapGoesAMomentAfterTheLastTurnWhereNoTouchIsFelt) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.device(1, 5, 0, false, 1, 0, true);
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.tick(10, panel);
+	core.fromPush({0xB0, 71, 1}, panel);
+	core.tick(11, panel);
+	core.fromPush({0xB0, 71, 1}, panel);
+	core.tick(12.4, panel);
+	CHECK(core.mapShown());
+	core.tick(12.5, panel);
+	CHECK_FALSE(core.mapShown());
+}
+
+TEST(SurfaceDevice, ASynthWithoutAMapShowsNone) {
+	DeviceCore core;
+	PanelPeer panel;
+	core.device(1, 1, 0);
+	core.fromPush({0xB0, 110, 127}, panel);
+	core.fromPush({0xB0, 110, 0}, panel);
+	core.fromPush({0xB0, 71, 1}, panel);
+	CHECK_FALSE(core.mapShown());
+}
+
 // Device opens the page and pressed again closes it; the Deluge sees neither. Its light is 127 open and 16 closed.
 // Session, Clip and Note leave it open and go to the Deluge; Mix, Automate, Browse and Setup leave it.
 TEST(SurfaceDevice, DeviceTogglesThePageAndSessionClipAndNoteKeepIt) {

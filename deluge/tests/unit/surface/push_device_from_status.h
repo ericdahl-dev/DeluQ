@@ -98,6 +98,12 @@ inline Input inputOf(engine_status::Status const& status) {
 	static_assert(kSettingPages == engine_status::Device::kSettingPages);
 	input.pages = std::min<uint8_t>(from.settingPages, kSettingPages);
 	input.clips = from.clips;
+	input.map = {.engine = from.engine,
+	             .places = from.places,
+	             .place = from.place,
+	             .before = from.placeBefore,
+	             .letGo = from.letGo,
+	             .spare = {}};
 	for (int i = 0; i < (1 + input.pages) * engine_status::Device::kControls; i++) {
 		int const page = i / engine_status::Device::kControls, place = i % engine_status::Device::kControls;
 		if (page > 0 && place == 0) {
@@ -127,6 +133,7 @@ inline Hand handOf(Core const& core) {
 	hand.firstDrum = core.firstDrum();
 	hand.song = core.songShown();
 	hand.songPage = core.songPage();
+	hand.map = core.mapShown();
 	return hand;
 }
 

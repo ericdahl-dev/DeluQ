@@ -381,6 +381,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 		// To the song, and back to the sound. Where the song shows by itself there is none to go to
 		if (songThere_ && !(songShown() && songByItself())) {
 			songAsked_ = !songAsked_;
+			mapOpen_ = false;
 			resetByTouch_ = touched_;
 		}
 	}
@@ -401,6 +402,7 @@ bool Core::mixKey(uint8_t cc, bool on, front_panel::FrontPanel& panel) {
 			devicePageWanted_ = uint8_t(cc - mapping::kFirstUpperRowCC);
 			deviceSaid_++;
 			deviceSaysAtTurn_ = false;
+			mapOpen_ = false;
 		}
 	}
 	else if (mapping::isLowerKey(cc) && mixKeyValue(cc) != mapping::kLedOff) {
@@ -614,6 +616,7 @@ void Core::showDevice(bool shown) {
 		songPage_ = 0;
 		firstDrum_ = eightOfSelected();
 		deviceSaysAtTurn_ = true;
+		mapOpen_ = false;
 	}
 	deviceShown_ = shown;
 }
@@ -622,7 +625,8 @@ bool Core::shiftHeld() const {
 	return std::ranges::find(heldButtons_, *mapping::delugeButtonFor(mapping::kShiftCC)) != heldButtons_.end();
 }
 
-Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, uint8_t pages, uint32_t sound) {
+Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, uint8_t pages, uint32_t sound,
+                    bool map) {
 	Output out;
 	if (deviceBack_ == Back::asked) {
 		if (menu) {
@@ -653,7 +657,9 @@ Output Core::device(int track, uint8_t engine, uint8_t resettable, bool menu, ui
 		deviceEngine_ = engine;
 		deviceSound_ = sound;
 		deviceSaysAtTurn_ = true;
+		mapOpen_ = false;
 	}
+	deviceMap_ = map;
 	bool leds = resettable != deviceResettable_ || pages != devicePages_;
 	deviceResettable_ = resettable;
 	devicePages_ = pages;
@@ -706,6 +712,7 @@ void Core::touch(int encoder, bool on, front_panel::FrontPanel& panel) {
 	if (!on) {
 		touched_ &= uint8_t(~bit);
 		resetByTouch_ &= uint8_t(~bit);
+		mapOpen_ = mapOpen_ && encoder != 0;
 		return;
 	}
 	touched_ |= bit;
@@ -1119,6 +1126,8 @@ Output Core::played(MidiMessage message, front_panel::FrontPanel& panel) {
 			if (std::exchange(deviceSaysAtTurn_, false)) {
 				deviceSaid_++; // The first turn here: the page says whose it is
 			}
+			mapOpen_ = deviceMap_ && control == 0 && devicePage() == 0;
+			mapTurnedAt_ = now_;
 		}
 	}
 	else if (type == kControlChange && mixShown_ && message.data1 >= mapping::kFirstTrackEncoderCC
@@ -1226,6 +1235,9 @@ bool Core::anythingHeld() const {
 Output Core::tick(double now, front_panel::FrontPanel& panel) {
 	Output out;
 	now_ = now;
+	if (mapOpen_ && (touched_ & 1u) == 0 && now - mapTurnedAt_ >= kMapSeconds) {
+		mapOpen_ = false;
+	}
 	followView(out, panel);
 	if (tap_) {
 		if (tapSince_ < 0) {

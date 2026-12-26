@@ -1,9 +1,11 @@
 #include "push_device_page.h"
 #include "font5x7.h"
+#include "hosted_maps.h"
 #include "readout.h"
 #include "reduction_hold.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
@@ -166,7 +168,14 @@ struct Over {
 	bool dock;  ///< The dock hides some columns' values, which a touch then shows in the name's place
 };
 
-void drawControl(Canvas const& s, int i, Control const& c, uint16_t ink, bool touched, Over over) {
+/// A model's name: 3x up to 6 characters, else, or in two words, 2x on the same baseline.
+void drawModel(Canvas const& s, int x, std::string_view name, uint16_t ink) {
+	bool const large = name.size() <= 6 && !name.contains(' ');
+	s.text(x + 10, large ? 55 : 62, name.substr(0, kColumnCharacters), large ? 3 : 2, ink);
+}
+
+/// model: the control is a synth's map of models, whose text is the model's name.
+void drawControl(Canvas const& s, int i, Control const& c, uint16_t ink, bool touched, Over over, bool model = false) {
 	std::string const name = push_page::upper(textOf(c.name)).substr(0, kNameCharacters);
 	if (name.empty()) {
 		return;
@@ -185,7 +194,7 @@ void drawControl(Canvas const& s, int i, Control const& c, uint16_t ink, bool to
 		s.text(x + 10, 25, name, 2, words);
 	}
 	if (!over.popup) {
-		drawValue(s, x, text, words);
+		model ? drawModel(s, x, text, words) : drawValue(s, x, text, words);
 	}
 	if (c.idle) {
 		// Why, in the bar's place: the knob that wakes it may be on another page
@@ -276,6 +285,57 @@ void drawGoldKnobs(Canvas const& s, GoldKnob const (&gold)[2], Whose whose, bool
 	s.center(240, 104, 480, lines.hint, 2, color::dim);
 	s.text(730, 25, "SCROLL X", 2, color::white);
 	s.text(850, 25, "SCROLL Y", 2, color::white);
+}
+
+/// The map of a synth's models in place of its controls, while its encoder is turned (docs/ux/push-device-page-m24.md section
+/// 2): a column a group, in the map's order; the model that plays filled, the one it was at the touch outlined; and beside
+/// the control's name what the model is.
+void drawMap(Canvas const& s, Page const& p, uint16_t ink) {
+	constexpr int kFirstRow = 65, kRow = 18;
+	s.fill(0, 21, push_page::kColumns * kColumnWidth, 22, color::black);
+	s.fill(0, 48, push_page::kColumns * kColumnWidth, 91, color::black);
+	s.fill(2, 21, 116, 21, color::white);
+	s.text(10, 25, push_page::upper(textOf(p.input.controls[0].name)), 2, color::black);
+	int column = -1, row = 0;
+	std::string_view group;
+	for (size_t i = 0; i < p.map.size(); i++) {
+		Page::Place const& place = p.map[i];
+		if (column < 0 || place.group != group) {
+			group = place.group;
+			column++;
+			row = 0;
+			if (column >= push_page::kColumns) {
+				return;
+			}
+			s.text(column * kColumnWidth + 10, 50, group, 2, color::dim);
+		}
+		int const x = column * kColumnWidth, y = kFirstRow + kRow * row++;
+		bool const plays = int(i) == p.input.map.place;
+		if (plays) {
+			s.text(130, 25, place.line, 2, color::white);
+			s.fill(x + 4, y, 112, kRow, ink);
+		}
+		else if (int(i) == p.input.map.before) {
+			s.frame(x + 4, y, 112, kRow, color::white);
+		}
+		s.text(x + 10, y + 2, place.name, 2, plays ? color::black : color::white);
+	}
+}
+
+/// While the map's automation plays, the other knobs' names would change with every model: those that are the model's own are
+/// numbers instead, in percent. The second output, the last, is OFF at 0.
+void nameByNumber(Control (&controls)[8]) {
+	for (int const i : {1, 2, 3, 7}) {
+		Control& c = controls[i];
+		c.position = alongBar(c.position, c.bipolar);
+		c.preset = alongBar(c.preset, c.bipolar);
+		c.bipolar = c.idle = false;
+		c.choices = 0;
+		std::snprintf(c.name, sizeof c.name, "KNOB %d", i + 1);
+		int const percent = int(c.position * 100 + 0.5);
+		i == 7 && percent == 0 ? std::snprintf(c.text, sizeof c.text, "OFF")
+		                       : std::snprintf(c.text, sizeof c.text, "%d %%", percent);
+	}
 }
 
 void drawNotice(Canvas const& s, int x, Notice const& notice) {
@@ -445,6 +505,13 @@ std::optional<Notice> pagedNoticeOf(Input const& input, engine_status::Track con
 	if (input.step) {
 		return Notice{main ? "STEP" : "NOT PER STEP", color::white, true};
 	}
+	if (hand.map && input.map.place != input.map.before) { // What undo brings back
+		std::string const was(hosted::mapPlace(hosted::Kind(input.map.engine), input.map.before).name);
+		return Notice{"UNDO: " + was + (input.map.letGo ? " + KNOBS" : ""), color::text};
+	}
+	if (hand.autoStays && main) {
+		return Notice{"AUTO STAYS", color::white};
+	}
 	if (hand.whose && input.clips > 1) {
 		return Notice{main ? "THIS CLIP" : "ALL CLIPS", color::white};
 	}
@@ -557,6 +624,13 @@ Page pageOf(mix::Page const& mix, engine_status::Status const& status, Input con
 			     })});
 		}
 		page.namesLeft = int(page.pageKeys.size()) * kColumnWidth + 4;
+		for (int i = 0; hand.map && i < input.map.places; i++) {
+			hosted::PlaceInfo const place = hosted::mapPlace(hosted::Kind(input.map.engine), i);
+			page.map.push_back({place.group, place.name, place.line});
+		}
+		if (input.map.places > 0 && status.playing && !input.step && input.controls[0].state == State::automated) {
+			nameByNumber(page.input.controls);
+		}
 	}
 	if (hand.drums) {
 		engine_status::KitDrums const& drums = input.drums;
@@ -641,7 +715,11 @@ void render(Page const& page, OledImage oled, Pixels pixels) {
 					column.idle = true;
 					column.why[0] = 0;
 				}
-				drawControl(s, i, column, ink, page.touched == i && !dark, over);
+				bool const model = i == 0 && page.pageShown == 0 && input.map.places > 0;
+				drawControl(s, i, column, ink, page.touched == i && !dark, over, model);
+			}
+			if (!page.map.empty() && !over.popup) {
+				drawMap(s, page, ink);
 			}
 		}
 		else if (input.shows == Shows::goldKnobs) {

@@ -77,6 +77,16 @@ enum class Shows : uint8_t {
 
 inline constexpr int kSettingPages = 3;
 
+/// A synth whose first control is a map of its models (engine_status::Device::places): what stands where is hosted_maps.h's.
+struct Map {
+	uint8_t engine; ///< hosted::Kind
+	uint8_t places; ///< 0: no map
+	uint8_t place;  ///< The model that plays
+	uint8_t before; ///< The one it was as the encoder was touched
+	bool letGo;     ///< And knobs set by hand have been let go of since, which undo brings back
+	uint8_t spare[3];
+};
+
 /// The song, which the page can show in the sound's place (docs/ux/push-song-compressor.md).
 struct Song {
 	static constexpr int kControls = 6;
@@ -115,12 +125,13 @@ struct Input {
 	engine_status::KitDrums drums; ///< The kit's, for the keys below while they are the drums' (Hand::drums)
 	uint8_t spare2[6];
 	Song song;
+	Map map;
 };
 static_assert(std::is_trivially_copyable_v<Input>);
 static_assert(sizeof(Control) == 8 + 8 + 12 + 16 + 4 + 16 && sizeof(GoldKnob) == 2 + 27 + 3);
 static_assert(sizeof(Song) == Song::kControls * sizeof(Control) + 2 * sizeof(GoldKnob) + 8 + 16, "no padding");
 static_assert(sizeof(Input) == 8 + 12 + 32 + 24 + 4 + (1 + kSettingPages) * 8 * sizeof(Control) + 2 * sizeof(GoldKnob)
-                                    + sizeof(engine_status::KitDrums) + 6 + sizeof(Song),
+                                    + sizeof(engine_status::KitDrums) + 6 + sizeof(Song) + sizeof(Map),
               "no padding");
 
 } // namespace surface::device

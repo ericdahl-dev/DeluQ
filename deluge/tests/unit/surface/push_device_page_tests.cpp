@@ -91,6 +91,82 @@ TEST(DevicePagePixels, EachCaseOfTheSongIsTheDesignsPicture) {
 	}
 }
 
+// M24 (docs/ux/push-device-page-m24.md), compared the same way (push_device_page_m24_reference.inc).
+TEST(DevicePagePixels, EachCaseOfTheMapOfModelsIsTheDesignsPicture) {
+	CHECK_EQUAL(12u, cases::mapReferences().size());
+	for (cases::MapReference const& reference : cases::mapReferences()) {
+		Picture picture(cases::mapCaseOf(reference).page());
+		STRCMP_EQUAL(reference.name,
+		             (reference.name + differingRows(picture, cases::Reference{reference.name, {}, reference.bands})).c_str());
+	}
+}
+
+namespace {
+cases::Case mapCase(std::string_view name) {
+	for (cases::MapReference const& reference : cases::mapReferences()) {
+		if (name == reference.name) {
+			return cases::mapCaseOf(reference);
+		}
+	}
+	FAIL("no such case");
+	return {};
+}
+} // namespace
+
+TEST_GROUP(DevicePageMap){};
+
+// Before another model is chosen the strip is the sound's: there is nothing to undo. Then it is what undo brings back.
+TEST(DevicePageMap, TheStripSaysWhatUndoBringsBackOnceAnotherModelIsChosen) {
+	cases::Case c = mapCase("model-turned");
+	STRCMP_EQUAL("UNDO: FILTER + KNOBS", c.page().notice->words.c_str());
+	c.device.map.letGo = false;
+	STRCMP_EQUAL("UNDO: FILTER", c.page().notice->words.c_str());
+	c.device.map.place = c.device.map.before;
+	CHECK_FALSE(c.page().notice.has_value());
+	CHECK_EQUAL(size_t(hosted::m24::places()), c.page().map.size());
+}
+
+// A popup hides the values, whose rows would stick out around it, and the map for the same reason.
+TEST(DevicePageMap, APopupIsOverThePageWithoutTheMap) {
+	cases::Case c = mapCase("model-turned");
+	Page const with = [&] {
+		Page page = c.page();
+		page.popup = "UNDO";
+		return page;
+	}();
+	Page without = with;
+	without.map.clear();
+	CHECK(Picture(with).pixels == Picture(without).pixels);
+}
+
+// On SHAPE it isn't said: its settings have no automation.
+TEST(DevicePageMap, ThatAutomationStaysIsSaidOnMainAlone) {
+	cases::Case c = mapCase("auto-stays");
+	STRCMP_EQUAL("AUTO STAYS", c.page().notice->words.c_str());
+	c.hand.page = 1;
+	CHECK_FALSE(c.page().notice.has_value());
+}
+
+// Stopped, or with a step held, the knobs have the model's names though MODEL is automated.
+TEST(DevicePageMap, TheKnobsAreNumbersOnlyWhileTheModelsAutomationPlays) {
+	cases::Case c = mapCase("model-automated");
+	STRCMP_EQUAL("KNOB 3", c.page().input.controls[2].name);
+	STRCMP_EQUAL("36 %", c.page().input.controls[2].text);
+	STRCMP_EQUAL("ENV AMT", c.page().input.controls[4].name);
+	c.device.step = true;
+	STRCMP_EQUAL("CUTOFF", c.page().input.controls[2].name);
+	c.device.step = false;
+	c.engine.status.playing = false;
+	STRCMP_EQUAL("CUTOFF", c.page().input.controls[2].name);
+	c.engine.status.playing = true;
+	c.device.controls[0].state = State::overridden; // the hand's, until the automation takes it back: it stands still
+	STRCMP_EQUAL("CUTOFF", c.page().input.controls[2].name);
+	// a model without a second output: its place stays, so that nothing comes and goes with the models
+	c.device.controls[0].state = State::automated;
+	c.device.controls[7].name[0] = 0;
+	STRCMP_EQUAL("KNOB 8", c.page().input.controls[7].name);
+}
+
 // Section 8: each case is its picture (docs/ux/push-device-page/*.png), compared as CRC-32s of every 8 rows
 // (push_device_page_reference.inc). The stand-in SWING in the dock is one pixel off an OLED's, so it isn't compared.
 TEST(DevicePagePixels, EachCaseIsTheDesignsPicture) {

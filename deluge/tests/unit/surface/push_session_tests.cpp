@@ -1,5 +1,6 @@
 // The Push session (push_session.h) on a pretend Push 2 that outlives it (pretend_push.h), in made-up time: the start, a
 // replug, lost replies, Setup's light and the goodbye. No firmware, no device, no waiting.
+#include "hosted_maps.h"
 #include "CppUTest/TestHarness.h"
 #include "panel_peer.h"
 #include "push_device_page_cases.h"
@@ -481,6 +482,71 @@ TEST(PushSession, ASettingsPageSaysWhoseATurnIsForAMoment) {
 	run.press(0xB0, 102, 0);
 	run.step();
 	CHECK(run.pictures.back() == drawn({.page = 0, .whose = true})); // THIS CLIP
+}
+
+// M24: once the map has gone after a change of model, that the knobs' automation stays, for 1.5 s; not without a change.
+TEST(PushSession, AfterAChangeOfModelTheStripSaysThatAutomationStays) {
+	Push push;
+	Run run(push);
+	run.oled(0);
+	auto readings = std::make_unique<surface::hdmi::EngineReadings>();
+	readings->hasDashboard = true;
+	readings->dashboard.statusRead = true;
+	engine_status::Status& status = readings->dashboard.status;
+	status.song = true;
+	status.trackCount = 1;
+	status.currentTrack = 0;
+	snprintf(status.tracks[0].name, sizeof status.tracks[0].name, "BASS");
+	engine_status::Device& device = status.device;
+	device.engine = uint8_t(hosted::Kind::M24);
+	device.settingPages = 1;
+	device.clips = 1;
+	device.places = uint8_t(hosted::m24::places());
+	snprintf(device.engineName, sizeof device.engineName, "M24");
+	snprintf(device.soundName, sizeof device.soundName, "BASS");
+	snprintf(device.pageNames[0], sizeof device.pageNames[0], "SHAPE");
+	snprintf(device.controls[0].name, sizeof device.controls[0].name, "MODEL");
+	snprintf(device.controls[0].text, sizeof device.controls[0].text, "FILTER");
+	snprintf(device.controls[2].name, sizeof device.controls[2].name, "CUTOFF");
+	device.controls[2].state = engine_status::DeviceControl::State::automated;
+	run.engine = readings.get();
+	run.steps(0.1);
+	run.press(0xB0, 110, 127);
+	run.press(0xB0, 110, 0);
+	run.steps(0.1);
+	auto const drawn = [&](surface::device::Hand const& hand) {
+		surface::mix::Model model;
+		surface::mix::Input input;
+		input.engine = true;
+		input.status = status;
+		model.update(input, 100);
+		std::vector<uint16_t> page(surface::kPicturePixels);
+		surface::device::render(surface::device::pageOf(model.page(), model.status(), surface::device::inputOf(status), hand),
+		                        run.panel.shown.oled,
+		                        std::span<uint16_t, surface::kPicturePixels>(page.data(), surface::kPicturePixels));
+		return page;
+	};
+	run.press(0x90, 0, 127);
+	run.press(0xB0, 71, 1);
+	run.steps(0.1);
+	CHECK(run.pictures.back() == drawn({.touched = 0, .map = true}));
+	run.press(0x90, 0, 0); // no other model yet
+	run.steps(0.1);
+	CHECK(run.pictures.back() == drawn({}));
+	run.press(0x90, 0, 127);
+	run.press(0xB0, 71, 12);
+	device.place = 1;
+	run.engine = readings.get();
+	run.steps(0.1);
+	CHECK(run.pictures.back() == drawn({.touched = 0, .map = true}));
+	run.press(0x90, 0, 0);
+	run.step();
+	CHECK(run.pictures.back() == drawn({.autoStays = true}));
+	CHECK(drawn({.autoStays = true}) != drawn({}));
+	run.steps(1.2);
+	CHECK(run.pictures.back() == drawn({.autoStays = true}));
+	run.steps(0.5);
+	CHECK(run.pictures.back() == drawn({}));
 }
 
 // A display that comes back has the picture as it was, the take's tag on it, at once: with the OLED and with the Mix page.
