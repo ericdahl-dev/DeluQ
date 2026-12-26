@@ -10,8 +10,9 @@
 #   a few tries to fail again: give it several times.
 # Env: ROUNDS (steps a seed, default 300: a few minutes), SLOW (the most a card access takes, in microseconds, default 0:
 #   as fast as the disk; 20000 is a bad card), HANDS (what goes on meanwhile, a sum of 1 pads, 2 buttons, 4 scroll
-#   encoders, 8 knobs, 16 MIDI, 32 the Push 2's commands, command.h, 64 other sounds for a kit's rows; default all, 127: leave some out to narrow a failure down), CULL (the
-#   firmware ends voices after one audio routine in this many, as if it were far too late, default 0: only when it is),
+#   encoders, 8 knobs, 16 MIDI, 32 the Push 2's commands, command.h, 64 other sounds for a kit's rows,
+#   128 takes recorded below a clip, Record and a pad; default all, 255: leave some out to narrow a failure down),
+#   CULL (the firmware ends voices after one audio routine in this many, as if it were far too late, default 0: only when it is),
 #   SAVES (a recording under way is saved each time this many milliseconds of it are written, default 300),
 #   PARALLEL (seeds at the same
 #   time, default 4), LIMIT (seconds a seed may take, default 1200), TOOLCHAIN (a CMake toolchain file, as
@@ -20,7 +21,8 @@
 # Loads and saves begin as a player's do: from a view, with nothing held and nothing moving. A round where that never came
 # is put off, and counted. "STUCK in UI mode N" in a log (counted too): N was still on a second of audio after everything
 # was let go. No failure by itself: worth a look.
-# A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a file reads back
+# A seed fails if the firmware freezes or crashes, a clip or a track of the song is no longer one, a recording goes on
+# that no clip has, or that never ends, a file reads back
 # other than it was saved, or fsck.fat finds the card's file system broken after. Its log and card image are left in
 # $BUILD/stress, and what it was doing is printed: the last round, and where a check's or a crash's trace leads.
 # Exit status: 0 if every seed passed, 1 if one failed, 2 if it didn't build.
@@ -59,7 +61,7 @@ one() {
 		mcopy -s -i "$card" deluge/tests/unit/headless/card/* :: ||
 		{ echo "no card image" > "$OUT/$1.status"; : > "$log"; return; }
 	HEADLESS_CARD="$card" STRESS_SEED="${1#*-}" STRESS_ROUNDS="${ROUNDS:-300}" STRESS_SLOW="${SLOW:-0}" \
-		STRESS_HANDS="${HANDS:-127}" STRESS_CULL="${CULL:-0}" STRESS_SAVES="${SAVES:-300}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
+		STRESS_HANDS="${HANDS:-255}" STRESS_CULL="${CULL:-0}" STRESS_SAVES="${SAVES:-300}" timeout -s KILL "${LIMIT:-1200}" "$exe" -sg Stress > "$log" 2>&1
 	status=$?
 	# A run that ended early may leave a file half written: only a whole one's card must be clean.
 	if [ $status = 0 ]; then fsck.fat -n "$card" > "$OUT/$1.fsck" 2>&1 || status="fsck"; fi

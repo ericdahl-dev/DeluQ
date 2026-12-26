@@ -79,15 +79,27 @@ void cullVoices(size_t numSamples, int32_t numAudio, int32_t numVoice); // its o
 } // namespace AudioEngine
 
 namespace {
-enum Hands : int { kPads = 1, kButtons = 2, kScroll = 4, kKnobs = 8, kMidi = 16, kCommands = 32, kKits = 64, kAll = 127 };
+enum Hands : int {
+	kPads = 1,
+	kButtons = 2,
+	kScroll = 4,
+	kKnobs = 8,
+	kMidi = 16,
+	kCommands = 32,
+	kKits = 64,
+	kOverdubs = 128,
+	kAll = 255
+};
 
 int fromEnvironment(char const* name, int otherwise) {
 	char const* const value = std::getenv(name);
 	return value != nullptr && *value != '\0' ? std::atoi(value) : otherwise;
 }
 
-/// Ends the run here, with who was running.
+void printDoings();
+/// Ends the run here, with the last doings and who was running.
 [[noreturn]] void bad(char const* what, int index, void const* pointer) {
+	printDoings();
 	std::array<void*, 64> frames{};
 	int const depth = backtrace(frames.data(), frames.size());
 	std::fflush(stdout);
@@ -164,6 +176,22 @@ void checkClips() {
 		}
 	}
 }
+/// A recording that goes on is the sampler's or the resampling's (audioRecorder), or a clip's of the song: another's
+/// nothing ends (engine patch 0073). At rest only.
+void checkRecordings() {
+	for (SampleRecorder* one = AudioEngine::firstRecorder; one != nullptr; one = one->next) {
+		bool owned = !one->pointerHeldElsewhere || one == audioRecorder.recorder; // let go of: it ends by itself
+		for (ClipArray* const clips : {&currentSong->sessionClips, &currentSong->arrangementOnlyClips}) {
+			for (int i = 0; i < clips->getNumElements(); i++) {
+				Clip* const clip = clips->getClipAtIndex(i);
+				owned = owned || (clip->type == ClipType::AUDIO && static_cast<AudioClip*>(clip)->recorder == one);
+			}
+		}
+		if (!owned) {
+			bad("a recording that no clip has", 0, one);
+		}
+	}
+}
 /// Every row of the arranger is empty or one of the song's tracks, while it is up: a pad there uses it. But in a load.
 bool loading = false;
 void checkRows() {
@@ -229,13 +257,14 @@ std::string nameOf(front_panel::Pad const& pad) {
 }
 
 /// What is up, for a hand that changes a kit's sounds: it goes on only once it is there. The firmware's thread says it.
-enum class Up : uint8_t { other, kitsRows, presets, samples };
+enum class Up : uint8_t { other, kitsRows, presets, samples, recorder };
 std::atomic<Up> up{Up::other};
 void sayWhatIsUp() {
 	UI const* const ui = getCurrentUI();
 	Clip const* const clip = currentSong != nullptr ? currentSong->getCurrentClip() : nullptr;
 	up = ui == &loadInstrumentPresetUI ? Up::presets
 	     : ui == &sampleBrowser        ? Up::samples
+	     : ui == &audioRecorder        ? Up::recorder
 	     : ui == &instrumentClipView && currentUIMode == UI_MODE_NONE && clip != nullptr
 	             && clip->output->type == OutputType::KIT
 	         ? Up::kitsRows
@@ -419,6 +448,8 @@ std::string hostedKitText(int variant) {
 	       + drums + "</soundSources>\n</kit>\n";
 }
 
+void printDoings() { doings.print(); }
+
 /// Somebody at the Push 2, on a thread of their own: random pads, buttons, encoders and commands, played on the front
 /// panel, through the link that carries the Push 2's.
 class Someone {
@@ -445,6 +476,7 @@ public:
 	/// Hosted controls asked for on the current track, by its engine (hosted::Kind).
 	std::array<std::atomic<int>, 6> forEngine{};
 	std::atomic<int> forDrums{0}; ///< Of those, on a kit's drum
+	std::atomic<int> recordingsEnded{0}; ///< Of the sampler's, that were on as the hands were paused
 	std::array<std::atomic<int>, 3> newSounds{}; ///< Asked for: a preset for a kit's row, a sample for one, another kit
 
 private:
@@ -520,7 +552,7 @@ private:
 			}
 			return false;
 		};
-		auto const tap = [&](Button which) {
+		auto const tap = [&](auto const which) {
 			doings.add("tap " + nameOf(which));
 			panel.press(which);
 			pump(true);
@@ -573,6 +605,12 @@ private:
 			pump(false);
 			if (paused_) {
 				letGo();
+				// The sampler's own recording ends by a press only, and the main loop waits in there for it. Paused with no
+				// hand left to press, it recorded until the card was full (seed 55, 2026-12-25).
+				if (up == Up::recorder && allSent_) {
+					recordingsEnded++;
+					tap(button(BACK));
+				}
 				still_ = true;
 				wait(3);
 				continue;
@@ -585,7 +623,7 @@ private:
 				wait(6);
 				continue;
 			}
-			constexpr std::array kinds{kPads, kButtons, kScroll, kKnobs, kCommands, kKits};
+			constexpr std::array kinds{kPads, kButtons, kScroll, kKnobs, kCommands, kKits, kOverdubs};
 			int kind = kinds[random() % kinds.size()];
 			while ((does_ & kind) == 0 && (does_ & ~kMidi) != 0) {
 				kind = kinds[random() % kinds.size()];
@@ -623,6 +661,17 @@ private:
 							panel.command(*kit);
 						}
 					}
+					break;
+				case kOverdubs: { // Record held and a clip's row: another take below it, or with a side pad one after another
+					letGo();
+					Button const record = button(RECORD);
+					doings.add("press " + nameOf(record));
+					panel.press(record);
+					pump(true);
+					wait(20);
+					tap(Pad{one ? int(random() % 16) : 16 + int(random() % 2), int(random() % front_panel::kRows)});
+					release(record);
+				}
 					break;
 				default:
 					panel.turn(one ? Encoder::MOD_0 : Encoder::MOD_1, turned);
@@ -924,6 +973,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	std::array<int, 6> forEngine{};
 	int forDrums = 0;
 	std::array<int, 3> newSounds{};
+	int samplersEnded = 0;
 	auto const commandsBefore = command_times::times;
 	uint64_t messages = 0;
 	auto const from = std::chrono::steady_clock::now();
@@ -984,6 +1034,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		for (int round = 0; round < rounds; round++) {
 			rest();
 			checkTracks();
+			checkRecordings();
 			someone.goOn();
 
 			int const step = random() % 8;
@@ -1081,6 +1132,7 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 		std::ranges::copy(someone.forEngine, forEngine.begin());
 		forDrums = someone.forDrums;
 		std::ranges::copy(someone.newSounds, newSounds.begin());
+		samplersEnded = someone.recordingsEnded;
 		messages = keyboard != nullptr ? keyboard->messages : 0;
 	}
 	host_main::run(0.1);
@@ -1111,8 +1163,8 @@ TEST(Stress, LoadsSavesAndRecordingsUnderARandomHand) {
 	for (int const count : forEngine) {
 		printf(" %d", count);
 	}
-	printf(", on a drum %d; a kit's row given a preset %d, a sample %d, another kit %d\n", forDrums, newSounds[0], newSounds[1],
-	       newSounds[2]);
+	printf(", on a drum %d; a kit's row given a preset %d, a sample %d, another kit %d; the sampler's recording ended %d times\n",
+	       forDrums, newSounds[0], newSounds[1], newSounds[2], samplersEnded);
 	command_path::uninstall();
 	note_repeat::uninstall();
 	engine_status::uninstall();
