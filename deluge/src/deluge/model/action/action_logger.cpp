@@ -449,6 +449,9 @@ enum class Animation {
 // doNavigation and updateVisually are only false when doing one of those undo-Clip-resize things as part of another
 // Clip resize
 void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavigation, TimeType time) {
+	// DeluQ patch 0074: the clip held in the song view, if one is
+	bool const holdsClip = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW);
+	Clip const* const held = holdsClip ? sessionView.getClipForLayout() : nullptr;
 	currentSong->deletePendingOverdubs();
 
 	Animation whichAnimation = Animation::NONE;
@@ -836,6 +839,12 @@ currentClipSwitchedOver:
 		}
 		else if (currentUI == &arrangerView) {
 			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
+		}
+
+		// DeluQ patch 0074: gone, or its row another's now, it isn't held any more, nor are the gold knobs its
+		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
+		    && sessionView.getClipForLayout() != held) {
+			sessionView.clipPressEnded();
 		}
 
 		// Usually need to re-display the mod LEDs etc, but not if either of these animations is happening, which means
