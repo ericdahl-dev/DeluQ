@@ -1,20 +1,67 @@
-Subject: A kit's choke ends a hosted drum's sound
-Purpose: A hit of a drum in choke mode chokes the drums of its choke group (SoundDrum::noteOn, Kit::choke,
-  SoundDrum::choke), which fast-releases their Deluge Voices. A drum played by a hosted engine has no Voice, so its
-  sound rang on: an open hat was not cut by the closed one. Now the fast release tells the hosted engine too
-  (hosted::Engine::choke(): cut, unless the engine has something gentler; DRUM damps within 3 ms).
+Subject: A kit's choke ends a hosted drum's sound, and each pulse of a row's arpeggiator chokes
+Purpose: A drum in choke mode, struck, chokes the drums of its choke group (SoundDrum::noteOn, Kit::choke, SoundDrum::choke).
+  - A drum played by a hosted engine has no Voice, so its sound rang on: an open hat was not cut by the closed one. Now the
+    fast release tells the hosted engine too (hosted::Engine::choke(): cut, unless the engine has something gentler; DRUM
+    damps within 3 ms).
+  - With a row's own arpeggiator on, only the note that started it choked the group, not its pulses. Each does now. THIS CHANGES
+    WHAT A SONG WITH BOTH SOUNDS LIKE: a choke group, and a row of it with its own arpeggiator. No song or kit on the test
+    card or in the PM's demos of 2026-12-25 has both. Without a row arpeggiator nothing changes.
+  - It chokes as the pulse is made, not as its voice starts: that may be renders later, with the engine short of time, and
+    then of two strikes that both wait the first would choke the second.
+  - The choke asked the clip's view whether the drum is held there, also in the arranger's automation view with no clip chosen:
+    a crash. No clip, not held.
 Why not host-side: when a kit chokes a drum is the firmware's; the host only has the engine.
-Upstream: not applicable (hosted engines are DeluQ's)
+Upstream: hosted engines are DeluQ's; for the other two not proposed (for Eric to raise): a real Deluge does the same, by reading
 Files: deluge/hosted/hosted_engine.h
-Ticket: 00z0uhu6
+Ticket: 00z0uhu6, bw9ux085
 Test: HeadlessTests, DrumPresets (deluge/tests/unit/headless/drum_presets_tests.cpp): AChokeEndsTheOpenHatAndNothingElse,
-  AChokeEndsAnotherHostedEnginesDrumToo. Both fail without the patch
+  AChokeEndsAnotherHostedEnginesDrumToo; KitSongSwap (kit_song_swap_tests.cpp): ARowArpPulseChokesTheOtherHat and
+  AChokeInArrangerAutomationNeedsNoCurrentClip, which fail without the patch, and OfTwoStrikesThatWaitTheLaterOneIsHeard,
+  which fails with the choke at the start of the voice
 
+diff --git a/deluge/src/deluge/gui/views/instrument_clip_view.cpp b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+index 79c6a172dac1ab89e9880bd635395cca1ccaa4e0..c09e95ee300ca502e9dba15d81a56ebe9cf109ce 100644
+--- a/deluge/src/deluge/gui/views/instrument_clip_view.cpp
++++ b/deluge/src/deluge/gui/views/instrument_clip_view.cpp
+@@ -8124,7 +8124,8 @@ void InstrumentClipView::noteRowChanged(InstrumentClip* clip, NoteRow* noteRow)
+ 
+ bool InstrumentClipView::isDrumAuditioned(Drum* drum) {
+ 
+-	if (getCurrentOutputType() != OutputType::KIT) {
++	// DeluQ patch 0056: there may be no clip: a kit's choke asks from the arranger's automation view too
++	if (getCurrentInstrumentClip() == nullptr || getCurrentOutputType() != OutputType::KIT) {
+ 		return false;
+ 	}
+ 
 diff --git a/deluge/src/deluge/processing/sound/sound.cpp b/deluge/src/deluge/processing/sound/sound.cpp
-index 0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7..b4cf38b773c454ec241b2c324e0b9489f19ae4b7 100644
+index 0aefcd159c496a3ca6b1ec6feff9c1fa1d55cdc7..118cafe51be6d4102b7c809cdc7cf8f359cda747 100644
 --- a/deluge/src/deluge/processing/sound/sound.cpp
 +++ b/deluge/src/deluge/processing/sound/sound.cpp
-@@ -5650,6 +5650,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
+@@ -53,6 +53,7 @@
+ #include "modulation/patch/patcher.h"
+ #include "playback/playback_handler.h"
+ #include "processing/engines/audio_engine.h"
++#include "processing/sound/sound_drum.h" // DeluQ patch 0056
+ #include "processing/sound/sound_instrument.h"
+ #include "processing/sound/synth_mode_traits.h"
+ #include "storage/audio/audio_file_manager.h"
+@@ -2539,6 +2540,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
+ 	if (arpNote == nullptr) {
+ 		return;
+ 	}
++	// DeluQ patch 0056: each pulse of a kit row's own arpeggiator is a strike, and chokes the group as the note that
++	// started the arpeggiator did (SoundDrum::noteOn()). Now, not as its voice starts, which may be renders later: a strike
++	// after this one, waiting too, would be choked by it
++	if (polyphonic == PolyphonyMode::CHOKE && isDrum() && arpNote->noteCodeOnPostArp[0] != ARP_NOTE_NONE) {
++		auto* drum = static_cast<SoundDrum*>(this);
++		if (drum->kit != nullptr) {
++			drum->kit->choke(drum->chokeGroup);
++		}
++	}
+ 	for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
+ 		if (arpNote->noteCodeOnPostArp[n] == ARP_NOTE_NONE) {
+ 			break;
+@@ -5650,6 +5660,9 @@ void Sound::fastReleaseAllVoices(ModelStackWithSoundFlags* modelStack) {
  			it++;
  		}
  	}

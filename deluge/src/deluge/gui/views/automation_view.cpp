@@ -2304,8 +2304,8 @@ ActionResult AutomationView::auditionPadAction(InstrumentClip* clip, Output* out
 
 	ModelStackWithTimelineCounter* modelStackWithTimelineCounter = modelStack->addTimelineCounter(clip);
 
-	ModelStackWithNoteRow* modelStackWithNoteRowOnCurrentClip =
-	    clip->getNoteRowOnScreen(yDisplay, modelStackWithTimelineCounter);
+	ModelStackWithNoteRow* modelStackWithNoteRowOnCurrentClip = instrumentClipView.rowForAuditionPad(
+	    clip, yDisplay, velocity != 0, modelStackWithTimelineCounter); // DeluQ patch 0064
 
 	Drum* drum = nullptr;
 

@@ -1774,7 +1774,8 @@ song below load and play in the tests on a PC. What works today, in those tests:
   NOISE), as the hats and the clap, has no pitch to tune.
 - **A kit of the first sixteen:** `KITS/DRUM KIT`, a row a sound in the order above, the kick on the lowest row. Each row
   has its own engine, so the drums sound over each other. The two hats are in choke mode, in choke group 2: a hit of
-  either ends the other within 3 ms, and nothing else is cut. (Choke mode now works for a drum of any hosted engine:
+  either ends the other within 3 ms, and nothing else is cut. With a hat's own arpeggiator on, each of its hits does.
+  (Choke mode now works for a drum of any hosted engine:
   before, a choke did not reach one.)
 - **A song with that kit:** `SONGS/DRUMBEAT`, the listening clip's beat at 124 BPM: one 16-bar clip in Session, the
   drums coming in one after another, with two knob moves as automation: the snare's N DECAY opens over bars 2 and 3,

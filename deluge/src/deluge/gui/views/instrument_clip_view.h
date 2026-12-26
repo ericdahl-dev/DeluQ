@@ -209,6 +209,8 @@ public:
 	void finishAuditioningRowWithNoDrum(int32_t yDisplay, ModelStackWithNoteRow* modelStack); // DeluQ patch 0064
 	int32_t rowOfAuditionPad(int32_t yDisplay, bool on);                                      // DeluQ patch 0064
 	void forgetAuditionPads();                                                                // DeluQ patch 0064
+	ModelStackWithNoteRow* rowForAuditionPad(InstrumentClip* clip, int32_t yDisplay, bool on,
+	                                         ModelStackWithTimelineCounter* modelStack); // DeluQ patch 0064
 	void enterScaleMode(uint8_t yDisplay = 255);
 	void exitScaleMode();
 	void drawMuteSquare(NoteRow* thisNoteRow, RGB thisImage[], uint8_t thisOccupancyMask[]);
@@ -414,6 +416,8 @@ private:
 	int8_t padForNewNoteRow{};
 	int8_t padOfRowHeld = -1;
 	int8_t rowHeldByPad = -1;
+	Drum* drumOfPad[kDisplayHeight]{}; // The kit's drum each pad sounded last: only compared, as it may be gone
+	Drum* drumHeldByPad(int32_t yDisplay);
 
 	int32_t quantizeAmount{};
 	uint32_t timeSongButtonPressed{};

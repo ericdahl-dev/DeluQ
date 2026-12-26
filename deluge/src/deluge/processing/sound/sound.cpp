@@ -53,6 +53,7 @@
 #include "modulation/patch/patcher.h"
 #include "playback/playback_handler.h"
 #include "processing/engines/audio_engine.h"
+#include "processing/sound/sound_drum.h" // DeluQ patch 0056
 #include "processing/sound/sound_instrument.h"
 #include "processing/sound/synth_mode_traits.h"
 #include "storage/audio/audio_file_manager.h"
@@ -2541,6 +2542,15 @@ void Sound::startArpNoteOns(ModelStackWithSoundFlags* modelStack, ArpReturnInstr
 	ArpNote* arpNote = instruction.arpNoteOn;
 	if (arpNote == nullptr) {
 		return;
+	}
+	// DeluQ patch 0056: each pulse of a kit row's own arpeggiator is a strike, and chokes the group as the note that
+	// started the arpeggiator did (SoundDrum::noteOn()). Now, not as its voice starts, which may be renders later: a strike
+	// after this one, waiting too, would be choked by it
+	if (polyphonic == PolyphonyMode::CHOKE && isDrum() && arpNote->noteCodeOnPostArp[0] != ARP_NOTE_NONE) {
+		auto* drum = static_cast<SoundDrum*>(this);
+		if (drum->kit != nullptr) {
+			drum->kit->choke(drum->chokeGroup);
+		}
 	}
 	for (int32_t n = 0; n < ARP_MAX_INSTRUCTION_NOTES; n++) {
 		if (arpNote->noteCodeOnPostArp[n] == ARP_NOTE_NONE) {

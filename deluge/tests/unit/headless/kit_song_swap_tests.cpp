@@ -8,6 +8,7 @@
 #include "gui/ui/load/load_song_ui.h"
 #include "gui/ui/save/save_song_ui.h"
 #include "gui/ui/sound_editor.h"
+#include "gui/views/arranger_view.h"
 #include "gui/views/automation_view.h"
 #include "gui/views/instrument_clip_view.h"
 #include "gui/views/session_view.h"
@@ -38,17 +39,21 @@
 using namespace sampled_song;
 
 namespace {
-/// A synth that plays, and a kit of drums without notes, its clip off: short ones, or as long as they are held.
-std::string withAKit(bool lasting, int howMany) {
+/// A synth that plays, and a kit of drums, usually with its clip off. The hats play two sustained notes in choke mode.
+std::string withAKit(bool lasting, int howMany, bool hats = false) {
 	std::string text = SongFile(200).synth("type=\"sine\"", "", SongFile::row(60, {{0, 90}, {96, 90}})).text();
 	std::string drums;
 	std::string rows;
 	for (int i = 0; i < howMany; i++) {
 		std::string const n = std::to_string(i);
-		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"poly\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
-		         "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
-		rows += "<noteRow drumIndex=\"" + n
-		        + "\">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
+		drums += "<sound name=\"DRUM" + n + "\" polyphonic=\"" + (hats ? "choke" : "poly")
+		         + "\" voicePriority=\"1\" mode=\"subtractive\" lpfMode=\"24dB\" "
+		           "modFXType=\"none\">\n<osc1 type=\"sine\" />\n<osc2 type=\"sine\" />\n</sound>\n";
+		// The closed hat starts at tick 0, the open hat at tick 24. Both are held for 192 ticks.
+		char const* const notes =
+		    !hats ? "" : (i == 0 ? " noteData=\"0x00000000000000C06414\"" : " noteData=\"0x00000018000000C06414\"");
+		rows += "<noteRow drumIndex=\"" + n + "\"" + notes
+		        + ">\n<soundParams oscAVolume=\"0x7FFFFFFF\" oscBVolume=\"0x80000000\" volume=\"0x4CCCCCA8\" "
 		          "lpfFrequency=\"0x7FFFFFFF\">\n<envelope1 attack=\"0x80000000\" decay=\"0x90000000\" sustain=\""
 		        + (lasting ? "0x7FFFFFFF" : "0x80000000") + "\" release=\"0x80000000\" />\n</soundParams>\n</noteRow>\n";
 	}
@@ -56,21 +61,34 @@ std::string withAKit(bool lasting, int howMany) {
 	                        + "</soundSources>\n<selectedDrumIndex>0</selectedDrumIndex>\n</kit>\n";
 	std::string const clip =
 	    "<instrumentClip inKeyMode=\"0\" yScroll=\"0\" instrumentPresetName=\"TWO\" instrumentPresetFolder=\"KITS\" "
-	    "isPlaying=\"0\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n"
+	    "isPlaying=\"" + std::to_string(hats) + "\" isSoloing=\"0\" length=\"384\" section=\"0\" affectEntire=\"0\">\n"
 	    "<kitParams volume=\"0x00000000\" pan=\"0x00000000\" />\n<noteRows>\n"
 	    + rows + "</noteRows>\n</instrumentClip>\n";
 	text.insert(text.find("</instruments>"), kit);
 	text.insert(text.find("</sessionClips>"), clip);
 	return text;
 }
+
+Kit* loadHats() {
+	mountTheCard();
+	std::string const text = withAKit(true, 2, true);
+	writeCardFile("SONGS/CHOKEHATS.XML", text.data(), text.size());
+	loadSong("SONGS/CHOKEHATS.XML");
+	f_unlink("SONGS/CHOKEHATS.XML");
+	auto* const clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(1));
+	CHECK(clip->output->type == OutputType::KIT);
+	clip->arpSettings.mode = ArpMode::OFF;
+	return static_cast<Kit*>(clip->output);
+}
+
 /// That song, playing, with the kit's clip up.
 class KitUp {
 public:
-	explicit KitUp(bool lasting, int howMany = 2) {
+	explicit KitUp(bool lasting, int howMany = 2, char const* path = "SONGS/KITSWAP.XML") {
 		mountTheCard();
 		std::string const text = withAKit(lasting, howMany);
-		writeCardFile("SONGS/KITSWAP.XML", text.data(), text.size());
-		loadSong("SONGS/KITSWAP.XML");
+		writeCardFile(path, text.data(), text.size());
+		loadSong(path);
 		clip = static_cast<InstrumentClip*>(currentSong->sessionClips.getClipAtIndex(1));
 		CHECK(clip->output->type == OutputType::KIT);
 		kit = static_cast<Kit*>(clip->output);
@@ -95,6 +113,11 @@ public:
 	void button(deluge::hid::Button which, bool on) {
 		on ? serial_test_peer::press(pic_, which) : serial_test_peer::release(pic_, which);
 	}
+	void midiNote(Output* output, bool on, int channel, int note) {
+		bool thru = false;
+		auto* stack = setupModelStackWithSong(memory_.data(), currentSong)->addTimelineCounter(output->getActiveClip());
+		output->offerReceivedNote(stack, MIDIDeviceManager::dinMIDIPorts, on, channel, note, on ? 100 : 64, false, &thru);
+	}
 	void letGoOfAll() {
 		std::memset(instrumentClipView.auditionPadIsPressed, 0, sizeof(instrumentClipView.auditionPadIsPressed));
 		kit->stopAnyAuditioning(setupModelStackWithSong(memory_.data(), currentSong));
@@ -116,6 +139,79 @@ TEST_GROUP(KitSongSwap) {
 		host_audio::stop();
 	}
 };
+
+TEST(KitSongSwap, ARowArpPulseChokesTheOtherHat) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	Kit* const kit = loadHats();
+	auto* const closed = static_cast<SoundDrum*>(kit->firstDrum);
+	auto* const open = static_cast<SoundDrum*>(closed->next);
+	closed->arpSettings.mode = ArpMode::ARP;
+	closed->arpSettings.preset = ArpPreset::UP;
+	closed->arpSettings.numOctaves = 1;
+	closed->arpSettings.syncLevel = SYNC_LEVEL_16TH; // every 48 ticks at this song's resolution
+	Playing song;
+	song.render(0.10); // the open hat starts between pulses, at 0.075 s
+	CHECK(open->hasActiveVoices());
+	song.render(0.08); // the closed hat's pulse at 0.15 s, not a new input note
+	CHECK(closed->hasActiveVoices());
+	CHECK_FALSE(open->hasActiveVoices());
+}
+
+TEST(KitSongSwap, AChokeInArrangerAutomationNeedsNoCurrentClip) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	Kit* const kit = loadHats();
+	auto* const closed = static_cast<SoundDrum*>(kit->firstDrum);
+	auto* const open = static_cast<SoundDrum*>(closed->next);
+	Playing song; // start in Session, then leave its clips playing underneath
+	song.render(0.04);
+	CHECK(closed->hasActiveVoices());
+	currentSong->setCurrentClip(nullptr);
+	changeRootUI(&arrangerView);
+	arrangerView.buttonAction(deluge::hid::button::CLIP_VIEW, true, false);
+	arrangerView.buttonAction(deluge::hid::button::CLIP_VIEW, false, false);
+	POINTERS_EQUAL(&automationView, getRootUI());
+	CHECK(automationView.onArrangerView);
+	POINTERS_EQUAL(nullptr, getCurrentClip());
+	song.render(0.06); // the open hat strikes and chokes the closed one while this view is open
+	automationView.onArrangerView = false;
+	changeRootUI(&sessionView);
+	CHECK(open->hasActiveVoices());
+	CHECK_FALSE(closed->hasActiveVoices());
+}
+
+// Two strikes of the group that both wait for a voice, as with the engine short of time: the later one is heard, the first
+// choked, whichever way they came.
+TEST(KitSongSwap, OfTwoStrikesThatWaitTheLaterOneIsHeard) {
+	if (std::getenv("HEADLESS_CARD") == nullptr) {
+		return;
+	}
+	Kit* const kit = loadHats();
+	auto* const closed = static_cast<SoundDrum*>(kit->firstDrum);
+	auto* const open = static_cast<SoundDrum*>(closed->next);
+	Playing song;
+	song.render(0.005);
+	closed->killAllVoices();
+	open->killAllVoices();
+	for (int i = 0; i < 100 && !AudioEngine::wouldRefuseVoiceStart(); i++) {
+		AudioEngine::voiceStarted(0);
+	}
+	alignas(8) std::array<char, MODEL_STACK_MAX_SIZE> memory{};
+	auto* const clip = static_cast<InstrumentClip*>(kit->getActiveClip());
+	for (SoundDrum* const drum : {closed, open}) {
+		AudioEngine::voiceStarted(0);
+		CHECK(AudioEngine::wouldRefuseVoiceStart());
+		auto* const stack = setupModelStackWithSong(memory.data(), currentSong)->addTimelineCounter(clip);
+		NoteRow* const row = clip->getNoteRowForDrum(drum);
+		drum->noteOn(stack->addNoteRow(0, row)->addOtherTwoThings(drum, &row->paramManager), 100, zeroMPEValues);
+	}
+	song.render(0.01);
+	CHECK(open->hasActiveVoices());
+	CHECK_FALSE(closed->hasActiveVoices());
+}
 
 // To make room for the song that loads, what won't sound any more of the one that plays is deleted, a kit's rows among it,
 // but not its drums; which are let go as the songs swap. Two pads held: the second's drum is the one the gold knobs turn, which is kept with its row; the first's isn't.
@@ -605,15 +701,20 @@ TEST(KitSongSwap, AStartSongThatIsNoSongLeavesTheBlankOne) {
 	POINTERS_EQUAL(&sessionView, getCurrentUI());
 }
 
+static std::string songWithMissingTrack() {
+	std::string text = SongFile().audioClip("", 0, 0, 384).text();
+	std::string const track = "trackName=\"AUDIO1\"";
+	text.replace(text.find(track), track.size(), "trackName=\"NOBODY\"");
+	return text;
+}
+
 // A pad held as a song that can't be loaded takes the view from under it: the song view knew nothing of it (0063).
 TEST(KitSongSwap, APadHeldIntoALoadThatFailsIsLetGo) {
 	if (noRealCard()) {
 		return;
 	}
 	KitUp up(true);
-	std::string astray = SongFile().audioClip("", 0, 0, 384).text();
-	std::string const track = "trackName=\"AUDIO1\"";
-	astray.replace(astray.find(track), track.size(), "trackName=\"NOBODY\"");
+	std::string const astray = songWithMissingTrack();
 	writeCardFile("SONGS/BROKEN.XML", astray.data(), astray.size());
 	Drum* const drum = up.kit->firstDrum;
 	up.auditionPad(0, true);
@@ -627,6 +728,43 @@ TEST(KitSongSwap, APadHeldIntoALoadThatFailsIsLetGo) {
 	CHECK_FALSE(drum->auditioned);
 	LONGS_EQUAL(0, instrumentClipView.getNumNoteRowsAuditioning());
 	LONGS_EQUAL(UI_MODE_NONE, currentUIMode);
+}
+
+// A same-view undo restores the scroll, but the held pad still belongs to the drum it started (0064).
+TEST(KitSongSwap, APadReleasedAfterUndoLetsGoOfItsOwnDrum) {
+	if (noRealCard()) {
+		return;
+	}
+	KitUp up(true);
+	Drum* const byMidi = up.kit->firstDrum;
+	Drum* const byPad = byMidi->next;
+	LONGS_EQUAL(0, up.clip->yScroll);
+	instrumentClipView.padAction(2, 0, 127);
+	instrumentClipView.padAction(2, 0, 0);
+	LONGS_EQUAL(1, up.clip->noteRows.getElement(0)->notes.getNumElements());
+	instrumentClipView.verticalEncoderAction(1, false);
+	LONGS_EQUAL(1, up.clip->yScroll);
+	byMidi->midiInput.cable = &MIDIDeviceManager::dinMIDIPorts;
+	byMidi->midiInput.channelOrZone = 3;
+	byMidi->midiInput.noteOrCC = 73;
+	up.midiNote(up.kit, true, 3, 73);
+	up.auditionPad(0, true);
+	up.run(5);
+	CHECK(byMidi->auditioned);
+	CHECK(byPad->auditioned);
+	up.button(deluge::hid::button::BACK, true);
+	up.button(deluge::hid::button::BACK, false);
+	up.run(5);
+	LONGS_EQUAL(0, up.clip->yScroll);
+	LONGS_EQUAL(0, up.clip->noteRows.getElement(0)->notes.getNumElements());
+	CHECK(byPad->auditioned);
+	up.auditionPad(0, false);
+	up.run(5);
+	CHECK_FALSE(byPad->auditioned);
+	CHECK(byMidi->auditioned);
+	up.midiNote(up.kit, false, 3, 73);
+	CHECK_FALSE(byMidi->auditioned);
+	changeRootUI(&sessionView);
 }
 
 // A pad pressed well above the last row makes a row just above that one, and lets go of that one (engine patch 0064).
