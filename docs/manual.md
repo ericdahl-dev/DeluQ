@@ -1923,8 +1923,8 @@ each comes in with a sound of its own. It is an option of the synth mode menu af
 planned. **There are 21 for now:** the three FM sets, FM BASS, FM KEYS and FM PADS, still need sounds that are ours to give
 away. Songs you make now will not change when they come.
 
-**Not yet on the board, and not yet played from the Push.** Eric has heard the models in listening clips made on a PC and liked
-them. How each comes in through M24's own envelope, and the presets, are new. What works today, in the tests on a PC:
+**Not yet on the board, and not yet played from the Push.** Eric has heard the presets, and a piece played on M24
+alone, in clips made on a PC ("sound good"). What works today, in the tests on a PC:
 
 - **MODEL**, the first control, chooses the model. The next three and the eighth are the model's own and have its names:
 
@@ -1963,10 +1963,10 @@ them. How each comes in through M24's own envelope, and the presets, are new. Wh
   ENV AMT. The drums have **PITCH** on 5, in semitones, and nothing on 6 and 7.
 - **Encoder 8** brings in the model's second output: OFF is the first alone, 100 % the second alone. STRINGS is in stereo
   instead.
-- **All eight can be automated**, MODEL too. Automation of a control stays with its knob when the model changes: what moved
-  CUTOFF then moves knob 3 of the new model. Turned with Record on, or for a held step, MODEL writes only itself. While MODEL
-  has automation, a turn by hand plays until the automation has its next model. Automation that glides from one model to
-  another passes through others on its way: give MODEL steps, not slopes.
+- **All eight can be automated**, MODEL too. Give MODEL steps, not slopes: automation that glides from one model to another
+  passes through others on its way. If you turn MODEL by hand while it has automation, yours plays until the automation's next
+  one. Automation of any other control stays with its knob when the model changes: what moved CUTOFF then moves knob 3 of the
+  new model. Turned with Record on, or for a held step, MODEL writes only itself.
 - **Eight settings** on the SHAPE page, the same in every clip and not automatable:
 
   | Setting | What it does | Range |

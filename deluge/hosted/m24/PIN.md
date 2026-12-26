@@ -54,7 +54,7 @@ original's 16 bits**, sample by sample. The one exception is SWARM where the ori
   give, with an attack, a sustain and a release.
 - **Up to eight voices**, one voice with ties and glide, stealing with a fade of 3 ms beside the new note, bend, pedal, choke.
 - **The homes** (`m24_labels.h`) are from the design (Dex f2h0bqs3): the settings of the listening clips Eric liked on
-  2026-12-26. SUSTAIN, ATTACK and all of VOWELS are proposals nobody has listened to.
+  2026-12-26. He heard the 32 presets, and a piece with nine of them, the same day: "sound good".
 - **Even loudness:** a factor a model (`kTrim`), so that a note of each home has the same loudest 400 ms by BS.1770's weighting:
   -19 LUFS at velocity 100 as the voice gives it, a mean of three keys; kick -14, snare -16.5, hat -24, as DRUM's are. The
   presets' LEVEL does the same for theirs. Within 1 dB, by `m24_tests.cpp`.
