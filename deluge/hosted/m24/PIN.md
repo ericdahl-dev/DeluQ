@@ -76,18 +76,29 @@ qemu-user one instruction at a time (`-one-insn-per-tb -d exec,nochain`), `m24_c
 
 | Model | | Model | | Model | |
 |---|---|---|---|---|---|
-| CHIP | 16.6 | FM | 24.5 | SWARM | 29.5 |
-| FOLD | 17.7 | PHASE | 24.9 | KICK | 30.2 |
-| FILTER | 19.7 | VOWELS | 26.8 | STRINGS | 31.1 |
-| DUO | 20.3 | CHORDS | 27.7 | PLUCK | 32.2 |
-| TERRAIN | 22.2 | PARTIALS | 27.9 | SNARE | 32.5 |
-| WAVES | 23.7 | NOISE | 28.0 | BELL | 35.2 |
-| HAT | 23.9 | FORMANT | 29.1 | DUST | 40.0 |
+| CHIP | 12.1 | VOWELS | 21.6 | FORMANT | 24.1 |
+| FOLD | 17.0 | FM | 22.1 | SNARE | 24.7 |
+| HAT | 17.9 | WAVES | 22.4 | PARTIALS | 26.2 |
+| FILTER | 19.8 | KICK | 22.8 | PLUCK | 26.6 |
+| DUO | 20.0 | SWARM | 23.2 | STRINGS | 27.2 |
+| TERRAIN | 20.1 | CHORDS | 23.5 | BELL | 29.2 |
+| NOISE | 21.3 | PHASE | 23.9 | DUST | 33.0 |
 
-Eight voices: FILTER 151, PARTIALS 216, DUST 313. DRUM is 3.6 to 10.4 a voice, RXL 4.6 to 8.4, MINI 11.5: **a voice of M24 costs
-two to ten times one of theirs.** These are counts, not time. The time of the bare models was measured on the board on
-2026-12-26, with the engine stopped: 0.64 to 2.44 % of one core a voice, so eight of the dearest about 20 % of a core. M24 itself
-has not been timed there.
+DRUM is 3.6 to 10.4 a voice, RXL 4.6 to 8.4, MINI 11.5: **a voice of M24 costs up to nine times one of theirs.**
+
+These are counts, not time, and M24 itself has not been timed on the board. The bare models were, on 2026-12-26 with the engine
+stopped: 0.64 to 2.44 % of one core a voice, a mean of four settings. Their code was counted too, as these were and at the
+presets' settings. Time scaled by count gives an estimate of the dearest chords, eight voices at once:
+
+| Eight voices of | Bare, as timed on the board | Counted, bare x 8 | Counted, M24 | M24, estimated |
+|---|---|---|---|---|
+| DUST | 18.1 % of a core | 198 | 256 | **23 %** |
+| PLUCK | 18.9 % | 175 | 206 | 22 % |
+| PARTIALS | 19.5 % | 183 | 202 | 22 % |
+| BELL | 17.9 % | 197 | 226 | 21 % |
+
+What M24 puts around a model (its envelope, the outputs' mix, the highpass, the sum) is 2.5 to 6 million a voice, 8 for DUST, whose
+many random numbers each come from the thread's own store. That is 15 to 35 % on most; CHIP, the cheapest, has half its cost again.
 
 On a PC, eight keys struck and stolen four times a second with the model changing, all 32 presets, 44032 blocks of 128 frames:
 none late by processor time (the longest 0.9 of 2.9 ms). A chord of eight that steals eight voices fades the old ones in the same

@@ -60,14 +60,23 @@ inline constexpr Model kModels[] = {
 };
 inline constexpr int32_t kNumbers = 64; ///< how many numbers a control's range has room for; 0 is no model
 
+/// The row of each number, counted from 1; 0 for none. Looked up some 15 times for every 12 frames of a voice, where a walk
+/// through the table took a sixth of what the last models in it cost.
+struct Rows {
+	uint8_t of[kNumbers] = {};
+};
+inline constexpr Rows kRows = [] {
+	Rows rows;
+	uint8_t row = 0;
+	for (const Model& model : kModels) {
+		rows.of[model.number] = ++row;
+	}
+	return rows;
+}();
 /// The row of a number; nullptr for one this build has never heard of.
 constexpr const Model* modelOf(int32_t number) {
-	for (const Model& model : kModels) {
-		if (model.number == number) {
-			return &model;
-		}
-	}
-	return nullptr;
+	const uint8_t row = number > 0 && number < kNumbers ? kRows.of[number] : 0;
+	return row > 0 ? &kModels[row - 1] : nullptr;
 }
 /// The model that is heard for a number: itself, or for one this build can't play another that sounds.
 constexpr const Model& heardFor(int32_t number) {
