@@ -127,6 +127,7 @@ private:
 		int32_t rest = 0;   ///< frames of those still to come
 		float gains[4] = {}; ///< first and second output to left, then to right: as the last block ended
 		bool fresh = false;  ///< the gains start where they are wanted
+		float offset[2] = {}; ///< what of left and right doesn't move, taken away
 	};
 	static constexpr int32_t kFade = 11 * m24::Voice::kBlock; ///< 3 ms
 

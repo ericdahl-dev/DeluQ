@@ -150,7 +150,7 @@ const M24::Preset M24::kPreset[M24::kPresets] = {
     {"NYLON", 20, {250, 450, 620, 500, 0, 0, 0}, {0, 0, 50, 40, 7, 0, 64, 96}},
     {"STEEL WIRE", 20, {350, 750, 800, 500, 0, 0, 0}, {0, 0, 50, 40, 7, 0, 64, 52}},
     {"SMALL BELL", 21, {300, 400, 550, 500, 0, 0, 0}, {0, 0, 50, 40, 7, 0, 64, 90}},
-    {"WOOD BAR", 21, {120, 420, 380, 500, 0, 0, 0}, {0, 0, 50, 40, 7, 0, 64, 127}},
+    {"WOOD BAR", 21, {120, 420, 380, 500, 0, 0, 0}, {0, 0, 50, 40, 7, 0, 64, 100}},
     {"SAW SWARM", 17, {450, 420, 800, 500, 600, 1000, 0}, {98, 0, 50, 20, 7, 0, 64, 95}},
     {"TUNED WIND", 18, {300, 850, 620, 500, 550, 0, 0}, {0, 0, 50, 20, 7, 0, 64, 96}},
     {"RAIN", 19, {400, 800, 300, 500, 600, 1000, 0}, {98, 0, 50, 20, 7, 0, 64, 97}},
@@ -909,6 +909,8 @@ void M24::block(Note& note) {
 	                         stereo ? 0.0f : level * (1.0f - other), stereo ? level : level * other};
 	if (note.fresh) {
 		std::copy(wanted, wanted + 4, note.gains);
+		note.offset[0] = 0.0f;
+		note.offset[1] = 0.0f;
 		note.fresh = false;
 	}
 	for (int32_t i = 0; i < Voice::kBlock; i++) {
@@ -917,8 +919,14 @@ void M24::block(Note& note) {
 		for (int32_t g = 0; g < 4; g++) {
 			gains[g] = note.gains[g] + (wanted[g] - note.gains[g]) * at;
 		}
-		note.left[i] = first[i] * gains[0] + second[i] * gains[1];
-		note.right[i] = first[i] * gains[2] + second[i] * gains[3];
+		const float left = first[i] * gains[0] + second[i] * gains[1];
+		const float right = first[i] * gains[2] + second[i] * gains[3];
+		// Several models' waves stand off the middle, PHASE's by a fifth of its size: the original's sockets take that out,
+		// here a highpass at 5 Hz does
+		note.left[i] = left - note.offset[0];
+		note.right[i] = right - note.offset[1];
+		note.offset[0] += note.left[i] * 0.000712f;
+		note.offset[1] += note.right[i] * 0.000712f;
 	}
 	std::copy(wanted, wanted + 4, note.gains);
 	note.rest = Voice::kBlock;

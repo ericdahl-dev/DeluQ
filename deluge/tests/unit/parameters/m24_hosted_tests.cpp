@@ -130,7 +130,7 @@ TEST(M24Hosted, everyBuildMakesTheSameSamples) {
 			hash = (hash ^ static_cast<uint32_t>(sample)) * 1099511628211ULL;
 		}
 	}
-	if (hash != 0xb2dc2ae2cdd0fad3ULL) {
+	if (hash != 0x390b77109afd40d1ULL) {
 		char text[64];
 		snprintf(text, sizeof text, "the presets hash to 0x%016llxULL", static_cast<unsigned long long>(hash));
 		FAIL(text);
