@@ -1219,6 +1219,10 @@ same song was rendered on a PC and listened to there (2026-12-22). Everything el
   included. Heard once, in a song rendered by the board's build (2026-12-23); not yet played on the board. In the voice
   benchmark the board held 100 DX7 voices on the Modern engine, 68 on the more faithful MkI engine, and 140 wavetable
   voices, with filters off and without the sound card (`docs/benchmarks/voices.md`).
+- **Eight bell sounds** are on the card, in `SYNTHS/BELLS`, written for DeluQ on the DX7 engine: `B01 GLASS BELL`,
+  `B02 TUBE BELL`, `B03 MUSIC BOX`, `B04 KALIMBA`, `B05 MARIMBA`, `B06 BRONZE BOWL`, `B07 TINE PIANO` and
+  `B08 METAL HIT` (a clang without a clear note). Load one as any synth preset. A harder hit is louder and brighter, and a
+  note rings on after you let it go. Eric has heard them in clips made on a PC; not yet played on the board.
 - **Choosing a sample for a synth** in the browser finds the sample's pitch and tunes the synth to it, as on a Deluge.
   Not yet tried on the board.
 - **Loading or saving while a song plays:** the samples that are playing are read from the card first, and the sound

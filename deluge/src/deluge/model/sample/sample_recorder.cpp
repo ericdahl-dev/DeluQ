@@ -1724,7 +1724,13 @@ Error SampleRecorder::truncateFileDownToSize(uint32_t newFileSize) {
 	int32_t numToDelete = sample->clusters.getNumElements() - numClustersAfterAction;
 	if (numToDelete > 0) {
 		for (int32_t i = numClustersAfterAction; i < sample->clusters.getNumElements(); i++) {
-			sample->clusters.getElement(i)->~SampleCluster();
+			SampleCluster* sampleCluster = sample->clusters.getElement(i);
+			// DeluQ patch 0077: give back the recorder's retained start reasons on clusters that won't reach detachSample().
+			if (keepingReasonsForFirstClusters && i < kNumClustersLoadedAhead) {
+				sampleCluster->cluster->numReasonsHeldBySampleRecorder--;
+				audioFileManager.removeReasonFromCluster(*sampleCluster->cluster, "DQ77");
+			}
+			sampleCluster->~SampleCluster();
 		}
 		sample->clusters.deleteAtIndex(numClustersAfterAction, numToDelete);
 	}
