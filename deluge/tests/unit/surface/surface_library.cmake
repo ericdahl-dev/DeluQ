@@ -46,7 +46,9 @@ target_sources(Surface PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_mix_page.cpp
   ${CMAKE_CURRENT_LIST_DIR}/hdmi_mix_page_cases.cpp)
 target_link_libraries(Surface PUBLIC Threads::Threads) # push_screen.cpp
-target_include_directories(Surface PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/../firmware)
+# The hosted engines' names of what is on their maps (hosted_maps.h): headers alone, no engine is linked.
+target_include_directories(Surface PUBLIC ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_LIST_DIR}/../firmware
+  ${CMAKE_CURRENT_LIST_DIR}/../../../hosted)
 
 # SurfaceRunner: the surface adapter on the device, but for its MIDI ports: the link on a thread of its own, driving the
 # Push 2's display through libusb (push2_usb.cpp) and the HDMI mirror's shared memory (hdmi_shm.cpp). libusb is loaded

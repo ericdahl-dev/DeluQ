@@ -563,7 +563,8 @@ value as the synth has it (Hz, ms, percent) and a bar. The top line has the synt
 
 DRUM's eight are in [The DRUM synth](#the-drum-synth). RXL's change their names with the kind of drum:
 [The RXL synth](#the-rxl-synth).
-M24's first chooses the model, and the others go with it: [The M24 synth](#the-m24-synth).
+M24's first chooses the model from a map that takes the page while you turn it, and the others go with it:
+[The M24 synth](#the-m24-synth).
 
 **The page can show the song instead of a sound: SONG**, the seventh button above the display, goes to it and back
 ([The song on the Device page](#the-song-on-the-device-page)). Its place on the display was the BPM's, which is on the Mix page and the HDMI screen.
@@ -1925,10 +1926,18 @@ each comes in with a sound of its own. It is an option of the synth mode menu af
 planned. **There are 21 for now:** the three FM sets, FM BASS, FM KEYS and FM PADS, still need sounds that are ours to give
 away. Songs you make now will not change when they come.
 
-**Not yet on the board, and not yet played from the Push.** Eric has heard the presets, and a piece played on M24
+**Not yet on the board, and not yet played from the Push**, nor has its page been seen there. Eric has heard the presets, and a piece played on M24
 alone, in clips made on a PC ("sound good"). What works today, in the tests on a PC:
 
-- **MODEL**, the first control, chooses the model. The next three and the eighth are the model's own and have its names:
+- **MODEL**, the first control, chooses the model: one every 12 steps of its encoder. The next three and the eighth are the
+  model's own and have its names (the table is below).
+- **Turn MODEL and the page becomes a map of all models** in words, a column for each group, with a line that says what the
+  chosen one is. The box in the track's color is the model that plays; the outline is the one it was when you touched the
+  encoder. The map comes with the first step, before any model changes; a touch alone doesn't bring it. It goes when you lift
+  your finger or turn another encoder, or 1.5 seconds after the last step if the Push felt no touch.
+- **The top line says what Undo brings back** once you have chosen another model: `UNDO: FILTER`, or `UNDO: FILTER + KNOBS` if
+  controls you had set by hand were let go of.
+- The models, and what their own controls are called:
 
 | Group | Model | What it is | 2 | 3 | 4 | 8 |
 |---|---|---|---|---|---|---|
@@ -1968,7 +1977,9 @@ alone, in clips made on a PC ("sound good"). What works today, in the tests on a
 - **All eight can be automated**, MODEL too. Give MODEL steps, not slopes: automation that glides from one model to another
   passes through others on its way. If you turn MODEL by hand while it has automation, yours plays until the automation's next
   one. Automation of any other control stays with its knob when the model changes: what moved CUTOFF then moves knob 3 of the
-  new model. Turned with Record on, or for a held step, MODEL writes only itself.
+  new model, and the top line says `AUTO STAYS` for a moment after the map has gone. While MODEL's own automation plays, the
+  model's controls are called KNOB 2, KNOB 3, KNOB 4 and KNOB 8, in percent, since their names would flicker; stop, or hold a
+  step, to see the names. Turned with Record on, or for a held step, MODEL writes only itself.
 - **Eight settings** on the SHAPE page, the same in every clip and not automatable:
 
   | Setting | What it does | Range |
@@ -2007,8 +2018,7 @@ alone, in clips made on a PC ("sound good"). What works today, in the tests on a
 M24's models are open source by Emilie Gillet, from Mutable Instruments Plaits, under the MIT license, changed for DeluQ in
 December 2026. M24 isn't made or approved by Mutable Instruments.
 
-Not there yet: the map of models on the Push's display (for now the Device page shows MODEL as a name and a bar), the three FM
-sets, and spoken words.
+Not there yet: the three FM sets, and spoken words.
 
 ## Recording what you hear to a WAV file
 
@@ -2358,9 +2368,8 @@ here works today. The features for later have no plan or date yet.
 
 ### M24
 
-- **The map on the Push:** all models in words while you turn MODEL (the next part of the design).
 - **FM BASS, FM KEYS and FM PADS,** with sounds of our own.
-- **Heard on the board:** the presets played there, and the controls turned on the Push.
+- **Heard on the board:** the presets played there, and the controls and the map of models tried on the Push.
 
 ### MINI
 

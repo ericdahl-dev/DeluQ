@@ -44,5 +44,13 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 	}
+	// and M24 (docs/ux/push-device-page-m24/*.png)
+	for (device::cases::MapReference const& reference : device::cases::mapReferences()) {
+		device::render(device::cases::mapCaseOf(reference).page(), oled,
+		               device::Pixels(pixels.data(), surface::push_page::kPixels));
+		if (!page_shot::writePpm(std::string(argv[1]) + "/m24-" + reference.name + ".ppm", pixels)) {
+			return 1;
+		}
+	}
 	return 0;
 }

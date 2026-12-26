@@ -124,9 +124,15 @@ public:
 	/// (engine_status::Status::menu), a browser among them.
 	/// resettable: bit 0 for the controls, bit n for the engine's nth page of settings (one changed since the sound was
 	/// loaded). pages: how many pages of settings the engine has (engine_status::Device::settingPages). sound: any
-	/// number that is another for another sound on the same track, a kit's other drum.
+	/// number that is another for another sound on the same track, a kit's other drum. map: the engine's first control is a map
+	/// of models (engine_status::Device::places).
 	Output device(int track, uint8_t engine, uint8_t resettable, bool menu = false, uint8_t pages = 0,
-	              uint32_t sound = 0);
+	              uint32_t sound = 0, bool map = false);
+	/// Whether MAIN shows the engine's map of models in its controls' place: from the first step of a turn of the map's encoder
+	/// (a touch alone hides nothing) until the finger lifts, another control is turned, or kMapSeconds after the last step where
+	/// no touch is felt.
+	bool mapShown() const { return deviceShown_ && !songShown() && devicePage() == 0 && mapOpen_; }
+	static constexpr double kMapSeconds = 1.5;
 	/// The drums of the current track's kit (engine_status::KitDrums): how many have a key, 0 for a track whose keys are the
 	/// tracks (no kit, or Affect Entire on), and which is selected, -1 for none. The keys go to the selected one's eight
 	/// when it, or the track, changes. After device().
@@ -317,6 +323,9 @@ private:
 	uint8_t devicePages_ = 0;      ///< The engine's pages of settings
 	uint8_t devicePageWanted_ = 0; ///< The page chosen; devicePage() is the one shown
 	uint32_t deviceSound_ = 0;
+	bool deviceMap_ = false; ///< Its first control is a map
+	bool mapOpen_ = false;
+	double mapTurnedAt_ = 0; ///< The map's last step
 	bool songThere_ = false; ///< As song() has it
 	bool songClipView_ = false;
 	bool songSet_ = false;

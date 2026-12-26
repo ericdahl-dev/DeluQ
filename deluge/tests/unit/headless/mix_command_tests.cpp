@@ -13,6 +13,7 @@
 #include "control_curves.h"
 #include "fm18p_hosted.h"
 #include "drum/drum_hosted.h"
+#include "m24/m24_labels.h"
 #include "hosted_slot.h"
 #include "settings_test_engine.h"
 #include "processing/sound/sound_instrument.h"
@@ -50,6 +51,7 @@
 #include <cmath>
 #include <cstring>
 #include <optional>
+#include <string_view>
 
 namespace AudioEngine {
 extern volatile int voices_started_this_render; // audio_engine.cpp's own, which its header doesn't declare
@@ -1442,6 +1444,27 @@ TEST(HostedCommand, AHeldStepsModelIsItsOwnAndLetsGoOfNothing) {
 		CHECK_EQUAL(0, int(other.place));
 		STRCMP_EQUAL("CUTOFF", other.controls[2].name);
 	}
+}
+
+// A knob the model has no use for has no name, but it is told all the same: another model of the map may use it, and its
+// automation is there meanwhile
+TEST(HostedCommand, AKnobTheModelDoesntUseIsToldWithoutAName) {
+	MapWorld map;
+	{
+		StepHeldIn const held(map.world().synth_clip);
+		map.turn(7, 40);
+	}
+	STRCMP_EQUAL("HIGHS", map.device().controls[7].name);
+	int strings = 0;
+	while (std::string_view(hosted::m24::atPlace(strings)->name) != "STRINGS") {
+		strings++;
+	}
+	map.touch();
+	map.turn(0, 12 * strings);
+	engine_status::Device const device = map.device();
+	STRCMP_EQUAL("STRINGS", device.controls[0].text);
+	STRCMP_EQUAL("", device.controls[7].name);
+	CHECK(device.controls[7].state == ControlState::automated);
 }
 
 // Automation of a control stays at its knob through a change of model; Delete and a touch on the map is one too
