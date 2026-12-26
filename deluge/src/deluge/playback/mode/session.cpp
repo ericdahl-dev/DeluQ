@@ -1202,7 +1202,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
 	else {
 
 		// No automatic overdubs are allowed during soloing, cos that's just too complicated
+		// DeluQ patch 0074: the clip to solo may be one of them, and gone then
+		bool const isPendingOverdub = clip->isPendingOverdub;
 		anyClipsDeleted = currentSong->deletePendingOverdubs();
+		if (isPendingOverdub && anyClipsDeleted) {
+			launchSchedulingMightNeedCancelling();
+			armingChanged();
+			goto renderAndGetOut;
+		}
 
 		// If either playback is off or there's tempoless recording...
 		if (!playbackHandler.isEitherClockActive()) {

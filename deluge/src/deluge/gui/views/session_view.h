@@ -127,6 +127,7 @@ public:
 	int8_t selectedMacro = -1;
 
 	Clip* getClipForLayout();
+	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
 	void endRecordArming(); // DeluQ patch 0040
 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
 	Clip* getClipForSelection();
@@ -190,9 +191,9 @@ private:
 	void commandChangeLayout(int8_t offset);
 
 private:
+	// DeluQ patch 0074: clipPressEnded() was here
 	void renderViewDisplay();
 	void sectionPadAction(uint8_t y, bool on);
-	void clipPressEnded();
 	void drawSectionRepeatNumber();
 	void beginEditingSectionRepeatsNum();
 	void goToArrangementEditor();

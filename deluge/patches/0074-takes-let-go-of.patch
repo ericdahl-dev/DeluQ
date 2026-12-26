@@ -1,0 +1,84 @@
+Subject: A take soloed while it waits, or held while it is undone, is let go of
+Purpose: Record held and a pad in the song view makes a take: a new clip that begins recording at the bar. Two ways to go on using
+  one after it was deleted. First: soloing a track deletes the takes that wait, as none are made during a solo. If the clip
+  soloed was itself such a take (the horizontal encoder held, its status pad pressed), its memory was used after that: with
+  Shift held, a crash at once. Now soloing it deletes it, as pressing its pads does. Second: hold the pad of a take that has
+  begun, and press Back: the undo deletes it. The view had it held still, with the gold knobs on it: freezes E410 and E411, or
+  the next pad pressed copied a clip from its row. Now an undo or redo that takes the held clip away, or puts another in its
+  row, ends the press. A clip that stays where it was stays held.
+Why not host-side: both are inside the firmware's own handling of the pads and of undo.
+Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading
+Files: none
+Ticket: none (push2-seq's Dex 31qiko5u; found by scripts/stress.sh and a fuzz of the song view, 2026-12-26)
+Test: HeadlessTests, Takes (deluge/tests/unit/headless/takes_tests.cpp). OneThatWaitsIsGoneWhenItIsSoloed and
+  OneHeldWhileItIsUndoneIsLetGo fail without their part of the patch
+
+diff --git a/deluge/src/deluge/gui/views/session_view.h b/deluge/src/deluge/gui/views/session_view.h
+index 3a0857196f3bbb5bf40de6730b9045d6d72c91d4..0dbaf97841eae1124cb3f02081a9366d746dab42 100644
+--- a/deluge/src/deluge/gui/views/session_view.h
++++ b/deluge/src/deluge/gui/views/session_view.h
+@@ -127,6 +127,7 @@ public:
+ 	int8_t selectedMacro = -1;
+ 
+ 	Clip* getClipForLayout();
++	void clipPressEnded(); // DeluQ patch 0074: for an undo, too
+ 	void endRecordArming(); // DeluQ patch 0040
+ 	/// The held clip, except a green-mode press that is still a tap (a tap only mutes, it doesn't select)
+ 	Clip* getClipForSelection();
+@@ -190,9 +191,9 @@ private:
+ 	void commandChangeLayout(int8_t offset);
+ 
+ private:
++	// DeluQ patch 0074: clipPressEnded() was here
+ 	void renderViewDisplay();
+ 	void sectionPadAction(uint8_t y, bool on);
+-	void clipPressEnded();
+ 	void drawSectionRepeatNumber();
+ 	void beginEditingSectionRepeatsNum();
+ 	void goToArrangementEditor();
+diff --git a/deluge/src/deluge/model/action/action_logger.cpp b/deluge/src/deluge/model/action/action_logger.cpp
+index 09239a0e23f2d90fdfeb3388375528c507989842..97e8e36494d321ac0abd669686d16fb84b5fda28 100644
+--- a/deluge/src/deluge/model/action/action_logger.cpp
++++ b/deluge/src/deluge/model/action/action_logger.cpp
+@@ -449,6 +449,9 @@ enum class Animation {
+ // doNavigation and updateVisually are only false when doing one of those undo-Clip-resize things as part of another
+ // Clip resize
+ void ActionLogger::revertAction(Action* action, bool updateVisually, bool doNavigation, TimeType time) {
++	// DeluQ patch 0074: the clip held in the song view, if one is
++	bool const holdsClip = getRootUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW);
++	Clip const* const held = holdsClip ? sessionView.getClipForLayout() : nullptr;
+ 	currentSong->deletePendingOverdubs();
+ 
+ 	Animation whichAnimation = Animation::NONE;
+@@ -838,6 +841,12 @@ currentClipSwitchedOver:
+ 			arrangerView.repopulateOutputsOnScreen(whichAnimation == Animation::NONE);
+ 		}
+ 
++		// DeluQ patch 0074: gone, or its row another's now, it isn't held any more, nor are the gold knobs its
++		if (holdsClip && getCurrentUI() == &sessionView && isUIModeActive(UI_MODE_CLIP_PRESSED_IN_SONG_VIEW)
++		    && sessionView.getClipForLayout() != held) {
++			sessionView.clipPressEnded();
++		}
++
+ 		// Usually need to re-display the mod LEDs etc, but not if either of these animations is happening, which means
+ 		// that it'll happen anyway when the animation finishes - and also, if we just deleted the Clip which was the
+ 		// activeModControllableClip, well that'll temporarily be pointing to invalid stuff. Check the actual UI mode
+diff --git a/deluge/src/deluge/playback/mode/session.cpp b/deluge/src/deluge/playback/mode/session.cpp
+index f46c36a021d10a14f28439516ef1573822bfb04d..8644bac01aafc85356ad47868725d5b784feaf12 100644
+--- a/deluge/src/deluge/playback/mode/session.cpp
++++ b/deluge/src/deluge/playback/mode/session.cpp
+@@ -1202,7 +1202,14 @@ void Session::soloClipAction(Clip* clip, bool doInstant, int32_t buttonPressLate
+ 	else {
+ 
+ 		// No automatic overdubs are allowed during soloing, cos that's just too complicated
++		// DeluQ patch 0074: the clip to solo may be one of them, and gone then
++		bool const isPendingOverdub = clip->isPendingOverdub;
+ 		anyClipsDeleted = currentSong->deletePendingOverdubs();
++		if (isPendingOverdub && anyClipsDeleted) {
++			launchSchedulingMightNeedCancelling();
++			armingChanged();
++			goto renderAndGetOut;
++		}
+ 
+ 		// If either playback is off or there's tempoless recording...
+ 		if (!playbackHandler.isEitherClockActive()) {
