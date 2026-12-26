@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include "host_card.h"
+#include "deluq_instance.h"
 #include "sampled_song.h"
 #include "simulated_main_loop.h"
 #include "gui/ui/audio_recorder.h"
@@ -100,8 +101,9 @@ public:
 
 	/// What fsck.fat finds that a file could be lost by: two that share clusters, or one that leads to free ones or too few.
 	/// Not clusters that no file has: they are only room lost. Nor that this file, if one is named, leads to free ones.
-	std::string harm(std::string const& unfinished) const {
-		std::istringstream lines(run("fsck.fat -n " + disk() + " 2>&1").text);
+	std::string harm(std::string const& unfinished) const { return harm(disk(), unfinished); }
+	static std::string harm(std::string const& image, std::string const& unfinished) {
+		std::istringstream lines(run("fsck.fat -n " + image + " 2>&1").text);
 		std::string found, about;
 		for (std::string line; std::getline(lines, line);) {
 			about = line.starts_with(' ') ? about : line; // a file's path, then what is wrong with it, indented
@@ -115,6 +117,13 @@ public:
 			}
 		}
 		return "";
+	}
+
+	/// The disk as it is now in place of the card's, which FatFs then reads afresh.
+	void putInTheCardsPlace() const { putInTheCardsPlace(disk()); }
+	static void putInTheCardsPlace(std::string const& image) {
+		fs::copy_file(image, std::getenv("HEADLESS_CARD"), fs::copy_options::overwrite_existing);
+		CHECK(fileSystem.mount(1).has_value());
 	}
 
 	/// Calls check for each disk a cut could leave from here on: from the moment before the first write to the end.
@@ -729,6 +738,87 @@ TEST(PowerCut, TwoRecordingsAtOnceEachLoseFiveSecondsAtMost) {
 	recording.stop();
 	CHECK(clips.starts_with("SAMPLES/CLIPS/TEMP/"));
 	areThereAtEachCut(recording, {clips, outputs});
+}
+
+namespace {
+/// The program started with the card as it is, up to where its song would play, and stopped.
+void startAndStop() {
+	deluq::Instance({.seconds = 0, .soundCard = {.open = [](std::string&) { return true; }, .lost = [] { return false; }, .close = [] {}},
+	                 .log = [](std::string const&) {}})
+	    .stop();
+}
+/// An audio clip's recording of a bar, made and over: where it is until its song is saved, and where it goes then.
+struct ClipTake {
+	std::string temporary, place;
+};
+ClipTake recordAClip(char const* songName) {
+	loadAStereoSong(SongFile(120).audioClip("", 0, 0, 384, "isArmedForRecording=\"1\"",
+	                                        "mode=\"Sampler\" inputChannel=\"output\" outputRecordingIndex=\"0\""));
+	currentSong->name.set(songName);
+	auto& clip = static_cast<AudioClip&>(*currentSong->sessionClips.getClipAtIndex(0));
+	sampled_song::MainLoop loop;
+	playbackHandler.recordButtonPressed();
+	playbackHandler.playButtonPressed(0);
+	loop.run(1);
+	CHECK(clip.getCurrentlyRecordingLinearly());
+	session.toggleClipStatus(&clip, nullptr, false, 0); // its pad: it ends with its bar
+	loop.run(2);
+	playbackHandler.endPlayback();
+	playbackHandler.recording = RecordingMode::OFF;
+	loop.run(0.5);
+	auto const& sample = static_cast<Sample&>(*clip.sampleHolder.audioFile);
+	return {.temporary = sample.tempFilePathForRecording.get(), .place = sample.filePath.get()};
+}
+} // namespace
+
+// A song's recording is moved out of TEMP as the song is saved. Cut in the middle of that, the card has two names for one
+// recording. Whoever then deleted the one in TEMP, to tidy up, freed the other's clusters for the next file to write over.
+// The next start leaves it the name it was to get (hosted::finishMoves()).
+TEST(PowerCut, ARecordingCutAsItIsMovedHasOneNameAfterTheNextStart) {
+	if (!canTest() || sampled_song::noRealCard()) {
+		return;
+	}
+	for (char const* const songName : {"", "CUTTAKES"}) { // SAMPLES/CLIPS/REC00000.WAV, or CLIPS/CUTTAKES/output_000.wav, say
+		if (*songName != '\0') { // its entries in TEMP on two sectors: a cut can take the long name away and leave the short
+			for (char const* const folder : {"SAMPLES/CLIPS", "SAMPLES/CLIPS/TEMP", "SAMPLES/CLIPS/TEMP/CUTTAKES"}) {
+				f_mkdir(folder);
+			}
+			for (int i = 0; i < 13; i++) {
+				writeCardFile("SAMPLES/CLIPS/TEMP/CUTTAKES/FILL" + std::to_string(i) + ".TXT", "", 0);
+			}
+		}
+		ClipTake const take = recordAClip(songName);
+		CHECK_TEXT(take.temporary.starts_with("SAMPLES/CLIPS/TEMP/"), take.temporary.c_str());
+		std::string const whole = sampled_song::readCardFile(take.temporary);
+		CHECK(whole.size() > 5 * Cluster::size);
+		Recording recording;
+		save("CUT");
+		recording.stop();
+		CHECK(Recording::finished(take.place) == whole);
+		std::string const card = std::getenv("HEADLESS_CARD");
+		std::string const after = card + ".after";
+		fs::copy_file(card, after, fs::copy_options::overwrite_existing);
+		int cuts = 0, twoNames = 0;
+		recording.eachCut([&](std::string const& when) {
+			cuts++;
+			bool const moved = recording.read(take.place).text == whole;
+			CHECK_TEXT(moved || recording.read(take.temporary).text == whole, ("the recording is lost " + when).c_str());
+			if (recording.harm("").empty()) {
+				return;
+			}
+			twoNames++;
+			recording.putInTheCardsPlace();
+			startAndStop();
+			STRCMP_EQUAL_TEXT("", Recording::harm(card, "").c_str(), when.c_str());
+			CHECK_TEXT(sampled_song::readCardFile(take.place) == whole, when.c_str());
+			FILINFO info{};
+			CHECK_EQUAL_TEXT(FR_NO_FILE, f_stat(take.temporary.c_str(), &info), when.c_str());
+		});
+		Recording::putInTheCardsPlace(after);
+		fs::remove(after);
+		printf("\npower cut: a recording moved to %s, cut %d ways: two names %d times\n", take.place.c_str(), cuts, twoNames);
+		CHECK(twoNames > 0); // or this shows nothing
+	}
 }
 
 // The card fills up as it records: what was saved until then plays.

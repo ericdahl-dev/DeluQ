@@ -23,6 +23,7 @@
 #include "popup_text.h"
 #include "track_outputs.h"
 #include "push2_rawmidi.h"
+#include "replace_file.h"
 #include "processing/engines/audio_engine.h"
 #include "scheduler_api.h"
 #include "storage/storage_manager.h"
@@ -292,6 +293,12 @@ Instance::Instance(Config config)
 		runnerStarted_ = true;
 		if (config_.resumeFreezes && config_.push2Midi) {
 			freeze_wait::enable(&host_audio::silence); // from now on the runner brings the select encoder's presses
+		}
+	}
+	// Before anything else is written to the card
+	if (StorageManager::initSD() == Error::NONE) {
+		if (int const moves = hosted::finishMoves("SAMPLES/CLIPS/TEMP", "SAMPLES/CLIPS"); moves > 0) {
+			log("recordings left with two names by a cut as they were moved, put right: " + std::to_string(moves));
 		}
 	}
 	// The share folder and the card in step before the song loads, so a new SONGS/HEADLESS.XML in the share is the one
