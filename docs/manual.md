@@ -1926,7 +1926,8 @@ each comes in with a sound of its own. It is an option of the synth mode menu af
 planned. **There are 21 for now:** the three FM sets, FM BASS, FM KEYS and FM PADS, still need sounds that are ours to give
 away. Songs you make now will not change when they come.
 
-**Not yet on the board, and not yet played from the Push**, nor has its page been seen there. Eric has heard the presets, and a piece played on M24
+**On the board, but not yet played there or from the Push**, nor has its page been seen there. Eight voices take 7 to 22 % of one
+of the board's four cores, depending on the model. Eric has heard the presets, and a piece played on M24
 alone, in clips made on a PC ("sound good"). What works today, in the tests on a PC:
 
 - **MODEL**, the first control, chooses the model: one every 12 steps of its encoder. The next three and the eighth are the

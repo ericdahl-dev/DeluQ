@@ -86,7 +86,7 @@ qemu-user one instruction at a time (`-one-insn-per-tb -d exec,nochain`), `m24_c
 
 DRUM is 3.6 to 10.4 a voice, RXL 4.6 to 8.4, MINI 11.5: **a voice of M24 costs up to nine times one of theirs.**
 
-These are counts, not time, and M24 itself has not been timed on the board. The bare models were, on 2026-12-26 with the engine
+These are counts, not time. The bare models were timed on the board, on 2026-12-26 with the engine
 stopped: 0.64 to 2.44 % of one core a voice, a mean of four settings. Their code was counted too, as these were and at the
 presets' settings. Time scaled by count gives an estimate of the dearest chords, eight voices at once:
 
@@ -96,6 +96,12 @@ presets' settings. Time scaled by count gives an estimate of the dearest chords,
 | PLUCK | 18.9 % | 175 | 206 | 22 % |
 | PARTIALS | 19.5 % | 183 | 202 | 22 % |
 | BELL | 17.9 % | 197 | 226 | 21 % |
+
+**Timed on the board** on 2026-12-26, the engine stopped, core 2, blocks of 32 frames, eight keys struck every half second for
+4 s, each of the 32 presets with eight voices: 6.8 to 22.0 % of a core, 14.7 % on average. The dearest are STEEL WIRE (PLUCK) 22.0,
+RAIN (DUST) 21.2, PIPES 20.3 and SOFT KEYS (PARTIALS) 20.1, and SMALL BELL 18.8. The longest block, which holds the strike of all
+eight, took 0.30 ms of a period's 0.73 (STEEL WIRE), and 0.28 for ARCADE, whose notes each start with a block of their own. So the
+estimate was close, and a little high.
 
 What M24 puts around a model (its envelope, the outputs' mix, the highpass, the sum) is 2.5 to 6 million a voice, 8 for DUST, whose
 many random numbers each come from the thread's own store. That is 15 to 35 % on most; CHIP, the cheapest, has half its cost again.
