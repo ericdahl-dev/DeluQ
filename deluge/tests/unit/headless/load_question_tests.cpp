@@ -30,8 +30,10 @@
 #include <cstdio>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace sampled_song;
@@ -775,4 +777,94 @@ TEST(LoadQuestion, ASaveThatFailsMakesNoNewSong) {
 	CHECK(load_question::answer(Choice::cancel));
 	host_main::run(0.1);
 	POINTERS_EQUAL(&sessionView, getCurrentUI());
+}
+
+namespace {
+/// The MIDI command for the next song, as its task gives it. Before it returns, if it loads a song: once that one is armed,
+/// the question is answered, by the task that does the Push's commands also while a load waits.
+void midiNextSong(std::optional<Choice> answerInTheWait = std::nullopt) {
+	static bool returned;
+	static std::optional<Choice> toAnswer;
+	returned = false;
+	toAnswer = answerInTheWait;
+	TaskID const answers = addRepeatingTask(
+	    [] {
+		    if (toAnswer && currentUIMode == UI_MODE_LOADING_SONG_UNESSENTIAL_SAMPLES_ARMED) {
+			    load_question::answer(*std::exchange(toAnswer, std::nullopt));
+		    }
+	    },
+	    21, 0.002, 0.004, 0.01, "answers", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	addOnceTask(
+	    [] {
+		    loadSongUI.queueLoadNextSongIfAvailable(1);
+		    returned = true;
+	    },
+	    100, 0, "load next", RESOURCE_SD | RESOURCE_SD_ROUTINE);
+	for (int i = 0; i < 1000 && !returned; i++) {
+		host_main::run(0.01);
+	}
+	removeTask(answers);
+	CHECK(returned);
+}
+} // namespace
+
+// The MIDI command for the next song comes while the question before a new song is open: it does nothing, and the answer is
+// still the player's. (It loaded, with the question left on the display, and an answer crashed.)
+TEST(LoadQuestion, TheNextSongCommandWaitsForTheNewSongQuestionsAnswer) {
+	if (!card) {
+		return;
+	}
+	for (Choice const choice : {Choice::cancel, Choice::saveThenLoad, Choice::loadAnyway}) {
+		loadOursWithAnotherOnTheCard();
+		playbackHandler.setupPlaybackUsingInternalClock();
+		host_main::run(0.1);
+		editANote();
+		askForANewSong();
+		auto const asked = load_question::said();
+		CHECK(asked.open());
+		auto files = songFiles();
+		midiNextSong(choice);
+		CHECK_EQUAL(2, tracks()); // still our song
+		CHECK(load_question::state() == asked);
+		CHECK(load_question::answer(choice));
+		host_main::run(0.3);
+		CHECK(load_question::said().phase == load_question::Phase::none);
+		if (choice == Choice::saveThenLoad) {
+			files.insert("DELUQTST 2.XML");
+		}
+		CHECK(files == songFiles());
+		if (choice == Choice::cancel) {
+			POINTERS_EQUAL(&sessionView, getCurrentUI());
+			CHECK_EQUAL(2, tracks());
+			CHECK(load_question::changed().work); // still there to be saved
+			midiNextSong(); // and with the question gone the command is as it was
+			CHECK_EQUAL(1, tracks());
+			STRCMP_EQUAL("DELUQTSU", currentSong->name.get());
+		}
+		else {
+			CHECK_TRUE(currentSong->name.isEmpty());
+		}
+		if (playbackHandler.isEitherClockActive()) {
+			playbackHandler.endPlayback();
+		}
+	}
+}
+
+// And right after NEW ANYWAY, before the new song is made: that is the song that comes.
+TEST(LoadQuestion, TheNextSongCommandDoesNotCutInOnANewSong) {
+	if (!card) {
+		return;
+	}
+	playbackHandler.setupPlaybackUsingInternalClock();
+	host_main::run(0.1);
+	editANote();
+	askForANewSong();
+	CHECK(load_question::said().open());
+	CHECK(load_question::answer(Choice::loadAnyway));
+	loadSongUI.queueLoadNextSongIfAvailable(1);
+	CHECK_EQUAL(2, tracks()); // it has loaded nothing
+	host_main::run(0.3);
+	CHECK_TRUE(currentSong->name.isEmpty());
+	CHECK(load_question::said().phase == load_question::Phase::none);
+	CHECK_EQUAL(1, tracks());
 }

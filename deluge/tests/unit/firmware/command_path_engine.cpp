@@ -142,6 +142,7 @@ void forgetSong() {
 	drum_command::forgetSong();
 	song_compressor::newSong();
 	touch_strip_command::forgetSong();
+	forgetClipToCopy();
 }
 
 void newSong() {

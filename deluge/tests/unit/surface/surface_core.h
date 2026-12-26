@@ -346,7 +346,7 @@ private:
 	bool deleteHeld_ = false;
 	bool duplicateHeld_ = false;
 	bool clipButtonUsed_ = true; ///< Whether a pad has been pressed since Delete or Duplicate was
-	int copyFrom_ = command_path::kNoRow; ///< The row Duplicate copies, once pressed
+	uint32_t duplicateHold_ = 0; ///< Counts Duplicate's presses (command_path::DuplicateClip)
 	std::array<bool, kPushPads> padEaten_{}; ///< Pads whose press was Delete's or Duplicate's: their release is too
 	bool quantizeHeld_ = false;
 	bool quantizeUsed_ = false; ///< Whether Tempo has been turned, or Shift was on, since Quantize was pressed
