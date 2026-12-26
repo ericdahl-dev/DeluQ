@@ -2,12 +2,12 @@ Subject: A take that can't record isn't launched on the track of the clip that p
 Purpose: Record held and a clip's pad makes a take: a new clip that begins recording at the bar, on a track of its own, which it
   gets as it begins. Of an audio clip that only plays, its track without an input, the take couldn't record and got no track:
   it was launched all the same, empty, on the track of the clip above, which was on still. A track plays its active clip
-  only, now the take. The other took a voice at its next loop that nothing played, and nothing stopped. If another
-  song was loaded while it played, or after Stop when the track had a clip of its own in the arranger, that voice was still
-  reading the sample as its song went: freeze E078. A take of any clip did the same if Record had gone off by the bar, which it does by itself as the last
-  recording ends. Now a take that can't record when it is launched is deleted, as pressing Record off does with those that
-  wait. And of an audio track without an input none is made: the display says so, as it does for the MIDI command that makes
-  takes. The check that freezes is as it was.
+  only, now the take. The other took a voice at its next loop that nothing played, and nothing stopped. If another song was
+  loaded while it played, or after Stop when the track had a clip of its own in the arranger, that voice was still reading
+  the sample as its song went: freeze E078. A take of any clip did the same if Record had gone off by the bar, which it does
+  by itself as the last recording ends. Now a take that can't record when it is launched is deleted, as pressing Record off
+  does with those that wait. And of an audio track without an input none is made: the display says so, as it does for the
+  MIDI command that makes takes. The check that freezes is as it was.
 Why not host-side: which clips launch, and on which track, is decided inside Session::doLaunch().
 Upstream: not proposed (for Eric to raise): the same code is in SynthstromAudible/DelugeFirmware's main, by reading. Its
   source names a report of E078 while recording an audio clip (V4.0.0-beta2, forum discussion 4106), perhaps this
